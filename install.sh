@@ -1,10 +1,13 @@
 #!/bin/sh
 # Vitrine installer. Safe to run again after every update or move.
 #
-#   ./install.sh                 link the command and skills, add the Claude
+#   ./install.sh                 install packages, build the UI and the vitrine binary,
+#                                link the command and skills, add the Claude
 #                                instructions, start the always-on server
+#   ./install.sh --no-build      the same with what is already built (dist/, web/dist/)
 #   ./install.sh --no-service    everything except the server
-#   ./install.sh --uninstall     remove all of the above (data is kept)
+#   ./install.sh --uninstall     remove the links, the instructions and the server
+#                                (data is kept)
 #
 # Settings (environment, remembered in data/config.json):
 #   VITRINE_HOST  address to listen on    default 127.0.0.1
@@ -16,28 +19,47 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 CLAUDE_DIR=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
 BIN_DIR=${VITRINE_BIN_DIR:-$HOME/.local/bin}
 DATA=${VITRINE_HOME:-$ROOT/data}
+BINARY=$ROOT/dist/vitrine
 LABEL=com.vitrine.server
 PLIST=$HOME/Library/LaunchAgents/$LABEL.plist
 UNIT=$HOME/.config/systemd/user/vitrine.service
 MEMORY=$CLAUDE_DIR/CLAUDE.md
 START='<!-- vitrine:start (managed by vitrine/install.sh) -->'
 END='<!-- vitrine:end -->'
-MODE=${1:-install}
 
-PYTHON=$(command -v python3 || true)
-[ -x /usr/bin/python3 ] && PYTHON=/usr/bin/python3
-[ -n "$PYTHON" ] || { echo "vitrine needs python3" >&2; exit 1; }
+UNINSTALL=
+BUILD=1
+SERVICE=1
+for arg in "$@"; do
+  case $arg in
+    --uninstall) UNINSTALL=1 ;;
+    --no-build) BUILD= ;;
+    --no-service) SERVICE= ;;
+    -h | --help)
+      sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    *)
+      echo "install.sh: unknown option $arg (see ./install.sh --help)" >&2
+      exit 2
+      ;;
+  esac
+done
+
+BUN=$(command -v bun || true)
+[ -n "$BUN" ] || { echo "vitrine needs bun: https://bun.sh" >&2; exit 1; }
 
 strip_block() {
   [ -f "$MEMORY" ] || return 0
-  "$PYTHON" - "$MEMORY" "$START" "$END" <<'PY'
-import re, sys
-path, start, end = sys.argv[1:4]
-text = open(path).read()
-new = re.sub(r"\n*" + re.escape(start) + r".*?" + re.escape(end) + r"\n?", "\n", text, flags=re.S)
-if new != text:
-    open(path, "w").write(new.rstrip("\n") + "\n")
-PY
+  MEMORY=$MEMORY START=$START END=$END "$BUN" -e '
+    const fs = require("node:fs");
+    const { MEMORY: path, START: start, END: end } = process.env;
+    const quote = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const block = new RegExp(`\\n*${quote(start)}[\\s\\S]*?${quote(end)}\\n?`, "g");
+    const text = fs.readFileSync(path, "utf8");
+    const next = text.replace(block, "\n");
+    if (next !== text) fs.writeFileSync(path, `${next.replace(/\n+$/, "")}\n`);
+  '
 }
 
 stop_service() {
@@ -48,7 +70,7 @@ stop_service() {
   fi
 }
 
-if [ "$MODE" = --uninstall ]; then
+if [ -n "$UNINSTALL" ]; then
   stop_service
   rm -f "$PLIST" "$UNIT" "$BIN_DIR/vitrine"
   for skill in "$ROOT"/skills/*/; do rm -f "$CLAUDE_DIR/skills/$(basename "$skill")"; done
@@ -57,29 +79,38 @@ if [ "$MODE" = --uninstall ]; then
   exit 0
 fi
 
+# packages, the UI (web/dist) and the single binary (dist/vitrine)
+if [ -n "$BUILD" ]; then
+  (cd "$ROOT" && "$BUN" install --frozen-lockfile)
+  (cd "$ROOT/web" && "$BUN" install --frozen-lockfile)
+  (cd "$ROOT" && "$BUN" run build)
+fi
+[ -x "$BINARY" ] || { echo "$BINARY is missing: run ./install.sh without --no-build" >&2; exit 1; }
+[ -f "$ROOT/web/dist/index.html" ] ||
+  echo "note: the UI is not built (web/dist); the board shows a notice until it is" >&2
+
 mkdir -p "$BIN_DIR" "$CLAUDE_DIR/skills" "$DATA"
 
 # settings: environment first, then what was saved last time, then defaults
-"$PYTHON" - "$DATA/config.json" <<'PY'
-import json, os, sys
-path = sys.argv[1]
-try:
-    saved = json.load(open(path))
-except (OSError, ValueError):
-    saved = {}
-host = os.environ.get("VITRINE_HOST") or saved.get("host") or "127.0.0.1"
-port = int(os.environ.get("VITRINE_PORT") or saved.get("port") or 4747)
-url = os.environ.get("VITRINE_URL") or saved.get("url")
-config = {"host": host, "port": port}
-if url:
-    config["url"] = url
-json.dump(config, open(path, "w"), indent=2)
-PY
-HOST=$("$PYTHON" -c "import json,sys;print(json.load(open(sys.argv[1]))['host'])" "$DATA/config.json")
-PORT=$("$PYTHON" -c "import json,sys;print(json.load(open(sys.argv[1]))['port'])" "$DATA/config.json")
+LISTEN=$(VITRINE_CONFIG=$DATA/config.json "$BUN" -e '
+  const fs = require("node:fs");
+  const env = process.env;
+  let saved = {};
+  try {
+    saved = JSON.parse(fs.readFileSync(env.VITRINE_CONFIG, "utf8")) ?? {};
+  } catch {}
+  const config = {
+    host: env.VITRINE_HOST || saved.host || "127.0.0.1",
+    port: Number(env.VITRINE_PORT || saved.port || 4747),
+  };
+  const url = env.VITRINE_URL || saved.url;
+  if (url) config.url = url;
+  fs.writeFileSync(env.VITRINE_CONFIG, `${JSON.stringify(config, null, 2)}\n`);
+  console.log(`${config.host}:${config.port}`);
+')
 
 # the command and the skills
-ln -sfn "$ROOT/bin/vitrine" "$BIN_DIR/vitrine"
+ln -sfn "$BINARY" "$BIN_DIR/vitrine"
 for skill in "$ROOT"/skills/*/; do
   skill=${skill%/}
   target=$CLAUDE_DIR/skills/$(basename "$skill")
@@ -100,7 +131,7 @@ strip_block
 } >> "$MEMORY"
 
 # the always-on server
-if [ "$MODE" = --no-service ]; then
+if [ -z "$SERVICE" ]; then
   echo "vitrine installed without the server. Run it with: vitrine serve"
 elif [ "$(uname)" = Darwin ]; then
   mkdir -p "$(dirname "$PLIST")"
@@ -110,9 +141,12 @@ elif [ "$(uname)" = Darwin ]; then
 <plist version="1.0"><dict>
   <key>Label</key><string>$LABEL</string>
   <key>ProgramArguments</key>
-  <array><string>$PYTHON</string><string>$ROOT/bin/vitrine</string><string>serve</string></array>
+  <array><string>$BINARY</string><string>serve</string></array>
   <key>EnvironmentVariables</key>
-  <dict><key>VITRINE_HOME</key><string>$DATA</string></dict>
+  <dict>
+    <key>VITRINE_ROOT</key><string>$ROOT</string>
+    <key>VITRINE_HOME</key><string>$DATA</string>
+  </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ProcessType</key><string>Background</string>
@@ -121,7 +155,8 @@ elif [ "$(uname)" = Darwin ]; then
 </dict></plist>
 EOF
   stop_service
-  launchctl bootstrap "gui/$(id -u)" "$PLIST"
+  launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null ||
+    { sleep 1; launchctl bootstrap "gui/$(id -u)" "$PLIST"; }
   echo "vitrine server started (launchd: $LABEL)"
 elif command -v systemctl >/dev/null 2>&1; then
   mkdir -p "$(dirname "$UNIT")"
@@ -130,8 +165,9 @@ elif command -v systemctl >/dev/null 2>&1; then
 Description=Vitrine server
 
 [Service]
-ExecStart=$PYTHON $ROOT/bin/vitrine serve
-Environment=VITRINE_HOME=$DATA
+ExecStart="$BINARY" serve
+Environment="VITRINE_ROOT=$ROOT"
+Environment="VITRINE_HOME=$DATA"
 Restart=always
 RestartSec=2
 
@@ -151,5 +187,6 @@ case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
   *) echo "note: $BIN_DIR is not on PATH; add it so agents can call 'vitrine'" ;;
 esac
-echo "listening on $HOST:$PORT, data in $DATA"
+echo "listening on $LISTEN, data in $DATA"
+echo "for record and shot, run once: vitrine setup-browser"
 echo "check the install with: vitrine doctor"

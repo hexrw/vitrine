@@ -1,0 +1,72 @@
+// How a session's items are laid out: by section, pictures first, Before beside After.
+import type { Item, ItemKind } from '@shared/types';
+
+/** Display order of kinds inside a section: pictures first, links last. */
+export const KIND_ORDER: readonly ItemKind[] = [
+  'video',
+  'image',
+  'diagram',
+  'html',
+  'pdf',
+  'text',
+  'file',
+  'note',
+  'link',
+];
+
+const rank = (kind: ItemKind) => {
+  const i = KIND_ORDER.indexOf(kind);
+  return i < 0 ? KIND_ORDER.length : i;
+};
+
+const byTime = (a: Item, b: Item) => a.createdAt - b.createdAt || a.id - b.id;
+
+/** Videos, screenshots, diagrams, files, notes, links; oldest first within a kind. */
+export function orderItems(items: readonly Item[]): Item[] {
+  return [...items].sort((a, b) => rank(a.kind) - rank(b.kind) || byTime(a, b));
+}
+
+export interface SectionGroup {
+  /** Null for the items that have no section; they come first, with no heading. */
+  name: string | null;
+  items: Item[];
+}
+
+/** Items grouped by section in order of first appearance, each group in display order. */
+export function groupSections(items: readonly Item[]): SectionGroup[] {
+  const groups = new Map<string | null, Item[]>();
+  groups.set(null, []);
+  for (const item of [...items].sort(byTime)) {
+    const name = item.section?.trim() || null;
+    const list = groups.get(name);
+    if (list) list.push(item);
+    else groups.set(name, [item]);
+  }
+  return [...groups]
+    .filter(([, list]) => list.length > 0)
+    .map(([name, list]) => ({ name, items: orderItems(list) }));
+}
+
+export const isBefore = (name: string | null) => /^before\s*(?::.*)?$/is.test(name?.trim() ?? '');
+export const isAfter = (name: string | null) => /^after\s*(?::.*)?$/is.test(name?.trim() ?? '');
+
+export type SectionBlock =
+  | { kind: 'single'; group: SectionGroup }
+  | { kind: 'pair'; before: SectionGroup; after: SectionGroup };
+
+/** Sections in order, a "Before" directly followed by an "After" joined into a pair. */
+export function layoutSections(groups: readonly SectionGroup[]): SectionBlock[] {
+  const blocks: SectionBlock[] = [];
+  for (let i = 0; i < groups.length; i++) {
+    const group = groups[i];
+    const next = groups[i + 1];
+    if (!group) continue;
+    if (next && group.name !== null && isBefore(group.name) && isAfter(next.name)) {
+      blocks.push({ kind: 'pair', before: group, after: next });
+      i++;
+    } else {
+      blocks.push({ kind: 'single', group });
+    }
+  }
+  return blocks;
+}

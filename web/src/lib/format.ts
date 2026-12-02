@@ -1,0 +1,63 @@
+// Times, durations and sizes as people read them.
+
+type Stamp = number | null | undefined;
+
+const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+
+function day(date: Date, now: Date, locale?: string): string {
+  return date.toLocaleDateString(locale, {
+    day: 'numeric',
+    month: 'short',
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+  });
+}
+
+/** How long ago, in the largest unit that reads naturally ("3 h ago"). */
+export function ago(ms: Stamp, now: number, locale?: string): string {
+  if (!ms) return '';
+  const s = Math.max(0, now - ms) / 1000;
+  if (s < 90) return 'just now';
+  const minutes = Math.round(s / 60);
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(s / 3600);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.round(s / 86400);
+  if (days < 14) return `${days} d ago`;
+  return day(new Date(ms), new Date(now), locale);
+}
+
+/** A point in time: the clock time today, with the day before that. */
+export function stamp(ms: Stamp, now: number, locale?: string): string {
+  if (!ms) return '';
+  const date = new Date(ms);
+  const today = new Date(now);
+  const time = date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+  return sameDay(date, today) ? time : `${day(date, today, locale)}, ${time}`;
+}
+
+/** A video position or length: 1:05, or 1:02:05 past an hour. */
+export function clock(seconds: number | null | undefined): string {
+  const total = Math.max(0, Math.round(seconds ?? 0));
+  const s = String(total % 60).padStart(2, '0');
+  const m = Math.floor(total / 60) % 60;
+  const h = Math.floor(total / 3600);
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+}
+
+const KB = 1024;
+const MB = KB * 1024;
+const GB = MB * 1024;
+
+/** A file size in the unit that keeps the number short. */
+export function bytes(n: number | null | undefined): string {
+  if (n === null || n === undefined) return '';
+  if (n < KB) return `${n} B`;
+  if (n < MB) return `${(n / KB).toFixed(n < 10 * KB ? 1 : 0)} KB`;
+  if (n < GB) return `${(n / MB).toFixed(1)} MB`;
+  return `${(n / GB).toFixed(1)} GB`;
+}
+
+/** Pixel dimensions, "1440 × 900". */
+export function dimensions(width: number | null, height: number | null): string {
+  return width && height ? `${width} × ${height}` : '';
+}

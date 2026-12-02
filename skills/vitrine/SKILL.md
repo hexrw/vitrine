@@ -31,11 +31,16 @@ vitrine link https://staging.example.com/cart/42 -t "Cart on staging"
 vitrine diagram flow.mmd -t "Coupon removal" -c "The dashed step is new."
 printf 'sequenceDiagram\n  UI->>API: PATCH /cart/42\n  API-->>UI: 200\n' | vitrine diagram - -t "Save request"
 vitrine note "Blocked on the staging database until the migration runs." -t "Open point"
-vitrine ls            # this session's items with their ids
+vitrine add before.png -t "Cart total" --section Before
+vitrine add after.png -t "Cart total" --section After
+vitrine link https://staging.example.com/cart/42 -t "Cart on staging" --section Staging
+vitrine ls            # this session's items with their ids and sections
 vitrine rm 12 13      # remove items that are wrong or out of date
-vitrine url           # this session's page
+vitrine url           # this session's page, <base>/s/<session-id>
 vitrine doctor        # check the install when something fails
 ```
+
+`--section NAME` works on `add`, `shot`, `record`, `diagram`, `link` and `note`, and groups the item under that heading on the page. Use it for a "Before" / "After" pair, for what was checked on "Staging", and, once a page holds more than about eight items, for one section per area of the work ("Cart", "Checkout", "API"). A short page needs none. Screenshots taken by `shot()` inside a `record` or `shot` script land in the command's section.
 
 Diagrams are drawn by Mermaid in the browser. The command does not check the syntax, so keep to plain `flowchart`, `sequenceDiagram`, `stateDiagram-v2` or `erDiagram` and quote labels that contain punctuation. In a sequence diagram `#` starts a comment and `;` ends a line, so leave both out of labels.
 
@@ -57,3 +62,4 @@ Diagrams are drawn by Mermaid in the browser. The command does not check the syn
 | `no session id` | Run outside Claude Code | Pass `--session <id>` |
 | `server NOT reachable` in `vitrine doctor` | Server is down. Items are still stored | `vitrine serve`, or rerun `install.sh` in the Vitrine folder |
 | `Playwright not found` or `No usable browser` | Vitrine's own browser is not set up | The user runs `vitrine setup-browser` once |
+| Older images show no thumbnail on the board | Stored before thumbnails existed | `vitrine reindex` |

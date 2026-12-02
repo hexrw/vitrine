@@ -1,0 +1,78 @@
+import type { Item } from '@shared/types';
+import { useEffect, useState } from 'react';
+import { useDarkMode } from '@/hooks/use-dark-mode';
+import { Placard } from '../placard';
+import { ExhibitFigure, Glass } from './frame';
+import { reasonOf, renderDiagram } from './mermaid';
+
+type Drawing =
+  | { state: 'drawing' }
+  | { state: 'drawn'; svg: string }
+  | { state: 'failed'; reason: string };
+
+function SourceText({ source }: { source: string }) {
+  return (
+    <pre className="max-h-80 overflow-auto whitespace-pre px-4 py-3.5 text-left font-mono text-[12.5px] leading-normal [tab-size:2]">
+      {source}
+    </pre>
+  );
+}
+
+/** A Mermaid diagram in the page's colours; its source and the reason when it cannot be drawn. */
+export function DiagramExhibit({ item, hidden }: { item: Item; hidden: boolean }) {
+  const source = item.body ?? '';
+  const dark = useDarkMode();
+  const [drawing, setDrawing] = useState<Drawing>({ state: 'drawing' });
+
+  useEffect(() => {
+    let current = true;
+    renderDiagram(source, dark).then(
+      (svg) => {
+        if (current) setDrawing({ state: 'drawn', svg });
+      },
+      (error: unknown) => {
+        if (current) setDrawing({ state: 'failed', reason: reasonOf(error) });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [source, dark]);
+
+  return (
+    <ExhibitFigure item={item} wide hidden={hidden}>
+      <Glass className="bg-card">
+        {drawing.state === 'drawn' ? (
+          <div
+            className="diagram-svg overflow-auto p-[22px] text-center"
+            role="img"
+            aria-label={item.title ?? 'Diagram'}
+            // Mermaid's own output, drawn with securityLevel "strict".
+            // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitised by Mermaid
+            dangerouslySetInnerHTML={{ __html: drawing.svg }}
+          />
+        ) : drawing.state === 'failed' ? (
+          <>
+            <SourceText source={source} />
+            <p className="border-t px-4 py-2.5 text-muted-foreground text-sm">
+              This diagram could not be drawn: {drawing.reason}
+            </p>
+          </>
+        ) : (
+          <div className="grid min-h-40 place-items-center p-[22px] text-muted-foreground text-sm">
+            Drawing the diagram
+          </div>
+        )}
+      </Glass>
+      {drawing.state === 'drawn' && (
+        <details className="pt-1.5 text-sm">
+          <summary className="w-fit text-muted-foreground hover:text-foreground">Source</summary>
+          <Glass className="mt-1.5 bg-card">
+            <SourceText source={source} />
+          </Glass>
+        </details>
+      )}
+      <Placard item={item} fine={<span>Diagram</span>} />
+    </ExhibitFigure>
+  );
+}

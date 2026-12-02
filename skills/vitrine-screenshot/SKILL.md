@@ -34,6 +34,7 @@ vitrine shot open-dialog.mjs --url http://localhost:3000/cart/42 -t "Upgrade dia
 | `--storage-state FILE` | A Playwright storage state, to start logged in |
 | `--wait MS` | Extra wait before the capture, for animations or slow data |
 | `--scale 1` | Pixel density, default 2 |
+| `--section NAME` | Groups the image under a heading on the page, such as "Before" or "After" |
 
 A script given before the options runs first, to reach a state that needs clicks. It has the same shape as in the `vitrine-record` skill:
 
@@ -44,11 +45,11 @@ export default async ({ page }) => {
 };
 ```
 
-Inside a script, `shot(title, { selector, fullPage, caption })` publishes extra screenshots along the way.
+Inside a script, `shot(title, { selector, fullPage, caption })` publishes extra screenshots along the way, in the command's `--section`.
 
 ## Making them useful
 
-- Title each one by what it shows. For a comparison, start the titles with "Before:" and "After:" and take both at the same viewport.
+- Title each one by what it shows. For a comparison, publish the pair with `--section Before` and `--section After`, the same title and the same viewport.
 - Prefer `--selector` over a full window when one component is the point.
 - When several steps matter, record a video with the `vitrine-record` skill and call `shot()` at the moments worth a still.
 - `--url` waits for the page to load and its first requests to settle. For a screen that needs more than that, use a script that waits for the element that proves it is ready.

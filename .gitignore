@@ -1,6 +1,7 @@
 data/
 node_modules/
-__pycache__/
-*.pyc
+dist/
+web/dist/
 .DS_Store
 package-lock.json
+*.tsbuildinfo
