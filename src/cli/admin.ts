@@ -1,0 +1,165 @@
+// Commands that run and maintain Vitrine itself.
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { open } from '../core/db.ts';
+import { baseUrl, homeDir, rootDir, webDir } from '../core/paths.ts';
+import { importHistory, readLive, syncLive } from '../core/sessions.ts';
+import { reindex } from '../core/store.ts';
+import { type CommandSpec, die, type Input } from './args.ts';
+
+async function serveCommand(input: Input): Promise<void> {
+  const { serve } = await import('../server/serve.ts');
+  const running = serve({ host: input.str('host'), port: input.num('port') });
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    process.on(signal, () => {
+      running.stop().finally(() => process.exit(0));
+    });
+  }
+}
+
+function sync(): void {
+  const live = readLive().size;
+  syncLive(open());
+  console.log(`${live} live sessions`);
+}
+
+function importHistoryCommand(input: Input): void {
+  const db = open();
+  const log = input.flag('verbose') ? (line: string) => console.log(line) : undefined;
+  const added = importHistory(db, { days: input.num('days'), log });
+  syncLive(db);
+  console.log(`${added} past sessions added`);
+}
+
+function reindexCommand(input: Input): void {
+  const log = input.flag('verbose') ? (line: string) => console.log(line) : undefined;
+  const { scanned, thumbnails, dimensions } = reindex(open(), log);
+  console.log(
+    `${scanned} images without a thumbnail or size: ${thumbnails} thumbnails and ` +
+      `${dimensions} sizes added`,
+  );
+}
+
+function run(cmd: string[], cwd: string): number {
+  return Bun.spawnSync(cmd, { cwd, stdio: ['inherit', 'inherit', 'inherit'] }).exitCode ?? 1;
+}
+
+function setupBrowser(input: Input): void {
+  const bun = Bun.which('bun');
+  if (!bun) die('bun is needed (https://bun.sh)');
+  if (!Bun.which('npx')) die('npx is needed: install Node.js');
+  const root = rootDir();
+  let code = run([bun, 'install'], root);
+  if (code === 0) {
+    const deps = input.flag('with-deps') ? ['--with-deps'] : [];
+    code = run(['npx', 'playwright', 'install', ...deps, 'chromium'], root);
+  }
+  process.exitCode = code;
+}
+
+const line = (label: string, value: string) => console.log(`${label.padEnd(10)} ${value}`);
+
+async function doctor(): Promise<void> {
+  line('root', rootDir());
+  line('data dir', homeDir());
+  const db = open();
+  const counts = db.sqlite
+    .query('SELECT (SELECT COUNT(*) FROM sessions) AS s, (SELECT COUNT(*) FROM items) AS i')
+    .get() as { s: number; i: number };
+  line('store', `${counts.s} sessions, ${counts.i} items`);
+  let up = false;
+  try {
+    const res = await fetch(`${baseUrl()}/api/sessions`, { signal: AbortSignal.timeout(3000) });
+    up = res.ok;
+  } catch {
+    up = false;
+  }
+  line(
+    'server',
+    up ? `up at ${baseUrl()}` : `NOT reachable at ${baseUrl()} (start: vitrine serve)`,
+  );
+  line(
+    'web ui',
+    existsSync(join(webDir(), 'index.html'))
+      ? `built in ${webDir()}`
+      : `NOT built (run: bun run build:web in ${rootDir()})`,
+  );
+  line(
+    'session',
+    process.env.VITRINE_SESSION || process.env.CLAUDE_CODE_SESSION_ID || 'none in env',
+  );
+  line('bun', `${Bun.version} (${Bun.which('bun') ?? 'no bun on PATH; setup-browser needs it'})`);
+  for (const tool of ['node', 'ffmpeg', 'ffprobe']) line(tool, Bun.which(tool) ?? 'missing');
+  if (!Bun.which('node')) return;
+  const probe =
+    "const{createRequire:c}=require('module');const p=require('path');" +
+    `for(const b of [${JSON.stringify(join(rootDir(), 'capture'))},process.cwd()]){` +
+    "for(const n of ['playwright','@playwright/test','playwright-core']){" +
+    "try{const r=c(p.join(b,'x.js'));r(n);" +
+    "console.log(n+' '+r(n+'/package.json').version+' from '+b);process.exit(0)}" +
+    "catch(e){}}}console.log('missing: run vitrine setup-browser')";
+  const out = Bun.spawnSync(['node', '-e', probe], { stdout: 'pipe', stderr: 'ignore' });
+  line('playwright', out.stdout.toString().trim());
+}
+
+export const ADMIN: CommandSpec[] = [
+  {
+    name: 'serve',
+    group: 'run',
+    summary: 'Run the web server',
+    details: [
+      'Serves the board, the JSON API and the stored files. install.sh runs it as a service; ' +
+        'the address comes from $VITRINE_HOST/$VITRINE_PORT, then data/config.json.',
+    ],
+    options: [
+      { name: 'host', type: 'string', help: 'address to listen on (default 127.0.0.1)' },
+      { name: 'port', type: 'int', help: 'port (default 4747)' },
+    ],
+    run: serveCommand,
+  },
+  {
+    name: 'sync',
+    group: 'run',
+    summary: "Refresh sessions from Claude Code's live session files",
+    run: sync,
+  },
+  {
+    name: 'import-history',
+    group: 'run',
+    summary: 'Add past sessions from Claude Code transcripts',
+    details: ['Files already read are skipped, so running it again is cheap.'],
+    options: [
+      { name: 'days', type: 'int', default: 30, help: 'how far back to look (default 30)' },
+      { name: 'verbose', short: 'v', type: 'boolean', help: 'print each session added' },
+    ],
+    run: importHistoryCommand,
+  },
+  {
+    name: 'reindex',
+    group: 'run',
+    summary: 'Give images stored before thumbnails existed their thumbnail and size',
+    details: ['Safe to run again: images that have both are skipped. Needs ffmpeg.'],
+    options: [{ name: 'verbose', short: 'v', type: 'boolean', help: 'print each image updated' }],
+    run: reindexCommand,
+  },
+  {
+    name: 'setup-browser',
+    group: 'run',
+    summary: "Install Vitrine's own Playwright and Chromium, so capture works from any folder",
+    details: [
+      'Runs `bun install` in the Vitrine folder, then `npx playwright install chromium`. ' +
+        'The download is skipped when that Chromium is already cached.',
+    ],
+    options: [{ name: 'with-deps', type: 'boolean', help: 'also install Linux system packages' }],
+    run: setupBrowser,
+  },
+  {
+    name: 'doctor',
+    group: 'run',
+    summary: 'Check the install',
+    details: [
+      'Shows the folders, the store, the server, the built UI and the tools capture needs.',
+    ],
+    run: doctor,
+  },
+];

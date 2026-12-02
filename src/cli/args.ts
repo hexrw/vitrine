@@ -1,0 +1,308 @@
+// Command specs, parsing on top of node:util parseArgs, and argparse-style help.
+import { parseArgs } from 'node:util';
+
+/** A failure to report as `vitrine: <message>` with a non-zero exit code. */
+export class CliError extends Error {
+  constructor(
+    message: string,
+    readonly code = 2,
+    /** A usage line to print before the message. */
+    readonly usage: string | null = null,
+  ) {
+    super(message);
+  }
+}
+
+export function die(message: string, code = 2): never {
+  throw new CliError(message, code);
+}
+
+export interface OptionSpec {
+  /** Long name, without the dashes. */
+  name: string;
+  short?: string;
+  type: 'string' | 'boolean' | 'int' | 'float';
+  /** Placeholder shown in help; defaults to the name in capitals. */
+  metavar?: string;
+  help: string;
+  default?: string | number;
+  required?: boolean;
+  choices?: readonly string[];
+}
+
+export interface ArgumentSpec {
+  name: string;
+  help: string;
+  /** '?' optional, '+' one or more; exactly one when left out. */
+  count?: '?' | '+';
+  type?: 'string' | 'int';
+}
+
+export type Group = 'publish' | 'look' | 'run';
+
+export interface CommandSpec {
+  name: string;
+  group: Group;
+  summary: string;
+  /** Paragraphs shown under the summary in --help. */
+  details?: string[];
+  examples?: string[];
+  /** Takes --session. */
+  session?: boolean;
+  args?: ArgumentSpec[];
+  options?: OptionSpec[];
+  run(input: Input): void | Promise<void>;
+}
+
+type Value = string | number | boolean | Array<string | number>;
+
+/** Parsed values of one command line, read by name. */
+export class Input {
+  constructor(
+    readonly command: string,
+    private readonly values: Record<string, Value | undefined>,
+  ) {}
+
+  str(name: string): string | undefined {
+    const value = this.values[name];
+    return typeof value === 'string' ? value : undefined;
+  }
+
+  num(name: string): number | undefined {
+    const value = this.values[name];
+    return typeof value === 'number' ? value : undefined;
+  }
+
+  flag(name: string): boolean {
+    return this.values[name] === true;
+  }
+
+  strs(name: string): string[] {
+    const value = this.values[name];
+    return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+  }
+
+  nums(name: string): number[] {
+    const value = this.values[name];
+    return Array.isArray(value) ? value.filter((v): v is number => typeof v === 'number') : [];
+  }
+}
+
+const SESSION: OptionSpec = {
+  name: 'session',
+  type: 'string',
+  metavar: 'ID',
+  help: 'session id (default: $VITRINE_SESSION, then $CLAUDE_CODE_SESSION_ID)',
+};
+const HELP: OptionSpec = {
+  name: 'help',
+  short: 'h',
+  type: 'boolean',
+  help: 'show this help and exit',
+};
+
+function allOptions(spec: CommandSpec): OptionSpec[] {
+  return [...(spec.options ?? []), ...(spec.session ? [SESSION] : []), HELP];
+}
+
+const metavar = (o: OptionSpec) => o.metavar ?? o.name.toUpperCase().replace(/-/g, '_');
+
+function convert(spec: CommandSpec, label: string, type: OptionSpec['type'], text: string): number {
+  const value = Number(text);
+  const ok =
+    text.trim() !== '' &&
+    Number.isFinite(value) &&
+    (type === 'float' || /^\s*[-+]?\d+\s*$/.test(text));
+  if (!ok) {
+    const kind = type === 'float' ? 'number' : 'whole number';
+    throw new CliError(`${spec.name}: ${label} expects a ${kind}, got '${text}'`, 2, usage(spec));
+  }
+  return value;
+}
+
+/** Parses a command's arguments; 'help' when -h or --help was given. */
+export function parse(spec: CommandSpec, argv: string[]): Input | 'help' {
+  const options = allOptions(spec);
+  const config: Record<string, { type: 'string' | 'boolean'; short?: string }> = {};
+  for (const o of options) {
+    config[o.name] = { type: o.type === 'boolean' ? 'boolean' : 'string' };
+    if (o.short) config[o.name] = { type: config[o.name]!.type, short: o.short };
+  }
+  const fail = (message: string): never => {
+    throw new CliError(`${spec.name}: ${message}`, 2, usage(spec));
+  };
+  const read = () => {
+    try {
+      return parseArgs({ args: argv, options: config, allowPositionals: true, strict: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const first = message.split(/\.\s/)[0] ?? message;
+      return fail(first.charAt(0).toLowerCase() + first.slice(1));
+    }
+  };
+  const parsed = read();
+  if (parsed.values.help === true) return 'help';
+
+  const values: Record<string, Value | undefined> = {};
+  for (const o of options) {
+    if (o.name === 'help') continue;
+    const raw = parsed.values[o.name];
+    const label = `--${o.name}`;
+    if (o.type === 'boolean') {
+      values[o.name] = raw === true;
+      continue;
+    }
+    if (typeof raw !== 'string') {
+      if (o.required) fail(`${label} is required`);
+      values[o.name] = o.default;
+      continue;
+    }
+    if (o.choices && !o.choices.includes(raw)) {
+      fail(`${label} must be one of ${o.choices.join(', ')}, got '${raw}'`);
+    }
+    values[o.name] = o.type === 'string' ? raw : convert(spec, label, o.type, raw);
+  }
+
+  const rest = [...parsed.positionals];
+  for (const a of spec.args ?? []) {
+    const take = (text: string) => (a.type === 'int' ? convert(spec, a.name, 'int', text) : text);
+    if (a.count === '+') {
+      if (rest.length === 0) fail(`missing ${a.name}`);
+      values[a.name] = rest.splice(0).map(take);
+    } else if (rest.length > 0) {
+      values[a.name] = take(rest.shift()!);
+    } else if (a.count !== '?') {
+      fail(`missing ${a.name}`);
+    }
+  }
+  if (rest.length > 0) fail(`unexpected argument${rest.length > 1 ? 's' : ''}: ${rest.join(' ')}`);
+  return new Input(spec.name, values);
+}
+
+// ---------------------------------------------------------------------- help
+
+const WIDTH = 88;
+
+function wrap(text: string, width: number): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    if (line && line.length + 1 + word.length > width) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = line ? `${line} ${word}` : word;
+    }
+  }
+  if (line) lines.push(line);
+  return lines.length > 0 ? lines : [''];
+}
+
+/** Lays tokens out after a prefix, wrapping under the first token. */
+function flow(prefix: string, tokens: string[]): string {
+  const indent = ' '.repeat(Math.min(prefix.length + 1, 32));
+  const lines: string[] = [];
+  let line = prefix.trimEnd();
+  for (const token of tokens) {
+    if (line.length + 1 + token.length > WIDTH && line.trim() !== prefix.trim()) {
+      lines.push(line);
+      line = indent + token;
+    } else {
+      line = `${line} ${token}`;
+    }
+  }
+  lines.push(line);
+  return lines.join('\n');
+}
+
+export function usage(spec: CommandSpec): string {
+  const tokens: string[] = [];
+  for (const o of [HELP, ...(spec.session ? [SESSION] : []), ...(spec.options ?? [])]) {
+    const flag = o.short ? `-${o.short}` : `--${o.name}`;
+    const shown = o.type === 'boolean' ? flag : `${flag} ${metavar(o)}`;
+    tokens.push(o.required ? shown : `[${shown}]`);
+  }
+  for (const a of spec.args ?? []) {
+    if (a.count === '?') tokens.push(`[${a.name}]`);
+    else if (a.count === '+') tokens.push(`${a.name} [${a.name} ...]`);
+    else tokens.push(a.name);
+  }
+  return flow(`usage: vitrine ${spec.name}`, tokens);
+}
+
+/** Where the help column of a table starts. */
+const columnFor = (rows: [string, string][]) =>
+  Math.min(Math.max(...rows.map(([left]) => left.length)) + 4, 30);
+
+/** Two columns: names on the left, wrapped help text on the right. */
+function table(rows: [string, string][], column = columnFor(rows)): string[] {
+  const out: string[] = [];
+  for (const [left, help] of rows) {
+    const text = wrap(help, WIDTH - column);
+    const head = `  ${left}`;
+    if (head.length + 2 > column) {
+      out.push(head);
+      for (const line of text) out.push(' '.repeat(column) + line);
+    } else {
+      out.push(head.padEnd(column) + text[0]);
+      for (const line of text.slice(1)) out.push(' '.repeat(column) + line);
+    }
+  }
+  return out;
+}
+
+export function commandHelp(spec: CommandSpec): string {
+  const parts = [usage(spec), '', ...wrap(spec.summary, WIDTH)];
+  for (const paragraph of spec.details ?? []) parts.push('', ...wrap(paragraph, WIDTH));
+  const args = (spec.args ?? []).map((a): [string, string] => [a.name, a.help]);
+  const options = allOptions(spec).map((o): [string, string] => {
+    const names = o.short ? `-${o.short}, --${o.name}` : `--${o.name}`;
+    const left = o.type === 'boolean' ? names : `${names} ${metavar(o)}`;
+    let help = o.help;
+    if (o.choices) help += ` (one of: ${o.choices.join(', ')})`;
+    if (o.required) help += ' (required)';
+    return [left, help];
+  });
+  const column = columnFor([...args, ...options]);
+  if (args.length > 0) parts.push('', 'arguments:', ...table(args, column));
+  parts.push('', 'options:', ...table(options, column));
+  if (spec.examples?.length) {
+    parts.push('', 'examples:', ...spec.examples.map((e) => `  ${e}`));
+  }
+  return parts.join('\n');
+}
+
+const GROUPS: [Group, string][] = [
+  ['publish', "publish to this session's page:"],
+  ['look', 'look and tidy up:'],
+  ['run', 'run and maintain Vitrine:'],
+];
+
+export function mainHelp(commands: CommandSpec[]): string {
+  const parts = [
+    'usage: vitrine <command> [options]',
+    '',
+    ...wrap(
+      'Vitrine: show the user what a session did (videos, screenshots, diagrams, files) on a ' +
+        'local board.',
+      WIDTH,
+    ),
+  ];
+  const row = (c: CommandSpec): [string, string] => [c.name, c.summary];
+  const column = columnFor(commands.map(row));
+  for (const [group, title] of GROUPS) {
+    parts.push('', title, ...table(commands.filter((c) => c.group === group).map(row), column));
+  }
+  parts.push(
+    '',
+    ...wrap(
+      'Every publishing command prints `added #N kind "title" (detail)` and then the `view:` URL ' +
+        "of the session's page. The session id comes from --session, $VITRINE_SESSION or " +
+        '$CLAUDE_CODE_SESSION_ID.',
+      WIDTH,
+    ),
+    '',
+    "Run `vitrine <command> --help` for a command's arguments, options and examples.",
+  );
+  return parts.join('\n');
+}

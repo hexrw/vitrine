@@ -62,6 +62,7 @@ vitrine shot look.mjs --url http://localhost:3000/cart/42 -t "look"
 | `--slowmo MS` | Delay between actions, default 150 |
 | `--base-url URL` | Lets the script use relative paths in `page.goto` |
 | `--timeout SECONDS` | Give up after this long, default 180 |
+| `--section NAME` | Groups the video, and the screenshots `shot()` takes, under a heading on the page, such as "Before", "After" or "Staging" |
 
 Cropping needs `ffmpeg`. Use it only when one part of the screen is the whole story. A full-window video is the default.
 

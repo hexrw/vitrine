@@ -1,0 +1,318 @@
+// Mirrors Claude Code sessions into the store.
+//
+// Live sessions come from <claude dir>/sessions/*.json, which Claude Code keeps
+// up to date (name, cwd, status). Older sessions come from a one-off scan of
+// the transcripts under <claude dir>/projects/.
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  statSync,
+} from 'node:fs';
+import { basename, extname, join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import type { SessionStatus } from '../shared/types.ts';
+import type { Db } from './db.ts';
+import { claudeDir, HOST } from './paths.ts';
+import * as t from './schema.ts';
+import { deriveProject, deriveTicket, nowMs } from './store.ts';
+
+type SessionRow = typeof t.sessions.$inferSelect;
+
+interface LiveRecord {
+  sessionId: string;
+  pid: number;
+  name: string | null;
+  cwd: string | null;
+  status: string | null;
+  waitingFor: string | null;
+  startedAt: number | null;
+  updatedAt: number | null;
+}
+
+const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+export function pidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // EPERM: the process exists but belongs to someone else.
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+function readRecord(path: string): LiveRecord | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    return null;
+  }
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = raw as Record<string, unknown>;
+  const sessionId = str(rec.sessionId);
+  const pid = typeof rec.pid === 'string' ? Number(rec.pid) : num(rec.pid);
+  if (!sessionId || pid === null) return null;
+  return {
+    sessionId,
+    pid,
+    name: str(rec.name),
+    cwd: str(rec.cwd),
+    status: str(rec.status),
+    waitingFor: str(rec.waitingFor),
+    startedAt: num(rec.startedAt),
+    updatedAt: num(rec.updatedAt),
+  };
+}
+
+/** The newest record per session id among the live session files whose process runs. */
+export function readLive(): Map<string, LiveRecord> {
+  const live = new Map<string, LiveRecord>();
+  const dir = join(claudeDir(), 'sessions');
+  let names: string[];
+  try {
+    names = readdirSync(dir).filter((n) => n.endsWith('.json'));
+  } catch {
+    return live;
+  }
+  for (const name of names) {
+    const rec = readRecord(join(dir, name));
+    if (!rec || !pidAlive(rec.pid)) continue;
+    const seen = live.get(rec.sessionId);
+    if (!seen || (rec.updatedAt ?? 0) > (seen.updatedAt ?? 0)) live.set(rec.sessionId, rec);
+  }
+  return live;
+}
+
+function liveStatus(status: string | null): SessionStatus {
+  if (status === 'shell') return 'busy';
+  if (status === 'busy' || status === 'waiting' || status === 'idle') return status;
+  return status ? 'busy' : 'idle';
+}
+
+/** Only the fields whose value differs from the row. */
+function changes(row: SessionRow, next: Partial<SessionRow>): Partial<SessionRow> {
+  const diff: Partial<SessionRow> = {};
+  for (const [key, value] of Object.entries(next) as [keyof SessionRow, unknown][]) {
+    if (row[key] !== value) Object.assign(diff, { [key]: value });
+  }
+  return diff;
+}
+
+/**
+ * Brings the store in line with the live session files. Writes only what
+ * differs and returns whether anything changed.
+ */
+export function syncLive(db: Db): boolean {
+  const live = readLive();
+  const known = new Map(
+    db
+      .select()
+      .from(t.sessions)
+      .all()
+      .map((row) => [row.id, row]),
+  );
+  const ts = nowMs();
+  let changed = false;
+  db.sqlite.transaction(() => {
+    for (const [id, rec] of live) {
+      const status = liveStatus(rec.status);
+      const project = deriveProject(rec.cwd);
+      const row = known.get(id);
+      if (!row) {
+        db.insert(t.sessions)
+          .values({
+            id,
+            name: rec.name,
+            cwd: rec.cwd,
+            project,
+            ticket: deriveTicket(rec.name, rec.cwd),
+            status,
+            waitingFor: rec.waitingFor,
+            pid: rec.pid,
+            host: HOST,
+            startedAt: rec.startedAt,
+            updatedAt: rec.updatedAt ?? rec.startedAt,
+          })
+          .run();
+        changed = true;
+        continue;
+      }
+      const name = rec.name ?? row.name;
+      const next: Partial<SessionRow> = {
+        name,
+        cwd: rec.cwd,
+        project,
+        status,
+        waitingFor: rec.waitingFor,
+        pid: rec.pid,
+        host: HOST,
+        startedAt: rec.startedAt ?? row.startedAt,
+        updatedAt: Math.max(row.updatedAt ?? 0, rec.updatedAt ?? rec.startedAt ?? 0),
+        endedAt: null,
+      };
+      if (!row.ticket) next.ticket = deriveTicket(name, rec.cwd) ?? row.ticket;
+      const diff = changes(row, next);
+      if (Object.keys(diff).length === 0) continue;
+      db.update(t.sessions).set(diff).where(eq(t.sessions.id, id)).run();
+      changed = true;
+    }
+    for (const [id, row] of known) {
+      if (live.has(id) || row.status === 'ended') continue;
+      if (row.host !== null && row.host !== HOST) continue;
+      db.update(t.sessions)
+        .set({ status: 'ended', waitingFor: null, endedAt: ts })
+        .where(eq(t.sessions.id, id))
+        .run();
+      changed = true;
+    }
+  })();
+  return changed;
+}
+
+interface TranscriptInfo {
+  cwd: string | null;
+  title: string | null;
+  started: number | null;
+  branch: string | null;
+}
+
+/** A cheap read of a transcript's head: cwd, first timestamp, branch and title. */
+function scanTranscript(path: string, maxBytes = 3 << 20): TranscriptInfo {
+  const info: TranscriptInfo = { cwd: null, title: null, started: null, branch: null };
+  let fd: number;
+  try {
+    fd = openSync(path, 'r');
+  } catch {
+    return info;
+  }
+  const buffer = Buffer.alloc(1 << 16);
+  const decoder = new TextDecoder();
+  let pending = '';
+  let read = 0;
+  const take = (line: string): boolean => {
+    if (line.includes('"ai-title"') || line.includes('"custom-title"') || line.includes('"cwd"')) {
+      let rec: Record<string, unknown> = {};
+      try {
+        const parsed: unknown = JSON.parse(line);
+        if (parsed && typeof parsed === 'object') rec = parsed as Record<string, unknown>;
+      } catch {}
+      if (rec.type === 'ai-title' || rec.type === 'custom-title') {
+        info.title = str(rec.customTitle) || str(rec.aiTitle) || info.title;
+      }
+      const cwd = str(rec.cwd);
+      if (cwd && !info.cwd) {
+        info.cwd = cwd;
+        info.branch = str(rec.gitBranch);
+        const stamp = str(rec.timestamp);
+        const ms = stamp ? Date.parse(`${stamp.slice(0, 19)}Z`) : Number.NaN;
+        if (Number.isFinite(ms)) info.started = ms;
+      }
+    }
+    return Boolean(info.cwd && info.title);
+  };
+  try {
+    for (let n = readSync(fd, buffer); n > 0; n = readSync(fd, buffer)) {
+      read += n;
+      pending += decoder.decode(buffer.subarray(0, n), { stream: true });
+      const lines = pending.split('\n');
+      pending = lines.pop() ?? '';
+      if (lines.some(take) || read > maxBytes) return info;
+    }
+    if (pending) take(pending);
+  } catch {
+    // a transcript that cannot be read adds what was found so far
+  } finally {
+    closeSync(fd);
+  }
+  return info;
+}
+
+/** Adds past sessions from transcripts, skipping files already read. Returns how many were added. */
+export function importHistory(
+  db: Db,
+  { days = 30, log }: { days?: number; log?: (line: string) => void } = {},
+): number {
+  const cutoff = Date.now() / 1000 - days * 86400;
+  const seen = new Map(
+    db
+      .select()
+      .from(t.historyFiles)
+      .all()
+      .map((r) => [r.path, `${r.mtime}:${r.size}`]),
+  );
+  const root = join(claudeDir(), 'projects');
+  const paths: string[] = [];
+  if (existsSync(root)) {
+    for (const project of readdirSync(root)) {
+      try {
+        for (const name of readdirSync(join(root, project))) {
+          if (name.endsWith('.jsonl')) paths.push(join(root, project, name));
+        }
+      } catch {
+        // not a folder
+      }
+    }
+  }
+  let added = 0;
+  db.sqlite.transaction(() => {
+    for (const path of paths) {
+      let mtime: number;
+      let size: number;
+      try {
+        const st = statSync(path);
+        mtime = st.mtimeMs / 1000;
+        size = st.size;
+      } catch {
+        continue;
+      }
+      if (mtime < cutoff || seen.get(path) === `${Math.trunc(mtime)}:${size}`) continue;
+      const id = basename(path, extname(path));
+      const info = scanTranscript(path);
+      const record = { path, mtime: Math.trunc(mtime), size };
+      db.insert(t.historyFiles)
+        .values(record)
+        .onConflictDoUpdate({ target: t.historyFiles.path, set: record })
+        .run();
+      if (!info.cwd || info.cwd.includes('/scratchpad')) continue;
+      const mtimeMs = Math.trunc(mtime * 1000);
+      const row = db.select().from(t.sessions).where(eq(t.sessions.id, id)).get();
+      if (row) {
+        const fill = changesToFill(row, info);
+        if (fill) db.update(t.sessions).set(fill).where(eq(t.sessions.id, id)).run();
+        continue;
+      }
+      db.insert(t.sessions)
+        .values({
+          id,
+          name: info.title,
+          cwd: info.cwd,
+          project: deriveProject(info.cwd),
+          ticket: deriveTicket(info.title, info.cwd),
+          status: 'ended',
+          host: HOST,
+          branch: info.branch,
+          startedAt: info.started ?? mtimeMs,
+          updatedAt: mtimeMs,
+          endedAt: mtimeMs,
+        })
+        .run();
+      added++;
+      log?.(`${id.slice(0, 8)}  ${info.title ?? info.cwd}`);
+    }
+  })();
+  return added;
+}
+
+function changesToFill(row: SessionRow, info: TranscriptInfo): Partial<SessionRow> | null {
+  const fill: Partial<SessionRow> = {};
+  if (row.name === null && info.title !== null) fill.name = info.title;
+  if (row.branch === null && info.branch !== null) fill.branch = info.branch;
+  return Object.keys(fill).length > 0 ? fill : null;
+}

@@ -1,0 +1,224 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { type Db, open } from '../src/core/db.ts';
+import { HOST } from '../src/core/paths.ts';
+import { importHistory, syncLive } from '../src/core/sessions.ts';
+import * as store from '../src/core/store.ts';
+
+const HOME = mkdtempSync(join(tmpdir(), 'vitrine-sessions-'));
+const CLAUDE = join(HOME, 'claude');
+const LIVE = join(CLAUDE, 'sessions');
+process.env.VITRINE_HOME = HOME;
+process.env.CLAUDE_CONFIG_DIR = CLAUDE;
+
+let db: Db;
+let dead = 0;
+
+beforeAll(async () => {
+  mkdirSync(LIVE, { recursive: true });
+  db = open();
+  const proc = Bun.spawn(['true']);
+  await proc.exited;
+  dead = proc.pid;
+});
+
+afterAll(() => {
+  db.sqlite.close();
+  rmSync(HOME, { recursive: true, force: true });
+});
+
+function live(file: string, record: Record<string, unknown>): void {
+  writeFileSync(join(LIVE, file), JSON.stringify(record));
+}
+
+function writes(): number {
+  return (db.sqlite.query('SELECT total_changes() AS n').get() as { n: number }).n;
+}
+
+const A = 'aaaaaaaa-0000-0000-0000-000000000001';
+const B = 'bbbbbbbb-0000-0000-0000-000000000002';
+const C = 'cccccccc-0000-0000-0000-000000000003';
+
+describe('syncLive', () => {
+  test('adds live sessions, counts shell as busy and derives project and ticket', () => {
+    live('a.json', {
+      pid: process.pid,
+      sessionId: A,
+      name: 'WEB-768 fix(api): thing',
+      cwd: '/Users/me/Work/acme/shop/.claude/worktrees/shop-1176',
+      status: 'shell',
+      startedAt: 1000,
+      updatedAt: 2000,
+    });
+    expect(syncLive(db)).toBe(true);
+    expect(store.getSession(db, A)).toMatchObject({
+      id: A,
+      name: 'WEB-768 fix(api): thing',
+      project: 'shop',
+      ticket: 'WEB-768',
+      status: 'busy',
+      host: HOST,
+      startedAt: 1000,
+      updatedAt: 2000,
+      endedAt: null,
+      waitingFor: null,
+    });
+  });
+
+  test('a second identical run reports no change and writes nothing', () => {
+    const before = writes();
+    expect(syncLive(db)).toBe(false);
+    expect(writes()).toBe(before);
+  });
+
+  test('keeps the newest record when several files name one session', () => {
+    live('b1.json', { pid: process.pid, sessionId: B, status: 'idle', updatedAt: 10, cwd: '/w/b' });
+    live('b2.json', {
+      pid: process.pid,
+      sessionId: B,
+      status: 'waiting',
+      waitingFor: 'permission',
+      updatedAt: 20,
+      cwd: '/w/b',
+    });
+    expect(syncLive(db)).toBe(true);
+    expect(store.getSession(db, B)).toMatchObject({ status: 'waiting', waitingFor: 'permission' });
+    expect(syncLive(db)).toBe(false);
+  });
+
+  test('a changed status is written; updatedAt never goes backwards', () => {
+    live('a.json', {
+      pid: process.pid,
+      sessionId: A,
+      cwd: '/Users/me/Work/acme/shop/.claude/worktrees/shop-1176',
+      status: 'idle',
+      startedAt: 1000,
+      updatedAt: 1500,
+    });
+    expect(syncLive(db)).toBe(true);
+    expect(store.getSession(db, A)).toMatchObject({
+      status: 'idle',
+      updatedAt: 2000,
+      name: 'WEB-768 fix(api): thing', // a file without a name keeps the stored one
+    });
+  });
+
+  test('keeps a ticket that is already set', () => {
+    store.setSession(db, A, { ticket: 'ABC-1' });
+    syncLive(db);
+    expect(store.getSession(db, A)?.ticket).toBe('ABC-1');
+  });
+
+  test('ends sessions whose file is gone or whose process is dead', () => {
+    live('c.json', { pid: dead, sessionId: C, status: 'busy', updatedAt: 5, cwd: '/w/c' });
+    store.ensureSession(db, C, { cwd: '/w/c' });
+    rmSync(join(LIVE, 'b1.json'));
+    rmSync(join(LIVE, 'b2.json'));
+    expect(syncLive(db)).toBe(true);
+    for (const id of [B, C]) {
+      const s = store.getSession(db, id);
+      expect(s?.status).toBe('ended');
+      expect(s?.waitingFor).toBeNull();
+      expect(typeof s?.endedAt).toBe('number');
+    }
+    expect(store.getSession(db, A)?.status).toBe('idle');
+    expect(syncLive(db)).toBe(false);
+  });
+
+  test('leaves sessions that another machine owns alone', () => {
+    db.sqlite
+      .query("INSERT INTO sessions (id, status, host) VALUES ('remote-1', 'busy', 'otherbox')")
+      .run();
+    syncLive(db);
+    expect(store.getSession(db, 'remote-1')?.status).toBe('busy');
+  });
+
+  test('a session whose file comes back is live again', () => {
+    live('b1.json', { pid: process.pid, sessionId: B, status: 'busy', updatedAt: 30, cwd: '/w/b' });
+    expect(syncLive(db)).toBe(true);
+    expect(store.getSession(db, B)).toMatchObject({ status: 'busy', endedAt: null });
+  });
+
+  test('ignores unreadable files and runs without a sessions folder', () => {
+    writeFileSync(join(LIVE, 'broken.json'), '{ not json');
+    live('nosid.json', { pid: process.pid });
+    expect(syncLive(db)).toBe(false);
+    const saved = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = join(HOME, 'missing');
+    try {
+      expect(typeof syncLive(db)).toBe('boolean');
+    } finally {
+      process.env.CLAUDE_CONFIG_DIR = saved;
+    }
+  });
+});
+
+describe('importHistory', () => {
+  const projects = join(CLAUDE, 'projects', '-Users-me-Work-acme-shop');
+  const lines = (...records: Record<string, unknown>[]) =>
+    `${records.map((r) => JSON.stringify(r)).join('\n')}\n`;
+
+  test('adds past sessions from transcripts as ended', () => {
+    mkdirSync(projects, { recursive: true });
+    const sid = 'dddddddd-0000-0000-0000-000000000004';
+    writeFileSync(
+      join(projects, `${sid}.jsonl`),
+      lines(
+        { type: 'summary', summary: 'x' },
+        {
+          type: 'user',
+          cwd: '/Users/me/Work/acme/shop',
+          gitBranch: 'main',
+          timestamp: '2026-11-30T10:00:00.000Z',
+        },
+        { type: 'ai-title', aiTitle: 'SHOP-42 Fix the cart' },
+      ),
+    );
+    const logged: string[] = [];
+    expect(importHistory(db, { log: (line) => logged.push(line) })).toBe(1);
+    expect(logged).toHaveLength(1);
+    expect(store.getSession(db, sid)).toMatchObject({
+      name: 'SHOP-42 Fix the cart',
+      project: 'shop',
+      ticket: 'SHOP-42',
+      branch: 'main',
+      status: 'ended',
+      host: HOST,
+      startedAt: Date.UTC(2026, 10, 30, 10),
+    });
+  });
+
+  test('skips files it has already read', () => {
+    expect(importHistory(db)).toBe(0);
+  });
+
+  test('skips scratchpad sessions and old transcripts', () => {
+    writeFileSync(
+      join(projects, 'eeeeeeee-0000-0000-0000-000000000005.jsonl'),
+      lines({ cwd: '/private/tmp/x/scratchpad', timestamp: '2026-11-30T10:00:00Z' }),
+    );
+    const old = join(projects, 'ffffffff-0000-0000-0000-000000000006.jsonl');
+    writeFileSync(old, lines({ cwd: '/Users/me/Work/old', timestamp: '2026-01-01T10:00:00Z' }));
+    const longAgo = Date.now() / 1000 - 40 * 86400;
+    utimesSync(old, longAgo, longAgo);
+    expect(importHistory(db)).toBe(0);
+    expect(store.getSession(db, 'eeeeeeee-0000-0000-0000-000000000005')).toBeNull();
+    expect(store.getSession(db, 'ffffffff-0000-0000-0000-000000000006')).toBeNull();
+  });
+
+  test('fills only a missing name and branch on a known session', () => {
+    const sid = 'abababab-0000-0000-0000-000000000007';
+    store.ensureSession(db, sid, { name: 'Kept name' });
+    writeFileSync(
+      join(projects, `${sid}.jsonl`),
+      lines(
+        { type: 'custom-title', customTitle: 'Other name' },
+        { cwd: '/Users/me/Work/acme/shop', gitBranch: 'feat/x', timestamp: '2026-11-30T10:00:00Z' },
+      ),
+    );
+    expect(importHistory(db)).toBe(0);
+    expect(store.getSession(db, sid)).toMatchObject({ name: 'Kept name', branch: 'feat/x' });
+  });
+});

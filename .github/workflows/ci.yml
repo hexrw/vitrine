@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.8
+
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Install packages
+        id: install
+        run: bun install --frozen-lockfile
+
+      # Each check runs even when an earlier one failed, so one run reports every failure.
+      - name: Lint
+        if: ${{ !cancelled() && steps.install.conclusion == 'success' }}
+        run: bunx biome check src tests
+
+      - name: Typecheck
+        if: ${{ !cancelled() && steps.install.conclusion == 'success' }}
+        run: bunx tsc --noEmit -p .
+
+      - name: Test
+        if: ${{ !cancelled() && steps.install.conclusion == 'success' }}
+        run: bun test tests
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.8
+
+      - name: Install packages
+        working-directory: .
+        run: bun install --frozen-lockfile
+
+      - name: Install UI packages
+        id: install
+        run: bun install --frozen-lockfile
+
+      # Each check runs even when an earlier one failed, so one run reports every failure.
+      - name: Typecheck
+        if: ${{ !cancelled() && steps.install.conclusion == 'success' }}
+        run: bun run typecheck
+
+      - name: Test
+        if: ${{ !cancelled() && steps.install.conclusion == 'success' }}
+        run: bun test src/lib
+
+      - name: Build
+        if: ${{ !cancelled() && steps.install.conclusion == 'success' }}
+        run: bun run build
