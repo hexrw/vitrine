@@ -9,8 +9,8 @@ export function fitOnLoad(event: React.SyntheticEvent<HTMLImageElement>): void {
 }
 
 /**
- * A card's pictures: the newest large, up to two more beside it.
- * Space is reserved by the frame's ratio, so nothing moves as they load.
+ * A card's pictures: the chosen or newest large, up to two more beside it.
+ * The card gives the frame its fixed size, so nothing moves as they load.
  */
 export function Covers({ keys, className }: { keys: readonly string[]; className?: string }) {
   const [main, ...rest] = keys;
@@ -19,7 +19,7 @@ export function Covers({ keys, className }: { keys: readonly string[]; className
   return (
     <div
       className={cn(
-        'grid aspect-[16/10] grid-rows-2 gap-px overflow-hidden bg-border',
+        'grid grid-rows-2 gap-px overflow-hidden bg-border',
         side.length > 0 ? 'grid-cols-[2fr_1fr]' : 'grid-cols-1',
         className,
       )}
@@ -32,7 +32,7 @@ export function Covers({ keys, className }: { keys: readonly string[]; className
   );
 }
 
-function CoverImage({ src, className }: { src: string; className?: string | undefined }) {
+export function CoverImage({ src, className }: { src: string; className?: string | undefined }) {
   return (
     <img
       src={fileUrl(src)}

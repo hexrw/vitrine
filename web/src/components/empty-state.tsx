@@ -1,29 +1,48 @@
+import type { LucideIcon } from 'lucide-react';
 import type * as React from 'react';
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty';
 import { cn } from '@/lib/utils';
 
-/** What happened, and what to do next, in the frame of the block it replaces. */
+/** What happened and what to do next, in the place of the block it stands for (the stock Empty). */
 export function EmptyState({
   title,
+  icon: Icon,
   children,
   action,
   className,
 }: {
   title: string;
+  icon?: LucideIcon;
   children?: React.ReactNode;
   action?: React.ReactNode;
   className?: string;
 }) {
   return (
-    <div
-      className={cn(
-        'mt-6 max-w-[68ch] rounded-lg border border-dashed px-5 py-5 text-muted-foreground sm:px-6',
-        className,
+    <Empty className={cn('mt-6 border bg-card/40 md:p-10', className)}>
+      <EmptyHeader className="max-w-md">
+        {Icon && (
+          <EmptyMedia variant="icon" className="rounded-2xl bg-fill text-muted-foreground">
+            <Icon aria-hidden="true" />
+          </EmptyMedia>
+        )}
+        <EmptyTitle className="font-semibold text-[17px] text-foreground">{title}</EmptyTitle>
+        {children && (
+          <EmptyDescription className="grid gap-1.5 text-muted-foreground">
+            {children}
+          </EmptyDescription>
+        )}
+      </EmptyHeader>
+      {action && (
+        <EmptyContent className="flex-row flex-wrap justify-center">{action}</EmptyContent>
       )}
-    >
-      <h2 className="mb-1 font-semibold text-base text-foreground">{title}</h2>
-      {children && <div className="grid gap-1.5">{children}</div>}
-      {action && <div className="mt-4 flex flex-wrap gap-2">{action}</div>}
-    </div>
+    </Empty>
   );
 }
 

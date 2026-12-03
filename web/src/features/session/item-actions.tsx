@@ -1,6 +1,8 @@
 import type { Item } from '@shared/types';
 import { Ellipsis, ExternalLink, Pencil, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { useRestoreItem, useTrashItem } from '@/api/item-mutations';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -13,18 +15,38 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { fileUrl } from '@/lib/files';
 import { KIND_LABEL } from '@/lib/kinds';
 import { cn } from '@/lib/utils';
-import { EditItemDialog, RemoveItemDialog } from './edit-item-dialog';
+import { EditItemDialog } from './edit-item-dialog';
 
-/** The one control on a placard: a menu to edit the words, open the file or remove the exhibit. */
+/** Moves an item to the trash at once; the toast offers it back. */
+function useMoveToTrash(item: Item) {
+  const trash = useTrashItem(item.sessionId, item.id);
+  const restore = useRestoreItem();
+  const kind = KIND_LABEL[item.kind].toLowerCase();
+  // Promises rather than mutate's callbacks: the exhibit, and this menu, leave the page as
+  // soon as the item is in the trash, and mutate's callbacks do not outlive them.
+  const undo = () =>
+    restore.mutateAsync({ itemId: item.id, sessionId: item.sessionId }).catch((error: Error) => {
+      toast.error(`Could not bring the ${kind} back`, { description: error.message });
+    });
+  return () =>
+    trash.mutateAsync().then(
+      () =>
+        toast.success('Moved to trash', {
+          description: item.title ?? `The ${kind}`,
+          action: { label: 'Undo', onClick: () => void undo() },
+        }),
+      (error: Error) => toast.error(`Could not remove the ${kind}`, { description: error.message }),
+    );
+}
+
+/** The one control on a placard: a menu to edit the words, open the file or move it to the trash. */
 export function ItemActions({ item, className }: { item: Item; className?: string }) {
-  const [dialog, setDialog] = useState<'edit' | 'remove' | null>(null);
+  const [editing, setEditing] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const kind = KIND_LABEL[item.kind].toLowerCase();
   const name = item.title ? `“${item.title}”` : `this ${kind}`;
   const file = item.objectKey ? fileUrl(item.objectKey) : null;
-
-  const onOpenChange = (which: 'edit' | 'remove') => (open: boolean) =>
-    setDialog(open ? which : null);
+  const moveToTrash = useMoveToTrash(item);
   // A dialog opened from the menu hands focus back to the menu's button.
   const backToMenu = (event: Event) => {
     event.preventDefault();
@@ -41,7 +63,7 @@ export function ItemActions({ item, className }: { item: Item; className?: strin
                 ref={triggerRef}
                 variant="ghost"
                 size="icon-sm"
-                aria-label={`Edit or remove ${name}`}
+                aria-label={`Edit ${name} or move it to the trash`}
                 aria-keyshortcuts="e"
                 className="text-muted-foreground"
               >
@@ -49,10 +71,10 @@ export function ItemActions({ item, className }: { item: Item; className?: strin
               </Button>
             </DropdownMenuTrigger>
           </TooltipTrigger>
-          <TooltipContent>Edit or remove</TooltipContent>
+          <TooltipContent>Edit or move to trash</TooltipContent>
         </Tooltip>
         <DropdownMenuContent align="end" className="min-w-52 p-1.5">
-          <DropdownMenuItem onSelect={() => setDialog('edit')}>
+          <DropdownMenuItem onSelect={() => setEditing(true)}>
             <Pencil aria-hidden="true" />
             Edit the placard…
           </DropdownMenuItem>
@@ -65,9 +87,9 @@ export function ItemActions({ item, className }: { item: Item; className?: strin
             </DropdownMenuItem>
           )}
           <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onSelect={() => setDialog('remove')}>
+          <DropdownMenuItem variant="destructive" onSelect={() => void moveToTrash()}>
             <Trash2 aria-hidden="true" />
-            Remove…
+            Move to trash
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -78,18 +100,12 @@ export function ItemActions({ item, className }: { item: Item; className?: strin
         tabIndex={-1}
         data-edit-trigger=""
         aria-label={`Edit ${name}`}
-        onClick={() => setDialog('edit')}
+        onClick={() => setEditing(true)}
       />
       <EditItemDialog
         item={item}
-        open={dialog === 'edit'}
-        onOpenChange={onOpenChange('edit')}
-        onCloseAutoFocus={backToMenu}
-      />
-      <RemoveItemDialog
-        item={item}
-        open={dialog === 'remove'}
-        onOpenChange={onOpenChange('remove')}
+        open={editing}
+        onOpenChange={setEditing}
         onCloseAutoFocus={backToMenu}
       />
     </div>

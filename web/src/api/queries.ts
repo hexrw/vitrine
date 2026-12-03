@@ -1,11 +1,18 @@
 // What the UI reads from the server, as TanStack Query options.
-import type { BoardResponse, SessionResponse } from '@shared/types';
+import type {
+  ActivityResponse,
+  BoardResponse,
+  ProjectsResponse,
+  SessionResponse,
+  SettingsResponse,
+  TrashResponse,
+} from '@shared/types';
 import { QueryClient, queryOptions } from '@tanstack/react-query';
 import { fileUrl } from '@/lib/files';
 import { ApiError, api } from './client';
 
 /** Keys that the server's change events make stale. */
-export const LIVE_KEYS = ['board', 'session'] as const;
+export const LIVE_KEYS = ['board', 'session', 'activity', 'settings', 'projects', 'trash'] as const;
 
 export const boardQuery = queryOptions({
   queryKey: ['board'],
@@ -18,6 +25,29 @@ export const sessionQuery = (id: string) =>
     queryFn: ({ signal }) =>
       api<SessionResponse>(`/api/sessions/${encodeURIComponent(id)}`, { signal }),
   });
+
+/** What the session's transcript shows; read on first request, then kept current by change events. */
+export const activityQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['activity', id],
+    queryFn: ({ signal }) =>
+      api<ActivityResponse>(`/api/sessions/${encodeURIComponent(id)}/activity`, { signal }),
+  });
+
+export const settingsQuery = queryOptions({
+  queryKey: ['settings'],
+  queryFn: ({ signal }) => api<SettingsResponse>('/api/settings', { signal }),
+});
+
+export const projectsQuery = queryOptions({
+  queryKey: ['projects'],
+  queryFn: ({ signal }) => api<ProjectsResponse>('/api/projects', { signal }),
+});
+
+export const trashQuery = queryOptions({
+  queryKey: ['trash'],
+  queryFn: ({ signal }) => api<TrashResponse>('/api/trash', { signal }),
+});
 
 export const PREVIEW_BYTES = 65_536;
 

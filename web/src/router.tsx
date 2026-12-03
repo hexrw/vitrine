@@ -5,10 +5,10 @@ import {
   createRouter,
   lazyRouteComponent,
 } from '@tanstack/react-router';
-import { boardQuery, sessionQuery } from '@/api/queries';
+import { boardQuery, sessionQuery, settingsQuery, trashQuery } from '@/api/queries';
 import { sessionsOfTicket } from '@/lib/board';
 import { parseBoardSearch } from '@/lib/search';
-import { BoardRoute } from '@/routes/board-route';
+import { BoardPending, BoardRoute } from '@/routes/board-route';
 import { NotFoundPage, PendingPage, RootLayout, RouteError } from '@/routes/root';
 
 export interface RouterContext {
@@ -16,6 +16,12 @@ export interface RouterContext {
 }
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
+  // The sidebar shows what waits on the owner on every page: its data comes with the first paint.
+  loader: ({ context }) =>
+    Promise.all([
+      context.queryClient.prefetchQuery(boardQuery),
+      context.queryClient.prefetchQuery(settingsQuery),
+    ]),
   component: RootLayout,
   notFoundComponent: NotFoundPage,
 });
@@ -25,8 +31,13 @@ const boardRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
   validateSearch: parseBoardSearch,
-  loader: ({ context }) => context.queryClient.prefetchQuery(boardQuery),
+  loader: ({ context }) =>
+    Promise.all([
+      context.queryClient.prefetchQuery(boardQuery),
+      context.queryClient.prefetchQuery(settingsQuery),
+    ]),
   component: BoardRoute,
+  pendingComponent: BoardPending,
 });
 
 /** One session: `/s/<id>`. Loaded on hover or focus of a link to it. */
@@ -53,7 +64,29 @@ const ticketRoute = createRoute({
   component: lazyRouteComponent(() => import('@/routes/ticket-route'), 'TicketRoute'),
 });
 
-const routeTree = rootRoute.addChildren([boardRoute, sessionRoute, ticketRoute]);
+/** The owner's settings: `/settings`. */
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/settings',
+  loader: ({ context }) => context.queryClient.prefetchQuery(settingsQuery),
+  component: lazyRouteComponent(() => import('@/routes/settings-route'), 'SettingsRoute'),
+});
+
+/** What was removed, until it is deleted for good: `/trash`. */
+const trashRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/trash',
+  loader: ({ context }) => context.queryClient.prefetchQuery(trashQuery),
+  component: lazyRouteComponent(() => import('@/routes/trash-route'), 'TrashRoute'),
+});
+
+const routeTree = rootRoute.addChildren([
+  boardRoute,
+  sessionRoute,
+  ticketRoute,
+  settingsRoute,
+  trashRoute,
+]);
 
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({

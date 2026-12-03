@@ -1,17 +1,7 @@
 import type { Item } from '@shared/types';
 import { type FormEvent, useId, useState } from 'react';
 import { toast } from 'sonner';
-import { useDeleteItem, usePatchItem } from '@/api/mutations';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+import { usePatchItem } from '@/api/item-mutations';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -141,66 +131,5 @@ function PlacardForm({ item, onSaved }: { item: Item; onSaved: () => void }) {
         </Button>
       </DialogFooter>
     </form>
-  );
-}
-
-/** Removing asks once more, naming what goes. */
-export function RemoveItemDialog({ item, open, onOpenChange, onCloseAutoFocus }: DialogProps) {
-  const kind = kindOf(item);
-  return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent size="sm" onCloseAutoFocus={onCloseAutoFocus}>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Remove this {kind}?</AlertDialogTitle>
-          <AlertDialogDescription>
-            {item.title ? `“${item.title}” is` : 'It is'} removed from this session for good, with
-            its stored file.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <RemoveFooter item={item} kind={kind} onRemoved={() => onOpenChange(false)} />
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-
-function RemoveFooter({
-  item,
-  kind,
-  onRemoved,
-}: {
-  item: Item;
-  kind: string;
-  onRemoved: () => void;
-}) {
-  const remove = useDeleteItem(item.sessionId, item.id);
-
-  const confirm = async () => {
-    try {
-      await remove.mutateAsync();
-      // The exhibit, and this dialog with it, may already be gone from the page.
-      toast.success(`Removed the ${kind}`);
-      onRemoved();
-    } catch (error) {
-      toast.error(`Could not remove the ${kind}`, {
-        description: error instanceof Error ? error.message : String(error),
-      });
-    }
-  };
-
-  return (
-    <AlertDialogFooter>
-      <AlertDialogCancel>Keep it</AlertDialogCancel>
-      <AlertDialogAction
-        variant="destructive"
-        disabled={remove.isPending}
-        onClick={(event) => {
-          // It closes once the exhibit is gone, not on the click.
-          event.preventDefault();
-          void confirm();
-        }}
-      >
-        {remove.isPending ? 'Removing' : 'Remove'}
-      </AlertDialogAction>
-    </AlertDialogFooter>
   );
 }

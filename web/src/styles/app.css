@@ -1,4 +1,8 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+
+/* Dark is a class on <html>: the owner's theme setting (light, dark or the system's) decides it. */
+@custom-variant dark (&:is(.dark *));
 
 /*
  * Vitrine: stock shadcn/ui components under an iOS "liquid glass" theme.
@@ -13,8 +17,9 @@
  * bar, the section strip, menus, popovers, lists, dialogs, sheets, toasts and
  * the lightbox bars) is glass. Orange means "waiting on you" and nothing else;
  * green is working; blue is the accent and links. Light and dark follow the
- * system; reduced motion, reduced transparency and more contrast are honoured
- * at the end of this file.
+ * owner's theme setting (the class `dark` on <html>, set before first paint by
+ * index.html); reduced motion, reduced transparency and more contrast are
+ * honoured at the end of this file.
  */
 :root {
   --radius: 0.875rem;
@@ -100,68 +105,77 @@
   --chart-4: #8e8e93;
   --chart-5: #c7c7cc;
 
+  /* The sidebar is a pane of glass: its rows read in the glass inks; the chosen one is a blue pill. */
+  --sidebar: var(--glass);
+  --sidebar-foreground: var(--glass-ink);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--fill);
+  --sidebar-accent-foreground: var(--glass-ink);
+  --sidebar-border: var(--glass-line);
+  --sidebar-ring: var(--ring);
+
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #000000;
-    --foreground: #f5f5f7;
-    --card: #1c1c1e;
-    --card-foreground: #f5f5f7;
-    --primary: #0a72e8;
-    --primary-foreground: #ffffff;
-    --secondary: rgb(118 118 128 / 0.24);
-    --secondary-foreground: #f5f5f7;
-    --muted: #1c1c1e;
-    --muted-foreground: #a1a1a6;
-    --accent: rgb(118 118 128 / 0.24);
-    --accent-foreground: #f5f5f7;
-    --destructive: #ff6961;
-    --border: #2c2c2e;
-    --input: #3a3a3c;
-    --ring: #0a84ff;
+/* The owner chose dark, or the system is dark while the theme follows it. */
+:root.dark {
+  --background: #000000;
+  --foreground: #f5f5f7;
+  --card: #1c1c1e;
+  --card-foreground: #f5f5f7;
+  --primary: #0a72e8;
+  --primary-foreground: #ffffff;
+  --secondary: rgb(118 118 128 / 0.24);
+  --secondary-foreground: #f5f5f7;
+  --muted: #1c1c1e;
+  --muted-foreground: #a1a1a6;
+  --accent: rgb(118 118 128 / 0.24);
+  --accent-foreground: #f5f5f7;
+  --destructive: #ff6961;
+  --border: #2c2c2e;
+  --input: #3a3a3c;
+  --ring: #0a84ff;
 
-    --fill: rgb(118 118 128 / 0.24);
-    --fill-strong: rgb(118 118 128 / 0.34);
-    --tint: rgb(10 132 255 / 0.22);
-    --tint-ink: #8cc4ff;
+  --fill: rgb(118 118 128 / 0.24);
+  --fill-strong: rgb(118 118 128 / 0.34);
+  --tint: rgb(10 132 255 / 0.22);
+  --tint-ink: #8cc4ff;
 
-    --segment: rgb(118 118 128 / 0.24);
-    --segment-thumb: #636366;
-    --segment-shadow: 0 3px 8px rgb(0 0 0 / 0.3);
-    /* Not `none`: inside a box-shadow list it would drop the rings drawn with it. */
-    --card-shadow: 0 0 #0000;
-    --lift-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.7);
+  --segment: rgb(118 118 128 / 0.24);
+  --segment-thumb: #636366;
+  --segment-shadow: 0 3px 8px rgb(0 0 0 / 0.3);
+  /* Not `none`: inside a box-shadow list it would drop the rings drawn with it. */
+  --card-shadow: 0 0 #0000;
+  --lift-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.7);
 
-    --glass: rgb(28 28 30 / 0.78);
-    --glass-thick: rgb(36 36 38 / 0.84);
-    --glass-edge: rgb(255 255 255 / 0.12);
-    --glass-line: rgb(255 255 255 / 0.1);
-    --glass-shadow: 0 10px 40px -12px rgb(0 0 0 / 0.6);
-    --glass-ink: #f5f5f7;
-    --glass-ink-soft: #dadade;
-    --scrim: rgb(0 0 0 / 0.5);
-    --wash:
-      radial-gradient(80rem 40rem at 0% -10%, rgb(10 132 255 / 0.14), transparent 65%),
-      radial-gradient(60rem 36rem at 100% 0%, rgb(48 209 88 / 0.07), transparent 60%);
+  --glass: rgb(28 28 30 / 0.78);
+  --glass-thick: rgb(36 36 38 / 0.84);
+  --glass-edge: rgb(255 255 255 / 0.12);
+  --glass-line: rgb(255 255 255 / 0.1);
+  --glass-shadow: 0 10px 40px -12px rgb(0 0 0 / 0.6);
+  --glass-ink: #f5f5f7;
+  --glass-ink-soft: #dadade;
+  --scrim: rgb(0 0 0 / 0.5);
+  --wash:
+    radial-gradient(80rem 40rem at 0% -10%, rgb(10 132 255 / 0.14), transparent 65%),
+    radial-gradient(60rem 36rem at 100% 0%, rgb(48 209 88 / 0.07), transparent 60%);
 
-    --raised: #1c1c1e;
+  --raised: #1c1c1e;
 
-    --link: #4da3ff;
-    --busy: #30d158;
-    --waiting: #ff9f0a;
-    --waiting-wash: #3d2a0a;
-    --waiting-ink: #ffd08a;
-    --idle: #8e8e93;
-    --ended: #48484a;
+  --link: #4da3ff;
+  --busy: #30d158;
+  --waiting: #ff9f0a;
+  --waiting-wash: #3d2a0a;
+  --waiting-ink: #ffd08a;
+  --idle: #8e8e93;
+  --ended: #48484a;
 
-    --chart-1: #0a84ff;
-    --chart-2: #30d158;
-    --chart-3: #ff9f0a;
+  --chart-1: #0a84ff;
+  --chart-2: #30d158;
+  --chart-3: #ff9f0a;
 
-    color-scheme: dark;
-  }
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -224,6 +238,14 @@
 
   --shadow-card: var(--card-shadow);
   --shadow-lift: var(--lift-shadow);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
 }
 
 /*
@@ -240,109 +262,56 @@
 }
 
 /*
- * Enter and exit animations under the class names the registry components use
- * (tw-animate-css's names), driven by the theme's spring. Each surface sets
- * its own --motion-in further down.
+ * Enter and exit animations come from tw-animate-css (the classes the registry
+ * components use). The theme only sets their timing: surfaces arrive on the
+ * spring and leave quickly; dialogs and sheets take the longer sheet curve.
  */
-@property --tw-enter-opacity {
-  syntax: "*";
-  inherits: false;
+/* Dialogs rise a little as they open. */
+:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"])[data-state="open"] {
+  --tw-enter-translate-y: 0.75rem;
 }
-@property --tw-enter-scale {
-  syntax: "*";
-  inherits: false;
+:is(
+  [data-slot="popover-content"],
+  [data-slot="dropdown-menu-content"],
+  [data-slot="dropdown-menu-sub-content"],
+  [data-slot="select-content"],
+  [data-slot="hover-card-content"],
+  [data-slot="tooltip-content"],
+  [data-slot="dialog-overlay"],
+  [data-slot="alert-dialog-overlay"],
+  [data-slot="sheet-overlay"]
+)[data-state="open"] {
+  --tw-animation-duration: var(--duration-ui);
+  --tw-ease: var(--ease-spring);
 }
-@property --tw-enter-translate-x {
-  syntax: "*";
-  inherits: false;
+:is(
+  [data-slot="dialog-content"],
+  [data-slot="alert-dialog-content"],
+  [data-slot="sheet-content"],
+  [data-slot="sidebar"][data-mobile="true"]
+)[data-state="open"] {
+  --tw-animation-duration: var(--duration-sheet);
+  --tw-ease: var(--ease-spring);
 }
-@property --tw-enter-translate-y {
-  syntax: "*";
-  inherits: false;
+:is(
+  [data-slot="popover-content"],
+  [data-slot="dropdown-menu-content"],
+  [data-slot="dropdown-menu-sub-content"],
+  [data-slot="select-content"],
+  [data-slot="hover-card-content"],
+  [data-slot="tooltip-content"],
+  [data-slot="dialog-overlay"],
+  [data-slot="alert-dialog-overlay"],
+  [data-slot="sheet-overlay"],
+  [data-slot="dialog-content"],
+  [data-slot="alert-dialog-content"]
+)[data-state="closed"] {
+  --tw-animation-duration: var(--duration-exit);
+  --tw-ease: var(--ease-exit);
 }
-@property --tw-exit-opacity {
-  syntax: "*";
-  inherits: false;
-}
-@property --tw-exit-scale {
-  syntax: "*";
-  inherits: false;
-}
-@property --tw-exit-translate-x {
-  syntax: "*";
-  inherits: false;
-}
-@property --tw-exit-translate-y {
-  syntax: "*";
-  inherits: false;
-}
-@keyframes enter {
-  from {
-    opacity: var(--tw-enter-opacity, 1);
-    transform: translate3d(var(--tw-enter-translate-x, 0), var(--tw-enter-translate-y, 0), 0)
-      scale(var(--tw-enter-scale, 1));
-  }
-}
-@keyframes exit {
-  to {
-    opacity: var(--tw-exit-opacity, 1);
-    transform: translate3d(var(--tw-exit-translate-x, 0), var(--tw-exit-translate-y, 0), 0)
-      scale(var(--tw-exit-scale, 1));
-  }
-}
-@utility animate-in {
-  animation: enter var(--motion-in, var(--duration-ui)) var(--ease-spring) both;
-}
-@utility animate-out {
-  animation: exit var(--motion-out, var(--duration-exit)) var(--ease-exit) both;
-}
-@utility fade-in-0 {
-  --tw-enter-opacity: 0;
-}
-@utility fade-out-0 {
-  --tw-exit-opacity: 0;
-}
-@utility zoom-in-95 {
-  --tw-enter-scale: 0.95;
-}
-@utility zoom-out-95 {
-  --tw-exit-scale: 0.95;
-}
-@utility slide-in-from-top-2 {
-  --tw-enter-translate-y: -0.5rem;
-}
-@utility slide-in-from-bottom-2 {
-  --tw-enter-translate-y: 0.5rem;
-}
-@utility slide-in-from-left-2 {
-  --tw-enter-translate-x: -0.5rem;
-}
-@utility slide-in-from-right-2 {
-  --tw-enter-translate-x: 0.5rem;
-}
-@utility slide-in-from-top {
-  --tw-enter-translate-y: -100%;
-}
-@utility slide-in-from-bottom {
-  --tw-enter-translate-y: 100%;
-}
-@utility slide-in-from-left {
-  --tw-enter-translate-x: -100%;
-}
-@utility slide-in-from-right {
-  --tw-enter-translate-x: 100%;
-}
-@utility slide-out-to-top {
-  --tw-exit-translate-y: -100%;
-}
-@utility slide-out-to-bottom {
-  --tw-exit-translate-y: 100%;
-}
-@utility slide-out-to-left {
-  --tw-exit-translate-x: -100%;
-}
-@utility slide-out-to-right {
-  --tw-exit-translate-x: 100%;
+:is([data-slot="sheet-content"], [data-slot="sidebar"][data-mobile="true"])[data-state="closed"] {
+  --tw-animation-duration: 220ms;
+  --tw-ease: var(--ease-exit);
 }
 
 /*
@@ -463,22 +432,57 @@
   [data-slot="command"] {
     --radius: 1.125rem;
   }
-  /* Dialogs and alerts: the deep corners of an iOS sheet; they rise as they open. */
+  /* Dialogs and alerts: the deep corners of an iOS sheet. */
   [data-slot="dialog-content"],
   [data-slot="alert-dialog-content"] {
     --radius: 1.875rem;
-    --motion-in: var(--duration-sheet);
-    --tw-enter-translate-y: 0.75rem;
   }
-  [data-slot="sheet-content"] {
-    --motion-in: var(--duration-sheet);
-    --motion-out: 220ms;
+  [data-slot="hover-card-content"] {
+    --radius: 1.125rem;
   }
-  [data-slot="dialog-overlay"],
-  [data-slot="alert-dialog-overlay"],
-  [data-slot="sheet-overlay"] {
-    --motion-in: var(--duration-ui);
+
+  /*
+   * The sidebar: rows are pills, the chosen one a blue tint with a blue label
+   * (the system's selection), a hovered one the grey fill. Its badges are
+   * small capsules; the waiting count among them is orange.
+   */
+  [data-slot="sidebar-menu-button"],
+  [data-slot="sidebar-menu-sub-button"],
+  [data-slot="sidebar-menu-badge"],
+  [data-slot="sidebar-input"] {
+    --radius: 9999px;
   }
+  [data-slot="sidebar-menu-button"][data-active="true"],
+  [data-slot="sidebar-menu-sub-button"][data-active="true"] {
+    --sidebar-accent: var(--tint);
+    --sidebar-accent-foreground: var(--tint-ink);
+  }
+  [data-slot="sidebar-group-label"] {
+    --sidebar-foreground: var(--glass-ink-soft);
+  }
+  /* Rows that are links read in the glass ink, not the link blue. */
+  [data-sidebar="menu-button"],
+  [data-sidebar="menu-sub-button"] {
+    color: var(--sidebar-foreground);
+  }
+}
+
+/*
+ * The sidebar is a pane of glass beside the page: thin glass, a hairline edge
+ * and the specular rim, in the large corners of a sheet. It sits beside the
+ * content rather than over it, so it casts no shadow. On a phone it is a
+ * sheet of thick glass over the page.
+ */
+[data-slot="sidebar-inner"] {
+  --radius: 1.375rem;
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: inset 0 1px 0 var(--glass-edge);
+}
+[data-slot="sidebar"][data-mobile="true"] {
+  --sidebar: var(--glass-thick);
+  -webkit-backdrop-filter: var(--glass-blur-thick);
+  backdrop-filter: var(--glass-blur-thick);
 }
 
 /*
@@ -793,8 +797,8 @@
     --tint-ink: #00438c;
   }
 }
-@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
-  :root {
+@media (prefers-contrast: more) {
+  :root.dark {
     --muted-foreground: #d1d1d6;
     --border: #636366;
     --glass-line: rgb(255 255 255 / 0.4);

@@ -1,0 +1,155 @@
+// Which keys the app's shortcuts answer, by screen: what the app-wide listener needs, without
+// the words the ? overlay and the palette show (those are in shortcuts.ts).
+
+export type ShortcutScope = 'everywhere' | 'board' | 'session' | 'player' | 'lightbox';
+
+export type ShortcutId =
+  | 'help'
+  | 'palette'
+  | 'sidebar'
+  | 'goBoard'
+  | 'goUnread'
+  | 'goSettings'
+  | 'goTrash'
+  | 'board.down'
+  | 'board.up'
+  | 'board.left'
+  | 'board.right'
+  | 'board.open'
+  | 'board.search'
+  | 'board.group'
+  | 'board.hide'
+  | 'board.pin'
+  | 'session.nextRow'
+  | 'session.prevRow'
+  | 'session.toggleRow'
+  | 'session.expandAll'
+  | 'session.view'
+  | 'session.nextItem'
+  | 'session.prevItem'
+  | 'session.open'
+  | 'session.edit'
+  | 'session.pin'
+  | 'session.back'
+  | 'player.toggle'
+  | 'player.back5'
+  | 'player.forward5'
+  | 'player.back1'
+  | 'player.forward1'
+  | 'player.prevFrame'
+  | 'player.nextFrame'
+  | 'player.slower'
+  | 'player.faster'
+  | 'player.chapter'
+  | 'player.start'
+  | 'player.end'
+  | 'player.fullscreen'
+  | 'player.pip'
+  | 'player.leave'
+  | 'lightbox.step'
+  | 'lightbox.panDown'
+  | 'lightbox.zoomIn'
+  | 'lightbox.zoomOut'
+  | 'lightbox.fit'
+  | 'lightbox.actual'
+  | 'lightbox.toggle'
+  | 'lightbox.pointer'
+  | 'lightbox.close';
+
+export interface KeyBinding {
+  id: ShortcutId;
+  /** Alternatives. A space separates the keys of a sequence ("g b"); a plus joins a chord ("Mod+k"). */
+  keys: readonly string[];
+  /** Listed, but handled by the browser or a component rather than the app-wide listener. */
+  listed?: true;
+}
+
+export const SCOPES: readonly ShortcutScope[] = [
+  'everywhere',
+  'board',
+  'session',
+  'player',
+  'lightbox',
+];
+
+export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
+  everywhere: [
+    { id: 'help', keys: ['?'] },
+    { id: 'palette', keys: ['Mod+k'], listed: true },
+    { id: 'sidebar', keys: ['Mod+b'], listed: true },
+    { id: 'goBoard', keys: ['g b'] },
+    { id: 'goUnread', keys: ['g u'] },
+    { id: 'goSettings', keys: ['g s'] },
+    { id: 'goTrash', keys: ['g x'] },
+  ],
+  board: [
+    { id: 'board.down', keys: ['j', 'ArrowDown'] },
+    { id: 'board.up', keys: ['k', 'ArrowUp'] },
+    { id: 'board.left', keys: ['ArrowLeft'] },
+    { id: 'board.right', keys: ['ArrowRight'] },
+    { id: 'board.open', keys: ['Enter'], listed: true },
+    { id: 'board.search', keys: ['/'] },
+    { id: 'board.group', keys: ['g t'] },
+    { id: 'board.hide', keys: ['h'] },
+    { id: 'board.pin', keys: ['p'] },
+  ],
+  session: [
+    { id: 'session.nextRow', keys: ['j', ']'] },
+    { id: 'session.prevRow', keys: ['k', '['] },
+    { id: 'session.toggleRow', keys: ['o'] },
+    { id: 'session.expandAll', keys: ['x'] },
+    { id: 'session.view', keys: ['v'] },
+    { id: 'session.nextItem', keys: ['l'] },
+    { id: 'session.prevItem', keys: ['h'] },
+    { id: 'session.open', keys: ['Enter'] },
+    { id: 'session.edit', keys: ['e'] },
+    { id: 'session.pin', keys: ['p'] },
+    { id: 'session.back', keys: ['u', 'Backspace'] },
+  ],
+  player: [
+    { id: 'player.toggle', keys: ['Space', 'k', 'Enter'] },
+    { id: 'player.back5', keys: ['j'] },
+    { id: 'player.forward5', keys: ['l'] },
+    { id: 'player.back1', keys: ['ArrowLeft'] },
+    { id: 'player.forward1', keys: ['ArrowRight'] },
+    { id: 'player.prevFrame', keys: [','] },
+    { id: 'player.nextFrame', keys: ['.'] },
+    { id: 'player.slower', keys: ['<'] },
+    { id: 'player.faster', keys: ['>'] },
+    { id: 'player.chapter', keys: ['1–9'], listed: true },
+    { id: 'player.start', keys: ['0', 'Home'] },
+    { id: 'player.end', keys: ['End'] },
+    { id: 'player.fullscreen', keys: ['f'] },
+    { id: 'player.pip', keys: ['p'] },
+    { id: 'player.leave', keys: ['Escape'] },
+  ],
+  lightbox: [
+    { id: 'lightbox.step', keys: ['ArrowLeft', 'ArrowRight'] },
+    { id: 'lightbox.panDown', keys: ['ArrowUp', 'ArrowDown'] },
+    { id: 'lightbox.zoomIn', keys: ['+'] },
+    { id: 'lightbox.zoomOut', keys: ['-'] },
+    { id: 'lightbox.fit', keys: ['0'] },
+    { id: 'lightbox.actual', keys: ['1'] },
+    { id: 'lightbox.toggle', keys: ['Double-click'] },
+    { id: 'lightbox.pointer', keys: ['Pinch', 'Wheel'] },
+    { id: 'lightbox.close', keys: ['Escape'] },
+  ],
+};
+
+/** The keys the app-wide listener answers on the given screens, and what each does. */
+export function bindingsFor(scopes: readonly ShortcutScope[]): Map<string, ShortcutId> {
+  const map = new Map<string, ShortcutId>();
+  for (const scope of SCOPES) {
+    if (!scopes.includes(scope)) continue;
+    for (const binding of KEYMAP[scope]) {
+      if (binding.listed) continue;
+      for (const key of binding.keys) map.set(key, binding.id);
+    }
+  }
+  return map;
+}
+
+/** What a single key does on one screen, if anything. */
+export function shortcutFor(scope: ShortcutScope, key: string): ShortcutId | null {
+  return KEYMAP[scope].find((s) => s.keys.includes(key))?.id ?? null;
+}

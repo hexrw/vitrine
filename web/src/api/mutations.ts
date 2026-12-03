@@ -1,17 +1,16 @@
 // What the UI changes on the server.
-import type { ItemPatch, SessionPatch, SessionResponse } from '@shared/types';
+import type { SessionPatch, SettingsPatch, SettingsResponse } from '@shared/types';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, jsonBody } from './client';
-import { boardQuery, sessionQuery } from './queries';
+import { boardQuery, sessionQuery, settingsQuery } from './queries';
+
+const sessionPath = (id: string) => `/api/sessions/${encodeURIComponent(id)}`;
 
 export function usePatchSession(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (patch: SessionPatch) =>
-      api<{ ok: boolean }>(`/api/sessions/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        body: jsonBody(patch),
-      }),
+      api<{ ok: boolean }>(sessionPath(id), { method: 'PATCH', body: jsonBody(patch) }),
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: sessionQuery(id).queryKey }),
@@ -20,30 +19,44 @@ export function usePatchSession(id: string) {
   });
 }
 
-export function usePatchItem(sessionId: string, itemId: number) {
+/** Pins sessions to the top of the board, or unpins them. */
+export function useSetPinned() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (patch: ItemPatch) =>
-      api<{ ok: boolean }>(`/api/items/${itemId}`, { method: 'PATCH', body: jsonBody(patch) }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: sessionQuery(sessionId).queryKey }),
+    mutationFn: ({ ids, pinned }: { ids: readonly string[]; pinned: boolean }) =>
+      Promise.all(
+        ids.map((id) =>
+          api<{ ok: boolean }>(sessionPath(id), { method: 'PATCH', body: jsonBody({ pinned }) }),
+        ),
+      ),
+    onSuccess: (_, { ids }) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: boardQuery.queryKey }),
+        ...ids.map((id) => queryClient.invalidateQueries({ queryKey: sessionQuery(id).queryKey })),
+      ]),
   });
 }
 
-export function useDeleteItem(sessionId: string, itemId: number) {
+/** Changes settings; the page shows the change at once and the server's answer confirms it. */
+export function usePatchSettings() {
   const queryClient = useQueryClient();
-  const key = sessionQuery(sessionId).queryKey;
   return useMutation({
-    mutationFn: () => api<{ ok: boolean }>(`/api/items/${itemId}`, { method: 'DELETE' }),
-    onSuccess: () => {
-      // Take it off the page at once; the refetch confirms.
-      queryClient.setQueryData(key, (old: SessionResponse | undefined) =>
-        old ? { ...old, items: old.items.filter((i) => i.id !== itemId) } : old,
-      );
-      return Promise.all([
-        queryClient.invalidateQueries({ queryKey: key }),
-        queryClient.invalidateQueries({ queryKey: boardQuery.queryKey }),
-      ]);
+    mutationFn: (patch: SettingsPatch) =>
+      api<SettingsResponse>('/api/settings', { method: 'PATCH', body: jsonBody(patch) }),
+    onMutate: async (patch) => {
+      await queryClient.cancelQueries({ queryKey: settingsQuery.queryKey });
+      const before = queryClient.getQueryData(settingsQuery.queryKey);
+      if (before) {
+        queryClient.setQueryData(settingsQuery.queryKey, {
+          settings: { ...before.settings, ...patch },
+        });
+      }
+      return { before };
     },
+    onError: (_error, _patch, context) => {
+      if (context?.before) queryClient.setQueryData(settingsQuery.queryKey, context.before);
+    },
+    onSuccess: (data) => queryClient.setQueryData(settingsQuery.queryKey, data),
   });
 }
 
@@ -54,10 +67,7 @@ export function useSetHidden() {
     mutationFn: ({ ids, archived }: { ids: readonly string[]; archived: boolean }) =>
       Promise.all(
         ids.map((id) =>
-          api<{ ok: boolean }>(`/api/sessions/${encodeURIComponent(id)}`, {
-            method: 'PATCH',
-            body: jsonBody({ archived }),
-          }),
+          api<{ ok: boolean }>(sessionPath(id), { method: 'PATCH', body: jsonBody({ archived }) }),
         ),
       ),
     onSuccess: (_, { ids }) =>

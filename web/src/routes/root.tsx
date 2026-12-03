@@ -1,66 +1,121 @@
-import { type ErrorComponentProps, Outlet, useNavigate } from '@tanstack/react-router';
-import type { CSSProperties, ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { type ErrorComponentProps, Outlet, useLocation, useNavigate } from '@tanstack/react-router';
+import { lazy, type ReactNode, Suspense, useEffect, useRef } from 'react';
 import { useLiveUpdates } from '@/api/live';
-import { EmptyState } from '@/components/empty-state';
+import { boardQuery, settingsQuery } from '@/api/queries';
+import { AppSidebar } from '@/components/app-sidebar';
+import { useFaviconBadge } from '@/components/brand';
 import { PageFrame } from '@/components/page-frame';
-import { Button } from '@/components/ui/button';
+import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { lastBoardSearch } from '@/features/board/last-search';
+import { PaletteHost } from '@/features/palette/palette-host';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { ShortcutsHost } from '@/features/shortcuts/shortcuts-host';
+import { useWindowTitle } from '@/hooks/use-document-title';
+import { useTheme } from '@/hooks/use-theme';
+import { sidebarOpenFromCookie } from '@/lib/app';
+import { boardTally } from '@/lib/board';
 
+/** After a navigation, focus goes to the new page's heading (unless the page put it somewhere). */
+function useFocusOnNavigate() {
+  const pathname = useLocation({ select: (l) => l.pathname });
+  const first = useRef(true);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs on each new page (pathname)
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    let frame = 0;
+    let tries = 0;
+    const settle = () => {
+      const main = document.getElementById('main');
+      const active = document.activeElement;
+      if (main && active && active !== document.body && main.contains(active)) return;
+      const heading = main?.querySelector<HTMLElement>('h1');
+      if (heading) heading.focus({ preventScroll: true });
+      else if (++tries < 30) frame = requestAnimationFrame(settle);
+    };
+    frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(settle);
+    });
+    // A dialog that led here (the palette) hands focus back as it finishes closing: try again then.
+    const late = window.setTimeout(settle, 350);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(late);
+    };
+  }, [pathname]);
+}
+
+/**
+ * The app: the sidebar beside the page, live updates, the theme, the window's
+ * title and icon, the palette and the shortcuts overlay.
+ */
 export function RootLayout(): ReactNode {
   useLiveUpdates();
   const navigate = useNavigate();
+  const settings = useQuery(settingsQuery).data?.settings;
+  useTheme(settings?.theme);
+  const sessions = useQuery(boardQuery).data?.sessions ?? [];
+  const waiting = boardTally(sessions).waiting;
+  useWindowTitle(waiting);
+  useFaviconBadge(waiting);
+  useFocusOnNavigate();
   useShortcuts('everywhere', {
     help: () => setShortcutsOpen(true),
     goBoard: () => void navigate({ to: '/', search: lastBoardSearch() }),
+    goUnread: () => void navigate({ to: '/', search: { unread: true } }),
+    goSettings: () => void navigate({ to: '/settings' }),
+    goTrash: () => void navigate({ to: '/trash' }),
   });
   return (
-    <>
+    <SidebarProvider defaultOpen={sidebarOpenFromCookie(document.cookie, window.innerWidth)}>
       <a
         href="#main"
         className="sr-only z-50 rounded-md border bg-background px-3 py-1.5 text-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
       >
         Skip to content
       </a>
-      <Outlet />
+      <AppSidebar />
+      {/* The stock provider sets tooltips to open at once; the page keeps the app's gentler delay. */}
+      <TooltipProvider delayDuration={500} skipDelayDuration={200}>
+        <SidebarInset className="min-w-0 bg-transparent">
+          <Outlet />
+        </SidebarInset>
+      </TooltipProvider>
       <ShortcutsHost />
-    </>
+      <PaletteHost />
+    </SidebarProvider>
   );
 }
+
+// The not-found page and the error page are rarely seen: they load when they are.
+const LazyNotFound = lazy(() => import('./fallbacks').then((m) => ({ default: m.NotFound })));
+const LazyRouteError = lazy(() =>
+  import('./fallbacks').then((m) => ({ default: m.RouteErrorPage })),
+);
 
 export function NotFoundPage(): ReactNode {
   return (
-    <PageFrame crumb="Not found">
-      <EmptyState title="There is nothing at this address">
-        <p>Sessions live at /s/ and their id; tickets at /t/ and the ticket.</p>
-      </EmptyState>
-    </PageFrame>
+    <Suspense fallback={<PendingPage />}>
+      <LazyNotFound />
+    </Suspense>
   );
 }
 
-export function RouteError({ error }: ErrorComponentProps): ReactNode {
-  // A loader or component can throw anything, not only an Error.
-  const message = error instanceof Error ? error.message : String(error);
+export function RouteError(props: ErrorComponentProps): ReactNode {
   return (
-    <PageFrame crumb="Error">
-      <EmptyState
-        title="This page broke"
-        action={
-          <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
-            Reload the page
-          </Button>
-        }
-      >
-        <p>{message}</p>
-      </EmptyState>
-    </PageFrame>
+    <Suspense fallback={<PendingPage />}>
+      <LazyRouteError {...props} />
+    </Suspense>
   );
 }
 
-/** A session or ticket page while it loads: its header and a first row of exhibits. */
+/** A session or ticket page while it loads: its overview and a few collapsed rows. */
 export function PendingPage(): ReactNode {
   return (
     <PageFrame crumb={<Skeleton className="inline-block h-4 w-40 align-middle" />}>
@@ -72,20 +127,27 @@ export function PendingPage(): ReactNode {
 export function PageSkeleton(): ReactNode {
   return (
     <div role="status" aria-label="Loading">
-      <Skeleton className="h-7 w-[min(36rem,80%)]" />
-      <Skeleton className="mt-3 h-4 w-[min(28rem,60%)]" />
-      <Skeleton className="mt-6 h-4 w-[min(44rem,90%)]" />
-      <Skeleton className="mt-2 h-4 w-[min(38rem,80%)]" />
-      <div className="mt-10 flex flex-wrap gap-5">
-        {[1.6, 0.8, 1.6, 1.2].map((ratio, i) => (
-          <div
-            // biome-ignore lint/suspicious/noArrayIndexKey: fixed placeholders
-            key={i}
-            className="grow basis-[calc(15rem*var(--r))]"
-            style={{ '--r': ratio } as CSSProperties}
-          >
-            <Skeleton className="w-full rounded-lg" style={{ aspectRatio: ratio }} />
-            <Skeleton className="mt-3 h-4 w-3/4" />
+      <div className="rounded-2xl bg-card p-5 border border-black/[0.06] dark:border-white/[0.08] sm:p-6">
+        <Skeleton className="h-7 w-[min(36rem,80%)]" />
+        <Skeleton className="mt-3 h-4 w-[min(28rem,60%)]" />
+        <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+          <div className="grid gap-2">
+            <Skeleton className="h-4 w-[min(44rem,95%)]" />
+            <Skeleton className="h-4 w-[min(40rem,85%)]" />
+            <Skeleton className="h-4 w-[min(30rem,60%)]" />
+          </div>
+          <div className="grid gap-2">
+            <Skeleton className="h-4 w-3/4" />
+            <Skeleton className="h-4 w-2/3" />
+          </div>
+        </div>
+        <Skeleton className="mt-6 h-12 w-full rounded-xl" />
+      </div>
+      <div className="mt-6 grid gap-px overflow-hidden rounded-2xl bg-border">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="flex h-12 items-center gap-3 bg-card px-4">
+            <Skeleton className="size-4 rounded-full" />
+            <Skeleton className="h-4 w-48" />
           </div>
         ))}
       </div>

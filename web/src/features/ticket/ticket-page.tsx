@@ -5,7 +5,7 @@ import { ApiError } from '@/api/client';
 import { boardQuery, sessionQuery } from '@/api/queries';
 import { EmptyState, Phrase } from '@/components/empty-state';
 import { KindCounts } from '@/components/kind-counts';
-import { PageFrame } from '@/components/page-frame';
+import { PageFrame, PageTitle } from '@/components/page-frame';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -88,9 +88,7 @@ export function TicketPage({ ticket }: { ticket: string }) {
 
   return (
     <PageFrame crumb={ticket}>
-      <h1 className="break-words font-semibold text-[26px] leading-8 tracking-[-0.02em]">
-        {ticket}
-      </h1>
+      <PageTitle>{ticket}</PageTitle>
       <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground">
         <span className="font-semibold text-foreground">
           {sessions.length === 1 ? '1 session' : `${sessions.length} sessions`}
@@ -117,7 +115,7 @@ function TicketSession({
   const headingId = `session-${card.id}`;
   return (
     <section aria-labelledby={headingId} className="mt-8">
-      <Card className="gap-0 py-5 sm:py-6">
+      <Card className="gap-0 rounded-2xl border border-black/[0.06] dark:border-white/[0.08] py-5 sm:py-6">
         <CardHeader className="gap-1.5 px-5 sm:px-6">
           <CardTitle>
             <h2
