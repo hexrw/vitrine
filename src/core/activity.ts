@@ -1,6 +1,6 @@
 // Stores what the extractor finds in a transcript and reads it back for the
 // API: the activity of one session, and a small brief per board card.
-import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import {
   type ActivityBrief,
   type ActivityFacts,
@@ -17,13 +17,25 @@ import {
   type TimelineKind,
 } from '../shared/types.ts';
 import type { Db } from './db.ts';
-import { type CarryState, type Delta, type EventKind, SUBSTANTIAL } from './extract.ts';
+import { decisionTimeline } from './decisions.ts';
+import {
+  type CarryState,
+  type DecisionDelta,
+  type Delta,
+  type EventKind,
+  SUBSTANTIAL,
+  type TaskItem,
+  type TaskOp,
+} from './extract.ts';
 import { clip } from './redact.ts';
 import * as t from './schema.ts';
 import { linkRefs } from './work.ts';
 
 /** Bump when extraction changes: stored activity of an older version is read again. */
-export const PARSER_VERSION = 1;
+export const PARSER_VERSION = 2;
+
+/** Reports of ended turns kept per session (the newest report is kept on its own). */
+export const KEPT_REPORTS = 6;
 
 /** Per session. Past these, new entries of that kind are dropped (prompts, commits and PRs never). */
 export const CAPS = { events: 3000, files: 500, link: 60, ticket: 60, branch: 30, pr: 100 };
@@ -84,7 +96,14 @@ function visible(delta: Delta): boolean {
     Object.keys(delta.tools).length > 0 ||
     Object.keys(delta.models).length > 0 ||
     delta.activeMs > 0 ||
-    delta.workMs > 0
+    delta.workMs > 0 ||
+    delta.turns > 0 ||
+    delta.report !== null ||
+    delta.reports.length > 0 ||
+    delta.usage.size > 0 ||
+    delta.days.size > 0 ||
+    delta.tasks.length > 0 ||
+    delta.decisions.size > 0
   );
 }
 
@@ -132,7 +151,231 @@ function mergeRow(
     commits: (row?.commits ?? 0) + inserted.commits,
     events: (row?.events ?? 0) + inserted.events,
     updatedAt: now,
+    turns: (row?.turns ?? 0) + delta.turns,
+    report: delta.report?.text ?? row?.report ?? null,
+    reportAt: delta.report ? delta.report.at : (row?.reportAt ?? null),
+    reportTurnAt: delta.report ? delta.report.turnAt : (row?.reportTurnAt ?? null),
   };
+}
+
+function storeReports(db: Db, sessionId: string, delta: Delta): void {
+  if (delta.reports.length === 0) return;
+  for (const report of delta.reports) {
+    db.insert(t.activityReports)
+      .values({ sessionId, at: report.at ?? 0, turnAt: report.turnAt, text: report.text })
+      .run();
+  }
+  const keep = db
+    .select({ id: t.activityReports.id })
+    .from(t.activityReports)
+    .where(eq(t.activityReports.sessionId, sessionId))
+    .orderBy(desc(t.activityReports.at), desc(t.activityReports.id))
+    .limit(KEPT_REPORTS)
+    .all()
+    .map((r) => r.id);
+  db.delete(t.activityReports)
+    .where(and(eq(t.activityReports.sessionId, sessionId), notInArray(t.activityReports.id, keep)))
+    .run();
+}
+
+function storeUsage(db: Db, sessionId: string, delta: Delta): void {
+  for (const [key, u] of delta.usage) {
+    const [day = '', model = '', sub = '0'] = key.split('\0');
+    const values = { sessionId, day, model, subagent: Number(sub), ...u };
+    db.insert(t.activityUsage)
+      .values(values)
+      .onConflictDoUpdate({
+        target: [
+          t.activityUsage.sessionId,
+          t.activityUsage.day,
+          t.activityUsage.model,
+          t.activityUsage.subagent,
+        ],
+        set: {
+          replies: sql`${t.activityUsage.replies} + ${u.replies}`,
+          input: sql`${t.activityUsage.input} + ${u.input}`,
+          output: sql`${t.activityUsage.output} + ${u.output}`,
+          cacheRead: sql`${t.activityUsage.cacheRead} + ${u.cacheRead}`,
+          cacheWrite: sql`${t.activityUsage.cacheWrite} + ${u.cacheWrite}`,
+        },
+      })
+      .run();
+  }
+  for (const [day, d] of delta.days) {
+    db.insert(t.activityDays)
+      .values({ sessionId, day, ...d })
+      .onConflictDoUpdate({
+        target: [t.activityDays.sessionId, t.activityDays.day],
+        set: {
+          activeMs: sql`${t.activityDays.activeMs} + ${d.activeMs}`,
+          workMs: sql`${t.activityDays.workMs} + ${d.workMs}`,
+          turns: sql`${t.activityDays.turns} + ${d.turns}`,
+          prompts: sql`${t.activityDays.prompts} + ${d.prompts}`,
+          firstAt: sql`coalesce(min(${t.activityDays.firstAt}, ${d.firstAt}), ${t.activityDays.firstAt}, ${d.firstAt})`,
+          lastAt: sql`coalesce(max(${t.activityDays.lastAt}, ${d.lastAt}), ${t.activityDays.lastAt}, ${d.lastAt})`,
+        },
+      })
+      .run();
+  }
+}
+
+type TaskRow = typeof t.activityTasks.$inferSelect;
+
+/** A task's times after its status moved to `status` at `at`. */
+function moved(row: TaskRow | null | undefined, status: string, at: number) {
+  if (row && row.status === status) {
+    return { changedAt: row.changedAt, startedAt: row.startedAt, completedAt: row.completedAt };
+  }
+  return {
+    changedAt: at,
+    startedAt: row?.startedAt ?? (status === 'in_progress' ? at : null),
+    completedAt: status === 'completed' ? at : null,
+  };
+}
+
+/** Applies changes to the stored task list in the order they happened. */
+function storeTasks(db: Db, sessionId: string, ops: TaskOp[]): void {
+  if (ops.length === 0) return;
+  const bySession = eq(t.activityTasks.sessionId, sessionId);
+  const one = (id: string) =>
+    db
+      .select()
+      .from(t.activityTasks)
+      .where(and(bySession, eq(t.activityTasks.taskId, id)))
+      .get();
+  for (const op of ops) {
+    if (op.op === 'create') {
+      // Ids only grow within one list: an id seen before means Claude Code
+      // started a new list (a resumed session), so the old one is gone.
+      if (one(op.task.id)) db.delete(t.activityTasks).where(bySession).run();
+      const last = db
+        .select({ n: sql<number>`coalesce(max(${t.activityTasks.position}), 0)` })
+        .from(t.activityTasks)
+        .where(bySession)
+        .get();
+      const values = {
+        sessionId,
+        taskId: op.task.id,
+        subject: op.task.subject,
+        activeForm: op.task.activeForm,
+        description: op.task.description,
+        status: 'pending',
+        position: (last?.n ?? 0) + 1,
+        source: 'tasks',
+        createdAt: op.at,
+        changedAt: op.at,
+        startedAt: null,
+        completedAt: null,
+      };
+      db.insert(t.activityTasks)
+        .values(values)
+        .onConflictDoUpdate({
+          target: [t.activityTasks.sessionId, t.activityTasks.taskId],
+          set: values,
+        })
+        .run();
+    } else if (op.op === 'update') {
+      const row = one(op.id);
+      if (!row) continue;
+      const where = and(bySession, eq(t.activityTasks.taskId, op.id));
+      if (op.status === 'deleted') {
+        db.delete(t.activityTasks).where(where).run();
+        continue;
+      }
+      db.update(t.activityTasks)
+        .set({
+          subject: op.subject ?? row.subject,
+          activeForm: op.activeForm ?? row.activeForm,
+          description: op.description ?? row.description,
+          ...(op.status ? { status: op.status, ...moved(row, op.status, op.at) } : {}),
+        })
+        .where(where)
+        .run();
+    } else {
+      replaceTasks(db, sessionId, op.at, op.source, op.tasks);
+    }
+  }
+}
+
+/** A whole new list: rows that match keep their times (TodoWrite items match by text, tasks by id). */
+function replaceTasks(
+  db: Db,
+  sessionId: string,
+  at: number,
+  source: 'tasks' | 'todos',
+  tasks: TaskItem[],
+): void {
+  const bySession = eq(t.activityTasks.sessionId, sessionId);
+  const rows = db.select().from(t.activityTasks).where(bySession).all();
+  const used = new Set<TaskRow>();
+  const match = (task: TaskItem) => {
+    const found =
+      (source === 'todos' ? rows.find((r) => !used.has(r) && r.subject === task.subject) : null) ??
+      rows.find((r) => !used.has(r) && r.taskId === task.id);
+    if (found) used.add(found);
+    return found;
+  };
+  const next = tasks
+    .filter((task) => task.status !== 'deleted')
+    .map((task, i) => {
+      const row = match(task);
+      return {
+        sessionId,
+        taskId: task.id,
+        subject: task.subject,
+        activeForm: task.activeForm ?? row?.activeForm ?? null,
+        description: task.description ?? row?.description ?? null,
+        status: task.status,
+        position: i + 1,
+        source,
+        createdAt: row?.createdAt ?? at,
+        ...moved(row, task.status, at),
+      };
+    });
+  db.delete(t.activityTasks).where(bySession).run();
+  const seen = new Set<string>();
+  for (const values of next) {
+    if (seen.has(values.taskId)) continue;
+    seen.add(values.taskId);
+    db.insert(t.activityTasks).values(values).run();
+  }
+}
+
+type DecisionDetail = Partial<
+  Pick<DecisionDelta, 'action' | 'feedback' | 'questions' | 'answers' | 'notes' | 'plan'>
+>;
+
+function storeDecisions(db: Db, sessionId: string, decisions: Iterable<DecisionDelta>): void {
+  for (const d of decisions) {
+    const where = and(
+      eq(t.activityDecisions.sessionId, sessionId),
+      eq(t.activityDecisions.key, d.key),
+    );
+    if (d.drop) {
+      db.delete(t.activityDecisions).where(where).run();
+      continue;
+    }
+    const row = db.select().from(t.activityDecisions).where(where).get();
+    const detail: DecisionDetail = row ? (parseDetail(row.detail) as DecisionDetail) : {};
+    for (const field of ['action', 'feedback', 'questions', 'answers', 'notes', 'plan'] as const) {
+      const value = d[field];
+      if (value !== null) Object.assign(detail, { [field]: value });
+    }
+    const values = {
+      sessionId,
+      key: d.key,
+      kind: row?.kind ?? d.kind,
+      outcome: d.outcome ?? row?.outcome ?? 'pending',
+      askedAt: d.askedAt ?? row?.askedAt ?? null,
+      at: d.at ?? row?.at ?? null,
+      tool: d.tool ?? row?.tool ?? null,
+      text: d.text ?? row?.text ?? null,
+      detail: JSON.stringify(detail),
+      agentId: row ? row.agentId : d.agentId,
+    };
+    if (row) db.update(t.activityDecisions).set(values).where(where).run();
+    else db.insert(t.activityDecisions).values(values).run();
+  }
 }
 
 /**
@@ -182,6 +425,10 @@ export function storeDelta(db: Db, cursor: Cursor, state: CarryState, delta: Del
       }
       storeFiles(db, sessionId, delta);
       storeRefs(db, sessionId, delta);
+      storeReports(db, sessionId, delta);
+      storeUsage(db, sessionId, delta);
+      storeTasks(db, sessionId, delta.tasks);
+      storeDecisions(db, sessionId, delta.decisions.values());
       // Pull requests, issues and tickets it names join the work model. A
       // failure there (rolled back on its own) never stops the reading.
       if (delta.refs.size > 0) {
@@ -307,6 +554,11 @@ export function resetActivity(db: Db, sessionId: string): void {
     db.delete(t.activityEvents).where(eq(t.activityEvents.sessionId, sessionId)).run();
     db.delete(t.activityFiles).where(eq(t.activityFiles.sessionId, sessionId)).run();
     db.delete(t.activityRefs).where(eq(t.activityRefs.sessionId, sessionId)).run();
+    db.delete(t.activityReports).where(eq(t.activityReports.sessionId, sessionId)).run();
+    db.delete(t.activityTasks).where(eq(t.activityTasks.sessionId, sessionId)).run();
+    db.delete(t.activityDecisions).where(eq(t.activityDecisions.sessionId, sessionId)).run();
+    db.delete(t.activityUsage).where(eq(t.activityUsage.sessionId, sessionId)).run();
+    db.delete(t.activityDays).where(eq(t.activityDays.sessionId, sessionId)).run();
     db.delete(t.transcripts).where(eq(t.transcripts.sessionId, sessionId)).run();
   })();
 }
@@ -444,6 +696,7 @@ export function getActivity(db: Db, sessionId: string, status: IndexStatus): Act
       durationMs: e.kind === 'idle' ? numOrNull(detail.ms) : null,
       bySubagent,
       itemKind: null,
+      decision: null,
     });
   }
   const items = db
@@ -468,8 +721,25 @@ export function getActivity(db: Db, sessionId: string, status: IndexStatus): Act
       durationMs: null,
       bySubagent: false,
       itemKind: kind satisfies ItemKind,
+      decision: null,
     });
   }
+  const session = db
+    .select({
+      id: t.sessions.id,
+      status: t.sessions.status,
+      waitingFor: t.sessions.waitingFor,
+      statusAt: t.sessions.statusAt,
+    })
+    .from(t.sessions)
+    .where(eq(t.sessions.id, sessionId))
+    .get();
+  timeline.push(
+    ...decisionTimeline(
+      db,
+      session ?? { id: sessionId, status: null, waitingFor: null, statusAt: null },
+    ),
+  );
   timeline.sort((a, b) => a.at - b.at);
   const omitted = Math.max(0, timeline.length - TIMELINE_HEAD - TIMELINE_TAIL);
   if (omitted > 0) timeline.splice(TIMELINE_HEAD, omitted);

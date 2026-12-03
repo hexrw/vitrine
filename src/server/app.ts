@@ -2,30 +2,50 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, extname, resolve, sep } from 'node:path';
 import { type Context, Hono } from 'hono';
-import { getActivity } from '../core/activity.ts';
+import { getActivity, type IndexStatus } from '../core/activity.ts';
 import * as browse from '../core/browse.ts';
+import { dayOf, daysBetween } from '../core/calendar.ts';
+import { dayView, MAX_RANGE_DAYS } from '../core/days.ts';
 import { atomic, type Db } from '../core/db.ts';
+import { needsYou, sessionDecisions } from '../core/decisions.ts';
+import { sessionDiff, sessionFileDiff } from '../core/diff.ts';
 import { Indexer } from '../core/indexer.ts';
 import { HOST, webDir } from '../core/paths.ts';
+import { sessionPlan } from '../core/plan.ts';
 import { closeRecord, createRecord, RecordError, updateRecord } from '../core/records.ts';
 import { allProjectRefs } from '../core/refs.ts';
+import { sessionReport } from '../core/reports.ts';
+import { searchEngine } from '../core/search.ts';
 import { getSettings, parseSettingsPatch, SettingsError, setSettings } from '../core/settings.ts';
 import * as store from '../core/store.ts';
+import { sessionUsage, usageRollup } from '../core/usage.ts';
 import type {
   ActivityResponse,
   BoardResponse,
+  DaysResponse,
+  DecisionsResponse,
+  DiffResponse,
+  FileDiffResponse,
   ItemMove,
   ItemPatch,
+  PlanResponse,
   ProjectResponse,
   ProjectsResponse,
   PullRequestResponse,
   PullRequestsResponse,
   RecordResponse,
+  ReportResponse,
+  SearchKind,
+  SearchResponse,
+  Session,
   SessionPatch,
   SessionResponse,
+  SessionUsageResponse,
   SessionWorkResponse,
   SettingsResponse,
   TrashResponse,
+  UsageGroupBy,
+  UsageRollupResponse,
   ViewedResponse,
   WorkItemResponse,
   WorkItemsResponse,
@@ -590,6 +610,129 @@ export function createApp({
     const found = RECORD_ID.test(id) ? browse.getPullRequest(db, id) : null;
     if (!found) return c.json({ error: 'no such pull request' }, 404);
     return c.json({ ...found, now: Date.now() } satisfies PullRequestResponse);
+  });
+
+  // ------------------------------------------------------------ native state
+
+  /** The session named in the path, its transcript read a step further. */
+  const indexed = (c: Context): { session: Session; status: IndexStatus } | null => {
+    const id = c.req.param('id') ?? '';
+    const session = SESSION_ID.test(id) ? store.getSession(db, id) : null;
+    if (!session) return null;
+    return { session, status: indexer.request(id, session.cwd) };
+  };
+  const noSession = (c: Context) => c.json({ error: 'no such session' }, 404);
+
+  app.get('/api/sessions/:id/plan', (c) => {
+    const found = indexed(c);
+    if (!found) return noSession(c);
+    return c.json(sessionPlan(db, found.session, found.status.state) satisfies PlanResponse);
+  });
+
+  app.get('/api/sessions/:id/decisions', (c) => {
+    const found = indexed(c);
+    if (!found) return noSession(c);
+    const { session, status } = found;
+    return c.json({
+      sessionId: session.id,
+      state: status.state,
+      needs: needsYou(db, session),
+      decisions: sessionDecisions(db, session),
+      now: Date.now(),
+    } satisfies DecisionsResponse);
+  });
+
+  app.get('/api/sessions/:id/report', (c) => {
+    const found = indexed(c);
+    if (!found) return noSession(c);
+    return c.json(sessionReport(db, found.session.id, found.status.state) satisfies ReportResponse);
+  });
+
+  app.get('/api/sessions/:id/usage', (c) => {
+    const found = indexed(c);
+    if (!found) return noSession(c);
+    return c.json(
+      sessionUsage(db, found.session.id, found.status.state) satisfies SessionUsageResponse,
+    );
+  });
+
+  app.get('/api/sessions/:id/diff', async (c) => {
+    const found = indexed(c);
+    if (!found) return noSession(c);
+    return c.json((await sessionDiff(db, found.session.id)) satisfies DiffResponse);
+  });
+
+  app.get('/api/sessions/:id/diff/file', async (c) => {
+    const found = indexed(c);
+    if (!found) return noSession(c);
+    const path = c.req.query('path');
+    if (!path) return c.json({ error: 'expected ?path=' }, 400);
+    const uncommitted = c.req.query('uncommitted') === '1';
+    return c.json(
+      (await sessionFileDiff(db, found.session.id, path, uncommitted)) satisfies FileDiffResponse,
+    );
+  });
+
+  /** ?from=&to= as local days: today by default, `to` defaulting to `from`. */
+  const dayRange = (c: Context): { from: string; to: string } | null => {
+    const from = c.req.query('from') || dayOf(Date.now());
+    const to = c.req.query('to') || from;
+    const days = daysBetween(from, to, MAX_RANGE_DAYS);
+    return days && days.length <= MAX_RANGE_DAYS ? { from, to } : null;
+  };
+  const badRange = (c: Context) =>
+    c.json({ error: `from and to: YYYY-MM-DD, from first, at most ${MAX_RANGE_DAYS} days` }, 400);
+
+  app.get('/api/usage', (c) => {
+    const range = dayRange(c);
+    if (!range) return badRange(c);
+    const by = c.req.query('by') ?? 'day';
+    if (by !== 'day' && by !== 'project' && by !== 'workItem') {
+      return c.json({ error: 'by: day, project or workItem' }, 400);
+    }
+    return c.json(
+      usageRollup(
+        db,
+        range.from,
+        range.to,
+        by satisfies UsageGroupBy,
+      ) satisfies UsageRollupResponse,
+    );
+  });
+
+  app.get('/api/days', (c) => {
+    const range = dayRange(c);
+    if (!range) return badRange(c);
+    return c.json(dayView(db, range.from, range.to) satisfies DaysResponse);
+  });
+
+  const SEARCH_KINDS = new Set<string>([
+    'session',
+    'prompt',
+    'report',
+    'workItem',
+    'item',
+    'note',
+    'file',
+    'record',
+  ]);
+
+  app.get('/api/search', (c) => {
+    const query = (c.req.query('q') ?? '').slice(0, 500);
+    const kind = c.req.query('kind');
+    if (kind !== undefined && !SEARCH_KINDS.has(kind))
+      return c.json({ error: 'unknown kind' }, 400);
+    const limit = Number(c.req.query('limit') ?? 30);
+    const engine = searchEngine(db);
+    return c.json({
+      query,
+      hits: engine.search(query, {
+        kind: kind as SearchKind | undefined,
+        limit: Number.isFinite(limit) ? limit : 30,
+      }),
+      engine: engine.engine,
+      now: Date.now(),
+    } satisfies SearchResponse);
   });
 
   app.all('/api/*', (c) => c.json({ error: 'not found' }, 404));

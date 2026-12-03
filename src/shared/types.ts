@@ -89,6 +89,12 @@ export interface Session {
   /** Who set the task type. The owner's choice beats the agent's, the agent's a classifier's. */
   taskTypeBy?: TaskTypeSetter | null;
   taskTypeAt?: number | null;
+  /**
+   * When Claude Code last changed `status` (its own statusUpdatedAt). For a
+   * waiting session: when it started waiting. Null for sessions seen only in
+   * transcripts. Always sent; optional only so older fixtures compile.
+   */
+  statusAt?: number | null;
 }
 
 /** Usual task types; any short lowercase word is accepted. */
@@ -130,6 +136,16 @@ export interface SessionCard extends Session {
   pullRequests?: LinkedPullRequest[];
   /** Questions the session asked the owner that are still open. */
   openQuestions?: number;
+  /**
+   * Claude Code's own task list, as done/total; null when the session keeps
+   * none (most sessions). See PlanResponse. Always sent; optional for old fixtures.
+   */
+  progress?: PlanProgress | null;
+  /**
+   * What a waiting session needs from the owner, in one line; null unless
+   * `status` is 'waiting'. The session page has the full request (DecisionsResponse.needs).
+   */
+  needs?: NeedsBrief | null;
 }
 
 /**
@@ -300,6 +316,7 @@ export interface CheckRun {
   bySubagent: boolean;
 }
 
+/** 'decision': something the owner decided in Claude Code (see HumanDecision). */
 export type TimelineKind =
   | 'prompt'
   | 'commit'
@@ -309,7 +326,8 @@ export type TimelineKind =
   | 'check'
   | 'subagent'
   | 'idle'
-  | 'item';
+  | 'item'
+  | 'decision';
 
 export interface TimelineEntry {
   at: number;
@@ -332,6 +350,538 @@ export interface TimelineEntry {
   bySubagent: boolean;
   /** item: its kind. */
   itemKind: ItemKind | null;
+  /**
+   * decision only (null otherwise): which kind and how it ended. `text` is the
+   * decision's one line, `ref` its id (HumanDecision.id, as a string), `at` when
+   * it was decided (when it was asked, while pending). Always sent; optional for old fixtures.
+   */
+  decision?: { kind: DecisionKind; outcome: DecisionOutcome } | null;
+}
+
+// ------------------------------------------------------------ native state
+//
+// Read from what Claude Code and git already record, never entered by an
+// agent: the session's task list, what it waits on, the owner's decisions,
+// its reports, token usage and code changes. Session endpoints answer 404 for
+// an unknown session and otherwise always 200; `state` says how far the
+// transcript has been read, as in ActivityResponse ('indexing': reload on the
+// `change` event; 'missing': no transcript on this machine, so lists are empty).
+//
+//   GET /api/sessions/:id/plan                     -> PlanResponse
+//   GET /api/sessions/:id/decisions                -> DecisionsResponse
+//   GET /api/sessions/:id/report                   -> ReportResponse
+//   GET /api/sessions/:id/usage                    -> SessionUsageResponse
+//   GET /api/sessions/:id/diff                     -> DiffResponse
+//   GET /api/sessions/:id/diff/file?path=P[&uncommitted=1] -> FileDiffResponse (400 without path)
+//   GET /api/usage?from=YYYY-MM-DD&to=YYYY-MM-DD&by=day|project|workItem -> UsageRollupResponse
+//   GET /api/days?from=YYYY-MM-DD&to=YYYY-MM-DD    -> DaysResponse
+//   GET /api/search?q=TEXT[&kind=K][&limit=N]      -> SearchResponse
+//
+// Days are the server's local calendar days, written YYYY-MM-DD. A range
+// defaults to today, `to` defaults to `from`, and at most 31 days are
+// answered (400 for a malformed date or a longer range).
+
+// ------------------------------------------------------------------ plan
+
+/** Claude Code's own words: TaskUpdate's and TodoWrite's statuses. */
+export type PlanTaskState = 'pending' | 'in_progress' | 'completed';
+
+export interface PlanTask {
+  /** Claude Code's task id ("1", "2"...); a TodoWrite item's position. */
+  id: string;
+  subject: string;
+  /** What Claude shows while the task runs ("Fixing the cart"), when it gave one. */
+  activeForm: string | null;
+  /** At most 400 characters, redacted. */
+  description: string | null;
+  state: PlanTaskState;
+  /** 1-based order on the list (creation order). */
+  position: number;
+  createdAt: number | null;
+  /** When `state` last changed. */
+  changedAt: number | null;
+  /** First time it went in_progress. */
+  startedAt: number | null;
+  completedAt: number | null;
+}
+
+export interface PlanProgress {
+  /** Tasks completed. */
+  done: number;
+  total: number;
+}
+
+/**
+ * Where the list came from. 'tasks': TaskCreate/TaskUpdate/TaskList calls in
+ * the transcript; 'todos': TodoWrite calls (older Claude Code); 'disk': Claude
+ * Code's live task folder (~/.claude/tasks), used for a running session whose
+ * transcript shows no list (teammates can add to a shared list).
+ */
+export type PlanSource = 'tasks' | 'todos' | 'disk';
+
+export interface PlanResponse {
+  sessionId: string;
+  state: ActivityState;
+  /** In order. Empty when the session kept no task list, which is most sessions. */
+  tasks: PlanTask[];
+  /** Null when `tasks` is empty. */
+  progress: PlanProgress | null;
+  source: PlanSource | null;
+  now: number;
+}
+
+// ------------------------------------------------- needs you and decisions
+
+/**
+ * question: an AskUserQuestion dialog; plan: a plan awaiting approval
+ * (ExitPlanMode); permission: a tool call awaiting the owner's permission (or
+ * a sandboxed command asking for network access); input: other input Claude
+ * Code waits for; dialog: some other Claude Code dialog is open.
+ */
+export type NeedsKind = 'question' | 'plan' | 'permission' | 'input' | 'dialog';
+
+/** The card's line. `text` is at most 160 characters. */
+export interface NeedsBrief {
+  kind: NeedsKind;
+  text: string;
+  /** When the session started waiting; null when unknown. */
+  since: number | null;
+}
+
+export interface QuestionOption {
+  label: string;
+  description: string | null;
+}
+
+export interface AskedQuestion {
+  /** At most 500 characters. */
+  question: string;
+  /** Claude's short chip label ("Auth method"). */
+  header: string | null;
+  multiSelect: boolean;
+  /** Labels at most 120 characters, descriptions 300. Option previews are left out. */
+  options: QuestionOption[];
+  /**
+   * The answer as Claude Code recorded it: an option's label (labels joined by
+   * ", " for several), or the owner's own words. "(notes only)" when the owner
+   * picked nothing and wrote a note. Null while unanswered.
+   */
+  answer: string | null;
+  /** A note the owner added to the answer, when Claude Code recorded one. */
+  notes: string | null;
+}
+
+/**
+ * The concrete request comes from the tool call the transcript shows without
+ * a result: an AskUserQuestion's questions, an ExitPlanMode's plan, the tool
+ * a permission prompt is about. Some dialogs never reach the transcript (a
+ * review's findings picker, an MCP form): then only Claude Code's status says
+ * the session waits, and `kind` is 'input' (or 'permission', 'dialog') with a
+ * generic `text`, null `tool` and empty `questions`.
+ */
+export interface NeedsYou extends NeedsBrief {
+  /** Claude Code's own words for what it waits on: "permission prompt", "input needed", "dialog open"... */
+  waitingFor: string | null;
+  /** question: every question of the dialog, unanswered. */
+  questions: AskedQuestion[];
+  /** plan: the plan as Markdown, at most 8000 characters. */
+  plan: string | null;
+  /** permission (and question/plan): the tool waiting, e.g. "Bash", "mcp__github__merge_pull_request". */
+  tool: string | null;
+  /** permission: what it wants to do, e.g. the command or the file, at most 300 characters. */
+  action: string | null;
+}
+
+/**
+ * question: the owner answered (or dismissed) an AskUserQuestion dialog;
+ * plan: approved or rejected a plan; permission: allowed or refused a tool
+ * call at a permission prompt (calls allowed by settings or auto mode are not
+ * decisions and are left out); interrupt: stopped the agent mid-turn, with
+ * what they typed next when they typed within 10 minutes.
+ */
+export type DecisionKind = 'question' | 'plan' | 'permission' | 'interrupt';
+
+/**
+ * answered: a question got its answers. approved/rejected: a plan or a
+ * permission (a dismissed question is 'rejected' too). interrupted: the owner
+ * stopped the session (also a question or plan cut short that way).
+ * pending: asked and still open. unanswered: asked, but the session ended or
+ * moved on without an answer.
+ */
+export type DecisionOutcome =
+  | 'answered'
+  | 'approved'
+  | 'rejected'
+  | 'interrupted'
+  | 'pending'
+  | 'unanswered';
+
+export interface HumanDecision {
+  id: number;
+  kind: DecisionKind;
+  outcome: DecisionOutcome;
+  /** When Claude asked (null for an interrupt). */
+  askedAt: number | null;
+  /** When the owner decided; null while pending or unanswered. */
+  at: number | null;
+  /** One line, at most 300 characters: the question(s), the plan's title, the action, or (interrupt) null. */
+  text: string | null;
+  /** question: the dialog's questions with their answers. */
+  questions: AskedQuestion[];
+  /** plan: the plan as Markdown, at most 8000 characters. */
+  plan: string | null;
+  tool: string | null;
+  /** permission: what the call wanted to do, at most 300 characters. */
+  action: string | null;
+  /**
+   * What the owner wrote: the reason given with a rejection, a plan's change
+   * request, or (interrupt) the prompt typed right after. At most 1000 characters.
+   */
+  feedback: string | null;
+  /** Asked by a subagent rather than the session itself. */
+  bySubagent: boolean;
+}
+
+export interface DecisionsResponse {
+  sessionId: string;
+  state: ActivityState;
+  /** What the session waits on right now; null unless its status is 'waiting'. */
+  needs: NeedsYou | null;
+  /** Newest first (by `at`, else `askedAt`), at most 200. Questions keep their answers. */
+  decisions: HumanDecision[];
+  now: number;
+}
+
+// -------------------------------------------------------------- reports
+
+/**
+ * A report is the last substantial reply of an agent turn: the session's own
+ * text (not a subagent's) of one message, at least 200 characters, Markdown,
+ * redacted, at most 20000 characters. Short closing lines ("Done.") are not
+ * reports, so a turn that ends with one keeps its last longer reply.
+ */
+export interface Report {
+  at: number;
+  /** When the turn began (its prompt); null when unknown. */
+  turnAt: number | null;
+  text: string;
+  /** Cut at 20000 characters. */
+  clipped: boolean;
+}
+
+export interface ReportResponse {
+  sessionId: string;
+  state: ActivityState;
+  /** The newest report, the turn in progress included; null when there is none yet. */
+  report: Report | null;
+  /** Earlier turns' reports, newest first, at most 5. */
+  previous: Report[];
+  now: number;
+}
+
+// ---------------------------------------------------------------- usage
+
+/**
+ * Tokens from the `usage` Claude Code records with each reply (input_tokens,
+ * output_tokens, cache_read_input_tokens, cache_creation_input_tokens),
+ * counted once per reply, subagents included. `input` excludes cache reads
+ * and writes. No prices: Claude Code's own cost figures are not kept
+ * reliably in transcripts, and Vitrine keeps no price table.
+ */
+export interface TokenCounts {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+export interface UsageTotals extends TokenCounts {
+  /** Replies (API responses) counted. */
+  replies: number;
+}
+
+export interface ModelUsage extends UsageTotals {
+  model: string;
+}
+
+export interface UsageTime {
+  /**
+   * Time the agent spent on its turns, as Claude Code measured them
+   * (turn_duration); the working time. A turn still running is not counted yet.
+   */
+  workMs: number;
+  /** Time with no gap over 10 minutes between events, the owner's reading and typing included. */
+  activeMs: number;
+  /** Agent turns Claude Code measured. */
+  turns: number;
+  /** Prompts the owner typed. */
+  prompts: number;
+}
+
+export interface UsageDay extends UsageTime {
+  day: string;
+  total: UsageTotals;
+}
+
+export interface SessionUsageResponse extends UsageTime {
+  sessionId: string;
+  state: ActivityState;
+  total: UsageTotals;
+  /** The part of `total` spent by subagents. */
+  bySubagents: UsageTotals;
+  /** Most output first. */
+  models: ModelUsage[];
+  /** Oldest first, only days with activity. */
+  days: UsageDay[];
+  now: number;
+}
+
+/** day: per calendar day; project: per project; workItem: per work item the sessions link to. */
+export type UsageGroupBy = 'day' | 'project' | 'workItem';
+
+export interface UsageRow extends UsageTime {
+  /** The day (YYYY-MM-DD), project id or work item id; 'none' for sessions without a project. */
+  key: string;
+  /** The project's name or the work item's key; null for days and 'none'. */
+  label: string | null;
+  /** Sessions with activity in the range. */
+  sessions: number;
+  total: UsageTotals;
+  models: ModelUsage[];
+}
+
+export interface UsageRollupResponse {
+  from: string;
+  to: string;
+  by: UsageGroupBy;
+  /**
+   * Days oldest first; projects and work items most output first. A session
+   * linked to several work items counts in each, so work item rows can add
+   * up to more than `total`.
+   */
+  rows: UsageRow[];
+  total: UsageRow;
+  now: number;
+}
+
+// ---------------------------------------------------------------- diffs
+
+/**
+ * other-host: the session ran on another machine. no-folder: the session
+ * has no folder. no-repository: its folder and project checkout are gone or
+ * not git. no-branch: its branch is gone and none of its commits are left.
+ * git-failed: git refused or timed out.
+ */
+export type DiffUnavailable =
+  | 'other-host'
+  | 'no-folder'
+  | 'no-repository'
+  | 'no-branch'
+  | 'git-failed';
+
+export type DiffFileStatus =
+  | 'added'
+  | 'modified'
+  | 'deleted'
+  | 'renamed'
+  | 'copied'
+  | 'typechange'
+  | 'untracked';
+
+export interface DiffFile {
+  /** Relative to the repository root. */
+  path: string;
+  /** renamed/copied: where it came from. */
+  oldPath: string | null;
+  status: DiffFileStatus;
+  /** Lines; null for binary and untracked files. */
+  added: number | null;
+  removed: number | null;
+  binary: boolean;
+}
+
+export interface DiffResponse {
+  sessionId: string;
+  state: 'ready' | 'unavailable';
+  reason: DiffUnavailable | null;
+  /**
+   * branch: everything on the session's branch since it left its base.
+   * commits: the branch is gone, merged into its base, or is the base itself,
+   * so the commits the session made (as the transcript shows them), each
+   * against its parent and added up: nobody else's commits in between. Only
+   * those git still has count; a session that committed in another
+   * repository than its folder's shows none of them.
+   */
+  source: 'branch' | 'commits' | null;
+  /** The repository folder, ~/... when under home. */
+  repository: string | null;
+  branch: string | null;
+  /** The base it is compared with, e.g. "origin/staging"; null in 'commits' mode. */
+  base: string | null;
+  /** branch: where it left the base; null in 'commits' mode. */
+  baseSha: string | null;
+  /** branch: its tip; commits: the session's newest commit. */
+  headSha: string | null;
+  /** Commits on the branch past its base, or the session's own commits found. */
+  commits: number;
+  /** Committed changes, by path; at most 1000 (`filesTotal` counts them all). */
+  files: DiffFile[];
+  filesTotal: number;
+  added: number;
+  removed: number;
+  /**
+   * Changes not committed yet (untracked files included) in the session's
+   * folder, when it still has the branch checked out; empty otherwise.
+   */
+  uncommitted: DiffFile[];
+  now: number;
+}
+
+export interface FileDiffResponse {
+  sessionId: string;
+  path: string;
+  state: 'ready' | 'unavailable';
+  /** 'not-in-diff' when the path is not one of the diff's files (nothing else can be read). */
+  reason: DiffUnavailable | 'not-in-diff' | null;
+  binary: boolean;
+  /**
+   * Unified diff text (git's, renames detected); null for binary files and
+   * when unavailable. In 'commits' mode it is each of the session's commits
+   * touching the file in turn, each headed "commit <sha>" and its subject; an
+   * untracked file is shown as added from nothing.
+   */
+  diff: string | null;
+  /** Cut at 256 KB, on a line boundary. */
+  truncated: boolean;
+  now: number;
+}
+
+// ------------------------------------------------------------------ days
+
+export type MilestoneKind =
+  | 'start'
+  | 'prompt'
+  | 'commit'
+  | 'pr'
+  | 'test'
+  | 'build'
+  | 'check'
+  | 'decision'
+  | 'item'
+  | 'record';
+
+export interface Milestone {
+  at: number;
+  sessionId: string;
+  kind: MilestoneKind;
+  /**
+   * start: the first prompt (240 chars); prompt: an excerpt; commit: subject;
+   * pr: title; test/build/check: the command; decision: its line; item: its
+   * title; record: its text.
+   */
+  text: string | null;
+  /** commit: hash; pr: URL; decision: its id; item: its id; record: its id. */
+  ref: string | null;
+  /** test/build/check only. */
+  status: CheckStatus | null;
+  /** item only. */
+  itemKind: ItemKind | null;
+  /** record only: its kind and, when this is its closing, the state it closed in. */
+  recordKind: RecordKind | null;
+  recordState: string | null;
+  /** decision only. */
+  decision: { kind: DecisionKind; outcome: DecisionOutcome } | null;
+}
+
+export interface DaySession {
+  sessionId: string;
+  name: string | null;
+  projectId: string | null;
+  project: string | null;
+  status: SessionStatus;
+  /** The session's first prompt, one line, 240 characters. */
+  firstPrompt: string | null;
+  /** First and last moment of the session that day. */
+  firstAt: number | null;
+  lastAt: number | null;
+  /** That day only. */
+  workMs: number;
+  activeMs: number;
+  prompts: number;
+  commits: number;
+  items: number;
+  tokens: TokenCounts;
+}
+
+export interface Day {
+  day: string;
+  /** Most work first. */
+  sessions: DaySession[];
+  /**
+   * Oldest first, across projects. At most 400: past that, prompts other than
+   * each session's first of the day are left out, then the newest; `omitted`
+   * counts what was left out.
+   */
+  milestones: Milestone[];
+  omitted: number;
+  workMs: number;
+  activeMs: number;
+}
+
+export interface DaysResponse {
+  from: string;
+  to: string;
+  /** Every day of the range, oldest first, empty days included. */
+  days: Day[];
+  now: number;
+}
+
+// ---------------------------------------------------------------- search
+
+/**
+ * Where a hit lives. session: its name, summary or ticket; prompt: its first
+ * prompt; report: its final report; workItem: a work item's key and title;
+ * item: an item's title and caption; note: a note's text; file: an attached
+ * text file's contents (the first 64 KB); record: a work record.
+ */
+export type SearchKind =
+  | 'session'
+  | 'prompt'
+  | 'report'
+  | 'workItem'
+  | 'item'
+  | 'note'
+  | 'file'
+  | 'record';
+
+export interface SearchHit {
+  kind: SearchKind;
+  /** The session it belongs to; null for a work item. */
+  sessionId: string | null;
+  itemId: number | null;
+  recordId: string | null;
+  workItemId: string | null;
+  /** A heading for the hit: the session's name, the item's title, "PRJ-12 Title"... */
+  title: string | null;
+  /** Plain text around the match, at most about 200 characters. */
+  snippet: string;
+  /** [start, end) character ranges of `snippet` that matched. */
+  highlights: [number, number][];
+  /** Whether the match is in the title rather than the text. */
+  inTitle: boolean;
+  /** Higher is better; only comparable within one response. */
+  score: number;
+  /** When the thing was made or last changed. */
+  at: number | null;
+}
+
+export interface SearchResponse {
+  query: string;
+  /** Best first, at most `limit` (default 30, at most 100). */
+  hits: SearchHit[];
+  /** 'fts5': ranked full-text search; 'like': plain substring search, unranked (no FTS5 in this SQLite). */
+  engine: 'fts5' | 'like';
+  now: number;
 }
 
 export interface BoardResponse {

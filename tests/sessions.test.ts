@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
 import { HOST } from '../src/core/paths.ts';
-import { importHistory, syncLive } from '../src/core/sessions.ts';
+import { CLASSIFIER_FOLDER, importHistory, syncLive } from '../src/core/sessions.ts';
 import * as store from '../src/core/store.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-sessions-'));
@@ -81,10 +81,16 @@ describe('syncLive', () => {
       status: 'waiting',
       waitingFor: 'permission',
       updatedAt: 20,
+      statusUpdatedAt: 18,
       cwd: '/w/b',
     });
     expect(syncLive(db)).toBe(true);
-    expect(store.getSession(db, B)).toMatchObject({ status: 'waiting', waitingFor: 'permission' });
+    // statusUpdatedAt: when it started waiting.
+    expect(store.getSession(db, B)).toMatchObject({
+      status: 'waiting',
+      waitingFor: 'permission',
+      statusAt: 18,
+    });
     expect(syncLive(db)).toBe(false);
   });
 
@@ -122,6 +128,7 @@ describe('syncLive', () => {
       expect(s?.status).toBe('ended');
       expect(s?.waitingFor).toBeNull();
       expect(typeof s?.endedAt).toBe('number');
+      expect(s?.statusAt).toBe(s?.endedAt ?? -1);
     }
     expect(store.getSession(db, A)?.status).toBe('idle');
     expect(syncLive(db)).toBe(false);
@@ -139,6 +146,20 @@ describe('syncLive', () => {
     live('b1.json', { pid: process.pid, sessionId: B, status: 'busy', updatedAt: 30, cwd: '/w/b' });
     expect(syncLive(db)).toBe(true);
     expect(store.getSession(db, B)).toMatchObject({ status: 'busy', endedAt: null });
+  });
+
+  test("never mirrors the task-type classifier's own claude -p calls", () => {
+    const id = 'c1a55c1a-0000-0000-0000-000000000009';
+    live('classifier.json', {
+      pid: process.pid,
+      sessionId: id,
+      status: 'busy',
+      updatedAt: 40,
+      cwd: `/private/var/folders/xy/T/${CLASSIFIER_FOLDER}`,
+    });
+    syncLive(db);
+    expect(store.getSession(db, id)).toBeNull();
+    rmSync(join(LIVE, 'classifier.json'));
   });
 
   test('ignores unreadable files and runs without a sessions folder', () => {
@@ -194,18 +215,23 @@ describe('importHistory', () => {
     expect(importHistory(db)).toBe(0);
   });
 
-  test('skips scratchpad sessions and old transcripts', () => {
+  test("skips scratchpad sessions, the classifier's and old transcripts", () => {
     writeFileSync(
       join(projects, 'eeeeeeee-0000-0000-0000-000000000005.jsonl'),
       lines({ cwd: '/private/tmp/x/scratchpad', timestamp: '2026-11-30T10:00:00Z' }),
     );
     const old = join(projects, 'ffffffff-0000-0000-0000-000000000006.jsonl');
     writeFileSync(old, lines({ cwd: '/Users/me/Work/old', timestamp: '2026-01-01T10:00:00Z' }));
+    writeFileSync(
+      join(projects, 'c1a55c1a-0000-0000-0000-000000000008.jsonl'),
+      lines({ cwd: `/tmp/T/${CLASSIFIER_FOLDER}/`, timestamp: '2026-11-30T10:00:00Z' }),
+    );
     const longAgo = Date.now() / 1000 - 40 * 86400;
     utimesSync(old, longAgo, longAgo);
     expect(importHistory(db)).toBe(0);
     expect(store.getSession(db, 'eeeeeeee-0000-0000-0000-000000000005')).toBeNull();
     expect(store.getSession(db, 'ffffffff-0000-0000-0000-000000000006')).toBeNull();
+    expect(store.getSession(db, 'c1a55c1a-0000-0000-0000-000000000008')).toBeNull();
   });
 
   test('fills only a missing name and branch on a known session', () => {

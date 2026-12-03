@@ -48,9 +48,11 @@ import {
 } from '../shared/types.ts';
 import { activityBriefs } from './activity.ts';
 import { atomic, type Db } from './db.ts';
+import { needsBriefs } from './decisions.ts';
 import { deriveProject, deriveTicket } from './derive.ts';
 import { imageSize, imageThumbnail, videoDuration, videoPoster } from './media.ts';
 import { filesDir, HOST } from './paths.ts';
+import { taskProgress } from './plan.ts';
 import { openQuestionCounts } from './records.ts';
 import { sessionRefs } from './refs.ts';
 import * as t from './schema.ts';
@@ -95,6 +97,7 @@ export function toSession(row: SessionRow): Session {
     taskType: row.taskType,
     taskTypeBy: SETTERS.find((s) => s === row.taskTypeBy) ?? null,
     taskTypeAt: row.taskTypeAt,
+    statusAt: row.statusAt,
   };
 }
 
@@ -855,12 +858,18 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
   const briefs = activityBriefs(db, ids);
   const refs = sessionRefs(db, ids ?? null, true);
   const questions = openQuestionCounts(db);
+  const progress = taskProgress(db, ids);
   const activity = (card: SessionCard) => Math.max(card.updatedAt ?? 0, card.lastItemAt);
-  return db
+  const rows = db
     .select()
     .from(t.sessions)
     .where(ids ? inArray(t.sessions.id, ids) : undefined)
-    .all()
+    .all();
+  const needs = needsBriefs(
+    db,
+    rows.filter((r) => r.status === 'waiting'),
+  );
+  return rows
     .map((row): SessionCard => {
       const brief = briefs.get(row.id) ?? null;
       const newItems = fresh.get(row.id) ?? 0;
@@ -876,6 +885,8 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
         workItems: refs.get(row.id)?.workItems ?? [],
         pullRequests: refs.get(row.id)?.pullRequests ?? [],
         openQuestions: questions.get(row.id) ?? 0,
+        progress: progress.get(row.id) ?? null,
+        needs: needs.get(row.id) ?? null,
       };
     })
     .sort((a, b) => activity(b) - activity(a));

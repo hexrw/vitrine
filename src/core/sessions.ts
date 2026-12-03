@@ -23,6 +23,17 @@ import { syncSession } from './work.ts';
 
 type SessionRow = typeof t.sessions.$inferSelect;
 
+/**
+ * The folder Vitrine's task-type classifier runs `claude -p` in. Claude Code
+ * writes a live session file for those calls too; they are not the owner's
+ * sessions, so a session whose folder is named this is never mirrored.
+ */
+export const CLASSIFIER_FOLDER = 'vitrine-classifier';
+
+/** Whether a session folder is the classifier's own. */
+export const isClassifierFolder = (cwd: string | null): boolean =>
+  cwd !== null && basename(cwd.replace(/\/+$/, '')) === CLASSIFIER_FOLDER;
+
 interface LiveRecord {
   sessionId: string;
   pid: number;
@@ -32,6 +43,8 @@ interface LiveRecord {
   waitingFor: string | null;
   startedAt: number | null;
   updatedAt: number | null;
+  /** Claude Code's statusUpdatedAt: when the status last changed. */
+  statusAt: number | null;
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
@@ -69,6 +82,7 @@ function readRecord(path: string): LiveRecord | null {
     waitingFor: str(rec.waitingFor),
     startedAt: num(rec.startedAt),
     updatedAt: num(rec.updatedAt),
+    statusAt: num(rec.statusUpdatedAt),
   };
 }
 
@@ -84,7 +98,7 @@ export function readLive(): Map<string, LiveRecord> {
   }
   for (const name of names) {
     const rec = readRecord(join(dir, name));
-    if (!rec || !pidAlive(rec.pid)) continue;
+    if (!rec || isClassifierFolder(rec.cwd) || !pidAlive(rec.pid)) continue;
     const seen = live.get(rec.sessionId);
     if (!seen || (rec.updatedAt ?? 0) > (seen.updatedAt ?? 0)) live.set(rec.sessionId, rec);
   }
@@ -140,6 +154,7 @@ export function syncLive(db: Db): boolean {
             host: HOST,
             startedAt: rec.startedAt,
             updatedAt: rec.updatedAt ?? rec.startedAt,
+            statusAt: rec.statusAt,
           })
           .run();
         syncSession(db, id);
@@ -161,6 +176,7 @@ export function syncLive(db: Db): boolean {
         startedAt: rec.startedAt ?? row.startedAt,
         updatedAt: Math.max(row.updatedAt ?? 0, rec.updatedAt ?? rec.startedAt ?? 0),
         endedAt: null,
+        statusAt: rec.statusAt ?? row.statusAt,
       };
       if (!row.ticket) next.ticket = deriveTicket(name, rec.cwd) ?? row.ticket;
       const diff = changes(row, next);
@@ -175,7 +191,7 @@ export function syncLive(db: Db): boolean {
       if (live.has(id) || row.status === 'ended') continue;
       if (row.host !== null && row.host !== HOST) continue;
       db.update(t.sessions)
-        .set({ status: 'ended', waitingFor: null, endedAt: ts })
+        .set({ status: 'ended', waitingFor: null, endedAt: ts, statusAt: ts })
         .where(eq(t.sessions.id, id))
         .run();
       changed = true;
@@ -288,7 +304,7 @@ export function importHistory(
         .values(record)
         .onConflictDoUpdate({ target: t.historyFiles.path, set: record })
         .run();
-      if (!info.cwd || info.cwd.includes('/scratchpad')) continue;
+      if (!info.cwd || info.cwd.includes('/scratchpad') || isClassifierFolder(info.cwd)) continue;
       const mtimeMs = Math.trunc(mtime * 1000);
       const row = db.select().from(t.sessions).where(eq(t.sessions.id, id)).get();
       if (row) {

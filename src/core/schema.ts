@@ -51,6 +51,8 @@ export const sessions = sqliteTable('sessions', {
   /** classifier, agent or owner; null while nobody has set a task type. */
   taskTypeBy: text('task_type_by'),
   taskTypeAt: integer('task_type_at'),
+  /** Claude Code's statusUpdatedAt: when `status` last changed. */
+  statusAt: integer('status_at'),
 });
 
 export const objects = sqliteTable('objects', {
@@ -144,7 +146,110 @@ export const activity = sqliteTable('activity', {
   commits: integer('commits').notNull().default(0),
   events: integer('events').notNull().default(0),
   updatedAt: integer('updated_at'),
+  /** Agent turns Claude Code measured (turn_duration lines). */
+  turns: integer('turns').notNull().default(0),
+  /** The newest report: the last substantial reply, the turn in progress included. */
+  report: text('report'),
+  reportAt: integer('report_at'),
+  reportTurnAt: integer('report_turn_at'),
 });
+
+/** Reports of turns that ended, the last few per session. */
+export const activityReports = sqliteTable(
+  'activity_reports',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    sessionId: text('session_id').notNull(),
+    at: integer('at').notNull(),
+    turnAt: integer('turn_at'),
+    text: text('text').notNull(),
+  },
+  (table) => [index('activity_reports_session').on(table.sessionId, table.at)],
+);
+
+/** Claude Code's own task list (TaskCreate/TaskUpdate/TaskList, or TodoWrite) as it stands. */
+export const activityTasks = sqliteTable(
+  'activity_tasks',
+  {
+    sessionId: text('session_id').notNull(),
+    taskId: text('task_id').notNull(),
+    subject: text('subject').notNull(),
+    activeForm: text('active_form'),
+    description: text('description'),
+    /** pending, in_progress or completed. */
+    status: text('status').notNull(),
+    position: integer('position').notNull().default(0),
+    /** tasks or todos: which tools kept it. */
+    source: text('source').notNull(),
+    createdAt: integer('created_at'),
+    changedAt: integer('changed_at'),
+    startedAt: integer('started_at'),
+    completedAt: integer('completed_at'),
+  },
+  (table) => [primaryKey({ columns: [table.sessionId, table.taskId] })],
+);
+
+/** Questions, plans and permission prompts put to the person, and their interrupts. */
+export const activityDecisions = sqliteTable(
+  'activity_decisions',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    sessionId: text('session_id').notNull(),
+    /** The tool call's id, or interrupt:<time>. */
+    key: text('key').notNull(),
+    /** question, plan, permission or interrupt. */
+    kind: text('kind').notNull(),
+    /** answered, approved, rejected, interrupted, pending or unanswered. */
+    outcome: text('outcome').notNull(),
+    askedAt: integer('asked_at'),
+    at: integer('at'),
+    tool: text('tool'),
+    text: text('text'),
+    /** JSON: action, feedback, questions, answers, notes, plan. */
+    detail: text('detail'),
+    agentId: text('agent_id'),
+  },
+  (table) => [uniqueIndex('activity_decisions_key').on(table.sessionId, table.key)],
+);
+
+/** Tokens per session, local day and model, the session's own replies and its subagents' apart. */
+export const activityUsage = sqliteTable(
+  'activity_usage',
+  {
+    sessionId: text('session_id').notNull(),
+    day: text('day').notNull(),
+    model: text('model').notNull(),
+    subagent: integer('subagent').notNull().default(0),
+    replies: integer('replies').notNull().default(0),
+    input: integer('input').notNull().default(0),
+    output: integer('output').notNull().default(0),
+    cacheRead: integer('cache_read').notNull().default(0),
+    cacheWrite: integer('cache_write').notNull().default(0),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.day, table.model, table.subagent] }),
+    index('activity_usage_day').on(table.day),
+  ],
+);
+
+/** Time, turns and prompts per session and local day. */
+export const activityDays = sqliteTable(
+  'activity_days',
+  {
+    sessionId: text('session_id').notNull(),
+    day: text('day').notNull(),
+    activeMs: integer('active_ms').notNull().default(0),
+    workMs: integer('work_ms').notNull().default(0),
+    turns: integer('turns').notNull().default(0),
+    prompts: integer('prompts').notNull().default(0),
+    firstAt: integer('first_at'),
+    lastAt: integer('last_at'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.day] }),
+    index('activity_days_day').on(table.day),
+  ],
+);
 
 /** The timeline: prompts, commits, pull requests, test runs, subagents, idle gaps. */
 export const activityEvents = sqliteTable(

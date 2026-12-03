@@ -90,8 +90,7 @@ export function locateTranscript(sessionId: string, cwd: string | null): string 
   return null;
 }
 
-function subagentFiles(main: string, sessionId: string): { path: string; agentId: string }[] {
-  const dir = join(dirname(main), sessionId, 'subagents');
+const jsonlIn = (dir: string): { path: string; agentId: string }[] => {
   try {
     return readdirSync(dir)
       .filter((name) => name.endsWith('.jsonl'))
@@ -103,6 +102,19 @@ function subagentFiles(main: string, sessionId: string): { path: string; agentId
   } catch {
     return [];
   }
+};
+
+/**
+ * The session's subagents: <session>/subagents/agent-<id>.jsonl, and the
+ * agents of its workflows in <session>/subagents/workflows/<run>/.
+ */
+function subagentFiles(main: string, sessionId: string): { path: string; agentId: string }[] {
+  const dir = join(dirname(main), sessionId, 'subagents');
+  let runs: string[] = [];
+  try {
+    runs = readdirSync(join(dir, 'workflows')).sort();
+  } catch {}
+  return [...jsonlIn(dir), ...runs.flatMap((run) => jsonlIn(join(dir, 'workflows', run)))];
 }
 
 function rowsOf(db: Db, sessionId: string): TranscriptRow[] {
