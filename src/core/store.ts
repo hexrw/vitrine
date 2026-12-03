@@ -1,6 +1,7 @@
 // Vitrine store: one SQLite file plus a plain folder of files.
 //
-//   vitrine.db                  sessions, items, objects (the index of files/)
+//   vitrine.db                  sessions, items, objects (the index of files/),
+//                               the work model (work.ts, records.ts, settings.ts)
 //   files/<session-id>/<name>   the stored files themselves
 import { createHash } from 'node:crypto';
 import {
@@ -18,22 +19,45 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, extname, join, resolve, sep } from 'node:path';
-import { and, asc, count, desc, eq, isNotNull, isNull, max, or } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  max,
+  or,
+} from 'drizzle-orm';
 import {
   ITEM_KINDS,
   type Item,
   type ItemKind,
   type ItemMeta,
+  type ItemMove,
   type ItemPatch,
   type Session,
   type SessionCard,
   type SessionStatus,
+  type TaskTypeSetter,
+  type TrashedItem,
 } from '../shared/types.ts';
 import { activityBriefs } from './activity.ts';
-import type { Db } from './db.ts';
+import { atomic, type Db } from './db.ts';
+import { deriveProject, deriveTicket } from './derive.ts';
 import { imageSize, imageThumbnail, videoDuration, videoPoster } from './media.ts';
 import { filesDir, HOST } from './paths.ts';
+import { openQuestionCounts } from './records.ts';
+import { sessionRefs } from './refs.ts';
 import * as t from './schema.ts';
+import { getSettings } from './settings.ts';
+import { linkUrl, syncSession } from './work.ts';
+
+export { deriveProject, deriveTicket };
 
 type SessionRow = typeof t.sessions.$inferSelect;
 type ItemRow = typeof t.items.$inferSelect;
@@ -42,25 +66,8 @@ export const nowMs = () => Date.now();
 
 // ------------------------------------------------------------------ sessions
 
-export function deriveProject(cwd: string | null | undefined): string | null {
-  if (!cwd) return null;
-  let path = cwd.replace(/\/+$/, '');
-  path = /^(.*?)\/\.claude\/worktrees\/[^/]+/.exec(path)?.[1] ?? path;
-  path = /^(.*?)\/(?:worktrees|\.worktrees)\/[^/]+$/.exec(path)?.[1] ?? path;
-  return basename(path) || path || null;
-}
-
-export function deriveTicket(
-  name: string | null | undefined,
-  cwd: string | null | undefined,
-): string | null {
-  const fromName = /\b([A-Z][A-Z0-9]{1,9}-\d+)\b/.exec(name ?? '');
-  if (fromName?.[1]) return fromName[1];
-  const fromCwd = /\/worktrees\/([A-Za-z]{2,10}-\d+)/.exec(cwd ?? '');
-  return fromCwd?.[1] ? fromCwd[1].toUpperCase() : null;
-}
-
 const STATUSES: readonly SessionStatus[] = ['busy', 'waiting', 'idle', 'ended'];
+const SETTERS: readonly TaskTypeSetter[] = ['classifier', 'agent', 'owner'];
 
 export function toSession(row: SessionRow): Session {
   const status = STATUSES.find((s) => s === row.status) ?? 'idle';
@@ -80,6 +87,14 @@ export function toSession(row: SessionRow): Session {
     updatedAt: row.updatedAt,
     endedAt: row.endedAt,
     archived: Boolean(row.archived),
+    projectId: row.projectId,
+    pinned: row.pinnedAt !== null,
+    pinnedAt: row.pinnedAt,
+    viewedAt: row.viewedAt,
+    coverItemId: row.coverItemId,
+    taskType: row.taskType,
+    taskTypeBy: SETTERS.find((s) => s === row.taskTypeBy) ?? null,
+    taskTypeAt: row.taskTypeAt,
   };
 }
 
@@ -94,33 +109,36 @@ export function ensureSession(
   sessionId: string,
   { cwd = null, name = null }: { cwd?: string | null; name?: string | null } = {},
 ): void {
-  const row = db.select().from(t.sessions).where(eq(t.sessions.id, sessionId)).get();
-  const ts = nowMs();
-  if (!row) {
-    db.insert(t.sessions)
-      .values({
-        id: sessionId,
-        name,
-        cwd,
-        project: deriveProject(cwd),
-        ticket: deriveTicket(name, cwd),
-        status: 'idle',
-        host: HOST,
-        startedAt: ts,
-        updatedAt: ts,
-      })
-      .run();
-    return;
-  }
-  db.update(t.sessions)
-    .set({
-      updatedAt: ts,
-      cwd: row.cwd ?? cwd,
-      project: row.project ?? deriveProject(cwd),
-      name: row.name ?? name,
-    })
-    .where(eq(t.sessions.id, sessionId))
-    .run();
+  atomic(db, () => {
+    const row = db.select().from(t.sessions).where(eq(t.sessions.id, sessionId)).get();
+    const ts = nowMs();
+    if (!row) {
+      db.insert(t.sessions)
+        .values({
+          id: sessionId,
+          name,
+          cwd,
+          project: deriveProject(cwd),
+          ticket: deriveTicket(name, cwd),
+          status: 'idle',
+          host: HOST,
+          startedAt: ts,
+          updatedAt: ts,
+        })
+        .run();
+    } else {
+      db.update(t.sessions)
+        .set({
+          updatedAt: ts,
+          cwd: row.cwd ?? cwd,
+          project: row.project ?? deriveProject(cwd),
+          name: row.name ?? name,
+        })
+        .where(eq(t.sessions.id, sessionId))
+        .run();
+    }
+    syncSession(db, sessionId);
+  });
 }
 
 /** Fields a person or the CLI may set. Undefined leaves a field alone; null or '' clears it. */
@@ -137,7 +155,10 @@ export interface SessionFields {
 const blankToNull = (value: string | null): string | null =>
   value === null || value.trim() === '' ? null : value;
 
-/** Returns false when there is no such session. */
+/**
+ * Returns false when there is no such session. A new ticket, pull request or
+ * project also becomes the session's own work item, pull request or project.
+ */
 export function setSession(db: Db, sessionId: string, fields: SessionFields): boolean {
   const set: Partial<SessionRow> = {};
   for (const key of ['name', 'ticket', 'prUrl', 'summary', 'branch', 'project'] as const) {
@@ -146,13 +167,101 @@ export function setSession(db: Db, sessionId: string, fields: SessionFields): bo
   }
   if (fields.archived !== undefined) set.archived = fields.archived ? 1 : 0;
   if (Object.keys(set).length === 0) return getSession(db, sessionId) !== null;
+  return atomic(db, () => {
+    const updated = db
+      .update(t.sessions)
+      .set(set)
+      .where(eq(t.sessions.id, sessionId))
+      .returning({ id: t.sessions.id })
+      .all();
+    if (updated.length === 0) return false;
+    if (set.ticket !== undefined || set.prUrl !== undefined || set.project !== undefined) {
+      syncSession(db, sessionId, set.project !== undefined ? { projectName: set.project } : {});
+    }
+    return true;
+  });
+}
+
+/** Pins or unpins a session. Returns false when there is no such session. */
+export function setPinned(db: Db, sessionId: string, pinned: boolean): boolean {
+  return (
+    db
+      .update(t.sessions)
+      .set({ pinnedAt: pinned ? nowMs() : null })
+      .where(eq(t.sessions.id, sessionId))
+      .returning({ id: t.sessions.id })
+      .all().length > 0
+  );
+}
+
+/** Records that the owner looked at the session now. Returns the time, or null when there is no such session. */
+export function markViewed(db: Db, sessionId: string, at = nowMs()): number | null {
   const updated = db
     .update(t.sessions)
-    .set(set)
+    .set({ viewedAt: at })
     .where(eq(t.sessions.id, sessionId))
     .returning({ id: t.sessions.id })
     .all();
-  return updated.length > 0;
+  return updated.length > 0 ? at : null;
+}
+
+/** The picture an item shows on a card: an image's thumbnail (or itself), a video's poster. */
+const pictureOf = (row: Pick<ItemRow, 'kind' | 'objectKey' | 'posterKey' | 'thumbKey'>) =>
+  row.kind === 'image'
+    ? (row.thumbKey ?? row.objectKey)
+    : row.kind === 'video'
+      ? row.posterKey
+      : null;
+
+/**
+ * Chooses the card's picture: an image, or a video with a poster, of this
+ * session that is not in the trash. Null goes back to the automatic covers.
+ */
+export function setCover(
+  db: Db,
+  sessionId: string,
+  itemId: number | null,
+): 'ok' | 'no-session' | 'not-a-picture' {
+  return atomic(db, () => {
+    if (!getSession(db, sessionId)) return 'no-session';
+    if (itemId !== null) {
+      const item = db.select().from(t.items).where(eq(t.items.id, itemId)).get();
+      if (!item || item.sessionId !== sessionId || item.trashedAt !== null || !pictureOf(item)) {
+        return 'not-a-picture';
+      }
+    }
+    db.update(t.sessions).set({ coverItemId: itemId }).where(eq(t.sessions.id, sessionId)).run();
+    return 'ok';
+  });
+}
+
+const RANK: Record<TaskTypeSetter, number> = { classifier: 0, agent: 1, owner: 2 };
+
+/**
+ * Sets what kind of work the session is (null: leave it alone). A classifier
+ * never overrides the agent or the owner, the agent never the owner. Returns
+ * 'kept' when an earlier choice outranks this one.
+ */
+export function setTaskType(
+  db: Db,
+  sessionId: string,
+  taskType: string | null,
+  by: TaskTypeSetter,
+): 'set' | 'kept' | 'no-session' {
+  if (taskType !== null && !/^[a-z][a-z0-9-]{0,31}$/.test(taskType)) {
+    throw new Error('task type: a short lowercase word, such as feature or bugfix');
+  }
+  return atomic(db, () => {
+    const row = db.select().from(t.sessions).where(eq(t.sessions.id, sessionId)).get();
+    if (!row) return 'no-session';
+    const current = SETTERS.find((s) => s === row.taskTypeBy);
+    if (current && RANK[current] > RANK[by]) return 'kept';
+    db.update(t.sessions)
+      .set({ taskType, taskTypeBy: by, taskTypeAt: nowMs() })
+      .where(eq(t.sessions.id, sessionId))
+      .run();
+    return 'set';
+  });
 }
 
 // --------------------------------------------------------------------- files
@@ -378,6 +487,11 @@ function insertItem(db: Db, sessionId: string, input: NewItem, tmp: string | nul
     }
     const thumbKey = thumb && objectKey ? putCompanion(db, objectKey, thumb, 'thumb') : null;
     const ts = nowMs();
+    const last = db
+      .select({ n: max(t.items.position) })
+      .from(t.items)
+      .where(eq(t.items.sessionId, sessionId))
+      .get();
     const row = db
       .insert(t.items)
       .values({
@@ -395,10 +509,20 @@ function insertItem(db: Db, sessionId: string, input: NewItem, tmp: string | nul
         width: size?.width ?? null,
         height: size?.height ?? null,
         createdAt: ts,
+        position: (last?.n ?? 0) + 1,
       })
       .returning({ id: t.items.id })
       .get();
     db.update(t.sessions).set({ updatedAt: ts }).where(eq(t.sessions.id, sessionId)).run();
+    // A link to a pull request or an issue links the session to it; the item
+    // is kept even if that fails (the link alone is rolled back).
+    if (input.url) {
+      try {
+        linkUrl(db, sessionId, input.url, 'item');
+      } catch (error) {
+        console.error(error);
+      }
+    }
     return row.id;
   })();
 }
@@ -416,17 +540,183 @@ export function patchItem(db: Db, itemId: number, patch: ItemPatch): boolean {
   return db.update(t.items).set(set).where(where).returning({ id: t.items.id }).all().length > 0;
 }
 
-/** Removes an item and every file it owns. Returns false when there is no such item. */
+/**
+ * Removes an item and every file it owns, for good. Returns false when there
+ * is no such item. People remove items with trashItem; this is the purge.
+ */
 export function deleteItem(db: Db, itemId: number): boolean {
   const row = db.select().from(t.items).where(eq(t.items.id, itemId)).get();
   if (!row) return false;
-  db.sqlite.transaction(() => {
+  atomic(db, () => {
+    db.delete(t.items).where(eq(t.items.id, itemId)).run();
     for (const key of [row.objectKey, row.posterKey, row.thumbKey]) {
       if (key) removeObject(db, key);
     }
-    db.delete(t.items).where(eq(t.items.id, itemId)).run();
-  })();
+  });
   return true;
+}
+
+// --------------------------------------------------------------------- trash
+
+/**
+ * Moves an item to the trash: it leaves the page and the board, its files
+ * stay until the trash is purged. Returns false when there is no such item on
+ * a page (missing, or already in the trash).
+ */
+export function trashItem(db: Db, itemId: number): boolean {
+  return (
+    db
+      .update(t.items)
+      .set({ trashedAt: nowMs() })
+      .where(and(eq(t.items.id, itemId), isNull(t.items.trashedAt)))
+      .returning({ id: t.items.id })
+      .all().length > 0
+  );
+}
+
+/** Puts a trashed item back where it was. Returns false when it is not in the trash. */
+export function restoreItem(db: Db, itemId: number): boolean {
+  return (
+    db
+      .update(t.items)
+      .set({ trashedAt: null })
+      .where(and(eq(t.items.id, itemId), isNotNull(t.items.trashedAt)))
+      .returning({ id: t.items.id })
+      .all().length > 0
+  );
+}
+
+/** Deletes one trashed item and its files for good. False when it is not in the trash. */
+export function purgeItem(db: Db, itemId: number): boolean {
+  const row = db
+    .select({ id: t.items.id })
+    .from(t.items)
+    .where(and(eq(t.items.id, itemId), isNotNull(t.items.trashedAt)))
+    .get();
+  return row ? deleteItem(db, row.id) : false;
+}
+
+/**
+ * Deletes trashed items and their files for good: all of them, or those
+ * trashed before `before`. Returns how many went.
+ */
+export function purgeTrash(db: Db, { before }: { before?: number } = {}): number {
+  const rows = db
+    .select({ id: t.items.id })
+    .from(t.items)
+    .where(
+      before === undefined
+        ? isNotNull(t.items.trashedAt)
+        : and(isNotNull(t.items.trashedAt), lt(t.items.trashedAt, before)),
+    )
+    .all();
+  for (const row of rows) deleteItem(db, row.id);
+  return rows.length;
+}
+
+const DAY_MS = 86_400_000;
+
+/** Deletes what has been in the trash longer than the owner's retention setting. */
+export function purgeExpiredTrash(db: Db, now = nowMs()): number {
+  const days = getSettings(db).trashRetentionDays;
+  return purgeTrash(db, { before: now - days * DAY_MS });
+}
+
+/** What is in the trash, most recently trashed first. */
+export function trashedItems(db: Db): TrashedItem[] {
+  const days = getSettings(db).trashRetentionDays;
+  return db
+    .select({ item: t.items, size: t.objects.size, sessionName: t.sessions.name })
+    .from(t.items)
+    .leftJoin(t.objects, eq(t.objects.key, t.items.objectKey))
+    .leftJoin(t.sessions, eq(t.sessions.id, t.items.sessionId))
+    .where(isNotNull(t.items.trashedAt))
+    .orderBy(desc(t.items.trashedAt), desc(t.items.id))
+    .all()
+    .map(({ item, size, sessionName }) => {
+      const trashedAt = item.trashedAt ?? 0;
+      return {
+        ...toItem(item, size),
+        trashedAt,
+        purgeAt: trashedAt + days * DAY_MS,
+        sessionName,
+      };
+    });
+}
+
+// --------------------------------------------------------------------- order
+
+/** The session's items on its page, in order. */
+function pageOrder(db: Db, sessionId: string) {
+  return db
+    .select({ id: t.items.id, section: t.items.section })
+    .from(t.items)
+    .where(and(eq(t.items.sessionId, sessionId), isNull(t.items.trashedAt)))
+    .orderBy(asc(t.items.position), asc(t.items.createdAt), asc(t.items.id))
+    .all();
+}
+
+function renumber(db: Db, ids: number[]): void {
+  ids.forEach((id, i) => {
+    db.update(t.items)
+      .set({ position: i + 1 })
+      .where(eq(t.items.id, id))
+      .run();
+  });
+}
+
+/**
+ * Puts a session's items in the given order. `itemIds` must name every item
+ * on the page once: 'stale' when it does not (the page changed meanwhile).
+ */
+export function reorderItems(
+  db: Db,
+  sessionId: string,
+  itemIds: number[],
+): 'ok' | 'no-session' | 'stale' {
+  return atomic(db, () => {
+    if (!getSession(db, sessionId)) return 'no-session';
+    const current = pageOrder(db, sessionId).map((r) => r.id);
+    const given = new Set(itemIds);
+    if (given.size !== itemIds.length || given.size !== current.length) return 'stale';
+    if (current.some((id) => !given.has(id))) return 'stale';
+    renumber(db, itemIds);
+    return 'ok';
+  });
+}
+
+/**
+ * Moves an item to another section and/or another place: just before
+ * `beforeId`, or at the end of its (new) section. Returns 'no-item' when the
+ * item is not on a page, 'bad-before' when `beforeId` is not another item on
+ * the same page.
+ */
+export function moveItem(db: Db, itemId: number, move: ItemMove): 'ok' | 'no-item' | 'bad-before' {
+  return atomic(db, () => {
+    const item = db
+      .select()
+      .from(t.items)
+      .where(and(eq(t.items.id, itemId), isNull(t.items.trashedAt)))
+      .get();
+    if (!item) return 'no-item';
+    const section = move.section === undefined ? item.section : blankToNull(move.section);
+    const others = pageOrder(db, item.sessionId).filter((r) => r.id !== itemId);
+    let at = others.length;
+    if (move.beforeId !== undefined && move.beforeId !== null) {
+      at = others.findIndex((r) => r.id === move.beforeId);
+      if (at < 0) return 'bad-before';
+    } else {
+      const last = others.map((r) => r.section).lastIndexOf(section);
+      if (last >= 0) at = last + 1;
+    }
+    const ids = others.map((r) => r.id);
+    ids.splice(at, 0, itemId);
+    if (section !== item.section) {
+      db.update(t.items).set({ section }).where(eq(t.items.id, itemId)).run();
+    }
+    renumber(db, ids);
+    return 'ok';
+  });
 }
 
 function parseMeta(text: string | null): ItemMeta {
@@ -462,22 +752,29 @@ function toItem(row: ItemRow, size: number | null): Item {
   };
 }
 
-/** A session's items, oldest first. */
+/** A session's items on its page (not in the trash), in the owner's order: oldest first until moved. */
 export function sessionItems(db: Db, sessionId: string): Item[] {
   return db
     .select({ item: t.items, size: t.objects.size })
     .from(t.items)
     .leftJoin(t.objects, eq(t.objects.key, t.items.objectKey))
-    .where(eq(t.items.sessionId, sessionId))
-    .orderBy(asc(t.items.createdAt), asc(t.items.id))
+    .where(and(eq(t.items.sessionId, sessionId), isNull(t.items.trashedAt)))
+    .orderBy(asc(t.items.position), asc(t.items.createdAt), asc(t.items.id))
     .all()
     .map(({ item, size }) => toItem(item, size));
 }
 
 const COVERS = 4;
 
-/** Every session with its item counts and cover images, most recently active first. */
-export function listSessions(db: Db): SessionCard[] {
+/**
+ * Board cards: every session (or those named) with its item counts, covers,
+ * links and what is new, most recently active first. Trashed items count for
+ * nothing.
+ */
+export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionCard[] {
+  if (ids && ids.length === 0) return [];
+  const onPage = isNull(t.items.trashedAt);
+  const forIds = ids ? inArray(t.items.sessionId, ids) : undefined;
   const stats = new Map<string, { counts: SessionCard['counts']; lastItemAt: number }>();
   const grouped = db
     .select({
@@ -487,6 +784,7 @@ export function listSessions(db: Db): SessionCard[] {
       last: max(t.items.createdAt),
     })
     .from(t.items)
+    .where(and(onPage, forIds))
     .groupBy(t.items.sessionId, t.items.kind)
     .all();
   for (const row of grouped) {
@@ -507,33 +805,79 @@ export function listSessions(db: Db): SessionCard[] {
     })
     .from(t.items)
     .where(
-      or(
-        and(eq(t.items.kind, 'image'), isNotNull(t.items.objectKey)),
-        and(eq(t.items.kind, 'video'), isNotNull(t.items.posterKey)),
+      and(
+        onPage,
+        forIds,
+        or(
+          and(eq(t.items.kind, 'image'), isNotNull(t.items.objectKey)),
+          and(eq(t.items.kind, 'video'), isNotNull(t.items.posterKey)),
+        ),
       ),
     )
     .orderBy(desc(t.items.createdAt), desc(t.items.id))
     .all();
   for (const row of pictures) {
     const list = covers.get(row.sessionId) ?? [];
-    const key = row.kind === 'image' ? (row.thumbKey ?? row.objectKey) : row.posterKey;
+    const key = pictureOf(row);
     if (key && list.length < COVERS) list.push(key);
     covers.set(row.sessionId, list);
   }
 
-  const briefs = activityBriefs(db);
+  // The owner's chosen covers, while the item is on the page.
+  const chosen = new Map(
+    db
+      .select({ sessionId: t.items.sessionId, item: t.items })
+      .from(t.sessions)
+      .innerJoin(t.items, eq(t.items.id, t.sessions.coverItemId))
+      .where(and(onPage, ids ? inArray(t.sessions.id, ids) : undefined))
+      .all()
+      .map((r) => [r.sessionId, pictureOf(r.item)]),
+  );
+
+  // Items added since the owner last looked.
+  const fresh = new Map(
+    db
+      .select({ sessionId: t.items.sessionId, n: count() })
+      .from(t.items)
+      .innerJoin(t.sessions, eq(t.sessions.id, t.items.sessionId))
+      .where(
+        and(
+          onPage,
+          forIds,
+          or(isNull(t.sessions.viewedAt), gt(t.items.createdAt, t.sessions.viewedAt)),
+        ),
+      )
+      .groupBy(t.items.sessionId)
+      .all()
+      .map((r) => [r.sessionId, r.n]),
+  );
+
+  const briefs = activityBriefs(db, ids);
+  const refs = sessionRefs(db, ids ?? null, true);
+  const questions = openQuestionCounts(db);
   const activity = (card: SessionCard) => Math.max(card.updatedAt ?? 0, card.lastItemAt);
   return db
     .select()
     .from(t.sessions)
+    .where(ids ? inArray(t.sessions.id, ids) : undefined)
     .all()
-    .map((row) => ({
-      ...toSession(row),
-      counts: stats.get(row.id)?.counts ?? {},
-      lastItemAt: stats.get(row.id)?.lastItemAt ?? 0,
-      covers: covers.get(row.id) ?? [],
-      activity: briefs.get(row.id) ?? null,
-    }))
+    .map((row): SessionCard => {
+      const brief = briefs.get(row.id) ?? null;
+      const newItems = fresh.get(row.id) ?? 0;
+      return {
+        ...toSession(row),
+        counts: stats.get(row.id)?.counts ?? {},
+        lastItemAt: stats.get(row.id)?.lastItemAt ?? 0,
+        covers: covers.get(row.id) ?? [],
+        activity: brief,
+        coverKey: chosen.get(row.id) ?? null,
+        newItems,
+        unread: newItems > 0 || (brief?.lastMessageAt ?? 0) > (row.viewedAt ?? 0),
+        workItems: refs.get(row.id)?.workItems ?? [],
+        pullRequests: refs.get(row.id)?.pullRequests ?? [],
+        openQuestions: questions.get(row.id) ?? 0,
+      };
+    })
     .sort((a, b) => activity(b) - activity(a));
 }
 

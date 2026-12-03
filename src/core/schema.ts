@@ -1,4 +1,21 @@
-import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import {
+  type AnySQLiteColumn,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
+
+// Conventions, so the same models can move to Postgres: ids of new entities are
+// text UUIDv7 made in code (newId in db.ts), times are integer epoch
+// milliseconds, booleans use integer's boolean mode, JSON is text parsed in
+// code, and every reference is a declared foreign key (enforced: db.ts turns
+// PRAGMA foreign_keys on), except from the activity tables, a cache rebuilt
+// from transcripts. Sessions keep Claude Code's own ids, items their integer
+// ids. db.ts holds the migrations; tests/model.test.ts fails when this file
+// and a migrated database disagree.
 
 export const sessions = sqliteTable('sessions', {
   id: text('id').primaryKey(),
@@ -17,6 +34,23 @@ export const sessions = sqliteTable('sessions', {
   updatedAt: integer('updated_at'),
   endedAt: integer('ended_at'),
   archived: integer('archived').notNull().default(0),
+  /** The project the session ran in; `project` mirrors its name. */
+  projectId: text('project_id').references((): AnySQLiteColumn => projects.id, {
+    onDelete: 'set null',
+  }),
+  /** When the owner pinned the session; null when not pinned. */
+  pinnedAt: integer('pinned_at'),
+  /** When the owner last opened the session's page. */
+  viewedAt: integer('viewed_at'),
+  /** The item the owner chose as the card's picture. */
+  coverItemId: integer('cover_item_id').references((): AnySQLiteColumn => items.id, {
+    onDelete: 'set null',
+  }),
+  /** feature, bugfix, investigation, review, ops, docs, ...; see TaskTypeInfo in shared/types.ts. */
+  taskType: text('task_type'),
+  /** classifier, agent or owner; null while nobody has set a task type. */
+  taskTypeBy: text('task_type_by'),
+  taskTypeAt: integer('task_type_at'),
 });
 
 export const objects = sqliteTable('objects', {
@@ -31,7 +65,9 @@ export const items = sqliteTable(
   'items',
   {
     id: integer('id').primaryKey({ autoIncrement: true }),
-    sessionId: text('session_id').notNull(),
+    sessionId: text('session_id')
+      .notNull()
+      .references((): AnySQLiteColumn => sessions.id, { onDelete: 'cascade' }),
     kind: text('kind').notNull(),
     title: text('title'),
     caption: text('caption'),
@@ -45,6 +81,10 @@ export const items = sqliteTable(
     thumbKey: text('thumb_key'),
     width: integer('width'),
     height: integer('height'),
+    /** Manual order within the session: 1, 2, 3... New items go last. */
+    position: integer('position').notNull().default(0),
+    /** When the item was moved to the trash; null while it is on the page. */
+    trashedAt: integer('trashed_at'),
   },
   (table) => [index('items_session').on(table.sessionId, table.createdAt)],
 );
@@ -152,3 +192,229 @@ export const activityRefs = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.sessionId, table.kind, table.value] })],
 );
+
+// ------------------------------------------------------------- the work model
+
+/** A codebase the owner works in. */
+export const projects = sqliteTable(
+  'projects',
+  {
+    id: text('id').primaryKey(),
+    /** The checkout's folder name, as sessions.project has always shown it. */
+    name: text('name').notNull(),
+    /** github, gitlab or other; null when the project has no git remote. */
+    forge: text('forge'),
+    /** github.com, gitlab.com, git.example.com. */
+    forgeHost: text('forge_host'),
+    /** owner/repo, or group/subgroup/repo on GitLab. */
+    repoPath: text('repo_path'),
+    /** The origin remote as configured, without credentials. */
+    remoteUrl: text('remote_url'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [uniqueIndex('projects_repo').on(table.forgeHost, table.repoPath)],
+);
+
+/** Folders sessions run in for a project: its checkout and each worktree, per machine. */
+export const projectRoots = sqliteTable(
+  'project_roots',
+  {
+    host: text('host').notNull(),
+    path: text('path').notNull(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    worktree: integer('worktree', { mode: 'boolean' }).notNull().default(false),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.host, table.path] }),
+    index('project_roots_project').on(table.projectId),
+  ],
+);
+
+/** A ticket or issue in any tracker (Jira, GitHub, GitLab, Linear), or none. */
+export const workItems = sqliteTable(
+  'work_items',
+  {
+    id: text('id').primaryKey(),
+    /** Identity: the key for key-style trackers (PRJ-1176), host/owner/repo#123 for forge issues. */
+    ref: text('ref').notNull(),
+    tracker: text('tracker').notNull(),
+    host: text('host'),
+    /** owner/repo for forge issues, the workspace for Linear, null for Jira. */
+    scope: text('scope'),
+    key: text('key').notNull(),
+    number: integer('number'),
+    url: text('url'),
+    /** The repository a forge issue lives in, when it is a known project. */
+    projectId: text('project_id').references(() => projects.id, { onDelete: 'set null' }),
+    title: text('title'),
+    /** The tracker's own word for the state: "In Progress", "opened". */
+    state: text('state'),
+    /** todo, in_progress, done or null: the state on one scale for every tracker. */
+    stateCategory: text('state_category'),
+    /** Bug, Story, Task... as the tracker calls it. */
+    type: text('type'),
+    /** When a provider sync last read it; null until one has. */
+    fetchedAt: integer('fetched_at'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('work_items_ref').on(table.ref),
+    index('work_items_project').on(table.projectId),
+  ],
+);
+
+/** A GitHub pull request or a GitLab merge request. */
+export const pullRequests = sqliteTable(
+  'pull_requests',
+  {
+    id: text('id').primaryKey(),
+    /** github or gitlab. */
+    forge: text('forge').notNull(),
+    host: text('host').notNull(),
+    repoPath: text('repo_path').notNull(),
+    /** The number; a merge request's iid. */
+    number: integer('number').notNull(),
+    url: text('url').notNull(),
+    projectId: text('project_id').references(() => projects.id, { onDelete: 'set null' }),
+    title: text('title'),
+    /** open, draft, merged, closed; null until known. */
+    state: text('state'),
+    /** pending, running, passed, failed, canceled; null until known. */
+    ciState: text('ci_state'),
+    /** approved, changes_requested, review_required; null until known. */
+    reviewState: text('review_state'),
+    sourceBranch: text('source_branch'),
+    targetBranch: text('target_branch'),
+    fetchedAt: integer('fetched_at'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('pull_requests_number').on(table.host, table.repoPath, table.number),
+    index('pull_requests_project').on(table.projectId),
+  ],
+);
+
+/** Which sessions worked on which work items. */
+export const sessionWorkItems = sqliteTable(
+  'session_work_items',
+  {
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    workItemId: text('work_item_id')
+      .notNull()
+      .references(() => workItems.id, { onDelete: 'cascade' }),
+    /** The session's own ticket (what sessions.ticket names); at most one per session. */
+    main: integer('main', { mode: 'boolean' }).notNull().default(false),
+    /** Where the link was first found: session, item, transcript, title, owner, agent. */
+    source: text('source').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.workItemId] }),
+    index('session_work_items_item').on(table.workItemId),
+  ],
+);
+
+/** Which sessions created or referenced which pull requests. */
+export const sessionPullRequests = sqliteTable(
+  'session_pull_requests',
+  {
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    pullRequestId: text('pull_request_id')
+      .notNull()
+      .references(() => pullRequests.id, { onDelete: 'cascade' }),
+    /** The session's own pull request (what sessions.pr_url names); at most one per session. */
+    main: integer('main', { mode: 'boolean' }).notNull().default(false),
+    /** The session opened it; false when it only mentioned or linked it. */
+    created: integer('created', { mode: 'boolean' }).notNull().default(false),
+    source: text('source').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.pullRequestId] }),
+    index('session_pull_requests_pr').on(table.pullRequestId),
+  ],
+);
+
+/** Which pull requests carry which work items. */
+export const workItemPullRequests = sqliteTable(
+  'work_item_pull_requests',
+  {
+    workItemId: text('work_item_id')
+      .notNull()
+      .references(() => workItems.id, { onDelete: 'cascade' }),
+    pullRequestId: text('pull_request_id')
+      .notNull()
+      .references(() => pullRequests.id, { onDelete: 'cascade' }),
+    source: text('source').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workItemId, table.pullRequestId] }),
+    index('work_item_pull_requests_pr').on(table.pullRequestId),
+  ],
+);
+
+/**
+ * What a session recorded about its work: goal, acceptance criteria,
+ * decisions, verifications, changes outside version control and questions
+ * for the owner. One table; `kind` says which, `state` uses that kind's
+ * words, and `data` (JSON) holds the kind's own fields (see records.ts).
+ */
+export const workRecords = sqliteTable(
+  'work_records',
+  {
+    id: text('id').primaryKey(),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    state: text('state').notNull(),
+    text: text('text').notNull(),
+    data: text('data'),
+    /** Order among the session's records of the same kind. */
+    position: integer('position').notNull().default(0),
+    /** owner, agent or classifier. */
+    createdBy: text('created_by').notNull(),
+    updatedBy: text('updated_by').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    /** When it reached a closing state (met, dropped, answered...). */
+    closedAt: integer('closed_at'),
+  },
+  (table) => [index('work_records_session').on(table.sessionId, table.kind)],
+);
+
+/** Items that prove a record: a criterion's or a verification's evidence. */
+export const workRecordEvidence = sqliteTable(
+  'work_record_evidence',
+  {
+    recordId: text('record_id')
+      .notNull()
+      .references(() => workRecords.id, { onDelete: 'cascade' }),
+    itemId: integer('item_id')
+      .notNull()
+      .references(() => items.id, { onDelete: 'cascade' }),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.recordId, table.itemId] }),
+    index('work_record_evidence_item').on(table.itemId),
+  ],
+);
+
+/** The owner's app settings, one JSON value per key (see settings.ts). */
+export const settings = sqliteTable('settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});

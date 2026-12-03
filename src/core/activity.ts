@@ -1,6 +1,6 @@
 // Stores what the extractor finds in a transcript and reads it back for the
 // API: the activity of one session, and a small brief per board card.
-import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   type ActivityBrief,
   type ActivityFacts,
@@ -20,6 +20,7 @@ import type { Db } from './db.ts';
 import { type CarryState, type Delta, type EventKind, SUBSTANTIAL } from './extract.ts';
 import { clip } from './redact.ts';
 import * as t from './schema.ts';
+import { linkRefs } from './work.ts';
 
 /** Bump when extraction changes: stored activity of an older version is read again. */
 export const PARSER_VERSION = 1;
@@ -181,6 +182,15 @@ export function storeDelta(db: Db, cursor: Cursor, state: CarryState, delta: Del
       }
       storeFiles(db, sessionId, delta);
       storeRefs(db, sessionId, delta);
+      // Pull requests, issues and tickets it names join the work model. A
+      // failure there (rolled back on its own) never stops the reading.
+      if (delta.refs.size > 0) {
+        try {
+          linkRefs(db, sessionId, delta.refs.values());
+        } catch (error) {
+          console.error(error);
+        }
+      }
       const next = mergeRow(row, sessionId, delta, cursor.agentId === null, inserted, now);
       db.insert(t.activity)
         .values(next)
@@ -444,7 +454,7 @@ export function getActivity(db: Db, sessionId: string, status: IndexStatus): Act
       createdAt: t.items.createdAt,
     })
     .from(t.items)
-    .where(eq(t.items.sessionId, sessionId))
+    .where(and(eq(t.items.sessionId, sessionId), isNull(t.items.trashedAt)))
     .all();
   for (const item of items) {
     const kind = ITEM_KINDS.find((k) => k === item.kind) ?? 'file';

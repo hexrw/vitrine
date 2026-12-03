@@ -19,6 +19,7 @@ import type { Db } from './db.ts';
 import { claudeDir, HOST } from './paths.ts';
 import * as t from './schema.ts';
 import { deriveProject, deriveTicket, nowMs } from './store.ts';
+import { syncSession } from './work.ts';
 
 type SessionRow = typeof t.sessions.$inferSelect;
 
@@ -141,14 +142,18 @@ export function syncLive(db: Db): boolean {
             updatedAt: rec.updatedAt ?? rec.startedAt,
           })
           .run();
+        syncSession(db, id);
         changed = true;
         continue;
       }
       const name = rec.name ?? row.name;
+      // A session that moved folders gets the new folder's project; otherwise
+      // the project (and its name, which may differ from the folder's) stays.
+      const moved = rec.cwd !== row.cwd;
       const next: Partial<SessionRow> = {
         name,
         cwd: rec.cwd,
-        project,
+        project: moved || row.project === null ? project : row.project,
         status,
         waitingFor: rec.waitingFor,
         pid: rec.pid,
@@ -161,6 +166,9 @@ export function syncLive(db: Db): boolean {
       const diff = changes(row, next);
       if (Object.keys(diff).length === 0) continue;
       db.update(t.sessions).set(diff).where(eq(t.sessions.id, id)).run();
+      if (diff.cwd !== undefined || diff.ticket !== undefined || diff.project !== undefined) {
+        syncSession(db, id);
+      }
       changed = true;
     }
     for (const [id, row] of known) {
@@ -303,6 +311,7 @@ export function importHistory(
           endedAt: mtimeMs,
         })
         .run();
+      syncSession(db, id);
       added++;
       log?.(`${id.slice(0, 8)}  ${info.title ?? info.cwd}`);
     }

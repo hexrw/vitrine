@@ -328,15 +328,17 @@ describe('the UI', () => {
 });
 
 describe('deleting', () => {
-  test('DELETE /api/items/:id removes the row and the file', async () => {
+  test('DELETE /api/items/:id moves the item to the trash; its file goes with the purge', async () => {
     const item = (await page()).items[0] as Item;
     const path = store.objectPath(item.objectKey!)!;
     expect(existsSync(path)).toBe(true);
     const res = await send('DELETE', `/api/items/${item.id}`);
     expect(await res.json()).toEqual({ ok: true });
-    expect(existsSync(path)).toBe(false);
+    expect(existsSync(path)).toBe(true);
     expect((await page()).items).toHaveLength(2);
     expect(await (await send('DELETE', `/api/items/${item.id}`)).json()).toEqual({ ok: false });
+    expect((await send('DELETE', `/api/trash/${item.id}`)).status).toBe(200);
+    expect(existsSync(path)).toBe(false);
   });
 });
 

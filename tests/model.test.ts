@@ -1,0 +1,491 @@
+import { Database } from 'bun:sqlite';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { getTableName, is } from 'drizzle-orm';
+import { getTableConfig, SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
+import { type Db, MIGRATIONS, open, SCHEMA_VERSION } from '../src/core/db.ts';
+import * as schema from '../src/core/schema.ts';
+import { setSettings } from '../src/core/settings.ts';
+import * as store from '../src/core/store.ts';
+
+const HOME = mkdtempSync(join(tmpdir(), 'vitrine-model-'));
+process.env.VITRINE_HOME = HOME;
+process.env.CLAUDE_CONFIG_DIR = join(HOME, 'no-claude');
+
+let db: Db;
+
+beforeAll(() => {
+  db = open();
+});
+
+afterAll(() => {
+  db.sqlite.close();
+  rmSync(HOME, { recursive: true, force: true });
+});
+
+function fixture(name: string, content: string): string {
+  const path = join(HOME, 'in', name);
+  mkdirSync(join(HOME, 'in'), { recursive: true });
+  writeFileSync(path, content);
+  return path;
+}
+
+// ------------------------------------------------------------ schema drift
+
+interface DbColumn {
+  name: string;
+  type: string;
+  notnull: number;
+  dflt_value: string | null;
+  pk: number;
+}
+
+const normDefault = (value: unknown): string | null => {
+  if (value === undefined || value === null) return null;
+  if (typeof value === 'boolean') return value ? '1' : '0';
+  return String(value).replace(/^'(.*)'$/, '$1');
+};
+
+function describeDb(sqlite: Database, table: string) {
+  const info = sqlite.query(`PRAGMA table_info(${table})`).all() as DbColumn[];
+  const singleKey = info.filter((c) => c.pk > 0).length === 1;
+  const columns = info
+    .map((c) => ({
+      name: c.name,
+      type: c.type.toLowerCase(),
+      // A single-column key is NOT NULL to Drizzle; the first tables never said so.
+      notNull: c.pk === 1 && singleKey ? 'pk' : Boolean(c.notnull),
+      default: normDefault(c.dflt_value),
+      pk: c.pk > 0,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const foreignKeys = (
+    sqlite.query(`PRAGMA foreign_key_list(${table})`).all() as {
+      table: string;
+      from: string;
+      to: string;
+      on_delete: string;
+    }[]
+  )
+    .map((f) => `${f.from} -> ${f.table}.${f.to} on delete ${f.on_delete.toLowerCase()}`)
+    .sort();
+  const indexes = (
+    sqlite.query(`PRAGMA index_list(${table})`).all() as {
+      name: string;
+      unique: number;
+      origin: string;
+    }[]
+  )
+    .filter((i) => i.origin === 'c')
+    .map((i) => {
+      const cols = (sqlite.query(`PRAGMA index_info(${i.name})`).all() as { name: string }[]).map(
+        (c) => c.name,
+      );
+      return `${i.unique ? 'unique ' : ''}${i.name} (${cols.join(', ')})`;
+    })
+    .sort();
+  return { columns, foreignKeys, indexes };
+}
+
+function describeSchema(table: SQLiteTable) {
+  const config = getTableConfig(table);
+  const composite = new Set(config.primaryKeys.flatMap((pk) => pk.columns.map((c) => c.name)));
+  const columns = config.columns
+    .map((c) => {
+      const pk = c.primary || composite.has(c.name);
+      return {
+        name: c.name,
+        type: c.getSQLType().toLowerCase(),
+        notNull: c.primary ? 'pk' : c.notNull,
+        default: c.hasDefault ? normDefault(c.default) : null,
+        pk,
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const foreignKeys = config.foreignKeys
+    .map((fk) => {
+      const ref = fk.reference();
+      const from = ref.columns.map((c) => c.name).join(', ');
+      const to = ref.foreignColumns.map((c) => c.name).join(', ');
+      return `${from} -> ${getTableName(ref.foreignTable)}.${to} on delete ${fk.onDelete ?? 'no action'}`;
+    })
+    .sort();
+  const indexes = config.indexes
+    .map((i) => {
+      const cols = i.config.columns.map((c) => (is(c, SQLiteColumn) ? c.name : '?'));
+      return `${i.config.unique ? 'unique ' : ''}${i.config.name} (${cols.join(', ')})`;
+    })
+    .sort();
+  return { columns, foreignKeys, indexes };
+}
+
+const TABLES = Object.values(schema).filter((v: unknown): v is SQLiteTable => is(v, SQLiteTable));
+
+describe('schema.ts and the migrations', () => {
+  test('a freshly migrated database has exactly the tables schema.ts declares', () => {
+    const inDb = (
+      db.sqlite
+        .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+        .all() as { name: string }[]
+    )
+      .map((r) => r.name)
+      .sort();
+    expect(inDb).toEqual(TABLES.map((tbl) => getTableName(tbl)).sort());
+  });
+
+  test.each(TABLES.map((tbl) => [getTableName(tbl), tbl] as const))(
+    '%s: columns, keys, foreign keys and indexes agree',
+    (name, table) => {
+      expect(describeDb(db.sqlite, name)).toEqual(describeSchema(table));
+    },
+  );
+
+  test('foreign keys are on and nothing points nowhere', () => {
+    expect(db.sqlite.query('PRAGMA foreign_keys').get()).toEqual({ foreign_keys: 1 });
+    expect(db.sqlite.query('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+});
+
+// --------------------------------------------------------------- migrations
+
+const FIRST_TABLES = MIGRATIONS[0];
+
+/** A database as a shipped version left it, built from the shipped migrations themselves. */
+function shipped(version: number, path: string): Database {
+  const old = new Database(path, { create: true });
+  for (const step of MIGRATIONS.slice(0, Math.max(version, 1))) {
+    if (typeof step !== 'string') throw new Error('shipped migrations are SQL');
+    old.exec(step);
+  }
+  old.exec(`PRAGMA user_version = ${version}`);
+  return old;
+}
+
+describe('upgrading', () => {
+  test('the shipped migrations are SQL and the first one is the original tables', () => {
+    expect(typeof FIRST_TABLES).toBe('string');
+    expect(SCHEMA_VERSION).toBe(MIGRATIONS.length);
+  });
+
+  test.each([0, 1, 2, 3])(
+    'a store at user_version %d keeps its rows, ids and order and gains the model',
+    (version) => {
+      const path = join(HOME, `shipped-${version}.db`);
+      const old = shipped(version, path);
+      // user_version 0 with tables: a store the first Python version made.
+      const extra = version >= 2 ? ', section' : '';
+      old.exec(
+        `INSERT INTO sessions (id, cwd, project, ticket, status, host, pr_url, updated_at)
+           VALUES ('old', '/nowhere/acme/shop', 'shop', 'SHOP-7', 'ended', 'box',
+                   'https://github.com/acme/shop/pull/9', 5);
+         INSERT INTO objects (key, size) VALUES ('old/a.txt', 3);
+         INSERT INTO items (id, session_id, kind, title, object_key, created_at${extra})
+           VALUES (1, 'old', 'text', 'second', 'old/a.txt', 20${version >= 2 ? ", 'After'" : ''}),
+                  (2, 'old', 'note', 'first', NULL, 10${version >= 2 ? ', NULL' : ''}),
+                  (3, 'old', 'note', 'gone', NULL, 30${version >= 2 ? ', NULL' : ''});
+         DELETE FROM items WHERE id = 3;
+         INSERT INTO items (session_id, kind, title, created_at) VALUES ('ghost', 'note', 'orphan', 1);
+         INSERT INTO history_files (path, mtime, size) VALUES ('/x.jsonl', 1, 2);`,
+      );
+      if (version >= 3) {
+        old.exec(
+          `INSERT INTO activity (session_id, version, prompts) VALUES ('old', 1, 4);
+           INSERT INTO activity_refs (session_id, kind, value, created)
+             VALUES ('old', 'pr', 'https://github.com/acme/shop/pull/10', 1);`,
+        );
+      }
+      old.close();
+
+      const before = Date.now();
+      const up = open(path);
+      try {
+        const pragma = up.sqlite.query('PRAGMA user_version').get() as { user_version: number };
+        expect(pragma.user_version).toBe(SCHEMA_VERSION);
+        expect(up.sqlite.query('PRAGMA foreign_key_check').all()).toEqual([]);
+        // Rows and their ids are kept; the order is the order they were made in.
+        const items = store.sessionItems(up, 'old');
+        expect(items.map((i) => [i.id, i.title])).toEqual([
+          [2, 'first'],
+          [1, 'second'],
+        ]);
+        expect(items[1]).toMatchObject({ objectKey: 'old/a.txt', size: 3 });
+        if (version >= 2) expect(items[1]?.section).toBe('After');
+        // The id of a deleted item is never handed out again.
+        const next = store.addItem(up, 'old', { kind: 'note', body: 'new' });
+        expect(next).toBeGreaterThan(4);
+        expect(store.sessionItems(up, 'old').at(-1)?.id).toBe(next);
+        // An item whose session had no row keeps it, under a session made for it.
+        expect(store.sessionItems(up, 'ghost').map((i) => i.title)).toEqual(['orphan']);
+        expect(up.sqlite.query('SELECT * FROM history_files').all()).toHaveLength(1);
+        // What existed counts as seen; the old text fields became links.
+        const session = store.getSession(up, 'old')!;
+        expect(session.viewedAt).toBeGreaterThanOrEqual(before);
+        expect(session.project).toBe('shop');
+        expect(session.projectId).toBeTruthy();
+        const card = store.listSessions(up).find((s) => s.id === 'old')!;
+        expect(card.workItems?.map((w) => [w.key, w.tracker, w.link.main])).toEqual([
+          ['SHOP-7', 'unknown', true],
+        ]);
+        const pulls = card.pullRequests?.map((p) => [p.number, p.link.main, p.link.created]);
+        expect(pulls).toEqual(
+          version >= 3
+            ? [
+                [9, true, false],
+                [10, false, true],
+              ]
+            : [[9, true, false]],
+        );
+      } finally {
+        up.sqlite.close();
+      }
+      const again = open(path); // a second open changes nothing
+      expect(again.sqlite.query('SELECT count(*) AS n FROM projects').get()).toEqual({ n: 1 });
+      again.sqlite.close();
+    },
+  );
+});
+
+// ------------------------------------------------------------- foreign keys
+
+describe('foreign keys', () => {
+  test('refuse rows that point nowhere', () => {
+    expect(() =>
+      db.sqlite
+        .query("INSERT INTO items (session_id, kind, created_at) VALUES ('nobody', 'note', 1)")
+        .run(),
+    ).toThrow(/FOREIGN KEY/);
+    expect(() =>
+      db.sqlite
+        .query(
+          "INSERT INTO session_work_items (session_id, work_item_id, source, created_at) VALUES ('nobody', 'nothing', 'owner', 1)",
+        )
+        .run(),
+    ).toThrow(/FOREIGN KEY/);
+    store.ensureSession(db, 'fk');
+    expect(() =>
+      db.sqlite.query("UPDATE sessions SET project_id = 'nothing' WHERE id = 'fk'").run(),
+    ).toThrow(/FOREIGN KEY/);
+  });
+
+  test('deleting a session takes its items, links and records with it', () => {
+    store.ensureSession(db, 'doomed', { cwd: '/nowhere/acme/doomed', name: 'DOOM-1' });
+    const item = store.addItem(db, 'doomed', {
+      kind: 'link',
+      url: 'https://github.com/a/b/pull/1',
+    });
+    db.sqlite.query("DELETE FROM sessions WHERE id = 'doomed'").run();
+    const left = (table: string) =>
+      (
+        db.sqlite.query(`SELECT count(*) AS n FROM ${table} WHERE session_id = 'doomed'`).get() as {
+          n: number;
+        }
+      ).n;
+    expect(left('items')).toBe(0);
+    expect(left('session_work_items')).toBe(0);
+    expect(left('session_pull_requests')).toBe(0);
+    expect(db.sqlite.query('SELECT id FROM items WHERE id = ?').get(item)).toBeNull();
+  });
+
+  test('purging the cover item puts the card back on automatic covers', () => {
+    store.ensureSession(db, 'covered');
+    const id = store.addItem(db, 'covered', {
+      kind: 'image',
+      src: fixture('pic.svg', '<svg></svg>'),
+    });
+    expect(store.setCover(db, 'covered', id)).toBe('ok');
+    expect(store.getSession(db, 'covered')?.coverItemId).toBe(id);
+    store.trashItem(db, id);
+    expect(store.listSessions(db).find((s) => s.id === 'covered')?.coverKey).toBeNull();
+    store.purgeItem(db, id);
+    expect(store.getSession(db, 'covered')?.coverItemId).toBeNull();
+  });
+});
+
+// -------------------------------------------------------------------- trash
+
+describe('the trash', () => {
+  const SID = 'trashy';
+
+  test('keeps the files until a purge, and restore brings the item back as it was', () => {
+    store.ensureSession(db, SID);
+    const keep = store.addItem(db, SID, { kind: 'note', body: 'stays' });
+    const id = store.addItem(db, SID, {
+      kind: 'text',
+      title: 'Log',
+      src: fixture('run.log', 'hello'),
+    });
+    const key = store.sessionItems(db, SID).find((i) => i.id === id)!.objectKey!;
+    const file = store.objectPath(key)!;
+
+    expect(store.trashItem(db, id)).toBe(true);
+    expect(store.trashItem(db, id)).toBe(false);
+    expect(existsSync(file)).toBe(true);
+    expect(store.sessionItems(db, SID).map((i) => i.id)).toEqual([keep]);
+    expect(store.listSessions(db).find((s) => s.id === SID)?.counts).toEqual({ note: 1 });
+    const trashed = store.trashedItems(db).find((i) => i.id === id)!;
+    expect(trashed).toMatchObject({ title: 'Log', objectKey: key, size: 5 });
+    expect(trashed.purgeAt - trashed.trashedAt).toBe(30 * 86_400_000);
+
+    expect(store.restoreItem(db, id)).toBe(true);
+    expect(store.restoreItem(db, id)).toBe(false);
+    expect(store.sessionItems(db, SID).map((i) => i.id)).toEqual([keep, id]);
+
+    store.trashItem(db, id);
+    expect(store.purgeItem(db, keep)).toBe(false); // not in the trash
+    expect(store.purgeItem(db, id)).toBe(true);
+    expect(existsSync(file)).toBe(false);
+    expect(db.sqlite.query('SELECT * FROM objects WHERE key = ?').get(key)).toBeNull();
+    expect(store.restoreItem(db, id)).toBe(false);
+  });
+
+  test('expired items go after the retention setting, the rest stay', () => {
+    const old = store.addItem(db, SID, { kind: 'note', body: 'old' });
+    const recent = store.addItem(db, SID, { kind: 'note', body: 'recent' });
+    store.trashItem(db, old);
+    store.trashItem(db, recent);
+    const now = Date.now();
+    db.sqlite.query('UPDATE items SET trashed_at = ? WHERE id = ?').run(now - 8 * 86_400_000, old);
+    setSettings(db, { trashRetentionDays: 7 });
+    expect(store.purgeExpiredTrash(db, now)).toBe(1);
+    expect(store.trashedItems(db).map((i) => i.id)).toContain(recent);
+    expect(store.trashedItems(db).map((i) => i.id)).not.toContain(old);
+    expect(store.purgeTrash(db)).toBeGreaterThanOrEqual(1);
+    expect(store.trashedItems(db)).toEqual([]);
+    setSettings(db, { trashRetentionDays: 30 });
+  });
+});
+
+// -------------------------------------------------------------------- order
+
+describe('item order', () => {
+  const SID = 'ordered';
+  const ids: number[] = [];
+  /** The page as [id, section] pairs, in order. */
+  const order = () =>
+    store.sessionItems(db, SID).map((i): [number, string | null] => [i.id, i.section]);
+
+  test('new items go last, oldest first', () => {
+    store.ensureSession(db, SID);
+    for (const [title, section] of [
+      ['a', 'Before'],
+      ['b', 'Before'],
+      ['c', 'After'],
+      ['d', 'After'],
+    ] as const) {
+      ids.push(store.addItem(db, SID, { kind: 'note', title, section }));
+    }
+    const [a, b, c, d] = ids as [number, number, number, number];
+    expect(order()).toEqual([
+      [a, 'Before'],
+      [b, 'Before'],
+      [c, 'After'],
+      [d, 'After'],
+    ]);
+  });
+
+  test('reorder takes the whole page and refuses a stale list', () => {
+    const [a, b, c, d] = ids as [number, number, number, number];
+    expect(store.reorderItems(db, SID, [d, c, b, a])).toBe('ok');
+    expect(order().map(([id]) => id)).toEqual([d, c, b, a]);
+    expect(store.reorderItems(db, SID, [d, c, b])).toBe('stale');
+    expect(store.reorderItems(db, SID, [d, c, b, b])).toBe('stale');
+    expect(store.reorderItems(db, SID, [d, c, b, 999_999])).toBe('stale');
+    expect(store.reorderItems(db, 'no-such-session', [])).toBe('no-session');
+    const e = store.addItem(db, SID, { kind: 'note', title: 'e' });
+    ids.push(e);
+    expect(order().map(([id]) => id)).toEqual([d, c, b, a, e]);
+  });
+
+  test('move changes section and place; others keep their order', () => {
+    const [a, b, c, d, e] = ids as [number, number, number, number, number];
+    // Into "Before", at its end.
+    expect(store.moveItem(db, e, { section: 'Before' })).toBe('ok');
+    expect(order()).toEqual([
+      [d, 'After'],
+      [c, 'After'],
+      [b, 'Before'],
+      [a, 'Before'],
+      [e, 'Before'],
+    ]);
+    // Before another item, keeping its section.
+    expect(store.moveItem(db, a, { beforeId: d })).toBe('ok');
+    expect(order().map(([id]) => id)).toEqual([a, d, c, b, e]);
+    // Out of every section, to the end.
+    expect(store.moveItem(db, d, { section: null })).toBe('ok');
+    expect(order().at(-1)).toEqual([d, null]);
+    expect(store.moveItem(db, a, { beforeId: a })).toBe('bad-before');
+    expect(store.moveItem(db, 999_999, { section: 'x' })).toBe('no-item');
+    // Reading twice gives the same order (ties never reshuffle).
+    expect(order()).toEqual(order());
+  });
+
+  test('a trashed item leaves the order and comes back to it', () => {
+    const before = order().map(([id]) => id);
+    const middle = before[2]!;
+    store.trashItem(db, middle);
+    expect(order().map(([id]) => id)).toEqual(before.filter((id) => id !== middle));
+    expect(store.moveItem(db, middle, { section: 'x' })).toBe('no-item');
+    store.restoreItem(db, middle);
+    expect(order().map(([id]) => id)).toEqual(before);
+  });
+});
+
+// ------------------------------------------------------------- owner state
+
+describe('owner state on sessions', () => {
+  test('pin, view and new-since-viewed', () => {
+    store.ensureSession(db, 'watched');
+    expect(store.setPinned(db, 'watched', true)).toBe(true);
+    expect(store.setPinned(db, 'nobody', true)).toBe(false);
+    const first = store.addItem(db, 'watched', { kind: 'note', body: 'one' });
+    let card = store.listSessions(db).find((s) => s.id === 'watched')!;
+    expect(card).toMatchObject({ pinned: true, newItems: 1, unread: true, viewedAt: null });
+    const at = store.markViewed(db, 'watched')!;
+    card = store.listSessions(db).find((s) => s.id === 'watched')!;
+    expect(card).toMatchObject({ newItems: 0, unread: false, viewedAt: at });
+    db.sqlite.query('UPDATE items SET created_at = ? WHERE id = ?').run(at + 1, first);
+    store.addItem(db, 'watched', { kind: 'note', body: 'two' });
+    db.sqlite
+      .query('UPDATE items SET created_at = ? WHERE session_id = ? AND id != ?')
+      .run(at + 5, 'watched', first);
+    card = store.listSessions(db).find((s) => s.id === 'watched')!;
+    expect(card.newItems).toBe(2);
+    expect(store.markViewed(db, 'nobody')).toBeNull();
+    store.setPinned(db, 'watched', false);
+    expect(store.getSession(db, 'watched')).toMatchObject({ pinned: false, pinnedAt: null });
+  });
+
+  test('a cover must be a picture of the same session', () => {
+    store.ensureSession(db, 'pictures');
+    store.ensureSession(db, 'elsewhere');
+    const note = store.addItem(db, 'pictures', { kind: 'note', body: 'x' });
+    const img = store.addItem(db, 'pictures', { kind: 'image', src: fixture('a.svg', '<svg/>') });
+    const other = store.addItem(db, 'elsewhere', {
+      kind: 'image',
+      src: fixture('b.svg', '<svg/>'),
+    });
+    expect(store.setCover(db, 'pictures', note)).toBe('not-a-picture');
+    expect(store.setCover(db, 'pictures', other)).toBe('not-a-picture');
+    expect(store.setCover(db, 'nobody', img)).toBe('no-session');
+    expect(store.setCover(db, 'pictures', img)).toBe('ok');
+    const card = store.listSessions(db).find((s) => s.id === 'pictures')!;
+    expect(card.coverItemId).toBe(img);
+    const picture = store.sessionItems(db, 'pictures')[1]!;
+    expect(card.coverKey).toBe(picture.thumbKey ?? picture.objectKey);
+    expect(store.setCover(db, 'pictures', null)).toBe('ok');
+  });
+
+  test('task type: the owner outranks the agent, the agent a classifier', () => {
+    store.ensureSession(db, 'typed');
+    expect(store.setTaskType(db, 'typed', 'feature', 'classifier')).toBe('set');
+    expect(store.setTaskType(db, 'typed', 'bugfix', 'agent')).toBe('set');
+    expect(store.setTaskType(db, 'typed', 'docs', 'classifier')).toBe('kept');
+    expect(store.setTaskType(db, 'typed', null, 'owner')).toBe('set');
+    expect(store.setTaskType(db, 'typed', 'ops', 'agent')).toBe('kept');
+    expect(store.getSession(db, 'typed')).toMatchObject({ taskType: null, taskTypeBy: 'owner' });
+    expect(() => store.setTaskType(db, 'typed', 'Not A Word', 'owner')).toThrow();
+    expect(store.setTaskType(db, 'nobody', 'ops', 'owner')).toBe('no-session');
+  });
+});

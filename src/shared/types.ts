@@ -68,9 +68,45 @@ export interface Session {
   updatedAt: number | null;
   endedAt: number | null;
   archived: boolean;
+  // The fields below are always sent by the server; they are optional only so
+  // fixtures written before them still compile.
+  /** The project the session ran in (see ProjectRef); `project` is its name. */
+  projectId?: string | null;
+  /** Pinned by the owner. The server does not reorder pinned cards: the UI floats them. */
+  pinned?: boolean;
+  pinnedAt?: number | null;
+  /** When the owner last opened the session's page (POST /api/sessions/:id/viewed). */
+  viewedAt?: number | null;
+  /** The item the owner chose as the card's picture (PATCH coverItemId); null: automatic. */
+  coverItemId?: number | null;
+  /**
+   * What kind of work this is: an open vocabulary, usually one of TASK_TYPES.
+   * Null with `taskTypeBy` set means whoever set it decided the session needs
+   * no type and is to be left alone (no goal, criteria or nudges). Null with
+   * `taskTypeBy` null means nobody has classified it yet.
+   */
+  taskType?: string | null;
+  /** Who set the task type. The owner's choice beats the agent's, the agent's a classifier's. */
+  taskTypeBy?: TaskTypeSetter | null;
+  taskTypeAt?: number | null;
 }
 
+/** Usual task types; any short lowercase word is accepted. */
+export const TASK_TYPES = [
+  'feature',
+  'bugfix',
+  'investigation',
+  'review',
+  'ops',
+  'docs',
+  'refactor',
+  'chore',
+] as const;
+
+export type TaskTypeSetter = 'classifier' | 'agent' | 'owner';
+
 export interface SessionCard extends Session {
+  /** Items on the page (not in the trash) per kind. */
   counts: Partial<Record<ItemKind, number>>;
   lastItemAt: number;
   /** Up to four image keys (thumbnails or video posters), newest first. */
@@ -81,6 +117,19 @@ export interface SessionCard extends Session {
    * Always sent by the server; optional only so older fixtures still compile.
    */
   activity?: ActivityBrief | null;
+  // Always sent; optional only so older fixtures compile.
+  /** The image key of the chosen cover (thumbnail or poster); null when none is chosen. */
+  coverKey?: string | null;
+  /** Items added since the owner last viewed the session (all of them when never viewed). */
+  newItems?: number;
+  /** Something new since the owner last looked: new items, or the transcript said something later. */
+  unread?: boolean;
+  /** The session's own ticket, when it has one (at most one). */
+  workItems?: LinkedWorkItem[];
+  /** The session's own pull request and those it opened. */
+  pullRequests?: LinkedPullRequest[];
+  /** Questions the session asked the owner that are still open. */
+  openQuestions?: number;
 }
 
 /**
@@ -289,24 +338,518 @@ export interface BoardResponse {
   host: string;
   now: number;
   sessions: SessionCard[];
+  /** Every project, to name and group cards by `projectId`. Always sent; optional for old fixtures. */
+  projects?: ProjectRef[];
 }
 
 export interface SessionResponse {
   session: Session;
+  /** On the page, in the owner's order (not in the trash). */
   items: Item[];
   now: number;
+  /** Project, work items, pull requests and work records. Always sent; optional for old fixtures. */
+  work?: SessionWork;
 }
 
+/**
+ * PATCH /api/sessions/:id. Strings set a field ('' clears it). Setting `ticket`
+ * or `prUrl` also makes that work item or pull request the session's own.
+ */
 export interface SessionPatch {
   archived?: boolean;
   summary?: string;
   ticket?: string;
   prUrl?: string;
   name?: string;
+  pinned?: boolean;
+  /** An image or video (with a poster) of this session, not in the trash; null goes back to automatic. */
+  coverItemId?: number | null;
+  /** Set by the owner: a short lowercase word, or null for "leave this session alone". */
+  taskType?: string | null;
 }
 
 export interface ItemPatch {
   title?: string;
   caption?: string;
   section?: string | null;
+}
+
+// ------------------------------------------------------------ owner writes
+//
+// Every write answers JSON, is refused (403) from another site, and sends a
+// `change` event on /api/events. Bad input answers 400 { error }, an unknown
+// id 404 { error }.
+//
+//   PATCH  /api/sessions/:id            SessionPatch                  -> { ok: true }
+//   POST   /api/sessions/:id/viewed     (no body)                     -> ViewedResponse
+//   PUT    /api/sessions/:id/order      ItemOrder                     -> { ok: true }   409 when stale
+//   POST   /api/items/:id/move          ItemMove                      -> { ok: true }
+//   DELETE /api/items/:id               moves the item to the trash   -> { ok: boolean }
+//   POST   /api/items/:id/restore       back from the trash           -> { ok: true }
+//   GET    /api/trash                                                 -> TrashResponse
+//   DELETE /api/trash/:id               deletes one trashed item and its files for good
+//   DELETE /api/trash                   empties the trash             -> { ok: true, purged }
+//   GET    /api/settings                                              -> SettingsResponse
+//   PATCH  /api/settings                SettingsPatch                 -> SettingsResponse
+//   POST   /api/sessions/:id/records    WorkRecordInput               -> RecordResponse (201)
+//   PATCH  /api/records/:id             WorkRecordPatch               -> RecordResponse
+//   POST   /api/records/:id/close       RecordClose                   -> RecordResponse
+
+export interface ViewedResponse {
+  ok: true;
+  viewedAt: number;
+}
+
+/** Every item on the session's page (not trashed), each once, in the new order. */
+export interface ItemOrder {
+  itemIds: number[];
+}
+
+/**
+ * Moves one item. `section` (when present) is its new heading, null for none.
+ * It lands just before `beforeId` (an item of the same session), or at the end
+ * of its section when `beforeId` is null or absent.
+ */
+export interface ItemMove {
+  section?: string | null;
+  beforeId?: number | null;
+}
+
+export interface TrashedItem extends Item {
+  trashedAt: number;
+  /** When it and its files are deleted for good unless restored. */
+  purgeAt: number;
+  sessionName: string | null;
+}
+
+export interface TrashResponse {
+  /** Most recently trashed first. */
+  items: TrashedItem[];
+  retentionDays: number;
+  now: number;
+}
+
+// ----------------------------------------------------------------- settings
+
+export type Theme = 'system' | 'light' | 'dark';
+export type Density = 'comfortable' | 'compact';
+
+/** The owner's settings; GET always answers every key, defaults filled in. */
+export interface AppSettings {
+  /** Default 'system'. */
+  theme: Theme;
+  /** Default 'comfortable'. */
+  density: Density;
+  /** The view the app opens on, in the UI's own words ('board', 'projects'...): a lowercase word. Default 'board'. */
+  defaultView: string;
+  /** Project ids the board leaves out. Default []. */
+  hiddenProjects: string[];
+  /** Days a trashed item is kept before it and its files are deleted for good, 1 to 3650. Default 30. */
+  trashRetentionDays: number;
+}
+
+export type SettingsPatch = Partial<AppSettings>;
+
+export interface SettingsResponse {
+  settings: AppSettings;
+}
+
+// --------------------------------------------------------------- work model
+//
+// Projects, work items (tickets and issues) and pull requests (GitHub pull
+// requests and GitLab merge requests alike) are records of their own, linked
+// to sessions and to each other. Ids are strings (UUIDv7: they sort by
+// creation time); times are epoch milliseconds. Titles and states will come
+// from a provider sync that does not exist yet: until then most are null.
+//
+//   GET /api/projects                      -> ProjectsResponse
+//   GET /api/projects/:id                  -> ProjectResponse
+//   GET /api/work-items[?project=ID]       -> WorkItemsResponse
+//   GET /api/work-items/:id                -> WorkItemResponse
+//   GET /api/pull-requests[?project=ID]    -> PullRequestsResponse
+//   GET /api/pull-requests/:id             -> PullRequestResponse
+//   GET /api/sessions/:id/work             -> SessionWorkResponse (also `work` in SessionResponse)
+
+/** 'other': a git remote on a host not known to be GitHub or GitLab. */
+export type ProjectForge = 'github' | 'gitlab' | 'other';
+/** A GitHub pull request or a GitLab merge request. */
+export type PullRequestForge = 'github' | 'gitlab';
+/**
+ * Where a work item lives. 'unknown': a key such as PRJ-1176 seen without any
+ * URL telling which tracker has it. 'none': kept only in Vitrine.
+ */
+export type Tracker = 'jira' | 'github' | 'gitlab' | 'linear' | 'other' | 'none' | 'unknown';
+
+export interface ProjectRef {
+  id: string;
+  /** The checkout's folder name (what Session.project shows). */
+  name: string;
+  /** Null when the project has no git remote (a plain folder). */
+  forge: ProjectForge | null;
+  /** github.com, gitlab.com, git.example.com. */
+  forgeHost: string | null;
+  /** owner/repo, or group/subgroup/repo on GitLab. */
+  repoPath: string | null;
+}
+
+export interface ProjectRoot {
+  /** The machine. */
+  host: string;
+  path: string;
+  /** A linked worktree rather than the main checkout. */
+  worktree: boolean;
+}
+
+export interface Project extends ProjectRef {
+  /** The origin remote, without credentials. */
+  remoteUrl: string | null;
+  /** Folders its sessions ran in: the checkout and every worktree seen. */
+  roots: ProjectRoot[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ProjectSummary extends Project {
+  sessions: number;
+  /** Sessions that have not ended. */
+  liveSessions: number;
+  workItems: number;
+  pullRequests: number;
+  /** The newest activity of any of its sessions. */
+  lastActiveAt: number | null;
+}
+
+/** A work item's state on one scale for every tracker. */
+export type StateCategory = 'todo' | 'in_progress' | 'done';
+
+export interface WorkItemRef {
+  id: string;
+  tracker: Tracker;
+  /** As people write it: PRJ-1176, ENG-42, #123 (see `scope` for the repository). */
+  key: string;
+  url: string | null;
+  title: string | null;
+  /** The tracker's own word: "In Progress", "opened". */
+  state: string | null;
+  stateCategory: StateCategory | null;
+}
+
+export interface WorkItem extends WorkItemRef {
+  host: string | null;
+  /** owner/repo for GitHub and GitLab issues, the workspace for Linear, null for Jira. */
+  scope: string | null;
+  /** GitHub and GitLab issues: the number (GitLab's iid). */
+  number: number | null;
+  /** GitHub and GitLab issues: the project of their repository, when known. */
+  projectId: string | null;
+  /** Bug, Story, Task... as the tracker calls it. */
+  type: string | null;
+  /** When the provider sync last read it; null until it has. */
+  fetchedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface WorkItemSummary extends WorkItem {
+  sessions: number;
+  pullRequests: number;
+  /** The newest activity of any session linked to it. */
+  lastActiveAt: number | null;
+}
+
+export type PullRequestState = 'open' | 'draft' | 'merged' | 'closed';
+export type CiState = 'pending' | 'running' | 'passed' | 'failed' | 'canceled';
+export type ReviewState = 'approved' | 'changes_requested' | 'review_required';
+
+export interface PullRequestRef {
+  id: string;
+  forge: PullRequestForge;
+  repoPath: string;
+  /** Pull request number; a merge request's iid (shown as !N on GitLab, #N on GitHub). */
+  number: number;
+  url: string;
+  title: string | null;
+  state: PullRequestState | null;
+  ciState: CiState | null;
+  reviewState: ReviewState | null;
+}
+
+export interface PullRequest extends PullRequestRef {
+  host: string;
+  projectId: string | null;
+  sourceBranch: string | null;
+  targetBranch: string | null;
+  fetchedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PullRequestSummary extends PullRequest {
+  sessions: number;
+  /** The work items it carries. */
+  workItems: WorkItemRef[];
+  /** The newest activity of any session linked to it. */
+  lastActiveAt: number | null;
+}
+
+/** Where a link was first found. 'title': a key in a pull request's title. */
+export type LinkSource = 'session' | 'item' | 'transcript' | 'title' | 'owner' | 'agent';
+
+/** How a session relates to a work item or pull request. */
+export interface SessionLink {
+  /** The session's own ticket or pull request: what Session.ticket or prUrl names. */
+  main: boolean;
+  /** Pull requests: the session opened it. Always false for work items. */
+  created: boolean;
+  source: LinkSource;
+}
+
+export type LinkedWorkItem = WorkItemRef & { link: SessionLink };
+export type LinkedPullRequest = PullRequestRef & { link: SessionLink };
+export type LinkedSessionCard = SessionCard & { link: SessionLink };
+
+export interface SessionWork {
+  project: ProjectRef | null;
+  /** The main one first, then by when they were linked. */
+  workItems: LinkedWorkItem[];
+  /** The main one first, then the ones it opened, then by when they were linked. */
+  pullRequests: LinkedPullRequest[];
+  /** Kind by kind in RECORD_KINDS order, each in its own order. */
+  records: WorkRecord[];
+}
+
+export interface SessionWorkResponse extends SessionWork {
+  sessionId: string;
+  now: number;
+}
+
+export interface ProjectsResponse {
+  /** Most recently active first. */
+  projects: ProjectSummary[];
+  now: number;
+}
+
+export interface ProjectResponse {
+  project: Project;
+  /** Board cards of its sessions, most recently active first. */
+  sessions: SessionCard[];
+  /** Its repository's issues, its sessions' own tickets and those its pull requests carry. */
+  workItems: WorkItemSummary[];
+  pullRequests: PullRequestSummary[];
+  now: number;
+}
+
+export interface WorkItemsResponse {
+  /** Most recently active first. */
+  workItems: WorkItemSummary[];
+  now: number;
+}
+
+export interface WorkItemResponse {
+  workItem: WorkItem;
+  sessions: LinkedSessionCard[];
+  pullRequests: PullRequest[];
+  now: number;
+}
+
+export interface PullRequestsResponse {
+  /** Most recently active first. */
+  pullRequests: PullRequestSummary[];
+  now: number;
+}
+
+export interface PullRequestResponse {
+  pullRequest: PullRequest;
+  sessions: LinkedSessionCard[];
+  workItems: WorkItem[];
+  now: number;
+}
+
+// ------------------------------------------------------------- work records
+//
+// What a session records about its work, so much is known without reading its
+// transcript: its goal, acceptance criteria, decisions, verifications, changes
+// made outside version control, and questions for the owner. Each record has
+// a kind, a state in that kind's words, a one-line `text`, and fields of its
+// own. Records change over time; `closedAt` is set while the state is one of
+// the kind's closing states (RECORD_STATES). Claude Code's own task list,
+// status and messages are not kept here.
+
+export const RECORD_KINDS = [
+  'goal',
+  'criterion',
+  'decision',
+  'verification',
+  'untracked',
+  'question',
+] as const;
+export type RecordKind = (typeof RECORD_KINDS)[number];
+
+/** Each kind's states: the first is a new record's default; `closed` ones set closedAt. */
+export const RECORD_STATES = {
+  goal: { open: ['open'], closed: ['met', 'dropped'] },
+  criterion: { open: ['open'], closed: ['met', 'failed', 'dropped'] },
+  decision: { open: ['made'], closed: ['reversed'] },
+  verification: { open: [], closed: ['passed', 'failed', 'partial', 'blocked'] },
+  untracked: { open: ['open'], closed: ['undone', 'captured'] },
+  question: { open: ['open'], closed: ['answered', 'dropped'] },
+} as const satisfies Record<RecordKind, { open: readonly string[]; closed: readonly string[] }>;
+
+type StatesOf<K extends RecordKind> =
+  | (typeof RECORD_STATES)[K]['open'][number]
+  | (typeof RECORD_STATES)[K]['closed'][number];
+
+export type GoalState = StatesOf<'goal'>;
+export type CriterionState = StatesOf<'criterion'>;
+export type DecisionState = StatesOf<'decision'>;
+/** The result of the check. */
+export type VerificationState = StatesOf<'verification'>;
+/** open: still in place and only recorded here; undone: reverted; captured: now in git or Ansible. */
+export type UntrackedState = StatesOf<'untracked'>;
+export type QuestionState = StatesOf<'question'>;
+
+/** Who wrote a record: the owner (through the UI), the session's agent, or a classifier. */
+export type RecordAuthor = 'owner' | 'agent' | 'classifier';
+
+/** browser: in a real browser; test: an automated test; command: ran something and read its output; code: read the code only. */
+export type VerificationMethod = 'browser' | 'test' | 'command' | 'code' | 'other';
+
+/** What was changed outside version control. */
+export type UntrackedTarget = 'server' | 'database' | 'service' | 'file' | 'other';
+
+export interface RejectedOption {
+  option: string;
+  why: string | null;
+}
+
+interface RecordBase {
+  id: string;
+  sessionId: string;
+  /** The goal, the criterion, what was decided, what was checked, what was changed, the question. */
+  text: string;
+  /** Ids of items that prove it (criteria and verifications mostly), oldest first. Trashed items are left out. */
+  evidence: number[];
+  /** Order among the session's records of the same kind. */
+  position: number;
+  createdBy: RecordAuthor;
+  updatedBy: RecordAuthor;
+  createdAt: number;
+  updatedAt: number;
+  closedAt: number | null;
+}
+
+export interface GoalRecord extends RecordBase {
+  kind: 'goal';
+  state: GoalState;
+}
+
+export interface CriterionRecord extends RecordBase {
+  kind: 'criterion';
+  state: CriterionState;
+}
+
+export interface DecisionRecord extends RecordBase {
+  kind: 'decision';
+  state: DecisionState;
+  why: string | null;
+  rejected: RejectedOption[];
+}
+
+export interface VerificationRecord extends RecordBase {
+  kind: 'verification';
+  state: VerificationState;
+  method: VerificationMethod;
+  /** What was seen, in a sentence or two. */
+  notes: string | null;
+}
+
+export interface UntrackedChangeRecord extends RecordBase {
+  kind: 'untracked';
+  state: UntrackedState;
+  target: UntrackedTarget;
+  /** Which server, database, service or path. */
+  where: string;
+  /** How to undo it. */
+  undo: string | null;
+}
+
+export interface QuestionRecord extends RecordBase {
+  kind: 'question';
+  state: QuestionState;
+  /** What the session does if nobody answers. */
+  defaultAction: string | null;
+  answer: string | null;
+}
+
+export type WorkRecord =
+  | GoalRecord
+  | CriterionRecord
+  | DecisionRecord
+  | VerificationRecord
+  | UntrackedChangeRecord
+  | QuestionRecord;
+
+interface InputBase {
+  text: string;
+  /** Item ids of the same session. */
+  evidence?: number[];
+}
+
+/** POST /api/sessions/:id/records. Omitted fields take the kind's defaults. */
+export type WorkRecordInput =
+  | (InputBase & { kind: 'goal'; state?: GoalState })
+  | (InputBase & { kind: 'criterion'; state?: CriterionState })
+  | (InputBase & {
+      kind: 'decision';
+      state?: DecisionState;
+      why?: string | null;
+      rejected?: RejectedOption[];
+    })
+  | (InputBase & {
+      kind: 'verification';
+      state: VerificationState;
+      method: VerificationMethod;
+      notes?: string | null;
+    })
+  | (InputBase & {
+      kind: 'untracked';
+      state?: UntrackedState;
+      target: UntrackedTarget;
+      where: string;
+      undo?: string | null;
+    })
+  | (InputBase & {
+      kind: 'question';
+      state?: QuestionState;
+      defaultAction?: string | null;
+      answer?: string | null;
+    });
+
+/**
+ * PATCH /api/records/:id: any of the record's own fields (the kind cannot
+ * change); `evidence` replaces the list. A field of another kind is a 400.
+ */
+export interface WorkRecordPatch {
+  text?: string;
+  state?: string;
+  evidence?: number[];
+  why?: string | null;
+  rejected?: RejectedOption[];
+  method?: VerificationMethod;
+  notes?: string | null;
+  target?: UntrackedTarget;
+  where?: string;
+  undo?: string | null;
+  defaultAction?: string | null;
+  answer?: string | null;
+}
+
+/** POST /api/records/:id/close: one of the kind's closing states, and a question's answer. */
+export interface RecordClose {
+  state: string;
+  answer?: string;
+}
+
+export interface RecordResponse {
+  record: WorkRecord;
 }

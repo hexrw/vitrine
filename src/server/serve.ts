@@ -11,6 +11,7 @@ import { type Db, dataVersion, open } from '../core/db.ts';
 import { Indexer } from '../core/indexer.ts';
 import { claudeDir, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { syncLive } from '../core/sessions.ts';
+import { purgeExpiredTrash } from '../core/store.ts';
 import { ChangeHub, createApp } from './app.ts';
 
 export interface WatchOptions {
@@ -131,12 +132,23 @@ export function serve({ host = listenHost(), port = listenPort() }: ServeOptions
     },
   });
   const stopWatching = watchChanges({ db, hub, indexer });
+  // Items trashed longer ago than the owner's retention setting go for good.
+  const purge = () => {
+    try {
+      if (purgeExpiredTrash(db) > 0) hub.notify();
+    } catch (error) {
+      console.error(error);
+    }
+  };
+  purge();
+  const purging = setInterval(purge, 3_600_000);
   const url = `http://${host}:${server.port}`;
   console.log(`vitrine on ${url}  data: ${homeDir()}`);
   return {
     server,
     url,
     async stop() {
+      clearInterval(purging);
       stopWatching();
       indexer.stop();
       hub.close();

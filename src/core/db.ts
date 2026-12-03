@@ -1,12 +1,19 @@
+// The one place that knows the store is SQLite: opening it, migrations,
+// transactions. Everything else goes through Drizzle and stays portable.
 import { Database } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
 import { drizzle } from 'drizzle-orm/bun-sqlite';
 import { dbPath, filesDir } from './paths.ts';
 import * as schema from './schema.ts';
+import { backfillWork } from './work.ts';
 
-// Each entry runs once, in order; PRAGMA user_version records how far a
-// database has got. Never edit an entry that has shipped: add a new one.
-const MIGRATIONS: string[] = [
+/** SQL to run, or code for data that SQL alone cannot work out. */
+type Migration = string | ((db: Db) => void);
+
+// Each entry runs once, in order, in its own transaction; PRAGMA user_version
+// records how far a database has got. Never edit an entry that has shipped:
+// add a new one, and mirror it in schema.ts (tests/model.test.ts compares them).
+export const MIGRATIONS: readonly Migration[] = [
   `CREATE TABLE IF NOT EXISTS sessions (
      id TEXT PRIMARY KEY, name TEXT, cwd TEXT, project TEXT, ticket TEXT, status TEXT,
      waiting_for TEXT, pid INTEGER, host TEXT, branch TEXT, pr_url TEXT, summary TEXT,
@@ -52,27 +59,161 @@ const MIGRATIONS: string[] = [
      session_id TEXT NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, label TEXT,
      created INTEGER NOT NULL DEFAULT 0, mentions INTEGER NOT NULL DEFAULT 1,
      first_at INTEGER, last_at INTEGER, PRIMARY KEY (session_id, kind, value));`,
+  // The work model: projects, work items, pull requests and their links; what
+  // the owner keeps per session (pin, last view, cover, item order, trash);
+  // work records; settings. Items are rebuilt to declare their foreign key.
+  `INSERT INTO sessions (id, status, archived)
+     SELECT DISTINCT session_id, 'ended', 0 FROM items
+     WHERE session_id NOT IN (SELECT id FROM sessions);
+   CREATE TABLE items_next (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+     kind TEXT NOT NULL, title TEXT, caption TEXT, object_key TEXT, poster_key TEXT, url TEXT,
+     body TEXT, meta TEXT, created_at INTEGER, section TEXT, thumb_key TEXT, width INTEGER,
+     height INTEGER, position INTEGER NOT NULL DEFAULT 0, trashed_at INTEGER);
+   INSERT INTO items_next (id, session_id, kind, title, caption, object_key, poster_key, url, body,
+       meta, created_at, section, thumb_key, width, height, position)
+     SELECT id, session_id, kind, title, caption, object_key, poster_key, url, body, meta,
+       created_at, section, thumb_key, width, height,
+       ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY created_at, id)
+     FROM items;
+   DELETE FROM sqlite_sequence WHERE name = 'items_next';
+   INSERT INTO sqlite_sequence (name, seq) SELECT 'items_next', MAX(
+       COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'items'), 0),
+       COALESCE((SELECT MAX(id) FROM items_next), 0));
+   DROP TABLE items;
+   ALTER TABLE items_next RENAME TO items;
+   CREATE INDEX items_session ON items (session_id, created_at);
+   CREATE TABLE projects (
+     id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, forge TEXT, forge_host TEXT,
+     repo_path TEXT, remote_url TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+   CREATE UNIQUE INDEX projects_repo ON projects (forge_host, repo_path);
+   CREATE TABLE project_roots (
+     host TEXT NOT NULL, path TEXT NOT NULL,
+     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+     worktree INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
+     PRIMARY KEY (host, path));
+   CREATE INDEX project_roots_project ON project_roots (project_id);
+   CREATE TABLE work_items (
+     id TEXT PRIMARY KEY NOT NULL, ref TEXT NOT NULL, tracker TEXT NOT NULL, host TEXT,
+     scope TEXT, key TEXT NOT NULL, number INTEGER, url TEXT,
+     project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+     title TEXT, state TEXT, state_category TEXT, type TEXT, fetched_at INTEGER,
+     created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+   CREATE UNIQUE INDEX work_items_ref ON work_items (ref);
+   CREATE INDEX work_items_project ON work_items (project_id);
+   CREATE TABLE pull_requests (
+     id TEXT PRIMARY KEY NOT NULL, forge TEXT NOT NULL, host TEXT NOT NULL,
+     repo_path TEXT NOT NULL, number INTEGER NOT NULL, url TEXT NOT NULL,
+     project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+     title TEXT, state TEXT, ci_state TEXT, review_state TEXT, source_branch TEXT,
+     target_branch TEXT, fetched_at INTEGER, created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL);
+   CREATE UNIQUE INDEX pull_requests_number ON pull_requests (host, repo_path, number);
+   CREATE INDEX pull_requests_project ON pull_requests (project_id);
+   CREATE TABLE session_work_items (
+     session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+     work_item_id TEXT NOT NULL REFERENCES work_items(id) ON DELETE CASCADE,
+     main INTEGER NOT NULL DEFAULT 0, source TEXT NOT NULL, created_at INTEGER NOT NULL,
+     PRIMARY KEY (session_id, work_item_id));
+   CREATE INDEX session_work_items_item ON session_work_items (work_item_id);
+   CREATE TABLE session_pull_requests (
+     session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+     pull_request_id TEXT NOT NULL REFERENCES pull_requests(id) ON DELETE CASCADE,
+     main INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL DEFAULT 0,
+     source TEXT NOT NULL, created_at INTEGER NOT NULL,
+     PRIMARY KEY (session_id, pull_request_id));
+   CREATE INDEX session_pull_requests_pr ON session_pull_requests (pull_request_id);
+   CREATE TABLE work_item_pull_requests (
+     work_item_id TEXT NOT NULL REFERENCES work_items(id) ON DELETE CASCADE,
+     pull_request_id TEXT NOT NULL REFERENCES pull_requests(id) ON DELETE CASCADE,
+     source TEXT NOT NULL, created_at INTEGER NOT NULL,
+     PRIMARY KEY (work_item_id, pull_request_id));
+   CREATE INDEX work_item_pull_requests_pr ON work_item_pull_requests (pull_request_id);
+   CREATE TABLE work_records (
+     id TEXT PRIMARY KEY NOT NULL,
+     session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+     kind TEXT NOT NULL, state TEXT NOT NULL, text TEXT NOT NULL, data TEXT,
+     position INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL, updated_by TEXT NOT NULL,
+     created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, closed_at INTEGER);
+   CREATE INDEX work_records_session ON work_records (session_id, kind);
+   CREATE TABLE work_record_evidence (
+     record_id TEXT NOT NULL REFERENCES work_records(id) ON DELETE CASCADE,
+     item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+     created_at INTEGER NOT NULL, PRIMARY KEY (record_id, item_id));
+   CREATE INDEX work_record_evidence_item ON work_record_evidence (item_id);
+   CREATE TABLE settings (
+     key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
+   ALTER TABLE sessions ADD COLUMN project_id TEXT REFERENCES projects(id) ON DELETE SET NULL;
+   ALTER TABLE sessions ADD COLUMN pinned_at INTEGER;
+   ALTER TABLE sessions ADD COLUMN viewed_at INTEGER;
+   ALTER TABLE sessions ADD COLUMN cover_item_id INTEGER REFERENCES items(id) ON DELETE SET NULL;
+   ALTER TABLE sessions ADD COLUMN task_type TEXT;
+   ALTER TABLE sessions ADD COLUMN task_type_by TEXT;
+   ALTER TABLE sessions ADD COLUMN task_type_at INTEGER;`,
+  // Projects, work items and pull requests from what sessions already name,
+  // and everything that exists at the upgrade counts as seen by the owner.
+  (db) => {
+    db.update(schema.sessions).set({ viewedAt: Date.now() }).run();
+    backfillWork(db);
+  },
 ];
 
-export type Db = ReturnType<typeof open>;
+/** The user_version a database has once every migration has run. */
+export const SCHEMA_VERSION = MIGRATIONS.length;
 
-export function open(path = dbPath()) {
+const connect = (sqlite: Database) => Object.assign(drizzle(sqlite, { schema }), { sqlite });
+
+export type Db = ReturnType<typeof connect>;
+
+export function open(path = dbPath()): Db {
   mkdirSync(filesDir(), { recursive: true });
   const sqlite = new Database(path, { create: true });
   sqlite.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 15000;');
-  migrate(sqlite);
-  return Object.assign(drizzle(sqlite, { schema }), { sqlite });
+  const db = connect(sqlite);
+  migrate(db);
+  sqlite.exec('PRAGMA foreign_keys = ON');
+  return db;
 }
 
-function migrate(sqlite: Database) {
-  const row = sqlite.query('PRAGMA user_version').get() as { user_version: number };
-  for (let version = row.user_version; version < MIGRATIONS.length; version++) {
-    sqlite.transaction(() => {
-      sqlite.exec(MIGRATIONS[version]!);
-      sqlite.exec(`PRAGMA user_version = ${version + 1}`);
-    })();
+const userVersion = (sqlite: Database) =>
+  (sqlite.query('PRAGMA user_version').get() as { user_version: number }).user_version;
+
+function migrate(db: Db) {
+  const { sqlite } = db;
+  if (userVersion(sqlite) >= MIGRATIONS.length) return;
+  // Rebuilding a table needs foreign keys off, and the pragma is ignored inside
+  // a transaction; they are turned on once every step has run.
+  sqlite.exec('PRAGMA foreign_keys = OFF');
+  for (;;) {
+    // Immediate: two processes opening an old store at once take turns, and
+    // the second finds the version already moved on.
+    const more = sqlite
+      .transaction(() => {
+        const version = userVersion(sqlite);
+        const step = MIGRATIONS[version];
+        if (step === undefined) return false;
+        if (typeof step === 'string') sqlite.exec(step);
+        else step(db);
+        sqlite.exec(`PRAGMA user_version = ${version + 1}`);
+        return true;
+      })
+      .immediate();
+    if (!more) break;
+  }
+  const broken = sqlite.query('PRAGMA foreign_key_check').all();
+  if (broken.length > 0) {
+    console.warn(`vitrine: ${broken.length} rows point at rows that do not exist`);
   }
 }
+
+/** Runs `fn` in a transaction (a savepoint inside another one). */
+export function atomic<T>(db: Db, fn: () => T): T {
+  return db.sqlite.transaction(fn)();
+}
+
+/** A new id: a UUIDv7, so ids sort by creation time. */
+export const newId = (): string => Bun.randomUUIDv7();
 
 /** Changes whenever another process writes to the database. */
 export function dataVersion(db: Db): number {

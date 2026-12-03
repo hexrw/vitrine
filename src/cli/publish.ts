@@ -6,13 +6,13 @@ import { baseUrl, sessionUrl } from '../core/paths.ts';
 import { syncLive } from '../core/sessions.ts';
 import {
   addItem,
-  deleteItem,
   guessMime,
   kindFor,
   listSessions,
   patchItem,
   sessionItems,
   setSession,
+  trashItem,
 } from '../core/store.ts';
 import { ITEM_KINDS, type ItemKind } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
@@ -208,7 +208,7 @@ function edit(input: Input): void {
 function rm(input: Input): void {
   const db = open();
   for (const id of input.nums('ids')) {
-    console.log(deleteItem(db, id) ? `removed #${id}` : `no item #${id}`);
+    console.log(trashItem(db, id) ? `removed #${id}` : `no item #${id}`);
   }
 }
 
@@ -378,7 +378,10 @@ export const PUBLISH: CommandSpec[] = [
     name: 'rm',
     group: 'look',
     summary: 'Remove items by id',
-    details: ['Removes the items and their stored files. `vitrine ls` shows the ids.'],
+    details: [
+      'Moves the items to the trash: they leave the page, their files stay until the trash is ' +
+        'emptied in the app or its retention runs out. `vitrine ls` shows the ids.',
+    ],
     args: [{ name: 'ids', count: '+', type: 'int', help: 'item ids, as shown by vitrine ls' }],
     examples: ['vitrine rm 12 13'],
     run: rm,
