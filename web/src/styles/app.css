@@ -1,12 +1,20 @@
 @import "tailwindcss";
 
 /*
- * Vitrine: classic shadcn/ui structure under an iOS-style theme. Content sits
- * on solid grouped surfaces; only the chrome that floats over it (top bar,
- * section index, dialogs, the lightbox bars) is glass. Orange means "waiting
- * on you" and nothing else; green is working; blue is the accent and links.
- * Light and dark follow the system; reduced motion, reduced transparency and
- * more contrast are honoured at the end of this file.
+ * Vitrine: stock shadcn/ui components under an iOS "liquid glass" theme.
+ *
+ * The registry files in components/ui stay as the shadcn CLI writes them. The
+ * look comes from here: the tokens shadcn reads (background, popover, border,
+ * radius, the shadow scale), re-scoped per component through the data-slot
+ * attributes every registry component carries. A future `shadcn add
+ * --overwrite` therefore keeps the theme.
+ *
+ * Content sits on solid grouped surfaces; only what floats over it (the top
+ * bar, the section strip, menus, popovers, lists, dialogs, sheets, toasts and
+ * the lightbox bars) is glass. Orange means "waiting on you" and nothing else;
+ * green is working; blue is the accent and links. Light and dark follow the
+ * system; reduced motion, reduced transparency and more contrast are honoured
+ * at the end of this file.
  */
 :root {
   --radius: 0.875rem;
@@ -14,22 +22,25 @@
   /* Motion: short and physical. The spring is iOS's sheet curve. */
   --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --duration-press: 140ms;
   --duration-ui: 260ms;
-  --duration-sheet: 380ms;
+  --duration-sheet: 420ms;
+  --duration-exit: 150ms;
 
   --background: #f2f2f7;
   --foreground: #1d1d1f;
   --card: #ffffff;
   --card-foreground: #1d1d1f;
-  --popover: #ffffff;
-  --popover-foreground: #1d1d1f;
+  /* Popovers, menus and lists are glass: see --glass-thick. */
+  --popover: var(--glass-thick);
+  --popover-foreground: var(--glass-ink);
   --primary: #0071e3;
   --primary-foreground: #ffffff;
-  --secondary: #e9e9ee;
+  --secondary: rgb(118 118 128 / 0.12);
   --secondary-foreground: #1d1d1f;
   --muted: #ebebf0;
-  --muted-foreground: #6e6e73;
+  --muted-foreground: #6a6a70;
   --accent: rgb(118 118 128 / 0.12);
   --accent-foreground: #1d1d1f;
   --destructive: #d70015;
@@ -37,20 +48,34 @@
   --input: #d1d1d6;
   --ring: #0071e3;
 
+  /* iOS fills: the grey of a bordered button, a chip at rest, a pressed row. */
+  --fill: rgb(118 118 128 / 0.12);
+  --fill-strong: rgb(118 118 128 / 0.2);
+  /* A chosen chip: the accent as a tint, its label in a blue that holds 4.5:1 on it. */
+  --tint: rgb(0 113 227 / 0.13);
+  --tint-ink: #0056b3;
+
   --segment: rgb(118 118 128 / 0.12);
   --segment-thumb: #ffffff;
   --segment-shadow: 0 3px 8px rgb(0 0 0 / 0.12), 0 3px 1px rgb(0 0 0 / 0.04);
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
   --lift-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.18);
 
-  /* Glass: the chrome that floats over content. Text on it uses --glass-ink(-soft). */
-  --glass: rgb(250 250 252 / 0.78);
-  --glass-edge: rgb(255 255 255 / 0.7);
+  /*
+   * Glass, in two thicknesses. Bars (the top bar, the section strip) are thin;
+   * menus, dialogs and toasts are thick, because their text must hold 4.5:1
+   * over whatever passes behind them. Text on glass uses --glass-ink(-soft).
+   */
+  --glass: rgb(250 250 252 / 0.72);
+  --glass-thick: rgb(252 252 254 / 0.86);
+  --glass-edge: rgb(255 255 255 / 0.8);
   --glass-line: rgb(0 0 0 / 0.08);
   --glass-shadow: 0 10px 40px -12px rgb(0 0 0 / 0.18);
   --glass-ink: #1d1d1f;
   --glass-ink-soft: #3c3c43;
   --glass-blur: blur(24px) saturate(180%);
+  --glass-blur-thick: blur(40px) saturate(190%);
+  --scrim: rgb(0 0 0 / 0.24);
   --wash:
     radial-gradient(80rem 40rem at 0% -10%, rgb(0 113 227 / 0.09), transparent 65%),
     radial-gradient(60rem 36rem at 100% 0%, rgb(52 199 89 / 0.06), transparent 60%);
@@ -84,11 +109,9 @@
     --foreground: #f5f5f7;
     --card: #1c1c1e;
     --card-foreground: #f5f5f7;
-    --popover: #2c2c2e;
-    --popover-foreground: #f5f5f7;
     --primary: #0a72e8;
     --primary-foreground: #ffffff;
-    --secondary: #2c2c2e;
+    --secondary: rgb(118 118 128 / 0.24);
     --secondary-foreground: #f5f5f7;
     --muted: #1c1c1e;
     --muted-foreground: #a1a1a6;
@@ -99,18 +122,26 @@
     --input: #3a3a3c;
     --ring: #0a84ff;
 
+    --fill: rgb(118 118 128 / 0.24);
+    --fill-strong: rgb(118 118 128 / 0.34);
+    --tint: rgb(10 132 255 / 0.22);
+    --tint-ink: #8cc4ff;
+
     --segment: rgb(118 118 128 / 0.24);
     --segment-thumb: #636366;
     --segment-shadow: 0 3px 8px rgb(0 0 0 / 0.3);
-    --card-shadow: none;
+    /* Not `none`: inside a box-shadow list it would drop the rings drawn with it. */
+    --card-shadow: 0 0 #0000;
     --lift-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.7);
 
-    --glass: rgb(30 30 32 / 0.74);
-    --glass-edge: rgb(255 255 255 / 0.08);
-    --glass-line: rgb(255 255 255 / 0.08);
+    --glass: rgb(28 28 30 / 0.78);
+    --glass-thick: rgb(36 36 38 / 0.84);
+    --glass-edge: rgb(255 255 255 / 0.12);
+    --glass-line: rgb(255 255 255 / 0.1);
     --glass-shadow: 0 10px 40px -12px rgb(0 0 0 / 0.6);
     --glass-ink: #f5f5f7;
-    --glass-ink-soft: #d1d1d6;
+    --glass-ink-soft: #dadade;
+    --scrim: rgb(0 0 0 / 0.5);
     --wash:
       radial-gradient(80rem 40rem at 0% -10%, rgb(10 132 255 / 0.14), transparent 65%),
       radial-gradient(60rem 36rem at 100% 0%, rgb(48 209 88 / 0.07), transparent 60%);
@@ -172,6 +203,9 @@
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
 
+  --color-fill: var(--fill);
+  --color-tint: var(--tint);
+  --color-tint-ink: var(--tint-ink);
   --color-segment: var(--segment);
   --color-glass-ink: var(--glass-ink);
   --color-glass-ink-soft: var(--glass-ink-soft);
@@ -190,6 +224,142 @@
 
   --shadow-card: var(--card-shadow);
   --shadow-lift: var(--lift-shadow);
+}
+
+/*
+ * The shadow scale the registry components use. Controls are flat (xs), cards
+ * barely lift (sm), what floats casts a long soft shadow (md for menus and
+ * popovers, lg for dialogs and sheets). The specular rim of glass is added per
+ * surface through --tw-inset-shadow below.
+ */
+@theme {
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.04);
+  --shadow-md: 0 12px 36px -10px rgb(0 0 0 / 0.24), 0 2px 6px rgb(0 0 0 / 0.06);
+  --shadow-lg: 0 28px 70px -18px rgb(0 0 0 / 0.36), 0 4px 14px rgb(0 0 0 / 0.08);
+}
+
+/*
+ * Enter and exit animations under the class names the registry components use
+ * (tw-animate-css's names), driven by the theme's spring. Each surface sets
+ * its own --motion-in further down.
+ */
+@property --tw-enter-opacity {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-enter-scale {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-enter-translate-x {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-enter-translate-y {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-exit-opacity {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-exit-scale {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-exit-translate-x {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-exit-translate-y {
+  syntax: "*";
+  inherits: false;
+}
+@keyframes enter {
+  from {
+    opacity: var(--tw-enter-opacity, 1);
+    transform: translate3d(var(--tw-enter-translate-x, 0), var(--tw-enter-translate-y, 0), 0)
+      scale(var(--tw-enter-scale, 1));
+  }
+}
+@keyframes exit {
+  to {
+    opacity: var(--tw-exit-opacity, 1);
+    transform: translate3d(var(--tw-exit-translate-x, 0), var(--tw-exit-translate-y, 0), 0)
+      scale(var(--tw-exit-scale, 1));
+  }
+}
+@utility animate-in {
+  animation: enter var(--motion-in, var(--duration-ui)) var(--ease-spring) both;
+}
+@utility animate-out {
+  animation: exit var(--motion-out, var(--duration-exit)) var(--ease-exit) both;
+}
+@utility fade-in-0 {
+  --tw-enter-opacity: 0;
+}
+@utility fade-out-0 {
+  --tw-exit-opacity: 0;
+}
+@utility zoom-in-95 {
+  --tw-enter-scale: 0.95;
+}
+@utility zoom-out-95 {
+  --tw-exit-scale: 0.95;
+}
+@utility slide-in-from-top-2 {
+  --tw-enter-translate-y: -0.5rem;
+}
+@utility slide-in-from-bottom-2 {
+  --tw-enter-translate-y: 0.5rem;
+}
+@utility slide-in-from-left-2 {
+  --tw-enter-translate-x: -0.5rem;
+}
+@utility slide-in-from-right-2 {
+  --tw-enter-translate-x: 0.5rem;
+}
+@utility slide-in-from-top {
+  --tw-enter-translate-y: -100%;
+}
+@utility slide-in-from-bottom {
+  --tw-enter-translate-y: 100%;
+}
+@utility slide-in-from-left {
+  --tw-enter-translate-x: -100%;
+}
+@utility slide-in-from-right {
+  --tw-enter-translate-x: 100%;
+}
+@utility slide-out-to-top {
+  --tw-exit-translate-y: -100%;
+}
+@utility slide-out-to-bottom {
+  --tw-exit-translate-y: 100%;
+}
+@utility slide-out-to-left {
+  --tw-exit-translate-x: -100%;
+}
+@utility slide-out-to-right {
+  --tw-exit-translate-x: 100%;
+}
+
+/*
+ * Glass for the floating chrome (a utility, so it can apply at one width only:
+ * `max-xl:glass`). Never on cards or list rows. Text on it reads in the glass inks.
+ */
+@utility glass {
+  --muted-foreground: var(--glass-ink-soft);
+  --foreground: var(--glass-ink);
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow:
+    inset 0 1px 0 var(--glass-edge),
+    0 0 0 1px var(--glass-line),
+    var(--glass-shadow);
+  color: var(--glass-ink);
 }
 
 @layer base {
@@ -234,27 +404,107 @@
     /* biome-ignore lint/complexity/noImportantStyles: hidden must win over display utilities */
     display: none !important;
   }
+
+  /*
+   * Shapes. Buttons (every Button carries data-variant and data-size, even when
+   * a Radix trigger renames its data-slot), toggles, chips and select triggers
+   * are capsules; fields are rounded rectangles.
+   */
+  [data-variant][data-size],
+  [data-slot="toggle"],
+  [data-slot="toggle-group"],
+  [data-slot="select-trigger"] {
+    --radius: 9999px;
+  }
+  [data-slot="input"],
+  [data-slot="textarea"] {
+    --radius: 1rem;
+  }
+  [data-slot="tooltip-content"] {
+    --radius: 0.75rem;
+  }
+
+  /*
+   * Glass surfaces. They take the thick glass as their background, a hairline
+   * edge, a specular rim along the top and the theme's spring. Text inside
+   * reads in the glass inks.
+   */
+  [data-slot="popover-content"],
+  [data-slot="dropdown-menu-content"],
+  [data-slot="dropdown-menu-sub-content"],
+  [data-slot="select-content"],
+  [data-slot="dialog-content"],
+  [data-slot="alert-dialog-content"],
+  [data-slot="sheet-content"] {
+    --background: var(--glass-thick);
+    --popover: var(--glass-thick);
+    --muted-foreground: var(--glass-ink-soft);
+    --border: var(--glass-line);
+    --tw-inset-shadow: inset 0 1px 0 0 var(--glass-edge);
+    color: var(--glass-ink);
+    -webkit-backdrop-filter: var(--glass-blur-thick);
+    backdrop-filter: var(--glass-blur-thick);
+  }
+  /* Menus and lists: large continuous corners, rows inset concentrically. */
+  [data-slot="popover-content"],
+  [data-slot="dropdown-menu-content"],
+  [data-slot="dropdown-menu-sub-content"],
+  [data-slot="select-content"] {
+    --radius: 1.375rem;
+  }
+  [data-slot="dropdown-menu-item"],
+  [data-slot="dropdown-menu-checkbox-item"],
+  [data-slot="dropdown-menu-radio-item"],
+  [data-slot="dropdown-menu-sub-trigger"],
+  [data-slot="select-item"],
+  [data-slot="command-item"] {
+    --radius: 1.125rem;
+  }
+  [data-slot="command"] {
+    --radius: 1.125rem;
+  }
+  /* Dialogs and alerts: the deep corners of an iOS sheet; they rise as they open. */
+  [data-slot="dialog-content"],
+  [data-slot="alert-dialog-content"] {
+    --radius: 1.875rem;
+    --motion-in: var(--duration-sheet);
+    --tw-enter-translate-y: 0.75rem;
+  }
+  [data-slot="sheet-content"] {
+    --motion-in: var(--duration-sheet);
+    --motion-out: 220ms;
+  }
+  [data-slot="dialog-overlay"],
+  [data-slot="alert-dialog-overlay"],
+  [data-slot="sheet-overlay"] {
+    --motion-in: var(--duration-ui);
+  }
+}
+
+/*
+ * The dimming behind a dialog or sheet: lighter than shadcn's half black, so
+ * the glass in front still has something to show through.
+ */
+[data-slot="dialog-overlay"],
+[data-slot="alert-dialog-overlay"],
+[data-slot="sheet-overlay"] {
+  background-color: var(--scrim);
+}
+
+/* Toasts are glass too; sonner draws them, the Toaster passes the popover colours. */
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  --border-radius: 1.25rem;
+  border-color: var(--glass-line);
+  box-shadow:
+    inset 0 1px 0 0 var(--glass-edge),
+    0 12px 36px -10px rgb(0 0 0 / 0.24),
+    0 2px 6px rgb(0 0 0 / 0.06);
+  -webkit-backdrop-filter: var(--glass-blur-thick);
+  backdrop-filter: var(--glass-blur-thick);
 }
 
 @layer components {
-  /* Glass for the floating chrome; dark glass over media. Never on cards or list rows. */
-  .glass {
-    background: var(--glass);
-    -webkit-backdrop-filter: var(--glass-blur);
-    backdrop-filter: var(--glass-blur);
-    box-shadow:
-      inset 0 1px 0 var(--glass-edge),
-      0 0 0 1px var(--glass-line),
-      var(--glass-shadow);
-    color: var(--glass-ink);
-  }
-  .glass-bar {
-    background: var(--glass);
-    -webkit-backdrop-filter: var(--glass-blur);
-    backdrop-filter: var(--glass-blur);
-    box-shadow: 0 1px 0 var(--glass-line);
-    color: var(--glass-ink);
-  }
+  /* Dark glass over media. */
   .glass-dark {
     background: rgb(44 44 46 / 0.62);
     -webkit-backdrop-filter: blur(24px) saturate(160%);
@@ -275,30 +525,114 @@
       0 8px 24px -8px rgb(0 0 0 / 0.5);
     color: #f5f5f7;
   }
-}
 
-/* Segmented control: the selection slides. */
-.segment-thumb {
-  background: var(--segment-thumb);
-  box-shadow: var(--segment-shadow);
-  transition:
-    transform var(--duration-ui) var(--ease-spring),
-    width var(--duration-ui) var(--ease-spring);
+  /*
+   * The edge of the page under the floating top bar: what scrolls up blurs
+   * and fades out before it reaches the window's edge (iOS's scroll edge).
+   */
+  .scroll-edge::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 -0.75rem;
+    z-index: -1;
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    background: linear-gradient(to bottom, var(--background) 0%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent);
+    mask-image: linear-gradient(to bottom, #000 45%, transparent);
+    pointer-events: none;
+  }
+
+  /*
+   * A segmented control: a ToggleGroup whose chosen segment is marked by a
+   * thumb that slides. The segments are equal; the thumb is the group's
+   * ::before, placed by the position of the checked item.
+   */
+  .segmented {
+    --accent: transparent;
+    --muted: transparent;
+    --accent-foreground: var(--foreground);
+    --muted-foreground: var(--foreground);
+    /* The registry's ToggleGroup sets its own --gap inline; this one is the thumb's. */
+    --n: 2;
+    --i: 0;
+    --seg-gap: 0.125rem;
+    position: relative;
+    isolation: isolate;
+    padding: 3px;
+    background: var(--segment);
+  }
+  .segmented::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    top: 3px;
+    bottom: 3px;
+    left: 3px;
+    width: calc((100% - 6px - (var(--n) - 1) * var(--seg-gap)) / var(--n));
+    border-radius: 9999px;
+    background: var(--segment-thumb);
+    box-shadow: var(--segment-shadow);
+    translate: calc(var(--i) * (100% + var(--seg-gap))) 0;
+    transition: translate var(--duration-ui) var(--ease-spring);
+  }
+  .segmented:has(> :nth-child(3):last-child) {
+    --n: 3;
+  }
+  .segmented:has(> :nth-child(4):last-child) {
+    --n: 4;
+  }
+  .segmented:has(> [aria-checked="true"]:nth-child(2)) {
+    --i: 1;
+  }
+  .segmented:has(> [aria-checked="true"]:nth-child(3)) {
+    --i: 2;
+  }
+  .segmented:has(> [aria-checked="true"]:nth-child(4)) {
+    --i: 3;
+  }
+
+  /*
+   * Chips: toggles that filter. At rest a grey fill, chosen a blue tint with a
+   * blue label. Call sites add bg-fill for the resting fill.
+   */
+  .chip {
+    --muted: var(--fill-strong);
+    --muted-foreground: var(--foreground);
+    --accent: var(--tint);
+    --accent-foreground: var(--tint-ink);
+  }
+
+  /*
+   * The stage: controls over media take light-on-dark tokens, so the stock
+   * outline and ghost buttons read on black.
+   */
+  .stage {
+    --background: rgb(255 255 255 / 0.06);
+    --foreground: var(--stage-foreground);
+    --accent: rgb(255 255 255 / 0.16);
+    --accent-foreground: #ffffff;
+    --border: var(--stage-border);
+    --input: var(--stage-border);
+    --muted-foreground: var(--stage-muted);
+  }
 }
 
 /* Pressed controls give a little. */
 .press,
-[data-slot="button"] {
+[data-variant][data-size],
+[data-slot="toggle"] {
   transition-property: color, background-color, border-color, box-shadow, opacity, transform;
   transition-duration: var(--duration-press);
   transition-timing-function: var(--ease-out-soft);
 }
 .press:active:not(:disabled),
-[data-slot="button"]:active:not(:disabled) {
+[data-variant][data-size]:active:not(:disabled),
+[data-slot="toggle"]:active:not(:disabled) {
   transform: scale(0.97);
 }
 
-/* Dialogs and the lightbox open on the spring and leave quickly. */
+/* The lightbox opens on the spring and leaves quickly. */
 @keyframes vt-fade-in {
   from {
     opacity: 0;
@@ -309,42 +643,17 @@
     opacity: 0;
   }
 }
-/* Centring uses the separate translate property, so these only move and scale. */
-@keyframes sheet-in {
-  from {
-    opacity: 0;
-    transform: translateY(12px) scale(0.96);
-  }
-}
-@keyframes sheet-out {
-  to {
-    opacity: 0;
-    transform: scale(0.98);
-  }
-}
 @keyframes zoom-in {
   from {
     opacity: 0;
     transform: scale(0.98);
   }
 }
-[data-slot="dialog-overlay"][data-state="open"],
-[data-slot="alert-dialog-overlay"][data-state="open"],
 .lightbox-overlay[data-state="open"] {
   animation: vt-fade-in var(--duration-ui) var(--ease-out-soft);
 }
-[data-slot="dialog-overlay"][data-state="closed"],
-[data-slot="alert-dialog-overlay"][data-state="closed"],
 .lightbox-overlay[data-state="closed"] {
   animation: vt-fade-out 160ms ease-in;
-}
-[data-slot="dialog-content"][data-state="open"],
-[data-slot="alert-dialog-content"][data-state="open"] {
-  animation: sheet-in var(--duration-sheet) var(--ease-spring);
-}
-[data-slot="dialog-content"][data-state="closed"],
-[data-slot="alert-dialog-content"][data-state="closed"] {
-  animation: sheet-out 160ms ease-in;
 }
 .lightbox[data-state="open"] {
   animation: zoom-in var(--duration-ui) var(--ease-spring);
@@ -361,6 +670,20 @@
   animation: vt-fade-in 220ms var(--ease-out-soft) both;
 }
 
+/* Continuous (squircle) corners where the browser draws them. */
+@supports (corner-shape: squircle) {
+  [data-slot="card"],
+  [data-slot="popover-content"],
+  [data-slot="dropdown-menu-content"],
+  [data-slot="select-content"],
+  [data-slot="dialog-content"],
+  [data-slot="alert-dialog-content"],
+  [data-slot="sheet-content"],
+  .squircle {
+    corner-shape: superellipse(1.6);
+  }
+}
+
 /* Mermaid's SVG keeps to the width of its case. */
 .diagram-svg svg {
   max-width: 100%;
@@ -369,45 +692,41 @@
 }
 
 /*
- * The hanging line: screenshots in one row share a frame height, each as wide
- * as its own shape, so a phone shot, a full page and a wide element shot sit
- * side by side without letterboxing. --hang is the row height before the row
- * is stretched to the column's width.
+ * The wall: a section's exhibits on one regular grid. Every screenshot tile has
+ * the same width and frame; the column count follows the section's own width
+ * (a section is a size container), so a Before beside an After gets its own
+ * count: 1 on a phone, 2 on a tablet, 3 on a laptop, 4 on a wide screen. Videos
+ * span two columns and everything else the whole row, so all edges line up.
  */
+.wall-host {
+  container-type: inline-size;
+}
 .wall {
-  --hang: 13.5rem;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1.5rem 1.25rem;
+  --cols: 1;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  gap: 1.5rem 1rem;
+  align-items: start;
 }
-.wall::after {
-  /* Keeps the last row at the hanging height instead of stretching it. */
-  content: "";
-  flex-grow: 1000000;
+.wall > :not(.tile) {
+  grid-column: 1 / -1;
 }
-.wall > .tile {
-  flex-grow: var(--ratio);
-  flex-basis: calc(var(--hang) * var(--ratio));
-  /* A row that wraps early stretches at most half again, then stays left. */
-  /* ...and never past a quarter over the shot's own width, so small shots stay sharp. */
-  max-width: min(calc(var(--hang) * var(--ratio) * 1.5), var(--largest, 100%));
-  min-width: 0;
-}
-@media (min-width: 40rem) {
+@container (min-width: 34rem) {
   .wall {
-    --hang: 15rem;
+    --cols: 2;
   }
 }
-@media (min-width: 80rem) {
+@container (min-width: 54rem) {
   .wall {
-    --hang: 16.5rem;
+    --cols: 3;
+  }
+  .wall > [data-kind="video"] {
+    grid-column: span 2;
   }
 }
-@media (max-width: 39.99rem) {
-  /* On a phone each shot takes the width; long pages show their top. */
-  .wall > .tile {
-    flex-basis: 100%;
-    max-width: none;
+@container (min-width: 86rem) {
+  .wall {
+    --cols: 4;
   }
 }
 
@@ -429,7 +748,8 @@
     transition-duration: 1ms !important;
   }
   .press:active,
-  [data-slot="button"]:active {
+  [data-variant][data-size]:active,
+  [data-slot="toggle"]:active {
     /* biome-ignore lint/complexity/noImportantStyles: reduced motion must win over every transition */
     transform: none !important;
   }
@@ -441,20 +761,23 @@
   }
 }
 
-@layer components {
-  @media (prefers-reduced-transparency: reduce) {
-    .glass,
-    .glass-bar {
-      background: var(--card);
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
-    }
-    .glass-dark,
-    .glass-media {
-      background: #2c2c2e;
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
-    }
+/* Reduced transparency and more contrast: every glass turns solid. */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass: var(--card);
+    --glass-thick: var(--card);
+    --glass-blur: none;
+    --glass-blur-thick: none;
+  }
+  .glass-dark,
+  .glass-media {
+    background: #2c2c2e;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .scroll-edge::before {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
 
@@ -463,12 +786,11 @@
     --muted-foreground: #48484a;
     --border: #aeaeb2;
     --glass-line: rgb(0 0 0 / 0.35);
-  }
-  .glass,
-  .glass-bar {
-    background: var(--card);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+    --glass: var(--card);
+    --glass-thick: var(--card);
+    --glass-blur: none;
+    --glass-blur-thick: none;
+    --tint-ink: #00438c;
   }
 }
 @media (prefers-contrast: more) and (prefers-color-scheme: dark) {
@@ -476,19 +798,6 @@
     --muted-foreground: #d1d1d6;
     --border: #636366;
     --glass-line: rgb(255 255 255 / 0.4);
+    --tint-ink: #b5d8ff;
   }
-}
-
-/* A notice rises into place at the bottom of the window. */
-.notice {
-  animation: sheet-in var(--duration-sheet) var(--ease-spring);
-}
-
-/* The player's speed menu opens from its button; its notes fade in. */
-.menu-pop {
-  transform-origin: bottom right;
-  animation: zoom-in var(--duration-ui) var(--ease-spring);
-}
-.flash {
-  animation: vt-fade-in var(--duration-press) var(--ease-out-soft);
 }

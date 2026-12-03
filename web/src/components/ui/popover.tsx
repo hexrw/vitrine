@@ -1,103 +1,88 @@
-import * as DialogPrimitive from '@radix-ui/react-dialog';
-import type * as React from 'react';
-import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react';
-import { cn } from '@/lib/utils';
+"use client"
 
-/**
- * shadcn/ui Popover, same parts, built on @radix-ui/react-dialog without a
- * modal (@radix-ui/react-popover is not installed): it opens under its trigger,
- * keeps focus inside while open, and closes on Escape or a click outside.
- */
-
-interface PopoverState {
-  trigger: React.RefObject<HTMLButtonElement | null>;
-}
-
-const PopoverContext = createContext<PopoverState | null>(null);
+import * as React from "react"
+import { cn } from "cn"
+import { Popover as PopoverPrimitive } from "radix-ui"
 
 function Popover({
-  open,
-  onOpenChange,
-  children,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  children: React.ReactNode;
-}) {
-  const trigger = useRef<HTMLButtonElement>(null);
-  return (
-    <PopoverContext value={{ trigger }}>
-      <DialogPrimitive.Root modal={false} open={open} onOpenChange={onOpenChange}>
-        {children}
-      </DialogPrimitive.Root>
-    </PopoverContext>
-  );
+  ...props
+}: React.ComponentProps<typeof PopoverPrimitive.Root>) {
+  return <PopoverPrimitive.Root data-slot="popover" {...props} />
 }
 
-function PopoverTrigger(props: React.ComponentProps<typeof DialogPrimitive.Trigger>) {
-  const state = useContext(PopoverContext);
-  return <DialogPrimitive.Trigger ref={state?.trigger} data-slot="popover-trigger" {...props} />;
+function PopoverTrigger({
+  ...props
+}: React.ComponentProps<typeof PopoverPrimitive.Trigger>) {
+  return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} />
 }
-
-const GAP = 6;
-const EDGE = 8;
 
 function PopoverContent({
   className,
-  style,
-  children,
+  align = "center",
+  sideOffset = 4,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Content>) {
-  const state = useContext(PopoverContext);
-  const [place, setPlace] = useState<{ top: number; left: number; minWidth: number } | null>(null);
-
-  useLayoutEffect(() => {
-    const el = state?.trigger.current;
-    if (!el) return;
-    const update = () => {
-      const rect = el.getBoundingClientRect();
-      const left = Math.max(EDGE, Math.min(rect.left, window.innerWidth - rect.width - EDGE));
-      setPlace({ top: rect.bottom + GAP, left, minWidth: rect.width });
-    };
-    update();
-    window.addEventListener('scroll', update, { passive: true, capture: true });
-    window.addEventListener('resize', update);
-    return () => {
-      window.removeEventListener('scroll', update, { capture: true });
-      window.removeEventListener('resize', update);
-    };
-  }, [state]);
-
+}: React.ComponentProps<typeof PopoverPrimitive.Content>) {
   return (
-    <DialogPrimitive.Portal>
-      <DialogPrimitive.Content
+    <PopoverPrimitive.Portal>
+      <PopoverPrimitive.Content
         data-slot="popover-content"
-        aria-describedby={undefined}
-        onInteractOutside={(event) => {
-          // A click on the trigger toggles; it is not a click outside.
-          const target = event.target;
-          if (target instanceof Node && state?.trigger.current?.contains(target)) {
-            event.preventDefault();
-          }
-        }}
+        align={align}
+        sideOffset={sideOffset}
         className={cn(
-          'glass fixed z-50 max-h-[min(24rem,calc(100dvh-6rem))] w-72 max-w-[calc(100vw-1rem)] overflow-hidden rounded-2xl p-1 text-popover-foreground outline-none',
-          className,
+          "z-50 w-72 origin-(--radix-popover-content-transform-origin) rounded-md border bg-popover p-4 text-popover-foreground shadow-md outline-hidden data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95",
+          className
         )}
-        style={{
-          top: place?.top ?? -9999,
-          left: place?.left ?? -9999,
-          minWidth: place?.minWidth,
-          ...style,
-        }}
         {...props}
-      >
-        {children}
-      </DialogPrimitive.Content>
-    </DialogPrimitive.Portal>
-  );
+      />
+    </PopoverPrimitive.Portal>
+  )
 }
 
-const PopoverTitle = DialogPrimitive.Title;
+function PopoverAnchor({
+  ...props
+}: React.ComponentProps<typeof PopoverPrimitive.Anchor>) {
+  return <PopoverPrimitive.Anchor data-slot="popover-anchor" {...props} />
+}
 
-export { Popover, PopoverContent, PopoverTitle, PopoverTrigger };
+function PopoverHeader({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="popover-header"
+      className={cn("flex flex-col gap-1 text-sm", className)}
+      {...props}
+    />
+  )
+}
+
+function PopoverTitle({ className, ...props }: React.ComponentProps<"h2">) {
+  return (
+    <div
+      data-slot="popover-title"
+      className={cn("font-medium", className)}
+      {...props}
+    />
+  )
+}
+
+function PopoverDescription({
+  className,
+  ...props
+}: React.ComponentProps<"p">) {
+  return (
+    <p
+      data-slot="popover-description"
+      className={cn("text-muted-foreground", className)}
+      {...props}
+    />
+  )
+}
+
+export {
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
+  PopoverAnchor,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverDescription,
+}

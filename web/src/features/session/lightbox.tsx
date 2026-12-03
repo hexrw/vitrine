@@ -1,8 +1,9 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import type { Item } from '@shared/types';
 import { ChevronLeft, ChevronRight, ExternalLink, X, ZoomIn, ZoomOut } from 'lucide-react';
-import { type KeyboardEvent, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactElement, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { fileUrl } from '@/lib/files';
 import { cn } from '@/lib/utils';
 import { percent, type Size } from '@/lib/zoom';
@@ -12,6 +13,28 @@ export interface Shot {
   item: Item;
   /** The section it hangs in; null on a page without sections. */
   section: string | null;
+}
+
+/**
+ * A control's name and key on hover or focus. A tooltip takes Escape before the
+ * dialog does; here it closes the lightbox too, so one Escape is always enough.
+ * (Close has none: the lightbox opens with focus on it.)
+ */
+function Tip({
+  label,
+  onEscape,
+  children,
+}: {
+  label: string;
+  onEscape: () => void;
+  children: ReactElement;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent onEscapeKeyDown={onEscape}>{label}</TooltipContent>
+    </Tooltip>
+  );
 }
 
 /** Where a shot is: "3 of 7 in Assignments tab", or "3 of 29" on a page without sections. */
@@ -109,7 +132,7 @@ export function Lightbox({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="lightbox-overlay fixed inset-0 z-50 bg-black/92" />
         <DialogPrimitive.Content
-          className="lightbox fixed inset-0 z-50 grid grid-rows-[auto_minmax(0,1fr)_auto] text-stage-foreground outline-none"
+          className="lightbox stage fixed inset-0 z-50 grid grid-rows-[auto_minmax(0,1fr)_auto] text-stage-foreground outline-none"
           onKeyDown={onKeyDown}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
@@ -141,86 +164,94 @@ export function Lightbox({
             <div className="flex flex-wrap items-center gap-1.5 max-sm:order-2 max-sm:w-full">
               {count > 1 && (
                 <>
-                  <Button
-                    variant="stage"
-                    size="icon-sm"
-                    onClick={() => step(-1)}
-                    aria-keyshortcuts="ArrowLeft"
-                    aria-label="Previous"
-                    title="Previous"
-                  >
-                    <ChevronLeft aria-hidden="true" />
-                  </Button>
-                  <Button
-                    variant="stage"
-                    size="icon-sm"
-                    onClick={() => step(1)}
-                    aria-keyshortcuts="ArrowRight"
-                    aria-label="Next"
-                    title="Next"
-                  >
-                    <ChevronRight aria-hidden="true" />
-                  </Button>
+                  <Tip label="Previous (←)" onEscape={onClose}>
+                    <Button
+                      variant="stage"
+                      size="icon-sm"
+                      onClick={() => step(-1)}
+                      aria-keyshortcuts="ArrowLeft"
+                      aria-label="Previous"
+                    >
+                      <ChevronLeft aria-hidden="true" />
+                    </Button>
+                  </Tip>
+                  <Tip label="Next (→)" onEscape={onClose}>
+                    <Button
+                      variant="stage"
+                      size="icon-sm"
+                      onClick={() => step(1)}
+                      aria-keyshortcuts="ArrowRight"
+                      aria-label="Next"
+                    >
+                      <ChevronRight aria-hidden="true" />
+                    </Button>
+                  </Tip>
                 </>
               )}
               {/* biome-ignore lint/a11y/useSemanticElements: a toolbar group of buttons, not a form's fieldset */}
               <div role="group" aria-label="Zoom" className="flex items-center gap-1">
-                <Button
-                  variant="stage"
-                  size="icon-sm"
-                  onClick={zoom.zoomOut}
-                  disabled={!view || zoom.smallest}
-                  aria-keyshortcuts="-"
-                  aria-label="Zoom out"
-                  title="Zoom out (-)"
-                >
-                  <ZoomOut aria-hidden="true" />
-                </Button>
-                <button
-                  type="button"
-                  onClick={zoom.zoomToggle}
-                  disabled={!view}
-                  aria-label={`Zoom ${shown ?? ''}%. Switch between fit and 100%`}
-                  title="Fit or 100% (double-click the picture)"
-                  className="press h-8 min-w-12 rounded-full px-1.5 text-center text-xs tabular-nums outline-none hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-ring/80"
-                >
-                  {shown === null ? '–' : `${shown}%`}
-                </button>
-                <Button
-                  variant="stage"
-                  size="icon-sm"
-                  onClick={zoom.zoomIn}
-                  disabled={!view || zoom.largest}
-                  aria-keyshortcuts="+"
-                  aria-label="Zoom in"
-                  title="Zoom in (+)"
-                >
-                  <ZoomIn aria-hidden="true" />
-                </Button>
-                <Button
-                  variant="stage"
-                  size="sm"
-                  onClick={zoom.zoomFit}
-                  disabled={!view}
-                  aria-pressed={zoom.fit}
-                  aria-keyshortcuts="0"
-                  title="Fit the whole picture (0)"
-                  className="max-sm:hidden"
-                >
-                  Fit
-                </Button>
-                <Button
-                  variant="stage"
-                  size="sm"
-                  onClick={zoom.zoomActual}
-                  disabled={!view}
-                  aria-pressed={zoom.actual}
-                  aria-keyshortcuts="1"
-                  title="Actual size (1)"
-                  className="max-sm:hidden"
-                >
-                  100%
-                </Button>
+                <Tip label="Zoom out (−)" onEscape={onClose}>
+                  <Button
+                    variant="stage"
+                    size="icon-sm"
+                    onClick={zoom.zoomOut}
+                    disabled={!view || zoom.smallest}
+                    aria-keyshortcuts="-"
+                    aria-label="Zoom out"
+                  >
+                    <ZoomOut aria-hidden="true" />
+                  </Button>
+                </Tip>
+                <Tip label="Fit or 100% (double-click the picture)" onEscape={onClose}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={zoom.zoomToggle}
+                    disabled={!view}
+                    aria-label={`Zoom ${shown ?? ''}%. Switch between fit and 100%`}
+                    className="min-w-12 px-1.5 text-xs tabular-nums"
+                  >
+                    {shown === null ? '–' : `${shown}%`}
+                  </Button>
+                </Tip>
+                <Tip label="Zoom in (+)" onEscape={onClose}>
+                  <Button
+                    variant="stage"
+                    size="icon-sm"
+                    onClick={zoom.zoomIn}
+                    disabled={!view || zoom.largest}
+                    aria-keyshortcuts="+"
+                    aria-label="Zoom in"
+                  >
+                    <ZoomIn aria-hidden="true" />
+                  </Button>
+                </Tip>
+                <Tip label="Fit the whole picture (0)" onEscape={onClose}>
+                  <Button
+                    variant="stage"
+                    size="sm"
+                    onClick={zoom.zoomFit}
+                    disabled={!view}
+                    aria-pressed={zoom.fit}
+                    aria-keyshortcuts="0"
+                    className="max-sm:hidden"
+                  >
+                    Fit
+                  </Button>
+                </Tip>
+                <Tip label="Actual size (1)" onEscape={onClose}>
+                  <Button
+                    variant="stage"
+                    size="sm"
+                    onClick={zoom.zoomActual}
+                    disabled={!view}
+                    aria-pressed={zoom.actual}
+                    aria-keyshortcuts="1"
+                    className="max-sm:hidden"
+                  >
+                    100%
+                  </Button>
+                </Tip>
               </div>
               {src && (
                 <Button variant="stage" size="sm" asChild>
@@ -238,7 +269,6 @@ export function Lightbox({
                 variant="stage"
                 size="icon-sm"
                 aria-label="Close"
-                title="Close"
                 className="max-sm:order-1"
               >
                 <X aria-hidden="true" />

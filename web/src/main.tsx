@@ -1,8 +1,9 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
-import { StrictMode } from 'react';
+import { lazy, StrictMode, Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createQueryClient } from '@/api/queries';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { createAppRouter } from '@/router';
 import '@/styles/app.css';
 
@@ -16,6 +17,23 @@ function redirectLegacyHash(): void {
 
 redirectLegacyHash();
 
+const Toaster = lazy(() => import('@/components/ui/sonner').then((m) => ({ default: m.Toaster })));
+
+/** Toasts answer actions, never the first paint: the toaster loads once the page is idle. */
+function LateToaster() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const id = window.setTimeout(() => setReady(true), 1200);
+    return () => window.clearTimeout(id);
+  }, []);
+  if (!ready) return null;
+  return (
+    <Suspense fallback={null}>
+      <Toaster position="top-center" offset={{ top: 72 }} mobileOffset={{ top: 64 }} />
+    </Suspense>
+  );
+}
+
 const queryClient = createQueryClient();
 const router = createAppRouter(queryClient);
 const root = document.getElementById('root');
@@ -24,7 +42,10 @@ if (root) {
   createRoot(root).render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
+        <TooltipProvider delayDuration={500} skipDelayDuration={200}>
+          <RouterProvider router={router} />
+          <LateToaster />
+        </TooltipProvider>
       </QueryClientProvider>
     </StrictMode>,
   );

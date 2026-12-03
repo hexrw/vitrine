@@ -4,24 +4,50 @@ import { fileUrl, thumbSize } from './files';
 
 type Shot = Pick<Item, 'width' | 'height' | 'objectKey' | 'thumbKey'>;
 
-/** The tallest frame a tile gets, width over height: the depth a thumbnail is cut to (see thumbSize). */
-export const TALLEST = 0.8;
-const UNKNOWN = 1.6;
+/**
+ * Every tile on the wall has one frame, width over height: a desktop
+ * screenshot's own shape (1440 by 900), so the tiles of a section line up in a
+ * regular grid whatever each shot's size.
+ */
+export const TILE_RATIO = 1.6;
+/** Narrower than this (px), a shot is a phone screen or an element crop: never enlarged. */
+export const SMALL = 640;
+/** Wider than the frame by this much, a shot is a strip: shown whole rather than cut at the ends. */
+const STRIP = 1.4;
+/** Deeper than the frame by this much, a desktop shot is a page shown from its top. */
+const DEEP = 1.25;
+/** A narrow shot this many times taller than wide is a long phone page, not one screen. */
+const LONG_PHONE = 2.5;
 
-export interface ShotFrame {
-  /** Width over height of the tile's frame. */
-  ratio: number;
-  /** The picture is deeper than its frame and shown from the top. */
-  cropped: boolean;
+export type TileFit =
+  /** Fills the frame, cut to it from the top: an ordinary desktop screenshot. */
+  | 'fill'
+  /** A deeper page: fills the frame's width and shows its top. */
+  | 'page'
+  /** A phone screen, a small crop or a strip: whole, centred, never enlarged. */
+  | 'center'
+  /** A long phone page: at its own width (never enlarged), from the top. */
+  | 'column';
+
+export interface TileView {
+  fit: TileFit;
+  /** The picture runs on well below the frame: the tile says "Full page". */
+  fullPage: boolean;
 }
 
-/** A frame in the shot's own shape; a long page is shown to the depth of its thumbnail. */
-export function shotFrame(shot: Shot): ShotFrame {
+/** How a shot sits in the uniform tile frame. */
+export function tileView(shot: Pick<Item, 'width' | 'height'>): TileView {
   const { width, height } = shot;
-  if (!width || !height) return { ratio: UNKNOWN, cropped: false };
+  if (!width || !height) return { fit: 'fill', fullPage: false };
   const ratio = width / height;
-  if (ratio < TALLEST) return { ratio: TALLEST, cropped: true };
-  return { ratio: Math.round(ratio * 1000) / 1000, cropped: false };
+  if (ratio > TILE_RATIO * STRIP) return { fit: 'center', fullPage: false };
+  if (width < SMALL) {
+    return height > width * LONG_PHONE
+      ? { fit: 'column', fullPage: true }
+      : { fit: 'center', fullPage: false };
+  }
+  if (ratio < TILE_RATIO / DEEP) return { fit: 'page', fullPage: ratio < 1 };
+  return { fit: 'fill', fullPage: false };
 }
 
 export interface ShotSources {

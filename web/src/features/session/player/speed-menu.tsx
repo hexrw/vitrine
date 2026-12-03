@@ -1,4 +1,6 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { SPEEDS, speedLabel } from '@/lib/playback';
 
 /**
@@ -71,20 +73,25 @@ export function SpeedMenu({ rate, onChange }: { rate: number; onChange: (rate: n
 
   return (
     <div className="relative">
-      <button
-        ref={buttonRef}
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        aria-label={`Speed, ${speedLabel(rate)}`}
-        aria-keyshortcuts="Shift+Comma Shift+Period"
-        title="Speed (< and >)"
-        onClick={() => setOpen((on) => !on)}
-        className="press h-8 min-w-11 shrink-0 rounded-full px-2 font-semibold text-stage-foreground text-xs tabular-nums outline-none hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-ring/80 aria-expanded:bg-white/15"
-      >
-        {speedLabel(rate)}
-      </button>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            ref={buttonRef}
+            variant="ghost"
+            size="sm"
+            aria-haspopup="menu"
+            aria-expanded={open}
+            aria-controls={open ? id : undefined}
+            aria-label={`Speed, ${speedLabel(rate)}`}
+            aria-keyshortcuts="Shift+Comma Shift+Period"
+            onClick={() => setOpen((on) => !on)}
+            className="min-w-11 px-2 font-semibold text-xs tabular-nums aria-expanded:bg-accent"
+          >
+            {speedLabel(rate)}
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>Speed (&lt; and &gt;)</TooltipContent>
+      </Tooltip>
       {open && (
         <div
           ref={menuRef}
@@ -92,12 +99,13 @@ export function SpeedMenu({ rate, onChange }: { rate: number; onChange: (rate: n
           role="menu"
           aria-label="Playback speed"
           onKeyDown={onKeyDown}
-          className="menu-pop glass-media absolute right-0 bottom-full z-20 mb-2 grid w-44 grid-cols-3 gap-0.5 rounded-xl p-1"
+          className="glass-media absolute right-0 bottom-full z-20 mb-2 grid w-44 origin-bottom-right animate-in fade-in-0 zoom-in-95 grid-cols-3 gap-0.5 rounded-2xl p-1"
         >
           {SPEEDS.map((speed) => (
-            <button
+            <Button
               key={speed}
-              type="button"
+              variant="ghost"
+              size="sm"
               role="menuitemradio"
               aria-checked={speed === rate}
               tabIndex={-1}
@@ -105,10 +113,10 @@ export function SpeedMenu({ rate, onChange }: { rate: number; onChange: (rate: n
                 onChange(speed);
                 close();
               }}
-              className="press h-8 rounded-lg text-stage-foreground text-xs tabular-nums outline-none hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-ring/80 aria-checked:bg-white aria-checked:font-semibold aria-checked:text-black"
+              className="px-0 font-normal text-xs tabular-nums aria-checked:bg-white aria-checked:font-semibold aria-checked:text-black"
             >
               {speedLabel(speed)}
-            </button>
+            </Button>
           ))}
         </div>
       )}

@@ -34,8 +34,9 @@ export function VideoExhibit({ item, hidden }: { item: Item; hidden: boolean }) 
   const width = maxWidth(item);
 
   return (
-    // The figure hugs the video; the bar, chapters and placard keep to its width.
-    <ExhibitFigure item={item} hidden={hidden} className="w-fit max-w-full">
+    // The figure fills its cell on the wall (two columns) and is the size the video reads (cqw);
+    // the bar, chapters and placard keep to the video's width.
+    <ExhibitFigure item={item} hidden={hidden} className="@container w-full">
       <VideoPlayer
         item={item}
         ratio={ratio}

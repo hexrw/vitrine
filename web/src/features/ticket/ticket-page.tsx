@@ -7,6 +7,7 @@ import { EmptyState, Phrase } from '@/components/empty-state';
 import { KindCounts } from '@/components/kind-counts';
 import { PageFrame } from '@/components/page-frame';
 import { Button } from '@/components/ui/button';
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
@@ -16,6 +17,7 @@ import { type Counts, totalCount } from '@/lib/kinds';
 import { lastActive, sessionName } from '@/lib/names';
 import { PageSkeleton } from '@/routes/root';
 import { ExhibitHall } from '../session/exhibit-hall';
+import { SessionMenu } from '../session/session-actions';
 import { SessionFacts } from '../session/session-facts';
 import { useExhibitKeys } from '../session/use-exhibit-keys';
 
@@ -114,45 +116,53 @@ function TicketSession({
   const name = sessionName(card);
   const headingId = `session-${card.id}`;
   return (
-    <section
-      aria-labelledby={headingId}
-      className="mt-8 rounded-[1.5rem] bg-card/70 p-5 shadow-card ring-1 ring-black/[0.04] sm:p-6 dark:ring-white/[0.06]"
-    >
-      <h2
-        id={headingId}
-        className="break-words font-semibold text-[20px] leading-7 tracking-[-0.015em]"
-      >
-        <Link
-          to="/s/$id"
-          params={{ id: card.id }}
-          className="text-foreground no-underline hover:underline"
-        >
-          {name}
-        </Link>
-      </h2>
-      <SessionFacts session={card} started={false} className="mt-1.5" />
-      {card.summary && (
-        <p className="mt-3 max-w-[72ch] whitespace-pre-wrap text-[15px] leading-6">
-          {card.summary}
-        </p>
-      )}
-      {detail?.data ? (
-        <ExhibitHall
-          items={detail.data.items}
-          filterable={false}
-          headingLevel={3}
-          anchorPrefix={`${card.id.slice(0, 8)}-`}
-        />
-      ) : detail?.error ? (
-        <p className="mt-6 text-muted-foreground">
-          The exhibits could not be loaded: {detail.error.message}
-        </p>
-      ) : (
-        <div role="status" aria-label="Loading the exhibits" className="mt-6 flex gap-5">
-          <Skeleton className="aspect-[16/10] w-72 rounded-xl" />
-          <Skeleton className="aspect-[16/10] w-72 rounded-xl max-sm:hidden" />
-        </div>
-      )}
+    <section aria-labelledby={headingId} className="mt-8">
+      <Card className="gap-0 py-5 sm:py-6">
+        <CardHeader className="gap-1.5 px-5 sm:px-6">
+          <CardTitle>
+            <h2
+              id={headingId}
+              className="break-words font-semibold text-[20px] leading-7 tracking-[-0.015em]"
+            >
+              <Link
+                to="/s/$id"
+                params={{ id: card.id }}
+                className="text-foreground no-underline hover:underline"
+              >
+                {name}
+              </Link>
+            </h2>
+          </CardTitle>
+          <CardAction>
+            <SessionMenu session={card} resume />
+          </CardAction>
+          <SessionFacts session={card} started={false} />
+        </CardHeader>
+        <CardContent className="px-5 sm:px-6">
+          {card.summary && (
+            <p className="mt-3 max-w-[72ch] whitespace-pre-wrap text-[15px] leading-6">
+              {card.summary}
+            </p>
+          )}
+          {detail?.data ? (
+            <ExhibitHall
+              items={detail.data.items}
+              filterable={false}
+              headingLevel={3}
+              anchorPrefix={`${card.id.slice(0, 8)}-`}
+            />
+          ) : detail?.error ? (
+            <p className="mt-6 text-muted-foreground">
+              The exhibits could not be loaded: {detail.error.message}
+            </p>
+          ) : (
+            <div role="status" aria-label="Loading the exhibits" className="mt-6 flex gap-5">
+              <Skeleton className="aspect-[16/10] w-72 rounded-xl" />
+              <Skeleton className="aspect-[16/10] w-72 rounded-xl max-sm:hidden" />
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </section>
   );
 }
