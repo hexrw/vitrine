@@ -82,6 +82,8 @@ export function makeCli(prefix: string, sid: string): Cli {
           VITRINE_URL: BASE,
           CLAUDE_CODE_SESSION_ID: sid,
           VITRINE_CLASSIFIER_MODEL: 'off',
+          // No test reads the owner's gh or glab login.
+          VITRINE_TOKEN_HELPERS: 'off',
         },
         opts.env,
       );

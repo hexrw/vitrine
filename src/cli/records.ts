@@ -132,10 +132,37 @@ function verify(input: Input): void {
   }
 }
 
-/** A path is a file; host:path or user@host a server. Anything else needs --target. */
-function inferTarget(where: string): UntrackedTarget | null {
-  if (/^(~|\/)/.test(where)) return 'file';
-  if (/^[\w.-]+@[\w.-]+/.test(where) || /^[\w.-]+:\//.test(where)) return 'server';
+const DATABASE_SCHEMES =
+  /^(postgres(ql)?|mysql|mariadb|mongodb(\+srv)?|rediss?|clickhouse|sqlite|mssql|sqlserver|oracle|cassandra|neo4j)$/;
+const SERVER_SCHEMES = /^(ssh|sftp|scp|rsync|telnet)$/;
+const SERVICE_SCHEMES = /^(https?|wss?|s3|gs|ftps?|az|abfss?)$/;
+
+/**
+ * What --where names, when that is plain: a path is a file; host:path,
+ * user@host or an ssh:// URL a server; a database URL (postgres://...) a
+ * database; another URL (https://, s3://) a service. Several places,
+ * separated by commas, must agree. Null when it is not plain.
+ */
+export function inferTarget(where: string): UntrackedTarget | null {
+  const places = where
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (places.length > 1) {
+    const kinds = new Set(places.map(inferTarget));
+    const [only] = kinds;
+    return kinds.size === 1 && only ? only : null;
+  }
+  const w = places[0] ?? '';
+  if (/^(~(\/|$)|\/|\.\.?\/)/.test(w)) return 'file';
+  const scheme = /^([a-z][\w+.-]*):\/\//i.exec(w)?.[1]?.toLowerCase();
+  if (scheme) {
+    if (DATABASE_SCHEMES.test(scheme)) return 'database';
+    if (SERVER_SCHEMES.test(scheme)) return 'server';
+    if (SERVICE_SCHEMES.test(scheme)) return 'service';
+    return null;
+  }
+  if (/^[\w.-]+@[\w.-]+/.test(w) || /^[\w.-]+:(\/|~)/.test(w)) return 'server';
   return null;
 }
 
@@ -480,8 +507,10 @@ export const RECORDS: CommandSpec[] = [
         'you make it, with --undo. Later: vitrine mark u1 undone (reverted) or captured (now ' +
         'in git or Ansible). --none records that the session changed nothing outside version ' +
         'control.',
-      '--target is inferred for a path (file) and user@host or host:/path (server); give it ' +
-        'otherwise.',
+      '--target is inferred when --where makes it plain: a path is a file; host:/path, ' +
+        'user@host or ssh:// a server; postgres://, mysql://, redis:// and the like a database; ' +
+        'https:// or s3:// a service. Give it otherwise. --where may list several places, ' +
+        'separated by commas; a folder covers the files beneath it.',
     ],
     session: true,
     args: [
@@ -492,7 +521,11 @@ export const RECORDS: CommandSpec[] = [
       },
     ],
     options: [
-      { name: 'where', type: 'string', help: 'which server, database, service or path' },
+      {
+        name: 'where',
+        type: 'string',
+        help: 'which server, database, service or path; several separated by commas',
+      },
       { name: 'target', type: 'string', choices: TARGETS, help: 'what kind of place --where is' },
       { name: 'undo', type: 'string', help: 'how to undo it' },
       EVIDENCE,

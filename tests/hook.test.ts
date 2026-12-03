@@ -1,7 +1,7 @@
 // `vitrine hook EVENT`, fed the JSON Claude Code sends each event, as a child
 // process. The classifier runs against a stand-in `claude`.
 import { afterAll, describe, expect, test } from 'bun:test';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
 import { createRecord } from '../src/core/records.ts';
@@ -155,11 +155,18 @@ describe('prompt and the classifier', () => {
   const prompt = (sid: string, text: string, extra: Record<string, string> = env()) =>
     hook('prompt', { ...base(sid, 'UserPromptSubmit'), prompt: text }, extra);
 
-  async function classified(sid: string): Promise<Record<string, unknown>> {
+  async function classified(sid: string, attempt = 1): Promise<Record<string, unknown>> {
     const file = join(cli.home, 'hooks', sid, 'classified.json');
-    for (let i = 0; i < 100 && !existsSync(file); i++) await Bun.sleep(100);
-    return JSON.parse(readFileSync(file, 'utf8'));
+    for (let i = 0; i < 100; i++) {
+      if (existsSync(file)) {
+        const answer = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+        if (answer.attempt === attempt) return answer;
+      }
+      await Bun.sleep(100);
+    }
+    throw new Error(`run ${attempt} of ${sid} never answered`);
   }
+  const started = (sid: string, file: string) => existsSync(join(cli.home, 'hooks', sid, file));
 
   test('the first real prompt starts it detached; the next prompt hears the type once', async () => {
     const started = Date.now();
@@ -240,6 +247,68 @@ describe('prompt and the classifier', () => {
     );
     expect(hook('post-tool', read).out).toBe('');
     expect(prompt('working', 'what did you find so far then').out).toBe('');
+  });
+
+  test('a session no type fits is tried again on later real prompts, three runs at most', async () => {
+    const none = {
+      VITRINE_CLASSIFIER_MODEL: 'haiku',
+      VITRINE_CLAUDE_BIN: stubClaude(join(STUB, 'none'), 'none'),
+    };
+    const ask = (text: string) => prompt('vague', text, none);
+    ask('Can we look at the thing from yesterday again');
+    expect(await classified('vague', 1)).toMatchObject({ type: null, verdict: 'none' });
+    expect(store.getSession(store$(), 'vague')).toMatchObject({
+      taskType: null,
+      taskTypeBy: 'classifier',
+    });
+    ask('ok then');
+    expect(started('vague', 'classify-2')).toBe(false);
+    ask('Now please add a coupon field to the checkout form');
+    await classified('vague', 2);
+    ask('And make the coupon field optional for guests');
+    await classified('vague', 3);
+    expect(ask('One more real prompt that would want a type').out).toBe('');
+    expect(started('vague', 'classify-4')).toBe(false);
+  });
+
+  test('a later run that finds a type is announced once', async () => {
+    const dir = join(STUB, 'later');
+    const env = { VITRINE_CLASSIFIER_MODEL: 'haiku', VITRINE_CLAUDE_BIN: stubClaude(dir, 'none') };
+    prompt('later', 'Something about the shop we talked about', env);
+    await classified('later', 1);
+    stubClaude(dir, 'feature');
+    expect(prompt('later', 'Add a wishlist page to the shop please', env).out).toBe('');
+    await classified('later', 2);
+    expect(prompt('later', 'go on', env).context?.additionalContext).toStartWith(
+      'Vitrine: this session looks like feature work',
+    );
+    expect(prompt('later', 'and the cart page as well please', env).out).toBe('');
+    expect(readFileSync(join(cli.home, 'hooks', 'later', 'classify-3'), 'utf8')).toBe(
+      'typed already',
+    );
+  });
+
+  test('never once the agent set a type, nor while a run is still going', async () => {
+    const none = {
+      VITRINE_CLASSIFIER_MODEL: 'haiku',
+      VITRINE_CLAUDE_BIN: stubClaude(join(STUB, 'none-2'), 'none'),
+    };
+    prompt('agent-set', 'Can we look at the thing from yesterday again', none);
+    await classified('agent-set', 1);
+    store.setTaskType(store$(), 'agent-set', null, 'agent');
+    prompt('agent-set', 'Now please add a coupon field to the checkout form', none);
+    expect(readFileSync(join(cli.home, 'hooks', 'agent-set', 'classify-2'), 'utf8')).toBe(
+      'typed already',
+    );
+    // A run that has not answered yet: the next real prompt waits for it.
+    store.ensureSession(store$(), 'busy');
+    mkdirSync(join(cli.home, 'hooks', 'busy'), { recursive: true });
+    writeFileSync(
+      join(cli.home, 'hooks', 'busy', 'classify'),
+      JSON.stringify({ at: Date.now(), attempt: 1 }),
+    );
+    prompt('busy', 'Please add a coupon field to the checkout form', none);
+    expect(started('busy', 'classify-2')).toBe(false);
   });
 
   test('a subagent prompt is left alone', () => {

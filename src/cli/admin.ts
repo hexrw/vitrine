@@ -1,15 +1,19 @@
 // Commands that run and maintain Vitrine itself.
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { BackupError, backupName, restoreBackup, writeBackup } from '../core/backup.ts';
 import { classifierModel, claudeBinary } from '../core/classify.ts';
+import { checkStatement, QUERY_ROWS_DEFAULT, QUERY_ROWS_MAX } from '../core/data.ts';
+import { SqliteData } from '../core/data-sqlite.ts';
 import { open } from '../core/db.ts';
-import { baseUrl, claudeDir, homeDir, rootDir, webDir } from '../core/paths.ts';
+import { baseUrl, claudeDir, dbPath, homeDir, rootDir, webDir } from '../core/paths.ts';
 import { secretStatus, secretsFile, secretsFileMode } from '../core/secrets.ts';
 import { importHistory, readLive, syncLive } from '../core/sessions.ts';
 import { reindex, sessionItems } from '../core/store.ts';
+import { hostLine, ProviderSync } from '../core/sync.ts';
 import { installedHooks } from '../hooks/settings.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
-import { missingLine } from './common.ts';
+import { isFile, missingLine } from './common.ts';
 
 async function serveCommand(input: Input): Promise<void> {
   const { serve } = await import('../server/serve.ts');
@@ -21,10 +25,24 @@ async function serveCommand(input: Input): Promise<void> {
   }
 }
 
-function sync(): void {
-  const live = readLive().size;
-  syncLive(open());
-  console.log(`${live} live sessions`);
+async function sync(input: Input): Promise<void> {
+  if (!input.flag('providers')) {
+    const live = readLive().size;
+    syncLive(open());
+    console.log(`${live} live sessions`);
+    return;
+  }
+  const engine = new ProviderSync(open(), { log: () => {} });
+  const run = await engine.run({ all: input.flag('all') }, 'manual');
+  for (const host of engine.status().hosts) console.log(hostLine(host));
+  const counts = (n: { checked: number; changed: number; failed: number }, what: string) =>
+    `${n.checked + n.failed} ${what} (${n.changed} changed, ${n.failed} failed)`;
+  console.log(
+    `read ${counts(run.pullRequests, 'pull requests')} and ${counts(run.workItems, 'work items')} ` +
+      `in ${run.calls} call${run.calls === 1 ? '' : 's'}` +
+      (run.skipped > 0 ? `; ${run.skipped} skipped (no credential, or a rate limit)` : ''),
+  );
+  for (const error of run.errors) console.log(`failed: ${error}`);
 }
 
 function importHistoryCommand(input: Input): void {
@@ -42,6 +60,86 @@ function reindexCommand(input: Input): void {
     `${scanned} images without a thumbnail or size: ${thumbnails} thumbnails and ` +
       `${dimensions} sizes added`,
   );
+}
+
+/** `vitrine sql`: one read-only statement on the store; the server runs it for /api/data/query. */
+async function sqlCommand(input: Input): Promise<void> {
+  const given = input.str('query');
+  const sql = given === undefined || given === '-' ? await Bun.stdin.text() : given;
+  const json = input.flag('json');
+  const limit = Math.min(Math.max(input.num('limit') ?? QUERY_ROWS_DEFAULT, 1), QUERY_ROWS_MAX);
+  const fail = (error: string) => {
+    if (!json) die(`sql: ${error}`, 1);
+    console.log(JSON.stringify({ error }));
+    process.exitCode = 1;
+  };
+  const checked = checkStatement(sql);
+  if ('error' in checked) {
+    fail(checked.error);
+    return;
+  }
+  const source = new SqliteData(input.str('db') ?? dbPath());
+  try {
+    const answer = source.query(checked.body, checked.kind, limit);
+    if (json) {
+      console.log(JSON.stringify(answer));
+      return;
+    }
+    const cell = (v: unknown) =>
+      v === null ? 'NULL' : typeof v === 'object' ? `<blob ${JSON.stringify(v)}>` : String(v);
+    console.log(answer.columns.join('\t'));
+    for (const row of answer.rows) console.log(row.map(cell).join('\t'));
+    const cut = answer.truncated
+      ? `, cut at the ${answer.truncated === 'rows' ? 'row limit' : '2 MB cap'}`
+      : '';
+    console.log(
+      `(${answer.rows.length} row${answer.rows.length === 1 ? '' : 's'}${cut}, ${answer.ms} ms)`,
+    );
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
+  } finally {
+    source.close();
+  }
+}
+
+const mb = (bytes: number) => `${(bytes / 1_000_000).toFixed(1)} MB`;
+
+async function backupCommand(input: Input): Promise<void> {
+  const out = resolve(input.str('file') ?? backupName());
+  const m = await writeBackup(open(), homeDir(), out);
+  console.log(
+    `wrote ${out}: ${m.counts.sessions} sessions, ${m.counts.items} items, ` +
+      `${m.counts.files} files (${mb(m.counts.fileBytes + m.counts.databaseBytes)})`,
+  );
+}
+
+async function restoreCommand(input: Input): Promise<void> {
+  const file = resolve(input.str('file') ?? '');
+  if (!isFile(file)) die(`restore: no such file ${file}`);
+  let up = false;
+  try {
+    up = (await fetch(`${baseUrl()}/api/sessions`, { signal: AbortSignal.timeout(1500) })).ok;
+  } catch {
+    up = false;
+  }
+  if (up)
+    die(
+      `restore: the server at ${baseUrl()} keeps the store open: stop it first, then start it again`,
+      1,
+    );
+  try {
+    const r = restoreBackup(file, homeDir(), { force: input.flag('force') });
+    const migrated =
+      r.schemaFrom < r.schemaTo ? `, migrated from schema ${r.schemaFrom} to ${r.schemaTo}` : '';
+    console.log(
+      `restored ${r.manifest.counts.sessions} sessions, ${r.manifest.counts.items} items and ` +
+        `${r.files} files from ${new Date(r.manifest.createdAt).toISOString()} (${r.manifest.host})${migrated}`,
+    );
+    if (r.keptIn) console.log(`the store it replaced: ${r.keptIn}`);
+  } catch (error) {
+    if (error instanceof BackupError) die(`restore: ${error.message}`, 1);
+    throw error;
+  }
 }
 
 function run(cmd: string[], cwd: string): number {
@@ -119,6 +217,11 @@ async function doctor(input: Input): Promise<void> {
     line('page', `${n} item${n === 1 ? '' : 's'}, ${missingLine(db, sid)}`);
   }
   line('hooks', hooksLine());
+  const hosts = new ProviderSync(db, { log: () => {} }).status().hosts;
+  if (hosts.length === 0) line('providers', 'no pull requests or work items yet');
+  hosts.forEach((h, i) => {
+    line(i === 0 ? 'providers' : '', hostLine(h));
+  });
   const model = classifierModel();
   line(
     'classifier',
@@ -158,7 +261,26 @@ export const ADMIN: CommandSpec[] = [
   {
     name: 'sync',
     group: 'run',
-    summary: "Refresh sessions from Claude Code's live session files",
+    summary: "Refresh sessions from Claude Code's files; --providers: pull requests and tickets",
+    details: [
+      '--providers reads the titles, states, CI and reviews of pull requests and work items from ' +
+        'GitHub, GitLab and Jira, read-only: what is due, or everything with --all. Logins come ' +
+        "from Vitrine's secrets, then `gh` and `glab`; hosts without one are skipped. The server " +
+        'does the same on its own while a browser is connected.',
+    ],
+    options: [
+      {
+        name: 'providers',
+        type: 'boolean',
+        help: 'refresh pull requests and work items from GitHub, GitLab and Jira',
+      },
+      {
+        name: 'all',
+        type: 'boolean',
+        help: 'with --providers: every record, not only what is due',
+      },
+    ],
+    examples: ['vitrine sync', 'vitrine sync --providers', 'vitrine sync --providers --all'],
     run: sync,
   },
   {
@@ -179,6 +301,74 @@ export const ADMIN: CommandSpec[] = [
     details: ['Safe to run again: images that have both are skipped. Needs ffmpeg.'],
     options: [{ name: 'verbose', short: 'v', type: 'boolean', help: 'print each image updated' }],
     run: reindexCommand,
+  },
+  {
+    name: 'sql',
+    group: 'look',
+    summary: 'Run one read-only SQL statement on the store',
+    details: [
+      'One SELECT, WITH or EXPLAIN statement, on a read-only connection; anything else is ' +
+        "refused. The board's Data page runs its queries through this command, stopped after 5 s.",
+    ],
+    args: [{ name: 'query', count: '?', help: 'the statement; - or none reads it from stdin' }],
+    options: [
+      {
+        name: 'limit',
+        type: 'int',
+        help: `rows to print (default ${QUERY_ROWS_DEFAULT}, at most ${QUERY_ROWS_MAX})`,
+      },
+      {
+        name: 'json',
+        type: 'boolean',
+        help: 'print JSON: { columns, rows, truncated, ms } or { error }',
+      },
+      {
+        name: 'db',
+        type: 'string',
+        metavar: 'FILE',
+        help: 'another database file (default: the store)',
+      },
+    ],
+    examples: [
+      'vitrine sql "SELECT kind, count(*) FROM items GROUP BY kind"',
+      'vitrine sql --json < query.sql',
+    ],
+    run: sqlCommand,
+  },
+  {
+    name: 'backup',
+    group: 'run',
+    summary: 'Write the store to one archive: the database and every stored file',
+    details: [
+      'A tar holding manifest.json (versions and counts), a consistent copy of the database ' +
+        'and the files it lists. Safe while the server runs. The board offers the same archive ' +
+        'as a download (GET /api/backup).',
+    ],
+    args: [
+      {
+        name: 'file',
+        count: '?',
+        help: 'where to write it (default: vitrine-backup-<host>-<time>.tar here)',
+      },
+    ],
+    examples: ['vitrine backup', 'vitrine backup ~/Backups/vitrine.tar'],
+    run: backupCommand,
+  },
+  {
+    name: 'restore',
+    group: 'run',
+    summary: 'Restore the store from a backup archive',
+    details: [
+      'Refuses while the server runs, and refuses a store that already holds sessions or ' +
+        'files unless --force; then the replaced database and files are kept in ' +
+        '<data>/before-restore-<time>/. An archive from an older Vitrine is migrated.',
+    ],
+    args: [{ name: 'file', help: 'the archive vitrine backup wrote' }],
+    options: [
+      { name: 'force', type: 'boolean', help: 'replace a store in use (it is kept aside)' },
+    ],
+    examples: ['vitrine restore vitrine-backup-mac-20261203T101500.tar'],
+    run: restoreCommand,
   },
   {
     name: 'setup-browser',

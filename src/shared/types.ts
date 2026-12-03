@@ -50,6 +50,27 @@ export interface Item {
   width: number | null;
   height: number | null;
   createdAt: number;
+  /**
+   * The thumbnail's own size in pixels (`thumbKey`), so a grid can reserve
+   * its space; null when there is no thumbnail or its size is unknown.
+   * Always sent; optional only so older fixtures compile.
+   */
+  thumbWidth?: number | null;
+  thumbHeight?: number | null;
+}
+
+/**
+ * The data of a `change` event on GET /api/events. `sessions` names the
+ * sessions whose card or page changed (the writes of the burst it folds, or
+ * the sessions linked to pull requests and work items the provider sync
+ * changed); null means anything may have changed (a write by another process,
+ * a setting, the trash emptied). A session page may skip an event whose list
+ * leaves its session out; the board, lists and other pages reload on every
+ * event. Clients that only read `at` keep working.
+ */
+export interface ChangeEvent {
+  at: number;
+  sessions?: string[] | null;
 }
 
 export interface Session {
@@ -996,6 +1017,13 @@ export interface AppSettings {
   hiddenProjects: string[];
   /** Days a trashed item is kept before it and its files are deleted for good, 1 to 3650. Default 30. */
   trashRetentionDays: number;
+  /**
+   * Videos older than this many days (1 to 3650) move to the trash in the
+   * hourly purge, except those of pinned sessions; the trash's own retention
+   * then deletes them. Null (the default) keeps videos for good. Always sent;
+   * optional only so older fixtures compile.
+   */
+  videoRetentionDays?: number | null;
 }
 
 export type SettingsPatch = Partial<AppSettings>;
@@ -1009,8 +1037,10 @@ export interface SettingsResponse {
 // Projects, work items (tickets and issues) and pull requests (GitHub pull
 // requests and GitLab merge requests alike) are records of their own, linked
 // to sessions and to each other. Ids are strings (UUIDv7: they sort by
-// creation time); times are epoch milliseconds. Titles and states will come
-// from a provider sync that does not exist yet: until then most are null.
+// creation time); times are epoch milliseconds. Titles, states, CI, reviews
+// and branches come from the provider sync (see "provider sync" below); they
+// stay null for a host without credentials, and for a work item whose tracker
+// is unknown.
 //
 //   GET /api/projects                      -> ProjectsResponse
 //   GET /api/projects/:id                  -> ProjectResponse
@@ -1098,6 +1128,14 @@ export interface WorkItem extends WorkItemRef {
   fetchedAt: number | null;
   createdAt: number;
   updatedAt: number;
+  /**
+   * Why the last read failed ("HTTP 404: ...", "not found, moved, or not
+   * visible to this account"); null when it worked or was never tried.
+   * Always sent; optional only so older fixtures compile.
+   */
+  syncError?: string | null;
+  /** When the provider sync last tried it. Always sent; optional for old fixtures. */
+  syncAttemptAt?: number | null;
 }
 
 export interface WorkItemSummary extends WorkItem {
@@ -1132,6 +1170,9 @@ export interface PullRequest extends PullRequestRef {
   fetchedAt: number | null;
   createdAt: number;
   updatedAt: number;
+  /** As on WorkItem. Always sent; optional only so older fixtures compile. */
+  syncError?: string | null;
+  syncAttemptAt?: number | null;
 }
 
 export interface PullRequestSummary extends PullRequest {
@@ -1142,8 +1183,19 @@ export interface PullRequestSummary extends PullRequest {
   lastActiveAt: number | null;
 }
 
-/** Where a link was first found. 'title': a key in a pull request's title. */
-export type LinkSource = 'session' | 'item' | 'transcript' | 'title' | 'owner' | 'agent';
+/**
+ * Where a link was first found. 'title': a key in a pull request's title (or
+ * its source branch). 'provider': GitHub or GitLab says the pull request
+ * closes the issue.
+ */
+export type LinkSource =
+  | 'session'
+  | 'item'
+  | 'transcript'
+  | 'title'
+  | 'owner'
+  | 'agent'
+  | 'provider';
 
 /** How a session relates to a work item or pull request. */
 export interface SessionLink {
@@ -1448,4 +1500,307 @@ export interface RecordClose {
 
 export interface RecordResponse {
   record: WorkRecord;
+}
+
+// ------------------------------------------------------------ provider sync
+//
+// Titles, states, CI, reviews and branches of pull requests (GitHub, GitLab)
+// and work items (GitHub and GitLab issues, Jira), read from their hosts with
+// read-only requests: Vitrine never writes to a provider. While a browser is
+// connected the server refreshes open pull requests and unfinished work items
+// of sessions active in the last three days every five minutes, and the rest
+// once a day; a record whose read failed waits longer each time, and a host
+// whose rate limit is spent is left alone until it resets. A run that changed
+// something sends `change` naming the sessions linked to it. A work item whose
+// tracker is unknown (a bare key such as PRJ-12) or has no provider (Linear)
+// is never touched.
+//
+//   GET  /api/providers        -> ProvidersResponse
+//   POST /api/providers/sync   ProviderSyncRequest -> ProviderSyncResponse
+//                              (refused from another site; 409 while a run is going)
+
+export type ProviderName = 'github' | 'gitlab' | 'jira';
+/** env/file: Vitrine's own secret (README: Secrets); gh/glab: that tool's login on this machine. */
+export type CredentialSource = 'env' | 'file' | 'gh' | 'glab';
+
+export interface ProviderHost {
+  provider: ProviderName;
+  host: string;
+  /** False: no credential was found, so its records are skipped and stay as they are. */
+  configured: boolean;
+  source: CredentialSource | null;
+  /** Records on this host. */
+  pullRequests: number;
+  workItems: number;
+  /** Records whose last read failed (see syncError). */
+  failing: number;
+  /** When calls may resume after the host's rate limit was spent; null when it is not. */
+  rateLimitedUntil: number | null;
+}
+
+export interface ProviderRunCounts {
+  /** Read, or asked and answered "not changed". */
+  checked: number;
+  /** Something the board shows changed. */
+  changed: number;
+  failed: number;
+}
+
+export interface ProviderRun {
+  startedAt: number;
+  /** Null while it runs. */
+  finishedAt: number | null;
+  /** background: the server's own schedule; manual: the endpoint or `vitrine sync --providers`. */
+  trigger: 'background' | 'manual';
+  /** HTTP requests made. */
+  calls: number;
+  pullRequests: ProviderRunCounts;
+  workItems: ProviderRunCounts;
+  /** Records left alone: no credential for their host, or its rate limit spent. */
+  skipped: number;
+  /** The first ten failures, such as "github.com acme/shop#7: Could not resolve to a Repository". */
+  errors: string[];
+}
+
+export interface ProvidersResponse {
+  /** Every host with records, and every configured one, by provider and host. */
+  hosts: ProviderHost[];
+  /** Work items never read: their tracker is unknown or has no provider. */
+  untouched: number;
+  /** True while the server refreshes on its own (a browser is connected). */
+  background: boolean;
+  running: boolean;
+  /** The last run since the server started; null before the first. */
+  lastRun: ProviderRun | null;
+  now: number;
+}
+
+/** Empty: what is due now. `all`: every record. Ids: just those, due or not. */
+export interface ProviderSyncRequest {
+  all?: boolean;
+  pullRequestIds?: string[];
+  workItemIds?: string[];
+}
+
+export interface ProviderSyncResponse {
+  run: ProviderRun;
+}
+
+// ------------------------------------------------------------- data browser
+//
+// A read-only view of the database for the Data page: the tables, their rows,
+// one row with the rows it points at and those pointing at it, and SELECT
+// queries. All of it reads through a separate read-only connection. No value
+// in the database is a secret (tokens live in data/secrets.env, never in a
+// table, and a test keeps it so); a column named like a secret would be masked
+// as "[redacted]" all the same. Every /api/data endpoint is refused from
+// another site (403).
+//
+//   GET  /api/data/tables                        -> DataTablesResponse
+//   GET  /api/data/tables/:table/rows?QUERY      -> DataRowsResponse
+//   GET  /api/data/tables/:table/row?KEY=VALUE   -> DataRowResponse (404 when there is no such row)
+//   POST /api/data/query   DataQueryRequest      -> DataQueryResponse
+//
+// rows: limit 1-500 (default 50) and offset; sort=COLUMN and dir=asc|desc;
+// q=TEXT matches any text column (substring, any case); filter=COLUMN:OP:VALUE,
+// repeatable, all must hold, OP one of eq, ne, lt, lte, gt, gte, like
+// (substring), null, notnull (these two take no value). An unknown table is a
+// 404, an unknown column or op a 400. row: the primary key's columns as query
+// parameters, or rowid for a table without a primary key.
+
+export type DataDialect = 'sqlite';
+
+/** A cell: text, a number, null, or a blob shown by its size in bytes. */
+export type DataValue = string | number | null | { blob: number };
+
+export interface DataColumn {
+  name: string;
+  /** As declared: TEXT, INTEGER... ('' when none). */
+  type: string;
+  notNull: boolean;
+  /** 1-based place in the primary key; 0 when not part of it. */
+  primaryKey: number;
+  /** The default as SQL text; null when none. */
+  defaultValue: string | null;
+  /** Its values are shown as "[redacted]": the name looks like a secret's. */
+  masked: boolean;
+}
+
+export interface DataForeignKey {
+  /** Columns of this table. */
+  columns: string[];
+  table: string;
+  /** Columns of `table` they point at. */
+  references: string[];
+  /** cascade, set null, no action... */
+  onDelete: string;
+}
+
+/** A foreign key of another table that points at this one. */
+export interface DataReference {
+  table: string;
+  /** Columns of `table`. */
+  columns: string[];
+  /** Columns of this table they point at. */
+  references: string[];
+}
+
+export interface DataTable {
+  name: string;
+  rows: number;
+  columns: DataColumn[];
+  /** Primary key columns in key order; empty for a table keyed by its rowid only. */
+  primaryKey: string[];
+  foreignKeys: DataForeignKey[];
+  referencedBy: DataReference[];
+}
+
+export interface DataTablesResponse {
+  dialect: DataDialect;
+  /** The database file with its write-ahead log, in bytes. */
+  bytes: number;
+  /** By name. SQLite's own tables and full-text index internals are left out. */
+  tables: DataTable[];
+  now: number;
+}
+
+/** Values by column name. */
+export type DataRow = Record<string, DataValue>;
+
+export interface DataRowsResponse {
+  table: string;
+  columns: DataColumn[];
+  rows: DataRow[];
+  /** Rows matching q and the filters, before limit and offset. */
+  total: number;
+  limit: number;
+  offset: number;
+  /** Null: the table's own order (its primary key, else rowid). */
+  sort: string | null;
+  dir: 'asc' | 'desc';
+  now: number;
+}
+
+export interface DataRelated {
+  /** outgoing: the row a foreign key of this row points at; incoming: rows whose foreign key points at this one. */
+  direction: 'outgoing' | 'incoming';
+  table: string;
+  /** The foreign key's columns: this table's when outgoing, `table`'s when incoming. */
+  columns: string[];
+  /** At most 50. */
+  rows: DataRow[];
+  total: number;
+}
+
+export interface DataRowResponse {
+  table: string;
+  columns: DataColumn[];
+  row: DataRow;
+  /** Foreign keys of this table first, then the other tables' that point here. */
+  related: DataRelated[];
+  now: number;
+}
+
+export interface DataQueryRequest {
+  /** One SELECT, WITH or EXPLAIN statement; anything else is refused (400). */
+  sql: string;
+  /** Rows to return, 1-5000 (default 1000). */
+  limit?: number;
+}
+
+/**
+ * A refused statement or an SQL error answers 400 { error }; a query that runs
+ * past the 5 s time limit is stopped and answers 504 { error }.
+ */
+export interface DataQueryResponse {
+  /** In select order; names may repeat. */
+  columns: string[];
+  rows: DataValue[][];
+  /** Why `rows` stopped early: the row limit, or the 2 MB response cap; null when it holds them all. */
+  truncated: 'rows' | 'size' | null;
+  ms: number;
+  now: number;
+}
+
+// --------------------------------------------------------- storage and backup
+//
+//   GET /api/storage   -> StorageResponse
+//   GET /api/backup    -> a backup archive (application/x-tar, as `vitrine backup`
+//                         writes it) as a download; refused from another site
+//
+// Sizes are bytes. An item's size counts all its files: the file, its poster
+// and its thumbnail.
+
+export interface StorageGroup {
+  /** Session id, project id ('none': no project) or item kind. */
+  key: string;
+  /** The session's or project's name; null for kinds and unnamed sessions. */
+  label: string | null;
+  bytes: number;
+  items: number;
+}
+
+export interface StorageItem {
+  itemId: number;
+  sessionId: string;
+  sessionName: string | null;
+  kind: ItemKind;
+  title: string | null;
+  bytes: number;
+  createdAt: number;
+  trashed: boolean;
+}
+
+export interface StorageResponse {
+  /** The database file with its write-ahead log. */
+  databaseBytes: number;
+  /** Everything in the files folder, orphans included. */
+  filesBytes: number;
+  /** Files in the folder that no item uses; nothing deletes them. */
+  orphanFiles: number;
+  orphanBytes: number;
+  /** Most bytes first, at most 50; trashed items not counted. */
+  bySession: StorageGroup[];
+  /** Most bytes first; trashed items not counted. */
+  byProject: StorageGroup[];
+  byKind: StorageGroup[];
+  /** Largest first, at most 20, trashed ones included. */
+  largest: StorageItem[];
+  trash: {
+    items: number;
+    bytes: number;
+    /** What the next hourly purge deletes for good. */
+    expiringItems: number;
+    expiringBytes: number;
+  };
+  /** What a cleanup frees: the trash emptied now, and the videos old enough for the retention setting. */
+  cleanup: {
+    trashBytes: number;
+    /** The setting; null when off. */
+    videoRetentionDays: number | null;
+    /** Videos the next purge moves to the trash (0 when the setting is off). */
+    videos: number;
+    videoBytes: number;
+  };
+  now: number;
+}
+
+/** manifest.json, the first entry of a backup archive. */
+export interface BackupManifest {
+  format: 'vitrine-backup';
+  formatVersion: 1;
+  createdAt: number;
+  host: string;
+  /** The version of the Vitrine that wrote it (package.json). */
+  vitrineVersion: string;
+  /** The database's migration count (PRAGMA user_version); restore migrates older ones. */
+  schemaVersion: number;
+  counts: {
+    sessions: number;
+    items: number;
+    objects: number;
+    files: number;
+    fileBytes: number;
+    databaseBytes: number;
+  };
 }

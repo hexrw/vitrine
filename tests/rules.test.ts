@@ -61,17 +61,30 @@ const targets = (call: Parameters<typeof notices>[0]) => notices(call, ctx).map(
 
 describe('caught', () => {
   test.each([
-    ['an edit outside any repository', edit(join(PLAIN, 'app.conf')), [`file:${PLAIN}/app.conf`]],
+    ['a system setting edited', edit('/etc/nginx/nginx.conf'), ['file:/etc/nginx/nginx.conf']],
+    ['a service file under /opt', edit('/opt/shop/config.yml'), ['file:/opt/shop/config.yml']],
     [
       'a dotfile written in the home folder',
       edit(join(HOME, '.zshrc'), 'Write'),
       [`file:${HOME}/.zshrc`],
     ],
     [
-      'a notebook outside any repository',
-      { tool_name: 'NotebookEdit', tool_input: { notebook_path: join(PLAIN, 'n.ipynb') } },
-      [`file:${PLAIN}/n.ipynb`],
+      'an app setting in the home folder',
+      edit(join(HOME, 'Library', 'Application Support', 'Code', 'User', 'settings.json')),
+      [`file:${HOME}/Library/Application Support/Code/User/settings.json`],
     ],
+    [
+      'a launch agent copied in',
+      bash('cp shop.plist ~/Library/LaunchAgents/com.example.shop.plist'),
+      [`file:${HOME}/Library/LaunchAgents/com.example.shop.plist`],
+    ],
+    ['a copy to a mounted volume', bash('cp backup.zip /Volumes/USB/'), ['file:/Volumes/USB']],
+    [
+      'a file moved into a synced folder',
+      bash(`mv report.pdf ${HOME}/Dropbox/reports/`),
+      [`file:${HOME}/Dropbox/reports`],
+    ],
+    ['a folder made under /etc', bash('mkdir -p /etc/nginx/conf.d'), ['file:/etc/nginx/conf.d']],
     [
       'a service restarted over ssh',
       bash("ssh web-1 'sudo systemctl restart php8.3-fpm'"),
@@ -234,6 +247,18 @@ describe('caught', () => {
 
 describe('left alone', () => {
   test.each([
+    ['an edit in an ordinary folder outside any repository', edit(join(PLAIN, 'app.conf'))],
+    [
+      'a notebook in an ordinary folder',
+      { tool_name: 'NotebookEdit', tool_input: { notebook_path: join(PLAIN, 'n.ipynb') } },
+    ],
+    ['a copy into a backup folder', bash(`cp report.pdf ${PLAIN}/backup/`)],
+    ['a copy into a work folder in the home folder', bash('cp -r dist ~/Work/shop-build')],
+    ['a move between ordinary folders', bash(`mv ${PLAIN}/a.txt ${PLAIN}/old/a.txt`)],
+    ['a new folder in a work folder', bash(`mkdir -p ${PLAIN}/new/folder`)],
+    ['a new folder in the home folder', bash('mkdir ~/Backups')],
+    ['a file touched in Documents', bash('touch ~/Documents/notes.txt')],
+    ['a write to an app log', edit(join(HOME, 'Library', 'Logs', 'shop', 'x.log'), 'Write')],
     ['an edit in a git repository', edit(join(REPO, 'src', 'app.ts'))],
     [
       'a new file in new folders of a git repository',
@@ -305,6 +330,18 @@ describe('left alone', () => {
     ['an Atlassian read', mcp('mcp__plugin_atlassian_atlassian__executeRead')],
   ])('%s', (_name, call) => {
     expect(targets(call)).toEqual([]);
+  });
+
+  test("another user's files matter; the owner's work folders do not", () => {
+    const owner: RuleContext = { ...ctx, home: '/Users/owner', tracked: () => false };
+    expect(untrackedPath('/Users/someone/notes.txt', owner)).toBe('/Users/someone/notes.txt');
+    expect(untrackedPath('/Users/Shared/x.txt', owner)).toBe('/Users/Shared/x.txt');
+    expect(untrackedPath('/Users/owner/Work/x.txt', owner)).toBeNull();
+    expect(untrackedPath('/Users/owner/.ssh/config', owner)).toBe('/Users/owner/.ssh/config');
+    expect(untrackedPath('/Users/owner/Library/CloudStorage/Box/x', owner)).toBe(
+      '/Users/owner/Library/CloudStorage/Box/x',
+    );
+    expect(untrackedPath('/var/tmp/x', owner)).toBeNull();
   });
 
   test('temp folders and the scratchpad are scratch on this machine', () => {

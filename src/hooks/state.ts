@@ -3,9 +3,11 @@
 //
 //   n-<hash>.json   a target changed outside version control that was noticed
 //                   (and reminded about) once: { target, where, what, at }
-//   classify        the classifier was started for the session
-//   classified.json what it answered: { type, verdict, ms, costUsd, error }
-//   announced       the session was told the type the classifier chose
+//   classify        the classifier was started for the session: { at, attempt },
+//                   or 'typed already'; classify-2, classify-3 for later runs
+//   classified.json what the newest run answered: { type, verdict, attempt, ms,
+//                   costUsd, error }
+//   announced       the session was told what run 1 chose; announced-2... for later runs
 //
 // Creating a file with the 'wx' flag is what makes "once" hold when hooks run
 // in parallel: only one of them gets to create it.

@@ -29,6 +29,8 @@ Change a record with `vitrine mark REF [STATE]`: `vitrine mark c1 met -e 12`, `v
 
 Anything not tracked in git or code must always be recorded; Ansible counts as tracked. That covers a server you changed over ssh, a database row you updated, a cloud resource, a service or account setting, a secret, a cron job, a package installed on a machine, and a file in no repository. Record it when you make it, with how to undo it; later mark it `undone` (reverted) or `captured` (now in git or Ansible). A session that changed nothing of the kind can say so: `vitrine untracked --none`.
 
+`--where` takes several places separated by commas, and a folder covers the files beneath it. `--target` is inferred from a path (file), `host:/path` or `user@host` (server), a database URL (database) or another URL (service); give it otherwise.
+
 A hook reminds you once per target after a command that looks like such a change. If the command changed nothing, ignore the reminder.
 
 ## What the human did or decided
@@ -41,7 +43,7 @@ Record it the moment the user tells you, in their terms: approved, rejected or c
 
 ## Task types
 
-A classifier sets the session's type from its first prompt; the session is told when it does. `vitrine type` shows the type and the list; `vitrine type bugfix` sets it (yours wins over the classifier's, the user's over yours); `vitrine type none` says it is not real work.
+A classifier sets the session's type from its first real prompt (later ones too, while none fits); the session is told when it does. `vitrine type` shows the type and the list; `vitrine type bugfix` sets it (yours wins over the classifier's, the user's over yours); `vitrine type none` says it is not real work.
 
 | Type | The card expects |
 |---|---|

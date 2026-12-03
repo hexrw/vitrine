@@ -3,6 +3,7 @@
 import { Database } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
 import { drizzle } from 'drizzle-orm/bun-sqlite';
+import { thumbnailSize } from './media.ts';
 import { dbPath, filesDir } from './paths.ts';
 import * as schema from './schema.ts';
 import { backfillWork } from './work.ts';
@@ -193,7 +194,52 @@ export const MIGRATIONS: readonly Migration[] = [
      prompts INTEGER NOT NULL DEFAULT 0, first_at INTEGER, last_at INTEGER,
      PRIMARY KEY (session_id, day));
    CREATE INDEX activity_days_day ON activity_days (day);`,
+  // The provider sync's outcome per record (src/core/sync.ts), and each
+  // thumbnail's own size: LATER_COLUMNS, added only where missing.
+  (db) => addLaterColumns(db.sqlite),
+  // Thumbnails made before their size was kept: worked out from the image's
+  // size the way imageThumbnail cuts and scales it.
+  (db) => {
+    const rows = db.sqlite
+      .query(
+        'SELECT id, width, height FROM items WHERE thumb_key IS NOT NULL AND width > 0 AND height > 0',
+      )
+      .all() as { id: number; width: number; height: number }[];
+    const set = db.sqlite.query('UPDATE items SET thumb_width = ?, thumb_height = ? WHERE id = ?');
+    for (const row of rows) {
+      const size = thumbnailSize(row.width, row.height);
+      set.run(size.width, size.height, row.id);
+    }
+  },
 ];
+
+/**
+ * Columns added after a code step that writes rows with today's schema (step
+ * 4's backfill inserts work items and pull requests): migrate() adds them
+ * before running such a step on an older store, and their own step (6) adds
+ * whatever is still missing.
+ */
+const LATER_COLUMNS: readonly (readonly [table: string, column: string, type: string])[] = [
+  ['work_items', 'sync_error', 'TEXT'],
+  ['work_items', 'sync_attempt_at', 'INTEGER'],
+  ['work_items', 'sync_failures', 'INTEGER NOT NULL DEFAULT 0'],
+  ['work_items', 'sync_etag', 'TEXT'],
+  ['pull_requests', 'sync_error', 'TEXT'],
+  ['pull_requests', 'sync_attempt_at', 'INTEGER'],
+  ['pull_requests', 'sync_failures', 'INTEGER NOT NULL DEFAULT 0'],
+  ['pull_requests', 'sync_etag', 'TEXT'],
+  ['items', 'thumb_width', 'INTEGER'],
+  ['items', 'thumb_height', 'INTEGER'],
+];
+const LATER_COLUMNS_STEP = 6;
+
+function addLaterColumns(sqlite: Database): void {
+  for (const [table, column, type] of LATER_COLUMNS) {
+    const columns = sqlite.query(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (columns.length === 0 || columns.some((c) => c.name === column)) continue;
+    sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  }
+}
 
 /** The user_version a database has once every migration has run. */
 export const SCHEMA_VERSION = MIGRATIONS.length;
@@ -230,7 +276,10 @@ function migrate(db: Db) {
         const step = MIGRATIONS[version];
         if (step === undefined) return false;
         if (typeof step === 'string') sqlite.exec(step);
-        else step(db);
+        else {
+          if (version < LATER_COLUMNS_STEP) addLaterColumns(sqlite);
+          step(db);
+        }
         sqlite.exec(`PRAGMA user_version = ${version + 1}`);
         return true;
       })

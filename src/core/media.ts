@@ -96,3 +96,14 @@ export function imageThumbnail(image: string, out: string): string | null {
   const ok = ffmpeg(['-i', image, '-frames:v', '1', '-filter_complex', filter, '-q:v', '4', out]);
   return ok ? written(out) : null;
 }
+
+/**
+ * The size imageThumbnail makes of an image this size: its top, at most 1.25
+ * times as tall as wide, scaled to at most 800 px wide (an even width) with
+ * the height ffmpeg's scale=-2 works out.
+ */
+export function thumbnailSize(width: number, height: number): Size {
+  const cropped = Math.min(height, Math.trunc(width * 1.25));
+  const w = Math.min(800, Math.trunc(width / 2) * 2);
+  return { width: w, height: Math.round((w * cropped) / (width * 2)) * 2 };
+}

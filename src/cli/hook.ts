@@ -2,7 +2,9 @@
 // with the hook's JSON on stdin. Each one is cheap, blocks nothing and always
 // exits 0; what it has to say goes back as additionalContext:
 //   session-start  a typed session's short card (after compaction too)
-//   prompt         starts the classifier on the first real prompt, detached
+//   prompt         starts the classifier on a real prompt, detached, until it
+//                  finds a type (three tries at most; never once the agent or
+//                  the owner set one)
 //   post-tool      a reminder, once per target, to record a change made
 //                  outside version control
 // The next prompt or tool call after the classifier finished says once which
@@ -78,15 +80,57 @@ function sessionStart(data: Data): string | null {
   return briefCard(buildCard(db, sid));
 }
 
+/** Classifier runs per session at most; a later real prompt tries again while none found a type. */
+export const MAX_ATTEMPTS = 3;
+/** A run that never answered counts as finished after this long. */
+const STALE_MS = 10 * 60_000;
+
+/** The state file of attempt n: classify, classify-2, classify-3. */
+const attemptFile = (n: number) => (n === 1 ? 'classify' : `classify-${n}`);
+
+/** What the last classifier run answered: its attempt number, or 0 when none has answered yet. */
+function answered(sid: string): { attempt: number; text: string } | null {
+  const text = readState(sid, 'classified.json');
+  if (text === null) return null;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    const attempt = parsed && typeof parsed === 'object' ? (parsed as Data).attempt : undefined;
+    return { attempt: typeof attempt === 'number' ? attempt : 1, text };
+  } catch {
+    return null;
+  }
+}
+
 /**
- * The type the classifier chose, said once, on the first prompt or tool call
- * after it finished; null when there is nothing (new) to say.
+ * The type the classifier chose, said once per run, on the first prompt or
+ * tool call after it finished; null when there is nothing (new) to say.
  */
 function pendingAnnouncement(sid: string): string | null {
-  if (readState(sid, 'announced') !== null) return null;
-  const classified = readState(sid, 'classified.json');
-  if (classified === null || !claim(sid, 'announced')) return null;
-  return announcement(sid, classified);
+  const last = answered(sid);
+  if (!last) return null;
+  const file = last.attempt === 1 ? 'announced' : `announced-${last.attempt}`;
+  if (readState(sid, file) !== null || !claim(sid, file)) return null;
+  return announcement(sid, last.text);
+}
+
+/** The runs started so far, and whether the newest is still going. */
+function attempts(sid: string): { started: number; running: boolean; typed: boolean } {
+  let started = 0;
+  while (started < MAX_ATTEMPTS && readState(sid, attemptFile(started + 1)) !== null) started++;
+  const newest = started > 0 ? readState(sid, attemptFile(started)) : null;
+  if (newest === 'typed already') return { started, running: false, typed: true };
+  let at = 0;
+  try {
+    const parsed: unknown = newest ? JSON.parse(newest) : null;
+    if (parsed && typeof parsed === 'object') {
+      const value = (parsed as Data).at;
+      at = typeof value === 'number' ? value : 0;
+    }
+  } catch {
+    at = 0;
+  }
+  const finished = (answered(sid)?.attempt ?? 0) >= started;
+  return { started, running: started > 0 && !finished && Date.now() - at < STALE_MS, typed: false };
 }
 
 function announcement(sid: string, classified: string): string | null {
@@ -107,21 +151,39 @@ function announcement(sid: string, classified: string): string | null {
   );
 }
 
+/**
+ * Starts the classifier on a real prompt while the session has no type: the
+ * first, and (when the run found none fitting) later ones, up to
+ * MAX_ATTEMPTS runs, one at a time. Never once the agent or the owner set the
+ * type, or decided it needs none.
+ */
 function prompt(data: Data): string | null {
   const sid = str(data.session_id);
   if (!usableId(sid) || str(data.agent_id)) return null;
-  if (readState(sid, 'classify') !== null) return pendingAnnouncement(sid);
+  const told = pendingAnnouncement(sid);
+  const { started, running, typed } = attempts(sid);
+  if (typed || running || started >= MAX_ATTEMPTS) return told;
   const text = str(data.prompt) ?? '';
-  if (!isRealPrompt(text) || classifierModel() === 'off' || !claudeBinary()) return null;
+  if (!isRealPrompt(text) || classifierModel() === 'off' || !claudeBinary()) return told;
   const session = getSession(open(), sid);
-  if (session?.taskType || session?.taskTypeBy) {
-    claim(sid, 'classify', 'typed already');
-    return null;
+  const chosen = session?.taskTypeBy === 'agent' || session?.taskTypeBy === 'owner';
+  if (session?.taskType || chosen) {
+    claim(sid, attemptFile(started + 1), 'typed already');
+    return told;
   }
-  if (!claim(sid, 'classify', JSON.stringify({ at: Date.now() }))) return null;
+  const attempt = started + 1;
+  if (!claim(sid, attemptFile(attempt), JSON.stringify({ at: Date.now(), attempt }))) return told;
   writeState(sid, 'prompt.txt', text.slice(0, 4000));
   const cwd = str(data.cwd);
-  const args = [...selfCommand(), 'classify', '--session', sid, ...(cwd ? ['--cwd', cwd] : [])];
+  const args = [
+    ...selfCommand(),
+    'classify',
+    '--session',
+    sid,
+    '--attempt',
+    String(attempt),
+    ...(cwd ? ['--cwd', cwd] : []),
+  ];
   const child = spawn(args[0] ?? 'vitrine', args.slice(1), {
     detached: true,
     stdio: 'ignore',
@@ -129,7 +191,7 @@ function prompt(data: Data): string | null {
   });
   child.on('error', (error) => logError('classify', error));
   child.unref();
-  return null;
+  return told;
 }
 
 export function reminder(fresh: Notice[]): string {
@@ -195,7 +257,8 @@ async function classify(input: Input): Promise<void> {
   if (!text?.trim()) die('classify: give the prompt, or let the prompt hook save it');
   const db = open();
   const result = await classifySession(db, sid, text, { cwd: input.str('cwd') ?? null });
-  writeState(sid, 'classified.json', `${JSON.stringify({ ...result, at: Date.now() })}\n`);
+  const attempt = input.num('attempt') ?? 1;
+  writeState(sid, 'classified.json', `${JSON.stringify({ ...result, attempt, at: Date.now() })}\n`);
   const cost = result.costUsd === null ? '' : `, $${result.costUsd.toFixed(4)}`;
   const tokens =
     result.inputTokens === null ? '' : `, ${result.inputTokens} in / ${result.outputTokens} out`;
@@ -239,7 +302,7 @@ export const HOOK: CommandSpec[] = [
     details: [
       'install.sh runs this. Three command hooks call `vitrine hook`: SessionStart (a typed ' +
         "session's card, also after compaction), UserPromptSubmit (the task-type classifier " +
-        'on the first real prompt) and PostToolUse on Bash, file edits and MCP tools (a ' +
+        'on a real prompt, until a run finds a type) and PostToolUse on Bash, file edits and MCP tools (a ' +
         'reminder to record changes outside version control). The marker is the command text ' +
         'itself: installing again changes nothing, uninstall removes only these. Formatting ' +
         'and every other setting stay; the first change keeps settings.json.vitrine-backup.',
@@ -291,7 +354,8 @@ export const HOOK: CommandSpec[] = [
     group: 'run',
     summary: "Pick the session's task type from a prompt with a small model",
     details: [
-      'The prompt hook runs it detached on the first real prompt. It calls `claude -p` with ' +
+      'The prompt hook runs it detached on the first real prompt, and on later ones while no ' +
+        `run found a type (${MAX_ATTEMPTS} runs at most). It calls \`claude -p\` with ` +
         'the model from $VITRINE_CLASSIFIER_MODEL or classifierModel in data/config.json ' +
         '(default haiku; off turns the classifier off), no tools, no hooks and no saved ' +
         'session, and sets the type as the classifier, which never overrides the agent or ' +
@@ -299,7 +363,14 @@ export const HOOK: CommandSpec[] = [
     ],
     session: true,
     args: [{ name: 'text', count: '?', help: 'the prompt (default: the one the hook saved)' }],
-    options: [{ name: 'cwd', type: 'string', help: "the session's folder, for a new session row" }],
+    options: [
+      { name: 'cwd', type: 'string', help: "the session's folder, for a new session row" },
+      {
+        name: 'attempt',
+        type: 'int',
+        help: `which of the session's runs this is, 1 to ${MAX_ATTEMPTS} (the prompt hook says)`,
+      },
+    ],
     run: classify,
   },
 ];
