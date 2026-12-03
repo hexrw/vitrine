@@ -19,8 +19,19 @@ const EMPTY: Record<BoardEntry['status'], string> = {
   ended: 'No ended session.',
 };
 
+/** Ways to scroll a lane's row into view, by lane: a status, or "list". */
+export type Reveal = Map<string, (index: number) => void>;
+
 /** One column per status, what waits on you first; long columns render only what is in view. */
-export function BoardColumns({ entries, now }: { entries: BoardEntry[]; now: number }) {
+export function BoardColumns({
+  entries,
+  now,
+  reveal,
+}: {
+  entries: BoardEntry[];
+  now: number;
+  reveal: Reveal;
+}) {
   const columns = byStatus(entries);
   return (
     <div className="grid items-start gap-6 md:grid-cols-2 xl:grid-cols-4">
@@ -28,7 +39,7 @@ export function BoardColumns({ entries, now }: { entries: BoardEntry[]; now: num
         const list = columns[status];
         const headingId = `column-${status}`;
         return (
-          <section key={status} aria-labelledby={headingId} className="min-w-0">
+          <section key={status} aria-labelledby={headingId} data-lane={status} className="min-w-0">
             <h2 id={headingId} className="mb-3 flex h-6 items-center gap-2 font-semibold text-sm">
               <StatusDot status={status} />
               {STATUS_LABEL[status]}
@@ -45,6 +56,10 @@ export function BoardColumns({ entries, now }: { entries: BoardEntry[]; now: num
                 estimateSize={estimate}
                 gap={12}
                 renderItem={(entry) => <EntryCard entry={entry} now={now} />}
+                register={(scroll) => {
+                  if (scroll) reveal.set(status, scroll);
+                  else reveal.delete(status);
+                }}
               />
             )}
           </section>

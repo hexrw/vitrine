@@ -1,10 +1,10 @@
 import type { Item } from '@shared/types';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { fileUrl, isHttpUrl } from '@/lib/files';
 import { clock } from '@/lib/format';
-import { cn } from '@/lib/utils';
 import { Placard } from '../placard';
-import { ExhibitFigure, Glass } from './frame';
+import { VideoPlayer } from '../player/video-player';
+import { ExhibitFigure } from './frame';
 
 function knownRatio(item: Item): number | null {
   const { crop, viewport } = item.meta;
@@ -23,93 +23,31 @@ function maxWidth(item: Item): number | undefined {
 }
 
 export function VideoExhibit({ item, hidden }: { item: Item; hidden: boolean }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  const chapters = item.meta.chapters ?? [];
-  const [active, setActive] = useState(-1);
   const known = knownRatio(item);
   const [measured, setMeasured] = useState<number | null>(null);
   const ratio = known ?? measured ?? 16 / 10;
   const src = item.objectKey ? fileUrl(item.objectKey) : undefined;
-  const poster = item.posterKey ? fileUrl(item.posterKey) : undefined;
-
-  const onTimeUpdate = () => {
-    const time = ref.current?.currentTime ?? 0;
-    let current = -1;
-    chapters.forEach((chapter, i) => {
-      if (chapter.t <= time + 0.05) current = i;
-    });
-    setActive(current);
-  };
-
-  const seek = (t: number) => {
-    const video = ref.current;
-    if (!video) return;
-    video.currentTime = t;
-    video.play().catch(() => {
-      // Playback can be refused or interrupted; the position is set either way.
-    });
-  };
-
+  // With a poster and a known shape there is nothing to fetch until play: a page of videos loads none.
+  const preload = item.posterKey && known ? 'none' : 'metadata';
   const duration = item.meta.duration;
   const source = item.meta.url;
   const width = maxWidth(item);
 
   return (
-    <ExhibitFigure
-      item={item}
-      hidden={hidden}
-      // The placard and chapters keep to the video's width.
-      className="w-fit max-w-full"
-      style={width ? { maxWidth: width } : undefined}
-    >
-      <Glass className="w-fit max-w-full bg-stage">
-        {/* biome-ignore lint/a11y/useMediaCaption: screen recordings have no speech to caption */}
-        <video
-          ref={ref}
-          src={src}
-          poster={poster}
-          controls
-          playsInline
-          preload={poster && known ? 'none' : 'metadata'}
-          className="block max-w-full bg-black"
-          style={{ aspectRatio: ratio, width: `min(100vw, calc(72vh * ${ratio}))` }}
-          onTimeUpdate={chapters.length > 0 ? onTimeUpdate : undefined}
-          onLoadedMetadata={(event) => {
-            const { videoWidth, videoHeight } = event.currentTarget;
-            if (!known && videoWidth > 0 && videoHeight > 0) setMeasured(videoWidth / videoHeight);
-          }}
-          aria-label={item.title ?? 'Video'}
-        />
-      </Glass>
-      {chapters.length > 0 && (
-        <ol className="flex flex-wrap gap-1.5 pt-2.5" aria-label="Chapters">
-          {chapters.map((chapter, i) => (
-            <li key={`${chapter.t}-${chapter.label}`}>
-              <button
-                type="button"
-                aria-current={i === active ? 'step' : undefined}
-                onClick={() => seek(chapter.t)}
-                className={cn(
-                  'inline-flex items-baseline rounded-md border px-2.5 py-1 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50',
-                  i === active && 'border-link bg-link/5 text-link hover:bg-link/10',
-                )}
-              >
-                <span
-                  className={cn(
-                    'mr-2 text-xs tabular-nums',
-                    i === active ? 'text-inherit' : 'text-muted-foreground',
-                  )}
-                >
-                  {clock(chapter.t)}
-                </span>
-                {chapter.label}
-              </button>
-            </li>
-          ))}
-        </ol>
-      )}
+    // The figure hugs the video; the bar, chapters and placard keep to its width.
+    <ExhibitFigure item={item} hidden={hidden} className="w-fit max-w-full">
+      <VideoPlayer
+        item={item}
+        ratio={ratio}
+        maxWidth={width}
+        preload={preload}
+        onMeasured={(next) => {
+          if (!known) setMeasured(next);
+        }}
+      />
       <Placard
         item={item}
+        className="w-0 min-w-full"
         fine={
           <>
             <span>{duration ? `Video, ${clock(duration)}` : 'Video'}</span>

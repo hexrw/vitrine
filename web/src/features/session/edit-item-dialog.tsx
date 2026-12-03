@@ -74,6 +74,8 @@ export function EditItemDialog({ item }: { item: Item }) {
           size="icon-xs"
           aria-label={label}
           title="Edit or remove"
+          aria-keyshortcuts="e"
+          data-edit-trigger=""
           className="text-muted-foreground"
         >
           <Pencil aria-hidden="true" className="size-3.5" />

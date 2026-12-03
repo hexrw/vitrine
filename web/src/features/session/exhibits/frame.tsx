@@ -25,7 +25,12 @@ export function ExhibitFigure({
       hidden={hidden}
       data-kind={item.kind}
       data-item={item.id}
-      className={cn('m-0 min-w-0', className)}
+      // j and k focus exhibits; a ring shows which one Enter and e act on.
+      tabIndex={-1}
+      className={cn(
+        'm-0 min-w-0 scroll-mt-28 rounded-xl outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-offset-4 focus-visible:ring-offset-background xl:scroll-mt-20',
+        className,
+      )}
       style={style}
     >
       {children}

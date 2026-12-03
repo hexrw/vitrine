@@ -46,3 +46,24 @@ export function useDeleteItem(sessionId: string, itemId: number) {
     },
   });
 }
+
+/** Hides sessions from the board, or shows them again: the board's h key and its Undo. */
+export function useSetHidden() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ ids, archived }: { ids: readonly string[]; archived: boolean }) =>
+      Promise.all(
+        ids.map((id) =>
+          api<{ ok: boolean }>(`/api/sessions/${encodeURIComponent(id)}`, {
+            method: 'PATCH',
+            body: jsonBody({ archived }),
+          }),
+        ),
+      ),
+    onSuccess: (_, { ids }) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: boardQuery.queryKey }),
+        ...ids.map((id) => queryClient.invalidateQueries({ queryKey: sessionQuery(id).queryKey })),
+      ]),
+  });
+}

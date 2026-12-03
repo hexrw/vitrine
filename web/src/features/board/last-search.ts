@@ -10,3 +10,16 @@ export function rememberBoardSearch(search: BoardSearch): void {
 export function lastBoardSearch(): BoardSearch {
   return last;
 }
+
+// The session last opened, so the board can put the focus back on its card.
+let visited: string | null = null;
+
+export function rememberVisit(session: string): void {
+  visited = session;
+}
+
+export function takeVisit(): string | null {
+  const session = visited;
+  visited = null;
+  return session;
+}

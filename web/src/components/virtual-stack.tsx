@@ -1,6 +1,6 @@
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import type * as React from 'react';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useScrollMargin, useWidth } from '@/hooks/use-scroll-margin';
 import { cn } from '@/lib/utils';
 
@@ -16,6 +16,7 @@ export function VirtualStack<T>({
   gap = 10,
   overscan = 4,
   className,
+  register,
 }: {
   items: readonly T[];
   getKey: (item: T) => string;
@@ -25,6 +26,8 @@ export function VirtualStack<T>({
   gap?: number;
   overscan?: number;
   className?: string;
+  /** Receives a way to scroll any row into view, rendered or not (keyboard movement uses it). */
+  register?: (scrollToIndex: ((index: number) => void) | null) => void;
 }) {
   // TanStack Virtual hands back a mutable instance; the compiler must not memoize around it.
   'use no memo';
@@ -45,6 +48,11 @@ export function VirtualStack<T>({
     overscan,
     scrollMargin,
   });
+  useEffect(() => {
+    if (!register) return;
+    register((index) => virtualizer.scrollToIndex(index, { align: 'auto' }));
+    return () => register(null);
+  }, [register, virtualizer]);
   return (
     <div
       ref={ref}

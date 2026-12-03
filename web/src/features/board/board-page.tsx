@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import { type ReactNode, useDeferredValue } from 'react';
+import { type ReactNode, useDeferredValue, useEffect, useState } from 'react';
 import { ApiError } from '@/api/client';
+import { useSetHidden } from '@/api/mutations';
 import { boardQuery } from '@/api/queries';
 import { EmptyState, Phrase } from '@/components/empty-state';
 import { PageFrame } from '@/components/page-frame';
@@ -9,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import {
+  type BoardEntry,
   type BoardTally,
   boardTally,
   filterSessions,
@@ -19,9 +21,27 @@ import {
   toEntries,
 } from '@/lib/board';
 import { type BoardSearch, type BoardSearchInput, toFilters } from '@/lib/search';
-import { BoardColumns } from './board-columns';
+import { BoardColumns, type Reveal } from './board-columns';
 import { BoardList } from './board-list';
 import { BoardToolbar } from './board-toolbar';
+import { entryTitle } from './entry-title';
+import { useBoardKeys } from './use-board-keys';
+
+interface Notice {
+  /** Tells one notice from the next, so each gets its own time on screen. */
+  n: number;
+  text: string;
+  /** Whose card it was, for the undo's own notice. */
+  name: string;
+  /** What Undo puts back; empty when there is nothing to undo. */
+  ids: readonly string[];
+  archived: boolean;
+}
+
+const entryName = (entry: BoardEntry) => {
+  const title = entryTitle(entry);
+  return title.ticket ? `${title.ticket} ${title.name}` : title.name;
+};
 
 export function BoardPage({
   search,
@@ -39,6 +59,52 @@ export function BoardPage({
   const visible = filterSessions(sessions, { ...filters, query });
   const entries = toEntries(visible, search.group === 'tickets' ? 'tickets' : 'sessions');
   const projects = projectCounts(sessions, filters.showHidden);
+  const grouping = search.group === 'tickets' ? 'tickets' : 'sessions';
+  const [reveal] = useState<Reveal>(() => new Map());
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const setHidden = useSetHidden();
+
+  const changeHidden = (ids: readonly string[], archived: boolean, name: string) =>
+    setHidden.mutate(
+      { ids, archived },
+      {
+        onSuccess: () =>
+          setNotice({
+            n: Date.now(),
+            text: archived ? `Hidden: ${name}` : `Back on the board: ${name}`,
+            name,
+            ids,
+            archived,
+          }),
+        onError: (error) =>
+          setNotice({
+            n: Date.now(),
+            text: `Could not change it: ${error.message}`,
+            name,
+            ids: [],
+            archived,
+          }),
+      },
+    );
+
+  const { focusLater } = useBoardKeys({
+    entries,
+    layout: search.layout === 'list' ? 'list' : 'board',
+    grouping,
+    reveal,
+    hidesFromView: !filters.showHidden,
+    onToggleGroup: () => onSearchChange({ group: grouping === 'tickets' ? 'sessions' : 'tickets' }),
+    onHide: (entry) => {
+      const ids = entry.kind === 'ticket' ? entry.sessions.map((s) => s.id) : [entry.session.id];
+      changeHidden(ids, !entry.archived, entryName(entry));
+    },
+  });
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   let body: ReactNode;
   if (!data) {
@@ -74,9 +140,9 @@ export function BoardPage({
       </EmptyState>
     );
   } else if (search.layout === 'list') {
-    body = <BoardList entries={entries} now={now} />;
+    body = <BoardList entries={entries} now={now} reveal={reveal} />;
   } else {
-    body = <BoardColumns entries={entries} now={now} />;
+    body = <BoardColumns entries={entries} now={now} reveal={reveal} />;
   }
 
   return (
@@ -99,7 +165,35 @@ export function BoardPage({
         />
       )}
       {body}
+      {notice && (
+        <HideNotice
+          key={notice.n}
+          notice={notice}
+          onUndo={() => {
+            const first = notice.ids[0];
+            if (first) focusLater(first);
+            changeHidden(notice.ids, !notice.archived, notice.name);
+          }}
+        />
+      )}
     </PageFrame>
+  );
+}
+
+/** What h did, for six seconds, with a way back. */
+function HideNotice({ notice, onUndo }: { notice: Notice; onUndo: () => void }) {
+  return (
+    <div
+      role="status"
+      className="notice glass fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-full py-1.5 pr-1.5 pl-4 text-sm"
+    >
+      <span className="min-w-0 truncate">{notice.text}</span>
+      {notice.ids.length > 0 && (
+        <Button variant="secondary" size="xs" onClick={onUndo}>
+          Undo
+        </Button>
+      )}
+    </div>
   );
 }
 

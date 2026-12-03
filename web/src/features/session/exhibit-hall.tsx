@@ -243,7 +243,8 @@ function Section({
             ))}
           </div>
         ) : (
-          <div key={`other:${run.items[0]?.id}`} className="grid gap-y-8">
+          // A size container: a video sizes itself to the column (cqw) without depending on its own content.
+          <div key={`other:${run.items[0]?.id}`} className="@container grid gap-y-8">
             {run.items.map((item) => (
               <Exhibit key={item.id} item={item} hidden={!shows(item, filter)} />
             ))}

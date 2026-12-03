@@ -14,13 +14,23 @@ export function EntryLink({
 }) {
   if (entry.kind === 'ticket') {
     return (
-      <Link to="/t/$ticket" params={{ ticket: entry.ticket }} className={className}>
+      <Link
+        to="/t/$ticket"
+        params={{ ticket: entry.ticket }}
+        data-entry={entry.key}
+        className={className}
+      >
         {children}
       </Link>
     );
   }
   return (
-    <Link to="/s/$id" params={{ id: entry.session.id }} className={className}>
+    <Link
+      to="/s/$id"
+      params={{ id: entry.session.id }}
+      data-entry={entry.key}
+      className={className}
+    >
       {children}
     </Link>
   );

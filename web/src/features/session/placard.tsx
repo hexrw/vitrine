@@ -2,12 +2,21 @@ import type { Item } from '@shared/types';
 import type * as React from 'react';
 import { useNow } from '@/hooks/use-now';
 import { stamp } from '@/lib/format';
+import { cn } from '@/lib/utils';
 import { ItemActions } from './item-actions';
 
 /** The words under an exhibit: title, caption, the fine print, and Edit. */
-export function Placard({ item, fine }: { item: Item; fine: React.ReactNode }) {
+export function Placard({
+  item,
+  fine,
+  className,
+}: {
+  item: Item;
+  fine: React.ReactNode;
+  className?: string;
+}) {
   return (
-    <figcaption className="flex items-start gap-2 pt-2.5">
+    <figcaption className={cn('flex items-start gap-2 pt-2.5', className)}>
       <div className="min-w-0 flex-1">
         <PlacardWords item={item} fine={fine} />
       </div>

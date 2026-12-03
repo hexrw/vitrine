@@ -6,11 +6,8 @@ import { Segmented, SegmentedItem } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
 import type { ProjectCount } from '@/lib/board';
 import type { BoardSearch, BoardSearchInput } from '@/lib/search';
+import { useShortcuts } from '../shortcuts/registry';
 import { ProjectPicker } from './project-picker';
-
-const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
 const countLabel = (n: number, tickets: boolean) =>
   `${n} ${tickets ? (n === 1 ? 'entry' : 'entries') : n === 1 ? 'session' : 'sessions'}`;
@@ -38,16 +35,12 @@ export function BoardToolbar({
     if (document.activeElement !== inputRef.current) setText(query);
   }, [query]);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (isTyping(event.target)) return;
-      event.preventDefault();
+  useShortcuts('board', {
+    'board.search': () => {
       inputRef.current?.focus();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+      inputRef.current?.select();
+    },
+  });
 
   const tickets = search.group === 'tickets';
 
