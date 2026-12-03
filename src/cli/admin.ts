@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { open } from '../core/db.ts';
 import { baseUrl, homeDir, rootDir, webDir } from '../core/paths.ts';
+import { secretStatus, secretsFile, secretsFileMode } from '../core/secrets.ts';
 import { importHistory, readLive, syncLive } from '../core/sessions.ts';
 import { reindex, sessionItems } from '../core/store.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
@@ -85,6 +86,17 @@ async function doctor(input: Input): Promise<void> {
       ? `built in ${webDir()}`
       : `NOT built (run: bun run build:web in ${rootDir()})`,
   );
+  const mode = secretsFileMode();
+  const loose = mode !== null && (mode & 0o077) !== 0 ? ', readable by others: chmod 600 it' : '';
+  line(
+    'secrets',
+    mode === null ? `no ${secretsFile()}` : `${secretsFile()} (mode ${mode.toString(8)}${loose})`,
+  );
+  const status = secretStatus();
+  const set = status.filter((s) => s.source).map((s) => `${s.key} (${s.source})`);
+  const unset = status.filter((s) => !s.source).map((s) => s.key);
+  line('', `set: ${set.join(', ') || 'none'}`);
+  line('', `unset: ${unset.join(', ') || 'none'}`);
   const sid =
     input.str('session') || process.env.VITRINE_SESSION || process.env.CLAUDE_CODE_SESSION_ID;
   line('session', sid || 'none in env');
@@ -171,7 +183,8 @@ export const ADMIN: CommandSpec[] = [
     group: 'run',
     summary: 'Check the install',
     details: [
-      'Shows the folders, the store, the server, the built UI and the tools capture needs. ' +
+      'Shows the folders, the store, the server, the built UI, which secrets are set (never ' +
+        'their values) and the tools capture needs. ' +
         "With a session id, the page line names what this session's page still lacks, as " +
         'the last line of vitrine ls does.',
     ],

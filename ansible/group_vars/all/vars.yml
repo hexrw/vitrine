@@ -1,0 +1,11 @@
+# Settings for every machine in inventory.yml; a host's own values go next to it there.
+# What each setting means and its default: roles/vitrine/defaults/main.yml.
+
+# Secrets come from vault.yml, which is encrypted (ansible/README.md, "Secrets").
+vitrine_github_token: "{{ vault_vitrine_github_token }}"
+vitrine_gitlab_token: "{{ vault_vitrine_gitlab_token }}"
+vitrine_gitlab_url: "{{ vault_vitrine_gitlab_url }}"
+vitrine_jira_url: "{{ vault_vitrine_jira_url }}"
+vitrine_jira_email: "{{ vault_vitrine_jira_email }}"
+vitrine_jira_token: "{{ vault_vitrine_jira_token }}"
+vitrine_board_token: "{{ vault_vitrine_board_token }}"

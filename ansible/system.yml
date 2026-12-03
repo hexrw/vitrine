@@ -1,0 +1,37 @@
+# OPTIONAL, NEEDS ROOT (sudo). What the per-user install in site.yml cannot do itself, once per
+# Linux machine:
+#   ./deploy system -K              this machine (-K asks for the sudo password)
+#   ./deploy system -K -l server    another one
+# On macOS nothing here needs root: brew install ffmpeg node.
+- name: Vitrine system prerequisites (root)
+  hosts: all
+  gather_facts: true
+  gather_subset: [min]
+  vars:
+    vitrine_system_packages: [ffmpeg] # thumbnails, posters, video lengths; add nodejs if record/shot need it
+    vitrine_chromium_deps: true # the system libraries Playwright's Chromium needs (Debian and Ubuntu)
+    vitrine_linger_users: ["{{ ansible_facts.user_id }}"] # their servers keep running while they are logged out
+    vitrine_playwright_version: "{{ (lookup('file', playbook_dir ~ '/../package.json') | from_json).dependencies.playwright }}"
+  tasks:
+    - name: Linux only
+      ansible.builtin.meta: end_host
+      when: ansible_facts.system != 'Linux'
+
+    - name: Packages
+      become: true
+      ansible.builtin.package:
+        name: "{{ vitrine_system_packages }}"
+        state: present
+
+    - name: Chromium's system libraries (playwright {{ vitrine_playwright_version }} install-deps; needs npx)
+      become: true
+      ansible.builtin.command: npx --yes playwright@{{ vitrine_playwright_version }} install-deps chromium
+      register: vitrine_deps
+      changed_when: vitrine_deps.stdout is not search('(^|[^0-9])0 upgraded, 0 newly installed')
+      when: vitrine_chromium_deps | bool and ansible_facts.os_family == 'Debian' and not ansible_check_mode
+
+    - name: Servers keep running after logout (linger)
+      become: true
+      ansible.builtin.command: loginctl enable-linger {{ item }}
+      args: { creates: "/var/lib/systemd/linger/{{ item }}" }
+      loop: "{{ vitrine_linger_users }}"

@@ -1,7 +1,14 @@
 data/
+/data
 node_modules
 dist/
 web/dist/
 .DS_Store
 package-lock.json
 *.tsbuildinfo
+# ansible-vault: decrypted copies and passwords stay out (ansible/check-vault.sh guards vault.yml)
+*.decrypted.yml
+*.plain.yml
+*.vault-password
+vault-password.txt
+.vault-pass*

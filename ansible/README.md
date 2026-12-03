@@ -1,0 +1,110 @@
+# Installing Vitrine with Ansible
+
+The `vitrine` role installs Vitrine for one user per host: the same install `./install.sh` makes, plus what differs per machine. It runs `install.sh` for the shared steps, so both ways install the same thing.
+
+```bash
+./deploy                    # this machine, from this checkout (inventory host "local")
+./deploy --check --diff     # what would change, changing nothing
+./deploy -l server          # a host from inventory.yml, over SSH
+./deploy system -K          # optional, Linux, sudo: ffmpeg, Chromium's libraries, linger
+```
+
+`./deploy` runs `ansible-playbook` with `ansible/ansible.cfg` and passes every option on. The machine running it needs `ansible-core` (tested with 2.20; only `ansible.builtin` modules, no collections) and the vault password. A remote host needs Python 3, git, and curl and unzip if Bun is to be installed.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `ansible.cfg` | Inventory, roles and the vault password script |
+| `inventory.yml` | `local` (this checkout, never cloned or updated) and a commented SSH host |
+| `site.yml` | The `vitrine` role on every host |
+| `system.yml` | Optional root play: packages, Chromium's system libraries, linger |
+| `group_vars/all/vars.yml` | Settings for every host; maps the vault's secrets to the role's |
+| `group_vars/all/vault.yml` | The secrets, encrypted |
+| `roles/vitrine/` | The role: `defaults/` (settings), `tasks/`, `templates/secrets.env.j2` |
+| `vault-password.sh` | Prints the vault password |
+| `check-vault.sh` | Fails when a vault file is not encrypted; CI runs it |
+
+## Who does what
+
+| Step | Done by |
+|---|---|
+| Bun (into `~/.bun` when none is found), the checkout at `vitrine_version` on other hosts, the data folder, `secrets.env`, the tailnet address and `tailscale serve` | The role |
+| Build (only when the sources changed), the `vitrine` link, skills, the `CLAUDE.md` block, `config.json`, the launchd or systemd service | `install.sh`, run by the role. Each `changed:` line it prints makes the task changed; under `--check` it runs with `--dry-run` |
+
+A second run with nothing new reports `changed=0`.
+
+## Settings
+
+Role variables, set per host in `inventory.yml` or for all in `group_vars/all/vars.yml`. Booleans may be given as `-e name=false`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `vitrine_state` | `present` | `absent` runs `install.sh --uninstall`; data is kept |
+| `vitrine_user_home` | the user's `$HOME` | Set it when the role runs through `become_user` |
+| `vitrine_clone` | `true` | Clone or update the checkout; `false` leaves `vitrine_dir` as it is |
+| `vitrine_repo` | `https://github.com/hexrw/vitrine.git` | Private: the host needs read access |
+| `vitrine_version` | `main` | Branch, tag or commit; pin a tag or commit for a fixed version |
+| `vitrine_dir` | `~/vitrine` | The checkout |
+| `vitrine_data_dir` | `<vitrine_dir>/data` | Database, files, `config.json`, `secrets.env`. Elsewhere, `<vitrine_dir>/data` links to it |
+| `vitrine_data_mode` | `0700` | Mode of the data folder |
+| `vitrine_bin_dir` | `~/.local/bin` | Where `vitrine` is linked |
+| `vitrine_claude_dir` | `~/.claude` | Claude Code's folder: skills and `CLAUDE.md` |
+| `vitrine_host` / `vitrine_port` | `127.0.0.1` / `4747` | Where the server listens |
+| `vitrine_url` | `""` | Address agents print; empty is `http://localhost:<port>`, or the tailnet one |
+| `vitrine_build` | `true` | `false` is `--no-build` |
+| `vitrine_service` | `true` | `false` is `--no-service` |
+| `vitrine_instructions` | `true` | `false` is `--no-instructions` |
+| `vitrine_install_bun` | `true` | Install Bun when none is found |
+| `vitrine_bun_version` | `1.3.8` | The Bun it installs |
+| `vitrine_path` | the user's `PATH`, then `~/.bun/bin`, `~/.local/bin`, Homebrew, `/usr/local/bin` | Where `bun`, `node` and `ffmpeg` are looked up; the server keeps the folders found |
+| `vitrine_tailscale_serve` | `false` | Serve the board on the tailnet over HTTPS. The user must be Tailscale's operator (`sudo tailscale set --operator=USER`; a machine has one) |
+| `vitrine_tailscale_https_port` | `443` | One per user on a shared machine |
+| `vitrine_github_token`, `vitrine_gitlab_token`, `vitrine_gitlab_url`, `vitrine_jira_url`, `vitrine_jira_email`, `vitrine_jira_token`, `vitrine_board_token` | `""` | Secrets; here they come from the vault |
+
+`system.yml` has its own: `vitrine_system_packages` (`[ffmpeg]`), `vitrine_chromium_deps` (`true`, Debian and Ubuntu) and `vitrine_linger_users` (the connecting user).
+
+## Secrets
+
+| Step | Where |
+|---|---|
+| Kept | `group_vars/all/vault.yml`, encrypted, committed; `vault_vitrine_*` variables |
+| Mapped | `group_vars/all/vars.yml`: `vitrine_github_token: "{{ vault_vitrine_github_token }}"` and so on |
+| Written | `<data>/secrets.env`, mode 0600, only the ones that are set. The task is `no_log`, so no value reaches the output, even with `--diff` |
+| Read | `src/core/secrets.ts`, at each use, so a changed secret needs no restart. A variable in the environment wins over the file. `vitrine doctor` lists which are set and where from, never the values |
+
+The vault password is the first of: `$VITRINE_VAULT_PASSWORD`, the macOS Keychain item `vitrine-ansible-vault`, the file `~/.config/vitrine/vault-password` (mode 0600). Keep a copy in your password manager: without it the vault cannot be opened, and its secrets have to be entered again.
+
+Commands, run in `ansible/`:
+
+| Task | Command |
+|---|---|
+| Read | `ansible-vault view group_vars/all/vault.yml` |
+| Change | `ansible-vault edit group_vars/all/vault.yml`, then `./deploy` |
+| Password into the Keychain | `security add-generic-password -U -a "$USER" -s vitrine-ansible-vault -w "$(cat ~/.config/vitrine/vault-password)"` |
+| Password on another machine | Put it in `~/.config/vitrine/vault-password` there (`chmod 600`), or export `VITRINE_VAULT_PASSWORD` |
+| New password | `(umask 077; openssl rand -base64 48 \| tr -d '\n' > ~/.config/vitrine/vault-password.new)`, `ansible-vault rekey --new-vault-password-file ~/.config/vitrine/vault-password.new group_vars/all/vault.yml`, `mv ~/.config/vitrine/vault-password.new ~/.config/vitrine/vault-password`, then the Keychain command again |
+
+Never commit a decrypted copy: `.gitignore` keeps out `*.decrypted.yml` and `*.plain.yml`, and CI fails when `vault.yml` is not encrypted.
+
+## From another playbook
+
+The role takes everything as variables, so a playbook that manages several users on one machine can include it once per user, each with its own checkout, data folder, port and HTTPS port. Add this repo's `ansible/roles` to that playbook's `roles_path`, and keep the secrets in that repo's own vault.
+
+```yaml
+- name: Vitrine for each user
+  ansible.builtin.include_role:
+    name: vitrine
+    apply: { become: true, become_user: "{{ inst.user }}" }
+  vars:
+    vitrine_user_home: "/home/{{ inst.user }}"
+    vitrine_version: 7cc3c97 # a pinned commit or tag
+    vitrine_port: "{{ inst.vitrine_port }}"
+    vitrine_tailscale_serve: true
+    vitrine_tailscale_https_port: "{{ inst.vitrine_https_port }}"
+    vitrine_github_token: "{{ inst.vitrine_github_token | default('') }}"
+  loop: "{{ instances }}"
+  loop_control: { loop_var: inst, label: "{{ inst.user }}" }
+```
+
+Linger and system packages stay with the playbook that runs as root (or `system.yml`).
