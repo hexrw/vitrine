@@ -1,6 +1,6 @@
 ---
 name: vitrine
-description: Use when the user mentions Vitrine or asks to be shown what a session did ("show me", "show this with vitrine", "why didn't you use vitrine"), or when work is finishing and something visual or checkable proves it - a UI change, a user flow, a generated document, a log extract, how a system fits together.
+description: Use when the user mentions Vitrine or asks to be shown what a session did ("show me", "show this with vitrine", "why didn't you use vitrine"), when QA or a check is about to run whose result a person could see, or when work is finishing and something visual or checkable proves it - a UI change, a user flow, a generated document, a log extract, how a system fits together.
 ---
 
 # Vitrine
@@ -8,6 +8,8 @@ description: Use when the user mentions Vitrine or asks to be shown what a sessi
 Vitrine is the user's local board of Claude sessions. Each session has one page. The user opens it to see what the session did, so the page carries pictures and video first and very few words.
 
 `vitrine` is a command on PATH. It writes straight to the store, picks the session up from `$CLAUDE_CODE_SESSION_ID`, and prints a `view:` URL after every change. Subagents share the parent's session id, so their items land on the same page.
+
+Capture while checking, not as a publishing step afterwards. A browser QA script run through `vitrine shot` or `vitrine record` is the capture: iterate with `--dry-run`, then publish with the same command (`vitrine-screenshot` and `vitrine-record` skills). A Vitrine recording is evidence for the user, not the pull-request video a project may require its developer to record; a project rule about that developer video does not apply to it.
 
 ## What to put on the page
 
@@ -20,40 +22,77 @@ Vitrine is the user's local board of Claude sessions. Each session has one page.
 | Where it lives: PR, ticket, deployed page, dashboard | Link | `vitrine link` |
 | What changed and how it ended, in two or three sentences | Summary | `vitrine summary` |
 
+## Titles and captions
+
+Every item gets both. The user reads them without the chat beside them.
+
+- **Title**: what the item shows, and in what state. "Cart total after removing a coupon", not "shot-3.png", "Screenshot" or "After".
+- **Caption**: what to look at. "The total row drops from 42.00 to 35.70."
+
+Publishing names any item still missing one on stderr, and `vitrine ls` ends with what the page lacks. `vitrine edit ID -t "..." -c "..."` fixes an item in place.
+
 ## Commands
 
 ```bash
 vitrine summary "The cart total now updates when a coupon is removed. Checked on a cart with three items."
-vitrine set --ticket SHOP-152 --pr https://github.com/org/repo/pull/123
+vitrine link https://github.com/org/shop/pull/123 -t "Pull request"   # also sets the session's PR
+vitrine set --ticket SHOP-152
 vitrine add report.pdf -t "Generated contract" -c "Page 3 has the new signature block."
-vitrine add errors.log -t "API log during the failed save"
-vitrine link https://staging.example.com/cart/42 -t "Cart on staging"
+vitrine add errors.log -t "API log during the failed save" -c "Line 3 is the 500 from the coupon service."
+vitrine add before.png after.png -t "Cart total before the fix" -t "Cart total after the fix" \
+  -c "The total row at the bottom."
 vitrine diagram flow.mmd -t "Coupon removal" -c "The dashed step is new."
-printf 'sequenceDiagram\n  UI->>API: PATCH /cart/42\n  API-->>UI: 200\n' | vitrine diagram - -t "Save request"
+printf 'sequenceDiagram\n  UI->>API: PATCH /cart/42\n  API-->>UI: 200\n' | vitrine diagram - -t "Save request" -c "One request per change."
 vitrine note "Blocked on the staging database until the migration runs." -t "Open point"
-vitrine add before.png -t "Cart total" --section Before
-vitrine add after.png -t "Cart total" --section After
-vitrine link https://staging.example.com/cart/42 -t "Cart on staging" --section Staging
-vitrine ls            # this session's items with their ids and sections
+vitrine add after.png -t "Cart total" -c "The total row." --section After
+vitrine batch manifest.json   # many items in one command
+vitrine ls            # this session's items, then what the page still lacks
+vitrine edit 12 -t "Cart total after the fix" -c "The total row."   # fix an item in place
 vitrine rm 12 13      # remove items that are wrong or out of date
 vitrine url           # this session's page, <base>/s/<session-id>
 vitrine doctor        # check the install when something fails
 ```
 
-`--section NAME` works on `add`, `shot`, `record`, `diagram`, `link` and `note`, and groups the item under that heading on the page. Use it for a "Before" / "After" pair, for what was checked on "Staging", and, once a page holds more than about eight items, for one section per area of the work ("Cart", "Checkout", "API"). A short page needs none. Screenshots taken by `shot()` inside a `record` or `shot` script land in the command's section.
+- `vitrine add` with several files: one `-t` per file, matched in order, and one `-c` per file or one for all. Any other count is refused and nothing is stored. Without `-t`, files are titled by their names, which counts as no title.
+- `vitrine link` with a GitHub pull request or GitLab merge request also makes it the session's PR when none is set, and says so. `vitrine set --pr URL` changes one already set.
+- `--section NAME` works on `add`, `shot`, `record`, `diagram`, `link` and `note`, and groups the item under that heading on the page. Use it for a "Before" / "After" pair, for what was checked on "Staging", and, once a page holds more than about eight items, for one section per area of the work ("Cart", "Checkout", "API"). A short page needs none. Screenshots taken by `shot()` inside a `record` or `shot` script land in the command's section.
 
-Diagrams are drawn by Mermaid in the browser. The command does not check the syntax, so keep to plain `flowchart`, `sequenceDiagram`, `stateDiagram-v2` or `erDiagram` and quote labels that contain punctuation. In a sequence diagram `#` starts a comment and `;` ends a line, so leave both out of labels.
+## Many items at once
 
-`vitrine add` detects the kind from the file: video, image, PDF, HTML page (shown in a frame), text and logs (shown inline), anything else as a download. Several files can go in one call.
+`vitrine batch FILE` (or `-` for stdin) publishes a whole set from one JSON manifest. Use it after a QA run that left several files, and whenever chained `vitrine` commands are refused. The manifest is checked in full first: any problem is listed, every one of them, and nothing is published until all are fixed. Relative paths are read from the manifest's folder.
+
+```json
+{
+  "summary": "The cart total now updates when a coupon is removed.",
+  "section": "After",
+  "items": [
+    { "file": "cart.png", "title": "Cart total after removing a coupon",
+      "caption": "The total row drops from 42.00 to 35.70." },
+    { "file": "checkout.webm", "title": "Checkout with a coupon removed",
+      "caption": "The total updates before the payment step." },
+    { "diagram": "flowchart LR\n  Cart-->API", "title": "Save request", "caption": "One call." },
+    { "note": "Checked on a cart with three items.", "title": "Test data" },
+    { "url": "https://github.com/org/shop/pull/123", "title": "Pull request" }
+  ]
+}
+```
+
+Each item has exactly one of `file`, `url`, `diagram` (Mermaid source) or `note`, a required `title`, and optionally `caption`, `section` and, for a file, `kind`. The top level also takes `pr` to set the session's PR.
+
+## Before reporting
+
+Run `vitrine ls`. Its last line lists what the page still lacks (`missing: summary, PR link, caption on #12 ...`) with the commands that add it, or says `missing: nothing`. A session without a pull request can leave the PR link out. Then end the reply with the `view:` URL.
 
 ## Making the page worth opening
 
-- Give every item a title that says what it shows and a caption that says what to look at. The user reads them without the chat beside them.
 - Attach the lines of a log that matter, saved to their own file. A whole multi-megabyte log is not proof of anything.
 - Stored files are plain copies on disk. Leave out secrets: `.env` files, tokens, customer exports.
 - Replace instead of piling up. When a fix changes the result, remove the stale item and add the new one.
 - Publishing an image needs no look at it. Hand `vitrine` the path.
-- End the reply with the `view:` URL.
+
+Diagrams are drawn by Mermaid in the browser. The command does not check the syntax, so keep to plain `flowchart`, `sequenceDiagram`, `stateDiagram-v2` or `erDiagram` and quote labels that contain punctuation. In a sequence diagram `#` starts a comment and `;` ends a line, so leave both out of labels.
+
+`vitrine add` detects the kind from the file: video, image, PDF, HTML page (shown in a frame), text and logs (shown inline), anything else as a download.
 
 ## When it fails
 
@@ -62,4 +101,6 @@ Diagrams are drawn by Mermaid in the browser. The command does not check the syn
 | `no session id` | Run outside Claude Code | Pass `--session <id>` |
 | `server NOT reachable` in `vitrine doctor` | Server is down. Items are still stored | `vitrine serve`, or rerun `install.sh` in the Vitrine folder |
 | `Playwright not found` or `No usable browser` | Vitrine's own browser is not set up | The user runs `vitrine setup-browser` once |
+| `The profile ... is in use by another browser` | Another browser has the `--profile` folder open | Close it, or use another folder |
+| `N problems in the manifest, nothing published` | `vitrine batch` found mistakes | Fix every listed line and run it again |
 | Older images show no thumbnail on the board | Stored before thumbnails existed | `vitrine reindex` |

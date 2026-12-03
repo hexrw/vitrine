@@ -1,5 +1,6 @@
 // `vitrine shot` and `vitrine record`: drive capture/run.mjs under Node, then
-// publish what it made. The runner writes result.json into a temp folder.
+// publish what it made, or with --dry-run say what it would publish and keep it.
+// The runner writes result.json into a temp folder.
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -9,7 +10,17 @@ import { captureRunner } from '../core/paths.ts';
 import { addItem } from '../core/store.ts';
 import type { Chapter, ItemMeta } from '../shared/types.ts';
 import { type CommandSpec, die, type Input, type OptionSpec } from './args.ts';
-import { CAPTION, isFile, openSession, report, SECTION, TITLE, warn } from './common.ts';
+import {
+  CAPTION,
+  hintGaps,
+  isFile,
+  openSession,
+  printAdded,
+  printView,
+  SECTION,
+  TITLE,
+  warn,
+} from './common.ts';
 
 interface Rect {
   x: number;
@@ -39,6 +50,8 @@ interface CaptureResult {
   crop: Rect | null;
   viewport: { width: number; height: number } | null;
   browser: string | null;
+  /** Seconds from the page opening to the end of the run. */
+  seconds: number | null;
 }
 
 const TRANSCODE_MS = 15 * 60_000;
@@ -94,6 +107,7 @@ function readResult(dir: string, exitCode: number): CaptureResult {
     crop: toRect(raw.crop),
     viewport: width !== null && height !== null ? { width, height } : null,
     browser: text(raw.browser),
+    seconds: num(raw.seconds),
   };
 }
 
@@ -132,6 +146,11 @@ async function capture(
   mode: 'shot' | 'record',
   input: Input,
 ): Promise<{ dir: string; result: CaptureResult }> {
+  const profile = input.str('profile');
+  const storageState = input.str('storage-state');
+  if (profile && storageState) {
+    die('give --profile or --storage-state, not both: a profile keeps its own login');
+  }
   if (!Bun.which('node')) die('node is needed for record and shot');
   const given = input.str('script');
   const script = given ? resolve(given) : null;
@@ -139,7 +158,7 @@ async function capture(
   const url = input.str('url') ?? null;
   if (!script && !url) die('give --url, a script, or both');
   const { width, height } = parseViewport(input.str('viewport') ?? '1280x800');
-  const storageState = input.str('storage-state');
+  const navTimeout = input.num('nav-timeout') ?? 45;
   const opts: Record<string, unknown> = {
     mode,
     cwd: process.cwd(),
@@ -150,8 +169,11 @@ async function capture(
     width,
     height,
     headed: input.flag('headed'),
+    profile: profile ? resolve(profile) : null,
     storageState: storageState ? resolve(storageState) : null,
-    timeout: input.num('timeout'),
+    navTimeout: navTimeout * 1000,
+    actionTimeout: (input.num('action-timeout') ?? 15) * 1000,
+    timeout: input.num('timeout') ?? Math.max(180, navTimeout + 120),
     wait: input.num('wait'),
   };
   if (mode === 'record') {
@@ -171,7 +193,7 @@ async function capture(
       clip: rect && { x: rect.x, y: rect.y, width: rect.w, height: rect.h },
     });
   }
-  const dir = mkdtempSync(join(tmpdir(), 'vitrine-'));
+  const dir = mkdtempSync(join(tmpdir(), input.flag('dry-run') ? 'vitrine-dry-run-' : 'vitrine-'));
   opts.outDir = dir;
   const proc = Bun.spawn(['node', captureRunner(), JSON.stringify(opts)], {
     stdio: ['inherit', 'inherit', 'inherit'],
@@ -186,8 +208,8 @@ function publishShots(
   result: CaptureResult,
   caption: string | null,
   section: string | null,
-): void {
-  for (const shot of result.shots) {
+): number[] {
+  return result.shots.map((shot) => {
     const id = addItem(db, sid, {
       kind: 'image',
       title: shot.title,
@@ -196,32 +218,94 @@ function publishShots(
       src: shot.path,
       meta: { viewport: result.viewport },
     });
-    report(sid, id, 'image', shot.title, shot.what);
+    printAdded(id, 'image', shot.title, shot.what);
+    return id;
+  });
+}
+
+const inSection = (section: string | null) => (section ? ` [${section}]` : '');
+
+/** --dry-run: the lines a real run would have published, and where the captures are. */
+function wouldAdd(
+  kind: string,
+  title: string,
+  section: string | null,
+  detail: string,
+  path: string,
+) {
+  console.log(`would add ${kind} "${title}"${inSection(section)} (${detail}): ${path}`);
+}
+
+function dryRunShots(result: CaptureResult, section: string | null): void {
+  for (const shot of result.shots) {
+    wouldAdd('image', shot.title, section, shot.what ?? 'screenshot', shot.path);
   }
 }
 
+const keptLine = (dir: string) => `dry run: nothing published; the captures are in ${dir}`;
+
 async function shot(input: Input): Promise<void> {
-  const { db, sid } = openSession(input);
+  const dryRun = input.flag('dry-run');
+  const session = dryRun ? null : openSession(input);
   const { dir, result } = await capture('shot', input);
+  const section = input.str('section') ?? null;
   try {
-    if (!result.ok) die(`screenshot failed, nothing published\n${failureText(result)}`, 1);
-    publishShots(db, sid, result, input.str('caption') ?? null, input.str('section') ?? null);
+    if (!result.ok) {
+      const kept = dryRun ? `\n${keptLine(dir)}` : '';
+      die(`screenshot failed, nothing published\n${failureText(result)}${kept}`, 1);
+    }
+    if (!session) {
+      dryRunShots(result, section);
+      console.log(keptLine(dir));
+      return;
+    }
+    const { db, sid } = session;
+    const ids = publishShots(db, sid, result, input.str('caption') ?? null, section);
+    printView(sid);
+    hintGaps(db, sid, ids);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    if (!dryRun) rmSync(dir, { recursive: true, force: true });
   }
 }
 
 const nonEmpty = (path: string) => isFile(path) && statSync(path).size > 0;
 const round2 = (n: number) => Math.round(n * 100) / 100;
+const round1 = (n: number) => Math.round(n * 10) / 10;
+const chaptersText = (n: number) => `${n} chapter${n === 1 ? '' : 's'}`;
+
+/** --dry-run of record: what the video would be once converted, without converting it. */
+function dryRunRecord(input: Input, result: CaptureResult, video: string, dir: string): void {
+  const converts = Bun.which('ffmpeg') !== null && !input.flag('raw');
+  const lead = converts && !input.flag('keep-lead') ? result.lead : 0;
+  const cropArg = input.str('crop');
+  const crop = converts ? (cropArg ? parseRect(cropArg) : result.crop) : null;
+  const parts: string[] = [];
+  if (result.seconds === null) parts.push('length unknown');
+  else if (lead > 0) {
+    parts.push(
+      `about ${round1(result.seconds - lead)} s once the ${round1(lead)} s lead-in is cut`,
+    );
+  } else parts.push(`about ${round1(result.seconds)} s`);
+  if (crop) parts.push(`cropped to ${crop.w}x${crop.h}`);
+  if (result.chapters.length > 0) parts.push(chaptersText(result.chapters.length));
+  const section = input.str('section') ?? null;
+  wouldAdd('video', input.str('title') ?? '', section, parts.join(', '), video);
+  dryRunShots(result, section);
+  console.log(keptLine(dir));
+}
 
 async function record(input: Input): Promise<void> {
-  const { db, sid } = openSession(input);
+  const dryRun = input.flag('dry-run');
+  const session = dryRun ? null : openSession(input);
   const { dir, result } = await capture('record', input);
   try {
     if (!result.ok) {
+      if (!session) {
+        die(`recording failed, nothing published\n${failureText(result)}\n${keptLine(dir)}`, 1);
+      }
       let kept: string | null = null;
       if (result.video && isFile(result.video)) {
-        kept = join(tmpdir(), `vitrine-failed-${sid.slice(0, 8)}.webm`);
+        kept = join(tmpdir(), `vitrine-failed-${session.sid.slice(0, 8)}.webm`);
         copyFileSync(result.video, kept);
       }
       const where = kept ? ` (video up to the failure: ${kept})` : '';
@@ -229,6 +313,11 @@ async function record(input: Input): Promise<void> {
     }
     const video = result.video;
     if (!video || !isFile(video)) die('recording produced no video', 1);
+    if (!session) {
+      dryRunRecord(input, result, video, dir);
+      return;
+    }
+    const { db, sid } = session;
     const cropArg = input.str('crop');
     let lead = input.flag('keep-lead') ? 0 : result.lead;
     let crop = cropArg ? parseRect(cropArg) : result.crop;
@@ -278,11 +367,13 @@ async function record(input: Input): Promise<void> {
     });
     let detail = meta.duration ? `${meta.duration} s` : 'length unknown';
     if (crop) detail += `, cropped to ${crop.w}x${crop.h}`;
-    if (chapters.length > 0) detail += `, ${chapters.length} chapters`;
-    report(sid, id, 'video', title, detail);
-    publishShots(db, sid, result, null, section);
+    if (chapters.length > 0) detail += `, ${chaptersText(chapters.length)}`;
+    printAdded(id, 'video', title, detail);
+    const ids = [id, ...publishShots(db, sid, result, null, section)];
+    printView(sid);
+    hintGaps(db, sid, ids);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    if (!dryRun) rmSync(dir, { recursive: true, force: true });
   }
 }
 
@@ -302,10 +393,34 @@ const BROWSER: OptionSpec[] = [
     help: 'window size, WIDTHxHEIGHT (default 1280x800)',
   },
   {
+    name: 'profile',
+    type: 'string',
+    metavar: 'DIR',
+    help:
+      'keep the browser profile (login, cookies, local storage) in DIR between runs; one ' +
+      'browser at a time per folder',
+  },
+  {
     name: 'storage-state',
     type: 'string',
     metavar: 'FILE',
-    help: 'Playwright storage state JSON, to start logged in',
+    help: 'Playwright storage state JSON, to start logged in (not with --profile)',
+  },
+  {
+    name: 'nav-timeout',
+    type: 'int',
+    metavar: 'SECONDS',
+    default: 45,
+    help:
+      'how long a page load may take, for --url and page.goto in the script (default 45); ' +
+      'raise it for a dev server that compiles a page on its first visit',
+  },
+  {
+    name: 'action-timeout',
+    type: 'int',
+    metavar: 'SECONDS',
+    default: 15,
+    help: 'how long a click, fill or wait may take (default 15)',
   },
   {
     name: 'wait',
@@ -318,14 +433,28 @@ const BROWSER: OptionSpec[] = [
     name: 'timeout',
     type: 'int',
     metavar: 'SECONDS',
-    default: 180,
-    help: 'give up after this many seconds (default 180)',
+    help: 'give up on the whole run after this many seconds (default 180, or --nav-timeout + 120)',
+  },
+  {
+    name: 'dry-run',
+    type: 'boolean',
+    help:
+      'run everything but publish nothing: keep the captures in a temp folder and print what ' +
+      'would have been published',
   },
   { name: 'headed', type: 'boolean', help: 'show the browser window' },
 ];
 
 const SCRIPT_HELP =
-  'module exporting default async ({ page, context, browser, step, shot, pause }) => {}';
+  'module exporting default async ({ page, context, browser, step, shot, pause }) => {}, and ' +
+  'optionally setup({ page, context }), run before --url opens';
+
+/** How a QA script becomes the capture script; shown by both commands. */
+const QA_SCRIPT =
+  'A QA script can be the capture script. Its console.log lines print here, so it can report ' +
+  'its own measurements; page.route() blocks or stubs requests, and setup() sets routes that ' +
+  'must catch the first load of --url. Iterate with --dry-run, then run the same command ' +
+  'without it to publish. --profile keeps a login done by the script for the next run.';
 
 export const CAPTURE: CommandSpec[] = [
   {
@@ -337,6 +466,7 @@ export const CAPTURE: CommandSpec[] = [
         'captures the window, one element (--selector), a rectangle (--clip) or the whole page ' +
         '(--full). Inside the script, shot(title, { selector, fullPage, caption }) publishes ' +
         'extra screenshots along the way. A selector that matches nothing publishes nothing.',
+      QA_SCRIPT,
       'Success prints what was captured: element <selector>, full page, clipped, or the window ' +
         'size. Needs node and Playwright (vitrine setup-browser).',
     ],
@@ -365,6 +495,8 @@ export const CAPTURE: CommandSpec[] = [
       'vitrine shot --url http://localhost:3000 -t "Home page" --selector header',
       'vitrine shot --url http://localhost:3000/cart/42 -t "Before: total" --section Before',
       'vitrine shot open-dialog.mjs --url http://localhost:3000/cart/42 -t "Upgrade dialog"',
+      'vitrine shot qa.mjs --url http://localhost:3000/cart/42 -t "Cart on a phone" ' +
+        '--viewport 390x844 --profile /tmp/qa-profile --nav-timeout 180 --dry-run',
     ],
     run: shot,
   },
@@ -377,9 +509,11 @@ export const CAPTURE: CommandSpec[] = [
         'In the script, step(text) shows a caption and marks a chapter, shot(title, { selector, ' +
         'fullPage, caption }) publishes a screenshot taken at that moment, and pause(ms) holds ' +
         'the frame. The video shows a pointer, click pulses and the caption bar.',
+      QA_SCRIPT,
       'With ffmpeg the blank lead-in is cut, --crop/--crop-selector are applied and the video ' +
-        'is stored as MP4. Success prints the length, crop and chapter count. A script error ' +
-        'publishes nothing and keeps the video up to the failure in the temp folder.',
+        'is stored as MP4 (not in a dry run, which keeps the raw webm). Success prints the ' +
+        'length, crop and chapter count. A script error publishes nothing and keeps the video ' +
+        'up to the failure in the temp folder.',
     ],
     session: true,
     args: [{ name: 'script', count: '?', help: SCRIPT_HELP }],
@@ -424,6 +558,8 @@ export const CAPTURE: CommandSpec[] = [
       'vitrine record flow.mjs --url http://localhost:3000/cart/42 -t "Removing a coupon"',
       'vitrine record --url http://localhost:3000 --seconds 5 -t "Home page loading"',
       'vitrine record fix.mjs --url http://localhost:3000 -t "After: save works" --section After',
+      'vitrine record qa.mjs --url http://localhost:3000/cart/42 -t "Removing a coupon" ' +
+        '--profile /tmp/qa-profile --dry-run',
     ],
     run: record,
   },

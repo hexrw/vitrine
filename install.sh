@@ -6,6 +6,9 @@
 #                                instructions, start the always-on server
 #   ./install.sh --no-build      the same with what is already built (dist/, web/dist/)
 #   ./install.sh --no-service    everything except the server
+#   ./install.sh --no-instructions
+#                                leave ~/.claude/CLAUDE.md alone (no Vitrine block
+#                                written or updated)
 #   ./install.sh --uninstall     remove the links, the instructions and the server
 #                                (data is kept)
 #
@@ -30,13 +33,15 @@ END='<!-- vitrine:end -->'
 UNINSTALL=
 BUILD=1
 SERVICE=1
+INSTRUCTIONS=1
 for arg in "$@"; do
   case $arg in
     --uninstall) UNINSTALL=1 ;;
     --no-build) BUILD= ;;
     --no-service) SERVICE= ;;
+    --no-instructions) INSTRUCTIONS= ;;
     -h | --help)
-      sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -60,6 +65,17 @@ strip_block() {
     const next = text.replace(block, "\n");
     if (next !== text) fs.writeFileSync(path, `${next.replace(/\n+$/, "")}\n`);
   '
+}
+
+# PATH for the server: the folders bun, node and ffmpeg were found in at install
+# time, then the usual system ones (a service starts with almost none).
+service_path() {
+  dirs=$BIN_DIR
+  for tool in bun node ffmpeg; do
+    found=$(command -v "$tool" 2>/dev/null) || continue
+    dirs=$dirs:$(dirname "$found")
+  done
+  printf '%s:/usr/local/bin:/usr/bin:/bin\n' "$dirs"
 }
 
 stop_service() {
@@ -122,15 +138,20 @@ for skill in "$ROOT"/skills/*/; do
 done
 
 # the block in the global Claude instructions
-strip_block
-{
-  [ -s "$MEMORY" ] && printf '\n'
-  printf '%s\n' "$START"
-  cat "$ROOT/instructions.md"
-  printf '%s\n' "$END"
-} >> "$MEMORY"
+if [ -n "$INSTRUCTIONS" ]; then
+  strip_block
+  {
+    [ -s "$MEMORY" ] && printf '\n'
+    printf '%s\n' "$START"
+    cat "$ROOT/instructions.md"
+    printf '%s\n' "$END"
+  } >> "$MEMORY"
+else
+  echo "left $MEMORY alone (--no-instructions)"
+fi
 
 # the always-on server
+SERVICE_PATH=$(service_path)
 if [ -z "$SERVICE" ]; then
   echo "vitrine installed without the server. Run it with: vitrine serve"
 elif [ "$(uname)" = Darwin ]; then
@@ -146,6 +167,7 @@ elif [ "$(uname)" = Darwin ]; then
   <dict>
     <key>VITRINE_ROOT</key><string>$ROOT</string>
     <key>VITRINE_HOME</key><string>$DATA</string>
+    <key>PATH</key><string>$SERVICE_PATH</string>
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
@@ -168,8 +190,9 @@ Description=Vitrine server
 ExecStart="$BINARY" serve
 Environment="VITRINE_ROOT=$ROOT"
 Environment="VITRINE_HOME=$DATA"
-Restart=always
-RestartSec=2
+Environment="PATH=$SERVICE_PATH"
+Restart=on-failure
+RestartSec=5
 
 [Install]
 WantedBy=default.target
@@ -189,4 +212,6 @@ case ":$PATH:" in
 esac
 echo "listening on $LISTEN, data in $DATA"
 echo "for record and shot, run once: vitrine setup-browser"
+[ "$(uname)" = Darwin ] ||
+  echo "on Linux, Chromium's system libraries need an admin once: sudo npx playwright install-deps chromium (in $ROOT)"
 echo "check the install with: vitrine doctor"

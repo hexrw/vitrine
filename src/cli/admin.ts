@@ -4,8 +4,9 @@ import { join } from 'node:path';
 import { open } from '../core/db.ts';
 import { baseUrl, homeDir, rootDir, webDir } from '../core/paths.ts';
 import { importHistory, readLive, syncLive } from '../core/sessions.ts';
-import { reindex } from '../core/store.ts';
+import { reindex, sessionItems } from '../core/store.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
+import { missingLine } from './common.ts';
 
 async function serveCommand(input: Input): Promise<void> {
   const { serve } = await import('../server/serve.ts');
@@ -59,7 +60,7 @@ function setupBrowser(input: Input): void {
 
 const line = (label: string, value: string) => console.log(`${label.padEnd(10)} ${value}`);
 
-async function doctor(): Promise<void> {
+async function doctor(input: Input): Promise<void> {
   line('root', rootDir());
   line('data dir', homeDir());
   const db = open();
@@ -84,10 +85,13 @@ async function doctor(): Promise<void> {
       ? `built in ${webDir()}`
       : `NOT built (run: bun run build:web in ${rootDir()})`,
   );
-  line(
-    'session',
-    process.env.VITRINE_SESSION || process.env.CLAUDE_CODE_SESSION_ID || 'none in env',
-  );
+  const sid =
+    input.str('session') || process.env.VITRINE_SESSION || process.env.CLAUDE_CODE_SESSION_ID;
+  line('session', sid || 'none in env');
+  if (sid) {
+    const n = sessionItems(db, sid).length;
+    line('page', `${n} item${n === 1 ? '' : 's'}, ${missingLine(db, sid)}`);
+  }
   line('bun', `${Bun.version} (${Bun.which('bun') ?? 'no bun on PATH; setup-browser needs it'})`);
   for (const tool of ['node', 'ffmpeg', 'ffprobe']) line(tool, Bun.which(tool) ?? 'missing');
   if (!Bun.which('node')) return;
@@ -149,8 +153,17 @@ export const ADMIN: CommandSpec[] = [
     details: [
       'Runs `bun install` in the Vitrine folder, then `npx playwright install chromium`. ' +
         'The download is skipped when that Chromium is already cached.',
+      "Chromium's Linux system libraries are an admin step that needs sudo, done once by " +
+        'whoever administers the machine: `sudo npx playwright install-deps chromium` in the ' +
+        'Vitrine folder, or --with-deps here when run with sudo rights.',
     ],
-    options: [{ name: 'with-deps', type: 'boolean', help: 'also install Linux system packages' }],
+    options: [
+      {
+        name: 'with-deps',
+        type: 'boolean',
+        help: 'also install Linux system packages (needs sudo: an admin step)',
+      },
+    ],
     run: setupBrowser,
   },
   {
@@ -158,8 +171,11 @@ export const ADMIN: CommandSpec[] = [
     group: 'run',
     summary: 'Check the install',
     details: [
-      'Shows the folders, the store, the server, the built UI and the tools capture needs.',
+      'Shows the folders, the store, the server, the built UI and the tools capture needs. ' +
+        "With a session id, the page line names what this session's page still lacks, as " +
+        'the last line of vitrine ls does.',
     ],
+    session: true,
     run: doctor,
   },
 ];

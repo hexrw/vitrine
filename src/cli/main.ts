@@ -2,16 +2,17 @@
 // vitrine: put evidence of a session's work where the user can see it.
 import { ADMIN } from './admin.ts';
 import { CliError, commandHelp, mainHelp, parse } from './args.ts';
+import { BATCH } from './batch.ts';
 import { CAPTURE } from './capture.ts';
 import { PUBLISH } from './publish.ts';
 
 // biome-ignore format: a list
 const ORDER = [
-  'add', 'shot', 'record', 'diagram', 'link', 'note', 'summary', 'set',
-  'ls', 'rm', 'url', 'open',
+  'add', 'shot', 'record', 'batch', 'diagram', 'link', 'note', 'summary', 'set',
+  'ls', 'edit', 'rm', 'url', 'open',
   'serve', 'sync', 'import-history', 'reindex', 'setup-browser', 'doctor',
 ];
-const COMMANDS = [...PUBLISH, ...CAPTURE, ...ADMIN].sort(
+const COMMANDS = [...PUBLISH, ...CAPTURE, ...BATCH, ...ADMIN].sort(
   (a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name),
 );
 

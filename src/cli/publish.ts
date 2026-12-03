@@ -10,36 +10,59 @@ import {
   guessMime,
   kindFor,
   listSessions,
+  patchItem,
   sessionItems,
   setSession,
 } from '../core/store.ts';
 import { ITEM_KINDS, type ItemKind } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import {
+  adoptPullRequest,
+  browserOpener,
   CAPTION,
+  hintGaps,
   isFile,
+  missingLine,
   openSession,
+  printAdded,
   printView,
-  report,
   SECTION,
   sessionId,
   TITLE,
   textOrStdin,
+  warn,
 } from './common.ts';
 
 const toKind = (text: string | undefined): ItemKind | undefined =>
   ITEM_KINDS.find((k) => k === text);
 
+const counted = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 function add(input: Input): void {
   const files = input.strs('files');
+  const titles = input.strs('title');
+  const captions = input.strs('caption');
   sessionId(input);
+  const have = counted(files.length, 'file');
+  if (titles.length > 0 && titles.length !== files.length) {
+    die(
+      `add: ${have} but ${counted(titles.length, 'title')}: give one -t per file, in the same ` +
+        'order, or none',
+    );
+  }
+  if (captions.length > 1 && captions.length !== files.length) {
+    die(
+      `add: ${have} but ${counted(captions.length, 'caption')}: give one -c per file, in the ` +
+        'same order, one for all, or none',
+    );
+  }
   for (const path of files) if (!isFile(path)) die(`no such file: ${path}`);
   const { db, sid } = openSession(input);
-  const caption = input.str('caption') ?? null;
   const section = input.str('section') ?? null;
-  for (const path of files) {
+  const ids = files.map((path, n) => {
     const kind = toKind(input.str('kind')) ?? kindFor(path, guessMime(path));
-    const title = files.length === 1 && input.str('title') ? input.str('title') : basename(path);
+    const title = titles[n] ?? basename(path);
+    const caption = (captions.length === 1 ? captions[0] : captions[n]) ?? null;
     const diagram = kind === 'diagram';
     const id = addItem(db, sid, {
       kind,
@@ -50,8 +73,11 @@ function add(input: Input): void {
       body: diagram ? readFileSync(path, 'utf8') : null,
       meta: { source: resolve(path) },
     });
-    report(sid, id, kind, title);
-  }
+    printAdded(id, kind, title);
+    return id;
+  });
+  printView(sid);
+  hintGaps(db, sid, ids);
 }
 
 async function diagram(input: Input): Promise<void> {
@@ -69,7 +95,9 @@ async function diagram(input: Input): Promise<void> {
     section: input.str('section') ?? null,
     body,
   });
-  report(sid, id, 'diagram', title);
+  printAdded(id, 'diagram', title);
+  printView(sid);
+  hintGaps(db, sid, [id]);
 }
 
 function link(input: Input): void {
@@ -83,7 +111,10 @@ function link(input: Input): void {
     section: input.str('section') ?? null,
     url,
   });
-  report(sid, id, 'link', title);
+  printAdded(id, 'link', title);
+  const pr = adoptPullRequest(db, sid, url);
+  if (pr) console.log(pr);
+  printView(sid);
 }
 
 async function note(input: Input): Promise<void> {
@@ -92,7 +123,8 @@ async function note(input: Input): Promise<void> {
   const { db, sid } = openSession(input);
   const title = input.str('title') ?? null;
   const id = addItem(db, sid, { kind: 'note', title, section: input.str('section') ?? null, body });
-  report(sid, id, 'note', title || body.slice(0, 40));
+  printAdded(id, 'note', title || body.slice(0, 40));
+  printView(sid);
 }
 
 async function summary(input: Input): Promise<void> {
@@ -131,12 +163,46 @@ function ls(input: Input): void {
     return;
   }
   const sid = sessionId(input);
-  for (const item of sessionItems(open(), sid)) {
+  const db = open();
+  for (const item of sessionItems(db, sid)) {
     const label = item.title || item.url || (item.body ?? '').slice(0, 50);
     const section = item.section ? `  [${item.section}]` : '';
     console.log(`#${String(item.id).padEnd(4)} ${item.kind.padEnd(8)} ${label}${section}`);
   }
   printView(sid);
+  console.log(missingLine(db, sid));
+}
+
+interface ItemRef {
+  sid: string;
+  kind: string;
+  title: string | null;
+}
+
+function edit(input: Input): void {
+  const id = input.num('id') ?? 0;
+  const title = input.str('title');
+  const caption = input.str('caption');
+  const section = input.str('section');
+  if (title === undefined && caption === undefined && section === undefined) {
+    die('edit: give -t, -c or --section to change');
+  }
+  const db = open();
+  const find = () =>
+    db.sqlite
+      .query('SELECT session_id AS sid, kind, title FROM items WHERE id = ?')
+      .get(id) as ItemRef | null;
+  const before = find();
+  if (!before) die(`no item #${id}`, 1);
+  const own =
+    input.str('session') || process.env.VITRINE_SESSION || process.env.CLAUDE_CODE_SESSION_ID;
+  if (own && own !== before.sid) {
+    die(`item #${id} belongs to session ${before.sid}; pass --session ${before.sid} to edit it`);
+  }
+  patchItem(db, id, { title, caption, section });
+  const after = find() ?? before;
+  console.log(`edited #${id} ${after.kind} "${after.title ?? ''}"`);
+  printView(after.sid);
 }
 
 function rm(input: Input): void {
@@ -152,9 +218,14 @@ function url(input: Input): void {
 
 function openPage(input: Input): void {
   const target = input.flag('board') ? baseUrl() : sessionUrl(sessionId(input));
-  const opener = Bun.which('open') ?? Bun.which('xdg-open');
-  if (opener) Bun.spawnSync([opener, target], { stdio: ['ignore', 'inherit', 'inherit'] });
   console.log(target);
+  const opener = browserOpener(process.platform, process.env, (command) => Bun.which(command));
+  if (!opener) {
+    warn('no display here: open the address above in a browser');
+    return;
+  }
+  const done = Bun.spawnSync([opener, target], { stdio: ['ignore', 'inherit', 'inherit'] });
+  if (done.exitCode !== 0) warn('could not open a browser: open the address above yourself');
 }
 
 export const PUBLISH: CommandSpec[] = [
@@ -167,18 +238,34 @@ export const PUBLISH: CommandSpec[] = [
         'text and logs (shown inline), .mmd Mermaid diagram, anything else as a download. ' +
         'Each file becomes its own item. Videos get a poster and their length, images a ' +
         'thumbnail and their size, when ffmpeg is installed.',
+      'Titles and captions with several files: give -t once per file, matched to the files in ' +
+        'order (without -t each file is titled by its name). Give -c once per file in the same ' +
+        'way, or once for all of them. Any other count is an error and nothing is stored.',
+      'A good title says what the item shows and in what state ("Cart total after removing a ' +
+        'coupon", not "shot-3.png"); the caption says what to look at. Items still missing ' +
+        'either are named on stderr; fix them with vitrine edit. For many items, or when ' +
+        'chained commands are refused, use vitrine batch.',
     ],
     session: true,
     args: [{ name: 'files', count: '+', help: 'files to attach; each is copied into the store' }],
     options: [
-      { ...TITLE, help: 'short label shown in the UI (with several files: their file names)' },
-      CAPTION,
+      {
+        ...TITLE,
+        multiple: true,
+        help: 'what the item shows, as a short label; one per file, in order',
+      },
+      {
+        ...CAPTION,
+        multiple: true,
+        help: 'what to look at, in a sentence or two; one per file, or one for all',
+      },
       SECTION,
       { name: 'kind', type: 'string', choices: ITEM_KINDS, help: 'override the detected kind' },
     ],
     examples: [
       'vitrine add report.pdf -t "Generated contract" -c "Page 3 has the new signature block."',
-      'vitrine add before.png after.png --section "Cart header"',
+      'vitrine add before.png after.png -t "Cart total before the fix" -t "Cart total after ' +
+        'the fix" -c "The total row at the bottom."',
     ],
     run: add,
   },
@@ -203,6 +290,11 @@ export const PUBLISH: CommandSpec[] = [
     name: 'link',
     group: 'publish',
     summary: 'Attach a link (PR, ticket, deployed page, dashboard)',
+    details: [
+      "A GitHub pull request or GitLab merge request link also becomes the session's PR when " +
+        'none is set yet, and the output says so (`pr: ...`). To change a PR already set, use ' +
+        'vitrine set --pr URL.',
+    ],
     session: true,
     args: [{ name: 'url', help: 'the address' }],
     options: [
@@ -254,11 +346,33 @@ export const PUBLISH: CommandSpec[] = [
   {
     name: 'ls',
     group: 'look',
-    summary: "List this session's items (--all: every session)",
-    details: ['Each line is #id, kind and title, with the section in brackets.'],
+    summary: "List this session's items and what the page still lacks (--all: every session)",
+    details: [
+      'Each line is #id, kind and title, with the section in brackets. After the view line, a ' +
+        'last line names what the page still lacks: items, a summary, a PR link, titles (a ' +
+        'file name is no title) and captions (links and notes need none), with the commands ' +
+        "that add them, or 'missing: nothing'. Run it before reporting the work done.",
+    ],
     session: true,
     options: [{ name: 'all', type: 'boolean', help: 'list every session instead, newest first' }],
     run: ls,
+  },
+  {
+    name: 'edit',
+    group: 'look',
+    summary: "Change an item's title, caption or section",
+    details: [
+      'Only the options given change; an empty value clears one, such as --section= to ' +
+        'ungroup. The item must belong to this session. `vitrine ls` shows the ids.',
+    ],
+    session: true,
+    args: [{ name: 'id', type: 'int', help: 'item id, as shown by vitrine ls' }],
+    options: [TITLE, CAPTION, SECTION],
+    examples: [
+      'vitrine edit 12 -t "Cart total after removing a coupon" -c "The total row drops by 15%."',
+      'vitrine edit 13 --section After',
+    ],
+    run: edit,
   },
   {
     name: 'rm',
@@ -281,6 +395,10 @@ export const PUBLISH: CommandSpec[] = [
     name: 'open',
     group: 'look',
     summary: "Open this session's page in the browser",
+    details: [
+      'Prints the address, then opens it. Without a display (a server over SSH) it only ' +
+        'prints it.',
+    ],
     session: true,
     options: [{ name: 'board', type: 'boolean', help: 'open the board instead' }],
     run: openPage,

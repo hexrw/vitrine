@@ -28,6 +28,8 @@ export interface OptionSpec {
   default?: string | number;
   required?: boolean;
   choices?: readonly string[];
+  /** A string option that may be given more than once; read with Input.strs. */
+  multiple?: boolean;
 }
 
 export interface ArgumentSpec {
@@ -123,10 +125,14 @@ function convert(spec: CommandSpec, label: string, type: OptionSpec['type'], tex
 /** Parses a command's arguments; 'help' when -h or --help was given. */
 export function parse(spec: CommandSpec, argv: string[]): Input | 'help' {
   const options = allOptions(spec);
-  const config: Record<string, { type: 'string' | 'boolean'; short?: string }> = {};
+  const config: Record<string, { type: 'string' | 'boolean'; short?: string; multiple?: boolean }> =
+    {};
   for (const o of options) {
-    config[o.name] = { type: o.type === 'boolean' ? 'boolean' : 'string' };
-    if (o.short) config[o.name] = { type: config[o.name]!.type, short: o.short };
+    config[o.name] = {
+      type: o.type === 'boolean' ? 'boolean' : 'string',
+      ...(o.short ? { short: o.short } : {}),
+      ...(o.multiple ? { multiple: true } : {}),
+    };
   }
   const fail = (message: string): never => {
     throw new CliError(`${spec.name}: ${message}`, 2, usage(spec));
@@ -150,6 +156,16 @@ export function parse(spec: CommandSpec, argv: string[]): Input | 'help' {
     const label = `--${o.name}`;
     if (o.type === 'boolean') {
       values[o.name] = raw === true;
+      continue;
+    }
+    if (Array.isArray(raw)) {
+      const texts = raw.filter((v): v is string => typeof v === 'string');
+      for (const text of texts) {
+        if (o.choices && !o.choices.includes(text)) {
+          fail(`${label} must be one of ${o.choices.join(', ')}, got '${text}'`);
+        }
+      }
+      values[o.name] = texts;
       continue;
     }
     if (typeof raw !== 'string') {
@@ -259,6 +275,7 @@ export function commandHelp(spec: CommandSpec): string {
     const names = o.short ? `-${o.short}, --${o.name}` : `--${o.name}`;
     const left = o.type === 'boolean' ? names : `${names} ${metavar(o)}`;
     let help = o.help;
+    if (o.multiple) help += ' (repeatable)';
     if (o.choices) help += ` (one of: ${o.choices.join(', ')})`;
     if (o.required) help += ' (required)';
     return [left, help];
@@ -296,8 +313,9 @@ export function mainHelp(commands: CommandSpec[]): string {
   parts.push(
     '',
     ...wrap(
-      'Every publishing command prints `added #N kind "title" (detail)` and then the `view:` URL ' +
-        "of the session's page. The session id comes from --session, $VITRINE_SESSION or " +
+      'Every publishing command prints one `added #N kind "title" (detail)` line per item, ' +
+        "then the `view:` URL of the session's page. Before reporting, `vitrine ls` names what " +
+        'the page still lacks. The session id comes from --session, $VITRINE_SESSION or ' +
         '$CLAUDE_CODE_SESSION_ID.',
       WIDTH,
     ),
