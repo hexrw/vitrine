@@ -8,13 +8,22 @@ import { KindCounts } from '@/components/kind-counts';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { SessionLine } from '@/components/session-line';
 import { Button } from '@/components/ui/button';
-import { PullRequestChips, prNumber, TRACKER, WorkItemStateChip } from '@/components/work-chips';
+import {
+  PullRequestChips,
+  prNumber,
+  RecordTitle,
+  SyncWarning,
+  TRACKER,
+  WorkItemChips,
+} from '@/components/work-chips';
+import { PullRequestHover } from '@/components/work-hover';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { isHttpUrl } from '@/lib/files';
 import { ago } from '@/lib/format';
 import { type Counts, totalCount } from '@/lib/kinds';
 import { lastActive } from '@/lib/names';
+import { syncProblem } from '@/lib/work-status';
 import { PageSkeleton } from '@/routes/root';
 import { useExhibitKeys } from '../session/use-exhibit-keys';
 import { TicketSession } from '../ticket/ticket-page';
@@ -26,18 +35,18 @@ export function PullRequestLine({ pr }: { pr: PullRequest }) {
   return (
     <li className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
       <GitPullRequest aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-      <a
-        href={pr.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="min-w-0 flex-1 truncate text-foreground no-underline hover:underline"
-        title={pr.title ?? pr.url}
-      >
-        <span className="font-medium tabular-nums">{prNumber(pr)}</span>{' '}
-        <span className={pr.title ? undefined : 'text-muted-foreground'}>
-          {pr.title ?? pr.repoPath}
-        </span>
-      </a>
+      <PullRequestHover pr={pr}>
+        <a
+          href={pr.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="min-w-0 flex-1 truncate text-foreground no-underline hover:underline"
+        >
+          <span className="font-medium tabular-nums">{prNumber(pr)}</span>{' '}
+          <RecordTitle title={pr.title} />
+        </a>
+      </PullRequestHover>
+      <SyncWarning error={pr.syncError} />
       <PullRequestChips pr={pr} />
       {pr.sourceBranch && (
         <span className="max-w-56 truncate text-muted-foreground text-xs max-md:hidden">
@@ -120,16 +129,17 @@ export function WorkItemPage({ id }: { id: string }) {
     >
       <PageTitle>
         <span className="mr-2">{item.key}</span>
-        {item.title ? (
-          <span>{item.title}</span>
-        ) : (
-          <span className="font-normal text-muted-foreground">No title yet</span>
-        )}
+        <RecordTitle title={item.title} className={item.title ? undefined : 'font-normal'} />
       </PageTitle>
       <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-muted-foreground text-sm">
-        <WorkItemStateChip item={item} />
-        {item.type && <span>{item.type}</span>}
+        <WorkItemChips item={item} />
         <span>{TRACKER[item.tracker]}</span>
+        {syncProblem(item) && (
+          <span className="inline-flex items-center gap-1">
+            <SyncWarning error={item.syncError} />
+            <span>The last sync failed</span>
+          </span>
+        )}
         {item.scope && <span>{item.scope}</span>}
         <span className="font-medium text-foreground">
           {sessions.length === 1 ? '1 session' : `${sessions.length} sessions`}

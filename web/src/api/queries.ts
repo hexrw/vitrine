@@ -2,6 +2,9 @@
 import type {
   ActivityResponse,
   BoardResponse,
+  DataRowResponse,
+  DataRowsResponse,
+  DataTablesResponse,
   DaysResponse,
   DecisionsResponse,
   DiffResponse,
@@ -9,12 +12,14 @@ import type {
   PlanResponse,
   ProjectResponse,
   ProjectsResponse,
+  ProvidersResponse,
   ReportResponse,
   SearchKind,
   SearchResponse,
   SessionResponse,
   SessionUsageResponse,
   SettingsResponse,
+  StorageResponse,
   TrashResponse,
   UsageGroupBy,
   UsageRollupResponse,
@@ -24,29 +29,6 @@ import type {
 import { QueryClient, queryOptions } from '@tanstack/react-query';
 import { fileUrl } from '@/lib/files';
 import { ApiError, api } from './client';
-
-/**
- * Keys that the server's change events make stale. Diffs are not among them:
- * git is asked again when the session's commits change (their key holds the
- * count) or on request. Search results stay as they were found.
- */
-export const LIVE_KEYS = [
-  'board',
-  'session',
-  'activity',
-  'settings',
-  'projects',
-  'project',
-  'trash',
-  'report',
-  'plan',
-  'decisions',
-  'usage',
-  'usage-rollup',
-  'days',
-  'work-item',
-  'work-items',
-] as const;
 
 const sessionPath = (id: string) => `/api/sessions/${encodeURIComponent(id)}`;
 
@@ -106,21 +88,26 @@ export const diffQuery = (id: string, commits: number) =>
     queryFn: ({ signal }) => api<DiffResponse>(`${sessionPath(id)}/diff`, { signal }),
   });
 
-/** One file's diff, at the diff's head: the same head always gives the same text. */
+/**
+ * One file's diff, at the diff's head: the same head always gives the same text. `repository`
+ * names which of the session's repositories it is in (null: the one the diff shows first).
+ */
 export const fileDiffQuery = (
   id: string,
   path: string,
   uncommitted: boolean,
   head: string | null,
+  repository: string | null = null,
 ) =>
   queryOptions({
-    queryKey: ['file-diff', id, head, path, uncommitted],
+    queryKey: ['file-diff', id, repository, head, path, uncommitted],
     staleTime: uncommitted ? 30_000 : Number.POSITIVE_INFINITY,
-    queryFn: ({ signal }) =>
-      api<FileDiffResponse>(
-        `${sessionPath(id)}/diff/file?path=${encodeURIComponent(path)}${uncommitted ? '&uncommitted=1' : ''}`,
-        { signal },
-      ),
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams({ path });
+      if (uncommitted) params.set('uncommitted', '1');
+      if (repository) params.set('repository', repository);
+      return api<FileDiffResponse>(`${sessionPath(id)}/diff/file?${params}`, { signal });
+    },
   });
 
 /** What every session did on each day of a range (days are YYYY-MM-DD). */
@@ -183,6 +170,46 @@ export const trashQuery = queryOptions({
   queryKey: ['trash'],
   queryFn: ({ signal }) => api<TrashResponse>('/api/trash', { signal }),
 });
+
+/** Disk use by project, session and kind, the trash and what a cleanup frees. */
+export const storageQuery = queryOptions({
+  queryKey: ['storage'],
+  queryFn: ({ signal }) => api<StorageResponse>('/api/storage', { signal }),
+});
+
+/** Each provider host, its login, its counts and the last sync run. */
+export const providersQuery = queryOptions({
+  queryKey: ['providers'],
+  queryFn: ({ signal }) => api<ProvidersResponse>('/api/providers', { signal }),
+});
+
+// The Data page reads the database only when asked: these keys are not live.
+
+const dataTablePath = (table: string) => `/api/data/tables/${encodeURIComponent(table)}`;
+
+export const dataTablesQuery = queryOptions({
+  queryKey: ['data-tables'],
+  staleTime: 30_000,
+  queryFn: ({ signal }) => api<DataTablesResponse>('/api/data/tables', { signal }),
+});
+
+/** One page of a table's rows; `search` is the endpoint's query string (lib/data.ts rowsSearch). */
+export const dataRowsQuery = (table: string, search: string) =>
+  queryOptions({
+    queryKey: ['data-rows', table, search],
+    staleTime: 30_000,
+    queryFn: ({ signal }) =>
+      api<DataRowsResponse>(`${dataTablePath(table)}/rows?${search}`, { signal }),
+  });
+
+/** One row with the rows it points at and those pointing at it. */
+export const dataRowQuery = (table: string, key: Readonly<Record<string, string>>) =>
+  queryOptions({
+    queryKey: ['data-row', table, key],
+    staleTime: 30_000,
+    queryFn: ({ signal }) =>
+      api<DataRowResponse>(`${dataTablePath(table)}/row?${new URLSearchParams(key)}`, { signal }),
+  });
 
 export const PREVIEW_BYTES = 65_536;
 

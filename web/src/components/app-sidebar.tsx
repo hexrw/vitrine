@@ -6,8 +6,10 @@ import {
   ChartColumn,
   ChevronDown,
   CircleDot,
+  Database,
   Folder,
   FolderKanban,
+  HardDrive,
   Keyboard,
   LayoutGrid,
   Monitor,
@@ -41,6 +43,7 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { PullRequestMark } from '@/components/work-mark';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
 import { useNow } from '@/hooks/use-now';
 import { boardTally } from '@/lib/board';
@@ -56,6 +59,21 @@ const THEMES: { value: Theme; label: string; icon: typeof Sun }[] = [
   { value: 'dark', label: 'Dark', icon: Moon },
 ];
 
+/** The session's own pull request, or else the one it opened. */
+const mainPullRequest = (s: SessionCard) =>
+  s.pullRequests?.find((p) => p.link.main) ?? s.pullRequests?.find((p) => p.link.created);
+
+/** Where the session's pull request stands, as its icon in the state's colour. */
+function PullRequestBadge({ session }: { session: SessionCard }) {
+  const pr = mainPullRequest(session);
+  if (!pr?.state) return null;
+  return (
+    <SidebarMenuBadge className="text-glass-ink-soft">
+      <PullRequestMark pr={pr} iconOnly />
+    </SidebarMenuBadge>
+  );
+}
+
 /** A session in the sidebar: its ticket in bold and its name, on one line. */
 function SessionLabel({ session }: { session: SessionCard }) {
   const title = displayTitle(session);
@@ -70,7 +88,8 @@ function SessionLabel({ session }: { session: SessionCard }) {
 /**
  * The app's sidebar: the mark and a way to search, the board and what is
  * unread, the pinned sessions and those waiting on the owner, the projects,
- * and at the foot the trash, the settings, the theme and the shortcuts. It
+ * and at the foot the system pages (data, storage, trash, settings), the
+ * shortcuts and the theme. It
  * folds to an icon rail (⌘B) and becomes a sheet on a phone.
  */
 export function AppSidebar() {
@@ -231,6 +250,7 @@ export function AppSidebar() {
                         <SessionLabel session={s} />
                       </Link>
                     </SidebarMenuButton>
+                    <PullRequestBadge session={s} />
                   </SidebarMenuItem>
                 ))}
               </SidebarMenu>
@@ -264,10 +284,7 @@ export function AppSidebar() {
                           <span className="truncate text-waiting-ink text-xs">
                             {needsLine(s.needs, s.waitingFor)}
                             {waitedFor(s.needs?.since ?? s.statusAt, now) && (
-                              <span className="opacity-80">
-                                {' '}
-                                · {waitedFor(s.needs?.since ?? s.statusAt, now)}
-                              </span>
+                              <span> · {waitedFor(s.needs?.since ?? s.statusAt, now)}</span>
                             )}
                           </span>
                         </span>
@@ -357,7 +374,28 @@ export function AppSidebar() {
       </SidebarContent>
 
       <SidebarFooter className="pb-3">
+        <SidebarGroupLabel className="h-6">System</SidebarGroupLabel>
         <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild isActive={here('/data')} tooltip="Data (G A)">
+              <Link to="/data" onClick={close} className="no-underline">
+                <Database aria-hidden="true" />
+                <span>Data</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              asChild
+              isActive={here('/storage')}
+              tooltip="Storage and backup (G O)"
+            >
+              <Link to="/storage" onClick={close} className="no-underline">
+                <HardDrive aria-hidden="true" />
+                <span>Storage and backup</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
           <SidebarMenuItem>
             <SidebarMenuButton asChild isActive={here('/trash')} tooltip="Trash">
               <Link to="/trash" onClick={close} className="no-underline">

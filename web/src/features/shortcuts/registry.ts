@@ -1,15 +1,18 @@
 // One keydown listener for the app's shortcuts. Screens add their handlers while mounted;
-// the player and the lightbox handle their own keys and mark them handled first.
+// the player and the lightbox handle their own keys and mark them handled first. The key map
+// and the sequence reader load just after the first paint (shortcut-engine.ts), so the
+// first load leaves them out.
 import { useEffect, useRef } from 'react';
-import { bindingsFor, type ShortcutId, type ShortcutScope } from '@/lib/keymap';
-import {
-  allowShortcut,
-  EMPTY_SEQUENCE,
-  type FocusTarget,
-  feedKey,
-  keyName,
-  type Sequence,
-} from '@/lib/keys';
+import type { ShortcutId, ShortcutScope } from '@/lib/keymap';
+import type { FocusTarget, Sequence } from '@/lib/keys';
+
+type Engine = typeof import('./shortcut-engine');
+
+let engine: Engine | null = null;
+const loadEngine = () =>
+  import('./shortcut-engine').then((m) => {
+    engine = m;
+  });
 
 /** Return false when the key turned out to mean nothing here, so the browser keeps it. */
 export type ShortcutHandler = (event: KeyboardEvent) => unknown;
@@ -21,7 +24,7 @@ interface Layer {
 }
 
 const layers: Layer[] = [];
-let sequence: Sequence = EMPTY_SEQUENCE;
+let sequence: Sequence | null = null;
 let listening = false;
 
 function focusTarget(): FocusTarget | null {
@@ -52,13 +55,16 @@ export function activeScopes(): ShortcutScope[] {
 }
 
 function onKeyDown(event: KeyboardEvent) {
-  if (event.defaultPrevented) return;
+  if (event.defaultPrevented || !engine) return;
+  const { allowShortcut, bindingsFor, EMPTY_SEQUENCE, feedKey, keyName } = engine;
   if (!allowShortcut(event, focusTarget(), dialogOpen())) {
     sequence = EMPTY_SEQUENCE;
     return;
   }
   const bindings = bindingsFor(activeScopes());
-  const result = feedKey(sequence, keyName(event), event.timeStamp, [...bindings.keys()]);
+  const result = feedKey(sequence ?? EMPTY_SEQUENCE, keyName(event), event.timeStamp, [
+    ...bindings.keys(),
+  ]);
   sequence = result.state;
   const id = result.match ? bindings.get(result.match) : undefined;
   if (!id) return;
@@ -87,6 +93,7 @@ export function useShortcuts(scope: ShortcutScope, handlers: ShortcutHandlers): 
     if (!listening) {
       window.addEventListener('keydown', onKeyDown);
       listening = true;
+      void loadEngine();
     }
     return () => {
       const at = layers.indexOf(layer);

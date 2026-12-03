@@ -1,15 +1,18 @@
-import type { Day, DaySession, Item, Milestone, SessionResponse } from '@shared/types';
+import type { Day, DaySession, LinkedPullRequest, Milestone } from '@shared/types';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { CalendarDays } from 'lucide-react';
 import { useState } from 'react';
-import { daysQuery, sessionQuery } from '@/api/queries';
+import { boardQuery, daysQuery } from '@/api/queries';
 import { EmptyState } from '@/components/empty-state';
 import { KindIcon } from '@/components/kind-icon';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { StatusDot } from '@/components/status-dot';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { PullRequestChips } from '@/components/work-chips';
+import { PullRequestHover } from '@/components/work-hover';
+import { SessionWorkLine } from '@/components/work-line';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { type DayEntry, dayEntries, dayLanes, milestoneAnchor } from '@/lib/day-lanes';
@@ -161,24 +164,12 @@ function milestoneWords(m: Milestone): { what: string; tone?: string } {
   }
 }
 
-/** Published items in a row: their pictures when the session's page has them. */
-function ItemStrip({
-  sessionId,
-  items,
-  detail,
-}: {
-  sessionId: string;
-  items: Milestone[];
-  detail: SessionResponse | undefined;
-}) {
-  const byId = new Map<string, Item>();
-  for (const item of detail?.items ?? []) byId.set(String(item.id), item);
+/** Published items in a row: each one's picture (from the day itself), else its kind's icon. */
+function ItemStrip({ sessionId, items }: { sessionId: string; items: Milestone[] }) {
   return (
     <ul className="flex flex-wrap gap-2 pt-1">
       {items.slice(0, 8).map((m) => {
-        const item = m.ref ? byId.get(m.ref) : undefined;
-        const key =
-          item?.thumbKey ?? item?.posterKey ?? (item?.kind === 'image' ? item.objectKey : null);
+        const thumb = m.thumb ?? null;
         return (
           <li key={`${m.ref}-${m.at}`}>
             <Link
@@ -188,10 +179,12 @@ function ItemStrip({
               title={m.text ?? undefined}
               className="press grid h-14 w-22 place-items-center overflow-hidden rounded-lg bg-muted text-muted-foreground no-underline ring-1 ring-black/[0.06] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:ring-white/[0.08]"
             >
-              {key ? (
+              {thumb ? (
                 <img
-                  src={fileUrl(key)}
+                  src={fileUrl(thumb.key)}
                   alt={m.text ?? ''}
+                  width={thumb.width ?? undefined}
+                  height={thumb.height ?? undefined}
                   loading="lazy"
                   decoding="async"
                   className="size-full object-cover object-top"
@@ -215,11 +208,12 @@ function ItemStrip({
 function EntryLine({
   entry,
   sessionId,
-  detail,
+  pullRequests,
 }: {
   entry: DayEntry;
   sessionId: string;
-  detail: SessionResponse | undefined;
+  /** The session's pull requests, to say where the one a milestone names stands. */
+  pullRequests: readonly LinkedPullRequest[];
 }) {
   const when = (
     <span className="w-[4.5rem] shrink-0 whitespace-nowrap text-muted-foreground text-xs tabular-nums">
@@ -256,7 +250,7 @@ function EntryLine({
           <span className="text-muted-foreground text-xs">
             Published {count(entry.items.length, 'item', 'items')}
           </span>
-          <ItemStrip sessionId={sessionId} items={entry.items} detail={detail} />
+          <ItemStrip sessionId={sessionId} items={entry.items} />
         </div>
       </li>
     );
@@ -273,14 +267,7 @@ function EntryLine({
         {m.recordState ? `, ${m.recordState}` : ''}
       </span>
       {m.kind === 'pr' && m.ref ? (
-        <a
-          href={m.ref}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="col-start-2 min-w-0 truncate text-foreground no-underline hover:underline sm:col-start-auto"
-        >
-          {text || m.ref}
-        </a>
+        <PullRequestMilestone url={m.ref} text={text} pullRequests={pullRequests} />
       ) : (
         <Link
           to="/s/$id"
@@ -295,15 +282,49 @@ function EntryLine({
   );
 }
 
+/** A pull request the session opened or named that day, and where it stands now. */
+function PullRequestMilestone({
+  url,
+  text,
+  pullRequests,
+}: {
+  url: string;
+  text: string;
+  pullRequests: readonly LinkedPullRequest[];
+}) {
+  const pr = pullRequests.find((p) => p.url === url);
+  const link = (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="min-w-0 truncate text-foreground no-underline hover:underline"
+    >
+      {text || pr?.title || url}
+    </a>
+  );
+  return (
+    <span className="col-start-2 flex min-w-0 items-center gap-2 sm:col-start-auto">
+      {pr ? <PullRequestHover pr={pr}>{link}</PullRequestHover> : link}
+      {pr && <PullRequestChips pr={pr} className="flex-nowrap" />}
+    </span>
+  );
+}
+
+const NO_PULL_REQUESTS: readonly LinkedPullRequest[] = [];
+
 /** One session's day: its figures, then what it did in order (checks folded, items as pictures). */
 function SessionDay({ session, milestones }: { session: DaySession; milestones: Milestone[] }) {
   const [all, setAll] = useState(false);
+  // The board's card says where the session's ticket and pull requests stand.
+  const card = useQuery(boardQuery).data?.sessions.find((s) => s.id === session.sessionId);
   const entries = dayEntries(milestones);
   const shown = all ? entries : entries.slice(0, ENTRIES_SHOWN);
-  const needsPictures = shown.some((e) => e.type === 'items');
-  const detail = useQuery({ ...sessionQuery(session.sessionId), enabled: needsPictures }).data;
   const figures = [
-    session.workMs > 0 ? `${duration(session.workMs)} working` : null,
+    session.workMs > 0 ? `${duration(session.workMs)} working time` : null,
+    (session.agentMs ?? 0) > session.workMs
+      ? `${duration(session.agentMs ?? 0)} including subagents`
+      : null,
     session.prompts > 0 ? count(session.prompts, 'prompt', 'prompts') : null,
     session.commits > 0 ? count(session.commits, 'commit', 'commits') : null,
     session.items > 0 ? count(session.items, 'item', 'items') : null,
@@ -329,6 +350,7 @@ function SessionDay({ session, milestones }: { session: DaySession; milestones: 
           {figures.length > 0 && ` · ${figures.join(', ')}`}
         </span>
       </div>
+      <SessionWorkLine card={card} className="mt-1" />
       {entries.length > 0 && (
         <ol className="mt-1.5 grid">
           {shown.map((entry) => (
@@ -336,7 +358,7 @@ function SessionDay({ session, milestones }: { session: DaySession; milestones: 
               key={`${entry.type}-${entry.at}`}
               entry={entry}
               sessionId={session.sessionId}
-              detail={detail}
+              pullRequests={card?.pullRequests ?? NO_PULL_REQUESTS}
             />
           ))}
         </ol>
@@ -377,6 +399,9 @@ function DaySection({ day, today }: { day: Day; today: string }) {
         {day.sessions.length > 0 && (
           <span className="ml-auto text-muted-foreground text-sm tabular-nums">
             {count(day.sessions.length, 'session', 'sessions')}
+            {day.workMs > 0 && ` · ${duration(day.workMs)} working time`}
+            {(day.agentMs ?? 0) > day.workMs &&
+              ` (${duration(day.agentMs ?? 0)} including subagents)`}
             {day.activeMs > 0 && ` · ${duration(day.activeMs)} active`}
             {commits > 0 && ` · ${count(commits, 'commit', 'commits')}`}
           </span>

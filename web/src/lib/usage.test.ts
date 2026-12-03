@@ -79,6 +79,16 @@ describe('sortUsageRows', () => {
     expect(sortUsageRows(rows, 'work', 'asc').map((r) => r.key)).toEqual(['a', 'c', 'b']);
   });
 
+  test('sorts by the time including subagents, working time where a row has none', () => {
+    const agents = [
+      { ...row('x', 1, 100), agentMs: 900 },
+      { ...row('y', 1, 500) },
+      { ...row('z', 1, 100), agentMs: 300 },
+    ];
+    expect(sortUsageRows(agents, 'agent', 'desc').map((r) => r.key)).toEqual(['x', 'y', 'z']);
+    expect(isUsageSort('agent')).toBe(true);
+  });
+
   test('sorts by name, the label or else the key, without regard to case', () => {
     expect(sortUsageRows(rows, 'name', 'asc').map((r) => r.key)).toEqual(['a', 'b', 'c']);
   });

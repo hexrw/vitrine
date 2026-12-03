@@ -52,10 +52,14 @@ export function useInsights(
     ? { summary: `${progress.done} of ${progress.total} done`, progress }
     : null;
 
+  // The decisions row's own list once opened; until then the board card's count, which the
+  // server keeps for every session (the activity's timeline only for an older server).
   const decided = decisions
     ? decisions.decisions.filter(isDone).length
-    : (activity?.timeline.filter((e) => e.kind === 'decision' && e.decision && isDone(e.decision))
-        .length ?? 0);
+    : (card?.decisions?.count ??
+      activity?.timeline.filter((e) => e.kind === 'decision' && e.decision && isDone(e.decision))
+        .length ??
+      0);
 
   const files = activity?.filesTotal ?? 0;
   const changesSource = diff
@@ -68,9 +72,11 @@ export function useInsights(
 
   const usageSource =
     usage && usage.total.replies > 0
-      ? { summary: `${duration(usage.workMs)} working, ${tokens(usage.total.output)} tokens out` }
+      ? {
+          summary: `${duration(usage.workMs)} working time, ${tokens(usage.total.output)} tokens out`,
+        }
       : facts && facts.workMs > 0
-        ? { summary: `${duration(facts.workMs)} working` }
+        ? { summary: `${duration(facts.workMs)} working time` }
         : null;
 
   return {

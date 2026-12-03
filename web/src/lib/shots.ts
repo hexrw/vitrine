@@ -2,7 +2,10 @@
 import type { Item } from '@shared/types';
 import { fileUrl, thumbSize } from './files';
 
-type Shot = Pick<Item, 'width' | 'height' | 'objectKey' | 'thumbKey'>;
+type Shot = Pick<
+  Item,
+  'width' | 'height' | 'objectKey' | 'thumbKey' | 'thumbWidth' | 'thumbHeight'
+>;
 
 /**
  * Every tile on the wall has one frame, width over height: a desktop
@@ -54,21 +57,37 @@ export interface ShotSources {
   src: string;
   /** The thumbnail and the original, when the thumbnail is only a smaller copy. */
   srcSet?: string;
+  /**
+   * The size of the picture `src` shows (the original's when a srcSet offers both, the same
+   * shape), so the page reserves its space before it loads; absent when nothing says it.
+   */
+  width?: number;
+  height?: number;
 }
 
 /**
  * The files a tile is drawn from. The thumbnail first; the original beside it
  * when the thumbnail is the same picture, smaller, so a wide tile stays sharp.
+ * The thumbnail's own size comes from the server when it knows it; otherwise it
+ * is worked out the way the server makes thumbnails.
  */
 export function shotSources(shot: Shot): ShotSources | null {
   const { thumbKey, objectKey, width, height } = shot;
-  if (!thumbKey) return objectKey ? { src: fileUrl(objectKey) } : null;
+  const own = width && height ? { width, height } : {};
+  if (!thumbKey) return objectKey ? { src: fileUrl(objectKey), ...own } : null;
   const src = fileUrl(thumbKey);
-  const thumb = thumbSize(width, height);
-  if (!objectKey || !thumb || !width || !height) return { src };
-  const cut = height > Math.trunc(width * 1.25);
-  if (cut || thumb.width >= width) return { src };
-  return { src, srcSet: `${src} ${thumb.width}w, ${fileUrl(objectKey)} ${width}w` };
+  const known =
+    shot.thumbWidth && shot.thumbHeight
+      ? { width: shot.thumbWidth, height: shot.thumbHeight }
+      : null;
+  const thumb = known ?? thumbSize(width, height);
+  if (!thumb) return { src };
+  const alone = { src, width: thumb.width, height: thumb.height };
+  if (!objectKey || !width || !height) return alone;
+  // Cut from the top: a shape of its own, more than a pixel off the original's.
+  const cut = Math.abs(thumb.height * width - height * thumb.width) > width;
+  if (cut || thumb.width >= width) return alone;
+  return { src, srcSet: `${src} ${thumb.width}w, ${fileUrl(objectKey)} ${width}w`, width, height };
 }
 
 export type Zoom = 'fit' | 'width' | 'actual';

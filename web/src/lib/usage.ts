@@ -50,6 +50,8 @@ export function percent(share: number): string {
 const figure: Record<Exclude<UsageSort, 'name'>, (r: UsageRow) => number> = {
   sessions: (r) => r.sessions,
   work: (r) => r.workMs,
+  // An older server sends no agent time: the working time stands in.
+  agent: (r) => r.agentMs ?? r.workMs,
   turns: (r) => r.turns,
   prompts: (r) => r.prompts,
   output: (r) => r.total.output,

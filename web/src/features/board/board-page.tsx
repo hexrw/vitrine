@@ -1,6 +1,14 @@
 import type { Density, SessionStatus } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { lazy, type ReactNode, Suspense, useDeferredValue, useEffect, useState } from 'react';
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useDeferredValue,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { usePatchSettings, useSetHidden, useSetPinned } from '@/api/mutations';
 import { boardQuery, settingsQuery } from '@/api/queries';
 import { PageFrame, PageTitle } from '@/components/page-frame';
@@ -34,10 +42,12 @@ import {
 import { BoardColumns, PinnedGroup, preloadVirtualGrid, type Reveal } from './board-columns';
 import { BoardToolbar } from './board-toolbar';
 import { entryTitle } from './entry-title';
-import { useBoardKeys } from './use-board-keys';
+import type { BoardKeysApi } from './use-board-keys';
 
 // What the board rarely shows loads when it does: the list layout and the empty states.
 const BoardList = lazy(() => import('./board-list').then((m) => ({ default: m.BoardList })));
+// The keyboard comes just after the first paint: nothing on screen needs it to draw.
+const BoardKeys = lazy(() => import('./board-keys'));
 const NoSessions = lazy(() => import('./board-empty').then((m) => ({ default: m.NoSessions })));
 const NothingNew = lazy(() => import('./board-empty').then((m) => ({ default: m.NothingNew })));
 const NoMatch = lazy(() => import('./board-empty').then((m) => ({ default: m.NoMatch })));
@@ -97,6 +107,8 @@ export function BoardPage({
     return () => window.clearTimeout(id);
   }, []);
   useDocumentTitle(search.unread ? 'Unread' : search.project ? search.project : null);
+  const keys = useRef<BoardKeysApi | null>(null);
+  const focusLater = (session: string) => keys.current?.focusLater(session);
 
   // What h and p did, in a toast with a way back; the undo's own toast offers none. Sonner
   // loads with the first toast, so the board's first load does not carry it.
@@ -147,7 +159,7 @@ export function BoardPage({
   };
 
   const columns = byStatus(rest);
-  const { focusLater } = useBoardKeys({
+  const keyOptions = {
     entries,
     groups: list
       ? [{ id: 'list', keys: entries.map((e) => e.key) }]
@@ -159,9 +171,10 @@ export function BoardPage({
     reveal,
     hidesFromView: !filters.showHidden,
     onToggleGroup: () => onSearchChange({ group: grouping === 'tickets' ? 'sessions' : 'tickets' }),
-    onHide: (entry) => changeHidden(sessionIds(entry), !entry.archived, entryName(entry)),
+    onHide: (entry: BoardEntry) =>
+      changeHidden(sessionIds(entry), !entry.archived, entryName(entry)),
     onPin: pin,
-  });
+  };
 
   let body: ReactNode;
   if (!data) {
@@ -215,6 +228,9 @@ export function BoardPage({
 
   return (
     <PageFrame>
+      <Suspense fallback={null}>
+        <BoardKeys options={keyOptions} api={keys} />
+      </Suspense>
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <PageTitle>Sessions</PageTitle>
         {data ? <Tally tally={tally} /> : !error && <Skeleton className="h-4 w-64 self-center" />}

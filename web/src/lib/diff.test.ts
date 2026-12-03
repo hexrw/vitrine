@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'bun:test';
-import type { DiffResponse } from '@shared/types';
-import { chunkDiff, diffSummary, splitCommits, splitPath, unavailableText } from './diff';
+import type { DiffRepository, DiffResponse } from '@shared/types';
+import {
+  chunkDiff,
+  diffSummary,
+  repositoriesOf,
+  splitCommits,
+  splitPath,
+  unavailableText,
+} from './diff';
 
 const FILE = [
   'diff --git a/app/page.tsx b/app/page.tsx',
@@ -120,6 +127,67 @@ describe('diffSummary', () => {
     expect(diffSummary(response({ state: 'unavailable', reason: 'no-repository' }))).toBe(
       'Not in a git repository',
     );
+  });
+});
+
+function repository(fields: Partial<DiffRepository>): DiffRepository {
+  return {
+    state: 'ready',
+    reason: null,
+    source: 'branch',
+    repository: '~/Work/x',
+    branch: 'feat/x',
+    base: 'origin/main',
+    baseSha: 'a',
+    headSha: 'b',
+    commits: 3,
+    files: [],
+    filesTotal: 39,
+    added: 3263,
+    removed: 694,
+    uncommitted: [],
+    ...fields,
+  };
+}
+
+describe('several repositories', () => {
+  const file = {
+    path: 'a',
+    oldPath: null,
+    status: 'modified' as const,
+    added: 1,
+    removed: 1,
+    binary: false,
+  };
+
+  test('the summary adds up every repository with changes', () => {
+    const first = repository({});
+    const second = repository({
+      repository: '~/Work/y',
+      filesTotal: 2,
+      added: 10,
+      removed: 1,
+      uncommitted: [file],
+    });
+    expect(diffSummary(response({ repositories: [first, second] }))).toBe(
+      '41 files in 2 repositories, +3,273 −695, 1 not committed',
+    );
+  });
+
+  test('a repository that cannot be read is left out of the sum', () => {
+    const gone = repository({ state: 'unavailable', reason: 'no-branch', filesTotal: 0 });
+    expect(diffSummary(response({ repositories: [repository({}), gone] }))).toBe(
+      '39 files, +3,263 −694',
+    );
+  });
+
+  test('every repository, or the response itself for an older server', () => {
+    const one = repository({ repository: '~/Work/one' });
+    expect(repositoriesOf(response({ repositories: [one] }))).toEqual([one]);
+    expect(repositoriesOf(response({})).map((r) => r.repository)).toEqual(['~/Work/x']);
+    expect(repositoriesOf(response({ repositories: [] })).map((r) => r.repository)).toEqual([
+      '~/Work/x',
+    ]);
   });
 });
 

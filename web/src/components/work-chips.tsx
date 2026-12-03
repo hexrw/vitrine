@@ -1,49 +1,15 @@
-import type {
-  CiState,
-  PullRequestRef,
-  PullRequestState,
-  ReviewState,
-  StateCategory,
-  Tracker,
-  WorkItemRef,
-} from '@shared/types';
+import type { PullRequestRef, Tracker, WorkItemRef } from '@shared/types';
+import { CircleAlert } from 'lucide-react';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { NO_TITLE, pullRequestChips, pullRequestLabel, workItemChips } from '@/lib/work-status';
+import { StatusChips } from './work-mark';
 
-const CHIP =
-  'inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-full px-2 font-medium text-[11px]';
+export { PullRequestMark, StatusChips, TONE_CLASS, TONE_INK, WorkItemStateChip } from './work-mark';
 
-const GOOD = 'bg-busy/15 text-[#1c6b33] dark:text-[#7ee2a0]';
-const BAD = 'bg-destructive/12 text-destructive';
-const ON = 'bg-tint text-tint-ink';
-const PLAIN = 'bg-fill text-muted-foreground';
-const MERGED = 'bg-foreground/[0.08] text-foreground';
-
-const PR: Record<PullRequestState, { label: string; tone: string }> = {
-  open: { label: 'Open', tone: ON },
-  draft: { label: 'Draft', tone: PLAIN },
-  merged: { label: 'Merged', tone: MERGED },
-  closed: { label: 'Closed', tone: PLAIN },
-};
-
-const CI: Record<CiState, { label: string; tone: string }> = {
-  pending: { label: 'CI pending', tone: PLAIN },
-  running: { label: 'CI running', tone: ON },
-  passed: { label: 'CI green', tone: GOOD },
-  failed: { label: 'CI failed', tone: BAD },
-  canceled: { label: 'CI canceled', tone: PLAIN },
-};
-
-const REVIEW: Record<ReviewState, { label: string; tone: string }> = {
-  approved: { label: 'Approved', tone: GOOD },
-  changes_requested: { label: 'Changes asked', tone: BAD },
-  review_required: { label: 'Review needed', tone: PLAIN },
-};
-
-const STATE: Record<StateCategory, string> = {
-  todo: PLAIN,
-  in_progress: ON,
-  done: GOOD,
-};
+// Every pull request and work item chip in the app comes from here and work-mark.tsx (the few
+// the board's first paint needs); lib/work-status.ts maps each state to its tone, work-mark.tsx
+// each tone to its colours.
 
 export const TRACKER: Record<Tracker, string> = {
   jira: 'Jira',
@@ -55,6 +21,9 @@ export const TRACKER: Record<Tracker, string> = {
   unknown: 'Tracker unknown',
 };
 
+/** "#123" on GitHub, "!123" on GitLab. */
+export const prNumber = pullRequestLabel;
+
 /** A pull request's state, CI and review, each a chip when the provider sync has said. */
 export function PullRequestChips({
   pr,
@@ -63,41 +32,58 @@ export function PullRequestChips({
   pr: Pick<PullRequestRef, 'state' | 'ciState' | 'reviewState'>;
   className?: string;
 }) {
-  const chips = [
-    pr.state ? PR[pr.state] : null,
-    pr.ciState ? CI[pr.ciState] : null,
-    pr.reviewState && pr.state !== 'merged' && pr.state !== 'closed'
-      ? REVIEW[pr.reviewState]
-      : null,
-  ].filter((c) => c !== null);
-  if (chips.length === 0) return null;
-  return (
-    <span className={cn('inline-flex flex-wrap items-center gap-1', className)}>
-      {chips.map((c) => (
-        <span key={c.label} className={cn(CHIP, c.tone)}>
-          {c.label}
-        </span>
-      ))}
-    </span>
-  );
+  return <StatusChips chips={pullRequestChips(pr)} className={className} />;
 }
 
-/** A work item's state in the tracker's own word, toned by where it stands. */
-export function WorkItemStateChip({
+/** A work item's state in the tracker's own word, toned by its category, and its type. */
+export function WorkItemChips({
   item,
   className,
 }: {
-  item: Pick<WorkItemRef, 'state' | 'stateCategory'>;
+  item: Pick<WorkItemRef, 'state' | 'stateCategory'> & { type?: string | null };
   className?: string;
 }) {
-  if (!item.state) return null;
-  return (
-    <span className={cn(CHIP, item.stateCategory ? STATE[item.stateCategory] : PLAIN, className)}>
-      {item.state}
-    </span>
+  return <StatusChips chips={workItemChips(item)} className={className} />;
+}
+
+/** A title, or "No title yet" in grey while the sync has not read one. */
+export function RecordTitle({
+  title,
+  className,
+}: {
+  title: string | null | undefined;
+  className?: string;
+}) {
+  const text = title?.trim();
+  return text ? (
+    <span className={className}>{text}</span>
+  ) : (
+    <span className={cn('text-muted-foreground', className)}>{NO_TITLE}</span>
   );
 }
 
-/** "#123" on GitHub, "!123" on GitLab. */
-export const prNumber = (pr: Pick<PullRequestRef, 'forge' | 'number'>) =>
-  `${pr.forge === 'gitlab' ? '!' : '#'}${pr.number}`;
+/**
+ * The last sync of the record failed: a quiet mark, the message in a tooltip
+ * and for screen readers. Never focusable itself, so it may sit inside a link.
+ */
+export function SyncWarning({
+  error,
+  className,
+}: {
+  error: string | null | undefined;
+  className?: string;
+}) {
+  const message = error?.trim();
+  if (!message) return null;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className={cn('inline-flex shrink-0 text-muted-foreground', className)}>
+          <CircleAlert aria-hidden="true" className="size-3.5" />
+          <span className="sr-only">The last sync failed: {message}</span>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-80">The last sync failed: {message}</TooltipContent>
+    </Tooltip>
+  );
+}

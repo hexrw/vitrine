@@ -38,6 +38,8 @@ const LABEL: Record<ShortcutId, string> = {
   goDays: 'Go to the day view',
   goProjects: 'Go to the projects',
   goUsage: 'Go to the usage',
+  goData: 'Go to the data browser',
+  goStorage: 'Go to storage and backup',
   search: 'Search everything (on the board: find a session)',
   'board.down': 'Next card down',
   'board.up': 'Card above',

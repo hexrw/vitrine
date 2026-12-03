@@ -1,5 +1,5 @@
 // A session's code changes: the summary in words, and git's diff text cut into parts to show.
-import type { DiffFileStatus, DiffResponse, DiffUnavailable } from '@shared/types';
+import type { DiffFileStatus, DiffRepository, DiffResponse, DiffUnavailable } from '@shared/types';
 
 export interface DiffPart {
   /** The commit this part comes from, in 'commits' mode; null for a plain diff. */
@@ -99,13 +99,26 @@ const SHORT: Record<DiffUnavailable, string> = {
 };
 
 /** The Changes row's line: "39 files, +3,263 −694", or why there is nothing to show. */
+/** Every repository of the session's changes; the response itself for a server that lists none. */
+export function repositoriesOf(diff: DiffResponse): DiffRepository[] {
+  return diff.repositories && diff.repositories.length > 0 ? diff.repositories : [diff];
+}
+
+/** The changes in one line: files and lines committed (across repositories), and what is not. */
 export function diffSummary(diff: DiffResponse): string {
-  if (diff.state === 'unavailable') return diff.reason ? SHORT[diff.reason] : 'Unavailable';
-  const pending = diff.uncommitted.length;
-  if (diff.filesTotal === 0) {
+  const ready = repositoriesOf(diff).filter((r) => r.state === 'ready');
+  if (ready.length === 0) {
+    return diff.state === 'unavailable' && diff.reason ? SHORT[diff.reason] : 'Unavailable';
+  }
+  const sum = (of: (r: DiffRepository) => number) => ready.reduce((total, r) => total + of(r), 0);
+  const filesTotal = sum((r) => r.filesTotal);
+  const pending = sum((r) => r.uncommitted.length);
+  if (filesTotal === 0) {
     return pending > 0 ? `${files(pending)} not committed` : 'No changes';
   }
-  const committed = `${files(diff.filesTotal)}, +${n(diff.added)} −${n(diff.removed)}`;
+  const changed = ready.filter((r) => r.filesTotal > 0 || r.uncommitted.length > 0).length;
+  const where = changed > 1 ? ` in ${changed} repositories` : '';
+  const committed = `${files(filesTotal)}${where}, +${n(sum((r) => r.added))} −${n(sum((r) => r.removed))}`;
   return pending > 0 ? `${committed}, ${pending} not committed` : committed;
 }
 

@@ -1,13 +1,14 @@
-import type { SearchHit, SearchKind } from '@shared/types';
+import type { SearchHit, SearchKind, SessionCard, WorkItemSummary } from '@shared/types';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { FileText, FolderKanban, MessageSquare, NotebookPen, Search, Ticket } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import { searchQuery } from '@/api/queries';
+import { boardQuery, searchQuery, workItemsQuery } from '@/api/queries';
 import { EmptyState } from '@/components/empty-state';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import { PullRequestMark, SyncWarning, WorkItemChips } from '@/components/work-chips';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
@@ -54,7 +55,54 @@ function HitLink({ hit, children }: { hit: SearchHit; children: ReactNode }) {
   );
 }
 
-function HitRow({ hit, now }: { hit: SearchHit; now: number }) {
+/**
+ * Where the hit's work stands: a work item's state and type, or for a
+ * session its own ticket and pull request. Plain chips: the row is a link.
+ */
+function HitWork({
+  hit,
+  workItems,
+  cards,
+}: {
+  hit: SearchHit;
+  workItems: ReadonlyMap<string, WorkItemSummary>;
+  cards: ReadonlyMap<string, SessionCard>;
+}) {
+  if (hit.kind === 'workItem') {
+    const item = hit.workItemId ? workItems.get(hit.workItemId) : undefined;
+    if (!item) return null;
+    return (
+      <span className="flex shrink-0 items-center gap-1.5">
+        <SyncWarning error={item.syncError} />
+        <WorkItemChips item={item} className="flex-nowrap" />
+      </span>
+    );
+  }
+  if (hit.kind !== 'session') return null;
+  const card = hit.sessionId ? cards.get(hit.sessionId) : undefined;
+  const item = card?.workItems?.find((w) => w.link.main && w.state);
+  const pr =
+    card?.pullRequests?.find((p) => p.link.main) ?? card?.pullRequests?.find((p) => p.link.created);
+  if (!item && !pr) return null;
+  return (
+    <span className="flex shrink-0 items-center gap-2 text-muted-foreground text-xs">
+      {item && <WorkItemChips item={{ state: item.state, stateCategory: item.stateCategory }} />}
+      {pr && <PullRequestMark pr={pr} />}
+    </span>
+  );
+}
+
+function HitRow({
+  hit,
+  now,
+  workItems,
+  cards,
+}: {
+  hit: SearchHit;
+  now: number;
+  workItems: ReadonlyMap<string, WorkItemSummary>;
+  cards: ReadonlyMap<string, SessionCard>;
+}) {
   const Icon = ICON[hit.kind] ?? FileText;
   // A match in the title: the title is the snippet, marked where it matched.
   const titled = hit.inTitle && hit.snippet === hit.title;
@@ -70,6 +118,7 @@ function HitRow({ hit, now }: { hit: SearchHit; now: number }) {
               (hit.title ?? 'Untitled')
             )}
           </span>
+          <HitWork hit={hit} workItems={workItems} cards={cards} />
           {hit.at && (
             <span className="shrink-0 text-muted-foreground text-xs">{ago(hit.at, now)}</span>
           )}
@@ -131,6 +180,12 @@ export function SearchPage() {
   });
   const hits = enabled ? (result.data?.hits ?? []) : [];
   const groups = groupHits(hits);
+  // Where the work the hits name stands: the work items' list when a ticket is among them, the
+  // board's cards for sessions (already loaded for the sidebar).
+  const wantsItems = hits.some((h) => h.kind === 'workItem');
+  const itemList = useQuery({ ...workItemsQuery, enabled: wantsItems }).data?.workItems;
+  const workItems = new Map((itemList ?? []).map((w) => [w.id, w]));
+  const cards = new Map((useQuery(boardQuery).data?.sessions ?? []).map((c) => [c.id, c]));
   const kinds = [...new Set(hits.map((h) => h.kind))];
 
   const setKind = (next: string) =>
@@ -238,6 +293,8 @@ export function SearchPage() {
                       key={`${hit.kind}:${hit.sessionId}:${hit.itemId}:${hit.recordId}:${hit.workItemId}:${hit.snippet.slice(0, 48)}`}
                       hit={hit}
                       now={now}
+                      workItems={workItems}
+                      cards={cards}
                     />
                   ))}
                 </ul>

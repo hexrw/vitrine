@@ -7,16 +7,19 @@ import {
 } from '@tanstack/react-router';
 import {
   boardQuery,
+  dataTablesQuery,
   daysQuery,
   projectQuery,
   projectsQuery,
   sessionQuery,
   settingsQuery,
+  storageQuery,
   trashQuery,
   usageRollupQuery,
   workItemQuery,
 } from '@/api/queries';
 import { sessionsOfTicket } from '@/lib/board';
+import { parseDataSearch } from '@/lib/data-search';
 import { addDays, isoDay } from '@/lib/days';
 import { parseBoardSearch } from '@/lib/search';
 // Keeps the on-demand chunks' shared modules in the first load (see lazy.ts).
@@ -159,6 +162,27 @@ const workItemRoute = createRoute({
   component: lazyRouteComponent(() => import('@/routes/work-routes'), 'WorkItemRoute'),
 });
 
+/** The database, read-only: `/data?table=items&page=2`, or the SQL tab `/data?tab=sql`. */
+const dataRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/data',
+  validateSearch: parseDataSearch,
+  loader: ({ context }) => context.queryClient.prefetchQuery(dataTablesQuery),
+  component: lazyRouteComponent(() => import('@/routes/data-route'), 'DataRoute'),
+});
+
+/** Disk use, cleanup, retention and backup: `/storage`. */
+const storageRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/storage',
+  loader: ({ context }) =>
+    Promise.all([
+      context.queryClient.prefetchQuery(storageQuery),
+      context.queryClient.prefetchQuery(settingsQuery),
+    ]),
+  component: lazyRouteComponent(() => import('@/routes/storage-route'), 'StorageRoute'),
+});
+
 const routeTree = rootRoute.addChildren([
   boardRoute,
   sessionRoute,
@@ -171,6 +195,8 @@ const routeTree = rootRoute.addChildren([
   projectsRoute,
   projectRoute,
   workItemRoute,
+  dataRoute,
+  storageRoute,
 ]);
 
 export function createAppRouter(queryClient: QueryClient) {

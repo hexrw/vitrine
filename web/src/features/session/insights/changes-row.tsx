@@ -1,4 +1,4 @@
-import type { DiffFile, DiffResponse } from '@shared/types';
+import type { DiffFile, DiffRepository } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, GitBranch, GitCommitHorizontal } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useStored } from '@/hooks/use-stored';
 import { loadDiffViewer } from '@/lazy';
-import { FILE_STATUS, splitPath, unavailableText } from '@/lib/diff';
+import { FILE_STATUS, repositoriesOf, splitPath, unavailableText } from '@/lib/diff';
 import { cn } from '@/lib/utils';
 import { Chips, RowError, RowLoading } from './parts';
 
@@ -33,15 +33,19 @@ function FileDiff({
   file,
   uncommitted,
   head,
+  repository,
   mode,
 }: {
   sessionId: string;
   file: DiffFile;
   uncommitted: boolean;
   head: string | null;
+  repository: string | null;
   mode: DiffMode;
 }) {
-  const { data, error, refetch } = useQuery(fileDiffQuery(sessionId, file.path, uncommitted, head));
+  const { data, error, refetch } = useQuery(
+    fileDiffQuery(sessionId, file.path, uncommitted, head, repository),
+  );
   if (!data) {
     return error ? (
       <RowError what="this file's diff" error={error} onRetry={() => void refetch()} />
@@ -84,6 +88,7 @@ function FileRow({
   file,
   uncommitted,
   head,
+  repository,
   mode,
   open,
   onOpen,
@@ -92,6 +97,7 @@ function FileRow({
   file: DiffFile;
   uncommitted: boolean;
   head: string | null;
+  repository: string | null;
   mode: DiffMode;
   open: boolean;
   onOpen: (open: boolean) => void;
@@ -103,7 +109,9 @@ function FileRow({
   const warm = () => {
     void loadDiffViewer();
     if (!file.binary) {
-      void queryClient.prefetchQuery(fileDiffQuery(sessionId, file.path, uncommitted, head));
+      void queryClient.prefetchQuery(
+        fileDiffQuery(sessionId, file.path, uncommitted, head, repository),
+      );
     }
   };
   return (
@@ -157,6 +165,7 @@ function FileRow({
             file={file}
             uncommitted={uncommitted}
             head={head}
+            repository={repository}
             mode={mode}
           />
         </div>
@@ -170,12 +179,14 @@ function FileList({
   files,
   uncommitted,
   head,
+  repository,
   mode,
 }: {
   sessionId: string;
   files: readonly DiffFile[];
   uncommitted: boolean;
   head: string | null;
+  repository: string | null;
   mode: DiffMode;
 }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
@@ -198,6 +209,7 @@ function FileList({
             file={file}
             uncommitted={uncommitted}
             head={head}
+            repository={repository}
             mode={mode}
             open={open.has(file.path)}
             onOpen={(next) => toggle(file.path, next)}
@@ -218,7 +230,7 @@ function FileList({
   );
 }
 
-function Where({ diff }: { diff: DiffResponse }) {
+function Where({ diff, showRepository }: { diff: DiffRepository; showRepository: boolean }) {
   const commits = `${n(diff.commits)} ${diff.commits === 1 ? 'commit' : 'commits'}`;
   return (
     <div className="grid gap-0.5 text-sm">
@@ -243,17 +255,89 @@ function Where({ diff }: { diff: DiffResponse }) {
           </span>
         </p>
       )}
-      {diff.repository && (
+      {showRepository && diff.repository && (
         <p className="break-all text-muted-foreground text-xs">{diff.repository}</p>
       )}
     </div>
   );
 }
 
+/** One repository's changes: where they are, its committed files, then what is not committed. */
+function RepositoryChanges({
+  sessionId,
+  diff,
+  repository,
+  mode,
+  withWhere,
+}: {
+  sessionId: string;
+  diff: DiffRepository;
+  /** As the file endpoint takes it; null for the repository the diff shows first on its own. */
+  repository: string | null;
+  mode: DiffMode;
+  /** Whether to say where the changes are (the page says it above for a single repository). */
+  withWhere: boolean;
+}) {
+  const label = `${sessionId}-${diff.repository ?? 'repository'}-uncommitted`;
+  if (diff.state === 'unavailable') {
+    return (
+      <p className="max-w-[70ch] text-muted-foreground text-sm">
+        {diff.reason ? unavailableText(diff.reason) : 'These changes cannot be shown.'}
+      </p>
+    );
+  }
+  if (diff.files.length === 0 && diff.uncommitted.length === 0) {
+    return <p className="text-muted-foreground text-sm">No changes on record here.</p>;
+  }
+  return (
+    <>
+      {withWhere && <Where diff={diff} showRepository={false} />}
+      {diff.files.length > 0 && (
+        <section aria-label="Committed changes" className="grid gap-1">
+          {diff.filesTotal > diff.files.length && (
+            <p className="text-muted-foreground text-xs">
+              The first {n(diff.files.length)} of {n(diff.filesTotal)} files.
+            </p>
+          )}
+          <FileList
+            sessionId={sessionId}
+            files={diff.files}
+            uncommitted={false}
+            head={diff.headSha}
+            repository={repository}
+            mode={mode}
+          />
+        </section>
+      )}
+      {diff.uncommitted.length > 0 && (
+        <section aria-labelledby={label} className="grid gap-1">
+          <h4 id={label} className="font-medium text-sm">
+            Not committed yet{' '}
+            <span className="font-normal text-muted-foreground">{diff.uncommitted.length}</span>
+          </h4>
+          <FileList
+            sessionId={sessionId}
+            files={diff.uncommitted}
+            uncommitted
+            head={diff.headSha}
+            repository={repository}
+            mode={mode}
+          />
+        </section>
+      )}
+    </>
+  );
+}
+
+/** A repository's folder name, the part people say: "~/Work/vitrine" is "vitrine". */
+const folderName = (path: string | null) =>
+  path ? (path.replace(/\/+$/, '').split('/').pop() ?? path) : 'Repository';
+
 /**
  * The session's code changes: where they are (branch and base, or its own
  * commits), the files with lines added and removed, and each file's diff on
- * demand, unified or side by side. Changes not committed yet come last.
+ * demand, unified or side by side. Changes not committed yet come last. A
+ * session that worked in several repositories gets each under its own heading.
  */
 export function ChangesBody({ sessionId, commits }: { sessionId: string; commits: number }) {
   const { data, error, refetch } = useQuery(diffQuery(sessionId, commits));
@@ -270,63 +354,78 @@ export function ChangesBody({ sessionId, commits }: { sessionId: string; commits
       <RowLoading lines={4} label="Asking git for the changes" />
     );
   }
-  if (data.state === 'unavailable') {
+  const repositories = repositoriesOf(data);
+  const ready = repositories.filter((r) => r.state === 'ready');
+  if (ready.length === 0) {
     return (
       <p className="max-w-[70ch] text-muted-foreground">
         {data.reason ? unavailableText(data.reason) : 'The changes cannot be shown.'}
       </p>
     );
   }
-  if (data.files.length === 0 && data.uncommitted.length === 0) {
+  if (ready.every((r) => r.files.length === 0 && r.uncommitted.length === 0)) {
     return <p className="text-muted-foreground">No code changes on record for this session.</p>;
   }
-  return (
-    <div className="grid gap-3">
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-        <Where diff={data} />
-        {!mobile && (
-          <Chips
-            label="Show diffs"
-            value={mode}
-            options={[
-              { value: 'unified', label: 'Unified' },
-              { value: 'split', label: 'Side by side' },
-            ]}
-            onChange={setMode}
-          />
-        )}
+  const several = repositories.length > 1;
+  const modeChips = !mobile && (
+    <Chips
+      label="Show diffs"
+      value={mode}
+      options={[
+        { value: 'unified', label: 'Unified' },
+        { value: 'split', label: 'Side by side' },
+      ]}
+      onChange={setMode}
+    />
+  );
+  if (!several) {
+    const [only = data] = repositories;
+    return (
+      <div className="grid gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+          <Where diff={only} showRepository />
+          {modeChips}
+        </div>
+        <RepositoryChanges
+          sessionId={sessionId}
+          diff={only}
+          repository={null}
+          mode={mode}
+          withWhere={false}
+        />
       </div>
-      {data.files.length > 0 && (
-        <section aria-label="Committed changes" className="grid gap-1">
-          {data.filesTotal > data.files.length && (
-            <p className="text-muted-foreground text-xs">
-              The first {n(data.files.length)} of {n(data.filesTotal)} files.
-            </p>
-          )}
-          <FileList
-            sessionId={sessionId}
-            files={data.files}
-            uncommitted={false}
-            head={data.headSha}
-            mode={mode}
-          />
-        </section>
-      )}
-      {data.uncommitted.length > 0 && (
-        <section aria-labelledby={`${sessionId}-uncommitted`} className="grid gap-1">
-          <h4 id={`${sessionId}-uncommitted`} className="font-medium text-sm">
-            Not committed yet{' '}
-            <span className="font-normal text-muted-foreground">{data.uncommitted.length}</span>
-          </h4>
-          <FileList
-            sessionId={sessionId}
-            files={data.uncommitted}
-            uncommitted
-            head={data.headSha}
-            mode={mode}
-          />
-        </section>
-      )}
+    );
+  }
+  return (
+    <div className="grid gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        <p className="text-muted-foreground text-sm">
+          In {repositories.length} repositories, each with its own changes.
+        </p>
+        {modeChips}
+      </div>
+      {repositories.map((repo, i) => {
+        const id = `${sessionId}-repo-${i}`;
+        return (
+          <section key={repo.repository ?? i} aria-labelledby={id} className="grid gap-2">
+            <h4 id={id} className="flex min-w-0 items-baseline gap-2 font-semibold text-sm">
+              {folderName(repo.repository)}
+              {repo.repository && (
+                <span className="min-w-0 truncate font-normal text-muted-foreground text-xs">
+                  {repo.repository}
+                </span>
+              )}
+            </h4>
+            <RepositoryChanges
+              sessionId={sessionId}
+              diff={repo}
+              repository={repo.repository}
+              mode={mode}
+              withWhere
+            />
+          </section>
+        );
+      })}
     </div>
   );
 }
