@@ -1,11 +1,13 @@
 // Commands that run and maintain Vitrine itself.
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { classifierModel, claudeBinary } from '../core/classify.ts';
 import { open } from '../core/db.ts';
-import { baseUrl, homeDir, rootDir, webDir } from '../core/paths.ts';
+import { baseUrl, claudeDir, homeDir, rootDir, webDir } from '../core/paths.ts';
 import { secretStatus, secretsFile, secretsFileMode } from '../core/secrets.ts';
 import { importHistory, readLive, syncLive } from '../core/sessions.ts';
 import { reindex, sessionItems } from '../core/store.ts';
+import { installedHooks } from '../hooks/settings.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { missingLine } from './common.ts';
 
@@ -61,6 +63,18 @@ function setupBrowser(input: Input): void {
 
 const line = (label: string, value: string) => console.log(`${label.padEnd(10)} ${value}`);
 
+function hooksLine(): string {
+  const file = join(claudeDir(), 'settings.json');
+  try {
+    const events = existsSync(file) ? installedHooks(readFileSync(file, 'utf8')) : [];
+    return events.length === 3
+      ? `installed in ${file}`
+      : `${events.length > 0 ? `only ${events.join(', ')}` : 'NOT installed'} in ${file} (vitrine hooks install)`;
+  } catch (error) {
+    return `cannot read ${file}: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
 async function doctor(input: Input): Promise<void> {
   line('root', rootDir());
   line('data dir', homeDir());
@@ -104,6 +118,14 @@ async function doctor(input: Input): Promise<void> {
     const n = sessionItems(db, sid).length;
     line('page', `${n} item${n === 1 ? '' : 's'}, ${missingLine(db, sid)}`);
   }
+  line('hooks', hooksLine());
+  const model = classifierModel();
+  line(
+    'classifier',
+    model === 'off'
+      ? 'off'
+      : `${model} through ${claudeBinary() ?? 'claude, which is NOT on PATH: types stay unset'}`,
+  );
   line('bun', `${Bun.version} (${Bun.which('bun') ?? 'no bun on PATH; setup-browser needs it'})`);
   for (const tool of ['node', 'ffmpeg', 'ffprobe']) line(tool, Bun.which(tool) ?? 'missing');
   if (!Bun.which('node')) return;

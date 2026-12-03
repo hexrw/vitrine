@@ -23,6 +23,7 @@ vitrine_install_args: >-
      + ([] if vitrine_build | bool else ['--no-build'])
      + ([] if vitrine_service | bool else ['--no-service'])
      + ([] if vitrine_instructions | bool else ['--no-instructions'])
+     + ([] if vitrine_hooks | bool else ['--no-hooks'])
      + (['--dry-run'] if vitrine_dry_run else []) }}
 vitrine_install_env:
   HOME: "{{ vitrine_user_home }}"
@@ -33,6 +34,7 @@ vitrine_install_env:
   VITRINE_HOST: "{{ vitrine_host }}"
   VITRINE_PORT: "{{ vitrine_port | string }}"
   VITRINE_URL: "{{ vitrine_board_url }}"
+  VITRINE_CLASSIFIER_MODEL: "{{ vitrine_classifier_model }}"
 # systemctl --user needs the user's bus, which a become_user session does not set
 vitrine_systemd_env:
   XDG_RUNTIME_DIR: "/run/user/{{ vitrine_uid.stdout | default('') }}"

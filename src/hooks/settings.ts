@@ -1,0 +1,311 @@
+// Vitrine's hooks in Claude Code's settings.json. Each one is a command hook
+// that runs `<vitrine> hook <event>`; that command text is the marker, so a
+// second install changes nothing and an uninstall removes exactly these
+// entries. The file is edited in place: formatting, comments, key order and
+// every other hook stay as they were. The write goes through a temp file and
+// a rename, and the first change keeps a copy (settings.json.vitrine-backup).
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname } from 'node:path';
+import {
+  applyEdits,
+  type FormattingOptions,
+  findNodeAtLocation,
+  type JSONPath,
+  modify,
+  type Node,
+  type ParseError,
+  parse,
+  parseTree,
+  printParseErrorCode,
+} from 'jsonc-parser';
+
+export interface HookSpec {
+  event: string;
+  /** Tool or source filter; null for none. */
+  matcher: string | null;
+  /** The argument of `vitrine hook`. */
+  arg: 'session-start' | 'prompt' | 'post-tool';
+}
+
+/** The hooks Vitrine installs. */
+export const HOOKS: readonly HookSpec[] = [
+  { event: 'SessionStart', matcher: null, arg: 'session-start' },
+  { event: 'UserPromptSubmit', matcher: null, arg: 'prompt' },
+  {
+    event: 'PostToolUse',
+    matcher: 'Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*',
+    arg: 'post-tool',
+  },
+];
+
+const TIMEOUT = 10;
+
+/** True for a command Vitrine installed: `<path>/vitrine hook <event>`. */
+export const isVitrineCommand = (command: unknown): boolean =>
+  typeof command === 'string' &&
+  /(^|[/\s'"])vitrine['"]? hook (session-start|prompt|post-tool)\b/.test(command);
+
+const quote = (text: string) =>
+  /^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", `'"'"'`)}'`;
+
+/** The command line of one hook. `|| true` keeps a missing binary from ever failing a session. */
+export const hookCommand = (bin: string, arg: string) => `${quote(bin)} hook ${arg} || true`;
+
+interface Handler {
+  type: 'command';
+  command: string;
+  timeout: number;
+}
+
+interface Group {
+  matcher?: string;
+  hooks: Handler[];
+}
+
+function desiredGroup(spec: HookSpec, bin: string): Group {
+  const handler: Handler = {
+    type: 'command',
+    command: hookCommand(bin, spec.arg),
+    timeout: TIMEOUT,
+  };
+  return spec.matcher === null ? { hooks: [handler] } : { matcher: spec.matcher, hooks: [handler] };
+}
+
+export class SettingsError extends Error {}
+
+type Json = Record<string, unknown>;
+const isObject = (v: unknown): v is Json =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function read(text: string): Json {
+  const errors: ParseError[] = [];
+  const value: unknown = parse(text, errors, { allowTrailingComma: true });
+  if (errors.length > 0) {
+    const first = errors[0];
+    const where = first ? ` at character ${first.offset}` : '';
+    throw new SettingsError(
+      `not valid JSON (${first ? printParseErrorCode(first.error) : 'error'}${where}); left as it is`,
+    );
+  }
+  if (!isObject(value)) throw new SettingsError('not a JSON object; left as it is');
+  return value;
+}
+
+/**
+ * The indentation and line ends the file already uses, for what is inserted;
+ * undefined for a file written on one line, which stays on one line.
+ */
+export function formatOf(text: string): FormattingOptions | undefined {
+  const body = text.trim();
+  if (body.length > 2 && !body.includes('\n')) return undefined;
+  const indent = /^([ \t]+)\S/m.exec(text)?.[1] ?? '  ';
+  return {
+    insertSpaces: !indent.includes('\t'),
+    tabSize: indent.includes('\t') ? 1 : indent.length,
+    eol: text.includes('\r\n') ? '\r\n' : '\n',
+  };
+}
+
+/** Where Vitrine's handlers are: [group index, handler index], last first (safe to delete in order). */
+function ours(groups: unknown[]): [number, number][] {
+  const found: [number, number][] = [];
+  groups.forEach((group, g) => {
+    if (!isObject(group) || !Array.isArray(group.hooks)) return;
+    group.hooks.forEach((handler, h) => {
+      if (isObject(handler) && isVitrineCommand(handler.command)) found.push([g, h]);
+    });
+  });
+  return found.reverse();
+}
+
+function eventGroups(root: Json, event: string): unknown[] | null {
+  const hooks = root.hooks;
+  if (hooks === undefined) return null;
+  if (!isObject(hooks)) throw new SettingsError('"hooks" is not an object; left as it is');
+  const groups = hooks[event];
+  if (groups === undefined) return null;
+  if (!Array.isArray(groups))
+    throw new SettingsError(`"hooks.${event}" is not a list; left as it is`);
+  return groups;
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+function nodeAt(text: string, path: JSONPath): Node | undefined {
+  const tree = parseTree(text, [], { allowTrailingComma: true });
+  return tree ? findNodeAtLocation(tree, path) : undefined;
+}
+
+/**
+ * Removes a property or array item and the comma and white space that came
+ * with it, and nothing else: the exact reverse of insertAt. The rest of the
+ * file keeps its formatting.
+ */
+function removeAt(text: string, path: JSONPath): string {
+  const value = nodeAt(text, path);
+  if (!value) return text;
+  const node = value.parent?.type === 'property' ? value.parent : value;
+  const siblings = node.parent?.children ?? [];
+  const at = siblings.indexOf(node);
+  const before = siblings[at - 1];
+  const after = siblings[at + 1];
+  const container = node.parent;
+  if (!container || at < 0) return text;
+  let [start, end] = [node.offset, node.offset + node.length];
+  if (before) start = before.offset + before.length;
+  else if (after) end = after.offset;
+  else [start, end] = [container.offset + 1, container.offset + container.length - 1];
+  return text.slice(0, start) + text.slice(end);
+}
+
+/**
+ * Adds a property (`key`) or an array item (`key` null) at the end of the
+ * object or array at `path`, on its own line with the indentation of the item
+ * before it. Into an empty container, a one-line container or a file written
+ * on one line, jsonc-parser places it: formatted in an empty container, inline
+ * otherwise.
+ */
+function insertAt(
+  text: string,
+  path: JSONPath,
+  key: string | null,
+  value: unknown,
+  format: FormattingOptions | undefined,
+): string {
+  const container = nodeAt(text, path);
+  const last = container?.children?.at(-1);
+  if (container && last && format) {
+    const lineStart = text.lastIndexOf('\n', last.offset - 1) + 1;
+    const indent = text.slice(lineStart, last.offset);
+    if (/^[ \t]*$/.test(indent)) {
+      const eol = format.eol ?? '\n';
+      const unit = format.insertSpaces === false ? '\t' : ' '.repeat(format.tabSize ?? 2);
+      const body = JSON.stringify(value, null, unit)
+        .split('\n')
+        .join(eol + indent);
+      const member = key === null ? body : `${JSON.stringify(key)}: ${body}`;
+      const end = last.offset + last.length;
+      return `${text.slice(0, end)},${eol}${indent}${member}${text.slice(end)}`;
+    }
+  }
+  const target = key === null ? [...path, container?.children?.length ?? 0] : [...path, key];
+  return applyEdits(
+    text,
+    modify(text, target, value, {
+      formattingOptions: last ? undefined : format,
+      isArrayInsertion: key === null,
+    }),
+  );
+}
+
+/** Removes Vitrine's handlers of one event, and the groups and event they leave empty. */
+function removeEvent(text: string, event: string): string {
+  let out = text;
+  const groups = eventGroups(read(out), event) ?? [];
+  const found = ours(groups);
+  if (found.length === 0) return out;
+  const emptied = new Set<number>();
+  for (const [g, h] of found) {
+    const group = groups[g];
+    const handlers = isObject(group) && Array.isArray(group.hooks) ? group.hooks : [];
+    const left = handlers.filter(
+      (handler) => !(isObject(handler) && isVitrineCommand(handler.command)),
+    );
+    if (left.length === 0) emptied.add(g);
+    else out = removeAt(out, ['hooks', event, g, 'hooks', h]);
+  }
+  for (const g of [...emptied].sort((a, b) => b - a)) out = removeAt(out, ['hooks', event, g]);
+  const after = eventGroups(read(out), event);
+  if (after && after.length === 0) out = removeAt(out, ['hooks', event]);
+  return out;
+}
+
+/** settings.json text with Vitrine's hooks in it; the same text when they already are. */
+export function installHooks(text: string, bin: string): string {
+  let out = text.trim() === '' ? '{}\n' : text;
+  read(out);
+  const format = formatOf(out);
+  for (const spec of HOOKS) {
+    const want = desiredGroup(spec, bin);
+    const groups = eventGroups(read(out), spec.event) ?? [];
+    const found = ours(groups);
+    const only = found.length === 1 ? groups[found[0]?.[0] ?? -1] : undefined;
+    if (only !== undefined && same(only, want)) continue;
+    out = removeEvent(out, spec.event);
+    const root = read(out);
+    if (root.hooks === undefined)
+      out = insertAt(out, [], 'hooks', { [spec.event]: [want] }, format);
+    else if (eventGroups(root, spec.event) === null) {
+      out = insertAt(out, ['hooks'], spec.event, [want], format);
+    } else out = insertAt(out, ['hooks', spec.event], null, want, format);
+  }
+  return out;
+}
+
+/** settings.json text without Vitrine's hooks; the same text when there were none. */
+export function uninstallHooks(text: string): string {
+  if (text.trim() === '') return text;
+  const hooks = read(text).hooks;
+  let out = text;
+  for (const event of Object.keys(isObject(hooks) ? hooks : {})) out = removeEvent(out, event);
+  const left = read(out).hooks;
+  if (out !== text && isObject(left) && Object.keys(left).length === 0) {
+    out = removeAt(out, ['hooks']);
+  }
+  return out;
+}
+
+/** Which of Vitrine's hooks the settings hold, by event. */
+export function installedHooks(text: string): string[] {
+  if (text.trim() === '') return [];
+  const root = read(text);
+  return HOOKS.filter((spec) => ours(eventGroups(root, spec.event) ?? []).length > 0).map(
+    (spec) => spec.event,
+  );
+}
+
+export interface WriteResult {
+  changed: boolean;
+  /** The copy made before the first change, when this call made it. */
+  backup: string | null;
+}
+
+/**
+ * Applies `edit` to the settings file. Writes only when the text changes,
+ * through a temp file and a rename (a link is followed, so a settings file
+ * kept in a dotfiles folder stays where it is), keeping the file's mode.
+ */
+export function editSettingsFile(
+  path: string,
+  edit: (text: string) => string,
+  { dryRun = false } = {},
+): WriteResult {
+  const exists = existsSync(path);
+  const target = exists ? realpathSync(path) : path;
+  const before = exists ? readFileSync(target, 'utf8') : '';
+  const after = edit(before);
+  if (after === before || (!exists && after.trim() === '')) return { changed: false, backup: null };
+  if (dryRun) return { changed: true, backup: null };
+  mkdirSync(dirname(target), { recursive: true });
+  let backup: string | null = null;
+  const copy = `${target}.vitrine-backup`;
+  if (exists && !existsSync(copy)) {
+    copyFileSync(target, copy);
+    backup = copy;
+  }
+  const temp = `${target}.vitrine-${process.pid}.tmp`;
+  writeFileSync(temp, after.endsWith('\n') ? after : `${after}\n`);
+  if (exists) chmodSync(temp, statSync(target).mode & 0o7777);
+  renameSync(temp, target);
+  return { changed: true, backup };
+}

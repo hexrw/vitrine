@@ -1,0 +1,428 @@
+// The record commands, run as a child process: goal, criterion, decision,
+// verify, untracked, question, human, mark, type, card, and --for on the
+// publishing commands.
+import { afterAll, describe, expect, test } from 'bun:test';
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { type Db, open } from '../src/core/db.ts';
+import { listRecords } from '../src/core/records.ts';
+import * as store from '../src/core/store.ts';
+import type { WorkRecord } from '../src/shared/types.ts';
+import { BASE, makeCli, type Run } from './run-cli.ts';
+
+const SID = 'records-cli';
+const cli = makeCli('vitrine-records-cli-', SID);
+process.env.VITRINE_HOME = cli.home;
+process.env.CLAUDE_CONFIG_DIR = cli.claude;
+
+let db: Db | null = null;
+const store$ = () => {
+  db ??= open();
+  return db;
+};
+afterAll(() => {
+  db?.sqlite.close();
+  rmSync(cli.home, { recursive: true, force: true });
+});
+
+const run = (args: string[], opts?: Parameters<typeof cli.run>[1]) => cli.run(args, opts);
+const records = (sid = SID) => listRecords(store$(), sid);
+const KINDS = {
+  g: 'goal',
+  c: 'criterion',
+  d: 'decision',
+  v: 'verification',
+  u: 'untracked',
+  q: 'question',
+  h: 'human',
+} as const;
+type Letter = keyof typeof KINDS;
+type RecordOf<L extends Letter> = Extract<WorkRecord, { kind: (typeof KINDS)[L] }>;
+
+/** The record a short name such as u1 names, typed by its kind. */
+function byRef<L extends Letter>(ref: `${L}${number}`, sid = SID): RecordOf<L> | undefined {
+  const kind = Object.entries(KINDS).find(([letter]) => ref.startsWith(letter))?.[1];
+  const position = Number(ref.slice(1));
+  return records(sid).find((r): r is RecordOf<L> => r.kind === kind && r.position === position);
+}
+
+/** The ids of the `added #N` lines, which must be `count` of them. */
+function addedIds(out: string, count: number): number[] {
+  const ids = added(out);
+  expect(ids).toHaveLength(count);
+  return ids;
+}
+const file = (name: string, content = 'x') => {
+  const path = join(cli.home, name);
+  writeFileSync(path, content);
+  return path;
+};
+const added = (out: string) => [...out.matchAll(/^added #(\d+) /gm)].map((m) => Number(m[1]));
+const last = (r: Run) => r.out.trimEnd().split('\n').at(-1);
+
+describe('help', () => {
+  test('every record command explains itself, with examples', () => {
+    for (const name of [
+      'goal',
+      'criterion',
+      'decision',
+      'verify',
+      'untracked',
+      'question',
+      'human',
+      'mark',
+      'type',
+      'card',
+    ]) {
+      const r = run([name, '--help']);
+      expect(r.code).toBe(0);
+      expect(r.out).toStartWith(`usage: vitrine ${name}`);
+    }
+    const verify = run(['verify', '--help']).out.replace(/\s+/g, ' ');
+    expect(verify).toContain('one of: browser, test, command, code, other');
+    expect(verify).toContain('one of: passed, failed, partial, blocked');
+    expect(run(['human', '--help']).out).toContain('--approved');
+    expect(run(['--help']).out).toContain("keep this session's card");
+  });
+});
+
+describe('a bugfix keeps its card', () => {
+  test('type, goal and criteria', () => {
+    const type = run(['type', 'bugfix']);
+    expect(type.code).toBe(0);
+    expect(type.out).toContain('type      bugfix (set by this session;');
+    expect(type.out).toContain('keep: goal, a failing check');
+    expect(store.getSession(store$(), SID)).toMatchObject({
+      taskType: 'bugfix',
+      taskTypeBy: 'agent',
+    });
+    expect(run(['goal', 'Removing a coupon updates the total']).out).toBe(
+      'recorded g1 goal "Removing a coupon updates the total"\n',
+    );
+    expect(run(['goal', 'Removing a coupon updates the cart total']).out).toBe(
+      'updated g1 goal "Removing a coupon updates the cart total"\n',
+    );
+    const criteria = run(['criterion', 'The total drops', 'The checkout shows the new total']);
+    expect(criteria.out).toBe(
+      'recorded c1 criterion "The total drops"\n' +
+        'recorded c2 criterion "The checkout shows the new total"\n',
+    );
+  });
+
+  test('ls names what the type still expects', () => {
+    expect(last(run(['ls']))).toBe(
+      'missing: items, summary, PR link, open criteria c1 c2, reproduction (a failing check ' +
+        'before the fix), passing check (vitrine summary, vitrine set --pr URL, vitrine mark ' +
+        'REF met -e ID, vitrine verify)',
+    );
+  });
+
+  test('a failing check, then a passing one that meets a criterion', () => {
+    const [log] = added(
+      run(['add', file('fail.log'), '-t', 'Cart test before the fix', '-c', 'Line 3.']).out,
+    );
+    const failed = run([
+      'verify',
+      'Cart test reproduces it',
+      '--how',
+      'test',
+      '--result',
+      'failed',
+      '-e',
+      `#${log}`,
+    ]);
+    expect(failed.out).toBe(
+      `recorded v1 verification "Cart test reproduces it" failed (evidence #${log})\n`,
+    );
+    const [shot] = added(
+      run(['add', file('after.png'), '-t', 'Cart after', '-c', 'Total row.']).out,
+    );
+    const passed = run([
+      'verify',
+      'Removed a coupon in Chrome',
+      '--how',
+      'browser',
+      '--result',
+      'passed',
+      '-e',
+      String(shot),
+      '--meets',
+      'c1',
+    ]);
+    expect(passed.code).toBe(0);
+    expect(passed.out).toContain(`marked c1 criterion "The total drops" met (evidence #${shot})`);
+    expect(byRef('c1')).toMatchObject({ state: 'met', evidence: [shot] });
+    expect(byRef('v2')).toMatchObject({ method: 'browser', state: 'passed', evidence: [shot] });
+  });
+
+  test('--meets only with a pass, and only a criterion', () => {
+    const fail = run(['verify', 'x', '--how', 'test', '--result', 'failed', '--meets', 'c2']);
+    expect(fail.code).toBe(2);
+    expect(fail.err).toContain('only a passed check meets criteria');
+    const wrong = run(['verify', 'x', '--how', 'test', '--result', 'passed', '--meets', 'g1']);
+    expect(wrong.err).toContain('g1 is a goal, not a criterion');
+    expect(run(['verify', 'x', '--how', 'vibes', '--result', 'passed']).err).toContain(
+      '--how must be one of',
+    );
+    expect(run(['verify', 'x', '--result', 'passed']).err).toContain('--how is required');
+  });
+
+  test('mark ticks a criterion with more evidence and checks states and fields', () => {
+    const [shot] = added(run(['add', file('checkout.png'), '-t', 'Checkout', '-c', 'Total.']).out);
+    const marked = run(['mark', 'c2', 'met', '-e', String(shot)]);
+    expect(marked.out).toBe(
+      `marked c2 criterion "The checkout shows the new total" met (evidence #${shot})\n`,
+    );
+    expect(byRef('c2')).toMatchObject({ state: 'met', evidence: [shot] });
+    expect(run(['mark', 'c2', 'answered']).err).toContain(
+      'a criterion is one of open, met, failed, dropped',
+    );
+    expect(run(['mark', 'c2', '--undo', 'x']).err).toContain(
+      '--undo does not apply to a criterion',
+    );
+    expect(run(['mark', 'c9', 'met']).err).toContain('no record c9 in this session');
+    expect(run(['mark', 'c2']).err).toContain('give a state, -e ID or a field');
+    expect(run(['mark', 'c2', '-e', 'twelve']).err).toContain("not an item id: 'twelve'");
+  });
+
+  test('the card lists the records by kind, with evidence', () => {
+    const card = run(['card']);
+    expect(card.code).toBe(0);
+    const lines = card.out.trimEnd().split('\n');
+    expect(lines[0]).toBe('type      bugfix (set by this session; vitrine type TYPE changes it)');
+    expect(lines[1]).toBe('goal      g1  open      Removing a coupon updates the cart total');
+    expect(lines[2]).toMatch(/^criteria {2}c1 {2}met {7}The total drops {2}#\d+$/);
+    expect(lines[4]).toMatch(
+      /^checks {4}v1 {2}failed {4}Cart test reproduces it {2}\(test\) {2}#\d+$/,
+    );
+    expect(lines.at(-2)).toBe(`view: ${BASE}/s/${SID}`);
+    expect(lines.at(-1)).toBe('missing: summary, PR link (vitrine summary, vitrine set --pr URL)');
+  });
+});
+
+describe('decisions, changes, questions and the human', () => {
+  test('a decision with why and rejected options', () => {
+    const r = run([
+      'decision',
+      'Recompute on the server',
+      '--why',
+      'one source of truth',
+      '--rejected',
+      'In the browser: drifts',
+      '--rejected',
+      'Cache it',
+    ]);
+    expect(r.out).toBe('recorded d1 decision "Recompute on the server"\n');
+    expect(byRef('d1')).toMatchObject({
+      why: 'one source of truth',
+      rejected: [
+        { option: 'In the browser', why: 'drifts' },
+        { option: 'Cache it', why: null },
+      ],
+    });
+  });
+
+  test('an untracked change: target inferred, undo asked for', () => {
+    const r = run([
+      'untracked',
+      'Raised the PHP memory limit',
+      '--where',
+      'web-1:/etc/php/8.3/fpm/php.ini',
+    ]);
+    expect(r.out).toBe('recorded u1 untracked "Raised the PHP memory limit"\n');
+    expect(r.err).toContain('no --undo: add how to undo it with vitrine mark u1 --undo');
+    expect(byRef('u1')).toMatchObject({ target: 'server', undo: null, state: 'open' });
+    expect(last(run(['ls']))).toContain('undo for u1');
+    run(['mark', 'u1', '--undo', 'set memory_limit back to 256M']);
+    expect(byRef('u1')?.undo).toBe('set memory_limit back to 256M');
+    expect(run(['untracked', 'Deactivated coupon 4', '--where', 'shop-prod']).err).toContain(
+      'say what --where is with --target',
+    );
+    const db = run([
+      'untracked',
+      'Deactivated coupon 4',
+      '--where',
+      'shop-prod',
+      '--target',
+      'database',
+      '--undo',
+      'UPDATE coupons SET active = true WHERE id = 4',
+    ]);
+    expect(db.err).toBe('');
+    expect(byRef('u2')).toMatchObject({ target: 'database' });
+    expect(run(['untracked', 'x']).err).toContain('give what changed and --where');
+  });
+
+  test('a question, answered by what the human said', () => {
+    expect(
+      run(['question', 'Keep the old coupon endpoint?', '--default', 'keep it one release']).out,
+    ).toBe('recorded q1 question "Keep the old coupon endpoint?"\n');
+    const human = run([
+      'human',
+      'Said to drop the old endpoint now',
+      '--instructed',
+      '--asked',
+      '--re',
+      'q1',
+    ]);
+    expect(human.out).toBe(
+      'recorded h1 human "Said to drop the old endpoint now" (re q1)\n' +
+        'marked q1 question "Keep the old coupon endpoint?" answered\n',
+    );
+    const h1 = byRef('h1');
+    expect(h1).toMatchObject({
+      kind: 'human',
+      category: 'instructed',
+      asked: true,
+      relatesTo: byRef('q1')?.id,
+      createdBy: 'agent',
+      state: 'done',
+    });
+    expect(byRef('q1')).toMatchObject({
+      state: 'answered',
+      answer: 'Said to drop the old endpoint now',
+    });
+  });
+
+  test('a human action needs one category and who started it', () => {
+    expect(run(['human', 'x', '--asked']).err).toContain('give exactly one of --approved');
+    expect(run(['human', 'x', '--approved', '--checked', '--asked']).err).toContain('exactly one');
+    expect(run(['human', 'x', '--approved']).err).toContain('give --asked');
+    expect(run(['human', 'x', '--approved', '--asked', '--own']).err).toContain('give --asked');
+    const own = run([
+      'human',
+      'Checked the cart on their phone',
+      '--checked',
+      '--own',
+      '--re',
+      'c1',
+    ]);
+    expect(own.code).toBe(0);
+    expect(byRef('h2')).toMatchObject({ category: 'checked', asked: false });
+    const card = run(['card']).out;
+    expect(card).toContain(
+      'human     h1  instructed Said to drop the old endpoint now  (asked; re q1)',
+    );
+    expect(card).toContain(
+      '          h2  checked   Checked the cart on their phone  (own initiative; re c1)',
+    );
+  });
+
+  test('a check the human did counts for the type, shown as theirs', () => {
+    const sid = ['--session', 'human-check'];
+    run(['type', 'refactor', ...sid]);
+    run(['goal', 'Split the cart service', ...sid]);
+    expect(last(run(['ls', ...sid]))).toContain('passing check');
+    run(['human', 'Clicked through checkout on staging: works', '--checked', '--asked', ...sid]);
+    expect(last(run(['ls', ...sid]))).not.toContain('passing check');
+  });
+});
+
+describe('the task type', () => {
+  test('lists the types, refuses unknown ones, and none means left alone', () => {
+    const sid = ['--session', 'typed'];
+    const list = run(['type', ...sid]).out;
+    expect(list).toContain('type      not set yet');
+    for (const name of [
+      'feature',
+      'bugfix',
+      'investigation',
+      'review',
+      'ops',
+      'docs',
+      'refactor',
+      'chore',
+      'none',
+    ]) {
+      expect(list).toMatch(new RegExp(`^  ${name} `, 'm'));
+    }
+    expect(run(['type', 'bugifx', ...sid]).err).toContain('type: one of feature, bugfix');
+    run(['type', 'none', ...sid]);
+    expect(store.getSession(store$(), 'typed')).toMatchObject({
+      taskType: null,
+      taskTypeBy: 'agent',
+    });
+    expect(run(['card', ...sid]).out).toStartWith(
+      'type      none: left alone (set by this session)',
+    );
+  });
+
+  test("the owner's type is kept", () => {
+    store.ensureSession(store$(), 'owned');
+    store.setTaskType(store$(), 'owned', 'review', 'owner');
+    expect(run(['type', 'feature', '--session', 'owned']).out).toBe(
+      "kept: the owner set this session's type (review)\n",
+    );
+  });
+
+  test('ops expects untracked changes, or the statement that there were none', () => {
+    const sid = ['--session', 'ops'];
+    run(['type', 'ops', ...sid]);
+    expect(last(run(['ls', ...sid]))).toContain('untracked changes, or --none');
+    expect(run(['untracked', '--none', ...sid]).out).toBe(
+      'recorded d1 decision "Changed nothing outside version control"\n',
+    );
+    expect(last(run(['ls', ...sid]))).not.toContain('untracked changes');
+  });
+});
+
+describe('--for on the publishing commands', () => {
+  const sid = ['--session', 'evidence'];
+
+  test('add, note and link attach what they publish to a record', () => {
+    run(['type', 'feature', ...sid]);
+    run(['criterion', 'Coupons can be removed', ...sid]);
+    const r = run([
+      'add',
+      file('a.png'),
+      file('b.png'),
+      '-t',
+      'A',
+      '-t',
+      'B',
+      '-c',
+      'C.',
+      '--for',
+      'c1',
+      ...sid,
+    ]);
+    const ids = addedIds(r.out, 2);
+    expect(r.out).toContain(`evidence: #${ids[0]} #${ids[1]} -> c1\nview:`);
+    const note = run(['note', 'Checked by hand', '--for', 'c1', ...sid]);
+    const noted = addedIds(note.out, 1);
+    expect(byRef('c1', 'evidence')?.evidence).toEqual([...ids, ...noted]);
+  });
+
+  test('an unknown record fails before anything is published', () => {
+    const before = store.sessionItems(store$(), 'evidence').length;
+    const r = run(['add', file('c.png'), '-t', 'C', '--for', 'v7', ...sid]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('no record v7 in this session');
+    expect(store.sessionItems(store$(), 'evidence')).toHaveLength(before);
+  });
+
+  test('batch takes "for" per item and for all', () => {
+    run(['verify', 'Removed a coupon', '--how', 'browser', '--result', 'passed', ...sid]);
+    const manifest = JSON.stringify({
+      for: 'v1',
+      items: [
+        { note: 'one', title: 'One', for: 'c1' },
+        { note: 'two', title: 'Two' },
+      ],
+    });
+    const r = run(['batch', '-', ...sid], { stdin: manifest });
+    expect(r.code).toBe(0);
+    const ids = addedIds(r.out, 2);
+    expect(byRef('v1', 'evidence')?.evidence).toEqual(ids);
+    expect(byRef('c1', 'evidence')?.evidence).toContain(ids[0]);
+    const bad = run(['batch', '-', ...sid], {
+      stdin: JSON.stringify({ items: [{ note: 'x', title: 'X', for: 'q9' }] }),
+    });
+    expect(bad.code).toBe(2);
+    expect(bad.err).toContain('no record q9');
+    const wrong = run(['batch', '-', ...sid], {
+      stdin: JSON.stringify({ items: [{ note: 'x', title: 'X', for: 3 }] }),
+    });
+    expect(wrong.err).toContain('for must be a record name');
+  });
+});

@@ -4,15 +4,20 @@ import { ADMIN } from './admin.ts';
 import { CliError, commandHelp, mainHelp, parse } from './args.ts';
 import { BATCH } from './batch.ts';
 import { CAPTURE } from './capture.ts';
+import { HOOK } from './hook.ts';
 import { PUBLISH } from './publish.ts';
+import { RECORDS } from './records.ts';
 
 // biome-ignore format: a list
 const ORDER = [
   'add', 'shot', 'record', 'batch', 'diagram', 'link', 'note', 'summary', 'set',
+  'goal', 'criterion', 'decision', 'verify', 'untracked', 'question', 'human', 'mark', 'type',
+  'card',
   'ls', 'edit', 'rm', 'url', 'open',
-  'serve', 'sync', 'import-history', 'reindex', 'setup-browser', 'doctor',
+  'serve', 'sync', 'import-history', 'reindex', 'setup-browser', 'doctor', 'hooks', 'hook',
+  'classify',
 ];
-const COMMANDS = [...PUBLISH, ...CAPTURE, ...BATCH, ...ADMIN].sort(
+const COMMANDS = [...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ADMIN, ...HOOK].sort(
   (a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name),
 );
 

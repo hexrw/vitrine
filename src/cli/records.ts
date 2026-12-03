@@ -1,0 +1,635 @@
+// Commands that keep a session's work records: the card the owner reads
+// instead of the transcript. Each prints the record's short name (g1, c2, v1)
+// for later commands; `vitrine card` prints them all and what is missing.
+import { buildCard, type Card, refOf } from '../core/card.ts';
+import type { Db } from '../core/db.ts';
+import {
+  closeRecord,
+  createRecord,
+  HUMAN_CATEGORIES,
+  listRecords,
+  RecordError,
+  updateRecord,
+} from '../core/records.ts';
+import { setTaskType } from '../core/store.ts';
+import { NOTHING_UNTRACKED, TASK_TYPE_DEFS, taskTypeDef } from '../core/task-types.ts';
+import {
+  RECORD_STATES,
+  type RecordKind,
+  type UntrackedTarget,
+  type VerificationMethod,
+  type WorkRecord,
+} from '../shared/types.ts';
+import { type CommandSpec, die, type Input, type OptionSpec } from './args.ts';
+import {
+  EVIDENCE,
+  itemIdsOf,
+  missingLine,
+  openSession,
+  printView,
+  resolveRef,
+  warn,
+} from './common.ts';
+
+const METHODS: readonly VerificationMethod[] = ['browser', 'test', 'command', 'code', 'other'];
+const RESULTS = RECORD_STATES.verification.closed;
+const TARGETS: readonly UntrackedTarget[] = ['server', 'database', 'service', 'file', 'other'];
+
+/** Store errors (bad input) become command errors. */
+function guard<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (error) {
+    if (error instanceof RecordError) die(error.message);
+    throw error;
+  }
+}
+
+const quoted = (text: string) => `"${text.length > 70 ? `${text.slice(0, 69)}…` : text}"`;
+
+function printRecord(verb: string, record: WorkRecord | null, extra = ''): void {
+  if (!record) die('no such session', 1);
+  console.log(`${verb} ${refOf(record)} ${record.kind} ${quoted(record.text)}${extra}`);
+}
+
+function create(db: Db, sid: string, input: Record<string, unknown>): WorkRecord {
+  const record = guard(() => createRecord(db, sid, input, 'agent'));
+  if (!record) die('no such session', 1);
+  return record;
+}
+
+function evidenceText(ids: number[]): string {
+  return ids.length > 0 ? ` (evidence ${ids.map((id) => `#${id}`).join(' ')})` : '';
+}
+
+// ------------------------------------------------------------------- goal
+
+function goal(input: Input): void {
+  const text = input.str('text') ?? '';
+  const { db, sid } = openSession(input);
+  const current = listRecords(db, sid).find((r) => r.kind === 'goal' && r.state === 'open');
+  if (current) {
+    printRecord(
+      'updated',
+      guard(() => updateRecord(db, current.id, { text }, 'agent')),
+    );
+    return;
+  }
+  printRecord('recorded', create(db, sid, { kind: 'goal', text }));
+}
+
+function criterion(input: Input): void {
+  const texts = input.strs('texts');
+  const { db, sid } = openSession(input);
+  for (const text of texts) printRecord('recorded', create(db, sid, { kind: 'criterion', text }));
+}
+
+/** "OPTION" or "OPTION: why it lost". */
+function rejectedOption(text: string): { option: string; why: string | null } {
+  const at = text.indexOf(': ');
+  return at < 0
+    ? { option: text, why: null }
+    : { option: text.slice(0, at), why: text.slice(at + 2) };
+}
+
+function decision(input: Input): void {
+  const { db, sid } = openSession(input);
+  const record = create(db, sid, {
+    kind: 'decision',
+    text: input.str('text') ?? '',
+    ...(input.str('why') !== undefined ? { why: input.str('why') } : {}),
+    ...(input.strs('rejected').length > 0
+      ? { rejected: input.strs('rejected').map(rejectedOption) }
+      : {}),
+  });
+  printRecord('recorded', record);
+}
+
+function verify(input: Input): void {
+  const result = input.str('result') ?? '';
+  const meets = input.strs('meets');
+  if (meets.length > 0 && result !== 'passed') die('verify: only a passed check meets criteria');
+  const evidence = itemIdsOf(input);
+  const { db, sid } = openSession(input);
+  const criteria = meets.map((ref) => {
+    const record = resolveRef(db, sid, ref);
+    if (record.kind !== 'criterion') die(`verify: ${ref} is a ${record.kind}, not a criterion`);
+    return record;
+  });
+  const record = create(db, sid, {
+    kind: 'verification',
+    text: input.str('text') ?? '',
+    state: result,
+    method: input.str('how'),
+    ...(input.str('notes') !== undefined ? { notes: input.str('notes') } : {}),
+    ...(evidence.length > 0 ? { evidence } : {}),
+  });
+  printRecord('recorded', record, ` ${result}${evidenceText(record.evidence)}`);
+  for (const c of criteria) {
+    const ids = [...new Set([...c.evidence, ...evidence])];
+    const met = guard(() => updateRecord(db, c.id, { state: 'met', evidence: ids }, 'agent'));
+    printRecord('marked', met, ` met${evidenceText(met?.evidence ?? [])}`);
+  }
+}
+
+/** A path is a file; host:path or user@host a server. Anything else needs --target. */
+function inferTarget(where: string): UntrackedTarget | null {
+  if (/^(~|\/)/.test(where)) return 'file';
+  if (/^[\w.-]+@[\w.-]+/.test(where) || /^[\w.-]+:\//.test(where)) return 'server';
+  return null;
+}
+
+function untracked(input: Input): void {
+  const { db, sid } = openSession(input);
+  if (input.flag('none')) {
+    printRecord('recorded', create(db, sid, { kind: 'decision', text: NOTHING_UNTRACKED }));
+    return;
+  }
+  const text = input.str('text');
+  const where = input.str('where');
+  if (!text || !where) die('untracked: give what changed and --where (or --none)');
+  const target = (input.str('target') as UntrackedTarget | undefined) ?? inferTarget(where);
+  if (!target) {
+    die(`untracked: say what --where is with --target (${TARGETS.join(', ')})`);
+  }
+  const undo = input.str('undo');
+  const evidence = itemIdsOf(input);
+  const record = create(db, sid, {
+    kind: 'untracked',
+    text,
+    target,
+    where,
+    ...(undo !== undefined ? { undo } : {}),
+    ...(evidence.length > 0 ? { evidence } : {}),
+  });
+  printRecord('recorded', record);
+  if (!undo) warn(`no --undo: add how to undo it with vitrine mark ${refOf(record)} --undo "..."`);
+}
+
+function question(input: Input): void {
+  const { db, sid } = openSession(input);
+  const fallback = input.str('default');
+  const record = create(db, sid, {
+    kind: 'question',
+    text: input.str('text') ?? '',
+    ...(fallback !== undefined ? { defaultAction: fallback } : {}),
+  });
+  printRecord('recorded', record);
+  if (!fallback)
+    warn(
+      `no --default: say what you will do if nobody answers (vitrine mark ${refOf(record)} --default "...")`,
+    );
+}
+
+function human(input: Input): void {
+  const categories = HUMAN_CATEGORIES.filter((c) => input.flag(c));
+  if (categories.length !== 1) {
+    die(`human: give exactly one of ${HUMAN_CATEGORIES.map((c) => `--${c}`).join(', ')}`);
+  }
+  if (input.flag('asked') === input.flag('own')) {
+    die('human: give --asked (the session asked for it) or --own (the human did it unasked)');
+  }
+  const evidence = itemIdsOf(input);
+  const { db, sid } = openSession(input);
+  const re = input.str('re');
+  const related = re ? resolveRef(db, sid, re) : null;
+  const text = input.str('text') ?? '';
+  const record = create(db, sid, {
+    kind: 'human',
+    text,
+    category: categories[0],
+    asked: input.flag('asked'),
+    ...(related ? { relatesTo: related.id } : {}),
+    ...(evidence.length > 0 ? { evidence } : {}),
+  });
+  printRecord('recorded', record, related ? ` (re ${refOf(related)})` : '');
+  if (related?.kind === 'question' && related.state === 'open') {
+    const answered = guard(() =>
+      closeRecord(db, related.id, { state: 'answered', answer: text }, 'agent'),
+    );
+    printRecord('marked', answered, ' answered');
+  }
+}
+
+// ------------------------------------------------------------------- mark
+
+/** Option name -> the record field it sets, and the kinds that have it. */
+const FIELD_OPTIONS: [string, string, readonly RecordKind[]][] = [
+  [
+    'text',
+    'text',
+    ['goal', 'criterion', 'decision', 'verification', 'untracked', 'question', 'human'],
+  ],
+  ['why', 'why', ['decision']],
+  ['notes', 'notes', ['verification']],
+  ['where', 'where', ['untracked']],
+  ['undo', 'undo', ['untracked']],
+  ['default', 'defaultAction', ['question']],
+  ['answer', 'answer', ['question']],
+];
+
+function mark(input: Input): void {
+  const ref = input.str('ref') ?? '';
+  const state = input.str('state');
+  const evidence = itemIdsOf(input);
+  const { db, sid } = openSession(input);
+  const record = resolveRef(db, sid, ref);
+  const patch: Record<string, unknown> = {};
+  if (state !== undefined) {
+    const states = [...RECORD_STATES[record.kind].open, ...RECORD_STATES[record.kind].closed];
+    if (!(states as readonly string[]).includes(state)) {
+      die(`mark: a ${record.kind} is one of ${states.join(', ')}, not ${state}`);
+    }
+    patch.state = state;
+  }
+  for (const [option, field, kinds] of FIELD_OPTIONS) {
+    const value = input.str(option);
+    if (value === undefined) continue;
+    if (!kinds.includes(record.kind)) die(`mark: --${option} does not apply to a ${record.kind}`);
+    patch[field] = value;
+  }
+  if (evidence.length > 0) patch.evidence = [...new Set([...record.evidence, ...evidence])];
+  if (Object.keys(patch).length === 0) die('mark: give a state, -e ID or a field to change');
+  const updated = guard(() => updateRecord(db, record.id, patch, 'agent'));
+  printRecord('marked', updated, ` ${updated?.state ?? ''}${evidenceText(evidence)}`);
+}
+
+// ------------------------------------------------------------------- type
+
+function typeCommand(input: Input): void {
+  const name = input.str('name');
+  const { db, sid } = openSession(input);
+  if (name === undefined) {
+    const card = buildCard(db, sid);
+    console.log(typeLine(card));
+    for (const d of TASK_TYPE_DEFS) console.log(`  ${d.name.padEnd(14)} ${d.description}`);
+    console.log(`  ${'none'.padEnd(14)} not real work: no records expected`);
+    return;
+  }
+  if (name !== 'none' && !taskTypeDef(name)) {
+    die(`type: one of ${TASK_TYPE_DEFS.map((d) => d.name).join(', ')}, or none`);
+  }
+  const outcome = setTaskType(db, sid, name === 'none' ? null : name, 'agent');
+  const card = buildCard(db, sid);
+  if (outcome === 'kept') {
+    console.log(`kept: the owner set this session's type (${card.session?.taskType ?? 'none'})`);
+    return;
+  }
+  console.log(typeLine(card));
+  if (card.type) console.log(`keep: ${card.type.keep}`);
+}
+
+// ------------------------------------------------------------------- card
+
+const SECTIONS: [RecordKind, string][] = [
+  ['goal', 'goal'],
+  ['criterion', 'criteria'],
+  ['decision', 'decisions'],
+  ['verification', 'checks'],
+  ['untracked', 'untracked'],
+  ['question', 'needs you'],
+  ['human', 'human'],
+];
+
+const BY: Record<string, string> = {
+  classifier: 'the classifier',
+  agent: 'this session',
+  owner: 'the owner',
+};
+
+function typeLine(card: Card): string {
+  const s = card.session;
+  if (card.type) {
+    const by = s?.taskTypeBy ? `set by ${BY[s.taskTypeBy]}; ` : '';
+    return `type      ${card.type.name} (${by}vitrine type TYPE changes it)`;
+  }
+  if (s?.taskTypeBy) return `type      none: left alone (set by ${BY[s.taskTypeBy]})`;
+  return 'type      not set yet (vitrine type TYPE sets it)';
+}
+
+/** The record's own fields, in a few words. */
+function detail(r: WorkRecord, byId: Map<string, WorkRecord>): string {
+  switch (r.kind) {
+    case 'decision':
+      return [
+        r.why ? `why: ${r.why}` : '',
+        r.rejected.length > 0 ? `not: ${r.rejected.map((o) => o.option).join(', ')}` : '',
+      ]
+        .filter(Boolean)
+        .join('; ');
+    case 'verification':
+      return [r.method, r.notes ?? ''].filter(Boolean).join('; ');
+    case 'untracked':
+      return `${r.target} ${r.where}; undo: ${r.undo ?? 'NOT GIVEN'}`;
+    case 'question':
+      return r.answer ? `answer: ${r.answer}` : `default: ${r.defaultAction ?? 'NOT GIVEN'}`;
+    case 'human': {
+      const related = r.relatesTo ? byId.get(r.relatesTo) : undefined;
+      return [r.asked ? 'asked' : 'own initiative', related ? `re ${refOf(related)}` : '']
+        .filter(Boolean)
+        .join('; ');
+    }
+    default:
+      return '';
+  }
+}
+
+function card(input: Input): void {
+  const { db, sid } = openSession(input);
+  const c = buildCard(db, sid);
+  console.log(typeLine(c));
+  const byId = new Map(c.records.map((r) => [r.id, r]));
+  for (const [kind, label] of SECTIONS) {
+    const list = c.records.filter((r) => r.kind === kind);
+    list.forEach((r, n) => {
+      const state = r.kind === 'human' && r.state === 'done' ? r.category : r.state;
+      const extra = detail(r, byId);
+      const proof = r.evidence.length > 0 ? `  ${r.evidence.map((id) => `#${id}`).join(' ')}` : '';
+      console.log(
+        `${(n === 0 ? label : '').padEnd(10)}${refOf(r).padEnd(4)}${state.padEnd(9)} ${r.text}` +
+          `${extra ? `  (${extra})` : ''}${proof}`,
+      );
+    });
+  }
+  c.unrecorded.forEach((n, i) => {
+    console.log(
+      `${(i === 0 ? 'noticed' : '').padEnd(10)}${n.what}: no untracked record names ${n.where}`,
+    );
+  });
+  printView(sid);
+  console.log(missingLine(db, sid));
+}
+
+// ------------------------------------------------------------------- specs
+
+const CATEGORY_HELP: Record<string, string> = {
+  approved: 'they approved something (a plan, a change, a result)',
+  rejected: 'they rejected something',
+  cancelled: 'they cancelled or stopped something',
+  checked: 'they checked or verified something themselves',
+  manual: 'they did a manual step: made an account, changed a setting',
+  supplied: 'they supplied information or a credential',
+  instructed: 'they gave an instruction that changes the plan',
+  other: 'anything else they did or decided',
+};
+
+const TEXT = (help: string) => ({ name: 'text', help });
+const NOTES: OptionSpec = {
+  name: 'notes',
+  type: 'string',
+  help: 'what was seen, in a sentence or two',
+};
+
+export const RECORDS: CommandSpec[] = [
+  {
+    name: 'goal',
+    group: 'records',
+    summary: "Set the session's goal: what it is for, in one line",
+    details: [
+      'Replaces the text of the open goal, or records one (g1). Close it with ' +
+        'vitrine mark g1 met (or dropped) when the work ends.',
+    ],
+    session: true,
+    args: [TEXT('the goal, as an outcome: "Removing a coupon updates the cart total"')],
+    examples: ['vitrine goal "Removing a coupon updates the cart total"'],
+    run: goal,
+  },
+  {
+    name: 'criterion',
+    group: 'records',
+    summary: 'Add acceptance criteria, one per argument',
+    details: [
+      'Each becomes c1, c2... Tick one off with evidence: vitrine mark c1 met -e 12, or in the ' +
+        'same call as its check: vitrine verify ... --result passed --meets c1. A criterion ' +
+        'that no longer applies: vitrine mark c2 dropped.',
+    ],
+    session: true,
+    args: [{ name: 'texts', count: '+', help: 'one criterion per argument, each checkable' }],
+    examples: [
+      'vitrine criterion "The total drops when a coupon is removed" "The checkout shows the new total"',
+    ],
+    run: criterion,
+  },
+  {
+    name: 'decision',
+    group: 'records',
+    summary: 'Record a decision or finding, with why and what was rejected',
+    details: [
+      'For a choice the owner would want explained later, and for findings of an ' +
+        'investigation or review. Reverse one with vitrine mark d1 reversed.',
+    ],
+    session: true,
+    args: [TEXT('what was decided or found')],
+    options: [
+      { name: 'why', type: 'string', help: 'the reason, in a sentence' },
+      {
+        name: 'rejected',
+        type: 'string',
+        multiple: true,
+        metavar: 'OPTION',
+        help: 'an option not taken, as "OPTION" or "OPTION: why not"',
+      },
+    ],
+    examples: [
+      'vitrine decision "Recompute the total on the server" --why "one source of truth" ' +
+        '--rejected "Recompute in the browser: drifts from the invoice"',
+    ],
+    run: decision,
+  },
+  {
+    name: 'verify',
+    group: 'records',
+    summary: 'Record a check you ran: what, how, and its result',
+    details: [
+      '--how says how it was checked: browser (in a real browser), test (an automated test), ' +
+        'command (ran something and read its output), code (read the code only), other. ' +
+        '--result is passed, failed, partial or blocked. For a bugfix, record the failing check ' +
+        'that reproduces the bug before the fix, then the passing one after it.',
+      'Attach proof with -e (item ids from vitrine ls), or publish it with --for v1 on add, ' +
+        'shot, record or batch. --meets c1 also marks criterion c1 met. A check the human did ' +
+        'themselves is vitrine human --checked, not this.',
+    ],
+    session: true,
+    args: [TEXT('what was checked, such as "Removed a coupon from a cart with three items"')],
+    options: [
+      { name: 'how', type: 'string', required: true, choices: METHODS, help: 'how it was checked' },
+      { name: 'result', type: 'string', required: true, choices: RESULTS, help: 'what came out' },
+      NOTES,
+      EVIDENCE,
+      {
+        name: 'meets',
+        type: 'string',
+        multiple: true,
+        metavar: 'REF',
+        help: 'criterion this passed check meets (c1); it is marked met with the same evidence',
+      },
+    ],
+    examples: [
+      'vitrine verify "Cart total ignores a removed coupon" --how test --result failed -e 10',
+      'vitrine verify "Removed a coupon in Chrome" --how browser --result passed -e 12 --meets c1',
+    ],
+    run: verify,
+  },
+  {
+    name: 'untracked',
+    group: 'records',
+    summary: 'Record a change made outside git or Ansible, and how to undo it',
+    details: [
+      'Every change that no repository tracks: a server, a database, a cloud resource, a ' +
+        'service setting, a file in no git or Ansible repository, an account. Record it when ' +
+        'you make it, with --undo. Later: vitrine mark u1 undone (reverted) or captured (now ' +
+        'in git or Ansible). --none records that the session changed nothing outside version ' +
+        'control.',
+      '--target is inferred for a path (file) and user@host or host:/path (server); give it ' +
+        'otherwise.',
+    ],
+    session: true,
+    args: [
+      {
+        name: 'text',
+        count: '?',
+        help: 'what changed, such as "Raised the PHP memory limit to 512M"',
+      },
+    ],
+    options: [
+      { name: 'where', type: 'string', help: 'which server, database, service or path' },
+      { name: 'target', type: 'string', choices: TARGETS, help: 'what kind of place --where is' },
+      { name: 'undo', type: 'string', help: 'how to undo it' },
+      EVIDENCE,
+      {
+        name: 'none',
+        type: 'boolean',
+        help: 'the session changed nothing outside version control',
+      },
+    ],
+    examples: [
+      'vitrine untracked "Raised the PHP memory limit to 512M" --where web-1:/etc/php/8.3/fpm/php.ini ' +
+        '--undo "set memory_limit back to 256M and restart php8.3-fpm"',
+      'vitrine untracked "Deactivated coupon 4" --where shop-prod.coupons --target database ' +
+        '--undo "UPDATE coupons SET active = true WHERE id = 4"',
+      'vitrine untracked --none',
+    ],
+    run: untracked,
+  },
+  {
+    name: 'question',
+    group: 'records',
+    summary: 'Record a question only the owner can answer, with what you will do meanwhile',
+    details: [
+      'Shown on the board as waiting for the owner; it does not stop the session. Give the ' +
+        'default you take if nobody answers. When the owner answers in chat: vitrine human ' +
+        '"..." --approved --asked --re q1 records it and marks q1 answered.',
+    ],
+    session: true,
+    args: [TEXT('the question')],
+    options: [
+      { name: 'default', type: 'string', metavar: 'WHAT', help: 'what you do if nobody answers' },
+    ],
+    examples: [
+      'vitrine question "Keep the old coupon endpoint?" --default "keep it for one release"',
+    ],
+    run: question,
+  },
+  {
+    name: 'human',
+    group: 'records',
+    summary: 'Record what the human did or decided, in their terms',
+    details: [
+      'The moment they tell you in chat, or do something outside the session: approved, ' +
+        'rejected or cancelled something; checked something themselves; did a manual step ' +
+        '(made an account, changed a setting); supplied information or a credential (never ' +
+        'the secret itself); gave an instruction that changes the plan. Never inferred from ' +
+        "silence. Answers given through Claude Code's own question, plan and permission " +
+        'dialogs are read from the transcript: do not record those.',
+      'Give one category flag and --asked (you asked for it) or --own (they did it unasked). ' +
+        '--re names the record it concerns; an open question it names is marked answered.',
+    ],
+    session: true,
+    args: [TEXT('what they did or decided, such as "Approved the migration plan"')],
+    options: [
+      ...HUMAN_CATEGORIES.map(
+        (c): OptionSpec => ({ name: c, type: 'boolean', help: CATEGORY_HELP[c] ?? c }),
+      ),
+      { name: 'asked', type: 'boolean', help: 'the session asked for it' },
+      { name: 'own', type: 'boolean', help: 'the human did it on their own initiative' },
+      {
+        name: 're',
+        type: 'string',
+        metavar: 'REF',
+        help: 'the record it concerns (q1, c2, v1, u1, d1)',
+      },
+      EVIDENCE,
+    ],
+    examples: [
+      'vitrine human "Approved the migration plan" --approved --asked --re q1',
+      'vitrine human "Checked the cart on their phone: total is right" --checked --own --re c1',
+      'vitrine human "Created the Stripe test account" --manual --asked',
+    ],
+    run: human,
+  },
+  {
+    name: 'mark',
+    group: 'records',
+    summary: 'Change a record: its state, its evidence or a field',
+    details: [
+      'REF is a short name from vitrine card: g1, c2, d1, v3, u1, q1, h1. States: goal open, ' +
+        'met, dropped; criterion open, met, failed, dropped; decision made, reversed; check ' +
+        'passed, failed, partial, blocked; untracked open, undone, captured; question open, ' +
+        'answered, dropped; human done, retracted. -e adds evidence to what it has.',
+    ],
+    session: true,
+    args: [
+      { name: 'ref', help: 'the record, such as c2' },
+      { name: 'state', count: '?', help: 'its new state, such as met' },
+    ],
+    options: [
+      EVIDENCE,
+      { name: 'text', type: 'string', help: 'new text' },
+      { name: 'why', type: 'string', help: "a decision's reason" },
+      NOTES,
+      { name: 'where', type: 'string', help: "an untracked change's place" },
+      { name: 'undo', type: 'string', help: 'how to undo an untracked change' },
+      { name: 'default', type: 'string', metavar: 'WHAT', help: "a question's default" },
+      { name: 'answer', type: 'string', help: "a question's answer" },
+    ],
+    examples: [
+      'vitrine mark c1 met -e 12 -e 13',
+      'vitrine mark u1 --undo "restore /etc/hosts from /etc/hosts.bak"',
+      'vitrine mark u1 captured',
+      'vitrine mark g1 met',
+    ],
+    run: mark,
+  },
+  {
+    name: 'type',
+    group: 'records',
+    summary: "Show or set the session's task type",
+    details: [
+      'The type decides what the card expects. Without a name it shows the type and the list. ' +
+        "A classifier sets it from the first prompt; yours wins over it, the owner's over " +
+        "yours. 'none' means not real work: no records expected.",
+    ],
+    session: true,
+    args: [
+      {
+        name: 'name',
+        count: '?',
+        help: 'feature, bugfix, investigation, review, ops, docs, refactor, chore or none',
+      },
+    ],
+    examples: ['vitrine type', 'vitrine type bugfix'],
+    run: typeCommand,
+  },
+  {
+    name: 'card',
+    group: 'records',
+    summary: "Show the session's card: type, records, and what is missing",
+    details: [
+      'Each record with its short name, state and evidence; changes noticed outside version ' +
+        'control that no record names yet; then the view line and the same missing line as ' +
+        'vitrine ls, with the commands that fix it.',
+    ],
+    session: true,
+    run: card,
+  },
+];

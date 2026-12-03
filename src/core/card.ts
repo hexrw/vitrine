@@ -1,0 +1,222 @@
+// A session's card: its task type, its work records, and what the type still
+// expects that is missing or stale. `vitrine card` prints it, `vitrine ls`
+// ends with its gaps, and the SessionStart hook injects a short form of it.
+import { and, eq, max, notLike } from 'drizzle-orm';
+import { type Noticed, readNoticed } from '../hooks/state.ts';
+import type { RecordKind, Session, WorkRecord } from '../shared/types.ts';
+import type { Db } from './db.ts';
+import { listRecords } from './records.ts';
+import * as t from './schema.ts';
+import { getSession } from './store.ts';
+import { NOTHING_UNTRACKED, type TaskTypeDef, taskTypeDef } from './task-types.ts';
+
+/** The letter of each kind in a record's short name: c2 is the second criterion. */
+export const KIND_LETTERS: Record<RecordKind, string> = {
+  goal: 'g',
+  criterion: 'c',
+  decision: 'd',
+  verification: 'v',
+  untracked: 'u',
+  question: 'q',
+  human: 'h',
+};
+
+export const refOf = (r: Pick<WorkRecord, 'kind' | 'position'>) =>
+  `${KIND_LETTERS[r.kind]}${r.position}`;
+
+/** The kind and position a short name such as c2 points at, or null. */
+export function parseRef(ref: string): { kind: RecordKind; position: number } | null {
+  const m = /^([a-z])(\d{1,6})$/.exec(ref.trim().toLowerCase());
+  if (!m?.[1] || !m[2]) return null;
+  const letter = m[1];
+  const kind = (Object.keys(KIND_LETTERS) as RecordKind[]).find((k) => KIND_LETTERS[k] === letter);
+  return kind ? { kind, position: Number(m[2]) } : null;
+}
+
+/** Something the card still lacks, and the command that adds it. */
+export interface Gap {
+  text: string;
+  fix: string;
+}
+
+export interface Card {
+  session: Session | null;
+  type: TaskTypeDef | null;
+  records: WorkRecord[];
+  noticed: Noticed[];
+  /** Noticed targets that no untracked record mentions. */
+  unrecorded: Noticed[];
+  gaps: Gap[];
+}
+
+const refs = (list: WorkRecord[]) => list.map(refOf).join(' ');
+
+/** A noticed target counts as recorded when an untracked record names its place. */
+function mentions(record: WorkRecord, noticed: Noticed): boolean {
+  if (record.kind !== 'untracked') return false;
+  const text = `${record.text} ${record.where}`.toLowerCase();
+  return text.includes(noticed.where.toLowerCase());
+}
+
+export interface CardInput {
+  type: TaskTypeDef | null;
+  records: WorkRecord[];
+  noticed: Noticed[];
+  /** When a file that is not scratch was last edited, from the transcript; null when unknown. */
+  lastEditAt: number | null;
+}
+
+/** What the card still lacks, in the order to fix it. */
+export function cardGaps({ type, records, noticed, lastEditAt }: CardInput): Gap[] {
+  const gaps: Gap[] = [];
+  const of = <K extends RecordKind>(kind: K) =>
+    records.filter((r): r is Extract<WorkRecord, { kind: K }> => r.kind === kind);
+  const expects = new Set(type?.expects ?? []);
+  const goals = of('goal').filter((r) => r.state !== 'dropped');
+  const criteria = of('criterion').filter((r) => r.state !== 'dropped');
+  const checks = of('verification').sort((a, b) => a.createdAt - b.createdAt);
+  const decisions = of('decision').filter((r) => r.state === 'made');
+  const humans = of('human').filter((r) => r.state === 'done');
+
+  if (expects.has('goal') && goals.length === 0) gaps.push({ text: 'goal', fix: 'vitrine goal' });
+  if (expects.has('criteria') && criteria.length === 0) {
+    gaps.push({ text: 'acceptance criteria', fix: 'vitrine criterion' });
+  }
+  const open = criteria.filter((r) => r.state === 'open');
+  if (open.length > 0) {
+    gaps.push({ text: `open criteria ${refs(open)}`, fix: 'vitrine mark REF met -e ID' });
+  }
+  if (type?.evidence) {
+    const bare = criteria.filter((r) => r.state === 'met' && r.evidence.length === 0);
+    const humanBacked = (r: WorkRecord) => humans.some((h) => h.relatesTo === r.id);
+    const unproven = bare.filter((r) => !humanBacked(r));
+    if (unproven.length > 0) {
+      gaps.push({ text: `evidence for ${refs(unproven)}`, fix: 'vitrine mark REF -e ID' });
+    }
+  }
+  const passed = checks.filter((r) => r.state === 'passed');
+  if (expects.has('reproduction')) {
+    const firstPass = passed[0]?.createdAt ?? Number.POSITIVE_INFINITY;
+    const reproduced = checks.some(
+      (r) => (r.state === 'failed' || r.state === 'blocked') && r.createdAt <= firstPass,
+    );
+    if (!reproduced) {
+      gaps.push({ text: 'reproduction (a failing check before the fix)', fix: 'vitrine verify' });
+    }
+  }
+  if (expects.has('verification')) {
+    const lastPass = passed.at(-1);
+    const last = checks.at(-1);
+    const humanChecked = humans.some((h) => h.category === 'checked' || h.category === 'approved');
+    if (!lastPass) {
+      if (!humanChecked) gaps.push({ text: 'passing check', fix: 'vitrine verify' });
+    } else if (last && last.state !== 'passed') {
+      gaps.push({ text: `last check ${refOf(last)} ${last.state}`, fix: 'vitrine verify' });
+    } else if (lastEditAt !== null && lastEditAt > lastPass.createdAt) {
+      gaps.push({
+        text: `fresh check (${refOf(lastPass)} is older than the last edit)`,
+        fix: 'vitrine verify',
+      });
+    }
+  }
+  if (expects.has('findings') && decisions.length === 0) {
+    gaps.push({ text: 'findings', fix: 'vitrine decision' });
+  }
+  const untracked = of('untracked');
+  if (
+    expects.has('untracked') &&
+    untracked.length === 0 &&
+    !decisions.some((d) => d.text === NOTHING_UNTRACKED)
+  ) {
+    gaps.push({ text: 'untracked changes, or --none', fix: 'vitrine untracked' });
+  }
+  const unrecorded = noticed.filter((n) => !untracked.some((r) => mentions(r, n)));
+  if (unrecorded.length > 0) {
+    const where = [...new Set(unrecorded.map((n) => n.where))];
+    gaps.push({
+      text: `untracked change on ${where.slice(0, 3).join(', ')}${where.length > 3 ? '...' : ''}`,
+      fix: 'vitrine untracked',
+    });
+  }
+  const noUndo = untracked.filter((r) => r.state === 'open' && !r.undo);
+  if (noUndo.length > 0) {
+    gaps.push({ text: `undo for ${refs(noUndo)}`, fix: 'vitrine mark REF --undo' });
+  }
+  return gaps;
+}
+
+/**
+ * When a file that is not scratch was last edited in the session, as the
+ * transcript index has it; null when the transcript was not read yet.
+ */
+export function lastEditAt(db: Db, sessionId: string): number | null {
+  try {
+    const row = db
+      .select({ at: max(t.activityFiles.lastAt) })
+      .from(t.activityFiles)
+      .where(
+        and(
+          eq(t.activityFiles.sessionId, sessionId),
+          notLike(t.activityFiles.path, '%/scratchpad/%'),
+          notLike(t.activityFiles.path, '/tmp/%'),
+          notLike(t.activityFiles.path, '/private/tmp/%'),
+          notLike(t.activityFiles.path, '/var/folders/%'),
+          notLike(t.activityFiles.path, '/private/var/folders/%'),
+        ),
+      )
+      .get();
+    return row?.at ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function buildCard(db: Db, sessionId: string): Card {
+  const session = getSession(db, sessionId);
+  const type = taskTypeDef(session?.taskType);
+  const records = listRecords(db, sessionId);
+  const noticed = readNoticed(sessionId);
+  const untracked = records.filter((r) => r.kind === 'untracked');
+  const gaps = cardGaps({ type, records, noticed, lastEditAt: lastEditAt(db, sessionId) });
+  return {
+    session,
+    type,
+    records,
+    noticed,
+    unrecorded: noticed.filter((n) => !untracked.some((r) => mentions(r, n))),
+    gaps,
+  };
+}
+
+const clip = (text: string, n: number) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
+
+const BY: Record<string, string> = {
+  classifier: 'the classifier',
+  agent: 'this session',
+  owner: 'the owner',
+};
+
+/**
+ * The card in one short paragraph, for the SessionStart hook: the type, the
+ * goal, what is still expected, what waits for the owner. Null for a session
+ * without a type (nothing is injected).
+ */
+export function briefCard(card: Card): string | null {
+  const { type, session } = card;
+  if (!type || !session) return null;
+  const parts: string[] = [];
+  const by = session.taskTypeBy ? `, set by ${BY[session.taskTypeBy] ?? session.taskTypeBy}` : '';
+  parts.push(`Vitrine card: ${type.name}${by}.`);
+  const goal = card.records.find((r) => r.kind === 'goal' && r.state !== 'dropped');
+  if (goal) parts.push(`Goal ${refOf(goal)}: ${clip(goal.text, 90)}.`);
+  const questions = card.records.filter((r) => r.kind === 'question' && r.state === 'open');
+  if (questions.length > 0) parts.push(`Waiting on the owner: ${refs(questions)}.`);
+  const gaps = card.gaps.map((g) => g.text);
+  parts.push(
+    gaps.length > 0
+      ? `Still expected: ${clip(gaps.join('; '), 160)}.`
+      : 'Nothing missing; keep it current.',
+  );
+  parts.push('`vitrine card` shows it all.');
+  return parts.join(' ');
+}

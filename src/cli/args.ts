@@ -40,7 +40,7 @@ export interface ArgumentSpec {
   type?: 'string' | 'int';
 }
 
-export type Group = 'publish' | 'look' | 'run';
+export type Group = 'publish' | 'records' | 'look' | 'run';
 
 export interface CommandSpec {
   name: string;
@@ -291,6 +291,7 @@ export function commandHelp(spec: CommandSpec): string {
 
 const GROUPS: [Group, string][] = [
   ['publish', "publish to this session's page:"],
+  ['records', "keep this session's card (goal, checks, decisions, changes, questions):"],
   ['look', 'look and tidy up:'],
   ['run', 'run and maintain Vitrine:'],
 ];
@@ -314,9 +315,10 @@ export function mainHelp(commands: CommandSpec[]): string {
     '',
     ...wrap(
       'Every publishing command prints one `added #N kind "title" (detail)` line per item, ' +
-        "then the `view:` URL of the session's page. Before reporting, `vitrine ls` names what " +
-        'the page still lacks. The session id comes from --session, $VITRINE_SESSION or ' +
-        '$CLAUDE_CODE_SESSION_ID.',
+        "then the `view:` URL of the session's page; --for REF also makes what it publishes " +
+        'evidence of a record. Record commands print the short name (g1, c2, v1) later ' +
+        'commands take. Before reporting, `vitrine ls` names what the page and the card still ' +
+        'lack. The session id comes from --session, $VITRINE_SESSION or $CLAUDE_CODE_SESSION_ID.',
       WIDTH,
     ),
     '',
