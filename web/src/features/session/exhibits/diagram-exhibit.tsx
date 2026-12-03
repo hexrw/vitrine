@@ -12,7 +12,7 @@ type Drawing =
 
 function SourceText({ source }: { source: string }) {
   return (
-    <pre className="max-h-80 overflow-auto whitespace-pre px-4 py-3.5 text-left font-mono text-[12.5px] leading-normal [tab-size:2]">
+    <pre className="max-h-80 overflow-auto whitespace-pre px-4 py-3.5 text-left font-mono text-xs leading-5 [tab-size:2]">
       {source}
     </pre>
   );
@@ -40,7 +40,7 @@ export function DiagramExhibit({ item, hidden }: { item: Item; hidden: boolean }
   }, [source, dark]);
 
   return (
-    <ExhibitFigure item={item} wide hidden={hidden}>
+    <ExhibitFigure item={item} hidden={hidden}>
       <Glass className="bg-card">
         {drawing.state === 'drawn' ? (
           <div
@@ -66,7 +66,9 @@ export function DiagramExhibit({ item, hidden }: { item: Item; hidden: boolean }
       </Glass>
       {drawing.state === 'drawn' && (
         <details className="pt-1.5 text-sm">
-          <summary className="w-fit text-muted-foreground hover:text-foreground">Source</summary>
+          <summary className="w-fit rounded-md px-1 text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
+            Source
+          </summary>
           <Glass className="mt-1.5 bg-card">
             <SourceText source={source} />
           </Glass>

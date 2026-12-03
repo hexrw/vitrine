@@ -2,10 +2,12 @@ import { describe, expect, test } from 'bun:test';
 import type { SessionCard, SessionStatus } from '@shared/types';
 import {
   type BoardFilters,
+  boardTally,
   byStatus,
   filterSessions,
   hasHidden,
   projectCounts,
+  STATUSES,
   sessionsOfTicket,
   toEntries,
 } from './board';
@@ -217,5 +219,23 @@ describe('sessionsOfTicket', () => {
     expect(ids(sessionsOfTicket(sessions, 'PRJ-813'))).toEqual(['c', 'a']);
     expect(ids(sessionsOfTicket(sessions, ' prj-813 '))).toEqual(['c', 'a']);
     expect(sessionsOfTicket(sessions, 'PRJ-1')).toEqual([]);
+  });
+});
+
+describe('STATUSES', () => {
+  test('puts the sessions waiting on you first', () => {
+    expect(STATUSES).toEqual(['waiting', 'busy', 'idle', 'ended']);
+  });
+});
+
+describe('boardTally', () => {
+  test('counts what needs the owner and what has something to show', () => {
+    const tally = boardTally([
+      card('a', { status: 'waiting', counts: { image: 2 } }),
+      card('b', { status: 'busy' }),
+      card('c', { status: 'busy', counts: { video: 1 } }),
+      card('d', { status: 'ended', archived: true, counts: { image: 1 } }),
+    ]);
+    expect(tally).toEqual({ waiting: 1, working: 2, withEvidence: 2 });
   });
 });

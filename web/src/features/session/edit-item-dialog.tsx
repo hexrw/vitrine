@@ -1,6 +1,18 @@
 import type { Item } from '@shared/types';
+import { Pencil } from 'lucide-react';
 import { type FormEvent, useId, useState } from 'react';
-import { usePatchItem } from '@/api/mutations';
+import { useDeleteItem, usePatchItem } from '@/api/mutations';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -22,45 +34,58 @@ const field = (form: FormData, name: string) => {
   return typeof value === 'string' ? value.trim() : '';
 };
 
-/** Title, caption and section of one exhibit. */
+/** Title, caption and section of one exhibit; removing it, after a confirmation. */
 export function EditItemDialog({ item }: { item: Item }) {
   const [open, setOpen] = useState(false);
+  const [section, setSection] = useState(item.section ?? '');
   const { sections } = useExhibitContext();
   const patch = usePatchItem(item.sessionId, item.id);
   const id = useId();
+  const kind = KIND_LABEL[item.kind].toLowerCase();
+  const label = `Edit ${item.title ? `“${item.title}”` : `this ${kind}`}`;
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const section = field(form, 'section');
     patch.mutate(
-      { title: field(form, 'title'), caption: field(form, 'caption'), section: section || null },
+      {
+        title: field(form, 'title'),
+        caption: field(form, 'caption'),
+        section: section.trim() || null,
+      },
       { onSuccess: () => setOpen(false) },
     );
   };
+
+  const others = sections.filter((name) => name !== section.trim());
 
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (!next) patch.reset();
+        if (next) setSection(item.section ?? '');
+        else patch.reset();
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="quiet" size="xs">
-          Edit
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label={label}
+          title="Edit or remove"
+          className="text-muted-foreground"
+        >
+          <Pencil aria-hidden="true" className="size-3.5" />
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Edit the placard</DialogTitle>
-          <DialogDescription>
-            The words shown with this {KIND_LABEL[item.kind].toLowerCase()}.
-          </DialogDescription>
+          <DialogDescription>The words shown with this {kind}.</DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="grid gap-4">
-          <div className="grid gap-1.5">
+          <div className="grid gap-2">
             <Label htmlFor={`${id}-title`}>Title</Label>
             <Input
               id={`${id}-title`}
@@ -69,7 +94,7 @@ export function EditItemDialog({ item }: { item: Item }) {
               autoComplete="off"
             />
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid gap-2">
             <Label htmlFor={`${id}-caption`}>Caption</Label>
             <Textarea
               id={`${id}-caption`}
@@ -78,41 +103,114 @@ export function EditItemDialog({ item }: { item: Item }) {
               defaultValue={item.caption ?? ''}
             />
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid gap-2">
             <Label htmlFor={`${id}-section`}>Section</Label>
             <Input
               id={`${id}-section`}
-              name="section"
-              list={`${id}-sections`}
-              defaultValue={item.section ?? ''}
+              value={section}
+              onChange={(event) => setSection(event.target.value)}
               autoComplete="off"
               aria-describedby={`${id}-section-hint`}
             />
-            <p id={`${id}-section-hint`} className="text-muted-foreground text-sm">
+            {others.length > 0 && (
+              <ul aria-label="Sections in this session" className="flex flex-wrap gap-1.5">
+                {others.map((name) => (
+                  <li key={name}>
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      className="font-normal"
+                      onClick={() => setSection(name)}
+                    >
+                      {name}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p id={`${id}-section-hint`} className="text-muted-foreground text-xs">
               Exhibits with the same section are shown together under it. A section named Before
               followed by one named After sit side by side.
             </p>
-            <datalist id={`${id}-sections`}>
-              {sections.map((name) => (
-                <option key={name} value={name} />
-              ))}
-            </datalist>
           </div>
           {patch.isError && (
-            <p role="alert" className="text-destructive">
+            <p role="alert" className="text-destructive text-sm">
               Could not save: {patch.error.message}
             </p>
           )}
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button variant="outline">Cancel</Button>
-            </DialogClose>
-            <Button type="submit" disabled={patch.isPending}>
-              {patch.isPending ? 'Saving' : 'Save'}
-            </Button>
+          <DialogFooter className="sm:justify-between">
+            <RemoveButton item={item} kind={kind} onRemoved={() => setOpen(false)} />
+            <div className="flex flex-col-reverse gap-2 sm:flex-row">
+              <DialogClose asChild>
+                <Button variant="outline">Cancel</Button>
+              </DialogClose>
+              <Button type="submit" disabled={patch.isPending}>
+                {patch.isPending ? 'Saving' : 'Save'}
+              </Button>
+            </div>
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Removing asks once more, naming what goes. */
+function RemoveButton({
+  item,
+  kind,
+  onRemoved,
+}: {
+  item: Item;
+  kind: string;
+  onRemoved: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const remove = useDeleteItem(item.sessionId, item.id);
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) remove.reset();
+      }}
+    >
+      <AlertDialogTrigger asChild>
+        <Button variant="ghost" className="text-destructive hover:text-destructive">
+          Remove
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Remove this {kind}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            {item.title ? `“${item.title}” is` : 'It is'} removed from this session for good, with
+            its stored file.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {remove.isError && (
+          <p role="alert" className="text-destructive text-sm">
+            Could not remove it: {remove.error.message}
+          </p>
+        )}
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep it</AlertDialogCancel>
+          <AlertDialogAction
+            className="bg-destructive text-white hover:bg-destructive/90 dark:text-background"
+            disabled={remove.isPending}
+            onClick={() =>
+              remove.mutate(undefined, {
+                onSuccess: () => {
+                  setOpen(false);
+                  onRemoved();
+                },
+              })
+            }
+          >
+            {remove.isPending ? 'Removing' : `Remove the ${kind}`}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

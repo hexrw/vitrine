@@ -1,13 +1,13 @@
 import { KindIcon } from '@/components/kind-icon';
+import { Segmented, SegmentedItem } from '@/components/ui/segmented';
 import type { GroupCount, GroupKey } from '@/lib/kinds';
-import { cn } from '@/lib/utils';
 
 type Filter = GroupKey | 'all';
 
-const chip =
-  'inline-flex h-8 items-center gap-1.5 rounded-full border bg-card px-3.5 text-muted-foreground hover:border-border-strong hover:text-foreground aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground motion-safe:transition-colors';
+const isFilter = (value: string, groups: GroupCount[]): value is Filter =>
+  value === 'all' || groups.some((g) => g.key === value);
 
-/** Chips that narrow the exhibits to one kind. */
+/** A segmented control that narrows the exhibits to one kind. */
 export function KindFilter({
   total,
   groups,
@@ -20,32 +20,28 @@ export function KindFilter({
   onChange: (filter: Filter) => void;
 }) {
   return (
-    <fieldset className="mt-[26px] mb-5 flex min-w-0 flex-wrap gap-2 border-0 p-0">
-      <legend className="sr-only">Show</legend>
-      <button
-        type="button"
-        aria-pressed={value === 'all'}
-        className={chip}
-        onClick={() => onChange('all')}
+    <div className="mb-6 max-w-full overflow-x-auto [scrollbar-width:none]">
+      <Segmented
+        aria-label="Show"
+        value={value}
+        onValueChange={(next) => {
+          if (isFilter(next, groups)) onChange(next);
+        }}
       >
-        Everything <Count n={total} />
-      </button>
-      {groups.map((g) => (
-        <button
-          key={g.key}
-          type="button"
-          aria-pressed={value === g.key}
-          className={chip}
-          onClick={() => onChange(g.key)}
-        >
-          <KindIcon group={g.key} className="size-3.5" />
-          {g.label} <Count n={g.n} />
-        </button>
-      ))}
-    </fieldset>
+        <SegmentedItem value="all">
+          Everything <Count n={total} />
+        </SegmentedItem>
+        {groups.map((g) => (
+          <SegmentedItem key={g.key} value={g.key}>
+            <KindIcon group={g.key} className="size-3.5" />
+            {g.label} <Count n={g.n} />
+          </SegmentedItem>
+        ))}
+      </Segmented>
+    </div>
   );
 }
 
 function Count({ n }: { n: number }) {
-  return <span className={cn('opacity-75')}>{n}</span>;
+  return <span className="text-muted-foreground tabular-nums">{n}</span>;
 }

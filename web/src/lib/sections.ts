@@ -70,3 +70,21 @@ export function layoutSections(groups: readonly SectionGroup[]): SectionBlock[] 
   }
   return blocks;
 }
+
+export interface KindRun {
+  /** Screenshots hang together on one wall; anything else stands on its own. */
+  kind: 'shots' | 'other';
+  items: Item[];
+}
+
+/** A section's items, in order, cut where screenshots start and stop. */
+export function kindRuns(items: readonly Item[]): KindRun[] {
+  const runs: KindRun[] = [];
+  for (const item of items) {
+    const kind = item.kind === 'image' ? 'shots' : 'other';
+    const last = runs[runs.length - 1];
+    if (last && last.kind === kind) last.items.push(item);
+    else runs.push({ kind, items: [item] });
+  }
+  return runs;
+}

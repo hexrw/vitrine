@@ -1,17 +1,68 @@
-import type { ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
+import type * as React from 'react';
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '@/components/ui/breadcrumb';
+import { lastBoardSearch } from '@/features/board/last-search';
+import { cn } from '@/lib/utils';
 import { AppHeader } from './app-header';
 
-/** The top bar and a centred column, for the session and ticket pages. */
-export function PageFrame({ children }: { children: ReactNode }) {
+/**
+ * The glass top bar with the breadcrumb, and the page under it in a centred
+ * column.
+ */
+export function PageFrame({
+  crumb,
+  wide = false,
+  children,
+}: {
+  /** The last breadcrumb: this page. Null on the board, which is the root. */
+  crumb?: React.ReactNode;
+  /** The board uses the whole sheet; reading pages keep a column. */
+  wide?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <>
-      <AppHeader />
-      <main
-        id="main"
-        tabIndex={-1}
-        className="mx-auto max-w-[1240px] px-4 pt-[22px] pb-20 outline-none sm:px-6"
-      >
-        {children}
+      <AppHeader>
+        <Breadcrumb>
+          <BreadcrumbList>
+            <BreadcrumbItem className={crumb ? 'max-sm:hidden' : undefined}>
+              {crumb ? (
+                <BreadcrumbLink asChild>
+                  <Link to="/" search={lastBoardSearch()}>
+                    Sessions
+                  </Link>
+                </BreadcrumbLink>
+              ) : (
+                <BreadcrumbPage>Sessions</BreadcrumbPage>
+              )}
+            </BreadcrumbItem>
+            {crumb && (
+              <>
+                <BreadcrumbSeparator className="max-sm:hidden" />
+                <BreadcrumbItem className="min-w-0">
+                  <BreadcrumbPage>{crumb}</BreadcrumbPage>
+                </BreadcrumbItem>
+              </>
+            )}
+          </BreadcrumbList>
+        </Breadcrumb>
+      </AppHeader>
+      <main id="main" tabIndex={-1} className="outline-none">
+        <div
+          className={cn(
+            'mx-auto px-4 pt-6 pb-20 sm:px-6 sm:pt-8',
+            wide ? 'max-w-[110rem]' : 'max-w-[90rem]',
+          )}
+        >
+          {children}
+        </div>
       </main>
     </>
   );

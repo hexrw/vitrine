@@ -1,10 +1,10 @@
 import { type ErrorComponentProps, Outlet } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { useLiveUpdates } from '@/api/live';
-import { BackLink } from '@/components/back-link';
 import { EmptyState } from '@/components/empty-state';
 import { PageFrame } from '@/components/page-frame';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 
 export function RootLayout(): ReactNode {
   useLiveUpdates();
@@ -12,7 +12,7 @@ export function RootLayout(): ReactNode {
     <>
       <a
         href="#main"
-        className="sr-only z-50 rounded-md border bg-card px-3 py-1.5 text-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+        className="sr-only z-50 rounded-md border bg-background px-3 py-1.5 text-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
       >
         Skip to content
       </a>
@@ -23,8 +23,7 @@ export function RootLayout(): ReactNode {
 
 export function NotFoundPage(): ReactNode {
   return (
-    <PageFrame>
-      <BackLink />
+    <PageFrame crumb="Not found">
       <EmptyState title="There is nothing at this address">
         <p>Sessions live at /s/ and their id; tickets at /t/ and the ticket.</p>
       </EmptyState>
@@ -36,12 +35,11 @@ export function RouteError({ error }: ErrorComponentProps): ReactNode {
   // A loader or component can throw anything, not only an Error.
   const message = error instanceof Error ? error.message : String(error);
   return (
-    <PageFrame>
-      <BackLink />
+    <PageFrame crumb="Error">
       <EmptyState
         title="This page broke"
         action={
-          <Button variant="outline" onClick={() => window.location.reload()}>
+          <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
             Reload the page
           </Button>
         }
@@ -52,6 +50,35 @@ export function RouteError({ error }: ErrorComponentProps): ReactNode {
   );
 }
 
+/** A session or ticket page while it loads: its header and a first row of exhibits. */
 export function PendingPage(): ReactNode {
-  return <PageFrame>{null}</PageFrame>;
+  return (
+    <PageFrame crumb={<Skeleton className="inline-block h-4 w-40 align-middle" />}>
+      <PageSkeleton />
+    </PageFrame>
+  );
+}
+
+export function PageSkeleton(): ReactNode {
+  return (
+    <div role="status" aria-label="Loading">
+      <Skeleton className="h-7 w-[min(36rem,80%)]" />
+      <Skeleton className="mt-3 h-4 w-[min(28rem,60%)]" />
+      <Skeleton className="mt-6 h-4 w-[min(44rem,90%)]" />
+      <Skeleton className="mt-2 h-4 w-[min(38rem,80%)]" />
+      <div className="mt-10 flex flex-wrap gap-5">
+        {[1.6, 0.8, 1.6, 1.2].map((ratio, i) => (
+          <div
+            // biome-ignore lint/suspicious/noArrayIndexKey: fixed placeholders
+            key={i}
+            className="grow basis-[calc(15rem*var(--r))]"
+            style={{ '--r': ratio } as CSSProperties}
+          >
+            <Skeleton className="w-full rounded-lg" style={{ aspectRatio: ratio }} />
+            <Skeleton className="mt-3 h-4 w-3/4" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }

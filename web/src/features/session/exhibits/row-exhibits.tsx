@@ -15,7 +15,7 @@ export function PdfExhibit({ item, hidden }: { item: Item; hidden: boolean }) {
   const url = item.objectKey ? fileUrl(item.objectKey) : null;
   const name = item.title || 'PDF';
   return (
-    <ExhibitFigure item={item} wide hidden={hidden}>
+    <ExhibitFigure item={item} hidden={hidden}>
       <ExhibitRow
         item={item}
         title={
@@ -54,7 +54,7 @@ export function PdfExhibit({ item, hidden }: { item: Item; hidden: boolean }) {
 export function FileExhibit({ item, hidden }: { item: Item; hidden: boolean }) {
   const name = item.title || 'File';
   return (
-    <ExhibitFigure item={item} wide hidden={hidden}>
+    <ExhibitFigure item={item} hidden={hidden}>
       <ExhibitRow
         item={item}
         title={
@@ -77,7 +77,7 @@ export function LinkExhibit({ item, hidden }: { item: Item; hidden: boolean }) {
   const url = item.url ?? '';
   const name = item.title || url || 'Link';
   return (
-    <ExhibitFigure item={item} wide hidden={hidden}>
+    <ExhibitFigure item={item} hidden={hidden}>
       <ExhibitRow
         item={item}
         title={
@@ -98,8 +98,8 @@ export function LinkExhibit({ item, hidden }: { item: Item; hidden: boolean }) {
 /** A note: words on the case, the placard under them. */
 export function NoteExhibit({ item, hidden }: { item: Item; hidden: boolean }) {
   return (
-    <ExhibitFigure item={item} wide hidden={hidden}>
-      <div className="max-w-[76ch] whitespace-pre-wrap break-words rounded-sm border bg-card px-[18px] py-3.5">
+    <ExhibitFigure item={item} hidden={hidden}>
+      <div className="max-w-[76ch] whitespace-pre-wrap break-words rounded-xl bg-card px-4 py-3 text-[15px] leading-6 shadow-card ring-1 ring-black/[0.06] dark:ring-white/[0.08]">
         {item.body ?? ''}
       </div>
       <Placard item={item} fine={<span>Note</span>} />

@@ -1,88 +1,152 @@
 @import "tailwindcss";
 
 /*
- * A museum display case: a cool grey wall, blue-black ink, media on a dark
- * stage, a placard under each exhibit. Amber means "waiting on you" and
- * nothing else; cobalt marks links and work in progress.
+ * Vitrine: classic shadcn/ui structure under an iOS-style theme. Content sits
+ * on solid grouped surfaces; only the chrome that floats over it (top bar,
+ * section index, dialogs, the lightbox bars) is glass. Orange means "waiting
+ * on you" and nothing else; green is working; blue is the accent and links.
+ * Light and dark follow the system; reduced motion, reduced transparency and
+ * more contrast are honoured at the end of this file.
  */
 :root {
-  --wall: #e9ecef;
-  --case: #fbfcfc;
-  --ink: #1b2430;
-  --soft: #5d6876;
-  --line: #d3d9df;
-  --line-strong: #aab3bd;
-  --link: #2447c9;
-  --busy: #2447c9;
-  --waiting: #d98e00;
-  --waiting-wash: #fff3d6;
-  --idle: #8a95a1;
-  --ended: #b9c1c9;
-  --danger: #b3261e;
-  --stage: #10151b;
-  --stage-ink: #e7ebef;
-  --stage-soft: #a4aeb9;
-  --stage-line: #3a4450;
-  --stage-case: #1b2128;
+  --radius: 0.875rem;
 
-  /* shadcn's names for the same palette */
-  --background: var(--wall);
-  --foreground: var(--ink);
-  --card: var(--case);
-  --card-foreground: var(--ink);
-  --popover: var(--case);
-  --popover-foreground: var(--ink);
-  --primary: var(--ink);
-  --primary-foreground: var(--case);
-  --secondary: var(--wall);
-  --secondary-foreground: var(--ink);
-  --muted: var(--wall);
-  --muted-foreground: var(--soft);
-  --accent: var(--wall);
-  --accent-foreground: var(--ink);
-  --destructive: var(--danger);
-  --border: var(--line);
-  --input: var(--line);
-  --ring: var(--link);
-  --radius: 0.375rem;
+  /* Motion: short and physical. The spring is iOS's sheet curve. */
+  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-press: 140ms;
+  --duration-ui: 260ms;
+  --duration-sheet: 380ms;
+
+  --background: #f2f2f7;
+  --foreground: #1d1d1f;
+  --card: #ffffff;
+  --card-foreground: #1d1d1f;
+  --popover: #ffffff;
+  --popover-foreground: #1d1d1f;
+  --primary: #0071e3;
+  --primary-foreground: #ffffff;
+  --secondary: #e9e9ee;
+  --secondary-foreground: #1d1d1f;
+  --muted: #ebebf0;
+  --muted-foreground: #6e6e73;
+  --accent: rgb(118 118 128 / 0.12);
+  --accent-foreground: #1d1d1f;
+  --destructive: #d70015;
+  --border: #e3e3e8;
+  --input: #d1d1d6;
+  --ring: #0071e3;
+
+  --segment: rgb(118 118 128 / 0.12);
+  --segment-thumb: #ffffff;
+  --segment-shadow: 0 3px 8px rgb(0 0 0 / 0.12), 0 3px 1px rgb(0 0 0 / 0.04);
+  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
+  --lift-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.18);
+
+  /* Glass: the chrome that floats over content. Text on it uses --glass-ink(-soft). */
+  --glass: rgb(250 250 252 / 0.78);
+  --glass-edge: rgb(255 255 255 / 0.7);
+  --glass-line: rgb(0 0 0 / 0.08);
+  --glass-shadow: 0 10px 40px -12px rgb(0 0 0 / 0.18);
+  --glass-ink: #1d1d1f;
+  --glass-ink-soft: #3c3c43;
+  --glass-blur: blur(24px) saturate(180%);
+  --wash:
+    radial-gradient(80rem 40rem at 0% -10%, rgb(0 113 227 / 0.09), transparent 65%),
+    radial-gradient(60rem 36rem at 100% 0%, rgb(52 199 89 / 0.06), transparent 60%);
+
+  --raised: #ffffff;
+  --stage: #000000;
+  --stage-foreground: #f5f5f7;
+  --stage-muted: #c7c7cc;
+  --stage-border: rgb(255 255 255 / 0.16);
+
+  --link: #0066cc;
+  --busy: #34c759;
+  --waiting: #ff9500;
+  --waiting-wash: #fff1db;
+  --waiting-ink: #8a4b00;
+  --idle: #8e8e93;
+  --ended: #c7c7cc;
+
+  --chart-1: #0071e3;
+  --chart-2: #34c759;
+  --chart-3: #ff9500;
+  --chart-4: #8e8e93;
+  --chart-5: #c7c7cc;
+
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --wall: #12161b;
-    --case: #1b2128;
-    --ink: #e7ebef;
-    --soft: #98a3af;
-    --line: #2d3640;
-    --line-strong: #4a5561;
-    --link: #8fa8ff;
-    --busy: #7f9bff;
-    --waiting: #f2b01e;
-    --waiting-wash: #3a2e10;
-    --idle: #6f7a86;
-    --ended: #47515c;
-    --danger: #ff8a80;
-    --stage: #0b0e12;
-    --secondary: #232a32;
-    --muted: #232a32;
-    --accent: #232a32;
+    --background: #000000;
+    --foreground: #f5f5f7;
+    --card: #1c1c1e;
+    --card-foreground: #f5f5f7;
+    --popover: #2c2c2e;
+    --popover-foreground: #f5f5f7;
+    --primary: #0a72e8;
+    --primary-foreground: #ffffff;
+    --secondary: #2c2c2e;
+    --secondary-foreground: #f5f5f7;
+    --muted: #1c1c1e;
+    --muted-foreground: #a1a1a6;
+    --accent: rgb(118 118 128 / 0.24);
+    --accent-foreground: #f5f5f7;
+    --destructive: #ff6961;
+    --border: #2c2c2e;
+    --input: #3a3a3c;
+    --ring: #0a84ff;
+
+    --segment: rgb(118 118 128 / 0.24);
+    --segment-thumb: #636366;
+    --segment-shadow: 0 3px 8px rgb(0 0 0 / 0.3);
+    --card-shadow: none;
+    --lift-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.7);
+
+    --glass: rgb(30 30 32 / 0.74);
+    --glass-edge: rgb(255 255 255 / 0.08);
+    --glass-line: rgb(255 255 255 / 0.08);
+    --glass-shadow: 0 10px 40px -12px rgb(0 0 0 / 0.6);
+    --glass-ink: #f5f5f7;
+    --glass-ink-soft: #d1d1d6;
+    --wash:
+      radial-gradient(80rem 40rem at 0% -10%, rgb(10 132 255 / 0.14), transparent 65%),
+      radial-gradient(60rem 36rem at 100% 0%, rgb(48 209 88 / 0.07), transparent 60%);
+
+    --raised: #1c1c1e;
+
+    --link: #4da3ff;
+    --busy: #30d158;
+    --waiting: #ff9f0a;
+    --waiting-wash: #3d2a0a;
+    --waiting-ink: #ffd08a;
+    --idle: #8e8e93;
+    --ended: #48484a;
+
+    --chart-1: #0a84ff;
+    --chart-2: #30d158;
+    --chart-3: #ff9f0a;
+
     color-scheme: dark;
   }
 }
 
 @theme inline {
-  --font-sans: "Avenir Next", "Avenir", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-sans:
+    system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text",
+    "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-  --text-xs: 0.75rem;
-  --text-xs--line-height: 1.4;
-  --text-sm: 0.8125rem;
-  --text-sm--line-height: 1.45;
-  --text-base: 0.9375rem;
-  --text-base--line-height: 1.45;
-  --text-lg: 1.125rem;
-  --text-lg--line-height: 1.5;
+  --radius-sm: calc(var(--radius) - 6px);
+  --radius-md: calc(var(--radius) - 4px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+
+  --ease-spring: var(--ease-spring);
+  --ease-out-soft: var(--ease-out-soft);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -100,32 +164,37 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-border: var(--border);
-  --color-border-strong: var(--line-strong);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
 
+  --color-segment: var(--segment);
+  --color-glass-ink: var(--glass-ink);
+  --color-glass-ink-soft: var(--glass-ink-soft);
+  --color-raised: var(--raised);
+  --color-stage: var(--stage);
+  --color-stage-foreground: var(--stage-foreground);
+  --color-stage-muted: var(--stage-muted);
+  --color-stage-border: var(--stage-border);
   --color-link: var(--link);
   --color-busy: var(--busy);
   --color-waiting: var(--waiting);
   --color-waiting-wash: var(--waiting-wash);
+  --color-waiting-ink: var(--waiting-ink);
   --color-idle: var(--idle);
   --color-ended: var(--ended);
-  --color-stage: var(--stage);
-  --color-stage-ink: var(--stage-ink);
-  --color-stage-soft: var(--stage-soft);
-  --color-stage-line: var(--stage-line);
-  --color-stage-case: var(--stage-case);
 
-  --radius-sm: calc(var(--radius) - 2px);
-  --radius-md: var(--radius);
-  --radius-lg: calc(var(--radius) + 2px);
+  --shadow-card: var(--card-shadow);
+  --shadow-lift: var(--lift-shadow);
 }
 
 @layer base {
-  *,
-  ::before,
-  ::after {
-    border-color: var(--color-border);
+  * {
+    @apply border-border outline-ring/50;
   }
   html {
     background: var(--background);
@@ -136,19 +205,25 @@
     background: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
-    font-size: var(--text-base);
-    line-height: 1.45;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    letter-spacing: -0.006em;
     font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
+  /* A soft wash behind everything, on its own layer so scrolling never repaints it. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: var(--wash);
+    pointer-events: none;
+  }
   a {
     color: var(--link);
     text-underline-offset: 2px;
-  }
-  :focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
   }
   button:not(:disabled),
   [role="button"]:not(:disabled),
@@ -161,14 +236,118 @@
   }
 }
 
-/* Screenshot tiles and covers: tall pages cropped to their top, the rest shown whole. */
-@utility fit-shot {
-  object-fit: cover;
-  object-position: top;
-  &[data-fit="whole"] {
-    object-fit: scale-down;
-    object-position: center;
+@layer components {
+  /* Glass for the floating chrome; dark glass over media. Never on cards or list rows. */
+  .glass {
+    background: var(--glass);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    box-shadow:
+      inset 0 1px 0 var(--glass-edge),
+      0 0 0 1px var(--glass-line),
+      var(--glass-shadow);
+    color: var(--glass-ink);
   }
+  .glass-bar {
+    background: var(--glass);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    box-shadow: 0 1px 0 var(--glass-line);
+    color: var(--glass-ink);
+  }
+  .glass-dark {
+    background: rgb(44 44 46 / 0.62);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    backdrop-filter: blur(24px) saturate(160%);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.1),
+      0 0 0 1px rgb(255 255 255 / 0.08);
+    color: #f5f5f7;
+  }
+}
+
+/* Segmented control: the selection slides. */
+.segment-thumb {
+  background: var(--segment-thumb);
+  box-shadow: var(--segment-shadow);
+  transition:
+    transform var(--duration-ui) var(--ease-spring),
+    width var(--duration-ui) var(--ease-spring);
+}
+
+/* Pressed controls give a little. */
+.press,
+[data-slot="button"] {
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+  transition-duration: var(--duration-press);
+  transition-timing-function: var(--ease-out-soft);
+}
+.press:active:not(:disabled),
+[data-slot="button"]:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Dialogs and the lightbox open on the spring and leave quickly. */
+@keyframes vt-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes vt-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+/* Centring uses the separate translate property, so these only move and scale. */
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+}
+@keyframes sheet-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+@keyframes zoom-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+[data-slot="dialog-overlay"][data-state="open"],
+[data-slot="alert-dialog-overlay"][data-state="open"],
+.lightbox-overlay[data-state="open"] {
+  animation: vt-fade-in var(--duration-ui) var(--ease-out-soft);
+}
+[data-slot="dialog-overlay"][data-state="closed"],
+[data-slot="alert-dialog-overlay"][data-state="closed"],
+.lightbox-overlay[data-state="closed"] {
+  animation: vt-fade-out 160ms ease-in;
+}
+[data-slot="dialog-content"][data-state="open"],
+[data-slot="alert-dialog-content"][data-state="open"] {
+  animation: sheet-in var(--duration-sheet) var(--ease-spring);
+}
+[data-slot="dialog-content"][data-state="closed"],
+[data-slot="alert-dialog-content"][data-state="closed"] {
+  animation: sheet-out 160ms ease-in;
+}
+.lightbox[data-state="open"] {
+  animation: zoom-in var(--duration-ui) var(--ease-spring);
+}
+.lightbox[data-state="closed"] {
+  animation: vt-fade-out 160ms ease-in;
+}
+
+/* Route changes cross-fade where the browser supports view transitions. */
+::view-transition-old(root) {
+  animation: vt-fade-out 140ms ease-in both;
+}
+::view-transition-new(root) {
+  animation: vt-fade-in 220ms var(--ease-out-soft) both;
 }
 
 /* Mermaid's SVG keeps to the width of its case. */
@@ -178,22 +357,112 @@
   margin-inline: auto;
 }
 
-/* An exhibit's Edit and Remove stay out of the way until the pointer or focus is on it. */
-@media (hover: hover) and (pointer: fine) {
-  .exhibit-actions {
-    opacity: 0;
-  }
-  .exhibit-actions:has([data-armed]),
-  .exhibit-actions:has([data-state="open"]) {
-    opacity: 1;
-  }
-  .exhibit:hover .exhibit-actions,
-  .exhibit:focus-within .exhibit-actions {
-    opacity: 1;
+/*
+ * The hanging line: screenshots in one row share a frame height, each as wide
+ * as its own shape, so a phone shot, a full page and a wide element shot sit
+ * side by side without letterboxing. --hang is the row height before the row
+ * is stretched to the column's width.
+ */
+.wall {
+  --hang: 13.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem 1.25rem;
+}
+.wall::after {
+  /* Keeps the last row at the hanging height instead of stretching it. */
+  content: "";
+  flex-grow: 1000000;
+}
+.wall > .tile {
+  flex-grow: var(--ratio);
+  flex-basis: calc(var(--hang) * var(--ratio));
+  /* A row that wraps early stretches at most half again, then stays left. */
+  /* ...and never past a quarter over the shot's own width, so small shots stay sharp. */
+  max-width: min(calc(var(--hang) * var(--ratio) * 1.5), var(--largest, 100%));
+  min-width: 0;
+}
+@media (min-width: 40rem) {
+  .wall {
+    --hang: 15rem;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .exhibit-actions {
-    transition: opacity 120ms;
+@media (min-width: 80rem) {
+  .wall {
+    --hang: 16.5rem;
+  }
+}
+@media (max-width: 39.99rem) {
+  /* On a phone each shot takes the width; long pages show their top. */
+  .wall > .tile {
+    flex-basis: 100%;
+    max-width: none;
+  }
+}
+
+/* Off-screen sections skip layout and paint until they come near. */
+.lazy-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 40rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must win over every transition */
+    animation-duration: 1ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must win over every transition */
+    animation-iteration-count: 1 !important;
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must win over every transition */
+    transition-duration: 1ms !important;
+  }
+  .press:active,
+  [data-slot="button"]:active {
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must win over every transition */
+    transform: none !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must win over every transition */
+    animation: none !important;
+  }
+}
+
+@layer components {
+  @media (prefers-reduced-transparency: reduce) {
+    .glass,
+    .glass-bar {
+      background: var(--card);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+    .glass-dark {
+      background: #2c2c2e;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --muted-foreground: #48484a;
+    --border: #aeaeb2;
+    --glass-line: rgb(0 0 0 / 0.35);
+  }
+  .glass,
+  .glass-bar {
+    background: var(--card);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root {
+    --muted-foreground: #d1d1d6;
+    --border: #636366;
+    --glass-line: rgb(255 255 255 / 0.4);
   }
 }

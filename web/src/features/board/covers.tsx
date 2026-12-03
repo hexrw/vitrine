@@ -19,7 +19,7 @@ export function Covers({ keys, className }: { keys: readonly string[]; className
   return (
     <div
       className={cn(
-        'grid aspect-[16/10] grid-rows-2 gap-[2px] overflow-hidden border-b bg-card',
+        'grid aspect-[16/10] grid-rows-2 gap-px overflow-hidden bg-border',
         side.length > 0 ? 'grid-cols-[2fr_1fr]' : 'grid-cols-1',
         className,
       )}
@@ -41,7 +41,10 @@ function CoverImage({ src, className }: { src: string; className?: string | unde
       decoding="async"
       draggable={false}
       onLoad={fitOnLoad}
-      className={cn('fit-shot block size-full min-h-0 bg-stage', className)}
+      className={cn(
+        'block size-full min-h-0 bg-raised object-cover object-top data-[fit=whole]:object-scale-down data-[fit=whole]:object-center',
+        className,
+      )}
     />
   );
 }

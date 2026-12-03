@@ -6,17 +6,15 @@ import { cn } from '@/lib/utils';
 import { ItemActions } from '../item-actions';
 import { PlacardWords } from '../placard';
 
-/** One exhibit's place in the grid. Wide ones take the whole row. */
+/** One exhibit's place in its section. */
 export function ExhibitFigure({
   item,
-  wide = false,
   hidden,
   className,
   style,
   children,
 }: {
   item: Item;
-  wide?: boolean;
   hidden: boolean;
   className?: string;
   style?: React.CSSProperties;
@@ -27,7 +25,7 @@ export function ExhibitFigure({
       hidden={hidden}
       data-kind={item.kind}
       data-item={item.id}
-      className={cn('exhibit m-0 min-w-0', wide && 'col-span-full', className)}
+      className={cn('m-0 min-w-0', className)}
       style={style}
     >
       {children}
@@ -35,10 +33,17 @@ export function ExhibitFigure({
   );
 }
 
-/** The case an exhibit sits in: a dark stage for media, the case colour for words. */
+/** The case an exhibit sits in: a solid card for pictures and words, black for video. */
 export function Glass({ className, children }: { className?: string; children: React.ReactNode }) {
   return (
-    <div className={cn('overflow-hidden rounded-sm border bg-stage', className)}>{children}</div>
+    <div
+      className={cn(
+        'overflow-hidden rounded-xl bg-card shadow-card ring-1 ring-black/[0.06] dark:ring-white/[0.08]',
+        className,
+      )}
+    >
+      {children}
+    </div>
   );
 }
 
@@ -55,10 +60,10 @@ export function ExhibitRow({
   extra?: React.ReactNode;
 }) {
   return (
-    <figcaption className="flex items-start gap-3 rounded-sm border bg-card px-3.5 py-[11px]">
+    <figcaption className="flex items-start gap-3 rounded-xl bg-card px-4 py-3 shadow-card ring-1 ring-black/[0.06] dark:ring-white/[0.08]">
       <KindIcon
         group={groupOf(item.kind)}
-        className="mt-0.5 size-[18px] shrink-0 text-muted-foreground"
+        className="mt-0.5 size-4 shrink-0 text-muted-foreground"
       />
       <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
         <PlacardWords item={item} title={title} fine={fine} />
