@@ -1,0 +1,889 @@
+// Turns transcript records into the facts Vitrine keeps about a session: what
+// was asked, what was said last, which files changed, commits, pull requests,
+// test runs and a timeline. Pure: no files, no database. The indexer feeds it
+// lines in order and stores the Delta it hands back; CarryState is what one
+// pass leaves for the next, so a transcript is read once, in pieces.
+import { homedir } from 'node:os';
+import { excerpt } from './redact.ts';
+import {
+  editedPath,
+  inputString,
+  isSubagentTool,
+  type Line,
+  type TranscriptRecord,
+} from './transcript.ts';
+
+// ------------------------------------------------------------------ limits
+
+/** Stored lengths, in characters. */
+export const MAX = {
+  firstPrompt: 2000,
+  prompt: 280,
+  message: 6000,
+  recap: 600,
+  subject: 200,
+  command: 160,
+  path: 300,
+  url: 500,
+  label: 200,
+} as const;
+
+/** A reply at least this long is "substantial": the report a person reads. */
+export const SUBSTANTIAL = 200;
+/** Gaps up to this long between events count as active time. */
+export const ACTIVE_GAP_MS = 10 * 60_000;
+/** Gaps at least this long become an "idle" timeline entry. */
+export const IDLE_GAP_MS = 30 * 60_000;
+
+// ------------------------------------------------------------------- types
+
+export type EventKind =
+  | 'prompt'
+  | 'commit'
+  | 'pr'
+  | 'test'
+  | 'build'
+  | 'check'
+  | 'subagent'
+  | 'idle';
+export type RunStatus = 'passed' | 'failed' | 'unknown';
+export type RefKind = 'pr' | 'ticket' | 'link' | 'branch';
+
+export interface NewEvent {
+  at: number;
+  kind: EventKind;
+  text: string | null;
+  ref: string | null;
+  status: RunStatus | null;
+  detail: Record<string, unknown> | null;
+  runs: number;
+  /** Consecutive events with the same key fold into one (repeated test runs). */
+  key: string | null;
+  agentId: string | null;
+}
+
+export interface Bump {
+  id: number;
+  at: number;
+  status: RunStatus | null;
+  detail: Record<string, unknown> | null;
+  runs: number;
+}
+
+export interface FileDelta {
+  edits: number;
+  created: boolean;
+  firstAt: number | null;
+  lastAt: number | null;
+}
+
+export interface RefDelta {
+  kind: RefKind;
+  value: string;
+  label: string | null;
+  created: boolean;
+  mentions: number;
+  firstAt: number | null;
+  lastAt: number | null;
+}
+
+export interface Said {
+  at: number | null;
+  text: string;
+}
+
+export interface Delta {
+  prompts: number;
+  firstPrompt: Said | null;
+  /** The newest substantial reply seen in this pass, and the newest short one after it. */
+  message: Said | null;
+  shortMessage: Said | null;
+  recap: Said | null;
+  startedAt: number | null;
+  endedAt: number | null;
+  activeMs: number;
+  workMs: number;
+  models: Record<string, number>;
+  tools: Record<string, number>;
+  subagents: number;
+  events: NewEvent[];
+  bumps: Bump[];
+  files: Map<string, FileDelta>;
+  refs: Map<string, RefDelta>;
+  cwd: string | null;
+  branch: string | null;
+  lines: number;
+  malformed: number;
+}
+
+type CommandKind = 'commit' | 'pr' | 'test' | 'build' | 'check';
+
+interface Pending {
+  kinds: CommandKind[];
+  at: number;
+  /** Test, build or check: the command as shown. */
+  label?: string;
+  subject?: string | null;
+  title?: string | null;
+  /** A Write whose result tells whether it created the file. */
+  path?: string;
+}
+
+export interface CarryState {
+  cwd: string | null;
+  branch: string | null;
+  pending: Record<string, Pending>;
+  /** First lines of recently written files, for `git commit -F <file>`. */
+  writes: [string, string][];
+  /** The reply being read: its text grows line by line. */
+  msg: { id: string | null; text: string; at: number | null } | null;
+  lastMessageId: string | null;
+  lastAt: number | null;
+  /** A prompt has been seen: idle gaps before the first one are not news. */
+  prompted: boolean;
+  /** Recent prompts (text head, time, queued), to drop a queued prompt seen twice. */
+  recent: [string, number, boolean][];
+  lastEvent: { id: number; key: string | null } | null;
+}
+
+export function newState(): CarryState {
+  return {
+    cwd: null,
+    branch: null,
+    pending: {},
+    writes: [],
+    msg: null,
+    lastMessageId: null,
+    lastAt: null,
+    prompted: false,
+    recent: [],
+    lastEvent: null,
+  };
+}
+
+/** A carried state read back from storage; anything unusable starts fresh. */
+export function loadState(json: string | null): CarryState {
+  if (!json) return newState();
+  try {
+    const value: unknown = JSON.parse(json);
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      return { ...newState(), ...(value as Partial<CarryState>) };
+    }
+  } catch {}
+  return newState();
+}
+
+// ------------------------------------------------------- command knowledge
+
+const COMMIT = /\bgit\b(?:\s+-[Cc]\s+\S+)*\s+commit\b/;
+const PR_CREATE = /\bgh\s+pr\s+create\b/;
+const PR_TOOL = /create_?pull_?request/i;
+
+// biome-ignore format: a table
+const RUNNERS: [RegExp, 'test' | 'build' | 'check'][] = [
+  [/^(?:bun|npm|pnpm|yarn)\s+(?:run\s+)?(?:test|e2e)(?::[\w:-]+)?(?:\s|$)/, 'test'],
+  [/^bun\s+test\b/, 'test'],
+  [/^(?:npx|bunx|pnpx|pnpm\s+(?:exec|dlx)|yarn(?:\s+dlx)?)\s+(?:-\S+\s+)*(?:vitest|jest|mocha|ava|playwright\s+test|cypress\s+run)\b/, 'test'],
+  [/^(?:vitest|jest|mocha|pytest|phpunit|pest|rspec|cypress\s+run|playwright\s+test)\b/, 'test'],
+  [/^python3?\s+-m\s+(?:pytest|unittest)\b/, 'test'],
+  [/^(?:go|cargo|deno|mix|dotnet|swift)\s+test\b/, 'test'],
+  [/^(?:make|just)\s+(?:test|e2e)\b/, 'test'],
+  [/^(?:php\s+)?artisan\s+test\b/, 'test'],
+  [/^(?:vendor\/bin\/)(?:phpunit|pest)\b/, 'test'],
+  [/^(?:bun|npm|pnpm|yarn)\s+(?:run\s+)?build(?::[\w:-]+)?(?:\s|$)/, 'build'],
+  [/^(?:vite|next|nuxt|astro|turbo|bun)\s+build\b/, 'build'],
+  [/^(?:cargo|go|swift)\s+build\b/, 'build'],
+  [/^docker\s+(?:compose\s+)?build\b/, 'build'],
+  [/^(?:xcodebuild|\.\/gradlew|gradle)\b/, 'build'],
+  [/^(?:bun|npm|pnpm|yarn)\s+(?:run\s+)?(?:lint|typecheck|type-check|check|tsc)(?::[\w:-]+)?(?:\s|$)/, 'check'],
+  [/^(?:npx|bunx|pnpx)\s+(?:-\S+\s+)*(?:tsc|biome|eslint|prettier|ruff|stylelint)\b/, 'check'],
+  [/^(?:tsc|biome|eslint|ruff|mypy|shellcheck|golangci-lint|phpstan|rubocop|stylelint)\b/, 'check'],
+  [/^cargo\s+(?:clippy|check)\b/, 'check'],
+];
+const WRAPPER =
+  /^(?:\w+=(?:"[^"]*"|'[^']*'|\S*)\s+|(?:nice(?:\s+-n\s*-?\d+)?|time|\/usr\/bin\/time(?:\s+-\w+)*|timeout\s+\S+|env|caffeinate(?:\s+-\w+)*|command|exec|sudo|xvfb-run)\s+)/;
+
+/** The command as shown on a timeline: one segment, without redirections. */
+function cleanSegment(segment: string): string {
+  return segment
+    .replace(/\s+\d?>&\d\b/g, '')
+    .replace(/\s+\d?>>?\s*\S+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function runnerOf(segment: string): { kind: 'test' | 'build' | 'check'; label: string } | null {
+  let s = segment.trim();
+  for (let i = 0; i < 6; i++) {
+    const before = s;
+    s = s.replace(WRAPPER, '');
+    if (s === before) break;
+  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    for (const [pattern, kind] of RUNNERS) {
+      if (pattern.test(s)) return { kind, label: cleanSegment(s) };
+    }
+    // A lock or wrapper script given by path, then the real command.
+    const wrapped = /^\S*\/\S+\s+(.+)$/s.exec(s);
+    if (!wrapped?.[1]) break;
+    s = wrapped[1];
+  }
+  return null;
+}
+
+export interface Classified {
+  kinds: CommandKind[];
+  label?: string;
+}
+
+/**
+ * The simple commands of a shell command line: split on && || ; | and line
+ * breaks outside quotes, with heredoc bodies left out.
+ */
+export function segments(command: string): string[] {
+  const text = command.replace(new RegExp(HEREDOC.source, 'g'), '');
+  const out: string[] = [];
+  let quote: string | null = null;
+  let current = '';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (quote) {
+      current += c;
+      if (c === '\\' && quote === '"' && i + 1 < text.length) current += text[++i] ?? '';
+      else if (c === quote) quote = null;
+      continue;
+    }
+    if (c === '"' || c === "'") quote = c;
+    if (c === ';' || c === '\n' || c === '|' || (c === '&' && text[i + 1] === '&')) {
+      out.push(current);
+      current = '';
+      if (text[i + 1] === c) i++;
+      continue;
+    }
+    current += c;
+  }
+  out.push(current);
+  return out.map((s) => s.trim()).filter((s) => s.length > 0);
+}
+
+/** What a shell command does that the timeline cares about. */
+export function classifyCommand(command: string): Classified {
+  const kinds: CommandKind[] = [];
+  let label: string | undefined;
+  for (const segment of segments(command)) {
+    const runner = runnerOf(segment);
+    if (runner) {
+      kinds.push(runner.kind);
+      label = excerpt(runner.label, MAX.command);
+      break;
+    }
+  }
+  if (PR_CREATE.test(command)) kinds.push('pr');
+  if (COMMIT.test(command)) kinds.push('commit');
+  return label ? { kinds, label } : { kinds };
+}
+
+const HEREDOC = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n([\s\S]*?)\n\s*\2(?=\s|\)|"|$)/;
+
+const firstLine = (text: string): string | null =>
+  text
+    .split('\n')
+    .map((l) => l.trim())
+    .find((l) => l.length > 0) ?? null;
+
+/** The subject of a `git commit` as written in the command, when it is there. */
+export function commitSubject(command: string, writes: [string, string][] = []): string | null {
+  const at = command.search(COMMIT);
+  if (at < 0) return null;
+  const rest = command.slice(at);
+  const message = /\s(?:-m|--message)(?:=|\s*)("(?:[^"\\]|\\.)*"|'[^']*'|[^\s"']+)/.exec(rest);
+  const heredoc = HEREDOC.exec(rest);
+  if (heredoc?.[3] && (!message || message[1]?.includes('<<'))) return firstLine(heredoc[3]);
+  if (message?.[1]) {
+    const raw = message[1];
+    const value = /^["']/.test(raw) ? raw.slice(1, -1).replace(/\\(["\\$`])/g, '$1') : raw;
+    return firstLine(value);
+  }
+  const file = /\s(?:-F|--file)(?:=|\s+)(['"]?)([^\s'"]+)\1/.exec(rest)?.[2];
+  if (file && file !== '-') {
+    const name = file.split('/').pop() ?? file;
+    for (let i = writes.length - 1; i >= 0; i--) {
+      const [path, line] = writes[i]!;
+      if (path === file || path.endsWith(`/${name}`)) return line;
+    }
+  }
+  return null;
+}
+
+/** `[branch abc1234] subject` lines that git prints for each commit it makes. */
+export function commitsInOutput(
+  output: string,
+): { branch: string | null; sha: string; subject: string }[] {
+  const found: { branch: string | null; sha: string; subject: string }[] = [];
+  const pattern = /^\[([^\]\s]+)(?: \([^)]*\))? ([0-9a-f]{7,40})\] (.+)$/gm;
+  for (let m = pattern.exec(output); m; m = pattern.exec(output)) {
+    const [, branch = null, sha = '', subject = ''] = m;
+    found.push({ branch: branch === 'detached' ? null : branch, sha, subject });
+  }
+  return found;
+}
+
+function titleOf(command: string): string | null {
+  const m = /\s(?:--title|-t)(?:=|\s+)("(?:[^"\\]|\\.)*"|'[^']*')/.exec(command);
+  return m?.[1] ? m[1].slice(1, -1).replace(/\\(["\\$`])/g, '$1') : null;
+}
+
+function lastCount(output: string, pattern: RegExp): number | null {
+  let last: number | null = null;
+  for (let m = pattern.exec(output); m; m = pattern.exec(output)) last = Number(m[1]);
+  return last;
+}
+
+export interface Outcome {
+  status: RunStatus;
+  passed: number | null;
+  failed: number | null;
+}
+
+/** Pass or fail of a test run, read from its summary when it prints one. */
+export function testOutcome(output: string, isError: boolean): Outcome {
+  if (/running in background|Command running in background/i.test(output)) {
+    return { status: 'unknown', passed: null, failed: null };
+  }
+  const passed = lastCount(output, /\b(\d+)\s+(?:pass|passed|passing)\b/gi);
+  const failed = lastCount(output, /\b(\d+)\s+(?:fail|failed|failing|failures?)\b/gi);
+  const errors = lastCount(output, /\b(\d+)\s+errors?\b/gi);
+  if ((failed ?? 0) > 0 || (errors ?? 0) > 0) return { status: 'failed', passed, failed };
+  if ((passed ?? 0) > 0) return { status: 'passed', passed, failed };
+  if (/^(?:FAIL\b|--- FAIL)|\bTests? failed\b|test result: FAILED/m.test(output) || isError) {
+    return { status: 'failed', passed, failed };
+  }
+  if (/^ok\s|\bPASS\b|test result: ok/m.test(output)) return { status: 'passed', passed, failed };
+  return { status: 'unknown', passed, failed };
+}
+
+/** Whether a build or a check went through, from its exit status and error markers. */
+export function buildOutcome(output: string, isError: boolean): Outcome {
+  const none = { passed: null, failed: null };
+  if (/running in background|Command running in background/i.test(output)) {
+    return { status: 'unknown', ...none };
+  }
+  const failed =
+    isError ||
+    /error TS\d+|\berror(?:\[E\d+\])?:|Build failed|failed to compile|Found [1-9]\d* errors?|\b[1-9]\d* errors?\b/i.test(
+      output,
+    );
+  return { status: failed ? 'failed' : 'passed', ...none };
+}
+
+// ------------------------------------------------------------ text knowledge
+
+// biome-ignore format: a list
+const NOT_TICKETS = new Set([
+  'UTF', 'ISO', 'SHA', 'RFC', 'AES', 'GPT', 'CP', 'ES', 'WCAG', 'TLS', 'SSL', 'HS', 'RS', 'PS',
+  'ECMA', 'IPV', 'MP', 'COVID', 'ARM', 'WIN', 'BASE', 'UINT', 'INT', 'FLOAT', 'CRC', 'MD',
+  'PR', 'CVE', 'CWE', 'PEP', 'RSA', 'ED', 'FIPS', 'PKCS', 'IEEE', 'ANSI', 'LTS', 'HTTP', 'HTML',
+  'CSS', 'OWASP', 'SOC', 'TOP', 'RGB', 'API', 'MCP', 'GMT', 'UTC', 'PHP', 'NODE', 'IE', 'EC',
+  'CLAUDE', 'OPUS', 'SONNET', 'HAIKU', 'FABLE', 'RTX', 'GTX', 'IP', 'TCP', 'UDP', 'DNS', 'JS',
+  'TS', 'ID', 'UUID', 'OK', 'ERR',
+]);
+// Two letters first: L143-144 is a line range, X86-64 an architecture.
+const TICKET = /\b([A-Z]{2}[A-Z0-9]{0,8})-(\d{1,6})\b/g;
+
+/** Ticket keys like ABC-123, without look-alikes such as UTF-8 or SHA-256. */
+export function ticketsIn(text: string): string[] {
+  const found: string[] = [];
+  for (let m = TICKET.exec(text); m; m = TICKET.exec(text)) {
+    if (!NOT_TICKETS.has(m[1]!)) found.push(`${m[1]}-${m[2]}`);
+  }
+  return found;
+}
+
+const URL_RE = /\bhttps?:\/\/[^\s<>"'`|\\]+/g;
+const PR_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/;
+const MR_URL = /^https:\/\/[\w.-]+\/([\w./-]+?)\/-\/merge_requests\/(\d+)/;
+
+/** A pull or merge request URL reduced to its canonical form, or null. */
+export function pullRequestOf(url: string): { url: string; repo: string; number: number } | null {
+  const m = PR_URL.exec(url) ?? MR_URL.exec(url);
+  if (!m?.[1] || !m[2]) return null;
+  const canonical = PR_URL.test(url)
+    ? `https://github.com/${m[1]}/pull/${m[2]}`
+    : url.slice(0, url.indexOf('/-/merge_requests/') + '/-/merge_requests/'.length) + m[2];
+  return { url: canonical, repo: m[1], number: Number(m[2]) };
+}
+
+/** URLs in prose, without trailing punctuation or markdown. */
+export function urlsIn(text: string): string[] {
+  const found: string[] = [];
+  const raws = (text.match(URL_RE) ?? []).flatMap((m) => m.split(/,(?=https?:\/\/)/));
+  for (const raw of raws) {
+    let url = raw.replace(/[.,;:!?*_~]+$/, '');
+    // Drop an unbalanced closing bracket left by markdown links: (see https://x/y).
+    while (/[)\]}]$/.test(url)) {
+      const close = url.slice(-1);
+      const open = close === ')' ? '(' : close === ']' ? '[' : '{';
+      if (url.split(open).length >= url.split(close).length) break;
+      url = url.slice(0, -1).replace(/[.,;:!?*_~]+$/, '');
+    }
+    if (url.length > 10) found.push(url);
+  }
+  return found;
+}
+
+const LOCAL_URL =
+  /^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|example\.com)(?:[:/]|$)/i;
+const TEMP_PATH = /^\/(?:private\/)?(?:tmp|var\/folders)\//;
+// Claude Code's own bookkeeping: session memory, plans, todos.
+const AGENT_NOTES = /\/\.claude\/(?:projects|plans|todos|shell-snapshots)\//;
+
+/** A path as shown: relative to the session's folder, or from ~; null for temp files and agent notes. */
+export function displayPath(path: string, cwd: string | null, home = homedir()): string | null {
+  if (TEMP_PATH.test(path) || AGENT_NOTES.test(path)) return null;
+  if (cwd && path.startsWith(`${cwd.replace(/\/+$/, '')}/`)) {
+    return path.slice(cwd.replace(/\/+$/, '').length + 1);
+  }
+  if (home && path.startsWith(`${home}/`)) return `~/${path.slice(home.length + 1)}`;
+  return path;
+}
+
+// biome-ignore format: a list
+const HOUSEKEEPING = new Set([
+  'model', 'effort', 'login', 'logout', 'mcp', 'config', 'status', 'exit', 'quit', 'clear',
+  'resume', 'cost', 'help', 'permissions', 'hooks', 'doctor', 'fast', 'vim', 'theme', 'usage',
+  'context', 'rename', 'output-style', 'statusline', 'terminal-setup', 'ide', 'agents', 'memory',
+  'plugin', 'plugins', 'add-dir', 'export', 'release-notes', 'upgrade', 'bug', 'feedback',
+]);
+
+// --------------------------------------------------------------- extractor
+
+/** A short hash, for remembering that a text was seen without keeping it. */
+function fnv1a(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+const MAX_PENDING = 200;
+const MAX_WRITES = 20;
+const RECENT_PROMPTS = 10;
+const DUPLICATE_WINDOW_MS = 5 * 60_000;
+
+function emptyDelta(): Delta {
+  return {
+    prompts: 0,
+    firstPrompt: null,
+    message: null,
+    shortMessage: null,
+    recap: null,
+    startedAt: null,
+    endedAt: null,
+    activeMs: 0,
+    workMs: 0,
+    models: {},
+    tools: {},
+    subagents: 0,
+    events: [],
+    bumps: [],
+    files: new Map(),
+    refs: new Map(),
+    cwd: null,
+    branch: null,
+    lines: 0,
+    malformed: 0,
+  };
+}
+
+export interface ExtractorOptions {
+  /** Null for the session's own transcript; the agent id for a subagent's. */
+  agentId: string | null;
+  /** Fallback folder for relative paths until a line names one. */
+  cwd?: string | null;
+  home?: string;
+}
+
+/**
+ * Reads the lines of one transcript file, in order, into a Delta. Call
+ * `finish` once per pass and store the Delta together with `state`.
+ */
+export class Extractor {
+  readonly delta: Delta = emptyDelta();
+  readonly #main: boolean;
+  readonly #home: string;
+
+  constructor(
+    readonly state: CarryState,
+    readonly options: ExtractorOptions,
+  ) {
+    this.#main = options.agentId === null;
+    this.#home = options.home ?? homedir();
+    this.state.cwd ??= options.cwd ?? null;
+  }
+
+  /** Which tool results this file still waits for. */
+  want = (toolUseId: string): 'full' | 'peek' | null => {
+    const pending = this.state.pending[toolUseId];
+    if (!pending) return null;
+    return pending.kinds.length > 0 ? 'full' : 'peek';
+  };
+
+  malformed(): void {
+    this.delta.lines++;
+    this.delta.malformed++;
+  }
+
+  /** A Write's result, seen without parsing the line. */
+  peek(toolUseId: string, created: boolean): void {
+    const pending = this.state.pending[toolUseId];
+    delete this.state.pending[toolUseId];
+    if (!pending?.path || !created) return;
+    const file = this.delta.files.get(pending.path);
+    if (file) file.created = true;
+    else
+      this.delta.files.set(pending.path, { edits: 0, created: true, firstAt: null, lastAt: null });
+  }
+
+  line(line: Line): void {
+    this.delta.lines++;
+    if (line.cwd) this.state.cwd = this.delta.cwd = line.cwd;
+    if (line.branch && line.branch !== 'HEAD' && this.#main) {
+      if (line.branch !== this.state.branch) {
+        this.#ref('branch', line.branch, null, line.at);
+        for (const key of ticketsIn(line.branch)) this.#ref('ticket', key, null, line.at);
+      }
+      this.state.branch = this.delta.branch = line.branch;
+    }
+    if (line.at !== null && this.#main && line.type !== 'pr-link') this.#clock(line.at);
+    const at = line.at ?? this.state.lastAt ?? 0;
+    for (const record of line.records) this.#record(record, at);
+  }
+
+  /** Ends the pass: the reply being read so far counts as the latest one. */
+  finish(): Delta {
+    this.#flushMessage();
+    return this.delta;
+  }
+
+  #clock(at: number): void {
+    const d = this.delta;
+    d.startedAt = d.startedAt === null ? at : Math.min(d.startedAt, at);
+    d.endedAt = d.endedAt === null ? at : Math.max(d.endedAt, at);
+    const last = this.state.lastAt;
+    if (last !== null && at > last) {
+      const gap = at - last;
+      if (gap <= ACTIVE_GAP_MS) d.activeMs += gap;
+      if (gap >= IDLE_GAP_MS && this.state.prompted) {
+        this.#event({ at: last, kind: 'idle', text: null, detail: { ms: gap } });
+      }
+    }
+    if (last === null || at > last) this.state.lastAt = at;
+  }
+
+  #record(record: TranscriptRecord, at: number): void {
+    switch (record.kind) {
+      case 'prompt':
+        if (this.#main) this.#prompt(record.text, record.command, record.queued, at);
+        return;
+      case 'assistant':
+        if (record.messageId === null || record.messageId !== this.state.lastMessageId) {
+          this.state.lastMessageId = record.messageId;
+          if (this.#main && record.model && !record.model.startsWith('<')) {
+            this.delta.models[record.model] = (this.delta.models[record.model] ?? 0) + 1;
+          }
+        }
+        return;
+      case 'text':
+        if (this.#main) this.#text(record.messageId, record.text, at);
+        return;
+      case 'tool':
+        this.#tool(record.id, record.name, record.input, at);
+        return;
+      case 'result':
+        this.#result(record.toolUseId, record.isError, record.denied, record.output);
+        return;
+      case 'pr-link': {
+        const pr = pullRequestOf(record.url);
+        if (pr) this.#ref('pr', pr.url, null, at);
+        return;
+      }
+      case 'turn':
+        if (this.#main) this.delta.workMs += record.ms;
+        return;
+      case 'recap':
+        if (this.#main) this.delta.recap = { at, text: excerpt(record.text, MAX.recap) };
+        return;
+    }
+  }
+
+  #prompt(text: string, command: string | null, queued: boolean, at: number): void {
+    if (command && HOUSEKEEPING.has(command)) return;
+    // A prompt typed while the agent was busy can be recorded twice: once
+    // queued, once as a user line. Only then is a repeat dropped. The state
+    // keeps a hash, never the prompt itself.
+    const key = fnv1a(text.trim());
+    const recent = this.state.recent;
+    const repeat = recent.some(
+      ([k, t, q]) => k === key && (q || queued) && Math.abs(at - t) <= DUPLICATE_WINDOW_MS,
+    );
+    if (repeat) return;
+    this.state.prompted = true;
+    recent.push([key, at, queued]);
+    if (recent.length > RECENT_PROMPTS) recent.splice(0, recent.length - RECENT_PROMPTS);
+    const d = this.delta;
+    d.prompts++;
+    d.firstPrompt ??= { at, text: excerpt(text, MAX.firstPrompt, { keepLines: true }) };
+    this.#event({
+      at,
+      kind: 'prompt',
+      text: excerpt(text, MAX.prompt),
+      detail: queued ? { queued: true } : null,
+    });
+    this.#mentions(text, at, true);
+  }
+
+  #text(messageId: string | null, text: string, at: number): void {
+    // The reply in progress is carried in the stored state, so it is kept
+    // redacted and clipped like everything else that is stored.
+    const keep = (body: string) => excerpt(body, MAX.message, { keepLines: true });
+    const msg = this.state.msg;
+    if (msg && messageId !== null && msg.id === messageId) {
+      if (msg.text.length < MAX.message - 1) msg.text = keep(`${msg.text}\n\n${text}`);
+    } else {
+      this.#flushMessage();
+      this.state.msg = { id: messageId, text: keep(text), at };
+    }
+    this.#mentions(text, at, false);
+  }
+
+  #flushMessage(): void {
+    const msg = this.state.msg;
+    if (!msg) return;
+    const said = { at: msg.at, text: msg.text };
+    if (msg.text.length >= SUBSTANTIAL) {
+      this.delta.message = said;
+      this.delta.shortMessage = null;
+    } else {
+      this.delta.shortMessage = said;
+    }
+  }
+
+  #mentions(text: string, at: number, fromPrompt: boolean): void {
+    for (const key of ticketsIn(text)) this.#ref('ticket', key, null, at);
+    for (const url of urlsIn(text)) {
+      const pr = pullRequestOf(url);
+      if (pr) this.#ref('pr', pr.url, null, at);
+      else if (!LOCAL_URL.test(url) && (fromPrompt || !url.includes('…'))) {
+        this.#ref('link', excerpt(url, MAX.url), null, at);
+      }
+    }
+  }
+
+  #tool(id: string, name: string, input: Record<string, unknown>, at: number): void {
+    const d = this.delta;
+    d.tools[name] = (d.tools[name] ?? 0) + 1;
+    const path = editedPath(name, input);
+    if (path) {
+      const display = displayPath(path, this.state.cwd, this.#home);
+      const shown = display === null ? null : excerpt(display, MAX.path);
+      if (shown) {
+        const file = d.files.get(shown) ?? { edits: 0, created: false, firstAt: at, lastAt: at };
+        file.edits++;
+        file.firstAt ??= at;
+        file.lastAt = at;
+        d.files.set(shown, file);
+      }
+      if (name === 'Write') {
+        const line = firstLine(inputString(input, 'content') ?? '');
+        if (line) this.#remember(path, excerpt(line, MAX.subject));
+        if (shown) this.#pend(id, { kinds: [], at, path: shown });
+      }
+      return;
+    }
+    if (isSubagentTool(name)) {
+      d.subagents++;
+      if (this.#main) {
+        const description = inputString(input, 'description');
+        const type = inputString(input, 'subagent_type');
+        this.#event({
+          at,
+          kind: 'subagent',
+          text: description ? excerpt(description, MAX.label) : null,
+          detail: type ? { type } : null,
+        });
+      }
+      return;
+    }
+    if (name === 'Bash') {
+      const command = inputString(input, 'command');
+      if (!command) return;
+      const { kinds, label } = classifyCommand(command);
+      if (kinds.length === 0) return;
+      const pending: Pending = { kinds, at };
+      if (label) pending.label = label;
+      const subject = kinds.includes('commit') ? commitSubject(command, this.state.writes) : null;
+      const title = kinds.includes('pr') ? titleOf(command) : null;
+      if (subject) pending.subject = excerpt(subject, MAX.subject);
+      if (title) pending.title = excerpt(title, MAX.label);
+      this.#pend(id, pending);
+      return;
+    }
+    if (PR_TOOL.test(name)) {
+      const title = inputString(input, 'title');
+      this.#pend(id, { kinds: ['pr'], at, title: title ? excerpt(title, MAX.label) : null });
+    }
+    for (const key of ['issueIdOrKey', 'issueKey', 'issue_key']) {
+      const value = inputString(input, key);
+      if (value) for (const ticket of ticketsIn(value)) this.#ref('ticket', ticket, null, at);
+    }
+  }
+
+  #pend(id: string, pending: Pending): void {
+    const all = this.state.pending;
+    all[id] = pending;
+    const ids = Object.keys(all);
+    for (const old of ids.slice(0, Math.max(0, ids.length - MAX_PENDING))) delete all[old];
+  }
+
+  #remember(path: string, line: string): void {
+    const writes = this.state.writes.filter(([p]) => p !== path);
+    writes.push([path, line]);
+    this.state.writes = writes.slice(-MAX_WRITES);
+  }
+
+  #result(toolUseId: string, isError: boolean, denied: boolean, output: string): void {
+    const pending = this.state.pending[toolUseId];
+    if (!pending) return;
+    if (pending.path) {
+      this.peek(toolUseId, !isError && output.startsWith('File created successfully'));
+      return;
+    }
+    delete this.state.pending[toolUseId];
+    if (denied) return;
+    const at = pending.at;
+    for (const kind of pending.kinds) {
+      if (kind === 'commit') this.#commits(pending, output, isError);
+      else if (kind === 'pr') this.#pullRequest(pending, output, isError);
+      else {
+        const outcome =
+          kind === 'test' ? testOutcome(output, isError) : buildOutcome(output, isError);
+        const label = pending.label ?? kind;
+        this.#event({
+          at,
+          kind,
+          text: label,
+          status: outcome.status,
+          detail: { passed: outcome.passed, failed: outcome.failed, lastAt: at },
+          key: `${kind}:${label}`,
+        });
+      }
+    }
+  }
+
+  #commits(pending: Pending, output: string, isError: boolean): void {
+    const made = commitsInOutput(output);
+    if (made.length === 0) {
+      if (isError || /nothing to commit|no changes added to commit|^fatal:|^error:/m.test(output)) {
+        return;
+      }
+      const sha = /^([0-9a-f]{7,12}) \S/m.exec(output)?.[1] ?? null;
+      made.push({ branch: this.state.branch, sha: sha ?? '', subject: pending.subject ?? '' });
+    }
+    for (const commit of made) {
+      const subject = commit.subject ? excerpt(commit.subject, MAX.subject) : null;
+      this.#event({
+        at: pending.at,
+        kind: 'commit',
+        text: subject,
+        ref: commit.sha || null,
+        detail: commit.branch ? { branch: commit.branch } : null,
+      });
+      if (commit.branch && commit.branch !== 'HEAD') {
+        this.#ref('branch', commit.branch, null, pending.at);
+      }
+      if (subject) for (const key of ticketsIn(subject)) this.#ref('ticket', key, null, pending.at);
+    }
+  }
+
+  #pullRequest(pending: Pending, output: string, isError: boolean): void {
+    if (isError) return;
+    const pr = urlsIn(output)
+      .map(pullRequestOf)
+      .find((p) => p !== null);
+    if (!pr) return;
+    const title = pending.title ? excerpt(pending.title, MAX.label) : null;
+    this.#ref('pr', pr.url, title, pending.at, true);
+    this.#event({
+      at: pending.at,
+      kind: 'pr',
+      text: title,
+      ref: pr.url,
+      detail: { number: pr.number, repo: pr.repo },
+    });
+    if (title) for (const key of ticketsIn(title)) this.#ref('ticket', key, null, pending.at);
+  }
+
+  #ref(kind: RefKind, value: string, label: string | null, at: number | null, created = false) {
+    const key = `${kind}\0${value}`;
+    const ref = this.delta.refs.get(key);
+    if (ref) {
+      ref.mentions++;
+      ref.created ||= created;
+      ref.label ??= label;
+      ref.lastAt = at ?? ref.lastAt;
+      return;
+    }
+    this.delta.refs.set(key, { kind, value, label, created, mentions: 1, firstAt: at, lastAt: at });
+  }
+
+  #event(e: {
+    at: number;
+    kind: EventKind;
+    text: string | null;
+    ref?: string | null;
+    status?: RunStatus | null;
+    detail?: Record<string, unknown> | null;
+    key?: string | null;
+  }): void {
+    const event: NewEvent = {
+      at: e.at,
+      kind: e.kind,
+      text: e.text,
+      ref: e.ref ?? null,
+      status: e.status ?? null,
+      detail: e.detail ?? null,
+      runs: 1,
+      key: e.key ?? null,
+      agentId: this.options.agentId,
+    };
+    const d = this.delta;
+    const last = d.events.at(-1);
+    if (event.key !== null && last?.key === event.key) {
+      last.runs++;
+      last.status = event.status;
+      last.detail = { ...event.detail, lastAt: e.at };
+      return;
+    }
+    const prior = this.state.lastEvent;
+    if (event.key !== null && d.events.length === 0 && prior?.key === event.key) {
+      const bump = d.bumps.at(-1);
+      if (bump?.id === prior.id) {
+        bump.runs++;
+        bump.status = event.status;
+        bump.detail = { ...event.detail, lastAt: e.at };
+      } else {
+        d.bumps.push({
+          id: prior.id,
+          at: e.at,
+          status: event.status,
+          detail: event.detail,
+          runs: 1,
+        });
+      }
+      return;
+    }
+    d.events.push(event);
+  }
+}

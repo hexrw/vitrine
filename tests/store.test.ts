@@ -341,7 +341,7 @@ describe('migrations', () => {
 
       const upgraded = open(path);
       const pragma = upgraded.sqlite.query('PRAGMA user_version').get() as { user_version: number };
-      expect(pragma.user_version).toBe(2);
+      expect(pragma.user_version).toBe(3);
       expect(store.sessionItems(upgraded, 'old')).toEqual([
         expect.objectContaining({
           title: 'kept',

@@ -29,6 +29,7 @@ import {
   type SessionCard,
   type SessionStatus,
 } from '../shared/types.ts';
+import { activityBriefs } from './activity.ts';
 import type { Db } from './db.ts';
 import { imageSize, imageThumbnail, videoDuration, videoPoster } from './media.ts';
 import { filesDir, HOST } from './paths.ts';
@@ -520,6 +521,7 @@ export function listSessions(db: Db): SessionCard[] {
     covers.set(row.sessionId, list);
   }
 
+  const briefs = activityBriefs(db);
   const activity = (card: SessionCard) => Math.max(card.updatedAt ?? 0, card.lastItemAt);
   return db
     .select()
@@ -530,6 +532,7 @@ export function listSessions(db: Db): SessionCard[] {
       counts: stats.get(row.id)?.counts ?? {},
       lastItemAt: stats.get(row.id)?.lastItemAt ?? 0,
       covers: covers.get(row.id) ?? [],
+      activity: briefs.get(row.id) ?? null,
     }))
     .sort((a, b) => activity(b) - activity(a));
 }
