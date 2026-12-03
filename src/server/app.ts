@@ -2,10 +2,18 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, extname, resolve, sep } from 'node:path';
 import { type Context, Hono } from 'hono';
+import { getActivity } from '../core/activity.ts';
 import type { Db } from '../core/db.ts';
+import { Indexer } from '../core/indexer.ts';
 import { HOST, webDir } from '../core/paths.ts';
 import * as store from '../core/store.ts';
-import type { BoardResponse, ItemPatch, SessionPatch, SessionResponse } from '../shared/types.ts';
+import type {
+  ActivityResponse,
+  BoardResponse,
+  ItemPatch,
+  SessionPatch,
+  SessionResponse,
+} from '../shared/types.ts';
 
 type Listener = (at: number) => void;
 
@@ -63,6 +71,8 @@ export interface AppOptions {
   /** The built UI; defaults to web/dist. */
   webRoot?: string;
   heartbeatMs?: number;
+  /** Reads transcripts for /api/sessions/:id/activity; one is made when not given. */
+  indexer?: Indexer;
 }
 
 const SESSION_ID = /^[\w.-]+$/;
@@ -238,7 +248,13 @@ function events(c: Context, hub: ChangeHub, heartbeatMs: number): Response {
   });
 }
 
-export function createApp({ db, hub, webRoot = webDir(), heartbeatMs = 20_000 }: AppOptions) {
+export function createApp({
+  db,
+  hub,
+  webRoot = webDir(),
+  heartbeatMs = 20_000,
+  indexer = new Indexer({ db, onChange: () => hub.notify() }),
+}: AppOptions) {
   const app = new Hono();
 
   app.use('*', async (c, next) => {
@@ -273,6 +289,14 @@ export function createApp({ db, hub, webRoot = webDir(), heartbeatMs = 20_000 }:
       items: store.sessionItems(db, id),
       now: Date.now(),
     } satisfies SessionResponse);
+  });
+
+  app.get('/api/sessions/:id/activity', (c) => {
+    const id = c.req.param('id');
+    const session = SESSION_ID.test(id) ? store.getSession(db, id) : null;
+    if (!session) return c.json({ error: 'no such session' }, 404);
+    const status = indexer.request(id, session.cwd);
+    return c.json(getActivity(db, id, status) satisfies ActivityResponse);
   });
 
   app.patch('/api/sessions/:id', async (c) => {

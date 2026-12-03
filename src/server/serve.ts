@@ -3,10 +3,12 @@
 // Change detection costs next to nothing while nobody looks: a file watcher on
 // Claude Code's sessions folder and a sweep every 15 s for processes that died.
 // Only while a browser holds the event stream open does the server also poll
-// SQLite's data_version once a second, to notice writes made by the CLI.
+// SQLite's data_version once a second, to notice writes made by the CLI, and
+// read live sessions' transcripts as they grow (see src/core/indexer.ts).
 import { existsSync, type FSWatcher, watch } from 'node:fs';
 import { join } from 'node:path';
 import { type Db, dataVersion, open } from '../core/db.ts';
+import { Indexer } from '../core/indexer.ts';
 import { claudeDir, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { syncLive } from '../core/sessions.ts';
 import { ChangeHub, createApp } from './app.ts';
@@ -14,6 +16,8 @@ import { ChangeHub, createApp } from './app.ts';
 export interface WatchOptions {
   db: Db;
   hub: ChangeHub;
+  /** Told about connected browsers and nudged when live sessions change. */
+  indexer?: Indexer;
   /** How often to check for writes by other processes while a client listens. */
   pollMs?: number;
   /** How often to look for sessions whose process died without a file change. */
@@ -29,6 +33,7 @@ export function watchChanges({
   pollMs = 1000,
   sweepMs = 15_000,
   debounceMs = 250,
+  indexer,
 }: WatchOptions): () => void {
   const sync = () => {
     try {
@@ -36,6 +41,7 @@ export function watchChanges({
     } catch (error) {
       console.error('vitrine: session sync failed:', error);
     }
+    indexer?.refreshLive();
   };
 
   let watcher: FSWatcher | null = null;
@@ -70,6 +76,7 @@ export function watchChanges({
   let poll: ReturnType<typeof setInterval> | null = null;
   let seen = dataVersion(db);
   const onClients = (clients: number) => {
+    indexer?.setClients(clients);
     if (clients > 0 && !poll) {
       seen = dataVersion(db);
       poll = setInterval(() => {
@@ -112,7 +119,8 @@ export interface Running {
 export function serve({ host = listenHost(), port = listenPort() }: ServeOptions = {}): Running {
   const db = open();
   const hub = new ChangeHub();
-  const app = createApp({ db, hub });
+  const indexer = new Indexer({ db, onChange: () => hub.notify() });
+  const app = createApp({ db, hub, indexer });
   const server = Bun.serve({
     hostname: host,
     port,
@@ -122,7 +130,7 @@ export function serve({ host = listenHost(), port = listenPort() }: ServeOptions
       return app.fetch(req);
     },
   });
-  const stopWatching = watchChanges({ db, hub });
+  const stopWatching = watchChanges({ db, hub, indexer });
   const url = `http://${host}:${server.port}`;
   console.log(`vitrine on ${url}  data: ${homeDir()}`);
   return {
@@ -130,6 +138,7 @@ export function serve({ host = listenHost(), port = listenPort() }: ServeOptions
     url,
     async stop() {
       stopWatching();
+      indexer.stop();
       hub.close();
       await server.stop(true);
       db.sqlite.close();

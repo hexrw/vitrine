@@ -23,6 +23,35 @@ const MIGRATIONS: string[] = [
    ALTER TABLE items ADD COLUMN thumb_key TEXT;
    ALTER TABLE items ADD COLUMN width INTEGER;
    ALTER TABLE items ADD COLUMN height INTEGER;`,
+  // Session activity, read from Claude Code's transcripts (src/core/indexer.ts).
+  `CREATE TABLE IF NOT EXISTS transcripts (
+     path TEXT PRIMARY KEY, session_id TEXT NOT NULL, agent_id TEXT,
+     byte_offset INTEGER NOT NULL DEFAULT 0, size INTEGER NOT NULL DEFAULT 0, mtime INTEGER,
+     head TEXT, state TEXT, lines INTEGER NOT NULL DEFAULT 0, malformed INTEGER NOT NULL DEFAULT 0,
+     indexed_at INTEGER);
+   CREATE INDEX IF NOT EXISTS transcripts_session ON transcripts (session_id);
+   CREATE TABLE IF NOT EXISTS activity (
+     session_id TEXT PRIMARY KEY, version INTEGER NOT NULL, cwd TEXT, branch TEXT,
+     first_prompt TEXT, first_prompt_at INTEGER, prompts INTEGER NOT NULL DEFAULT 0,
+     last_message TEXT, last_message_at INTEGER, recap TEXT, recap_at INTEGER,
+     started_at INTEGER, ended_at INTEGER, active_ms INTEGER NOT NULL DEFAULT 0,
+     work_ms INTEGER NOT NULL DEFAULT 0, models TEXT, tools TEXT,
+     tool_calls INTEGER NOT NULL DEFAULT 0, subagents INTEGER NOT NULL DEFAULT 0,
+     commits INTEGER NOT NULL DEFAULT 0, events INTEGER NOT NULL DEFAULT 0,
+     updated_at INTEGER);
+   CREATE TABLE IF NOT EXISTS activity_events (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, at INTEGER NOT NULL,
+     kind TEXT NOT NULL, text TEXT, ref TEXT, status TEXT, detail TEXT,
+     runs INTEGER NOT NULL DEFAULT 1, agent_id TEXT);
+   CREATE INDEX IF NOT EXISTS activity_events_session ON activity_events (session_id, at);
+   CREATE TABLE IF NOT EXISTS activity_files (
+     session_id TEXT NOT NULL, path TEXT NOT NULL, edits INTEGER NOT NULL DEFAULT 0,
+     created INTEGER NOT NULL DEFAULT 0, first_at INTEGER, last_at INTEGER,
+     PRIMARY KEY (session_id, path));
+   CREATE TABLE IF NOT EXISTS activity_refs (
+     session_id TEXT NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, label TEXT,
+     created INTEGER NOT NULL DEFAULT 0, mentions INTEGER NOT NULL DEFAULT 1,
+     first_at INTEGER, last_at INTEGER, PRIMARY KEY (session_id, kind, value));`,
 ];
 
 export type Db = ReturnType<typeof open>;
