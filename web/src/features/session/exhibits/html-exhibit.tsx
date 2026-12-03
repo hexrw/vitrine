@@ -7,7 +7,7 @@ import { ExhibitFigure, Glass } from './frame';
 export function HtmlExhibit({ item, hidden }: { item: Item; hidden: boolean }) {
   const url = item.objectKey ? fileUrl(item.objectKey) : null;
   return (
-    <ExhibitFigure item={item} wide hidden={hidden}>
+    <ExhibitFigure item={item} hidden={hidden}>
       <Glass>
         {url ? (
           <iframe

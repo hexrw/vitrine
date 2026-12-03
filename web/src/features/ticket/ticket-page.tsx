@@ -3,17 +3,18 @@ import { type UseQueryResult, useQueries, useQuery } from '@tanstack/react-query
 import { Link } from '@tanstack/react-router';
 import { ApiError } from '@/api/client';
 import { boardQuery, sessionQuery } from '@/api/queries';
-import { BackLink } from '@/components/back-link';
 import { EmptyState, Phrase } from '@/components/empty-state';
 import { KindCounts } from '@/components/kind-counts';
 import { PageFrame } from '@/components/page-frame';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { sessionsOfTicket } from '@/lib/board';
 import { ago } from '@/lib/format';
 import { type Counts, totalCount } from '@/lib/kinds';
 import { lastActive, sessionName } from '@/lib/names';
+import { PageSkeleton } from '@/routes/root';
 import { ExhibitHall } from '../session/exhibit-hall';
 import { SessionFacts } from '../session/session-facts';
 
@@ -28,9 +29,8 @@ export function TicketPage({ ticket }: { ticket: string }) {
   if (!board.data) {
     const error = board.error;
     return (
-      <PageFrame>
-        <BackLink />
-        {error && (
+      <PageFrame crumb={ticket}>
+        {error ? (
           <EmptyState
             title={
               error instanceof ApiError && error.unreachable
@@ -38,7 +38,7 @@ export function TicketPage({ ticket }: { ticket: string }) {
                 : 'This ticket could not be opened'
             }
             action={
-              <Button variant="outline" onClick={() => void board.refetch()}>
+              <Button variant="outline" size="sm" onClick={() => void board.refetch()}>
                 Try again
               </Button>
             }
@@ -54,6 +54,8 @@ export function TicketPage({ ticket }: { ticket: string }) {
               )}
             </p>
           </EmptyState>
+        ) : (
+          <PageSkeleton />
         )}
       </PageFrame>
     );
@@ -61,8 +63,7 @@ export function TicketPage({ ticket }: { ticket: string }) {
 
   if (sessions.length === 0) {
     return (
-      <PageFrame>
-        <BackLink />
+      <PageFrame crumb={ticket}>
         <EmptyState title={`No session is working on ${ticket}`}>
           <p>
             A session gets its ticket from its name or its worktree folder. Check the spelling in
@@ -82,18 +83,17 @@ export function TicketPage({ ticket }: { ticket: string }) {
   const newest = sessions[0];
 
   return (
-    <PageFrame>
-      <BackLink />
-      <h1 className="mt-2.5 mb-2 break-words font-bold text-[24px] leading-[1.15] tracking-[-0.015em] sm:text-[30px]">
+    <PageFrame crumb={ticket}>
+      <h1 className="break-words font-semibold text-[26px] leading-8 tracking-[-0.02em]">
         {ticket}
       </h1>
-      <p className="flex flex-wrap items-center gap-x-[18px] gap-y-1 text-muted-foreground">
+      <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground">
         <span className="font-semibold text-foreground">
           {sessions.length === 1 ? '1 session' : `${sessions.length} sessions`}
         </span>
         {newest?.project && <span>{newest.project}</span>}
         {newest && <span>Active {ago(lastActive(newest), now)}</span>}
-        {totalCount(counts) > 0 && <KindCounts counts={counts} className="text-base" />}
+        {totalCount(counts) > 0 && <KindCounts counts={counts} />}
       </p>
       {sessions.map((session, i) => (
         <TicketSession key={session.id} card={session} detail={details[i]} />
@@ -112,8 +112,14 @@ function TicketSession({
   const name = sessionName(card);
   const headingId = `session-${card.id}`;
   return (
-    <section aria-labelledby={headingId} className="mt-12 border-t pt-8">
-      <h2 id={headingId} className="break-words font-semibold text-[22px] leading-tight">
+    <section
+      aria-labelledby={headingId}
+      className="mt-8 rounded-[1.5rem] bg-card/70 p-5 shadow-card ring-1 ring-black/[0.04] sm:p-6 dark:ring-white/[0.06]"
+    >
+      <h2
+        id={headingId}
+        className="break-words font-semibold text-[20px] leading-7 tracking-[-0.015em]"
+      >
         <Link
           to="/s/$id"
           params={{ id: card.id }}
@@ -123,15 +129,27 @@ function TicketSession({
         </Link>
       </h2>
       <SessionFacts session={card} started={false} className="mt-1.5" />
-      {card.summary && <p className="mt-3 max-w-[68ch] whitespace-pre-wrap">{card.summary}</p>}
+      {card.summary && (
+        <p className="mt-3 max-w-[72ch] whitespace-pre-wrap text-[15px] leading-6">
+          {card.summary}
+        </p>
+      )}
       {detail?.data ? (
-        <ExhibitHall items={detail.data.items} filterable={false} headingLevel={3} />
+        <ExhibitHall
+          items={detail.data.items}
+          filterable={false}
+          headingLevel={3}
+          anchorPrefix={`${card.id.slice(0, 8)}-`}
+        />
       ) : detail?.error ? (
         <p className="mt-6 text-muted-foreground">
           The exhibits could not be loaded: {detail.error.message}
         </p>
       ) : (
-        <p className="mt-6 text-muted-foreground">Loading the exhibits</p>
+        <div role="status" aria-label="Loading the exhibits" className="mt-6 flex gap-5">
+          <Skeleton className="aspect-[16/10] w-72 rounded-xl" />
+          <Skeleton className="aspect-[16/10] w-72 rounded-xl max-sm:hidden" />
+        </div>
       )}
     </section>
   );

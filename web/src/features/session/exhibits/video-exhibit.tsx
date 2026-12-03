@@ -55,8 +55,14 @@ export function VideoExhibit({ item, hidden }: { item: Item; hidden: boolean }) 
   const width = maxWidth(item);
 
   return (
-    <ExhibitFigure item={item} wide hidden={hidden} style={width ? { maxWidth: width } : undefined}>
-      <Glass>
+    <ExhibitFigure
+      item={item}
+      hidden={hidden}
+      // The placard and chapters keep to the video's width.
+      className="w-fit max-w-full"
+      style={width ? { maxWidth: width } : undefined}
+    >
+      <Glass className="w-fit max-w-full bg-stage">
         {/* biome-ignore lint/a11y/useMediaCaption: screen recordings have no speech to caption */}
         <video
           ref={ref}
@@ -65,8 +71,8 @@ export function VideoExhibit({ item, hidden }: { item: Item; hidden: boolean }) 
           controls
           playsInline
           preload={poster && known ? 'none' : 'metadata'}
-          className="block max-h-[78vh] w-full bg-black"
-          style={{ aspectRatio: ratio }}
+          className="block max-w-full bg-black"
+          style={{ aspectRatio: ratio, width: `min(100vw, calc(72vh * ${ratio}))` }}
           onTimeUpdate={chapters.length > 0 ? onTimeUpdate : undefined}
           onLoadedMetadata={(event) => {
             const { videoWidth, videoHeight } = event.currentTarget;
@@ -76,7 +82,7 @@ export function VideoExhibit({ item, hidden }: { item: Item; hidden: boolean }) 
         />
       </Glass>
       {chapters.length > 0 && (
-        <ol className="flex flex-wrap gap-1.5 pt-2" aria-label="Chapters">
+        <ol className="flex flex-wrap gap-1.5 pt-2.5" aria-label="Chapters">
           {chapters.map((chapter, i) => (
             <li key={`${chapter.t}-${chapter.label}`}>
               <button
@@ -84,12 +90,15 @@ export function VideoExhibit({ item, hidden }: { item: Item; hidden: boolean }) 
                 aria-current={i === active ? 'step' : undefined}
                 onClick={() => seek(chapter.t)}
                 className={cn(
-                  'rounded-sm border bg-card px-2.5 py-[3px] text-left text-sm hover:border-border-strong',
-                  i === active && 'border-link text-link',
+                  'inline-flex items-baseline rounded-md border px-2.5 py-1 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                  i === active && 'border-link bg-link/5 text-link hover:bg-link/10',
                 )}
               >
                 <span
-                  className={cn('mr-1.5', i === active ? 'text-inherit' : 'text-muted-foreground')}
+                  className={cn(
+                    'mr-2 text-xs tabular-nums',
+                    i === active ? 'text-inherit' : 'text-muted-foreground',
+                  )}
                 >
                   {clock(chapter.t)}
                 </span>

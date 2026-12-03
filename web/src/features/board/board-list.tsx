@@ -3,6 +3,7 @@ import { useRef } from 'react';
 import { KindCounts } from '@/components/kind-counts';
 import { SessionTitle } from '@/components/session-title';
 import { StatusDot } from '@/components/status-dot';
+import { Badge } from '@/components/ui/badge';
 import { useScrollMargin } from '@/hooks/use-scroll-margin';
 import { type BoardEntry, STATUS_LABEL } from '@/lib/board';
 import { ago } from '@/lib/format';
@@ -10,7 +11,7 @@ import { EntryLink } from './entry-link';
 import { entryTitle, sessionsLabel } from './entry-title';
 
 const ROW_HEIGHT = 41;
-const cell = 'border-b px-3 py-2 align-top';
+const cell = 'border-b px-3 py-2.5 align-top';
 
 /** Every entry as a table row; only the rows near the viewport are rendered. */
 export function BoardList({ entries, now }: { entries: BoardEntry[]; now: number }) {
@@ -32,24 +33,24 @@ export function BoardList({ entries, now }: { entries: BoardEntry[]; now: number
   const padBottom = last ? virtualizer.getTotalSize() - (last.end - scrollMargin) : 0;
 
   return (
-    <div className="px-4 pt-3 pb-16 sm:px-6">
-      <div className="overflow-x-auto rounded-md border bg-card">
+    <div className="-mx-3 overflow-x-auto">
+      <div>
         <table className="w-full border-collapse text-left">
           <thead>
-            <tr className="text-muted-foreground text-sm">
-              <th scope="col" className={`${cell} font-semibold`}>
+            <tr className="text-muted-foreground text-xs">
+              <th scope="col" className={`${cell} font-medium`}>
                 Status
               </th>
-              <th scope="col" className={`${cell} font-semibold`}>
+              <th scope="col" className={`${cell} font-medium`}>
                 Session
               </th>
-              <th scope="col" className={`${cell} font-semibold max-sm:hidden`}>
+              <th scope="col" className={`${cell} font-medium max-sm:hidden`}>
                 Project
               </th>
-              <th scope="col" className={`${cell} font-semibold`}>
+              <th scope="col" className={`${cell} font-medium`}>
                 Shown
               </th>
-              <th scope="col" className={`${cell} font-semibold`}>
+              <th scope="col" className={`${cell} font-medium`}>
                 Last active
               </th>
             </tr>
@@ -68,7 +69,7 @@ export function BoardList({ entries, now }: { entries: BoardEntry[]; now: number
                   key={row.key}
                   data-index={row.index}
                   ref={virtualizer.measureElement}
-                  className="[&:last-child>td]:border-b-0"
+                  className="hover:bg-muted/60 [&:last-child>td]:border-b-0"
                 >
                   <td className={`${cell} whitespace-nowrap`}>
                     <span className="inline-flex items-center gap-1.5">
@@ -89,14 +90,14 @@ export function BoardList({ entries, now }: { entries: BoardEntry[]; now: number
                       </span>
                     )}
                     {entry.status === 'waiting' && entry.waitingFor && (
-                      <span className="ml-2 rounded-sm bg-waiting-wash px-1.5 text-sm">
+                      <Badge variant="waiting" className="ml-2 align-middle">
                         {entry.waitingFor}
-                      </span>
+                      </Badge>
                     )}
                   </td>
                   <td className={`${cell} text-muted-foreground max-sm:hidden`}>{entry.project}</td>
                   <td className={`${cell} whitespace-nowrap text-muted-foreground`}>
-                    <KindCounts counts={entry.counts} className="flex-nowrap" />
+                    <KindCounts counts={entry.counts} className="flex-nowrap text-xs" />
                   </td>
                   <td className={`${cell} whitespace-nowrap text-muted-foreground`}>
                     {ago(entry.lastActive, now)}

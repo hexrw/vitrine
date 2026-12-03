@@ -1,50 +1,108 @@
 import type { Item } from '@shared/types';
-import { useState } from 'react';
+import { ChevronRight } from 'lucide-react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { EmptyState, Phrase } from '@/components/empty-state';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { sectionAnchors, UNSECTIONED } from '@/lib/anchors';
 import { countItems, type GroupKey, groupCounts, groupOf } from '@/lib/kinds';
-import { groupSections, layoutSections, type SectionGroup } from '@/lib/sections';
+import { groupSections, kindRuns, layoutSections, type SectionGroup } from '@/lib/sections';
 import { cn } from '@/lib/utils';
 import { Exhibit } from './exhibit';
 import { ExhibitContext } from './exhibit-context';
 import { KindFilter } from './kind-filter';
-import { Lightbox } from './lightbox';
+import { Lightbox, type Shot } from './lightbox';
+import { type IndexEntry, jumpTo, SectionIndex } from './section-index';
 
 type Filter = GroupKey | 'all';
 type HeadingLevel = 2 | 3;
 
 const shows = (item: Item, filter: Filter) => filter === 'all' || groupOf(item.kind) === filter;
 
+interface Placed {
+  group: SectionGroup;
+  anchor: string;
+}
+
 /**
  * A session's exhibits: the ones without a section first, then each section
- * under its name, a Before section beside the After that follows it.
+ * under its name, a Before section beside the After that follows it. A page
+ * with sections gets an index that says where you are and jumps in one click.
  */
 export function ExhibitHall({
   items,
   filterable = true,
   headingLevel = 2,
+  anchorPrefix = '',
 }: {
   items: readonly Item[];
   filterable?: boolean;
   headingLevel?: HeadingLevel;
+  /** Keeps anchors apart when several sessions share a page. */
+  anchorPrefix?: string;
 }) {
   const [chosen, setChosen] = useState<Filter>('all');
   const [shot, setShot] = useState({ index: 0, open: false });
+  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
 
   const groups = groupCounts(countItems(items));
   // A filter whose kind is gone (removed, or moved) falls back to everything.
   const filter: Filter = groups.some((g) => g.key === chosen) ? chosen : 'all';
   const sections = groupSections(items);
-  const blocks = layoutSections(sections);
-  const ordered = blocks.flatMap((b) =>
-    b.kind === 'pair' ? [...b.before.items, ...b.after.items] : b.group.items,
+  const anchors = sectionAnchors(sections.map((s) => s.name)).map((a) => anchorPrefix + a);
+  const placed: Placed[] = sections.map((group, i) => ({ group, anchor: anchors[i] ?? '' }));
+  const named = sections.filter((s) => s.name !== null).length;
+  // An index only helps once there is more than one place to go.
+  const indexed = filterable && named >= 2;
+
+  const blocks = layoutSections(sections).map((block) =>
+    block.kind === 'pair'
+      ? {
+          kind: 'pair' as const,
+          before: place(placed, block.before),
+          after: place(placed, block.after),
+        }
+      : { kind: 'single' as const, one: place(placed, block.group) },
   );
-  const images = ordered.filter((i) => i.kind === 'image');
+  const ordered = blocks.flatMap((b) => (b.kind === 'pair' ? [b.before, b.after] : [b.one]));
+  const shots: Shot[] = ordered.flatMap(({ group }) =>
+    group.items
+      .filter((i) => i.kind === 'image')
+      .map((item) => ({ item, section: group.name ?? (named > 0 ? UNSECTIONED : null) })),
+  );
   const names = sections.flatMap((s) => (s.name ? [s.name] : []));
+
+  const entries: IndexEntry[] = ordered.map(({ group, anchor }) => ({
+    anchor,
+    label: group.name ?? UNSECTIONED,
+    count: group.items.filter((i) => shows(i, filter)).length,
+  }));
+
+  const setOpen = (anchor: string, open: boolean) =>
+    setClosed((old) => {
+      if (open === !old.has(anchor)) return old;
+      const next = new Set(old);
+      if (open) next.delete(anchor);
+      else next.add(anchor);
+      return next;
+    });
+
+  const go = (anchor: string) => {
+    setOpen(anchor, true);
+    // Opening a closed section renders it first; then scroll to it.
+    requestAnimationFrame(() => jumpTo(anchor));
+  };
+
+  // A link to a section (/s/<id>#<section>) opens it and scrolls to it once.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only on arrival
+  useEffect(() => {
+    const hash = decodeURIComponent(window.location.hash.slice(1));
+    if (hash && anchors.includes(hash)) requestAnimationFrame(() => jumpTo(hash, false));
+  }, []);
 
   const context = {
     sections: names,
     openShot: (id: number) => {
-      const index = images.findIndex((i) => i.id === id);
+      const index = shots.findIndex((s) => s.item.id === id);
       if (index >= 0) setShot({ index, open: true });
     },
   };
@@ -60,34 +118,70 @@ export function ExhibitHall({
     );
   }
 
+  const allClosed = indexed && ordered.every(({ anchor }) => closed.has(anchor));
+  const section = (p: Placed, narrow = false) => (
+    <Section
+      key={p.anchor}
+      group={p.group}
+      anchor={p.anchor}
+      filter={filter}
+      headingLevel={headingLevel}
+      titled={indexed || p.group.name !== null}
+      narrow={narrow}
+      open={!closed.has(p.anchor)}
+      onOpenChange={(open) => setOpen(p.anchor, open)}
+    />
+  );
+
   return (
     <ExhibitContext value={context}>
-      {filterable && groups.length > 1 && (
-        <KindFilter total={items.length} groups={groups} value={filter} onChange={setChosen} />
-      )}
-      <div className={cn('grid gap-y-12', !(filterable && groups.length > 1) && 'mt-8')}>
-        {blocks.map((block) =>
-          block.kind === 'single' ? (
-            <Section
-              key={`s:${block.group.name ?? ''}`}
-              group={block.group}
-              filter={filter}
-              headingLevel={headingLevel}
-            />
-          ) : (
-            <BeforeAfter
-              key={`p:${block.before.name}:${block.after.name}`}
-              before={block.before}
-              after={block.after}
-              filter={filter}
-              headingLevel={headingLevel}
-            />
-          ),
+      <div
+        className={cn(
+          'mt-8',
+          indexed && 'xl:grid xl:grid-cols-[14rem_minmax(0,1fr)] xl:items-start xl:gap-x-10',
         )}
+      >
+        {indexed && (
+          <SectionIndex
+            entries={entries}
+            onJump={go}
+            allClosed={allClosed}
+            onToggleAll={() =>
+              setClosed(allClosed ? new Set() : new Set(ordered.map((p) => p.anchor)))
+            }
+          />
+        )}
+        <div className="min-w-0">
+          {filterable && groups.length > 1 && (
+            <KindFilter total={items.length} groups={groups} value={filter} onChange={setChosen} />
+          )}
+          <div className="grid gap-y-10">
+            {blocks.map((block) =>
+              block.kind === 'single' ? (
+                section(block.one)
+              ) : (
+                <BeforeAfter
+                  key={`${block.before.anchor}:${block.after.anchor}`}
+                  both={
+                    block.before.group.items.some((i) => shows(i, filter)) &&
+                    block.after.group.items.some((i) => shows(i, filter))
+                  }
+                >
+                  {(narrow) => (
+                    <>
+                      {section(block.before, narrow)}
+                      {section(block.after, narrow)}
+                    </>
+                  )}
+                </BeforeAfter>
+              ),
+            )}
+          </div>
+        </div>
       </div>
       <Lightbox
-        images={images}
-        index={Math.min(shot.index, Math.max(0, images.length - 1))}
+        shots={shots}
+        index={Math.min(shot.index, Math.max(0, shots.length - 1))}
         open={shot.open}
         onIndexChange={(index) => setShot({ index, open: true })}
         onClose={() => setShot((s) => ({ ...s, open: false }))}
@@ -96,63 +190,96 @@ export function ExhibitHall({
   );
 }
 
+function place(placed: readonly Placed[], group: SectionGroup): Placed {
+  return placed.find((p) => p.group === group) ?? { group, anchor: '' };
+}
+
 function BeforeAfter({
-  before,
-  after,
-  filter,
-  headingLevel,
+  both,
+  children,
 }: {
-  before: SectionGroup;
-  after: SectionGroup;
-  filter: Filter;
-  headingLevel: HeadingLevel;
+  both: boolean;
+  children: (narrow: boolean) => ReactNode;
 }) {
-  const both =
-    before.items.some((i) => shows(i, filter)) && after.items.some((i) => shows(i, filter));
   return (
-    <div className={cn('grid gap-x-8 gap-y-12', both && 'lg:grid-cols-2')}>
-      <Section group={before} filter={filter} headingLevel={headingLevel} narrow={both} />
-      <Section group={after} filter={filter} headingLevel={headingLevel} narrow={both} />
-    </div>
+    <div className={cn('grid gap-x-8 gap-y-10', both && 'lg:grid-cols-2')}>{children(both)}</div>
   );
 }
 
 function Section({
   group,
+  anchor,
   filter,
   headingLevel,
-  narrow = false,
+  titled,
+  narrow,
+  open,
+  onOpenChange,
 }: {
   group: SectionGroup;
+  anchor: string;
   filter: Filter;
   headingLevel: HeadingLevel;
-  narrow?: boolean;
+  /** Whether the section shows its name; the unsectioned group only does beside named ones. */
+  titled: boolean;
+  narrow: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
   const visible = group.items.filter((i) => shows(i, filter)).length;
   const Heading = headingLevel === 2 ? 'h2' : 'h3';
-  return (
-    <section hidden={visible === 0} className="min-w-0" aria-label={group.name ?? undefined}>
-      {group.name && (
-        <Heading className="mb-3.5 flex items-baseline gap-2 break-words font-semibold text-lg">
-          {group.name}
-          <span className="font-normal text-base text-muted-foreground">
-            {visible}
-            <span className="sr-only">{visible === 1 ? ' exhibit' : ' exhibits'}</span>
-          </span>
-        </Heading>
+  const label = group.name ?? UNSECTIONED;
+  const headingId = `${anchor}-heading`;
+  const body = (
+    <div className="grid gap-y-8">
+      {kindRuns(group.items).map((run) =>
+        run.kind === 'shots' ? (
+          <div
+            key={`shots:${run.items[0]?.id}`}
+            className={cn('wall', narrow && '[--hang:11rem] xl:[--hang:12rem]')}
+          >
+            {run.items.map((item) => (
+              <Exhibit key={item.id} item={item} hidden={!shows(item, filter)} />
+            ))}
+          </div>
+        ) : (
+          <div key={`other:${run.items[0]?.id}`} className="grid gap-y-8">
+            {run.items.map((item) => (
+              <Exhibit key={item.id} item={item} hidden={!shows(item, filter)} />
+            ))}
+          </div>
+        ),
       )}
-      <div
-        className={cn(
-          'grid gap-x-[22px] gap-y-[26px]',
-          narrow
-            ? 'grid-cols-[repeat(auto-fill,minmax(min(100%,240px),1fr))]'
-            : 'grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))]',
-        )}
-      >
-        {group.items.map((item) => (
-          <Exhibit key={item.id} item={item} hidden={!shows(item, filter)} />
-        ))}
-      </div>
+    </div>
+  );
+
+  return (
+    <section
+      id={anchor || undefined}
+      hidden={visible === 0}
+      aria-labelledby={titled ? headingId : undefined}
+      className="lazy-section min-w-0 scroll-mt-28 xl:scroll-mt-20"
+    >
+      {titled ? (
+        <Collapsible open={open} onOpenChange={onOpenChange}>
+          <Heading id={headingId} tabIndex={-1} className="mb-4 outline-none">
+            <CollapsibleTrigger className="press group -ml-2 inline-flex max-w-full items-baseline gap-2 rounded-full px-2 py-1 text-left font-semibold text-[17px] tracking-[-0.015em] outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50">
+              <ChevronRight
+                aria-hidden="true"
+                className="size-4 shrink-0 self-center text-muted-foreground transition-transform duration-[var(--duration-ui)] ease-spring group-aria-expanded:rotate-90"
+              />
+              <span className="break-words">{label}</span>
+              <span className="font-normal text-muted-foreground text-sm">
+                {visible}
+                <span className="sr-only">{visible === 1 ? ' exhibit' : ' exhibits'}</span>
+              </span>
+            </CollapsibleTrigger>
+          </Heading>
+          <CollapsibleContent>{body}</CollapsibleContent>
+        </Collapsible>
+      ) : (
+        body
+      )}
     </section>
   );
 }

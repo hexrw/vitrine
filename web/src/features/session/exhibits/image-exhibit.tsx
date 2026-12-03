@@ -1,42 +1,57 @@
 import type { Item } from '@shared/types';
-import { fileUrl, thumbSize } from '@/lib/files';
+import type { CSSProperties } from 'react';
 import { dimensions } from '@/lib/format';
+import { shotFrame, shotSources } from '@/lib/shots';
 import { useExhibitContext } from '../exhibit-context';
 import { Placard } from '../placard';
 import { ExhibitFigure } from './frame';
 
-/** Tall pages are cropped to their top; wide or small shots are shown whole. */
-const fitOf = (item: Item) =>
-  item.width && item.height && item.height <= item.width * 0.8 ? 'whole' : 'tall';
-
+/**
+ * A screenshot on the wall: its frame keeps the shot's own shape (a long page
+ * shows its top), so rows of mixed shots share one height without letterboxing.
+ */
 export function ImageExhibit({ item, hidden }: { item: Item; hidden: boolean }) {
   const { openShot } = useExhibitContext();
-  const key = item.thumbKey ?? item.objectKey;
-  const size = item.thumbKey ? thumbSize(item.width, item.height) : null;
+  const frame = shotFrame(item);
+  const sources = shotSources(item);
   const name = item.title || 'Screenshot';
   const dims = dimensions(item.width, item.height);
+  // A first guess at the tile's width for choosing a file; the browser measures when it can.
+  const guess = Math.min(1400, Math.round(280 * frame.ratio * 1.2));
   return (
-    <ExhibitFigure item={item} hidden={hidden}>
+    <ExhibitFigure
+      item={item}
+      hidden={hidden}
+      className="tile"
+      style={
+        {
+          '--ratio': frame.ratio,
+          ...(item.width ? { '--largest': `${Math.round(item.width * 1.25)}px` } : {}),
+        } as CSSProperties
+      }
+    >
       <button
         type="button"
         data-shot={item.id}
         aria-label={`Enlarge: ${name}`}
         onClick={() => openShot(item.id)}
-        className="block w-full cursor-zoom-in overflow-hidden rounded-sm border bg-stage p-0"
+        className="press block w-full cursor-zoom-in overflow-hidden rounded-xl bg-card p-0 shadow-card outline-none ring-1 ring-black/[0.06] hover:shadow-lift focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:ring-white/[0.08]"
+        style={{ aspectRatio: frame.ratio }}
       >
-        {key ? (
+        {sources ? (
           <img
-            src={fileUrl(key)}
-            alt={name}
             loading="lazy"
             decoding="async"
-            width={size?.width ?? item.width ?? undefined}
-            height={size?.height ?? item.height ?? undefined}
-            data-fit={fitOf(item)}
-            className="fit-shot block aspect-[16/10] h-auto w-full"
+            sizes={sources.srcSet ? `auto, ${guess}px` : undefined}
+            srcSet={sources.srcSet}
+            src={sources.src}
+            alt={name}
+            width={item.width ?? undefined}
+            height={item.height ?? undefined}
+            className="block size-full object-cover object-top"
           />
         ) : (
-          <span className="grid aspect-[16/10] place-items-center text-stage-soft text-sm">
+          <span className="grid size-full place-items-center text-muted-foreground text-sm">
             The file is missing
           </span>
         )}

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Item, ItemKind } from '@shared/types';
-import { groupSections, isAfter, isBefore, layoutSections, orderItems } from './sections';
+import { groupSections, isAfter, isBefore, kindRuns, layoutSections, orderItems } from './sections';
 
 let nextId = 1;
 function item(kind: ItemKind, createdAt: number, section: string | null = null): Item {
@@ -165,5 +165,26 @@ describe('layoutSections', () => {
   test('never pairs the unsectioned group', () => {
     const blocks = layoutSections([group(null), group('After')]);
     expect(blocks.map((b) => b.kind)).toEqual(['single', 'single']);
+  });
+});
+
+describe('kindRuns', () => {
+  test('keeps screenshots that follow each other together, everything else apart', () => {
+    const items = [
+      item('video', 1),
+      item('image', 2),
+      item('image', 3),
+      item('diagram', 4),
+      item('link', 5),
+    ];
+    expect(kindRuns(items).map((r) => [r.kind, r.items.length])).toEqual([
+      ['other', 1],
+      ['shots', 2],
+      ['other', 2],
+    ]);
+  });
+
+  test('is empty for no items', () => {
+    expect(kindRuns([])).toEqual([]);
   });
 });

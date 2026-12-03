@@ -17,6 +17,7 @@ export function BoardRoute(): ReactNode {
       search: (prev) => cleanBoardSearch({ ...prev, ...patch }),
       replace: true,
       resetScroll: false,
+      viewTransition: false,
     });
   };
 

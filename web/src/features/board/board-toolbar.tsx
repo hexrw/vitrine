@@ -1,25 +1,31 @@
-import { Search } from 'lucide-react';
+import { LayoutGrid, List, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Segmented, SegmentedItem } from '@/components/ui/segmented';
+import { Switch } from '@/components/ui/switch';
 import type { ProjectCount } from '@/lib/board';
 import type { BoardSearch, BoardSearchInput } from '@/lib/search';
+import { ProjectPicker } from './project-picker';
 
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
+const countLabel = (n: number, tickets: boolean) =>
+  `${n} ${tickets ? (n === 1 ? 'entry' : 'entries') : n === 1 ? 'session' : 'sessions'}`;
+
 export function BoardToolbar({
   search,
   projects,
+  shown,
   showHiddenToggle,
   onChange,
 }: {
   search: BoardSearch;
   projects: ProjectCount[];
+  /** How many cards or rows the filters let through. */
+  shown: number;
   showHiddenToggle: boolean;
   onChange: (patch: BoardSearchInput) => void;
 }) {
@@ -43,91 +49,86 @@ export function BoardToolbar({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const project = search.project ?? '';
-  const listed = projects.some((p) => p.project === project);
+  const tickets = search.group === 'tickets';
 
   return (
-    <search className="flex flex-wrap items-center gap-x-4 gap-y-2.5 md:ml-auto">
-      <div className="relative w-full sm:w-52">
-        <Search
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          ref={inputRef}
-          type="search"
-          aria-label="Find a session"
-          placeholder="Find a session"
-          aria-keyshortcuts="/"
-          className="pl-8"
-          value={text}
-          onChange={(event) => {
-            setText(event.target.value);
-            onChange({ q: event.target.value });
-          }}
-        />
-      </div>
-      <NativeSelect
-        aria-label="Project"
-        className="w-full sm:w-auto sm:max-w-56"
-        value={project}
-        onChange={(event) => onChange({ project: event.target.value })}
-      >
-        <NativeSelectOption value="">All projects</NativeSelectOption>
-        {!listed && project && (
-          <NativeSelectOption value={project}>{`${project} (0)`}</NativeSelectOption>
-        )}
-        {projects.map((p) => (
-          <NativeSelectOption key={p.project} value={p.project}>
-            {`${p.project} (${p.count})`}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
-      <div className="flex items-center gap-2">
-        <Checkbox
-          id="board-evidence"
-          checked={search.evidence ?? false}
-          onCheckedChange={(checked) => onChange({ evidence: checked === true })}
-        />
-        <Label htmlFor="board-evidence" className="text-muted-foreground">
-          Only with something to show
-        </Label>
-      </div>
-      {showHiddenToggle && (
-        <div className="flex items-center gap-2">
-          <Checkbox
-            id="board-hidden"
-            checked={search.hidden ?? false}
-            onCheckedChange={(checked) => onChange({ hidden: checked === true })}
-          />
-          <Label htmlFor="board-hidden" className="text-muted-foreground">
-            Hidden too
-          </Label>
-        </div>
-      )}
-      <div className="flex flex-wrap gap-2.5">
-        <ToggleGroup
-          type="single"
+    <search className="mt-5 mb-6 block">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+        <Segmented
           aria-label="Group by"
-          value={search.group ?? 'sessions'}
+          value={tickets ? 'tickets' : 'sessions'}
           onValueChange={(value) => {
             if (value === 'sessions' || value === 'tickets') onChange({ group: value });
           }}
         >
-          <ToggleGroupItem value="sessions">Sessions</ToggleGroupItem>
-          <ToggleGroupItem value="tickets">Tickets</ToggleGroupItem>
-        </ToggleGroup>
-        <ToggleGroup
-          type="single"
-          aria-label="Layout"
-          value={search.layout ?? 'board'}
-          onValueChange={(value) => {
-            if (value === 'board' || value === 'list') onChange({ layout: value });
-          }}
-        >
-          <ToggleGroupItem value="board">Board</ToggleGroupItem>
-          <ToggleGroupItem value="list">List</ToggleGroupItem>
-        </ToggleGroup>
+          <SegmentedItem value="sessions">Sessions</SegmentedItem>
+          <SegmentedItem value="tickets">Tickets</SegmentedItem>
+        </Segmented>
+        <div className="relative w-full sm:w-64">
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            ref={inputRef}
+            type="search"
+            aria-label="Find a session"
+            placeholder="Find a session"
+            aria-keyshortcuts="/"
+            className="pl-9"
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value);
+              onChange({ q: event.target.value });
+            }}
+          />
+        </div>
+        <ProjectPicker
+          projects={projects}
+          value={search.project ?? ''}
+          onChange={(project) => onChange({ project })}
+        />
+        <div className="flex items-center gap-2">
+          <Switch
+            id="board-evidence"
+            checked={search.evidence ?? false}
+            onCheckedChange={(checked) => onChange({ evidence: checked })}
+          />
+          <Label htmlFor="board-evidence" className="font-normal">
+            With something to show
+          </Label>
+        </div>
+        {showHiddenToggle && (
+          <div className="flex items-center gap-2">
+            <Switch
+              id="board-hidden"
+              checked={search.hidden ?? false}
+              onCheckedChange={(checked) => onChange({ hidden: checked })}
+            />
+            <Label htmlFor="board-hidden" className="font-normal">
+              Hidden too
+            </Label>
+          </div>
+        )}
+        <div className="ml-auto flex items-center gap-3">
+          <span className="text-muted-foreground" aria-live="polite">
+            {countLabel(shown, tickets)}
+          </span>
+          <Segmented
+            aria-label="Layout"
+            value={search.layout ?? 'board'}
+            onValueChange={(value) => {
+              if (value === 'board' || value === 'list') onChange({ layout: value });
+            }}
+          >
+            <SegmentedItem value="board" aria-label="Board" title="Board" className="px-3">
+              <LayoutGrid aria-hidden="true" />
+            </SegmentedItem>
+            <SegmentedItem value="list" aria-label="List" title="List" className="px-3">
+              <List aria-hidden="true" />
+            </SegmentedItem>
+          </Segmented>
+        </div>
       </div>
     </search>
   );

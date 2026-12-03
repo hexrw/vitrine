@@ -31,7 +31,15 @@ export function CopyResumeButton({ session }: { session: Session }) {
         }}
       >
         {state === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-        <span aria-live="polite">{state === 'copied' ? 'Copied' : 'Copy resume command'}</span>
+        <span aria-live="polite">
+          {state === 'copied' ? (
+            'Copied'
+          ) : (
+            <>
+              Copy resume<span className="max-sm:sr-only"> command</span>
+            </>
+          )}
+        </span>
       </Button>
       {state === 'failed' && (
         <input
@@ -59,7 +67,15 @@ export function HideButton({ session }: { session: Session }) {
         onClick={() => patch.mutate({ archived: !hidden })}
       >
         {hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
-        {hidden ? 'Show on the board again' : 'Hide from the board'}
+        {hidden ? (
+          <>
+            Show<span className="max-sm:sr-only"> on the board again</span>
+          </>
+        ) : (
+          <>
+            Hide<span className="max-sm:sr-only"> from the board</span>
+          </>
+        )}
       </Button>
       {patch.isError && (
         <span role="alert" className="text-destructive text-sm">

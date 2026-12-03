@@ -12,7 +12,8 @@ export interface BoardFilters {
 
 export type Grouping = 'sessions' | 'tickets';
 
-export const STATUSES: readonly SessionStatus[] = ['busy', 'waiting', 'idle', 'ended'];
+/** The board's columns: what waits on you first. */
+export const STATUSES: readonly SessionStatus[] = ['waiting', 'busy', 'idle', 'ended'];
 
 export const STATUS_LABEL: Record<SessionStatus, string> = {
   busy: 'Working',
@@ -70,6 +71,24 @@ export function projectCounts(sessions: readonly SessionCard[], showHidden: bool
 }
 
 export const hasHidden = (sessions: readonly SessionCard[]) => sessions.some((s) => s.archived);
+
+export interface BoardTally {
+  waiting: number;
+  working: number;
+  withEvidence: number;
+}
+
+/** What the board's title line says: how many wait on you, work, and have something to show. */
+export function boardTally(sessions: readonly SessionCard[]): BoardTally {
+  const tally: BoardTally = { waiting: 0, working: 0, withEvidence: 0 };
+  for (const s of sessions) {
+    if (s.archived) continue;
+    if (s.status === 'waiting') tally.waiting++;
+    if (s.status === 'busy') tally.working++;
+    if (totalCount(s.counts) > 0) tally.withEvidence++;
+  }
+  return tally;
+}
 
 interface EntryBase {
   key: string;

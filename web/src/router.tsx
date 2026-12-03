@@ -65,6 +65,8 @@ export function createAppRouter(queryClient: QueryClient) {
     defaultPendingComponent: PendingPage,
     defaultErrorComponent: RouteError,
     scrollRestoration: true,
+    // A cross-fade between pages where the browser has view transitions; CSS turns it off for reduced motion.
+    defaultViewTransition: true,
   });
 }
 

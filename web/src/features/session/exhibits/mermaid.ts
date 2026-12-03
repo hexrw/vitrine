@@ -34,8 +34,8 @@ export function renderDiagram(source: string, dark: boolean): Promise<string> {
       themeVariables: {
         fontFamily: font,
         // Edge labels sit on the case colour, not on the theme's grey slab.
-        edgeLabelBackground: token('--case'),
-        background: token('--case'),
+        edgeLabelBackground: token('--card'),
+        background: token('--card'),
       },
     });
     const id = `vitrine-diagram-${++counter}`;

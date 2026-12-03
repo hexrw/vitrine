@@ -19,13 +19,13 @@ export function TextExhibit({ item, hidden }: { item: Item; hidden: boolean }) {
   else body = head.data === '' ? '(empty file)' : head.data;
 
   return (
-    <ExhibitFigure item={item} wide hidden={hidden}>
+    <ExhibitFigure item={item} hidden={hidden}>
       <Glass className="bg-card">
-        <pre className="max-h-80 overflow-auto whitespace-pre px-4 py-3.5 font-mono text-[12.5px] leading-normal [tab-size:2]">
+        <pre className="max-h-80 overflow-auto whitespace-pre px-4 py-3.5 font-mono text-xs leading-5 [tab-size:2]">
           {body}
         </pre>
         {cut && url && (
-          <p className="border-t px-4 py-2 text-muted-foreground text-sm">
+          <p className="border-t px-4 py-2 text-muted-foreground text-xs">
             Showing the first 64 KB.{' '}
             <a href={url} target="_blank" rel="noopener">
               Open the file
