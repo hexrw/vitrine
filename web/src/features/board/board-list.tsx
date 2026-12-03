@@ -1,5 +1,5 @@
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { KindCounts } from '@/components/kind-counts';
 import { SessionTitle } from '@/components/session-title';
 import { StatusDot } from '@/components/status-dot';
@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { useScrollMargin } from '@/hooks/use-scroll-margin';
 import { type BoardEntry, STATUS_LABEL } from '@/lib/board';
 import { ago } from '@/lib/format';
+import type { Reveal } from './board-columns';
 import { EntryLink } from './entry-link';
 import { entryTitle, sessionsLabel } from './entry-title';
 
@@ -14,7 +15,15 @@ const ROW_HEIGHT = 41;
 const cell = 'border-b px-3 py-2.5 align-top';
 
 /** Every entry as a table row; only the rows near the viewport are rendered. */
-export function BoardList({ entries, now }: { entries: BoardEntry[]; now: number }) {
+export function BoardList({
+  entries,
+  now,
+  reveal,
+}: {
+  entries: BoardEntry[];
+  now: number;
+  reveal: Reveal;
+}) {
   // TanStack Virtual hands back a mutable instance; the compiler must not memoize around it.
   'use no memo';
   const bodyRef = useRef<HTMLTableSectionElement>(null);
@@ -26,6 +35,12 @@ export function BoardList({ entries, now }: { entries: BoardEntry[]; now: number
     overscan: 12,
     scrollMargin,
   });
+  useEffect(() => {
+    reveal.set('list', (index) => virtualizer.scrollToIndex(index, { align: 'auto' }));
+    return () => {
+      reveal.delete('list');
+    };
+  }, [reveal, virtualizer]);
   const rows = virtualizer.getVirtualItems();
   const first = rows[0];
   const last = rows[rows.length - 1];
@@ -55,7 +70,7 @@ export function BoardList({ entries, now }: { entries: BoardEntry[]; now: number
               </th>
             </tr>
           </thead>
-          <tbody ref={bodyRef}>
+          <tbody ref={bodyRef} data-lane="list">
             {padTop > 0 && (
               <tr>
                 <td colSpan={5} style={{ height: padTop, padding: 0 }} />

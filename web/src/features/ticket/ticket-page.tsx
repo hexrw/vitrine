@@ -17,10 +17,12 @@ import { lastActive, sessionName } from '@/lib/names';
 import { PageSkeleton } from '@/routes/root';
 import { ExhibitHall } from '../session/exhibit-hall';
 import { SessionFacts } from '../session/session-facts';
+import { useExhibitKeys } from '../session/use-exhibit-keys';
 
 /** Every session of one ticket, newest first, each with its exhibits. */
 export function TicketPage({ ticket }: { ticket: string }) {
   useDocumentTitle(ticket);
+  useExhibitKeys();
   const now = useNow();
   const board = useQuery(boardQuery);
   const sessions = sessionsOfTicket(board.data?.sessions ?? [], ticket);

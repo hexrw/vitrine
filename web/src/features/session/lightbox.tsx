@@ -1,11 +1,12 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import type { Item } from '@shared/types';
-import { ChevronLeft, ChevronRight, ExternalLink, Maximize2, Minimize2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { type KeyboardEvent, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { fileUrl } from '@/lib/files';
-import { initialZoom, type Zoom } from '@/lib/shots';
 import { cn } from '@/lib/utils';
+import { percent, type Size } from '@/lib/zoom';
+import { useZoom } from './use-zoom';
 
 export interface Shot {
   item: Item;
@@ -24,8 +25,10 @@ function position(shots: readonly Shot[], index: number): string {
 
 /**
  * Screenshots at full size, one at a time, through the whole page in order.
- * Arrows step, Escape closes; focus stays inside and the page behind does not
- * scroll. A long page opens at the screen's width, to scroll down.
+ * Wheel, pinch, double-click, the buttons and + - 0 1 zoom; drag, two fingers
+ * or the arrows pan. Arrows step between shots while the picture fits across;
+ * Escape closes; focus stays inside and the page behind does not scroll. A
+ * long page opens at the screen's width, from its top.
  */
 export function Lightbox({
   shots,
@@ -42,39 +45,57 @@ export function Lightbox({
   onClose: () => void;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
-  const stageRef = useRef<HTMLDivElement>(null);
-  const [actual, setActual] = useState(false);
   const here = shots[index];
   const item = here?.item;
   const count = shots.length;
+  const src = item?.objectKey ? fileUrl(item.objectKey) : null;
+  // The picture's own size; read from the file when the item does not say.
+  const [loaded, setLoaded] = useState<{ src: string; size: Size } | null>(null);
+  const image: Size | null =
+    item?.width && item.height
+      ? { width: item.width, height: item.height }
+      : loaded && loaded.src === src
+        ? loaded.size
+        : null;
 
   const step = (by: number) => {
     if (count === 0) return;
-    setActual(false);
     onIndexChange((index + by + count) % count);
-    stageRef.current?.scrollTo({ top: 0, left: 0 });
   };
 
+  const zoom = useZoom({
+    image,
+    viewKey: `${item?.id ?? 'none'}:${open}`,
+    onStep: step,
+    onClose,
+  });
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'ArrowLeft') {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const { key } = event;
+    if (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown') {
+      if (zoom.arrow(key)) event.preventDefault();
+      return;
+    }
+    const action =
+      key === '+' || key === '='
+        ? zoom.zoomIn
+        : key === '-' || key === '_'
+          ? zoom.zoomOut
+          : key === '0'
+            ? zoom.zoomFit
+            : key === '1'
+              ? zoom.zoomActual
+              : null;
+    if (action) {
       event.preventDefault();
-      step(-1);
-    } else if (event.key === 'ArrowRight') {
-      event.preventDefault();
-      step(1);
+      action();
     }
   };
 
   const name = item?.title || 'Screenshot';
-  const src = item?.objectKey ? fileUrl(item.objectKey) : null;
-  const zoom: Zoom = actual
-    ? 'actual'
-    : initialZoom(
-        item?.width ?? null,
-        item?.height ?? null,
-        window.innerWidth - 32,
-        window.innerHeight - 140,
-      );
+  const view = zoom.view;
+  const shown = view ? percent(view.scale) : null;
   const section = here?.section;
   const strip = section !== undefined ? shots.filter((s) => s.section === section) : [];
 
@@ -82,10 +103,7 @@ export function Lightbox({
     <DialogPrimitive.Root
       open={open && item !== undefined}
       onOpenChange={(next) => {
-        if (!next) {
-          setActual(false);
-          onClose();
-        }
+        if (!next) onClose();
       }}
     >
       <DialogPrimitive.Portal>
@@ -109,15 +127,18 @@ export function Lightbox({
           {...(item?.caption ? {} : { 'aria-describedby': undefined })}
         >
           <div className="glass-dark m-2 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl px-4 py-2.5 sm:m-3">
-            <div className="min-w-0 flex-1 basis-60">
+            <div className="min-w-0 flex-1 sm:basis-60">
               <DialogPrimitive.Title className="truncate font-semibold">
                 {name}
               </DialogPrimitive.Title>
-              <p className="text-stage-muted text-xs" aria-live="polite">
-                {position(shots, index)}
+              <p className="text-stage-muted text-xs">
+                <span aria-live="polite">{position(shots, index)}</span>
+                {zoom.pannable && (
+                  <span className="max-sm:hidden"> · Drag or use the arrows to pan; 0 fits</span>
+                )}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 max-sm:order-2 max-sm:w-full">
               {count > 1 && (
                 <>
                   <Button
@@ -142,64 +163,130 @@ export function Lightbox({
                   </Button>
                 </>
               )}
-              <Button
-                variant="stage"
-                size="sm"
-                aria-pressed={actual}
-                onClick={() => setActual((on) => !on)}
-              >
-                {actual ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
-                Actual size
-              </Button>
+              {/* biome-ignore lint/a11y/useSemanticElements: a toolbar group of buttons, not a form's fieldset */}
+              <div role="group" aria-label="Zoom" className="flex items-center gap-1">
+                <Button
+                  variant="stage"
+                  size="icon-sm"
+                  onClick={zoom.zoomOut}
+                  disabled={!view || zoom.smallest}
+                  aria-keyshortcuts="-"
+                  aria-label="Zoom out"
+                  title="Zoom out (-)"
+                >
+                  <ZoomOut aria-hidden="true" />
+                </Button>
+                <button
+                  type="button"
+                  onClick={zoom.zoomToggle}
+                  disabled={!view}
+                  aria-label={`Zoom ${shown ?? ''}%. Switch between fit and 100%`}
+                  title="Fit or 100% (double-click the picture)"
+                  className="press h-8 min-w-12 rounded-full px-1.5 text-center text-xs tabular-nums outline-none hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-ring/80"
+                >
+                  {shown === null ? '–' : `${shown}%`}
+                </button>
+                <Button
+                  variant="stage"
+                  size="icon-sm"
+                  onClick={zoom.zoomIn}
+                  disabled={!view || zoom.largest}
+                  aria-keyshortcuts="+"
+                  aria-label="Zoom in"
+                  title="Zoom in (+)"
+                >
+                  <ZoomIn aria-hidden="true" />
+                </Button>
+                <Button
+                  variant="stage"
+                  size="sm"
+                  onClick={zoom.zoomFit}
+                  disabled={!view}
+                  aria-pressed={zoom.fit}
+                  aria-keyshortcuts="0"
+                  title="Fit the whole picture (0)"
+                  className="max-sm:hidden"
+                >
+                  Fit
+                </Button>
+                <Button
+                  variant="stage"
+                  size="sm"
+                  onClick={zoom.zoomActual}
+                  disabled={!view}
+                  aria-pressed={zoom.actual}
+                  aria-keyshortcuts="1"
+                  title="Actual size (1)"
+                  className="max-sm:hidden"
+                >
+                  100%
+                </Button>
+              </div>
               {src && (
                 <Button variant="stage" size="sm" asChild>
                   <a href={src} target="_blank" rel="noopener" className="no-underline">
                     <ExternalLink aria-hidden="true" />
-                    Open the file
+                    <span className="max-sm:sr-only">Open the file</span>
                   </a>
                 </Button>
               )}
-              <DialogPrimitive.Close asChild>
-                <Button
-                  ref={closeRef}
-                  variant="stage"
-                  size="icon-sm"
-                  aria-label="Close"
-                  title="Close"
-                >
-                  <X aria-hidden="true" />
-                </Button>
-              </DialogPrimitive.Close>
             </div>
+            {/* On a phone the close button joins the title's row; the controls wrap below. */}
+            <DialogPrimitive.Close asChild>
+              <Button
+                ref={closeRef}
+                variant="stage"
+                size="icon-sm"
+                aria-label="Close"
+                title="Close"
+                className="max-sm:order-1"
+              >
+                <X aria-hidden="true" />
+              </Button>
+            </DialogPrimitive.Close>
           </div>
-          {/* biome-ignore lint/a11y/noStaticElementInteractions: a click beside the picture closes, as Escape does */}
-          {/* biome-ignore lint/a11y/useKeyWithClickEvents: Escape closes from the keyboard */}
           <div
-            ref={stageRef}
+            ref={zoom.areaRef}
             className={cn(
-              'min-h-0 overflow-auto px-4 pb-2',
-              zoom === 'fit' ? 'grid place-items-center' : 'block',
+              'relative min-h-0 touch-none select-none overflow-hidden',
+              zoom.pannable && (zoom.dragging ? 'cursor-grabbing' : 'cursor-grab'),
             )}
-            onClick={onClose}
+            {...zoom.handlers}
           >
-            {src && (
-              // biome-ignore lint/a11y/useKeyWithClickEvents: "Actual size" does the same from the keyboard
-              <img
-                key={src}
-                src={src}
-                alt={name}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setActual((on) => !on);
-                }}
-                className={cn(
-                  'block',
-                  zoom === 'fit' && 'max-h-full max-w-full cursor-zoom-in object-contain',
-                  zoom === 'width' && 'mx-auto h-auto max-w-full cursor-zoom-in',
-                  zoom === 'actual' && 'mx-auto max-w-none cursor-zoom-out',
-                )}
-              />
-            )}
+            <div
+              ref={zoom.boxRef}
+              className="pointer-events-none absolute inset-x-4 top-0 bottom-2"
+            >
+              {src && (
+                <img
+                  key={src}
+                  src={src}
+                  alt={name}
+                  draggable={false}
+                  decoding="async"
+                  onLoad={(event) => {
+                    const { naturalWidth, naturalHeight } = event.currentTarget;
+                    if (!item?.width || !item.height) {
+                      setLoaded({ src, size: { width: naturalWidth, height: naturalHeight } });
+                    }
+                  }}
+                  className="absolute top-0 left-0 max-w-none origin-top-left select-none"
+                  style={{
+                    width: image?.width,
+                    height: image?.height,
+                    transform: view
+                      ? `translate(${view.x}px, ${view.y}px) scale(${view.scale})`
+                      : undefined,
+                    visibility: view ? 'visible' : 'hidden',
+                    // Past 300% each pixel shows as a square, to read a UI's pixels.
+                    imageRendering: view && view.scale >= 3 ? 'pixelated' : 'auto',
+                    transition: zoom.animate
+                      ? 'transform var(--duration-ui) var(--ease-out-soft)'
+                      : 'none',
+                  }}
+                />
+              )}
+            </div>
           </div>
           <div className="px-2 pb-2 sm:px-3 sm:pb-3">
             {item?.caption && (
@@ -221,10 +308,7 @@ export function Lightbox({
                         type="button"
                         aria-label={s.item.title || 'Screenshot'}
                         aria-current={at === index ? 'true' : undefined}
-                        onClick={() => {
-                          setActual(false);
-                          onIndexChange(at);
-                        }}
+                        onClick={() => onIndexChange(at)}
                         className="block h-12 overflow-hidden rounded-lg opacity-60 outline-none ring-white transition-[opacity,transform] hover:opacity-100 focus-visible:ring-2 active:scale-95 aria-[current=true]:opacity-100 aria-[current=true]:ring-2"
                       >
                         {key && (

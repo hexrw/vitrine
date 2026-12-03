@@ -1,13 +1,22 @@
-import { type ErrorComponentProps, Outlet } from '@tanstack/react-router';
+import { type ErrorComponentProps, Outlet, useNavigate } from '@tanstack/react-router';
 import type { CSSProperties, ReactNode } from 'react';
 import { useLiveUpdates } from '@/api/live';
 import { EmptyState } from '@/components/empty-state';
 import { PageFrame } from '@/components/page-frame';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { lastBoardSearch } from '@/features/board/last-search';
+import { setShortcutsOpen } from '@/features/shortcuts/help-store';
+import { useShortcuts } from '@/features/shortcuts/registry';
+import { ShortcutsHost } from '@/features/shortcuts/shortcuts-host';
 
 export function RootLayout(): ReactNode {
   useLiveUpdates();
+  const navigate = useNavigate();
+  useShortcuts('everywhere', {
+    help: () => setShortcutsOpen(true),
+    goBoard: () => void navigate({ to: '/', search: lastBoardSearch() }),
+  });
   return (
     <>
       <a
@@ -17,6 +26,7 @@ export function RootLayout(): ReactNode {
         Skip to content
       </a>
       <Outlet />
+      <ShortcutsHost />
     </>
   );
 }

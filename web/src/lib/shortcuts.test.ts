@@ -1,0 +1,71 @@
+import { describe, expect, test } from 'bun:test';
+import { bindingsFor, findShortcuts, keyLabel, SHORTCUT_GROUPS, shortcutFor } from './shortcuts';
+
+describe('the catalogue', () => {
+  test('groups shortcuts by screen', () => {
+    expect(SHORTCUT_GROUPS.map((g) => g.scope)).toEqual([
+      'everywhere',
+      'board',
+      'session',
+      'player',
+      'lightbox',
+    ]);
+  });
+
+  test('gives no key two meanings on one screen', () => {
+    for (const group of SHORTCUT_GROUPS) {
+      const keys = group.shortcuts.flatMap((s) => s.keys);
+      expect(new Set(keys).size).toBe(keys.length);
+    }
+  });
+});
+
+describe('bindingsFor', () => {
+  test('lists the keys the app listens for on a screen, sequences included', () => {
+    const board = bindingsFor(['everywhere', 'board']);
+    expect(board.get('g b')).toBe('goBoard');
+    expect(board.get('?')).toBe('help');
+    expect(board.get('ArrowLeft')).toBe('board.left');
+    expect(board.get('h')).toBe('board.hide');
+    expect(board.has('[')).toBe(false);
+  });
+});
+
+describe('shortcutFor', () => {
+  test('finds what a key does on a screen', () => {
+    expect(shortcutFor('player', 'k')).toBe('player.toggle');
+    expect(shortcutFor('player', 'Space')).toBe('player.toggle');
+    expect(shortcutFor('player', '>')).toBe('player.faster');
+    expect(shortcutFor('session', 'u')).toBe('session.back');
+    expect(shortcutFor('session', 'x')).toBeNull();
+  });
+});
+
+describe('keyLabel', () => {
+  test('shows keys the way a keyboard prints them', () => {
+    expect(keyLabel('ArrowUp')).toBe('↑');
+    expect(keyLabel('Backspace')).toBe('⌫');
+    expect(keyLabel('Escape')).toBe('Esc');
+    expect(keyLabel('Space')).toBe('Space');
+    expect(keyLabel('j')).toBe('J');
+    expect(keyLabel('?')).toBe('?');
+    expect(keyLabel('Mod', true)).toBe('⌘');
+    expect(keyLabel('Mod', false)).toBe('Ctrl');
+  });
+});
+
+describe('findShortcuts', () => {
+  test('finds shortcuts by what they do or where they work', () => {
+    const zoom = findShortcuts('zoom').map((s) => s.shortcut.id);
+    expect(zoom).toContain('lightbox.zoomIn');
+    expect(zoom).toContain('lightbox.zoomOut');
+    expect(findShortcuts('frame').map((s) => s.shortcut.id)).toEqual([
+      'player.prevFrame',
+      'player.nextFrame',
+    ]);
+  });
+
+  test('needs a word to look for', () => {
+    expect(findShortcuts(' ')).toEqual([]);
+  });
+});

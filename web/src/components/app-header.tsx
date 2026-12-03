@@ -1,9 +1,10 @@
 import { Link } from '@tanstack/react-router';
-import { Search } from 'lucide-react';
+import { Keyboard, Search } from 'lucide-react';
 import type * as React from 'react';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useConnection } from '@/api/live';
 import { lastBoardSearch } from '@/features/board/last-search';
+import { setShortcutsOpen } from '@/features/shortcuts/help-store';
 import { cn } from '@/lib/utils';
 
 /** The product's mark: a display case holding one exhibit. */
@@ -59,6 +60,16 @@ export function AppHeader({ children }: { children?: React.ReactNode }) {
       </Link>
       <span aria-hidden="true" className="h-5 w-px shrink-0 bg-glass-ink/15 max-sm:hidden" />
       <div className="min-w-0 flex-1">{children}</div>
+      <button
+        type="button"
+        aria-label="Keyboard shortcuts"
+        aria-keyshortcuts="?"
+        title="Keyboard shortcuts (?)"
+        onClick={() => setShortcutsOpen(true)}
+        className="press grid size-8 shrink-0 place-items-center rounded-full text-glass-ink-soft outline-none hover:bg-accent hover:text-glass-ink focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:hidden"
+      >
+        <Keyboard aria-hidden="true" className="size-4" />
+      </button>
       <button
         type="button"
         aria-keyshortcuts="Meta+K Control+K"

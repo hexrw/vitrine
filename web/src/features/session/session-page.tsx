@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { ApiError } from '@/api/client';
 import { sessionQuery } from '@/api/queries';
 import { EmptyState, Phrase } from '@/components/empty-state';
@@ -7,13 +8,17 @@ import { Button } from '@/components/ui/button';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { displayTitle, titleText } from '@/lib/names';
 import { PageSkeleton } from '@/routes/root';
+import { rememberVisit } from '../board/last-search';
 import { ExhibitHall } from './exhibit-hall';
 import { CopyResumeButton, HideButton } from './session-actions';
 import { SessionFacts } from './session-facts';
+import { useExhibitKeys } from './use-exhibit-keys';
 
 export function SessionPage({ id }: { id: string }) {
   const { data, error, isFetching, refetch } = useQuery(sessionQuery(id));
   useDocumentTitle(data ? titleText(data.session) : null);
+  useExhibitKeys();
+  useEffect(() => rememberVisit(id), [id]);
 
   const gone = error instanceof ApiError && error.notFound;
   if (!data || gone) {
