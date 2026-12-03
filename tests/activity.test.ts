@@ -116,7 +116,9 @@ describe('indexing a transcript', () => {
     expect(facts.tools).toEqual({ Write: 1, Edit: 2, Read: 1, Bash: 5, Agent: 1 });
     expect(facts.toolCalls).toBe(10);
     expect(facts.subagents).toBe(1);
-    expect(facts.workMs).toBe(60_000);
+    // From each prompt or tool result to what Claude did next; the subagent's own time is agent time.
+    expect(facts.workMs).toBe(600_000);
+    expect(facts.agentMs).toBe(600_000 + 120_000);
     expect(facts.startedAt).toBe(T0);
     expect(facts.cwd).toBe(CWD);
     expect(indexStatus(db, SID, CWD).state).toBe('ready');

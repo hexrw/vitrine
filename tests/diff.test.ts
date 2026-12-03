@@ -30,6 +30,11 @@ const ELSEWHERE = 'dddddddd-3333-4000-8000-000000000004';
 const ON_MAIN = 'eeeeeeee-3333-4000-8000-000000000005';
 const MERGED = 'ffffffff-3333-4000-8000-000000000006';
 const MIXED = 'abababab-3333-4000-8000-000000000007';
+const OUTSIDE = 'cdcdcdcd-3333-4000-8000-000000000008';
+/** A folder that is no repository, and two repositories next to it that a session worked in. */
+const WORK = join(HOME, 'work');
+const OTHER = join(HOME, 'work', 'other');
+const THIRD = join(HOME, 'work', 'third');
 
 function sh(cwd: string, ...args: string[]): string {
   const r = Bun.spawnSync(['git', ...args], {
@@ -57,6 +62,7 @@ const goneShas: string[] = [];
 let mainSha = '';
 let mergedSha = '';
 const mixedShas: string[] = [];
+const otherShas: string[] = [];
 
 beforeAll(() => {
   mkdirSync(REPO, { recursive: true });
@@ -121,6 +127,29 @@ beforeAll(() => {
   sh(REPO, 'checkout', '-q', 'main');
   sh(REPO, 'branch', '-q', '-D', 'feat/mixed');
 
+  // A session in WORK committed twice in OTHER and left edits in THIRD.
+  for (const dir of [OTHER, THIRD]) {
+    mkdirSync(dir, { recursive: true });
+    sh(dir, 'init', '-q', '-b', 'main');
+    put(dir, 'base.md', 'base\n');
+    sh(dir, 'add', '-A');
+    sh(dir, 'commit', '-q', '-m', 'base');
+  }
+  put(OTHER, 'lib.ts', 'export const x = 1;\n');
+  sh(OTHER, 'add', '-A');
+  sh(OTHER, 'commit', '-q', '-m', 'lib');
+  otherShas.push(sh(OTHER, 'rev-parse', 'HEAD'));
+  put(OTHER, 'lib.ts', 'export const x = 1;\nexport const y = 2;\n');
+  sh(OTHER, 'commit', '-q', '-am', 'lib y');
+  otherShas.push(sh(OTHER, 'rev-parse', 'HEAD'));
+  put(THIRD, 'notes.md', 'mine\n');
+  sh(THIRD, 'add', '-A');
+  sh(THIRD, 'commit', '-q', '-m', 'notes');
+  put(THIRD, 'notes.md', 'mine\nedited\n');
+  put(THIRD, 'new.md', 'new\n');
+  // Someone else's change in the same checkout: not the session's.
+  put(THIRD, 'base.md', 'base\nnot mine\n');
+
   db = open();
   store.ensureSession(db, FEATURE, { cwd: WORKTREE });
   store.ensureSession(db, GONE, { cwd: REPO });
@@ -150,6 +179,22 @@ beforeAll(() => {
   commit(MERGED, 1, mergedSha);
   commit(MIXED, 1, mixedShas[0]!);
   commit(MIXED, 2, mixedShas[1]!);
+  store.ensureSession(db, OUTSIDE, { cwd: WORK });
+  for (const [i, sha] of otherShas.entries()) {
+    db.insert(t.activityEvents)
+      .values({
+        sessionId: OUTSIDE,
+        at: i + 1,
+        kind: 'commit',
+        text: 'c',
+        ref: sha,
+        detail: JSON.stringify({ branch: 'main', dir: OTHER }),
+      })
+      .run();
+  }
+  for (const path of [join(OTHER, 'lib.ts'), join(THIRD, 'notes.md'), join(THIRD, 'new.md')]) {
+    db.insert(t.activityFiles).values({ sessionId: OUTSIDE, path, edits: 1 }).run();
+  }
   app = createApp({ db, hub: new ChangeHub(5), webRoot: join(HOME, 'no-web') });
 });
 
@@ -302,6 +347,72 @@ describe('when the branch is not there', () => {
     });
     const res = await app.request(`/api/sessions/${MISSING}/diff`);
     expect(res.status).toBe(200);
+  });
+});
+
+describe('a session that worked in other repositories than its folder', () => {
+  test('answers with each repository it committed to or edited in, the first one on top', async () => {
+    const d = await sessionDiff(db, OUTSIDE);
+    expect(d).toMatchObject({
+      state: 'ready',
+      reason: null,
+      source: 'commits',
+      repository: realpathSync(OTHER),
+      commits: 2,
+    });
+    expect(d.files.map((f) => [f.path, f.status, f.added])).toEqual([['lib.ts', 'added', 2]]);
+    expect(
+      d.repositories?.map((r) => [
+        r.repository,
+        r.state,
+        r.source,
+        r.commits,
+        r.files.map((f) => f.path),
+        r.uncommitted.map((f) => [f.path, f.status]),
+      ]),
+    ).toEqual([
+      [realpathSync(OTHER), 'ready', 'commits', 2, ['lib.ts'], []],
+      [
+        realpathSync(THIRD),
+        'ready',
+        null,
+        0,
+        [],
+        [
+          ['new.md', 'untracked'],
+          ['notes.md', 'modified'],
+        ],
+      ],
+    ]);
+  });
+
+  test("a file's diff names its repository; nothing else there can be read", async () => {
+    const third = realpathSync(THIRD);
+    const notes = await sessionFileDiff(db, OUTSIDE, 'notes.md', true, third);
+    expect(notes).toMatchObject({ state: 'ready' });
+    expect(notes.diff).toContain('+edited');
+    expect((await sessionFileDiff(db, OUTSIDE, 'lib.ts', false)).diff).toContain('+export const y');
+    for (const [path, repo] of [
+      ['base.md', third],
+      ['notes.md', realpathSync(REPO)],
+      ['notes.md', '/etc'],
+    ] as const) {
+      expect(await sessionFileDiff(db, OUTSIDE, path, true, repo)).toMatchObject({
+        state: 'unavailable',
+        diff: null,
+      });
+    }
+    const res = await app.request(
+      `/api/sessions/${OUTSIDE}/diff/file?path=notes.md&uncommitted=1&repository=${encodeURIComponent(third)}`,
+    );
+    expect(((await res.json()) as FileDiffResponse).diff).toContain('+edited');
+  });
+
+  test('a session in one repository lists just that one', async () => {
+    const d = await sessionDiff(db, FEATURE);
+    expect(d.repositories?.map((r) => [r.repository, r.filesTotal])).toEqual([
+      [realpathSync(WORKTREE), 4],
+    ]);
   });
 });
 

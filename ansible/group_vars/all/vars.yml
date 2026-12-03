@@ -9,3 +9,7 @@ vitrine_jira_url: "{{ vault_vitrine_jira_url }}"
 vitrine_jira_email: "{{ vault_vitrine_jira_email }}"
 vitrine_jira_token: "{{ vault_vitrine_jira_token }}"
 vitrine_board_token: "{{ vault_vitrine_board_token }}"
+# More Jira sites and GitLab hosts, each with its own login (lists; README.md, "Secrets"). A vault
+# without them has none.
+vitrine_jira_sites: "{{ vault_vitrine_jira_sites | default([]) }}"
+vitrine_gitlab_hosts: "{{ vault_vitrine_gitlab_hosts | default([]) }}"

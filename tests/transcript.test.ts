@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   buildOutcome,
   classifyCommand,
+  commitDir,
   commitSubject,
   commitsInOutput,
   displayPath,
@@ -260,6 +261,7 @@ describe('triage', () => {
       action: 'peek',
       toolUseId: 'toolu_w',
       created: true,
+      at: Date.parse(at(1)),
     });
   });
 
@@ -320,6 +322,20 @@ describe('commands', () => {
       commitSubject('git commit -F /tmp/s/commit-msg.txt', [['/tmp/s/commit-msg.txt', 'docs: x']]),
     ).toBe('docs: x');
     expect(commitSubject('git commit --amend --no-edit')).toBeNull();
+  });
+
+  test('a commit is made in its -C folder, the last cd before it, or the session folder', () => {
+    const home = '/Users/me';
+    expect(commitDir('git commit -m "x"', '/w', home)).toBe('/w');
+    expect(commitDir('cd /Users/me/Work/shop && git add -A && git commit -m x', '/w', home)).toBe(
+      '/Users/me/Work/shop',
+    );
+    expect(commitDir('git -C ~/Work/shop commit -q -F msg.txt', '/w', home)).toBe(
+      '/Users/me/Work/shop',
+    );
+    expect(commitDir("cd 'a b' && cd sub; git -C ../c commit -m x", '/w', home)).toBe('/w/a b/c');
+    expect(commitDir('cd "$REPO" && git commit -m x', '/w', home)).toBeNull();
+    expect(commitDir('git commit -m x', null, home)).toBeNull();
   });
 
   test('git output names each commit it made', () => {
@@ -404,8 +420,9 @@ describe('Extractor', () => {
     for (const value of values) {
       const raw = Buffer.from(JSON.stringify(value));
       const verdict = triage(raw, extractor.want);
-      if (verdict.action === 'peek') extractor.peek(verdict.toolUseId, verdict.created);
-      else if (verdict.action === 'parse') extractor.line(parse(value));
+      if (verdict.action === 'peek') {
+        extractor.peek(verdict.toolUseId, verdict.created, verdict.at);
+      } else if (verdict.action === 'parse') extractor.line(parse(value));
     }
     return extractor.finish();
   };
@@ -451,10 +468,9 @@ describe('Extractor', () => {
     ]);
     const testRun = delta.events[1]!;
     expect(testRun).toMatchObject({ runs: 2, status: 'passed' });
-    expect(delta.events[2]).toMatchObject({
-      ref: '1a2b3c4',
-      detail: { branch: 'feat/SHOP-42-cart' },
-    });
+    expect(delta.events[2]).toMatchObject({ ref: '1a2b3c4' });
+    // Made in the session's folder: the commit keeps it, for the diff.
+    expect(delta.events[2]?.detail).toEqual({ branch: 'feat/SHOP-42-cart', dir: CWD });
     const refs = [...delta.refs.values()].map((r) => `${r.kind}:${r.value}:${r.created}`);
     expect(refs).toContain('ticket:SHOP-42:false');
     expect(refs).toContain('link:https://acme.dev/bug:false');

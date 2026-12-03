@@ -18,6 +18,7 @@ import {
   ticketKey,
   type WorkItemAddress,
 } from './forge.ts';
+import { issueKeyAddress } from './issue-keys.ts';
 import { HOST } from './paths.ts';
 import { projectForFolder, projectNamed } from './projects.ts';
 import * as t from './schema.ts';
@@ -63,7 +64,11 @@ function knownPrefixes(db: Db): Map<string, Known> {
 
 const FORGES = new Set<string>(['github', 'gitlab']);
 
-/** What a session's ticket text names: an issue URL, a key such as PRJ-1176, or #123 in its project's repository. */
+/**
+ * What a session's ticket text names: an issue URL, a key such as PRJ-1176 (an
+ * issue of a project's repository when the key's prefix is that project's, see
+ * issue-keys.ts), or #123 in its project's repository.
+ */
 export function workItemAddress(
   db: Db,
   text: string,
@@ -74,6 +79,9 @@ export function workItemAddress(
   if (fromUrl) return fromUrl;
   const key = ticketKey(trimmed);
   if (key) {
+    // A project's own issue keys (PRJ-142 for issue #142), when its setting says so.
+    const issue = issueKeyAddress(db, key);
+    if (issue) return issue;
     const known = knownPrefixes(db).get(keyPrefix(key));
     return keyAddress(key, known?.tracker ?? 'unknown', known?.host ?? null, known?.base ?? null);
   }

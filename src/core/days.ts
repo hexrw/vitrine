@@ -14,6 +14,7 @@ import {
   type ItemKind,
   type Milestone,
   type MilestoneKind,
+  type MilestoneThumb,
   RECORD_KINDS,
   type RecordKind,
   type SessionStatus,
@@ -46,8 +47,34 @@ function milestone(
     recordKind: null,
     recordState: null,
     decision: null,
+    thumb: null,
     ...m,
   };
+}
+
+interface PictureRow {
+  kind: string;
+  objectKey: string | null;
+  posterKey: string | null;
+  thumbKey: string | null;
+  width: number | null;
+  height: number | null;
+  thumbWidth: number | null;
+  thumbHeight: number | null;
+}
+
+/** What a card shows of an item: an image's thumbnail (or itself), a video's poster. */
+function thumbOf(row: PictureRow): MilestoneThumb | null {
+  if (row.kind === 'image' && row.thumbKey) {
+    return { key: row.thumbKey, width: row.thumbWidth, height: row.thumbHeight };
+  }
+  if (row.kind === 'image' && row.objectKey) {
+    return { key: row.objectKey, width: row.width, height: row.height };
+  }
+  if (row.kind === 'video' && row.posterKey) {
+    return { key: row.posterKey, width: row.width, height: row.height };
+  }
+  return null;
 }
 
 /** Keeps a day's milestones under the cap: prompts after each session's first go first, then the newest. */
@@ -105,6 +132,13 @@ export function dayView(db: Db, from: string, to: string): DaysResponse {
       kind: t.items.kind,
       title: t.items.title,
       createdAt: t.items.createdAt,
+      objectKey: t.items.objectKey,
+      posterKey: t.items.posterKey,
+      thumbKey: t.items.thumbKey,
+      width: t.items.width,
+      height: t.items.height,
+      thumbWidth: t.items.thumbWidth,
+      thumbHeight: t.items.thumbHeight,
     })
     .from(t.items)
     .where(
@@ -172,6 +206,7 @@ export function dayView(db: Db, from: string, to: string): DaysResponse {
         lastAt: null,
         workMs: 0,
         activeMs: 0,
+        agentMs: 0,
         prompts: 0,
         commits: 0,
         items: 0,
@@ -198,6 +233,7 @@ export function dayView(db: Db, from: string, to: string): DaysResponse {
     if (!c) continue;
     c.workMs += r.workMs;
     c.activeMs += r.activeMs;
+    c.agentMs = (c.agentMs ?? 0) + r.agentMs;
     c.prompts += r.prompts;
     if (r.firstAt !== null) seen(c, r.firstAt);
     if (r.lastAt !== null) seen(c, r.lastAt);
@@ -260,6 +296,7 @@ export function dayView(db: Db, from: string, to: string): DaysResponse {
         text: item.title,
         ref: String(item.id),
         itemKind: kind satisfies ItemKind,
+        thumb: thumbOf(item),
       }),
     );
     const c = card(dayOf(item.createdAt), item.sessionId);
@@ -301,6 +338,7 @@ export function dayView(db: Db, from: string, to: string): DaysResponse {
         ...capped(bucket.milestones),
         workMs: list.reduce((n, s) => n + s.workMs, 0),
         activeMs: list.reduce((n, s) => n + s.activeMs, 0),
+        agentMs: list.reduce((n, s) => n + (s.agentMs ?? 0), 0),
       };
     }),
     now: Date.now(),

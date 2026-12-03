@@ -165,6 +165,43 @@ describe('the day view', () => {
     ]);
     expect(daysBetween(DAY, to)).toHaveLength(3);
   });
+
+  test("an item milestone carries its picture's key and size; other milestones none", () => {
+    const day = nextDay(nextDay(nextDay(DAY)));
+    const start = min(3 * 24 * 60 + 60);
+    const picture = (
+      kind: string,
+      title: string,
+      minute: number,
+      set: Partial<typeof t.items.$inferInsert>,
+    ) => {
+      const id = store.addItem(db, POST, { kind: 'note', title, body: 'x' });
+      db.update(t.items)
+        .set({ kind, createdAt: start + minute * 60_000, ...set })
+        .where(eq(t.items.id, id))
+        .run();
+    };
+    picture('image', 'Shot', 1, {
+      objectKey: 'shot.png',
+      thumbKey: 'shot.thumb.jpg',
+      width: 1600,
+      height: 1000,
+      thumbWidth: 480,
+      thumbHeight: 300,
+    });
+    picture('image', 'Icon', 2, { objectKey: 'icon.png', width: 64, height: 32 });
+    picture('video', 'Flow', 3, { objectKey: 'flow.mp4', posterKey: 'flow.jpg', width: 1280 });
+    picture('note', 'Words', 4, {});
+    const items = dayView(db, day, day).days[0]!.milestones.filter((m) => m.kind === 'item');
+    expect(items.map((m) => [m.text, m.thumb])).toEqual([
+      ['Shot', { key: 'shot.thumb.jpg', width: 480, height: 300 }],
+      ['Icon', { key: 'icon.png', width: 64, height: 32 }],
+      ['Flow', { key: 'flow.jpg', width: 1280, height: null }],
+      ['Words', null],
+    ]);
+    const cart = dayView(db, DAY, DAY).days[0]!.milestones.filter((m) => m.sessionId === CART);
+    expect(cart.every((m) => m.thumb === null)).toBe(true);
+  });
 });
 
 describe('GET /api/days', () => {

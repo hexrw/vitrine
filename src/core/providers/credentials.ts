@@ -4,7 +4,7 @@
 // token` for a GitLab host. Tokens are read into memory and only ever sent to
 // their own host; they are never printed, logged or stored.
 import type { CredentialSource } from '../../shared/types.ts';
-import { type SecretName, secret, secretStatus } from '../secrets.ts';
+import { hostOf, type SecretName, secret, secretStatus, siteSecrets } from '../secrets.ts';
 
 export interface Credential {
   token: string;
@@ -27,7 +27,10 @@ export interface GitLabCredential extends Credential {
 export interface Credentials {
   github(host: string): Credential | null;
   gitlab(host: string): GitLabCredential | null;
-  jira(): JiraCredential | null;
+  /** The login of the Jira site at `host`. */
+  jira(host: string): JiraCredential | null;
+  /** Every Jira site with a login, so the status lists those without work items too. */
+  jiraHosts?(): string[];
 }
 
 const CACHE_MS = 10 * 60_000;
@@ -57,13 +60,24 @@ function sourceOf(name: SecretName): CredentialSource | null {
   return secretStatus().find((s) => s.name === name)?.source ?? null;
 }
 
-const hostOf = (url: string): string | null => {
-  try {
-    return new URL(url).host.toLowerCase();
-  } catch {
-    return null;
+/** Every Jira site with a whole login: the single-site variables first, then each labelled one. */
+function jiraSites(): JiraCredential[] {
+  const sites: JiraCredential[] = [];
+  const add = (url: string, email: string, token: string, source: CredentialSource) => {
+    const host = hostOf(url);
+    if (host && !sites.some((s) => s.host === host)) {
+      sites.push({ token, email, host, base: url.replace(/\/+$/, ''), source });
+    }
+  };
+  const url = secret('jiraUrl');
+  const email = secret('jiraEmail');
+  const token = secret('jiraToken');
+  if (url && email && token) add(url, email, token, sourceOf('jiraToken') ?? 'env');
+  for (const site of siteSecrets('jira')) {
+    if (site.email) add(site.url, site.email, site.token, site.source);
   }
-};
+  return sites;
+}
 
 /** The credentials of this machine: Vitrine's secrets, then gh and glab. Cached for ten minutes. */
 export function machineCredentials(): Credentials {
@@ -84,34 +98,18 @@ export function machineCredentials(): Credentials {
         return token ? { token, source: 'gh' as const } : null;
       }),
     gitlab: (host) =>
-      cached(`gitlab ${host}`, () => {
+      cached(`gitlab ${host}`, (): GitLabCredential | null => {
+        const api = (url: string) => `${url.replace(/\/+$/, '')}/api/v4`;
         const url = secret('gitlabUrl') ?? 'https://gitlab.com';
         const configured = hostOf(url);
         const own = configured === host ? secret('gitlabToken') : undefined;
-        if (own) {
-          return {
-            token: own,
-            source: sourceOf('gitlabToken') ?? 'env',
-            api: `${url.replace(/\/+$/, '')}/api/v4`,
-          };
-        }
+        if (own) return { token: own, source: sourceOf('gitlabToken') ?? 'env', api: api(url) };
+        const site = siteSecrets('gitlab').find((s) => hostOf(s.url) === host);
+        if (site) return { token: site.token, source: site.source, api: api(site.url) };
         const token = helperToken(['glab', 'config', 'get', 'token', '--host', host]);
         return token ? { token, source: 'glab' as const, api: `https://${host}/api/v4` } : null;
       }),
-    jira: () =>
-      cached('jira', () => {
-        const url = secret('jiraUrl');
-        const email = secret('jiraEmail');
-        const token = secret('jiraToken');
-        const host = url ? hostOf(url) : null;
-        if (!url || !email || !token || !host) return null;
-        return {
-          token,
-          email,
-          host,
-          base: url.replace(/\/+$/, ''),
-          source: sourceOf('jiraToken') ?? 'env',
-        };
-      }),
+    jira: (host) => cached(`jira ${host}`, () => jiraSites().find((s) => s.host === host) ?? null),
+    jiraHosts: () => cached('jira hosts', () => jiraSites().map((s) => s.host)),
   };
 }

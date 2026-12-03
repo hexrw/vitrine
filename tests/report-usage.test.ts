@@ -218,12 +218,13 @@ describe('usage', () => {
     });
   });
 
-  test("working time is Claude Code's turn time; days split the session", () => {
+  test('working time comes from the timeline, agent time adds subagents; days split them', () => {
     const u = sessionUsage(db, SID, ready);
-    expect(u).toMatchObject({ workMs: 181_000, turns: 3, prompts: 4 });
+    // A minute from each prompt to each reply; the synthetic reply does not count.
+    expect(u).toMatchObject({ workMs: 300_000, agentMs: 360_000, turns: 3, prompts: 4 });
     expect(u.days.map((d) => [d.day, d.workMs, d.turns, d.prompts, d.total.output])).toEqual([
-      [dayOf(min(0)), 181_000, 3, 3, 249],
-      [dayOf(min(DAY)), 0, 0, 1, 70],
+      [dayOf(min(0)), 240_000, 3, 3, 249],
+      [dayOf(min(DAY)), 60_000, 0, 1, 70],
     ]);
     expect(u.activeMs).toBeGreaterThan(0);
   });

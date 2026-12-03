@@ -109,6 +109,7 @@ describe('help', () => {
         'rm',
         'url',
         'open',
+        'issue-keys',
         'serve',
         'sync',
         'import-history',
@@ -499,6 +500,31 @@ describe('page check', () => {
   test('doctor shows the same check for the session', () => {
     const run = cli(['doctor', ...s]);
     expect(run.out).toMatch(/^page {7}4 items, missing: nothing$/m);
+  });
+});
+
+describe('issue-keys', () => {
+  test('lists the projects with a repository, sets a prefix, refuses what it cannot set', () => {
+    const now = Date.now();
+    store$()
+      .sqlite.query(
+        `INSERT INTO projects (id, name, forge, forge_host, repo_path, created_at, updated_at)
+         VALUES ('p-shop', 'shop', 'github', 'github.com', 'acme/shop', ?, ?)`,
+      )
+      .run(now, now);
+    expect(cli(['issue-keys']).out).toContain(
+      "shop: no ticket keys known for github.com/acme/shop's issues",
+    );
+    const set = cli(['issue-keys', 'shop', 'shp']);
+    expect(set.code).toBe(0);
+    expect(set.out.trim()).toBe('shop: SHP-<n> is github.com/acme/shop issue #<n> (owner)');
+    expect(cli(['doctor']).out).toContain(
+      'shop: SHP-<n> is github.com/acme/shop issue #<n> (owner)',
+    );
+    const off = cli(['issue-keys', 'shop', 'none']);
+    expect(off.out.trim()).toBe("shop: no ticket keys for github.com/acme/shop's issues (owner)");
+    expect(cli(['issue-keys', 'nope', 'SHP']).code).toBe(2);
+    expect(cli(['issue-keys', 'shop', 'x-1']).err).toContain('is not a key prefix');
   });
 });
 

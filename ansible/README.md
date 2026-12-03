@@ -63,6 +63,8 @@ Role variables, set per host in `inventory.yml` or for all in `group_vars/all/va
 | `vitrine_tailscale_serve` | `false` | Serve the board on the tailnet over HTTPS. The user must be Tailscale's operator (`sudo tailscale set --operator=USER`; a machine has one) |
 | `vitrine_tailscale_https_port` | `443` | One per user on a shared machine |
 | `vitrine_github_token`, `vitrine_gitlab_token`, `vitrine_gitlab_url`, `vitrine_jira_url`, `vitrine_jira_email`, `vitrine_jira_token`, `vitrine_board_token` | `""` | Secrets; here they come from the vault |
+| `vitrine_jira_sites` | `[]` | More Jira sites, each `{label, url, email, token}`; written as `VITRINE_JIRA_<LABEL>_URL`, `_EMAIL` and `_TOKEN`. A label is letters and digits. Here they come from the vault |
+| `vitrine_gitlab_hosts` | `[]` | More GitLab hosts, each `{label, url, token}`; written as `VITRINE_GITLAB_<LABEL>_URL` and `_TOKEN`. Here they come from the vault |
 
 `system.yml` has its own: `vitrine_system_packages` (`[ffmpeg]`), `vitrine_chromium_deps` (`true`, Debian and Ubuntu) and `vitrine_linger_users` (the connecting user).
 
@@ -70,10 +72,30 @@ Role variables, set per host in `inventory.yml` or for all in `group_vars/all/va
 
 | Step | Where |
 |---|---|
-| Kept | `group_vars/all/vault.yml`, encrypted, committed; `vault_vitrine_*` variables |
-| Mapped | `group_vars/all/vars.yml`: `vitrine_github_token: "{{ vault_vitrine_github_token }}"` and so on |
+| Kept | `group_vars/all/vault.yml`, encrypted, committed; `vault_vitrine_*` variables (below) |
+| Mapped | `group_vars/all/vars.yml`: `vitrine_github_token: "{{ vault_vitrine_github_token }}"` and so on; the two lists default to none when the vault has no such variable |
 | Written | `<data>/secrets.env`, mode 0600, only the ones that are set. The task is `no_log`, so no value reaches the output, even with `--diff` |
 | Read | `src/core/secrets.ts`, at each use, so a changed secret needs no restart. A variable in the environment wins over the file. `vitrine doctor` lists which are set and where from, never the values |
+
+What `vault.yml` holds, decrypted (every variable is optional; one without a value writes nothing):
+
+```yaml
+vault_vitrine_github_token: ""
+vault_vitrine_gitlab_token: ""
+vault_vitrine_gitlab_url: ""      # the GitLab host of vault_vitrine_gitlab_token; "" is gitlab.com
+vault_vitrine_jira_url: ""        # one Jira site: https://<site>.atlassian.net
+vault_vitrine_jira_email: ""
+vault_vitrine_jira_token: ""
+vault_vitrine_board_token: ""
+vault_vitrine_jira_sites:         # more Jira sites, each with its own login
+  - label: team                   # letters and digits: VITRINE_JIRA_TEAM_* in secrets.env
+    url: https://team.atlassian.net
+    email: ""
+    token: ""
+vault_vitrine_gitlab_hosts: []    # more GitLab hosts: [{label, url, token}]
+```
+
+The single-site variables keep working as they are; a site only needs a list entry when it is not the one of `vault_vitrine_jira_url`.
 
 The vault password is the first of: `$VITRINE_VAULT_PASSWORD`, the macOS Keychain item `vitrine-ansible-vault`, the file `~/.config/vitrine/vault-password` (mode 0600). Keep a copy in your password manager: without it the vault cannot be opened, and its secrets have to be entered again.
 

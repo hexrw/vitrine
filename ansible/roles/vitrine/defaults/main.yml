@@ -48,3 +48,8 @@ vitrine_jira_url: ""
 vitrine_jira_email: ""
 vitrine_jira_token: ""
 vitrine_board_token: "" # for a future login when the board is not bound to loopback
+# More Jira sites and GitLab hosts, each with its own login, next to the single ones above. A label
+# (letters and digits) names each one's secrets.env variables: VITRINE_JIRA_<LABEL>_URL, _EMAIL and
+# _TOKEN, or VITRINE_GITLAB_<LABEL>_URL and _TOKEN.
+vitrine_jira_sites: [] # [{label: team, url: "https://x.atlassian.net", email: "...", token: "..."}]
+vitrine_gitlab_hosts: [] # [{label: work, url: "https://git.example.com", token: "..."}]

@@ -4,9 +4,10 @@
 // permission prompts the person answered, and interrupts. What a session
 // waits on right now joins Claude Code's live status (waitingFor, from its
 // session file) with the tool calls the transcript shows without a result.
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, max, sql } from 'drizzle-orm';
 import type {
   AskedQuestion,
+  DecisionCount,
   DecisionKind,
   DecisionOutcome,
   HumanDecision,
@@ -232,6 +233,32 @@ export function needsYou(db: Db, session: SessionState): NeedsYou | null {
     return make('input', 'Claude Code is waiting for your input', call);
   }
   return make('permission', described ?? 'Waiting for permission', call);
+}
+
+/** Outcomes of a decision the person actually made. */
+const MADE = ['answered', 'approved', 'rejected', 'interrupted'];
+
+/** The decisions the person made per session (all sessions, or those named), with the latest's time. */
+export function decisionCounts(db: Db, ids?: string[]): Map<string, DecisionCount> {
+  const out = new Map<string, DecisionCount>();
+  if (ids && ids.length === 0) return out;
+  const rows = db
+    .select({
+      sessionId: t.activityDecisions.sessionId,
+      n: count(),
+      lastAt: max(t.activityDecisions.at),
+    })
+    .from(t.activityDecisions)
+    .where(
+      and(
+        inArray(t.activityDecisions.outcome, MADE),
+        ids ? inArray(t.activityDecisions.sessionId, ids) : undefined,
+      ),
+    )
+    .groupBy(t.activityDecisions.sessionId)
+    .all();
+  for (const row of rows) out.set(row.sessionId, { count: row.n, lastAt: row.lastAt ?? null });
+  return out;
 }
 
 /** The card's line for each waiting session. */

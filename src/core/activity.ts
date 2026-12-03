@@ -31,8 +31,12 @@ import { clip } from './redact.ts';
 import * as t from './schema.ts';
 import { linkRefs } from './work.ts';
 
-/** Bump when extraction changes: stored activity of an older version is read again. */
-export const PARSER_VERSION = 2;
+/**
+ * Bump when extraction changes: stored activity of an older version is read
+ * again. 3: working time from the transcript's timeline, agent time, the
+ * folder each commit was made in.
+ */
+export const PARSER_VERSION = 3;
 
 /** Reports of ended turns kept per session (the newest report is kept on its own). */
 export const KEPT_REPORTS = 6;
@@ -97,6 +101,7 @@ function visible(delta: Delta): boolean {
     Object.keys(delta.models).length > 0 ||
     delta.activeMs > 0 ||
     delta.workMs > 0 ||
+    delta.agentMs > 0 ||
     delta.turns > 0 ||
     delta.report !== null ||
     delta.reports.length > 0 ||
@@ -144,6 +149,7 @@ function mergeRow(
     endedAt: maxOf(row?.endedAt, delta.endedAt),
     activeMs: (row?.activeMs ?? 0) + delta.activeMs,
     workMs: (row?.workMs ?? 0) + delta.workMs,
+    agentMs: (row?.agentMs ?? 0) + delta.agentMs,
     models: JSON.stringify(models),
     tools: JSON.stringify(tools),
     toolCalls: (row?.toolCalls ?? 0) + calls,
@@ -209,6 +215,7 @@ function storeUsage(db: Db, sessionId: string, delta: Delta): void {
         set: {
           activeMs: sql`${t.activityDays.activeMs} + ${d.activeMs}`,
           workMs: sql`${t.activityDays.workMs} + ${d.workMs}`,
+          agentMs: sql`${t.activityDays.agentMs} + ${d.agentMs}`,
           turns: sql`${t.activityDays.turns} + ${d.turns}`,
           prompts: sql`${t.activityDays.prompts} + ${d.prompts}`,
           firstAt: sql`coalesce(min(${t.activityDays.firstAt}, ${d.firstAt}), ${t.activityDays.firstAt}, ${d.firstAt})`,
@@ -625,6 +632,7 @@ function factsOf(row: ActivityRow): ActivityFacts {
     endedAt: row.endedAt,
     activeMs: row.activeMs,
     workMs: row.workMs,
+    agentMs: row.agentMs,
     model,
     models,
     tools: parseCounts(row.tools),

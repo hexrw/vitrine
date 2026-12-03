@@ -65,7 +65,7 @@ Needs `ansible-core` on the machine running it, and the vault password. On anoth
 
 ### Secrets
 
-Tokens for the provider sync (see [Pull requests and tickets](#pull-requests-and-tickets)): a GitHub token, a GitLab token and URL, a Jira URL, account email and API token; and a board access token for a login when the board is not bound to loopback, which nothing uses yet. None of them is ever stored in the database.
+Tokens for the provider sync (see [Pull requests and tickets](#pull-requests-and-tickets)): a GitHub token, a GitLab token and URL, a Jira URL, account email and API token, and more Jira sites and GitLab hosts each with their own; and a board access token for a login when the board is not bound to loopback, which nothing uses yet. None of them is ever stored in the database.
 
 | Step | Where |
 |---|---|
@@ -161,6 +161,7 @@ The classifier is one `claude -p` call with the model from `VITRINE_CLASSIFIER_M
 | `vitrine backup [file]` | Writes one archive: a manifest, a consistent copy of the database and every stored file. Safe while the server runs |
 | `vitrine restore <file>` | Restores an archive into an empty store (`--force` replaces one, keeping it in `data/before-restore-<time>/`); migrates older archives. Stop the server first |
 | `vitrine sql "SELECT ..."` | One read-only statement on the store (`--json`) |
+| `vitrine issue-keys [project] [prefix]` | The ticket keys each project's own issues go by; sets one, `none` or `auto` |
 
 ## Pull requests and tickets
 
@@ -169,10 +170,14 @@ The provider sync fills in what the work model only knows by address: a pull req
 | Provider | Login, first found wins |
 |---|---|
 | GitHub | `VITRINE_GITHUB_TOKEN` (github.com), then `gh auth token --hostname <host>` |
-| GitLab | `VITRINE_GITLAB_TOKEN` for the host of `VITRINE_GITLAB_URL` (default gitlab.com), then `glab config get token --host <host>` |
-| Jira | `VITRINE_JIRA_URL`, `VITRINE_JIRA_EMAIL` and `VITRINE_JIRA_TOKEN` together |
+| GitLab | `VITRINE_GITLAB_TOKEN` for the host of `VITRINE_GITLAB_URL` (default gitlab.com), then the `VITRINE_GITLAB_<LABEL>_URL` and `_TOKEN` pair whose URL names the host, then `glab config get token --host <host>` |
+| Jira | For the site of `VITRINE_JIRA_URL`: `VITRINE_JIRA_URL`, `VITRINE_JIRA_EMAIL` and `VITRINE_JIRA_TOKEN` together. For any other site: the `VITRINE_JIRA_<LABEL>_URL`, `_EMAIL` and `_TOKEN` group whose URL names it |
+
+A label is capital letters and digits and only groups one site's variables: `VITRINE_JIRA_TEAM_URL=https://team.atlassian.net` with `VITRINE_JIRA_TEAM_EMAIL` and `VITRINE_JIRA_TEAM_TOKEN` is a second Jira site next to the one of `VITRINE_JIRA_URL`. A group missing a part is ignored. `vitrine doctor` lists each label with its host and where its token comes from.
 
 A host without a login is skipped; `vitrine doctor` and `GET /api/providers` show which are configured. While a browser is connected, the server refreshes open pull requests and unfinished tickets of sessions active in the last three days every five minutes and the rest once a day; a record whose read failed waits longer each time (`syncError` says why), and a host whose rate limit is nearly spent is left alone until it resets. A ticket whose tracker is unknown (a bare key such as `PRJ-12` no URL ever placed) is never touched.
+
+Some projects name their own GitHub or GitLab issues with a key: `PRJ-142` is issue #142 of the project's repository. Vitrine infers that prefix once per project, when at least two of its keys appear in a session together with the repository's issue of the same number (and no Jira or Linear URL ever claimed the prefix); from then on those keys are the repository's issues and sync like any other. `vitrine issue-keys` lists each project's prefix and who set it (`vitrine doctor` too); `vitrine issue-keys <project> <PREFIX>` sets it, `none` turns it off and `auto` lets Vitrine infer it again. Inference never changes what was set by hand.
 
 ## Data, storage and backups
 
@@ -193,6 +198,7 @@ The board's API also serves a read-only view of the database (`/api/data/*`: tab
 | `VITRINE_CLASSIFIER_MODEL` | `haiku` | Model that picks a session's task type; `off` turns the classifier off. `install.sh` saves it in `data/config.json` |
 | `VITRINE_CLAUDE_BIN` | `claude` on `PATH` | The `claude` command the classifier calls |
 | `VITRINE_GITHUB_TOKEN`, `VITRINE_GITLAB_TOKEN`, `VITRINE_GITLAB_URL`, `VITRINE_JIRA_URL`, `VITRINE_JIRA_EMAIL`, `VITRINE_JIRA_TOKEN`, `VITRINE_BOARD_TOKEN` | `data/secrets.env` | Secrets; the environment wins over the file |
+| `VITRINE_JIRA_<LABEL>_URL`, `_EMAIL`, `_TOKEN`; `VITRINE_GITLAB_<LABEL>_URL`, `_TOKEN` | `data/secrets.env` | More Jira sites and GitLab hosts, one labelled group each (see [Pull requests and tickets](#pull-requests-and-tickets)) |
 
 `install.sh` saves host, port, URL and the classifier model in `data/config.json`.
 

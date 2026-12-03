@@ -167,6 +167,19 @@ export interface SessionCard extends Session {
    * `status` is 'waiting'. The session page has the full request (DecisionsResponse.needs).
    */
   needs?: NeedsBrief | null;
+  /**
+   * The decisions the owner made in the session: questions answered, plans
+   * and permission prompts approved or rejected, and interrupts (pending and
+   * unanswered ones not counted), with when the latest was made. The session
+   * page lists them (DecisionsResponse). Always sent; optional for old fixtures.
+   */
+  decisions?: DecisionCount;
+}
+
+export interface DecisionCount {
+  count: number;
+  /** When the latest was made; null when there are none. */
+  lastAt: number | null;
 }
 
 /**
@@ -255,8 +268,10 @@ export interface ActivityFacts {
   endedAt: number | null;
   /** Time with no gap over 10 minutes between events. */
   activeMs: number;
-  /** Time the agent spent working on its turns, as Claude Code measured it. */
+  /** Working time, as UsageTime.workMs defines it. */
   workMs: number;
+  /** Agent time, subagents included (UsageTime.agentMs). Always sent; optional for old fixtures. */
+  agentMs?: number;
   /** The model behind most replies. */
   model: string | null;
   /** Replies per model. */
@@ -393,7 +408,7 @@ export interface TimelineEntry {
 //   GET /api/sessions/:id/report                   -> ReportResponse
 //   GET /api/sessions/:id/usage                    -> SessionUsageResponse
 //   GET /api/sessions/:id/diff                     -> DiffResponse
-//   GET /api/sessions/:id/diff/file?path=P[&uncommitted=1] -> FileDiffResponse (400 without path)
+//   GET /api/sessions/:id/diff/file?path=P[&uncommitted=1][&repository=R] -> FileDiffResponse (400 without path)
 //   GET /api/usage?from=YYYY-MM-DD&to=YYYY-MM-DD&by=day|project|workItem -> UsageRollupResponse
 //   GET /api/days?from=YYYY-MM-DD&to=YYYY-MM-DD    -> DaysResponse
 //   GET /api/search?q=TEXT[&kind=K][&limit=N]      -> SearchResponse
@@ -627,10 +642,20 @@ export interface ModelUsage extends UsageTotals {
 
 export interface UsageTime {
   /**
-   * Time the agent spent on its turns, as Claude Code measured them
-   * (turn_duration); the working time. A turn still running is not counted yet.
+   * Working time: how long Claude was busy for the person in the session's
+   * own transcript, from each prompt or tool result to the reply or result
+   * that followed. Time waiting for the person (a new prompt, a question, a
+   * plan or a permission prompt, call to result) does not count, and
+   * subagents running in parallel never multiply it, so it never exceeds the
+   * wall-clock span it lies in. Each stretch counts on the day it falls in.
    */
   workMs: number;
+  /**
+   * Agent time: working time measured the same way in the session's own
+   * transcript and each subagent's, added up, so parallel subagents add to it.
+   * Always sent; optional only so older fixtures compile.
+   */
+  agentMs?: number;
   /** Time with no gap over 10 minutes between events, the owner's reading and typing included. */
   activeMs: number;
   /** Agent turns Claude Code measured. */
@@ -721,8 +746,28 @@ export interface DiffFile {
   binary: boolean;
 }
 
-export interface DiffResponse {
+/**
+ * A session's changes, per repository. The fields of DiffResponse itself are
+ * one repository's, as they always were: the first in `repositories` with
+ * changes (else the first). `repositories` lists every repository the session
+ * worked in: its folder's first (when its folder is in one), then each other
+ * it committed to (the folder each commit was made in, as the transcript
+ * shows it) or edited files in. A commit counts in one of them only. In those
+ * other repositories only the session's own commits count ('commits', or null
+ * with no commit there), and changes not committed yet only to the files the
+ * session edited.
+ */
+export interface DiffResponse extends DiffRepository {
   sessionId: string;
+  /**
+   * Every repository, as above; one entry for a session that worked in one.
+   * Always sent; optional only so older fixtures compile.
+   */
+  repositories?: DiffRepository[];
+  now: number;
+}
+
+export interface DiffRepository {
   state: 'ready' | 'unavailable';
   reason: DiffUnavailable | null;
   /**
@@ -731,7 +776,8 @@ export interface DiffResponse {
    * so the commits the session made (as the transcript shows them), each
    * against its parent and added up: nobody else's commits in between. Only
    * those git still has count; a session that committed in another
-   * repository than its folder's shows none of them.
+   * repository than its folder's shows them under that repository. Null when
+   * unavailable, and for another repository the session only edited files in.
    */
   source: 'branch' | 'commits' | null;
   /** The repository folder, ~/... when under home. */
@@ -752,17 +798,22 @@ export interface DiffResponse {
   removed: number;
   /**
    * Changes not committed yet (untracked files included) in the session's
-   * folder, when it still has the branch checked out; empty otherwise.
+   * folder, when it still has the branch checked out; empty otherwise. In
+   * another repository: to the files the session edited there.
    */
   uncommitted: DiffFile[];
-  now: number;
 }
 
 export interface FileDiffResponse {
   sessionId: string;
   path: string;
   state: 'ready' | 'unavailable';
-  /** 'not-in-diff' when the path is not one of the diff's files (nothing else can be read). */
+  /**
+   * 'not-in-diff' when the path is not one of the diff's files, or `repository`
+   * is not one of its repositories (nothing else can be read). Without
+   * `repository`, the file is looked up in the repository DiffResponse shows on
+   * its own; with it (exactly as DiffRepository.repository names it), there.
+   */
   reason: DiffUnavailable | 'not-in-diff' | null;
   binary: boolean;
   /**
@@ -812,6 +863,20 @@ export interface Milestone {
   recordState: string | null;
   /** decision only. */
   decision: { kind: DecisionKind; outcome: DecisionOutcome } | null;
+  /**
+   * item only: the picture a list shows without loading the session: an
+   * image's thumbnail (the image itself when it has none) or a video's
+   * poster, as an object key (served at /files/<key>), with its size in
+   * pixels when known; null for other items and other milestones. Always
+   * sent; optional only so older fixtures compile.
+   */
+  thumb?: MilestoneThumb | null;
+}
+
+export interface MilestoneThumb {
+  key: string;
+  width: number | null;
+  height: number | null;
 }
 
 export interface DaySession {
@@ -828,6 +893,8 @@ export interface DaySession {
   /** That day only. */
   workMs: number;
   activeMs: number;
+  /** Agent time that day (UsageTime.agentMs). Always sent; optional for old fixtures. */
+  agentMs?: number;
   prompts: number;
   commits: number;
   items: number;
@@ -847,6 +914,8 @@ export interface Day {
   omitted: number;
   workMs: number;
   activeMs: number;
+  /** Always sent; optional for old fixtures. */
+  agentMs?: number;
 }
 
 export interface DaysResponse {
