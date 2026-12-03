@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { countItems, countLabel, groupCounts, groupOf, totalCount } from './kinds';
+import { countItems, countLabel, groupCounts, groupOf, isItemKind, totalCount } from './kinds';
 
 describe('groupOf', () => {
   test('puts pages, PDFs, text and other files together', () => {
@@ -37,5 +37,14 @@ describe('countItems and totalCount', () => {
     expect(counts).toEqual({ image: 2, note: 1 });
     expect(totalCount(counts)).toBe(3);
     expect(totalCount({})).toBe(0);
+  });
+});
+
+describe('isItemKind', () => {
+  test('knows the item kinds and nothing else', () => {
+    expect(isItemKind('image')).toBe(true);
+    expect(isItemKind('note')).toBe(true);
+    expect(isItemKind('toString')).toBe(false);
+    expect(isItemKind('other')).toBe(false);
   });
 });

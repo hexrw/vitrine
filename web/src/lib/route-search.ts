@@ -38,6 +38,7 @@ export type UsageSort =
   | 'name'
   | 'sessions'
   | 'work'
+  | 'agent'
   | 'turns'
   | 'prompts'
   | 'output'
@@ -49,6 +50,7 @@ const SORTS: readonly UsageSort[] = [
   'name',
   'sessions',
   'work',
+  'agent',
   'turns',
   'prompts',
   'output',

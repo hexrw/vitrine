@@ -39,6 +39,8 @@ describe('bindingsFor', () => {
     expect(anywhere.get('g p')).toBe('goProjects');
     expect(anywhere.get('g y')).toBe('goUsage');
     expect(anywhere.get('/')).toBe('search');
+    expect(anywhere.get('g a')).toBe('goData');
+    expect(anywhere.get('g o')).toBe('goStorage');
     // On the board, / still finds a session on the board itself.
     expect(bindingsFor(['everywhere', 'board']).get('/')).toBe('board.search');
   });

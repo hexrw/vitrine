@@ -1,7 +1,7 @@
 import type { AppSettings, Density, Theme } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Monitor, Moon, Sun } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import { usePatchSettings } from '@/api/mutations';
 import { projectsQuery, settingsQuery } from '@/api/queries';
@@ -13,6 +13,8 @@ import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { type BoardView, defaultViewWord, parseDefaultView } from '@/lib/search';
+import { ProvidersSection } from './providers-section';
+import { Group, Row } from './settings-group';
 
 const SEGMENTED = 'segmented grid auto-cols-fr grid-flow-col';
 
@@ -48,49 +50,6 @@ function Segmented<T extends string>({
         </ToggleGroupItem>
       ))}
     </ToggleGroup>
-  );
-}
-
-/** One setting: what it is and does on the left, its control on the right (stacked on a phone). */
-function Row({
-  title,
-  description,
-  htmlFor,
-  children,
-}: {
-  title: string;
-  description: ReactNode;
-  htmlFor?: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-4">
-      <div className="min-w-0 flex-[1_1_18rem]">
-        {htmlFor ? (
-          <Label htmlFor={htmlFor} className="font-medium text-[15px]">
-            {title}
-          </Label>
-        ) : (
-          <p className="font-medium text-[15px]">{title}</p>
-        )}
-        <p className="mt-0.5 text-muted-foreground text-sm">{description}</p>
-      </div>
-      <div className="shrink-0">{children}</div>
-    </div>
-  );
-}
-
-function Group({ title, children }: { title: string; children: ReactNode }) {
-  const id = useId();
-  return (
-    <section aria-labelledby={id} className="mt-8 first:mt-0">
-      <h2 id={id} className="mb-2 px-1 font-semibold text-[15px] tracking-[-0.01em]">
-        {title}
-      </h2>
-      <div className="divide-y overflow-hidden rounded-2xl bg-card border border-black/[0.06] dark:border-white/[0.08]">
-        {children}
-      </div>
-    </section>
   );
 }
 
@@ -244,6 +203,8 @@ export function SettingsPage() {
               ))
             )}
           </Group>
+
+          <ProvidersSection />
 
           <Group title="Trash">
             <RetentionField

@@ -46,20 +46,52 @@ describe('shotSources', () => {
     expect(shotSources(shot(1136, 268))).toEqual({
       src: '/files/img/thumb.jpg',
       srcSet: '/files/img/thumb.jpg 800w, /files/img/full.png 1136w',
+      width: 1136,
+      height: 268,
     });
   });
 
   test('uses the thumbnail alone when it is cut from the top or as large as the original', () => {
-    expect(shotSources(shot(368, 3710))).toEqual({ src: '/files/img/thumb.jpg' });
-    expect(shotSources(shot(640, 400))).toEqual({ src: '/files/img/thumb.jpg' });
+    expect(shotSources(shot(368, 3710))).toEqual({
+      src: '/files/img/thumb.jpg',
+      width: 368,
+      height: 460,
+    });
+    expect(shotSources(shot(640, 400))).toEqual({
+      src: '/files/img/thumb.jpg',
+      width: 640,
+      height: 400,
+    });
+  });
+
+  test('takes the thumbnail’s own size when the server knows it', () => {
+    const tall = { ...shot(1440, 4200), thumbWidth: 600, thumbHeight: 750 };
+    expect(shotSources(tall)).toEqual({ src: '/files/img/thumb.jpg', width: 600, height: 750 });
+    const wide = { ...shot(1136, 268), thumbWidth: 640, thumbHeight: 151 };
+    expect(shotSources(wide)).toEqual({
+      src: '/files/img/thumb.jpg',
+      srcSet: '/files/img/thumb.jpg 640w, /files/img/full.png 1136w',
+      width: 1136,
+      height: 268,
+    });
   });
 
   test('uses the original when there is no thumbnail', () => {
-    expect(shotSources(shot(1440, 900, false))).toEqual({ src: '/files/img/full.png' });
+    expect(shotSources(shot(1440, 900, false))).toEqual({
+      src: '/files/img/full.png',
+      width: 1440,
+      height: 900,
+    });
   });
 
   test('has nothing to show without a file', () => {
     expect(shotSources({ width: 1, height: 1, objectKey: null, thumbKey: null })).toBeNull();
+  });
+
+  test('leaves the size out when nothing says it', () => {
+    expect(shotSources({ width: null, height: null, objectKey: 'a.png', thumbKey: null })).toEqual({
+      src: '/files/a.png',
+    });
   });
 });
 

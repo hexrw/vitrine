@@ -61,8 +61,8 @@ function TileFace({ item }: { item: Item }) {
           srcSet={sources.srcSet}
           src={sources.src}
           alt=""
-          width={item.width ?? undefined}
-          height={item.height ?? undefined}
+          width={sources.width}
+          height={sources.height}
           className={cn('block min-h-0 min-w-0', FIT[view.fit])}
         />
         {view.fullPage && (

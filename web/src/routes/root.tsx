@@ -74,6 +74,8 @@ export function RootLayout(): ReactNode {
     goDays: () => void navigate({ to: '/days' }),
     goProjects: () => void navigate({ to: '/projects' }),
     goUsage: () => void navigate({ to: '/usage' }),
+    goData: () => void navigate({ to: '/data' }),
+    goStorage: () => void navigate({ to: '/storage' }),
     search: () => void navigate({ to: '/search' }),
   });
   return (

@@ -1,0 +1,194 @@
+import type { ProviderHost, ProviderSyncResponse } from '@shared/types';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { CircleAlert, RefreshCw } from 'lucide-react';
+import { toast } from 'sonner';
+import { ApiError, api, jsonBody } from '@/api/client';
+import { providersQuery } from '@/api/queries';
+import { Phrase } from '@/components/empty-state';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Spinner } from '@/components/ui/spinner';
+import { useNow } from '@/hooks/use-now';
+import { ago } from '@/lib/format';
+import {
+  credentialText,
+  PROVIDER_LABEL,
+  rateLimitText,
+  runSummary,
+  setupGuidance,
+} from '@/lib/providers';
+import { Group } from './settings-group';
+
+const count = (n: number, one: string, many: string) =>
+  `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+
+/** "VITRINE_A, VITRINE_B and VITRINE_C", each set off as a name to type. */
+function Names({ names }: { names: readonly string[] }) {
+  return (
+    <>
+      {names.map((name, i) => (
+        <span key={name}>
+          {i > 0 && (i === names.length - 1 ? ' and ' : ', ')}
+          <Phrase>{name}</Phrase>
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** What to set so the sync can read a host: secret names only, never a value. */
+function Guidance({ host }: { host: ProviderHost }) {
+  const guide = setupGuidance(host.provider);
+  return (
+    <div className="mt-1.5 grid gap-1 text-muted-foreground text-sm">
+      <p>
+        Not configured: its records stay as they are. Set <Names names={guide.secrets} /> in{' '}
+        <Phrase>data/secrets.env</Phrase> or the server's environment
+        {guide.login && (
+          <>
+            , or log in with <Phrase>{guide.login}</Phrase> on this machine
+          </>
+        )}
+        , then restart the server.
+      </p>
+      {guide.labelled.length > 0 && (
+        <p>
+          A second {host.provider === 'jira' ? 'site' : 'host'} takes its own group under a label of
+          capitals: <Names names={guide.labelled} />.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function HostRow({ host, now }: { host: ProviderHost; now: number }) {
+  const limited = rateLimitText(host.rateLimitedUntil, now);
+  const records = [
+    host.pullRequests > 0 ? count(host.pullRequests, 'pull request', 'pull requests') : null,
+    host.workItems > 0 ? count(host.workItems, 'ticket', 'tickets') : null,
+  ].filter((r) => r !== null);
+  return (
+    <div className="px-5 py-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+        <p className="min-w-0">
+          <span className="font-medium text-[15px]">{PROVIDER_LABEL[host.provider]}</span>{' '}
+          <span className="break-all text-muted-foreground">{host.host}</span>
+        </p>
+        <p className="text-muted-foreground text-sm tabular-nums">
+          {records.length > 0 ? records.join(', ') : 'No records yet'}
+        </p>
+      </div>
+      {host.configured && host.source ? (
+        <p className="mt-0.5 text-muted-foreground text-sm">
+          Read with {credentialText(host.source)}.
+        </p>
+      ) : (
+        <Guidance host={host} />
+      )}
+      {(host.failing > 0 || limited) && (
+        <p className="mt-1 flex items-center gap-1.5 text-muted-foreground text-sm">
+          <CircleAlert aria-hidden="true" className="size-3.5 shrink-0" />
+          {[
+            host.failing > 0 ? `${count(host.failing, 'record', 'records')} failed to sync` : null,
+            limited,
+          ]
+            .filter((p) => p !== null)
+            .join('. ')}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Where pull request and ticket titles and states come from: each provider
+ * host, the login it is read with (or what to set when there is none), its
+ * records, the last run, and "Sync now".
+ */
+export function ProvidersSection() {
+  const now = useNow();
+  const queryClient = useQueryClient();
+  const { data, error } = useQuery({
+    ...providersQuery,
+    // While a run goes, ask again now and then until it is done.
+    refetchInterval: (query) => (query.state.data?.running ? 2000 : false),
+  });
+  const sync = useMutation({
+    mutationFn: () =>
+      api<ProviderSyncResponse>('/api/providers/sync', { method: 'POST', body: jsonBody({}) }),
+    onSuccess: ({ run }) => {
+      toast.success('Synced', { description: runSummary(run) });
+      void queryClient.invalidateQueries({ queryKey: providersQuery.queryKey });
+    },
+    onError: (failure) => {
+      if (failure instanceof ApiError && failure.status === 409) {
+        toast('A sync is already running', { description: 'This page shows it when it is done.' });
+        void queryClient.invalidateQueries({ queryKey: providersQuery.queryKey });
+      } else {
+        toast.error('The sync did not run', { description: failure.message });
+      }
+    },
+  });
+  const running = sync.isPending || data?.running === true;
+  const last = data?.lastRun ?? null;
+
+  return (
+    <Group title="Pull requests and tickets">
+      {error ? (
+        <p className="px-5 py-4 text-muted-foreground">
+          The sync status could not be read: {error.message}
+        </p>
+      ) : !data ? (
+        <div className="grid gap-2 p-5">
+          <Skeleton className="h-5 w-64" />
+          <Skeleton className="h-5 w-48" />
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-4">
+            <div className="min-w-0 flex-[1_1_18rem]">
+              <p className="font-medium text-[15px]">Provider sync</p>
+              <p className="mt-0.5 text-muted-foreground text-sm" aria-live="polite">
+                {running
+                  ? 'Syncing: reading titles, states, CI and reviews.'
+                  : last
+                    ? `Last run ${ago(last.finishedAt ?? last.startedAt, now)}, ${last.trigger === 'manual' ? 'asked for' : 'on its own'}: ${runSummary(last)}.`
+                    : 'No run since the server started.'}{' '}
+                {data.background
+                  ? 'Refreshes on its own while a browser is open.'
+                  : 'Refreshes on its own once a browser stays open.'}
+              </p>
+            </div>
+            <Button size="sm" variant="outline" disabled={running} onClick={() => sync.mutate()}>
+              {running ? <Spinner /> : <RefreshCw aria-hidden="true" />}
+              {running ? 'Syncing' : 'Sync now'}
+            </Button>
+          </div>
+          {last && last.errors.length > 0 && (
+            <details className="px-5 py-3 text-sm">
+              <summary className="text-muted-foreground">
+                {count(last.errors.length, 'error', 'errors')} in the last run
+              </summary>
+              <ul className="mt-2 grid gap-1 text-muted-foreground">
+                {last.errors.map((e) => (
+                  <li key={e} className="[overflow-wrap:anywhere]">
+                    {e}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {data.hosts.map((host) => (
+            <HostRow key={`${host.provider}:${host.host}`} host={host} now={now} />
+          ))}
+          {data.untouched > 0 && (
+            <p className="px-5 py-3 text-muted-foreground text-sm">
+              {count(data.untouched, 'ticket is', 'tickets are')} never read: the tracker is unknown
+              or has no provider.
+            </p>
+          )}
+        </>
+      )}
+    </Group>
+  );
+}

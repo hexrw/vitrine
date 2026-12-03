@@ -109,16 +109,7 @@ function arrowsFree(): boolean {
  * Virtual grids render only what is near the view, so a card off screen is
  * scrolled to first and focused once it renders.
  */
-export function useBoardKeys({
-  entries,
-  groups,
-  grouping,
-  reveal,
-  hidesFromView,
-  onToggleGroup,
-  onHide,
-  onPin,
-}: {
+export interface BoardKeysOptions {
   entries: readonly BoardEntry[];
   /** The groups of cards on screen, in reading order. */
   groups: readonly LaneGroup[];
@@ -129,7 +120,23 @@ export function useBoardKeys({
   onToggleGroup: () => void;
   onHide: (entry: BoardEntry) => void;
   onPin: (entry: BoardEntry) => void;
-}): { focusLater: (session: string) => void } {
+}
+
+export interface BoardKeysApi {
+  /** Focuses the session's card once the board shows it. */
+  focusLater: (session: string) => void;
+}
+
+export function useBoardKeys({
+  entries,
+  groups,
+  grouping,
+  reveal,
+  hidesFromView,
+  onToggleGroup,
+  onHide,
+  onPin,
+}: BoardKeysOptions): BoardKeysApi {
   const last = useRef<string | null>(null);
   const pending = useRef<Pending | null>(null);
 

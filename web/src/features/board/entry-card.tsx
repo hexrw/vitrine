@@ -1,10 +1,11 @@
 import type { Density, SessionCard } from '@shared/types';
 import { Link } from '@tanstack/react-router';
-import { GitPullRequest, Pin } from 'lucide-react';
+import { Pin, UserCheck } from 'lucide-react';
 import { KindCounts } from '@/components/kind-counts';
 import { SessionTitle } from '@/components/session-title';
 import { StatusDot } from '@/components/status-dot';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { PullRequestMark, WorkItemStateChip } from '@/components/work-mark';
 import { CARD_SIZE } from '@/lib/app';
 import type { BoardEntry } from '@/lib/board';
 import { ago } from '@/lib/format';
@@ -29,15 +30,38 @@ export function cardHeight(entry: BoardEntry, density: Density): number {
   return base + 8 + lines * STACK_LINE;
 }
 
+const sessionsOf = (entry: BoardEntry) =>
+  entry.kind === 'ticket' ? entry.sessions : [entry.session];
+
 const mainPullRequest = (entry: BoardEntry) => {
-  const sessions = entry.kind === 'ticket' ? entry.sessions : [entry.session];
-  for (const s of sessions) {
+  for (const s of sessionsOf(entry)) {
     const pr =
       s.pullRequests?.find((p) => p.link.main) ?? s.pullRequests?.find((p) => p.link.created);
     if (pr) return pr;
   }
   return null;
 };
+
+/** The card's own ticket, once the provider sync has read where it stands. */
+const mainWorkItem = (entry: BoardEntry) => {
+  for (const s of sessionsOf(entry)) {
+    const item = s.workItems?.find((w) => w.link.main);
+    if (item?.state) return item;
+  }
+  return null;
+};
+
+/** The owner's decisions in the card's sessions, and when the latest was made. */
+function decisionsOf(entry: BoardEntry): { count: number; lastAt: number | null } {
+  let count = 0;
+  let lastAt: number | null = null;
+  for (const s of sessionsOf(entry)) {
+    count += s.decisions?.count ?? 0;
+    const at = s.decisions?.lastAt ?? null;
+    if (at !== null && (lastAt === null || at > lastAt)) lastAt = at;
+  }
+  return { count, lastAt };
+}
 
 /**
  * The words for a card without pictures: its summary, else what it was first asked when that
@@ -154,23 +178,38 @@ function Progress({ entry }: { entry: BoardEntry }) {
   );
 }
 
-/** Project, last activity, the plan, the pull request and the questions waiting: one line. */
+/**
+ * Project, last activity, the plan, the pull request and the ticket where they
+ * stand, the questions waiting and the owner's decisions: one line.
+ */
 function Meta({ entry, now }: { entry: BoardEntry; now: number }) {
   const pr = mainPullRequest(entry);
+  const item = mainWorkItem(entry);
+  const decided = decisionsOf(entry);
   return (
     <div className="flex min-w-0 items-center justify-between gap-3 text-muted-foreground text-xs">
       <p className="flex min-w-0 items-center gap-x-2.5 overflow-hidden whitespace-nowrap">
-        {entry.project && <span className="min-w-0 truncate">{entry.project}</span>}
+        {entry.project && <span className="min-w-12 truncate">{entry.project}</span>}
         <span className="shrink-0">{ago(entry.lastActive, now)}</span>
         <Progress entry={entry} />
-        {pr && (
-          <span className="inline-flex shrink-0 items-center gap-0.5" title={pr.title ?? undefined}>
-            <GitPullRequest aria-hidden="true" className="size-3" />#{pr.number}
-          </span>
-        )}
+        {pr && <PullRequestMark pr={pr} />}
+        {item && <WorkItemStateChip item={item} className="[&>span]:h-[18px] [&>span]:px-1.5" />}
         {entry.openQuestions > 0 && (
           <span className="shrink-0 font-medium text-waiting-ink">
             {entry.openQuestions} {entry.openQuestions === 1 ? 'question' : 'questions'}
+          </span>
+        )}
+        {decided.count > 0 && (
+          <span
+            className="inline-flex shrink-0 items-center gap-0.5"
+            title={`${decided.count} ${decided.count === 1 ? 'decision' : 'decisions'} you made${decided.lastAt ? `, the last ${ago(decided.lastAt, now)}` : ''}`}
+          >
+            <UserCheck aria-hidden="true" className="size-3" />
+            {decided.count}
+            <span className="sr-only">
+              {' '}
+              {decided.count === 1 ? 'decision' : 'decisions'} you made
+            </span>
           </span>
         )}
         {entry.archived && <span className="shrink-0">Hidden</span>}

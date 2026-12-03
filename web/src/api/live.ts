@@ -1,7 +1,7 @@
 // Live updates: the server's event stream marks cached data stale; nothing polls.
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
-import { LIVE_KEYS } from './queries';
+import { isStale, parseChange } from '@/lib/live';
 
 type Connection = 'connecting' | 'live' | 'lost';
 
@@ -26,9 +26,10 @@ export function useConnection(): Connection {
   return useSyncExternalStore(subscribe, () => connection);
 }
 
-function refreshLive(queryClient: QueryClient) {
+/** Marks what the change made stale; only what is on screen fetches again. */
+function refreshLive(queryClient: QueryClient, sessions: readonly string[] | null = null) {
   return queryClient.invalidateQueries({
-    predicate: (query) => (LIVE_KEYS as readonly unknown[]).includes(query.queryKey[0]),
+    predicate: (query) => isStale(query.queryKey, sessions),
   });
 }
 
@@ -38,8 +39,9 @@ export function useLiveUpdates(): void {
   useEffect(() => {
     const source = new EventSource('/api/events');
     let opened = false;
-    const onChange = () => {
-      void refreshLive(queryClient);
+    // The event names the sessions that changed: theirs and the lists reload, other sessions' stay.
+    const onChange = (event: MessageEvent) => {
+      void refreshLive(queryClient, parseChange(String(event.data)).sessions);
     };
     source.addEventListener('change', onChange);
     source.onopen = () => {

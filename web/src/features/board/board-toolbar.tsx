@@ -9,9 +9,9 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { LazyPopover } from '@/components/lazy-popover';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Toggle } from '@/components/ui/toggle';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -42,31 +42,30 @@ function ViewOptions({
   onSort: (sort: BoardSort) => void;
   onDensity: (density: Density) => void;
 }) {
+  const [open, setOpen] = useState(false);
   return (
-    <Popover>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <PopoverTrigger asChild>
-            <Button
-              variant="secondary"
-              size="sm"
-              onPointerEnter={() => void loadForm()}
-              onFocus={() => void loadForm()}
-              className="h-8 gap-1.5 px-3"
-            >
+    <LazyPopover
+      open={open}
+      onOpenChange={setOpen}
+      align="end"
+      className="grid w-80 gap-4 p-4"
+      onWarm={() => void loadForm()}
+      trigger={(props) => (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button {...props} variant="secondary" size="sm" className="h-8 gap-1.5 px-3">
               <SlidersHorizontal aria-hidden="true" />
               <span className="max-md:sr-only">{SORT_LABEL[sort]}</span>
             </Button>
-          </PopoverTrigger>
-        </TooltipTrigger>
-        <TooltipContent>Order and density</TooltipContent>
-      </Tooltip>
-      <PopoverContent align="end" className="grid w-80 gap-4 p-4">
-        <Suspense fallback={<p className="py-6 text-center text-muted-foreground">Loading</p>}>
-          <ViewOptionsForm sort={sort} density={density} onSort={onSort} onDensity={onDensity} />
-        </Suspense>
-      </PopoverContent>
-    </Popover>
+          </TooltipTrigger>
+          <TooltipContent>Order and density</TooltipContent>
+        </Tooltip>
+      )}
+    >
+      <Suspense fallback={<p className="py-6 text-center text-muted-foreground">Loading</p>}>
+        <ViewOptionsForm sort={sort} density={density} onSort={onSort} onDensity={onDensity} />
+      </Suspense>
+    </LazyPopover>
   );
 }
 

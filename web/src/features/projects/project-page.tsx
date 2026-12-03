@@ -9,7 +9,14 @@ import { EmptyState } from '@/components/empty-state';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { SessionLine } from '@/components/session-line';
 import { Button } from '@/components/ui/button';
-import { PullRequestChips, prNumber, WorkItemStateChip } from '@/components/work-chips';
+import {
+  PullRequestChips,
+  prNumber,
+  RecordTitle,
+  SyncWarning,
+  WorkItemChips,
+} from '@/components/work-chips';
+import { PullRequestHover, WorkItemHover } from '@/components/work-hover';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { fileUrl } from '@/lib/files';
@@ -75,21 +82,27 @@ function NewestEvidence({ project }: { project: ProjectResponse }) {
 function WorkItemRow({ item, now }: { item: WorkItemSummary; now: number }) {
   return (
     <li>
-      <Link
-        to="/w/$id"
-        params={{ id: item.id }}
-        className="flex min-h-11 items-center gap-3 px-4 py-2 text-foreground no-underline outline-none hover:bg-accent/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
-      >
-        <span className="shrink-0 font-medium tabular-nums">{item.key}</span>
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">{item.title ?? ''}</span>
-        <WorkItemStateChip item={item} />
-        <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
-          {item.sessions} {item.sessions === 1 ? 'session' : 'sessions'}
-        </span>
-        <span className="w-16 shrink-0 text-right text-muted-foreground text-xs max-sm:hidden">
-          {item.lastActiveAt ? ago(item.lastActiveAt, now) : '–'}
-        </span>
-      </Link>
+      <WorkItemHover item={item}>
+        <Link
+          to="/w/$id"
+          params={{ id: item.id }}
+          className="flex min-h-11 items-center gap-3 px-4 py-2 text-foreground no-underline outline-none hover:bg-accent/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
+        >
+          <span className="shrink-0 font-medium tabular-nums">{item.key}</span>
+          <RecordTitle
+            title={item.title}
+            className="min-w-0 flex-1 truncate text-muted-foreground"
+          />
+          <SyncWarning error={item.syncError} />
+          <WorkItemChips item={item} className="flex-nowrap max-sm:hidden" />
+          <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
+            {item.sessions} {item.sessions === 1 ? 'session' : 'sessions'}
+          </span>
+          <span className="w-16 shrink-0 text-right text-muted-foreground text-xs max-sm:hidden">
+            {item.lastActiveAt ? ago(item.lastActiveAt, now) : '–'}
+          </span>
+        </Link>
+      </WorkItemHover>
     </li>
   );
 }
@@ -98,18 +111,18 @@ function PullRequestRow({ pr }: { pr: PullRequestSummary }) {
   return (
     <li className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
       <GitPullRequest aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-      <a
-        href={pr.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        title={pr.title ?? pr.url}
-        className="min-w-0 flex-1 truncate text-foreground no-underline hover:underline"
-      >
-        <span className="font-medium tabular-nums">{prNumber(pr)}</span>{' '}
-        <span className={pr.title ? undefined : 'text-muted-foreground'}>
-          {pr.title ?? pr.sourceBranch ?? pr.repoPath}
-        </span>
-      </a>
+      <PullRequestHover pr={pr}>
+        <a
+          href={pr.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="min-w-0 flex-1 truncate text-foreground no-underline hover:underline"
+        >
+          <span className="font-medium tabular-nums">{prNumber(pr)}</span>{' '}
+          <RecordTitle title={pr.title} />
+        </a>
+      </PullRequestHover>
+      <SyncWarning error={pr.syncError} />
       <PullRequestChips pr={pr} />
       {pr.workItems.length > 0 && (
         <span className="shrink-0 text-muted-foreground text-xs">

@@ -31,12 +31,14 @@ import { Chips } from '../session/insights/parts';
 
 const UsageChart = lazy(loadUsageChart);
 
-type Measure = 'output' | 'work' | 'turns';
+type Measure = 'output' | 'work' | 'agent' | 'turns';
 
 const MEASURES: Record<
   Measure,
   {
     label: string;
+    /** The chart's heading, when the chip's label is too short for it. */
+    title?: string;
     of: (r: UsageRow) => number;
     format: (n: number) => string;
     tick: (n: number) => string;
@@ -57,6 +59,13 @@ const MEASURES: Record<
   work: {
     label: 'Working time',
     of: (r) => r.workMs,
+    format: (n) => duration(n),
+    tick: (n) => (n === 0 ? '0' : `${Math.round(n / 3_600_000)} h`),
+  },
+  agent: {
+    label: 'Including subagents',
+    title: 'Working time including subagents',
+    of: (r) => r.agentMs ?? r.workMs,
     format: (n) => duration(n),
     tick: (n) => (n === 0 ? '0' : `${Math.round(n / 3_600_000)} h`),
   },
@@ -84,7 +93,8 @@ const BY_LABEL: Record<UsageGroupBy, string> = {
 const COLUMNS: { sort: UsageSort; label: string; numeric: boolean }[] = [
   { sort: 'name', label: 'Name', numeric: false },
   { sort: 'sessions', label: 'Sessions', numeric: true },
-  { sort: 'work', label: 'Working', numeric: true },
+  { sort: 'work', label: 'Working time', numeric: true },
+  { sort: 'agent', label: 'Including subagents', numeric: true },
   { sort: 'turns', label: 'Turns', numeric: true },
   { sort: 'prompts', label: 'Prompts', numeric: true },
   { sort: 'output', label: 'Tokens out', numeric: true },
@@ -193,6 +203,7 @@ function Cells({ row }: { row: UsageRow }) {
     <>
       <td className={NUM}>{row.sessions}</td>
       <td className={NUM}>{duration(row.workMs)}</td>
+      <td className={cn(NUM, 'text-muted-foreground')}>{duration(row.agentMs ?? row.workMs)}</td>
       <td className={NUM}>{row.turns.toLocaleString('en-US')}</td>
       <td className={NUM}>{row.prompts.toLocaleString('en-US')}</td>
       <td className={NUM} title={row.total.output.toLocaleString('en-US')}>
@@ -292,9 +303,13 @@ export function UsagePage() {
       ) : (
         <>
           {total && (
-            <dl className="mt-6 grid max-w-4xl grid-cols-2 gap-x-8 gap-y-4 sm:grid-cols-4">
+            <dl className="mt-6 grid max-w-5xl grid-cols-2 gap-x-8 gap-y-4 sm:grid-cols-5">
               {[
-                { label: 'working', value: duration(total.workMs) },
+                { label: 'working time', value: duration(total.workMs) },
+                {
+                  label: 'including subagents',
+                  value: duration(total.agentMs ?? total.workMs),
+                },
                 {
                   label: total.turns === 1 ? 'turn' : 'turns',
                   value: total.turns.toLocaleString('en-US'),
@@ -329,7 +344,7 @@ export function UsagePage() {
           >
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
               <h2 id="usage-chart" className="font-semibold text-[15px] tracking-[-0.01em]">
-                {MEASURES[measure].label}{' '}
+                {MEASURES[measure].title ?? MEASURES[measure].label}{' '}
                 {by === 'day' ? 'per day' : by === 'project' ? 'by project' : 'by ticket'}
               </h2>
               <Chips
@@ -362,7 +377,7 @@ export function UsagePage() {
 
           {rows.length > 0 && (
             <div className="mt-6 overflow-x-auto rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
-              <table className="w-full min-w-[44rem] text-sm">
+              <table className="w-full min-w-[52rem] text-sm">
                 <caption className="sr-only">
                   Usage {BY_LABEL[by].toLowerCase()}; the column headers sort it
                 </caption>

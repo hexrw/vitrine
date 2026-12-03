@@ -38,6 +38,9 @@ export const KIND_LABEL: Record<ItemKind, string> = {
   note: 'Note',
 };
 
+/** Whether a word names an item kind (the storage report's keys are plain strings). */
+export const isItemKind = (word: string): word is ItemKind => Object.hasOwn(KIND_LABEL, word);
+
 export type Counts = Partial<Record<ItemKind, number>>;
 
 export function groupOf(kind: ItemKind): GroupKey {

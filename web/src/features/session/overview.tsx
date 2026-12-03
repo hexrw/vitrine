@@ -14,9 +14,11 @@ import { PageTitle } from '@/components/page-frame';
 import { StatusDot } from '@/components/status-dot';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
+import { PullRequestChips, prNumber, RecordTitle } from '@/components/work-chips';
+import { PullRequestHover } from '@/components/work-hover';
+import { WorkItemBadge } from '@/components/work-line';
 import { useNow } from '@/hooks/use-now';
 import { STATUS_LABEL } from '@/lib/board';
-import { isHttpUrl } from '@/lib/files';
 import { ago, stamp } from '@/lib/format';
 import { displayTitle, lastActive } from '@/lib/names';
 import { duration, plainText } from '@/lib/timeline';
@@ -24,20 +26,6 @@ import { cacheShare, modelName, percent, tokens } from '@/lib/usage';
 import { cn } from '@/lib/utils';
 import { NeedsYouOverview } from './needs-panel';
 import { TimelineStrip } from './timeline-strip';
-
-const PR_STATE: Record<string, string> = {
-  open: 'Open',
-  draft: 'Draft',
-  merged: 'Merged',
-  closed: 'Closed',
-};
-const CI_STATE: Record<string, string> = {
-  pending: 'CI pending',
-  running: 'CI running',
-  passed: 'CI green',
-  failed: 'CI failed',
-  canceled: 'CI canceled',
-};
 
 /** A block of words that keeps to four lines until asked for the rest. */
 function Words({
@@ -126,73 +114,37 @@ function LoadingWords({ label }: { label: string }) {
 }
 
 function PullRequestRow({ pr }: { pr: LinkedPullRequest }) {
-  const state = pr.state ? PR_STATE[pr.state] : null;
-  const ci = pr.ciState ? CI_STATE[pr.ciState] : null;
   return (
-    <li className="flex min-w-0 items-baseline gap-2">
-      <GitPullRequest
-        aria-hidden="true"
-        className="size-3.5 shrink-0 translate-y-0.5 text-muted-foreground"
-      />
-      <a
-        href={pr.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="min-w-0 truncate text-foreground no-underline hover:underline"
-        title={pr.title ?? undefined}
-      >
-        <span className="font-medium tabular-nums">
-          {pr.forge === 'gitlab' ? '!' : '#'}
-          {pr.number}
-        </span>{' '}
-        <span className="text-muted-foreground">{pr.title ?? pr.repoPath}</span>
-      </a>
-      {(state || ci) && (
-        <span className="ml-auto shrink-0 text-muted-foreground text-xs">
-          {[state, ci].filter(Boolean).join(', ')}
-        </span>
-      )}
+    <li className="flex min-w-0 items-center gap-2">
+      <GitPullRequest aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+      <PullRequestHover pr={pr}>
+        <a
+          href={pr.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="min-w-0 truncate text-foreground no-underline hover:underline"
+        >
+          <span className="font-medium tabular-nums">{prNumber(pr)}</span>{' '}
+          <RecordTitle title={pr.title} className="text-muted-foreground" />
+        </a>
+      </PullRequestHover>
+      <PullRequestChips pr={pr} className="ml-auto flex-nowrap" />
     </li>
   );
 }
 
+/** The session's own tickets with their title and state; the ones it only mentions after. */
 function WorkItems({ items }: { items: readonly LinkedWorkItem[] }) {
   const main = items.filter((w) => w.link.main);
   const others = items.filter((w) => !w.link.main);
-  const chip = (w: LinkedWorkItem) => {
-    const label = (
-      <>
-        <span className="font-medium">{w.key}</span>
-        {w.state && <span className="text-muted-foreground"> · {w.state}</span>}
-      </>
-    );
-    return isHttpUrl(w.url) ? (
-      <a
-        key={w.id}
-        href={w.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        title={w.title ?? undefined}
-        className="rounded-full bg-fill px-2 py-0.5 text-foreground text-xs no-underline hover:bg-accent"
-      >
-        {label}
-      </a>
-    ) : (
-      <span
-        key={w.id}
-        title={w.title ?? undefined}
-        className="rounded-full bg-fill px-2 py-0.5 text-xs"
-      >
-        {label}
-      </span>
-    );
-  };
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      {main.map(chip)}
+    <div className="grid gap-1 text-sm">
+      {main.map((w) => (
+        <WorkItemBadge key={w.id} item={w} />
+      ))}
       {others.length > 0 && (
         <span className="text-muted-foreground text-xs" title={others.map((w) => w.key).join(', ')}>
-          {main.length > 0 ? 'also mentions ' : 'mentions '}
+          {main.length > 0 ? 'Also mentions ' : 'Mentions '}
           {others
             .slice(0, 3)
             .map((w) => w.key)
@@ -258,7 +210,15 @@ function UsageLine({ sessionId }: { sessionId: string }) {
       <h2 className="mb-1 text-muted-foreground text-xs">Usage</h2>
       <p className="text-sm leading-5">
         <span className="font-medium tabular-nums">{duration(data.workMs)}</span>
-        <span className="text-muted-foreground"> working over </span>
+        <span className="text-muted-foreground"> working time</span>
+        {data.agentMs !== undefined && data.agentMs > data.workMs && (
+          <>
+            <span className="text-muted-foreground"> (</span>
+            <span className="tabular-nums">{duration(data.agentMs)}</span>
+            <span className="text-muted-foreground"> including subagents)</span>
+          </>
+        )}
+        <span className="text-muted-foreground"> over </span>
         <span className="tabular-nums">{data.turns}</span>
         <span className="text-muted-foreground">{data.turns === 1 ? ' turn, ' : ' turns, '}</span>
         <span className="font-medium tabular-nums">{tokens(data.total.output)}</span>

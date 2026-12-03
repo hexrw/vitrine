@@ -42,8 +42,8 @@ export function ImageExhibit({ item, hidden }: { item: Item; hidden: boolean }) 
             srcSet={sources.srcSet}
             src={sources.src}
             alt={name}
-            width={item.width ?? undefined}
-            height={item.height ?? undefined}
+            width={sources.width}
+            height={sources.height}
             className={cn('block min-h-0 min-w-0', FIT[view.fit])}
           />
         ) : (
