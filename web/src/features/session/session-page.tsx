@@ -10,7 +10,7 @@ import { displayTitle, titleText } from '@/lib/names';
 import { PageSkeleton } from '@/routes/root';
 import { rememberVisit } from '../board/last-search';
 import { ExhibitHall } from './exhibit-hall';
-import { CopyResumeButton, HideButton } from './session-actions';
+import { CopyResumeButton, SessionMenu } from './session-actions';
 import { SessionFacts } from './session-facts';
 import { useExhibitKeys } from './use-exhibit-keys';
 
@@ -81,7 +81,7 @@ export function SessionPage({ id }: { id: string }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <CopyResumeButton session={session} />
-          <HideButton session={session} />
+          <SessionMenu session={session} />
         </div>
       </header>
       {session.summary && (

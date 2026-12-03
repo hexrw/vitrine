@@ -119,7 +119,7 @@ export function ExhibitHall({
   }
 
   const allClosed = indexed && ordered.every(({ anchor }) => closed.has(anchor));
-  const section = (p: Placed, narrow = false) => (
+  const section = (p: Placed) => (
     <Section
       key={p.anchor}
       group={p.group}
@@ -127,7 +127,6 @@ export function ExhibitHall({
       filter={filter}
       headingLevel={headingLevel}
       titled={indexed || p.group.name !== null}
-      narrow={narrow}
       open={!closed.has(p.anchor)}
       onOpenChange={(open) => setOpen(p.anchor, open)}
     />
@@ -138,7 +137,7 @@ export function ExhibitHall({
       <div
         className={cn(
           'mt-8',
-          indexed && 'xl:grid xl:grid-cols-[14rem_minmax(0,1fr)] xl:items-start xl:gap-x-10',
+          indexed && 'xl:grid xl:grid-cols-[12.5rem_minmax(0,1fr)] xl:items-start xl:gap-x-8',
         )}
       >
         {indexed && (
@@ -155,7 +154,7 @@ export function ExhibitHall({
           {filterable && groups.length > 1 && (
             <KindFilter total={items.length} groups={groups} value={filter} onChange={setChosen} />
           )}
-          <div className="grid gap-y-10">
+          <div className="grid gap-y-8">
             {blocks.map((block) =>
               block.kind === 'single' ? (
                 section(block.one)
@@ -167,12 +166,8 @@ export function ExhibitHall({
                     block.after.group.items.some((i) => shows(i, filter))
                   }
                 >
-                  {(narrow) => (
-                    <>
-                      {section(block.before, narrow)}
-                      {section(block.after, narrow)}
-                    </>
-                  )}
+                  {section(block.before)}
+                  {section(block.after)}
                 </BeforeAfter>
               ),
             )}
@@ -194,16 +189,9 @@ function place(placed: readonly Placed[], group: SectionGroup): Placed {
   return placed.find((p) => p.group === group) ?? { group, anchor: '' };
 }
 
-function BeforeAfter({
-  both,
-  children,
-}: {
-  both: boolean;
-  children: (narrow: boolean) => ReactNode;
-}) {
-  return (
-    <div className={cn('grid gap-x-8 gap-y-10', both && 'lg:grid-cols-2')}>{children(both)}</div>
-  );
+function BeforeAfter({ both, children }: { both: boolean; children: ReactNode }) {
+  // Each side is its own size container, so its wall takes a column count for half the width.
+  return <div className={cn('grid gap-x-8 gap-y-8', both && 'lg:grid-cols-2')}>{children}</div>;
 }
 
 function Section({
@@ -212,7 +200,6 @@ function Section({
   filter,
   headingLevel,
   titled,
-  narrow,
   open,
   onOpenChange,
 }: {
@@ -222,7 +209,6 @@ function Section({
   headingLevel: HeadingLevel;
   /** Whether the section shows its name; the unsectioned group only does beside named ones. */
   titled: boolean;
-  narrow: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -231,20 +217,17 @@ function Section({
   const label = group.name ?? UNSECTIONED;
   const headingId = `${anchor}-heading`;
   const body = (
-    <div className="grid gap-y-8">
+    <div className="grid gap-y-6">
       {kindRuns(group.items).map((run) =>
         run.kind === 'shots' ? (
-          <div
-            key={`shots:${run.items[0]?.id}`}
-            className={cn('wall', narrow && '[--hang:11rem] xl:[--hang:12rem]')}
-          >
+          <div key={`shots:${run.items[0]?.id}`} className="wall">
             {run.items.map((item) => (
               <Exhibit key={item.id} item={item} hidden={!shows(item, filter)} />
             ))}
           </div>
         ) : (
-          // A size container: a video sizes itself to the column (cqw) without depending on its own content.
-          <div key={`other:${run.items[0]?.id}`} className="@container grid gap-y-8">
+          // The same grid as the screenshots: a video spans two columns, the rest the whole row.
+          <div key={`other:${run.items[0]?.id}`} className="wall">
             {run.items.map((item) => (
               <Exhibit key={item.id} item={item} hidden={!shows(item, filter)} />
             ))}
@@ -259,7 +242,7 @@ function Section({
       id={anchor || undefined}
       hidden={visible === 0}
       aria-labelledby={titled ? headingId : undefined}
-      className="lazy-section min-w-0 scroll-mt-28 xl:scroll-mt-20"
+      className="lazy-section wall-host min-w-0 scroll-mt-28 xl:scroll-mt-20"
     >
       {titled ? (
         <Collapsible open={open} onOpenChange={onOpenChange}>
@@ -276,7 +259,10 @@ function Section({
               </span>
             </CollapsibleTrigger>
           </Heading>
-          <CollapsibleContent>{body}</CollapsibleContent>
+          {/* Kept mounted while closed, so reopening re-creates nothing inside. */}
+          <CollapsibleContent forceMount hidden={!open}>
+            {body}
+          </CollapsibleContent>
         </Collapsible>
       ) : (
         body

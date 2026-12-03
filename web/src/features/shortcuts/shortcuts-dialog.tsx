@@ -1,3 +1,4 @@
+import { Badge } from '@/components/ui/badge';
 import {
   Dialog,
   DialogContent,
@@ -27,7 +28,7 @@ export default function ShortcutsDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="gap-5 sm:max-w-3xl"
+        className="max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto sm:max-w-3xl"
         onKeyDown={(event) => {
           if (event.key === '?' && !event.metaKey && !event.ctrlKey && !event.altKey) {
             event.preventDefault();
@@ -37,7 +38,7 @@ export default function ShortcutsDialog({
       >
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
-          <DialogDescription className="text-glass-ink-soft">
+          <DialogDescription>
             They never fire while you type, with a dialog open, or with {mac ? '⌘' : 'Ctrl'} or Alt
             held.
           </DialogDescription>
@@ -55,17 +56,17 @@ export default function ShortcutsDialog({
               >
                 {group.title}
                 {here(group.scope) && (
-                  <span className="rounded-full bg-primary/12 px-2 py-0.5 font-medium text-[11px] text-link">
+                  <Badge variant="secondary" className="bg-tint text-tint-ink">
                     On this page
-                  </span>
+                  </Badge>
                 )}
               </h3>
-              {group.note && <p className="mb-1.5 text-glass-ink-soft text-xs">{group.note}</p>}
+              {group.note && <p className="mb-1.5 text-muted-foreground text-xs">{group.note}</p>}
               <dl className="grid">
                 {group.shortcuts.map((shortcut) => (
                   <div
                     key={shortcut.id}
-                    className="flex items-center justify-between gap-4 border-glass-ink/8 border-b py-1.5 last:border-b-0"
+                    className="flex items-center justify-between gap-4 border-b py-1.5 last:border-b-0"
                   >
                     <dt className="min-w-0 text-sm">{shortcut.label}</dt>
                     <dd className="flex shrink-0 flex-wrap items-center justify-end gap-1">

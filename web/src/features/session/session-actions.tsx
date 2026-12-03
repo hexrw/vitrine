@@ -1,11 +1,43 @@
 import type { Session } from '@shared/types';
-import { Check, Copy, Eye, EyeOff } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Ellipsis,
+  Eye,
+  EyeOff,
+  GitPullRequest,
+  Link as LinkIcon,
+  SquareTerminal,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import { usePatchSession } from '@/api/mutations';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { isHttpUrl } from '@/lib/files';
 import { resumeCommand } from '@/lib/names';
 
 type CopyState = 'idle' | 'copied' | 'failed';
+
+/** Copies text; says so in a toast, or that the clipboard refused. */
+async function copy(text: string, what: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.success(`Copied ${what}`);
+    return true;
+  } catch {
+    toast.error(`The clipboard refused ${what}`, { description: text });
+    return false;
+  }
+}
 
 /** Copies `cd <cwd> && claude --resume <id>`; shows it to copy by hand when the clipboard refuses. */
 export function CopyResumeButton({ session }: { session: Session }) {
@@ -24,14 +56,11 @@ export function CopyResumeButton({ session }: { session: Session }) {
         variant="outline"
         size="sm"
         onClick={() => {
-          navigator.clipboard.writeText(command).then(
-            () => setState('copied'),
-            () => setState('failed'),
-          );
+          void copy(command, 'the resume command').then((ok) => setState(ok ? 'copied' : 'failed'));
         }}
       >
         {state === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-        <span aria-live="polite">
+        <span>
           {state === 'copied' ? (
             'Copied'
           ) : (
@@ -42,46 +71,95 @@ export function CopyResumeButton({ session }: { session: Session }) {
         </span>
       </Button>
       {state === 'failed' && (
-        <input
+        <Input
           readOnly
           aria-label="Resume command"
           value={command}
           onFocus={(event) => event.currentTarget.select()}
-          className="h-7 min-w-0 flex-1 basis-72 rounded-md border bg-card px-2 font-mono text-sm"
+          className="h-8 min-w-0 flex-1 basis-72 font-mono"
         />
       )}
     </>
   );
 }
 
-/** Hides the session from the board, or brings it back. */
-export function HideButton({ session }: { session: Session }) {
+/** Hides a session from the board, or brings it back; a toast offers the way back. */
+export function useHideSession(session: Session) {
   const patch = usePatchSession(session.id);
+  const set = (archived: boolean, undo: boolean) =>
+    patch.mutate(
+      { archived },
+      {
+        onSuccess: () => {
+          if (!undo) return;
+          toast.success(archived ? 'Hidden from the board' : 'Back on the board', {
+            action: { label: 'Undo', onClick: () => set(!archived, false) },
+          });
+        },
+        onError: (error) =>
+          toast.error(archived ? 'Could not hide the session' : 'Could not show the session', {
+            description: error.message,
+          }),
+      },
+    );
+  return { pending: patch.isPending, toggle: () => set(!session.archived, true) };
+}
+
+/**
+ * A session's other actions, in a menu: copy its link or resume command, open
+ * its pull request, hide it from the board or bring it back.
+ */
+export function SessionMenu({
+  session,
+  resume = false,
+}: {
+  session: Session;
+  /** Offers the resume command too, where no button beside the menu does. */
+  resume?: boolean;
+}) {
+  const hide = useHideSession(session);
   const hidden = session.archived;
   return (
-    <>
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={patch.isPending}
-        onClick={() => patch.mutate({ archived: !hidden })}
-      >
-        {hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
-        {hidden ? (
-          <>
-            Show<span className="max-sm:sr-only"> on the board again</span>
-          </>
-        ) : (
-          <>
-            Hide<span className="max-sm:sr-only"> from the board</span>
-          </>
+    <DropdownMenu>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="icon-sm" aria-label="More for this session">
+              <Ellipsis aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+        </TooltipTrigger>
+        <TooltipContent>More</TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent align="end" className="min-w-56 p-1.5">
+        {resume && (
+          <DropdownMenuItem
+            onSelect={() => void copy(resumeCommand(session), 'the resume command')}
+          >
+            <SquareTerminal aria-hidden="true" />
+            Copy resume command
+          </DropdownMenuItem>
         )}
-      </Button>
-      {patch.isError && (
-        <span role="alert" className="text-destructive text-sm">
-          Could not change it: {patch.error.message}
-        </span>
-      )}
-    </>
+        <DropdownMenuItem
+          onSelect={() => void copy(`${window.location.origin}/s/${session.id}`, 'the link')}
+        >
+          <LinkIcon aria-hidden="true" />
+          Copy link
+        </DropdownMenuItem>
+        {isHttpUrl(session.prUrl) && (
+          <DropdownMenuItem asChild className="text-popover-foreground">
+            <a href={session.prUrl} target="_blank" rel="noopener noreferrer">
+              <GitPullRequest aria-hidden="true" />
+              Open the pull request
+            </a>
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem disabled={hide.pending} onSelect={hide.toggle}>
+          {hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
+          {hidden ? 'Show on the board again' : 'Hide from the board'}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

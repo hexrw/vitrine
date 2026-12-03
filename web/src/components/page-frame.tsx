@@ -13,8 +13,8 @@ import { cn } from '@/lib/utils';
 import { AppHeader } from './app-header';
 
 /**
- * The glass top bar with the breadcrumb, and the page under it in a centred
- * column.
+ * The floating glass top bar with the breadcrumb, and the page under it in a
+ * centred column.
  */
 export function PageFrame({
   crumb,
@@ -31,11 +31,15 @@ export function PageFrame({
     <>
       <AppHeader>
         <Breadcrumb>
-          <BreadcrumbList>
-            <BreadcrumbItem className={crumb ? 'max-sm:hidden' : undefined}>
+          <BreadcrumbList className="flex-nowrap">
+            <BreadcrumbItem className={crumb ? 'shrink-0 max-sm:hidden' : undefined}>
               {crumb ? (
                 <BreadcrumbLink asChild>
-                  <Link to="/" search={lastBoardSearch()}>
+                  <Link
+                    to="/"
+                    search={lastBoardSearch()}
+                    className="text-muted-foreground no-underline"
+                  >
                     Sessions
                   </Link>
                 </BreadcrumbLink>
@@ -47,7 +51,7 @@ export function PageFrame({
               <>
                 <BreadcrumbSeparator className="max-sm:hidden" />
                 <BreadcrumbItem className="min-w-0">
-                  <BreadcrumbPage>{crumb}</BreadcrumbPage>
+                  <BreadcrumbPage className="truncate font-medium">{crumb}</BreadcrumbPage>
                 </BreadcrumbItem>
               </>
             )}
@@ -58,7 +62,7 @@ export function PageFrame({
         <div
           className={cn(
             'mx-auto px-4 pt-6 pb-20 sm:px-6 sm:pt-8',
-            wide ? 'max-w-[110rem]' : 'max-w-[90rem]',
+            wide ? 'max-w-[120rem]' : 'max-w-[112.5rem]',
           )}
         >
           {children}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { initialZoom, shotFrame, shotSources } from './shots';
+import { initialZoom, shotSources, tileView } from './shots';
 
 const shot = (width: number | null, height: number | null, thumb = true) => ({
   width,
@@ -8,19 +8,36 @@ const shot = (width: number | null, height: number | null, thumb = true) => ({
   thumbKey: thumb ? 'img/thumb.jpg' : null,
 });
 
-describe('shotFrame', () => {
-  test('keeps the shape of a landscape or wide shot', () => {
-    expect(shotFrame(shot(1440, 900))).toEqual({ ratio: 1.6, cropped: false });
-    expect(shotFrame(shot(3620, 453)).ratio).toBeCloseTo(7.991, 2);
+describe('tileView', () => {
+  test('fills the frame with an ordinary desktop screenshot', () => {
+    expect(tileView(shot(1440, 900))).toEqual({ fit: 'fill', fullPage: false });
+    expect(tileView(shot(1366, 768))).toEqual({ fit: 'fill', fullPage: false });
+    expect(tileView(shot(1920, 1080))).toEqual({ fit: 'fill', fullPage: false });
   });
 
-  test('shows a tall shot to the depth its thumbnail has, cropped from the top', () => {
-    expect(shotFrame(shot(368, 3710))).toEqual({ ratio: 0.8, cropped: true });
-    expect(shotFrame(shot(1000, 1250))).toEqual({ ratio: 0.8, cropped: false });
+  test('shows the top of a full page, and says so once it runs on well past the frame', () => {
+    expect(tileView(shot(1136, 1642))).toEqual({ fit: 'page', fullPage: true });
+    expect(tileView(shot(1440, 4200))).toEqual({ fit: 'page', fullPage: true });
+    expect(tileView(shot(1136, 1000))).toEqual({ fit: 'page', fullPage: false });
   });
 
-  test('falls back to 16:10 when the size is unknown', () => {
-    expect(shotFrame(shot(null, null))).toEqual({ ratio: 1.6, cropped: false });
+  test('never enlarges a phone screen or a small crop: whole, centred', () => {
+    expect(tileView(shot(390, 844))).toEqual({ fit: 'center', fullPage: false });
+    expect(tileView(shot(400, 250))).toEqual({ fit: 'center', fullPage: false });
+  });
+
+  test('shows a long phone page at its own width, from the top', () => {
+    expect(tileView(shot(368, 3710))).toEqual({ fit: 'column', fullPage: true });
+    expect(tileView(shot(368, 2790))).toEqual({ fit: 'column', fullPage: true });
+  });
+
+  test('shows a wide strip whole, letterboxed, rather than cutting its ends', () => {
+    expect(tileView(shot(3620, 453))).toEqual({ fit: 'center', fullPage: false });
+    expect(tileView(shot(1136, 334))).toEqual({ fit: 'center', fullPage: false });
+  });
+
+  test('fills the frame when the size is unknown', () => {
+    expect(tileView(shot(null, null))).toEqual({ fit: 'fill', fullPage: false });
   });
 });
 

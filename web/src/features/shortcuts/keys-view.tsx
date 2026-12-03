@@ -13,9 +13,11 @@ const SPOKEN: Record<string, string> = {
 function Kbd({ name, mac }: { name: string; mac: boolean }) {
   const spoken = name === 'Mod' && !mac ? 'Control' : SPOKEN[name];
   return (
+    // shadcn's Kbd, on the theme's tokens (swap for components/ui/kbd once it is added).
     <kbd
+      data-slot="kbd"
       aria-label={spoken}
-      className="inline-grid h-6 min-w-6 place-items-center rounded-md bg-glass-ink/10 px-1.5 font-sans font-medium text-[12px] text-glass-ink shadow-[inset_0_-1px_0_rgb(0_0_0/0.08)]"
+      className="pointer-events-none inline-flex h-5 min-w-5 select-none items-center justify-center rounded-[0.3125rem] bg-muted px-1 font-medium font-sans text-muted-foreground text-xs"
     >
       {keyLabel(name, mac)}
     </kbd>
@@ -24,7 +26,7 @@ function Kbd({ name, mac }: { name: string; mac: boolean }) {
 
 /** One shortcut's keys: alternatives with "or", sequences with "then", chords side by side. */
 export function Keys({ keys, mac }: { keys: readonly string[]; mac: boolean }) {
-  const soft = 'text-glass-ink-soft text-xs';
+  const soft = 'text-muted-foreground text-xs';
   return keys.map((alternative, i) => (
     <span key={alternative} className="inline-flex items-center gap-1">
       {i > 0 && <span className={soft}>or</span>}

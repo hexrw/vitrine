@@ -1,6 +1,6 @@
 import type { Item } from '@shared/types';
-import { Pencil } from 'lucide-react';
 import { type FormEvent, useId, useState } from 'react';
+import { toast } from 'sonner';
 import { useDeleteItem, usePatchItem } from '@/api/mutations';
 import {
   AlertDialog,
@@ -11,7 +11,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,10 +21,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from '@/components/ui/dialog';
-import { Input, Textarea } from '@/components/ui/input';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import { KIND_LABEL } from '@/lib/kinds';
 import { useExhibitContext } from './exhibit-context';
 
@@ -34,15 +33,41 @@ const field = (form: FormData, name: string) => {
   return typeof value === 'string' ? value.trim() : '';
 };
 
-/** Title, caption and section of one exhibit; removing it, after a confirmation. */
-export function EditItemDialog({ item }: { item: Item }) {
-  const [open, setOpen] = useState(false);
+const kindOf = (item: Item) => KIND_LABEL[item.kind].toLowerCase();
+
+interface DialogProps {
+  item: Item;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Where focus goes when the dialog closes (the menu that opened it). */
+  onCloseAutoFocus?: (event: Event) => void;
+}
+
+/** Title, caption and section of one exhibit. */
+export function EditItemDialog({ item, open, onOpenChange, onCloseAutoFocus }: DialogProps) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        showCloseButton={false}
+        onCloseAutoFocus={onCloseAutoFocus}
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+      >
+        <DialogHeader>
+          <DialogTitle>Edit the placard</DialogTitle>
+          <DialogDescription>The words shown with this {kindOf(item)}.</DialogDescription>
+        </DialogHeader>
+        {/* Mounted on each opening, so the fields start from the exhibit as it is now. */}
+        <PlacardForm item={item} onSaved={() => onOpenChange(false)} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function PlacardForm({ item, onSaved }: { item: Item; onSaved: () => void }) {
   const [section, setSection] = useState(item.section ?? '');
   const { sections } = useExhibitContext();
   const patch = usePatchItem(item.sessionId, item.id);
   const id = useId();
-  const kind = KIND_LABEL[item.kind].toLowerCase();
-  const label = `Edit ${item.title ? `“${item.title}”` : `this ${kind}`}`;
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -53,112 +78,92 @@ export function EditItemDialog({ item }: { item: Item }) {
         caption: field(form, 'caption'),
         section: section.trim() || null,
       },
-      { onSuccess: () => setOpen(false) },
+      {
+        onSuccess: () => {
+          toast.success('Saved the placard');
+          onSaved();
+        },
+        onError: (error) =>
+          toast.error('Could not save the placard', { description: error.message }),
+      },
     );
   };
 
   const others = sections.filter((name) => name !== section.trim());
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (next) setSection(item.section ?? '');
-        else patch.reset();
-      }}
-    >
-      <DialogTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={label}
-          title="Edit or remove"
-          aria-keyshortcuts="e"
-          data-edit-trigger=""
-          className="text-muted-foreground"
-        >
-          <Pencil aria-hidden="true" className="size-3.5" />
+    <form onSubmit={onSubmit} className="grid gap-4">
+      <div className="grid gap-2">
+        <Label htmlFor={`${id}-title`}>Title</Label>
+        <Input id={`${id}-title`} name="title" defaultValue={item.title ?? ''} autoComplete="off" />
+      </div>
+      <div className="grid gap-2">
+        <Label htmlFor={`${id}-caption`}>Caption</Label>
+        <Textarea id={`${id}-caption`} name="caption" rows={3} defaultValue={item.caption ?? ''} />
+      </div>
+      <div className="grid gap-2">
+        <Label htmlFor={`${id}-section`}>Section</Label>
+        <Input
+          id={`${id}-section`}
+          value={section}
+          onChange={(event) => setSection(event.target.value)}
+          autoComplete="off"
+          aria-describedby={`${id}-section-hint`}
+        />
+        {others.length > 0 && (
+          <ul aria-label="Sections in this session" className="flex flex-wrap gap-1.5">
+            {others.map((name) => (
+              <li key={name}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="xs"
+                  className="px-2.5 font-normal"
+                  onClick={() => setSection(name)}
+                >
+                  {name}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p id={`${id}-section-hint`} className="text-muted-foreground text-xs">
+          Exhibits with the same section are shown together under it. A section named Before
+          followed by one named After sit side by side.
+        </p>
+      </div>
+      <DialogFooter>
+        <DialogClose asChild>
+          <Button variant="outline">Cancel</Button>
+        </DialogClose>
+        <Button type="submit" disabled={patch.isPending}>
+          {patch.isPending ? 'Saving' : 'Save'}
         </Button>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Edit the placard</DialogTitle>
-          <DialogDescription>The words shown with this {kind}.</DialogDescription>
-        </DialogHeader>
-        <form onSubmit={onSubmit} className="grid gap-4">
-          <div className="grid gap-2">
-            <Label htmlFor={`${id}-title`}>Title</Label>
-            <Input
-              id={`${id}-title`}
-              name="title"
-              defaultValue={item.title ?? ''}
-              autoComplete="off"
-            />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor={`${id}-caption`}>Caption</Label>
-            <Textarea
-              id={`${id}-caption`}
-              name="caption"
-              rows={3}
-              defaultValue={item.caption ?? ''}
-            />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor={`${id}-section`}>Section</Label>
-            <Input
-              id={`${id}-section`}
-              value={section}
-              onChange={(event) => setSection(event.target.value)}
-              autoComplete="off"
-              aria-describedby={`${id}-section-hint`}
-            />
-            {others.length > 0 && (
-              <ul aria-label="Sections in this session" className="flex flex-wrap gap-1.5">
-                {others.map((name) => (
-                  <li key={name}>
-                    <Button
-                      variant="outline"
-                      size="xs"
-                      className="font-normal"
-                      onClick={() => setSection(name)}
-                    >
-                      {name}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p id={`${id}-section-hint`} className="text-muted-foreground text-xs">
-              Exhibits with the same section are shown together under it. A section named Before
-              followed by one named After sit side by side.
-            </p>
-          </div>
-          {patch.isError && (
-            <p role="alert" className="text-destructive text-sm">
-              Could not save: {patch.error.message}
-            </p>
-          )}
-          <DialogFooter className="sm:justify-between">
-            <RemoveButton item={item} kind={kind} onRemoved={() => setOpen(false)} />
-            <div className="flex flex-col-reverse gap-2 sm:flex-row">
-              <DialogClose asChild>
-                <Button variant="outline">Cancel</Button>
-              </DialogClose>
-              <Button type="submit" disabled={patch.isPending}>
-                {patch.isPending ? 'Saving' : 'Save'}
-              </Button>
-            </div>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+      </DialogFooter>
+    </form>
   );
 }
 
 /** Removing asks once more, naming what goes. */
-function RemoveButton({
+export function RemoveItemDialog({ item, open, onOpenChange, onCloseAutoFocus }: DialogProps) {
+  const kind = kindOf(item);
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent size="sm" onCloseAutoFocus={onCloseAutoFocus}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Remove this {kind}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            {item.title ? `“${item.title}” is` : 'It is'} removed from this session for good, with
+            its stored file.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <RemoveFooter item={item} kind={kind} onRemoved={() => onOpenChange(false)} />
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+function RemoveFooter({
   item,
   kind,
   onRemoved,
@@ -167,52 +172,35 @@ function RemoveButton({
   kind: string;
   onRemoved: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const remove = useDeleteItem(item.sessionId, item.id);
+
+  const confirm = async () => {
+    try {
+      await remove.mutateAsync();
+      // The exhibit, and this dialog with it, may already be gone from the page.
+      toast.success(`Removed the ${kind}`);
+      onRemoved();
+    } catch (error) {
+      toast.error(`Could not remove the ${kind}`, {
+        description: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
+
   return (
-    <AlertDialog
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) remove.reset();
-      }}
-    >
-      <AlertDialogTrigger asChild>
-        <Button variant="ghost" className="text-destructive hover:text-destructive">
-          Remove
-        </Button>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Remove this {kind}?</AlertDialogTitle>
-          <AlertDialogDescription>
-            {item.title ? `“${item.title}” is` : 'It is'} removed from this session for good, with
-            its stored file.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {remove.isError && (
-          <p role="alert" className="text-destructive text-sm">
-            Could not remove it: {remove.error.message}
-          </p>
-        )}
-        <AlertDialogFooter>
-          <AlertDialogCancel>Keep it</AlertDialogCancel>
-          <AlertDialogAction
-            className="bg-destructive text-white hover:bg-destructive/90 dark:text-background"
-            disabled={remove.isPending}
-            onClick={() =>
-              remove.mutate(undefined, {
-                onSuccess: () => {
-                  setOpen(false);
-                  onRemoved();
-                },
-              })
-            }
-          >
-            {remove.isPending ? 'Removing' : `Remove the ${kind}`}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <AlertDialogFooter>
+      <AlertDialogCancel>Keep it</AlertDialogCancel>
+      <AlertDialogAction
+        variant="destructive"
+        disabled={remove.isPending}
+        onClick={(event) => {
+          // It closes once the exhibit is gone, not on the click.
+          event.preventDefault();
+          void confirm();
+        }}
+      >
+        {remove.isPending ? 'Removing' : 'Remove'}
+      </AlertDialogAction>
+    </AlertDialogFooter>
   );
 }

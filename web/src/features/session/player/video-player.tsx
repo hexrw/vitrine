@@ -16,6 +16,8 @@ import {
   useRef,
   useState,
 } from 'react';
+import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { fileUrl } from '@/lib/files';
 import { clock } from '@/lib/format';
 import { keyName } from '@/lib/keys';
@@ -46,31 +48,40 @@ const quietly = () => {
   // Playback, full screen and picture in picture can be refused; the controls show what happened.
 };
 
+/** A control on the player's bar: the stock stage button, its name and key in a tooltip. */
 function BarButton({
   label,
   keys,
+  hint,
   pressed,
   onClick,
   children,
 }: {
   label: string;
   keys?: string;
+  /** The key as printed, for the tooltip. */
+  hint?: string;
   pressed?: boolean;
   onClick: () => void;
   children: ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      aria-keyshortcuts={keys}
-      aria-pressed={pressed}
-      title={label}
-      onClick={onClick}
-      className="press grid size-8 shrink-0 place-items-center rounded-full text-stage-foreground outline-none hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-ring/80 aria-pressed:bg-white/20 [&_svg]:size-4"
-    >
-      {children}
-    </button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={label}
+          aria-keyshortcuts={keys}
+          aria-pressed={pressed}
+          onClick={onClick}
+          className="aria-pressed:bg-accent"
+        >
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{hint ? `${label} (${hint})` : label}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -330,7 +341,7 @@ export function VideoPlayer({
         aria-label={title}
         onKeyDown={onKeyDown}
         className={cn(
-          'relative w-fit max-w-full overflow-hidden rounded-xl bg-stage text-stage-foreground shadow-card outline-none ring-1 ring-black/[0.06] focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:ring-white/[0.08]',
+          'stage relative w-fit max-w-full overflow-hidden rounded-xl bg-stage text-stage-foreground shadow-card outline-none ring-1 ring-black/[0.06] focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:ring-white/[0.08]',
           fullscreen && 'flex size-full max-w-none flex-col rounded-none',
         )}
       >
@@ -355,23 +366,24 @@ export function VideoPlayer({
             onDoubleClick={canFullscreen ? toggleFullscreen : undefined}
           />
           {!state.started && !playing && (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="icon-lg"
               aria-label={`Play ${title}`}
               onClick={() => {
                 play();
                 rootRef.current?.focus({ preventScroll: true });
               }}
-              className="press glass-media absolute top-1/2 left-1/2 grid size-16 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full outline-none hover:bg-black/60 focus-visible:ring-[3px] focus-visible:ring-ring/70"
+              className="glass-media absolute top-1/2 left-1/2 size-16 -translate-x-1/2 -translate-y-1/2 hover:bg-black/60"
             >
               <Play aria-hidden="true" className="size-7 translate-x-0.5 fill-current" />
-            </button>
+            </Button>
           )}
           {flash && (
             <p
               key={flash.n}
               aria-hidden="true"
-              className="flash glass-media pointer-events-none absolute top-3 left-1/2 max-w-[80%] -translate-x-1/2 truncate rounded-full px-3 py-1 font-medium text-sm"
+              className="glass-media pointer-events-none absolute top-3 animate-in fade-in-0 left-1/2 max-w-[80%] -translate-x-1/2 truncate rounded-full px-3 py-1 font-medium text-sm"
             >
               {flash.text}
             </p>
@@ -397,17 +409,22 @@ export function VideoPlayer({
               onSeek={seek}
             />
             <div className="flex items-center gap-0.5">
-              <BarButton label={playing ? 'Pause' : 'Play'} keys="Space K" onClick={toggle}>
+              <BarButton
+                label={playing ? 'Pause' : 'Play'}
+                keys="Space K"
+                hint="Space"
+                onClick={toggle}
+              >
                 {playing ? (
                   <Pause aria-hidden="true" className="fill-current" />
                 ) : (
                   <Play aria-hidden="true" className="fill-current" />
                 )}
               </BarButton>
-              <BarButton label="Previous frame" keys="Comma" onClick={() => stepFrame(-1)}>
+              <BarButton label="Previous frame" keys="Comma" hint="," onClick={() => stepFrame(-1)}>
                 <StepBack aria-hidden="true" />
               </BarButton>
-              <BarButton label="Next frame" keys="Period" onClick={() => stepFrame(1)}>
+              <BarButton label="Next frame" keys="Period" hint="." onClick={() => stepFrame(1)}>
                 <StepForward aria-hidden="true" />
               </BarButton>
               <span className="ml-1.5 whitespace-nowrap text-xs tabular-nums">
@@ -431,6 +448,7 @@ export function VideoPlayer({
                 <BarButton
                   label={state.pip ? 'Leave picture in picture' : 'Picture in picture'}
                   keys="P"
+                  hint="P"
                   pressed={state.pip}
                   onClick={togglePip}
                 >
@@ -441,6 +459,7 @@ export function VideoPlayer({
                 <BarButton
                   label={fullscreen ? 'Leave full screen' : 'Full screen'}
                   keys="F"
+                  hint="F"
                   onClick={toggleFullscreen}
                 >
                   {fullscreen ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}
@@ -457,29 +476,27 @@ export function VideoPlayer({
         <ol className="flex w-0 min-w-full flex-wrap gap-1.5 pt-2.5" aria-label="Chapters">
           {chapters.map((c, i) => (
             <li key={`${c.t}-${c.label}`}>
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="sm"
                 aria-current={i === active ? 'step' : undefined}
                 aria-keyshortcuts={i < 9 ? String(i + 1) : undefined}
                 onClick={() => {
                   seek(c.t);
                   play();
                 }}
-                className={cn(
-                  'press inline-flex items-baseline rounded-md border px-2.5 py-1 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50',
-                  i === active && 'border-link bg-link/5 text-link hover:bg-link/10',
-                )}
+                className="h-auto min-h-8 whitespace-normal py-1 text-left font-normal aria-[current=step]:bg-tint aria-[current=step]:text-tint-ink"
               >
                 <span
                   className={cn(
-                    'mr-2 text-xs tabular-nums',
+                    'text-xs tabular-nums',
                     i === active ? 'text-inherit' : 'text-muted-foreground',
                   )}
                 >
                   {clock(c.t)}
                 </span>
                 {c.label}
-              </button>
+              </Button>
             </li>
           ))}
         </ol>

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { type ReactNode, useDeferredValue, useEffect, useState } from 'react';
+import { type ReactNode, useDeferredValue, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { useSetHidden } from '@/api/mutations';
 import { boardQuery } from '@/api/queries';
@@ -27,17 +27,6 @@ import { BoardToolbar } from './board-toolbar';
 import { entryTitle } from './entry-title';
 import { useBoardKeys } from './use-board-keys';
 
-interface Notice {
-  /** Tells one notice from the next, so each gets its own time on screen. */
-  n: number;
-  text: string;
-  /** Whose card it was, for the undo's own notice. */
-  name: string;
-  /** What Undo puts back; empty when there is nothing to undo. */
-  ids: readonly string[];
-  archived: boolean;
-}
-
 const entryName = (entry: BoardEntry) => {
   const title = entryTitle(entry);
   return title.ticket ? `${title.ticket} ${title.name}` : title.name;
@@ -61,29 +50,35 @@ export function BoardPage({
   const projects = projectCounts(sessions, filters.showHidden);
   const grouping = search.group === 'tickets' ? 'tickets' : 'sessions';
   const [reveal] = useState<Reveal>(() => new Map());
-  const [notice, setNotice] = useState<Notice | null>(null);
   const setHidden = useSetHidden();
 
-  const changeHidden = (ids: readonly string[], archived: boolean, name: string) =>
+  // What h did, in a toast, with a way back; the undo's own toast offers none. Sonner
+  // loads with the first toast, so the board's first load does not carry it.
+  const changeHidden = (ids: readonly string[], archived: boolean, name: string, undo = true) =>
     setHidden.mutate(
       { ids, archived },
       {
-        onSuccess: () =>
-          setNotice({
-            n: Date.now(),
-            text: archived ? `Hidden: ${name}` : `Back on the board: ${name}`,
-            name,
-            ids,
-            archived,
-          }),
-        onError: (error) =>
-          setNotice({
-            n: Date.now(),
-            text: `Could not change it: ${error.message}`,
-            name,
-            ids: [],
-            archived,
-          }),
+        onSuccess: async () => {
+          const { toast } = await import('sonner');
+          toast.success(archived ? `Hidden: ${name}` : `Back on the board: ${name}`, {
+            action: undo
+              ? {
+                  label: 'Undo',
+                  onClick: () => {
+                    const first = ids[0];
+                    if (first) focusLater(first);
+                    changeHidden(ids, !archived, name, false);
+                  },
+                }
+              : undefined,
+          });
+        },
+        onError: async (error) => {
+          const { toast } = await import('sonner');
+          toast.error(archived ? `Could not hide ${name}` : `Could not show ${name}`, {
+            description: error.message,
+          });
+        },
       },
     );
 
@@ -99,12 +94,6 @@ export function BoardPage({
       changeHidden(ids, !entry.archived, entryName(entry));
     },
   });
-
-  useEffect(() => {
-    if (!notice) return;
-    const timer = setTimeout(() => setNotice(null), 6000);
-    return () => clearTimeout(timer);
-  }, [notice]);
 
   let body: ReactNode;
   if (!data) {
@@ -165,35 +154,7 @@ export function BoardPage({
         />
       )}
       {body}
-      {notice && (
-        <HideNotice
-          key={notice.n}
-          notice={notice}
-          onUndo={() => {
-            const first = notice.ids[0];
-            if (first) focusLater(first);
-            changeHidden(notice.ids, !notice.archived, notice.name);
-          }}
-        />
-      )}
     </PageFrame>
-  );
-}
-
-/** What h did, for six seconds, with a way back. */
-function HideNotice({ notice, onUndo }: { notice: Notice; onUndo: () => void }) {
-  return (
-    <div
-      role="status"
-      className="notice glass fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-full py-1.5 pr-1.5 pl-4 text-sm"
-    >
-      <span className="min-w-0 truncate">{notice.text}</span>
-      {notice.ids.length > 0 && (
-        <Button variant="secondary" size="xs" onClick={onUndo}>
-          Undo
-        </Button>
-      )}
-    </div>
   );
 }
 

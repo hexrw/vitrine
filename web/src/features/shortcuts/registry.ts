@@ -34,9 +34,16 @@ function focusTarget(): FocusTarget | null {
   };
 }
 
-/** A dialog, the palette, a popover or the lightbox is open (Radix unmounts closed ones). */
+/**
+ * A dialog, the palette, a popover, a sheet, the lightbox, a menu or a select's
+ * list is open (Radix unmounts closed ones): its keys are its own.
+ */
 export function dialogOpen(): boolean {
-  return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
+  return (
+    document.querySelector(
+      ':is([role="dialog"], [role="alertdialog"], [role="menu"], [data-slot="select-content"]):not([data-state="closed"])',
+    ) !== null
+  );
 }
 
 /** The screens whose shortcuts apply now. */

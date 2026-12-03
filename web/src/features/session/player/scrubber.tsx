@@ -113,9 +113,10 @@ export function Scrubber({
       onPointerLeave={() => {
         if (!drag.current) setHover(null);
       }}
-      className="group/scrub relative flex h-6 cursor-pointer touch-none select-none items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/80"
+      className="group/scrub relative flex h-6 cursor-pointer touch-none select-none items-center rounded-full outline-none"
     >
-      <div className="relative h-1 w-full overflow-hidden rounded-full bg-white/20 transition-[height] duration-[var(--duration-press)] ease-out-soft group-hover/scrub:h-1.5 group-focus-visible/scrub:h-1.5">
+      {/* Styled as shadcn's Slider: a 6px track, the played range filled, a round thumb always shown. */}
+      <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-white/25">
         <div
           className="absolute inset-y-0 left-0 bg-white/25"
           style={{ width: `${length ? Math.min(100, (buffered / length) * 100) : 0}%` }}
@@ -136,8 +137,8 @@ export function Scrubber({
       <span
         aria-hidden="true"
         className={cn(
-          'pointer-events-none absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 scale-0 rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.4)] transition-transform duration-[var(--duration-press)] ease-out-soft group-hover/scrub:scale-100 group-focus-visible/scrub:scale-100',
-          dragging && 'scale-100',
+          'pointer-events-none absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-sm ring-white/30 transition-[box-shadow,scale] duration-[var(--duration-press)] ease-out-soft group-hover/scrub:ring-4 group-focus-visible/scrub:ring-4',
+          dragging && 'scale-110 ring-4',
         )}
         style={{ left: 'calc(var(--played, 0) * 100%)' }}
       />
