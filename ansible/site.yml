@@ -1,0 +1,10 @@
+# Installs Vitrine for the connecting user on each host. Through the wrapper in the repo root:
+#   ./deploy                    this machine (inventory host "local")
+#   ./deploy --check --diff     what would change, changing nothing
+#   ./deploy -l server          another machine from inventory.yml
+- name: Vitrine
+  hosts: all
+  gather_facts: true
+  gather_subset: [min]
+  roles:
+    - vitrine

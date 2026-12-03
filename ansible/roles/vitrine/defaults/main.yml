@@ -1,0 +1,48 @@
+# Vitrine for one user: the user the tasks run as (the SSH user, or become_user). Several users on
+# one machine each get their own checkout, data folder and port: include the role once per user.
+
+vitrine_state: present # absent: install.sh --uninstall (links, Claude instructions, server); data is kept
+vitrine_user_home: "{{ ansible_facts.env.HOME }}" # set it when the role runs through become_user
+
+# The checkout
+vitrine_clone: true # false: vitrine_dir is a checkout the role leaves as it is (the inventory's "local")
+vitrine_repo: https://github.com/hexrw/vitrine.git
+vitrine_version: main # branch, tag or commit to check out; pin a tag or commit for a fixed version
+vitrine_dir: "{{ vitrine_user_home }}/vitrine"
+
+# Where things go
+vitrine_data_dir: "{{ vitrine_dir }}/data" # database, files, config.json, secrets.env
+vitrine_data_mode: "0700"
+vitrine_bin_dir: "{{ vitrine_user_home }}/.local/bin" # the vitrine command is linked here
+vitrine_claude_dir: "{{ vitrine_user_home }}/.claude" # Claude Code's folder: skills and CLAUDE.md
+
+# The server
+vitrine_host: 127.0.0.1 # keep it on loopback; the board has no login yet
+vitrine_port: 4747
+vitrine_url: "" # address agents print and you open; "" = http://localhost:<port>, or the tailnet one
+
+# What install.sh does
+vitrine_build: true # build when the sources changed since the last build; false = --no-build
+vitrine_service: true # launchd agent (macOS) or systemd user unit (Linux); false = --no-service
+vitrine_instructions: true # Vitrine's block in CLAUDE.md; false = --no-instructions
+
+# Bun, which builds Vitrine
+vitrine_install_bun: true # install Bun into ~/.bun when none is found
+vitrine_bun_version: "1.3.8"
+# PATH for install.sh: where bun, node and ffmpeg are looked up (the server keeps the folders found).
+vitrine_path: >-
+  {{ ansible_facts.env.PATH }}:{{ vitrine_user_home }}/.bun/bin:{{ vitrine_user_home }}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin
+
+# The board on the tailnet over HTTPS (tailscale serve). The user needs to be Tailscale's operator
+# (sudo tailscale set --operator=USER) or tailscale serve must be run by root.
+vitrine_tailscale_serve: false
+vitrine_tailscale_https_port: 443 # one per user on a shared machine
+
+# Secrets, written to <data>/secrets.env (0600) when set. In this repo they come from the vault.
+vitrine_github_token: ""
+vitrine_gitlab_token: ""
+vitrine_gitlab_url: ""
+vitrine_jira_url: ""
+vitrine_jira_email: ""
+vitrine_jira_token: ""
+vitrine_board_token: "" # for a future login when the board is not bound to loopback

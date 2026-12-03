@@ -1,0 +1,109 @@
+# What differs per machine is done here: Bun, the checkout, the data folder, secrets, the tailnet
+# address. install.sh does the rest (build, links, Claude instructions, server), the same way it
+# does for a manual install, and prints a "changed: ..." line per change for the task result.
+
+- name: Remember whether this is a dry run (a check_mode false task reads ansible_check_mode as false)
+  ansible.builtin.set_fact:
+    vitrine_dry_run: "{{ ansible_check_mode }}"
+
+- name: Bun
+  ansible.builtin.command: bun --version
+  environment: { PATH: "{{ vitrine_path }}" }
+  register: vitrine_bun
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Bun {{ vitrine_bun_version }} into ~/.bun (none on PATH)
+  ansible.builtin.shell: set -o pipefail && curl -fsSL https://bun.sh/install | bash -s "bun-v{{ vitrine_bun_version }}"
+  args: { executable: /bin/bash, creates: "{{ vitrine_user_home }}/.bun/bin/bun" }
+  environment: { HOME: "{{ vitrine_user_home }}", PATH: "{{ vitrine_path }}" }
+  when: vitrine_bun.rc != 0 and vitrine_install_bun | bool
+
+- name: Bun is 1.3 or newer
+  ansible.builtin.assert:
+    that: vitrine_bun.rc == 0 and vitrine_bun.stdout is version('1.3', '>=')
+    fail_msg: >-
+      Vitrine needs Bun 1.3 or newer; found {{ vitrine_bun.stdout or 'none' }} on {{ vitrine_path }}.
+      Install it (https://bun.sh) or set vitrine_install_bun.
+    quiet: true
+  when: vitrine_bun.rc == 0 or not vitrine_install_bun | bool
+
+- name: User id (for systemctl --user)
+  ansible.builtin.command: id -u
+  register: vitrine_uid
+  changed_when: false
+  check_mode: false
+  when: ansible_facts.system == 'Linux'
+
+- name: Checkout at {{ vitrine_version }}
+  ansible.builtin.git:
+    repo: "{{ vitrine_repo }}"
+    dest: "{{ vitrine_dir }}"
+    version: "{{ vitrine_version }}"
+    accept_newhostkey: true
+  register: vitrine_checkout
+  when: vitrine_clone | bool and vitrine_state == 'present'
+
+- name: Data folder
+  ansible.builtin.file:
+    path: "{{ vitrine_data_dir }}"
+    state: directory
+    mode: "{{ vitrine_data_mode }}"
+  register: vitrine_data
+  when: vitrine_state == 'present'
+
+- name: Secrets are one line each
+  ansible.builtin.assert:
+    that: vitrine_secrets.values() | map('string') | select('search', '[\r\n]') | list | length == 0
+    fail_msg: a vitrine secret holds a line break
+    quiet: true
+  no_log: true
+
+- name: Secrets file ({{ vitrine_data_dir }}/secrets.env, only the ones that are set)
+  ansible.builtin.template:
+    src: secrets.env.j2
+    dest: "{{ vitrine_data_dir }}/secrets.env"
+    mode: "0600"
+  no_log: true
+  diff: false
+  when: vitrine_state == 'present' and not (vitrine_dry_run and vitrine_data is changed)
+
+- name: This machine's tailnet name (the board's address)
+  ansible.builtin.command: tailscale status --json
+  register: vitrine_tailscale
+  changed_when: false
+  check_mode: false
+  when: vitrine_tailscale_serve | bool and not vitrine_url and vitrine_state == 'present'
+
+# Skipped in a dry run that would first install Bun or update the checkout (install.sh would be
+# missing or the old one). With vitrine_state absent, only when the checkout is there.
+- name: install.sh {{ vitrine_install_args[1:] | join(' ') }}
+  ansible.builtin.command:
+    argv: "{{ vitrine_install_args }}"
+    removes: "{{ (vitrine_dir ~ '/install.sh') if vitrine_state == 'absent' else omit }}"
+  environment: "{{ vitrine_install_env | combine(vitrine_systemd_env if ansible_facts.system == 'Linux' else {}) }}"
+  register: vitrine_install
+  changed_when: "vitrine_install.stdout is search('^(changed|would change): ', multiline=True)"
+  check_mode: false
+  when: not (vitrine_dry_run and (vitrine_bun.rc != 0 or vitrine_checkout is changed))
+
+- name: What install.sh changed
+  ansible.builtin.debug:
+    msg: "{{ vitrine_install.stdout_lines | select('match', '(changed|would change): ') | list }}"
+  when: vitrine_install is changed
+
+- name: Tailscale serve status
+  ansible.builtin.command: tailscale serve status --json
+  register: vitrine_serve
+  changed_when: false
+  check_mode: false
+  when: vitrine_tailscale_serve | bool
+
+- name: The board on the tailnet (https port {{ vitrine_tailscale_https_port }} to {{ vitrine_port }}), {{ 'off' if vitrine_state == 'absent' else 'on' }}
+  ansible.builtin.command: >-
+    {{ ('tailscale serve --https=' ~ vitrine_tailscale_https_port ~ ' off') if vitrine_state == 'absent'
+       else ('tailscale serve --bg --https=' ~ vitrine_tailscale_https_port ~ ' http://127.0.0.1:' ~ vitrine_port) }}
+  when:
+    - vitrine_tailscale_serve | bool
+    - (vitrine_serve.stdout is search('"http://127.0.0.1:' ~ vitrine_port ~ '"')) != (vitrine_state == 'present')

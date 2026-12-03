@@ -1,0 +1,19 @@
+# Machines Vitrine is installed on. Each one gets it for the user Ansible connects as.
+# Every setting and its default: roles/vitrine/defaults/main.yml.
+all:
+  hosts:
+    # This machine, from this checkout: the playbook never clones or updates it.
+    local:
+      ansible_connection: local
+      ansible_python_interpreter: "{{ ansible_playbook_python }}"
+      vitrine_clone: false
+      vitrine_dir: "{{ playbook_dir | dirname }}"
+
+    # Another machine over SSH: the role clones the repo into ~/vitrine at vitrine_version.
+    # The repo is private, so that machine needs read access to it (gh auth setup-git, a deploy
+    # key, or vitrine_repo: git@github.com:hexrw/vitrine.git with ssh -A).
+    # server:
+    #   ansible_host: server.example.ts.net
+    #   ansible_user: me
+    #   vitrine_version: 7cc3c97  # a commit or tag; main follows the branch
+    #   vitrine_tailscale_serve: true  # the board on the tailnet over HTTPS

@@ -1,0 +1,39 @@
+# Derived values; the settings are in defaults/main.yml.
+
+# secrets.env keys, as src/core/secrets.ts reads them
+vitrine_secrets:
+  VITRINE_GITHUB_TOKEN: "{{ vitrine_github_token }}"
+  VITRINE_GITLAB_TOKEN: "{{ vitrine_gitlab_token }}"
+  VITRINE_GITLAB_URL: "{{ vitrine_gitlab_url }}"
+  VITRINE_JIRA_URL: "{{ vitrine_jira_url }}"
+  VITRINE_JIRA_EMAIL: "{{ vitrine_jira_email }}"
+  VITRINE_JIRA_TOKEN: "{{ vitrine_jira_token }}"
+  VITRINE_BOARD_TOKEN: "{{ vitrine_board_token }}"
+
+vitrine_tailnet_url: >-
+  {{ 'https://' ~ ((vitrine_tailscale.stdout | from_json).Self.DNSName | regex_replace('\.$', ''))
+     ~ ('' if vitrine_tailscale_https_port | int == 443 else ':' ~ vitrine_tailscale_https_port) }}
+vitrine_board_url: "{{ vitrine_url or (vitrine_tailnet_url if vitrine_tailscale_serve | bool else '') }}"
+
+# install.sh's flags and environment. --dry-run in check mode (vitrine_dry_run is set at the start
+# of the run: inside a check_mode: false task, ansible_check_mode reads false).
+vitrine_install_args: >-
+  {{ [vitrine_dir ~ '/install.sh']
+     + (['--uninstall'] if vitrine_state == 'absent' else [])
+     + ([] if vitrine_build | bool else ['--no-build'])
+     + ([] if vitrine_service | bool else ['--no-service'])
+     + ([] if vitrine_instructions | bool else ['--no-instructions'])
+     + (['--dry-run'] if vitrine_dry_run else []) }}
+vitrine_install_env:
+  HOME: "{{ vitrine_user_home }}"
+  PATH: "{{ vitrine_path }}"
+  CLAUDE_CONFIG_DIR: "{{ vitrine_claude_dir }}"
+  VITRINE_BIN_DIR: "{{ vitrine_bin_dir }}"
+  VITRINE_HOME: "{{ vitrine_data_dir }}"
+  VITRINE_HOST: "{{ vitrine_host }}"
+  VITRINE_PORT: "{{ vitrine_port | string }}"
+  VITRINE_URL: "{{ vitrine_board_url }}"
+# systemctl --user needs the user's bus, which a become_user session does not set
+vitrine_systemd_env:
+  XDG_RUNTIME_DIR: "/run/user/{{ vitrine_uid.stdout | default('') }}"
+  DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ vitrine_uid.stdout | default('') }}/bus"

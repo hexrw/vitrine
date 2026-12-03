@@ -1,0 +1,23 @@
+#!/bin/sh
+# Installs Vitrine with Ansible (ansible/README.md). Options go to ansible-playbook.
+#   ./deploy                       this machine, from this checkout (inventory host "local")
+#   ./deploy --check --diff        what would change, changing nothing
+#   ./deploy -l server             another machine from ansible/inventory.yml, over SSH
+#   ./deploy system -K             the optional root steps (ansible/system.yml)
+set -eu
+
+DIR=$(cd "$(dirname "$0")/ansible" && pwd)
+PLAYBOOK=site.yml
+if [ "${1:-}" = system ]; then
+  PLAYBOOK=system.yml
+  shift
+fi
+case " $* " in
+  *" -l"* | *" --limit"*) ;;
+  *) set -- --limit local "$@" ;;
+esac
+
+command -v ansible-playbook >/dev/null 2>&1 ||
+  { echo "deploy needs Ansible (ansible-core 2.16 or newer): brew install ansible, or pipx install ansible-core" >&2; exit 1; }
+export ANSIBLE_CONFIG="$DIR/ansible.cfg"
+exec ansible-playbook "$DIR/$PLAYBOOK" "$@"
