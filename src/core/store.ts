@@ -48,7 +48,7 @@ import {
 } from '../shared/types.ts';
 import { activityBriefs } from './activity.ts';
 import { atomic, type Db } from './db.ts';
-import { needsBriefs } from './decisions.ts';
+import { decisionCounts, needsBriefs } from './decisions.ts';
 import { deriveProject, deriveTicket } from './derive.ts';
 import { imageSize, imageThumbnail, videoDuration, videoPoster } from './media.ts';
 import { filesDir, HOST } from './paths.ts';
@@ -873,6 +873,7 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
   const refs = sessionRefs(db, ids ?? null, true);
   const questions = openQuestionCounts(db);
   const progress = taskProgress(db, ids);
+  const decided = decisionCounts(db, ids);
   const activity = (card: SessionCard) => Math.max(card.updatedAt ?? 0, card.lastItemAt);
   const rows = db
     .select()
@@ -901,6 +902,7 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
         openQuestions: questions.get(row.id) ?? 0,
         progress: progress.get(row.id) ?? null,
         needs: needs.get(row.id) ?? null,
+        decisions: decided.get(row.id) ?? { count: 0, lastAt: null },
       };
     })
     .sort((a, b) => activity(b) - activity(a));

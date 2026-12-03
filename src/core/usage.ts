@@ -27,7 +27,7 @@ export const noTokens = (): UsageTotals => ({
   cacheRead: 0,
   cacheWrite: 0,
 });
-const noTime = (): UsageTime => ({ workMs: 0, activeMs: 0, turns: 0, prompts: 0 });
+const noTime = (): UsageTime => ({ workMs: 0, agentMs: 0, activeMs: 0, turns: 0, prompts: 0 });
 
 function addTokens(into: UsageTotals, from: UsageTotals): void {
   into.replies += from.replies;
@@ -39,6 +39,7 @@ function addTokens(into: UsageTotals, from: UsageTotals): void {
 
 function addTime(into: UsageTime, from: UsageTime): void {
   into.workMs += from.workMs;
+  into.agentMs = (into.agentMs ?? 0) + (from.agentMs ?? 0);
   into.activeMs += from.activeMs;
   into.turns += from.turns;
   into.prompts += from.prompts;

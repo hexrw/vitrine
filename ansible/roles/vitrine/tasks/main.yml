@@ -55,8 +55,24 @@
 
 - name: Secrets are one line each
   ansible.builtin.assert:
-    that: vitrine_secrets.values() | map('string') | select('search', '[\r\n]') | list | length == 0
+    that: >-
+      (vitrine_secrets.values() | list + vitrine_site_values) | map('string')
+      | select('search', '[\r\n]') | list | length == 0
     fail_msg: a vitrine secret holds a line break
+    quiet: true
+  no_log: true
+
+- name: Each extra Jira site has a label, URL, email and token; each GitLab host a label, URL and token
+  ansible.builtin.assert:
+    that:
+      - >-
+        (vitrine_jira_sites + vitrine_gitlab_hosts) | map(attribute='label', default='')
+        | map('string') | reject('match', '^[A-Za-z0-9]+$') | list | length == 0
+      - vitrine_jira_sites | selectattr('url', 'truthy') | selectattr('email', 'truthy') | selectattr('token', 'truthy') | list | length == vitrine_jira_sites | length
+      - vitrine_gitlab_hosts | selectattr('url', 'truthy') | selectattr('token', 'truthy') | list | length == vitrine_gitlab_hosts | length
+    fail_msg: >-
+      vitrine_jira_sites needs label (letters and digits), url, email and token in each entry;
+      vitrine_gitlab_hosts needs label, url and token
     quiet: true
   no_log: true
 

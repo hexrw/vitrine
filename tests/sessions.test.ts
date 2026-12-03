@@ -162,6 +162,50 @@ describe('syncLive', () => {
     rmSync(join(LIVE, 'classifier.json'));
   });
 
+  test('a classifier call is never on the board: not while it runs, not after', () => {
+    const id = 'c1a55c1a-0000-0000-0000-00000000000a';
+    const onBoard = () => store.listSessions(db).some((c) => c.id === id);
+    // The call is running: its process is alive and its file names it busy.
+    live('classifier-run.json', {
+      pid: process.pid,
+      sessionId: id,
+      status: 'busy',
+      startedAt: 50,
+      updatedAt: 50,
+      cwd: `/var/folders/xy/T/${CLASSIFIER_FOLDER}/`,
+    });
+    syncLive(db);
+    expect(onBoard()).toBe(false);
+    // Done: the process is gone, then the file.
+    live('classifier-run.json', {
+      pid: dead,
+      sessionId: id,
+      status: 'idle',
+      updatedAt: 51,
+      cwd: `/var/folders/xy/T/${CLASSIFIER_FOLDER}`,
+    });
+    syncLive(db);
+    expect(onBoard()).toBe(false);
+    rmSync(join(LIVE, 'classifier-run.json'));
+    syncLive(db);
+    expect(onBoard()).toBe(false);
+  });
+
+  test('a classifier session stored by an older version leaves with its project at the next sync', () => {
+    const id = 'c1a55c1a-0000-0000-0000-00000000000b';
+    const folder = `/private/var/folders/xy/T/${CLASSIFIER_FOLDER}`;
+    store.ensureSession(db, id, { cwd: folder });
+    const projectId = store.getSession(db, id)?.projectId ?? null;
+    expect(projectId).not.toBeNull();
+    syncLive(db);
+    expect(store.getSession(db, id)).toBeNull();
+    expect(store.listSessions(db).some((c) => c.id === id)).toBe(false);
+    const project = db.sqlite.query('SELECT id FROM projects WHERE id = ?').get(projectId);
+    expect(project).toBeNull();
+    const roots = db.sqlite.query('SELECT path FROM project_roots WHERE path = ?').all(folder);
+    expect(roots).toEqual([]);
+  });
+
   test('ignores unreadable files and runs without a sessions folder', () => {
     writeFileSync(join(LIVE, 'broken.json'), '{ not json');
     live('nosid.json', { pid: process.pid });

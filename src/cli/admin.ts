@@ -6,8 +6,14 @@ import { classifierModel, claudeBinary } from '../core/classify.ts';
 import { checkStatement, QUERY_ROWS_DEFAULT, QUERY_ROWS_MAX } from '../core/data.ts';
 import { SqliteData } from '../core/data-sqlite.ts';
 import { open } from '../core/db.ts';
+import {
+  cleanPrefix,
+  inferIssueKeys,
+  issueKeyLines,
+  setIssueKeyPrefix,
+} from '../core/issue-keys.ts';
 import { baseUrl, claudeDir, dbPath, homeDir, rootDir, webDir } from '../core/paths.ts';
-import { secretStatus, secretsFile, secretsFileMode } from '../core/secrets.ts';
+import { secretStatus, secretsFile, secretsFileMode, siteStatus } from '../core/secrets.ts';
 import { importHistory, readLive, syncLive } from '../core/sessions.ts';
 import { reindex, sessionItems } from '../core/store.ts';
 import { hostLine, ProviderSync } from '../core/sync.ts';
@@ -173,6 +179,39 @@ function hooksLine(): string {
   }
 }
 
+function issueKeysCommand(input: Input): void {
+  const db = open();
+  const name = input.str('project');
+  const value = input.str('prefix');
+  if (name === undefined) {
+    inferIssueKeys(db);
+    const lines = issueKeyLines(db);
+    console.log(
+      lines.length > 0 ? lines.join('\n') : 'no project with a GitHub or GitLab repository',
+    );
+    return;
+  }
+  const projects = db.sqlite
+    .query('SELECT id, name, forge FROM projects WHERE lower(name) = lower(?)')
+    .all(name) as { id: string; name: string; forge: string | null }[];
+  const project = projects.find((p) => p.forge === 'github' || p.forge === 'gitlab');
+  if (!project) {
+    die(`issue-keys: no project named ${name} with a GitHub or GitLab repository`);
+  }
+  if (value === undefined) die('issue-keys: give a prefix such as PRJ, none, or auto');
+  else if (value === 'auto') {
+    setIssueKeyPrefix(db, project.id, null, null);
+    inferIssueKeys(db);
+  } else if (value === 'none') setIssueKeyPrefix(db, project.id, null, 'owner');
+  else {
+    const prefix = cleanPrefix(value);
+    if (!prefix) die(`issue-keys: ${value} is not a key prefix (letters, digits, _; 2 to 10)`);
+    else setIssueKeyPrefix(db, project.id, prefix, 'owner');
+  }
+  const line = issueKeyLines(db).find((l) => l.startsWith(`${project.name}:`));
+  if (line) console.log(line);
+}
+
 async function doctor(input: Input): Promise<void> {
   line('root', rootDir());
   line('data dir', homeDir());
@@ -209,6 +248,10 @@ async function doctor(input: Input): Promise<void> {
   const unset = status.filter((s) => !s.source).map((s) => s.key);
   line('', `set: ${set.join(', ') || 'none'}`);
   line('', `unset: ${unset.join(', ') || 'none'}`);
+  const sites = siteStatus().map(
+    (s) => `${s.kind} ${s.host ?? '(no host)'} (${s.label}, ${s.source})`,
+  );
+  if (sites.length > 0) line('', `more sites: ${sites.join(', ')}`);
   const sid =
     input.str('session') || process.env.VITRINE_SESSION || process.env.CLAUDE_CODE_SESSION_ID;
   line('session', sid || 'none in env');
@@ -221,6 +264,10 @@ async function doctor(input: Input): Promise<void> {
   if (hosts.length === 0) line('providers', 'no pull requests or work items yet');
   hosts.forEach((h, i) => {
     line(i === 0 ? 'providers' : '', hostLine(h));
+  });
+  inferIssueKeys(db);
+  issueKeyLines(db).forEach((text, i) => {
+    line(i === 0 ? 'issue keys' : '', text);
   });
   const model = classifierModel();
   line(
@@ -389,6 +436,25 @@ export const ADMIN: CommandSpec[] = [
       },
     ],
     run: setupBrowser,
+  },
+  {
+    name: 'issue-keys',
+    group: 'look',
+    summary: "Show or set the ticket keys a project's own issues go by (PRJ-142 for issue #142)",
+    details: [
+      'Some projects name their GitHub or GitLab issues with a key, such as PRJ-142 for issue ' +
+        "#142. Vitrine infers a project's prefix once, when its sessions name both PRJ-N and " +
+        'issue #N of its repository for at least two keys; those keys then sync as the issues. ' +
+        'Without arguments it lists every project with a repository. With a project and a prefix ' +
+        'it sets it; none turns it off and auto lets Vitrine infer it again. Inference never ' +
+        'changes what was set here.',
+    ],
+    args: [
+      { name: 'project', count: '?', help: "the project's name, as the board shows it" },
+      { name: 'prefix', count: '?', help: 'a prefix such as PRJ, none, or auto' },
+    ],
+    examples: ['vitrine issue-keys', 'vitrine issue-keys alto PRJ', 'vitrine issue-keys shop none'],
+    run: issueKeysCommand,
   },
   {
     name: 'doctor',

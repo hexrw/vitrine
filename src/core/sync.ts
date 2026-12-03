@@ -19,6 +19,7 @@ import type {
 } from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
 import { keysIn, parseWorkItemUrl } from './forge.ts';
+import { inferIssueKeys } from './issue-keys.ts';
 import { type Credentials, machineCredentials } from './providers/credentials.ts';
 import { githubProvider } from './providers/github.ts';
 import { gitlabProvider } from './providers/gitlab.ts';
@@ -289,7 +290,7 @@ export class ProviderSync {
       const credential = this.#credentials.gitlab(host);
       return credential ? gitlabProvider(host, credential) : null;
     }
-    const credential = this.#credentials.jira();
+    const credential = this.#credentials.jira(host);
     return credential && credential.host === host ? jiraProvider(credential) : null;
   }
 
@@ -312,6 +313,14 @@ export class ProviderSync {
     });
     const changedPulls = new Set<string>();
     const changedItems = new Set<string>();
+    // Keys that turn out to be a repository's own issues (issue-keys.ts) sync as those issues.
+    try {
+      for (const project of inferIssueKeys(this.#db)) {
+        this.#log(`issue keys: ${project.issueKeyPrefix}-<n> are ${project.repoPath}'s issues`);
+      }
+    } catch (error) {
+      this.#log(`issue keys: ${error instanceof Error ? error.message : String(error)}`);
+    }
     const { pulls, items } = this.#select(request);
     for (const group of this.#groups(pulls, items).values()) {
       const provider = this.#provider(group.provider, group.host);
@@ -583,9 +592,9 @@ export class ProviderSync {
             ? this.#credentials.github(host)
             : provider === 'gitlab'
               ? this.#credentials.gitlab(host)
-              : this.#credentials.jira();
+              : this.#credentials.jira(host);
         const configured =
-          found !== null && (provider !== 'jira' || this.#credentials.jira()?.host === host);
+          found !== null && (provider !== 'jira' || this.#credentials.jira(host)?.host === host);
         h = {
           provider,
           host,
@@ -617,8 +626,7 @@ export class ProviderSync {
       h.workItems++;
       if (row.syncError !== null) h.failing++;
     }
-    const jira = this.#credentials.jira();
-    if (jira) entry('jira', jira.host);
+    for (const host of this.#credentials.jiraHosts?.() ?? []) entry('jira', host);
     return {
       hosts: [...hosts.values()].sort(
         (a, b) => a.provider.localeCompare(b.provider) || a.host.localeCompare(b.host),

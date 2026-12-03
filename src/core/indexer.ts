@@ -249,7 +249,7 @@ function readPiece(
     const verdict = triage(line, extractor.want);
     if (verdict.action === 'skip') return;
     if (verdict.action === 'peek') {
-      extractor.peek(verdict.toolUseId, verdict.created);
+      extractor.peek(verdict.toolUseId, verdict.created, verdict.at);
       return;
     }
     const parsed = parseLine(line.toString('utf8'));
@@ -544,12 +544,22 @@ export class Indexer {
   #nextBacklog(): string | null {
     if (!this.#backlog) {
       const since = Date.now() - this.#backfillDays * 86_400_000;
+      // Sessions read by an older parser are read again whatever their age:
+      // their stored figures (the day view's, the usage roll-ups') are stale.
+      const stale = new Set(
+        this.#db
+          .select({ id: t.activity.sessionId })
+          .from(t.activity)
+          .where(ne(t.activity.version, PARSER_VERSION))
+          .all()
+          .map((r) => r.id),
+      );
       this.#backlog = this.#db
         .select({ id: t.sessions.id, updatedAt: t.sessions.updatedAt })
         .from(t.sessions)
         .where(or(isNull(t.sessions.host), eq(t.sessions.host, HOST)))
         .all()
-        .filter((s) => (s.updatedAt ?? 0) >= since)
+        .filter((s) => (s.updatedAt ?? 0) >= since || stale.has(s.id))
         .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
         .map((s) => s.id);
     }

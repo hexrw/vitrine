@@ -332,8 +332,8 @@ export function parseLine(text: string): Line | null {
 export type Triage =
   | { action: 'skip' }
   | { action: 'parse' }
-  /** A tool result only needs a glance: did a Write create its file? */
-  | { action: 'peek'; toolUseId: string; created: boolean };
+  /** A tool result only needs a glance: when it came, and did a Write create its file? */
+  | { action: 'peek'; toolUseId: string; created: boolean; at: number | null };
 
 /** Whether a tool result is needed in full, only glanced at, or not at all. */
 export type Want = (toolUseId: string) => 'full' | 'peek' | null;
@@ -345,6 +345,21 @@ const HEAD_TYPE = /^\{"type":"([\w-]+)"/;
 const KEPT_HEAD_TYPES = new Set(['user', 'assistant', 'attachment', 'system', 'pr-link']);
 const TOOL_USE_ID = '"tool_use_id":"';
 const PEEK_BYTES = 8192;
+const TIMESTAMP = '"timestamp":"';
+
+/**
+ * A line's own time, read from its bytes. Claude Code writes the line's
+ * timestamp before the tool's structured result, and text inside the result
+ * has its quotes escaped, so the first unescaped key is the line's own.
+ */
+function stampOf(line: Buffer): number | null {
+  const i = line.indexOf(TIMESTAMP);
+  if (i < 0) return null;
+  const start = i + TIMESTAMP.length;
+  const end = line.indexOf('"', start);
+  if (end < 0 || end - start > 40) return null;
+  return time(line.toString('latin1', start, end));
+}
 
 /**
  * Most bytes in a transcript are internal records and tool output nobody
@@ -370,7 +385,7 @@ export function triage(line: Buffer, want: Want): Triage {
     }
     if (peek === null) return SKIP;
     const created = line.subarray(0, PEEK_BYTES).includes('File created successfully');
-    return { action: 'peek', toolUseId: peek, created };
+    return { action: 'peek', toolUseId: peek, created, at: stampOf(line) };
   }
   if (line.includes('"attachment":{') && !line.includes('queued_command')) return SKIP;
   return PARSE;

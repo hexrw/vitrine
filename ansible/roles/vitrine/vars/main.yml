@@ -9,6 +9,11 @@ vitrine_secrets:
   VITRINE_JIRA_EMAIL: "{{ vitrine_jira_email }}"
   VITRINE_JIRA_TOKEN: "{{ vitrine_jira_token }}"
   VITRINE_BOARD_TOKEN: "{{ vitrine_board_token }}"
+# Every value the extra Jira sites and GitLab hosts hold (defaults/main.yml), for the checks in
+# tasks/main.yml; templates/secrets.env.j2 writes them.
+vitrine_site_values: >-
+  {{ (vitrine_jira_sites + vitrine_gitlab_hosts) | map('dict2items') | flatten
+     | map(attribute='value') | list }}
 
 vitrine_tailnet_url: >-
   {{ 'https://' ~ ((vitrine_tailscale.stdout | from_json).Self.DNSName | regex_replace('\.$', ''))

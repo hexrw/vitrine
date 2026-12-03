@@ -386,6 +386,21 @@ describe('what a waiting session needs', () => {
     setStatus(PERMISSION, 'waiting', 'permission prompt', min(2) + 900);
   });
 
+  test('board cards count the decisions the person made, with the latest one', () => {
+    const made = decisions().filter((d) =>
+      ['answered', 'approved', 'rejected', 'interrupted'].includes(d.outcome),
+    );
+    // Two questions, three permission prompts, two plans and two interrupts;
+    // the unanswered and the pending question do not count.
+    expect(made).toHaveLength(9);
+    const cards = store.listSessions(db);
+    expect(cards.find((c) => c.id === ASKS)?.decisions).toEqual({
+      count: 9,
+      lastAt: Math.max(...made.map((d) => d.at ?? 0)),
+    });
+    expect(cards.find((c) => c.id === PLAN)?.decisions).toEqual({ count: 0, lastAt: null });
+  });
+
   test('GET /api/sessions/:id/decisions answers the need and the decisions', async () => {
     const res = await app.request(`/api/sessions/${ASKS}/decisions`);
     expect(res.status).toBe(200);

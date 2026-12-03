@@ -859,8 +859,15 @@ export function createApp({
     const path = c.req.query('path');
     if (!path) return c.json({ error: 'expected ?path=' }, 400);
     const uncommitted = c.req.query('uncommitted') === '1';
+    const repository = c.req.query('repository') || null;
     return c.json(
-      (await sessionFileDiff(db, found.session.id, path, uncommitted)) satisfies FileDiffResponse,
+      (await sessionFileDiff(
+        db,
+        found.session.id,
+        path,
+        uncommitted,
+        repository,
+      )) satisfies FileDiffResponse,
     );
   });
 

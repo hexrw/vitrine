@@ -350,3 +350,52 @@ describe('the endpoints', () => {
     hub.close();
   });
 });
+
+describe('more than one Jira site', () => {
+  test('each site syncs with its own login, and every site with one is listed', async () => {
+    store.ensureSession(db, 'team');
+    store.setSession(db, 'team', { ticket: 'https://team.atlassian.net/browse/PRJ-3' });
+    const sites = new Map([
+      ['acme.atlassian.net', 'https://acme.atlassian.net'],
+      ['team.atlassian.net', 'https://team.atlassian.net'],
+    ]);
+    const auth: string[] = [];
+    const twoSites = new ProviderSync(db, {
+      credentials: {
+        ...credentials,
+        jira: (host) => {
+          const base = sites.get(host);
+          return base
+            ? { token: `t-${host}`, email: 'me@example.com', base, host, source: 'file' }
+            : null;
+        },
+        jiraHosts: () => [...sites.keys()],
+      },
+      fetch: async (url, init) => {
+        const u = new URL(url);
+        if (u.host !== 'team.atlassian.net') return fetch(url, init);
+        auth.push(new Headers(init.headers).get('Authorization') ?? '');
+        const issues = [...(u.searchParams.get('jql') ?? '').matchAll(/DVP-\d+/g)].map((m) => ({
+          key: m[0],
+          fields: {
+            summary: `Summary of ${m[0]}`,
+            status: { name: 'To Do', statusCategory: { key: 'new' } },
+            issuetype: { name: 'Task' },
+          },
+        }));
+        return json({ issues, isLast: true });
+      },
+      now: () => clock,
+      log: () => {},
+    });
+    await twoSites.run({ all: true });
+    const item = db.select().from(t.workItems).where(eq(t.workItems.ref, 'PRJ-3')).get();
+    expect(item).toMatchObject({ host: 'team.atlassian.net', title: 'Summary of PRJ-3' });
+    expect(auth[0]).toBe(`Basic ${btoa('me@example.com:t-team.atlassian.net')}`);
+    const jira = twoSites.status().hosts.filter((h) => h.provider === 'jira');
+    expect(jira.map((h) => [h.host, h.configured, h.workItems])).toEqual([
+      ['acme.atlassian.net', true, 2],
+      ['team.atlassian.net', true, 1],
+    ]);
+  });
+});

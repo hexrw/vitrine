@@ -4,7 +4,8 @@
 // lines in order and stores the Delta it hands back; CarryState is what one
 // pass leaves for the next, so a transcript is read once, in pieces.
 import { homedir } from 'node:os';
-import { dayOf } from './calendar.ts';
+import { isAbsolute, join, resolve } from 'node:path';
+import { dayOf, nextDay, startOfDay } from './calendar.ts';
 import { clip, excerpt } from './redact.ts';
 import {
   editedPath,
@@ -51,6 +52,22 @@ export const SUBSTANTIAL = 200;
 export const ACTIVE_GAP_MS = 10 * 60_000;
 /** Gaps at least this long become an "idle" timeline entry. */
 export const IDLE_GAP_MS = 30 * 60_000;
+
+// Working time is how long Claude was busy for the person: read from the
+// transcript's own timeline, not from Claude Code's turn_duration lines. Those
+// count a question or permission dialog left open overnight as part of the
+// turn, are missing for some turns and, for others, reach back over earlier
+// turns. Between two lines of the conversation (user and assistant lines),
+// the time counts when the later line is something Claude produced: a reply
+// from the model (not one Claude Code wrote itself, such as "No response
+// requested."), a tool's result, or the person stopping it with Esc. It does
+// not count when the later line is a new prompt or notification (Claude was
+// done and waiting), or the result of a call the person had to answer first:
+// a question, a plan, or a permission prompt (call to result, the tool's own
+// run included, as the decision shows it). Only the session's own transcript
+// counts, so subagents running in parallel never multiply it; agent time adds
+// every subagent's working time, measured the same way in its own transcript.
+// Each stretch counts on the local day it falls in, split at midnight.
 
 // ------------------------------------------------------------------- types
 
@@ -121,6 +138,7 @@ export interface UsageDelta extends Usage {
 export interface DayDelta {
   activeMs: number;
   workMs: number;
+  agentMs: number;
   turns: number;
   prompts: number;
   firstAt: number | null;
@@ -202,7 +220,10 @@ export interface Delta {
   startedAt: number | null;
   endedAt: number | null;
   activeMs: number;
+  /** The session's own working time (see the note at the top). */
   workMs: number;
+  /** Working time of this transcript, the session's or a subagent's. */
+  agentMs: number;
   models: Record<string, number>;
   tools: Record<string, number>;
   subagents: number;
@@ -252,6 +273,8 @@ interface Pending {
   /** A Write whose result tells whether it created the file. */
   path?: string;
   task?: PendingTask;
+  /** A commit: the folder it was made in, when known. */
+  dir?: string;
 }
 
 /** A tool call still waiting for its result: id, tool, when, what it does (redacted). */
@@ -267,6 +290,8 @@ export interface CarryState {
   msg: { id: string | null; text: string; at: number | null } | null;
   lastMessageId: string | null;
   lastAt: number | null;
+  /** The time of the latest line of the conversation (user or assistant), for working time. */
+  said: number | null;
   /** A prompt has been seen: idle gaps before the first one are not news. */
   prompted: boolean;
   /** Recent prompts (text head, time, queued), to drop a queued prompt seen twice. */
@@ -291,6 +316,7 @@ export function newState(): CarryState {
     msg: null,
     lastMessageId: null,
     lastAt: null,
+    said: null,
     prompted: false,
     recent: [],
     lastEvent: null,
@@ -404,6 +430,35 @@ export function segments(command: string): string[] {
   }
   out.push(current);
   return out.map((s) => s.trim()).filter((s) => s.length > 0);
+}
+
+const COMMIT_FLAGS = /\bgit\b((?:\s+-[Cc]\s+\S+)*)\s+commit\b/;
+const CD = /(?:^|[;&|(]\s*)cd\s+("[^"]+"|'[^']+'|[^\s;&|)]+)/g;
+
+/** A path word of a command: unquoted, ~ expanded, absolute; null for one with variables. */
+function pathWord(word: string, base: string | null, home: string): string | null {
+  const path = word.replace(/^(["'])(.*)\1$/, '$2');
+  if (!path || /[$`*?]/.test(path)) return null;
+  if (path === '~' || path.startsWith('~/')) return join(home, path.slice(1));
+  if (isAbsolute(path)) return resolve(path);
+  return base ? resolve(base, path) : null;
+}
+
+/**
+ * The folder a commit command commits in: its `git -C <dir>`, from the last
+ * `cd <dir>` before it or the session's folder; null when that cannot be told
+ * (a path with variables, a relative one without a folder).
+ */
+export function commitDir(command: string, cwd: string | null, home = homedir()): string | null {
+  const m = COMMIT_FLAGS.exec(command);
+  if (!m) return cwd;
+  let base = cwd;
+  for (const cd of command.slice(0, m.index).matchAll(CD)) {
+    base = cd[1] ? pathWord(cd[1], base, home) : null;
+  }
+  const flags = [...(m[1] ?? '').matchAll(/-C\s+(\S+)/g)];
+  for (const flag of flags) base = flag[1] ? pathWord(flag[1], base, home) : null;
+  return base;
 }
 
 /** What a shell command does that the timeline cares about. */
@@ -626,6 +681,7 @@ function emptyDelta(): Delta {
     endedAt: null,
     activeMs: 0,
     workMs: 0,
+    agentMs: 0,
     models: {},
     tools: {},
     subagents: 0,
@@ -698,6 +754,8 @@ export class Extractor {
   readonly delta: Delta = emptyDelta();
   readonly #main: boolean;
   readonly #home: string;
+  /** The line being read holds the result of a call the person had to answer first. */
+  #waited = false;
 
   constructor(
     readonly state: CarryState,
@@ -720,8 +778,12 @@ export class Extractor {
     this.delta.malformed++;
   }
 
-  /** A tool result seen without parsing the line: the call is over, and a Write may have created its file. */
-  peek(toolUseId: string, created: boolean): void {
+  /**
+   * A tool result seen without parsing the line (`at`: the line's time): the
+   * call is over, and a Write may have created its file.
+   */
+  peek(toolUseId: string, created: boolean, at: number | null = null): void {
+    this.#work(at, true);
     this.#resolve(toolUseId);
     const pending = this.state.pending[toolUseId];
     delete this.state.pending[toolUseId];
@@ -744,7 +806,40 @@ export class Extractor {
     }
     if (line.at !== null && this.#main && line.type !== 'pr-link') this.#clock(line.at);
     const at = line.at ?? this.state.lastAt ?? 0;
+    this.#waited = false;
     for (const record of line.records) this.#record(record, at);
+    if (line.type === 'assistant') {
+      const real = line.records.some((r) => r.kind === 'assistant' && !r.model?.startsWith('<'));
+      this.#work(line.at, real);
+    } else if (line.type === 'user') {
+      const done = line.records.some((r) => r.kind === 'result' || r.kind === 'interrupt');
+      this.#work(line.at, done && !this.#waited);
+    }
+  }
+
+  /** A line of the conversation at `at`: the time since the previous one counts when `working`. */
+  #work(at: number | null, working: boolean): void {
+    if (at === null) return;
+    const last = this.state.said;
+    if (last !== null && at > last && working) this.#addWork(last, at);
+    if (last === null || at > last) this.state.said = at;
+  }
+
+  /** Working time from `from` to `to`, on the local days it falls in. */
+  #addWork(from: number, to: number): void {
+    for (let start = from; start < to; ) {
+      const end = Math.min(to, startOfDay(nextDay(dayOf(start))) ?? to);
+      if (end <= start) break;
+      const ms = end - start;
+      const day = this.#day(start);
+      this.delta.agentMs += ms;
+      day.agentMs += ms;
+      if (this.#main) {
+        this.delta.workMs += ms;
+        day.workMs += ms;
+      }
+      start = end;
+    }
   }
 
   /** Ends the pass: the reply being read so far counts as the latest one. */
@@ -757,7 +852,15 @@ export class Extractor {
     const key = dayOf(at);
     let day = this.delta.days.get(key);
     if (!day) {
-      day = { activeMs: 0, workMs: 0, turns: 0, prompts: 0, firstAt: null, lastAt: null };
+      day = {
+        activeMs: 0,
+        workMs: 0,
+        agentMs: 0,
+        turns: 0,
+        prompts: 0,
+        firstAt: null,
+        lastAt: null,
+      };
       this.delta.days.set(key, day);
     }
     return day;
@@ -820,12 +923,10 @@ export class Extractor {
         return;
       }
       case 'turn':
+        // Counted as a turn; its duration is not working time (see the note at the top).
         if (this.#main) {
-          this.delta.workMs += record.ms;
           this.delta.turns++;
-          const day = this.#day(at);
-          day.workMs += record.ms;
-          day.turns++;
+          this.#day(at).turns++;
           this.#endTurn();
         }
         return;
@@ -1073,6 +1174,8 @@ export class Extractor {
       if (label) pending.label = label;
       const subject = kinds.includes('commit') ? commitSubject(command, this.state.writes) : null;
       const title = kinds.includes('pr') ? titleOf(command) : null;
+      const dir = kinds.includes('commit') ? commitDir(command, this.state.cwd, this.#home) : null;
+      if (dir && dir.length <= MAX.path) pending.dir = dir;
       if (subject) pending.subject = excerpt(subject, MAX.subject);
       if (title) pending.title = excerpt(title, MAX.label);
       this.#pend(id, pending);
@@ -1247,6 +1350,16 @@ export class Extractor {
     at: number,
   ): void {
     const call = this.#resolve(toolUseId);
+    const asked = this.state.pending[toolUseId]?.kinds;
+    if (
+      meta.decidedBy !== null ||
+      asked?.includes('question') ||
+      asked?.includes('plan') ||
+      call?.[1] === 'AskUserQuestion' ||
+      call?.[1] === 'ExitPlanMode'
+    ) {
+      this.#waited = true;
+    }
     if (call && meta.decidedBy && call[1] !== 'AskUserQuestion' && call[1] !== 'ExitPlanMode') {
       const [, tool, askedAt, action] = call;
       this.#decide({
@@ -1309,12 +1422,15 @@ export class Extractor {
     }
     for (const commit of made) {
       const subject = commit.subject ? excerpt(commit.subject, MAX.subject) : null;
+      const detail: Record<string, string> = {};
+      if (commit.branch) detail.branch = commit.branch;
+      if (pending.dir) detail.dir = pending.dir;
       this.#event({
         at: pending.at,
         kind: 'commit',
         text: subject,
         ref: commit.sha || null,
-        detail: commit.branch ? { branch: commit.branch } : null,
+        detail: Object.keys(detail).length > 0 ? detail : null,
       });
       if (commit.branch && commit.branch !== 'HEAD') {
         this.#ref('branch', commit.branch, null, pending.at);

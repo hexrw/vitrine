@@ -155,6 +155,8 @@ export const activity = sqliteTable('activity', {
   report: text('report'),
   reportAt: integer('report_at'),
   reportTurnAt: integer('report_turn_at'),
+  /** Working time of the session and its subagents together. */
+  agentMs: integer('agent_ms').notNull().default(0),
 });
 
 /** Reports of turns that ended, the last few per session. */
@@ -247,6 +249,8 @@ export const activityDays = sqliteTable(
     prompts: integer('prompts').notNull().default(0),
     firstAt: integer('first_at'),
     lastAt: integer('last_at'),
+    /** Working time of the session and its subagents together. */
+    agentMs: integer('agent_ms').notNull().default(0),
   },
   (table) => [
     primaryKey({ columns: [table.sessionId, table.day] }),
@@ -320,6 +324,13 @@ export const projects = sqliteTable(
     remoteUrl: text('remote_url'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
+    /**
+     * The ticket key prefix of the repository's own issues: PRJ when PRJ-142
+     * is issue #142 (forge.ts, issueKeys.ts). Null: none, or not known yet.
+     */
+    issueKeyPrefix: text('issue_key_prefix'),
+    /** Who set issueKeyPrefix: 'inferred' (from the sessions' evidence) or 'owner'; null: nobody yet. */
+    issueKeyBy: text('issue_key_by'),
   },
   (table) => [uniqueIndex('projects_repo').on(table.forgeHost, table.repoPath)],
 );

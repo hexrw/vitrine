@@ -13,7 +13,7 @@ import {
   statSync,
 } from 'node:fs';
 import { basename, extname, join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { SessionStatus } from '../shared/types.ts';
 import type { Db } from './db.ts';
 import { claudeDir, HOST } from './paths.ts';
@@ -121,6 +121,52 @@ function changes(row: SessionRow, next: Partial<SessionRow>): Partial<SessionRow
 }
 
 /**
+ * Removes the classifier's own sessions that an older version stored, the
+ * folder roots they left and the projects nothing else uses any more.
+ * Returns whether anything was removed.
+ */
+function forgetClassifierSessions(db: Db, known: Map<string, SessionRow>): boolean {
+  const projects = new Set<string>();
+  let removed = false;
+  for (const [id, row] of known) {
+    if (!isClassifierFolder(row.cwd)) continue;
+    if (row.projectId) projects.add(row.projectId);
+    db.delete(t.sessions).where(eq(t.sessions.id, id)).run();
+    known.delete(id);
+    removed = true;
+  }
+  for (const root of db.select().from(t.projectRoots).all()) {
+    if (!isClassifierFolder(root.path)) continue;
+    projects.add(root.projectId);
+    db.delete(t.projectRoots)
+      .where(and(eq(t.projectRoots.host, root.host), eq(t.projectRoots.path, root.path)))
+      .run();
+    removed = true;
+  }
+  for (const id of projects) {
+    const used =
+      db.select({ id: t.sessions.id }).from(t.sessions).where(eq(t.sessions.projectId, id)).get() ??
+      db
+        .select({ id: t.projectRoots.projectId })
+        .from(t.projectRoots)
+        .where(eq(t.projectRoots.projectId, id))
+        .get() ??
+      db
+        .select({ id: t.workItems.id })
+        .from(t.workItems)
+        .where(eq(t.workItems.projectId, id))
+        .get() ??
+      db
+        .select({ id: t.pullRequests.id })
+        .from(t.pullRequests)
+        .where(eq(t.pullRequests.projectId, id))
+        .get();
+    if (!used) db.delete(t.projects).where(eq(t.projects.id, id)).run();
+  }
+  return removed;
+}
+
+/**
  * Brings the store in line with the live session files. Writes only what
  * differs and returns whether anything changed.
  */
@@ -136,6 +182,7 @@ export function syncLive(db: Db): boolean {
   const ts = nowMs();
   let changed = false;
   db.sqlite.transaction(() => {
+    changed = forgetClassifierSessions(db, known);
     for (const [id, rec] of live) {
       const status = liveStatus(rec.status);
       const project = deriveProject(rec.cwd);

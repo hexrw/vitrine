@@ -211,13 +211,17 @@ export const MIGRATIONS: readonly Migration[] = [
       set.run(size.width, size.height, row.id);
     }
   },
+  // Agent time (the session's and its subagents' working time together), and
+  // the ticket keys a project's own issues go by (PRJ-142 for issue #142):
+  // LATER_COLUMNS, added only where missing.
+  (db) => addLaterColumns(db.sqlite),
 ];
 
 /**
  * Columns added after a code step that writes rows with today's schema (step
  * 4's backfill inserts work items and pull requests): migrate() adds them
- * before running such a step on an older store, and their own step (6) adds
- * whatever is still missing.
+ * before running such a step on an older store, and their own steps (6, 8)
+ * add whatever is still missing.
  */
 const LATER_COLUMNS: readonly (readonly [table: string, column: string, type: string])[] = [
   ['work_items', 'sync_error', 'TEXT'],
@@ -230,6 +234,10 @@ const LATER_COLUMNS: readonly (readonly [table: string, column: string, type: st
   ['pull_requests', 'sync_etag', 'TEXT'],
   ['items', 'thumb_width', 'INTEGER'],
   ['items', 'thumb_height', 'INTEGER'],
+  ['activity', 'agent_ms', 'INTEGER NOT NULL DEFAULT 0'],
+  ['activity_days', 'agent_ms', 'INTEGER NOT NULL DEFAULT 0'],
+  ['projects', 'issue_key_prefix', 'TEXT'],
+  ['projects', 'issue_key_by', 'TEXT'],
 ];
 const LATER_COLUMNS_STEP = 6;
 

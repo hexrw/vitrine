@@ -1,6 +1,12 @@
 // Secrets Vitrine is about to need: GitHub, GitLab and Jira logins, and the board's own access
 // token. A non-empty environment variable wins; otherwise the value comes from
 // <data>/secrets.env, which the Ansible role writes from its vault with mode 0600.
+//
+// One Jira site and one GitLab host have the variables in SECRETS. More of
+// each are groups under a label of capital letters and digits:
+// VITRINE_JIRA_<LABEL>_URL, _EMAIL and _TOKEN for a Jira site, and
+// VITRINE_GITLAB_<LABEL>_URL and _TOKEN for a GitLab host. A group missing a
+// part is ignored; each variable of a group can come from either place.
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { homeDir } from './paths.ts';
@@ -70,6 +76,79 @@ export function secretStatus(): { name: SecretName; key: string; source: SecretS
     key: SECRETS[name],
     source: find(name, file)?.source ?? null,
   }));
+}
+
+export type SiteKind = 'jira' | 'gitlab';
+
+/** A Jira site's or a GitLab host's login, from one labelled group of variables. */
+export interface SiteSecret {
+  label: string;
+  url: string;
+  /** Jira only; null for GitLab. */
+  email: string | null;
+  token: string;
+  /** Where the token comes from. */
+  source: SecretSource;
+}
+
+const SITE_KEY = /^VITRINE_(JIRA|GITLAB)_([A-Z0-9]+)_(URL|EMAIL|TOKEN)$/;
+
+/** The labelled groups of one kind, in label order. Never logged: they hold tokens. */
+export function siteSecrets(kind: SiteKind): SiteSecret[] {
+  const file = fileSecrets();
+  const labels = new Set<string>();
+  for (const key of [...Object.keys(file), ...Object.keys(process.env)]) {
+    const m = SITE_KEY.exec(key);
+    if (m?.[1] === kind.toUpperCase() && m[2]) labels.add(m[2]);
+  }
+  const out: SiteSecret[] = [];
+  for (const label of [...labels].sort()) {
+    const value = (part: string) => {
+      const key = `VITRINE_${kind.toUpperCase()}_${label}_${part}`;
+      const env = process.env[key];
+      if (env) return { value: env, source: 'env' as const };
+      const stored = file[key];
+      return stored ? { value: stored, source: 'file' as const } : null;
+    };
+    const url = value('URL');
+    const token = value('TOKEN');
+    const email = kind === 'jira' ? value('EMAIL') : null;
+    if (!url || !token || (kind === 'jira' && !email)) continue;
+    out.push({
+      label,
+      url: url.value,
+      email: email?.value ?? null,
+      token: token.value,
+      source: token.source,
+    });
+  }
+  return out;
+}
+
+/** The host a URL names, lowercase; null when it is not a URL. */
+export function hostOf(url: string): string | null {
+  try {
+    return new URL(url).host.toLowerCase() || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Which labelled sites are set and where from: labels and hosts, never a value. */
+export function siteStatus(): {
+  kind: SiteKind;
+  label: string;
+  host: string | null;
+  source: SecretSource;
+}[] {
+  return (['jira', 'gitlab'] as const).flatMap((kind) =>
+    siteSecrets(kind).map((site) => ({
+      kind,
+      label: site.label,
+      host: hostOf(site.url),
+      source: site.source,
+    })),
+  );
 }
 
 /** The permission bits of secrets.env, or null when there is no such file. */

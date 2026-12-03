@@ -8,17 +8,27 @@
 // them. Changes not committed yet are listed apart, while the session's folder
 // still has the branch checked out.
 //
+// A session can also commit or edit in other repositories than its folder's
+// (a session in ~/Work committing in ~/Work/shop). Those are found from what
+// the activity index saw: the folder each commit was made in, and the files
+// the session edited. Each gets its own entry: the session's own commits
+// there, and changes not committed yet to the files the session edited. A
+// commit counts in one repository only: the one it was made in when the
+// transcript shows it, else the folder's, else the first that has it.
+//
 // Only commands that read are run, with optional locks off (no index
 // refresh), no pager, no prompts, no external diff or textconv programs and
 // no fsmonitor, with a time limit and an output cap. A file's diff is only
-// ever produced for a path that is one of the diff's own files, so nothing
-// outside the session's repository can be read through it.
-import { existsSync, statSync } from 'node:fs';
+// ever produced for a path that is one of the diff's own files, in a
+// repository the diff lists, so nothing else can be read through it.
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { and, asc, eq, isNotNull } from 'drizzle-orm';
 import type {
   DiffFile,
   DiffFileStatus,
+  DiffRepository,
   DiffResponse,
   DiffUnavailable,
   FileDiffResponse,
@@ -32,6 +42,11 @@ const MAX_OUTPUT = 8 << 20;
 export const MAX_FILE_DIFF = 256 << 10;
 export const MAX_FILES = 1000;
 const MAX_UNTRACKED = 200;
+/** Other repositories looked at, and folders looked up to find them. */
+const MAX_REPOSITORIES = 10;
+const MAX_FOLDERS = 50;
+/** Edited files whose uncommitted changes another repository shows. */
+const MAX_EDITED = 500;
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 /** Branches a feature branch is usually cut from, in order of preference on a tie. */
 const BASE_NAMES = ['main', 'master', 'staging', 'develop', 'dev', 'trunk'];
@@ -303,10 +318,29 @@ async function diffFiles(top: string, range: string[]): Promise<DiffFile[] | nul
   return parseDiff(names.out.toString('utf8'), nums.out.toString('utf8'));
 }
 
+interface KnownCommit {
+  sha: string;
+  /** The folder it was made in, when the transcript shows it. */
+  dir: string | null;
+}
+
+function dirOf(detail: string | null): string | null {
+  if (!detail) return null;
+  try {
+    const value: unknown = JSON.parse(detail);
+    const dir =
+      value && typeof value === 'object' ? (value as Record<string, unknown>).dir : undefined;
+    return typeof dir === 'string' && isAbsolute(dir) ? dir : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Commits the session made, as the activity index saw them, oldest first. */
-function knownCommits(db: Db, sessionId: string): string[] {
-  const shas = db
-    .select({ ref: t.activityEvents.ref })
+function knownCommits(db: Db, sessionId: string): KnownCommit[] {
+  const seen = new Map<string, KnownCommit>();
+  for (const row of db
+    .select({ ref: t.activityEvents.ref, detail: t.activityEvents.detail })
     .from(t.activityEvents)
     .where(
       and(
@@ -316,10 +350,13 @@ function knownCommits(db: Db, sessionId: string): string[] {
       ),
     )
     .orderBy(asc(t.activityEvents.at), asc(t.activityEvents.id))
-    .all()
-    .map((r) => r.ref ?? '')
-    .filter((s) => /^[0-9a-f]{7,40}$/.test(s));
-  return [...new Set(shas)];
+    .all()) {
+    const sha = row.ref ?? '';
+    if (/^[0-9a-f]{7,40}$/.test(sha) && !seen.has(sha)) {
+      seen.set(sha, { sha, dir: dirOf(row.detail) });
+    }
+  }
+  return [...seen.values()];
 }
 
 async function existing(top: string, shas: string[]): Promise<string[]> {
@@ -337,12 +374,11 @@ async function existing(top: string, shas: string[]): Promise<string[]> {
 }
 
 async function commitsPlan(
-  db: Db,
-  sessionId: string,
   top: string,
   branch: string | null,
+  candidates: string[],
 ): Promise<Plan> {
-  const shas = await existing(top, knownCommits(db, sessionId));
+  const shas = await existing(top, candidates);
   if (shas.length === 0) return unavailable('no-branch', top, branch);
   const key = `${top}\0commits\0${shas.join(',')}`;
   const cached = cache.get(key);
@@ -401,32 +437,225 @@ async function uncommittedOf(
   return { top, files };
 }
 
-/** Works out what to compare for a session: repository, branch, base. */
-export async function planDiff(db: Db, sessionId: string): Promise<Plan> {
+/** Uncommitted changes to the files the session edited in a repository other than its folder's. */
+async function editedChanges(top: string, paths: string[]): Promise<DiffFile[]> {
+  if (paths.length === 0) return [];
+  const spec = ['--', ...paths.slice(0, MAX_EDITED).map((p) => `:(literal)${p}`)];
+  const files = (await diffFiles(top, ['HEAD', ...spec])) ?? [];
+  const others = await git(top, ['ls-files', '--others', '--exclude-standard', '-z', ...spec]);
+  if (others.code === 0) {
+    for (const path of others.out.toString('utf8').split('\0').filter(Boolean)) {
+      files.push({
+        path,
+        oldPath: null,
+        status: 'untracked',
+        added: null,
+        removed: null,
+        binary: false,
+      });
+    }
+  }
+  return files.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/** An edited file as an absolute path: stored paths are absolute, ~/..., or relative to the folder. */
+function absolutePath(path: string, folder: string | null): string | null {
+  if (path.startsWith('~/')) return join(homedir(), path.slice(2));
+  if (isAbsolute(path)) return path;
+  return folder ? join(folder, path) : null;
+}
+
+const realDir = (path: string): string | null => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return null;
+  }
+};
+
+interface Elsewhere {
+  top: string;
+  /** Commits made here (as candidates; git says which it has). */
+  shas: string[];
+  /** Edited files, relative to `top`. */
+  edited: string[];
+}
+
+/**
+ * The other repositories the session committed to or edited in, besides
+ * `primary` (its folder's): from the folders its commits were made in and
+ * the folders of the files it edited. Each commit goes to one repository.
+ */
+async function elsewhere(
+  db: Db,
+  sessionId: string,
+  folder: string | null,
+  primary: string | null,
+  commits: KnownCommit[],
+): Promise<{ repos: Elsewhere[]; primaryShas: string[] }> {
+  // Folders are looked up once, and not at all inside a repository already found.
+  const tops = new Map<string, string | null>();
+  const found: string[] = primary ? [primary] : [];
+  const topOf = async (path: string): Promise<string | null> => {
+    const dir = realDir(path);
+    if (!dir) return null;
+    const inside = found.find((top) => dir === top || dir.startsWith(`${top}/`));
+    if (inside) return inside;
+    if (!tops.has(dir) && tops.size < MAX_FOLDERS) {
+      const top = await toplevel(dir);
+      tops.set(dir, top);
+      if (top) found.push(top);
+    }
+    return tops.get(dir) ?? null;
+  };
+  const repos = new Map<string, Elsewhere>();
+  const repo = (top: string): Elsewhere | null => {
+    const known = repos.get(top);
+    if (known) return known;
+    if (repos.size >= MAX_REPOSITORIES) return null;
+    const fresh: Elsewhere = { top, shas: [], edited: [] };
+    repos.set(top, fresh);
+    return fresh;
+  };
+  const primaryShas: string[] = [];
+  const floating: string[] = [];
+  for (const c of commits) {
+    const top = c.dir ? await topOf(c.dir) : null;
+    if (top && top !== primary) repo(top)?.shas.push(c.sha);
+    else if (top) primaryShas.push(c.sha);
+    else floating.push(c.sha);
+  }
+  // A commit whose folder is not known: the folder's repository when it has it.
+  const inPrimary = primary && floating.length > 0 ? await existing(primary, floating) : [];
+  const has = (shas: string[], sha: string) => shas.some((f) => f.startsWith(sha));
+  primaryShas.push(...floating.filter((sha) => has(inPrimary, sha)));
+  const unplaced = floating.filter((sha) => !has(inPrimary, sha));
+  const files = db
+    .select({ path: t.activityFiles.path })
+    .from(t.activityFiles)
+    .where(eq(t.activityFiles.sessionId, sessionId))
+    .all();
+  for (const f of files) {
+    const path = absolutePath(f.path, folder);
+    const dir = path ? realDir(dirname(path)) : null;
+    const top = dir ? await topOf(dir) : null;
+    if (!path || !dir || !top || top === primary) continue;
+    const rel = relative(top, join(dir, basename(path)));
+    if (safePath(rel)) repo(top)?.edited.push(rel);
+  }
+  // Else the first other repository that has it.
+  let left = unplaced;
+  for (const r of repos.values()) {
+    if (left.length === 0) break;
+    const there = await existing(r.top, left);
+    r.shas.push(...left.filter((sha) => has(there, sha)));
+    left = left.filter((sha) => !has(there, sha));
+  }
+  return { repos: [...repos.values()], primaryShas: primary ? [...primaryShas, ...left] : [] };
+}
+
+/** The plan of a repository the session worked in besides its folder's. */
+async function elsewherePlan(r: Elsewhere): Promise<Plan> {
+  const committed = r.shas.length > 0 ? await commitsPlan(r.top, null, r.shas) : null;
+  const base = committed?.state === 'ready' ? committed : ready(r.top, null);
+  const uncommitted = await editedChanges(r.top, [...new Set(r.edited)]);
+  return { ...base, worktree: uncommitted.length > 0 ? r.top : null, uncommitted };
+}
+
+/**
+ * Works out what to compare for a session, per repository: its folder's first
+ * (when it is one), then each other repository it committed to or edited in.
+ * Never empty: a session without any repository gets its folder's reason.
+ */
+export async function planDiffs(db: Db, sessionId: string): Promise<Plan[]> {
   const session = db.select().from(t.sessions).where(eq(t.sessions.id, sessionId)).get();
-  if (!session) return unavailable('no-folder');
-  if (session.host !== null && session.host !== HOST) return unavailable('other-host');
+  if (!session) return [unavailable('no-folder')];
+  if (session.host !== null && session.host !== HOST) return [unavailable('other-host')];
   const activity = db
     .select({ cwd: t.activity.cwd, branch: t.activity.branch })
     .from(t.activity)
     .where(eq(t.activity.sessionId, sessionId))
     .get();
   const folder = session.cwd ?? activity?.cwd ?? null;
-  const roots = session.projectId
+  const commits = knownCommits(db, sessionId);
+  const primaryTop = await folderTop(db, session.projectId, folder);
+  const found = await elsewhere(db, sessionId, folder, primaryTop, commits);
+  const primary = await planFolder(
+    db,
+    sessionId,
+    session,
+    activity,
+    folder,
+    primaryTop,
+    found.primaryShas,
+  );
+  const others: Plan[] = [];
+  for (const r of found.repos) {
+    const plan = await elsewherePlan(r);
+    if (plan.files.length > 0 || plan.uncommitted.length > 0) others.push(plan);
+  }
+  return primary.top !== null || others.length === 0 ? [primary, ...others] : others;
+}
+
+/** The plan shown on its own: the first repository with changes, else the first. */
+function lead(plans: Plan[]): Plan {
+  return (
+    plans.find((p) => p.state === 'ready' && (p.files.length > 0 || p.uncommitted.length > 0)) ??
+    plans.find((p) => p.state === 'ready') ??
+    plans[0] ??
+    unavailable('no-folder')
+  );
+}
+
+/** Works out what to compare for a session: repository, branch, base (the lead repository's). */
+export async function planDiff(db: Db, sessionId: string): Promise<Plan> {
+  return lead(await planDiffs(db, sessionId));
+}
+
+/** The repository of the session's folder, or else of its project's checkout. */
+async function folderTop(
+  db: Db,
+  projectId: string | null,
+  folder: string | null,
+): Promise<string | null> {
+  const roots = projectId
     ? db
         .select({ path: t.projectRoots.path, worktree: t.projectRoots.worktree })
         .from(t.projectRoots)
-        .where(and(eq(t.projectRoots.projectId, session.projectId), eq(t.projectRoots.host, HOST)))
+        .where(and(eq(t.projectRoots.projectId, projectId), eq(t.projectRoots.host, HOST)))
         .all()
         .sort((a, b) => Number(a.worktree) - Number(b.worktree))
     : [];
-  if (!folder && roots.length === 0) return unavailable('no-folder');
   let top = await toplevel(folder);
   for (const root of roots) {
     if (top) break;
     top = await toplevel(root.path);
   }
-  if (!top) return unavailable('no-repository');
+  return top;
+}
+
+/** What to compare in the session's own folder's repository: its branch against a base, or its commits. */
+async function planFolder(
+  db: Db,
+  sessionId: string,
+  session: typeof t.sessions.$inferSelect,
+  activity: { cwd: string | null; branch: string | null } | undefined,
+  folder: string | null,
+  top: string | null,
+  shas: string[],
+): Promise<Plan> {
+  if (!top) {
+    const roots = session.projectId
+      ? db
+          .select({ path: t.projectRoots.path })
+          .from(t.projectRoots)
+          .where(
+            and(eq(t.projectRoots.projectId, session.projectId), eq(t.projectRoots.host, HOST)),
+          )
+          .all()
+      : [];
+    return unavailable(!folder && roots.length === 0 ? 'no-folder' : 'no-repository');
+  }
   const raw = activity?.branch ?? session.branch;
   const branch = raw && BRANCH.test(raw) ? raw : null;
   const tip = branch
@@ -442,7 +671,7 @@ export async function planDiff(db: Db, sessionId: string): Promise<Plan> {
   const withLocal = (plan: Plan): Plan =>
     local ? { ...plan, worktree: local.top, uncommitted: local.files } : plan;
   if (!branch || !tip || BASE_NAMES.includes(branch)) {
-    return withLocal(await commitsPlan(db, sessionId, top, branch));
+    return withLocal(await commitsPlan(top, branch, shas));
   }
   const targets = db
     .select({ target: t.pullRequests.targetBranch })
@@ -460,11 +689,11 @@ export async function planDiff(db: Db, sessionId: string): Promise<Plan> {
     const ahead = Number(await ok(top, ['rev-list', '--count', `${sha}..${tip}`]));
     if (Number.isFinite(ahead) && (!best || ahead < best.ahead)) best = { ref, sha, ahead };
   }
-  if (!best) return withLocal(await commitsPlan(db, sessionId, top, branch));
+  if (!best) return withLocal(await commitsPlan(top, branch, shas));
   if (best.ahead === 0) {
     // Nothing on the branch past its base (merged, or nothing committed yet):
     // the session's own commits say more, when git still has them.
-    const own = await commitsPlan(db, sessionId, top, branch);
+    const own = await commitsPlan(top, branch, shas);
     if (own.state === 'ready' && own.files.length > 0) return withLocal(own);
   }
   const key = `${top}\0${best.sha}\0${tip}`;
@@ -491,8 +720,8 @@ const shown = (path: string | null) => {
   return path && home && path.startsWith(`${home}/`) ? `~/${path.slice(home.length + 1)}` : path;
 };
 
-export async function sessionDiff(db: Db, sessionId: string): Promise<DiffResponse> {
-  const plan = await planDiff(db, sessionId);
+/** One repository's entry of the response. */
+function repositoryOf(plan: Plan): DiffRepository {
   let added = 0;
   let removed = 0;
   for (const f of plan.files) {
@@ -500,7 +729,6 @@ export async function sessionDiff(db: Db, sessionId: string): Promise<DiffRespon
     removed += f.removed ?? 0;
   }
   return {
-    sessionId,
     state: plan.state,
     reason: plan.reason,
     source: plan.source,
@@ -515,8 +743,13 @@ export async function sessionDiff(db: Db, sessionId: string): Promise<DiffRespon
     added,
     removed,
     uncommitted: plan.uncommitted.slice(0, MAX_FILES),
-    now: Date.now(),
   };
+}
+
+export async function sessionDiff(db: Db, sessionId: string): Promise<DiffResponse> {
+  const plans = await planDiffs(db, sessionId);
+  const repositories = plans.filter((p) => p.top !== null).map(repositoryOf);
+  return { sessionId, ...repositoryOf(lead(plans)), repositories, now: Date.now() };
 }
 
 /** A path as a diff names it: relative, inside, no tricks. */
@@ -551,6 +784,8 @@ export async function sessionFileDiff(
   sessionId: string,
   path: string,
   uncommitted: boolean,
+  /** One of the diff's repositories as it names them; null: the one shown on its own. */
+  repository: string | null = null,
 ): Promise<FileDiffResponse> {
   const answer = (fields: Partial<FileDiffResponse>): FileDiffResponse => ({
     sessionId,
@@ -564,7 +799,12 @@ export async function sessionFileDiff(
     ...fields,
   });
   if (!safePath(path)) return answer({ reason: 'not-in-diff' });
-  const plan = await planDiff(db, sessionId);
+  const plans = await planDiffs(db, sessionId);
+  const plan =
+    repository === null
+      ? lead(plans)
+      : plans.find((p) => p.top !== null && shown(p.top) === repository);
+  if (!plan) return answer({ reason: 'not-in-diff' });
   if (plan.state !== 'ready' && !uncommitted) return answer({ reason: plan.reason });
   const list = uncommitted ? plan.uncommitted : plan.files;
   const file = list.find((f) => f.path === path);
