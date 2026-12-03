@@ -15,6 +15,7 @@ import {
   sortEntries,
   splitPinned,
   toEntries,
+  workItemIdOf,
 } from './board';
 
 function card(id: string, fields: Partial<SessionCard> = {}): SessionCard {
@@ -184,6 +185,22 @@ describe('toEntries by ticket', () => {
     expect(ticket.name).toBe('Second pass');
     expect(ticket.project).toBe('recipebox');
     expect(ticket.lastActive).toBe(50);
+  });
+
+  test('carries what the waiting session needs, and the newest plan progress', () => {
+    const needs = { kind: 'question' as const, text: 'Which port?', since: 5 };
+    const list = toEntries(
+      [
+        card('a', { ticket: 'T-9', updatedAt: 9, progress: { done: 2, total: 5 } }),
+        card('b', { ticket: 'T-9', updatedAt: 8, status: 'waiting', needs }),
+        card('c', { updatedAt: 7, progress: { done: 1, total: 1 }, needs: null }),
+      ],
+      'tickets',
+    );
+    expect(list.map((e) => [e.key, e.needs, e.progress])).toEqual([
+      ['t:T-9', needs, { done: 2, total: 5 }],
+      ['s:c', null, { done: 1, total: 1 }],
+    ]);
   });
 
   test('orders urgency as waiting, busy, idle, ended', () => {
@@ -374,5 +391,24 @@ describe('columnTemplate', () => {
     expect(
       columnTemplate({ waiting: 'open', busy: 'open', idle: 'open', ended: 'empty' }, counts),
     ).toBe('minmax(13.5rem,1fr) minmax(13.5rem,3fr) minmax(13.5rem,4fr) 3.25rem');
+  });
+});
+
+describe('workItemIdOf', () => {
+  test("finds a ticket's work item among the cards' links, in any case", () => {
+    const link = { main: true, created: false, source: 'session' as const };
+    const item = {
+      id: 'w1',
+      tracker: 'jira' as const,
+      key: 'PRJ-1424',
+      url: null,
+      title: null,
+      state: null,
+      stateCategory: null,
+      link,
+    };
+    const sessions = [card('a'), card('b', { workItems: [item] })];
+    expect(workItemIdOf(sessions, 'prj-1424')).toBe('w1');
+    expect(workItemIdOf(sessions, 'PRJ-1')).toBe(null);
   });
 });

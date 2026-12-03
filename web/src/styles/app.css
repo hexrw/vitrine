@@ -688,6 +688,125 @@
   }
 }
 
+/* A report or a plan in Markdown: the session's own words, set for reading. */
+.prose-report {
+  max-width: 74ch;
+  font-size: 15px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.prose-report > :first-child {
+  margin-top: 0;
+}
+.prose-report > :last-child {
+  margin-bottom: 0;
+}
+.prose-report :is(p, ul, ol, pre, blockquote, .prose-table) {
+  margin-block: 0.7em;
+}
+.prose-report :is(h1, h2, h3, h4, h5, h6) {
+  margin-top: 1.35em;
+  margin-bottom: 0.35em;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+.prose-report h1 {
+  font-size: 1.2em;
+}
+.prose-report h2 {
+  font-size: 1.1em;
+}
+.prose-report :is(h3, h4, h5, h6) {
+  font-size: 1em;
+}
+.prose-report ul {
+  list-style: disc;
+  padding-left: 1.3em;
+}
+.prose-report ol {
+  list-style: decimal;
+  padding-left: 1.4em;
+}
+.prose-report li + li {
+  margin-top: 0.25em;
+}
+.prose-report li > :is(ul, ol, p) {
+  margin-block: 0.25em;
+}
+.prose-report li::marker {
+  color: var(--muted-foreground);
+}
+.prose-report strong {
+  font-weight: 600;
+}
+.prose-report code {
+  border-radius: 0.375rem;
+  background: var(--fill);
+  padding: 0.08em 0.35em;
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+}
+.prose-report pre {
+  overflow-x: auto;
+  border-radius: 0.75rem;
+  background: var(--muted);
+  padding: 0.75rem 1rem;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.prose-report pre code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+.prose-report blockquote {
+  border-left: 3px solid var(--border);
+  padding-left: 0.875rem;
+  color: var(--muted-foreground);
+}
+.prose-report hr {
+  margin-block: 1.25em;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+.prose-report .prose-table {
+  overflow-x: auto;
+}
+.prose-report table {
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.prose-report :is(th, td) {
+  border-bottom: 1px solid var(--border);
+  padding: 0.375rem 0.75rem 0.375rem 0;
+  text-align: left;
+  vertical-align: top;
+}
+.prose-report th {
+  font-weight: 600;
+}
+.prose-report input[type="checkbox"] {
+  margin-right: 0.4em;
+  vertical-align: -1px;
+}
+
+/* The diff viewer on the app's surfaces: the card, the fills and the tint, not its own greys. */
+.diff-host .diff-tailwindcss-wrapper[data-theme] .diff-style-root {
+  --diff-border--: var(--border);
+  --diff-plain-content--: var(--card);
+  --diff-plain-lineNumber--: var(--card);
+  --diff-plain-lineNumber-color--: var(--muted-foreground);
+  --diff-expand-content--: var(--muted);
+  --diff-expand-lineNumber--: var(--muted);
+  --diff-expand-lineNumber-color--: var(--muted-foreground);
+  --diff-empty-content--: var(--muted);
+  --diff-hunk-content--: var(--tint);
+  --diff-hunk-lineNumber--: var(--tint);
+  --diff-hunk-content-color--: var(--muted-foreground);
+}
+
 /* Mermaid's SVG keeps to the width of its case. */
 .diagram-svg svg {
   max-width: 100%;

@@ -1,12 +1,25 @@
 import type { ActivityResponse, Item, WorkRecord } from '@shared/types';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
   GalleryHorizontal,
   LayoutGrid,
+  Move,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { ApiError } from '@/api/client';
+import { useMoveItem, useReorderItems } from '@/api/item-mutations';
+import { usePatchSession } from '@/api/mutations';
+import {
+  decisionsQuery,
+  diffQuery,
+  planQuery,
+  reportQuery,
+  sessionUsageQuery,
+} from '@/api/queries';
 import { Phrase } from '@/components/empty-state';
 import { KindCounts } from '@/components/kind-counts';
 import { Button } from '@/components/ui/button';
@@ -14,29 +27,41 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useNow } from '@/hooks/use-now';
 import { readStored, writeStored } from '@/hooks/use-stored';
+import { loadArrange, loadMarkdown } from '@/lazy';
 import { ago } from '@/lib/format';
 import { countItems, groupCounts } from '@/lib/kinds';
+import { stepId } from '@/lib/reorder';
 import {
   type EvidenceRow,
   type KindFilter as Filter,
+  type InsightRow,
+  type InsightSources,
   parseRowMemory,
   rememberRows,
-  rowForAnchor,
+  rowForTarget,
   type SessionRow,
   sessionRows,
 } from '@/lib/rows';
+import { KIND_ORDER } from '@/lib/sections';
 import { activitySummary } from '@/lib/timeline';
 import { cn } from '@/lib/utils';
 import { ActivityPanel } from './activity-panel';
 import { ItemChip, isChip, Strip, warmThumbnails } from './evidence-strip';
-import { ExhibitContext } from './exhibit-context';
+import { ExhibitContext, type OrderTools } from './exhibit-context';
 import { Wall } from './exhibit-hall';
+import { ChangesBody } from './insights/changes-row';
+import { PlanBar, PlanBody } from './insights/plan-row';
+import { ReportBody } from './insights/report-row';
+import { UsageBody } from './insights/usage-row';
+import { YouDidBody } from './insights/you-did-row';
 import { ItemViewer } from './item-viewer';
 import { KindFilter } from './kind-filter';
 import { Lightbox, type Shot } from './lightbox';
 import { RecordList } from './record-list';
 
 const MEMORY = 'vitrine.rows';
+
+const Arrange = lazy(loadArrange);
 
 interface OpenState {
   open: string[];
@@ -62,9 +87,19 @@ const hashOf = () => {
 };
 
 /** Scrolls a row to the top of the window, below the bar, and puts the focus on its header. */
-function revealRow(key: string) {
+function revealRow(key: string, focus: string | null) {
   const el = document.getElementById(key);
   if (!el) return;
+  const target = focus ? el.querySelector<HTMLElement>(focus) : null;
+  if (target) {
+    // A thing inside the row: the row's header in view, then the thing itself.
+    target.scrollIntoView({ block: 'center', inline: 'nearest' });
+    const control = target.matches('figure')
+      ? (target.querySelector<HTMLElement>('button, a') ?? target)
+      : target;
+    control.focus({ preventScroll: true });
+    return;
+  }
   el.scrollIntoView({ block: 'start' });
   el.querySelector<HTMLElement>('[data-row-trigger]')?.focus({ preventScroll: true });
 }
@@ -74,18 +109,27 @@ function setHash(key: string | null) {
   window.history.replaceState(window.history.state, '', url);
 }
 
-/** A row's header: open or close it; when open, switch its exhibits between strip and grid. */
+const rank = (item: Item) => {
+  const i = KIND_ORDER.indexOf(item.kind);
+  return i < 0 ? KIND_ORDER.length : i;
+};
+
+/** A row's header: open or close it; when open, its own controls (strip or grid, arrange). */
 function RowHeader({
   row,
   open,
   grid,
+  arranging,
   onGrid,
+  onArrange,
   onWarm,
 }: {
   row: SessionRow;
   open: boolean;
   grid: boolean;
+  arranging: boolean;
   onGrid: (grid: boolean) => void;
+  onArrange: (arrange: boolean) => void;
   onWarm: () => void;
 }) {
   const now = useNow();
@@ -110,18 +154,24 @@ function RowHeader({
     );
   } else {
     detail = (
-      <span
-        className={cn(
-          'ml-auto min-w-0 truncate text-xs',
-          row.type === 'records' && row.attention
-            ? 'font-medium text-waiting-ink'
-            : 'text-muted-foreground',
+      <>
+        {row.type === 'insight' && row.progress && (
+          <PlanBar progress={row.progress} className="w-14 shrink-0 sm:w-24" />
         )}
-      >
-        {row.summary}
-      </span>
+        <span
+          className={cn(
+            'ml-auto min-w-0 truncate text-xs',
+            row.type !== 'activity' && row.attention
+              ? 'font-medium text-waiting-ink'
+              : 'text-muted-foreground',
+          )}
+        >
+          {row.summary}
+        </span>
+      </>
     );
   }
+  const count = row.type === 'activity' ? null : row.count;
   const viewLabel = grid ? 'Show as a strip' : 'Show the whole grid';
   return (
     <div className="flex min-h-11 items-center gap-1 pr-2">
@@ -139,16 +189,38 @@ function RowHeader({
           <span className="min-w-0 truncate font-semibold text-[15px] tracking-[-0.01em]">
             {row.label}
           </span>
-          {row.type !== 'activity' && (
+          {count !== null && (
             <span className="shrink-0 text-muted-foreground text-sm tabular-nums">
-              {row.count}
-              <span className="sr-only">{row.count === 1 ? ' item' : ' items'}</span>
+              {count}
+              <span className="sr-only">{count === 1 ? ' item' : ' items'}</span>
             </span>
           )}
           {detail}
         </CollapsibleTrigger>
       </h3>
-      {open && row.type === 'evidence' && (
+      {open && row.type === 'evidence' && row.count > 1 && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant={arranging ? 'secondary' : 'ghost'}
+              size="icon-sm"
+              data-arrange-toggle=""
+              aria-label={arranging ? 'Done arranging' : 'Arrange: drag to reorder'}
+              aria-pressed={arranging}
+              onPointerEnter={() => void loadArrange()}
+              onFocus={() => void loadArrange()}
+              onClick={() => onArrange(!arranging)}
+              className="shrink-0 text-muted-foreground"
+            >
+              <Move aria-hidden="true" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>
+            {arranging ? 'Done arranging' : 'Arrange: drag to reorder'}
+          </TooltipContent>
+        </Tooltip>
+      )}
+      {open && row.type === 'evidence' && !arranging && (
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -214,33 +286,72 @@ function EvidenceBody({ row, grid }: { row: EvidenceRow; grid: boolean }) {
   );
 }
 
+function InsightBody({
+  row,
+  sessionId,
+  commits,
+  records,
+}: {
+  row: InsightRow;
+  sessionId: string;
+  commits: number;
+  records: readonly WorkRecord[];
+}) {
+  switch (row.kind) {
+    case 'report':
+      return <ReportBody sessionId={sessionId} />;
+    case 'plan':
+      return <PlanBody sessionId={sessionId} />;
+    case 'human':
+      return <YouDidBody sessionId={sessionId} humans={row.records} records={records} />;
+    case 'changes':
+      return <ChangesBody sessionId={sessionId} commits={commits} />;
+    case 'usage':
+      return <UsageBody sessionId={sessionId} />;
+  }
+}
+
 /**
  * Everything below a session's overview, collapsed: one row per section of
- * evidence, per kind of work record, and for the activity. A row opens to a
- * strip of uniform tiles that scrolls sideways, or the whole uniform grid;
- * what was open is remembered per session, and a link to a row opens it.
- * Collapsed rows fetch nothing.
+ * evidence; the latest report, the plan, what the owner did, each kind of
+ * work record, the code changes, the usage and the activity. A row opens to
+ * its content; what was open is remembered per session, and a link to a row,
+ * or to an item, record or decision inside one, opens it. Collapsed rows
+ * fetch nothing; the pointer coming to a row starts its loading.
  */
 export function SessionRows({
   sessionId,
   items,
   records,
   activity,
+  insights,
   seenAt,
+  coverId,
 }: {
   sessionId: string;
   items: readonly Item[];
   records: readonly WorkRecord[];
   activity: ActivityResponse | undefined;
+  insights: InsightSources;
   /** When the owner last opened the page before now; null when never. */
   seenAt: number | null;
+  /** The item the owner chose as the session's picture; null for automatic. */
+  coverId: number | null;
 }) {
+  const queryClient = useQueryClient();
   const [chosen, setChosen] = useState<Filter>('all');
   const groups = groupCounts(countItems(items));
   // A filter whose kind is gone (removed, or moved) falls back to everything.
   const filter: Filter = groups.some((g) => g.key === chosen) ? chosen : 'all';
   const summary = activity ? activitySummary(activity) : null;
-  const sources = { items, records, activity: summary ? { summary } : null, seenAt };
+  const commits = activity?.commits.length ?? 0;
+  const sources = {
+    items,
+    records,
+    insights,
+    activity: summary ? { summary } : null,
+    seenAt,
+  };
   const rows = sessionRows({ ...sources, filter });
   const everyRow = filter === 'all' ? rows : sessionRows(sources);
   const evidence = rows.filter((r): r is EvidenceRow => r.type === 'evidence');
@@ -248,11 +359,12 @@ export function SessionRows({
 
   const [state, setState] = useState<OpenState>(() => {
     const memory = readMemory(sessionId);
-    const named = rowForAnchor(everyRow, hashOf());
+    const named = rowForTarget(everyRow, hashOf())?.row;
     return named && !memory.open.includes(named.key)
       ? { ...memory, open: [...memory.open, named.key] }
       : memory;
   });
+  const [arranging, setArranging] = useState<string | null>(null);
   const update = (next: OpenState) => {
     setState(next);
     writeMemory(sessionId, next);
@@ -261,7 +373,10 @@ export function SessionRows({
     const list = state.open.filter((k) => k !== key);
     update({ ...state, open: open ? [...list, key] : list });
     if (open) setHash(key);
-    else if (hashOf() === key) setHash(null);
+    else {
+      if (hashOf() === key) setHash(null);
+      if (arranging === key) setArranging(null);
+    }
   };
   const setGrid = (key: string, grid: boolean) => {
     const list = state.grid.filter((k) => k !== key);
@@ -274,8 +389,9 @@ export function SessionRows({
       open: allOpen ? [] : [...new Set([...state.open, ...rows.map((r) => r.key)])],
     });
 
-  // A link to a row (/s/<id>#<row>, the old section links too) opens it and scrolls to it,
-  // on arrival (waiting for rows that arrive later, the activity) and when the hash changes.
+  // A link to a row (/s/<id>#<row>, the old section links too), or to an item, record or
+  // decision inside one, opens it and scrolls to it: on arrival (waiting for rows that arrive
+  // later, the activity) and when the hash changes.
   const arrived = useRef(false);
   const [hash, setHashState] = useState(hashOf);
   useEffect(() => {
@@ -292,11 +408,20 @@ export function SessionRows({
       arrived.current = true;
       return;
     }
-    const named = rowForAnchor(everyRow, hash);
-    if (!named) return;
+    const found = rowForTarget(everyRow, hash);
+    if (!found) return;
     arrived.current = true;
-    if (!state.open.includes(named.key)) update({ ...state, open: [...state.open, named.key] });
-    requestAnimationFrame(() => requestAnimationFrame(() => revealRow(named.key)));
+    const { row, focus } = found;
+    if (!state.open.includes(row.key)) update({ ...state, open: [...state.open, row.key] });
+    // The row's content may load first (a report, the decisions): look a few frames later too.
+    let tries = 0;
+    const reveal = () => {
+      const el = document.getElementById(row.key);
+      const target = focus ? el?.querySelector(focus) : el;
+      if (target || tries++ > 40) revealRow(row.key, target ? focus : null);
+      else requestAnimationFrame(reveal);
+    };
+    requestAnimationFrame(() => requestAnimationFrame(reveal));
   });
 
   // The lightbox steps through every screenshot on the page, in row order.
@@ -314,6 +439,65 @@ export function SessionRows({
     const index = shots.findIndex((s) => s.item.id === id);
     if (index >= 0) setShot({ index, open: true });
   };
+
+  // Reordering: the owner's order is the server's list; an item moves among those shown with
+  // it (its section and kind), since sections show pictures first.
+  const reorder = useReorderItems(sessionId);
+  const move = useMoveItem(sessionId);
+  const patch = usePatchSession(sessionId);
+  const allIds = items.map((i) => i.id);
+  const runOf = (item: Item) => {
+    const section = item.section?.trim() || null;
+    return items
+      .filter((i) => (i.section?.trim() || null) === section && rank(i) === rank(item))
+      .map((i) => i.id);
+  };
+  const saveOrder = (itemIds: number[]) =>
+    reorder.mutate(itemIds, {
+      onError: (error) => {
+        if (error instanceof ApiError && error.status === 409) {
+          toast('The items changed while you moved one', {
+            description: 'The page shows the current order now. Try the move again.',
+          });
+        } else {
+          toast.error('Could not save the order', { description: error.message });
+        }
+      },
+    });
+  const order: OrderTools = {
+    canStep: (itemId, by) => {
+      const item = byId.get(itemId);
+      return item ? stepId(allIds, runOf(item), itemId, by) !== null : false;
+    },
+    step: (itemId, by) => {
+      const item = byId.get(itemId);
+      const next = item ? stepId(allIds, runOf(item), itemId, by) : null;
+      if (next) saveOrder(next);
+    },
+    moveTo: (itemId, section) =>
+      move.mutate(
+        { itemId, section },
+        {
+          onSuccess: () =>
+            toast.success(section ? `Moved to ${section}` : 'Moved out of its section'),
+          onError: (error) => toast.error('Could not move it', { description: error.message }),
+        },
+      ),
+    coverId,
+    setCover: (itemId) =>
+      patch.mutate(
+        { coverItemId: itemId },
+        {
+          onSuccess: () =>
+            toast.success(
+              itemId === null ? 'The board picks the picture again' : 'Set as the cover',
+            ),
+          onError: (error) =>
+            toast.error('Could not change the cover', { description: error.message }),
+        },
+      ),
+  };
+
   const context = {
     sections: [...new Set(items.flatMap((i) => (i.section?.trim() ? [i.section.trim()] : [])))],
     openShot,
@@ -321,17 +505,33 @@ export function SessionRows({
       if (byId.get(id)?.kind === 'image') openShot(id);
       else setViewing(id);
     },
+    order,
   };
+
+  // As the pointer comes to a row, what it shows starts loading, so opening it shows it.
   const warmed = useRef(new Set<string>());
   const warm = (row: SessionRow) => () => {
-    if (row.type !== 'evidence' || warmed.current.has(row.key)) return;
+    if (warmed.current.has(row.key)) return;
     warmed.current.add(row.key);
-    warmThumbnails(row.shown);
+    if (row.type === 'evidence') warmThumbnails(row.shown);
+    if (row.type !== 'insight') return;
+    const prefetch = {
+      report: () => {
+        void loadMarkdown();
+        return queryClient.prefetchQuery(reportQuery(sessionId));
+      },
+      plan: () => queryClient.prefetchQuery(planQuery(sessionId)),
+      human: () => queryClient.prefetchQuery(decisionsQuery(sessionId)),
+      changes: () => queryClient.prefetchQuery(diffQuery(sessionId, commits)),
+      usage: () => queryClient.prefetchQuery(sessionUsageQuery(sessionId)),
+    }[row.kind];
+    void prefetch();
   };
 
   const renderRow = (row: SessionRow) => {
     const open = state.open.includes(row.key);
     const grid = state.grid.includes(row.key);
+    const arrange = arranging === row.key;
     return (
       <Collapsible
         key={row.key}
@@ -344,14 +544,29 @@ export function SessionRows({
             row={row}
             open={open}
             grid={grid}
+            arranging={arrange}
             onGrid={(g) => setGrid(row.key, g)}
+            onArrange={(a) => setArranging(a ? row.key : null)}
             onWarm={warm(row)}
           />
           <CollapsibleContent className="px-4 pt-1 pb-4 sm:pl-10">
             {row.type === 'evidence' ? (
-              <EvidenceBody row={row} grid={grid} />
+              arrange ? (
+                <Suspense fallback={<EvidenceBody row={row} grid={grid} />}>
+                  <Arrange
+                    row={row}
+                    allIds={allIds}
+                    onReorder={saveOrder}
+                    onDone={() => setArranging(null)}
+                  />
+                </Suspense>
+              ) : (
+                <EvidenceBody row={row} grid={grid} />
+              )
             ) : row.type === 'records' ? (
               <RecordList records={row.records} items={byId} />
+            ) : row.type === 'insight' ? (
+              <InsightBody row={row} sessionId={sessionId} commits={commits} records={records} />
             ) : activity ? (
               <ActivityPanel activity={activity} />
             ) : null}
@@ -412,7 +627,6 @@ export function SessionRows({
       {work.length > 0 && (
         <>
           <h2 className="mt-5 font-semibold text-[15px] tracking-[-0.01em]">Work</h2>
-          {/* Claude's own task checklist and usage will be rows here once the server sends them. */}
           <div className={cn(list, 'mt-3')}>{work.map(renderRow)}</div>
         </>
       )}

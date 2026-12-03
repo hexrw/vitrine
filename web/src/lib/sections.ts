@@ -21,9 +21,13 @@ const rank = (kind: ItemKind) => {
 
 const byTime = (a: Item, b: Item) => a.createdAt - b.createdAt || a.id - b.id;
 
-/** Videos, screenshots, diagrams, files, notes, links; oldest first within a kind. */
+/**
+ * Videos, screenshots, diagrams, files, notes, links; within a kind, the
+ * owner's order (the order of the list given, which is the server's).
+ */
 export function orderItems(items: readonly Item[]): Item[] {
-  return [...items].sort((a, b) => rank(a.kind) - rank(b.kind) || byTime(a, b));
+  // Array sort is stable: items of one kind keep the order they came in.
+  return [...items].sort((a, b) => rank(a.kind) - rank(b.kind));
 }
 
 export interface SectionGroup {
@@ -32,16 +36,21 @@ export interface SectionGroup {
   items: Item[];
 }
 
-/** Items grouped by section in order of first appearance, each group in display order. */
+const sectionOf = (item: Item) => item.section?.trim() || null;
+
+/**
+ * Items grouped by section, sections in order of first appearance in time,
+ * each group in display order (by kind, then the owner's order).
+ */
 export function groupSections(items: readonly Item[]): SectionGroup[] {
-  const groups = new Map<string | null, Item[]>();
-  groups.set(null, []);
+  const order = new Map<string | null, number>();
+  order.set(null, -1);
   for (const item of [...items].sort(byTime)) {
-    const name = item.section?.trim() || null;
-    const list = groups.get(name);
-    if (list) list.push(item);
-    else groups.set(name, [item]);
+    const name = sectionOf(item);
+    if (!order.has(name)) order.set(name, order.size);
   }
+  const groups = new Map<string | null, Item[]>([...order.keys()].map((name) => [name, []]));
+  for (const item of items) groups.get(sectionOf(item))?.push(item);
   return [...groups]
     .filter(([, list]) => list.length > 0)
     .map(([name, list]) => ({ name, items: orderItems(list) }));

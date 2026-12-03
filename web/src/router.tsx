@@ -5,9 +5,29 @@ import {
   createRouter,
   lazyRouteComponent,
 } from '@tanstack/react-router';
-import { boardQuery, sessionQuery, settingsQuery, trashQuery } from '@/api/queries';
+import {
+  boardQuery,
+  daysQuery,
+  projectQuery,
+  projectsQuery,
+  sessionQuery,
+  settingsQuery,
+  trashQuery,
+  usageRollupQuery,
+  workItemQuery,
+} from '@/api/queries';
 import { sessionsOfTicket } from '@/lib/board';
+import { addDays, isoDay } from '@/lib/days';
 import { parseBoardSearch } from '@/lib/search';
+// Keeps the on-demand chunks' shared modules in the first load (see lazy.ts).
+import '@/lazy';
+import {
+  DEFAULT_USAGE_DAYS,
+  parseFindSearch,
+  parseUsageSearch,
+  usageGroup,
+  usageRange,
+} from '@/lib/route-search';
 import { BoardPending, BoardRoute } from '@/routes/board-route';
 import { NotFoundPage, PendingPage, RootLayout, RouteError } from '@/routes/root';
 
@@ -48,7 +68,7 @@ const sessionRoute = createRoute({
   component: lazyRouteComponent(() => import('@/routes/session-route'), 'SessionRoute'),
 });
 
-/** One ticket's sessions: `/t/<ticket>`. */
+/** One ticket: `/t/<ticket>`, its work item's page when Vitrine knows the key. */
 const ticketRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/t/$ticket',
@@ -61,7 +81,7 @@ const ticketRoute = createRoute({
       ),
     );
   },
-  component: lazyRouteComponent(() => import('@/routes/ticket-route'), 'TicketRoute'),
+  component: lazyRouteComponent(() => import('@/routes/work-routes'), 'TicketRoute'),
 });
 
 /** The owner's settings: `/settings`. */
@@ -80,12 +100,77 @@ const trashRoute = createRoute({
   component: lazyRouteComponent(() => import('@/routes/trash-route'), 'TrashRoute'),
 });
 
+/** What every session did, day by day: `/days`. Today and yesterday come first. */
+const daysRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/days',
+  loader: ({ context }) => {
+    const today = isoDay(Date.now());
+    return context.queryClient.prefetchQuery(daysQuery(addDays(today, -1), today));
+  },
+  component: lazyRouteComponent(() => import('@/routes/days-route'), 'DaysRoute'),
+});
+
+/** Search everything: `/search?q=…&kind=…`. */
+const searchRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/search',
+  validateSearch: parseFindSearch,
+  component: lazyRouteComponent(() => import('@/routes/search-route'), 'SearchRoute'),
+});
+
+/** Usage rolled up: `/usage?by=project&days=7`. */
+const usageRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/usage',
+  validateSearch: parseUsageSearch,
+  loaderDeps: ({ search }) => ({
+    by: usageGroup(search.by),
+    days: search.days ?? DEFAULT_USAGE_DAYS,
+  }),
+  loader: ({ context, deps }) => {
+    const range = usageRange(deps.days, isoDay(Date.now()));
+    return context.queryClient.prefetchQuery(usageRollupQuery(deps.by, range.from, range.to));
+  },
+  component: lazyRouteComponent(() => import('@/routes/usage-route'), 'UsageRoute'),
+});
+
+/** Every project: `/projects`. */
+const projectsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects',
+  loader: ({ context }) => context.queryClient.prefetchQuery(projectsQuery),
+  component: lazyRouteComponent(() => import('@/routes/work-routes'), 'ProjectsRoute'),
+});
+
+/** One project: `/p/<id>`. */
+const projectRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/p/$id',
+  loader: ({ context, params }) => context.queryClient.prefetchQuery(projectQuery(params.id)),
+  component: lazyRouteComponent(() => import('@/routes/work-routes'), 'ProjectRoute'),
+});
+
+/** One work item (a ticket or an issue) by its id: `/w/<id>`; `/t/<ticket>` finds it by key. */
+const workItemRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/w/$id',
+  loader: ({ context, params }) => context.queryClient.prefetchQuery(workItemQuery(params.id)),
+  component: lazyRouteComponent(() => import('@/routes/work-routes'), 'WorkItemRoute'),
+});
+
 const routeTree = rootRoute.addChildren([
   boardRoute,
   sessionRoute,
   ticketRoute,
   settingsRoute,
   trashRoute,
+  daysRoute,
+  searchRoute,
+  usageRoute,
+  projectsRoute,
+  projectRoute,
+  workItemRoute,
 ]);
 
 export function createAppRouter(queryClient: QueryClient) {

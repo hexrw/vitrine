@@ -1,6 +1,6 @@
 // A session page below its overview: one collapsed row per section of evidence,
 // per kind of work record and for the activity, and which of them are open.
-import type { Item, WorkRecord } from '@shared/types';
+import type { HumanActionRecord, Item, PlanProgress, WorkRecord } from '@shared/types';
 import { sectionAnchors, slugify, UNSECTIONED } from './anchors';
 import {
   countItems,
@@ -44,15 +44,64 @@ export interface EvidenceRow {
   newest: number;
 }
 
-/** How records are grouped into rows: goals with their criteria, each other kind alone. */
+/**
+ * How records are grouped into rows: goals with their criteria, each other
+ * kind alone. What the human did is not here: it shares a row with the
+ * owner's decisions (an insight row).
+ */
 const RECORD_GROUPS: readonly { key: string; kinds: readonly string[]; label: string }[] = [
   { key: 'goal', kinds: ['goal', 'criterion'], label: 'Goal and acceptance criteria' },
   { key: 'questions', kinds: ['question'], label: 'Questions for you' },
   { key: 'decisions', kinds: ['decision'], label: 'Decisions' },
   { key: 'verification', kinds: ['verification'], label: 'Verification' },
   { key: 'untracked', kinds: ['untracked'], label: 'Changes outside version control' },
-  { key: 'human', kinds: ['human'], label: 'What you did' },
 ];
+
+/**
+ * Rows read from what Claude Code and git record: the latest report, Claude's
+ * own plan, what the owner did, the code changes and the usage. Each loads
+ * its data only when opened.
+ */
+export type InsightKind = 'report' | 'plan' | 'human' | 'changes' | 'usage';
+
+const INSIGHT_LABEL: Record<InsightKind, string> = {
+  report: 'Latest report',
+  plan: 'Plan',
+  human: 'What you did',
+  changes: 'Changes',
+  usage: 'Usage',
+};
+
+export interface InsightRow {
+  type: 'insight';
+  kind: InsightKind;
+  key: string;
+  aliases: string[];
+  label: string;
+  summary: string;
+  /** The number beside the label; null when the summary says it. */
+  count: number | null;
+  attention: boolean;
+  /** plan: tasks done of all. */
+  progress: PlanProgress | null;
+  /** human: what the session recorded the owner did (retracted ones left out). */
+  records: HumanActionRecord[];
+}
+
+export interface InsightSource {
+  summary: string;
+  attention?: boolean;
+  progress?: PlanProgress | null;
+}
+
+export interface InsightSources {
+  report?: InsightSource | null;
+  plan?: InsightSource | null;
+  /** How many decisions the owner made in Claude Code (the activity counts them). */
+  human?: { decisions: number } | null;
+  changes?: InsightSource | null;
+  usage?: InsightSource | null;
+}
 
 export interface RecordRow {
   type: 'records';
@@ -76,11 +125,12 @@ export interface ActivityRow {
   summary: string;
 }
 
-export type SessionRow = EvidenceRow | RecordRow | ActivityRow;
+export type SessionRow = EvidenceRow | RecordRow | InsightRow | ActivityRow;
 
 export interface RowSources {
   items: readonly Item[];
   records?: readonly WorkRecord[];
+  insights?: InsightSources;
   /** What the transcript shows, summed up; null or absent while there is nothing to show. */
   activity?: { summary: string } | null;
   filter?: KindFilter;
@@ -256,7 +306,7 @@ function recordRows(
   records: readonly WorkRecord[],
 ): { key: string; label: string; records: WorkRecord[] }[] {
   const groups: { key: string; label: string; records: WorkRecord[] }[] = [];
-  const known = new Set(RECORD_GROUPS.flatMap((g) => g.kinds));
+  const known = new Set([...RECORD_GROUPS.flatMap((g) => g.kinds), 'human']);
   for (const group of RECORD_GROUPS) {
     const list = records.filter((r) => group.kinds.includes(r.kind));
     if (list.length > 0) groups.push({ key: group.key, label: group.label, records: list });
@@ -283,6 +333,7 @@ function recordRows(
 export function sessionRows({
   items,
   records = [],
+  insights = {},
   activity = null,
   filter = 'all',
   seenAt = null,
@@ -291,7 +342,55 @@ export function sessionRows({
   const filtered = filter === 'all' ? all : evidenceRows(items, filter, seenAt);
   const rows: SessionRow[] = filtered.filter((r) => r.count > 0);
   const taken = new Set(all.flatMap((r) => [r.key, ...r.aliases]));
+
+  const insight = (kind: InsightKind, source: InsightSource | null | undefined) => {
+    if (!source) return;
+    rows.push({
+      type: 'insight',
+      kind,
+      key: unique(kind, taken),
+      aliases: [],
+      label: INSIGHT_LABEL[kind],
+      summary: source.summary,
+      count: null,
+      attention: source.attention ?? false,
+      progress: source.progress ?? null,
+      records: [],
+    });
+  };
+  const humanRow = () => {
+    const humans = records.filter(
+      (r): r is HumanActionRecord => r.kind === 'human' && r.state !== 'retracted',
+    );
+    const decisions = insights.human?.decisions ?? 0;
+    if (humans.length + decisions === 0) return;
+    const parts = [
+      decisions > 0 ? `${decisions} ${decisions === 1 ? 'decision' : 'decisions'}` : null,
+      humans.length > 0 ? `${humans.length} recorded` : null,
+    ].filter((p) => p !== null);
+    rows.push({
+      type: 'insight',
+      kind: 'human',
+      key: unique('human', taken),
+      aliases: [],
+      label: INSIGHT_LABEL.human,
+      summary: parts.join(', '),
+      count: humans.length + decisions,
+      attention: false,
+      progress: null,
+      records: humans,
+    });
+  };
+
+  insight('report', insights.report);
+  insight('plan', insights.plan);
+  let human = false;
   for (const group of recordRows(records)) {
+    // The owner's own row comes right after the goal and the questions put to them.
+    if (!human && group.key !== 'goal' && group.key !== 'questions') {
+      humanRow();
+      human = true;
+    }
     const key = unique(slugify(group.key), taken);
     rows.push({
       type: 'records',
@@ -303,6 +402,9 @@ export function sessionRows({
       ...summarize(group.key, group.records),
     });
   }
+  if (!human) humanRow();
+  insight('changes', insights.changes);
+  insight('usage', insights.usage);
   if (activity) {
     rows.push({
       type: 'activity',
@@ -321,6 +423,39 @@ export function rowForAnchor<R extends { key: string; aliases: string[] }>(
   anchor: string,
 ): R | undefined {
   return rows.find((r) => r.key === anchor || r.aliases.includes(anchor));
+}
+
+/**
+ * The row a link points into, and what to focus inside it: a row's own anchor,
+ * or "item-<id>", "record-<id>" or "decision-<id>" for the row that holds it
+ * (what search results and the day view link to). Null when nothing holds it.
+ */
+export function rowForTarget(
+  rows: readonly SessionRow[],
+  anchor: string,
+): { row: SessionRow; focus: string | null } | null {
+  const target = /^(item|record|decision)-(.+)$/.exec(anchor);
+  if (target) {
+    const [, what, id = ''] = target;
+    let row: SessionRow | undefined;
+    if (what === 'item') {
+      row = rows.find(
+        (r) =>
+          r.type === 'evidence' && r.parts.some((p) => p.items.some((i) => String(i.id) === id)),
+      );
+    } else if (what === 'record') {
+      row = rows.find(
+        (r) =>
+          (r.type === 'records' && r.records.some((x) => x.id === id)) ||
+          (r.type === 'insight' && r.records.some((x) => x.id === id)),
+      );
+    } else {
+      row = rows.find((r) => r.type === 'insight' && r.kind === 'human');
+    }
+    if (row) return { row, focus: `[data-${what}="${id}"]` };
+  }
+  const row = rowForAnchor(rows, anchor);
+  return row ? { row, focus: null } : null;
 }
 
 // ------------------------------------------------------------ remembering

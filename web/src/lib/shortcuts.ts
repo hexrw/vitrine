@@ -29,12 +29,16 @@ const GROUP: Record<ShortcutScope, { title: string; note?: string }> = {
 
 const LABEL: Record<ShortcutId, string> = {
   help: 'Show these shortcuts',
-  palette: 'Go to a session, a page or an action',
+  palette: 'Go to a session, a page or an action, or search everything',
   sidebar: 'Show or hide the sidebar',
   goBoard: 'Go to the board',
   goUnread: 'Go to the unread sessions',
   goSettings: 'Go to the settings',
   goTrash: 'Go to the trash',
+  goDays: 'Go to the day view',
+  goProjects: 'Go to the projects',
+  goUsage: 'Go to the usage',
+  search: 'Search everything (on the board: find a session)',
   'board.down': 'Next card down',
   'board.up': 'Card above',
   'board.left': 'Card in the column to the left',

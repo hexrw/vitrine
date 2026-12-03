@@ -53,16 +53,16 @@ describe('orderItems', () => {
     ]);
   });
 
-  test('keeps the oldest first inside a kind, by time then id', () => {
+  test("keeps the owner's order inside a kind: the order of the list it is given", () => {
     const late = item('image', 30);
     const early = item('image', 10);
-    const tieA = item('image', 20);
-    const tieB = item('image', 20);
-    expect(orderItems([late, tieB, early, tieA]).map((i) => i.id)).toEqual([
-      early.id,
-      tieA.id,
-      tieB.id,
+    const video = item('video', 20);
+    const tie = item('image', 20);
+    expect(orderItems([late, tie, video, early]).map((i) => i.id)).toEqual([
+      video.id,
       late.id,
+      tie.id,
+      early.id,
     ]);
   });
 
@@ -90,6 +90,13 @@ describe('groupSections', () => {
   test('reads appearance by time, whatever order the list is in', () => {
     const groups = groupSections([item('image', 9, 'Second'), item('image', 1, 'First')]);
     expect(names(groups)).toEqual(['First', 'Second']);
+  });
+
+  test("keeps the owner's order of the items inside a section", () => {
+    const a = item('image', 1, 'Login');
+    const b = item('image', 2, 'Login');
+    const groups = groupSections([b, a]);
+    expect(groups[0]?.items.map((i) => i.id)).toEqual([b.id, a.id]);
   });
 
   test('treats blank section names as no section and trims the rest', () => {

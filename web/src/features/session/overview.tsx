@@ -3,10 +3,13 @@ import type {
   LinkedPullRequest,
   LinkedWorkItem,
   Session,
+  SessionCard,
   SessionWork,
 } from '@shared/types';
+import { useQuery } from '@tanstack/react-query';
 import { GitBranch, GitPullRequest } from 'lucide-react';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { sessionUsageQuery } from '@/api/queries';
 import { PageTitle } from '@/components/page-frame';
 import { StatusDot } from '@/components/status-dot';
 import { Badge } from '@/components/ui/badge';
@@ -17,7 +20,9 @@ import { isHttpUrl } from '@/lib/files';
 import { ago, stamp } from '@/lib/format';
 import { displayTitle, lastActive } from '@/lib/names';
 import { duration, plainText } from '@/lib/timeline';
+import { cacheShare, modelName, percent, tokens } from '@/lib/usage';
 import { cn } from '@/lib/utils';
+import { NeedsYouOverview } from './needs-panel';
 import { TimelineStrip } from './timeline-strip';
 
 const PR_STATE: Record<string, string> = {
@@ -39,11 +44,14 @@ function Words({
   label,
   text,
   derived = false,
+  onReadAll,
 }: {
   label: string;
   text: string;
   /** Taken from the transcript rather than written for the page: said so in the label. */
   derived?: boolean;
+  /** "Read all" opens this elsewhere (the report's own row) instead of unfolding here. */
+  onReadAll?: () => void;
 }) {
   const [all, setAll] = useState(false);
   const [cut, setCut] = useState(false);
@@ -66,15 +74,25 @@ function Words({
           {label}
           {derived && <span className="sr-only">, from the transcript</span>}
         </span>
-        {(cut || all) && (
+        {onReadAll ? (
           <button
             type="button"
-            aria-expanded={all}
-            onClick={() => setAll((a) => !a)}
+            onClick={onReadAll}
             className="rounded-sm text-link outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
-            {all ? 'Show less' : 'Read all'}
+            Read all
           </button>
+        ) : (
+          (cut || all) && (
+            <button
+              type="button"
+              aria-expanded={all}
+              onClick={() => setAll((a) => !a)}
+              className="rounded-sm text-link outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              {all ? 'Show less' : 'Read all'}
+            </button>
+          )
         )}
       </h2>
       <p
@@ -230,12 +248,49 @@ function Figures({ activity }: { activity: ActivityResponse | undefined }) {
  * and tickets, what it did in numbers, and a small timeline. Where a session
  * wrote no summary, what it was first asked stands in.
  */
+/** Working time, turns and tokens in one line; the Usage row has the rest. */
+function UsageLine({ sessionId }: { sessionId: string }) {
+  const { data } = useQuery(sessionUsageQuery(sessionId));
+  if (!data || data.total.replies === 0) return null;
+  const main = data.models[0];
+  return (
+    <div>
+      <h2 className="mb-1 text-muted-foreground text-xs">Usage</h2>
+      <p className="text-sm leading-5">
+        <span className="font-medium tabular-nums">{duration(data.workMs)}</span>
+        <span className="text-muted-foreground"> working over </span>
+        <span className="tabular-nums">{data.turns}</span>
+        <span className="text-muted-foreground">{data.turns === 1 ? ' turn, ' : ' turns, '}</span>
+        <span className="font-medium tabular-nums">{tokens(data.total.output)}</span>
+        <span className="text-muted-foreground"> tokens out, </span>
+        <span className="tabular-nums">{percent(cacheShare(data.total))}</span>
+        <span className="text-muted-foreground"> of input from the cache</span>
+        {main && (
+          <span className="text-muted-foreground">
+            {data.models.length > 1 ? ', mostly ' : ', '}
+            {modelName(main.model)}
+          </span>
+        )}
+      </p>
+    </div>
+  );
+}
+
+/** Opens the report's own row and takes the reader there. */
+const openReport = () => {
+  if (window.location.hash === '#report') window.dispatchEvent(new HashChangeEvent('hashchange'));
+  else window.location.hash = 'report';
+};
+
 export function Overview({
   session,
+  card,
   work,
   activity,
 }: {
   session: Session;
+  /** The session's board card: what it waits on and its plan progress. */
+  card: SessionCard | undefined;
   work: SessionWork | undefined;
   activity: ActivityResponse | undefined;
 }) {
@@ -254,11 +309,17 @@ export function Overview({
   // that says more than "Start"), Claude Code's recap of where it stands, and its last report.
   const firstPrompt = facts?.firstPrompt?.trim() ?? '';
   const candidates = [
-    session.summary ? { label: 'Summary', text: session.summary, derived: false } : null,
-    firstPrompt.length >= 24 ? { label: 'First prompt', text: firstPrompt, derived: true } : null,
-    facts?.recap ? { label: 'Where it stands', text: facts.recap, derived: true } : null,
+    session.summary
+      ? { label: 'Summary', text: session.summary, derived: false, report: false }
+      : null,
+    firstPrompt.length >= 24
+      ? { label: 'First prompt', text: firstPrompt, derived: true, report: false }
+      : null,
+    facts?.recap
+      ? { label: 'Where it stands', text: facts.recap, derived: true, report: false }
+      : null,
     facts?.lastMessage
-      ? { label: 'Latest report', text: plainText(facts.lastMessage), derived: true }
+      ? { label: 'Latest report', text: plainText(facts.lastMessage), derived: true, report: true }
       : null,
   ].filter((c) => c !== null);
   const [about, latest] = candidates;
@@ -277,11 +338,11 @@ export function Overview({
       </PageTitle>
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-muted-foreground text-sm">
         {waiting ? (
-          <Badge variant="waiting" className="gap-1.5 whitespace-normal text-left text-[13px]">
-            <StatusDot status="waiting" className="size-2" />
-            {/* The detail of what a waiting session asks will take this place when the server sends it. */}
-            {session.waitingFor ? `Waiting on you: ${session.waitingFor}` : STATUS_LABEL.waiting}
-          </Badge>
+          <NeedsYouOverview
+            sessionId={session.id}
+            brief={card?.needs ?? null}
+            waitingFor={session.waitingFor}
+          />
         ) : (
           <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
             <StatusDot status={session.status} />
@@ -311,6 +372,7 @@ export function Overview({
               label={about.label}
               text={about.text}
               derived={about.derived}
+              onReadAll={about.report ? openReport : undefined}
             />
           ) : loading ? (
             <LoadingWords label="Summary" />
@@ -323,6 +385,7 @@ export function Overview({
         <div className="min-w-0 lg:col-start-2 lg:row-[1/span_2] 2xl:col-start-3 2xl:row-[1/span_1]">
           <div className="grid gap-4">
             <Figures activity={activity} />
+            {facts && <UsageLine sessionId={session.id} />}
             {prs.length > 0 && (
               <div>
                 <h2 className="mb-1 text-muted-foreground text-xs">
@@ -355,6 +418,7 @@ export function Overview({
               label={latest.label}
               text={latest.text}
               derived={latest.derived}
+              onReadAll={latest.report ? openReport : undefined}
             />
           ) : loading ? (
             <LoadingWords label="Latest report" />

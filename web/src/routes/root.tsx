@@ -71,6 +71,10 @@ export function RootLayout(): ReactNode {
     goUnread: () => void navigate({ to: '/', search: { unread: true } }),
     goSettings: () => void navigate({ to: '/settings' }),
     goTrash: () => void navigate({ to: '/trash' }),
+    goDays: () => void navigate({ to: '/days' }),
+    goProjects: () => void navigate({ to: '/projects' }),
+    goUsage: () => void navigate({ to: '/usage' }),
+    search: () => void navigate({ to: '/search' }),
   });
   return (
     <SidebarProvider defaultOpen={sidebarOpenFromCookie(document.cookie, window.innerWidth)}>

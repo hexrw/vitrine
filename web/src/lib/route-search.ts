@@ -1,0 +1,101 @@
+// The search params of the pages the router validates. Kept apart from the pages' own logic,
+// so the first load carries only these few lines.
+import type { SearchKind, UsageGroupBy } from '@shared/types';
+import { addDays } from './days';
+
+/** Where a hit can be found, in the order the search page lists them. */
+export const SEARCH_KINDS: readonly SearchKind[] = [
+  'session',
+  'prompt',
+  'report',
+  'workItem',
+  'item',
+  'note',
+  'file',
+  'record',
+];
+
+/** Whether a value names a kind of search hit. */
+export function isSearchKind(value: unknown): value is SearchKind {
+  return typeof value === 'string' && (SEARCH_KINDS as readonly string[]).includes(value);
+}
+
+export interface FindSearch {
+  q?: string;
+  kind?: SearchKind;
+}
+
+/** The search page's query and kind from the URL. */
+export function parseFindSearch(raw: Record<string, unknown>): FindSearch {
+  const search: FindSearch = {};
+  const q = typeof raw.q === 'number' ? String(raw.q) : typeof raw.q === 'string' ? raw.q : '';
+  if (q.trim()) search.q = q;
+  if (isSearchKind(raw.kind)) search.kind = raw.kind;
+  return search;
+}
+
+export type UsageSort =
+  | 'name'
+  | 'sessions'
+  | 'work'
+  | 'turns'
+  | 'prompts'
+  | 'output'
+  | 'input'
+  | 'cache';
+export type SortDir = 'asc' | 'desc';
+
+const SORTS: readonly UsageSort[] = [
+  'name',
+  'sessions',
+  'work',
+  'turns',
+  'prompts',
+  'output',
+  'input',
+  'cache',
+];
+
+/** Whether a value names a column the usage table sorts by. */
+export function isUsageSort(value: unknown): value is UsageSort {
+  return typeof value === 'string' && (SORTS as readonly string[]).includes(value);
+}
+
+const GROUPS: readonly UsageGroupBy[] = ['day', 'project', 'workItem'];
+
+/** Whether a value names a way to roll usage up: per day, project or work item. */
+export function isUsageGroup(value: unknown): value is UsageGroupBy {
+  return typeof value === 'string' && (GROUPS as readonly string[]).includes(value);
+}
+
+/** The grouping a value names; by day when it names none. */
+export function usageGroup(value: unknown): UsageGroupBy {
+  return isUsageGroup(value) ? value : 'day';
+}
+
+/** The last `days` days, today included. */
+export function usageRange(days: number, today: string): { from: string; to: string } {
+  return { from: addDays(today, 1 - days), to: today };
+}
+
+export const USAGE_DAYS = [7, 14, 30] as const;
+export const DEFAULT_USAGE_DAYS = 30;
+
+export interface UsageSearch {
+  by?: Exclude<UsageGroupBy, 'day'>;
+  days?: 7 | 14;
+  sort?: UsageSort;
+  dir?: SortDir;
+}
+
+/** The usage page's controls from the URL; defaults (by day, 30 days, the page's own order) are left out. */
+export function parseUsageSearch(raw: Record<string, unknown>): UsageSearch {
+  const search: UsageSearch = {};
+  const by = usageGroup(raw.by);
+  if (by !== 'day') search.by = by;
+  const days = Number(raw.days);
+  if (days === 7 || days === 14) search.days = days;
+  if (isUsageSort(raw.sort)) search.sort = raw.sort;
+  if (raw.dir === 'asc' || raw.dir === 'desc') search.dir = raw.dir;
+  return search;
+}

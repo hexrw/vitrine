@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { useScrollMargin } from '@/hooks/use-scroll-margin';
 import { type BoardEntry, STATUS_LABEL } from '@/lib/board';
 import { ago } from '@/lib/format';
+import { needsLine } from '@/lib/needs';
 import type { Reveal } from './board-columns';
 import { EntryLink } from './entry-link';
 import { entryTitle, sessionsLabel } from './entry-title';
@@ -121,10 +122,22 @@ export function BoardList({
                         {sessionsLabel(entry.sessions.length)}
                       </span>
                     )}
-                    {entry.status === 'waiting' && entry.waitingFor && (
-                      <Badge variant="waiting" className="ml-2 align-middle">
-                        {entry.waitingFor}
+                    {entry.status === 'waiting' && (
+                      <Badge
+                        variant="waiting"
+                        className="ml-2 max-w-[28rem] align-middle"
+                        title={needsLine(entry.needs, entry.waitingFor)}
+                      >
+                        <span className="truncate">{needsLine(entry.needs, entry.waitingFor)}</span>
                       </Badge>
+                    )}
+                    {entry.progress && entry.progress.total > 0 && (
+                      <span
+                        className="ml-2 text-muted-foreground text-xs tabular-nums"
+                        title={`${entry.progress.done} of ${entry.progress.total} tasks done`}
+                      >
+                        {entry.progress.done}/{entry.progress.total} tasks
+                      </span>
                     )}
                   </td>
                   <td className={`${cell} text-muted-foreground max-sm:hidden`}>{entry.project}</td>

@@ -1,0 +1,251 @@
+import type { SearchHit, SearchKind } from '@shared/types';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { FileText, FolderKanban, MessageSquare, NotebookPen, Search, Ticket } from 'lucide-react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { searchQuery } from '@/api/queries';
+import { EmptyState } from '@/components/empty-state';
+import { PageFrame, PageTitle } from '@/components/page-frame';
+import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useDocumentTitle } from '@/hooks/use-document-title';
+import { useNow } from '@/hooks/use-now';
+import { ago } from '@/lib/format';
+import { groupHits, hitTarget, KIND_TITLE } from '@/lib/hits';
+import { cn } from '@/lib/utils';
+import { Chips } from '../session/insights/parts';
+import { HitSnippet } from './hit-snippet';
+
+const LIMIT = 60;
+
+const ICON: Record<SearchKind, typeof Search> = {
+  session: FolderKanban,
+  prompt: MessageSquare,
+  report: FileText,
+  workItem: Ticket,
+  item: FileText,
+  note: NotebookPen,
+  file: FileText,
+  record: NotebookPen,
+};
+
+/** A hit as a link to the exact place it was found. */
+function HitLink({ hit, children }: { hit: SearchHit; children: ReactNode }) {
+  const target = hitTarget(hit);
+  const className =
+    'grid gap-0.5 px-4 py-2.5 text-foreground no-underline outline-none hover:bg-accent/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset';
+  if (!target) return <div className={className}>{children}</div>;
+  if (target.kind === 'workItem') {
+    return (
+      <Link to="/w/$id" params={{ id: target.id }} className={className}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <Link
+      to="/s/$id"
+      params={{ id: target.id }}
+      hash={target.hash ?? undefined}
+      className={className}
+    >
+      {children}
+    </Link>
+  );
+}
+
+function HitRow({ hit, now }: { hit: SearchHit; now: number }) {
+  const Icon = ICON[hit.kind] ?? FileText;
+  // A match in the title: the title is the snippet, marked where it matched.
+  const titled = hit.inTitle && hit.snippet === hit.title;
+  return (
+    <li>
+      <HitLink hit={hit}>
+        <span className="flex min-w-0 items-center gap-2">
+          <Icon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1 truncate font-medium">
+            {titled ? (
+              <HitSnippet snippet={hit.snippet} highlights={hit.highlights} />
+            ) : (
+              (hit.title ?? 'Untitled')
+            )}
+          </span>
+          {hit.at && (
+            <span className="shrink-0 text-muted-foreground text-xs">{ago(hit.at, now)}</span>
+          )}
+        </span>
+        {hit.snippet && !titled && (
+          <HitSnippet
+            snippet={hit.snippet}
+            highlights={hit.highlights}
+            className="line-clamp-2 pl-5.5 text-muted-foreground text-sm leading-5"
+          />
+        )}
+      </HitLink>
+    </li>
+  );
+}
+
+/**
+ * Search across everything Vitrine keeps: sessions, first prompts, reports,
+ * tickets, evidence, notes, text files and work records. The query and the
+ * kind live in the address; each result opens the exact place it was found.
+ */
+export function SearchPage() {
+  const search = useSearch({ from: '/search' });
+  const navigate = useNavigate({ from: '/search' });
+  const now = useNow();
+  const id = useId();
+  const q = search.q ?? '';
+  const kind = search.kind ?? null;
+  const [text, setText] = useState(q);
+  const input = useRef<HTMLInputElement>(null);
+  useDocumentTitle(q ? `Search: ${q}` : 'Search');
+
+  // The address follows the field a moment after typing stops.
+  useEffect(() => {
+    if (text.trim() === q.trim()) return;
+    const timer = window.setTimeout(() => {
+      void navigate({
+        search: (prev) => ({ ...prev, q: text.trim() || undefined }),
+        replace: true,
+        resetScroll: false,
+        viewTransition: false,
+      });
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [text, q, navigate]);
+
+  // Back and forward change the address: the field follows.
+  const last = useRef(q);
+  useEffect(() => {
+    if (q !== last.current && q.trim() !== text.trim()) setText(q);
+    last.current = q;
+  }, [q, text]);
+
+  const enabled = q.trim().length > 0;
+  const result = useQuery({
+    ...searchQuery(q.trim(), kind, LIMIT),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+  const hits = enabled ? (result.data?.hits ?? []) : [];
+  const groups = groupHits(hits);
+  const kinds = [...new Set(hits.map((h) => h.kind))];
+
+  const setKind = (next: string) =>
+    void navigate({
+      search: (prev) => ({ ...prev, kind: next === 'all' ? undefined : (next as SearchKind) }),
+      replace: true,
+      resetScroll: false,
+      viewTransition: false,
+    });
+
+  return (
+    <PageFrame crumb="Search" underBoard={false}>
+      <PageTitle>Search</PageTitle>
+      <form
+        className="mt-3 max-w-2xl"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void navigate({
+            search: (prev) => ({ ...prev, q: text.trim() || undefined }),
+            replace: true,
+          });
+        }}
+      >
+        <label htmlFor={`${id}-q`} className="sr-only">
+          Search everything
+        </label>
+        <div className="relative">
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            ref={input}
+            id={`${id}-q`}
+            type="search"
+            autoFocus
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            placeholder="Sessions, prompts, reports, tickets, notes, files…"
+            autoComplete="off"
+            className="h-11 pl-10 text-[15px]"
+          />
+        </div>
+      </form>
+
+      {enabled && (kinds.length > 1 || kind) && (
+        <Chips
+          label="Show"
+          value={kind ?? 'all'}
+          options={[
+            { value: 'all', label: 'Everything' },
+            ...(kind && !kinds.includes(kind) ? [kind, ...kinds] : kinds).map((k) => ({
+              value: k,
+              label: KIND_TITLE[k],
+            })),
+          ]}
+          onChange={setKind}
+          className="mt-4"
+        />
+      )}
+
+      <div aria-live="polite" className="mt-5">
+        {!enabled ? (
+          <p className="text-muted-foreground">
+            Type a word or two. Results open the exact place: the session's row, the item or the
+            record.
+          </p>
+        ) : !result.data ? (
+          result.error ? (
+            <p className="text-muted-foreground">Search failed: {result.error.message}</p>
+          ) : (
+            <div role="status" aria-label="Searching" className="grid max-w-4xl gap-2">
+              {[0, 1, 2, 3].map((i) => (
+                <Skeleton key={i} className="h-14 rounded-xl" />
+              ))}
+            </div>
+          )
+        ) : hits.length === 0 ? (
+          <EmptyState icon={Search} title={`Nothing matches “${q}”`} className="mt-0">
+            <p>
+              {kind
+                ? `Nothing among ${KIND_TITLE[kind].toLowerCase()}; try everything.`
+                : 'Try fewer words, or another spelling.'}
+            </p>
+          </EmptyState>
+        ) : (
+          <div className={cn('grid max-w-4xl gap-6', result.isFetching && 'opacity-70')}>
+            <p className="text-muted-foreground text-sm">
+              {hits.length === LIMIT ? `The best ${LIMIT}` : hits.length}{' '}
+              {hits.length === 1 ? 'result' : 'results'}
+              {result.data.engine === 'like' && ', unranked (plain text search)'}
+            </p>
+            {groups.map((group) => (
+              <section key={group.kind} aria-labelledby={`${id}-${group.kind}`}>
+                <h2
+                  id={`${id}-${group.kind}`}
+                  className="mb-2 font-semibold text-[15px] tracking-[-0.01em]"
+                >
+                  {group.title}{' '}
+                  <span className="font-normal text-muted-foreground">{group.hits.length}</span>
+                </h2>
+                <ul className="divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
+                  {group.hits.map((hit) => (
+                    <HitRow
+                      key={`${hit.kind}:${hit.sessionId}:${hit.itemId}:${hit.recordId}:${hit.workItemId}:${hit.snippet.slice(0, 48)}`}
+                      hit={hit}
+                      now={now}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
+      </div>
+    </PageFrame>
+  );
+}

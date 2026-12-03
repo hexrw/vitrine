@@ -1,0 +1,38 @@
+// Calendar days as the server writes them (YYYY-MM-DD), in local time.
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** A moment's local calendar day, YYYY-MM-DD (as the server writes days). */
+export function isoDay(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function parseDay(day: string): Date {
+  const [y = 1970, m = 1, d = 1] = day.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+/** The day `n` days after (or before) `day`, counted in calendar days. */
+export function addDays(day: string, n: number): string {
+  const d = parseDay(day);
+  return isoDay(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, 12).getTime());
+}
+
+/** "Today", "Yesterday", "Monday 30 November", with the year when it is not this one. */
+export function dayTitle(day: string, today: string, locale?: string): string {
+  if (day === today) return 'Today';
+  if (day === addDays(today, -1)) return 'Yesterday';
+  const d = parseDay(day);
+  const words = d.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' });
+  return day.slice(0, 4) === today.slice(0, 4) ? words : `${words} ${d.getFullYear()}`;
+}
+
+/** "16 Nov": a day in a short list. */
+export function shortDay(day: string, locale?: string): string {
+  return parseDay(day).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+}
+
+/** The week before the oldest day on screen. */
+export function olderRange(oldest: string): { from: string; to: string } {
+  return { from: addDays(oldest, -7), to: addDays(oldest, -1) };
+}

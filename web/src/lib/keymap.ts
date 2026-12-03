@@ -11,6 +11,10 @@ export type ShortcutId =
   | 'goUnread'
   | 'goSettings'
   | 'goTrash'
+  | 'goDays'
+  | 'goProjects'
+  | 'goUsage'
+  | 'search'
   | 'board.down'
   | 'board.up'
   | 'board.left'
@@ -81,6 +85,10 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'goUnread', keys: ['g u'] },
     { id: 'goSettings', keys: ['g s'] },
     { id: 'goTrash', keys: ['g x'] },
+    { id: 'goDays', keys: ['g d'] },
+    { id: 'goProjects', keys: ['g p'] },
+    { id: 'goUsage', keys: ['g y'] },
+    { id: 'search', keys: ['/'] },
   ],
   board: [
     { id: 'board.down', keys: ['j', 'ArrowDown'] },
