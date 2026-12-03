@@ -3,16 +3,32 @@ import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, extname, resolve, sep } from 'node:path';
 import { type Context, Hono } from 'hono';
 import { getActivity } from '../core/activity.ts';
-import type { Db } from '../core/db.ts';
+import * as browse from '../core/browse.ts';
+import { atomic, type Db } from '../core/db.ts';
 import { Indexer } from '../core/indexer.ts';
 import { HOST, webDir } from '../core/paths.ts';
+import { closeRecord, createRecord, RecordError, updateRecord } from '../core/records.ts';
+import { allProjectRefs } from '../core/refs.ts';
+import { getSettings, parseSettingsPatch, SettingsError, setSettings } from '../core/settings.ts';
 import * as store from '../core/store.ts';
 import type {
   ActivityResponse,
   BoardResponse,
+  ItemMove,
   ItemPatch,
+  ProjectResponse,
+  ProjectsResponse,
+  PullRequestResponse,
+  PullRequestsResponse,
+  RecordResponse,
   SessionPatch,
   SessionResponse,
+  SessionWorkResponse,
+  SettingsResponse,
+  TrashResponse,
+  ViewedResponse,
+  WorkItemResponse,
+  WorkItemsResponse,
 } from '../shared/types.ts';
 
 type Listener = (at: number) => void;
@@ -77,6 +93,9 @@ export interface AppOptions {
 
 const SESSION_ID = /^[\w.-]+$/;
 const ITEM_ID = /^\d{1,15}$/;
+/** Ids of projects, work items, pull requests and records (UUIDv7). */
+const RECORD_ID = /^[\w-]{1,64}$/;
+const TASK_TYPE = /^[a-z][a-z0-9-]{0,31}$/;
 const NOT_BUILT = 'The Vitrine UI is not built yet: run `bun run build:web` and reload.\n';
 
 type Body = Record<string, unknown>;
@@ -275,6 +294,7 @@ export function createApp({
       host: HOST,
       now: Date.now(),
       sessions: store.listSessions(db),
+      projects: allProjectRefs(db),
     } satisfies BoardResponse),
   );
 
@@ -288,7 +308,19 @@ export function createApp({
       session,
       items: store.sessionItems(db, id),
       now: Date.now(),
+      work: browse.sessionWork(db, id),
     } satisfies SessionResponse);
+  });
+
+  app.get('/api/sessions/:id/work', (c) => {
+    const id = c.req.param('id');
+    const session = SESSION_ID.test(id) ? store.getSession(db, id) : null;
+    if (!session) return c.json({ error: 'no such session' }, 404);
+    return c.json({
+      sessionId: id,
+      ...browse.sessionWork(db, id),
+      now: Date.now(),
+    } satisfies SessionWorkResponse);
   });
 
   app.get('/api/sessions/:id/activity', (c) => {
@@ -310,10 +342,63 @@ export function createApp({
       if (typeof value === 'string') patch[key] = value;
       else if (value !== undefined) valid = false;
     }
-    if (typeof body?.archived === 'boolean') patch.archived = body.archived;
-    else if (body?.archived !== undefined) valid = false;
+    for (const key of ['archived', 'pinned'] as const) {
+      const value = body?.[key];
+      if (typeof value === 'boolean') patch[key] = value;
+      else if (value !== undefined) valid = false;
+    }
+    const cover = body?.coverItemId;
+    if (cover === null || (typeof cover === 'number' && Number.isSafeInteger(cover))) {
+      patch.coverItemId = cover;
+    } else if (cover !== undefined) valid = false;
+    const taskType = body?.taskType;
+    if (taskType === null || (typeof taskType === 'string' && TASK_TYPE.test(taskType))) {
+      patch.taskType = taskType;
+    } else if (taskType !== undefined) valid = false;
     if (!valid) return c.json({ error: 'expected a JSON object of session fields' }, 400);
-    if (!store.setSession(db, id, patch)) return c.json({ error: 'no such session' }, 404);
+    const { pinned, coverItemId, taskType: type, ...fields } = patch;
+    const result = atomic(db, () => {
+      if (!store.getSession(db, id)) return 'no-session';
+      if (coverItemId !== undefined) {
+        const cover = store.setCover(db, id, coverItemId);
+        if (cover !== 'ok') return cover;
+      }
+      store.setSession(db, id, fields);
+      if (pinned !== undefined) store.setPinned(db, id, pinned);
+      if (type !== undefined) store.setTaskType(db, id, type, 'owner');
+      return 'ok';
+    });
+    if (result === 'no-session') return c.json({ error: 'no such session' }, 404);
+    if (result === 'not-a-picture') {
+      return c.json({ error: 'coverItemId: an image or video of this session' }, 400);
+    }
+    hub.notify();
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/sessions/:id/viewed', (c) => {
+    const id = c.req.param('id');
+    const viewedAt = SESSION_ID.test(id) ? store.markViewed(db, id) : null;
+    if (viewedAt === null) return c.json({ error: 'no such session' }, 404);
+    hub.notify();
+    return c.json({ ok: true, viewedAt } satisfies ViewedResponse);
+  });
+
+  app.put('/api/sessions/:id/order', async (c) => {
+    const id = c.req.param('id');
+    if (!SESSION_ID.test(id)) return c.json({ error: 'no such session' }, 404);
+    const ids = (await readBody(c))?.itemIds;
+    if (
+      !Array.isArray(ids) ||
+      !ids.every((n) => typeof n === 'number' && Number.isSafeInteger(n))
+    ) {
+      return c.json({ error: 'expected { itemIds: [ids] }' }, 400);
+    }
+    const result = store.reorderItems(db, id, ids);
+    if (result === 'no-session') return c.json({ error: 'no such session' }, 404);
+    if (result === 'stale') {
+      return c.json({ error: "itemIds must name each of the session's items once" }, 409);
+    }
     hub.notify();
     return c.json({ ok: true });
   });
@@ -338,11 +423,173 @@ export function createApp({
     return c.json({ ok: true });
   });
 
+  app.post('/api/items/:id/move', async (c) => {
+    const id = c.req.param('id');
+    if (!ITEM_ID.test(id)) return c.json({ error: 'no such item' }, 404);
+    const body = await readBody(c);
+    const move: ItemMove = {};
+    let valid = body !== null && Object.keys(body).length > 0;
+    for (const key of Object.keys(body ?? {})) {
+      if (key !== 'section' && key !== 'beforeId') valid = false;
+    }
+    const section = body?.section;
+    if (typeof section === 'string' || section === null) move.section = section;
+    else if (section !== undefined) valid = false;
+    const before = body?.beforeId;
+    if (before === null || (typeof before === 'number' && Number.isSafeInteger(before))) {
+      move.beforeId = before;
+    } else if (before !== undefined) valid = false;
+    if (!valid) return c.json({ error: 'expected { section?, beforeId? }' }, 400);
+    const result = store.moveItem(db, Number(id), move);
+    if (result === 'no-item') return c.json({ error: 'no such item' }, 404);
+    if (result === 'bad-before') {
+      return c.json({ error: 'beforeId: another item on the same page' }, 400);
+    }
+    hub.notify();
+    return c.json({ ok: true });
+  });
+
+  // Removing an item moves it to the trash; its files stay until a purge.
   app.delete('/api/items/:id', (c) => {
     const id = c.req.param('id');
-    const ok = ITEM_ID.test(id) && store.deleteItem(db, Number(id));
+    const ok = ITEM_ID.test(id) && store.trashItem(db, Number(id));
     if (ok) hub.notify();
     return c.json({ ok });
+  });
+
+  app.post('/api/items/:id/restore', (c) => {
+    const id = c.req.param('id');
+    if (!ITEM_ID.test(id) || !store.restoreItem(db, Number(id))) {
+      return c.json({ error: 'no such item in the trash' }, 404);
+    }
+    hub.notify();
+    return c.json({ ok: true });
+  });
+
+  app.get('/api/trash', (c) =>
+    c.json({
+      items: store.trashedItems(db),
+      retentionDays: getSettings(db).trashRetentionDays,
+      now: Date.now(),
+    } satisfies TrashResponse),
+  );
+
+  app.delete('/api/trash/:id', (c) => {
+    const id = c.req.param('id');
+    if (!ITEM_ID.test(id) || !store.purgeItem(db, Number(id))) {
+      return c.json({ error: 'no such item in the trash' }, 404);
+    }
+    hub.notify();
+    return c.json({ ok: true });
+  });
+
+  app.delete('/api/trash', (c) => {
+    const purged = store.purgeTrash(db);
+    hub.notify();
+    return c.json({ ok: true, purged });
+  });
+
+  // ---------------------------------------------------------------- settings
+
+  app.get('/api/settings', (c) => c.json({ settings: getSettings(db) } satisfies SettingsResponse));
+
+  app.patch('/api/settings', async (c) => {
+    let patch: ReturnType<typeof parseSettingsPatch>;
+    try {
+      patch = parseSettingsPatch(await readBody(c));
+    } catch (error) {
+      if (error instanceof SettingsError) return c.json({ error: error.message }, 400);
+      throw error;
+    }
+    const settings = setSettings(db, patch);
+    hub.notify();
+    return c.json({ settings } satisfies SettingsResponse);
+  });
+
+  // ------------------------------------------------------------ work records
+
+  /** Runs a record write: 400 on bad input, 404 when `fn` finds nothing. */
+  const recordWrite = (
+    c: Context,
+    fn: () => ReturnType<typeof updateRecord>,
+    status: 200 | 201,
+  ) => {
+    try {
+      const record = fn();
+      if (!record) return c.json({ error: 'not found' }, 404);
+      hub.notify();
+      return c.json({ record } satisfies RecordResponse, status);
+    } catch (error) {
+      if (error instanceof RecordError) return c.json({ error: error.message }, 400);
+      throw error;
+    }
+  };
+
+  app.post('/api/sessions/:id/records', async (c) => {
+    const id = c.req.param('id');
+    if (!SESSION_ID.test(id)) return c.json({ error: 'no such session' }, 404);
+    const body = await readBody(c);
+    return recordWrite(c, () => createRecord(db, id, body, 'owner'), 201);
+  });
+
+  app.patch('/api/records/:id', async (c) => {
+    const id = c.req.param('id');
+    if (!RECORD_ID.test(id)) return c.json({ error: 'not found' }, 404);
+    const body = await readBody(c);
+    return recordWrite(c, () => updateRecord(db, id, body, 'owner'), 200);
+  });
+
+  app.post('/api/records/:id/close', async (c) => {
+    const id = c.req.param('id');
+    if (!RECORD_ID.test(id)) return c.json({ error: 'not found' }, 404);
+    const body = await readBody(c);
+    return recordWrite(c, () => closeRecord(db, id, body, 'owner'), 200);
+  });
+
+  // -------------------------------------------------------------- work model
+
+  const projectFilter = (c: Context) => {
+    const project = c.req.query('project');
+    return project && RECORD_ID.test(project) ? { projectId: project } : {};
+  };
+
+  app.get('/api/projects', (c) =>
+    c.json({ projects: browse.listProjects(db), now: Date.now() } satisfies ProjectsResponse),
+  );
+
+  app.get('/api/projects/:id', (c) => {
+    const id = c.req.param('id');
+    const found = RECORD_ID.test(id) ? browse.getProject(db, id) : null;
+    if (!found) return c.json({ error: 'no such project' }, 404);
+    return c.json({ ...found, now: Date.now() } satisfies ProjectResponse);
+  });
+
+  app.get('/api/work-items', (c) =>
+    c.json({
+      workItems: browse.listWorkItems(db, projectFilter(c)),
+      now: Date.now(),
+    } satisfies WorkItemsResponse),
+  );
+
+  app.get('/api/work-items/:id', (c) => {
+    const id = c.req.param('id');
+    const found = RECORD_ID.test(id) ? browse.getWorkItem(db, id) : null;
+    if (!found) return c.json({ error: 'no such work item' }, 404);
+    return c.json({ ...found, now: Date.now() } satisfies WorkItemResponse);
+  });
+
+  app.get('/api/pull-requests', (c) =>
+    c.json({
+      pullRequests: browse.listPullRequests(db, projectFilter(c)),
+      now: Date.now(),
+    } satisfies PullRequestsResponse),
+  );
+
+  app.get('/api/pull-requests/:id', (c) => {
+    const id = c.req.param('id');
+    const found = RECORD_ID.test(id) ? browse.getPullRequest(db, id) : null;
+    if (!found) return c.json({ error: 'no such pull request' }, 404);
+    return c.json({ ...found, now: Date.now() } satisfies PullRequestResponse);
   });
 
   app.all('/api/*', (c) => c.json({ error: 'not found' }, 404));

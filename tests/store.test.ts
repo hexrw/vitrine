@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { type Db, open } from '../src/core/db.ts';
+import { type Db, open, SCHEMA_VERSION } from '../src/core/db.ts';
 import { imageSize, imageThumbnail, videoDuration, videoPoster } from '../src/core/media.ts';
 import * as store from '../src/core/store.ts';
 import type { ItemKind } from '../src/shared/types.ts';
@@ -341,7 +341,7 @@ describe('migrations', () => {
 
       const upgraded = open(path);
       const pragma = upgraded.sqlite.query('PRAGMA user_version').get() as { user_version: number };
-      expect(pragma.user_version).toBe(3);
+      expect(pragma.user_version).toBe(SCHEMA_VERSION);
       expect(store.sessionItems(upgraded, 'old')).toEqual([
         expect.objectContaining({
           title: 'kept',

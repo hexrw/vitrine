@@ -360,15 +360,16 @@ describe('ls, rm', () => {
     );
   });
 
-  test('rm removes items and their files, and says which ids it did not find', () => {
+  test('rm moves items to the trash, keeping their files, and says which ids it did not find', () => {
     const [id] = added(cli(['add', file('gone.log', 'bye')]).out);
     const path = store.objectPath(item(id!)!.objectKey!)!;
     expect(existsSync(path)).toBe(true);
     const run = cli(['rm', String(id), '999999']);
     expect(run.code).toBe(0);
     expect(run.out).toBe(`removed #${id}\nno item #999999\n`);
-    expect(existsSync(path)).toBe(false);
+    expect(existsSync(path)).toBe(true);
     expect(item(id!)).toBeUndefined();
+    expect(store.trashedItems(store$()).map((i) => i.id)).toContain(id!);
     expect(cli(['rm', 'twelve']).code).toBe(2);
   });
 });
