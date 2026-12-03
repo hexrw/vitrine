@@ -157,6 +157,42 @@ export const MIGRATIONS: readonly Migration[] = [
     db.update(schema.sessions).set({ viewedAt: Date.now() }).run();
     backfillWork(db);
   },
+  // What Claude Code records natively, read from transcripts: reports, the
+  // task list, the person's decisions, tokens and time per day; and when a
+  // live session's status last changed. activity.version moves on with it,
+  // so every transcript is read again.
+  `ALTER TABLE sessions ADD COLUMN status_at INTEGER;
+   ALTER TABLE activity ADD COLUMN turns INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE activity ADD COLUMN report TEXT;
+   ALTER TABLE activity ADD COLUMN report_at INTEGER;
+   ALTER TABLE activity ADD COLUMN report_turn_at INTEGER;
+   CREATE TABLE activity_reports (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, at INTEGER NOT NULL,
+     turn_at INTEGER, text TEXT NOT NULL);
+   CREATE INDEX activity_reports_session ON activity_reports (session_id, at);
+   CREATE TABLE activity_tasks (
+     session_id TEXT NOT NULL, task_id TEXT NOT NULL, subject TEXT NOT NULL, active_form TEXT,
+     description TEXT, status TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0,
+     source TEXT NOT NULL, created_at INTEGER, changed_at INTEGER, started_at INTEGER,
+     completed_at INTEGER, PRIMARY KEY (session_id, task_id));
+   CREATE TABLE activity_decisions (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, key TEXT NOT NULL,
+     kind TEXT NOT NULL, outcome TEXT NOT NULL, asked_at INTEGER, at INTEGER, tool TEXT,
+     text TEXT, detail TEXT, agent_id TEXT);
+   CREATE UNIQUE INDEX activity_decisions_key ON activity_decisions (session_id, key);
+   CREATE TABLE activity_usage (
+     session_id TEXT NOT NULL, day TEXT NOT NULL, model TEXT NOT NULL,
+     subagent INTEGER NOT NULL DEFAULT 0, replies INTEGER NOT NULL DEFAULT 0,
+     input INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL DEFAULT 0,
+     cache_read INTEGER NOT NULL DEFAULT 0, cache_write INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (session_id, day, model, subagent));
+   CREATE INDEX activity_usage_day ON activity_usage (day);
+   CREATE TABLE activity_days (
+     session_id TEXT NOT NULL, day TEXT NOT NULL, active_ms INTEGER NOT NULL DEFAULT 0,
+     work_ms INTEGER NOT NULL DEFAULT 0, turns INTEGER NOT NULL DEFAULT 0,
+     prompts INTEGER NOT NULL DEFAULT 0, first_at INTEGER, last_at INTEGER,
+     PRIMARY KEY (session_id, day));
+   CREATE INDEX activity_days_day ON activity_days (day);`,
 ];
 
 /** The user_version a database has once every migration has run. */

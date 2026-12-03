@@ -1,0 +1,219 @@
+// Tokens and time, per session and rolled up per day, project or work item.
+// Everything comes from the per-day tables the indexer fills from the
+// transcripts (activity_usage, activity_days); see extract.ts for what is
+// counted and how.
+import { and, eq, gte, inArray, lte } from 'drizzle-orm';
+import type {
+  ActivityState,
+  ModelUsage,
+  SessionUsageResponse,
+  UsageDay,
+  UsageGroupBy,
+  UsageRollupResponse,
+  UsageRow,
+  UsageTime,
+  UsageTotals,
+} from '../shared/types.ts';
+import type { Db } from './db.ts';
+import * as t from './schema.ts';
+
+type UsageRowDb = typeof t.activityUsage.$inferSelect;
+type DayRowDb = typeof t.activityDays.$inferSelect;
+
+export const noTokens = (): UsageTotals => ({
+  replies: 0,
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+});
+const noTime = (): UsageTime => ({ workMs: 0, activeMs: 0, turns: 0, prompts: 0 });
+
+function addTokens(into: UsageTotals, from: UsageTotals): void {
+  into.replies += from.replies;
+  into.input += from.input;
+  into.output += from.output;
+  into.cacheRead += from.cacheRead;
+  into.cacheWrite += from.cacheWrite;
+}
+
+function addTime(into: UsageTime, from: UsageTime): void {
+  into.workMs += from.workMs;
+  into.activeMs += from.activeMs;
+  into.turns += from.turns;
+  into.prompts += from.prompts;
+}
+
+/** Tokens per model, most output first. */
+function byModel(rows: UsageRowDb[]): ModelUsage[] {
+  const models = new Map<string, ModelUsage>();
+  for (const r of rows) {
+    const m = models.get(r.model) ?? { model: r.model, ...noTokens() };
+    addTokens(m, r);
+    models.set(r.model, m);
+  }
+  return [...models.values()].sort((a, b) => b.output - a.output || a.model.localeCompare(b.model));
+}
+
+export function sessionUsage(
+  db: Db,
+  sessionId: string,
+  state: ActivityState,
+): SessionUsageResponse {
+  const usage = db
+    .select()
+    .from(t.activityUsage)
+    .where(eq(t.activityUsage.sessionId, sessionId))
+    .all();
+  const dayRows = db
+    .select()
+    .from(t.activityDays)
+    .where(eq(t.activityDays.sessionId, sessionId))
+    .all();
+  const total = noTokens();
+  const bySubagents = noTokens();
+  const days = new Map<string, UsageDay>();
+  const dayOf = (day: string) => {
+    let d = days.get(day);
+    if (!d) {
+      d = { day, ...noTime(), total: noTokens() };
+      days.set(day, d);
+    }
+    return d;
+  };
+  for (const r of usage) {
+    addTokens(total, r);
+    if (r.subagent === 1) addTokens(bySubagents, r);
+    addTokens(dayOf(r.day).total, r);
+  }
+  const time = noTime();
+  for (const r of dayRows) {
+    addTime(time, r);
+    addTime(dayOf(r.day), r);
+  }
+  return {
+    sessionId,
+    state,
+    ...time,
+    total,
+    bySubagents,
+    models: byModel(usage),
+    days: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)),
+    now: Date.now(),
+  };
+}
+
+interface Group {
+  label: string | null;
+  sessions: Set<string>;
+  time: UsageTime;
+  usage: UsageRowDb[];
+}
+
+/** Usage of every session in a range of days, grouped. */
+export function usageRollup(
+  db: Db,
+  from: string,
+  to: string,
+  by: UsageGroupBy,
+): UsageRollupResponse {
+  const usage = db
+    .select()
+    .from(t.activityUsage)
+    .where(and(gte(t.activityUsage.day, from), lte(t.activityUsage.day, to)))
+    .all();
+  const dayRows: DayRowDb[] = db
+    .select()
+    .from(t.activityDays)
+    .where(and(gte(t.activityDays.day, from), lte(t.activityDays.day, to)))
+    .all();
+  const sessionIds = [...new Set([...usage, ...dayRows].map((r) => r.sessionId))];
+  const sessions = new Map(
+    (sessionIds.length
+      ? db
+          .select({ id: t.sessions.id, projectId: t.sessions.projectId })
+          .from(t.sessions)
+          .where(inArray(t.sessions.id, sessionIds))
+          .all()
+      : []
+    ).map((s) => [s.id, s.projectId]),
+  );
+  const projectNames = new Map(
+    db
+      .select({ id: t.projects.id, name: t.projects.name })
+      .from(t.projects)
+      .all()
+      .map((p) => [p.id, p.name]),
+  );
+  const items = new Map<string, string[]>();
+  const itemKeys = new Map<string, string>();
+  if (by === 'workItem' && sessionIds.length) {
+    for (const link of db
+      .select({
+        sessionId: t.sessionWorkItems.sessionId,
+        id: t.workItems.id,
+        key: t.workItems.key,
+      })
+      .from(t.sessionWorkItems)
+      .innerJoin(t.workItems, eq(t.workItems.id, t.sessionWorkItems.workItemId))
+      .where(inArray(t.sessionWorkItems.sessionId, sessionIds))
+      .all()) {
+      items.set(link.sessionId, [...(items.get(link.sessionId) ?? []), link.id]);
+      itemKeys.set(link.id, link.key);
+    }
+  }
+  const keysOf = (sessionId: string, day: string): string[] => {
+    if (by === 'day') return [day];
+    if (by === 'project') return [sessions.get(sessionId) ?? 'none'];
+    const linked = items.get(sessionId);
+    return linked?.length ? linked : ['none'];
+  };
+  const labelOf = (key: string): string | null => {
+    if (by === 'day' || key === 'none') return null;
+    return (by === 'project' ? projectNames.get(key) : itemKeys.get(key)) ?? null;
+  };
+  const groups = new Map<string, Group>();
+  const group = (key: string) => {
+    let g = groups.get(key);
+    if (!g) {
+      g = { label: labelOf(key), sessions: new Set(), time: noTime(), usage: [] };
+      groups.set(key, g);
+    }
+    return g;
+  };
+  for (const r of usage) {
+    for (const key of keysOf(r.sessionId, r.day)) {
+      const g = group(key);
+      g.sessions.add(r.sessionId);
+      g.usage.push(r);
+    }
+  }
+  for (const r of dayRows) {
+    for (const key of keysOf(r.sessionId, r.day)) {
+      const g = group(key);
+      g.sessions.add(r.sessionId);
+      addTime(g.time, r);
+    }
+  }
+  const toRow = (key: string, g: Group): UsageRow => {
+    const total = noTokens();
+    for (const r of g.usage) addTokens(total, r);
+    return {
+      key,
+      label: g.label,
+      sessions: g.sessions.size,
+      ...g.time,
+      total,
+      models: byModel(g.usage),
+    };
+  };
+  const rows = [...groups].map(([key, g]) => toRow(key, g));
+  rows.sort((a, b) =>
+    by === 'day'
+      ? a.key.localeCompare(b.key)
+      : b.total.output - a.total.output || b.workMs - a.workMs,
+  );
+  const all: Group = { label: null, sessions: new Set(sessionIds), time: noTime(), usage };
+  for (const r of dayRows) addTime(all.time, r);
+  return { from, to, by, rows, total: toRow('total', all), now: Date.now() };
+}

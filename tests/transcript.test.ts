@@ -90,7 +90,22 @@ describe('parseLine', () => {
     ]);
     const r = records(result(1, 'toolu_1', 'ok'));
     expect(r).toEqual([
-      { kind: 'result', toolUseId: 'toolu_1', isError: false, denied: false, output: 'ok' },
+      {
+        kind: 'result',
+        toolUseId: 'toolu_1',
+        isError: false,
+        denied: false,
+        output: 'ok',
+        meta: {
+          decidedBy: null,
+          answers: null,
+          notes: null,
+          taskId: null,
+          tasks: null,
+          interrupted: false,
+          lost: false,
+        },
+      },
     ]);
   });
 
@@ -117,7 +132,8 @@ describe('parseLine', () => {
       { kind: 'prompt', text: 'Add a test', queued: false, command: null },
     ]);
     expect(records(bash)).toEqual([]);
-    expect(records(stop)).toEqual([]);
+    // Not a prompt, but the person stopping the agent.
+    expect(records(stop)).toEqual([{ kind: 'interrupt' }]);
   });
 
   test('a slash command with arguments is a prompt, one without is not', () => {
@@ -172,7 +188,12 @@ describe('parseLine', () => {
 
   test('assistant lines give the model, text and tool calls', () => {
     expect(records(assistant(8, 'msg_1', { type: 'text', text: 'Done.' }))).toEqual([
-      { kind: 'assistant', messageId: 'msg_1', model: 'claude-opus-5-5' },
+      {
+        kind: 'assistant',
+        messageId: 'msg_1',
+        model: 'claude-opus-5-5',
+        usage: { input: 2, output: 10, cacheRead: 0, cacheWrite: 0 },
+      },
       { kind: 'text', messageId: 'msg_1', text: 'Done.' },
     ]);
     const call = records(tool(8, 'toolu_2', 'Bash', { command: 'ls' }));

@@ -22,12 +22,52 @@
 //               "away_summary" (Claude Code's own recap of where things stand).
 //   pr-link     a pull request Claude Code linked to the session.
 //   api-request, file-history-*, queue-operation, ...: internal, often large.
+//
+// What else is read (Claude Code 2.1.31x-2.1.335):
+//   usage       assistant lines carry message.usage (input_tokens, output_tokens,
+//               cache_read_input_tokens, cache_creation_input_tokens). Every line
+//               of one reply repeats the reply's final figures; older versions
+//               streamed growing ones, so a reply counts its largest.
+//   decisions   a tool result answered at a permission prompt has
+//               permissionDecision.source "user_temporary"/"user_permanent"
+//               (allowed) or "user_reject", or toolDenialKind "user-rejected"
+//               (refused, with what the person said after "the user said:").
+//               Settings, hooks and auto mode decide with source "config"/"hook".
+//   toolUseResult  the tool's structured result: AskUserQuestion's
+//               {questions, answers, annotations}, TaskCreate's {task: {id}},
+//               TaskList's {tasks: [...]}.
+//   interrupts  a user line whose text is "[Request interrupted by user]" or
+//               "... for tool use]": the person pressed Esc mid-turn.
+
+export interface Usage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+/** What a tool result says beyond its text, for the tools that matter. */
+export interface ResultMeta {
+  /** Decided by the person at a permission prompt; null when settings, hooks or auto mode decided. */
+  decidedBy: 'approved' | 'rejected' | null;
+  /** AskUserQuestion: the answer to each question, keyed by the question's text. */
+  answers: Record<string, string> | null;
+  /** AskUserQuestion: notes the person added, keyed by the question's text. */
+  notes: Record<string, string> | null;
+  /** TaskCreate: the new task's id. */
+  taskId: string | null;
+  /** TaskList: the whole list at that moment. */
+  tasks: { id: string; subject: string; status: string }[] | null;
+  /** The person stopped the tool call (Esc) or the session ended before it had a result. */
+  interrupted: boolean;
+  lost: boolean;
+}
 
 export type TranscriptRecord =
   /** Something a person asked: typed, queued while busy, or a slash command with arguments. */
   | { kind: 'prompt'; text: string; queued: boolean; command: string | null }
   /** One assistant line; lines of one reply share the message id. */
-  | { kind: 'assistant'; messageId: string | null; model: string | null }
+  | { kind: 'assistant'; messageId: string | null; model: string | null; usage: Usage | null }
   | { kind: 'text'; messageId: string | null; text: string }
   | {
       kind: 'tool';
@@ -37,10 +77,19 @@ export type TranscriptRecord =
       input: Record<string, unknown>;
     }
   /** A tool's result; `output` keeps the start and the end of long output. */
-  | { kind: 'result'; toolUseId: string; isError: boolean; denied: boolean; output: string }
+  | {
+      kind: 'result';
+      toolUseId: string;
+      isError: boolean;
+      denied: boolean;
+      output: string;
+      meta: ResultMeta;
+    }
   | { kind: 'pr-link'; url: string }
   | { kind: 'turn'; ms: number }
-  | { kind: 'recap'; text: string };
+  | { kind: 'recap'; text: string }
+  /** The person stopped the agent mid-turn. */
+  | { kind: 'interrupt' };
 
 export interface Line {
   type: string | null;
@@ -105,6 +154,68 @@ function promptRecord(text: string, queued: boolean): TranscriptRecord | null {
   return { kind: 'prompt', text, queued, command: null };
 }
 
+const nonNegative = (v: unknown): number => {
+  const n = num(v);
+  return n !== null && n > 0 ? n : 0;
+};
+
+function usageOf(v: unknown): Usage | null {
+  const u = obj(v);
+  if (!u) return null;
+  return {
+    input: nonNegative(u.input_tokens),
+    output: nonNegative(u.output_tokens),
+    cacheRead: nonNegative(u.cache_read_input_tokens),
+    cacheWrite: nonNegative(u.cache_creation_input_tokens),
+  };
+}
+
+function stringMap(v: unknown, pick: (value: unknown) => string | null): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(obj(v) ?? {})) {
+    const s = pick(value);
+    if (s !== null) out[key] = s;
+  }
+  return out;
+}
+
+const LOST = /^\[Tool call interrupted: the session ended/;
+const INTERRUPTED = /^\[Request interrupted by user/;
+
+function resultMeta(rec: Obj, output: string): ResultMeta {
+  const permission = obj(rec.permissionDecision);
+  const source = str(permission?.source) ?? '';
+  const decision = str(permission?.decision);
+  let decidedBy: ResultMeta['decidedBy'] = null;
+  if (rec.toolDenialKind === 'user-rejected' || source === 'user_reject') decidedBy = 'rejected';
+  else if (source.startsWith('user')) decidedBy = decision === 'reject' ? 'rejected' : 'approved';
+  const result = obj(rec.toolUseResult);
+  const answers = result && obj(result.answers) ? stringMap(result.answers, str) : null;
+  const notes =
+    result && obj(result.annotations)
+      ? stringMap(result.annotations, (a) => str(obj(a)?.notes))
+      : null;
+  const taskId = str(obj(result?.task)?.id);
+  const list = result && Array.isArray(result.tasks) ? result.tasks : null;
+  const tasks = list
+    ? list.flatMap((t) => {
+        const task = obj(t);
+        const id = str(task?.id);
+        const subject = str(task?.subject);
+        return id && subject ? [{ id, subject, status: str(task?.status) ?? 'pending' }] : [];
+      })
+    : null;
+  return {
+    decidedBy,
+    answers,
+    notes,
+    taskId,
+    tasks,
+    interrupted: INTERRUPTED.test(output),
+    lost: LOST.test(output),
+  };
+}
+
 function userRecords(rec: Obj, out: TranscriptRecord[]): void {
   const content = obj(rec.message)?.content;
   let results = 0;
@@ -120,11 +231,22 @@ function userRecords(rec: Obj, out: TranscriptRecord[]): void {
       rec.toolDenialKind !== undefined ||
       decision === 'reject' ||
       /^(?:The user doesn't want to proceed|Permission to use|\[Request interrupted)/.test(output);
-    out.push({ kind: 'result', toolUseId, isError: b.is_error === true, denied, output });
+    out.push({
+      kind: 'result',
+      toolUseId,
+      isError: b.is_error === true,
+      denied,
+      output,
+      meta: resultMeta(rec, output),
+    });
   }
   if (results > 0) return;
   if (rec.isMeta === true || rec.isCompactSummary === true || rec.isSidechain === true) return;
   if (rec.isVisibleInTranscriptOnly === true) return;
+  if (INTERRUPTED.test(textOf(content).trim())) {
+    out.push({ kind: 'interrupt' });
+    return;
+  }
   const source = str(rec.promptSource);
   const origin = str(obj(rec.origin)?.kind);
   if (source !== null ? !HUMAN_SOURCES.has(source) : origin !== null && origin !== 'human') return;
@@ -135,7 +257,12 @@ function userRecords(rec: Obj, out: TranscriptRecord[]): void {
 function assistantRecords(rec: Obj, out: TranscriptRecord[]): void {
   const message = obj(rec.message);
   const messageId = str(message?.id);
-  out.push({ kind: 'assistant', messageId, model: str(message?.model) });
+  out.push({
+    kind: 'assistant',
+    messageId,
+    model: str(message?.model),
+    usage: usageOf(message?.usage),
+  });
   for (const block of arr(message?.content)) {
     const b = obj(block);
     if (!b) continue;
@@ -228,6 +355,10 @@ export function triage(line: Buffer, want: Want): Triage {
   const head = HEAD_TYPE.exec(line.toString('latin1', 0, Math.min(line.length, 64)));
   if (head?.[1] && !KEPT_HEAD_TYPES.has(head[1])) return SKIP;
   if (line.includes('"type":"tool_result"')) {
+    // A person's answer at a permission prompt is always worth reading (rare lines).
+    if (line.includes('"source":"user_') || line.includes('"toolDenialKind":"user-rejected"')) {
+      return PARSE;
+    }
     let peek: string | null = null;
     for (let i = line.indexOf(TOOL_USE_ID); i >= 0; i = line.indexOf(TOOL_USE_ID, i + 1)) {
       const start = i + TOOL_USE_ID.length;
@@ -255,6 +386,68 @@ export function editedPath(name: string, input: Record<string, unknown>): string
 }
 
 export const isSubagentTool = (name: string) => name === 'Agent' || name === 'Task';
+
+/** What a tool call does, in its own words: the command, the file, the URL. Raw: redact before storing. */
+export function toolAction(name: string, input: Record<string, unknown>): string | null {
+  const s = (key: string) => {
+    const v = str(input[key]);
+    return v?.trim() ? v : null;
+  };
+  switch (name) {
+    case 'Bash':
+      return s('command');
+    case 'WebFetch':
+      return s('url');
+    case 'WebSearch':
+      return s('query');
+    case 'Glob':
+    case 'Grep':
+      return s('pattern');
+    case 'Agent':
+    case 'Task':
+      return s('description');
+    case 'Skill':
+      return s('skill');
+  }
+  const path = editedPath(name, input) ?? s('file_path') ?? s('path');
+  if (path) return path;
+  for (const value of Object.values(input)) {
+    if (typeof value === 'string' && value.trim()) return value;
+  }
+  return null;
+}
+
+/** AskUserQuestion's questions, read tolerantly. Raw: redact before storing. */
+export function questionsOf(input: Record<string, unknown>): {
+  question: string;
+  header: string | null;
+  multiSelect: boolean;
+  options: { label: string; description: string | null }[];
+}[] {
+  return arr(input.questions).flatMap((q) => {
+    const o = obj(q);
+    const question = str(o?.question);
+    if (!o || !question) return [];
+    const options = arr(o.options).flatMap((opt) => {
+      const label = str(obj(opt)?.label);
+      return label ? [{ label, description: str(obj(opt)?.description) }] : [];
+    });
+    return [{ question, header: str(o.header), multiSelect: o.multiSelect === true, options }];
+  });
+}
+
+/** TodoWrite's list, read tolerantly. */
+export function todosOf(
+  input: Record<string, unknown>,
+): { id: string | null; content: string; status: string; activeForm: string | null }[] {
+  return arr(input.todos).flatMap((t) => {
+    const o = obj(t);
+    const content = str(o?.content) ?? str(o?.subject);
+    if (!o || !content) return [];
+    const id = str(o.id) ?? (num(o.id) !== null ? String(o.id) : null);
+    return [{ id, content, status: str(o.status) ?? 'pending', activeForm: str(o.activeForm) }];
+  });
+}
 
 export const inputString = (input: Record<string, unknown>, key: string): string | null =>
   str(input[key]);

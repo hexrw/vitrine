@@ -4,13 +4,19 @@
 // lines in order and stores the Delta it hands back; CarryState is what one
 // pass leaves for the next, so a transcript is read once, in pieces.
 import { homedir } from 'node:os';
-import { excerpt } from './redact.ts';
+import { dayOf } from './calendar.ts';
+import { clip, excerpt } from './redact.ts';
 import {
   editedPath,
   inputString,
   isSubagentTool,
   type Line,
+  questionsOf,
+  type ResultMeta,
   type TranscriptRecord,
+  todosOf,
+  toolAction,
+  type Usage,
 } from './transcript.ts';
 
 // ------------------------------------------------------------------ limits
@@ -20,12 +26,23 @@ export const MAX = {
   firstPrompt: 2000,
   prompt: 280,
   message: 6000,
+  /** A turn's report (see Report in shared/types.ts). */
+  report: 20000,
   recap: 600,
   subject: 200,
   command: 160,
   path: 300,
   url: 500,
   label: 200,
+  question: 500,
+  option: 120,
+  optionDescription: 300,
+  answer: 1000,
+  plan: 8000,
+  action: 300,
+  feedback: 1000,
+  task: 200,
+  taskDescription: 400,
 } as const;
 
 /** A reply at least this long is "substantial": the report a person reads. */
@@ -92,6 +109,89 @@ export interface Said {
   text: string;
 }
 
+export interface TurnReport extends Said {
+  /** When the turn began. */
+  turnAt: number | null;
+}
+
+export interface UsageDelta extends Usage {
+  replies: number;
+}
+
+export interface DayDelta {
+  activeMs: number;
+  workMs: number;
+  turns: number;
+  prompts: number;
+  firstAt: number | null;
+  lastAt: number | null;
+}
+
+export type TaskStatus = 'pending' | 'in_progress' | 'completed' | 'deleted';
+
+export interface TaskItem {
+  id: string;
+  subject: string;
+  activeForm: string | null;
+  description: string | null;
+  status: TaskStatus;
+}
+
+/** Changes to Claude Code's task list, in the order they happened. */
+export type TaskOp =
+  | { op: 'create'; at: number; task: TaskItem }
+  | {
+      op: 'update';
+      at: number;
+      id: string;
+      status: TaskStatus | null;
+      subject: string | null;
+      activeForm: string | null;
+      description: string | null;
+    }
+  /** The whole list: a TodoWrite call, or what TaskList answered. */
+  | { op: 'replace'; at: number; source: 'tasks' | 'todos'; tasks: TaskItem[] };
+
+export type DecisionKind = 'question' | 'plan' | 'permission' | 'interrupt';
+export type DecisionOutcome =
+  | 'answered'
+  | 'approved'
+  | 'rejected'
+  | 'interrupted'
+  | 'pending'
+  | 'unanswered';
+
+export interface StoredQuestion {
+  question: string;
+  header: string | null;
+  multiSelect: boolean;
+  options: { label: string; description: string | null }[];
+}
+
+/**
+ * Something the person decided, or was asked to. Keyed so a later pass can
+ * complete it: a tool call's id, or "interrupt:<time>". Null fields leave
+ * what is stored alone.
+ */
+export interface DecisionDelta {
+  key: string;
+  kind: DecisionKind;
+  askedAt: number | null;
+  at: number | null;
+  outcome: DecisionOutcome | null;
+  tool: string | null;
+  text: string | null;
+  action: string | null;
+  feedback: string | null;
+  questions: StoredQuestion[] | null;
+  answers: Record<string, string> | null;
+  notes: Record<string, string> | null;
+  plan: string | null;
+  agentId: string | null;
+  /** Never put to the person after all (the call failed before its dialog showed): forget it. */
+  drop: boolean;
+}
+
 export interface Delta {
   prompts: number;
   firstPrompt: Said | null;
@@ -114,12 +214,36 @@ export interface Delta {
   branch: string | null;
   lines: number;
   malformed: number;
+  /** Agent turns that ended (turn_duration lines). */
+  turns: number;
+  /** Reports of turns that ended in this pass, oldest first. */
+  reports: TurnReport[];
+  /** The newest report seen in this pass, the turn in progress included. */
+  report: TurnReport | null;
+  /** Tokens per `${day}\0${model}\0${0|1 subagent}`. */
+  usage: Map<string, UsageDelta>;
+  days: Map<string, DayDelta>;
+  tasks: TaskOp[];
+  decisions: Map<string, DecisionDelta>;
 }
 
 type CommandKind = 'commit' | 'pr' | 'test' | 'build' | 'check';
+type PendingKind = CommandKind | 'question' | 'plan' | 'task';
+
+type PendingTask =
+  | { op: 'create'; subject: string; activeForm: string | null; description: string | null }
+  | {
+      op: 'update';
+      id: string;
+      status: TaskStatus | null;
+      subject: string | null;
+      activeForm: string | null;
+      description: string | null;
+    }
+  | { op: 'list' };
 
 interface Pending {
-  kinds: CommandKind[];
+  kinds: PendingKind[];
   at: number;
   /** Test, build or check: the command as shown. */
   label?: string;
@@ -127,7 +251,11 @@ interface Pending {
   title?: string | null;
   /** A Write whose result tells whether it created the file. */
   path?: string;
+  task?: PendingTask;
 }
+
+/** A tool call still waiting for its result: id, tool, when, what it does (redacted). */
+export type OpenCall = [string, string, number, string | null];
 
 export interface CarryState {
   cwd: string | null;
@@ -144,6 +272,14 @@ export interface CarryState {
   /** Recent prompts (text head, time, queued), to drop a queued prompt seen twice. */
   recent: [string, number, boolean][];
   lastEvent: { id: number; key: string | null } | null;
+  /** Tool calls without a result yet, oldest first: what a waiting session waits on. */
+  calls: OpenCall[];
+  /** The reply whose tokens were counted last, and the figures counted for it. */
+  usage: { id: string | null; counted: [number, number, number, number] } | null;
+  /** The agent turn being read: when it began, and its report so far. */
+  turn: { at: number | null; report: Said | null };
+  /** The last interrupt, until the prompt typed after it is seen. */
+  interrupt: { key: string; at: number } | null;
 }
 
 export function newState(): CarryState {
@@ -158,6 +294,10 @@ export function newState(): CarryState {
     prompted: false,
     recent: [],
     lastEvent: null,
+    calls: [],
+    usage: null,
+    turn: { at: null, report: null },
+    interrupt: null,
   };
 }
 
@@ -469,8 +609,11 @@ function fnv1a(text: string): string {
 
 const MAX_PENDING = 200;
 const MAX_WRITES = 20;
+const MAX_CALLS = 30;
 const RECENT_PROMPTS = 10;
 const DUPLICATE_WINDOW_MS = 5 * 60_000;
+/** A prompt typed this soon after an interrupt is the correction that goes with it. */
+export const CORRECTION_WINDOW_MS = 10 * 60_000;
 
 function emptyDelta(): Delta {
   return {
@@ -494,8 +637,50 @@ function emptyDelta(): Delta {
     branch: null,
     lines: 0,
     malformed: 0,
+    turns: 0,
+    reports: [],
+    report: null,
+    usage: new Map(),
+    days: new Map(),
+    tasks: [],
+    decisions: new Map(),
   };
 }
+
+const TASK_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TodoWrite']);
+const TASK_STATUSES = new Set<string>(['pending', 'in_progress', 'completed', 'deleted']);
+const taskStatus = (s: string | null): TaskStatus | null =>
+  s !== null && TASK_STATUSES.has(s) ? (s as TaskStatus) : null;
+const optional = (text: string | null, max: number, keepLines = false): string | null =>
+  text?.trim() ? excerpt(text, max, { keepLines }) : null;
+
+/** What the person wrote with a refusal: Claude Code puts it after "the user said:". */
+function feedbackOf(output: string): string | null {
+  const at = output.indexOf('the user said:');
+  if (at < 0) return null;
+  const said = output.slice(at + 'the user said:'.length).trim();
+  // "Clarify" in the question dialog comes with Claude Code's own explanation.
+  const own = /^The user wants to clarify these questions\./.exec(said);
+  return optional(own ? own[0] : said, MAX.feedback, true);
+}
+
+/** Answers as AskUserQuestion's text puts them when no structured result is there: "Q"="A". */
+function answersInText(output: string): Record<string, string> {
+  const answers: Record<string, string> = {};
+  for (const m of output.matchAll(/"([^"\n]{1,2000})"="([^"\n]{0,2000})"/g)) {
+    if (m[1] !== undefined && m[2] !== undefined) answers[m[1]] = m[2];
+  }
+  return answers;
+}
+
+/** A plan's title: its first heading, else its first line. */
+function planTitle(plan: string): string | null {
+  const heading = /^#{1,6}\s+(.+)$/m.exec(plan)?.[1];
+  const line = heading ?? plan.split('\n').find((l) => l.trim().length > 0) ?? null;
+  return line ? excerpt(line.replace(/^[#>*\-\s]+/, ''), MAX.action) : null;
+}
+
+const APPROVED_PLAN = /\n## Approved Plan \(edited by user\):\n([\s\S]*)$/;
 
 export interface ExtractorOptions {
   /** Null for the session's own transcript; the agent id for a subagent's. */
@@ -526,8 +711,8 @@ export class Extractor {
   /** Which tool results this file still waits for. */
   want = (toolUseId: string): 'full' | 'peek' | null => {
     const pending = this.state.pending[toolUseId];
-    if (!pending) return null;
-    return pending.kinds.length > 0 ? 'full' : 'peek';
+    if (pending) return pending.kinds.length > 0 ? 'full' : 'peek';
+    return this.state.calls.some((c) => c[0] === toolUseId) ? 'peek' : null;
   };
 
   malformed(): void {
@@ -535,8 +720,9 @@ export class Extractor {
     this.delta.malformed++;
   }
 
-  /** A Write's result, seen without parsing the line. */
+  /** A tool result seen without parsing the line: the call is over, and a Write may have created its file. */
   peek(toolUseId: string, created: boolean): void {
+    this.#resolve(toolUseId);
     const pending = this.state.pending[toolUseId];
     delete this.state.pending[toolUseId];
     if (!pending?.path || !created) return;
@@ -567,14 +753,30 @@ export class Extractor {
     return this.delta;
   }
 
+  #day(at: number): DayDelta {
+    const key = dayOf(at);
+    let day = this.delta.days.get(key);
+    if (!day) {
+      day = { activeMs: 0, workMs: 0, turns: 0, prompts: 0, firstAt: null, lastAt: null };
+      this.delta.days.set(key, day);
+    }
+    return day;
+  }
+
   #clock(at: number): void {
     const d = this.delta;
     d.startedAt = d.startedAt === null ? at : Math.min(d.startedAt, at);
     d.endedAt = d.endedAt === null ? at : Math.max(d.endedAt, at);
+    const day = this.#day(at);
+    day.firstAt = day.firstAt === null ? at : Math.min(day.firstAt, at);
+    day.lastAt = day.lastAt === null ? at : Math.max(day.lastAt, at);
     const last = this.state.lastAt;
     if (last !== null && at > last) {
       const gap = at - last;
-      if (gap <= ACTIVE_GAP_MS) d.activeMs += gap;
+      if (gap <= ACTIVE_GAP_MS) {
+        d.activeMs += gap;
+        day.activeMs += gap;
+      }
       if (gap >= IDLE_GAP_MS && this.state.prompted) {
         this.#event({ at: last, kind: 'idle', text: null, detail: { ms: gap } });
       }
@@ -594,6 +796,7 @@ export class Extractor {
             this.delta.models[record.model] = (this.delta.models[record.model] ?? 0) + 1;
           }
         }
+        this.#usage(record.messageId, record.model, record.usage, at);
         return;
       case 'text':
         if (this.#main) this.#text(record.messageId, record.text, at);
@@ -602,7 +805,14 @@ export class Extractor {
         this.#tool(record.id, record.name, record.input, at);
         return;
       case 'result':
-        this.#result(record.toolUseId, record.isError, record.denied, record.output);
+        this.#result(
+          record.toolUseId,
+          record.isError,
+          record.denied,
+          record.output,
+          record.meta,
+          at,
+        );
         return;
       case 'pr-link': {
         const pr = pullRequestOf(record.url);
@@ -610,12 +820,105 @@ export class Extractor {
         return;
       }
       case 'turn':
-        if (this.#main) this.delta.workMs += record.ms;
+        if (this.#main) {
+          this.delta.workMs += record.ms;
+          this.delta.turns++;
+          const day = this.#day(at);
+          day.workMs += record.ms;
+          day.turns++;
+          this.#endTurn();
+        }
         return;
       case 'recap':
         if (this.#main) this.delta.recap = { at, text: excerpt(record.text, MAX.recap) };
         return;
+      case 'interrupt':
+        if (this.#main) this.#interrupt(at);
+        return;
     }
+  }
+
+  /**
+   * Tokens of one reply. Its lines repeat the reply's usage (older Claude Code
+   * wrote growing figures as it streamed), so each field counts its largest
+   * value once, however the reply's lines fall across passes.
+   */
+  #usage(messageId: string | null, model: string | null, usage: Usage | null, at: number): void {
+    if (!usage || !model || model.startsWith('<')) return;
+    const prior = this.state.usage;
+    const same = prior !== null && messageId !== null && prior.id === messageId;
+    const counted = same ? prior.counted : ([0, 0, 0, 0] as [number, number, number, number]);
+    const now: [number, number, number, number] = [
+      Math.max(counted[0], usage.input),
+      Math.max(counted[1], usage.output),
+      Math.max(counted[2], usage.cacheRead),
+      Math.max(counted[3], usage.cacheWrite),
+    ];
+    const key = `${dayOf(at)}\0${model}\0${this.#main ? 0 : 1}`;
+    const row = this.delta.usage.get(key) ?? {
+      replies: 0,
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+    };
+    if (!same) row.replies++;
+    row.input += now[0] - counted[0];
+    row.output += now[1] - counted[1];
+    row.cacheRead += now[2] - counted[2];
+    row.cacheWrite += now[3] - counted[3];
+    this.delta.usage.set(key, row);
+    this.state.usage = { id: messageId, counted: now };
+  }
+
+  /** The agent's turn is over: its last substantial reply becomes a report. */
+  #endTurn(): void {
+    this.#flushMessage();
+    this.state.msg = null;
+    const { turn } = this.state;
+    if (turn.report) this.delta.reports.push({ ...turn.report, turnAt: turn.at });
+    this.state.turn = { at: null, report: null };
+  }
+
+  #interrupt(at: number): void {
+    const key = `interrupt:${at}`;
+    this.#decide({ key, kind: 'interrupt', at, outcome: 'interrupted' });
+    this.state.interrupt = { key, at };
+    this.#endTurn();
+    this.state.calls = [];
+  }
+
+  #decide(change: Partial<DecisionDelta> & { key: string; kind: DecisionKind }): void {
+    const prior = this.delta.decisions.get(change.key);
+    const next: DecisionDelta = prior ?? {
+      key: change.key,
+      kind: change.kind,
+      askedAt: null,
+      at: null,
+      outcome: null,
+      tool: null,
+      text: null,
+      action: null,
+      feedback: null,
+      questions: null,
+      answers: null,
+      notes: null,
+      plan: null,
+      agentId: this.options.agentId,
+      drop: false,
+    };
+    for (const [field, value] of Object.entries(change)) {
+      if (value !== undefined) Object.assign(next, { [field]: value });
+    }
+    this.delta.decisions.set(change.key, next);
+  }
+
+  /** Forgets an open tool call and hands it back. */
+  #resolve(toolUseId: string): OpenCall | null {
+    const calls = this.state.calls;
+    const i = calls.findIndex((c) => c[0] === toolUseId);
+    if (i < 0) return null;
+    return calls.splice(i, 1)[0] ?? null;
   }
 
   #prompt(text: string, command: string | null, queued: boolean, at: number): void {
@@ -632,6 +935,22 @@ export class Extractor {
     this.state.prompted = true;
     recent.push([key, at, queued]);
     if (recent.length > RECENT_PROMPTS) recent.splice(0, recent.length - RECENT_PROMPTS);
+    if (!queued) {
+      // A new turn: whatever the last one left open is over.
+      this.#endTurn();
+      this.state.turn.at = at;
+      this.state.calls = [];
+    }
+    const interrupt = this.state.interrupt;
+    if (interrupt && at - interrupt.at <= CORRECTION_WINDOW_MS) {
+      this.#decide({
+        key: interrupt.key,
+        kind: 'interrupt',
+        feedback: excerpt(text, MAX.feedback, { keepLines: true }),
+      });
+    }
+    this.state.interrupt = null;
+    this.#day(at).prompts++;
     const d = this.delta;
     d.prompts++;
     d.firstPrompt ??= { at, text: excerpt(text, MAX.firstPrompt, { keepLines: true }) };
@@ -647,10 +966,11 @@ export class Extractor {
   #text(messageId: string | null, text: string, at: number): void {
     // The reply in progress is carried in the stored state, so it is kept
     // redacted and clipped like everything else that is stored.
-    const keep = (body: string) => excerpt(body, MAX.message, { keepLines: true });
+    const keep = (body: string) => excerpt(body, MAX.report, { keepLines: true });
+    this.state.turn.at ??= at;
     const msg = this.state.msg;
     if (msg && messageId !== null && msg.id === messageId) {
-      if (msg.text.length < MAX.message - 1) msg.text = keep(`${msg.text}\n\n${text}`);
+      if (msg.text.length < MAX.report - 1) msg.text = keep(`${msg.text}\n\n${text}`);
     } else {
       this.#flushMessage();
       this.state.msg = { id: messageId, text: keep(text), at };
@@ -661,10 +981,13 @@ export class Extractor {
   #flushMessage(): void {
     const msg = this.state.msg;
     if (!msg) return;
-    const said = { at: msg.at, text: msg.text };
+    const said = { at: msg.at, text: clip(msg.text, MAX.message) };
     if (msg.text.length >= SUBSTANTIAL) {
       this.delta.message = said;
       this.delta.shortMessage = null;
+      const report = { at: msg.at, text: msg.text };
+      this.state.turn.report = report;
+      this.delta.report = { ...report, turnAt: this.state.turn.at };
     } else {
       this.delta.shortMessage = said;
     }
@@ -684,6 +1007,31 @@ export class Extractor {
   #tool(id: string, name: string, input: Record<string, unknown>, at: number): void {
     const d = this.delta;
     d.tools[name] = (d.tools[name] ?? 0) + 1;
+    const action = toolAction(name, input);
+    this.state.calls.push([id, name, at, action ? excerpt(action, MAX.action) : null]);
+    if (this.state.calls.length > MAX_CALLS) this.state.calls.shift();
+    if (name === 'AskUserQuestion') {
+      this.#ask(id, input, at);
+      return;
+    }
+    if (name === 'ExitPlanMode') {
+      const plan = inputString(input, 'plan');
+      this.#decide({
+        key: id,
+        kind: 'plan',
+        askedAt: at,
+        outcome: 'pending',
+        tool: name,
+        text: plan ? planTitle(plan) : null,
+        plan: optional(plan, MAX.plan, true),
+      });
+      this.#pend(id, { kinds: ['plan'], at });
+      return;
+    }
+    if (TASK_TOOLS.has(name)) {
+      if (this.#main) this.#taskCall(id, name, input, at);
+      return;
+    }
     const path = editedPath(name, input);
     if (path) {
       const display = displayPath(path, this.state.cwd, this.#home);
@@ -740,6 +1088,143 @@ export class Extractor {
     }
   }
 
+  #ask(id: string, input: Record<string, unknown>, at: number): void {
+    const questions: StoredQuestion[] = questionsOf(input)
+      .slice(0, 8)
+      .map((q) => ({
+        question: excerpt(q.question, MAX.question),
+        header: optional(q.header, 60),
+        multiSelect: q.multiSelect,
+        options: q.options.slice(0, 12).map((o) => ({
+          label: excerpt(o.label, MAX.option),
+          description: optional(o.description, MAX.optionDescription),
+        })),
+      }));
+    const first = questions[0]?.question ?? null;
+    const more = questions.length > 1 ? ` (+${questions.length - 1} more)` : '';
+    this.#decide({
+      key: id,
+      kind: 'question',
+      askedAt: at,
+      outcome: 'pending',
+      tool: 'AskUserQuestion',
+      text: first ? `${clip(first, MAX.action - more.length)}${more}` : null,
+      questions,
+    });
+    this.#pend(id, { kinds: ['question'], at });
+  }
+
+  #taskCall(id: string, name: string, input: Record<string, unknown>, at: number): void {
+    const text = (key: string, max: number) => optional(inputString(input, key), max);
+    if (name === 'TodoWrite') {
+      const tasks = todosOf(input).map((todo, i) => ({
+        id: todo.id ?? String(i + 1),
+        subject: excerpt(todo.content, MAX.task),
+        activeForm: optional(todo.activeForm, MAX.task),
+        description: null,
+        status: taskStatus(todo.status) ?? 'pending',
+      }));
+      this.delta.tasks.push({ op: 'replace', at, source: 'todos', tasks });
+      return;
+    }
+    if (name === 'TaskCreate') {
+      const subject = text('subject', MAX.task);
+      if (!subject) return;
+      const task: PendingTask = {
+        op: 'create',
+        subject,
+        activeForm: text('activeForm', MAX.task),
+        description: text('description', MAX.taskDescription),
+      };
+      this.#pend(id, { kinds: ['task'], at, task });
+    } else if (name === 'TaskUpdate') {
+      const raw = input.taskId;
+      const taskId = typeof raw === 'number' ? String(raw) : inputString(input, 'taskId');
+      if (!taskId) return;
+      const task: PendingTask = {
+        op: 'update',
+        id: taskId,
+        status: taskStatus(inputString(input, 'status')),
+        subject: text('subject', MAX.task),
+        activeForm: text('activeForm', MAX.task),
+        description: text('description', MAX.taskDescription),
+      };
+      this.#pend(id, { kinds: ['task'], at, task });
+    } else if (name === 'TaskList') {
+      this.#pend(id, { kinds: ['task'], at, task: { op: 'list' } });
+    }
+  }
+
+  #taskResult(pending: Pending, isError: boolean, output: string, meta: ResultMeta, at: number) {
+    const task = pending.task;
+    if (!task || isError) return;
+    if (task.op === 'create') {
+      const id = meta.taskId ?? /^Task #(\S+) created/.exec(output)?.[1] ?? null;
+      if (!id) return;
+      const { subject, activeForm, description } = task;
+      this.delta.tasks.push({
+        op: 'create',
+        at,
+        task: { id, subject, activeForm, description, status: 'pending' },
+      });
+    } else if (task.op === 'update') {
+      this.delta.tasks.push({ ...task, at });
+    } else if (meta.tasks) {
+      const tasks = meta.tasks.map((t) => ({
+        id: t.id,
+        subject: excerpt(t.subject, MAX.task),
+        activeForm: null,
+        description: null,
+        status: taskStatus(t.status) ?? 'pending',
+      }));
+      this.delta.tasks.push({ op: 'replace', at, source: 'tasks', tasks });
+    }
+  }
+
+  /** The answer to an AskUserQuestion dialog or an ExitPlanMode plan. */
+  #reply(
+    key: string,
+    kind: 'question' | 'plan',
+    denied: boolean,
+    isError: boolean,
+    output: string,
+    meta: ResultMeta,
+    at: number,
+  ): void {
+    if (isError && !denied && !meta.decidedBy && output.startsWith('<tool_use_error>')) {
+      this.#decide({ key, kind, drop: true });
+    } else if (meta.lost) {
+      this.#decide({ key, kind, outcome: 'unanswered' });
+    } else if (meta.interrupted) {
+      this.#decide({ key, kind, at, outcome: 'interrupted' });
+    } else if (denied || isError || meta.decidedBy === 'rejected') {
+      this.#decide({ key, kind, at, outcome: 'rejected', feedback: feedbackOf(output) });
+    } else if (kind === 'question') {
+      // Answers are kept under the question as stored, so they meet again on reading.
+      const rekey = (map: Record<string, string>, max: number) =>
+        Object.fromEntries(
+          Object.entries(map).map(([q, a]) => [excerpt(q, MAX.question), excerpt(a, max)]),
+        );
+      this.#decide({
+        key,
+        kind,
+        at,
+        outcome: 'answered',
+        answers: rekey(meta.answers ?? answersInText(output), MAX.answer),
+        notes: meta.notes ? rekey(meta.notes, MAX.feedback) : null,
+      });
+    } else {
+      const edited = APPROVED_PLAN.exec(output)?.[1];
+      this.#decide({
+        key,
+        kind,
+        at,
+        outcome: 'approved',
+        ...(edited ? { plan: optional(edited, MAX.plan, true) } : {}),
+      });
+    }
+  }
+
   #pend(id: string, pending: Pending): void {
     const all = this.state.pending;
     all[id] = pending;
@@ -753,7 +1238,29 @@ export class Extractor {
     this.state.writes = writes.slice(-MAX_WRITES);
   }
 
-  #result(toolUseId: string, isError: boolean, denied: boolean, output: string): void {
+  #result(
+    toolUseId: string,
+    isError: boolean,
+    denied: boolean,
+    output: string,
+    meta: ResultMeta,
+    at: number,
+  ): void {
+    const call = this.#resolve(toolUseId);
+    if (call && meta.decidedBy && call[1] !== 'AskUserQuestion' && call[1] !== 'ExitPlanMode') {
+      const [, tool, askedAt, action] = call;
+      this.#decide({
+        key: toolUseId,
+        kind: 'permission',
+        askedAt,
+        at,
+        outcome: meta.decidedBy,
+        tool,
+        action,
+        text: action ?? tool,
+        feedback: meta.decidedBy === 'rejected' ? feedbackOf(output) : null,
+      });
+    }
     const pending = this.state.pending[toolUseId];
     if (!pending) return;
     if (pending.path) {
@@ -761,21 +1268,30 @@ export class Extractor {
       return;
     }
     delete this.state.pending[toolUseId];
+    if (pending.kinds.includes('question') || pending.kinds.includes('plan')) {
+      const kind = pending.kinds.includes('plan') ? 'plan' : 'question';
+      this.#reply(toolUseId, kind, denied, isError, output, meta, at);
+      return;
+    }
+    if (pending.kinds.includes('task')) {
+      if (!denied) this.#taskResult(pending, isError, output, meta, at);
+      return;
+    }
     if (denied) return;
-    const at = pending.at;
+    const calledAt = pending.at;
     for (const kind of pending.kinds) {
       if (kind === 'commit') this.#commits(pending, output, isError);
       else if (kind === 'pr') this.#pullRequest(pending, output, isError);
-      else {
+      else if (kind === 'test' || kind === 'build' || kind === 'check') {
         const outcome =
           kind === 'test' ? testOutcome(output, isError) : buildOutcome(output, isError);
         const label = pending.label ?? kind;
         this.#event({
-          at,
+          at: calledAt,
           kind,
           text: label,
           status: outcome.status,
-          detail: { passed: outcome.passed, failed: outcome.failed, lastAt: at },
+          detail: { passed: outcome.passed, failed: outcome.failed, lastAt: calledAt },
           key: `${kind}:${label}`,
         });
       }
