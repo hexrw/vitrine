@@ -1,4 +1,5 @@
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
+import { Pin } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { KindCounts } from '@/components/kind-counts';
 import { SessionTitle } from '@/components/session-title';
@@ -36,7 +37,10 @@ export function BoardList({
     scrollMargin,
   });
   useEffect(() => {
-    reveal.set('list', (index) => virtualizer.scrollToIndex(index, { align: 'auto' }));
+    reveal.set('list', {
+      cols: 1,
+      scrollTo: (index) => virtualizer.scrollToIndex(index, { align: 'auto' }),
+    });
     return () => {
       reveal.delete('list');
     };
@@ -93,6 +97,19 @@ export function BoardList({
                     </span>
                   </td>
                   <td className={`${cell} min-w-[14rem]`}>
+                    {entry.pinned && (
+                      <Pin
+                        aria-label="Pinned"
+                        className="mr-1.5 inline size-3.5 fill-current align-[-2px] text-muted-foreground"
+                      />
+                    )}
+                    {entry.unread && (
+                      <span
+                        role="img"
+                        aria-label={entry.newItems > 0 ? `${entry.newItems} new` : 'Something new'}
+                        className="mr-1.5 inline-block size-2 rounded-full bg-primary align-middle"
+                      />
+                    )}
                     <EntryLink
                       entry={entry}
                       className="font-medium text-foreground no-underline hover:underline"

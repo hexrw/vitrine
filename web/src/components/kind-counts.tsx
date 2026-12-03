@@ -3,8 +3,18 @@ import { cn } from '@/lib/utils';
 import { KindIcon } from './kind-icon';
 
 /** An icon and a number per kind: how much there is to look at. */
-export function KindCounts({ counts, className }: { counts: Counts; className?: string }) {
-  const groups = groupCounts(counts);
+export function KindCounts({
+  counts,
+  className,
+  limit,
+}: {
+  counts: Counts;
+  className?: string;
+  /** Show only the kinds with the most items. */
+  limit?: number;
+}) {
+  const all = groupCounts(counts);
+  const groups = limit ? [...all].sort((a, b) => b.n - a.n).slice(0, limit) : all;
   if (groups.length === 0) return null;
   return (
     <ul className={cn('flex flex-wrap gap-x-3 gap-y-1 text-sm', className)}>

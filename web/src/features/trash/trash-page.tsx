@@ -1,0 +1,210 @@
+import type { TrashedItem } from '@shared/types';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { RotateCcw, Trash2 } from 'lucide-react';
+import { type ReactElement, useState } from 'react';
+import { toast } from 'sonner';
+import { usePurge, useRestoreItem } from '@/api/item-mutations';
+import { trashQuery } from '@/api/queries';
+import { EmptyState } from '@/components/empty-state';
+import { KindIcon } from '@/components/kind-icon';
+import { PageFrame, PageTitle } from '@/components/page-frame';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useDocumentTitle } from '@/hooks/use-document-title';
+import { useNow } from '@/hooks/use-now';
+import { fileUrl } from '@/lib/files';
+import { ago } from '@/lib/format';
+import { groupOf, KIND_LABEL } from '@/lib/kinds';
+
+const DAY = 86_400_000;
+
+const nameOf = (item: TrashedItem) => item.title || KIND_LABEL[item.kind];
+
+function daysLeft(item: TrashedItem, now: number): string {
+  const days = Math.max(0, Math.ceil((item.purgeAt - now) / DAY));
+  if (days === 0) return 'Deleted for good today';
+  return `Deleted for good in ${days} ${days === 1 ? 'day' : 'days'}`;
+}
+
+/** A picture of the item where it has one, its kind's icon otherwise. */
+function Thumb({ item }: { item: TrashedItem }) {
+  const key = item.thumbKey ?? item.posterKey ?? (item.kind === 'image' ? item.objectKey : null);
+  return (
+    <div className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-xl bg-muted text-muted-foreground">
+      {key ? (
+        <img
+          src={fileUrl(key)}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className="size-full object-cover object-top"
+        />
+      ) : (
+        <KindIcon group={groupOf(item.kind)} className="size-5" />
+      )}
+    </div>
+  );
+}
+
+function Confirm({
+  title,
+  description,
+  action,
+  onConfirm,
+  children,
+}: {
+  title: string;
+  description: string;
+  action: string;
+  onConfirm: () => void;
+  children: ReactElement;
+}) {
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>{children}</AlertDialogTrigger>
+      <AlertDialogContent size="sm">
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" onClick={onConfirm}>
+            {action}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** Items moved to the trash, newest first: restore one, delete one for good, or empty it. */
+export function TrashPage() {
+  useDocumentTitle('Trash');
+  const now = useNow();
+  const { data } = useQuery(trashQuery);
+  const restore = useRestoreItem();
+  const purge = usePurge();
+  const [busy, setBusy] = useState<number | null>(null);
+  const items = data?.items ?? [];
+
+  const onRestore = (item: TrashedItem) => {
+    setBusy(item.id);
+    restore.mutate(
+      { itemId: item.id, sessionId: item.sessionId },
+      {
+        onSuccess: () => toast.success(`Restored ${nameOf(item)}`),
+        onError: (error) => toast.error('Could not restore it', { description: error.message }),
+        onSettled: () => setBusy(null),
+      },
+    );
+  };
+  const onPurge = (item: TrashedItem | null) =>
+    purge.mutate(item ? item.id : null, {
+      onSuccess: () =>
+        toast.success(item ? `Deleted ${nameOf(item)} for good` : 'Emptied the trash'),
+      onError: (error) => toast.error('Could not delete', { description: error.message }),
+    });
+
+  return (
+    <PageFrame
+      crumb="Trash"
+      underBoard={false}
+      actions={
+        items.length > 0 && (
+          <Confirm
+            title="Empty the trash?"
+            description={`${items.length} ${items.length === 1 ? 'item and its file are' : 'items and their files are'} deleted for good. This cannot be undone.`}
+            action="Empty the trash"
+            onConfirm={() => onPurge(null)}
+          >
+            <Button variant="outline" size="sm" disabled={purge.isPending}>
+              <Trash2 aria-hidden="true" />
+              Empty the trash
+            </Button>
+          </Confirm>
+        )
+      }
+    >
+      <PageTitle>Trash</PageTitle>
+      <p className="mt-1 text-muted-foreground">
+        {data
+          ? `Removed items stay here ${data.retentionDays} days, then they and their files are deleted for good.`
+          : 'Removed items stay here for a while before they are deleted for good.'}{' '}
+        <Link to="/settings" className="no-underline hover:underline">
+          Change how long
+        </Link>
+      </p>
+      {!data ? (
+        <div
+          role="status"
+          aria-label="Loading the trash"
+          className="mt-6 grid gap-px overflow-hidden rounded-2xl"
+        >
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-[4.5rem] rounded-none" />
+          ))}
+        </div>
+      ) : items.length === 0 ? (
+        <EmptyState icon={Trash2} title="The trash is empty">
+          <p>Anything you remove from a session waits here, so it can be put back.</p>
+        </EmptyState>
+      ) : (
+        <ul className="mt-6 divide-y overflow-hidden rounded-2xl bg-card border border-black/[0.06] dark:border-white/[0.08]">
+          {items.map((item) => (
+            <li key={item.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+              <Thumb item={item} />
+              <div className="min-w-0 flex-[1_1_16rem]">
+                <p className="truncate font-medium">{nameOf(item)}</p>
+                <p className="truncate text-muted-foreground text-xs">
+                  {KIND_LABEL[item.kind]} from{' '}
+                  <Link
+                    to="/s/$id"
+                    params={{ id: item.sessionId }}
+                    className="no-underline hover:underline"
+                  >
+                    {item.sessionName ?? item.sessionId.slice(0, 8)}
+                  </Link>
+                  {' · '}removed {ago(item.trashedAt, now)} · {daysLeft(item, now)}
+                </p>
+              </div>
+              <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy === item.id}
+                  onClick={() => onRestore(item)}
+                >
+                  <RotateCcw aria-hidden="true" />
+                  Restore
+                </Button>
+                <Confirm
+                  title={`Delete ${nameOf(item)} for good?`}
+                  description="It and its file are deleted now. This cannot be undone."
+                  action="Delete for good"
+                  onConfirm={() => onPurge(item)}
+                >
+                  <Button variant="ghost" size="sm" className="text-destructive">
+                    Delete for good
+                  </Button>
+                </Confirm>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </PageFrame>
+  );
+}

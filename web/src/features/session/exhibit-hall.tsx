@@ -99,13 +99,11 @@ export function ExhibitHall({
     if (hash && anchors.includes(hash)) requestAnimationFrame(() => jumpTo(hash, false));
   }, []);
 
-  const context = {
-    sections: names,
-    openShot: (id: number) => {
-      const index = shots.findIndex((s) => s.item.id === id);
-      if (index >= 0) setShot({ index, open: true });
-    },
+  const openShot = (id: number) => {
+    const index = shots.findIndex((s) => s.item.id === id);
+    if (index >= 0) setShot({ index, open: true });
   };
+  const context = { sections: names, openShot, openItem: openShot };
 
   if (items.length === 0) {
     return (
@@ -152,7 +150,13 @@ export function ExhibitHall({
         )}
         <div className="min-w-0">
           {filterable && groups.length > 1 && (
-            <KindFilter total={items.length} groups={groups} value={filter} onChange={setChosen} />
+            <KindFilter
+              total={items.length}
+              groups={groups}
+              value={filter}
+              onChange={setChosen}
+              className="mb-6"
+            />
           )}
           <div className="grid gap-y-8">
             {blocks.map((block) =>
@@ -216,26 +220,7 @@ function Section({
   const Heading = headingLevel === 2 ? 'h2' : 'h3';
   const label = group.name ?? UNSECTIONED;
   const headingId = `${anchor}-heading`;
-  const body = (
-    <div className="grid gap-y-6">
-      {kindRuns(group.items).map((run) =>
-        run.kind === 'shots' ? (
-          <div key={`shots:${run.items[0]?.id}`} className="wall">
-            {run.items.map((item) => (
-              <Exhibit key={item.id} item={item} hidden={!shows(item, filter)} />
-            ))}
-          </div>
-        ) : (
-          // The same grid as the screenshots: a video spans two columns, the rest the whole row.
-          <div key={`other:${run.items[0]?.id}`} className="wall">
-            {run.items.map((item) => (
-              <Exhibit key={item.id} item={item} hidden={!shows(item, filter)} />
-            ))}
-          </div>
-        ),
-      )}
-    </div>
-  );
+  const body = <Wall items={group.items} filter={filter} />;
 
   return (
     <section
@@ -268,5 +253,24 @@ function Section({
         body
       )}
     </section>
+  );
+}
+
+/**
+ * A section's exhibits on the uniform wall: every screenshot in the same frame
+ * on a regular grid, a video across two columns, everything else across the row.
+ * Its parent must be a size container (`wall-host`).
+ */
+export function Wall({ items, filter = 'all' }: { items: readonly Item[]; filter?: Filter }) {
+  return (
+    <div className="grid gap-y-6">
+      {kindRuns(items).map((run) => (
+        <div key={`${run.kind}:${run.items[0]?.id}`} className="wall">
+          {run.items.map((item) => (
+            <Exhibit key={item.id} item={item} hidden={!shows(item, filter)} />
+          ))}
+        </div>
+      ))}
+    </div>
   );
 }

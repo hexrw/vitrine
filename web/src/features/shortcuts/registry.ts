@@ -1,6 +1,7 @@
 // One keydown listener for the app's shortcuts. Screens add their handlers while mounted;
 // the player and the lightbox handle their own keys and mark them handled first.
 import { useEffect, useRef } from 'react';
+import { bindingsFor, type ShortcutId, type ShortcutScope } from '@/lib/keymap';
 import {
   allowShortcut,
   EMPTY_SEQUENCE,
@@ -9,7 +10,6 @@ import {
   keyName,
   type Sequence,
 } from '@/lib/keys';
-import { bindingsFor, type ShortcutId, type ShortcutScope } from '@/lib/shortcuts';
 
 /** Return false when the key turned out to mean nothing here, so the browser keeps it. */
 export type ShortcutHandler = (event: KeyboardEvent) => unknown;

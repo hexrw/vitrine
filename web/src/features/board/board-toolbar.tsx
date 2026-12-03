@@ -1,11 +1,22 @@
-import { EyeOff, Images, LayoutGrid, List, Search } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import type { Density } from '@shared/types';
+import {
+  CircleDot,
+  EyeOff,
+  Images,
+  LayoutGrid,
+  List,
+  Search,
+  SlidersHorizontal,
+} from 'lucide-react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Toggle } from '@/components/ui/toggle';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import type { ProjectCount } from '@/lib/board';
-import type { BoardSearch, BoardSearchInput } from '@/lib/search';
+import { type BoardSort, type ProjectCount, SORT_LABEL } from '@/lib/board';
+import type { BoardSearch, BoardSearchInput, BoardView } from '@/lib/search';
 import { useShortcuts } from '../shortcuts/registry';
 import { ProjectPicker } from './project-picker';
 
@@ -15,18 +26,76 @@ const SEGMENTED = 'segmented grid auto-cols-fr grid-flow-col';
 const countLabel = (n: number, tickets: boolean) =>
   `${n} ${tickets ? (n === 1 ? 'entry' : 'entries') : n === 1 ? 'session' : 'sessions'}`;
 
+// The form inside loads when the pointer or focus comes to the button, not with the board.
+const loadForm = () => import('./view-options');
+const ViewOptionsForm = lazy(loadForm);
+
+/** How the cards are ordered and how dense they are: preferences, not filters. */
+function ViewOptions({
+  sort,
+  density,
+  onSort,
+  onDensity,
+}: {
+  sort: BoardSort;
+  density: Density;
+  onSort: (sort: BoardSort) => void;
+  onDensity: (density: Density) => void;
+}) {
+  return (
+    <Popover>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <Button
+              variant="secondary"
+              size="sm"
+              onPointerEnter={() => void loadForm()}
+              onFocus={() => void loadForm()}
+              className="h-8 gap-1.5 px-3"
+            >
+              <SlidersHorizontal aria-hidden="true" />
+              <span className="max-md:sr-only">{SORT_LABEL[sort]}</span>
+            </Button>
+          </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent>Order and density</TooltipContent>
+      </Tooltip>
+      <PopoverContent align="end" className="grid w-80 gap-4 p-4">
+        <Suspense fallback={<p className="py-6 text-center text-muted-foreground">Loading</p>}>
+          <ViewOptionsForm sort={sort} density={density} onSort={onSort} onDensity={onDensity} />
+        </Suspense>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function BoardToolbar({
   search,
+  view,
   projects,
   shown,
   showHiddenToggle,
+  unread,
+  sort,
+  density,
+  onSort,
+  onDensity,
   onChange,
 }: {
   search: BoardSearch;
+  /** The layout and grouping shown (the URL's, or the owner's default). */
+  view: BoardView;
   projects: ProjectCount[];
   /** How many cards or rows the filters let through. */
   shown: number;
   showHiddenToggle: boolean;
+  /** Sessions with something new, for the Unread chip. */
+  unread: number;
+  sort: BoardSort;
+  density: Density;
+  onSort: (sort: BoardSort) => void;
+  onDensity: (density: Density) => void;
   onChange: (patch: BoardSearchInput) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -45,10 +114,10 @@ export function BoardToolbar({
     },
   });
 
-  const tickets = search.group === 'tickets';
+  const tickets = view.group === 'tickets';
 
   return (
-    <search className="mt-5 mb-6 block">
+    <search className="mt-4 mb-5 block">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-3">
         <ToggleGroup
           type="single"
@@ -62,11 +131,11 @@ export function BoardToolbar({
           }}
           className={SEGMENTED}
         >
-          <ToggleGroupItem value="sessions" className="h-7.5 px-3.5">
-            Sessions
-          </ToggleGroupItem>
           <ToggleGroupItem value="tickets" className="h-7.5 px-3.5">
             Tickets
+          </ToggleGroupItem>
+          <ToggleGroupItem value="sessions" className="h-7.5 px-3.5">
+            Sessions
           </ToggleGroupItem>
         </ToggleGroup>
         <div className="relative w-full max-sm:order-first sm:w-64">
@@ -101,6 +170,15 @@ export function BoardToolbar({
           <Images aria-hidden="true" />
           With something to show
         </Toggle>
+        <Toggle
+          pressed={search.unread ?? false}
+          onPressedChange={(pressed) => onChange({ unread: pressed })}
+          className="chip bg-fill px-3.5"
+        >
+          <CircleDot aria-hidden="true" />
+          Unread
+          {unread > 0 && <span className="font-normal tabular-nums opacity-75">{unread}</span>}
+        </Toggle>
         {showHiddenToggle && (
           <Toggle
             pressed={search.hidden ?? false}
@@ -115,13 +193,14 @@ export function BoardToolbar({
           <span className="text-muted-foreground max-sm:sr-only" aria-live="polite">
             {countLabel(shown, tickets)}
           </span>
+          <ViewOptions sort={sort} density={density} onSort={onSort} onDensity={onDensity} />
           <ToggleGroup
             type="single"
             aria-label="Layout"
             variant="default"
             size="sm"
             spacing={0.5}
-            value={search.layout ?? 'board'}
+            value={view.layout}
             onValueChange={(value) => {
               if (value === 'board' || value === 'list') onChange({ layout: value });
             }}

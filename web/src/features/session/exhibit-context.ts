@@ -5,11 +5,14 @@ export interface ExhibitContextValue {
   sections: readonly string[];
   /** Opens the lightbox on a screenshot. */
   openShot: (itemId: number) => void;
+  /** Opens any item where it can be looked at: a screenshot in the lightbox, the rest in the viewer. */
+  openItem: (itemId: number) => void;
 }
 
 export const ExhibitContext = createContext<ExhibitContextValue>({
   sections: [],
   openShot: () => {},
+  openItem: () => {},
 });
 
 export const useExhibitContext = () => useContext(ExhibitContext);

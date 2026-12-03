@@ -1,14 +1,13 @@
 import { useSyncExternalStore } from 'react';
 
-const QUERY = '(prefers-color-scheme: dark)';
-
 function subscribe(listener: () => void) {
-  const media = window.matchMedia(QUERY);
-  media.addEventListener('change', listener);
-  return () => media.removeEventListener('change', listener);
+  // The theme is a class on <html> (see use-theme.ts); follow it as it changes.
+  const observer = new MutationObserver(listener);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+  return () => observer.disconnect();
 }
 
-/** Whether the system is in dark mode, kept current. */
+/** Whether the page shows its dark theme, kept current. */
 export function useDarkMode(): boolean {
-  return useSyncExternalStore(subscribe, () => window.matchMedia(QUERY).matches);
+  return useSyncExternalStore(subscribe, () => document.documentElement.classList.contains('dark'));
 }

@@ -1,0 +1,374 @@
+import type { SessionCard, Theme } from '@shared/types';
+import { useQuery } from '@tanstack/react-query';
+import { Link, useLocation } from '@tanstack/react-router';
+import {
+  ChevronDown,
+  CircleDot,
+  Folder,
+  Keyboard,
+  LayoutGrid,
+  Monitor,
+  Moon,
+  Pin,
+  Search,
+  Settings,
+  Sun,
+  Trash2,
+} from 'lucide-react';
+import { useState } from 'react';
+import { usePatchSettings } from '@/api/mutations';
+import { boardQuery, projectsQuery, settingsQuery } from '@/api/queries';
+import { Wordmark } from '@/components/brand';
+import { StatusDot } from '@/components/status-dot';
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarMenuSkeleton,
+  SidebarRail,
+  useSidebar,
+} from '@/components/ui/sidebar';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { loadPalette, setPaletteOpen } from '@/features/palette/palette-store';
+import { setShortcutsOpen } from '@/features/shortcuts/help-store';
+import { boardTally } from '@/lib/board';
+import { displayTitle, lastActive } from '@/lib/names';
+import { cn } from '@/lib/utils';
+
+const PROJECTS_SHOWN = 6;
+
+const THEMES: { value: Theme; label: string; icon: typeof Sun }[] = [
+  { value: 'light', label: 'Light', icon: Sun },
+  { value: 'system', label: 'Same as the system', icon: Monitor },
+  { value: 'dark', label: 'Dark', icon: Moon },
+];
+
+/** A session in the sidebar: its ticket in bold and its name, on one line. */
+function SessionLabel({ session }: { session: SessionCard }) {
+  const title = displayTitle(session);
+  return (
+    <span className="min-w-0 truncate">
+      {title.ticket && <span className="mr-1 font-semibold">{title.ticket}</span>}
+      {title.name}
+    </span>
+  );
+}
+
+/**
+ * The app's sidebar: the mark and a way to search, the board and what is
+ * unread, the pinned sessions and those waiting on the owner, the projects,
+ * and at the foot the trash, the settings, the theme and the shortcuts. It
+ * folds to an icon rail (⌘B) and becomes a sheet on a phone.
+ */
+export function AppSidebar() {
+  const location = useLocation();
+  const { setOpenMobile, isMobile, state } = useSidebar();
+  const board = useQuery(boardQuery);
+  const projects = useQuery(projectsQuery);
+  const settings = useQuery(settingsQuery).data?.settings;
+  const patchSettings = usePatchSettings();
+  const [allProjects, setAllProjects] = useState(false);
+
+  const sessions = (board.data?.sessions ?? []).filter((s) => !s.archived);
+  const tally = boardTally(sessions);
+  const pinned = sessions
+    .filter((s) => s.pinned)
+    .sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0));
+  const waiting = sessions
+    .filter((s) => s.status === 'waiting')
+    .sort((a, b) => lastActive(b) - lastActive(a));
+  const hidden = new Set(settings?.hiddenProjects ?? []);
+  const projectList = (projects.data?.projects ?? []).filter((p) => !hidden.has(p.id));
+  const shownProjects = allProjects ? projectList : projectList.slice(0, PROJECTS_SHOWN);
+
+  const search = location.search as Record<string, unknown>;
+  const onBoard = location.pathname === '/';
+  const here = (path: string) => location.pathname === path;
+  const sessionHere = (id: string) => location.pathname === `/s/${id}`;
+  // On a phone the sheet closes once a destination is chosen.
+  const close = () => {
+    if (isMobile) setOpenMobile(false);
+  };
+  const theme = settings?.theme ?? 'system';
+  const collapsed = state === 'collapsed' && !isMobile;
+
+  return (
+    <Sidebar collapsible="icon" variant="floating" aria-label="Vitrine">
+      <SidebarHeader className="gap-2.5 pt-3">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild size="lg" tooltip="Vitrine" className="hover:bg-transparent">
+              <Link to="/" onClick={close} className="text-sidebar-foreground no-underline">
+                <Wordmark className="ml-0.5 group-data-[collapsible=icon]:-ml-0.5" />
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              variant="outline"
+              tooltip="Search (⌘K)"
+              aria-keyshortcuts="Meta+K Control+K"
+              onPointerEnter={() => void loadPalette()}
+              onFocus={() => void loadPalette()}
+              onClick={() => {
+                close();
+                setPaletteOpen(true);
+              }}
+              className="bg-fill text-glass-ink-soft shadow-none hover:shadow-none"
+            >
+              <Search aria-hidden="true" />
+              <span className="flex-1">Search</span>
+              <kbd className="ml-auto rounded-md bg-glass-ink/10 px-1.5 font-sans text-[11px] leading-5">
+                ⌘K
+              </kbd>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
+
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  isActive={onBoard && !search.unread}
+                  tooltip={tally.waiting > 0 ? `Board, ${tally.waiting} waiting on you` : 'Board'}
+                >
+                  <Link to="/" onClick={close} className="no-underline">
+                    <LayoutGrid aria-hidden="true" />
+                    <span>Board</span>
+                  </Link>
+                </SidebarMenuButton>
+                {tally.waiting > 0 && (
+                  <SidebarMenuBadge className="bg-waiting-wash font-semibold text-waiting-ink">
+                    <span className="sr-only">Waiting on you: </span>
+                    {tally.waiting}
+                  </SidebarMenuBadge>
+                )}
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  isActive={onBoard && search.unread === true}
+                  tooltip="Unread"
+                >
+                  <Link to="/" search={{ unread: true }} onClick={close} className="no-underline">
+                    <CircleDot aria-hidden="true" />
+                    <span>Unread</span>
+                  </Link>
+                </SidebarMenuButton>
+                {tally.unread > 0 && (
+                  <SidebarMenuBadge>
+                    <span className="sr-only">Sessions with something new: </span>
+                    {tally.unread}
+                  </SidebarMenuBadge>
+                )}
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        {pinned.length > 0 && (
+          <SidebarGroup>
+            <SidebarGroupLabel>Pinned</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {pinned.map((s) => (
+                  <SidebarMenuItem key={s.id}>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={sessionHere(s.id)}
+                      tooltip={displayTitle(s).name}
+                    >
+                      <Link
+                        to="/s/$id"
+                        params={{ id: s.id }}
+                        onClick={close}
+                        className="no-underline"
+                      >
+                        <Pin aria-hidden="true" className="text-glass-ink-soft" />
+                        <SessionLabel session={s} />
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
+
+        {waiting.length > 0 && (
+          <SidebarGroup>
+            <SidebarGroupLabel>Waiting on you</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {waiting.map((s) => (
+                  <SidebarMenuItem key={s.id}>
+                    <SidebarMenuButton
+                      asChild
+                      size="lg"
+                      isActive={sessionHere(s.id)}
+                      tooltip={`${displayTitle(s).name}: ${s.waitingFor ?? 'waiting on you'}`}
+                      className="h-auto min-h-11 py-1.5"
+                    >
+                      <Link
+                        to="/s/$id"
+                        params={{ id: s.id }}
+                        onClick={close}
+                        className="no-underline"
+                      >
+                        <StatusDot status="waiting" className="mt-0.5 self-start" />
+                        <span className="grid min-w-0 gap-0.5 leading-4">
+                          <SessionLabel session={s} />
+                          <span className="truncate text-waiting-ink text-xs">
+                            {s.waitingFor ?? 'Waiting on you'}
+                          </span>
+                        </span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
+
+        <SidebarGroup>
+          <SidebarGroupLabel>Projects</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {!projects.data
+                ? [0, 1, 2].map((i) => (
+                    <SidebarMenuItem key={i}>
+                      <SidebarMenuSkeleton showIcon />
+                    </SidebarMenuItem>
+                  ))
+                : shownProjects.map((p) => (
+                    <SidebarMenuItem key={p.id}>
+                      <SidebarMenuButton
+                        asChild
+                        isActive={onBoard && search.project === p.name}
+                        tooltip={`${p.name}, ${p.sessions} sessions`}
+                      >
+                        <Link
+                          to="/"
+                          search={{ project: p.name }}
+                          onClick={close}
+                          className="no-underline"
+                        >
+                          <Folder aria-hidden="true" />
+                          <span>{p.name}</span>
+                        </Link>
+                      </SidebarMenuButton>
+                      <SidebarMenuBadge className="text-glass-ink-soft">
+                        {p.liveSessions > 0 && (
+                          <span aria-hidden="true" className="mr-1 size-1.5 rounded-full bg-busy" />
+                        )}
+                        <span className="sr-only">{p.liveSessions} running, </span>
+                        {p.sessions}
+                        <span className="sr-only"> sessions</span>
+                      </SidebarMenuBadge>
+                    </SidebarMenuItem>
+                  ))}
+              {projectList.length > PROJECTS_SHOWN && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    onClick={() => setAllProjects((all) => !all)}
+                    aria-expanded={allProjects}
+                    className="text-glass-ink-soft"
+                    tooltip={allProjects ? 'Fewer projects' : 'Every project'}
+                  >
+                    <ChevronDown
+                      aria-hidden="true"
+                      className={cn('transition-transform', allProjects && 'rotate-180')}
+                    />
+                    <span>
+                      {allProjects ? 'Fewer' : `${projectList.length - PROJECTS_SHOWN} more`}
+                    </span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              )}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
+
+      <SidebarFooter className="pb-3">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild isActive={here('/trash')} tooltip="Trash">
+              <Link to="/trash" onClick={close} className="no-underline">
+                <Trash2 aria-hidden="true" />
+                <span>Trash</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild isActive={here('/settings')} tooltip="Settings">
+              <Link to="/settings" onClick={close} className="no-underline">
+                <Settings aria-hidden="true" />
+                <span>Settings</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              tooltip="Keyboard shortcuts (?)"
+              aria-keyshortcuts="?"
+              onClick={() => {
+                close();
+                setShortcutsOpen(true);
+              }}
+            >
+              <Keyboard aria-hidden="true" />
+              <span className="flex-1">Keyboard shortcuts</span>
+              <kbd className="rounded-md bg-glass-ink/10 px-1.5 font-sans text-[11px] leading-5">
+                ?
+              </kbd>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem className="pt-1">
+            {/* Folded to a rail, the theme stays in the settings and the palette. */}
+            {!collapsed && (
+              <ToggleGroup
+                type="single"
+                aria-label="Theme"
+                variant="default"
+                size="sm"
+                spacing={0.5}
+                value={theme}
+                onValueChange={(value) => {
+                  const next = THEMES.find((t) => t.value === value);
+                  if (next) patchSettings.mutate({ theme: next.value });
+                }}
+                className="segmented grid w-full auto-cols-fr grid-flow-col"
+              >
+                {THEMES.map((t) => (
+                  <ToggleGroupItem
+                    key={t.value}
+                    value={t.value}
+                    aria-label={t.label}
+                    className="h-7"
+                  >
+                    <t.icon aria-hidden="true" />
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            )}
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
+  );
+}

@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { cleanBoardSearch, parseBoardSearch, toFilters } from './search';
+import {
+  cleanBoardSearch,
+  defaultViewWord,
+  parseBoardSearch,
+  parseDefaultView,
+  toFilters,
+} from './search';
 
 describe('parseBoardSearch', () => {
   test('is empty for the default view', () => {
@@ -13,16 +19,18 @@ describe('parseBoardSearch', () => {
         project: 'recipebox',
         evidence: true,
         hidden: true,
+        unread: 'true',
         layout: 'list',
-        group: 'tickets',
+        group: 'sessions',
       }),
     ).toEqual({
       q: 'footer',
       project: 'recipebox',
       evidence: true,
       hidden: true,
+      unread: true,
       layout: 'list',
-      group: 'tickets',
+      group: 'sessions',
     });
   });
 
@@ -30,18 +38,25 @@ describe('parseBoardSearch', () => {
     expect(parseBoardSearch({ q: 1090, project: 42 })).toEqual({ q: '1090', project: '42' });
   });
 
-  test('drops defaults and anything it does not know', () => {
+  test('drops empty values and anything it does not know', () => {
     expect(
       parseBoardSearch({
         q: '',
         project: '',
         evidence: false,
         hidden: 'yes',
-        layout: 'board',
-        group: 'sessions',
+        layout: 'grid',
+        group: 'people',
         other: 1,
       }),
     ).toEqual({});
+  });
+
+  test("keeps an explicit layout and grouping, since the default view is the owner's choice", () => {
+    expect(parseBoardSearch({ layout: 'board', group: 'tickets' })).toEqual({
+      layout: 'board',
+      group: 'tickets',
+    });
   });
 });
 
@@ -50,6 +65,31 @@ describe('cleanBoardSearch', () => {
     expect(
       cleanBoardSearch({ q: '', project: 'x', evidence: false, layout: 'list', group: undefined }),
     ).toEqual({ project: 'x', layout: 'list' });
+    expect(cleanBoardSearch({ group: 'tickets', layout: 'board', unread: true })).toEqual({
+      unread: true,
+    });
+  });
+
+  test("measures the default against the owner's default view", () => {
+    const listBySession = { layout: 'list', group: 'sessions' } as const;
+    expect(cleanBoardSearch({ layout: 'list', group: 'sessions' }, listBySession)).toEqual({});
+    expect(cleanBoardSearch({ layout: 'board', group: 'tickets' }, listBySession)).toEqual({
+      layout: 'board',
+      group: 'tickets',
+    });
+  });
+});
+
+describe('the default view', () => {
+  test('reads the stored word, and anything unknown as the board by ticket', () => {
+    expect(parseDefaultView('board')).toEqual({ layout: 'board', group: 'tickets' });
+    expect(parseDefaultView('list-sessions')).toEqual({ layout: 'list', group: 'sessions' });
+    expect(parseDefaultView('projects')).toEqual({ layout: 'board', group: 'tickets' });
+  });
+
+  test('writes the word back', () => {
+    expect(defaultViewWord({ layout: 'board', group: 'tickets' })).toBe('board');
+    expect(defaultViewWord({ layout: 'list', group: 'sessions' })).toBe('list-sessions');
   });
 });
 
@@ -60,6 +100,7 @@ describe('toFilters', () => {
       project: 'p',
       evidenceOnly: true,
       showHidden: false,
+      unreadOnly: false,
     });
   });
 });

@@ -28,6 +28,18 @@ describe('bindingsFor', () => {
     expect(board.get('ArrowLeft')).toBe('board.left');
     expect(board.get('h')).toBe('board.hide');
     expect(board.has('[')).toBe(false);
+    expect(board.get('p')).toBe('board.pin');
+    expect(board.get('g s')).toBe('goSettings');
+    expect(board.get('g x')).toBe('goTrash');
+  });
+
+  test('the session page moves between rows and opens them', () => {
+    const session = bindingsFor(['session']);
+    expect(session.get('j')).toBe('session.nextRow');
+    expect(session.get(']')).toBe('session.nextRow');
+    expect(session.get('o')).toBe('session.toggleRow');
+    expect(session.get('x')).toBe('session.expandAll');
+    expect(session.get('l')).toBe('session.nextItem');
   });
 });
 
@@ -37,7 +49,7 @@ describe('shortcutFor', () => {
     expect(shortcutFor('player', 'Space')).toBe('player.toggle');
     expect(shortcutFor('player', '>')).toBe('player.faster');
     expect(shortcutFor('session', 'u')).toBe('session.back');
-    expect(shortcutFor('session', 'x')).toBeNull();
+    expect(shortcutFor('session', 'z')).toBeNull();
   });
 });
 

@@ -1,0 +1,66 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  badgeText,
+  CARD_SIZE,
+  documentTitle,
+  faviconSvg,
+  gridColumns,
+  resolveTheme,
+  sidebarOpenFromCookie,
+} from './app';
+
+describe('theme', () => {
+  test('system follows the system; light and dark are fixed', () => {
+    expect(resolveTheme('system', true)).toBe('dark');
+    expect(resolveTheme('system', false)).toBe('light');
+    expect(resolveTheme('light', true)).toBe('light');
+    expect(resolveTheme('dark', false)).toBe('dark');
+  });
+});
+
+describe('the window title and icon', () => {
+  test('names the page and how many sessions wait on the owner', () => {
+    expect(documentTitle(null, 0)).toBe('Vitrine');
+    expect(documentTitle('PRJ-1424 Pricing', 0)).toBe('PRJ-1424 Pricing – Vitrine');
+    expect(documentTitle('Settings', 2)).toBe('(2) Settings – Vitrine');
+  });
+
+  test('the badge counts to nine, then says 9+', () => {
+    expect(badgeText(0)).toBeNull();
+    expect(badgeText(3)).toBe('3');
+    expect(badgeText(12)).toBe('9+');
+  });
+
+  test('the icon carries the badge only when something waits', () => {
+    expect(faviconSvg(0)).not.toContain('<circle');
+    expect(faviconSvg(2)).toContain('>2</text>');
+    expect(faviconSvg(2).startsWith('<svg')).toBe(true);
+  });
+});
+
+describe('sidebar state', () => {
+  test('reads the cookie the stock sidebar writes', () => {
+    expect(sidebarOpenFromCookie('a=1; sidebar_state=false')).toBe(false);
+    expect(sidebarOpenFromCookie('sidebar_state=true')).toBe(true);
+    expect(sidebarOpenFromCookie('')).toBe(true);
+  });
+
+  test('without a cookie it opens on a wide window and folds on a narrow one', () => {
+    expect(sidebarOpenFromCookie('', 1440)).toBe(true);
+    expect(sidebarOpenFromCookie('', 800)).toBe(false);
+    expect(sidebarOpenFromCookie('sidebar_state=true', 800)).toBe(true);
+  });
+});
+
+describe('card grids', () => {
+  test('fits as many columns of the minimum width as the row holds', () => {
+    expect(gridColumns(1000, 240, 12)).toBe(4);
+    expect(gridColumns(200, 240, 12)).toBe(1);
+    expect(gridColumns(0, 240, 12)).toBe(1);
+  });
+
+  test('every card of a density has one size', () => {
+    expect(CARD_SIZE.comfortable.height).toBeGreaterThan(CARD_SIZE.compact.height);
+    expect(CARD_SIZE.compact.cover).toBe(0);
+  });
+});

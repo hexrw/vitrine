@@ -21,17 +21,19 @@ export function KindFilter({
   groups,
   value,
   onChange,
+  className,
 }: {
   total: number;
   groups: GroupCount[];
   value: Filter;
   onChange: (filter: Filter) => void;
+  className?: string;
 }) {
   const choose = (next: string) => {
     if (isFilter(next, groups)) onChange(next);
   };
   return (
-    <div className="mb-6">
+    <div className={className}>
       <ToggleGroup
         type="single"
         aria-label="Show"

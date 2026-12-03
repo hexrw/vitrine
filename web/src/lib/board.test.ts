@@ -4,11 +4,16 @@ import {
   type BoardFilters,
   boardTally,
   byStatus,
+  columnModes,
+  columnTemplate,
   filterSessions,
+  groupKeyOf,
   hasHidden,
   projectCounts,
   STATUSES,
   sessionsOfTicket,
+  sortEntries,
+  splitPinned,
   toEntries,
 } from './board';
 
@@ -36,7 +41,13 @@ function card(id: string, fields: Partial<SessionCard> = {}): SessionCard {
   };
 }
 
-const none: BoardFilters = { query: '', project: null, evidenceOnly: false, showHidden: false };
+const none: BoardFilters = {
+  query: '',
+  project: null,
+  evidenceOnly: false,
+  showHidden: false,
+  unreadOnly: false,
+};
 const ids = (list: { id: string }[]) => list.map((s) => s.id);
 
 describe('filterSessions', () => {
@@ -236,6 +247,132 @@ describe('boardTally', () => {
       card('c', { status: 'busy', counts: { video: 1 } }),
       card('d', { status: 'ended', archived: true, counts: { image: 1 } }),
     ]);
-    expect(tally).toEqual({ waiting: 1, working: 2, withEvidence: 2 });
+    expect(tally).toEqual({ waiting: 1, working: 2, withEvidence: 2, unread: 0 });
+  });
+});
+
+describe('unread and hidden projects', () => {
+  const sessions = [
+    card('a', { unread: true, newItems: 2, updatedAt: 3 }),
+    card('b', { updatedAt: 2, projectId: 'p1', project: 'quiet' }),
+    card('c', { unread: true, updatedAt: 1, projectId: 'p2' }),
+  ];
+
+  test('the unread filter keeps sessions with something new', () => {
+    expect(ids(filterSessions(sessions, { ...none, unreadOnly: true }))).toEqual(['a', 'c']);
+  });
+
+  test('projects the owner hid stay off the board unless chosen', () => {
+    const hidden = { ...none, hiddenProjects: ['p1'] };
+    expect(ids(filterSessions(sessions, hidden))).toEqual(['a', 'c']);
+    expect(ids(filterSessions(sessions, { ...hidden, project: 'quiet' }))).toEqual(['b']);
+  });
+
+  test('the tally counts unread sessions', () => {
+    expect(boardTally(sessions).unread).toBe(2);
+  });
+
+  test('a ticket entry is unread when any of its sessions is, and adds up the new items', () => {
+    const [entry] = toEntries(
+      [
+        card('x', { ticket: 'T-1', unread: true, newItems: 2 }),
+        card('y', { ticket: 'T-1', unread: true, newItems: 1 }),
+      ],
+      'tickets',
+    );
+    expect(entry).toMatchObject({ unread: true, newItems: 3 });
+  });
+});
+
+describe('grouping by work item', () => {
+  const main = (key: string) => ({
+    id: key,
+    tracker: 'jira' as const,
+    key,
+    url: null,
+    title: null,
+    state: null,
+    stateCategory: null,
+    link: { main: true, created: false, source: 'session' as const },
+  });
+
+  test('a session without a ticket field groups under its main work item', () => {
+    expect(groupKeyOf(card('a', { ticket: ' PRJ-9 ' }))).toBe('PRJ-9');
+    expect(groupKeyOf(card('b', { workItems: [main('PRJ-7')] }))).toBe('PRJ-7');
+    expect(groupKeyOf(card('c'))).toBeNull();
+    const entries = toEntries(
+      [card('a', { ticket: 'PRJ-7', updatedAt: 2 }), card('b', { workItems: [main('PRJ-7')] })],
+      'tickets',
+    );
+    expect(entries.map((e) => e.key)).toEqual(['t:PRJ-7']);
+  });
+});
+
+describe('pins and sorting', () => {
+  const entries = toEntries(
+    [
+      card('old', { updatedAt: 3, startedAt: 2, counts: { image: 5 } }),
+      card('new', { updatedAt: 9, startedAt: 1, counts: { image: 1 } }),
+      card('pin', { updatedAt: 5, startedAt: 4, pinned: true, pinnedAt: 7 }),
+    ],
+    'sessions',
+  );
+
+  test('sorts by last activity, most evidence or start', () => {
+    expect(sortEntries(entries, 'active').map((e) => e.key)).toEqual(['s:new', 's:pin', 's:old']);
+    expect(sortEntries(entries, 'evidence').map((e) => e.key)).toEqual(['s:old', 's:new', 's:pin']);
+    expect(sortEntries(entries, 'started').map((e) => e.key)).toEqual(['s:pin', 's:old', 's:new']);
+  });
+
+  test('pinned entries go to a group of their own', () => {
+    const { pinned, rest } = splitPinned(sortEntries(entries, 'active'));
+    expect(pinned.map((e) => e.key)).toEqual(['s:pin']);
+    expect(rest.map((e) => e.key)).toEqual(['s:new', 's:old']);
+  });
+});
+
+describe('columnModes', () => {
+  const columns = byStatus(
+    toEntries(
+      [
+        card('w', { status: 'waiting' }),
+        card('b', { status: 'busy' }),
+        card('i', { status: 'idle' }),
+        card('e', { status: 'ended' }),
+      ],
+      'sessions',
+    ),
+  );
+
+  test('quiet columns are rails until opened; the loud ones are open', () => {
+    expect(columnModes(columns, [])).toEqual({
+      waiting: 'open',
+      busy: 'open',
+      idle: 'rail',
+      ended: 'rail',
+    });
+    expect(columnModes(columns, ['ended']).ended).toBe('open');
+  });
+
+  test('an empty column is a rail, and something is always open', () => {
+    const quiet = byStatus(toEntries([card('i', { status: 'idle' })], 'sessions'));
+    expect(columnModes(quiet, [])).toEqual({
+      waiting: 'empty',
+      busy: 'empty',
+      idle: 'open',
+      ended: 'empty',
+    });
+  });
+});
+
+describe('columnTemplate', () => {
+  test('rails are narrow; open columns share the width by their cards, up to four, never under a card', () => {
+    const counts = { waiting: 1, busy: 3, idle: 28, ended: 0 };
+    expect(
+      columnTemplate({ waiting: 'open', busy: 'open', idle: 'rail', ended: 'empty' }, counts),
+    ).toBe('minmax(13.5rem,1fr) minmax(13.5rem,3fr) 3.25rem 3.25rem');
+    expect(
+      columnTemplate({ waiting: 'open', busy: 'open', idle: 'open', ended: 'empty' }, counts),
+    ).toBe('minmax(13.5rem,1fr) minmax(13.5rem,3fr) minmax(13.5rem,4fr) 3.25rem');
   });
 });

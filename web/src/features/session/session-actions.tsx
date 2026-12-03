@@ -7,6 +7,7 @@ import {
   EyeOff,
   GitPullRequest,
   Link as LinkIcon,
+  Pin,
   SquareTerminal,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -39,6 +40,47 @@ async function copy(text: string, what: string): Promise<boolean> {
   }
 }
 
+/** Pins the session to the top of the board, or unpins it (p). */
+export function PinButton({ session }: { session: Session }) {
+  const patch = usePatchSession(session.id);
+  const pinned = session.pinned === true;
+  const label = pinned ? 'Unpin' : 'Pin';
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant={pinned ? 'secondary' : 'outline'}
+          size="sm"
+          data-pin-session=""
+          aria-pressed={pinned}
+          aria-keyshortcuts="p"
+          disabled={patch.isPending}
+          onClick={() =>
+            patch.mutate(
+              { pinned: !pinned },
+              {
+                onError: (error) =>
+                  toast.error(
+                    pinned ? 'Could not unpin the session' : 'Could not pin the session',
+                    {
+                      description: error.message,
+                    },
+                  ),
+              },
+            )
+          }
+        >
+          <Pin aria-hidden="true" className={pinned ? 'fill-current' : undefined} />
+          <span className="max-sm:sr-only">{label}</span>
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>
+        {pinned ? 'Unpin from the top of the board (P)' : 'Pin to the top of the board (P)'}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 /** Copies `cd <cwd> && claude --resume <id>`; shows it to copy by hand when the clipboard refuses. */
 export function CopyResumeButton({ session }: { session: Session }) {
   const [state, setState] = useState<CopyState>('idle');
@@ -60,12 +102,12 @@ export function CopyResumeButton({ session }: { session: Session }) {
         }}
       >
         {state === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-        <span>
+        <span className="max-sm:sr-only">
           {state === 'copied' ? (
             'Copied'
           ) : (
             <>
-              Copy resume<span className="max-sm:sr-only"> command</span>
+              Copy resume<span className="max-xl:sr-only"> command</span>
             </>
           )}
         </span>
@@ -76,7 +118,7 @@ export function CopyResumeButton({ session }: { session: Session }) {
           aria-label="Resume command"
           value={command}
           onFocus={(event) => event.currentTarget.select()}
-          className="h-8 min-w-0 flex-1 basis-72 font-mono"
+          className="h-8 w-56 min-w-0 font-mono"
         />
       )}
     </>

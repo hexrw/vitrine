@@ -8,9 +8,24 @@ export interface BoardFilters {
   project: string | null;
   evidenceOnly: boolean;
   showHidden: boolean;
+  unreadOnly: boolean;
+  /** Projects (by id) the owner keeps off the board, unless the project filter names them. */
+  hiddenProjects?: readonly string[];
 }
 
 export type Grouping = 'sessions' | 'tickets';
+
+/** How the board orders its cards. */
+export type BoardSort = 'active' | 'evidence' | 'started';
+
+export const SORT_LABEL: Record<BoardSort, string> = {
+  active: 'Last active',
+  evidence: 'Most evidence',
+  started: 'Started',
+};
+
+export const isBoardSort = (v: unknown): v is BoardSort =>
+  v === 'active' || v === 'evidence' || v === 'started';
 
 /** The board's columns: what waits on you first. */
 export const STATUSES: readonly SessionStatus[] = ['waiting', 'busy', 'idle', 'ended'];
@@ -42,12 +57,16 @@ export function filterSessions(
   filters: BoardFilters,
 ): SessionCard[] {
   const words = filters.query.toLowerCase().split(/\s+/).filter(Boolean);
+  const hiddenProjects = new Set(filters.hiddenProjects ?? []);
   return sessions
     .filter(
       (s) =>
         (filters.showHidden || !s.archived) &&
-        (!filters.project || s.project === filters.project) &&
+        (filters.project
+          ? s.project === filters.project
+          : !s.projectId || !hiddenProjects.has(s.projectId)) &&
         (!filters.evidenceOnly || totalCount(s.counts) > 0) &&
+        (!filters.unreadOnly || s.unread === true) &&
         matches(s, words),
     )
     .sort((a, b) => activity(b) - activity(a));
@@ -76,16 +95,18 @@ export interface BoardTally {
   waiting: number;
   working: number;
   withEvidence: number;
+  unread: number;
 }
 
-/** What the board's title line says: how many wait on you, work, and have something to show. */
+/** What the board's title line says: how many wait on you, work, have something to show or something new. */
 export function boardTally(sessions: readonly SessionCard[]): BoardTally {
-  const tally: BoardTally = { waiting: 0, working: 0, withEvidence: 0 };
+  const tally: BoardTally = { waiting: 0, working: 0, withEvidence: 0, unread: 0 };
   for (const s of sessions) {
     if (s.archived) continue;
     if (s.status === 'waiting') tally.waiting++;
     if (s.status === 'busy') tally.working++;
     if (totalCount(s.counts) > 0) tally.withEvidence++;
+    if (s.unread) tally.unread++;
   }
   return tally;
 }
@@ -98,8 +119,15 @@ interface EntryBase {
   total: number;
   covers: string[];
   lastActive: number;
+  /** When it (its first session) started; 0 when unknown. */
+  started: number;
   project: string | null;
   archived: boolean;
+  pinned: boolean;
+  /** Something new since the owner last looked, and how many new items. */
+  unread: boolean;
+  newItems: number;
+  openQuestions: number;
 }
 
 export interface SessionEntry extends EntryBase {
@@ -120,6 +148,10 @@ export type BoardEntry = SessionEntry | TicketEntry;
 
 const COVERS = 4;
 
+/** A session's cover pictures: the one the owner chose first. */
+const coversOf = (s: SessionCard) =>
+  s.coverKey ? [s.coverKey, ...s.covers.filter((c) => c !== s.coverKey)] : s.covers;
+
 function sessionEntry(s: SessionCard): SessionEntry {
   return {
     kind: 'session',
@@ -129,11 +161,23 @@ function sessionEntry(s: SessionCard): SessionEntry {
     waitingFor: s.waitingFor,
     counts: s.counts,
     total: totalCount(s.counts),
-    covers: s.covers,
+    covers: coversOf(s),
     lastActive: activity(s),
+    started: s.startedAt ?? 0,
     project: s.project,
     archived: s.archived,
+    pinned: s.pinned === true,
+    unread: s.unread === true,
+    newItems: s.newItems ?? 0,
+    openQuestions: s.openQuestions ?? 0,
   };
+}
+
+/** What a session groups under on the board: its ticket, or else its main work item. */
+export function groupKeyOf(s: SessionCard): string | null {
+  const ticket = s.ticket?.trim();
+  if (ticket) return ticket;
+  return s.workItems?.find((w) => w.link.main)?.key.trim() || null;
 }
 
 function ticketEntry(ticket: string, sessions: SessionCard[]): TicketEntry {
@@ -145,8 +189,12 @@ function ticketEntry(ticket: string, sessions: SessionCard[]): TicketEntry {
       counts[kind] = (counts[kind] ?? 0) + n;
     }
   }
-  const covers = [...new Set(sorted.flatMap((s) => s.covers))].slice(0, COVERS);
+  const covers = [...new Set(sorted.flatMap(coversOf))].slice(0, COVERS);
   const newest = sorted[0];
+  const started = sorted.reduce(
+    (min, s) => (s.startedAt && (min === 0 || s.startedAt < min) ? s.startedAt : min),
+    0,
+  );
   return {
     kind: 'ticket',
     key: `t:${ticket}`,
@@ -159,8 +207,13 @@ function ticketEntry(ticket: string, sessions: SessionCard[]): TicketEntry {
     total: totalCount(counts),
     covers,
     lastActive: newest ? activity(newest) : 0,
+    started,
     project: newest?.project ?? null,
     archived: sorted.every((s) => s.archived),
+    pinned: sorted.some((s) => s.pinned === true),
+    unread: sorted.some((s) => s.unread === true),
+    newItems: sorted.reduce((sum, s) => sum + (s.newItems ?? 0), 0),
+    openQuestions: sorted.reduce((sum, s) => sum + (s.openQuestions ?? 0), 0),
   };
 }
 
@@ -172,7 +225,7 @@ export function toEntries(sessions: readonly SessionCard[], grouping: Grouping):
   if (grouping === 'sessions') return sessions.map(sessionEntry);
   const byTicket = new Map<string, SessionCard[]>();
   for (const s of sessions) {
-    const ticket = s.ticket?.trim();
+    const ticket = groupKeyOf(s);
     if (!ticket) continue;
     const list = byTicket.get(ticket);
     if (list) list.push(s);
@@ -181,7 +234,7 @@ export function toEntries(sessions: readonly SessionCard[], grouping: Grouping):
   const entries: BoardEntry[] = [];
   const done = new Set<string>();
   for (const s of sessions) {
-    const ticket = s.ticket?.trim();
+    const ticket = groupKeyOf(s);
     const shared = ticket ? byTicket.get(ticket) : undefined;
     if (!ticket || !shared || shared.length < 2) {
       entries.push(sessionEntry(s));
@@ -191,6 +244,80 @@ export function toEntries(sessions: readonly SessionCard[], grouping: Grouping):
     }
   }
   return entries.sort((a, b) => b.lastActive - a.lastActive);
+}
+
+/** Entries in the chosen order; ties go to the most recently active. */
+export function sortEntries(entries: readonly BoardEntry[], sort: BoardSort): BoardEntry[] {
+  const recent = (a: BoardEntry, b: BoardEntry) => b.lastActive - a.lastActive;
+  const order: Record<BoardSort, (a: BoardEntry, b: BoardEntry) => number> = {
+    active: recent,
+    evidence: (a, b) => b.total - a.total || recent(a, b),
+    started: (a, b) => b.started - a.started || recent(a, b),
+  };
+  return [...entries].sort(order[sort]);
+}
+
+/** Pinned entries float to a group of their own above the columns; order is kept in both. */
+export function splitPinned(entries: readonly BoardEntry[]): {
+  pinned: BoardEntry[];
+  rest: BoardEntry[];
+} {
+  return {
+    pinned: entries.filter((e) => e.pinned),
+    rest: entries.filter((e) => !e.pinned),
+  };
+}
+
+/** A column open with its cards, folded to a narrow rail, or empty (a rail with nothing to open). */
+export type ColumnMode = 'open' | 'rail' | 'empty';
+
+/** The columns that are loud by default: what needs the owner and what is working. */
+const LOUD: readonly SessionStatus[] = ['waiting', 'busy'];
+
+/**
+ * Which columns show their cards. Waiting and Working are open; Idle and Ended
+ * fold to rails until the owner opens them. An empty column is always a rail,
+ * and when nothing would be open the first column with cards opens.
+ */
+export function columnModes(
+  columns: Record<SessionStatus, readonly BoardEntry[]>,
+  opened: readonly SessionStatus[],
+): Record<SessionStatus, ColumnMode> {
+  const modes = {} as Record<SessionStatus, ColumnMode>;
+  for (const status of STATUSES) {
+    const empty = columns[status].length === 0;
+    modes[status] = empty
+      ? 'empty'
+      : LOUD.includes(status) || opened.includes(status)
+        ? 'open'
+        : 'rail';
+  }
+  if (!STATUSES.some((s) => modes[s] === 'open')) {
+    const first = STATUSES.find((s) => modes[s] === 'rail');
+    if (first) modes[first] = 'open';
+  }
+  return modes;
+}
+
+/** A rail's width. */
+const RAIL = '3.25rem';
+
+/**
+ * The columns' widths side by side: a rail is narrow; open columns share the
+ * rest by how many cards they hold (one to four shares), so a column with one
+ * card does not keep a wide strip of nothing beside it; none gets narrower than a card.
+ */
+export function columnTemplate(
+  modes: Record<SessionStatus, ColumnMode>,
+  counts: Record<SessionStatus, number>,
+  /** The narrowest an open column may be: one card. */
+  min = '13.5rem',
+): string {
+  return STATUSES.map((status) =>
+    modes[status] === 'open'
+      ? `minmax(${min},${Math.min(4, Math.max(1, counts[status]))}fr)`
+      : RAIL,
+  ).join(' ');
 }
 
 /** Entries split into the four status columns, keeping their order. */
