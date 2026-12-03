@@ -1,0 +1,97 @@
+---
+name: vitrine-records
+description: Use when starting real work in a session (a feature, a fix, an investigation, a review, ops), when the work's goal or acceptance criteria become clear, before and after running a check, when making a decision the user would want explained, when changing anything outside git or Ansible, when a question only the user can answer comes up, when the user tells you something they did or decided, when a Vitrine reminder or `vitrine card` names something missing, and before reporting work done.
+---
+
+# Keeping the session's card
+
+Next to the evidence on its Vitrine page, each session keeps a card: a few structured records that let the user understand the session without reading its transcript. Write each record when it happens, in one line, with the `vitrine` command. Every record command prints the record's short name (`g1`, `c2`, `v1`, `u1`, `q1`, `h1`); later commands take it.
+
+Claude Code already keeps the task list, the session's status, what it waits for, its messages, commits, pull requests and test runs, and Vitrine reads them from the transcript. Never copy those into records.
+
+## What to record, and when
+
+| Record | When | Command |
+|---|---|---|
+| Goal | Once the work is clear: the outcome, not the steps | `vitrine goal "Removing a coupon updates the cart total"` |
+| Acceptance criteria | With the goal, each one checkable | `vitrine criterion "The total drops" "Checkout shows the new total"` |
+| Decision | A choice the user would ask about later, or a finding | `vitrine decision "Recompute on the server" --why "one source of truth" --rejected "In the browser: drifts"` |
+| Check | Each time you verify something: what, how, result | `vitrine verify "Removed a coupon in Chrome" --how browser --result passed -e 12` |
+| Untracked change | The moment you change anything outside git or Ansible | `vitrine untracked "Raised the PHP memory limit" --where web-1:/etc/php/8.3/fpm/php.ini --undo "set it back to 256M"` |
+| Question | Only the user can answer it; say what you do meanwhile | `vitrine question "Keep the old coupon endpoint?" --default "keep it for one release"` |
+| Human action | The user tells you they did or decided something | `vitrine human "Approved dropping the old endpoint" --approved --asked --re q1` |
+
+`--how` is `browser` (a real browser), `test` (an automated test), `command` (ran something and read its output), `code` (read the code only) or `other`. Say `code` when you only read the code; never present reading as testing.
+
+Change a record with `vitrine mark REF [STATE]`: `vitrine mark c1 met -e 12`, `vitrine mark u1 undone`, `vitrine mark q1 dropped`, `vitrine mark g1 met`, `vitrine mark u1 --undo "..."`. `-e` adds evidence to what the record already has.
+
+## Changes outside version control
+
+Anything not tracked in git or code must always be recorded; Ansible counts as tracked. That covers a server you changed over ssh, a database row you updated, a cloud resource, a service or account setting, a secret, a cron job, a package installed on a machine, and a file in no repository. Record it when you make it, with how to undo it; later mark it `undone` (reverted) or `captured` (now in git or Ansible). A session that changed nothing of the kind can say so: `vitrine untracked --none`.
+
+A hook reminds you once per target after a command that looks like such a change. If the command changed nothing, ignore the reminder.
+
+## What the human did or decided
+
+Record it the moment the user tells you, in their terms: approved, rejected or cancelled something (`--approved`, `--rejected`, `--cancelled`), checked something themselves (`--checked`), did a manual step such as creating an account or changing a setting (`--manual`), supplied information or a credential (`--supplied`, never the secret itself), gave an instruction that changes the plan (`--instructed`). Add `--asked` when you asked for it, `--own` when they did it unasked, and `--re` for the record it concerns; `--re` on an open question also marks it answered.
+
+- Never infer it from silence or from a missing objection.
+- Answers given through Claude Code's own question dialog, plan approval and permission prompts are read from the transcript; do not record those.
+- When acceptance rests on the user's own check, record it as theirs (`vitrine human --checked --re c1`), not as your `vitrine verify`. The card shows it as their check.
+
+## Task types
+
+A classifier sets the session's type from its first prompt; the session is told when it does. `vitrine type` shows the type and the list; `vitrine type bugfix` sets it (yours wins over the classifier's, the user's over yours); `vitrine type none` says it is not real work.
+
+| Type | The card expects |
+|---|---|
+| feature | goal, acceptance criteria all closed, a passing check newer than the last edit, evidence on each met criterion |
+| bugfix | goal, a failing (or blocked) check that reproduces the bug, then a passing check after the fix, evidence on met criteria |
+| investigation, review | goal, findings as decisions |
+| ops | goal, the untracked changes (or `--none`), a passing check |
+| refactor | goal, a passing check after the last edit |
+| docs, chore | goal |
+
+Every type also needs a record for each change the hooks noticed outside version control, with how to undo it. A check the user did themselves counts as the passing check.
+
+## Evidence
+
+Link the items that prove a record. `-e 12` on `verify`, `untracked`, `human` and `mark`; on the publishing commands (`add`, `shot`, `record`, `batch`, `diagram`, `link`, `note`), `--for v2` makes what they publish evidence of that record in the same call; in a batch manifest, `"for": "c1"` per item or at the top.
+
+## Worked example: a bugfix
+
+The user asks: "Removing a coupon doesn't change the cart total, fix it."
+
+```bash
+vitrine type                     # the classifier already said: bugfix
+vitrine goal "Removing a coupon updates the cart total"
+vitrine criterion "The total drops when a coupon is removed" "Checkout shows the new total"
+
+# reproduce before fixing: the failing test run is the evidence
+vitrine add cart-test-before.log -t "Cart test before the fix" -c "Line 14: total stays 42.00."
+#   added #10 text "Cart test before the fix"
+vitrine verify "Cart test reproduces the stale total" --how test --result failed -e 10
+
+vitrine decision "Recompute the total on the server after each coupon change" \
+  --why "the invoice uses the server total" --rejected "Recompute in the browser: drifts"
+
+# ... the fix ...
+
+vitrine shot qa.mjs --url http://localhost:3000/cart/42 -t "Cart total after removing a coupon" \
+  -c "The total row drops from 42.00 to 35.70." --for c1
+vitrine verify "Removed a coupon in Chrome; total dropped" --how browser --result passed -e 12 --meets c1
+
+vitrine question "Keep the old /coupon/remove endpoint for the mobile app?" --default "keep it for one release"
+# the user answers in chat: "drop it, the app no longer calls it"
+vitrine human "Said to drop the old endpoint: the app no longer calls it" --instructed --asked --re q1
+
+# the user checks checkout on their phone and says it is right
+vitrine human "Checked checkout on their phone: shows 35.70" --checked --own --re c2
+vitrine mark c2 met
+vitrine mark g1 met
+vitrine card                     # nothing missing but the summary
+```
+
+## Before reporting
+
+Run `vitrine ls` (or `vitrine card`). Its last line names what the page and the card still lack, with the commands that fix it. Close what is done (`mark g1 met`), drop what no longer applies, and leave open questions open: they are how the user sees what waits for them.

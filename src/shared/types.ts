@@ -669,7 +669,8 @@ export interface PullRequestResponse {
 //
 // What a session records about its work, so much is known without reading its
 // transcript: its goal, acceptance criteria, decisions, verifications, changes
-// made outside version control, and questions for the owner. Each record has
+// made outside version control, questions for the owner, and what the human
+// did or decided (recorded by the agent, done by the human). Each record has
 // a kind, a state in that kind's words, a one-line `text`, and fields of its
 // own. Records change over time; `closedAt` is set while the state is one of
 // the kind's closing states (RECORD_STATES). Claude Code's own task list,
@@ -682,6 +683,7 @@ export const RECORD_KINDS = [
   'verification',
   'untracked',
   'question',
+  'human',
 ] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
@@ -693,6 +695,7 @@ export const RECORD_STATES = {
   verification: { open: [], closed: ['passed', 'failed', 'partial', 'blocked'] },
   untracked: { open: ['open'], closed: ['undone', 'captured'] },
   question: { open: ['open'], closed: ['answered', 'dropped'] },
+  human: { open: [], closed: ['done', 'retracted'] },
 } as const satisfies Record<RecordKind, { open: readonly string[]; closed: readonly string[] }>;
 
 type StatesOf<K extends RecordKind> =
@@ -707,6 +710,8 @@ export type VerificationState = StatesOf<'verification'>;
 /** open: still in place and only recorded here; undone: reverted; captured: now in git or Ansible. */
 export type UntrackedState = StatesOf<'untracked'>;
 export type QuestionState = StatesOf<'question'>;
+/** done: it happened; retracted: recorded by mistake, or the human took it back. */
+export type HumanState = StatesOf<'human'>;
 
 /** Who wrote a record: the owner (through the UI), the session's agent, or a classifier. */
 export type RecordAuthor = 'owner' | 'agent' | 'classifier';
@@ -717,6 +722,22 @@ export type VerificationMethod = 'browser' | 'test' | 'command' | 'code' | 'othe
 /** What was changed outside version control. */
 export type UntrackedTarget = 'server' | 'database' | 'service' | 'file' | 'other';
 
+/**
+ * What the human did or decided: approved, rejected or cancelled something;
+ * checked something themselves; did a manual step (made an account, changed a
+ * setting); supplied information or a credential; gave an instruction that
+ * changes the plan.
+ */
+export type HumanActionCategory =
+  | 'approved'
+  | 'rejected'
+  | 'cancelled'
+  | 'checked'
+  | 'manual'
+  | 'supplied'
+  | 'instructed'
+  | 'other';
+
 export interface RejectedOption {
   option: string;
   why: string | null;
@@ -725,7 +746,7 @@ export interface RejectedOption {
 interface RecordBase {
   id: string;
   sessionId: string;
-  /** The goal, the criterion, what was decided, what was checked, what was changed, the question. */
+  /** The goal, the criterion, what was decided, what was checked, what was changed, the question, what the human did. */
   text: string;
   /** Ids of items that prove it (criteria and verifications mostly), oldest first. Trashed items are left out. */
   evidence: number[];
@@ -781,13 +802,28 @@ export interface QuestionRecord extends RecordBase {
   answer: string | null;
 }
 
+/**
+ * Something the human did or decided, as they reported it or as it happened
+ * outside the session. The agent writes it (createdBy); the human is the actor.
+ */
+export interface HumanActionRecord extends RecordBase {
+  kind: 'human';
+  state: HumanState;
+  category: HumanActionCategory;
+  /** True when the session asked for it; false when the human acted on their own. */
+  asked: boolean;
+  /** Id of a record of the same session it concerns: a question it answers, a criterion or check it covers. */
+  relatesTo: string | null;
+}
+
 export type WorkRecord =
   | GoalRecord
   | CriterionRecord
   | DecisionRecord
   | VerificationRecord
   | UntrackedChangeRecord
-  | QuestionRecord;
+  | QuestionRecord
+  | HumanActionRecord;
 
 interface InputBase {
   text: string;
@@ -823,6 +859,13 @@ export type WorkRecordInput =
       state?: QuestionState;
       defaultAction?: string | null;
       answer?: string | null;
+    })
+  | (InputBase & {
+      kind: 'human';
+      state?: HumanState;
+      category: HumanActionCategory;
+      asked: boolean;
+      relatesTo?: string | null;
     });
 
 /**
@@ -842,6 +885,9 @@ export interface WorkRecordPatch {
   undo?: string | null;
   defaultAction?: string | null;
   answer?: string | null;
+  category?: HumanActionCategory;
+  asked?: boolean;
+  relatesTo?: string | null;
 }
 
 /** POST /api/records/:id/close: one of the kind's closing states, and a question's answer. */

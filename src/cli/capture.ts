@@ -4,20 +4,24 @@
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import type { Db } from '../core/db.ts';
+import { type Db, open } from '../core/db.ts';
 import { ffmpeg, videoDuration } from '../core/media.ts';
 import { captureRunner } from '../core/paths.ts';
 import { addItem } from '../core/store.ts';
-import type { Chapter, ItemMeta } from '../shared/types.ts';
+import type { Chapter, ItemMeta, WorkRecord } from '../shared/types.ts';
 import { type CommandSpec, die, type Input, type OptionSpec } from './args.ts';
 import {
+  attachEvidence,
   CAPTION,
+  FOR,
+  forRecords,
   hintGaps,
   isFile,
   openSession,
   printAdded,
   printView,
   SECTION,
+  sessionId,
   TITLE,
   warn,
 } from './common.ts';
@@ -244,9 +248,17 @@ function dryRunShots(result: CaptureResult, section: string | null): void {
 
 const keptLine = (dir: string) => `dry run: nothing published; the captures are in ${dir}`;
 
+/** The --for records, checked before the browser starts; in a dry run too. */
+function recordsFor(session: { db: Db; sid: string } | null, input: Input): WorkRecord[] {
+  if (session) return forRecords(session.db, session.sid, input);
+  if (input.strs('for').length > 0) forRecords(open(), sessionId(input), input);
+  return [];
+}
+
 async function shot(input: Input): Promise<void> {
   const dryRun = input.flag('dry-run');
   const session = dryRun ? null : openSession(input);
+  const records = recordsFor(session, input);
   const { dir, result } = await capture('shot', input);
   const section = input.str('section') ?? null;
   try {
@@ -261,6 +273,7 @@ async function shot(input: Input): Promise<void> {
     }
     const { db, sid } = session;
     const ids = publishShots(db, sid, result, input.str('caption') ?? null, section);
+    attachEvidence(db, records, ids);
     printView(sid);
     hintGaps(db, sid, ids);
   } finally {
@@ -297,6 +310,7 @@ function dryRunRecord(input: Input, result: CaptureResult, video: string, dir: s
 async function record(input: Input): Promise<void> {
   const dryRun = input.flag('dry-run');
   const session = dryRun ? null : openSession(input);
+  const records = recordsFor(session, input);
   const { dir, result } = await capture('record', input);
   try {
     if (!result.ok) {
@@ -370,6 +384,7 @@ async function record(input: Input): Promise<void> {
     if (chapters.length > 0) detail += `, ${chaptersText(chapters.length)}`;
     printAdded(id, 'video', title, detail);
     const ids = [id, ...publishShots(db, sid, result, null, section)];
+    attachEvidence(db, records, ids);
     printView(sid);
     hintGaps(db, sid, ids);
   } finally {
@@ -443,6 +458,7 @@ const BROWSER: OptionSpec[] = [
       'would have been published',
   },
   { name: 'headed', type: 'boolean', help: 'show the browser window' },
+  FOR,
 ];
 
 const SCRIPT_HELP =

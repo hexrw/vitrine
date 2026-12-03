@@ -14,7 +14,7 @@ vitrine_dir: "{{ vitrine_user_home }}/vitrine"
 vitrine_data_dir: "{{ vitrine_dir }}/data" # database, files, config.json, secrets.env
 vitrine_data_mode: "0700"
 vitrine_bin_dir: "{{ vitrine_user_home }}/.local/bin" # the vitrine command is linked here
-vitrine_claude_dir: "{{ vitrine_user_home }}/.claude" # Claude Code's folder: skills and CLAUDE.md
+vitrine_claude_dir: "{{ vitrine_user_home }}/.claude" # Claude Code's folder: skills, CLAUDE.md, settings.json
 
 # The server
 vitrine_host: 127.0.0.1 # keep it on loopback; the board has no login yet
@@ -25,6 +25,8 @@ vitrine_url: "" # address agents print and you open; "" = http://localhost:<port
 vitrine_build: true # build when the sources changed since the last build; false = --no-build
 vitrine_service: true # launchd agent (macOS) or systemd user unit (Linux); false = --no-service
 vitrine_instructions: true # Vitrine's block in CLAUDE.md; false = --no-instructions
+vitrine_hooks: true # Vitrine's hooks in Claude Code's settings.json; false = --no-hooks
+vitrine_classifier_model: "" # model that picks a session's task type; "" = haiku, "off" turns it off
 
 # Bun, which builds Vitrine
 vitrine_install_bun: true # install Bun into ~/.bun when none is found

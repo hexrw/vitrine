@@ -1,10 +1,12 @@
 // What the commands share: the session, the printed report, the page check, small helpers.
 import { statSync } from 'node:fs';
 import { basename } from 'node:path';
+import { buildCard, parseRef, refOf } from '../core/card.ts';
 import { type Db, open } from '../core/db.ts';
 import { sessionUrl } from '../core/paths.ts';
+import { addEvidence, findRecord, getRecord } from '../core/records.ts';
 import { ensureSession, getSession, sessionItems, setSession } from '../core/store.ts';
-import type { Item } from '../shared/types.ts';
+import type { Item, WorkRecord } from '../shared/types.ts';
 import { die, type Input, type OptionSpec } from './args.ts';
 
 export function sessionId(input: Input): string {
@@ -107,7 +109,10 @@ function itemGaps(list: Item[]): { text: string; fix: string } {
   };
 }
 
-/** What a session's page still lacks, as the one line `ls` ends with. */
+/**
+ * What a session's page and card still lack, as the one line `ls` and `card`
+ * end with: the page first, then what the session's task type expects.
+ */
 export function missingLine(db: Db, sid: string): string {
   const session = getSession(db, sid);
   const list = sessionItems(db, sid);
@@ -127,8 +132,74 @@ export function missingLine(db: Db, sid: string): string {
     parts.push(gaps.text);
     fixes.push(gaps.fix);
   }
+  for (const gap of buildCard(db, sid).gaps) {
+    parts.push(gap.text);
+    if (!fixes.includes(gap.fix)) fixes.push(gap.fix);
+  }
   if (parts.length === 0) return 'missing: nothing';
   return `missing: ${parts.join(', ')}${fixes.length > 0 ? ` (${fixes.join(', ')})` : ''}`;
+}
+
+// ------------------------------------------------------------------ records
+
+export const EVIDENCE: OptionSpec = {
+  name: 'evidence',
+  short: 'e',
+  type: 'string',
+  multiple: true,
+  metavar: 'ID',
+  help: 'an item that proves it, by id (vitrine ls shows them; 12 or #12)',
+};
+
+export const FOR: OptionSpec = {
+  name: 'for',
+  type: 'string',
+  multiple: true,
+  metavar: 'REF',
+  help: 'also make what this publishes evidence of a record, such as c1 or v2 (vitrine card lists them)',
+};
+
+/** The item ids given with -e: 12, #12 or 12,13. */
+export function itemIdsOf(input: Input): number[] {
+  const ids: number[] = [];
+  for (const text of input.strs('evidence')) {
+    for (const part of text.split(',')) {
+      const value = part.trim().replace(/^#/, '');
+      if (!/^\d+$/.test(value) || Number(value) <= 0) die(`-e: not an item id: '${part.trim()}'`);
+      ids.push(Number(value));
+    }
+  }
+  return [...new Set(ids)];
+}
+
+/** The record a short name (c2) or full id names in this session; dies when there is none. */
+export function resolveRef(db: Db, sid: string, ref: string): WorkRecord {
+  const short = parseRef(ref);
+  const record = short
+    ? findRecord(db, sid, short.kind, short.position)
+    : /^[\w-]{8,64}$/.test(ref)
+      ? getRecord(db, ref)
+      : null;
+  if (!record || record.sessionId !== sid) {
+    die(`no record ${ref} in this session (vitrine card lists them)`);
+  }
+  return record;
+}
+
+/** The records named by --for, checked before anything is published. */
+export function forRecords(db: Db, sid: string, input: Input): WorkRecord[] {
+  return input.strs('for').map((ref) => resolveRef(db, sid, ref));
+}
+
+/** Makes published items evidence of the --for records and says so. */
+export function attachEvidence(db: Db, records: WorkRecord[], ids: number[]): void {
+  if (ids.length === 0) return;
+  for (const record of records) {
+    const updated = addEvidence(db, record.id, ids, 'agent');
+    if (updated) {
+      console.log(`evidence: ${ids.map((id) => `#${id}`).join(' ')} -> ${refOf(updated)}`);
+    }
+  }
 }
 
 /** After a publish: one line on stderr naming the new items that lack a title or caption. */

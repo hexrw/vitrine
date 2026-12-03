@@ -1,0 +1,214 @@
+// Vitrine's hooks in Claude Code's settings.json: install, install again,
+// uninstall, next to the user's own hooks and in oddly formatted files.
+import { afterAll, describe, expect, test } from 'bun:test';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { join } from 'node:path';
+import {
+  HOOKS,
+  hookCommand,
+  installedHooks,
+  installHooks,
+  isVitrineCommand,
+  uninstallHooks,
+} from '../src/hooks/settings.ts';
+import { makeCli } from './run-cli.ts';
+
+const BIN = '/home/me/.local/bin/vitrine';
+const cli = makeCli('vitrine-settings-', 'unused');
+afterAll(() => rmSync(cli.home, { recursive: true, force: true }));
+
+const USERS = `{
+  "model": "opus",
+  "permissions": { "allow": ["Bash(git status)"] },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [{ "type": "command", "command": "prettier --write \\"$FILE\\"" }]
+      }
+    ],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "say done" }] }]
+  },
+  "statusLine": { "type": "command", "command": "~/bin/status" }
+}
+`;
+
+/** A settings file as Claude Code reads it: hook groups of command handlers. */
+interface Handler {
+  type: string;
+  command: string;
+  timeout?: number;
+}
+type Settings = Record<string, unknown> & {
+  hooks?: Record<string, { matcher?: string; hooks: Handler[] }[]>;
+};
+const parsed = (text: string) => JSON.parse(text) as Settings;
+
+describe('the text edits', () => {
+  test('adds the three hooks and keeps everything else, in place', () => {
+    const out = installHooks(USERS, BIN);
+    const s = parsed(out);
+    expect(s.model).toBe('opus');
+    expect(s.statusLine).toEqual({ type: 'command', command: '~/bin/status' });
+    expect(s.hooks?.Stop).toEqual([{ hooks: [{ type: 'command', command: 'say done' }] }]);
+    expect(s.hooks?.PostToolUse?.[0]?.matcher).toBe('Edit|Write');
+    expect(s.hooks?.PostToolUse?.[1]).toEqual({
+      matcher: 'Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*',
+      hooks: [{ type: 'command', command: `${BIN} hook post-tool || true`, timeout: 10 }],
+    });
+    expect(s.hooks?.SessionStart).toEqual([
+      { hooks: [{ type: 'command', command: `${BIN} hook session-start || true`, timeout: 10 }] },
+    ]);
+    expect(s.hooks?.UserPromptSubmit?.[0]?.hooks[0]?.command).toBe(`${BIN} hook prompt || true`);
+    // The user's lines are untouched.
+    expect(out).toStartWith(
+      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)"] },',
+    );
+    expect(out).toContain(
+      '"hooks": [{ "type": "command", "command": "prettier --write \\"$FILE\\"" }]',
+    );
+    expect(installedHooks(out)).toEqual(['SessionStart', 'UserPromptSubmit', 'PostToolUse']);
+  });
+
+  test('installing again changes nothing; a new binary path replaces the old entries', () => {
+    const once = installHooks(USERS, BIN);
+    expect(installHooks(once, BIN)).toBe(once);
+    const moved = installHooks(once, '/opt/vitrine/dist/vitrine');
+    const s = parsed(moved);
+    expect(s.hooks?.PostToolUse).toHaveLength(2);
+    expect(s.hooks?.PostToolUse?.[1]?.hooks[0]?.command).toBe(
+      '/opt/vitrine/dist/vitrine hook post-tool || true',
+    );
+    expect(installHooks(moved, '/opt/vitrine/dist/vitrine')).toBe(moved);
+  });
+
+  test('uninstall removes exactly its own entries and gives back the original', () => {
+    expect(uninstallHooks(installHooks(USERS, BIN))).toBe(USERS);
+    expect(uninstallHooks(USERS)).toBe(USERS);
+    const bare = '{\n  "model": "opus"\n}\n';
+    expect(uninstallHooks(installHooks(bare, BIN))).toBe(bare);
+  });
+
+  test('a handler of ours that shares a group with the user’s keeps the user’s', () => {
+    const shared = JSON.stringify({
+      hooks: {
+        PostToolUse: [
+          {
+            matcher: 'Bash',
+            hooks: [
+              { type: 'command', command: 'audit-log' },
+              { type: 'command', command: '/x/vitrine hook post-tool' },
+            ],
+          },
+        ],
+      },
+    });
+    expect(parsed(uninstallHooks(shared)).hooks?.PostToolUse).toEqual([
+      { matcher: 'Bash', hooks: [{ type: 'command', command: 'audit-log' }] },
+    ]);
+  });
+
+  test('an empty file, tabs, CRLF and a one-line file keep their style', () => {
+    expect(parsed(installHooks('', BIN)).hooks?.SessionStart).toHaveLength(1);
+    const tabs = '{\n\t"model": "opus"\n}\n';
+    const tabbed = installHooks(tabs, BIN);
+    expect(tabbed).toContain('\n\t"hooks": {\n\t\t"SessionStart": [');
+    expect(uninstallHooks(tabbed)).toBe(tabs);
+    const crlf = '{\r\n    "model": "opus"\r\n}\r\n';
+    const windows = installHooks(crlf, BIN);
+    expect(windows.replace(/\r\n/g, '')).not.toContain('\n');
+    expect(windows).toContain('\r\n        "SessionStart": [');
+    expect(uninstallHooks(windows)).toBe(crlf);
+    const line =
+      '{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}]}}';
+    const added = installHooks(line, BIN);
+    expect(parsed(added).hooks?.Stop).toHaveLength(1);
+    expect(uninstallHooks(added)).toBe(line);
+  });
+
+  test('refuses a file that is not JSON, or hooks that are not what Claude Code reads', () => {
+    expect(() => installHooks('{ "model": ', BIN)).toThrow(/not valid JSON/);
+    expect(() => installHooks('[]', BIN)).toThrow(/not a JSON object/);
+    expect(() => installHooks('{"hooks": []}', BIN)).toThrow(/"hooks" is not an object/);
+    expect(() => installHooks('{"hooks": {"SessionStart": {}}}', BIN)).toThrow(/is not a list/);
+  });
+
+  test('the marker is the command, and a path with spaces is quoted', () => {
+    expect(hookCommand('/Users/Jo Doe/bin/vitrine', 'prompt')).toBe(
+      "'/Users/Jo Doe/bin/vitrine' hook prompt || true",
+    );
+    expect(isVitrineCommand("'/Users/Jo Doe/bin/vitrine' hook prompt || true")).toBe(true);
+    expect(isVitrineCommand('vitrine hook post-tool')).toBe(true);
+    expect(isVitrineCommand('myvitrine hook prompt')).toBe(false);
+    expect(isVitrineCommand('vitrine add x')).toBe(false);
+    expect(HOOKS.map((h) => h.event)).toEqual(['SessionStart', 'UserPromptSubmit', 'PostToolUse']);
+  });
+});
+
+describe('vitrine hooks', () => {
+  const settings = join(cli.claude, 'settings.json');
+  const hooks = (...args: string[]) => cli.run(['hooks', ...args, '--bin', BIN]);
+
+  test('show, install (with one backup), again, uninstall', () => {
+    writeFileSync(settings, USERS, { mode: 0o600 });
+    expect(cli.run(['hooks']).out).toBe(`not installed in ${settings}\n`);
+    expect(hooks('install', '--dry-run').out).toBe(`changed: ${settings}\n`);
+    expect(readFileSync(settings, 'utf8')).toBe(USERS);
+    const first = hooks('install');
+    // The copy sits next to the real file (the temp folder is behind a link on macOS).
+    expect(first.out).toBe(
+      `changed: ${settings} (copy of the old one: ${realpathSync(settings)}.vitrine-backup)\n`,
+    );
+    expect(readFileSync(`${settings}.vitrine-backup`, 'utf8')).toBe(USERS);
+    expect(statSync(settings).mode & 0o777).toBe(0o600);
+    expect(cli.run(['hooks', 'show']).out).toBe(
+      `installed in ${settings}: SessionStart, UserPromptSubmit, PostToolUse\n`,
+    );
+    expect(hooks('install').out).toBe(`unchanged: ${settings}\n`);
+    expect(hooks('uninstall').out).toBe(`changed: ${settings}\n`);
+    expect(readFileSync(settings, 'utf8')).toBe(USERS);
+    expect(hooks('uninstall').out).toBe(`unchanged: ${settings}\n`);
+  });
+
+  test('no settings file yet: one is made; uninstall then leaves nothing behind', () => {
+    const fresh = join(cli.home, 'fresh', 'settings.json');
+    expect(cli.run(['hooks', 'uninstall', '--settings', fresh]).out).toBe(`unchanged: ${fresh}\n`);
+    expect(existsSync(fresh)).toBe(false);
+    cli.run(['hooks', 'install', '--settings', fresh, '--bin', BIN]);
+    expect(installedHooks(readFileSync(fresh, 'utf8'))).toHaveLength(3);
+    cli.run(['hooks', 'uninstall', '--settings', fresh]);
+    expect(JSON.parse(readFileSync(fresh, 'utf8'))).toEqual({});
+  });
+
+  test('a linked settings file is edited where it lives', () => {
+    const dotfiles = join(cli.home, 'dotfiles');
+    mkdirSync(dotfiles, { recursive: true });
+    const real = join(dotfiles, 'claude-settings.json');
+    writeFileSync(real, '{\n  "model": "opus"\n}\n');
+    const link = join(cli.home, 'linked-settings.json');
+    symlinkSync(real, link);
+    cli.run(['hooks', 'install', '--settings', link, '--bin', BIN]);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(installedHooks(readFileSync(real, 'utf8'))).toHaveLength(3);
+  });
+
+  test('a broken file is left alone and the command says why', () => {
+    const broken = join(cli.home, 'broken.json');
+    writeFileSync(broken, '{ "model": ');
+    const r = cli.run(['hooks', 'install', '--settings', broken, '--bin', BIN]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('not valid JSON');
+    expect(readFileSync(broken, 'utf8')).toBe('{ "model": ');
+    expect(cli.run(['hooks', 'frob']).err).toContain('install, uninstall or show');
+  });
+});

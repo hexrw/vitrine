@@ -1,9 +1,11 @@
 // Work records: what a session recorded about its work (goal, criteria,
-// decisions, verifications, untracked changes, questions for the owner). The
-// shapes are in shared/types.ts; here they are checked, stored and read back.
-// Common fields are columns; each kind's own fields live in `data` as JSON.
+// decisions, verifications, untracked changes, questions for the owner, what
+// the human did or decided). The shapes are in shared/types.ts; here they are
+// checked, stored and read back. Common fields are columns; each kind's own
+// fields live in `data` as JSON.
 import { and, asc, eq, inArray, isNull, max } from 'drizzle-orm';
 import {
+  type HumanActionCategory,
   RECORD_KINDS,
   RECORD_STATES,
   type RecordAuthor,
@@ -29,6 +31,16 @@ const LONG_MAX = 8000;
 const METHODS: readonly VerificationMethod[] = ['browser', 'test', 'command', 'code', 'other'];
 const TARGETS: readonly UntrackedTarget[] = ['server', 'database', 'service', 'file', 'other'];
 const AUTHORS: readonly RecordAuthor[] = ['owner', 'agent', 'classifier'];
+export const HUMAN_CATEGORIES: readonly HumanActionCategory[] = [
+  'approved',
+  'rejected',
+  'cancelled',
+  'checked',
+  'manual',
+  'supplied',
+  'instructed',
+  'other',
+];
 
 /** Each kind's own fields, beyond text, state and evidence. */
 const FIELDS: Record<RecordKind, readonly string[]> = {
@@ -38,6 +50,7 @@ const FIELDS: Record<RecordKind, readonly string[]> = {
   verification: ['method', 'notes'],
   untracked: ['target', 'where', 'undo'],
   question: ['defaultAction', 'answer'],
+  human: ['category', 'asked', 'relatesTo'],
 };
 
 const statesOf = (kind: RecordKind): readonly string[] => [
@@ -138,6 +151,20 @@ function check(kind: RecordKind, body: Record<string, unknown>, creating: boolea
   if (body.defaultAction !== undefined)
     d.defaultAction = optionalText(body.defaultAction, 'defaultAction');
   if (body.answer !== undefined) d.answer = optionalText(body.answer, 'answer');
+  if (body.category !== undefined) d.category = oneOf(body.category, HUMAN_CATEGORIES, 'category');
+  if (body.asked !== undefined) {
+    if (typeof body.asked !== 'boolean') {
+      throw new RecordError('asked: true when the session asked for it, false when not');
+    }
+    d.asked = body.asked;
+  }
+  if (body.relatesTo !== undefined) {
+    const id = body.relatesTo;
+    if (id !== null && (typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id))) {
+      throw new RecordError('relatesTo: the id of a record of this session, or null');
+    }
+    d.relatesTo = id;
+  }
   if (creating) {
     if (kind === 'verification' && out.state === undefined) {
       throw new RecordError(
@@ -150,8 +177,26 @@ function check(kind: RecordKind, body: Record<string, unknown>, creating: boolea
     if (kind === 'untracked' && (d.target === undefined || d.where === undefined)) {
       throw new RecordError('an untracked change needs target and where');
     }
+    if (kind === 'human' && (d.category === undefined || d.asked === undefined)) {
+      throw new RecordError(
+        `a human action needs category (${HUMAN_CATEGORIES.join(', ')}) and asked (true or false)`,
+      );
+    }
   }
   return out;
+}
+
+/** A record a human action relates to must be another record of the same session. */
+function checkRelated(db: Db, sessionId: string, related: unknown, self: string | null): void {
+  if (typeof related !== 'string') return;
+  const row = db
+    .select({ sessionId: t.workRecords.sessionId })
+    .from(t.workRecords)
+    .where(eq(t.workRecords.id, related))
+    .get();
+  if (!row || row.sessionId !== sessionId || related === self) {
+    throw new RecordError(`relatesTo: no other record ${related} in this session`);
+  }
 }
 
 function asObject(body: unknown): Record<string, unknown> {
@@ -240,6 +285,15 @@ function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
         state: stateOf('question', row.state),
         defaultAction: strOrNull(d.defaultAction),
         answer: strOrNull(d.answer),
+      };
+    case 'human':
+      return {
+        ...base,
+        kind: 'human',
+        state: stateOf('human', row.state),
+        category: HUMAN_CATEGORIES.find((c) => c === d.category) ?? 'other',
+        asked: d.asked === true,
+        relatesTo: strOrNull(d.relatesTo),
       };
   }
 }
@@ -331,6 +385,7 @@ export function createRecord(
       .where(eq(t.sessions.id, sessionId))
       .get();
     if (!session) return null;
+    checkRelated(db, sessionId, checked.data.relatesTo, null);
     const now = Date.now();
     const state = checked.state ?? statesOf(kind)[0] ?? 'open';
     const last = db
@@ -377,6 +432,7 @@ export function updateRecord(
     if (!row || !isKind(row.kind)) return null;
     const kind = row.kind;
     const checked = check(kind, body, false);
+    checkRelated(db, row.sessionId, checked.data.relatesTo, id);
     const now = Date.now();
     const state = checked.state ?? row.state;
     const closedAt = isClosing(kind, state)
@@ -426,6 +482,41 @@ export function closeRecord(
     if (key !== 'state' && key !== 'answer') throw new RecordError(`unknown field ${key}`);
   }
   return updateRecord(db, id, patch, by);
+}
+
+/** A session's record of a kind by its position (the n of c2, v1 in the CLI). */
+export function findRecord(
+  db: Db,
+  sessionId: string,
+  kind: RecordKind,
+  position: number,
+): WorkRecord | null {
+  const row = db
+    .select({ id: t.workRecords.id })
+    .from(t.workRecords)
+    .where(
+      and(
+        eq(t.workRecords.sessionId, sessionId),
+        eq(t.workRecords.kind, kind),
+        eq(t.workRecords.position, position),
+      ),
+    )
+    .get();
+  return row ? getRecord(db, row.id) : null;
+}
+
+/** Adds items to a record's evidence, keeping what it had. Null when there is no such record. */
+export function addEvidence(
+  db: Db,
+  id: string,
+  itemIds: number[],
+  by: RecordAuthor,
+): WorkRecord | null {
+  return atomic(db, () => {
+    const record = getRecord(db, id);
+    if (!record) return null;
+    return updateRecord(db, id, { evidence: [...new Set([...record.evidence, ...itemIds])] }, by);
+  });
 }
 
 /** Open questions per session, for the board. */

@@ -4,23 +4,29 @@
 #
 #   ./install.sh                 build when the sources changed since the last build (packages,
 #                                the UI and the vitrine binary), link the command and skills,
-#                                add the Claude instructions, run the always-on server
+#                                add the Claude instructions and hooks, run the always-on server
 #   ./install.sh --no-build      use what is already built (dist/, web/dist/)
 #   ./install.sh --rebuild       build even when the sources did not change
 #   ./install.sh --no-service    everything except the server
 #   ./install.sh --no-instructions
 #                                leave ~/.claude/CLAUDE.md alone (no Vitrine block
 #                                written, updated or removed)
+#   ./install.sh --no-hooks      leave ~/.claude/settings.json alone (no Vitrine hooks
+#                                added, updated or removed)
 #   ./install.sh --dry-run       change nothing, print what would change
-#   ./install.sh --uninstall     remove the links, the instructions and the server of this
-#                                folder (data is kept)
+#   ./install.sh --uninstall     remove the links, the instructions, the hooks and the server
+#                                of this folder (data is kept)
 #
-# Settings (environment; host, port and url are remembered in data/config.json):
+# Settings (environment; host, port, url and the classifier model are remembered in
+# data/config.json):
 #   VITRINE_HOST       address to listen on        default 127.0.0.1
 #   VITRINE_PORT       port                        default 4747
 #   VITRINE_URL        address you browse to       default http://localhost:<port>
 #   VITRINE_HOME       database, files, secrets    default <this folder>/data
 #   VITRINE_BIN_DIR    where `vitrine` is linked   default ~/.local/bin
+#   VITRINE_CLASSIFIER_MODEL
+#                      model that picks a session's task type, or off
+#                                                  default haiku
 #   CLAUDE_CONFIG_DIR  Claude Code's folder        default ~/.claude
 set -eu
 
@@ -34,6 +40,7 @@ LABEL=com.vitrine.server
 PLIST=$HOME/Library/LaunchAgents/$LABEL.plist
 UNIT=$HOME/.config/systemd/user/vitrine.service
 MEMORY=$CLAUDE_DIR/CLAUDE.md
+SETTINGS=$CLAUDE_DIR/settings.json
 START='<!-- vitrine:start (managed by vitrine/install.sh) -->'
 END='<!-- vitrine:end -->'
 
@@ -41,6 +48,7 @@ UNINSTALL=
 BUILD=auto
 SERVICE=1
 INSTRUCTIONS=1
+HOOKS=1
 DRY=
 for arg in "$@"; do
   case $arg in
@@ -49,6 +57,7 @@ for arg in "$@"; do
     --rebuild) BUILD=always ;;
     --no-service) SERVICE= ;;
     --no-instructions) INSTRUCTIONS= ;;
+    --no-hooks) HOOKS= ;;
     --dry-run) DRY=1 ;;
     -h | --help)
       awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
@@ -125,6 +134,25 @@ block() {
     }
   ')
   [ -z "$out" ] || change "$2"
+}
+
+# hooks install|uninstall <what>: Vitrine's hooks in Claude Code's settings.json, through the
+# binary (it edits the file in place and keeps a copy before its first change). A settings file
+# it cannot read is left alone with a note.
+hooks() {
+  action=$1
+  what=$2
+  shift 2
+  if [ ! -x "$BINARY" ]; then
+    [ "$action" = uninstall ] || change "$what (once built)"
+    return 0
+  fi
+  [ -z "$DRY" ] || set -- --dry-run
+  if out=$("$BINARY" hooks "$action" --settings "$SETTINGS" --bin "$BIN_DIR/vitrine" "$@" 2>&1); then
+    case $out in changed*) change "$what" ;; esac
+  else
+    echo "note: Vitrine hooks not changed: $out" >&2
+  fi
 }
 
 # A hash of everything the build reads, and of the Bun that builds. The build is skipped while
@@ -235,6 +263,7 @@ if [ -n "$UNINSTALL" ]; then
     remove_link "$CLAUDE_DIR/skills/$(basename "$skill")" "$skill"
   done
   [ -z "$INSTRUCTIONS" ] || block remove "Vitrine block removed from $MEMORY"
+  [ -z "$HOOKS" ] || hooks uninstall "Vitrine hooks removed from $SETTINGS"
   [ "$CHANGES" -gt 0 ] || echo "nothing to remove"
   echo "data is kept in $DATA"
   exit 0
@@ -295,6 +324,8 @@ CONFIG=$(VITRINE_CONFIG=$DATA/config.json DRY=$DRY "$BUN" -e '
   };
   const url = env.VITRINE_URL || saved.url;
   if (url) config.url = url;
+  const model = env.VITRINE_CLASSIFIER_MODEL || saved.classifierModel;
+  if (model) config.classifierModel = model;
   const text = `${JSON.stringify(config, null, 2)}\n`;
   if (text !== old && !env.DRY) fs.writeFileSync(env.VITRINE_CONFIG, text);
   console.log(`${config.host}:${config.port} ${config.url ?? "-"} ${text === old ? "same" : "changed"}`);
@@ -326,6 +357,14 @@ if [ -n "$INSTRUCTIONS" ]; then
   block add "Vitrine block in $MEMORY"
 else
   echo "left $MEMORY alone (--no-instructions)"
+fi
+
+# the hooks in Claude Code's settings: the session's card, the task-type classifier, reminders
+# to record changes made outside version control
+if [ -n "$HOOKS" ]; then
+  hooks install "Vitrine hooks in $SETTINGS"
+else
+  echo "left $SETTINGS alone (--no-hooks)"
 fi
 
 # the always-on server: (re)started when its unit, the binary or the settings changed, or when

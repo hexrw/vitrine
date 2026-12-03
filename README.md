@@ -15,6 +15,7 @@ A local board of Claude Code sessions and what each one produced: videos, screen
 | Shared types | `src/shared/types.ts` | The contract between the server and the UI |
 | Capture | `capture/run.mjs` | Headless Chromium through Playwright under Node, for `record` and `shot` |
 | Agent instructions | `instructions.md`, `skills/` | Installed into `~/.claude` by `install.sh` |
+| Hooks | `src/hooks/`, run by `vitrine hook` | Claude Code hooks `install.sh` adds to `~/.claude/settings.json`: the card after compaction, the task-type classifier, reminders to record changes outside version control |
 | Ansible | `ansible/`, run by `./deploy` | Installs on this or other machines, with secrets from an encrypted vault |
 
 ## Install on a machine
@@ -35,7 +36,7 @@ vitrine setup-browser       # once: Vitrine's own Playwright and Chromium, for r
 vitrine import-history      # optional: add the last 30 days of sessions
 ```
 
-`install.sh` builds when the sources changed since the last build (the packages, the UI into `web/dist`, the command into `dist/vitrine`), links `vitrine` into `~/.local/bin`, links the three skills into `~/.claude/skills`, writes a marked block into `~/.claude/CLAUDE.md`, and runs `dist/vitrine serve` as a launchd agent (macOS) or a systemd user unit (Linux). It prints a `changed:` line for each change.
+`install.sh` builds when the sources changed since the last build (the packages, the UI into `web/dist`, the command into `dist/vitrine`), links `vitrine` into `~/.local/bin`, links the skills into `~/.claude/skills`, writes a marked block into `~/.claude/CLAUDE.md`, adds Vitrine's three hooks to `~/.claude/settings.json` (see [Records and hooks](#records-and-hooks)), and runs `dist/vitrine serve` as a launchd agent (macOS) or a systemd user unit (Linux). It prints a `changed:` line for each change.
 
 | Flag | Does |
 |---|---|
@@ -43,8 +44,9 @@ vitrine import-history      # optional: add the last 30 days of sessions
 | `--rebuild` | Builds even when the sources did not change |
 | `--no-service` | Everything except the server |
 | `--no-instructions` | Leaves `~/.claude/CLAUDE.md` alone: no Vitrine block written, updated or removed |
+| `--no-hooks` | Leaves `~/.claude/settings.json` alone: no Vitrine hooks added, updated or removed |
 | `--dry-run` | Changes nothing; prints what would change |
-| `--uninstall` | Removes this folder's links, the CLAUDE.md block and its server. Keeps `data/` |
+| `--uninstall` | Removes this folder's links, the CLAUDE.md block, the hooks and its server. Keeps `data/` |
 
 Needs `bun` 1.3 or newer. `record` and `shot` also need `node`; `setup-browser` runs `bun install` here and downloads the Chromium of the Playwright version pinned in `package.json`, unless it is already cached. Without it, the Playwright of the project the command runs from is tried, with the installed Google Chrome as the browser. `ffmpeg` adds thumbnails, posters, video lengths, cropping and smaller videos.
 
@@ -105,13 +107,46 @@ vitrine batch manifest.json  # many items from one JSON manifest, all or nothing
 vitrine diagram flow.mmd -t "Request path"
 vitrine link https://github.com/org/repo/pull/1 -t "Pull request"   # also sets the session's PR
 vitrine summary "What changed and how it ended."
-vitrine ls                   # the items, then what the page still lacks
+vitrine ls                   # the items, then what the page and the card still lack
 vitrine edit 12 -c "What to look at."
 vitrine open                 # this session's page, <VITRINE_URL>/s/<session-id>
 vitrine --help               # every command; vitrine <command> --help for its options
 ```
 
-The session comes from `--session`, `$VITRINE_SESSION` or `$CLAUDE_CODE_SESSION_ID`. `--section NAME` groups items under a heading on the page, such as "Before" and "After". The server watches `~/.claude/sessions` for sessions and their state (working, waiting on you, idle, ended) and pushes every change to open pages.
+The session comes from `--session`, `$VITRINE_SESSION` or `$CLAUDE_CODE_SESSION_ID`.
+
+## Records and hooks
+
+Each session also keeps a card: structured records the owner reads instead of the transcript. The task list, status, messages, commits, pull requests and test runs are not records; they are read from Claude Code's own transcript.
+
+```bash
+vitrine type bugfix                                   # or let the classifier pick it
+vitrine goal "Removing a coupon updates the cart total"
+vitrine criterion "The total drops" "Checkout shows the new total"
+vitrine verify "Cart test reproduces it" --how test --result failed -e 10
+vitrine verify "Removed a coupon in Chrome" --how browser --result passed -e 12 --meets c1
+vitrine decision "Recompute on the server" --why "one source of truth"
+vitrine untracked "Raised the PHP memory limit" --where web-1:/etc/php/8.3/fpm/php.ini --undo "set it back to 256M"
+vitrine question "Keep the old endpoint?" --default "keep it for one release"
+vitrine human "Approved dropping the old endpoint" --approved --asked --re q1
+vitrine mark c2 met -e 14                             # state, evidence or a field of any record
+vitrine shot qa.mjs --url http://localhost:3000/cart/42 -t "Cart total" --for c2   # publish as evidence
+vitrine card                                          # the records and what the type still expects
+```
+
+The task types and what each expects live in `src/core/task-types.ts`; the `vitrine-records` skill explains them to sessions. `vitrine ls` and `vitrine card` end with the same `missing:` line.
+
+`install.sh` adds three command hooks to `settings.json`, marked by their command (`<bin>/vitrine hook ...`), so running it again changes nothing and `--uninstall` removes only them. The file keeps its formatting and every other setting; the first change keeps `settings.json.vitrine-backup`. `vitrine hooks` shows them, `vitrine hooks install|uninstall` changes them by hand.
+
+| Event | Does | Adds to the session |
+|---|---|---|
+| `SessionStart` (start, resume, after compaction) | A typed session's short card: type, goal, what waits for the owner, what is still expected | About 200 to 350 characters; nothing for a session without a type |
+| `UserPromptSubmit` | On the first real prompt, starts the classifier detached | Nothing; the next prompt or tool call after it finished says once which type it chose, about 300 characters |
+| `PostToolUse` on Bash, file edits and MCP tools | After a call that looks like a change outside git or Ansible (a file in no repository, ssh or scp to a host, cloud CLIs with write verbs, database writes, `gh api` or `curl` writes, MCP tools that write), a reminder to record it, once per target | About 200 characters per new target |
+
+The rules are tables in `src/hooks/rules.ts`, conservative on purpose: files in a git or Ansible repository, scratch and temp files, local dev servers and read-only commands get nothing. No hook blocks a session; failures go to `data/hooks/errors.log`.
+
+The classifier is one `claude -p` call with the model from `VITRINE_CLASSIFIER_MODEL` (default `haiku`), using the Claude Code login already on the machine. It runs with hooks turned off, no tools, MCP servers, skills or `CLAUDE.md`, saves no session, and sets the type as the classifier, which never overrides the agent or the owner. When nothing fits, or the prompt is a quick question, the session is left without a type. `--section NAME` groups items under a heading on the page, such as "Before" and "After". The server watches `~/.claude/sessions` for sessions and their state (working, waiting on you, idle, ended) and pushes every change to open pages.
 
 `record` and `shot` run a Playwright script, so a QA script can be the capture: its `console.log` output prints in the command's output, `--profile DIR` keeps a login between runs, `--nav-timeout` and `--action-timeout` give a slow dev server time, and `--dry-run` runs everything, publishes nothing and keeps the captures in a temp folder. Iterate with `--dry-run`, then run the same command without it.
 
@@ -134,9 +169,11 @@ The session comes from `--session`, `$VITRINE_SESSION` or `$CLAUDE_CODE_SESSION_
 | `VITRINE_ROOT` | the folder holding `dist/vitrine` | Where `web/dist` and `capture/` are found |
 | `VITRINE_PLAYWRIGHT_FROM` | none | A project whose Playwright to use instead of Vitrine's own |
 | `VITRINE_CHANNEL` | none | Browser channel to try first, such as `chrome` |
+| `VITRINE_CLASSIFIER_MODEL` | `haiku` | Model that picks a session's task type; `off` turns the classifier off. `install.sh` saves it in `data/config.json` |
+| `VITRINE_CLAUDE_BIN` | `claude` on `PATH` | The `claude` command the classifier calls |
 | `VITRINE_GITHUB_TOKEN`, `VITRINE_GITLAB_TOKEN`, `VITRINE_GITLAB_URL`, `VITRINE_JIRA_URL`, `VITRINE_JIRA_EMAIL`, `VITRINE_JIRA_TOKEN`, `VITRINE_BOARD_TOKEN` | `data/secrets.env` | Secrets; the environment wins over the file |
 
-`install.sh` saves host, port and URL in `data/config.json`.
+`install.sh` saves host, port, URL and the classifier model in `data/config.json`.
 
 ## Development
 
@@ -145,7 +182,7 @@ bun install && (cd web && bun install)
 bun src/cli/main.ts --help          # the command, from source
 VITRINE_PORT=4748 bun src/server/serve.ts   # the API the dev UI talks to
 cd web && bun run dev               # the UI with hot reload, in a second terminal
-bun test tests/cli.test.ts          # one test file (also batch, capture, store, server, sessions, secrets)
+bun test tests/cli.test.ts          # one test file (also records-cli, hook, rules, card, classify, ...)
 bun run build                       # web/dist and dist/vitrine
 ```
 

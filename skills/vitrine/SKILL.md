@@ -9,6 +9,8 @@ Vitrine is the user's local board of Claude sessions. Each session has one page.
 
 `vitrine` is a command on PATH. It writes straight to the store, picks the session up from `$CLAUDE_CODE_SESSION_ID`, and prints a `view:` URL after every change. Subagents share the parent's session id, so their items land on the same page.
 
+The page also holds the session's card: its goal, criteria, checks, decisions, changes made outside version control, questions for the user and what the user did or decided. The `vitrine-records` skill covers it; `--for c1` on any publishing command makes what it publishes evidence of a record.
+
 Capture while checking, not as a publishing step afterwards. A browser QA script run through `vitrine shot` or `vitrine record` is the capture: iterate with `--dry-run`, then publish with the same command (`vitrine-screenshot` and `vitrine-record` skills). A Vitrine recording is evidence for the user, not the pull-request video a project may require its developer to record; a project rule about that developer video does not apply to it.
 
 ## What to put on the page
@@ -81,7 +83,7 @@ Each item has exactly one of `file`, `url`, `diagram` (Mermaid source) or `note`
 
 ## Before reporting
 
-Run `vitrine ls`. Its last line lists what the page still lacks (`missing: summary, PR link, caption on #12 ...`) with the commands that add it, or says `missing: nothing`. A session without a pull request can leave the PR link out. Then end the reply with the `view:` URL.
+Run `vitrine ls`. Its last line lists what the page and the card still lack (`missing: summary, PR link, caption on #12, open criteria c2 ...`) with the commands that add it, or says `missing: nothing`. A session without a pull request can leave the PR link out. Then end the reply with the `view:` URL.
 
 ## Making the page worth opening
 

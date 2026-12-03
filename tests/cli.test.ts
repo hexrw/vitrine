@@ -94,6 +94,16 @@ describe('help', () => {
         'note',
         'summary',
         'set',
+        'goal',
+        'criterion',
+        'decision',
+        'verify',
+        'untracked',
+        'question',
+        'human',
+        'mark',
+        'type',
+        'card',
         'ls',
         'edit',
         'rm',
@@ -105,6 +115,9 @@ describe('help', () => {
         'reindex',
         'setup-browser',
         'doctor',
+        'hooks',
+        'hook',
+        'classify',
       ]) {
         expect(run.out).toMatch(new RegExp(`^  ${name} `, 'm'));
       }

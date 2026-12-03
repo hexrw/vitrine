@@ -2,8 +2,10 @@
 // before anything is stored, so a run publishes everything or nothing.
 import { readFileSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
+import { refOf } from '../core/card.ts';
+import { addEvidence } from '../core/records.ts';
 import { addItem, guessMime, kindFor, type NewItem, setSession } from '../core/store.ts';
-import { ITEM_KINDS, type ItemKind } from '../shared/types.ts';
+import { ITEM_KINDS, type ItemKind, type WorkRecord } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import {
   adoptPullRequest,
@@ -12,23 +14,37 @@ import {
   openSession,
   printAdded,
   printView,
+  resolveRef,
   sessionId,
 } from './common.ts';
 
 const SOURCES = ['file', 'url', 'diagram', 'note'] as const;
-const ITEM_FIELDS = new Set<string>([...SOURCES, 'kind', 'title', 'caption', 'section']);
-const TOP_FIELDS = new Set(['items', 'summary', 'pr', 'section']);
+const ITEM_FIELDS = new Set<string>([...SOURCES, 'kind', 'title', 'caption', 'section', 'for']);
+const TOP_FIELDS = new Set(['items', 'summary', 'pr', 'section', 'for']);
 const FILE_KINDS: readonly ItemKind[] = ITEM_KINDS.filter((k) => k !== 'link' && k !== 'note');
 
 interface Planned {
   item: NewItem;
   title: string;
+  /** Records (c1, v2) this item is evidence of. */
+  for: string[];
 }
 
 interface Plan {
   items: Planned[];
   summary: string | null;
   pr: string | null;
+}
+
+/** "for": a short name or a list of them. */
+function refList(value: unknown, at: string, problems: string[]): string[] {
+  if (value === undefined || value === null) return [];
+  const list = Array.isArray(value) ? value : [value];
+  if (list.some((v) => typeof v !== 'string' || !v.trim())) {
+    problems.push(`${at}for must be a record name such as "c1", or a list of them`);
+    return [];
+  }
+  return list.map((v) => String(v).trim());
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -52,8 +68,10 @@ function planItem(
   for (const key of Object.keys(entry)) {
     if (!ITEM_FIELDS.has(key)) problems.push(`${at}: unknown field '${key}'`);
   }
+  const refs = refList(entry.for, `${at}: `, problems);
   const text: Record<string, string | undefined> = {};
   for (const key of ITEM_FIELDS) {
+    if (key === 'for') continue;
     const value = entry[key];
     if (value === undefined || value === null) continue;
     if (typeof value === 'string') text[key] = value;
@@ -91,6 +109,7 @@ function planItem(
     const diagram = fileKind === 'diagram';
     return {
       title,
+      for: refs,
       item: {
         ...shared,
         kind: fileKind,
@@ -100,11 +119,13 @@ function planItem(
       },
     };
   }
-  if (text.url !== undefined) return { title, item: { ...shared, kind: 'link', url: text.url } };
-  if (text.diagram !== undefined) {
-    return { title, item: { ...shared, kind: 'diagram', body: text.diagram } };
+  if (text.url !== undefined) {
+    return { title, for: refs, item: { ...shared, kind: 'link', url: text.url } };
   }
-  return { title, item: { ...shared, kind: 'note', body: text.note ?? '' } };
+  if (text.diagram !== undefined) {
+    return { title, for: refs, item: { ...shared, kind: 'diagram', body: text.diagram } };
+  }
+  return { title, for: refs, item: { ...shared, kind: 'note', body: text.note ?? '' } };
 }
 
 /** Checks the whole manifest; dies listing every problem, or returns what to publish. */
@@ -128,6 +149,7 @@ function plan(raw: unknown, base: string): Plan {
   const pr = optional('pr');
   if (pr !== null && !/^https?:\/\/\S+$/.test(pr.trim())) problems.push('pr: not a URL');
   const section = optional('section');
+  const shared = refList(top.for, '', problems);
   const entries = top.items;
   if (!Array.isArray(entries) || entries.length === 0) die('batch: the manifest lists no items');
   const items = entries.map((entry, n) => planItem(entry, `items[${n}]`, base, section, problems));
@@ -138,7 +160,9 @@ function plan(raw: unknown, base: string): Plan {
     );
   }
   return {
-    items: items.filter((p): p is Planned => p !== null),
+    items: items
+      .filter((p): p is Planned => p !== null)
+      .map((p) => ({ ...p, for: [...new Set([...shared, ...p.for])] })),
     summary: summary?.trim() || null,
     pr: pr?.trim() || null,
   };
@@ -160,11 +184,23 @@ async function batch(input: Input): Promise<void> {
   const { items, summary, pr } = plan(raw, base);
 
   const { db, sid } = openSession(input);
-  const ids = items.map(({ item, title }) => {
+  // Every record named is checked before anything is published.
+  const records = new Map<string, WorkRecord>();
+  for (const ref of new Set(items.flatMap((p) => p.for)))
+    records.set(ref, resolveRef(db, sid, ref));
+  const proofs = new Map<string, number[]>();
+  const ids = items.map(({ item, title, for: refs }) => {
     const id = addItem(db, sid, item);
     printAdded(id, item.kind, title);
+    for (const ref of refs) proofs.set(ref, [...(proofs.get(ref) ?? []), id]);
     return id;
   });
+  for (const [ref, proof] of proofs) {
+    const record = records.get(ref);
+    const updated = record ? addEvidence(db, record.id, proof, 'agent') : null;
+    if (updated)
+      console.log(`evidence: ${proof.map((id) => `#${id}`).join(' ')} -> ${refOf(updated)}`);
+  }
   if (summary) {
     setSession(db, sid, { summary });
     console.log('summary saved');
@@ -190,13 +226,14 @@ export const BATCH: CommandSpec[] = [
     details: [
       'For a set of captures from one QA run, and for agents whose chained vitrine commands ' +
         'are refused. The manifest is a JSON object, or just its list of items. Top level: ' +
-        '"items" (required), "summary" (sets the session summary), "pr" (sets the session PR) ' +
-        'and "section" (the default section of every item).',
+        '"items" (required), "summary" (sets the session summary), "pr" (sets the session PR), ' +
+        '"section" (the default section of every item) and "for" (records every item is ' +
+        'evidence of).',
       'Each item has exactly one source: "file" (a path, relative to the manifest\'s folder, ' +
         'or to the working folder when the manifest comes from stdin), "url" (a link), ' +
         '"diagram" (Mermaid source) or "note" (text). Then "title" (required: what it shows), ' +
-        '"caption" (what to look at), "section", and for a file "kind" to override the ' +
-        'detected kind.',
+        '"caption" (what to look at), "section", "for" (a record such as "c1", or a list, ' +
+        'that the item is evidence of) and for a file "kind" to override the detected kind.',
       'The whole manifest is checked first. Any problem is listed, every one of them, and ' +
         'nothing is published. Otherwise it prints one added line per item and one view line. ' +
         "A pull request link becomes the session's PR when none is set.",

@@ -18,8 +18,11 @@ import { ITEM_KINDS, type ItemKind } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import {
   adoptPullRequest,
+  attachEvidence,
   browserOpener,
   CAPTION,
+  FOR,
+  forRecords,
   hintGaps,
   isFile,
   missingLine,
@@ -58,6 +61,7 @@ function add(input: Input): void {
   }
   for (const path of files) if (!isFile(path)) die(`no such file: ${path}`);
   const { db, sid } = openSession(input);
+  const records = forRecords(db, sid, input);
   const section = input.str('section') ?? null;
   const ids = files.map((path, n) => {
     const kind = toKind(input.str('kind')) ?? kindFor(path, guessMime(path));
@@ -76,6 +80,7 @@ function add(input: Input): void {
     printAdded(id, kind, title);
     return id;
   });
+  attachEvidence(db, records, ids);
   printView(sid);
   hintGaps(db, sid, ids);
 }
@@ -87,6 +92,7 @@ async function diagram(input: Input): Promise<void> {
   const body = source === '-' ? await Bun.stdin.text() : readFileSync(source, 'utf8');
   if (!body.trim()) die('empty diagram');
   const { db, sid } = openSession(input);
+  const records = forRecords(db, sid, input);
   const title = input.str('title');
   const id = addItem(db, sid, {
     kind: 'diagram',
@@ -96,12 +102,14 @@ async function diagram(input: Input): Promise<void> {
     body,
   });
   printAdded(id, 'diagram', title);
+  attachEvidence(db, records, [id]);
   printView(sid);
   hintGaps(db, sid, [id]);
 }
 
 function link(input: Input): void {
   const { db, sid } = openSession(input);
+  const records = forRecords(db, sid, input);
   const url = input.str('url') ?? '';
   const title = input.str('title') || url;
   const id = addItem(db, sid, {
@@ -114,6 +122,7 @@ function link(input: Input): void {
   printAdded(id, 'link', title);
   const pr = adoptPullRequest(db, sid, url);
   if (pr) console.log(pr);
+  attachEvidence(db, records, [id]);
   printView(sid);
 }
 
@@ -121,9 +130,11 @@ async function note(input: Input): Promise<void> {
   sessionId(input);
   const body = await textOrStdin(input.str('text') ?? '');
   const { db, sid } = openSession(input);
+  const records = forRecords(db, sid, input);
   const title = input.str('title') ?? null;
   const id = addItem(db, sid, { kind: 'note', title, section: input.str('section') ?? null, body });
   printAdded(id, 'note', title || body.slice(0, 40));
+  attachEvidence(db, records, [id]);
   printView(sid);
 }
 
@@ -261,11 +272,13 @@ export const PUBLISH: CommandSpec[] = [
       },
       SECTION,
       { name: 'kind', type: 'string', choices: ITEM_KINDS, help: 'override the detected kind' },
+      FOR,
     ],
     examples: [
       'vitrine add report.pdf -t "Generated contract" -c "Page 3 has the new signature block."',
       'vitrine add before.png after.png -t "Cart total before the fix" -t "Cart total after ' +
         'the fix" -c "The total row at the bottom."',
+      'vitrine add test-run.log -t "Cart tests after the fix" -c "All 14 pass." --for v2',
     ],
     run: add,
   },
@@ -279,7 +292,7 @@ export const PUBLISH: CommandSpec[] = [
     ],
     session: true,
     args: [{ name: 'source', help: 'a Mermaid file, or - to read it from standard input' }],
-    options: [{ ...TITLE, required: true }, CAPTION, SECTION],
+    options: [{ ...TITLE, required: true }, CAPTION, SECTION, FOR],
     examples: [
       'vitrine diagram flow.mmd -t "Request path"',
       'printf \'flowchart LR\\n  A-->B\\n\' | vitrine diagram - -t "Save request"',
@@ -301,6 +314,7 @@ export const PUBLISH: CommandSpec[] = [
       { ...TITLE, help: 'short label shown in the UI (default: the URL)' },
       CAPTION,
       SECTION,
+      FOR,
     ],
     examples: ['vitrine link https://github.com/org/repo/pull/1 -t "Pull request"'],
     run: link,
@@ -311,7 +325,7 @@ export const PUBLISH: CommandSpec[] = [
     summary: 'Attach a short text note (- for stdin)',
     session: true,
     args: [{ name: 'text', help: 'the note, or - to read it from standard input' }],
-    options: [{ ...TITLE, help: 'short label shown in the UI' }, SECTION],
+    options: [{ ...TITLE, help: 'short label shown in the UI' }, SECTION, FOR],
     examples: ['vitrine note "Blocked on the staging migration." -t "Open point"'],
     run: note,
   },
@@ -351,7 +365,9 @@ export const PUBLISH: CommandSpec[] = [
       'Each line is #id, kind and title, with the section in brackets. After the view line, a ' +
         'last line names what the page still lacks: items, a summary, a PR link, titles (a ' +
         'file name is no title) and captions (links and notes need none), with the commands ' +
-        "that add them, or 'missing: nothing'. Run it before reporting the work done.",
+        "that add them, or 'missing: nothing'. For a session with a task type it also names " +
+        'what the card still expects (vitrine card shows the records). Run it before ' +
+        'reporting the work done.',
     ],
     session: true,
     options: [{ name: 'all', type: 'boolean', help: 'list every session instead, newest first' }],
