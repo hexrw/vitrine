@@ -1,5 +1,14 @@
 import type { Item } from '@shared/types';
-import { Ellipsis, ExternalLink, Pencil, Trash2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Ellipsis,
+  ExternalLink,
+  FolderInput,
+  ImageUp,
+  Pencil,
+  Trash2,
+} from 'lucide-react';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useRestoreItem, useTrashItem } from '@/api/item-mutations';
@@ -9,6 +18,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -16,6 +28,7 @@ import { fileUrl } from '@/lib/files';
 import { KIND_LABEL } from '@/lib/kinds';
 import { cn } from '@/lib/utils';
 import { EditItemDialog } from './edit-item-dialog';
+import { useExhibitContext } from './exhibit-context';
 
 /** Moves an item to the trash at once; the toast offers it back. */
 function useMoveToTrash(item: Item) {
@@ -47,6 +60,12 @@ export function ItemActions({ item, className }: { item: Item; className?: strin
   const name = item.title ? `“${item.title}”` : `this ${kind}`;
   const file = item.objectKey ? fileUrl(item.objectKey) : null;
   const moveToTrash = useMoveToTrash(item);
+  const { order, sections } = useExhibitContext();
+  const here = item.section?.trim() || null;
+  const elsewhere = sections.filter((name) => name !== here);
+  // A screenshot, or a video with a poster, can stand for the session on the board.
+  const picture = item.kind === 'image' || (item.kind === 'video' && item.posterKey !== null);
+  const isCover = order?.coverId === item.id;
   // A dialog opened from the menu hands focus back to the menu's button.
   const backToMenu = (event: Event) => {
     event.preventDefault();
@@ -63,7 +82,7 @@ export function ItemActions({ item, className }: { item: Item; className?: strin
                 ref={triggerRef}
                 variant="ghost"
                 size="icon-sm"
-                aria-label={`Edit ${name} or move it to the trash`}
+                aria-label={`More for ${name}: edit, move or remove`}
                 aria-keyshortcuts="e"
                 className="text-muted-foreground"
               >
@@ -71,7 +90,7 @@ export function ItemActions({ item, className }: { item: Item; className?: strin
               </Button>
             </DropdownMenuTrigger>
           </TooltipTrigger>
-          <TooltipContent>Edit or move to trash</TooltipContent>
+          <TooltipContent>Edit, move or remove</TooltipContent>
         </Tooltip>
         <DropdownMenuContent align="end" className="min-w-52 p-1.5">
           <DropdownMenuItem onSelect={() => setEditing(true)}>
@@ -85,6 +104,53 @@ export function ItemActions({ item, className }: { item: Item; className?: strin
                 Open the file
               </a>
             </DropdownMenuItem>
+          )}
+          {order && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                disabled={!order.canStep(item.id, -1)}
+                onSelect={() => order.step(item.id, -1)}
+              >
+                <ArrowLeft aria-hidden="true" />
+                Move earlier
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={!order.canStep(item.id, 1)}
+                onSelect={() => order.step(item.id, 1)}
+              >
+                <ArrowRight aria-hidden="true" />
+                Move later
+              </DropdownMenuItem>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <FolderInput aria-hidden="true" />
+                  Move to section
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="min-w-48 p-1.5">
+                  {elsewhere.map((name) => (
+                    <DropdownMenuItem key={name} onSelect={() => order.moveTo(item.id, name)}>
+                      {name}
+                    </DropdownMenuItem>
+                  ))}
+                  {here !== null && (
+                    <DropdownMenuItem onSelect={() => order.moveTo(item.id, null)}>
+                      <span className="text-muted-foreground">No section</span>
+                    </DropdownMenuItem>
+                  )}
+                  {(elsewhere.length > 0 || here !== null) && <DropdownMenuSeparator />}
+                  <DropdownMenuItem onSelect={() => setEditing(true)}>
+                    A new section…
+                  </DropdownMenuItem>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+              {picture && (
+                <DropdownMenuItem onSelect={() => order.setCover(isCover ? null : item.id)}>
+                  <ImageUp aria-hidden="true" />
+                  {isCover ? 'Stop using as the cover' : 'Use as the cover'}
+                </DropdownMenuItem>
+              )}
+            </>
           )}
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" onSelect={() => void moveToTrash()}>

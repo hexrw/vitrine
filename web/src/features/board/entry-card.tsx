@@ -9,6 +9,7 @@ import { CARD_SIZE } from '@/lib/app';
 import type { BoardEntry } from '@/lib/board';
 import { ago } from '@/lib/format';
 import { displayTitle, lastActive } from '@/lib/names';
+import { needsLine } from '@/lib/needs';
 import { cn } from '@/lib/utils';
 import { CoverImage, Covers } from './covers';
 import { EntryLink } from './entry-link';
@@ -129,7 +130,31 @@ function Unread({ entry, className }: { entry: BoardEntry; className?: string })
   );
 }
 
-/** Project, last activity, the pull request and the questions waiting: one line. */
+/** Claude's own task list as a short bar and "3/7". */
+function Progress({ entry }: { entry: BoardEntry }) {
+  const progress = entry.progress;
+  if (!progress || progress.total === 0) return null;
+  const share = progress.done / progress.total;
+  return (
+    <span
+      className="inline-flex shrink-0 items-center gap-1.5"
+      title={`${progress.done} of ${progress.total} tasks done`}
+    >
+      <span aria-hidden="true" className="h-1 w-8 overflow-hidden rounded-full bg-fill">
+        <span
+          className="block h-full rounded-full bg-primary"
+          style={{ width: `${share * 100}%` }}
+        />
+      </span>
+      <span className="tabular-nums">
+        {progress.done}/{progress.total}
+        <span className="sr-only"> tasks done</span>
+      </span>
+    </span>
+  );
+}
+
+/** Project, last activity, the plan, the pull request and the questions waiting: one line. */
 function Meta({ entry, now }: { entry: BoardEntry; now: number }) {
   const pr = mainPullRequest(entry);
   return (
@@ -137,6 +162,7 @@ function Meta({ entry, now }: { entry: BoardEntry; now: number }) {
       <p className="flex min-w-0 items-center gap-x-2.5 overflow-hidden whitespace-nowrap">
         {entry.project && <span className="min-w-0 truncate">{entry.project}</span>}
         <span className="shrink-0">{ago(entry.lastActive, now)}</span>
+        <Progress entry={entry} />
         {pr && (
           <span className="inline-flex shrink-0 items-center gap-0.5" title={pr.title ?? undefined}>
             <GitPullRequest aria-hidden="true" className="size-3" />#{pr.number}
@@ -246,8 +272,10 @@ export function EntryCard({
               )}
               {title}
             </div>
-            {waiting && entry.waitingFor ? (
-              <p className="truncate font-medium text-waiting-ink text-xs">{entry.waitingFor}</p>
+            {waiting ? (
+              <p className="truncate font-medium text-waiting-ink text-xs">
+                {needsLine(entry.needs, entry.waitingFor)}
+              </p>
             ) : (
               <Meta entry={entry} now={now} />
             )}
@@ -280,7 +308,7 @@ export function EntryCard({
           )}
           {waiting && (
             <p className="absolute inset-x-2 bottom-2 truncate rounded-full bg-waiting-wash px-2.5 py-0.5 font-medium text-waiting-ink text-xs shadow-sm">
-              {entry.waitingFor ?? 'Waiting on you'}
+              {needsLine(entry.needs, entry.waitingFor)}
             </p>
           )}
         </div>

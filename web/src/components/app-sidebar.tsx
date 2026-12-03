@@ -2,9 +2,12 @@ import type { SessionCard, Theme } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from '@tanstack/react-router';
 import {
+  CalendarDays,
+  ChartColumn,
   ChevronDown,
   CircleDot,
   Folder,
+  FolderKanban,
   Keyboard,
   LayoutGrid,
   Monitor,
@@ -29,6 +32,7 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuAction,
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -37,10 +41,11 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { loadPalette, setPaletteOpen } from '@/features/palette/palette-store';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
+import { useNow } from '@/hooks/use-now';
 import { boardTally } from '@/lib/board';
 import { displayTitle, lastActive } from '@/lib/names';
+import { needsLine, waitedFor } from '@/lib/needs';
 import { cn } from '@/lib/utils';
 
 const PROJECTS_SHOWN = 6;
@@ -76,6 +81,7 @@ export function AppSidebar() {
   const settings = useQuery(settingsQuery).data?.settings;
   const patchSettings = usePatchSettings();
   const [allProjects, setAllProjects] = useState(false);
+  const now = useNow();
 
   const sessions = (board.data?.sessions ?? []).filter((s) => !s.archived);
   const tally = boardTally(sessions);
@@ -113,22 +119,19 @@ export function AppSidebar() {
           </SidebarMenuItem>
           <SidebarMenuItem>
             <SidebarMenuButton
+              asChild
               variant="outline"
-              tooltip="Search (⌘K)"
-              aria-keyshortcuts="Meta+K Control+K"
-              onPointerEnter={() => void loadPalette()}
-              onFocus={() => void loadPalette()}
-              onClick={() => {
-                close();
-                setPaletteOpen(true);
-              }}
+              isActive={here('/search')}
+              tooltip="Search everything (/)"
               className="bg-fill text-glass-ink-soft shadow-none hover:shadow-none"
             >
-              <Search aria-hidden="true" />
-              <span className="flex-1">Search</span>
-              <kbd className="ml-auto rounded-md bg-glass-ink/10 px-1.5 font-sans text-[11px] leading-5">
-                ⌘K
-              </kbd>
+              <Link to="/search" onClick={close} className="no-underline">
+                <Search aria-hidden="true" />
+                <span className="flex-1">Search</span>
+                <kbd className="ml-auto rounded-md bg-glass-ink/10 px-1.5 font-sans text-[11px] leading-5">
+                  /
+                </kbd>
+              </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
@@ -174,6 +177,34 @@ export function AppSidebar() {
                   </SidebarMenuBadge>
                 )}
               </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild isActive={here('/days')} tooltip="Day by day (G D)">
+                  <Link to="/days" onClick={close} className="no-underline">
+                    <CalendarDays aria-hidden="true" />
+                    <span>Day by day</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  isActive={here('/projects') || location.pathname.startsWith('/p/')}
+                  tooltip="Projects (G P)"
+                >
+                  <Link to="/projects" onClick={close} className="no-underline">
+                    <FolderKanban aria-hidden="true" />
+                    <span>Projects</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild isActive={here('/usage')} tooltip="Usage (G Y)">
+                  <Link to="/usage" onClick={close} className="no-underline">
+                    <ChartColumn aria-hidden="true" />
+                    <span>Usage</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
@@ -218,7 +249,7 @@ export function AppSidebar() {
                       asChild
                       size="lg"
                       isActive={sessionHere(s.id)}
-                      tooltip={`${displayTitle(s).name}: ${s.waitingFor ?? 'waiting on you'}`}
+                      tooltip={`${displayTitle(s).name}: ${needsLine(s.needs, s.waitingFor)}`}
                       className="h-auto min-h-11 py-1.5"
                     >
                       <Link
@@ -231,7 +262,13 @@ export function AppSidebar() {
                         <span className="grid min-w-0 gap-0.5 leading-4">
                           <SessionLabel session={s} />
                           <span className="truncate text-waiting-ink text-xs">
-                            {s.waitingFor ?? 'Waiting on you'}
+                            {needsLine(s.needs, s.waitingFor)}
+                            {waitedFor(s.needs?.since ?? s.statusAt, now) && (
+                              <span className="opacity-80">
+                                {' '}
+                                · {waitedFor(s.needs?.since ?? s.statusAt, now)}
+                              </span>
+                            )}
                           </span>
                         </span>
                       </Link>
@@ -257,12 +294,12 @@ export function AppSidebar() {
                     <SidebarMenuItem key={p.id}>
                       <SidebarMenuButton
                         asChild
-                        isActive={onBoard && search.project === p.name}
+                        isActive={here(`/p/${p.id}`)}
                         tooltip={`${p.name}, ${p.sessions} sessions`}
                       >
                         <Link
-                          to="/"
-                          search={{ project: p.name }}
+                          to="/p/$id"
+                          params={{ id: p.id }}
                           onClick={close}
                           className="no-underline"
                         >
@@ -270,6 +307,22 @@ export function AppSidebar() {
                           <span>{p.name}</span>
                         </Link>
                       </SidebarMenuButton>
+                      <SidebarMenuAction
+                        asChild
+                        showOnHover
+                        className="right-9 text-glass-ink-soft"
+                      >
+                        <Link
+                          to="/"
+                          search={{ project: p.name }}
+                          onClick={close}
+                          aria-label={`Show ${p.name} on the board`}
+                          title="Show on the board"
+                          className="no-underline"
+                        >
+                          <LayoutGrid aria-hidden="true" />
+                        </Link>
+                      </SidebarMenuAction>
                       <SidebarMenuBadge className="text-glass-ink-soft">
                         {p.liveSessions > 0 && (
                           <span aria-hidden="true" className="mr-1 size-1.5 rounded-full bg-busy" />

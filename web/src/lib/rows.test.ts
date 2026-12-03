@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import type { Item, ItemKind, WorkRecord } from '@shared/types';
+import type { HumanActionRecord, Item, ItemKind, WorkRecord } from '@shared/types';
 import {
   type EvidenceRow,
   parseRowMemory,
   type RecordRow,
   rememberRows,
   rowForAnchor,
+  rowForTarget,
   rowsOnArrival,
   sessionRows,
 } from './rows';
@@ -156,6 +157,86 @@ describe('sessionRows: records and activity', () => {
     });
     expect(rows.map((r) => r.key)).toEqual(['activity', 'activity-2']);
     expect(rows[1]?.type).toBe('activity');
+  });
+});
+
+describe('sessionRows: what the transcript and git show', () => {
+  const human = (fields: Partial<HumanActionRecord> = {}) =>
+    record({ kind: 'human', state: 'done', ...fields });
+
+  test('the report, plan, what you did, changes and usage take their places among the rows', () => {
+    const rows = sessionRows({
+      items: [],
+      records: [
+        record({ kind: 'goal', state: 'open' }),
+        record({ kind: 'decision', state: 'made' }),
+        human(),
+      ],
+      insights: {
+        report: { summary: 'Latest at 14:02' },
+        plan: { summary: '3 of 7 done', progress: { done: 3, total: 7 } },
+        human: { decisions: 4 },
+        changes: { summary: '22 commits' },
+        usage: { summary: '2 h 43 min working' },
+      },
+      activity: { summary: '3 commits' },
+    });
+    expect(rows.map((r) => r.key)).toEqual([
+      'report',
+      'plan',
+      'goal',
+      'human',
+      'decisions',
+      'changes',
+      'usage',
+      'activity',
+    ]);
+    const did = rows.find((r) => r.key === 'human');
+    expect(
+      did?.type === 'insight' && [did.label, did.count, did.summary, did.records.length],
+    ).toEqual(['What you did', 5, '4 decisions, 1 recorded', 1]);
+  });
+
+  test('an empty insight has no row; what you did needs a decision or a record', () => {
+    const rows = sessionRows({ items: [], insights: { report: null, human: { decisions: 0 } } });
+    expect(rows).toEqual([]);
+    const recorded = sessionRows({ items: [], records: [human(), human({ state: 'retracted' })] });
+    expect(recorded.map((r) => [r.key, r.type === 'insight' ? r.summary : null])).toEqual([
+      ['human', '1 recorded'],
+    ]);
+  });
+});
+
+describe('rowForTarget', () => {
+  test('finds the row holding an item, a record or a decision, and what to focus in it', () => {
+    const shot = item('image', 'Login');
+    const goal = record({ kind: 'goal', state: 'open' });
+    const did = record({ kind: 'human', state: 'done' } as Partial<WorkRecord> & {
+      kind: 'human';
+      state: 'done';
+    });
+    const rows = sessionRows({
+      items: [item('image', 'Other'), shot],
+      records: [goal, did],
+      insights: { human: { decisions: 2 } },
+    });
+    // The row by its key, and what to focus in it.
+    const target = (anchor: string) => {
+      const found = rowForTarget(rows, anchor);
+      return found ? { key: found.row.key, focus: found.focus } : null;
+    };
+    expect(target(`item-${shot.id}`)).toEqual({ key: 'login', focus: `[data-item="${shot.id}"]` });
+    expect(target(`record-${goal.id}`)).toEqual({
+      key: 'goal',
+      focus: `[data-record="${goal.id}"]`,
+    });
+    expect(target(`record-${did.id}`)).toEqual({
+      key: 'human',
+      focus: `[data-record="${did.id}"]`,
+    });
+    expect(target('decision-3')).toEqual({ key: 'human', focus: '[data-decision="3"]' });
+    expect(target('login')).toEqual({ key: 'login', focus: null });
+    expect(target('item-999')).toBe(null);
   });
 });
 

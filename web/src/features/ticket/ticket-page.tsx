@@ -104,7 +104,7 @@ export function TicketPage({ ticket }: { ticket: string }) {
   );
 }
 
-function TicketSession({
+export function TicketSession({
   card,
   detail,
 }: {

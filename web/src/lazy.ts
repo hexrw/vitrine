@@ -1,0 +1,7 @@
+// Chunks loaded on demand from inside other lazy pages. Their import() calls live here, in the
+// first-load graph, so the bundler keeps the modules they share with the first load in it
+// instead of splitting the first load into many small chunks.
+export const loadMarkdown = () => import('@/features/session/insights/markdown');
+export const loadDiffViewer = () => import('@/features/session/insights/diff-viewer');
+export const loadArrange = () => import('@/features/session/arrange');
+export const loadUsageChart = () => import('@/features/usage/usage-chart');

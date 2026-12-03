@@ -2,17 +2,53 @@
 import type {
   ActivityResponse,
   BoardResponse,
+  DaysResponse,
+  DecisionsResponse,
+  DiffResponse,
+  FileDiffResponse,
+  PlanResponse,
+  ProjectResponse,
   ProjectsResponse,
+  ReportResponse,
+  SearchKind,
+  SearchResponse,
   SessionResponse,
+  SessionUsageResponse,
   SettingsResponse,
   TrashResponse,
+  UsageGroupBy,
+  UsageRollupResponse,
+  WorkItemResponse,
+  WorkItemsResponse,
 } from '@shared/types';
 import { QueryClient, queryOptions } from '@tanstack/react-query';
 import { fileUrl } from '@/lib/files';
 import { ApiError, api } from './client';
 
-/** Keys that the server's change events make stale. */
-export const LIVE_KEYS = ['board', 'session', 'activity', 'settings', 'projects', 'trash'] as const;
+/**
+ * Keys that the server's change events make stale. Diffs are not among them:
+ * git is asked again when the session's commits change (their key holds the
+ * count) or on request. Search results stay as they were found.
+ */
+export const LIVE_KEYS = [
+  'board',
+  'session',
+  'activity',
+  'settings',
+  'projects',
+  'project',
+  'trash',
+  'report',
+  'plan',
+  'decisions',
+  'usage',
+  'usage-rollup',
+  'days',
+  'work-item',
+  'work-items',
+] as const;
+
+const sessionPath = (id: string) => `/api/sessions/${encodeURIComponent(id)}`;
 
 export const boardQuery = queryOptions({
   queryKey: ['board'],
@@ -33,6 +69,105 @@ export const activityQuery = (id: string) =>
     queryFn: ({ signal }) =>
       api<ActivityResponse>(`/api/sessions/${encodeURIComponent(id)}/activity`, { signal }),
   });
+
+/** The session's last report and the ones before it. */
+export const reportQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['report', id],
+    queryFn: ({ signal }) => api<ReportResponse>(`${sessionPath(id)}/report`, { signal }),
+  });
+
+/** Claude Code's own task list. */
+export const planQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['plan', id],
+    queryFn: ({ signal }) => api<PlanResponse>(`${sessionPath(id)}/plan`, { signal }),
+  });
+
+/** What the session waits on, and what the owner decided. */
+export const decisionsQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['decisions', id],
+    queryFn: ({ signal }) => api<DecisionsResponse>(`${sessionPath(id)}/decisions`, { signal }),
+  });
+
+/** Working time, turns and tokens. */
+export const sessionUsageQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['usage', id],
+    queryFn: ({ signal }) => api<SessionUsageResponse>(`${sessionPath(id)}/usage`, { signal }),
+  });
+
+/** The session's code changes; `commits` (how many the transcript shows) keys it, so a new commit asks git again. */
+export const diffQuery = (id: string, commits: number) =>
+  queryOptions({
+    queryKey: ['diff', id, commits],
+    staleTime: 60_000,
+    queryFn: ({ signal }) => api<DiffResponse>(`${sessionPath(id)}/diff`, { signal }),
+  });
+
+/** One file's diff, at the diff's head: the same head always gives the same text. */
+export const fileDiffQuery = (
+  id: string,
+  path: string,
+  uncommitted: boolean,
+  head: string | null,
+) =>
+  queryOptions({
+    queryKey: ['file-diff', id, head, path, uncommitted],
+    staleTime: uncommitted ? 30_000 : Number.POSITIVE_INFINITY,
+    queryFn: ({ signal }) =>
+      api<FileDiffResponse>(
+        `${sessionPath(id)}/diff/file?path=${encodeURIComponent(path)}${uncommitted ? '&uncommitted=1' : ''}`,
+        { signal },
+      ),
+  });
+
+/** What every session did on each day of a range (days are YYYY-MM-DD). */
+export const daysQuery = (from: string, to: string) =>
+  queryOptions({
+    queryKey: ['days', from, to],
+    queryFn: ({ signal }) => api<DaysResponse>(`/api/days?from=${from}&to=${to}`, { signal }),
+  });
+
+/** Usage rolled up by day, project or work item. */
+export const usageRollupQuery = (by: UsageGroupBy, from: string, to: string) =>
+  queryOptions({
+    queryKey: ['usage-rollup', by, from, to],
+    queryFn: ({ signal }) =>
+      api<UsageRollupResponse>(`/api/usage?by=${by}&from=${from}&to=${to}`, { signal }),
+  });
+
+/** Full-text search; a new query cancels the one before it. */
+export const searchQuery = (q: string, kind: SearchKind | null, limit: number) =>
+  queryOptions({
+    queryKey: ['search', q, kind, limit],
+    staleTime: 30_000,
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams({ q, limit: String(limit) });
+      if (kind) params.set('kind', kind);
+      return api<SearchResponse>(`/api/search?${params}`, { signal });
+    },
+  });
+
+export const projectQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['project', id],
+    queryFn: ({ signal }) =>
+      api<ProjectResponse>(`/api/projects/${encodeURIComponent(id)}`, { signal }),
+  });
+
+export const workItemQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['work-item', id],
+    queryFn: ({ signal }) =>
+      api<WorkItemResponse>(`/api/work-items/${encodeURIComponent(id)}`, { signal }),
+  });
+
+export const workItemsQuery = queryOptions({
+  queryKey: ['work-items'],
+  queryFn: ({ signal }) => api<WorkItemsResponse>('/api/work-items', { signal }),
+});
 
 export const settingsQuery = queryOptions({
   queryKey: ['settings'],

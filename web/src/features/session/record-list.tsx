@@ -160,7 +160,9 @@ export function RecordList({
       {records.map((record) => (
         <li
           key={record.id}
-          className="grid gap-1.5 rounded-xl bg-muted/50 px-4 py-3 text-sm dark:bg-white/[0.03]"
+          data-record={record.id}
+          tabIndex={-1}
+          className="grid scroll-mt-24 gap-1.5 rounded-xl bg-muted/50 px-4 py-3 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-white/[0.03]"
         >
           <div className="flex items-start gap-2.5">
             <StateChip record={record} />

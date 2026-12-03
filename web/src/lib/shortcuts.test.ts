@@ -33,6 +33,16 @@ describe('bindingsFor', () => {
     expect(board.get('g x')).toBe('goTrash');
   });
 
+  test('every page reaches the day view, projects, usage and search', () => {
+    const anywhere = bindingsFor(['everywhere']);
+    expect(anywhere.get('g d')).toBe('goDays');
+    expect(anywhere.get('g p')).toBe('goProjects');
+    expect(anywhere.get('g y')).toBe('goUsage');
+    expect(anywhere.get('/')).toBe('search');
+    // On the board, / still finds a session on the board itself.
+    expect(bindingsFor(['everywhere', 'board']).get('/')).toBe('board.search');
+  });
+
   test('the session page moves between rows and opens them', () => {
     const session = bindingsFor(['session']);
     expect(session.get('j')).toBe('session.nextRow');

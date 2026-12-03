@@ -1,23 +1,28 @@
-import type { Theme } from '@shared/types';
-import { useQuery } from '@tanstack/react-query';
+import type { SearchHit, Theme } from '@shared/types';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
+  CalendarDays,
+  ChartColumn,
   CircleDot,
   CornerDownLeft,
+  FileText,
   Folder,
+  FolderKanban,
   Keyboard,
   LayoutGrid,
   type LucideIcon,
   Monitor,
   Moon,
   PanelLeft,
+  Search,
   Settings,
   Sun,
   Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { usePatchSettings } from '@/api/mutations';
-import { boardQuery, projectsQuery } from '@/api/queries';
+import { boardQuery, projectsQuery, searchQuery } from '@/api/queries';
 import { StatusDot } from '@/components/status-dot';
 import {
   Command,
@@ -38,13 +43,17 @@ import { useSidebar } from '@/components/ui/sidebar';
 import { useNow } from '@/hooks/use-now';
 import { type BoardEntry, filterSessions, toEntries } from '@/lib/board';
 import { ago } from '@/lib/format';
+import { hitTarget, KIND_TITLE } from '@/lib/hits';
 import { titleText } from '@/lib/names';
 import { findShortcuts } from '@/lib/shortcuts';
 import { entryTitle } from '../board/entry-title';
+import { HitSnippet } from '../search/hit-snippet';
 import { setShortcutsOpen } from '../shortcuts/help-store';
 import { Keys, onMac } from '../shortcuts/keys-view';
 
 const LIMIT = 40;
+/** Full-text hits shown while typing; the search page has the rest. */
+const HITS = 6;
 
 interface Action {
   id: string;
@@ -86,6 +95,20 @@ export default function CommandPalette({
   const projects = useQuery(projectsQuery).data?.projects ?? [];
   const sidebar = useSidebar();
   const settings = usePatchSettings();
+
+  // Everything Vitrine keeps, searched a moment after typing stops; a newer query cancels the last.
+  const [typed, setTyped] = useState('');
+  useEffect(() => {
+    const timer = window.setTimeout(() => setTyped(query.trim()), 200);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+  const searching = typed.length >= 2 && query.trim().length >= 2;
+  const finding = useQuery({
+    ...searchQuery(typed, null, HITS),
+    enabled: searching,
+    placeholderData: keepPreviousData,
+  });
+  const hits = searching ? (finding.data?.hits ?? []) : [];
 
   // The board's own search decides what matches and in what order; cmdk only moves the selection.
   const sessions = filterSessions(data?.sessions ?? [], {
@@ -136,6 +159,40 @@ export default function CommandPalette({
       icon: CircleDot,
       hint: 'G U',
       run: then(() => void navigate({ to: '/', search: { unread: true } })),
+    },
+    {
+      id: 'search',
+      label: 'Search everything',
+      words: 'find full text reports prompts notes',
+      icon: Search,
+      hint: '/',
+      run: then(
+        () => void navigate({ to: '/search', search: query.trim() ? { q: query.trim() } : {} }),
+      ),
+    },
+    {
+      id: 'days',
+      label: 'Day by day',
+      words: 'today yesterday timeline calendar',
+      icon: CalendarDays,
+      hint: 'G D',
+      run: then(() => void navigate({ to: '/days' })),
+    },
+    {
+      id: 'projects',
+      label: 'Projects',
+      words: 'repositories repos',
+      icon: FolderKanban,
+      hint: 'G P',
+      run: then(() => void navigate({ to: '/projects' })),
+    },
+    {
+      id: 'usage',
+      label: 'Usage',
+      words: 'tokens time turns models cost',
+      icon: ChartColumn,
+      hint: 'G Y',
+      run: then(() => void navigate({ to: '/usage' })),
     },
     {
       id: 'settings',
@@ -194,13 +251,26 @@ export default function CommandPalette({
       label: `Project ${p.name}`,
       words: p.repoPath ?? '',
       icon: Folder,
-      run: then(() => void navigate({ to: '/', search: { project: p.name } })),
+      run: then(() => void navigate({ to: '/p/$id', params: { id: p.id } })),
     })),
   ];
   // With nothing typed, the pages; typing finds actions and projects too.
   const shownActions = query.trim()
     ? actions.filter((a) => found(a, query)).slice(0, 10)
     : actions.slice(0, 4);
+
+  const openHit = (hit: SearchHit) => {
+    const target = hitTarget(hit);
+    onOpenChange(false);
+    if (!target) return;
+    if (target.kind === 'workItem') void navigate({ to: '/w/$id', params: { id: target.id } });
+    else
+      void navigate({
+        to: '/s/$id',
+        params: { id: target.id },
+        hash: target.hash ?? undefined,
+      });
+  };
 
   const go = (entry: BoardEntry) => {
     onOpenChange(false);
@@ -244,8 +314,10 @@ export default function CommandPalette({
         className="top-[18%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl"
       >
         <DialogHeader className="sr-only">
-          <DialogTitle>Go to a session, a page or an action</DialogTitle>
-          <DialogDescription>Type to narrow the list; arrows move, Enter opens.</DialogDescription>
+          <DialogTitle>Go to a session, a page or an action, or search everything</DialogTitle>
+          <DialogDescription>
+            Type to narrow the list and search everything Vitrine keeps; arrows move, Enter opens.
+          </DialogDescription>
         </DialogHeader>
         <Command
           loop
@@ -253,8 +325,8 @@ export default function CommandPalette({
           className="bg-transparent **:data-[slot=command-input-wrapper]:h-13 **:data-[slot=command-input-wrapper]:px-4"
         >
           <CommandInput
-            aria-label="Session, page or action"
-            placeholder="Go to a session, a page or an action"
+            aria-label="Session, page, action or words to find"
+            placeholder="Go to a session or a page, or search everything"
             value={query}
             onValueChange={setQuery}
             className="text-[15px]"
@@ -288,6 +360,50 @@ export default function CommandPalette({
             )}
             {rest.length > 0 && (
               <CommandGroup heading="Recently active">{rest.map(item)}</CommandGroup>
+            )}
+            {searching && (hits.length > 0 || finding.data) && (
+              <CommandGroup heading="Found in everything">
+                {hits.map((hit, i) => (
+                  <CommandItem
+                    // biome-ignore lint/suspicious/noArrayIndexKey: hits of one query keep their order
+                    key={`hit:${i}`}
+                    value={`hit:${i}:${hit.kind}:${hit.sessionId}:${hit.itemId}:${hit.recordId}`}
+                    onSelect={() => openHit(hit)}
+                    className="grid gap-0.5 px-3 py-2"
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <FileText aria-hidden="true" className="size-3.5 shrink-0" />
+                      <span className="min-w-0 flex-1 truncate">{hit.title ?? 'Untitled'}</span>
+                      <span className="shrink-0 text-muted-foreground text-xs">
+                        {KIND_TITLE[hit.kind]}
+                      </span>
+                    </span>
+                    {hit.snippet && !hit.inTitle && (
+                      <HitSnippet
+                        snippet={hit.snippet}
+                        highlights={hit.highlights}
+                        className="line-clamp-1 pl-5.5 text-muted-foreground text-xs"
+                      />
+                    )}
+                  </CommandItem>
+                ))}
+                <CommandItem
+                  value="search:all"
+                  onSelect={then(
+                    () => void navigate({ to: '/search', search: { q: query.trim() } }),
+                  )}
+                  className="gap-3 px-3 py-2"
+                >
+                  <Search aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate">
+                    {hits.length === 0
+                      ? 'Nothing found as you type; search'
+                      : 'Search everything for'}{' '}
+                    “{query.trim()}”
+                  </span>
+                  <CornerDownLeft aria-hidden="true" className="size-3.5 opacity-60" />
+                </CommandItem>
+              </CommandGroup>
             )}
             {keys.length > 0 && (
               <CommandGroup heading="Keyboard shortcuts">

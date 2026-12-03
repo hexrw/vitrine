@@ -3,7 +3,7 @@ import { SearchX, ServerOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { useMarkViewed } from '@/api/item-mutations';
-import { activityQuery, sessionQuery } from '@/api/queries';
+import { activityQuery, boardQuery, sessionQuery } from '@/api/queries';
 import { EmptyState, Phrase } from '@/components/empty-state';
 import { PageFrame } from '@/components/page-frame';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,7 @@ import { useDocumentTitle } from '@/hooks/use-document-title';
 import { displayTitle, titleText } from '@/lib/names';
 import { PageSkeleton } from '@/routes/root';
 import { rememberVisit } from '../board/last-search';
+import { useInsights } from './insights/use-insights';
 import { Overview } from './overview';
 import { CopyResumeButton, PinButton, SessionMenu } from './session-actions';
 import { SessionRows } from './session-rows';
@@ -24,6 +25,12 @@ import { useExhibitKeys } from './use-exhibit-keys';
 export function SessionPage({ id }: { id: string }) {
   const { data, error, isFetching, refetch } = useQuery(sessionQuery(id));
   const activity = useQuery(activityQuery(id));
+  // The board's card (always loaded) says what a waiting session needs and how far its plan is.
+  const card = useQuery({
+    ...boardQuery,
+    select: (board) => board.sessions.find((s) => s.id === id),
+  }).data;
+  const insights = useInsights(id, activity.data, card);
   const markViewed = useMarkViewed(id);
   useDocumentTitle(data ? titleText(data.session) : null);
   useExhibitKeys();
@@ -100,13 +107,15 @@ export function SessionPage({ id }: { id: string }) {
         </>
       }
     >
-      <Overview session={session} work={work} activity={activity.data} />
+      <Overview session={session} card={card} work={work} activity={activity.data} />
       <SessionRows
         sessionId={session.id}
         items={items}
         records={work?.records ?? []}
         activity={activity.data}
+        insights={insights}
         seenAt={seenAt ?? null}
+        coverId={session.coverItemId ?? null}
       />
     </PageFrame>
   );

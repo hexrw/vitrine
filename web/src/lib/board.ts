@@ -1,5 +1,5 @@
 // The board: which sessions show, how they group into tickets, and which column each goes in.
-import type { SessionCard, SessionStatus } from '@shared/types';
+import type { NeedsBrief, PlanProgress, SessionCard, SessionStatus } from '@shared/types';
 import { type Counts, totalCount } from './kinds';
 import { lastActive, sessionName } from './names';
 
@@ -128,6 +128,10 @@ interface EntryBase {
   unread: boolean;
   newItems: number;
   openQuestions: number;
+  /** What the waiting session asks, in one line; null unless one waits with detail. */
+  needs: NeedsBrief | null;
+  /** Claude's own task list as done of all (the newest session's, for a ticket). */
+  progress: PlanProgress | null;
 }
 
 export interface SessionEntry extends EntryBase {
@@ -170,6 +174,8 @@ function sessionEntry(s: SessionCard): SessionEntry {
     unread: s.unread === true,
     newItems: s.newItems ?? 0,
     openQuestions: s.openQuestions ?? 0,
+    needs: s.status === 'waiting' ? (s.needs ?? null) : null,
+    progress: s.progress ?? null,
   };
 }
 
@@ -214,6 +220,8 @@ function ticketEntry(ticket: string, sessions: SessionCard[]): TicketEntry {
     unread: sorted.some((s) => s.unread === true),
     newItems: sorted.reduce((sum, s) => sum + (s.newItems ?? 0), 0),
     openQuestions: sorted.reduce((sum, s) => sum + (s.openQuestions ?? 0), 0),
+    needs: sorted.find((s) => s.status === 'waiting' && s.needs)?.needs ?? null,
+    progress: sorted.find((s) => s.progress)?.progress ?? null,
   };
 }
 
@@ -338,4 +346,14 @@ export function sessionsOfTicket(sessions: readonly SessionCard[], ticket: strin
   return sessions
     .filter((s) => s.ticket?.trim().toUpperCase() === wanted)
     .sort((a, b) => activity(b) - activity(a));
+}
+
+/** The id of the work item a ticket key names, as the cards link it; null when none does. */
+export function workItemIdOf(sessions: readonly SessionCard[], ticket: string): string | null {
+  const wanted = ticket.trim().toUpperCase();
+  for (const s of sessions) {
+    const found = s.workItems?.find((w) => w.key.trim().toUpperCase() === wanted);
+    if (found) return found.id;
+  }
+  return null;
 }
