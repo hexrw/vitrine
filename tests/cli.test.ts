@@ -4,6 +4,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { browserOpener } from '../src/cli/common.ts';
 import { type Db, open } from '../src/core/db.ts';
 import * as store from '../src/core/store.ts';
 
@@ -87,12 +88,14 @@ describe('help', () => {
         'add',
         'shot',
         'record',
+        'batch',
         'diagram',
         'link',
         'note',
         'summary',
         'set',
         'ls',
+        'edit',
         'rm',
         'url',
         'open',
@@ -171,16 +174,21 @@ describe('add', () => {
       file('shot.png', PNG),
       file('bundle.bin', 'binary'),
     ];
-    const run = cli(['add', ...paths, '-t', 'ignored with several files', '-c', 'Shared caption']);
+    const run = cli(['add', ...paths, '-c', 'Shared caption']);
     expect(run.code).toBe(0);
-    expect(run.err).toBe('');
     const ids = added(run.out);
     const lines = run.out.trimEnd().split('\n');
-    expect(lines).toEqual(
-      ['text', 'html', 'pdf', 'diagram', 'image', 'file'].flatMap((kind, n) => [
-        `added #${ids[n]} ${kind} "${['run.log', 'page.html', 'spec.pdf', 'flow.mmd', 'shot.png', 'bundle.bin'][n]}"`,
-        `view: ${BASE}/s/${SID}`,
-      ]),
+    const names = ['run.log', 'page.html', 'spec.pdf', 'flow.mmd', 'shot.png', 'bundle.bin'];
+    expect(lines).toEqual([
+      ...['text', 'html', 'pdf', 'diagram', 'image', 'file'].map(
+        (kind, n) => `added #${ids[n]} ${kind} "${names[n]}"`,
+      ),
+      `view: ${BASE}/s/${SID}`,
+    ]);
+    // titled by file name only: the command says which items still need a title
+    expect(run.err).toBe(
+      `vitrine: missing title on ${ids.map((id) => `#${id}`).join(' ')}; ` +
+        'add it: vitrine edit ID -t "what it shows" -c "what to look at"\n',
     );
     const [log, , , diagram, image] = ids.map((id) => item(id)!);
     expect(log).toMatchObject({ size: 100, caption: 'Shared caption', meta: { source: paths[0] } });
@@ -197,6 +205,58 @@ describe('add', () => {
     const [id] = added(run.out);
     expect(run.out).toStartWith(`added #${id} text "Notes"\n`);
     expect(item(id!)).toMatchObject({ kind: 'text', title: 'Notes', section: 'Before' });
+  });
+
+  test('several files take one -t and one -c each, matched in order', () => {
+    const paths = [file('before.png', PNG), file('after.png', PNG)];
+    const run = cli([
+      'add',
+      ...paths,
+      '-t',
+      'Cart total before the fix',
+      '-c',
+      'The total ignores the coupon.',
+      '-t',
+      'Cart total after the fix',
+      '-c',
+      'The total drops by 15%.',
+    ]);
+    expect(run.code).toBe(0);
+    expect(run.err).toBe('');
+    const [first, second] = added(run.out).map((id) => item(id)!);
+    expect(first).toMatchObject({
+      title: 'Cart total before the fix',
+      caption: 'The total ignores the coupon.',
+    });
+    expect(second).toMatchObject({
+      title: 'Cart total after the fix',
+      caption: 'The total drops by 15%.',
+    });
+  });
+
+  test('one -c is shared by every file; titles still need one each', () => {
+    const paths = [file('a.log', 'a'), file('b.log', 'b')];
+    const run = cli(['add', ...paths, '-t', 'Log A', '-t', 'Log B', '-c', 'Same run.']);
+    expect(run.code).toBe(0);
+    const ids = added(run.out);
+    expect(ids.map((id) => item(id)?.caption)).toEqual(['Same run.', 'Same run.']);
+    expect(ids.map((id) => item(id)?.title)).toEqual(['Log A', 'Log B']);
+  });
+
+  test('titles or captions that do not match the files fail before anything is stored', () => {
+    const before = items().length;
+    const paths = [file('x.log', 'x'), file('y.log', 'y'), file('z.log', 'z')];
+    const one = cli(['add', ...paths, '-t', 'Only one']);
+    expect(one.code).toBe(2);
+    expect(one.err).toContain(
+      'vitrine: add: 3 files but 1 title: give one -t per file, in the same order, or none',
+    );
+    const two = cli(['add', ...paths, '-c', 'one', '-c', 'two']);
+    expect(two.code).toBe(2);
+    expect(two.err).toContain(
+      'vitrine: add: 3 files but 2 captions: give one -c per file, in the same order, one for all, or none',
+    );
+    expect(items().length).toBe(before);
   });
 
   test('a missing file fails before anything is stored', () => {
@@ -289,8 +349,9 @@ describe('ls, rm', () => {
     const run = cli(['ls']);
     expect(run.code).toBe(0);
     const lines = run.out.trimEnd().split('\n');
-    expect(lines.at(-1)).toBe(`view: ${BASE}/s/${SID}`);
-    expect(lines.length - 1).toBe(items().length);
+    expect(lines.at(-2)).toBe(`view: ${BASE}/s/${SID}`);
+    expect(lines.at(-1)).toStartWith('missing: PR link, title on #');
+    expect(lines.length - 2).toBe(items().length);
     const notes = items().find((i) => i.title === 'Notes')!;
     expect(lines).toContain(`#${String(notes.id).padEnd(4)} text     Notes  [Before]`);
     const all = cli(['ls', '--all']);
@@ -309,5 +370,135 @@ describe('ls, rm', () => {
     expect(existsSync(path)).toBe(false);
     expect(item(id!)).toBeUndefined();
     expect(cli(['rm', 'twelve']).code).toBe(2);
+  });
+});
+
+describe('pull request links', () => {
+  const pr = (sid: string) => store.getSession(store$(), sid)?.prUrl ?? null;
+
+  test("a GitHub pull request link also becomes the session's PR when none is set", () => {
+    const s = ['--session', 'pr-github'];
+    const run = cli([
+      'link',
+      'https://github.com/org/shop/pull/123/files',
+      '-t',
+      'Pull request',
+      ...s,
+    ]);
+    expect(run.code).toBe(0);
+    const [id] = added(run.out);
+    expect(run.out).toBe(
+      `added #${id} link "Pull request"\n` +
+        "pr: https://github.com/org/shop/pull/123 is now this session's pull request\n" +
+        `view: ${BASE}/s/pr-github\n`,
+    );
+    expect(pr('pr-github')).toBe('https://github.com/org/shop/pull/123');
+    const again = cli(['link', 'https://github.com/org/shop/pull/123', ...s]);
+    expect(again.out).not.toContain('pr:');
+    const other = cli(['link', 'https://github.com/org/shop/pull/124', ...s]);
+    expect(other.out).toContain(
+      'pr: kept https://github.com/org/shop/pull/123 (vitrine set --pr URL changes it)\n',
+    );
+    expect(pr('pr-github')).toBe('https://github.com/org/shop/pull/123');
+  });
+
+  test('a GitLab merge request counts too; other links do not', () => {
+    const mr = cli([
+      'link',
+      'https://gitlab.example.com/group/sub/shop/-/merge_requests/7/diffs',
+      '--session',
+      'pr-gitlab',
+    ]);
+    expect(mr.out).toContain('pr: https://gitlab.example.com/group/sub/shop/-/merge_requests/7 is');
+    expect(pr('pr-gitlab')).toBe('https://gitlab.example.com/group/sub/shop/-/merge_requests/7');
+    const issue = cli(['link', 'https://github.com/org/shop/issues/5', '--session', 'pr-none']);
+    expect(issue.code).toBe(0);
+    expect(issue.out).not.toContain('pr:');
+    expect(pr('pr-none')).toBeNull();
+  });
+});
+
+describe('edit', () => {
+  test('changes the title, caption or section of an item; an empty value clears one', () => {
+    const [id] = added(cli(['add', file('edit.log', 'x')]).out);
+    const run = cli([
+      'edit',
+      String(id),
+      '-t',
+      'API log during the save',
+      '-c',
+      'Line 3 has the 500.',
+      '--section',
+      'Before',
+    ]);
+    expect(run.code).toBe(0);
+    expect(run.out).toBe(`edited #${id} text "API log during the save"\nview: ${BASE}/s/${SID}\n`);
+    expect(item(id!)).toMatchObject({
+      title: 'API log during the save',
+      caption: 'Line 3 has the 500.',
+      section: 'Before',
+    });
+    cli(['edit', String(id), '--section=']);
+    expect(item(id!)).toMatchObject({ title: 'API log during the save', section: null });
+  });
+
+  test('refuses an unknown id, an item of another session, and an empty change', () => {
+    const missing = cli(['edit', '999999', '-t', 'x']);
+    expect(missing.code).toBe(1);
+    expect(missing.err).toBe('vitrine: no item #999999\n');
+    const [id] = added(cli(['note', 'elsewhere', '--session', 'edit-other']).out);
+    const foreign = cli(['edit', String(id), '-t', 'x']);
+    expect(foreign.code).toBe(2);
+    expect(foreign.err).toBe(
+      `vitrine: item #${id} belongs to session edit-other; pass --session edit-other to edit it\n`,
+    );
+    const nothing = cli(['edit', String(id), '--session', 'edit-other']);
+    expect(nothing.code).toBe(2);
+    expect(nothing.err).toContain('give -t, -c or --section');
+  });
+});
+
+describe('page check', () => {
+  const s = ['--session', 'check-page'];
+  const last = (run: Run) => run.out.trimEnd().split('\n').at(-1);
+
+  test('ls ends with what the page still lacks, and how to add it', () => {
+    const empty = cli(['ls', ...s]);
+    expect(empty.out).toBe(
+      `view: ${BASE}/s/check-page\n` +
+        'missing: items, summary, PR link (vitrine summary, vitrine set --pr URL)\n',
+    );
+    const [shot] = added(cli(['add', file('c1.png', PNG), ...s]).out);
+    cli(['link', 'https://github.com/o/r/pull/9', '-t', 'Pull request', ...s]);
+    const [log] = added(cli(['add', file('c2.log', 'x'), '-t', 'Server log', ...s]).out);
+    cli(['note', 'No caption needed on a note.', ...s]);
+    expect(last(cli(['ls', ...s]))).toBe(
+      `missing: summary, title on #${shot}, caption on #${shot} #${log} ` +
+        '(vitrine summary, vitrine edit ID -t -c)',
+    );
+    cli(['summary', 'Done.', ...s]);
+    cli(['edit', String(shot), '-t', 'Cart total', '-c', 'The total row.', ...s]);
+    cli(['edit', String(log), '-c', 'Line 2 is the retry.', ...s]);
+    expect(last(cli(['ls', ...s]))).toBe('missing: nothing');
+  });
+
+  test('doctor shows the same check for the session', () => {
+    const run = cli(['doctor', ...s]);
+    expect(run.out).toMatch(/^page {7}4 items, missing: nothing$/m);
+  });
+});
+
+describe('open', () => {
+  const found: Record<string, string> = { open: '/usr/bin/open', 'xdg-open': '/usr/bin/xdg-open' };
+  const which = (cmd: string) => found[cmd] ?? null;
+
+  test('uses no opener on Linux without a display', () => {
+    expect(browserOpener('linux', {}, which)).toBeNull();
+    expect(browserOpener('linux', { DISPLAY: ':0' }, which)).toBe('/usr/bin/xdg-open');
+    expect(browserOpener('linux', { WAYLAND_DISPLAY: 'wayland-0' }, which)).toBe(
+      '/usr/bin/xdg-open',
+    );
+    expect(browserOpener('linux', { DISPLAY: ':0' }, () => null)).toBeNull();
+    expect(browserOpener('darwin', {}, which)).toBe('/usr/bin/open');
   });
 });

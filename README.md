@@ -31,6 +31,7 @@ vitrine import-history      # optional: add the last 30 days of sessions
 |---|---|
 | `--no-build` | Uses what is already built in `dist/` and `web/dist/` |
 | `--no-service` | Everything except the server |
+| `--no-instructions` | Leaves `~/.claude/CLAUDE.md` alone: no Vitrine block written or updated |
 | `--uninstall` | Removes the links, the CLAUDE.md block and the server. Keeps `data/` |
 
 Needs `bun` 1.3 or newer. `record` and `shot` also need `node`; `setup-browser` runs `bun install` here and downloads the Chromium of the Playwright version pinned in `package.json`, unless it is already cached. Without it, the Playwright of the project the command runs from is tried, with the installed Google Chrome as the browser. `ffmpeg` adds thumbnails, posters, video lengths, cropping and smaller videos.
@@ -38,33 +39,48 @@ Needs `bun` 1.3 or newer. `record` and `shot` also need `node`; `setup-browser` 
 ## On a server
 
 ```bash
-VITRINE_HOST=0.0.0.0 VITRINE_URL=http://my-server:4747 ./install.sh
-vitrine setup-browser --with-deps    # Playwright, Chromium and its system packages
-sudo loginctl enable-linger "$USER"  # keep the server up while logged out
+VITRINE_URL=https://my-server.my-tailnet.ts.net ./install.sh   # listens on 127.0.0.1:4747
+vitrine setup-browser                                          # Playwright and Chromium, no sudo
 ```
 
-`VITRINE_URL` is the address printed to agents and opened by you. There is no login, so listen on a private interface only (a Tailscale address, or `127.0.0.1` behind `tailscale serve`). Everything is headless.
+Once, as an admin with sudo:
+
+```bash
+sudo npx playwright install-deps chromium   # in the Vitrine folder: Chromium's system libraries
+sudo loginctl enable-linger "$USER"         # keep the server up while logged out
+sudo tailscale serve --bg 4747              # the board on the tailnet, over HTTPS
+```
+
+The board has no login. Keep it on `127.0.0.1`, the default, and let something that decides who gets in sit in front of it: `tailscale serve` on a tailnet, or a reverse proxy (Caddy, nginx) with authentication. Never set `VITRINE_HOST` to `0.0.0.0` or a LAN address. `VITRINE_URL` is the address printed to agents and opened by you. Everything is headless; `vitrine open` prints the address when there is no display.
+
+The systemd user unit restarts the server when it fails (`Restart=on-failure`, after 5 s) and gets a `PATH` with the folders `bun`, `node` and `ffmpeg` were found in at install time.
 
 To move an existing board, copy the whole folder including `data/` and run `./install.sh` there.
 
 ## Use
 
 ```bash
-vitrine record flow.mjs --url http://localhost:3000 -t "Checkout flow"
-vitrine shot --url http://localhost:3000 -t "Header" --selector header --section Before
-vitrine add report.pdf errors.log
+vitrine record flow.mjs --url http://localhost:3000 -t "Checkout with a coupon" --dry-run
+vitrine record flow.mjs --url http://localhost:3000 -t "Checkout with a coupon"
+vitrine shot --url http://localhost:3000 -t "Header on a phone" --selector header --viewport 390x844
+vitrine add report.pdf errors.log -t "Generated contract" -t "API log of the save" -c "Page 3; line 12."
+vitrine batch manifest.json  # many items from one JSON manifest, all or nothing
 vitrine diagram flow.mmd -t "Request path"
-vitrine link https://github.com/org/repo/pull/1 -t "Pull request"
+vitrine link https://github.com/org/repo/pull/1 -t "Pull request"   # also sets the session's PR
 vitrine summary "What changed and how it ended."
+vitrine ls                   # the items, then what the page still lacks
+vitrine edit 12 -c "What to look at."
 vitrine open                 # this session's page, <VITRINE_URL>/s/<session-id>
 vitrine --help               # every command; vitrine <command> --help for its options
 ```
 
 The session comes from `--session`, `$VITRINE_SESSION` or `$CLAUDE_CODE_SESSION_ID`. `--section NAME` groups items under a heading on the page, such as "Before" and "After". The server watches `~/.claude/sessions` for sessions and their state (working, waiting on you, idle, ended) and pushes every change to open pages.
 
+`record` and `shot` run a Playwright script, so a QA script can be the capture: its `console.log` output prints in the command's output, `--profile DIR` keeps a login between runs, `--nav-timeout` and `--action-timeout` give a slow dev server time, and `--dry-run` runs everything, publishes nothing and keeps the captures in a temp folder. Iterate with `--dry-run`, then run the same command without it.
+
 | Upkeep | Does |
 |---|---|
-| `vitrine doctor` | Checks folders, store, server, built UI, Bun, Node, ffmpeg and Playwright |
+| `vitrine doctor` | Checks folders, store, server, built UI, Bun, Node, ffmpeg and Playwright, and what this session's page lacks |
 | `vitrine reindex` | Gives images stored before thumbnails existed their thumbnail and size |
 | `vitrine sync` | Reads Claude Code's live session files once |
 | `vitrine import-history` | Adds past sessions from Claude Code transcripts (`--days 30`) |
@@ -89,7 +105,7 @@ bun install && (cd web && bun install)
 bun src/cli/main.ts --help          # the command, from source
 VITRINE_PORT=4748 bun src/server/serve.ts   # the API the dev UI talks to
 cd web && bun run dev               # the UI with hot reload, in a second terminal
-bun test tests/cli.test.ts          # one test file
+bun test tests/cli.test.ts          # one test file (also batch, capture, store, server, sessions)
 bun run build                       # web/dist and dist/vitrine
 ```
 

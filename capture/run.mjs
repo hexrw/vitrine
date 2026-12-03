@@ -84,43 +84,116 @@ function overlay(config) {
   document.addEventListener('DOMContentLoaded', install);
 }
 
+// Chromium's own words when another browser holds a profile folder.
+const PROFILE_LOCKED = /ProcessSingleton|SingletonLock|profile (?:appears to be |is )?(?:already )?in use/i;
+
+// An error whose message says it all: reported without a stack.
+const plainError = (message) => Object.assign(new Error(message), { plain: true });
+
+const profileInUse = (dir) => plainError(
+  `The profile ${dir} is in use by another browser. Close that browser, or give --profile ` +
+  'a folder of its own.');
+
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+};
+
+let releaseProfile = () => {};
+
+// A second browser on a profile folder does not always fail: Playwright's headless
+// shell opens it and silently gets empty storage, so the login is gone. So the
+// folder is claimed with a lock file of Vitrine's own, and a folder that a running
+// Chrome holds (its SingletonLock names "<host>-<pid>") is refused.
+function claimProfile(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  let chrome = null;
+  try {
+    chrome = fs.readlinkSync(path.join(dir, 'SingletonLock'));
+  } catch {
+    // no Chrome has it open
+  }
+  const chromePid = chrome ? Number(chrome.split('-').pop()) : 0;
+  if (chromePid > 0 && alive(chromePid)) throw profileInUse(dir);
+  const lock = path.join(dir, 'vitrine.lock');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      fs.writeFileSync(lock, String(process.pid), { flag: 'wx' });
+      releaseProfile = () => fs.rmSync(lock, { force: true });
+      return;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      const holder = Number(fs.readFileSync(lock, 'utf8'));
+      if (holder > 0 && alive(holder)) throw profileInUse(dir);
+      fs.rmSync(lock, { force: true });  // left by a run that was killed
+    }
+  }
+  throw profileInUse(dir);
+}
+
 // A browser, context and page from the first install and browser that can do
 // the job. Recording needs that install's own ffmpeg, so a launch that works
 // can still fail when the page is created; the next combination is tried then.
+// With a profile the context is persistent: what the script stores (a login,
+// cookies, local storage) is still there on the next run.
 async function openPage(candidates, recording, viewport, getCaption) {
   const channels = [{}, { channel: 'chrome' }, { channel: 'chromium' }, { channel: 'msedge' }];
   if (process.env.VITRINE_CHANNEL) channels.unshift({ channel: process.env.VITRINE_CHANNEL });
+  const contextOptions = {
+    viewport,
+    deviceScaleFactor: opts.scale || 1,
+    ignoreHTTPSErrors: true,
+    baseURL: opts.baseUrl || undefined,
+    recordVideo: recording ? { dir: opts.outDir, size: viewport } : undefined,
+  };
+  if (opts.profile) claimProfile(opts.profile);
   const errors = [];
   for (const candidate of candidates) {
     for (const extra of channels) {
-      let browser;
+      let browser = null;
+      let context = null;
       try {
-        browser = await candidate.chromium.launch({
-          headless: !opts.headed, slowMo: opts.slowmo || 0, ...extra,
-        });
-        const context = await browser.newContext({
-          viewport,
-          deviceScaleFactor: opts.scale || 1,
-          ignoreHTTPSErrors: true,
-          baseURL: opts.baseUrl || undefined,
-          storageState: opts.storageState || undefined,
-          recordVideo: recording ? { dir: opts.outDir, size: viewport } : undefined,
-        });
+        const launch = { headless: !opts.headed, slowMo: opts.slowmo || 0, ...extra };
+        if (opts.profile) {
+          context = await candidate.chromium.launchPersistentContext(opts.profile, {
+            ...launch, ...contextOptions,
+          });
+        } else {
+          browser = await candidate.chromium.launch(launch);
+          context = await browser.newContext({
+            ...contextOptions, storageState: opts.storageState || undefined,
+          });
+        }
         context.setDefaultTimeout(opts.actionTimeout || 15000);
+        context.setDefaultNavigationTimeout(opts.navTimeout || 45000);
         if (recording) {
           await context.exposeFunction('__vitrineCaption', getCaption);
           await context.addInitScript(overlay, { cursor: opts.cursor !== false });
         }
         const startedAt = Date.now();
         const page = await context.newPage();
+        // a persistent profile opens with a blank page of its own: only the new one is used
+        for (const other of context.pages()) {
+          if (other === page) continue;
+          const video = other.video();
+          await other.close().catch(() => {});
+          if (video) await video.delete().catch(() => {});
+        }
         result.playwright = candidate.from;
         result.browser = extra.channel || 'bundled chromium';
         return { browser, context, page, startedAt };
       } catch (error) {
+        if (context) await context.close().catch(() => {});
         if (browser) await browser.close().catch(() => {});
-        const line = String((error && error.message) || error).split('\n')[0];
-        errors.push(`${candidate.from} (${extra.channel || 'bundled chromium'}): ${line}`);
+        const message = String((error && error.message) || error);
+        const line = message.split('\n')[0];
         if (/storageState|ENOENT.*\.json/i.test(line)) throw error;
+        if (opts.profile && PROFILE_LOCKED.test(message)) throw profileInUse(opts.profile);
+        errors.push(`${candidate.from} (${extra.channel || 'bundled chromium'}): ${line}`);
       }
     }
   }
@@ -182,19 +255,25 @@ async function main() {
     const pause = (ms) => page.waitForTimeout(ms);
 
     try {
+      const helpers = { page, context, browser: context.browser(), step, shot: takeShot, pause };
+      let run = null;
+      if (opts.script) {
+        const mod = await import(pathToFileURL(opts.script).href);
+        run = mod.default || mod.run;
+        if (typeof run !== 'function') {
+          throw new Error(`${opts.script} must export a default async function ({ page, step, shot, pause })`);
+        }
+        // routes and cookies that must be in place before the first page load
+        if (typeof mod.setup === 'function') await mod.setup(helpers);
+      }
       if (opts.url) {
         await page.goto(opts.url, { waitUntil: 'load', timeout: opts.navTimeout || 45000 });
         // let a client-rendered page fetch its data; capped, since some apps never go quiet
         await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
         result.lead = Number(Math.max(0, elapsed() - 0.3).toFixed(2));
       }
-      if (opts.script) {
-        const mod = await import(pathToFileURL(opts.script).href);
-        const run = mod.default || mod.run;
-        if (typeof run !== 'function') {
-          throw new Error(`${opts.script} must export a default async function ({ page, step, shot, pause })`);
-        }
-        await run({ page, context, browser, step, shot: takeShot, pause });
+      if (run) {
+        await run(helpers);
       } else if (recording) {
         await page.waitForTimeout((opts.seconds || 3) * 1000);
       }
@@ -216,6 +295,7 @@ async function main() {
         }
       }
       if (recording) await page.waitForTimeout(900);
+      result.seconds = Number(elapsed().toFixed(2));
     } catch (error) {
       failure = error;
       result.url = page.url();
@@ -226,13 +306,14 @@ async function main() {
     if (video) result.video = await video.path();
   } finally {
     if (context) await context.close().catch(() => {});
-    await browser.close().catch(() => {});
+    if (browser) await browser.close().catch(() => {});
   }
   if (failure) throw failure;
   result.ok = true;
 }
 
 const timer = setTimeout(() => {
+  releaseProfile();
   result.error = `timed out after ${opts.timeout || 180}s`;
   fs.writeFileSync(path.join(opts.outDir, 'result.json'), JSON.stringify(result));
   process.exit(3);
@@ -240,10 +321,11 @@ const timer = setTimeout(() => {
 
 main()
   .catch((error) => {
-    result.error = String((error && error.stack) || error);
+    result.error = error && error.plain ? error.message : String((error && error.stack) || error);
   })
   .finally(() => {
     clearTimeout(timer);
+    releaseProfile();
     fs.writeFileSync(path.join(opts.outDir, 'result.json'), JSON.stringify(result));
     process.exit(result.ok ? 0 : 1);
   });
