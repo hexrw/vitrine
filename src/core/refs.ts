@@ -44,7 +44,15 @@ const CATEGORIES: readonly StateCategory[] = ['todo', 'in_progress', 'done'];
 const PR_STATES: readonly PullRequestState[] = ['open', 'draft', 'merged', 'closed'];
 const CI_STATES: readonly CiState[] = ['pending', 'running', 'passed', 'failed', 'canceled'];
 const REVIEW_STATES: readonly ReviewState[] = ['approved', 'changes_requested', 'review_required'];
-const SOURCES: readonly LinkSource[] = ['session', 'item', 'transcript', 'title', 'owner', 'agent'];
+const SOURCES: readonly LinkSource[] = [
+  'session',
+  'item',
+  'transcript',
+  'title',
+  'owner',
+  'agent',
+  'provider',
+];
 
 export const toProjectRef = (row: ProjectRow): ProjectRef => ({
   id: row.id,
@@ -91,6 +99,8 @@ export const toWorkItem = (row: WorkItemRow): WorkItem => ({
   fetchedAt: row.fetchedAt,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
+  syncError: row.syncError,
+  syncAttemptAt: row.syncAttemptAt,
 });
 
 export const toPullRequestRef = (row: PullRequestRow): PullRequestRef => ({
@@ -114,6 +124,8 @@ export const toPullRequest = (row: PullRequestRow): PullRequest => ({
   fetchedAt: row.fetchedAt,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
+  syncError: row.syncError,
+  syncAttemptAt: row.syncAttemptAt,
 });
 
 export const toLink = (row: { main: boolean; created?: boolean; source: string }): SessionLink => ({

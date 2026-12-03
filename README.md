@@ -6,11 +6,12 @@ A local board of Claude Code sessions and what each one produced: videos, screen
 
 | Part | Where | Notes |
 |---|---|---|
-| Database | `data/vitrine.db` | SQLite: `sessions`, `items`, `objects` |
+| Database | `data/vitrine.db` | SQLite: sessions, items, the work model, records, transcript activity |
 | File store | `data/files/<session-id>/` | Plain files, indexed by the `objects` table. Images get a JPEG thumbnail, videos a poster |
 | Command | `src/cli/`, built to `dist/vitrine` | TypeScript on Bun, compiled to one binary. Writes to the store directly |
 | Core | `src/core/` | Store, Claude Code session sync, ffmpeg helpers. Drizzle on `bun:sqlite` |
 | Server | `src/server/`, run by `vitrine serve` | Hono: JSON API, live updates over server-sent events, files with range requests, the built UI |
+| Provider sync | `src/core/sync.ts`, `src/core/providers/` | Titles, states, CI and reviews of pull requests and tickets from GitHub, GitLab and Jira, read-only |
 | UI | `web/`, built to `web/dist` | React and Vite. Mermaid draws diagrams in the browser |
 | Shared types | `src/shared/types.ts` | The contract between the server and the UI |
 | Capture | `capture/run.mjs` | Headless Chromium through Playwright under Node, for `record` and `shot` |
@@ -64,7 +65,7 @@ Needs `ansible-core` on the machine running it, and the vault password. On anoth
 
 ### Secrets
 
-Tokens for the integrations Vitrine is getting: a GitHub token, a GitLab token and URL, a Jira URL, account email and API token, and a board access token for a login when the board is not bound to loopback. Nothing uses them yet.
+Tokens for the provider sync (see [Pull requests and tickets](#pull-requests-and-tickets)): a GitHub token, a GitLab token and URL, a Jira URL, account email and API token; and a board access token for a login when the board is not bound to loopback, which nothing uses yet. None of them is ever stored in the database.
 
 | Step | Where |
 |---|---|
@@ -141,12 +142,12 @@ The task types and what each expects live in `src/core/task-types.ts`; the `vitr
 | Event | Does | Adds to the session |
 |---|---|---|
 | `SessionStart` (start, resume, after compaction) | A typed session's short card: type, goal, what waits for the owner, what is still expected | About 200 to 350 characters; nothing for a session without a type |
-| `UserPromptSubmit` | On the first real prompt, starts the classifier detached | Nothing; the next prompt or tool call after it finished says once which type it chose, about 300 characters |
-| `PostToolUse` on Bash, file edits and MCP tools | After a call that looks like a change outside git or Ansible (a file in no repository, ssh or scp to a host, cloud CLIs with write verbs, database writes, `gh api` or `curl` writes, MCP tools that write), a reminder to record it, once per target | About 200 characters per new target |
+| `UserPromptSubmit` | On a real prompt, starts the classifier detached; again on later real prompts while no run found a type, three runs at most | Nothing; the next prompt or tool call after a run found a type says so once, about 300 characters |
+| `PostToolUse` on Bash, file edits and MCP tools | After a call that looks like a change outside git or Ansible (a local file in a place that matters, ssh or scp to a host, cloud CLIs with write verbs, database writes, `gh api` or `curl` writes, MCP tools that write), a reminder to record it, once per target | About 200 characters per new target |
 
-The rules are tables in `src/hooks/rules.ts`, conservative on purpose: files in a git or Ansible repository, scratch and temp files, local dev servers and read-only commands get nothing. No hook blocks a session; failures go to `data/hooks/errors.log`.
+The rules are tables in `src/hooks/rules.ts`, conservative on purpose: files in a git or Ansible repository, scratch and temp files, local dev servers and read-only commands get nothing, and a local file counts only in a place that matters (system and service settings, another user's files, dotfiles and app settings in the home folder, mounted or synced volumes), never in a work or backup folder. An untracked record covers what its `--where` names and the paths beneath it; `--where` takes several places separated by commas. No hook blocks a session; failures go to `data/hooks/errors.log`.
 
-The classifier is one `claude -p` call with the model from `VITRINE_CLASSIFIER_MODEL` (default `haiku`), using the Claude Code login already on the machine. It runs with hooks turned off, no tools, MCP servers, skills or `CLAUDE.md`, saves no session, and sets the type as the classifier, which never overrides the agent or the owner. When nothing fits, or the prompt is a quick question, the session is left without a type. `--section NAME` groups items under a heading on the page, such as "Before" and "After". The server watches `~/.claude/sessions` for sessions and their state (working, waiting on you, idle, ended) and pushes every change to open pages.
+The classifier is one `claude -p` call with the model from `VITRINE_CLASSIFIER_MODEL` (default `haiku`), using the Claude Code login already on the machine. It runs with hooks turned off, no tools, MCP servers, skills or `CLAUDE.md`, saves no session, and sets the type as the classifier, which never overrides the agent or the owner. When nothing fits, or the prompt is a quick question, the session is left without a type, and a later real prompt tries again (three runs at most, never once the agent or the owner set the type). `--section NAME` groups items under a heading on the page, such as "Before" and "After". The server watches `~/.claude/sessions` for sessions and their state (working, waiting on you, idle, ended) and pushes every change to open pages.
 
 `record` and `shot` run a Playwright script, so a QA script can be the capture: its `console.log` output prints in the command's output, `--profile DIR` keeps a login between runs, `--nav-timeout` and `--action-timeout` give a slow dev server time, and `--dry-run` runs everything, publishes nothing and keeps the captures in a temp folder. Iterate with `--dry-run`, then run the same command without it.
 
@@ -155,7 +156,27 @@ The classifier is one `claude -p` call with the model from `VITRINE_CLASSIFIER_M
 | `vitrine doctor` | Checks folders, store, server, built UI, Bun, Node, ffmpeg and Playwright, and what this session's page lacks |
 | `vitrine reindex` | Gives images stored before thumbnails existed their thumbnail and size |
 | `vitrine sync` | Reads Claude Code's live session files once |
+| `vitrine sync --providers` | Reads pull requests and tickets from GitHub, GitLab and Jira once (`--all`: every one, not only what is due) |
 | `vitrine import-history` | Adds past sessions from Claude Code transcripts (`--days 30`) |
+| `vitrine backup [file]` | Writes one archive: a manifest, a consistent copy of the database and every stored file. Safe while the server runs |
+| `vitrine restore <file>` | Restores an archive into an empty store (`--force` replaces one, keeping it in `data/before-restore-<time>/`); migrates older archives. Stop the server first |
+| `vitrine sql "SELECT ..."` | One read-only statement on the store (`--json`) |
+
+## Pull requests and tickets
+
+The provider sync fills in what the work model only knows by address: a pull request's title, state, CI, review and branches; a work item's title, state and type. GitHub (and Enterprise) through GraphQL, 25 records a query; GitLab (gitlab.com and self-hosted, nested groups too) through REST v4; Jira Cloud through one JQL search per 50 keys. Requests are reads only: Vitrine never writes to a provider. It also links the issues a pull request closes, and the tickets whose keys its title or branch names.
+
+| Provider | Login, first found wins |
+|---|---|
+| GitHub | `VITRINE_GITHUB_TOKEN` (github.com), then `gh auth token --hostname <host>` |
+| GitLab | `VITRINE_GITLAB_TOKEN` for the host of `VITRINE_GITLAB_URL` (default gitlab.com), then `glab config get token --host <host>` |
+| Jira | `VITRINE_JIRA_URL`, `VITRINE_JIRA_EMAIL` and `VITRINE_JIRA_TOKEN` together |
+
+A host without a login is skipped; `vitrine doctor` and `GET /api/providers` show which are configured. While a browser is connected, the server refreshes open pull requests and unfinished tickets of sessions active in the last three days every five minutes and the rest once a day; a record whose read failed waits longer each time (`syncError` says why), and a host whose rate limit is nearly spent is left alone until it resets. A ticket whose tracker is unknown (a bare key such as `PRJ-12` no URL ever placed) is never touched.
+
+## Data, storage and backups
+
+The board's API also serves a read-only view of the database (`/api/data/*`: tables, rows, one row with its related rows, and SELECT queries run by `vitrine sql` with a 5 s limit), disk use by session, project and kind (`/api/storage`), and a backup download (`/api/backup`); `src/shared/types.ts` documents them. The `videoRetentionDays` setting (off by default) moves videos older than that to the trash in the hourly purge, except those of pinned sessions; the trash's own retention deletes them later.
 
 ## Settings
 

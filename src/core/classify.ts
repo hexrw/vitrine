@@ -1,7 +1,8 @@
-// The task-type classifier: one small-model call on a session's first real
-// prompt, through the `claude` command and the user's own Claude Code login
-// (no API key). It runs detached from the UserPromptSubmit hook, so it never
-// slows the session. The call itself:
+// The task-type classifier: one small-model call on a session's real prompt,
+// through the `claude` command and the user's own Claude Code login (no API
+// key). It runs detached from the UserPromptSubmit hook, so it never slows the
+// session; when a run finds no type fits, a later real prompt tries again, three
+// runs at most (src/cli/hook.ts). The call itself:
 //   - turns every hook off (--settings disableAllHooks) and Vitrine's hooks
 //     also return at once when VITRINE_CLASSIFIER is set, so it cannot recurse;
 //   - saves no session (--no-session-persistence) and runs from an empty temp

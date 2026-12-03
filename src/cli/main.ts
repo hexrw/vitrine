@@ -13,8 +13,9 @@ const ORDER = [
   'add', 'shot', 'record', 'batch', 'diagram', 'link', 'note', 'summary', 'set',
   'goal', 'criterion', 'decision', 'verify', 'untracked', 'question', 'human', 'mark', 'type',
   'card',
-  'ls', 'edit', 'rm', 'url', 'open',
-  'serve', 'sync', 'import-history', 'reindex', 'setup-browser', 'doctor', 'hooks', 'hook',
+  'ls', 'edit', 'rm', 'url', 'open', 'sql',
+  'serve', 'sync', 'import-history', 'reindex', 'backup', 'restore', 'setup-browser', 'doctor',
+  'hooks', 'hook',
   'classify',
 ];
 const COMMANDS = [...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ADMIN, ...HOOK].sort(

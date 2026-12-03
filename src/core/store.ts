@@ -472,6 +472,7 @@ function insertItem(db: Db, sessionId: string, input: NewItem, tmp: string | nul
   let poster = input.poster ?? null;
   let thumb: string | null = null;
   let size: { width: number; height: number } | null = null;
+  let thumbSize: { width: number; height: number } | null = null;
   if (tmp && src && kind === 'video') {
     if (input.poster === undefined) poster = videoPoster(src, join(tmp, 'poster.jpg'));
     if (meta.duration === undefined) meta.duration = videoDuration(src);
@@ -479,6 +480,7 @@ function insertItem(db: Db, sessionId: string, input: NewItem, tmp: string | nul
   if (tmp && src && kind === 'image') {
     size = imageSize(src);
     thumb = imageThumbnail(src, join(tmp, 'thumb.jpg'));
+    thumbSize = thumb ? imageSize(thumb) : null;
   }
   return db.sqlite.transaction(() => {
     const objectKey = src ? putObject(db, sessionId, src, input.title) : null;
@@ -511,6 +513,8 @@ function insertItem(db: Db, sessionId: string, input: NewItem, tmp: string | nul
         meta: Object.keys(meta).length > 0 ? JSON.stringify(meta) : null,
         width: size?.width ?? null,
         height: size?.height ?? null,
+        thumbWidth: thumbKey ? (thumbSize?.width ?? null) : null,
+        thumbHeight: thumbKey ? (thumbSize?.height ?? null) : null,
         createdAt: ts,
         position: (last?.n ?? 0) + 1,
       })
@@ -528,6 +532,14 @@ function insertItem(db: Db, sessionId: string, input: NewItem, tmp: string | nul
     }
     return row.id;
   })();
+}
+
+/** The session an item belongs to, trashed or not; null when there is no such item. */
+export function itemSessionId(db: Db, itemId: number): string | null {
+  return (
+    db.select({ id: t.items.sessionId }).from(t.items).where(eq(t.items.id, itemId)).get()?.id ??
+    null
+  );
 }
 
 /** Changes an item's title, caption or section. Returns false when there is no such item. */
@@ -752,6 +764,8 @@ function toItem(row: ItemRow, size: number | null): Item {
     width: row.width,
     height: row.height,
     createdAt: row.createdAt ?? 0,
+    thumbWidth: row.thumbKey ? row.thumbWidth : null,
+    thumbHeight: row.thumbKey ? row.thumbHeight : null,
   };
 }
 
@@ -911,7 +925,7 @@ export function reindex(db: Db, log?: (line: string) => void): ReindexResult {
       and(
         eq(t.items.kind, 'image'),
         isNotNull(t.items.objectKey),
-        or(isNull(t.items.thumbKey), isNull(t.items.width)),
+        or(isNull(t.items.thumbKey), isNull(t.items.width), isNull(t.items.thumbWidth)),
       ),
     )
     .orderBy(asc(t.items.id))
@@ -934,9 +948,19 @@ export function reindex(db: Db, log?: (line: string) => void): ReindexResult {
       withTempDir((tmp) => {
         const thumb = imageThumbnail(path, join(tmp, 'thumb.jpg'));
         if (!thumb) return;
+        const measured = imageSize(thumb);
         set.thumbKey = putCompanion(db, objectKey, thumb, 'thumb');
+        set.thumbWidth = measured?.width ?? null;
+        set.thumbHeight = measured?.height ?? null;
         result.thumbnails++;
       });
+    } else if (row.thumbWidth === null) {
+      const thumbPath = objectPath(row.thumbKey);
+      const measured = thumbPath && existsSync(thumbPath) ? imageSize(thumbPath) : null;
+      if (measured) {
+        set.thumbWidth = measured.width;
+        set.thumbHeight = measured.height;
+      }
     }
     if (Object.keys(set).length > 0) {
       db.update(t.items).set(set).where(eq(t.items.id, row.id)).run();

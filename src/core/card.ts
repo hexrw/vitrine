@@ -1,6 +1,7 @@
 // A session's card: its task type, its work records, and what the type still
 // expects that is missing or stale. `vitrine card` prints it, `vitrine ls`
 // ends with its gaps, and the SessionStart hook injects a short form of it.
+import { homedir } from 'node:os';
 import { and, eq, max, notLike } from 'drizzle-orm';
 import { type Noticed, readNoticed } from '../hooks/state.ts';
 import type { RecordKind, Session, WorkRecord } from '../shared/types.ts';
@@ -51,11 +52,34 @@ export interface Card {
 
 const refs = (list: WorkRecord[]) => list.map(refOf).join(' ');
 
-/** A noticed target counts as recorded when an untracked record names its place. */
-function mentions(record: WorkRecord, noticed: Noticed): boolean {
+/** A place as compared: ~ expanded, lower case, no trailing slash. */
+function place(text: string): string {
+  const trimmed = text.trim();
+  const expanded =
+    trimmed === '~' || trimmed.startsWith('~/') ? homedir() + trimmed.slice(1) : trimmed;
+  return expanded.replace(/\/+$/, '').toLowerCase();
+}
+
+/** True when `inner` is `outer` or lies beneath it: /etc/nginx/x.conf under /etc/nginx, web-1:/etc/x under web-1:/etc. */
+export function placeCovers(outer: string, inner: string): boolean {
+  const o = place(outer);
+  const i = place(inner);
+  if (!o || !i) return false;
+  if (o === i) return true;
+  const folder = o.endsWith(':') ? o : `${o}/`;
+  return i.startsWith(folder);
+}
+
+/**
+ * A noticed target counts as recorded when an untracked record names its
+ * place: in its text or --where, or as a folder above it. --where may list
+ * several places, separated by commas.
+ */
+export function mentions(record: WorkRecord, noticed: Noticed): boolean {
   if (record.kind !== 'untracked') return false;
   const text = `${record.text} ${record.where}`.toLowerCase();
-  return text.includes(noticed.where.toLowerCase());
+  if (text.includes(noticed.where.toLowerCase())) return true;
+  return record.where.split(',').some((where) => placeCovers(where, noticed.where));
 }
 
 export interface CardInput {

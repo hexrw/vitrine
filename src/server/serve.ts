@@ -3,15 +3,18 @@
 // Change detection costs next to nothing while nobody looks: a file watcher on
 // Claude Code's sessions folder and a sweep every 15 s for processes that died.
 // Only while a browser holds the event stream open does the server also poll
-// SQLite's data_version once a second, to notice writes made by the CLI, and
-// read live sessions' transcripts as they grow (see src/core/indexer.ts).
+// SQLite's data_version once a second, to notice writes made by the CLI, read
+// live sessions' transcripts as they grow (see src/core/indexer.ts), and
+// refresh pull requests and work items from their providers (src/core/sync.ts).
 import { existsSync, type FSWatcher, watch } from 'node:fs';
 import { join } from 'node:path';
 import { type Db, dataVersion, open } from '../core/db.ts';
 import { Indexer } from '../core/indexer.ts';
 import { claudeDir, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { syncLive } from '../core/sessions.ts';
+import { applyVideoRetention } from '../core/storage.ts';
 import { purgeExpiredTrash } from '../core/store.ts';
+import { ProviderSync } from '../core/sync.ts';
 import { ChangeHub, createApp } from './app.ts';
 
 export interface WatchOptions {
@@ -19,6 +22,8 @@ export interface WatchOptions {
   hub: ChangeHub;
   /** Told about connected browsers and nudged when live sessions change. */
   indexer?: Indexer;
+  /** Told about connected browsers: it refreshes providers only while there are some. */
+  sync?: ProviderSync;
   /** How often to check for writes by other processes while a client listens. */
   pollMs?: number;
   /** How often to look for sessions whose process died without a file change. */
@@ -35,6 +40,7 @@ export function watchChanges({
   sweepMs = 15_000,
   debounceMs = 250,
   indexer,
+  sync: providers,
 }: WatchOptions): () => void {
   const sync = () => {
     try {
@@ -78,6 +84,7 @@ export function watchChanges({
   let seen = dataVersion(db);
   const onClients = (clients: number) => {
     indexer?.setClients(clients);
+    providers?.setClients(clients);
     if (clients > 0 && !poll) {
       seen = dataVersion(db);
       poll = setInterval(() => {
@@ -121,21 +128,27 @@ export function serve({ host = listenHost(), port = listenPort() }: ServeOptions
   const db = open();
   const hub = new ChangeHub();
   const indexer = new Indexer({ db, onChange: () => hub.notify() });
-  const app = createApp({ db, hub, indexer });
+  const sync = new ProviderSync(db, { onChange: (ids) => hub.notify(ids) });
+  const app = createApp({ db, hub, indexer, sync });
   const server = Bun.serve({
     hostname: host,
     port,
     fetch(req, srv) {
       // The event stream is quiet between changes; keep Bun from closing it.
-      if (new URL(req.url).pathname === '/api/events') srv.timeout(req, 0);
+      // A provider sync of every record can take a minute before it answers.
+      const path = new URL(req.url).pathname;
+      if (path === '/api/events') srv.timeout(req, 0);
+      else if (path === '/api/providers/sync') srv.timeout(req, 600);
       return app.fetch(req);
     },
   });
-  const stopWatching = watchChanges({ db, hub, indexer });
-  // Items trashed longer ago than the owner's retention setting go for good.
+  const stopWatching = watchChanges({ db, hub, indexer, sync });
+  // Videos past the owner's video retention go to the trash; items trashed
+  // longer ago than the trash retention go for good.
   const purge = () => {
     try {
-      if (purgeExpiredTrash(db) > 0) hub.notify();
+      const moved = applyVideoRetention(db);
+      if (purgeExpiredTrash(db) + moved > 0) hub.notify();
     } catch (error) {
       console.error(error);
     }
@@ -151,6 +164,7 @@ export function serve({ host = listenHost(), port = listenPort() }: ServeOptions
       clearInterval(purging);
       stopWatching();
       indexer.stop();
+      sync.stop();
       hub.close();
       await server.stop(true);
       db.sqlite.close();

@@ -161,6 +161,45 @@ describe('gaps by type', () => {
     expect(gaps(sid)).toEqual([]);
   });
 
+  test('a record naming a folder covers the files beneath it, and --where may list several', () => {
+    const sid = session(null);
+    const notice = (where: string) =>
+      claimNotice(sid, { target: `file:${where}`, where, what: `edited ${where}` });
+    notice('/etc/nginx/sites-enabled/shop.conf');
+    notice('/etc/php/8.3/fpm/php.ini');
+    notice('/etc/nginx-old/x.conf');
+    notice('~/.config/app/settings.json');
+    createRecord(
+      db,
+      sid,
+      {
+        kind: 'untracked',
+        text: 'Moved the shop to its own vhost',
+        target: 'file',
+        where: '/etc/nginx/, /etc/php/8.3, ~/.config/app',
+        undo: 'restore from /etc/nginx.bak',
+      },
+      'agent',
+    );
+    // A sibling whose name starts the same is not beneath it.
+    expect(buildCard(db, sid).unrecorded.map((u) => u.where)).toEqual(['/etc/nginx-old/x.conf']);
+  });
+
+  test('a host folder covers the host paths beneath it', () => {
+    const sid = session(null);
+    claimNotice(sid, { target: 'scp:web-1', where: 'web-1:/srv/releases/app.tar', what: 'scp' });
+    claimNotice(sid, { target: 'scp:web-3', where: 'web-3:/srv/releases/app.tar', what: 'scp' });
+    createRecord(
+      db,
+      sid,
+      { kind: 'untracked', text: 'Uploaded a release', target: 'server', where: 'web-1:/srv' },
+      'agent',
+    );
+    expect(buildCard(db, sid).unrecorded.map((u) => u.where)).toEqual([
+      'web-3:/srv/releases/app.tar',
+    ]);
+  });
+
   test('pure: the same rules without a database', () => {
     expect(
       cardGaps({ type: taskTypeDef('docs'), records: [], noticed: [], lastEditAt: null }).map(

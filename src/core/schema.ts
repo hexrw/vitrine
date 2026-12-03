@@ -87,6 +87,9 @@ export const items = sqliteTable(
     position: integer('position').notNull().default(0),
     /** When the item was moved to the trash; null while it is on the page. */
     trashedAt: integer('trashed_at'),
+    /** The thumbnail's own size (thumb_key). */
+    thumbWidth: integer('thumb_width'),
+    thumbHeight: integer('thumb_height'),
   },
   (table) => [index('items_session').on(table.sessionId, table.createdAt)],
 );
@@ -366,6 +369,14 @@ export const workItems = sqliteTable(
     fetchedAt: integer('fetched_at'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
+    /** Why the provider sync's last read failed; null when it worked or never ran. */
+    syncError: text('sync_error'),
+    /** When the provider sync last tried it. */
+    syncAttemptAt: integer('sync_attempt_at'),
+    /** Failed reads in a row: each one makes the next try wait longer. */
+    syncFailures: integer('sync_failures').notNull().default(0),
+    /** What the provider sent to tell a change next time: an ETag, an update time. */
+    syncEtag: text('sync_etag'),
   },
   (table) => [
     uniqueIndex('work_items_ref').on(table.ref),
@@ -398,6 +409,14 @@ export const pullRequests = sqliteTable(
     fetchedAt: integer('fetched_at'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
+    /** Why the provider sync's last read failed; null when it worked or never ran. */
+    syncError: text('sync_error'),
+    /** When the provider sync last tried it. */
+    syncAttemptAt: integer('sync_attempt_at'),
+    /** Failed reads in a row: each one makes the next try wait longer. */
+    syncFailures: integer('sync_failures').notNull().default(0),
+    /** What the provider sent to tell a change next time: an ETag, an update time. */
+    syncEtag: text('sync_etag'),
   },
   (table) => [
     uniqueIndex('pull_requests_number').on(table.host, table.repoPath, table.number),

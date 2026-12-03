@@ -4,6 +4,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { inferTarget } from '../src/cli/records.ts';
 import { type Db, open } from '../src/core/db.ts';
 import { listRecords } from '../src/core/records.ts';
 import * as store from '../src/core/store.ts';
@@ -251,6 +252,39 @@ describe('decisions, changes, questions and the human', () => {
     expect(db.err).toBe('');
     expect(byRef('u2')).toMatchObject({ target: 'database' });
     expect(run(['untracked', 'x']).err).toContain('give what changed and --where');
+    const api = run([
+      'untracked',
+      'Refunded charge 1',
+      '--where',
+      'https://api.stripe.com/v1/refunds',
+    ]);
+    expect(api.out).toBe('recorded u3 untracked "Refunded charge 1"\n');
+    expect(byRef('u3')).toMatchObject({
+      target: 'service',
+      where: 'https://api.stripe.com/v1/refunds',
+    });
+  });
+
+  test('--target is inferred only when --where makes it plain', () => {
+    const cases: [string, string | null][] = [
+      ['/etc/hosts', 'file'],
+      ['~/.zshrc', 'file'],
+      ['./config/app.ini', 'file'],
+      ['web-1:/etc/php/8.3/fpm/php.ini', 'server'],
+      ['deploy@web-1', 'server'],
+      ['ssh://web-1:2222', 'server'],
+      ['postgres://db.prod.example.com/shop', 'database'],
+      ['redis://cache:6379', 'database'],
+      ['https://api.stripe.com/v1/refunds', 'service'],
+      ['s3://shop-exports/2026', 'service'],
+      ['/etc/nginx, /etc/php', 'file'],
+      ['/etc/nginx, web-1:/etc/nginx', null],
+      ['web-1', null],
+      ['shop-prod.coupons', null],
+      ['aws s3://shop-exports (profile prod)', null],
+    ];
+    for (const [where, target] of cases)
+      expect([where, inferTarget(where)]).toEqual([where, target]);
   });
 
   test('a question, answered by what the human said', () => {

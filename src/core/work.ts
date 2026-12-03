@@ -300,7 +300,8 @@ export function upsertPullRequest(
 
 // -------------------------------------------------------------------- links
 
-function linkWorkItemPullRequest(
+/** Links a work item to a pull request that carries it; an existing link keeps its source. */
+export function linkWorkItemPullRequest(
   db: Db,
   workItemId: string,
   pullRequestId: string,

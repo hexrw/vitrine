@@ -3,25 +3,43 @@ import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, extname, resolve, sep } from 'node:path';
 import { type Context, Hono } from 'hono';
 import { getActivity, type IndexStatus } from '../core/activity.ts';
+import { backupName, backupStream } from '../core/backup.ts';
 import * as browse from '../core/browse.ts';
 import { dayOf, daysBetween } from '../core/calendar.ts';
+import {
+  checkStatement,
+  DataError,
+  type DataSource,
+  parseRowsQuery,
+  QUERY_ROWS_DEFAULT,
+  QUERY_ROWS_MAX,
+  queryInChild,
+} from '../core/data.ts';
+import { SqliteData } from '../core/data-sqlite.ts';
 import { dayView, MAX_RANGE_DAYS } from '../core/days.ts';
 import { atomic, type Db } from '../core/db.ts';
 import { needsYou, sessionDecisions } from '../core/decisions.ts';
 import { sessionDiff, sessionFileDiff } from '../core/diff.ts';
 import { Indexer } from '../core/indexer.ts';
-import { HOST, webDir } from '../core/paths.ts';
+import { HOST, homeDir, webDir } from '../core/paths.ts';
 import { sessionPlan } from '../core/plan.ts';
 import { closeRecord, createRecord, RecordError, updateRecord } from '../core/records.ts';
 import { allProjectRefs } from '../core/refs.ts';
 import { sessionReport } from '../core/reports.ts';
 import { searchEngine } from '../core/search.ts';
 import { getSettings, parseSettingsPatch, SettingsError, setSettings } from '../core/settings.ts';
+import { storageReport } from '../core/storage.ts';
 import * as store from '../core/store.ts';
+import { ProviderSync } from '../core/sync.ts';
 import { sessionUsage, usageRollup } from '../core/usage.ts';
 import type {
   ActivityResponse,
   BoardResponse,
+  ChangeEvent,
+  DataQueryResponse,
+  DataRowResponse,
+  DataRowsResponse,
+  DataTablesResponse,
   DaysResponse,
   DecisionsResponse,
   DiffResponse,
@@ -31,6 +49,9 @@ import type {
   PlanResponse,
   ProjectResponse,
   ProjectsResponse,
+  ProviderSyncRequest,
+  ProviderSyncResponse,
+  ProvidersResponse,
   PullRequestResponse,
   PullRequestsResponse,
   RecordResponse,
@@ -43,6 +64,7 @@ import type {
   SessionUsageResponse,
   SessionWorkResponse,
   SettingsResponse,
+  StorageResponse,
   TrashResponse,
   UsageGroupBy,
   UsageRollupResponse,
@@ -51,16 +73,20 @@ import type {
   WorkItemsResponse,
 } from '../shared/types.ts';
 
-type Listener = (at: number) => void;
+/** `sessions`: the sessions that changed, or null when it may be anything. */
+type Listener = (at: number, sessions: string[] | null) => void;
 
 /**
  * Tells connected browsers that something changed. Bursts of notifications
- * within `delayMs` reach listeners as one.
+ * within `delayMs` reach listeners as one, naming every session they named
+ * (null when any of them did not say).
  */
 export class ChangeHub {
   readonly #listeners = new Set<Listener>();
   readonly #watchers = new Set<(clients: number) => void>();
   #timer: ReturnType<typeof setTimeout> | null = null;
+  /** The sessions of the notifications waiting; null once one named none. */
+  #pending: Set<string> | null = new Set();
 
   constructor(readonly delayMs = 200) {}
 
@@ -68,12 +94,18 @@ export class ChangeHub {
     return this.#listeners.size;
   }
 
-  notify(): void {
-    if (this.#timer || this.#listeners.size === 0) return;
+  /** Something changed: for these sessions, or (no argument) anything. */
+  notify(sessions?: readonly string[]): void {
+    if (this.#listeners.size === 0) return;
+    if (sessions === undefined) this.#pending = null;
+    else if (this.#pending) for (const id of sessions) this.#pending.add(id);
+    if (this.#timer) return;
     this.#timer = setTimeout(() => {
       this.#timer = null;
       const at = Date.now();
-      for (const listener of this.#listeners) listener(at);
+      const named = this.#pending ? [...this.#pending].sort() : null;
+      this.#pending = new Set();
+      for (const listener of this.#listeners) listener(at, named);
     }, this.delayMs);
   }
 
@@ -109,6 +141,8 @@ export interface AppOptions {
   heartbeatMs?: number;
   /** Reads transcripts for /api/sessions/:id/activity; one is made when not given. */
   indexer?: Indexer;
+  /** Reads pull requests and work items from their providers; one is made when not given. */
+  sync?: ProviderSync;
 }
 
 const SESSION_ID = /^[\w.-]+$/;
@@ -138,6 +172,33 @@ function sameOrigin(req: Request): boolean {
   } catch {
     return false; // "null" and other opaque origins
   }
+}
+
+/** A ProviderSyncRequest from a request body, or null when it is not one. */
+function parseSyncRequest(body: unknown): ProviderSyncRequest | null {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  const request: ProviderSyncRequest = {};
+  for (const [key, value] of Object.entries(body)) {
+    if (key === 'all' && typeof value === 'boolean') request.all = value;
+    else if (
+      (key === 'pullRequestIds' || key === 'workItemIds') &&
+      Array.isArray(value) &&
+      value.length <= 1000 &&
+      value.every((v) => typeof v === 'string' && RECORD_ID.test(v))
+    ) {
+      request[key] = value;
+    } else return null;
+  }
+  return request;
+}
+
+/**
+ * A request another site made the browser send: its Origin is not this
+ * server, or the browser says it is cross-site. Reads of the database and
+ * backups refuse these, as writes do.
+ */
+function crossSite(req: Request): boolean {
+  return !sameOrigin(req) || req.headers.get('Sec-Fetch-Site') === 'cross-site';
 }
 
 function contentType(path: string): string {
@@ -258,7 +319,9 @@ function events(c: Context, hub: ChangeHub, heartbeatMs: number): Response {
           stop();
         }
       };
-      const unsubscribe = hub.subscribe((at) => send(`event: change\ndata: {"at":${at}}\n\n`));
+      const unsubscribe = hub.subscribe((at, sessions) =>
+        send(`event: change\ndata: ${JSON.stringify({ at, sessions } satisfies ChangeEvent)}\n\n`),
+      );
       const beat = setInterval(() => send(': ping\n\n'), heartbeatMs);
       stop = () => {
         if (!open) return;
@@ -293,8 +356,15 @@ export function createApp({
   webRoot = webDir(),
   heartbeatMs = 20_000,
   indexer = new Indexer({ db, onChange: () => hub.notify() }),
+  sync = new ProviderSync(db, { onChange: (ids) => hub.notify(ids) }),
 }: AppOptions) {
   const app = new Hono();
+
+  /** Tells the pages of the item's session. */
+  const notifyItem = (itemId: number) => {
+    const sessionId = store.itemSessionId(db, itemId);
+    hub.notify(sessionId ? [sessionId] : undefined);
+  };
 
   app.use('*', async (c, next) => {
     const { method } = c.req;
@@ -392,7 +462,7 @@ export function createApp({
     if (result === 'not-a-picture') {
       return c.json({ error: 'coverItemId: an image or video of this session' }, 400);
     }
-    hub.notify();
+    hub.notify([id]);
     return c.json({ ok: true });
   });
 
@@ -400,7 +470,7 @@ export function createApp({
     const id = c.req.param('id');
     const viewedAt = SESSION_ID.test(id) ? store.markViewed(db, id) : null;
     if (viewedAt === null) return c.json({ error: 'no such session' }, 404);
-    hub.notify();
+    hub.notify([id]);
     return c.json({ ok: true, viewedAt } satisfies ViewedResponse);
   });
 
@@ -419,7 +489,7 @@ export function createApp({
     if (result === 'stale') {
       return c.json({ error: "itemIds must name each of the session's items once" }, 409);
     }
-    hub.notify();
+    hub.notify([id]);
     return c.json({ ok: true });
   });
 
@@ -439,7 +509,7 @@ export function createApp({
     else if (section !== undefined) valid = false;
     if (!valid) return c.json({ error: 'expected a JSON object of item fields' }, 400);
     if (!store.patchItem(db, Number(id), patch)) return c.json({ error: 'no such item' }, 404);
-    hub.notify();
+    notifyItem(Number(id));
     return c.json({ ok: true });
   });
 
@@ -465,7 +535,7 @@ export function createApp({
     if (result === 'bad-before') {
       return c.json({ error: 'beforeId: another item on the same page' }, 400);
     }
-    hub.notify();
+    notifyItem(Number(id));
     return c.json({ ok: true });
   });
 
@@ -473,7 +543,7 @@ export function createApp({
   app.delete('/api/items/:id', (c) => {
     const id = c.req.param('id');
     const ok = ITEM_ID.test(id) && store.trashItem(db, Number(id));
-    if (ok) hub.notify();
+    if (ok) notifyItem(Number(id));
     return c.json({ ok });
   });
 
@@ -482,7 +552,7 @@ export function createApp({
     if (!ITEM_ID.test(id) || !store.restoreItem(db, Number(id))) {
       return c.json({ error: 'no such item in the trash' }, 404);
     }
-    hub.notify();
+    notifyItem(Number(id));
     return c.json({ ok: true });
   });
 
@@ -496,10 +566,11 @@ export function createApp({
 
   app.delete('/api/trash/:id', (c) => {
     const id = c.req.param('id');
+    const sessionId = ITEM_ID.test(id) ? store.itemSessionId(db, Number(id)) : null;
     if (!ITEM_ID.test(id) || !store.purgeItem(db, Number(id))) {
       return c.json({ error: 'no such item in the trash' }, 404);
     }
-    hub.notify();
+    hub.notify(sessionId ? [sessionId] : undefined);
     return c.json({ ok: true });
   });
 
@@ -537,7 +608,7 @@ export function createApp({
     try {
       const record = fn();
       if (!record) return c.json({ error: 'not found' }, 404);
-      hub.notify();
+      hub.notify([record.sessionId]);
       return c.json({ record } satisfies RecordResponse, status);
     } catch (error) {
       if (error instanceof RecordError) return c.json({ error: error.message }, 400);
@@ -610,6 +681,126 @@ export function createApp({
     const found = RECORD_ID.test(id) ? browse.getPullRequest(db, id) : null;
     if (!found) return c.json({ error: 'no such pull request' }, 404);
     return c.json({ ...found, now: Date.now() } satisfies PullRequestResponse);
+  });
+
+  // ------------------------------------------------------------ provider sync
+
+  app.get('/api/providers', (c) => c.json(sync.status() satisfies ProvidersResponse));
+
+  app.post('/api/providers/sync', async (c) => {
+    const text = await c.req.text();
+    let body: unknown = {};
+    try {
+      body = text.trim() ? JSON.parse(text) : {};
+    } catch {
+      body = null;
+    }
+    const request = parseSyncRequest(body);
+    if (!request) {
+      return c.json(
+        { error: 'expected { all?: boolean, pullRequestIds?: [], workItemIds?: [] }' },
+        400,
+      );
+    }
+    if (sync.running) return c.json({ error: 'a sync is running; try again shortly' }, 409);
+    const run = await sync.run(request, 'manual');
+    return c.json({ run } satisfies ProviderSyncResponse);
+  });
+
+  // ------------------------------------------------------------ data browser
+
+  const data: DataSource = new SqliteData(db.sqlite.filename);
+
+  for (const path of ['/api/data/*', '/api/backup']) {
+    app.use(path, async (c, next) => {
+      if (crossSite(c.req.raw)) return c.json({ error: 'cross-site request refused' }, 403);
+      await next();
+    });
+  }
+
+  app.get('/api/data/tables', (c) =>
+    c.json({
+      dialect: data.dialect,
+      bytes: data.bytes(),
+      tables: data.tables(),
+      now: Date.now(),
+    } satisfies DataTablesResponse),
+  );
+
+  app.get('/api/data/tables/:table/rows', (c) => {
+    const name = c.req.param('table');
+    const table = data.table(name);
+    if (!table) return c.json({ error: 'no such table' }, 404);
+    try {
+      const query = parseRowsQuery(new URL(c.req.url).searchParams, table);
+      const found = data.rows(name, query) ?? { rows: [], total: 0 };
+      return c.json({
+        table: name,
+        columns: table.columns,
+        rows: found.rows,
+        total: found.total,
+        limit: query.limit,
+        offset: query.offset,
+        sort: query.sort,
+        dir: query.dir,
+        now: Date.now(),
+      } satisfies DataRowsResponse);
+    } catch (error) {
+      if (error instanceof DataError) return c.json({ error: error.message }, 400);
+      throw error;
+    }
+  });
+
+  app.get('/api/data/tables/:table/row', (c) => {
+    const name = c.req.param('table');
+    const table = data.table(name);
+    if (!table) return c.json({ error: 'no such table' }, 404);
+    const key = Object.fromEntries(new URL(c.req.url).searchParams);
+    const found = data.row(name, key);
+    if (!found) return c.json({ error: 'no such row' }, 404);
+    return c.json({
+      table: name,
+      columns: table.columns,
+      ...found,
+      now: Date.now(),
+    } satisfies DataRowResponse);
+  });
+
+  app.post('/api/data/query', async (c) => {
+    const body = await readBody(c);
+    const sql = body?.sql;
+    const limit = body?.limit ?? QUERY_ROWS_DEFAULT;
+    if (
+      typeof sql !== 'string' ||
+      typeof limit !== 'number' ||
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > QUERY_ROWS_MAX
+    ) {
+      return c.json({ error: `expected { sql, limit?: 1-${QUERY_ROWS_MAX} }` }, 400);
+    }
+    const checked = checkStatement(sql);
+    if ('error' in checked) return c.json({ error: checked.error }, 400);
+    const outcome = await queryInChild(sql, limit, { db: db.sqlite.filename });
+    if (!outcome.ok) return c.json({ error: outcome.error }, outcome.status);
+    const { ok: _, ...answer } = outcome;
+    return c.json({ ...answer, now: Date.now() } satisfies DataQueryResponse);
+  });
+
+  // -------------------------------------------------------- storage and backup
+
+  app.get('/api/storage', (c) => c.json(storageReport(db) satisfies StorageResponse));
+
+  app.get('/api/backup', () => {
+    const { snap, stream } = backupStream(db, homeDir());
+    return new Response(stream, {
+      headers: {
+        'Content-Type': 'application/x-tar',
+        'Content-Length': String(snap.size),
+        'Content-Disposition': `attachment; filename="${backupName(snap.manifest.createdAt)}"`,
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
   });
 
   // ------------------------------------------------------------ native state

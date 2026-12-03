@@ -11,6 +11,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultView: 'board',
   hiddenProjects: [],
   trashRetentionDays: 30,
+  videoRetentionDays: null,
 };
 
 /** Bad input: the message says what to fix. */
@@ -25,7 +26,7 @@ const fail = (message: string): never => {
   throw new SettingsError(message);
 };
 
-const CHECKS: { [K in keyof AppSettings]: Check<K> } = {
+const CHECKS: { [K in keyof AppSettings]-?: Check<K> } = {
   theme: (v) => THEMES.find((x) => x === v) ?? fail(`theme: one of ${THEMES.join(', ')}`),
   density: (v) => DENSITIES.find((x) => x === v) ?? fail(`density: one of ${DENSITIES.join(', ')}`),
   defaultView: (v) =>
@@ -45,12 +46,34 @@ const CHECKS: { [K in keyof AppSettings]: Check<K> } = {
     typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 3650
       ? v
       : fail('trashRetentionDays: a whole number of days from 1 to 3650'),
+  videoRetentionDays: (v) =>
+    v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 3650)
+      ? v
+      : fail('videoRetentionDays: null (keep videos) or a whole number of days from 1 to 3650'),
 };
 
 const KEYS = Object.keys(DEFAULT_SETTINGS) as (keyof AppSettings)[];
 
-function assign<K extends keyof AppSettings>(into: Partial<AppSettings>, key: K, value: unknown) {
-  into[key] = CHECKS[key](value);
+/** One setting checked, as a patch of that key alone; throws SettingsError. */
+function checked(key: keyof AppSettings, value: unknown): SettingsPatch {
+  switch (key) {
+    case 'theme':
+      return { theme: CHECKS.theme(value) };
+    case 'density':
+      return { density: CHECKS.density(value) };
+    case 'defaultView':
+      return { defaultView: CHECKS.defaultView(value) };
+    case 'hiddenProjects':
+      return { hiddenProjects: CHECKS.hiddenProjects(value) };
+    case 'trashRetentionDays':
+      return { trashRetentionDays: CHECKS.trashRetentionDays(value) };
+    case 'videoRetentionDays':
+      return { videoRetentionDays: CHECKS.videoRetentionDays(value) };
+  }
+}
+
+function assign(into: SettingsPatch, key: keyof AppSettings, value: unknown): void {
+  Object.assign(into, checked(key, value));
 }
 
 /** Checks a SettingsPatch from a request; throws SettingsError naming the first bad field. */

@@ -13,7 +13,13 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { type Db, open, SCHEMA_VERSION } from '../src/core/db.ts';
-import { imageSize, imageThumbnail, videoDuration, videoPoster } from '../src/core/media.ts';
+import {
+  imageSize,
+  imageThumbnail,
+  thumbnailSize,
+  videoDuration,
+  videoPoster,
+} from '../src/core/media.ts';
 import * as store from '../src/core/store.ts';
 import type { ItemKind } from '../src/shared/types.ts';
 
@@ -377,7 +383,21 @@ describe.skipIf(!HAVE_FFMPEG)('media', () => {
     expect(item.thumbKey).toMatch(/-thumb\.jpg$/);
     const thumb = store.objectPath(item.thumbKey!)!;
     expect(imageSize(thumb)).toEqual({ width: 800, height: 1000 });
+    expect(item).toMatchObject({ thumbWidth: 800, thumbHeight: 1000 });
     expect(objectRow(item.thumbKey!)?.mime).toBe('image/jpeg');
+  });
+
+  test('the thumbnail size worked out for older items is the size ffmpeg makes', () => {
+    for (const [w, h] of [
+      [333, 777],
+      [1001, 99],
+      [2560, 1600],
+    ] as const) {
+      const src = join(HOME, 'in', `odd-${w}x${h}.png`);
+      ffmpeg('-f', 'lavfi', '-i', `color=c=green:s=${w}x${h}`, '-frames:v', '1', src);
+      const thumb = imageThumbnail(src, join(HOME, 'in', `odd-${w}x${h}-thumb.jpg`));
+      expect(imageSize(thumb!)).toEqual(thumbnailSize(w, h));
+    }
   });
 
   test('a transparent PNG gets a thumbnail on white, not on black', () => {
@@ -399,6 +419,7 @@ describe.skipIf(!HAVE_FFMPEG)('media', () => {
     const id = store.addItem(db, SID, { kind: 'image', src });
     const item = store.sessionItems(db, SID).find((i) => i.id === id)!;
     expect(imageSize(store.objectPath(item.thumbKey!)!)).toEqual({ width: 800, height: 200 });
+    expect(item).toMatchObject({ thumbWidth: 800, thumbHeight: 200 });
   });
 
   test('a video gets a poster and a duration', () => {
@@ -434,7 +455,7 @@ describe.skipIf(!HAVE_FFMPEG)('media', () => {
     expect(first.thumbnails).toBeGreaterThanOrEqual(1);
     expect(first.dimensions).toBeGreaterThanOrEqual(1);
     const item = store.sessionItems(db, SID).find((i) => i.id === Number(lastInsertRowid))!;
-    expect(item).toMatchObject({ width: 1000, height: 3000 });
+    expect(item).toMatchObject({ width: 1000, height: 3000, thumbWidth: 800, thumbHeight: 1000 });
     expect(item.thumbKey).toBe(key.replace(/\.png$/, '-thumb.jpg'));
     expect(existsSync(store.objectPath(item.thumbKey!)!)).toBe(true);
     expect(store.reindex(db)).toMatchObject({ thumbnails: 0, dimensions: 0 });

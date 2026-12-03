@@ -376,7 +376,8 @@ describe('live updates', () => {
     await send('PATCH', `/api/sessions/${SID}`, { summary: 'Changed.' });
     const text = await readUntil(reader, 'event: change');
     const data = /event: change\ndata: (.*)\n\n/.exec(text)?.[1];
-    expect(JSON.parse(data!)).toEqual({ at: expect.any(Number) });
+    // `at` as before; `sessions` names the session the write changed.
+    expect(JSON.parse(data!)).toEqual({ at: expect.any(Number), sessions: [SID] });
     await reader.cancel();
     expect(hub.clients).toBe(0);
   });
@@ -388,6 +389,19 @@ describe('live updates', () => {
     await Bun.sleep(80);
     stop();
     expect(seen).toHaveLength(1);
+  });
+
+  test('a folded event names every session of the burst, or null when one named none', async () => {
+    const seen: (string[] | null)[] = [];
+    const stop = hub.subscribe((_at, sessions) => seen.push(sessions));
+    hub.notify(['b']);
+    hub.notify(['a', 'b']);
+    await Bun.sleep(80);
+    hub.notify(['a']);
+    hub.notify();
+    await Bun.sleep(80);
+    stop();
+    expect(seen).toEqual([['a', 'b'], null]);
   });
 
   test('writes from another process are noticed while a client listens', async () => {

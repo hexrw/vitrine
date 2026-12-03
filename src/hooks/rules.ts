@@ -2,7 +2,10 @@
 // PostToolUse hook can remind the session, once per target, to record the
 // change (`vitrine untracked`). Conservative on purpose: a missed reminder is
 // better than noise. Files in a git or Ansible repository count as tracked,
-// scratch and temp files as nothing. The rules are tables and small functions
+// scratch and temp files as nothing, and a local file counts only in a place
+// that matters (system and service settings, another user's files, dotfiles
+// and app settings in the home folder, mounted or synced volumes), never in a
+// work or backup folder. The rules are tables and small functions
 // over the parsed command; tests/rules.test.ts lists what they catch and what
 // they leave alone.
 import { existsSync, realpathSync } from 'node:fs';
@@ -112,7 +115,14 @@ const CLAUDE_INTERNAL = [
 /** Path fragments that are never worth a reminder. */
 const SCRATCH_PARTS = ['/scratchpad/', '/node_modules/', '/__pycache__/', '/.cache/', '/Caches/'];
 /** Temp folders; ruleContext adds them to the scratch folders. */
-export const TEMP_DIRS = ['/tmp', '/private/tmp', '/var/folders', '/private/var/folders'];
+export const TEMP_DIRS = [
+  '/tmp',
+  '/private/tmp',
+  '/var/folders',
+  '/private/var/folders',
+  '/var/tmp',
+  '/private/var/tmp',
+];
 const SYSTEM_SCRATCH = ['/dev', '/proc'];
 
 const under = (path: string, dir: string) => path === dir || path.startsWith(dir + sep);
@@ -164,11 +174,67 @@ function skipped(path: string, ctx: RuleContext): boolean {
   return CLAUDE_INTERNAL.some((name) => under(path, join(ctx.claudeDir, name)));
 }
 
-/** The path itself when a change to it is outside version control and not scratch, else null. */
+/** System and service settings, programs, mounted volumes, root's home: anything under these matters. */
+export const SYSTEM_PLACES = [
+  '/etc',
+  '/private/etc',
+  '/usr',
+  '/opt',
+  '/srv',
+  '/var',
+  '/private/var',
+  '/Library',
+  '/System',
+  '/Applications',
+  '/boot',
+  '/lib',
+  '/lib64',
+  '/bin',
+  '/sbin',
+  '/root',
+  '/Volumes',
+  '/mnt',
+  '/media',
+  '/run',
+  '/snap',
+  '/nix',
+];
+/** Under the system places but temp. */
+const NOT_SYSTEM = ['/var/folders', '/private/var/folders', '/var/tmp', '/private/var/tmp'];
+/** Folders in the home folder that sync elsewhere. */
+export const SYNCED =
+  /^(Dropbox|Google Drive|OneDrive\b.*|iCloud Drive\b.*|Nextcloud|Box|Sync|pCloud Drive|MEGA)$/;
+/** Where users' home folders live: a sibling of the owner's is another user's. */
+const USER_ROOTS = ['/Users', '/home'];
+
+/**
+ * Why a change to this local file matters, or null when it does not: a work
+ * folder, a backup folder, Desktop, Documents.
+ */
+export function placeThatMatters(path: string, ctx: Pick<RuleContext, 'home'>): string | null {
+  if (under(path, ctx.home)) {
+    const first = path.slice(ctx.home.length + 1).split(sep)[0] ?? '';
+    if (first.startsWith('.')) return 'dotfile';
+    if (first === 'Library') return path.includes('/Library/Logs/') ? null : 'app settings';
+    if (SYNCED.test(first)) return 'synced folder';
+    return null;
+  }
+  if (NOT_SYSTEM.some((dir) => under(path, dir))) return null;
+  if (SYSTEM_PLACES.some((dir) => under(path, dir))) return 'system';
+  const users = dirname(ctx.home);
+  if (USER_ROOTS.includes(users) && under(path, users)) return "another user's files";
+  return null;
+}
+
+/**
+ * The path itself when a change to it is outside version control, not
+ * scratch, and in a place that matters; else null.
+ */
 export function untrackedPath(path: string, ctx: RuleContext): string | null {
   if (skipped(path, ctx)) return null;
   const real = realish(path);
   if (real !== path && skipped(real, ctx)) return null;
+  if (!placeThatMatters(path, ctx) && (real === path || !placeThatMatters(real, ctx))) return null;
   if (ctx.tracked(path)) return null;
   return path;
 }
@@ -879,6 +945,8 @@ const FILE_WRITERS: Record<string, 'last' | 'all' | 'after-first'> = {
   mv: 'all',
   rm: 'all',
   rmdir: 'all',
+  mkdir: 'all',
+  touch: 'all',
   unlink: 'all',
   shred: 'all',
   truncate: 'all',
