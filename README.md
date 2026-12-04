@@ -256,6 +256,8 @@ The board's API also serves a read-only view of the database (`/api/data/*`: tab
 | `VITRINE_CHANNEL` | none | Browser channel to try first, such as `chrome` |
 | `VITRINE_CLASSIFIER_MODEL` | `haiku` | Model that picks a session's task type; `off` turns the classifier off. `install.sh` saves it in `data/config.json` |
 | `VITRINE_CLAUDE_BIN` | `claude` on `PATH` | The `claude` command the classifier calls |
+| `VITRINE_PROVIDER_SYNC` | on | `off`: the server never refreshes pull requests and tickets on its own; a manual sync still runs |
+| `VITRINE_TOKEN_HELPERS` | on | `off`: no logins from `gh` or `glab`, only Vitrine's own secrets |
 | `VITRINE_SESSION_SHELL` | your login shell | The shell a hosted terminal starts (sh, bash, zsh, dash or ksh; anything else falls back to `/bin/sh`) |
 | `VITRINE_SESSION_CLAUDE` | `claude` as that shell finds it | The command a hosted terminal runs |
 | `VITRINE_SESSIONS_SOCKET` | `<data>/terminals/daemon.sock` | The session daemon's socket |
@@ -275,6 +277,10 @@ cd web && bun run dev               # the UI with hot reload, in a second termin
 bun test tests/cli.test.ts          # one test file (also records-cli, hook, rules, card, classify, ...)
 bun test tests/session-cli.test.ts  # the session daemon with a fake claude (also session-daemon, terminal, terminal-bridge, hosted)
 bun run build                       # web/dist and dist/vitrine
+bun tests/e2e/seed.ts /tmp/demo     # a complete demo store; prints how to serve it
+(cd web && bun run build) && bunx playwright test --project=chromium --workers=1   # the end-to-end test
 ```
 
-CI runs Biome, the typecheck, every test and the UI build on each pull request.
+CI runs Biome, the typecheck, every test, the UI build and the end-to-end test on each pull request.
+
+The end-to-end test (`tests/e2e/app.e2e.ts`) opens the app in Chromium and walks the core journeys: the board and its groups, a session's rows, tiles, lightbox and player, editing, trash and undo, pin, sort, unread, search, the day view, usage, projects, a work item, settings, the data page, storage and the keyboard. It fails on any console error or failed request. Playwright starts the server (`tests/e2e/server.ts`) on a free port over a store `tests/e2e/seed.ts` builds in a temporary folder: sessions in every state, every item kind and record kind, tickets and pull requests, transcripts, a git repository, a trashed item. Nothing reaches the network or the real `~/.claude`. When it fails in CI, the run keeps the Playwright report and traces as an artifact.

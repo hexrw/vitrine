@@ -76,3 +76,47 @@ jobs:
       - name: Build
         if: ${{ !cancelled() && steps.install.conclusion == 'success' }}
         run: bun run build
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.8
+
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Install packages
+        run: bun install --frozen-lockfile
+
+      - name: Install UI packages
+        working-directory: web
+        run: bun install --frozen-lockfile
+
+      # The Playwright spec runs in Node, with page callbacks in the browser: its own tsconfig.
+      - name: Typecheck the end-to-end test
+        run: bunx tsc --noEmit -p tests/e2e
+
+      - name: Build the UI
+        working-directory: web
+        run: bun run build
+
+      - name: Install Chromium
+        run: bunx playwright install --with-deps --only-shell chromium
+
+      - name: End-to-end test
+        run: bunx playwright test --project=chromium --workers=1
+
+      - name: Upload the report and traces
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14

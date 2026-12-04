@@ -1,0 +1,146 @@
+import { afterAll, describe, expect, test } from 'bun:test';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { open } from '../../src/core/db.ts';
+import { sessionDiff } from '../../src/core/diff.ts';
+import { sessionPlan } from '../../src/core/plan.ts';
+import * as store from '../../src/core/store.ts';
+import { ITEM_KINDS, RECORD_KINDS } from '../../src/shared/types.ts';
+import { BRANCH, CART_SECTIONS, CHANGED_FILE, SESSIONS, TRASHED_ITEM } from './fixture.ts';
+import { seed } from './seed.ts';
+
+const ROOT = mkdtempSync(join(tmpdir(), 'vitrine-seed-test-'));
+const NOW = Date.UTC(2026, 11, 3, 15, 0);
+const first = seed(join(ROOT, 'a'), { now: NOW, pid: process.pid, ffmpeg: false });
+const db = open(join(first.home, 'vitrine.db'));
+
+afterAll(() => {
+  db.sqlite.close();
+  rmSync(ROOT, { recursive: true, force: true });
+});
+
+/** What a seed must reproduce exactly: everything but generated ids and file names. */
+function snapshot(path: string) {
+  const other = open(path);
+  try {
+    const q = (sql: string) => other.sqlite.query(sql).all();
+    return {
+      sessions: q(
+        'SELECT id, name, status, project, ticket, pr_url, task_type, started_at, updated_at, viewed_at FROM sessions ORDER BY id',
+      ),
+      items: q(
+        'SELECT session_id, kind, title, section, position, created_at, trashed_at IS NOT NULL AS trashed FROM items ORDER BY session_id, position',
+      ),
+      records: q(
+        'SELECT session_id, kind, state, text FROM work_records ORDER BY session_id, kind, position',
+      ),
+      workItems: q('SELECT ref, title, state FROM work_items ORDER BY ref'),
+      pullRequests: q('SELECT number, title, state, ci_state FROM pull_requests ORDER BY number'),
+      activity: q('SELECT session_id, prompts, commits, report FROM activity ORDER BY session_id'),
+      usage: q('SELECT session_id, day, model, input, output FROM activity_usage ORDER BY 1, 2, 3'),
+    };
+  } finally {
+    other.sqlite.close();
+  }
+}
+
+describe('the seeded store', () => {
+  test('has a session in every state, with and without evidence', () => {
+    const cards = store.listSessions(db);
+    const status = (id: string) => cards.find((c) => c.id === id)?.status;
+    expect(status(SESSIONS.cart.id)).toBe('busy');
+    expect(status(SESSIONS.checkout.id)).toBe('waiting');
+    expect(status(SESSIONS.search.id)).toBe('idle');
+    expect(status(SESSIONS.invoices.id)).toBe('ended');
+    expect(status(SESSIONS.shipping.id)).toBe('ended');
+    expect(store.sessionItems(db, SESSIONS.search.id)).toHaveLength(0);
+    expect(store.sessionItems(db, SESSIONS.cart.id).length).toBeGreaterThan(5);
+    expect(
+      cards
+        .filter((c) => c.unread)
+        .map((c) => c.id)
+        .sort(),
+    ).toEqual([SESSIONS.cart.id, SESSIONS.checkout.id].sort());
+    expect(store.getSession(db, SESSIONS.cart.id)?.taskType).toBe('bugfix');
+  });
+
+  test('live sessions have a live file naming a running process', () => {
+    const dir = join(first.claude, 'sessions');
+    const files = readdirSync(dir);
+    expect(files).toHaveLength(3);
+    for (const name of files) {
+      expect(JSON.parse(readFileSync(join(dir, name), 'utf8')).pid).toBe(process.pid);
+    }
+  });
+
+  test('holds every item kind, a Before/After pair and a trashed item', () => {
+    const items = Object.values(SESSIONS).flatMap((s) => store.sessionItems(db, s.id));
+    expect(new Set(items.map((i) => i.kind))).toEqual(new Set(ITEM_KINDS));
+    const sections = store.sessionItems(db, SESSIONS.cart.id).map((i) => i.section);
+    expect(sections).toContain(CART_SECTIONS.before);
+    expect(sections).toContain(CART_SECTIONS.after);
+    expect(store.trashedItems(db).map((i) => i.title)).toEqual([TRASHED_ITEM]);
+    for (const item of items.filter((i) => i.objectKey)) {
+      const path = store.objectPath(item.objectKey ?? '');
+      expect(path && existsSync(path)).toBe(true);
+    }
+    const png = items.find((i) => i.kind === 'image')?.objectKey ?? '';
+    const head = readFileSync(store.objectPath(png) ?? '').subarray(0, 8);
+    expect([...head]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    expect(first.videoMade).toBe(false);
+  });
+
+  test('holds every record kind, an open question and a human action', () => {
+    const kinds = db.sqlite
+      .query('SELECT DISTINCT kind FROM work_records')
+      .all()
+      .map((r) => (r as { kind: string }).kind);
+    expect(new Set(kinds)).toEqual(new Set(RECORD_KINDS));
+    const open = db.sqlite
+      .query("SELECT session_id FROM work_records WHERE kind = 'question' AND state = 'open'")
+      .all();
+    expect(open).toEqual([{ session_id: SESSIONS.checkout.id }]);
+  });
+
+  test('has work items and pull requests with titles and states', () => {
+    const titled = (table: string) =>
+      db.sqlite
+        .query(`SELECT count(*) AS n FROM ${table} WHERE title IS NOT NULL AND state IS NOT NULL`)
+        .get() as {
+        n: number;
+      };
+    expect(titled('work_items').n).toBe(3);
+    expect(titled('pull_requests').n).toBe(3);
+  });
+
+  test('reads the transcripts: activity, plan, report and usage', () => {
+    const plan = sessionPlan(db, store.getSession(db, SESSIONS.cart.id)!, 'ready');
+    expect(plan.tasks.map((task) => task.state)).toEqual(['completed', 'completed', 'in_progress']);
+    const rows = db.sqlite.query('SELECT session_id, report FROM activity').all() as {
+      session_id: string;
+      report: string | null;
+    }[];
+    expect(rows).toHaveLength(5);
+    expect(rows.find((r) => r.session_id === SESSIONS.cart.id)?.report).toContain('recomputed');
+    const usage = db.sqlite.query('SELECT count(*) AS n FROM activity_usage').get() as {
+      n: number;
+    };
+    expect(usage.n).toBeGreaterThan(0);
+  });
+
+  test("gives the cart session's branch a diff", async () => {
+    const diff = await sessionDiff(db, SESSIONS.cart.id);
+    expect(diff.state).toBe('ready');
+    expect(diff.branch).toBe(BRANCH);
+    expect(diff.files.map((f) => f.path)).toContain(CHANGED_FILE);
+    expect(diff.uncommitted.map((f) => f.path)).toContain('README.md');
+  });
+
+  test('is the same every time for the same moment', () => {
+    const second = seed(join(ROOT, 'b'), { now: NOW, pid: process.pid, ffmpeg: false });
+    expect(snapshot(join(second.home, 'vitrine.db'))).toEqual(
+      snapshot(join(first.home, 'vitrine.db')),
+    );
+  });
+});

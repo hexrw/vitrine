@@ -1,0 +1,528 @@
+// The core journeys through the app, against the seeded store (seed.ts,
+// fixture.ts). Tests run in this order on one worker and share the server:
+// the unread journey comes first, before any test opens a session.
+//
+// Selectors are roles and visible words, and the board is checked for which
+// group holds each session, not where the group sits. Every test fails on a
+// console error or a failed request it did not expect.
+import {
+  type BrowserContext,
+  test as base,
+  expect,
+  type Locator,
+  type Page,
+} from '@playwright/test';
+import {
+  CART_GOAL,
+  CART_ITEMS,
+  CART_REPORT_START,
+  CHANGED_FILE,
+  CHECKOUT_ITEM,
+  HUMAN_ACTION,
+  INVOICE_ITEM,
+  NOTE_BODY,
+  OPEN_QUESTION,
+  PROJECTS,
+  PULL_REQUESTS,
+  SEARCH_PHRASE,
+  SESSIONS,
+  TRASHED_ITEM,
+  WORK_ITEMS,
+} from './fixture.ts';
+
+interface Guard {
+  /** Expects console errors and failed requests matching this, for the rest of the test. */
+  allow(pattern: RegExp): void;
+  /** Watches another browser context the test opened, as the test's own is. */
+  watch(context: BrowserContext): void;
+}
+
+/**
+ * Known, and left alone here: the router starts a view transition on each
+ * navigation, and one cut short by the next navigation (two shortcuts pressed
+ * in a row) rejects a promise nobody handles.
+ */
+const KNOWN: readonly RegExp[] = [/^page error: Transition was skipped/];
+
+const test = base.extend<{ guard: Guard }>({
+  guard: [
+    async ({ context }, use) => {
+      const problems: string[] = [];
+      const allowed: RegExp[] = [...KNOWN];
+      const report = (line: string) => {
+        if (!allowed.some((p) => p.test(line))) problems.push(line);
+      };
+      const watch = (target: BrowserContext) => {
+        target.on('console', (message) => {
+          if (message.type() === 'error') {
+            report(`console error: ${message.text()} at ${message.location().url}`);
+          }
+        });
+        target.on('weberror', (error) => report(`page error: ${error.error().message}`));
+        target.on('requestfailed', (request) => {
+          const why = request.failure()?.errorText ?? '';
+          // Leaving a page cancels what it still loads (the event stream, video ranges).
+          if (why.includes('ERR_ABORTED')) return;
+          report(`request failed: ${request.method()} ${request.url()} ${why}`);
+        });
+        target.on('response', (response) => {
+          if (response.status() >= 400) {
+            report(`HTTP ${response.status()}: ${response.request().method()} ${response.url()}`);
+          }
+        });
+      };
+      watch(context);
+      await use({ allow: (pattern) => allowed.push(pattern), watch });
+      expect(problems, 'console errors and failed requests').toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Matches an accessible name that contains `text`. */
+const having = (text: string) => new RegExp(literal(text));
+
+/** The board, loaded. */
+async function board(page: Page): Promise<void> {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1, name: 'Sessions' })).toBeVisible();
+}
+
+/** A state group of the board, opened when it is folded. */
+async function group(page: Page, label: string): Promise<Locator> {
+  const region = page
+    .getByRole('main')
+    .getByRole('region', { name: new RegExp(`^${literal(label)}`) });
+  await expect(region).toBeVisible();
+  // A folded group holds only the button that opens it.
+  const show = region.getByRole('button', { name: new RegExp(`^Show ${literal(label)}`) });
+  if (await show.isVisible()) await show.click();
+  await expect(show).toHaveCount(0);
+  return region;
+}
+
+const card = (scope: Locator, name: string) => scope.getByRole('link', { name: having(name) });
+
+/** A row of the session page, by its name. */
+const row = (page: Page, name: string) =>
+  page.getByRole('main').getByRole('region', { name, exact: true });
+
+/** Opens a row of the session page; resolves once it is open. */
+async function expand(page: Page, name: string): Promise<Locator> {
+  const region = row(page, name);
+  const toggle = region.getByRole('button', { name: new RegExp(`^${literal(name)}`) }).first();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  return region;
+}
+
+async function openSession(page: Page, id: string): Promise<void> {
+  await page.goto(`/s/${id}`);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+}
+
+/** Whether an <img> has loaded a real picture. */
+const loaded = (img: Locator) =>
+  expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0));
+
+/** An item's menu: edit, move or remove. */
+const itemMenu = (scope: Locator | Page, title: string) =>
+  scope.getByRole('button', { name: `More for “${title}”: edit, move or remove`, exact: true });
+
+/** Waits until the app's shortcuts answer: their module loads after the first paint. */
+async function keysReady(page: Page): Promise<void> {
+  const overlay = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect(async () => {
+    await page.keyboard.press('?');
+    await expect(overlay).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await page.keyboard.press('Escape');
+  await expect(overlay).toBeHidden();
+}
+
+/** The address the server runs at, for pages opened outside the test's own context. */
+const baseURL = () => String(test.info().project.use.baseURL);
+
+test('the board shows each session in its group, with the unread ones marked', async ({ page }) => {
+  await board(page);
+  const waiting = await group(page, 'Waiting on you');
+  await expect(card(waiting, SESSIONS.checkout.name)).toContainText(OPEN_QUESTION);
+  const working = await group(page, 'Working');
+  await expect(card(working, SESSIONS.cart.name)).toBeVisible();
+  const idle = await group(page, 'Idle');
+  await expect(card(idle, SESSIONS.search.name)).toBeVisible();
+  const ended = await group(page, 'Ended');
+  await expect(card(ended, SESSIONS.invoices.name)).toBeVisible();
+  await expect(card(ended, SESSIONS.shipping.name)).toBeVisible();
+
+  // Unread: the cart and checkout sessions have news; opening one clears its mark.
+  await expect(card(working, SESSIONS.cart.name)).toContainText(/7 new/);
+  await expect(card(waiting, SESSIONS.checkout.name)).toContainText(/1 new/);
+  await expect(page.getByRole('button', { name: 'Unread 2' })).toBeVisible();
+  await card(working, SESSIONS.cart.name).click();
+  await expect(page).toHaveURL(`/s/${SESSIONS.cart.id}`);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(SESSIONS.cart.name);
+  await page.getByRole('link', { name: 'Sessions' }).first().click();
+  await expect(page.getByRole('button', { name: 'Unread 1' })).toBeVisible();
+  await expect(card(await group(page, 'Working'), SESSIONS.cart.name)).not.toContainText(/\d+ new/);
+
+  // The unread filter keeps only the checkout session.
+  await page.getByRole('button', { name: 'Unread 1' }).click();
+  await expect(card(page.getByRole('main'), SESSIONS.checkout.name)).toBeVisible();
+  await expect(card(page.getByRole('main'), SESSIONS.search.name)).toHaveCount(0);
+});
+
+test('a session opens on its overview with every row collapsed', async ({ page }) => {
+  await openSession(page, SESSIONS.cart.id);
+  const main = page.getByRole('main');
+  await expect(main.getByRole('heading', { level: 1 })).toContainText(SESSIONS.cart.name);
+  await expect(main.getByText('Working', { exact: true }).first()).toBeVisible();
+  await expect(main.getByText('bugfix', { exact: true }).first()).toBeVisible();
+  await expect(main.getByText(/Find out why and fix it/).first()).toBeVisible();
+  await expect(main.getByText(CART_REPORT_START).first()).toBeVisible();
+  await expect(
+    main.getByRole('link', {
+      name: having(`#${PULL_REQUESTS.cart.number} ${PULL_REQUESTS.cart.title}`),
+    }),
+  ).toBeVisible();
+  await expect(
+    main.getByRole('link', { name: WORK_ITEMS.cart.key, exact: true, disabled: false }),
+  ).toBeVisible();
+
+  for (const name of ['Before and After', 'Flow', 'Plan', 'Changes', 'Activity']) {
+    await expect(row(page, name)).toBeVisible();
+  }
+  // Every row is closed, so no tile has loaded yet.
+  await expect(main.locator('[aria-expanded="true"]')).toHaveCount(0);
+  await expect(main.getByRole('button', { name: having(CART_ITEMS.before) })).toHaveCount(0);
+});
+
+test('rows load their tiles; the lightbox opens and steps; a video plays', async ({ page }) => {
+  await openSession(page, SESSIONS.cart.id);
+
+  const pair = await expand(page, 'Before and After');
+  const before = pair.getByRole('button', { name: `Enlarge: ${CART_ITEMS.before}` });
+  await expect(before).toBeVisible();
+  await expect(pair.getByRole('button', { name: `Enlarge: ${CART_ITEMS.after}` })).toBeVisible();
+  await loaded(before.locator('img').first()).toBe(true);
+
+  await before.click();
+  const lightbox = page.getByRole('dialog');
+  await expect(lightbox).toHaveAccessibleName(CART_ITEMS.before);
+  await loaded(lightbox.getByRole('img', { name: CART_ITEMS.before })).toBe(true);
+  await page.keyboard.press('ArrowRight');
+  await expect(lightbox).toHaveAccessibleName(CART_ITEMS.after);
+  await lightbox.getByRole('button', { name: 'Previous' }).click();
+  await expect(lightbox).toHaveAccessibleName(CART_ITEMS.before);
+  await page.keyboard.press('Escape');
+  await expect(lightbox).toBeHidden();
+
+  const flow = await expand(page, 'Flow');
+  await expect(flow.getByRole('button', { name: `Open: ${CART_ITEMS.diagram}` })).toBeVisible();
+  await flow.getByRole('button', { name: `Play: ${CART_ITEMS.video}` }).click();
+  const player = page.getByRole('dialog');
+  await expect(player).toHaveAccessibleName(having(CART_ITEMS.video));
+  await player.getByRole('button', { name: `Play ${CART_ITEMS.video}` }).click();
+  const video = player.locator('video');
+  await expect
+    .poll(() => video.evaluate((el: HTMLVideoElement) => (el.error ? -1 : el.currentTime)))
+    .toBeGreaterThan(0);
+  await player.getByRole('button', { name: 'Close' }).click();
+  await expect(player).toBeHidden();
+
+  const loose = await expand(page, 'Not in a section');
+  await expect(loose.getByText(NOTE_BODY)).toBeVisible();
+  await expect(loose.getByRole('figure', { name: having(CART_ITEMS.log) })).toBeVisible();
+  await expect(loose.getByRole('link', { name: CART_ITEMS.link, exact: true })).toBeVisible();
+
+  // The rows read from the transcript, the records and git.
+  await expect((await expand(page, 'Plan')).getByText('Reproduce the bug in a test')).toBeVisible();
+  await expect(
+    (await expand(page, 'Goal and acceptance criteria')).getByText(CART_GOAL),
+  ).toBeVisible();
+  await expect((await expand(page, 'What you did')).getByText(HUMAN_ACTION)).toBeVisible();
+  await expect(
+    (await expand(page, 'Questions for you')).getByText(/Keep the old cart endpoint/).first(),
+  ).toBeVisible();
+  await expect((await expand(page, 'Changes')).getByText(CHANGED_FILE).first()).toBeVisible();
+  await expect((await expand(page, 'Usage')).getByText(/tokens/i).first()).toBeVisible();
+  await expect(
+    (await expand(page, 'Activity')).getByText(/Find out why and fix it/).first(),
+  ).toBeVisible();
+});
+
+test('an edited title stays after a reload and reaches other pages live', async ({ page }) => {
+  const renamed = `${CHECKOUT_ITEM} under the address`;
+  await openSession(page, SESSIONS.checkout.id);
+  // Items without a section are grouped by kind.
+  const items = await expand(page, 'Screenshots');
+  await itemMenu(items, CHECKOUT_ITEM).click();
+  await page.getByRole('menuitem', { name: /^Edit/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit the placard' });
+  await dialog.getByRole('textbox', { name: 'Title' }).fill(renamed);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(items.getByRole('button', { name: `Enlarge: ${renamed}` })).toBeVisible();
+
+  await page.reload();
+  await expect(
+    (await expand(page, 'Screenshots')).getByRole('button', { name: `Enlarge: ${renamed}` }),
+  ).toBeVisible();
+
+  // A change made elsewhere arrives over the event stream, without a reload.
+  const other = await page.context().newPage();
+  await other.goto(`/s/${SESSIONS.checkout.id}`);
+  const otherItems = await expand(other, 'Screenshots');
+  await expect(otherItems.getByRole('button', { name: `Enlarge: ${renamed}` })).toBeVisible();
+  await itemMenu(page, renamed).click();
+  await page.getByRole('menuitem', { name: /^Edit/ }).click();
+  await dialog.getByRole('textbox', { name: 'Title' }).fill(CHECKOUT_ITEM);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(otherItems.getByRole('button', { name: `Enlarge: ${CHECKOUT_ITEM}` })).toBeVisible();
+  await other.close();
+});
+
+test('removing an item moves it to the trash; Undo and Restore bring it back', async ({ page }) => {
+  await openSession(page, SESSIONS.invoices.id);
+  const items = await expand(page, 'Files');
+  const tile = items.getByRole('figure', { name: having(INVOICE_ITEM) });
+  await expect(tile).toBeVisible();
+
+  await itemMenu(items, INVOICE_ITEM).click();
+  await page.getByRole('menuitem', { name: 'Move to trash' }).click();
+  await expect(tile).toHaveCount(0);
+  const toast = page.getByRole('region', { name: /Notifications/ }).getByText('Moved to trash');
+  await expect(toast).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(tile).toBeVisible();
+
+  // Once more, then back from the trash page.
+  await itemMenu(items, INVOICE_ITEM).click();
+  await page.getByRole('menuitem', { name: 'Move to trash' }).click();
+  await expect(tile).toHaveCount(0);
+  await page.goto('/trash');
+  await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
+  const trashed = page.getByRole('main').getByRole('listitem').filter({ hasText: INVOICE_ITEM });
+  await expect(trashed).toBeVisible();
+  await expect(
+    page.getByRole('main').getByRole('listitem').filter({ hasText: TRASHED_ITEM }),
+  ).toBeVisible();
+  await trashed.getByRole('button', { name: 'Restore' }).click();
+  await expect(trashed).toHaveCount(0);
+  await openSession(page, SESSIONS.invoices.id);
+  await expect(
+    (await expand(page, 'Files')).getByRole('figure', { name: having(INVOICE_ITEM) }),
+  ).toBeVisible();
+});
+
+test('pinning lifts a session above the groups; the order follows the sort', async ({ page }) => {
+  await board(page);
+  const working = await group(page, 'Working');
+  await working.getByRole('button', { name: 'Pin to the top' }).click();
+  const pinned = page.getByRole('main').getByRole('region', { name: /^Pinned/ });
+  await expect(card(pinned, SESSIONS.cart.name)).toBeVisible();
+  await page.reload();
+  await expect(card(pinned, SESSIONS.cart.name)).toBeVisible();
+  await pinned.getByRole('button', { name: 'Unpin' }).click();
+  await expect(pinned).toHaveCount(0);
+  await expect(card(await group(page, 'Working'), SESSIONS.cart.name)).toBeVisible();
+
+  // Ended: shipping was active last, invoices has the most evidence.
+  const ended = await group(page, 'Ended');
+  const order = async () => {
+    const names = await ended.getByRole('link').allTextContents();
+    const at = (name: string) => names.findIndex((n) => n.includes(name));
+    return at(SESSIONS.shipping.name) < at(SESSIONS.invoices.name) ? 'shipping' : 'invoices';
+  };
+  await expect.poll(order).toBe('shipping');
+  const sorting = async (from: string, to: string) => {
+    await page.getByRole('button', { name: from, exact: true }).click();
+    await page
+      .getByRole('radiogroup', { name: 'Order cards by' })
+      .getByRole('radio', { name: to })
+      .click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: to, exact: true })).toBeVisible();
+  };
+  await sorting('Last active', 'Most evidence');
+  await expect.poll(order).toBe('invoices');
+  await sorting('Most evidence', 'Last active');
+  await expect.poll(order).toBe('shipping');
+});
+
+test('search finds a phrase and opens the place it was found', async ({ page }) => {
+  await board(page);
+  await page
+    .getByRole('link', { name: /^Search/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/search/);
+  await page.getByRole('searchbox', { name: 'Search everything' }).fill(SEARCH_PHRASE);
+  const hit = page.getByRole('main').getByRole('link', { name: having(CART_ITEMS.note) });
+  await expect(hit).toBeVisible();
+  await hit.click();
+  await expect(page).toHaveURL(new RegExp(`/s/${SESSIONS.cart.id}#item-\\d+$`));
+  const note = page.getByRole('figure', { name: having(CART_ITEMS.note) });
+  await expect(note).toBeInViewport();
+  await expect(note.getByText(NOTE_BODY)).toBeVisible();
+});
+
+test('the day view, usage, projects and a work item', async ({ page }) => {
+  await page.goto('/days');
+  await expect(page.getByRole('heading', { level: 1, name: 'Day by day' })).toBeVisible();
+  const days = page.getByRole('main');
+  for (const s of [SESSIONS.cart, SESSIONS.checkout, SESSIONS.invoices]) {
+    await expect(days.getByRole('link', { name: s.name, exact: true }).first()).toBeVisible();
+  }
+
+  await page.goto('/usage');
+  await expect(page.getByRole('heading', { level: 1, name: 'Usage' })).toBeVisible();
+  await expect(page.getByText('tokens out', { exact: true }).first()).toBeVisible();
+  await page.getByRole('radio', { name: 'By project' }).click();
+  await expect(page).toHaveURL(/by=project/);
+  await expect(
+    page.getByRole('main').getByRole('table').getByText(PROJECTS.shop, { exact: true }),
+  ).toBeVisible();
+
+  await page.goto('/projects');
+  const projects = page.getByRole('table', { name: 'Projects' });
+  await expect(projects.getByRole('link', { name: PROJECTS.catalog })).toBeVisible();
+  await projects.getByRole('link', { name: PROJECTS.shop }).click();
+  await expect(page).toHaveURL(/\/p\//);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(PROJECTS.shop);
+  await expect(
+    page.getByRole('main').getByText(PULL_REQUESTS.shipping.title).first(),
+  ).toBeVisible();
+
+  await openSession(page, SESSIONS.cart.id);
+  await page
+    .getByRole('main')
+    .getByRole('link', { name: WORK_ITEMS.cart.key, exact: true, disabled: false })
+    .click();
+  await expect(page).toHaveURL(/\/w\//);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(WORK_ITEMS.cart.title);
+  await expect(
+    page
+      .getByRole('main')
+      .getByRole('link', { name: having(SESSIONS.cart.name) })
+      .first(),
+  ).toBeVisible();
+});
+
+test('settings: theme and density are kept', async ({ page, browser, guard }) => {
+  await page.goto('/settings');
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+  const main = page.getByRole('main');
+  /** Picks a setting and waits for the server to keep it. */
+  const choose = async (group: string, option: string) => {
+    const saved = page.waitForResponse(
+      (r) => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH' && r.ok(),
+    );
+    await main
+      .getByRole('radiogroup', { name: group })
+      .getByRole('radio', { name: option })
+      .click();
+    await saved;
+  };
+  await choose('Theme', 'Dark');
+  await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+  await choose('Board density', 'Compact');
+
+  // Kept by the server: a browser that never saw the change opens with them.
+  const context = await browser.newContext({ baseURL: baseURL() });
+  guard.watch(context);
+  const fresh = await context.newPage();
+  await fresh.goto('/settings');
+  const freshMain = fresh.getByRole('main');
+  await expect(
+    freshMain.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Dark' }),
+  ).toBeChecked();
+  await expect(fresh.locator('html')).toHaveClass(/\bdark\b/);
+  await expect(
+    freshMain
+      .getByRole('radiogroup', { name: 'Board density' })
+      .getByRole('radio', { name: 'Compact' }),
+  ).toBeChecked();
+  await context.close();
+
+  await choose('Theme', 'System');
+  await choose('Board density', 'Comfortable');
+  await page.reload();
+  await expect(
+    page
+      .getByRole('main')
+      .getByRole('radiogroup', { name: 'Theme' })
+      .getByRole('radio', { name: 'System' }),
+  ).toBeChecked();
+});
+
+test('the data page browses a table, runs a SELECT and refuses a write', async ({
+  page,
+  guard,
+}) => {
+  await page.goto('/data');
+  await expect(page.getByRole('heading', { level: 1, name: 'Data' })).toBeVisible();
+  await page.getByRole('button', { name: /^sessions \d+$/ }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'sessions' })).toBeVisible();
+  const rows = page.getByRole('table', { name: /Rows of sessions/ });
+  await expect(rows.getByText(SESSIONS.shipping.name)).toBeVisible();
+
+  await page.getByRole('tab', { name: 'SQL' }).click();
+  const statement = page.getByRole('textbox', { name: 'Statement' });
+  await statement.fill("SELECT name FROM sessions WHERE status = 'ended' ORDER BY name");
+  await page.getByRole('button', { name: /^Run/ }).click();
+  const result = page.getByRole('region', { name: 'Result' });
+  await expect(result.getByText(SESSIONS.invoices.name)).toBeVisible();
+  await expect(result.getByText(SESSIONS.cart.name)).toHaveCount(0);
+
+  // The server answers a write with 400; the page shows why.
+  guard.allow(/\/api\/data\/query/);
+  await statement.fill('DELETE FROM sessions');
+  await page.getByRole('button', { name: /^Run/ }).click();
+  await expect(result.getByRole('alert')).toContainText('The query did not run');
+  const board = (await (await page.request.get('/api/sessions')).json()) as {
+    sessions: unknown[];
+  };
+  expect(board.sessions).toHaveLength(Object.keys(SESSIONS).length);
+});
+
+test('the storage page and the trash', async ({ page }) => {
+  await page.goto('/storage');
+  await expect(page.getByRole('heading', { level: 1, name: 'Storage and backup' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'By kind' }).getByText('Video')).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: 'By session' })
+      .getByRole('link', { name: SESSIONS.cart.name }),
+  ).toBeVisible();
+
+  await page.goto('/trash');
+  const item = page.getByRole('main').getByRole('listitem').filter({ hasText: TRASHED_ITEM });
+  await expect(item.getByRole('link', { name: SESSIONS.invoices.name })).toBeVisible();
+  await expect(item.getByRole('button', { name: 'Restore' })).toBeVisible();
+});
+
+test('keyboard: the shortcuts overlay and a few shortcuts', async ({ page }) => {
+  await board(page);
+  // The overlay itself: ? opens it, Escape closes it.
+  await keysReady(page);
+
+  await page.keyboard.press('g');
+  await page.keyboard.press('s');
+  await expect(page).toHaveURL(/\/settings$/);
+  await page.keyboard.press('g');
+  await page.keyboard.press('d');
+  await expect(page).toHaveURL(/\/days$/);
+
+  await openSession(page, SESSIONS.cart.id);
+  await keysReady(page);
+  await page.keyboard.press('x');
+  await expect(row(page, 'Plan').getByRole('button').first()).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+  await expect(page.getByRole('button', { name: `Enlarge: ${CART_ITEMS.before}` })).toBeVisible();
+  await page.keyboard.press('u');
+  await expect(page).toHaveURL(/\/$/);
+});

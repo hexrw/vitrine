@@ -2,6 +2,9 @@
 //
 // Change detection costs next to nothing while nobody looks: a file watcher on
 // Claude Code's sessions folder and a sweep every 15 s for processes that died.
+// Both first take a cheap signature of the live files (names, sizes, times,
+// whether each process runs) and of writes by other processes; the sessions
+// are read into the store only when it changed.
 // Only while a browser holds the event stream open does the server also poll
 // SQLite's data_version once a second, to notice writes made by the CLI, read
 // live sessions' transcripts as they grow (see src/core/indexer.ts), and
@@ -11,7 +14,7 @@ import { join } from 'node:path';
 import { type Db, dataVersion, open } from '../core/db.ts';
 import { Indexer } from '../core/indexer.ts';
 import { claudeDir, homeDir, listenHost, listenPort } from '../core/paths.ts';
-import { syncLive } from '../core/sessions.ts';
+import { liveSignature, syncLive } from '../core/sessions.ts';
 import { applyVideoRetention } from '../core/storage.ts';
 import { purgeExpiredTrash } from '../core/store.ts';
 import { ProviderSync } from '../core/sync.ts';
@@ -43,8 +46,12 @@ export function watchChanges({
   indexer,
   sync: providers,
 }: WatchOptions): () => void {
+  let synced: string | null = null;
   const sync = () => {
     try {
+      const signature = `${dataVersion(db)}\n${liveSignature()}`;
+      if (signature === synced) return;
+      synced = signature;
       if (syncLive(db)) hub.notify();
     } catch (error) {
       console.error('vitrine: session sync failed:', error);
@@ -128,7 +135,7 @@ export interface Running {
 export function serve({ host = listenHost(), port = listenPort() }: ServeOptions = {}): Running {
   const db = open();
   const hub = new ChangeHub();
-  const indexer = new Indexer({ db, onChange: () => hub.notify() });
+  const indexer = new Indexer({ db, onChange: (ids) => hub.notify(ids) });
   const sync = new ProviderSync(db, { onChange: (ids) => hub.notify(ids) });
   const app = createApp({ db, hub, indexer, sync });
   // Hosted sessions' terminals: REST and a WebSocket relayed to the session daemon.
@@ -147,7 +154,9 @@ export function serve({ host = listenHost(), port = listenPort() }: ServeOptions
       return app.fetch(req);
     },
   });
-  const stopWatching = watchChanges({ db, hub, indexer, sync });
+  // VITRINE_PROVIDER_SYNC=off: no background refresh (tests, demos); a manual sync still runs.
+  const background = process.env.VITRINE_PROVIDER_SYNC !== 'off';
+  const stopWatching = watchChanges({ db, hub, indexer, sync: background ? sync : undefined });
   // Videos past the owner's video retention go to the trash; items trashed
   // longer ago than the trash retention go for good.
   const purge = () => {

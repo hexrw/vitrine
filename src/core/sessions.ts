@@ -105,6 +105,49 @@ export function readLive(): Map<string, LiveRecord> {
   return live;
 }
 
+/** Each live file's pid, as last read, with the size and time it had then. */
+const pidsSeen = new Map<string, { stamp: string; pid: number | null }>();
+
+/**
+ * A cheap summary of the live session files: which there are, the size and
+ * time of each, and whether each one's process still runs. Nothing is
+ * parsed but a file that changed. While it stays the same, syncLive would
+ * find nothing new in the files.
+ */
+export function liveSignature(): string {
+  const dir = join(claudeDir(), 'sessions');
+  let names: string[];
+  try {
+    names = readdirSync(dir)
+      .filter((n) => n.endsWith('.json'))
+      .sort();
+  } catch {
+    return '';
+  }
+  const parts: string[] = [];
+  const present = new Set<string>();
+  for (const name of names) {
+    const path = join(dir, name);
+    let stamp: string;
+    try {
+      const st = statSync(path);
+      stamp = `${st.size}:${Math.trunc(st.mtimeMs)}`;
+    } catch {
+      continue;
+    }
+    present.add(path);
+    let seen = pidsSeen.get(path);
+    if (seen?.stamp !== stamp) {
+      seen = { stamp, pid: readRecord(path)?.pid ?? null };
+      pidsSeen.set(path, seen);
+    }
+    const alive = seen.pid !== null && pidAlive(seen.pid);
+    parts.push(`${name}:${stamp}:${alive ? 1 : 0}`);
+  }
+  for (const path of pidsSeen.keys()) if (!present.has(path)) pidsSeen.delete(path);
+  return parts.join('\n');
+}
+
 function liveStatus(status: string | null): SessionStatus {
   if (status === 'shell') return 'busy';
   if (status === 'busy' || status === 'waiting' || status === 'idle') return status;
