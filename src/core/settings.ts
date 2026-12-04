@@ -12,6 +12,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   hiddenProjects: [],
   trashRetentionDays: 30,
   videoRetentionDays: null,
+  sessionNotifications: true,
+  sessionEagerResume: 0,
 };
 
 /** Bad input: the message says what to fix. */
@@ -50,6 +52,12 @@ const CHECKS: { [K in keyof AppSettings]-?: Check<K> } = {
     v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 3650)
       ? v
       : fail('videoRetentionDays: null (keep videos) or a whole number of days from 1 to 3650'),
+  sessionNotifications: (v) =>
+    typeof v === 'boolean' ? v : fail('sessionNotifications: true or false'),
+  sessionEagerResume: (v) =>
+    typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 10
+      ? v
+      : fail('sessionEagerResume: a whole number of sessions from 0 to 10'),
 };
 
 const KEYS = Object.keys(DEFAULT_SETTINGS) as (keyof AppSettings)[];
@@ -69,6 +77,10 @@ function checked(key: keyof AppSettings, value: unknown): SettingsPatch {
       return { trashRetentionDays: CHECKS.trashRetentionDays(value) };
     case 'videoRetentionDays':
       return { videoRetentionDays: CHECKS.videoRetentionDays(value) };
+    case 'sessionNotifications':
+      return { sessionNotifications: CHECKS.sessionNotifications(value) };
+    case 'sessionEagerResume':
+      return { sessionEagerResume: CHECKS.sessionEagerResume(value) };
   }
 }
 

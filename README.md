@@ -11,6 +11,7 @@ A local board of Claude Code sessions and what each one produced: videos, screen
 | Command | `src/cli/`, built to `dist/vitrine` | TypeScript on Bun, compiled to one binary. Writes to the store directly |
 | Core | `src/core/` | Store, Claude Code session sync, ffmpeg helpers. Drizzle on `bun:sqlite` |
 | Server | `src/server/`, run by `vitrine serve` | Hono: JSON API, live updates over server-sent events, files with range requests, the built UI |
+| Session daemon | `src/daemon/`, run by `vitrine session daemon` | One terminal per hosted Claude Code session, kept apart from the server so a server restart never ends one. See [Sessions in terminals](#sessions-in-terminals) |
 | Provider sync | `src/core/sync.ts`, `src/core/providers/` | Titles, states, CI and reviews of pull requests and tickets from GitHub, GitLab and Jira, read-only |
 | UI | `web/`, built to `web/dist` | React and Vite. Mermaid draws diagrams in the browser |
 | Shared types | `src/shared/types.ts` | The contract between the server and the UI |
@@ -37,17 +38,19 @@ vitrine setup-browser       # once: Vitrine's own Playwright and Chromium, for r
 vitrine import-history      # optional: add the last 30 days of sessions
 ```
 
-`install.sh` builds when the sources changed since the last build (the packages, the UI into `web/dist`, the command into `dist/vitrine`), links `vitrine` into `~/.local/bin`, links the skills into `~/.claude/skills`, writes a marked block into `~/.claude/CLAUDE.md`, adds Vitrine's three hooks to `~/.claude/settings.json` (see [Records and hooks](#records-and-hooks)), and runs `dist/vitrine serve` as a launchd agent (macOS) or a systemd user unit (Linux). It prints a `changed:` line for each change.
+`install.sh` builds when the sources changed since the last build (the packages, the UI into `web/dist`, the command into `dist/vitrine`), links `vitrine` into `~/.local/bin`, links the skills into `~/.claude/skills`, writes a marked block into `~/.claude/CLAUDE.md`, adds Vitrine's three hooks to `~/.claude/settings.json` (see [Records and hooks](#records-and-hooks)), and runs `dist/vitrine serve` and `dist/vitrine session daemon` as launchd agents (macOS) or systemd user units (Linux). It prints a `changed:` line for each change.
 
 | Flag | Does |
 |---|---|
 | `--no-build` | Uses what is already built in `dist/` and `web/dist/` |
 | `--rebuild` | Builds even when the sources did not change |
-| `--no-service` | Everything except the server |
+| `--no-service` | Everything except the server and the session daemon |
+| `--no-sessions` | Everything except the session daemon |
+| `--restart-sessions` | Restarts the session daemon even when nothing requires it, so it runs the new build; its running sessions end and come back sleeping |
 | `--no-instructions` | Leaves `~/.claude/CLAUDE.md` alone: no Vitrine block written, updated or removed |
 | `--no-hooks` | Leaves `~/.claude/settings.json` alone: no Vitrine hooks added, updated or removed |
 | `--dry-run` | Changes nothing; prints what would change |
-| `--uninstall` | Removes this folder's links, the CLAUDE.md block, the hooks and its server. Keeps `data/` |
+| `--uninstall` | Removes this folder's links, the CLAUDE.md block, the hooks, its server and its session daemon. Keeps `data/` |
 
 Needs `bun` 1.3 or newer. `record` and `shot` also need `node`; `setup-browser` runs `bun install` here and downloads the Chromium of the Playwright version pinned in `package.json`, unless it is already cached. Without it, the Playwright of the project the command runs from is tried, with the installed Google Chrome as the browser. `ffmpeg` adds thumbnails, posters, video lengths, cropping and smaller videos.
 
@@ -163,6 +166,62 @@ The classifier is one `claude -p` call with the model from `VITRINE_CLASSIFIER_M
 | `vitrine sql "SELECT ..."` | One read-only statement on the store (`--json`) |
 | `vitrine issue-keys [project] [prefix]` | The ticket keys each project's own issues go by; sets one, `none` or `auto` |
 
+## Sessions in terminals
+
+Vitrine can run Claude Code sessions itself, each in a real terminal that outlives the browser, the web server and its redeploys, the way a terminal multiplexer such as herdr does. The browser terminal comes later; today the commands below and the API drive it.
+
+| Piece | Does |
+|---|---|
+| Session daemon | `vitrine session daemon`, its own launchd agent (`com.vitrine.sessions`) or systemd user unit (`vitrine-sessions.service`). Owns one pseudo-terminal per session (Bun's own `Bun.spawn` terminal: no native module), a headless xterm.js per terminal for its screen and 3000 rows of scrollback, and the viewers attached to it |
+| A terminal | Your login shell, started as a login and interactive shell so it reads your startup files and has your terminal's PATH, replaces itself with `claude` (or `claude --resume <id>`) in the session's folder. `SSH_AUTH_SOCK` is `<data>/terminals/agent.sock`, a link to a working agent socket that the daemon keeps pointing at the current one. `$VITRINE_TERMINAL` names the record |
+| When claude exits | The terminal ends with it and its last screen stays; `wake` resumes the same Claude session in the same terminal view. No shell is left behind: a record is one Claude session, and a reboot never restarts sessions you ended |
+| Session record | `hosted_sessions`: folder, title, the Claude session id, backing (`terminal`; `chat` later, through the Agent SDK, resuming the same session), state (`running`, `exited`, `sleeping`), order, created, started, exited and last-opened times, how it was made (`new`, `resume`, `herdr`) |
+| Claude session id | Vitrine's SessionStart hook reports it for the terminal named by `$VITRINE_TERMINAL`, again after `/clear`, a resume or a fork changes it; only the terminal's own claude counts (the record's process must be the hook's parent or grandparent), so a claude started inside the session never takes the record over. The daemon also reads it from Claude's live session file of the terminal's process |
+| Restore | When the daemon starts (after a reboot, a crash or an update of itself), sessions that were running come back sleeping and resume when first opened or prompted. The `sessionEagerResume` setting (0 to 10, default 0) resumes that many of the most recently opened at once, one every 20 s |
+| Duplicates | A session whose Claude session id still runs anywhere else (another terminal, herdr) is never started: two processes on one session would corrupt it |
+| Limits | Output reaches viewers only after the emulator parsed it, so a snapshot is always exactly what a viewer was sent. An emulator more than 2 MB behind skips output until it catches up and writes how much it skipped; a viewer more than 2 MB behind (1 MB for a browser) gets nothing until it drains, then a fresh snapshot. The PTY is read in small chunks, each terminal parses in its own time slices, so a flooding program slows only itself |
+| Size | One size per terminal: the size of the viewer that most recently attached, resized or typed. Read-only viewers never count. Every viewer is told each change |
+| Notifications | When a running session starts waiting on you, or finishes a turn after working 45 s or more: `terminal-notifier` on macOS when installed (a click opens the session's page), else `osascript`; `notify-send` on Linux. At most one per session per 30 s and six a minute, none while you typed into that session in the last 10 s. The `sessionNotifications` setting turns them off |
+| Updates | `./install.sh` and `./deploy` restart the daemon only when its unit changed, it is not running, its protocol changed, or with `--restart-sessions` (`vitrine_restart_sessions` in Ansible); a restart ends every terminal and the sessions come back sleeping. A new build alone, or a server change, never restarts it: it keeps running the code it started with |
+
+```bash
+vitrine session new ~/Work/shop -t "Coupon fix" -p "Fix the coupon total"
+vitrine session list                      # --json for scripts
+vitrine session attach 3f2a               # this terminal; Ctrl-\ detaches (--detach-key ^])
+vitrine session prompt 3f2a "/compact keep the test plan" --wait --timeout 3600
+vitrine session keys 3f2a esc             # enter, tab, up, ctrl-c, y...
+vitrine session wait 3f2a --until idle --until waiting --timeout 600
+vitrine session read 3f2a --lines 40
+vitrine session stop 3f2a                 # wake resumes it; rm forgets it
+vitrine session import-herdr --dry-run    # see below
+```
+
+A session id is the record's id or a prefix of it, or its Claude session id or a prefix of that. `wait` and `prompt --wait` follow Claude Code's own status from its live session file, never the screen: `busy`, `waiting` (on you), `idle`, and `exited`. `prompt` wakes a sleeping session and waits until Claude is ready, and is refused while Claude waits on a question unless `--force`. `vitrine doctor` reports the daemon.
+
+### The daemon's protocol
+
+A Unix socket, `<data>/terminals/daemon.sock` (mode 0600, in a 0700 folder; in a private folder of the temp directory when that path is too long for a socket). Each frame is one type byte, a 32-bit big-endian length and the payload: `1` JSON, `2` terminal bytes (output from the daemon, input to it), `3` a snapshot. A connection makes calls (`{t:'call', id, method, params}` answered by `{t:'result', id, ok, value | error, status}`; methods `hello`, `list`, `get`, `create`, `wake`, `stop`, `remove`, `rename`, `reorder`, `send`, `prompt`, `read`) or attaches to one session (`{t:'attach', session, cols, rows, wake, readOnly}`, answered by `attached`, `size` and a snapshot, then live output; it takes `resize`, `snapshot` and `detach`, and is told `size`, `state`, `exit`, `removed` and `error`). `src/daemon/protocol.ts` has the types; `PROTOCOL` is the version `install.sh` compares.
+
+### From the browser
+
+The web server relays: REST under `/api/hosted-sessions` and a WebSocket per open terminal, `/api/hosted-sessions/<id>/terminal`. `src/shared/types.ts` documents both.
+
+| Who may | Check |
+|---|---|
+| Use it at all | The server listens on loopback, or a board access token (`VITRINE_BOARD_TOKEN`) is configured; otherwise every terminal endpoint answers 403 and the server says so when it starts |
+| Reach it | The request comes from this machine (a loopback peer without proxy headers such as `X-Forwarded-For` or Tailscale's), or carries the board access token (`Authorization: Bearer`). Through `tailscale serve` or a reverse proxy, terminals stay closed without it |
+| Name it | The Host header is `localhost`, `127.0.0.1`, `[::1]` or the host of `VITRINE_URL`, so a page that rebinds its own name to 127.0.0.1 is refused |
+| Be this board | Origin, when sent, is this server (required on the WebSocket); a browser's `Sec-Fetch-Site` is `same-origin` or `none` |
+| Hold the token | `X-Vitrine-Token` (or `?token=` on the WebSocket) is the per-install terminal token in `<data>/terminals/token` (0600), which only `GET /api/hosted-sessions/token` hands out, under the checks above |
+
+Threat model: typing into a terminal runs any command as you, so a terminal endpoint is as powerful as your shell. The checks keep out other sites in your browser (cross-origin requests, DNS rebinding), other machines (loopback only, unless you configure the board access token and put something that authenticates in front), and other local users (the token, the socket and the screens are readable by you alone). They do not keep out a process already running as you: it can read the token or connect to the socket, as it could run your shell anyway. Saved screens (`<data>/terminals/screens/`) hold whatever the terminals showed, secrets included.
+
+### Moving over from herdr
+
+1. `vitrine session import-herdr --dry-run` lists herdr's Claude panes (through `herdr pane list`, read-only) with their folder (from the session's transcript), title and Claude session id; without `--dry-run` it adds each one not hosted yet as a sleeping session. It never asks herdr to change anything.
+2. Close a pane in herdr, then open its session here (`vitrine session attach <id>`, or `wake`). Waking is refused while that Claude session still runs in herdr.
+3. Scripts: `herdr agent wait <pane> --until idle --until done` becomes `vitrine session wait <id> --until idle`; `herdr agent prompt <pane> "/compact …" --wait` becomes `vitrine session prompt <id> "/compact …" --wait`; `herdr agent send-keys` becomes `vitrine session keys`; `herdr agent read` becomes `vitrine session read`. Inside a hosted terminal, `$VITRINE_TERMINAL` is the session id (`$HERDR_PANE_ID` in herdr).
+
 ## Pull requests and tickets
 
 The provider sync fills in what the work model only knows by address: a pull request's title, state, CI, review and branches; a work item's title, state and type. GitHub (and Enterprise) through GraphQL, 25 records a query; GitLab (gitlab.com and self-hosted, nested groups too) through REST v4; Jira Cloud through one JQL search per 50 keys. Requests are reads only: Vitrine never writes to a provider. It also links the issues a pull request closes, and the tickets whose keys its title or branch names.
@@ -197,6 +256,10 @@ The board's API also serves a read-only view of the database (`/api/data/*`: tab
 | `VITRINE_CHANNEL` | none | Browser channel to try first, such as `chrome` |
 | `VITRINE_CLASSIFIER_MODEL` | `haiku` | Model that picks a session's task type; `off` turns the classifier off. `install.sh` saves it in `data/config.json` |
 | `VITRINE_CLAUDE_BIN` | `claude` on `PATH` | The `claude` command the classifier calls |
+| `VITRINE_SESSION_SHELL` | your login shell | The shell a hosted terminal starts (sh, bash, zsh, dash or ksh; anything else falls back to `/bin/sh`) |
+| `VITRINE_SESSION_CLAUDE` | `claude` as that shell finds it | The command a hosted terminal runs |
+| `VITRINE_SESSIONS_SOCKET` | `<data>/terminals/daemon.sock` | The session daemon's socket |
+| `VITRINE_HERDR_BIN` | `herdr` on `PATH` | The herdr `import-herdr` reads |
 | `VITRINE_GITHUB_TOKEN`, `VITRINE_GITLAB_TOKEN`, `VITRINE_GITLAB_URL`, `VITRINE_JIRA_URL`, `VITRINE_JIRA_EMAIL`, `VITRINE_JIRA_TOKEN`, `VITRINE_BOARD_TOKEN` | `data/secrets.env` | Secrets; the environment wins over the file |
 | `VITRINE_JIRA_<LABEL>_URL`, `_EMAIL`, `_TOKEN`; `VITRINE_GITLAB_<LABEL>_URL`, `_TOKEN` | `data/secrets.env` | More Jira sites and GitLab hosts, one labelled group each (see [Pull requests and tickets](#pull-requests-and-tickets)) |
 
@@ -210,6 +273,7 @@ bun src/cli/main.ts --help          # the command, from source
 VITRINE_PORT=4748 bun src/server/serve.ts   # the API the dev UI talks to
 cd web && bun run dev               # the UI with hot reload, in a second terminal
 bun test tests/cli.test.ts          # one test file (also records-cli, hook, rules, card, classify, ...)
+bun test tests/session-cli.test.ts  # the session daemon with a fake claude (also session-daemon, terminal, terminal-bridge, hosted)
 bun run build                       # web/dist and dist/vitrine
 ```
 

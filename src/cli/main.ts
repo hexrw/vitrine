@@ -1,12 +1,13 @@
 #!/usr/bin/env bun
 // vitrine: put evidence of a session's work where the user can see it.
 import { ADMIN } from './admin.ts';
-import { CliError, commandHelp, mainHelp, parse } from './args.ts';
+import { CliError, type CommandSpec, commandHelp, mainHelp, parse } from './args.ts';
 import { BATCH } from './batch.ts';
 import { CAPTURE } from './capture.ts';
 import { HOOK } from './hook.ts';
 import { PUBLISH } from './publish.ts';
 import { RECORDS } from './records.ts';
+import { SESSION } from './session.ts';
 
 // biome-ignore format: a list
 const ORDER = [
@@ -17,10 +18,22 @@ const ORDER = [
   'serve', 'sync', 'import-history', 'reindex', 'backup', 'restore', 'setup-browser', 'doctor',
   'hooks', 'hook',
   'classify',
+  'session list', 'session new', 'session attach', 'session prompt', 'session keys',
+  'session wait', 'session read', 'session stop', 'session wake', 'session rename', 'session rm',
+  'session import-herdr', 'session daemon',
 ];
-const COMMANDS = [...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ADMIN, ...HOOK].sort(
+const COMMANDS = [...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ADMIN, ...HOOK, ...SESSION].sort(
   (a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name),
 );
+
+/** The command and its arguments; two-word commands (`session list`) take the second word too. */
+function lookup(name: string, rest: string[]): { spec: CommandSpec | undefined; args: string[] } {
+  const word = rest[0];
+  const two = word && !word.startsWith('-') ? `${name} ${word}` : null;
+  const spec = two ? COMMANDS.find((c) => c.name === two) : undefined;
+  if (spec) return { spec, args: rest.slice(1) };
+  return { spec: COMMANDS.find((c) => c.name === name), args: rest };
+}
 
 async function main(argv: string[]): Promise<void> {
   const [name, ...rest] = argv;
@@ -29,15 +42,20 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
   if (name === 'help') {
-    const spec = COMMANDS.find((c) => c.name === rest[0]);
+    const { spec } = lookup(rest[0] ?? '', rest.slice(1));
     console.log(spec ? commandHelp(spec) : mainHelp(COMMANDS));
     return;
   }
-  const spec = COMMANDS.find((c) => c.name === name);
-  if (!spec) {
-    throw new CliError(`unknown command '${name}' (vitrine --help lists them)`, 2, null);
+  const { spec, args } = lookup(name, rest);
+  if (!spec && name === 'session' && (!rest[0] || rest[0] === '-h' || rest[0] === '--help')) {
+    console.log(mainHelp(COMMANDS));
+    return;
   }
-  const input = parse(spec, rest);
+  if (!spec) {
+    const what = name === 'session' ? `session command '${rest[0] ?? ''}'` : `command '${name}'`;
+    throw new CliError(`unknown ${what} (vitrine --help lists them)`, 2, null);
+  }
+  const input = parse(spec, args);
   if (input === 'help') {
     console.log(commandHelp(spec));
     return;

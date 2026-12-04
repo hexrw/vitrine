@@ -24,6 +24,11 @@ vitrine_url: "" # address agents print and you open; "" = http://localhost:<port
 # What install.sh does
 vitrine_build: true # build when the sources changed since the last build; false = --no-build
 vitrine_service: true # launchd agent (macOS) or systemd user unit (Linux); false = --no-service
+# The session daemon (terminals for hosted Claude Code sessions), a service of its own; false =
+# --no-sessions. It restarts only when its unit or protocol changed or it is not running; true
+# below restarts it on every run (--restart-sessions: running sessions end and come back sleeping).
+vitrine_sessions: true
+vitrine_restart_sessions: false
 vitrine_instructions: true # Vitrine's block in CLAUDE.md; false = --no-instructions
 vitrine_hooks: true # Vitrine's hooks in Claude Code's settings.json; false = --no-hooks
 vitrine_classifier_model: "" # model that picks a session's task type; "" = haiku, "off" turns it off

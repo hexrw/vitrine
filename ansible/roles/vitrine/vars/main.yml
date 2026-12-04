@@ -27,6 +27,8 @@ vitrine_install_args: >-
      + (['--uninstall'] if vitrine_state == 'absent' else [])
      + ([] if vitrine_build | bool else ['--no-build'])
      + ([] if vitrine_service | bool else ['--no-service'])
+     + ([] if vitrine_sessions | bool else ['--no-sessions'])
+     + (['--restart-sessions'] if vitrine_restart_sessions | bool and vitrine_state == 'present' else [])
      + ([] if vitrine_instructions | bool else ['--no-instructions'])
      + ([] if vitrine_hooks | bool else ['--no-hooks'])
      + (['--dry-run'] if vitrine_dry_run else []) }}

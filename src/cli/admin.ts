@@ -17,6 +17,9 @@ import { secretStatus, secretsFile, secretsFileMode, siteStatus } from '../core/
 import { importHistory, readLive, syncLive } from '../core/sessions.ts';
 import { reindex, sessionItems } from '../core/store.ts';
 import { hostLine, ProviderSync } from '../core/sync.ts';
+import { hello } from '../daemon/client.ts';
+import { socketPath } from '../daemon/paths.ts';
+import { PROTOCOL } from '../daemon/protocol.ts';
 import { installedHooks } from '../hooks/settings.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { isFile, missingLine } from './common.ts';
@@ -260,6 +263,15 @@ async function doctor(input: Input): Promise<void> {
     line('page', `${n} item${n === 1 ? '' : 's'}, ${missingLine(db, sid)}`);
   }
   line('hooks', hooksLine());
+  const daemon = await hello();
+  line(
+    'sessions',
+    daemon
+      ? `daemon up (pid ${daemon.pid}, protocol ${daemon.protocol}` +
+          `${daemon.protocol === PROTOCOL ? '' : `; this binary speaks ${PROTOCOL}: ./install.sh restarts it`}), ` +
+          `${daemon.running} of ${daemon.sessions} sessions running, socket ${daemon.socket}`
+      : `daemon NOT running on ${socketPath()} (./install.sh runs it as a service; by hand: vitrine session daemon)`,
+  );
   const hosts = new ProviderSync(db, { log: () => {} }).status().hosts;
   if (hosts.length === 0) line('providers', 'no pull requests or work items yet');
   hosts.forEach((h, i) => {
@@ -461,8 +473,8 @@ export const ADMIN: CommandSpec[] = [
     group: 'run',
     summary: 'Check the install',
     details: [
-      'Shows the folders, the store, the server, the built UI, which secrets are set (never ' +
-        'their values) and the tools capture needs. ' +
+      'Shows the folders, the store, the server, the session daemon, the built UI, which ' +
+        'secrets are set (never their values) and the tools capture needs. ' +
         "With a session id, the page line names what this session's page still lacks, as " +
         'the last line of vitrine ls does.',
     ],

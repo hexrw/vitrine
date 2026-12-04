@@ -96,6 +96,10 @@ Diagrams are drawn by Mermaid in the browser. The command does not check the syn
 
 `vitrine add` detects the kind from the file: video, image, PDF, HTML page (shown in a frame), text and logs (shown inline), anything else as a download.
 
+## Sessions Vitrine runs
+
+Some sessions run in terminals Vitrine keeps (`$VITRINE_TERMINAL` is set inside one). `vitrine session list` shows them: id, state or Claude's status, folder. The other `vitrine session` commands start, type into and stop sessions; use them only when the user asks for exactly that, and never on the session you are in.
+
 ## When it fails
 
 | Message | Cause | Fix |
