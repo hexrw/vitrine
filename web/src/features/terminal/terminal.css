@@ -1,0 +1,91 @@
+/*
+ * The browser terminal: its colours come from the app's tokens (the card it sits on, its ink,
+ * the accent as the cursor and the selection) plus a sixteen-colour palette in the system's
+ * hues, one for light and one for dark. Loaded with the terminal's own chunk.
+ */
+:root {
+  --term-bg: var(--card);
+  --term-fg: var(--card-foreground);
+  --term-cursor: var(--primary);
+  --term-selection: #0071e333;
+  --term-scrollbar: #7676802e;
+  --term-scrollbar-hover: #76768052;
+  --term-scrollbar-active: #76768070;
+  --term-black: #1d1d1f;
+  --term-red: #c4161c;
+  --term-green: #1f7a35;
+  --term-yellow: #a05a00;
+  --term-blue: #0058d0;
+  --term-magenta: #a03ab5;
+  --term-cyan: #00708f;
+  --term-white: #6e6e73;
+  --term-bright-black: #8e8e93;
+  --term-bright-red: #e0242b;
+  --term-bright-green: #248a3d;
+  --term-bright-yellow: #b25000;
+  --term-bright-blue: #0071e3;
+  --term-bright-magenta: #b04fd0;
+  --term-bright-cyan: #0088a8;
+  --term-bright-white: #3a3a3c;
+}
+
+:root.dark {
+  --term-selection: #0a84ff4d;
+  --term-scrollbar: #7676804d;
+  --term-scrollbar-hover: #76768073;
+  --term-scrollbar-active: #76768099;
+  --term-black: #3a3a3c;
+  --term-red: #ff6961;
+  --term-green: #30d158;
+  --term-yellow: #ffd60a;
+  --term-blue: #409cff;
+  --term-magenta: #da8fff;
+  --term-cyan: #70d7ff;
+  --term-white: #d1d1d6;
+  --term-bright-black: #8e8e93;
+  --term-bright-red: #ff8a82;
+  --term-bright-green: #4be07a;
+  --term-bright-yellow: #ffe14d;
+  --term-bright-blue: #6eb6ff;
+  --term-bright-magenta: #e5a8ff;
+  --term-bright-cyan: #9ae5ff;
+  --term-bright-white: #ffffff;
+}
+
+/*
+ * The box the terminal is measured against. The terminal itself is drawn at the size the
+ * session has (one size for every viewer): smaller, it sits centred at the top; larger, the
+ * box scrolls.
+ */
+.terminal-screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow: auto;
+  background: var(--term-bg);
+  overscroll-behavior: contain;
+}
+
+.terminal-screen > .xterm {
+  flex: none;
+  margin-inline: auto;
+  height: fit-content;
+  padding: 10px 12px;
+}
+
+.terminal-screen .xterm-viewport {
+  /* biome-ignore lint/complexity/noImportantStyles: xterm sets the viewport's colour inline */
+  background-color: var(--term-bg) !important;
+}
+
+/* A terminal waiting on the page dims a little, so the state over it reads first. */
+.terminal-screen[data-dim="true"] > .xterm {
+  opacity: 0.45;
+  transition: opacity var(--duration-ui) var(--ease-out-soft);
+}
+
+@media (max-width: 40rem) {
+  .terminal-screen > .xterm {
+    padding: 6px 6px;
+  }
+}

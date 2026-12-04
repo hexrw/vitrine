@@ -19,13 +19,16 @@ import {
   Monitor,
   Moon,
   PanelLeft,
+  Plus,
   Search,
   Settings,
+  SquareTerminal,
   Sun,
   Tags,
   Trash2,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { hostedSessionsQuery } from '@/api/hosted';
 import { usePatchSettings } from '@/api/mutations';
 import { searchQuery } from '@/api/page-queries';
 import { boardQuery, projectsQuery } from '@/api/queries';
@@ -49,8 +52,17 @@ import { useSidebar } from '@/components/ui/sidebar';
 import { useNow } from '@/hooks/use-now';
 import { type BoardEntry, filterSessions, toEntries } from '@/lib/board';
 import { ago } from '@/lib/format';
-import { BOARD, GROUP_BY, GROUP_LABEL, LAYOUT_LABEL, NEEDS_YOU } from '@/lib/glossary';
+import {
+  BOARD,
+  GROUP_BY,
+  GROUP_LABEL,
+  LAYOUT_LABEL,
+  NEEDS_YOU,
+  TERMINAL,
+  TERMINALS,
+} from '@/lib/glossary';
 import { hitTarget, KIND_TITLE } from '@/lib/hits';
+import { hostedLook, hostedTitle, shortPath } from '@/lib/hosted';
 import { titleText } from '@/lib/names';
 import type { BoardSearch } from '@/lib/search';
 import { findShortcuts } from '@/lib/shortcuts';
@@ -61,6 +73,8 @@ import { setShortcutsOpen } from '../shortcuts/help-store';
 import { Keys, onMac } from '../shortcuts/keys-view';
 
 const LIMIT = 40;
+/** Sessions in terminals shown for a query. */
+const HOSTED = 6;
 /** Full-text hits shown while typing; the search page has the rest. */
 const HITS = 6;
 
@@ -110,6 +124,8 @@ export default function CommandPalette({
   const projects = useQuery(projectsQuery).data?.projects ?? [];
   const sidebar = useSidebar();
   const settings = usePatchSettings();
+  // Terminals may be off on this server: the palette then simply has none.
+  const hostedList = useQuery({ ...hostedSessionsQuery, retry: false }).data?.sessions ?? [];
 
   // Everything Vitrine keeps, searched a moment after typing stops; a newer query cancels the last.
   const [typed, setTyped] = useState('');
@@ -220,6 +236,28 @@ export default function CommandPalette({
         ),
       }),
     ),
+    {
+      id: 'terminals',
+      label: TERMINALS,
+      words: 'terminal console shell claude herdr hosted',
+      icon: SquareTerminal,
+      hint: 'G C',
+      run: then(() => void navigate({ to: '/terminals/{-$id}', params: { id: undefined } })),
+    },
+    {
+      id: 'new-session',
+      label: TERMINAL.newSession,
+      words: 'start claude code terminal folder resume',
+      icon: Plus,
+      run: then(
+        () =>
+          void navigate({
+            to: '/terminals/{-$id}',
+            params: { id: undefined },
+            search: { new: true },
+          }),
+      ),
+    },
     {
       id: 'unread',
       label: 'Unread sessions',
@@ -338,6 +376,17 @@ export default function CommandPalette({
       run: then(() => void navigate({ to: '/p/$id', params: { id: p.id } })),
     })),
   ];
+  // Sessions in Vitrine's terminals, by title or folder, once something is typed.
+  const typedWords = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const hostedShown =
+    typedWords.length > 0
+      ? hostedList
+          .filter((h) => {
+            const text = `${hostedTitle(h)} ${h.cwd}`.toLowerCase();
+            return typedWords.every((w) => text.includes(w));
+          })
+          .slice(0, HOSTED)
+      : [];
   // With nothing typed, the pages; typing finds actions and projects too.
   const shownActions = query.trim()
     ? actions.filter((a) => found(a, query)).slice(0, 10)
@@ -432,6 +481,30 @@ export default function CommandPalette({
                     {action.hint && (
                       <span className="shrink-0 text-muted-foreground text-xs">{action.hint}</span>
                     )}
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            )}
+            {hostedShown.length > 0 && (
+              <CommandGroup heading={TERMINALS}>
+                {hostedShown.map((h) => (
+                  <CommandItem
+                    key={h.id}
+                    value={`hosted:${h.id}`}
+                    onSelect={then(
+                      () => void navigate({ to: '/terminals/{-$id}', params: { id: h.id } }),
+                    )}
+                    className="group gap-3 px-3 py-2.5"
+                  >
+                    <StatusDot status={hostedLook(h).dot} />
+                    <span className="min-w-0 flex-1 truncate">{hostedTitle(h)}</span>
+                    <span className="min-w-0 max-w-[45%] truncate text-muted-foreground text-xs">
+                      {hostedLook(h).label} · {shortPath(h.cwd)}
+                    </span>
+                    <CornerDownLeft
+                      aria-hidden="true"
+                      className="size-3.5 opacity-0 group-data-[selected=true]:opacity-60"
+                    />
                   </CommandItem>
                 ))}
               </CommandGroup>

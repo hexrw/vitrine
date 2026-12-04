@@ -2038,6 +2038,8 @@ export interface BackupManifest {
 //   POST   /api/hosted-sessions/:id/stop                         -> HostedSessionResponse
 //   POST   /api/hosted-sessions/:id/wake                         -> HostedSessionResponse
 //   DELETE /api/hosted-sessions/:id                              -> { ok: true }
+//   GET    /api/hosted-sessions/herdr                            -> HerdrImportResponse
+//   POST   /api/hosted-sessions/herdr        HerdrImportRequest  -> HerdrImportResponse
 //   GET    /api/hosted-sessions/:id/terminal?token=T&cols=C&rows=R&wake=1   WebSocket
 //
 // The WebSocket: text frames are JSON, HostedTerminalServerMessage from the
@@ -2119,6 +2121,44 @@ export interface HostedSessionCreate {
   resume?: string | null;
   cols?: number;
   rows?: number;
+  /**
+   * Answer Claude Code's folder trust dialog with Yes when it shows, and nothing else (as
+   * `vitrine session new --trust`). A folder starting with ~/ is taken in the home folder.
+   */
+  trust?: boolean;
+}
+
+/** What importing a herdr pane does: adds a sleeping session, or why it does not. */
+export type HerdrImportAction = 'add' | 'hosted already' | 'no Claude session' | 'no folder';
+
+/** One herdr pane, as `vitrine session import-herdr` plans it. */
+export interface HerdrImportRow {
+  paneId: string;
+  workspaceId: string | null;
+  /** The title the session gets: the pane's label, else its folder's name. */
+  title: string;
+  /** The folder the session resumes in. */
+  cwd: string | null;
+  claudeSessionId: string | null;
+  /** herdr's word for what the agent is doing (working, idle, ...). */
+  agentStatus: string | null;
+  action: HerdrImportAction;
+  /** Its Claude session still runs (in herdr): it wakes here only once closed there. */
+  live: boolean;
+  /** The record made; null in a plan, or for a pane not chosen. */
+  id: string | null;
+}
+
+export interface HerdrImportResponse {
+  /** Whether herdr answered; `error` says why not. */
+  available: boolean;
+  error: string | null;
+  rows: HerdrImportRow[];
+}
+
+/** The panes to import, by pane id; the rest of the plan is left as it is. */
+export interface HerdrImportRequest {
+  panes: string[];
 }
 
 export type HostedTerminalServerMessage =

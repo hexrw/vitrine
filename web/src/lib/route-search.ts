@@ -116,3 +116,15 @@ export function parseDaysSearch(raw: Record<string, unknown>): DaysSearch {
   const day = typeof raw.day === 'string' ? raw.day : '';
   return /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(day) ? { day } : {};
 }
+
+export interface TerminalsSearch {
+  /** Open the new session dialog (the palette's "New session"). */
+  new?: true;
+}
+
+/** The Terminals page's search: whether to open the new session dialog. */
+export function parseTerminalsSearch(raw: Record<string, unknown>): TerminalsSearch {
+  return raw.new === true || raw.new === 'true' || raw.new === 1 || raw.new === '1'
+    ? { new: true }
+    : {};
+}

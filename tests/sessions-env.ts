@@ -80,6 +80,12 @@ while ask_line; IFS= read -r line; do
 done
 `;
 
+/** Writes the fake claude (see FAKE_CLAUDE) as an executable at `path`. */
+export function writeFakeClaude(path: string): void {
+  writeFileSync(path, FAKE_CLAUDE);
+  chmodSync(path, 0o755);
+}
+
 export interface Sandbox {
   root: string;
   home: string;
@@ -102,8 +108,7 @@ export function sandbox(prefix = 'vitrine-sessions-'): Sandbox {
     mkdirSync(dir, { recursive: true });
   }
   const fakeClaude = join(root, 'fake-claude');
-  writeFileSync(fakeClaude, FAKE_CLAUDE);
-  chmodSync(fakeClaude, 0o755);
+  writeFakeClaude(fakeClaude);
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value === undefined) continue;

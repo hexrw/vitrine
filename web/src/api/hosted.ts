@@ -1,0 +1,166 @@
+// The sessions Vitrine runs in its own terminals (hosted sessions): their REST endpoints, which
+// all carry the per-install terminal token (src/shared/types.ts, hosted sessions).
+import type {
+  HerdrImportRequest,
+  HerdrImportResponse,
+  HostedSession,
+  HostedSessionCreate,
+  HostedSessionResponse,
+  HostedSessionsResponse,
+  HostedTokenResponse,
+} from '@shared/types';
+import { type QueryClient, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
+import { ApiError, api, jsonBody } from './client';
+
+let token: Promise<string> | null = null;
+
+/** The terminal token: asked once per page; `fresh` asks again (after the server refused it). */
+export function terminalToken(fresh = false): Promise<string> {
+  if (fresh || !token) {
+    const asked = api<HostedTokenResponse>('/api/hosted-sessions/token').then((r) => r.token);
+    token = asked;
+    asked.catch(() => {
+      if (token === asked) token = null;
+    });
+  }
+  return token;
+}
+
+const wrongToken = (error: unknown) =>
+  error instanceof ApiError && error.status === 403 && /terminal token/.test(error.message);
+
+/** A call to /api/hosted-sessions<path> with the token; a token the server no longer takes is asked for again once. */
+export async function hostedApi<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const call = async (fresh: boolean) => {
+    const headers = new Headers(init.headers);
+    headers.set('X-Vitrine-Token', await terminalToken(fresh));
+    return api<T>(`/api/hosted-sessions${path}`, { ...init, headers });
+  };
+  try {
+    return await call(false);
+  } catch (error) {
+    if (wrongToken(error)) return call(true);
+    throw error;
+  }
+}
+
+export const HOSTED_KEY = ['hosted-sessions'] as const;
+
+export const hostedSessionsQuery = queryOptions({
+  queryKey: HOSTED_KEY,
+  queryFn: ({ signal }) => hostedApi<HostedSessionsResponse>('', { signal }),
+  // The server's change events say when a record or Claude's status changed. Without the
+  // daemon nothing changes them, so ask now and then until it is back.
+  refetchInterval: (query) => (query.state.data?.daemon === false ? 5000 : false),
+});
+
+/** The import plan of herdr's panes: asked each time the dialog opens, never kept. */
+export const herdrPlanQuery = queryOptions({
+  queryKey: ['herdr-plan'],
+  queryFn: ({ signal }) => hostedApi<HerdrImportResponse>('/herdr', { signal }),
+  staleTime: 0,
+  gcTime: 0,
+});
+
+/** Puts a changed record into the cached list (or takes one out). */
+function patchList(client: QueryClient, session: HostedSession | null, removed?: string) {
+  client.setQueryData<HostedSessionsResponse>(HOSTED_KEY, (old) => {
+    if (!old) return old;
+    if (removed) return { ...old, sessions: old.sessions.filter((s) => s.id !== removed) };
+    if (!session) return old;
+    const known = old.sessions.some((s) => s.id === session.id);
+    return {
+      ...old,
+      sessions: known
+        ? old.sessions.map((s) => (s.id === session.id ? session : s))
+        : [...old.sessions, session],
+    };
+  });
+}
+
+const post = (body?: unknown): RequestInit => ({
+  method: 'POST',
+  ...(body === undefined ? {} : { body: jsonBody(body) }),
+});
+
+/** Starts Claude in a new terminal (or resumes a Claude session in one). */
+export function useCreateHosted() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: HostedSessionCreate) =>
+      hostedApi<HostedSessionResponse>('', post(input)).then((r) => r.session),
+    onSuccess: (session) => patchList(client, session),
+    onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
+  });
+}
+
+export type HostedAction = 'stop' | 'wake';
+
+/** Stop or wake a session. */
+export function useHostedAction() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action }: { id: string; action: HostedAction }) =>
+      hostedApi<HostedSessionResponse>(`/${encodeURIComponent(id)}/${action}`, post()).then(
+        (r) => r.session,
+      ),
+    onSuccess: (session) => patchList(client, session),
+    onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
+  });
+}
+
+export function useRenameHosted() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, title }: { id: string; title: string | null }) =>
+      hostedApi<HostedSessionResponse>(`/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: jsonBody({ title }),
+      }).then((r) => r.session),
+    onSuccess: (session) => patchList(client, session),
+  });
+}
+
+export function useRemoveHosted() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      hostedApi<{ ok: true }>(`/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(() => id),
+    onSuccess: (id) => patchList(client, null, id),
+    onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
+  });
+}
+
+/** The new order: shown at once, then what the server answers. */
+export function useReorderHosted() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (ids: string[]) =>
+      hostedApi<HostedSessionsResponse>('/order', { method: 'PUT', body: jsonBody({ ids }) }),
+    onMutate: (ids) => {
+      const before = client.getQueryData<HostedSessionsResponse>(HOSTED_KEY);
+      if (before) {
+        const at = new Map(ids.map((id, i) => [id, i]));
+        const sessions = [...before.sessions].sort(
+          (a, b) => (at.get(a.id) ?? ids.length) - (at.get(b.id) ?? ids.length),
+        );
+        client.setQueryData<HostedSessionsResponse>(HOSTED_KEY, { ...before, sessions });
+      }
+      return { before };
+    },
+    onError: (_error, _ids, context) => {
+      if (context?.before) client.setQueryData(HOSTED_KEY, context.before);
+    },
+    onSuccess: (data) => client.setQueryData(HOSTED_KEY, data),
+  });
+}
+
+/** Imports the chosen herdr panes as sleeping sessions. */
+export function useImportHerdr() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: HerdrImportRequest) =>
+      hostedApi<HerdrImportResponse>('/herdr', post(input)),
+    onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
+  });
+}

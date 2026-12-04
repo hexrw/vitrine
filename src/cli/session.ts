@@ -16,7 +16,6 @@ import {
   renameHosted,
   statusOf,
   toHosted,
-  trustDialog,
   updateHosted,
 } from '../core/hosted.ts';
 import { readLive } from '../core/sessions.ts';
@@ -25,6 +24,7 @@ import { SessionDaemon } from '../daemon/daemon.ts';
 import { herdrPanes, importHerdr } from '../daemon/herdr.ts';
 import { socketPath } from '../daemon/paths.ts';
 import { PROTOCOL } from '../daemon/protocol.ts';
+import { watchTrust } from '../daemon/trust.ts';
 import type { HostedSession, SessionStatus } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 
@@ -180,43 +180,20 @@ async function newCommand(input: Input): Promise<void> {
   await trustCheck(session.id, input.flag('trust'));
 }
 
-/** How long `new` watches a new session's screen for the folder trust dialog. */
-const TRUST_WATCH_MS = 15_000;
-/** Claude reported a status this long ago and shows no dialog: it is past them. */
-const TRUST_GRACE_MS = 1000;
-
 /**
  * Watches a new session until Claude is up, or shows its folder trust dialog (a folder Claude
  * Code has not been told to trust). With `answer`, presses Enter on the dialog's chosen "Yes";
- * without, says in one line that the session waits there. Nothing else is ever answered: the
- * dialog is recognised by its own words (trustDialog).
+ * without, says in one line that the session waits there (see daemon/trust.ts).
  */
 async function trustCheck(id: string, answer: boolean): Promise<void> {
-  const db = open();
-  const end = Date.now() + TRUST_WATCH_MS;
-  let upSince: number | null = null;
-  while (Date.now() < end) {
-    const row = getHosted(db, id);
-    if (row?.state !== 'running') return;
-    const screen = (await daemon(() => call('read', { id }))).text;
-    if (trustDialog(screen)) {
-      if (!answer) {
-        console.log(
-          `the session waits at Claude Code's folder trust dialog: answer it with ` +
-            `vitrine session attach ${short(id)}, or start sessions here with --trust`,
-        );
-        return;
-      }
-      await daemon(() => call('send', { id, data: '\r' }));
-      console.log("trusted the folder (Claude Code's trust dialog asked)");
-      return;
-    }
-    if (statusOf(liveRecordOf(row, readLive())) !== null) {
-      upSince ??= Date.now();
-      // Claude's input box on the screen: it is past its start-up dialogs.
-      if (conversationText(screen) !== screen || Date.now() - upSince >= TRUST_GRACE_MS) return;
-    }
-    await Bun.sleep(200);
+  const outcome = await daemon(() => watchTrust(open(), id, answer));
+  if (outcome === 'asks') {
+    console.log(
+      `the session waits at Claude Code's folder trust dialog: answer it with ` +
+        `vitrine session attach ${short(id)}, or start sessions here with --trust`,
+    );
+  } else if (outcome === 'trusted') {
+    console.log("trusted the folder (Claude Code's trust dialog asked)");
   }
 }
 

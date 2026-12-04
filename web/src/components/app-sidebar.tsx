@@ -17,6 +17,7 @@ import {
   Pin,
   Search,
   Settings,
+  SquareTerminal,
   Sun,
   Trash2,
 } from 'lucide-react';
@@ -47,7 +48,7 @@ import { PullRequestMark } from '@/components/work-mark';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
 import { useNow } from '@/hooks/use-now';
 import { boardTally } from '@/lib/board';
-import { BOARD, NEEDS_YOU } from '@/lib/glossary';
+import { BOARD, NEEDS_YOU, TERMINALS } from '@/lib/glossary';
 import { displayTitle, lastActive } from '@/lib/names';
 import { needsLine, waitedFor } from '@/lib/needs';
 import { cn } from '@/lib/utils';
@@ -218,6 +219,23 @@ export function AppSidebar() {
                     {tally.unread}
                   </SidebarMenuBadge>
                 )}
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  isActive={location.pathname.startsWith('/terminals')}
+                  tooltip={`${TERMINALS} (G C)`}
+                >
+                  <Link
+                    to="/terminals/{-$id}"
+                    params={{ id: undefined }}
+                    onClick={close}
+                    className="no-underline"
+                  >
+                    <SquareTerminal aria-hidden="true" />
+                    <span>{TERMINALS}</span>
+                  </Link>
+                </SidebarMenuButton>
               </SidebarMenuItem>
               <SidebarMenuItem>
                 <SidebarMenuButton asChild isActive={here('/days')} tooltip="Day by day (G D)">

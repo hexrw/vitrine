@@ -1,0 +1,326 @@
+import { describe, expect, test } from 'bun:test';
+import type { HostedSession } from '@shared/types';
+import {
+  type ConnectionDeps,
+  type ExitInfo,
+  type LinkState,
+  type Probe,
+  type SocketLike,
+  TerminalConnection,
+  type TerminalSink,
+} from './terminal-connection';
+import type { TerminalSize } from './terminal-protocol';
+
+class FakeSocket implements SocketLike {
+  binaryType: SocketLike['binaryType'] = 'blob';
+  readyState = 0;
+  onopen: SocketLike['onopen'] = null;
+  onmessage: SocketLike['onmessage'] = null;
+  onclose: SocketLike['onclose'] = null;
+  onerror: SocketLike['onerror'] = null;
+  sent: (string | Uint8Array)[] = [];
+  closedWith: number | null = null;
+
+  constructor(readonly url: string) {}
+
+  send(data: string | Uint8Array<ArrayBuffer>): void {
+    this.sent.push(data);
+  }
+
+  close(code?: number): void {
+    this.closedWith = code ?? 1000;
+    this.readyState = 3;
+  }
+
+  open(): void {
+    this.readyState = 1;
+    this.onopen?.(new Event('open'));
+  }
+
+  message(data: unknown): void {
+    this.onmessage?.(new MessageEvent('message', { data }));
+  }
+
+  json(value: unknown): void {
+    this.message(JSON.stringify(value));
+  }
+
+  binary(type: number, text: string): void {
+    const body = new TextEncoder().encode(text);
+    const out = new Uint8Array(body.byteLength + 1);
+    out[0] = type;
+    out.set(body, 1);
+    this.message(out.buffer);
+  }
+
+  drop(code: number): void {
+    this.readyState = 3;
+    this.onclose?.(new CloseEvent('close', { code, reason: '' }));
+  }
+}
+
+const SESSION = { id: 'h1', state: 'running' } as HostedSession;
+
+type Event =
+  | ['link', LinkState, string | null]
+  | ['attached', string]
+  | ['size', TerminalSize]
+  | ['output', string]
+  | ['snapshot', string, TerminalSize | null]
+  | ['state', string]
+  | ['exit', ExitInfo];
+
+/** A connection over fake sockets and hand-run timers; every event the page would see, in order. */
+function harness(probe: () => Promise<Probe> = async () => 'ok') {
+  const events: Event[] = [];
+  const sockets: FakeSocket[] = [];
+  const timers: { fn: () => void; ms: number; id: number }[] = [];
+  const tokens: boolean[] = [];
+  let nextTimer = 0;
+  const decode = (b: Uint8Array) => new TextDecoder().decode(b);
+  const sink: TerminalSink = {
+    link: (state, detail) => events.push(['link', state, detail]),
+    attached: (s) => events.push(['attached', s.id]),
+    size: (s) => events.push(['size', s]),
+    output: (b) => events.push(['output', decode(b)]),
+    snapshot: (b, size) => events.push(['snapshot', decode(b), size]),
+    state: (s) => events.push(['state', s.state]),
+    exit: (info) => events.push(['exit', info]),
+  };
+  const deps: ConnectionDeps = {
+    token: async (fresh) => {
+      tokens.push(fresh);
+      return 'tok';
+    },
+    url: (token, size) => `ws://x/t?token=${token}&cols=${size?.cols}&rows=${size?.rows}`,
+    socket: (url) => {
+      const s = new FakeSocket(url);
+      sockets.push(s);
+      return s;
+    },
+    size: () => ({ cols: 100, rows: 30 }),
+    probe,
+    setTimer: (fn, ms) => {
+      const id = nextTimer++;
+      timers.push({ fn, ms, id });
+      return id;
+    },
+    clearTimer: (id) => {
+      const at = timers.findIndex((t) => t.id === id);
+      if (at >= 0) timers.splice(at, 1);
+    },
+    random: () => 0,
+  };
+  const conn = new TerminalConnection(sink, deps);
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  const fire = async () => {
+    const timer = timers.shift();
+    if (!timer) throw new Error('no timer');
+    timer.fn();
+    await settle();
+    return timer.ms;
+  };
+  const last = () => {
+    const s = sockets.at(-1);
+    if (!s) throw new Error('no socket');
+    return s;
+  };
+  const links = () => events.filter((e) => e[0] === 'link').map((e) => e[1]);
+  /** Opens the newest socket and attaches it, as the server does. */
+  const attach = (size: TerminalSize = { cols: 100, rows: 30 }) => {
+    const s = last();
+    s.open();
+    s.json({ t: 'attached', session: SESSION });
+    s.json({ t: 'size', ...size });
+    s.binary(3, 'SCREEN');
+  };
+  return { conn, events, sockets, timers, tokens, settle, fire, last, links, attach };
+}
+
+describe('TerminalConnection', () => {
+  test('connects with the token and its own size, and hands frames on in order', async () => {
+    const h = harness();
+    h.conn.start();
+    await h.settle();
+    expect(h.last().url).toBe('ws://x/t?token=tok&cols=100&rows=30');
+    expect(h.last().binaryType).toBe('arraybuffer');
+    h.attach({ cols: 90, rows: 20 });
+    h.last().binary(2, 'live output');
+    h.last().json({ t: 'exit', code: 0, signal: null, stopped: false });
+    h.last().json({ t: 'state', session: { ...SESSION, state: 'exited' } });
+    expect(h.events).toEqual([
+      ['link', 'connecting', null],
+      ['attached', 'h1'],
+      ['link', 'live', null],
+      ['size', { cols: 90, rows: 20 }],
+      ['snapshot', 'SCREEN', { cols: 90, rows: 20 }],
+      ['output', 'live output'],
+      ['exit', { code: 0, signal: null, stopped: false }],
+      ['state', 'exited'],
+    ]);
+  });
+
+  test('keys and sizes go out only while attached', async () => {
+    const h = harness();
+    h.conn.start();
+    await h.settle();
+    h.conn.input('lost');
+    expect(h.conn.resize({ cols: 80, rows: 24 })).toBe(false);
+    h.attach();
+    h.conn.input('ok\r');
+    expect(h.conn.resize({ cols: 80, rows: 24 })).toBe(true);
+    h.conn.requestSnapshot();
+    const sent = h.last().sent;
+    expect(sent).toHaveLength(3);
+    expect(sent[0]).toBeInstanceOf(Uint8Array);
+    expect([...(sent[0] as Uint8Array)]).toEqual([2, 111, 107, 13]);
+    expect(JSON.parse(sent[1] as string)).toEqual({ t: 'resize', cols: 80, rows: 24 });
+    expect(JSON.parse(sent[2] as string)).toEqual({ t: 'snapshot' });
+  });
+
+  test('an unexpected drop reconnects with backoff, and the next snapshot replaces the screen', async () => {
+    const h = harness();
+    h.conn.start();
+    await h.settle();
+    h.attach();
+    h.last().drop(1006);
+    expect(h.links().at(-1)).toBe('reconnecting');
+    expect(await h.fire()).toBe(250);
+    expect(h.sockets).toHaveLength(2);
+    // Refused again before opening (the server is restarting): the next wait is longer.
+    h.last().drop(1006);
+    await h.settle();
+    expect(await h.fire()).toBe(500);
+    expect(h.tokens).toEqual([false, false, true]);
+    h.attach();
+    expect(h.links().at(-1)).toBe('live');
+    expect(h.events.filter((e) => e[0] === 'snapshot')).toHaveLength(2);
+    // Attached again: the backoff starts over.
+    h.last().drop(1012);
+    expect(await h.fire()).toBe(250);
+  });
+
+  test('the daemon closing the terminal (1012) means connect again', async () => {
+    const h = harness();
+    h.conn.start();
+    await h.settle();
+    h.attach();
+    h.last().drop(1012);
+    expect(h.links().at(-1)).toBe('reconnecting');
+    await h.fire();
+    expect(h.sockets).toHaveLength(2);
+  });
+
+  test('no session daemon (1011): says so with the reason and tries again slowly', async () => {
+    const h = harness();
+    h.conn.start();
+    await h.settle();
+    h.last().open();
+    h.last().json({ t: 'error', message: 'the session daemon is not running' });
+    h.last().drop(1011);
+    expect(h.events.at(-1)).toEqual(['link', 'daemon-down', 'the session daemon is not running']);
+    expect(await h.fire()).toBe(2000);
+    h.attach();
+    expect(h.links().at(-1)).toBe('live');
+  });
+
+  test('a refused attach is not asked again until retry()', async () => {
+    const h = harness();
+    h.conn.start();
+    await h.settle();
+    h.last().open();
+    h.last().json({ t: 'error', message: 'Claude session x is still running' });
+    h.last().drop(1012);
+    expect(h.events.at(-1)).toEqual(['link', 'failed', 'Claude session x is still running']);
+    expect(h.timers).toHaveLength(0);
+    h.conn.retry();
+    await h.settle();
+    expect(h.sockets).toHaveLength(2);
+  });
+
+  test('removed: stays removed, no reconnect', async () => {
+    const h = harness();
+    h.conn.start();
+    await h.settle();
+    h.attach();
+    h.last().json({ t: 'removed' });
+    h.last().drop(1012);
+    expect(h.links().at(-1)).toBe('removed');
+    expect(h.timers).toHaveLength(0);
+  });
+
+  test('a handshake refused for good says why, from the REST probe', async () => {
+    const h = harness(async () => ({ refused: 'terminals are off' }));
+    h.conn.start();
+    await h.settle();
+    h.last().drop(1006);
+    await h.settle();
+    expect(h.events.at(-1)).toEqual(['link', 'failed', 'terminals are off']);
+    const gone = harness(async () => 'removed');
+    gone.conn.start();
+    await gone.settle();
+    gone.last().drop(1006);
+    await gone.settle();
+    expect(gone.links().at(-1)).toBe('removed');
+    const down = harness(async () => 'daemon-down');
+    down.conn.start();
+    await down.settle();
+    down.last().drop(1006);
+    await down.settle();
+    expect(down.links().at(-1)).toBe('daemon-down');
+    expect(down.timers[0]?.ms).toBe(2000);
+  });
+
+  test('close() detaches, closes and ignores whatever comes later', async () => {
+    const h = harness();
+    h.conn.start();
+    await h.settle();
+    h.attach();
+    const socket = h.last();
+    h.conn.close();
+    expect(JSON.parse(socket.sent.at(-1) as string)).toEqual({ t: 'detach' });
+    expect(socket.closedWith).toBe(1000);
+    socket.binary(2, 'late');
+    socket.drop(1006);
+    expect(h.events.at(-1)).toEqual(['link', 'closed', null]);
+    expect(h.timers).toHaveLength(0);
+  });
+
+  test('a token that cannot be fetched (server down) is tried again', async () => {
+    const h = harness();
+    let fail = true;
+    const conn = new TerminalConnection(
+      {
+        link: () => {},
+        attached: () => {},
+        size: () => {},
+        output: () => {},
+        snapshot: () => {},
+        state: () => {},
+        exit: () => {},
+      },
+      {
+        token: async () => {
+          if (fail) throw new Error('down');
+          return 't';
+        },
+        url: () => 'ws://x',
+        socket: (url) => new FakeSocket(url),
+        size: () => null,
+        probe: async () => 'ok',
+        setTimer: (fn, ms) => {
+          h.timers.push({ fn, ms, id: 0 });
+          return 0;
+        },
+        clearTimer: () => {},
+        random: () => 0,
+      },
+    );
+    conn.start();
+    await h.settle();
+    expect(h.timers).toHaveLength(1);
+    fail = false;
+    await h.fire();
+    expect(conn.state).toBe('connecting');
+  });
+});

@@ -28,6 +28,7 @@ import {
   DEFAULT_USAGE_DAYS,
   parseDaysSearch,
   parseFindSearch,
+  parseTerminalsSearch,
   parseUsageSearch,
   usageGroup,
   usageRange,
@@ -185,6 +186,17 @@ const storageRoute = createRoute({
   component: lazyRouteComponent(() => import('@/routes/storage-route'), 'StorageRoute'),
 });
 
+/**
+ * The sessions Vitrine runs in its own terminals: `/terminals`, and one of them open beside the
+ * list at `/terminals/<id>`. One route, so switching sessions keeps the page and its terminal.
+ */
+const terminalsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/terminals/{-$id}',
+  validateSearch: parseTerminalsSearch,
+  component: lazyRouteComponent(() => import('@/routes/terminals-route'), 'TerminalsRoute'),
+});
+
 const routeTree = rootRoute.addChildren([
   boardRoute,
   sessionRoute,
@@ -199,6 +211,7 @@ const routeTree = rootRoute.addChildren([
   workItemRoute,
   dataRoute,
   storageRoute,
+  terminalsRoute,
 ]);
 
 /**

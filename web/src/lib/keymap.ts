@@ -1,7 +1,13 @@
 // Which keys the app's shortcuts answer, by screen: what the app-wide listener needs, without
 // the words the ? overlay and the palette show (those are in shortcuts.ts).
 
-export type ShortcutScope = 'everywhere' | 'board' | 'session' | 'player' | 'lightbox';
+export type ShortcutScope =
+  | 'everywhere'
+  | 'board'
+  | 'session'
+  | 'terminals'
+  | 'player'
+  | 'lightbox';
 
 export type ShortcutId =
   | 'help'
@@ -16,6 +22,7 @@ export type ShortcutId =
   | 'goUsage'
   | 'goData'
   | 'goStorage'
+  | 'goTerminals'
   | 'search'
   | 'board.next'
   | 'board.prev'
@@ -42,6 +49,13 @@ export type ShortcutId =
   | 'session.edit'
   | 'session.pin'
   | 'session.back'
+  | 'terminals.next'
+  | 'terminals.prev'
+  | 'terminals.focus'
+  | 'terminals.new'
+  | 'terminals.full'
+  | 'terminals.leave'
+  | 'terminals.paste'
   | 'player.toggle'
   | 'player.back5'
   | 'player.forward5'
@@ -79,6 +93,7 @@ export const SCOPES: readonly ShortcutScope[] = [
   'everywhere',
   'board',
   'session',
+  'terminals',
   'player',
   'lightbox',
 ];
@@ -97,6 +112,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'goUsage', keys: ['g y'] },
     { id: 'goData', keys: ['g a'] },
     { id: 'goStorage', keys: ['g o'] },
+    { id: 'goTerminals', keys: ['g c'] },
     { id: 'search', keys: ['/'] },
   ],
   board: [
@@ -127,6 +143,15 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'session.edit', keys: ['e'] },
     { id: 'session.pin', keys: ['p'] },
     { id: 'session.back', keys: ['u', 'Backspace'] },
+  ],
+  terminals: [
+    { id: 'terminals.next', keys: ['j'] },
+    { id: 'terminals.prev', keys: ['k'] },
+    { id: 'terminals.focus', keys: ['Enter', 'i'] },
+    { id: 'terminals.new', keys: ['n'] },
+    { id: 'terminals.full', keys: ['f'] },
+    { id: 'terminals.leave', keys: ['Control+\\'], listed: true },
+    { id: 'terminals.paste', keys: ['Mod+v'], listed: true },
   ],
   player: [
     { id: 'player.toggle', keys: ['Space', 'k', 'Enter'] },
