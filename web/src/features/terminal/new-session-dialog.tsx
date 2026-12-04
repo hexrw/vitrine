@@ -255,7 +255,7 @@ function Field({
   children: ReactNode;
 }) {
   return (
-    <div className="grid min-w-0 gap-2">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
       <div className="flex items-baseline justify-between gap-3">
         <Label htmlFor={id} className="font-medium">
           {label}
@@ -269,9 +269,9 @@ function Field({
 
 function Suggestions({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid gap-0.5 rounded-xl bg-fill/50 p-1">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-0.5 rounded-xl bg-fill/50 p-1">
       <p className="px-2 pt-1 pb-0.5 text-muted-foreground text-xs">{label}</p>
-      <ul className="grid gap-0.5">{children}</ul>
+      <ul className="grid grid-cols-[minmax(0,1fr)] gap-0.5">{children}</ul>
     </div>
   );
 }
