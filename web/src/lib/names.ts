@@ -5,9 +5,20 @@ type Named = Pick<Session, 'id' | 'name' | 'cwd' | 'ticket'>;
 
 const lastFolder = (cwd: string | null) => cwd?.split('/').filter(Boolean).pop() ?? '';
 
+/**
+ * Claude Code cuts the titles it makes up for sessions at this many characters, often
+ * mid-word; titles given by hand can be longer and are whole.
+ */
+const TITLE_LIMIT = 73;
+
+/** A title cut at the limit in the middle of a word ends with an ellipsis. */
+const marked = (name: string) =>
+  name.length === TITLE_LIMIT && /[\p{L}\p{N}]$/u.test(name) ? `${name}…` : name;
+
 /** The session's name without its ticket in front: the ticket is shown on its own. */
 export function sessionName(s: Named): string {
-  const name = s.name?.trim() || lastFolder(s.cwd) || s.id.slice(0, 8);
+  const own = s.name?.trim();
+  const name = own ? marked(own) : lastFolder(s.cwd) || s.id.slice(0, 8);
   const ticket = s.ticket?.trim();
   if (!ticket || !name.toUpperCase().startsWith(ticket.toUpperCase())) return name;
   const after = name.slice(ticket.length);

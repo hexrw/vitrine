@@ -1,4 +1,11 @@
 import { type RefObject, useLayoutEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
+
+/**
+ * A size read in an observer or a resize event lands in the same frame: drawn before the
+ * browser paints, so nothing shows at the old size first.
+ */
+const now = (update: () => void) => () => flushSync(update);
 
 /**
  * How far below the top of the document an element starts, kept current as the
@@ -14,12 +21,13 @@ export function useScrollMargin(ref: RefObject<HTMLElement | null>): number {
       setMargin((old) => (old === top ? old : top));
     };
     update();
-    const observer = new ResizeObserver(update);
+    const later = now(update);
+    const observer = new ResizeObserver(later);
     observer.observe(document.body);
-    window.addEventListener('resize', update);
+    window.addEventListener('resize', later);
     return () => {
       observer.disconnect();
-      window.removeEventListener('resize', update);
+      window.removeEventListener('resize', later);
     };
   }, [ref]);
   return margin;
@@ -36,7 +44,7 @@ export function useWidth(ref: RefObject<HTMLElement | null>): number {
       setWidth((old) => (old === next ? old : next));
     };
     update();
-    const observer = new ResizeObserver(update);
+    const observer = new ResizeObserver(now(update));
     observer.observe(el);
     return () => observer.disconnect();
   }, [ref]);

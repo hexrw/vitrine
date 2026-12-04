@@ -1,24 +1,57 @@
+import type { SessionStatus } from '@shared/types';
+import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
-import type { BoardEntry, Grouping } from '@/lib/board';
+import {
+  type BoardEntry,
+  type Grouping,
+  type SectionId,
+  type SectionView,
+  STATUSES,
+  splitPinned,
+} from '@/lib/board';
+import type { BoardLayout } from '@/lib/search';
 import {
   type Box,
   type Direction,
   firstInView,
+  firstStop,
+  type GridMove,
+  type GridPlace,
+  type GridSection,
+  gridLocate,
+  gridStep,
+  HEADER,
   type Lane,
   locate,
   move,
   type Place,
   revealDelta,
+  sectionStep,
 } from '@/lib/spatial';
 import { useShortcuts } from '../shortcuts/registry';
-import type { Reveal } from './board-columns';
+import type { Reveal } from './card-grid';
 import { takeVisit } from './last-search';
 
-/** A group of cards on screen: the pinned ones, a status column, or the list. */
-export interface LaneGroup {
+/** A group of cards on screen in the columns or the list: the pinned ones, a status column, or the list. */
+interface LaneGroup {
   /** Its data-lane: "pinned", a status, or "list". */
   id: string;
   keys: string[];
+}
+
+const keysOf = (entries: readonly BoardEntry[]) => entries.map((e) => e.key);
+
+/** The columns' (or the list's) groups of cards, in reading order. */
+function laneGroups(entries: readonly BoardEntry[], layout: BoardLayout): LaneGroup[] {
+  if (layout === 'list') return [{ id: 'list', keys: keysOf(entries) }];
+  const { pinned, rest } = splitPinned(entries);
+  return [
+    { id: 'pinned', keys: keysOf(pinned) },
+    ...STATUSES.map((status) => ({
+      id: status,
+      keys: keysOf(rest.filter((e) => e.status === status)),
+    })),
+  ];
 }
 
 /**
@@ -34,11 +67,13 @@ interface LaneDef {
   keys: string[];
 }
 
-/** A session to focus once the board shows it (after regrouping, an undo, or coming back). */
+/** A session to focus once the board shows it (after regrouping, pinning, an undo, or coming back). */
 interface Pending {
   session: string;
   grouping: Grouping;
   until: number;
+  /** After p: wait until its card is (or is no longer) pinned, so it has moved. */
+  pinned?: boolean;
 }
 
 const toBox = (r: DOMRect): Box => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
@@ -46,13 +81,17 @@ const toBox = (r: DOMRect): Box => ({ left: r.left, top: r.top, right: r.right, 
 const cardOf = (key: string) =>
   document.querySelector<HTMLElement>(`[data-entry="${CSS.escape(key)}"]`);
 
+const headOf = (id: string) =>
+  document.querySelector<HTMLElement>(`[data-section-head="${CSS.escape(id)}"]`);
+
 /** What a card occupies: the card itself, or its whole row in the list. */
 const frameOf = (el: HTMLElement) => el.closest<HTMLElement>('tr') ?? el;
 
-/** The part of the window not under the top bar. */
-function viewBounds() {
+/** The part of the window not under the top bar (and on the board, a section's sticky heading). */
+function viewBounds(layout: BoardLayout) {
   const bar = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
-  return { top: bar + 8, bottom: window.innerHeight - 8 };
+  const heading = layout === 'board' ? 40 : 0;
+  return { top: bar + heading + 8, bottom: window.innerHeight - 8 };
 }
 
 function laneDefs(groups: readonly LaneGroup[], reveal: Reveal): LaneDef[] {
@@ -82,42 +121,48 @@ function readLanes(defs: readonly LaneDef[]): Lane[] {
   });
 }
 
-/** Focuses a card and scrolls just enough to show it, clear of the top bar. */
-function focusCard(el: HTMLElement) {
+/** Focuses a card or a heading and scrolls just enough to show it, clear of the bars. */
+function focusEl(el: HTMLElement, layout: BoardLayout) {
   el.focus({ preventScroll: true });
-  const delta = revealDelta(frameOf(el).getBoundingClientRect(), viewBounds());
+  const delta = revealDelta(frameOf(el).getBoundingClientRect(), viewBounds(layout));
   if (delta !== 0) window.scrollBy(0, delta);
 }
 
 const sessionsOf = (entry: BoardEntry) =>
   entry.kind === 'ticket' ? entry.sessions.map((s) => s.id) : [entry.session.id];
 
-/** Arrows move between cards only from a card or the page itself, never out of a control. */
+/** Arrows move between cards only from a card, a section heading or the page, never out of a control. */
 function arrowsFree(): boolean {
   const el = document.activeElement;
   return (
     !el ||
     el === document.body ||
     el.id === 'main' ||
-    (el instanceof HTMLElement && el.closest('[data-entry]') !== null)
+    (el instanceof HTMLElement && el.closest('[data-entry], [data-section-head]') !== null)
   );
 }
 
 /**
- * The board's keys: j/k and the arrows move between cards (down a column, on
- * into the next, across to the card beside), h hides, p pins, g t regroups.
- * Virtual grids render only what is near the view, so a card off screen is
- * scrolled to first and focused once it renders.
+ * The board's keys. On the board: j and k read the cards in order, the arrows move through
+ * the grid and on into the section above or below, [ and ] go from section to section and o
+ * opens or closes one. In the columns and the list: j, k and the arrows move down a column,
+ * on into the next, and across to the card beside; [ and ] go from column to column and o
+ * folds or unfolds a quiet one. Everywhere h hides, p pins and g t regroups. Long grids render
+ * only what is near the view, so a card off screen is scrolled to first and focused once it
+ * renders.
  */
 export interface BoardKeysOptions {
   entries: readonly BoardEntry[];
-  /** The groups of cards on screen, in reading order. */
-  groups: readonly LaneGroup[];
+  layout: BoardLayout;
+  /** The board's sections in reading order. */
+  sections: readonly SectionView[];
   grouping: Grouping;
   reveal: Reveal;
   /** Hidden sessions leave the board (the "Hidden too" switch is off). */
   hidesFromView: boolean;
   onToggleGroup: () => void;
+  onToggleSection: (id: SectionId) => void;
+  onToggleColumn: (status: SessionStatus) => void;
   onHide: (entry: BoardEntry) => void;
   onPin: (entry: BoardEntry) => void;
 }
@@ -129,16 +174,101 @@ export interface BoardKeysApi {
 
 export function useBoardKeys({
   entries,
-  groups,
+  layout,
+  sections,
   grouping,
   reveal,
   hidesFromView,
   onToggleGroup,
+  onToggleSection,
+  onToggleColumn,
   onHide,
   onPin,
 }: BoardKeysOptions): BoardKeysApi {
+  const navigate = useNavigate();
   const last = useRef<string | null>(null);
   const pending = useRef<Pending | null>(null);
+  /** A section heading to focus once the board has redrawn it (after o). */
+  const pendingHead = useRef<string | null>(null);
+  const board = layout === 'board';
+  const groups = laneGroups(entries, layout);
+
+  // ---------------------------------------------------------------- the board's sections
+
+  const grid = (): GridSection[] =>
+    sections.map((s) => ({
+      id: s.id,
+      open: s.view !== 'closed',
+      keys: s.view !== 'closed' ? keysOf(s.shown) : [],
+      cols: Math.max(1, reveal.get(s.id)?.cols ?? 1),
+    }));
+
+  /** Where the focus is on the board: a card, or a section's heading. */
+  const gridCurrent = (map: readonly GridSection[]): GridPlace | null => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) {
+      const head = active.closest<HTMLElement>('[data-section-head]')?.dataset.sectionHead;
+      const section = head ? map.findIndex((s) => s.id === head) : -1;
+      if (section >= 0) return { section, index: HEADER };
+    }
+    const card = active instanceof HTMLElement ? active.closest<HTMLElement>('[data-entry]') : null;
+    const key = card?.dataset.entry ?? last.current;
+    return key ? gridLocate(map, key) : null;
+  };
+
+  const focusGrid = (map: readonly GridSection[], place: GridPlace) => {
+    const section = map[place.section];
+    if (!section) return;
+    if (place.index === HEADER) {
+      const head = headOf(section.id);
+      last.current = null;
+      if (head) focusEl(head, layout);
+      return;
+    }
+    const key = section.keys[place.index];
+    if (!key) return;
+    last.current = key;
+    const el = cardOf(key);
+    if (el) {
+      focusEl(el, layout);
+      return;
+    }
+    reveal.get(section.id)?.scrollTo(place.index);
+    let tries = 0;
+    const retry = () => {
+      const found = cardOf(key);
+      if (found) focusEl(found, layout);
+      else if (++tries < 20) requestAnimationFrame(retry);
+    };
+    requestAnimationFrame(retry);
+  };
+
+  /** Where movement starts with nothing focused: the topmost card or closed heading in view. */
+  const gridStart = (map: readonly GridSection[]): GridPlace | null => {
+    const lanes: Lane[] = map.map((s) => {
+      const keys = s.open ? s.keys : [`head:${s.id}`];
+      const boxes = new Map<string, Box>();
+      for (const key of keys) {
+        const el = s.open ? cardOf(key) : headOf(s.id);
+        if (el) boxes.set(key, toBox(el.getBoundingClientRect()));
+      }
+      return { box: { left: 0, top: 0, right: 0, bottom: 0 }, keys, boxes };
+    });
+    const view = viewBounds(layout);
+    const found = firstInView(lanes, view.top, view.bottom);
+    if (!found) return firstStop(map);
+    return { section: found.lane, index: map[found.lane]?.open ? found.index : HEADER };
+  };
+
+  const gridGo = (step: GridMove) => {
+    const map = grid();
+    const from = gridCurrent(map);
+    const to = from ? gridStep(map, from, step) : gridStart(map);
+    if (to) focusGrid(map, to);
+    else if (from) focusGrid(map, from);
+  };
+
+  // ---------------------------------------------------------------- the columns and the list
 
   const defs = () => laneDefs(groups, reveal);
 
@@ -156,14 +286,14 @@ export function useBoardKeys({
     last.current = key;
     const el = cardOf(key);
     if (el) {
-      focusCard(el);
+      focusEl(el, layout);
       return;
     }
     reveal.get(def.group)?.scrollTo(def.slot + place.index * def.slots);
     let tries = 0;
     const retry = () => {
       const found = cardOf(key);
-      if (found) focusCard(found);
+      if (found) focusEl(found, layout);
       else if (++tries < 20) requestAnimationFrame(retry);
     };
     requestAnimationFrame(retry);
@@ -174,13 +304,13 @@ export function useBoardKeys({
     return lane >= 0 ? { lane, index: 0 } : null;
   };
 
-  const go = (direction: Direction) => {
+  const laneGo = (direction: Direction) => {
     const lanesNow = defs();
     const lanes = readLanes(lanesNow);
     const key = current();
     const from = key ? locate(lanes, key) : null;
     if (!from) {
-      const view = viewBounds();
+      const view = viewBounds(layout);
       const start = firstInView(lanes, view.top, view.bottom) ?? firstPlace(lanesNow);
       if (start) focusPlace(lanesNow, start);
       return;
@@ -188,7 +318,40 @@ export function useBoardKeys({
     const el = key ? cardOf(key) : null;
     const to = move(lanes, from, direction, el ? toBox(frameOf(el).getBoundingClientRect()) : null);
     if (to) focusPlace(lanesNow, to);
-    else if (el) focusCard(el);
+    else if (el) focusEl(el, layout);
+  };
+
+  /** The group (column) the focus is in, or the rail of a folded one. */
+  const currentGroup = (): string | null => {
+    const active = document.activeElement;
+    const head =
+      active instanceof HTMLElement
+        ? active.closest<HTMLElement>('[data-section-head]')?.dataset.sectionHead
+        : undefined;
+    if (head) return head;
+    const key = current();
+    return key ? (groups.find((g) => g.keys.includes(key))?.id ?? null) : null;
+  };
+
+  /** [ and ] in the columns: the first card of the next (or previous) column that has any. */
+  const columnJump = (direction: 'next' | 'prev') => {
+    const lanesNow = defs();
+    const order = groups.filter((g) => g.keys.length > 0).map((g) => g.id);
+    const at = currentGroup();
+    const index = at ? order.indexOf(at) : -1;
+    const target = order[index < 0 ? 0 : index + (direction === 'next' ? 1 : -1)];
+    const lane = target ? lanesNow.findIndex((d) => d.group === target) : -1;
+    if (lane >= 0) focusPlace(lanesNow, { lane, index: 0 });
+  };
+
+  // ---------------------------------------------------------------- both
+
+  const go = (step: GridMove) => {
+    if (board) {
+      gridGo(step);
+      return;
+    }
+    laneGo(step === 'next' ? 'down' : step === 'prev' ? 'up' : step);
   };
 
   const arrow = (direction: Direction) => (event: KeyboardEvent) => {
@@ -198,22 +361,66 @@ export function useBoardKeys({
 
   const focusSession = (session: string): boolean => {
     const entry = entries.find((e) => sessionsOf(e).includes(session));
+    if (!entry) return false;
+    if (board) {
+      const map = grid();
+      const place = gridLocate(map, entry.key);
+      if (place) focusGrid(map, place);
+      return place !== null;
+    }
     const lanesNow = defs();
-    const place = entry ? locate(readLanes(lanesNow), entry.key) : null;
+    const place = locate(readLanes(lanesNow), entry.key);
     if (place) focusPlace(lanesNow, place);
     return place !== null;
   };
 
   const focused = () => {
-    const key = current();
+    const active = document.activeElement;
+    const card = active instanceof HTMLElement ? active.closest<HTMLElement>('[data-entry]') : null;
+    const key = card?.dataset.entry ?? last.current;
     return { key, entry: entries.find((e) => e.key === key) };
   };
 
   useShortcuts('board', {
+    'board.next': () => go('next'),
+    'board.prev': () => go('prev'),
     'board.down': arrow('down'),
     'board.up': arrow('up'),
     'board.left': arrow('left'),
     'board.right': arrow('right'),
+    'board.nextSection': () => {
+      if (layout === 'list') return false;
+      if (!board) return columnJump('next');
+      const map = grid();
+      const from = gridCurrent(map);
+      const to = from ? sectionStep(map, from, 'next') : firstStop(map);
+      if (to) focusGrid(map, to);
+    },
+    'board.prevSection': () => {
+      if (layout === 'list') return false;
+      if (!board) return columnJump('prev');
+      const map = grid();
+      const from = gridCurrent(map);
+      const to = from ? sectionStep(map, from, 'prev') : firstStop(map);
+      if (to) focusGrid(map, to);
+    },
+    'board.toggleSection': () => {
+      if (layout === 'list') return false;
+      if (!board) {
+        const at = currentGroup();
+        if (at !== 'idle' && at !== 'ended') return false;
+        pendingHead.current = at;
+        onToggleColumn(at);
+        return;
+      }
+      const from = gridCurrent(grid());
+      // The grid's sections are the board's, in the same order.
+      const section = from ? sections[from.section] : undefined;
+      if (!section?.collapsible) return false;
+      // The focus stays on (or moves to) the heading, which stays where it was.
+      pendingHead.current = section.id;
+      onToggleSection(section.id);
+    },
     'board.group': () => {
       const { entry } = focused();
       const session = entry ? sessionsOf(entry)[0] : undefined;
@@ -227,11 +434,18 @@ export function useBoardKeys({
       if (!entry || !key) return false;
       // The card is about to leave: hand the focus to its neighbour first.
       if (hidesFromView && !entry.archived) {
-        const lanesNow = defs();
-        const lanes = readLanes(lanesNow);
-        const from = locate(lanes, key);
-        const next = from && (move(lanes, from, 'down', null) ?? move(lanes, from, 'up', null));
-        if (next) focusPlace(lanesNow, next);
+        if (board) {
+          const map = grid();
+          const from = gridLocate(map, key);
+          const next = from && (gridStep(map, from, 'next') ?? gridStep(map, from, 'prev'));
+          if (next) focusGrid(map, next);
+        } else {
+          const lanesNow = defs();
+          const lanes = readLanes(lanesNow);
+          const from = locate(lanes, key);
+          const next = from && (move(lanes, from, 'down', null) ?? move(lanes, from, 'up', null));
+          if (next) focusPlace(lanesNow, next);
+        }
       }
       onHide(entry);
     },
@@ -239,13 +453,27 @@ export function useBoardKeys({
       if (event.repeat) return;
       const { entry } = focused();
       if (!entry) return false;
-      // The card moves to (or out of) the pinned group: keep the focus on it there.
+      // The card moves to (or out of) the pinned group once the server agrees: keep the focus
+      // on it there.
       const session = sessionsOf(entry)[0];
-      if (session) pending.current = { session, grouping, until: Date.now() + 3000 };
+      if (session) {
+        pending.current = { session, grouping, until: Date.now() + 5000, pinned: !entry.pinned };
+      }
       onPin(entry);
     },
     goBoard: () => {
+      // With filters or a view in the URL, g b leads to the plain board, as everywhere else.
+      if (window.location.search) {
+        void navigate({ to: '/', search: {} });
+        return;
+      }
       window.scrollTo(0, 0);
+      if (board) {
+        const map = grid();
+        const first = firstStop(map);
+        if (first) focusGrid(map, first);
+        return;
+      }
       const lanesNow = defs();
       const first = firstPlace(lanesNow);
       if (first) focusPlace(lanesNow, first);
@@ -260,11 +488,21 @@ export function useBoardKeys({
   }, []);
 
   useEffect(() => {
+    const head = pendingHead.current;
+    if (head) {
+      pendingHead.current = null;
+      const el = headOf(head);
+      if (el && document.activeElement !== el) focusEl(el, layout);
+    }
     const want = pending.current;
     if (!want || want.grouping !== grouping) return;
     if (Date.now() > want.until) {
       pending.current = null;
       return;
+    }
+    if (want.pinned !== undefined) {
+      const entry = entries.find((e) => sessionsOf(e).includes(want.session));
+      if (entry?.pinned !== want.pinned) return;
     }
     const frame = requestAnimationFrame(() => {
       if (focusSession(want.session)) pending.current = null;

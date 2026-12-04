@@ -9,7 +9,6 @@ import { PageFrame } from '@/components/page-frame';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { lastBoardSearch } from '@/features/board/last-search';
 import { PaletteHost } from '@/features/palette/palette-host';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
 import { useShortcuts } from '@/features/shortcuts/registry';
@@ -67,7 +66,8 @@ export function RootLayout(): ReactNode {
   useFocusOnNavigate();
   useShortcuts('everywhere', {
     help: () => setShortcutsOpen(true),
-    goBoard: () => void navigate({ to: '/', search: lastBoardSearch() }),
+    // The plain board, as the sidebar's Board link goes: no filters, the default view.
+    goBoard: () => void navigate({ to: '/', search: {} }),
     goUnread: () => void navigate({ to: '/', search: { unread: true } }),
     goSettings: () => void navigate({ to: '/settings' }),
     goTrash: () => void navigate({ to: '/trash' }),

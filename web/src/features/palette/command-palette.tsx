@@ -5,6 +5,7 @@ import {
   CalendarDays,
   ChartColumn,
   CircleDot,
+  Columns3,
   CornerDownLeft,
   Database,
   FileText,
@@ -13,6 +14,7 @@ import {
   HardDrive,
   Keyboard,
   LayoutGrid,
+  List,
   type LucideIcon,
   Monitor,
   Moon,
@@ -20,6 +22,7 @@ import {
   Search,
   Settings,
   Sun,
+  Tags,
   Trash2,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -47,8 +50,10 @@ import { type BoardEntry, filterSessions, toEntries } from '@/lib/board';
 import { ago } from '@/lib/format';
 import { hitTarget, KIND_TITLE } from '@/lib/hits';
 import { titleText } from '@/lib/names';
+import type { BoardSearch } from '@/lib/search';
 import { findShortcuts } from '@/lib/shortcuts';
 import { entryTitle } from '../board/entry-title';
+import { lastBoardSearch } from '../board/last-search';
 import { HitSnippet } from '../search/hit-snippet';
 import { setShortcutsOpen } from '../shortcuts/help-store';
 import { Keys, onMac } from '../shortcuts/keys-view';
@@ -154,6 +159,29 @@ export default function CommandPalette({
       hint: 'G B',
       run: then(() => void navigate({ to: '/' })),
     },
+    ...(
+      [
+        ['board-layout', 'Layout: Board', 'board view sections', LayoutGrid, { layout: 'board' }],
+        ['columns-layout', 'Layout: Columns', 'board view status', Columns3, { layout: 'columns' }],
+        ['list-layout', 'Layout: List', 'board view table rows', List, { layout: 'list' }],
+        ['tickets-group', 'Group by: Tickets', 'board cards', Tags, { group: 'tickets' }],
+        ['sessions-group', 'Group by: Sessions', 'board cards', Tags, { group: 'sessions' }],
+      ] as const
+    ).map(
+      ([id, label, words, icon, view]): Action => ({
+        id,
+        label,
+        words,
+        icon,
+        run: then(
+          () =>
+            void navigate({
+              to: '/',
+              search: { ...lastBoardSearch(), ...view } satisfies BoardSearch,
+            }),
+        ),
+      }),
+    ),
     {
       id: 'unread',
       label: 'Unread sessions',

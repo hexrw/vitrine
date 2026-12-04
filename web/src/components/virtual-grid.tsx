@@ -1,8 +1,7 @@
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import type * as React from 'react';
-import { useEffect, useRef } from 'react';
-import { useScrollMargin, useWidth } from '@/hooks/use-scroll-margin';
-import { gridColumns } from '@/lib/app';
+import { useEffect, useRef, useState } from 'react';
+import { useScrollMargin } from '@/hooks/use-scroll-margin';
 import { cn } from '@/lib/utils';
 
 /** What a grid tells the keyboard: how to bring any item into view, and how many columns it has. */
@@ -12,26 +11,28 @@ export interface GridHandle {
 }
 
 /**
- * Cards in rows of as many as fit, each `min` px wide (the whole width on a
- * phone), scrolled by the page; only the rows near the viewport are rendered. Rows may differ in
- * height and are measured once they render.
+ * Items in rows of `cols` that fill the width, scrolled by the page; only the rows near the
+ * viewport are rendered. Every row's height is known up front (`rowHeight`), so nothing is
+ * measured while scrolling. Items are the grid's direct children, keyed by item, so an item
+ * that moves to another row is moved, not made again.
  */
 export function VirtualGrid<T>({
   items,
+  cols,
   getKey,
-  estimateRow,
+  rowHeight,
   renderItem,
-  min,
   gap,
   className,
   register,
 }: {
   items: readonly T[];
+  cols: number;
   getKey: (item: T) => string;
-  /** A first guess of a row's height, from its items. */
-  estimateRow: (row: readonly T[]) => number;
-  renderItem: (item: T) => React.ReactNode;
-  min: number;
+  /** The height of a row, by its index. */
+  rowHeight: (row: number) => number;
+  /** An item, given its row's index (rows decide how tall their items are). */
+  renderItem: (item: T, row: number) => React.ReactNode;
   gap: number;
   className?: string;
   register?: (handle: GridHandle | null) => void;
@@ -40,61 +41,59 @@ export function VirtualGrid<T>({
   'use no memo';
   const ref = useRef<HTMLDivElement>(null);
   const scrollMargin = useScrollMargin(ref);
-  const width = useWidth(ref);
-  // On a phone (the window, not the grid, is narrow) the one column takes the whole width.
-  const phone = window.innerWidth < 640;
-  const cols = phone ? 1 : gridColumns(width, min, gap);
-  const rows: T[][] = [];
-  for (let i = 0; i < items.length; i += cols) rows.push(items.slice(i, i + cols));
+  const per = Math.max(1, cols);
+  // A grid scrolled far out of view renders nothing (the virtualizer would keep its last or
+  // first rows); it keeps its height, so nothing moves.
+  const [near, setNear] = useState(true);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(([entry]) => setNear(entry?.isIntersecting ?? true), {
+      rootMargin: '50% 0px',
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   const virtualizer = useWindowVirtualizer({
-    count: rows.length,
-    estimateSize: (index) => {
-      const row = rows[index];
-      return row ? estimateRow(row) : 100;
-    },
-    getItemKey: (index) => rows[index]?.map(getKey).join('|') ?? index,
+    count: Math.ceil(items.length / per),
+    estimateSize: rowHeight,
+    // A new function each render makes the virtualizer read the rows' heights again: a row
+    // turns tall or short when its cards change, with the same count of rows.
+    getItemKey: (index) => index,
     gap,
-    overscan: 3,
+    overscan: 2,
     scrollMargin,
   });
   useEffect(() => {
     if (!register) return;
     register({
-      cols,
-      scrollTo: (index) => virtualizer.scrollToIndex(Math.floor(index / cols), { align: 'auto' }),
+      cols: per,
+      scrollTo: (index) => virtualizer.scrollToIndex(Math.floor(index / per), { align: 'auto' }),
     });
     return () => register(null);
-  }, [register, virtualizer, cols]);
+  }, [register, virtualizer, per]);
+  const width = `calc((100% - ${(per - 1) * gap}px) / ${per})`;
   return (
     <div
       ref={ref}
       className={cn('relative', className)}
       style={{ height: virtualizer.getTotalSize() }}
     >
-      {virtualizer.getVirtualItems().map((row) => {
-        const list = rows[row.index];
-        if (!list) return null;
-        return (
+      {(near ? virtualizer.getVirtualItems() : []).flatMap((row) =>
+        items.slice(row.index * per, row.index * per + per).map((item, col) => (
           <div
-            key={row.key}
-            data-index={row.index}
-            ref={virtualizer.measureElement}
-            className="absolute top-0 left-0 grid w-full items-start"
+            key={getKey(item)}
+            className="absolute top-0 left-0 min-w-0"
             style={{
-              transform: `translateY(${row.start - scrollMargin}px)`,
-              // Cards keep one width; on a phone the one column takes the whole width.
-              gridTemplateColumns: phone ? 'minmax(0, 1fr)' : `repeat(${cols}, ${min}px)`,
-              gap,
+              width,
+              height: row.size,
+              transform: `translate(calc(${col} * (100% + ${gap}px)), ${row.start - scrollMargin}px)`,
             }}
           >
-            {list.map((item) => (
-              <div key={getKey(item)} className="min-w-0">
-                {renderItem(item)}
-              </div>
-            ))}
+            {renderItem(item, row.index)}
           </div>
-        );
-      })}
+        )),
+      )}
     </div>
   );
 }

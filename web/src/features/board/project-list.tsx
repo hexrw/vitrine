@@ -1,4 +1,5 @@
 import { Check } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import {
   Command,
   CommandEmpty,
@@ -37,10 +38,17 @@ export default function ProjectList({
     ...projects.map((p) => ({ value: p.project, label: p.project, count: p.count })),
   ];
   const current = choices.find((c) => c.value === value) ?? choices[0];
+  // Typing filters at once: the field takes the focus as the list arrives (it may load after
+  // the popover opened, when the popover has already focused itself), as a stock combobox does.
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => input.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   return (
     <Command loop defaultValue={current?.label} filter={contains} className="bg-transparent">
-      <CommandInput aria-label="Find a project" placeholder="Find a project" />
+      <CommandInput ref={input} aria-label="Find a project" placeholder="Find a project" />
       <CommandList className="max-h-[min(20rem,50dvh)] overscroll-contain">
         <CommandEmpty>No project matches.</CommandEmpty>
         <CommandGroup>

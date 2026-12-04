@@ -1,6 +1,7 @@
 import type { Density } from '@shared/types';
 import {
   CircleDot,
+  Columns3,
   EyeOff,
   Images,
   LayoutGrid,
@@ -16,15 +17,12 @@ import { Toggle } from '@/components/ui/toggle';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { type BoardSort, type ProjectCount, SORT_LABEL } from '@/lib/board';
-import type { BoardSearch, BoardSearchInput, BoardView } from '@/lib/search';
+import { type BoardSearch, type BoardSearchInput, type BoardView, layoutOf } from '@/lib/search';
 import { useShortcuts } from '../shortcuts/registry';
 import { ProjectPicker } from './project-picker';
 
 /** A segmented control: equal segments in a grey track, the chosen one under a sliding thumb (app.css). */
 const SEGMENTED = 'segmented grid auto-cols-fr grid-flow-col';
-
-const countLabel = (n: number, tickets: boolean) =>
-  `${n} ${tickets ? (n === 1 ? 'entry' : 'entries') : n === 1 ? 'session' : 'sessions'}`;
 
 // The form inside loads when the pointer or focus comes to the button, not with the board.
 const loadForm = () => import('./view-options');
@@ -86,8 +84,8 @@ export function BoardToolbar({
   /** The layout and grouping shown (the URL's, or the owner's default). */
   view: BoardView;
   projects: ProjectCount[];
-  /** How many cards or rows the filters let through. */
-  shown: number;
+  /** How many sessions the filters let through, and in how many cards. */
+  shown: string;
   showHiddenToggle: boolean;
   /** Sessions with something new, for the Unread chip. */
   unread: number;
@@ -97,6 +95,8 @@ export function BoardToolbar({
   onDensity: (density: Density) => void;
   onChange: (patch: BoardSearchInput) => void;
 }) {
+  // Controls only: cheaper to draw again than to memoize.
+  'use no memo';
   const inputRef = useRef<HTMLInputElement>(null);
   // The box keeps what is typed and the URL follows it. While nobody types in it,
   // the box follows the URL instead (back, forward, "clear the filters").
@@ -190,7 +190,7 @@ export function BoardToolbar({
         )}
         <div className="ml-auto flex items-center gap-3">
           <span className="text-muted-foreground max-sm:sr-only" aria-live="polite">
-            {countLabel(shown, tickets)}
+            {shown}
           </span>
           <ViewOptions sort={sort} density={density} onSort={onSort} onDensity={onDensity} />
           <ToggleGroup
@@ -201,7 +201,8 @@ export function BoardToolbar({
             spacing={0.5}
             value={view.layout}
             onValueChange={(value) => {
-              if (value === 'board' || value === 'list') onChange({ layout: value });
+              const layout = layoutOf(value);
+              if (layout) onChange({ layout });
             }}
             className={SEGMENTED}
           >
@@ -212,6 +213,14 @@ export function BoardToolbar({
                 </ToggleGroupItem>
               </TooltipTrigger>
               <TooltipContent>Board</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <ToggleGroupItem value="columns" aria-label="Columns" className="h-7.5 px-3">
+                  <Columns3 aria-hidden="true" />
+                </ToggleGroupItem>
+              </TooltipTrigger>
+              <TooltipContent>Columns</TooltipContent>
             </Tooltip>
             <Tooltip>
               <TooltipTrigger asChild>

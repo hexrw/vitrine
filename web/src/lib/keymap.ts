@@ -17,10 +17,15 @@ export type ShortcutId =
   | 'goData'
   | 'goStorage'
   | 'search'
+  | 'board.next'
+  | 'board.prev'
   | 'board.down'
   | 'board.up'
   | 'board.left'
   | 'board.right'
+  | 'board.nextSection'
+  | 'board.prevSection'
+  | 'board.toggleSection'
   | 'board.open'
   | 'board.search'
   | 'board.group'
@@ -95,10 +100,15 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'search', keys: ['/'] },
   ],
   board: [
-    { id: 'board.down', keys: ['j', 'ArrowDown'] },
-    { id: 'board.up', keys: ['k', 'ArrowUp'] },
+    { id: 'board.next', keys: ['j'] },
+    { id: 'board.prev', keys: ['k'] },
+    { id: 'board.down', keys: ['ArrowDown'] },
+    { id: 'board.up', keys: ['ArrowUp'] },
     { id: 'board.left', keys: ['ArrowLeft'] },
     { id: 'board.right', keys: ['ArrowRight'] },
+    { id: 'board.nextSection', keys: [']'] },
+    { id: 'board.prevSection', keys: ['['] },
+    { id: 'board.toggleSection', keys: ['o'] },
     { id: 'board.open', keys: ['Enter'], listed: true },
     { id: 'board.search', keys: ['/'] },
     { id: 'board.group', keys: ['g t'] },

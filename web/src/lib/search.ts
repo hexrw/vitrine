@@ -1,7 +1,8 @@
 // The board's controls as URL search params, so a view can be bookmarked.
 import type { BoardFilters } from './board';
 
-export type BoardLayout = 'board' | 'list';
+/** The board's sections stacked top to bottom, the status columns side by side, or a table. */
+export type BoardLayout = 'board' | 'columns' | 'list';
 export type BoardGroup = 'tickets' | 'sessions';
 
 export interface BoardSearch {
@@ -41,8 +42,8 @@ function text(value: unknown): string | undefined {
 }
 
 const flag = (value: unknown) => value === true || value === 'true';
-const layoutOf = (v: unknown): BoardLayout | undefined =>
-  v === 'board' || v === 'list' ? v : undefined;
+export const layoutOf = (v: unknown): BoardLayout | undefined =>
+  v === 'board' || v === 'columns' || v === 'list' ? v : undefined;
 const groupOf = (v: unknown): BoardGroup | undefined =>
   v === 'tickets' || v === 'sessions' ? v : undefined;
 
@@ -94,7 +95,7 @@ export function toFilters(search: BoardSearch): BoardFilters {
   };
 }
 
-/** The settings' `defaultView` word: "board", "list", "board-sessions" or "list-sessions". */
+/** The settings' `defaultView` word: a layout ("board", "columns", "list"), "-sessions" after it to group by session. */
 export function parseDefaultView(word: string | null | undefined): BoardView {
   const [layout, group] = (word ?? '').split('-');
   return {
