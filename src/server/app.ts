@@ -355,7 +355,7 @@ export function createApp({
   hub,
   webRoot = webDir(),
   heartbeatMs = 20_000,
-  indexer = new Indexer({ db, onChange: () => hub.notify() }),
+  indexer = new Indexer({ db, onChange: (ids) => hub.notify(ids) }),
   sync = new ProviderSync(db, { onChange: (ids) => hub.notify(ids) }),
 }: AppOptions) {
   const app = new Hono();

@@ -1,0 +1,987 @@
+// A complete, deterministic store for the end-to-end test and for demos.
+//
+//   bun tests/e2e/seed.ts <dir>
+//
+// writes <dir>/vitrine (the store, VITRINE_HOME), <dir>/claude (a stand-in for
+// Claude Code's folder, CLAUDE_CONFIG_DIR: live session files and transcripts)
+// and <dir>/work (the projects' folders, one of them a git repository). Every
+// session state, every item kind, every record kind, the work model and the
+// transcript-derived views get data; the names are in fixture.ts. Nothing is
+// read from the network or from the real ~/.claude. Times are relative to
+// `now`, so the day and usage views always have something to show.
+//
+// Live sessions name a process that must be running for the server to keep
+// them live: the e2e server passes its own pid; the command line uses pid 1,
+// which always runs.
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { deflateSync } from 'node:zlib';
+import { eq } from 'drizzle-orm';
+import { type Db, open } from '../../src/core/db.ts';
+import { parsePullRequestUrl, parseWorkItemUrl } from '../../src/core/forge.ts';
+import { encodeCwd, indexSession } from '../../src/core/indexer.ts';
+import { ffmpeg } from '../../src/core/media.ts';
+import { HOST } from '../../src/core/paths.ts';
+import { createRecord } from '../../src/core/records.ts';
+import * as t from '../../src/core/schema.ts';
+import * as store from '../../src/core/store.ts';
+import { syncSession, upsertPullRequest, upsertWorkItem } from '../../src/core/work.ts';
+import type { RecordKind } from '../../src/shared/types.ts';
+import {
+  BRANCH,
+  CART_GOAL,
+  CART_ITEMS,
+  CART_REPORT_START,
+  CART_SECTIONS,
+  CHANGED_FILE,
+  CHECKOUT_ITEM,
+  HUMAN_ACTION,
+  INVOICE_ITEM,
+  NOTE_BODY,
+  OPEN_QUESTION,
+  PULL_REQUESTS,
+  SESSIONS,
+  TRASHED_ITEM,
+  WORK_ITEMS,
+} from './fixture.ts';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const REPO_URL = 'https://github.com/example/shop';
+const JIRA = 'https://example.atlassian.net/browse';
+const FALLBACK_CLIP = join(import.meta.dir, 'clip.webm');
+
+export interface SeedOptions {
+  /** The time everything is placed around. */
+  now?: number;
+  /** The process live sessions name; it must be running for them to stay live. */
+  pid?: number;
+  /** Make the video with ffmpeg when it is there (the default); false uses the stored clip. */
+  ffmpeg?: boolean;
+}
+
+export interface Seeded {
+  /** VITRINE_HOME */
+  home: string;
+  /** CLAUDE_CONFIG_DIR */
+  claude: string;
+  /** The projects' folders. */
+  work: string;
+  /** The shop repository the cart session works in. */
+  repo: string;
+  /** Item ids by fixture name. */
+  items: Record<string, number>;
+  /** Whether the video came from ffmpeg (false: the stored clip). */
+  videoMade: boolean;
+}
+
+// ---------------------------------------------------------------- pictures
+
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+
+function crc32(data: Buffer): number {
+  let c = 0xffffffff;
+  for (const byte of data) c = (CRC_TABLE[(c ^ byte) & 0xff] ?? 0) ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+type Rgb = readonly [number, number, number];
+
+/** An 8-bit RGB PNG, each pixel from `paint`. */
+export function png(width: number, height: number, paint: (x: number, y: number) => Rgb): Buffer {
+  const raw = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y++) {
+    const row = y * (width * 3 + 1);
+    raw[row] = 0; // no filter
+    for (let x = 0; x < width; x++) {
+      const [r, g, b] = paint(x, y);
+      raw.set([r, g, b], row + 1 + x * 3);
+    }
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8); // 8 bits, RGB, deflate, no filter, no interlace
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+const inside = (x: number, y: number, [x0, y0, x1, y1]: readonly number[]) =>
+  x >= (x0 ?? 0) && x < (x1 ?? 0) && y >= (y0 ?? 0) && y < (y1 ?? 0);
+
+/** A shop page drawn in boxes: a header, three cart lines and a total in `accent`. */
+function shopScreen(accent: Rgb, lines = 3): Buffer {
+  const rows = Array.from({ length: lines }, (_, i) => [24, 64 + i * 56, 456, 108 + i * 56]);
+  return png(480, 300, (x, y) => {
+    if (y < 40) return [32, 36, 48];
+    if (inside(x, y, [300, 250, 456, 284])) return accent;
+    for (const row of rows) {
+      if (inside(x, y, [row[0] ?? 0, row[1] ?? 0, (row[0] ?? 0) + 44, row[3] ?? 0])) {
+        return [200, 204, 214];
+      }
+      if (inside(x, y, row)) return [255, 255, 255];
+    }
+    return [243, 244, 247];
+  });
+}
+
+/** A one-page PDF that says `text`. */
+function pdf(text: string): Buffer {
+  const stream = `BT /F1 18 Tf 72 720 Td (${text}) Tj ET`;
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let out = '%PDF-1.4\n';
+  const offsets: number[] = [];
+  objects.forEach((body, i) => {
+    offsets.push(out.length);
+    out += `${i + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) out += `${String(offset).padStart(10, '0')} 00000 n \n`;
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, 'latin1');
+}
+
+/** An empty but valid zip archive: a file Vitrine shows as a plain download. */
+const EMPTY_ZIP = Buffer.from([0x50, 0x4b, 0x05, 0x06, ...new Array<number>(18).fill(0)]);
+
+// --------------------------------------------------------------- git
+
+function git(cwd: string, ...args: string[]): string {
+  const when = '2026-11-30T10:00:00Z';
+  const r = Bun.spawnSync(['git', '-c', 'commit.gpgsign=false', ...args], {
+    cwd,
+    env: {
+      PATH: process.env.PATH ?? '/usr/bin:/bin',
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_AUTHOR_NAME: 'Shop Dev',
+      GIT_AUTHOR_EMAIL: 'dev@example.org',
+      GIT_COMMITTER_NAME: 'Shop Dev',
+      GIT_COMMITTER_EMAIL: 'dev@example.org',
+      GIT_AUTHOR_DATE: when,
+      GIT_COMMITTER_DATE: when,
+    },
+  });
+  if (r.exitCode !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr.toString()}`);
+  return r.stdout.toString().trim();
+}
+
+function put(dir: string, path: string, content: string): void {
+  mkdirSync(join(dir, path, '..'), { recursive: true });
+  writeFileSync(join(dir, path), content);
+}
+
+/** The shop repository: main, the cart branch one commit ahead, and an edit not committed. */
+function shopRepository(repo: string): string {
+  mkdirSync(repo, { recursive: true });
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, 'remote', 'add', 'origin', `${REPO_URL}.git`);
+  put(repo, 'README.md', '# Shop\n\nA demo shop.\n');
+  put(
+    repo,
+    CHANGED_FILE,
+    [
+      'export interface Line { price: number; quantity: number }',
+      '',
+      'export function total(lines: Line[], coupon = 0): number {',
+      '  const sum = lines.reduce((s, l) => s + l.price * l.quantity, 0);',
+      '  return Math.round(sum * 100) / 100;',
+      '}',
+      '',
+    ].join('\n'),
+  );
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'Start the shop');
+  git(repo, 'update-ref', 'refs/remotes/origin/main', 'main');
+  git(repo, 'checkout', '-q', '-b', BRANCH);
+  put(
+    repo,
+    CHANGED_FILE,
+    [
+      'export interface Line { price: number; quantity: number }',
+      '',
+      '/** The cart total after the coupon, rounded once. */',
+      'export function total(lines: Line[], coupon = 0): number {',
+      '  const sum = lines.reduce((s, l) => s + l.price * l.quantity, 0);',
+      '  return Math.round(Math.max(0, sum - coupon) * 100) / 100;',
+      '}',
+      '',
+    ].join('\n'),
+  );
+  put(
+    repo,
+    'tests/cart.test.ts',
+    "import { expect, test } from 'bun:test';\nimport { total } from '../src/cart.ts';\n\ntest('a removed coupon drops out of the total', () => {\n  expect(total([{ price: 10, quantity: 2 }], 5)).toBe(15);\n});\n",
+  );
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', PULL_REQUESTS.cart.title);
+  const sha = git(repo, 'rev-parse', '--short', 'HEAD');
+  put(repo, 'README.md', '# Shop\n\nA demo shop. The cart total follows coupons.\n');
+  return sha;
+}
+
+// ---------------------------------------------------------------- transcripts
+
+type Line = Record<string, unknown>;
+interface Usage {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_input_tokens: number;
+  cache_creation_input_tokens: number;
+}
+
+const usage = (input: number, output: number, cached = 0): Usage => ({
+  input_tokens: input,
+  output_tokens: output,
+  cache_read_input_tokens: cached,
+  cache_creation_input_tokens: Math.round(cached / 10),
+});
+
+/** Lines of one Claude Code transcript, modelled on Claude Code 2.1.33x. */
+function conversation(sessionId: string, cwd: string, branch: string, start: number) {
+  const lines: Line[] = [];
+  const at = (minute: number) => new Date(start + minute * MINUTE).toISOString();
+  let n = 0;
+  const common = (minute: number) => ({
+    parentUuid: null,
+    isSidechain: false,
+    userType: 'external',
+    entrypoint: 'cli',
+    cwd,
+    sessionId,
+    version: '2.1.330',
+    gitBranch: branch,
+    uuid: `${sessionId.slice(-4)}-${++n}`,
+    timestamp: at(minute),
+  });
+  const assistant = (
+    minute: number,
+    block: Record<string, unknown>,
+    tokens: Usage,
+    model: string,
+  ) => {
+    lines.push({
+      parentUuid: 'x',
+      isSidechain: false,
+      message: {
+        model,
+        id: `msg_${sessionId.slice(-4)}_${++n}`,
+        type: 'message',
+        role: 'assistant',
+        content: [block],
+        stop_reason: null,
+        usage: tokens,
+      },
+      requestId: `req_${n}`,
+      type: 'assistant',
+      uuid: `${sessionId.slice(-4)}-${n}`,
+      timestamp: at(minute),
+      cwd,
+      sessionId,
+      gitBranch: branch,
+    });
+  };
+  return {
+    typed(minute: number, text: string) {
+      lines.push({
+        ...common(minute),
+        type: 'user',
+        promptId: `p${n}`,
+        message: { role: 'user', content: text },
+        origin: { kind: 'human' },
+        promptSource: 'typed',
+      });
+    },
+    said(
+      minute: number,
+      text: string,
+      tokens = usage(1200, 240, 18_000),
+      model = 'claude-opus-4-5',
+    ) {
+      assistant(minute, { type: 'text', text }, tokens, model);
+    },
+    tool(
+      minute: number,
+      id: string,
+      name: string,
+      input: Record<string, unknown>,
+      tokens = usage(900, 120, 20_000),
+    ) {
+      assistant(
+        minute,
+        { type: 'tool_use', id, name, input, caller: { type: 'direct' } },
+        tokens,
+        'claude-opus-4-5',
+      );
+    },
+    answer(minute: number, id: string, output: string, extra: Record<string, unknown> = {}) {
+      const isError = extra.isError === true;
+      const { isError: _, ...fields } = extra;
+      lines.push({
+        ...common(minute),
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [{ tool_use_id: id, type: 'tool_result', content: output, is_error: isError }],
+        },
+        toolUseResult: isError ? `Error: ${output}` : output,
+        sourceToolAssistantUUID: 'a',
+        ...fields,
+      });
+    },
+    turn(minute: number, ms: number) {
+      lines.push({ ...common(minute), type: 'system', subtype: 'turn_duration', durationMs: ms });
+    },
+    text: () => lines.map((line) => `${JSON.stringify(line)}\n`).join(''),
+  };
+}
+
+type Conversation = ReturnType<typeof conversation>;
+
+const ASKED = { decision: 'accept', grantScope: 'once', source: 'user_temporary' };
+const taskCreated = (id: string, subject: string) => ({ toolUseResult: { task: { id, subject } } });
+const taskMoved = (id: string, from: string, to: string) => ({
+  toolUseResult: {
+    success: true,
+    taskId: id,
+    updatedFields: ['status'],
+    statusChange: { from, to },
+  },
+});
+
+function cartConversation(c: Conversation, repo: string, sha: string): void {
+  const pr = `${REPO_URL}/pull/${PULL_REQUESTS.cart.number}`;
+  c.typed(
+    0,
+    `The cart total stays the same after removing a coupon (${WORK_ITEMS.cart.key}). Find out why and fix it.`,
+  );
+  c.said(1, 'Looking at how the cart computes its total first.');
+  const tasks = [
+    ['1', 'Reproduce the bug in a test', 'Reproducing the bug'],
+    ['2', 'Recompute the total on the server', 'Recomputing the total'],
+    ['3', 'Check checkout in the browser', 'Checking checkout'],
+  ] as const;
+  for (const [id, subject, activeForm] of tasks) {
+    c.tool(2, `tc${id}`, 'TaskCreate', { subject, activeForm });
+    c.answer(
+      2,
+      `tc${id}`,
+      `Task #${id} created successfully: ${subject}`,
+      taskCreated(id, subject),
+    );
+  }
+  c.tool(3, 'tu1', 'TaskUpdate', { taskId: '1', status: 'in_progress' });
+  c.answer(3, 'tu1', 'Updated task #1 status', taskMoved('1', 'pending', 'in_progress'));
+  c.tool(4, 'b1', 'Bash', {
+    command: 'bun test tests/cart.test.ts',
+    description: 'Run the cart test',
+  });
+  c.answer(
+    5,
+    'b1',
+    'tests/cart.test.ts:\n(fail) a removed coupon drops out of the total\n 0 pass\n 1 fail',
+    {
+      isError: true,
+    },
+  );
+  c.tool(6, 'tu2', 'TaskUpdate', { taskId: '1', status: 'completed' });
+  c.answer(6, 'tu2', 'Updated task #1 status', taskMoved('1', 'in_progress', 'completed'));
+  c.tool(6, 'tu3', 'TaskUpdate', { taskId: '2', status: 'in_progress' });
+  c.answer(6, 'tu3', 'Updated task #2 status', taskMoved('2', 'pending', 'in_progress'));
+  c.tool(8, 'e1', 'Edit', {
+    file_path: join(repo, CHANGED_FILE),
+    old_string: 'return Math.round(sum * 100) / 100;',
+    new_string: 'return Math.round(Math.max(0, sum - coupon) * 100) / 100;',
+  });
+  c.answer(8, 'e1', `The file ${join(repo, CHANGED_FILE)} has been updated.`);
+  c.tool(10, 'b2', 'Bash', {
+    command: 'bun test tests/cart.test.ts',
+    description: 'Run the cart test',
+  });
+  c.answer(
+    11,
+    'b2',
+    'tests/cart.test.ts:\n(pass) a removed coupon drops out of the total\n 1 pass\n 0 fail',
+  );
+  const question = {
+    question: 'Keep the old cart endpoint for one release?',
+    header: 'Endpoint',
+    multiSelect: false,
+    options: [
+      { label: 'Keep it', description: 'Remove it in the next release' },
+      { label: 'Drop it now' },
+    ],
+  };
+  c.tool(12, 'q1', 'AskUserQuestion', { questions: [question] });
+  c.answer(
+    15,
+    'q1',
+    `Your questions have been answered: "${question.question}"="Keep it". You can now continue with these answers in mind.`,
+    {
+      toolUseResult: { questions: [question], answers: { [question.question]: 'Keep it' } },
+      permissionDecision: ASKED,
+    },
+  );
+  c.tool(16, 'b3', 'Bash', {
+    command: `git commit -am "${PULL_REQUESTS.cart.title}"`,
+    description: 'Commit the fix',
+  });
+  c.answer(
+    17,
+    'b3',
+    `[${BRANCH} ${sha}] ${PULL_REQUESTS.cart.title}\n 2 files changed, 8 insertions(+), 1 deletion(-)`,
+  );
+  c.tool(18, 'b4', 'Bash', {
+    command: `git push -u origin ${BRANCH}`,
+    description: 'Push the branch',
+  });
+  c.answer(19, 'b4', `branch '${BRANCH}' set up to track 'origin/${BRANCH}'.`, {
+    permissionDecision: ASKED,
+  });
+  c.tool(20, 'b5', 'Bash', {
+    command: `gh pr create --title "${PULL_REQUESTS.cart.title}" --body "Fixes ${WORK_ITEMS.cart.key}"`,
+    description: 'Open the pull request',
+  });
+  c.answer(21, 'b5', pr);
+  c.tool(22, 'tu4', 'TaskUpdate', { taskId: '2', status: 'completed' });
+  c.answer(22, 'tu4', 'Updated task #2 status', taskMoved('2', 'in_progress', 'completed'));
+  c.tool(22, 'tu5', 'TaskUpdate', { taskId: '3', status: 'in_progress' });
+  c.answer(22, 'tu5', 'Updated task #3 status', taskMoved('3', 'pending', 'in_progress'));
+  c.said(
+    24,
+    [
+      `${CART_REPORT_START}, after the coupon is removed, and rounded once.`,
+      '',
+      `- The bug: the total was computed in the browser before the coupon left the cart, so it kept the old discount.`,
+      `- The fix: \`total()\` in \`${CHANGED_FILE}\` takes the coupon and never goes below zero; the cart API calls it on every change.`,
+      `- Checked: \`tests/cart.test.ts\` failed before the fix and passes now. Pull request: ${pr}`,
+    ].join('\n'),
+    usage(4200, 900, 64_000),
+  );
+  c.turn(24, 24 * MINUTE);
+  c.typed(40, 'Now check checkout in the browser, please.');
+  c.said(
+    41,
+    'Opening checkout with the coupon applied.',
+    usage(800, 60, 70_000),
+    'claude-sonnet-4-5',
+  );
+}
+
+function checkoutConversation(c: Conversation): void {
+  c.typed(0, `Add a gift message field to checkout (${WORK_ITEMS.checkout.key}).`);
+  c.said(2, 'I will add the field to the checkout form and to the order API.');
+  c.tool(4, 'e1', 'Edit', {
+    file_path: '/srv/shop/src/checkout.ts',
+    old_string: 'note: string',
+    new_string: 'note: string; giftMessage?: string',
+  });
+  c.answer(4, 'e1', 'The file /srv/shop/src/checkout.ts has been updated.');
+  c.tool(6, 'q1', 'AskUserQuestion', {
+    questions: [
+      {
+        question: OPEN_QUESTION,
+        header: 'Endpoint',
+        multiSelect: false,
+        options: [{ label: 'Keep it' }, { label: 'Remove it' }],
+      },
+    ],
+  });
+}
+
+function shortConversation(c: Conversation, prompt: string, reply: string): void {
+  c.typed(0, prompt);
+  c.said(3, reply, usage(600, 80, 9000), 'claude-sonnet-4-5');
+  c.turn(3, 3 * MINUTE);
+}
+
+// ---------------------------------------------------------------- the store
+
+interface SessionSeed {
+  id: string;
+  name: string;
+  cwd: string;
+  status: 'busy' | 'waiting' | 'idle' | 'ended';
+  start: number;
+  /** Minutes the transcript spans. */
+  minutes: number;
+  waitingFor?: string;
+}
+
+function insertSession(db: Db, s: SessionSeed, branch: string | null): void {
+  const end = s.start + s.minutes * MINUTE;
+  db.insert(t.sessions)
+    .values({
+      id: s.id,
+      name: s.name,
+      cwd: s.cwd,
+      project: store.deriveProject(s.cwd),
+      status: s.status,
+      waitingFor: s.waitingFor ?? null,
+      host: HOST,
+      branch,
+      startedAt: s.start,
+      updatedAt: end,
+      endedAt: s.status === 'ended' ? end : null,
+      statusAt: end,
+    })
+    .run();
+  syncSession(db, s.id);
+}
+
+function writeTranscript(claude: string, s: SessionSeed, c: Conversation): void {
+  const dir = join(claude, 'projects', encodeCwd(s.cwd));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${s.id}.jsonl`), c.text());
+}
+
+/** Claude Code's live session file, which the server reads for working, waiting and idle. */
+function writeLive(claude: string, s: SessionSeed, pid: number): void {
+  const dir = join(claude, 'sessions');
+  mkdirSync(dir, { recursive: true });
+  const end = s.start + s.minutes * MINUTE;
+  writeFileSync(
+    join(dir, `${s.id}.json`),
+    JSON.stringify({
+      pid,
+      sessionId: s.id,
+      cwd: s.cwd,
+      startedAt: s.start,
+      updatedAt: end,
+      statusUpdatedAt: end,
+      status: s.status,
+      ...(s.waitingFor ? { waitingFor: s.waitingFor } : {}),
+    }),
+  );
+}
+
+function record(db: Db, sessionId: string, kind: RecordKind, fields: Record<string, unknown>) {
+  const made = createRecord(db, sessionId, { kind, ...fields }, 'agent');
+  if (!made) throw new Error(`no session ${sessionId} for a ${kind} record`);
+  return made;
+}
+
+/** Title, state and the rest a provider would have filled in, written directly. */
+function workItem(db: Db, url: string, fields: Partial<typeof t.workItems.$inferInsert>): string {
+  const address = parseWorkItemUrl(url);
+  if (!address) throw new Error(`not a work item URL: ${url}`);
+  const row = upsertWorkItem(db, address);
+  const now = Date.now();
+  db.update(t.workItems)
+    .set({ ...fields, fetchedAt: now, syncAttemptAt: now })
+    .where(eq(t.workItems.id, row.id))
+    .run();
+  return row.id;
+}
+
+function pullRequest(
+  db: Db,
+  url: string,
+  fields: Partial<typeof t.pullRequests.$inferInsert>,
+): void {
+  const address = parsePullRequestUrl(url);
+  if (!address) throw new Error(`not a pull request URL: ${url}`);
+  const row = upsertPullRequest(db, address);
+  const now = Date.now();
+  db.update(t.pullRequests)
+    .set({ ...fields, fetchedAt: now, syncAttemptAt: now })
+    .where(eq(t.pullRequests.id, row.id))
+    .run();
+}
+
+/**
+ * Seeds a store under `root`. Points VITRINE_HOME and CLAUDE_CONFIG_DIR at
+ * it (the store's functions read them), so call it in a process of its own.
+ */
+export function seed(
+  root: string,
+  { now = Date.now(), pid = 1, ffmpeg: useFfmpeg = true }: SeedOptions = {},
+): Seeded {
+  const home = join(root, 'vitrine');
+  const claude = join(root, 'claude');
+  const work = join(root, 'work');
+  if (existsSync(join(home, 'vitrine.db'))) throw new Error(`${home} already holds a store`);
+  process.env.VITRINE_HOME = home;
+  process.env.CLAUDE_CONFIG_DIR = claude;
+  for (const dir of [home, claude, work]) mkdirSync(dir, { recursive: true });
+
+  const repo = join(work, 'shop');
+  const sha = shopRepository(repo);
+  const catalog = join(work, 'catalog');
+  mkdirSync(catalog, { recursive: true });
+  const media = mkdtempSync(join(tmpdir(), 'vitrine-seed-'));
+
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+  const sessions: Record<keyof typeof SESSIONS, SessionSeed> = {
+    cart: { ...SESSIONS.cart, cwd: repo, status: 'busy', start: now - 3 * HOUR, minutes: 41 },
+    checkout: {
+      ...SESSIONS.checkout,
+      cwd: repo,
+      status: 'waiting',
+      start: now - 90 * MINUTE,
+      minutes: 6,
+      waitingFor: OPEN_QUESTION,
+    },
+    search: { ...SESSIONS.search, cwd: catalog, status: 'idle', start: now - 5 * HOUR, minutes: 3 },
+    invoices: {
+      ...SESSIONS.invoices,
+      cwd: repo,
+      status: 'ended',
+      start: today.getTime() - 10 * HOUR,
+      minutes: 3,
+    },
+    shipping: {
+      ...SESSIONS.shipping,
+      cwd: repo,
+      status: 'ended',
+      start: now - 6 * HOUR,
+      minutes: 3,
+    },
+  };
+
+  const db = open();
+  const items: Record<string, number> = {};
+  let videoMade = false;
+  try {
+    // Sessions, their transcripts and the live files of those still running.
+    insertSession(db, sessions.cart, BRANCH);
+    for (const key of ['checkout', 'search', 'invoices', 'shipping'] as const) {
+      insertSession(db, sessions[key], key === 'search' ? null : 'main');
+    }
+    const talk = (s: SessionSeed, branch: string) => conversation(s.id, s.cwd, branch, s.start);
+    const cart = talk(sessions.cart, BRANCH);
+    cartConversation(cart, repo, sha);
+    const checkout = talk(sessions.checkout, 'main');
+    checkoutConversation(checkout);
+    const search = talk(sessions.search, 'main');
+    shortConversation(
+      search,
+      'Product search takes two seconds. Make it faster.',
+      'Looking at the query plan of the product search.',
+    );
+    const invoices = talk(sessions.invoices, 'main');
+    shortConversation(
+      invoices,
+      'Export the invoices of a month as CSV.',
+      'Added an export button that writes one CSV row per invoice.',
+    );
+    const shipping = talk(sessions.shipping, 'main');
+    shortConversation(
+      shipping,
+      `Review pull request #${PULL_REQUESTS.shipping.number}.`,
+      'The weight brackets overlap at 5 kg; asked for a fix.',
+    );
+    const conversations = { cart, checkout, search, invoices, shipping };
+    for (const key of Object.keys(sessions) as (keyof typeof sessions)[]) {
+      writeTranscript(claude, sessions[key], conversations[key]);
+      if (sessions[key].status !== 'ended') writeLive(claude, sessions[key], pid);
+    }
+
+    // The work model: tickets, pull requests and their states.
+    workItem(db, `${JIRA}/${WORK_ITEMS.cart.key}`, {
+      title: WORK_ITEMS.cart.title,
+      state: 'In Progress',
+      stateCategory: 'in_progress',
+      type: 'Bug',
+    });
+    workItem(db, `${JIRA}/${WORK_ITEMS.checkout.key}`, {
+      title: WORK_ITEMS.checkout.title,
+      state: 'To Do',
+      stateCategory: 'todo',
+      type: 'Story',
+    });
+    workItem(db, `${REPO_URL}/issues/12`, {
+      title: WORK_ITEMS.invoices.title,
+      state: 'closed',
+      stateCategory: 'done',
+      type: 'Issue',
+    });
+    const prs = {
+      cart: {
+        state: 'open',
+        ciState: 'passed',
+        reviewState: 'review_required',
+        sourceBranch: BRANCH,
+      },
+      invoices: {
+        state: 'merged',
+        ciState: 'passed',
+        reviewState: 'approved',
+        sourceBranch: 'feat/invoice-csv',
+      },
+      shipping: {
+        state: 'open',
+        ciState: 'failed',
+        reviewState: 'changes_requested',
+        sourceBranch: 'feat/shipping-weight',
+      },
+    } as const;
+    for (const key of ['cart', 'invoices', 'shipping'] as const) {
+      const { number, title } = PULL_REQUESTS[key];
+      pullRequest(db, `${REPO_URL}/pull/${number}`, { title, targetBranch: 'main', ...prs[key] });
+    }
+    store.setSession(db, SESSIONS.cart.id, {
+      ticket: WORK_ITEMS.cart.key,
+      prUrl: `${REPO_URL}/pull/${PULL_REQUESTS.cart.number}`,
+    });
+    store.setSession(db, SESSIONS.checkout.id, { ticket: WORK_ITEMS.checkout.key });
+    store.setSession(db, SESSIONS.invoices.id, {
+      ticket: WORK_ITEMS.invoices.key,
+      prUrl: `${REPO_URL}/pull/${PULL_REQUESTS.invoices.number}`,
+      summary: 'Invoices export as CSV from the billing page; merged.',
+    });
+    store.setSession(db, SESSIONS.shipping.id, {
+      prUrl: `${REPO_URL}/pull/${PULL_REQUESTS.shipping.number}`,
+    });
+    store.setTaskType(db, SESSIONS.cart.id, 'bugfix', 'agent');
+    store.setTaskType(db, SESSIONS.checkout.id, 'feature', 'classifier');
+    store.setTaskType(db, SESSIONS.invoices.id, 'feature', 'owner');
+
+    // Items of every kind.
+    const file = (name: string, content: Buffer | string) => {
+      const path = join(media, name);
+      writeFileSync(path, content);
+      return path;
+    };
+    const add = (sessionId: string, input: store.NewItem) => {
+      const id = store.addItem(db, sessionId, input);
+      if (input.title) items[input.title] = id;
+      return id;
+    };
+    const itemId = (title: string) => {
+      const id = items[title];
+      if (id === undefined) throw new Error(`no item ${title}`);
+      return id;
+    };
+    const cartId = SESSIONS.cart.id;
+    add(cartId, {
+      kind: 'image',
+      title: CART_ITEMS.before,
+      caption: 'The total keeps the coupon after it is removed.',
+      section: CART_SECTIONS.before,
+      src: file('cart-before.png', shopScreen([214, 69, 65])),
+    });
+    add(cartId, {
+      kind: 'image',
+      title: CART_ITEMS.after,
+      caption: 'The total drops back once the coupon is gone.',
+      section: CART_SECTIONS.after,
+      src: file('cart-after.png', shopScreen([46, 160, 67])),
+    });
+    const video = join(media, 'removing-a-coupon.webm');
+    videoMade =
+      useFfmpeg &&
+      ffmpeg([
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc2=size=320x180:rate=15:duration=3',
+        '-c:v',
+        'libvpx',
+        '-b:v',
+        '200k',
+        '-pix_fmt',
+        'yuv420p',
+        '-an',
+        video,
+      ]) &&
+      existsSync(video);
+    if (!videoMade) copyFileSync(FALLBACK_CLIP, video);
+    add(cartId, {
+      kind: 'video',
+      title: CART_ITEMS.video,
+      caption: 'Apply the coupon, remove it, watch the total.',
+      section: CART_SECTIONS.flow,
+      src: video,
+      meta: {
+        chapters: [
+          { t: 0, label: 'Coupon applied' },
+          { t: 1, label: 'Coupon removed' },
+        ],
+        viewport: { width: 320, height: 180 },
+        browser: 'chromium',
+      },
+    });
+    add(cartId, {
+      kind: 'diagram',
+      title: CART_ITEMS.diagram,
+      section: CART_SECTIONS.flow,
+      body: [
+        'flowchart LR',
+        '  Browser -->|remove coupon| API[Cart API]',
+        '  API --> Totals[Recompute the total]',
+        '  Totals --> Orders[(Orders)]',
+      ].join('\n'),
+    });
+    add(cartId, {
+      kind: 'text',
+      title: CART_ITEMS.log,
+      src: file(
+        'cart-api.log',
+        [
+          '10:02:11 PATCH /api/cart/42 {"coupon":null} 200 12ms',
+          '10:02:11 cart 42 total 20.00 -> 20.00 (stale)',
+          '10:14:37 PATCH /api/cart/42 {"coupon":null} 200 9ms',
+          '10:14:37 cart 42 total 15.00 -> 20.00',
+          '',
+        ].join('\n'),
+      ),
+    });
+    add(cartId, {
+      kind: 'link',
+      title: CART_ITEMS.link,
+      url: `${REPO_URL}/pull/${PULL_REQUESTS.cart.number}`,
+    });
+    add(cartId, { kind: 'note', title: CART_ITEMS.note, body: NOTE_BODY });
+
+    add(SESSIONS.checkout.id, {
+      kind: 'image',
+      title: CHECKOUT_ITEM,
+      caption: 'The new field under the address.',
+      src: file('gift-message.png', shopScreen([66, 99, 235], 2)),
+    });
+
+    const invoicesId = SESSIONS.invoices.id;
+    add(invoicesId, {
+      kind: 'text',
+      title: INVOICE_ITEM,
+      src: file(
+        'invoices.csv',
+        'number,date,total\nINV-1001,2026-11-02,120.00\nINV-1002,2026-11-03,45.50\n',
+      ),
+    });
+    add(invoicesId, {
+      kind: 'pdf',
+      title: 'Invoice as PDF',
+      src: file('invoice.pdf', pdf('Invoice INV-1001')),
+    });
+    add(invoicesId, {
+      kind: 'html',
+      title: 'Export page',
+      src: file(
+        'export.html',
+        '<!doctype html><title>Export</title><h1>Export invoices</h1><button>CSV</button>\n',
+      ),
+    });
+    add(invoicesId, {
+      kind: 'file',
+      title: 'Export settings',
+      src: file('export-settings.zip', EMPTY_ZIP),
+    });
+    const trashed = add(invoicesId, {
+      kind: 'image',
+      title: TRASHED_ITEM,
+      src: file('old-export.png', shopScreen([120, 120, 120], 1)),
+    });
+    store.trashItem(db, trashed);
+
+    // Records of every kind.
+    record(db, cartId, 'goal', { text: CART_GOAL });
+    const met = record(db, cartId, 'criterion', {
+      text: 'The total drops by the coupon amount',
+      state: 'met',
+      evidence: [itemId(CART_ITEMS.after)],
+    });
+    record(db, cartId, 'criterion', { text: 'Checkout shows the new total' });
+    record(db, cartId, 'decision', {
+      text: 'Recompute the total on the server',
+      why: 'One source of truth for prices',
+      rejected: [{ option: 'Patch the total in the browser', why: 'It drifts from the server' }],
+    });
+    record(db, cartId, 'verification', {
+      text: 'The cart test reproduces the bug',
+      method: 'test',
+      state: 'failed',
+      notes: 'tests/cart.test.ts, before the fix',
+    });
+    record(db, cartId, 'verification', {
+      text: 'Removed a coupon in Chrome',
+      method: 'browser',
+      state: 'passed',
+      evidence: [itemId(CART_ITEMS.video)],
+      notes: `Meets: ${met.text}`,
+    });
+    record(db, cartId, 'untracked', {
+      text: 'Cleared the cart cache on staging',
+      target: 'service',
+      where: 'staging: cache keys cart:*',
+      undo: 'Nothing to undo; the cache fills again',
+    });
+    const asked = record(db, cartId, 'question', {
+      text: 'Keep the old cart endpoint for one release?',
+      defaultAction: 'Keep it for one release',
+      state: 'answered',
+      answer: 'Keep it',
+    });
+    record(db, cartId, 'human', {
+      text: HUMAN_ACTION,
+      category: 'approved',
+      asked: true,
+      relatesTo: asked.id,
+    });
+    record(db, SESSIONS.checkout.id, 'goal', { text: 'Shoppers can add a gift message' });
+    record(db, SESSIONS.checkout.id, 'question', {
+      text: OPEN_QUESTION,
+      defaultAction: 'Keep it for one release',
+    });
+
+    // What the transcripts say: activity, plan, decisions, report, usage.
+    for (const s of Object.values(sessions)) indexSession(db, s.id, s.cwd);
+
+    // Times as the transcripts have them (adding items moved them to now), and
+    // the sessions the owner has already seen: all but the cart and checkout.
+    for (const s of Object.values(sessions)) {
+      const end = s.start + s.minutes * MINUTE;
+      const unread = s.id === SESSIONS.cart.id || s.id === SESSIONS.checkout.id;
+      db.update(t.sessions)
+        .set({ updatedAt: end, viewedAt: unread ? null : now })
+        .where(eq(t.sessions.id, s.id))
+        .run();
+      db.update(t.items).set({ createdAt: end }).where(eq(t.items.sessionId, s.id)).run();
+    }
+  } finally {
+    db.sqlite.close();
+    rmSync(media, { recursive: true, force: true });
+  }
+  return { home, claude, work, repo, items, videoMade };
+}
+
+if (import.meta.main) {
+  const dir = process.argv[2];
+  if (!dir) {
+    console.error('usage: bun tests/e2e/seed.ts <dir>');
+    process.exit(2);
+  }
+  const root = resolve(dir);
+  const seeded = seed(root);
+  console.log(`seeded ${root}${seeded.videoMade ? '' : ' (video: the stored clip; no ffmpeg)'}`);
+  console.log('serve it with:');
+  console.log(
+    `  VITRINE_HOME=${seeded.home} CLAUDE_CONFIG_DIR=${seeded.claude} VITRINE_PORT=4760 bun src/cli/main.ts serve`,
+  );
+}

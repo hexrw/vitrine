@@ -15,6 +15,11 @@
 //      but only while a browser is connected;
 //   3. a slow backfill of recent sessions, only while a browser is connected.
 // With no browser connected and no page requested it does nothing at all.
+//
+// What it stored is told to `onChange` by session, so open pages reload only
+// what changed: a session being read is named at most once every `notifyMs`,
+// and once more when its reading finishes; the calls come at most once every
+// `batchMs`, each naming every session due by then.
 import {
   closeSync,
   existsSync,
@@ -25,7 +30,7 @@ import {
   statSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { and, eq, isNull, ne, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import {
   type Cursor,
   type IndexStatus,
@@ -351,6 +356,82 @@ export function indexStatus(db: Db, sessionId: string, cwd: string | null): Inde
   return { state: pending ? 'indexing' : 'ready', bytesRead, bytesTotal };
 }
 
+/** What the live refresh last saw of a transcript: its size and time, and when they last changed. */
+interface FileLook {
+  mark: string;
+  changedAt: number;
+  lookedAt: number;
+}
+
+/**
+ * A subagent's transcript unchanged this long is looked at once every
+ * SETTLED_LOOK_MS instead of on every live look: live sessions keep dozens of
+ * finished subagents' transcripts, and a stat of each every few seconds is
+ * most of what an idle browser would cost. Any other change to the session
+ * reads all its transcripts anyway.
+ */
+const SETTLED_MS = 10 * 60_000;
+const SETTLED_LOOK_MS = 60_000;
+
+const statMark = (path: string): string => {
+  const st = statOf(path);
+  return st ? `${st.size}:${Math.trunc(st.mtimeMs)}` : '-';
+};
+
+type MarkRow = Pick<TranscriptRow, 'path' | 'agentId'>;
+
+/**
+ * What a live session's files look like now: the session's own row (Claude
+ * Code updates it as the session moves), each known transcript's size and
+ * time, and the times of the folders new transcripts appear in. Anything
+ * written changes it. `seen` holds the last look at each transcript; this
+ * look goes into `looks`.
+ */
+function liveMark(
+  session: { id: string; cwd: string | null; status: string | null; updatedAt: number | null },
+  rows: readonly MarkRow[],
+  seen: ReadonlyMap<string, FileLook>,
+  looks: Map<string, FileLook>,
+  now: number,
+): string {
+  const parts = [`${session.status}:${session.updatedAt}:${session.cwd}:${rows.length}`];
+  const main = rows.find((r) => r.agentId === null)?.path;
+  const folders = new Set<string>();
+  if (main) {
+    const subagents = join(dirname(main), session.id, 'subagents');
+    folders.add(subagents).add(join(subagents, 'workflows'));
+  } else if (session.cwd) {
+    // No transcript found yet: the folder it would most likely appear in.
+    folders.add(join(projectsDir(), encodeCwd(session.cwd)));
+  }
+  for (const row of rows) {
+    const before = seen.get(row.path);
+    let look = before;
+    const settled =
+      row.agentId !== null &&
+      before !== undefined &&
+      now - before.changedAt >= SETTLED_MS &&
+      now - before.lookedAt < SETTLED_LOOK_MS;
+    if (!settled) {
+      const st = statOf(row.path);
+      const mark = st ? `${st.size}:${Math.trunc(st.mtimeMs)}` : '-';
+      const changedAt = !before
+        ? (st?.mtimeMs ?? now)
+        : before.mark === mark
+          ? before.changedAt
+          : now;
+      look = { mark, changedAt, lookedAt: now };
+    }
+    if (look) {
+      looks.set(row.path, look);
+      parts.push(look.mark);
+    }
+    if (row.agentId !== null) folders.add(dirname(row.path));
+  }
+  for (const folder of folders) parts.push(`${folder}/=${statMark(folder)}`);
+  return parts.join('\n');
+}
+
 export interface IndexRun {
   steps: number;
   bytes: number;
@@ -379,8 +460,8 @@ export function indexSession(
 
 export interface IndexerOptions {
   db: Db;
-  /** Called when stored activity changed; at most once per `notifyMs`. */
-  onChange?: () => void;
+  /** Told which sessions' stored activity changed (see the top of this file for how often). */
+  onChange?: (sessionIds: string[]) => void;
   limits?: Limits;
   /** Pause between steps for a requested page or a live session. */
   pauseMs?: number;
@@ -392,7 +473,10 @@ export interface IndexerOptions {
   liveMs?: number;
   /** Live sessions are looked at this long after the last nudge, not on every one. */
   debounceMs?: number;
+  /** A session being read is named to `onChange` at most once this often, plus once when it is done. */
   notifyMs?: number;
+  /** `onChange` is called at most once this often. */
+  batchMs?: number;
   log?: (line: string) => void;
 }
 
@@ -403,7 +487,7 @@ type Priority = typeof REQUESTED | typeof LIVE | typeof BACKFILL;
 
 export class Indexer {
   readonly #db: Db;
-  readonly #onChange: () => void;
+  readonly #onChange: (sessionIds: string[]) => void;
   readonly #limits: Limits;
   readonly #pauseMs: number;
   readonly #backfillPauseMs: number;
@@ -411,11 +495,21 @@ export class Indexer {
   readonly #liveMs: number;
   readonly #debounceMs: number;
   readonly #notifyMs: number;
+  readonly #batchMs: number;
   readonly #log: (line: string) => void;
   readonly #queue = new Map<string, Priority>();
   readonly #discovered = new Set<string>();
   /** Sessions read to their end that are no longer live. */
   readonly #finished = new Set<string>();
+  /**
+   * Live sessions read to their end, by what their files looked like just
+   * before (liveMark): a session whose mark is unchanged is not read again.
+   */
+  readonly #liveRead = new Map<string, string>();
+  /** The mark of each live session queued, taken before its read began. */
+  readonly #liveQueued = new Map<string, string>();
+  /** The live transcripts as the last live look saw them. */
+  #looks = new Map<string, FileLook>();
   #backlog: string[] | null = null;
   #clients = 0;
   #running = false;
@@ -424,7 +518,14 @@ export class Indexer {
   #liveTimer: ReturnType<typeof setInterval> | null = null;
   #debounce: ReturnType<typeof setTimeout> | null = null;
   #notifyTimer: ReturnType<typeof setTimeout> | null = null;
-  #notifiedAt = 0;
+  /** Sessions with stored changes not told yet. */
+  readonly #untold = new Set<string>();
+  /** Of those, the ones read to their end: told at the next call, whenever they were last. */
+  readonly #finishedUntold = new Set<string>();
+  /** When each session was last told, while that still holds back the next time. */
+  readonly #toldAt = new Map<string, number>();
+  #calledAt = Number.NEGATIVE_INFINITY;
+  #steps = 0;
 
   constructor({
     db,
@@ -435,7 +536,8 @@ export class Indexer {
     backfillDays = 30,
     liveMs = 5000,
     debounceMs = 2000,
-    notifyMs = 1000,
+    notifyMs = 3000,
+    batchMs = 1000,
     log = (line) => console.error(line),
   }: IndexerOptions) {
     this.#db = db;
@@ -447,6 +549,7 @@ export class Indexer {
     this.#liveMs = liveMs;
     this.#debounceMs = debounceMs;
     this.#notifyMs = notifyMs;
+    this.#batchMs = batchMs;
     this.#log = log;
   }
 
@@ -482,9 +585,18 @@ export class Indexer {
     } else if (clients === 0) {
       if (this.#liveTimer) clearInterval(this.#liveTimer);
       this.#liveTimer = null;
-      for (const [id, priority] of this.#queue) if (priority !== REQUESTED) this.#queue.delete(id);
+      for (const [id, priority] of this.#queue) {
+        if (priority === REQUESTED) continue;
+        this.#queue.delete(id);
+        this.#liveQueued.delete(id);
+      }
       this.#backlog = null;
     }
+  }
+
+  /** Steps taken so far. For tests. */
+  get steps(): number {
+    return this.#steps;
   }
 
   /** Resolves once there is nothing left to do. For tests. */
@@ -506,19 +618,59 @@ export class Indexer {
     return indexStatus(this.#db, sessionId, cwd);
   }
 
+  /**
+   * Queues the live sessions whose files changed since they were last read
+   * to the end. Looking costs one query and a stat per transcript; reading
+   * an unchanged session again (finding its files, checking each) would cost
+   * far more, every few seconds, for every live session.
+   */
   #queueLive(): void {
     if (this.#clients === 0 || this.#stopped) return;
     const live = this.#db
-      .select({ id: t.sessions.id })
+      .select({
+        id: t.sessions.id,
+        cwd: t.sessions.cwd,
+        status: t.sessions.status,
+        updatedAt: t.sessions.updatedAt,
+      })
       .from(t.sessions)
       .where(
         and(ne(t.sessions.status, 'ended'), or(isNull(t.sessions.host), eq(t.sessions.host, HOST))),
       )
       .all();
-    for (const { id } of live) {
-      this.#finished.delete(id);
-      this.#discovered.delete(id); // new subagent files may have appeared
-      this.#enqueue(id, LIVE);
+    const ids = new Set(live.map((s) => s.id));
+    for (const id of this.#liveRead.keys()) if (!ids.has(id)) this.#liveRead.delete(id);
+    if (live.length === 0) {
+      this.#looks.clear();
+      return;
+    }
+    const paths = new Map<string, MarkRow[]>();
+    for (const row of this.#db
+      .select({
+        path: t.transcripts.path,
+        sessionId: t.transcripts.sessionId,
+        agentId: t.transcripts.agentId,
+      })
+      .from(t.transcripts)
+      .where(inArray(t.transcripts.sessionId, [...ids]))
+      .all()) {
+      const known = paths.get(row.sessionId);
+      if (known) known.push(row);
+      else paths.set(row.sessionId, [row]);
+    }
+    const looks = new Map<string, FileLook>();
+    const now = Date.now();
+    const marks = live.map((s) => ({
+      s,
+      mark: liveMark(s, paths.get(s.id) ?? [], this.#looks, looks, now),
+    }));
+    this.#looks = looks;
+    for (const { s, mark } of marks) {
+      if (this.#liveRead.get(s.id) === mark) continue;
+      this.#liveQueued.set(s.id, mark);
+      this.#finished.delete(s.id);
+      this.#discovered.delete(s.id); // new subagent files may have appeared
+      this.#enqueue(s.id, LIVE);
     }
   }
 
@@ -582,13 +734,16 @@ export class Indexer {
 
   /** One step; true when the session has been read to its end. */
   #step(sessionId: string, cwd: string | null): boolean {
+    this.#steps++;
     try {
       if (!this.#discovered.has(sessionId)) {
         discover(this.#db, sessionId, cwd);
         this.#discovered.add(sessionId);
       }
       const result = indexStep(this.#db, sessionId, cwd, this.#limits);
-      if (result.stored) this.#changed();
+      if (result.stored) this.#untold.add(sessionId);
+      if (result.done && this.#untold.has(sessionId)) this.#finishedUntold.add(sessionId);
+      if (result.stored || result.done) this.#plan();
       return result.done;
     } catch (error) {
       this.#log(`vitrine: reading the transcript of ${sessionId} failed: ${String(error)}`);
@@ -603,7 +758,10 @@ export class Indexer {
         const done = this.#step(id, this.#cwdOf(id));
         if (done) {
           this.#queue.delete(id);
+          const mark = this.#liveQueued.get(id);
+          this.#liveQueued.delete(id);
           if (priority !== LIVE) this.#finished.add(id);
+          else if (mark !== undefined) this.#liveRead.set(id, mark);
         }
         await Bun.sleep(priority === BACKFILL ? this.#backfillPauseMs : this.#pauseMs);
       }
@@ -613,17 +771,45 @@ export class Indexer {
     }
   }
 
-  #changed(): void {
-    const wait = this.#notifiedAt + this.#notifyMs - Date.now();
-    if (wait <= 0) {
-      this.#notifiedAt = Date.now();
-      this.#onChange();
+  /** When the session may be told next: now when it finished or was never told. */
+  #dueAt(sessionId: string): number {
+    if (this.#finishedUntold.has(sessionId)) return Number.NEGATIVE_INFINITY;
+    return (this.#toldAt.get(sessionId) ?? Number.NEGATIVE_INFINITY) + this.#notifyMs;
+  }
+
+  /** Tells what is due now, or sets the timer for when the next session falls due. */
+  #plan(): void {
+    if (this.#notifyTimer) clearTimeout(this.#notifyTimer);
+    this.#notifyTimer = null;
+    if (this.#stopped || this.#untold.size === 0) return;
+    let at = Number.POSITIVE_INFINITY;
+    for (const id of this.#untold) at = Math.min(at, this.#dueAt(id));
+    at = Math.max(at, this.#calledAt + this.#batchMs);
+    const now = Date.now();
+    if (at <= now) {
+      this.#tell(now);
       return;
     }
-    this.#notifyTimer ??= setTimeout(() => {
+    this.#notifyTimer = setTimeout(() => {
       this.#notifyTimer = null;
-      this.#notifiedAt = Date.now();
-      if (!this.#stopped) this.#onChange();
-    }, wait);
+      this.#tell(Date.now());
+    }, at - now);
+  }
+
+  #tell(now: number): void {
+    const due = [...this.#untold].filter((id) => this.#dueAt(id) <= now).sort();
+    for (const id of due) {
+      this.#untold.delete(id);
+      this.#finishedUntold.delete(id);
+      this.#toldAt.set(id, now);
+    }
+    for (const [id, at] of this.#toldAt) {
+      if (at + this.#notifyMs <= now && !this.#untold.has(id)) this.#toldAt.delete(id);
+    }
+    if (due.length > 0) {
+      this.#calledAt = now;
+      this.#onChange(due);
+    }
+    this.#plan();
   }
 }

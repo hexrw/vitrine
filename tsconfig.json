@@ -13,5 +13,7 @@
     "resolveJsonModule": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["src", "tests"]
+  "include": ["src", "tests"],
+  // The Playwright spec runs in Node with page callbacks in the browser: tests/e2e/tsconfig.json.
+  "exclude": ["tests/e2e/app.e2e.ts"]
 }
