@@ -71,6 +71,16 @@ describe('hostedLook', () => {
     expect(hostedLook(hosted()).label).toBe('Starting');
   });
 
+  test('before Claude has a status, its folder trust dialog waits on the owner', () => {
+    expect(hostedLook(hosted({ dialog: 'trust' }))).toEqual({
+      dot: 'waiting',
+      label: 'Asks to trust this folder',
+      needsYou: true,
+    });
+    // Claude's own status wins once it has one.
+    expect(hostedLook(hosted({ dialog: 'trust', status: 'idle' })).label).toBe('Idle');
+  });
+
   test('after it ends, how it ended', () => {
     expect(hostedLook(hosted({ state: 'sleeping' })).label).toBe('Sleeping');
     expect(
@@ -79,6 +89,7 @@ describe('hostedLook', () => {
     expect(endedLabel({ exitReason: 'crashed', exitCode: 3 })).toBe('Crashed, code 3');
     expect(endedLabel({ exitReason: 'crashed', exitCode: null })).toBe('Ended by a signal');
     expect(endedLabel({ exitReason: 'exited', exitCode: 0 })).toBe('Exited');
+    expect(endedLabel({ exitReason: 'untrusted', exitCode: 1 })).toBe('Folder not trusted');
     expect(endedLabel({ exitReason: null, exitCode: null })).toBe('Exited');
   });
 });
@@ -133,6 +144,15 @@ describe('noticesBetween', () => {
       { id: 'a', kind: 'waiting', title: 'shop needs you', body: 'permission to run Bash' },
       { id: 'b', kind: 'finished', title: 'Shop finished its turn', body: '~/Work/shop' },
     ]);
+  });
+
+  test('the folder trust dialog showing is news too, once', () => {
+    const starting = hosted({ id: 'f' });
+    const asking = hosted({ id: 'f', dialog: 'trust' });
+    expect(noticesBetween([starting], [asking])).toEqual([
+      { id: 'f', kind: 'waiting', title: 'shop needs you', body: 'Asks to trust this folder' },
+    ]);
+    expect(noticesBetween([asking], [asking])).toEqual([]);
   });
 
   test('the first look and a session that stopped running say nothing', () => {

@@ -103,6 +103,19 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   await expect(page.getByRole('dialog', { name: 'New session' })).toBeVisible();
   await page.keyboard.press('Escape');
 
+  // Full window with f takes the window's size; Ctrl+\ there and f again bring the terminal back
+  // at this box's size, with nothing left to fit.
+  const rows = () => page.locator('.xterm-rows > div').count();
+  const inPage = await rows();
+  await page.keyboard.press('f');
+  await expect(page.getByRole('button', { name: 'Leave full window' })).toBeVisible();
+  await expect.poll(rows).toBeGreaterThan(inPage);
+  await page.keyboard.press('Control+Backslash');
+  await page.keyboard.press('f');
+  await expect(page.getByRole('button', { name: 'Full window' })).toBeVisible();
+  await expect.poll(rows).toBe(inPage);
+  await expect(page.getByText('Fit to this window')).toHaveCount(0);
+
   // Stop, then resume: claude starts again in the same terminal.
   await page.getByRole('button', { name: 'Stop' }).click();
   await expect(page.getByText('Stopped: this is its last screen')).toBeVisible();

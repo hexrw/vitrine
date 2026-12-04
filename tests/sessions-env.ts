@@ -17,7 +17,10 @@ export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
  *   nested      runs \`claude -p\` (itself) inside the session, as a tool call would
  *   other       busy 0.4 s, then "reply: <line>"
  * Its arguments go to claude.args (one per line) in its folder. In a folder holding .untrusted it
- * first shows Claude Code's folder trust dialog (Enter trusts it); in one holding .box it draws
+ * first shows Claude Code's folder trust dialog as Claude Code 2.1 draws it ("No, exit" chosen
+ * first, then "Yes, I trust this folder", no numbers); in one holding .untrusted-numbered, as
+ * older versions drew it ("❯ 1. Yes, proceed" chosen first). The arrow keys move the choice and
+ * Enter takes it: Yes goes on, No exits 1 as Claude Code does. In a folder holding .box it draws
  * an input box and status line under each reply, as Claude Code does; in one holding .deaf it
  * ignores every line. Times are in ms.
  */
@@ -48,13 +51,41 @@ status() {
     $$ "$sid" "$PWD" "$1" "\${2:-null}" "$now" "$now" > "$dir/$$.tmp" && mv "$dir/$$.tmp" "$dir/$$.json"
 }
 trap 'rm -f "$dir/$$.json"' EXIT
-if [ -f "$PWD/.untrusted" ]; then
-  printf ' Do you trust the files in this folder?\\n\\n %s\\n\\n ❯ 1. Yes, proceed\\n   2. No, exit\\n' "$PWD"
-  IFS= read -r answer
-  if [ -n "$answer" ]; then echo "not trusted"; exit 1; fi
-  rm -f "$PWD/.untrusted"
+# The folder trust dialog: $1 is "numbered" for the older wording. Option 0 is chosen first.
+trust() {
+  saved=$(stty -g)
+  stty -icanon -echo min 1 time 0
+  esc=$(printf '\\033')
+  sel=0
+  while :; do
+    printf '\\033[2J\\033[H'
+    if [ "$1" = numbered ]; then
+      printf ' Do you trust the files in this folder?\\n\\n %s\\n\\n' "$PWD"
+      first='1. Yes, proceed'; second='2. No, exit'; yes=0
+    else
+      printf ' Accessing workspace:\\n\\n %s\\n\\n Quick safety check: Is this a project you created or one you trust? (Like your own\\n code, or work from your team.)\\n\\n Security guide\\n\\n' "$PWD"
+      first='No, exit'; second='Yes, I trust this folder'; yes=1
+    fi
+    if [ "$sel" = 0 ]; then printf ' ❯ %s\\n   %s\\n' "$first" "$second"
+    else printf '   %s\\n ❯ %s\\n' "$first" "$second"; fi
+    printf '\\n Enter to confirm · Esc to cancel\\n'
+    key=$(dd bs=1 count=1 2>/dev/null)
+    case "$key" in
+      "$esc") rest=$(dd bs=2 count=1 2>/dev/null)
+        case "$rest" in '[A'|'[B'|OA|OB) sel=$((1 - sel)) ;; esac ;;
+      '') break ;;
+    esac
+  done
+  stty "$saved"
+  if [ "$sel" != "$yes" ]; then
+    echo "Claude Code didn't start because this folder isn't trusted."
+    exit 1
+  fi
+  rm -f "$PWD/.untrusted" "$PWD/.untrusted-numbered"
   echo "trusted"
-fi
+}
+if [ -f "$PWD/.untrusted" ]; then trust; fi
+if [ -f "$PWD/.untrusted-numbered" ]; then trust numbered; fi
 hook "$source"
 status idle
 echo "fake claude $sid ready"

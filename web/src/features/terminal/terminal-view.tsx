@@ -17,7 +17,7 @@ import { hostedApi, terminalToken, useHostedAction } from '@/api/hosted';
 import { Phrase } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
-import { TERMINAL } from '@/lib/glossary';
+import { TERMINAL } from '@/lib/glossary-terminal';
 import { endedLabel } from '@/lib/hosted';
 import {
   type ExitInfo,
@@ -105,6 +105,8 @@ async function probeSession(id: string): Promise<Probe> {
 
 export interface TerminalViewHandle {
   focus(): void;
+  /** Draws the session at this box's size (as "Fit to this window"), once the layout settled. */
+  fit(): void;
 }
 
 export interface TerminalViewProps {
@@ -155,8 +157,6 @@ export function TerminalView({
   const [fits, setFits] = useState(true);
   const action = useHostedAction();
 
-  useImperativeHandle(ref, () => ({ focus: () => termRef.current?.focus() }), []);
-
   /** The size this viewer's box holds; null while it cannot be measured (hidden). */
   const fitSize = (): TerminalSize | null => {
     const dims = fitRef.current?.proposeDimensions();
@@ -169,9 +169,20 @@ export function TerminalView({
   const checkSize = (claim: boolean) => {
     const want = fitSize();
     const have = connRef.current?.size ?? null;
-    if (claim && want && !sameSize(want, have)) connRef.current?.resize(want);
-    setFits(!want || !have || sameSize(want, have));
+    // Asked for: it fits once the server says the new size (no pill in between).
+    const asked = claim && want && !sameSize(want, have) && connRef.current?.resize(want) === true;
+    setFits(asked || !want || !have || sameSize(want, have));
   };
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: checkSize reads refs only
+  useImperativeHandle(
+    ref,
+    () => ({
+      focus: () => termRef.current?.focus(),
+      fit: () => requestAnimationFrame(() => checkSize(true)),
+    }),
+    [],
+  );
 
   // The terminal itself: made once, kept while the page shows it.
   // biome-ignore lint/correctness/useExhaustiveDependencies: made once; checkSize reads refs only
@@ -480,7 +491,7 @@ export function TerminalView({
 
 /** How the last process ended, from the exit message when it came, else from the record. */
 function exitLabel(session: HostedSession, exit: ExitInfo | null): string {
-  if (!exit) return endedLabel(session);
+  if (!exit || session.exitReason === 'untrusted') return endedLabel(session);
   if (exit.stopped) return TERMINAL.stopped;
   if (exit.signal) return TERMINAL.crashed(null);
   return exit.code === 0 ? TERMINAL.exited : TERMINAL.crashed(exit.code);

@@ -23,7 +23,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
-import { TERMINAL } from '@/lib/glossary';
+import { TERMINAL } from '@/lib/glossary-terminal';
 import { folderName, folderSuggestions, shortPath } from '@/lib/hosted';
 import { titleText } from '@/lib/names';
 

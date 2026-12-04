@@ -34,6 +34,7 @@ import {
   type LiveRecord,
   listHosted,
   liveRecordOf,
+  readTrustDialog,
   renameHosted,
   reorderHosted,
   statusOf,
@@ -228,6 +229,8 @@ export class SessionDaemon {
   readonly #conns = new Set<Conn>();
   readonly #sockets = new WeakMap<Bun.Socket<undefined>, Conn>();
   readonly #watched = new Map<string, Watched>();
+  /** Sessions whose screen showed Claude Code's folder trust dialog at the last scan. */
+  readonly #asking = new Set<string>();
   readonly #notifier: Notifier;
   readonly #timers: ReturnType<typeof setTimeout>[] = [];
   #listener: Bun.UnixSocketListener<undefined> | null = null;
@@ -623,6 +626,7 @@ export class SessionDaemon {
     }
     const now = Date.now();
     this.#watched.delete(row.id);
+    this.#asking.delete(row.id);
     const next =
       updateHosted(this.db, row.id, {
         state: 'running',
@@ -664,6 +668,7 @@ export class SessionDaemon {
     rt?.term.dispose();
     this.#runtimes.delete(id);
     this.#watched.delete(id);
+    this.#asking.delete(id);
     this.#log(`removed ${id}`);
   }
 
@@ -766,13 +771,29 @@ export class SessionDaemon {
   #exited(id: string, code: number | null, signal: string | null, stopped: boolean): void {
     const rt = this.#runtimes.get(id);
     if (rt) rt.idleSince = Date.now();
+    // Claude had a status of its own this run: it was past its start-up dialogs.
+    const wasUp = (this.#watched.get(id)?.status ?? null) !== null;
     this.#watched.delete(id);
+    this.#asking.delete(id);
     const row = getHosted(this.db, id);
     if (!row) return;
     // An end someone asked for is a stop, whatever code the process ended with (Claude Code
-    // answers SIGHUP with 129); one nobody asked for keeps its code.
+    // answers SIGHUP with 129); one nobody asked for keeps its code. Claude Code ends with 1 when
+    // its folder trust dialog is answered No: the dialog is then still on the last screen.
     const asked = stopped || this.#stopping;
-    const exitReason = asked ? 'stopped' : signal || code !== 0 ? 'crashed' : 'exited';
+    const untrusted =
+      !asked &&
+      !wasUp &&
+      code === 1 &&
+      rt !== undefined &&
+      readTrustDialog(rt.term.text(rt.term.rows * 2)) !== null;
+    const exitReason = asked
+      ? 'stopped'
+      : untrusted
+        ? 'untrusted'
+        : signal || code !== 0
+          ? 'crashed'
+          : 'exited';
     // Stopped with the daemon: it sleeps until the next one wakes it.
     const next = updateHosted(this.db, id, {
       state: this.#stopping ? 'sleeping' : 'exited',
@@ -798,10 +819,13 @@ export class SessionDaemon {
 
   #view(row: HostedRow): HostedSession {
     const live = this.#liveOf(row);
+    const status = statusOf(live);
+    const term = this.#runtimes.get(row.id)?.term;
     return toHosted(row, {
-      status: statusOf(live),
+      status,
       waitingFor: live?.waitingFor ?? null,
-      viewers: this.#runtimes.get(row.id)?.term.viewers ?? 0,
+      viewers: term?.viewers ?? 0,
+      dialog: status === null && term && asksTrust(row, term) ? 'trust' : null,
     });
   }
 
@@ -894,6 +918,13 @@ export class SessionDaemon {
         updateHosted(this.db, id, { claudeSessionId: live.sessionId });
       }
       const status = statusOf(live);
+      // The folder trust dialog came up or went: viewers hear it (the list reads it with them).
+      const asks = status === null && asksTrust(row, rt.term);
+      if (asks !== this.#asking.has(id)) {
+        if (asks) this.#asking.add(id);
+        else this.#asking.delete(id);
+        this.#announce(row);
+      }
       const seen = this.#watched.get(id);
       if (!seen) {
         this.#watched.set(id, { status, since: now });
@@ -934,6 +965,14 @@ const RESIZER: Viewer = {
   snapshot: () => {},
   exit: () => {},
 };
+
+/**
+ * Whether a running session's screen shows Claude Code's folder trust dialog (its visible rows:
+ * a few dozen lines, read only while Claude has no status yet).
+ */
+function asksTrust(row: HostedRow, term: HostedTerminal): boolean {
+  return row.state === 'running' && term.running && readTrustDialog(term.text()) !== null;
+}
 
 function isDir(path: string): boolean {
   try {

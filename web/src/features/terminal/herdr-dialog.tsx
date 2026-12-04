@@ -18,7 +18,7 @@ import {
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
-import { TERMINAL } from '@/lib/glossary';
+import { TERMINAL } from '@/lib/glossary-terminal';
 import { shortPath } from '@/lib/hosted';
 import { cn } from '@/lib/utils';
 
@@ -47,14 +47,14 @@ function HerdrForm({ onDone }: { onDone: () => void }) {
   const importer = useImportHerdr();
   const rows = plan.data?.rows ?? [];
   const addable = rows.filter((r) => r.action === 'add');
-  // Every pane that can come over is chosen to start with.
-  const [chosen, setChosen] = useState<Set<string> | null>(null);
-  const picked = chosen ?? new Set(addable.map((r) => r.paneId));
+  // Nothing is chosen to start with: each pane still runs in herdr, and one click should not
+  // bring them all over.
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
   const toggle = (pane: string, on: boolean) => {
     const next = new Set(picked);
     if (on) next.add(pane);
     else next.delete(pane);
-    setChosen(next);
+    setPicked(next);
   };
 
   const run = () =>
@@ -92,16 +92,43 @@ function HerdrForm({ onDone }: { onDone: () => void }) {
     body = <p className="text-muted-foreground">{TERMINAL.herdrNone}</p>;
   } else {
     body = (
-      <ul className="grid gap-px overflow-hidden rounded-xl border bg-border">
-        {panes.map((row) => (
-          <PaneRow
-            key={row.paneId}
-            row={row}
-            checked={picked.has(row.paneId)}
-            onChange={(on) => toggle(row.paneId, on)}
-          />
-        ))}
-      </ul>
+      <div className="grid gap-2">
+        {addable.length > 0 && (
+          <div className="flex items-center justify-between gap-3 text-sm">
+            <p className="text-muted-foreground">
+              {TERMINAL.herdrChosen(picked.size, addable.length)}
+            </p>
+            <div className="flex gap-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={picked.size === addable.length}
+                onClick={() => setPicked(new Set(addable.map((r) => r.paneId)))}
+              >
+                {TERMINAL.selectAll}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={picked.size === 0}
+                onClick={() => setPicked(new Set())}
+              >
+                {TERMINAL.selectNone}
+              </Button>
+            </div>
+          </div>
+        )}
+        <ul className="grid gap-px overflow-hidden rounded-xl border bg-border">
+          {panes.map((row) => (
+            <PaneRow
+              key={row.paneId}
+              row={row}
+              checked={picked.has(row.paneId)}
+              onChange={(on) => toggle(row.paneId, on)}
+            />
+          ))}
+        </ul>
+      </div>
     );
   }
 
