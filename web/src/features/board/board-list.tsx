@@ -9,7 +9,7 @@ import { useScrollMargin } from '@/hooks/use-scroll-margin';
 import { type BoardEntry, STATUS_LABEL } from '@/lib/board';
 import { ago } from '@/lib/format';
 import { needsLine } from '@/lib/needs';
-import type { Reveal } from './board-columns';
+import type { Reveal } from './card-grid';
 import { EntryLink } from './entry-link';
 import { entryTitle, sessionsLabel } from './entry-title';
 

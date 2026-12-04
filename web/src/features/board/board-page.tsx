@@ -20,16 +20,21 @@ import {
   type BoardEntry,
   type BoardSort,
   type BoardTally,
+  boardSections,
   boardTally,
-  byStatus,
+  choicesWord,
+  countLabel,
   filterSessions,
+  flowView,
   hasHidden,
   isBoardSort,
+  parseChoices,
   projectCounts,
-  STATUS_LABEL,
+  type SectionChoice,
+  type SectionChoices,
+  type SectionId,
   STATUSES,
   sortEntries,
-  splitPinned,
   toEntries,
 } from '@/lib/board';
 import {
@@ -39,13 +44,18 @@ import {
   effectiveView,
   toFilters,
 } from '@/lib/search';
-import { BoardColumns, PinnedGroup, preloadVirtualGrid, type Reveal } from './board-columns';
+import { BoardFlow, useFirstScreen } from './board-flow';
 import { BoardToolbar } from './board-toolbar';
+import { CardGrid, preloadVirtualGrid, type Reveal } from './card-grid';
 import { entryTitle } from './entry-title';
 import type { BoardKeysApi } from './use-board-keys';
 
-// What the board rarely shows loads when it does: the list layout and the empty states.
+// What the board rarely shows loads when it does: the columns and list layouts and the empty
+// states.
 const BoardList = lazy(() => import('./board-list').then((m) => ({ default: m.BoardList })));
+const BoardColumns = lazy(() =>
+  import('./board-columns').then((m) => ({ default: m.BoardColumns })),
+);
 // The keyboard comes just after the first paint: nothing on screen needs it to draw.
 const BoardKeys = lazy(() => import('./board-keys'));
 const NoSessions = lazy(() => import('./board-empty').then((m) => ({ default: m.NoSessions })));
@@ -86,6 +96,7 @@ export function BoardPage({
   const now = useNow();
   const [sort, setSort] = useStored('vitrine.board.sort', parseSort);
   const [opened, setOpened] = useStored('vitrine.board.columns', parseOpened, (v) => v.join(','));
+  const [choices, setChoices] = useStored('vitrine.board.sections', parseChoices, choicesWord);
   const density: Density = settings?.density ?? 'comfortable';
   const view = effectiveView(search, defaultView);
   const filters = { ...toFilters(search), hiddenProjects: settings?.hiddenProjects ?? [] };
@@ -94,19 +105,24 @@ export function BoardPage({
   const visible = filterSessions(sessions, { ...filters, query });
   const grouping = view.group;
   const entries = sortEntries(toEntries(visible, grouping), sort);
-  const { pinned, rest } = splitPinned(entries);
+  const first = useFirstScreen(density);
+  const sections = flowView(boardSections(entries, choices), {
+    room: first.room,
+    cols: first.cols,
+    density,
+  });
   const projects = projectCounts(sessions, filters.showHidden);
   const tally = boardTally(sessions);
   const [reveal] = useState<Reveal>(() => new Map());
   const setHidden = useSetHidden();
   const setPinned = useSetPinned();
-  const list = view.layout === 'list';
-  // Once the board has painted, fetch what opening a long column needs.
+  const layout = view.layout;
+  // Once the board has painted, fetch what opening a long section needs.
   useEffect(() => {
     const id = window.setTimeout(preloadVirtualGrid, 1500);
     return () => window.clearTimeout(id);
   }, []);
-  useDocumentTitle(search.unread ? 'Unread' : search.project ? search.project : null);
+  useDocumentTitle(search.unread ? 'Unread' : search.project ? search.project : 'Board');
   const keys = useRef<BoardKeysApi | null>(null);
   const focusLater = (session: string) => keys.current?.focusLater(session);
 
@@ -158,19 +174,34 @@ export function BoardPage({
     );
   };
 
-  const columns = byStatus(rest);
+  // The owner's choice, remembered: a heading closes what shows (whole or in part) and opens
+  // what is closed; Show all opens a partly open section in full.
+  const choose = (id: SectionId, choice: SectionChoice) => {
+    const next: SectionChoices = { ...choices };
+    next[id] = choice;
+    setChoices(next);
+  };
+  const toggle = (id: SectionId) => {
+    const section = sections.find((s) => s.id === id);
+    if (section?.collapsible) choose(id, section.view === 'closed' ? 'open' : 'closed');
+  };
+  // o on a partly open section shows the rest; on any other, it opens or closes.
+  const toggleByKey = (id: SectionId) => {
+    if (sections.find((s) => s.id === id)?.view === 'peek') choose(id, 'open');
+    else toggle(id);
+  };
+
   const keyOptions = {
     entries,
-    groups: list
-      ? [{ id: 'list', keys: entries.map((e) => e.key) }]
-      : [
-          { id: 'pinned', keys: pinned.map((e) => e.key) },
-          ...STATUSES.map((status) => ({ id: status, keys: columns[status].map((e) => e.key) })),
-        ],
+    layout,
+    sections,
     grouping,
     reveal,
     hidesFromView: !filters.showHidden,
     onToggleGroup: () => onSearchChange({ group: grouping === 'tickets' ? 'sessions' : 'tickets' }),
+    onToggleSection: toggleByKey,
+    onToggleColumn: (status: SessionStatus) =>
+      setOpened(opened.includes(status) ? opened.filter((s) => s !== status) : [...opened, status]),
     onHide: (entry: BoardEntry) =>
       changeHidden(sessionIds(entry), !entry.archived, entryName(entry)),
     onPin: pin,
@@ -203,26 +234,45 @@ export function BoardPage({
         )}
       </Later>
     );
-  } else if (list) {
+  } else if (layout === 'list') {
     body = (
       <Later>
         <BoardList entries={entries} now={now} reveal={reveal} />
       </Later>
     );
-  } else {
+  } else if (layout === 'columns') {
     body = (
-      <>
-        <PinnedGroup entries={pinned} now={now} density={density} reveal={reveal} onPin={pin} />
+      <Later>
         <BoardColumns
-          entries={rest}
-          now={now}
+          entries={entries}
           density={density}
-          reveal={reveal}
           opened={opened}
           onOpenedChange={setOpened}
-          onPin={pin}
+          grid={(lane, list) => (
+            <CardGrid
+              lane={lane}
+              entries={list}
+              now={now}
+              density={density}
+              reveal={reveal}
+              onPin={pin}
+            />
+          )}
         />
-      </>
+      </Later>
+    );
+  } else {
+    body = (
+      <BoardFlow
+        sections={sections}
+        rootRef={first.ref}
+        now={now}
+        density={density}
+        reveal={reveal}
+        onToggle={toggle}
+        onShowAll={(id) => choose(id, 'open')}
+        onPin={pin}
+      />
     );
   }
 
@@ -232,7 +282,7 @@ export function BoardPage({
         <BoardKeys options={keyOptions} api={keys} />
       </Suspense>
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <PageTitle>Sessions</PageTitle>
+        <PageTitle>Board</PageTitle>
         {data ? <Tally tally={tally} /> : !error && <Skeleton className="h-4 w-64 self-center" />}
       </div>
       {data && sessions.length > 0 && (
@@ -240,7 +290,7 @@ export function BoardPage({
           search={search}
           view={view}
           projects={projects}
-          shown={entries.length}
+          shown={countLabel(entries)}
           showHiddenToggle={hasHidden(sessions)}
           unread={tally.unread}
           sort={sort}
@@ -257,6 +307,7 @@ export function BoardPage({
 
 /** The board's finding, first: what waits on you, what is working, what has something to show. */
 function Tally({ tally }: { tally: BoardTally }) {
+  'use no memo';
   return (
     <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground">
       <span className="inline-flex items-center gap-1.5">
@@ -282,8 +333,12 @@ function Tally({ tally }: { tally: BoardTally }) {
   );
 }
 
-/** The board's shape while it loads: the title, the toolbar and the four columns. */
+/**
+ * The board's shape while it loads: the title, the toolbar, then a section heading over a
+ * row of cards and two closed lines.
+ */
 export function BoardSkeleton({ bare = false }: { bare?: boolean }) {
+  'use no memo';
   return (
     <div role="status" aria-label="Loading the board">
       {!bare && (
@@ -296,18 +351,14 @@ export function BoardSkeleton({ bare = false }: { bare?: boolean }) {
           </div>
         </>
       )}
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)_3.25rem_3.25rem]">
-        {STATUSES.map((status) =>
-          status === 'idle' || status === 'ended' ? (
-            <Skeleton key={status} className="h-12 rounded-2xl lg:h-48" />
-          ) : (
-            <div key={status} className="grid gap-3">
-              <p className="font-medium text-muted-foreground text-sm">{STATUS_LABEL[status]}</p>
-              <Skeleton className="h-[184px] w-full rounded-2xl" />
-            </div>
-          ),
-        )}
+      <Skeleton className="mb-2 h-8 w-32 rounded-full" />
+      <div className="mb-6 grid grid-cols-[repeat(auto-fill,minmax(232px,1fr))] gap-3">
+        {[0, 1, 2, 3].map((i) => (
+          <Skeleton key={i} className="h-[198px] rounded-2xl max-sm:[&:nth-child(n+2)]:hidden" />
+        ))}
       </div>
+      <Skeleton className="mb-6 h-11 rounded-2xl" />
+      <Skeleton className="h-11 rounded-2xl" />
     </div>
   );
 }

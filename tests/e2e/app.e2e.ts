@@ -86,19 +86,25 @@ const having = (text: string) => new RegExp(literal(text));
 /** The board, loaded. */
 async function board(page: Page): Promise<void> {
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1, name: 'Sessions' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Board' })).toBeVisible();
 }
 
-/** A state group of the board, opened when it is folded. */
+/** A section of the board, opened in full when it is closed or partly open. */
 async function group(page: Page, label: string): Promise<Locator> {
   const region = page
     .getByRole('main')
     .getByRole('region', { name: new RegExp(`^${literal(label)}`) });
   await expect(region).toBeVisible();
-  // A folded group holds only the button that opens it.
-  const show = region.getByRole('button', { name: new RegExp(`^Show ${literal(label)}`) });
-  if (await show.isVisible()) await show.click();
-  await expect(show).toHaveCount(0);
+  // A closed section is its heading's button; a partly open one ends with Show all.
+  const closed = region.getByRole('button', {
+    name: new RegExp(`^${literal(label)}`),
+    expanded: false,
+  });
+  if (await closed.isVisible()) await closed.click();
+  await expect(closed).toHaveCount(0);
+  const more = region.getByRole('button', { name: /^Show all/ });
+  if (await more.isVisible()) await more.click();
+  await expect(more).toHaveCount(0);
   return region;
 }
 
@@ -146,7 +152,7 @@ const baseURL = () => String(test.info().project.use.baseURL);
 
 test('the board shows each session in its group, with the unread ones marked', async ({ page }) => {
   await board(page);
-  const waiting = await group(page, 'Waiting on you');
+  const waiting = await group(page, 'Needs you');
   await expect(card(waiting, SESSIONS.checkout.name)).toContainText(OPEN_QUESTION);
   const working = await group(page, 'Working');
   await expect(card(working, SESSIONS.cart.name)).toBeVisible();
@@ -163,7 +169,7 @@ test('the board shows each session in its group, with the unread ones marked', a
   await card(working, SESSIONS.cart.name).click();
   await expect(page).toHaveURL(`/s/${SESSIONS.cart.id}`);
   await expect(page.getByRole('heading', { level: 1 })).toContainText(SESSIONS.cart.name);
-  await page.getByRole('link', { name: 'Sessions' }).first().click();
+  await page.getByRole('main').getByRole('link', { name: 'Board', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Unread 1' })).toBeVisible();
   await expect(card(await group(page, 'Working'), SESSIONS.cart.name)).not.toContainText(/\d+ new/);
 

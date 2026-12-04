@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   badgeText,
   CARD_SIZE,
+  cardHeight,
   documentTitle,
   faviconSvg,
   gridColumns,
@@ -59,8 +60,15 @@ describe('card grids', () => {
     expect(gridColumns(0, 240, 12)).toBe(1);
   });
 
-  test('every card of a density has one size', () => {
-    expect(CARD_SIZE.comfortable.height).toBeGreaterThan(CARD_SIZE.compact.height);
-    expect(CARD_SIZE.compact.cover).toBe(0);
+  test('a comfortable row is tall with pictures in it, short with words, bare with neither', () => {
+    const { media, short, body } = CARD_SIZE.comfortable;
+    expect(cardHeight('comfortable', 'tall')).toBe(media + body + 2);
+    expect(cardHeight('comfortable', 'short')).toBe(short + body + 2);
+    expect(cardHeight('comfortable', 'bare')).toBe(body + 2);
+  });
+
+  test('a compact card is one row, the same height whatever it holds', () => {
+    expect(cardHeight('compact', 'tall')).toBe(cardHeight('compact', 'bare'));
+    expect(cardHeight('comfortable', 'bare')).toBeGreaterThan(cardHeight('compact', 'bare'));
   });
 });

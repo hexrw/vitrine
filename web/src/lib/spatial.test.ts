@@ -1,5 +1,19 @@
 import { describe, expect, test } from 'bun:test';
-import { type Box, firstInView, type Lane, locate, move, revealDelta } from './spatial';
+import {
+  type Box,
+  firstInView,
+  firstStop,
+  type GridPlace,
+  type GridSection,
+  gridLocate,
+  gridStep,
+  HEADER,
+  type Lane,
+  locate,
+  move,
+  revealDelta,
+  sectionStep,
+} from './spatial';
 
 const box = (left: number, top: number, width: number, height: number): Box => ({
   left,
@@ -101,6 +115,86 @@ describe('locate and firstInView', () => {
     const tall = [{ ...lane(0, 100, 1), boxes: new Map([['0:100:0', box(0, 100, 300, 2000)]]) }];
     expect(firstInView(tall, 400, 900)).toEqual({ lane: 0, index: 0 });
     expect(firstInView([], 0, 900)).toBeNull();
+  });
+});
+
+describe('the board: sections of grids, top to bottom', () => {
+  const keys = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}${i}`);
+  // Needs you: one row of 3 in a 4-column grid; Working: 6 cards in two rows; Idle closed;
+  // Ended open with 2.
+  const board: GridSection[] = [
+    { id: 'waiting', cols: 4, open: true, keys: keys('w', 3) },
+    { id: 'busy', cols: 4, open: true, keys: keys('b', 6) },
+    { id: 'idle', cols: 4, open: false, keys: keys('i', 30) },
+    { id: 'ended', cols: 4, open: true, keys: keys('e', 2) },
+  ];
+  const at = (section: number, index: number): GridPlace => ({ section, index });
+  const head = (section: number): GridPlace => ({ section, index: HEADER });
+
+  test('j and k read in order, row by row, and stop on a closed section', () => {
+    expect(gridStep(board, at(0, 1), 'next')).toEqual(at(0, 2));
+    expect(gridStep(board, at(0, 2), 'next')).toEqual(at(1, 0));
+    expect(gridStep(board, at(1, 5), 'next')).toEqual(head(2));
+    expect(gridStep(board, head(2), 'next')).toEqual(at(3, 0));
+    expect(gridStep(board, at(3, 1), 'next')).toBeNull();
+    expect(gridStep(board, at(3, 0), 'prev')).toEqual(head(2));
+    expect(gridStep(board, head(2), 'prev')).toEqual(at(1, 5));
+    expect(gridStep(board, at(1, 0), 'prev')).toEqual(at(0, 2));
+    expect(gridStep(board, at(0, 0), 'prev')).toBeNull();
+  });
+
+  test('down and up keep the column, and carry it into the next section', () => {
+    expect(gridStep(board, at(1, 1), 'down')).toEqual(at(1, 5));
+    expect(gridStep(board, at(1, 5), 'up')).toEqual(at(1, 1));
+    // From the fourth column, past a short last row: the last card of that row.
+    expect(gridStep(board, at(1, 3), 'down')).toEqual(at(1, 5));
+    // Out of a section: the same column in the next one, or its last card when shorter.
+    expect(gridStep(board, at(0, 2), 'down')).toEqual(at(1, 2));
+    expect(gridStep(board, at(1, 0), 'up')).toEqual(at(0, 0));
+    expect(gridStep(board, at(1, 3), 'up')).toEqual(at(0, 2));
+    expect(gridStep(board, at(1, 4), 'down')).toEqual(head(2));
+    expect(gridStep(board, head(2), 'down')).toEqual(at(3, 0));
+    expect(gridStep(board, at(3, 1), 'up')).toEqual(head(2));
+    expect(gridStep(board, head(2), 'up')).toEqual(at(1, 4));
+  });
+
+  test('left and right move along the row and stop at its ends', () => {
+    expect(gridStep(board, at(1, 1), 'right')).toEqual(at(1, 2));
+    expect(gridStep(board, at(1, 3), 'right')).toBeNull();
+    expect(gridStep(board, at(1, 4), 'left')).toBeNull();
+    expect(gridStep(board, at(1, 5), 'right')).toBeNull();
+    expect(gridStep(board, head(2), 'left')).toBeNull();
+  });
+
+  test('from the header of an open section, j and down enter it', () => {
+    expect(gridStep(board, head(1), 'next')).toEqual(at(1, 0));
+    expect(gridStep(board, head(1), 'down')).toEqual(at(1, 0));
+    expect(gridStep(board, head(1), 'prev')).toEqual(at(0, 2));
+  });
+
+  test('[ and ] go to the previous or next section: its first card, or its header when closed', () => {
+    expect(sectionStep(board, at(0, 2), 'next')).toEqual(at(1, 0));
+    expect(sectionStep(board, at(1, 4), 'next')).toEqual(head(2));
+    expect(sectionStep(board, head(2), 'next')).toEqual(at(3, 0));
+    expect(sectionStep(board, at(3, 1), 'next')).toBeNull();
+    expect(sectionStep(board, at(3, 1), 'prev')).toEqual(head(2));
+    expect(sectionStep(board, at(1, 3), 'prev')).toEqual(at(0, 0));
+    expect(sectionStep(board, at(0, 1), 'prev')).toBeNull();
+  });
+
+  test('gridLocate finds a card, and starts from nowhere at the first stop', () => {
+    expect(gridLocate(board, 'b4')).toEqual(at(1, 4));
+    expect(gridLocate(board, 'i3')).toBeNull();
+    expect(gridLocate(board, 'nope')).toBeNull();
+    expect(firstStop(board)).toEqual(at(0, 0));
+    expect(firstStop([{ id: 'idle', cols: 4, open: false, keys: ['x'] }])).toEqual(head(0));
+    expect(firstStop([])).toBeNull();
+  });
+
+  test('a section with a single column moves like a list', () => {
+    const narrow: GridSection[] = [{ id: 'busy', cols: 1, open: true, keys: keys('b', 3) }];
+    expect(gridStep(narrow, at(0, 0), 'down')).toEqual(at(0, 1));
+    expect(gridStep(narrow, at(0, 0), 'right')).toBeNull();
   });
 });
 

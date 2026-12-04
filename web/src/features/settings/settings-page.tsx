@@ -137,7 +137,7 @@ export function SettingsPage() {
             </Row>
             <Row
               title="Board density"
-              description="Comfortable cards show a picture; compact ones fit twice as many in a column."
+              description="Comfortable cards show a picture; compact ones are a single line, three times as many on a screen."
             >
               <Segmented<Density>
                 label="Board density"
@@ -152,28 +152,32 @@ export function SettingsPage() {
           </Group>
 
           <Group title="Board">
-            <Row title="Opens as" description="The layout the board shows until you switch it.">
+            <Row
+              title="Opens as"
+              description="The layout the board shows until you switch it: its sections top to bottom, a column per status, or a list."
+            >
               <Segmented
                 label="Board layout"
                 value={view.layout}
                 onChange={(layout) => setView({ layout })}
                 options={[
-                  { value: 'board', label: 'Columns' },
+                  { value: 'board', label: 'Board' },
+                  { value: 'columns', label: 'Columns' },
                   { value: 'list', label: 'List' },
                 ]}
               />
             </Row>
             <Row
-              title="Group sessions"
-              description="By ticket puts every session of a ticket on one card."
+              title="Group by"
+              description="Tickets puts every session of a ticket on one card; Sessions gives each session its own."
             >
               <Segmented
-                label="Group sessions"
+                label="Group by"
                 value={view.group}
                 onChange={(group) => setView({ group })}
                 options={[
-                  { value: 'tickets', label: 'By ticket' },
-                  { value: 'sessions', label: 'By session' },
+                  { value: 'tickets', label: 'Tickets' },
+                  { value: 'sessions', label: 'Sessions' },
                 ]}
               />
             </Row>

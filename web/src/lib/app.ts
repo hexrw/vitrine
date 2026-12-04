@@ -83,14 +83,27 @@ export function gridColumns(width: number, min: number, gap: number): number {
 }
 
 /**
- * Card sizes per density, in px. Every card of a density is the same size:
- * comfortable cards have a cover of fixed height over two lines; compact ones
- * are a single row with a small thumbnail.
+ * Card sizes per density, in px. Cards fill the grid's columns (at least `min` wide) and
+ * every card in a row is the same height. A comfortable card is a frame over two lines
+ * (`body`): `media` tall in a row where a card has pictures, a `short` strip of words in a
+ * row where one has words, none in a row with neither. A compact card is a single row with
+ * a thumbnail.
  */
 export const CARD_SIZE: Record<
   Density,
-  { cover: number; height: number; min: number; gap: number }
+  { media: number; short: number; body: number; min: number; gap: number }
 > = {
-  comfortable: { cover: 116, height: 184, min: 232, gap: 12 },
-  compact: { cover: 0, height: 60, min: 264, gap: 8 },
+  comfortable: { media: 116, short: 56, body: 80, min: 232, gap: 12 },
+  compact: { media: 0, short: 0, body: 60, min: 248, gap: 8 },
 };
+
+/** How tall a row of cards is: with pictures in it, with words, or with neither. */
+export type RowSize = 'tall' | 'short' | 'bare';
+
+/** A card's height with its 1px border, by its row. */
+export function cardHeight(density: Density, row: RowSize): number {
+  const size = CARD_SIZE[density];
+  const frame =
+    density === 'compact' || row === 'bare' ? 0 : row === 'tall' ? size.media : size.short;
+  return frame + size.body + 2;
+}

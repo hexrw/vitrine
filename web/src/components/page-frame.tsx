@@ -44,11 +44,11 @@ export function PageFrame({
                       search={lastBoardSearch()}
                       className="text-muted-foreground no-underline"
                     >
-                      Sessions
+                      Board
                     </Link>
                   </BreadcrumbLink>
                 ) : (
-                  <BreadcrumbPage>Sessions</BreadcrumbPage>
+                  <BreadcrumbPage>Board</BreadcrumbPage>
                 )}
               </BreadcrumbItem>
             )}

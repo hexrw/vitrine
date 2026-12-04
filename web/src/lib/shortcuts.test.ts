@@ -27,10 +27,20 @@ describe('bindingsFor', () => {
     expect(board.get('?')).toBe('help');
     expect(board.get('ArrowLeft')).toBe('board.left');
     expect(board.get('h')).toBe('board.hide');
-    expect(board.has('[')).toBe(false);
     expect(board.get('p')).toBe('board.pin');
     expect(board.get('g s')).toBe('goSettings');
     expect(board.get('g x')).toBe('goTrash');
+  });
+
+  test('the board reads in order with j and k, moves through the grid with the arrows, and between sections with [ and ]', () => {
+    const board = bindingsFor(['everywhere', 'board']);
+    expect(board.get('j')).toBe('board.next');
+    expect(board.get('k')).toBe('board.prev');
+    expect(board.get('ArrowDown')).toBe('board.down');
+    expect(board.get('ArrowUp')).toBe('board.up');
+    expect(board.get(']')).toBe('board.nextSection');
+    expect(board.get('[')).toBe('board.prevSection');
+    expect(board.get('o')).toBe('board.toggleSection');
   });
 
   test('every page reaches the day view, projects, usage and search', () => {

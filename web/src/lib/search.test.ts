@@ -52,6 +52,12 @@ describe('parseBoardSearch', () => {
     ).toEqual({});
   });
 
+  test('reads the three layouts: the board, its columns and the list', () => {
+    expect(parseBoardSearch({ layout: 'board' })).toEqual({ layout: 'board' });
+    expect(parseBoardSearch({ layout: 'columns' })).toEqual({ layout: 'columns' });
+    expect(parseBoardSearch({ layout: 'list' })).toEqual({ layout: 'list' });
+  });
+
   test("keeps an explicit layout and grouping, since the default view is the owner's choice", () => {
     expect(parseBoardSearch({ layout: 'board', group: 'tickets' })).toEqual({
       layout: 'board',
@@ -85,11 +91,14 @@ describe('the default view', () => {
     expect(parseDefaultView('board')).toEqual({ layout: 'board', group: 'tickets' });
     expect(parseDefaultView('list-sessions')).toEqual({ layout: 'list', group: 'sessions' });
     expect(parseDefaultView('projects')).toEqual({ layout: 'board', group: 'tickets' });
+    expect(parseDefaultView('columns')).toEqual({ layout: 'columns', group: 'tickets' });
+    expect(parseDefaultView('columns-sessions')).toEqual({ layout: 'columns', group: 'sessions' });
   });
 
   test('writes the word back', () => {
     expect(defaultViewWord({ layout: 'board', group: 'tickets' })).toBe('board');
     expect(defaultViewWord({ layout: 'list', group: 'sessions' })).toBe('list-sessions');
+    expect(defaultViewWord({ layout: 'columns', group: 'tickets' })).toBe('columns');
   });
 });
 

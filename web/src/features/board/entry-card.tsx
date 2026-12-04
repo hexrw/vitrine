@@ -1,34 +1,22 @@
 import type { Density, SessionCard } from '@shared/types';
 import { Link } from '@tanstack/react-router';
 import { Pin, UserCheck } from 'lucide-react';
+import type * as React from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { KindCounts } from '@/components/kind-counts';
 import { SessionTitle } from '@/components/session-title';
 import { StatusDot } from '@/components/status-dot';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { PullRequestMark, WorkItemStateChip } from '@/components/work-mark';
-import { CARD_SIZE } from '@/lib/app';
-import type { BoardEntry } from '@/lib/board';
+import { CARD_SIZE, cardHeight, type RowSize } from '@/lib/app';
+import { type BoardEntry, entryWords } from '@/lib/board';
 import { ago } from '@/lib/format';
 import { displayTitle, lastActive } from '@/lib/names';
-import { needsLine } from '@/lib/needs';
+import { NEEDS_TITLE, needsLine, waitedFor } from '@/lib/needs';
 import { cn } from '@/lib/utils';
 import { CoverImage, Covers } from './covers';
 import { EntryLink } from './entry-link';
 import { entryTitle, sessionsLabel } from './entry-title';
-
-/** Sessions of a ticket listed on its card before "and N more". */
-export const STACKED = 3;
-/** The height of one stacked session line, for the grid's estimate. */
-export const STACK_LINE = 28;
-
-/** How tall a card is: one size per density, a ticket's card taller by its stacked sessions. */
-export function cardHeight(entry: BoardEntry, density: Density): number {
-  const base = CARD_SIZE[density].height;
-  if (entry.kind !== 'ticket') return base;
-  const lines =
-    Math.min(entry.sessions.length, STACKED) + (entry.sessions.length > STACKED ? 1 : 0);
-  return base + 8 + lines * STACK_LINE;
-}
 
 const sessionsOf = (entry: BoardEntry) =>
   entry.kind === 'ticket' ? entry.sessions : [entry.session];
@@ -63,37 +51,53 @@ function decisionsOf(entry: BoardEntry): { count: number; lastAt: number | null 
   return { count, lastAt };
 }
 
-/**
- * The words for a card without pictures: its summary, else what it was first asked when that
- * says more than "Start". Null when there is nothing worth reading.
- */
-function faceText(entry: BoardEntry): string | null {
-  const s = entry.kind === 'ticket' ? entry.sessions[0] : entry.session;
-  if (!s) return null;
-  const prompt = s.activity?.firstPrompt?.trim() ?? '';
-  return s.summary ?? (prompt.length >= 24 ? prompt : null);
-}
-
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** A card with no pictures still shows what the session is: its words and what it did. */
-function Face({ entry }: { entry: BoardEntry }) {
+const FACE = 'bg-muted/70 dark:bg-white/[0.04]';
+
+// The parts of a card skip the compiler's memoizing ('use no memo'): the card itself is
+// memoized, and they only render when it does.
+
+/**
+ * A card without pictures shows its words (its summary, else what it was first asked) and, in
+ * a tall row or when it has no words, what it did; with neither, its branch. Nothing more: no
+ * sentence stands in for missing words.
+ */
+function Face({ entry, tall }: { entry: BoardEntry; tall: boolean }) {
+  'use no memo';
   const s = entry.kind === 'ticket' ? entry.sessions[0] : entry.session;
-  const text = faceText(entry);
+  const text = entryWords(entry);
   const activity = s?.activity ?? null;
-  const done = activity
-    ? [
-        activity.prompts > 0 && count(activity.prompts, 'prompt', 'prompts'),
-        activity.commits > 0 && count(activity.commits, 'commit', 'commits'),
-        activity.files > 0 && count(activity.files, 'file', 'files'),
-      ].filter((part): part is string => typeof part === 'string')
-    : [];
+  const branch = s?.branch ?? activity?.branch ?? null;
+  const done =
+    activity && (tall || !text)
+      ? [
+          activity.prompts > 0 && count(activity.prompts, 'prompt', 'prompts'),
+          activity.commits > 0 && count(activity.commits, 'commit', 'commits'),
+          activity.files > 0 && count(activity.files, 'file', 'files'),
+        ].filter((part): part is string => typeof part === 'string')
+      : [];
   return (
-    <div className="flex h-full flex-col justify-between bg-muted/70 px-3.5 pt-3 pb-2.5 dark:bg-white/[0.04]">
-      <p className="line-clamp-3 break-words text-[13px] text-muted-foreground leading-[1.15rem]">
-        {text ??
-          (activity ? 'No summary yet.' : 'Nothing published, and the transcript is not read yet.')}
-      </p>
+    <div
+      className={cn(
+        'flex min-w-0 flex-1 flex-col justify-center gap-1 px-3.5',
+        tall ? 'pt-3 pb-2.5' : 'py-2',
+        FACE,
+      )}
+    >
+      {text && (
+        <p
+          className={cn(
+            'break-words text-[13px] text-muted-foreground leading-[1.15rem]',
+            tall ? 'line-clamp-4' : 'line-clamp-2',
+          )}
+        >
+          {text}
+        </p>
+      )}
+      {!text && done.length === 0 && branch && (
+        <p className="truncate text-[13px] text-muted-foreground">{branch}</p>
+      )}
       {done.length > 0 && (
         <p className="flex items-center gap-3 text-[11px] text-muted-foreground">
           {done.map((part) => (
@@ -102,6 +106,127 @@ function Face({ entry }: { entry: BoardEntry }) {
         </p>
       )}
     </div>
+  );
+}
+
+/** What a waiting session asks, where the card's pictures would be: the first thing read. */
+function Ask({ entry, tall }: { entry: BoardEntry; tall: boolean }) {
+  'use no memo';
+  const kind = entry.needs?.kind;
+  const heading = kind && kind !== 'input' ? NEEDS_TITLE[kind] : null;
+  return (
+    <div
+      className={cn(
+        'flex min-w-0 flex-1 flex-col gap-0.5 bg-waiting-wash px-3.5 text-waiting-ink',
+        tall ? 'py-2.5' : 'justify-center py-2',
+      )}
+    >
+      {tall && heading && <p className="text-[11px] leading-4">{heading}</p>}
+      <p
+        className={cn(
+          'break-words font-medium text-[13px] leading-[1.15rem]',
+          tall ? (heading ? 'line-clamp-4' : 'line-clamp-5') : 'line-clamp-2',
+        )}
+      >
+        {needsLine(entry.needs, entry.waitingFor)}
+      </p>
+    </div>
+  );
+}
+
+/** One session of a ticket: its status, its name, and in a tall row how long ago it was active. */
+function StackLink({
+  session,
+  now,
+  withTime,
+  className,
+}: {
+  session: SessionCard;
+  now: number;
+  withTime: boolean;
+  className?: string;
+}) {
+  'use no memo';
+  return (
+    <Link
+      to="/s/$id"
+      params={{ id: session.id }}
+      className={cn(
+        'press pointer-events-auto flex min-w-0 items-center gap-2 rounded-full px-2 text-foreground text-xs no-underline outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50',
+        className,
+      )}
+    >
+      <StatusDot status={session.status} className="size-2" />
+      <span className="min-w-0 flex-1 truncate">{displayTitle(session).name}</span>
+      {session.unread && (
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
+      )}
+      {withTime && (
+        <span className="shrink-0 text-muted-foreground">{ago(lastActive(session), now)}</span>
+      )}
+    </Link>
+  );
+}
+
+/**
+ * A ticket's sessions where its pictures would be, each a link of its own: a list in a tall
+ * row (with times when it has the frame's width to itself), two by two in a short one. Laid
+ * over the card's link, so the space between them still opens the ticket.
+ */
+function Stack({
+  sessions,
+  now,
+  tall,
+  narrow,
+}: {
+  sessions: readonly SessionCard[];
+  now: number;
+  tall: boolean;
+  /** The newest picture takes the frame's right. */
+  narrow: boolean;
+}) {
+  'use no memo';
+  const room = 4;
+  const shown = sessions.length > room ? sessions.slice(0, room - 1) : sessions;
+  const more = sessions.length - shown.length;
+  const height = tall ? CARD_SIZE.comfortable.media : CARD_SIZE.comfortable.short;
+  return (
+    <ul
+      aria-label={sessionsLabel(sessions.length)}
+      className={cn(
+        'pointer-events-none absolute top-0 left-0 grid content-center px-1.5',
+        tall ? 'auto-rows-[26px] py-1.5' : 'grid-cols-2 auto-rows-6 gap-x-1 py-1 pr-9',
+        narrow ? 'right-[40%]' : 'right-0',
+      )}
+      style={{ height }}
+    >
+      {shown.map((s, i) => (
+        <li key={s.id} className={cn('min-w-0', tall && !narrow && i === 0 && 'pr-8')}>
+          <StackLink session={s} now={now} withTime={tall && !narrow} className="h-full" />
+        </li>
+      ))}
+      {more > 0 && (
+        <li className="flex items-center px-2 text-muted-foreground text-xs">and {more} more</li>
+      )}
+    </ul>
+  );
+}
+
+/** A compact ticket card's second line: its sessions by status and name. */
+function SessionLine({ sessions }: { sessions: readonly SessionCard[] }) {
+  'use no memo';
+  const shown = sessions.slice(0, 3);
+  const more = sessions.length - shown.length;
+  return (
+    <p className="flex min-w-0 items-center gap-2.5 overflow-hidden whitespace-nowrap text-muted-foreground text-xs">
+      {shown.map((s) => (
+        <span key={s.id} className="inline-flex min-w-0 max-w-40 items-center gap-1">
+          <StatusDot status={s.status} className="size-2" />
+          <span className="truncate">{displayTitle(s).name}</span>
+        </span>
+      ))}
+      {more > 0 && <span className="shrink-0">+{more}</span>}
+    </p>
   );
 }
 
@@ -114,6 +239,7 @@ function PinButton({
   onPin: (entry: BoardEntry) => void;
   className?: string;
 }) {
+  'use no memo';
   const label = entry.pinned ? 'Unpin' : 'Pin to the top';
   return (
     <Tooltip>
@@ -140,22 +266,9 @@ function PinButton({
   );
 }
 
-function Unread({ entry, className }: { entry: BoardEntry; className?: string }) {
-  if (!entry.unread) return null;
-  return (
-    <span className={cn('inline-flex items-center gap-1 font-medium text-[11px]', className)}>
-      <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-primary" />
-      {entry.newItems > 0 ? (
-        `${entry.newItems} new`
-      ) : (
-        <span className="sr-only">Something new</span>
-      )}
-    </span>
-  );
-}
-
 /** Claude's own task list as a short bar and "3/7". */
 function Progress({ entry }: { entry: BoardEntry }) {
+  'use no memo';
   const progress = entry.progress;
   if (!progress || progress.total === 0) return null;
   const share = progress.done / progress.total;
@@ -178,30 +291,76 @@ function Progress({ entry }: { entry: BoardEntry }) {
   );
 }
 
+/** The items of a line that wrapped out of sight (past its `rows` rows of 18 px), by their words. */
+function useHidden(ref: React.RefObject<HTMLElement | null>, rows: number): string[] {
+  const [hidden, setHidden] = useState<string[]>([]);
+  const measure = () => {
+    const items = [...(ref.current?.children ?? [])].filter(
+      (c): c is HTMLElement => c instanceof HTMLElement,
+    );
+    const top = items[0]?.offsetTop ?? 0;
+    const gone = items
+      .filter((c) => c.offsetTop > top + 4 + (rows - 1) * 18)
+      .map((c) => c.textContent?.trim() ?? '');
+    setHidden((old) => (old.join('|') === gone.join('|') ? old : gone));
+  };
+  // Again after every render (what the line holds changes) and whenever its width does.
+  useLayoutEffect(measure);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: observes the one element for good
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return hidden;
+}
+
 /**
- * Project, last activity, the plan, the pull request and the ticket where they
- * stand, the questions waiting and the owner's decisions: one line.
+ * The card's facts, the most telling first: last activity (or how long it has waited), the
+ * project, open questions, what is new, the pull request and the ticket where they stand, the
+ * plan, the owner's decisions. They wrap onto a second row on a comfortable card; what does
+ * not fit drops out whole and is counted as "+N", its words in the tooltip. The counts of what
+ * the session published stay at the right.
  */
-function Meta({ entry, now }: { entry: BoardEntry; now: number }) {
+function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 2 }) {
+  'use no memo';
+  const line = useRef<HTMLParagraphElement>(null);
+  const hidden = useHidden(line, rows);
   const pr = mainPullRequest(entry);
   const item = mainWorkItem(entry);
   const decided = decisionsOf(entry);
+  const waited = entry.status === 'waiting' ? waitedFor(entry.needs?.since, now) : null;
   return (
-    <div className="flex min-w-0 items-center justify-between gap-3 text-muted-foreground text-xs">
-      <p className="flex min-w-0 items-center gap-x-2.5 overflow-hidden whitespace-nowrap">
-        {entry.project && <span className="min-w-12 truncate">{entry.project}</span>}
-        <span className="shrink-0">{ago(entry.lastActive, now)}</span>
-        <Progress entry={entry} />
-        {pr && <PullRequestMark pr={pr} />}
-        {item && <WorkItemStateChip item={item} className="[&>span]:h-[18px] [&>span]:px-1.5" />}
+    <div className="flex min-w-0 items-start gap-2.5 text-muted-foreground text-xs">
+      <p
+        ref={line}
+        className={cn(
+          'flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 overflow-hidden whitespace-nowrap leading-[18px]',
+          rows === 2 ? 'h-9' : 'h-[18px]',
+        )}
+      >
+        {waited ? (
+          <span className="font-medium text-waiting-ink">waiting {waited}</span>
+        ) : (
+          <span>{ago(entry.lastActive, now)}</span>
+        )}
+        {entry.project && <span className="max-w-[50%] truncate">{entry.project}</span>}
         {entry.openQuestions > 0 && (
-          <span className="shrink-0 font-medium text-waiting-ink">
+          <span className="font-medium text-waiting-ink">
             {entry.openQuestions} {entry.openQuestions === 1 ? 'question' : 'questions'}
           </span>
         )}
+        {entry.newItems > 0 && (
+          <span className="font-medium text-tint-ink">{entry.newItems} new</span>
+        )}
+        {pr && <PullRequestMark pr={pr} />}
+        {item && <WorkItemStateChip item={item} className="[&>span]:h-[18px] [&>span]:px-1.5" />}
+        <Progress entry={entry} />
         {decided.count > 0 && (
           <span
-            className="inline-flex shrink-0 items-center gap-0.5"
+            className="inline-flex items-center gap-0.5"
             title={`${decided.count} ${decided.count === 1 ? 'decision' : 'decisions'} you made${decided.lastAt ? `, the last ${ago(decided.lastAt, now)}` : ''}`}
           >
             <UserCheck aria-hidden="true" className="size-3" />
@@ -212,91 +371,79 @@ function Meta({ entry, now }: { entry: BoardEntry; now: number }) {
             </span>
           </span>
         )}
-        {entry.archived && <span className="shrink-0">Hidden</span>}
+        {entry.archived && <span>Hidden</span>}
       </p>
+      {hidden.length > 0 && (
+        <span aria-hidden="true" title={hidden.join(', ')} className="shrink-0 font-medium">
+          +{hidden.length}
+        </span>
+      )}
       <KindCounts
         counts={entry.counts}
         limit={2}
-        className="shrink-0 flex-nowrap gap-x-2 text-xs"
+        className="h-[18px] shrink-0 flex-nowrap gap-x-2 text-xs"
       />
     </div>
   );
 }
 
-/** A ticket's sessions, stacked inside its card. */
-function Stack({ sessions, now }: { sessions: readonly SessionCard[]; now: number }) {
-  const shown = sessions.slice(0, STACKED);
-  const more = sessions.length - shown.length;
+/** The card's title: a dot when something is new, the ticket in bold, the name, its sessions. */
+function Title({ entry }: { entry: BoardEntry }) {
+  'use no memo';
   return (
-    <ul className="grid border-t px-1.5 py-1">
-      {shown.map((s) => (
-        <li key={s.id}>
-          <Link
-            to="/s/$id"
-            params={{ id: s.id }}
-            className="press flex h-7 items-center gap-2 rounded-full px-2 text-foreground text-xs no-underline outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          >
-            <StatusDot status={s.status} className="size-2" />
-            <span className="min-w-0 flex-1 truncate">{displayTitle(s).name}</span>
-            {s.unread && (
-              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
-            )}
-            <span className="shrink-0 text-muted-foreground">{ago(lastActive(s), now)}</span>
-          </Link>
-        </li>
-      ))}
-      {more > 0 && (
-        <li className="flex h-7 items-center px-2 text-muted-foreground text-xs">
-          and {more} more
-        </li>
+    <h3 className="flex min-w-0 items-center gap-1.5 font-semibold text-sm leading-5">
+      {entry.unread && (
+        <span className="size-2 shrink-0 rounded-full bg-primary">
+          <span className="sr-only">Something new: </span>
+        </span>
       )}
-    </ul>
+      <span className="min-w-0 truncate">
+        <SessionTitle title={entryTitle(entry)} ticketClassName="font-bold" />
+        {entry.kind === 'ticket' && (
+          <span className="ml-1.5 font-normal text-muted-foreground text-xs">
+            {sessionsLabel(entry.sessions.length)}
+          </span>
+        )}
+      </span>
+    </h3>
   );
 }
 
+const FRAME =
+  'group relative overflow-hidden rounded-2xl border border-black/[0.06] bg-card text-card-foreground transition-shadow hover:shadow-lift dark:border-white/[0.08]';
+const LINK =
+  'block rounded-2xl text-card-foreground no-underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset';
+
 /**
- * One session, or one ticket's sessions, on the board. Every card of a density
- * is the same size: a comfortable card has a picture frame of fixed height
- * (its words when it has no picture) over a one-line title and a line of facts;
- * a compact card is one row. A ticket's card lists its sessions under that.
+ * One session, or one ticket's sessions, on the board. Cards fill their grid column, and every
+ * card in a row is one height. A comfortable card is a frame over its title and a line of facts:
+ * in a tall row (one where a card has pictures) the frame holds the pictures, in a short row it
+ * is a strip of words, in a bare row there is none. What fills it: what a waiting session asks;
+ * a ticket's sessions; the pictures; or the words. A compact card is one row with a thumbnail.
  */
 export function EntryCard({
   entry,
   now,
   density,
+  row,
   onPin,
 }: {
   entry: BoardEntry;
   now: number;
   density: Density;
+  /** How tall the card's row is (comfortable only). */
+  row: RowSize;
   onPin: (entry: BoardEntry) => void;
 }) {
   const waiting = entry.status === 'waiting';
-  const frame = cn(
-    'group relative overflow-hidden rounded-2xl bg-card text-card-foreground border border-black/[0.06] transition-shadow hover:shadow-lift dark:border-white/[0.08]',
-    waiting && 'border-waiting dark:border-waiting/80',
-  );
-  const link =
-    'block text-card-foreground no-underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset rounded-2xl';
-  const title = (
-    <h3 className="truncate font-semibold text-sm leading-5">
-      <SessionTitle title={entryTitle(entry)} ticketClassName="font-bold" />
-      {entry.kind === 'ticket' && (
-        <span className="ml-1.5 font-normal text-muted-foreground text-xs">
-          {sessionsLabel(entry.sessions.length)}
-        </span>
-      )}
-    </h3>
-  );
+  const ticket = entry.kind === 'ticket' ? entry : null;
+  const frame = cn(FRAME, waiting && 'border-waiting dark:border-waiting/80');
+  const [cover] = entry.covers;
 
   if (density === 'compact') {
-    const [cover] = entry.covers;
     return (
-      <div className={frame}>
-        <EntryLink
-          entry={entry}
-          className={cn(link, 'flex h-[60px] items-center gap-3 pr-3 pl-2.5')}
-        >
+      <div className={frame} style={{ height: cardHeight('compact', row) }}>
+        <EntryLink entry={entry} className={cn(LINK, 'flex h-full items-center gap-3 pr-3 pl-2.5')}>
           <div className="grid h-10 w-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted">
             {cover ? (
               <CoverImage src={cover} className="size-full" />
@@ -305,58 +452,59 @@ export function EntryCard({
             )}
           </div>
           <div className="grid min-w-0 flex-1 gap-0.5">
-            <div className="flex min-w-0 items-center gap-1.5">
-              {entry.unread && (
-                <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-primary" />
-              )}
-              {title}
-            </div>
+            <Title entry={entry} />
             {waiting ? (
               <p className="truncate font-medium text-waiting-ink text-xs">
                 {needsLine(entry.needs, entry.waitingFor)}
               </p>
+            ) : ticket ? (
+              <SessionLine sessions={ticket.sessions} />
             ) : (
-              <Meta entry={entry} now={now} />
+              <Meta entry={entry} now={now} rows={1} />
             )}
           </div>
         </EntryLink>
-        {entry.kind === 'ticket' && <Stack sessions={entry.sessions} now={now} />}
         <PinButton
           entry={entry}
           onPin={onPin}
-          className="top-4 right-2 bg-card text-muted-foreground shadow-sm hover:bg-accent"
+          className="top-1/2 right-2 -translate-y-1/2 bg-card text-muted-foreground shadow-sm hover:bg-accent"
         />
       </div>
     );
   }
 
+  const size = CARD_SIZE.comfortable;
+  const tall = row === 'tall';
+  const pictures = tall && cover !== undefined;
+  // Words that matter more than the pictures (an ask, a ticket's sessions) keep the frame's
+  // left, the newest picture its right.
+  const split = pictures && (waiting || ticket !== null);
+  let face: React.ReactNode;
+  if (waiting) face = <Ask entry={entry} tall={tall} />;
+  else if (ticket) face = <div aria-hidden="true" className={cn('min-w-0 flex-1', FACE)} />;
+  else if (pictures) face = <Covers keys={entry.covers} className="h-full min-w-0 flex-1" />;
+  else face = <Face entry={entry} tall={tall} />;
+
   return (
-    <div className={frame}>
-      <EntryLink entry={entry} className={link}>
-        <div className="relative overflow-hidden" style={{ height: CARD_SIZE.comfortable.cover }}>
-          {entry.covers.length > 0 ? (
-            <Covers keys={entry.covers} className="h-full" />
-          ) : (
-            <Face entry={entry} />
-          )}
-          {entry.unread && (
-            <Unread
-              entry={entry}
-              className="glass-media absolute top-2 left-2 rounded-full px-2 py-0.5"
-            />
-          )}
-          {waiting && (
-            <p className="absolute inset-x-2 bottom-2 truncate rounded-full bg-waiting-wash px-2.5 py-0.5 font-medium text-waiting-ink text-xs shadow-sm">
-              {needsLine(entry.needs, entry.waitingFor)}
-            </p>
-          )}
-        </div>
-        <div className="grid h-[68px] content-center gap-1 px-3.5">
-          {title}
-          <Meta entry={entry} now={now} />
+    <div className={frame} style={{ height: cardHeight('comfortable', row) }}>
+      <EntryLink entry={entry} className={cn(LINK, 'flex h-full flex-col')}>
+        {row !== 'bare' && (
+          <div
+            className="relative flex shrink-0 overflow-hidden"
+            style={{ height: tall ? size.media : size.short }}
+          >
+            {face}
+            {split && cover && <CoverImage src={cover} className="w-2/5 shrink-0" />}
+          </div>
+        )}
+        <div className="grid min-h-0 flex-1 content-center gap-1 px-3.5">
+          <Title entry={entry} />
+          <Meta entry={entry} now={now} rows={2} />
         </div>
       </EntryLink>
-      {entry.kind === 'ticket' && <Stack sessions={entry.sessions} now={now} />}
+      {ticket && !waiting && row !== 'bare' && (
+        <Stack sessions={ticket.sessions} now={now} tall={tall} narrow={split} />
+      )}
       <PinButton entry={entry} onPin={onPin} className="glass-media top-2 right-2" />
     </div>
   );

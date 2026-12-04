@@ -1,4 +1,5 @@
-// Moving between cards with the keyboard: down a column, across to the next, in a list.
+// Moving between cards with the keyboard: through the board's sections of grids, down a
+// column and across to the next in the columns layout, along the list.
 
 export interface Box {
   left: number;
@@ -130,6 +131,123 @@ export function firstInView(lanes: readonly Lane[], top: number, bottom: number)
   const whole = shown.filter(({ box }) => box.top >= top && box.bottom <= bottom).sort(order);
   const part = shown.filter(({ box }) => box.bottom > top && box.top < bottom).sort(order);
   return (whole[0] ?? part[0])?.place ?? null;
+}
+
+// ------------------------------------------------------------------ the board's sections
+//
+// The board stacks its sections top to bottom; inside one, cards fill a grid of `cols` columns
+// row by row. Where a card sits follows from its index, so moving needs no measuring.
+
+/** One section of the board for the keyboard: its cards in reading order, shown or not. */
+export interface GridSection {
+  id: string;
+  cols: number;
+  /** Closed sections show their header only. */
+  open: boolean;
+  keys: readonly string[];
+}
+
+/** A card of a section, or (index HEADER) its header. */
+export interface GridPlace {
+  section: number;
+  index: number;
+}
+
+export const HEADER = -1;
+
+export type GridMove = Direction | 'next' | 'prev';
+
+const shows = (s: GridSection | undefined): s is GridSection => !!s?.open && s.keys.length > 0;
+
+/** Where a section starts and ends for the keyboard: its cards when open, else its header. */
+function edge(sections: readonly GridSection[], section: number, last: boolean): GridPlace | null {
+  const s = sections[section];
+  if (!s) return null;
+  if (!shows(s)) return { section, index: HEADER };
+  return { section, index: last ? s.keys.length - 1 : 0 };
+}
+
+/** The first card or closed header, where movement starts when nothing is focused. */
+export function firstStop(sections: readonly GridSection[]): GridPlace | null {
+  return sections.length > 0 ? edge(sections, 0, false) : null;
+}
+
+/** A card of an open section; closed sections show none. */
+export function gridLocate(sections: readonly GridSection[], key: string): GridPlace | null {
+  for (const [section, s] of sections.entries()) {
+    if (!shows(s)) continue;
+    const index = s.keys.indexOf(key);
+    if (index >= 0) return { section, index };
+  }
+  return null;
+}
+
+/** The same column in a section's first row (down into it) or its last row (up into it). */
+function columnIn(sections: readonly GridSection[], section: number, col: number, last: boolean) {
+  const s = sections[section];
+  if (!s) return null;
+  if (!shows(s)) return { section, index: HEADER };
+  const cols = Math.max(1, s.cols);
+  const n = s.keys.length;
+  const start = last ? Math.floor((n - 1) / cols) * cols : 0;
+  return { section, index: Math.min(start + Math.min(col, cols - 1), n - 1) };
+}
+
+/**
+ * Where a key moves the focus on the board. j and k (next, prev) read in order, row by row
+ * and on into the next section, stopping on a closed section's header. Down and up keep the
+ * column, into the section below or above; left and right go along the row and stop at its
+ * ends. Null where there is nowhere to go.
+ */
+export function gridStep(
+  sections: readonly GridSection[],
+  from: GridPlace,
+  move: GridMove,
+): GridPlace | null {
+  const here = sections[from.section];
+  if (!here) return null;
+  const header = from.index === HEADER;
+  const n = here.keys.length;
+  const cols = Math.max(1, here.cols);
+  const col = header ? 0 : from.index % cols;
+
+  switch (move) {
+    case 'next':
+      if (header && shows(here)) return { section: from.section, index: 0 };
+      if (!header && from.index + 1 < n) return { section: from.section, index: from.index + 1 };
+      return edge(sections, from.section + 1, false);
+    case 'prev':
+      if (!header && from.index > 0) return { section: from.section, index: from.index - 1 };
+      return edge(sections, from.section - 1, true);
+    case 'down': {
+      if (header && shows(here)) return { section: from.section, index: 0 };
+      if (!header) {
+        const below = from.index + cols;
+        if (below < n) return { section: from.section, index: below };
+        const nextRow = (Math.floor(from.index / cols) + 1) * cols;
+        if (nextRow < n) return { section: from.section, index: n - 1 };
+      }
+      return columnIn(sections, from.section + 1, col, false);
+    }
+    case 'up':
+      if (!header && from.index >= cols) return { section: from.section, index: from.index - cols };
+      return columnIn(sections, from.section - 1, col, true);
+    case 'left':
+      if (header || col === 0) return null;
+      return { section: from.section, index: from.index - 1 };
+    case 'right':
+      if (header || col === cols - 1 || from.index + 1 >= n) return null;
+      return { section: from.section, index: from.index + 1 };
+  }
+}
+
+/** [ and ]: the previous or next section's first card, or its header when it is closed. */
+export function sectionStep(
+  sections: readonly GridSection[],
+  from: GridPlace,
+  direction: 'next' | 'prev',
+): GridPlace | null {
+  return edge(sections, from.section + (direction === 'next' ? 1 : -1), false);
 }
 
 /**

@@ -33,6 +33,21 @@ describe('sessionName', () => {
     const s = { ...base, ticket: 'PRJ-5', name: 'Follow up on PRJ-5' };
     expect(sessionName(s)).toBe('Follow up on PRJ-5');
   });
+
+  test('ends a title Claude Code cut at its length limit with an ellipsis', () => {
+    const cut = 'PRJ-1436 [Sales] Customers tab: billing and shipping addresses, notes, st';
+    expect(cut).toHaveLength(73);
+    expect(sessionName({ ...base, name: cut })).toBe(`${cut}…`);
+    expect(sessionName({ ...base, ticket: 'PRJ-1436', name: cut })).toBe(
+      '[Sales] Customers tab: billing and shipping addresses, notes, st…',
+    );
+    // At the limit but ending a sentence, shorter, or longer (given by hand): as written.
+    const whole = `${cut.slice(0, 72)}.`;
+    expect(sessionName({ ...base, name: whole })).toBe(whole);
+    expect(sessionName({ ...base, name: 'Board polish' })).toBe('Board polish');
+    const long = "PRJ-1517 feat(account): redesign the account app's layout, navigation and pages";
+    expect(sessionName({ ...base, name: long })).toBe(long);
+  });
 });
 
 describe('displayTitle', () => {

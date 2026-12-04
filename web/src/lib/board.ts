@@ -1,5 +1,7 @@
-// The board: which sessions show, how they group into tickets, and which column each goes in.
-import type { NeedsBrief, PlanProgress, SessionCard, SessionStatus } from '@shared/types';
+// The board: which sessions show, how they group into tickets, which section or column each
+// goes in, and the rows of the card grid.
+import type { Density, NeedsBrief, PlanProgress, SessionCard, SessionStatus } from '@shared/types';
+import { CARD_SIZE, cardHeight, type RowSize } from './app';
 import { type Counts, totalCount } from './kinds';
 import { lastActive, sessionName } from './names';
 
@@ -276,56 +278,217 @@ export function splitPinned(entries: readonly BoardEntry[]): {
   };
 }
 
-/** A column open with its cards, folded to a narrow rail, or empty (a rail with nothing to open). */
-export type ColumnMode = 'open' | 'rail' | 'empty';
+// ------------------------------------------------------------------ the board's sections
 
-/** The columns that are loud by default: what needs the owner and what is working. */
-const LOUD: readonly SessionStatus[] = ['waiting', 'busy'];
+/** The board's sections, top to bottom: pinned, then by how much each needs the owner. */
+export type SectionId = 'pinned' | SessionStatus;
 
-/**
- * Which columns show their cards. Waiting and Working are open; Idle and Ended
- * fold to rails until the owner opens them. An empty column is always a rail,
- * and when nothing would be open the first column with cards opens.
- */
-export function columnModes(
-  columns: Record<SessionStatus, readonly BoardEntry[]>,
-  opened: readonly SessionStatus[],
-): Record<SessionStatus, ColumnMode> {
-  const modes = {} as Record<SessionStatus, ColumnMode>;
-  for (const status of STATUSES) {
-    const empty = columns[status].length === 0;
-    modes[status] = empty
-      ? 'empty'
-      : LOUD.includes(status) || opened.includes(status)
-        ? 'open'
-        : 'rail';
+export const SECTIONS: readonly SectionId[] = ['pinned', 'waiting', 'busy', 'idle', 'ended'];
+
+export const SECTION_LABEL: Record<SectionId, string> = {
+  pinned: 'Pinned',
+  waiting: 'Needs you',
+  busy: 'Working',
+  idle: 'Idle',
+  ended: 'Ended',
+};
+
+/** What the owner chose for a section; a section they never touched has no choice. */
+export type SectionChoice = 'open' | 'closed';
+export type SectionChoices = Partial<Record<SectionId, SectionChoice>>;
+
+const isSection = (v: string): v is SectionId => (SECTIONS as readonly string[]).includes(v);
+
+/** The owner's choices as stored ("idle:open,busy:closed"); anything else is dropped. */
+export function parseChoices(raw: string | null): SectionChoices {
+  const choices: SectionChoices = {};
+  for (const word of (raw ?? '').split(',')) {
+    const [id = '', choice] = word.split(':');
+    if (isSection(id) && (choice === 'open' || choice === 'closed')) choices[id] = choice;
   }
-  if (!STATUSES.some((s) => modes[s] === 'open')) {
-    const first = STATUSES.find((s) => modes[s] === 'rail');
-    if (first) modes[first] = 'open';
-  }
-  return modes;
+  return choices;
 }
 
-/** A rail's width. */
-const RAIL = '3.25rem';
+export const choicesWord = (choices: SectionChoices): string =>
+  Object.entries(choices)
+    .map(([id, choice]) => `${id}:${choice}`)
+    .join(',');
 
 /**
- * The columns' widths side by side: a rail is narrow; open columns share the
- * rest by how many cards they hold (one to four shares), so a column with one
- * card does not keep a wide strip of nothing beside it; none gets narrower than a card.
+ * How a section shows: open or closed as the owner chose, or, for Idle and Ended untouched,
+ * `auto`: partly open when the first screen has room for them (see flowView).
  */
-export function columnTemplate(
-  modes: Record<SessionStatus, ColumnMode>,
-  counts: Record<SessionStatus, number>,
-  /** The narrowest an open column may be: one card. */
-  min = '13.5rem',
-): string {
-  return STATUSES.map((status) =>
-    modes[status] === 'open'
-      ? `minmax(${min},${Math.min(4, Math.max(1, counts[status]))}fr)`
-      : RAIL,
-  ).join(' ');
+export type SectionState = 'open' | 'closed' | 'auto';
+
+export interface BoardSection {
+  id: SectionId;
+  /** In the board's order. */
+  entries: BoardEntry[];
+  state: SectionState;
+  /** Needs you always shows: what waits on the owner is never folded away. */
+  collapsible: boolean;
+}
+
+const QUIET: readonly SectionId[] = ['idle', 'ended'];
+
+/**
+ * The board as sections: pinned entries first whatever their status, then one section per
+ * status. A section with nothing in it is left out. Pinned, Needs you and Working are open and
+ * Idle and Ended `auto` until the owner chooses; when they closed every one, the first status
+ * section opens, so the board never shows headings alone.
+ */
+export function boardSections(
+  entries: readonly BoardEntry[],
+  choices: SectionChoices,
+): BoardSection[] {
+  const { pinned, rest } = splitPinned(entries);
+  const columns = byStatus(rest);
+  const sections = SECTIONS.map((id): BoardSection => {
+    const list = id === 'pinned' ? pinned : columns[id];
+    const collapsible = id !== 'waiting';
+    const state: SectionState = !collapsible
+      ? 'open'
+      : (choices[id] ?? (QUIET.includes(id) ? 'auto' : 'open'));
+    return { id, entries: list, state, collapsible };
+  }).filter((s) => s.entries.length > 0);
+  if (sections.every((s) => s.state === 'closed')) {
+    const first = sections.find((s) => s.id !== 'pinned') ?? sections[0];
+    if (first) first.state = 'open';
+  }
+  return sections;
+}
+
+/**
+ * The board's vertical measures in px, as board-flow.tsx draws them: the space between
+ * sections, an open section's heading, a closed section's line, and the "Show all" under a
+ * partly open one.
+ */
+export const FLOW = { gap: 24, heading: 40, line: 44, more: 48 } as const;
+
+/** Rows a partly open section shows at most. */
+const PEEK = 3;
+
+/**
+ * How many full rows (of the given heights) an untouched quiet section shows in `left` px of
+ * the first screen, its heading and "Show all" included: none when not even half its first
+ * row would show, else as many as fit, one to three.
+ */
+export function peekCount(heights: readonly number[], left: number, rowGap: number): number {
+  const first = heights[0];
+  if (first === undefined || left - FLOW.heading < first / 2) return 0;
+  let used: number = FLOW.heading;
+  let n = 0;
+  while (n < Math.min(PEEK, heights.length)) {
+    const next = used + (n > 0 ? rowGap : 0) + (heights[n] ?? 0);
+    const more = n + 1 < heights.length ? FLOW.more : 0;
+    if (next + more > left) break;
+    used = next;
+    n++;
+  }
+  return Math.max(1, n);
+}
+
+/** A section as the board draws it: open, partly open (`peek`), or a closed line. */
+export interface SectionView extends BoardSection {
+  view: 'open' | 'peek' | 'closed';
+  /** The cards drawn: all of them, or a partly open section's first rows. */
+  shown: BoardEntry[];
+}
+
+/**
+ * How each section shows on the first screen. `room` is the window's height below where the
+ * sections start, `cols` the grid's columns. Sections the owner set stay as set; an untouched
+ * quiet section opens partly, with as many rows of its newest cards as fit under what is above
+ * it (see peekCount), whole when it fits whole, and stays a closed line when the sections
+ * above already fill the screen. Ended takes what Idle leaves.
+ */
+export function flowView(
+  sections: readonly BoardSection[],
+  { room, cols, density }: { room: number; cols: number; density: Density },
+): SectionView[] {
+  const rowGap = CARD_SIZE[density].gap;
+  const per = Math.max(1, cols);
+  let left = room;
+  return sections.map((section, i): SectionView => {
+    const heights = cardRows(section.entries, per, density).map((r) => cardHeight(density, r.size));
+    const block = (n: number) =>
+      FLOW.heading +
+      heights.slice(0, n).reduce((sum, h) => sum + h, 0) +
+      Math.max(0, n - 1) * rowGap;
+    if (i > 0) left -= FLOW.gap;
+    const rows =
+      section.state === 'open'
+        ? heights.length
+        : section.state === 'closed'
+          ? 0
+          : peekCount(heights, left, rowGap);
+    if (rows === 0) {
+      left -= FLOW.line;
+      return { ...section, view: 'closed', shown: section.entries };
+    }
+    if (rows >= heights.length) {
+      left -= block(heights.length);
+      return { ...section, view: 'open', shown: section.entries };
+    }
+    left -= block(rows) + FLOW.more;
+    return { ...section, view: 'peek', shown: section.entries.slice(0, rows * per) };
+  });
+}
+
+/** The session a card speaks for: its own, or its ticket's newest. */
+const leadOf = (entry: BoardEntry) => (entry.kind === 'ticket' ? entry.sessions[0] : entry.session);
+
+/** A card's words where it has no pictures: its summary, else what it was first asked. */
+export function entryWords(entry: BoardEntry): string | null {
+  const s = leadOf(entry);
+  return s?.summary?.trim() || s?.activity?.firstPrompt?.trim() || null;
+}
+
+/** Whether a card has anything to say in its frame: an ask, a ticket's sessions, words, or what it did. */
+function hasWords(entry: BoardEntry): boolean {
+  if (entry.status === 'waiting' || entry.kind === 'ticket' || entryWords(entry)) return true;
+  const done = leadOf(entry)?.activity;
+  return !!done && done.prompts + done.commits + done.files > 0;
+}
+
+/** A row of the card grid, and how tall its cards are (see CARD_SIZE). */
+export interface CardRow {
+  entries: BoardEntry[];
+  size: RowSize;
+}
+
+/** Entries cut into rows of `cols`, in order. */
+export function cardRows(
+  entries: readonly BoardEntry[],
+  cols: number,
+  density: Density,
+): CardRow[] {
+  const per = Math.max(1, cols);
+  const rows: CardRow[] = [];
+  for (let i = 0; i < entries.length; i += per) {
+    const row = entries.slice(i, i + per);
+    const size: RowSize =
+      density === 'compact'
+        ? 'bare'
+        : row.some((e) => e.covers.length > 0)
+          ? 'tall'
+          : row.some(hasWords)
+            ? 'short'
+            : 'bare';
+    rows.push({ entries: row, size });
+  }
+  return rows;
+}
+
+/** How many sessions the cards hold (a ticket's card holds several). */
+export const sessionCount = (entries: readonly BoardEntry[]) =>
+  entries.reduce((n, e) => n + (e.kind === 'ticket' ? e.sessions.length : 1), 0);
+
+/** "80 sessions", or "80 sessions in 79 cards" when grouping by ticket joined some. */
+export function countLabel(entries: readonly BoardEntry[]): string {
+  const sessions = sessionCount(entries);
+  const label = `${sessions} ${sessions === 1 ? 'session' : 'sessions'}`;
+  return entries.length === sessions ? label : `${label} in ${entries.length} cards`;
 }
 
 /** Entries split into the four status columns, keeping their order. */

@@ -1,16 +1,29 @@
 import { describe, expect, test } from 'bun:test';
-import type { SessionCard, SessionStatus } from '@shared/types';
+import type { Density, SessionCard, SessionStatus } from '@shared/types';
+import { CARD_SIZE, cardHeight } from './app';
 import {
   type BoardFilters,
+  type BoardSection,
+  boardSections,
   boardTally,
   byStatus,
-  columnModes,
-  columnTemplate,
+  type CardRow,
+  cardRows,
+  choicesWord,
+  countLabel,
+  entryWords,
+  FLOW,
   filterSessions,
+  flowView,
   groupKeyOf,
   hasHidden,
+  parseChoices,
+  peekCount,
   projectCounts,
+  SECTIONS,
+  type SectionView,
   STATUSES,
+  sessionCount,
   sessionsOfTicket,
   sortEntries,
   splitPinned,
@@ -348,49 +361,239 @@ describe('pins and sorting', () => {
   });
 });
 
-describe('columnModes', () => {
-  const columns = byStatus(
+describe('board sections', () => {
+  const entries = sortEntries(
     toEntries(
       [
-        card('w', { status: 'waiting' }),
-        card('b', { status: 'busy' }),
-        card('i', { status: 'idle' }),
-        card('e', { status: 'ended' }),
+        card('w', { status: 'waiting', updatedAt: 9 }),
+        card('b1', { status: 'busy', updatedAt: 8 }),
+        card('p', { status: 'idle', updatedAt: 7, pinned: true }),
+        card('b2', { status: 'busy', updatedAt: 6 }),
+        card('i', { status: 'idle', updatedAt: 5 }),
+        card('e', { status: 'ended', updatedAt: 4 }),
       ],
       'sessions',
     ),
+    'active',
   );
+  const shape = (sections: BoardSection[]) =>
+    sections.map((s) => [s.id, s.state, s.entries.map((e) => e.key)]);
 
-  test('quiet columns are rails until opened; the loud ones are open', () => {
-    expect(columnModes(columns, [])).toEqual({
-      waiting: 'open',
-      busy: 'open',
-      idle: 'rail',
-      ended: 'rail',
-    });
-    expect(columnModes(columns, ['ended']).ended).toBe('open');
+  test('stack top to bottom by how much they need the owner, pinned first', () => {
+    expect(SECTIONS).toEqual(['pinned', 'waiting', 'busy', 'idle', 'ended']);
+    expect(shape(boardSections(entries, {}))).toEqual([
+      ['pinned', 'open', ['s:p']],
+      ['waiting', 'open', ['s:w']],
+      ['busy', 'open', ['s:b1', 's:b2']],
+      ['idle', 'auto', ['s:i']],
+      ['ended', 'auto', ['s:e']],
+    ]);
   });
 
-  test('an empty column is a rail, and something is always open', () => {
-    const quiet = byStatus(toEntries([card('i', { status: 'idle' })], 'sessions'));
-    expect(columnModes(quiet, [])).toEqual({
-      waiting: 'empty',
-      busy: 'empty',
+  test('a section with nothing in it is left out', () => {
+    const quiet = entries.filter((e) => e.status !== 'waiting' && !e.pinned);
+    expect(boardSections(quiet, {}).map((s) => s.id)).toEqual(['busy', 'idle', 'ended']);
+  });
+
+  test('open or closed as the owner chose, except Needs you, which always shows', () => {
+    const sections = boardSections(entries, { pinned: 'closed', busy: 'closed', idle: 'open' });
+    expect(sections.map((s) => [s.id, s.state, s.collapsible])).toEqual([
+      ['pinned', 'closed', true],
+      ['waiting', 'open', false],
+      ['busy', 'closed', true],
+      ['idle', 'open', true],
+      ['ended', 'auto', true],
+    ]);
+  });
+
+  test('when the owner closed every section with cards, the first status section opens', () => {
+    const quiet = entries.filter((e) => e.status === 'idle' || e.status === 'ended');
+    const closed = { pinned: 'closed', idle: 'closed', ended: 'closed' } as const;
+    expect(boardSections(quiet, closed).map((s) => [s.id, s.state])).toEqual([
+      ['pinned', 'closed'],
+      ['idle', 'open'],
+      ['ended', 'closed'],
+    ]);
+  });
+
+  test("the owner's choices are remembered as words; anything else is dropped", () => {
+    expect(parseChoices(null)).toEqual({});
+    expect(parseChoices('idle:open,busy:closed,ended:maybe,nope:open,idle')).toEqual({
       idle: 'open',
-      ended: 'empty',
+      busy: 'closed',
     });
+    expect(choicesWord({ idle: 'open', busy: 'closed' })).toBe('idle:open,busy:closed');
   });
 });
 
-describe('columnTemplate', () => {
-  test('rails are narrow; open columns share the width by their cards, up to four, never under a card', () => {
-    const counts = { waiting: 1, busy: 3, idle: 28, ended: 0 };
+describe('the first screen', () => {
+  // Cards with neither pictures nor words: every row is bare, one height.
+  const many = (status: SessionStatus, n: number, from = 0) =>
+    Array.from({ length: n }, (_, i) =>
+      card(`${status}${i}`, { status, updatedAt: 10_000 - from - i }),
+    );
+  const board = (sessions: SessionCard[]) => sortEntries(toEntries(sessions, 'sessions'), 'active');
+  const row = cardHeight('comfortable', 'bare');
+  const gap = CARD_SIZE.comfortable.gap;
+  const view = (views: SectionView[]) => views.map((v) => [v.id, v.view, v.shown.length]);
+  const at = (room: number, density: Density = 'comfortable') => ({ room, cols: 4, density });
+  // Three working, 30 idle (eight rows of four), 80 ended.
+  const live = board([...many('busy', 3), ...many('idle', 30, 10), ...many('ended', 80, 50)]);
+
+  test('an untouched quiet section shows as many full rows as fit under the loud ones, at most three', () => {
+    // Working takes its heading and one row; Idle then fits three rows and its Show all.
+    const room = FLOW.heading + row + FLOW.gap + FLOW.heading + 3 * row + 2 * gap + FLOW.more;
+    expect(view(flowView(boardSections(live, {}), at(room)))).toEqual([
+      ['busy', 'open', 3],
+      ['idle', 'peek', 12],
+      ['ended', 'closed', 80],
+    ]);
+    expect(view(flowView(boardSections(live, {}), at(room - row)))).toEqual([
+      ['busy', 'open', 3],
+      ['idle', 'peek', 8],
+      ['ended', 'closed', 80],
+    ]);
+  });
+
+  test('space left under Idle goes to Ended the same way', () => {
+    expect(view(flowView(boardSections(live, {}), at(2000)))).toEqual([
+      ['busy', 'open', 3],
+      ['idle', 'peek', 12],
+      ['ended', 'peek', 12],
+    ]);
+  });
+
+  test('with nothing loud, Idle starts the screen', () => {
+    const quiet = board([...many('idle', 30), ...many('ended', 80, 50)]);
+    const room = FLOW.heading + 3 * row + 2 * gap + FLOW.more + FLOW.gap + FLOW.heading + row / 2;
+    expect(view(flowView(boardSections(quiet, {}), at(room)))).toEqual([
+      ['idle', 'peek', 12],
+      ['ended', 'peek', 4],
+    ]);
+  });
+
+  test('when the loud sections fill the screen, quiet sections stay closed lines', () => {
+    const loud = board([...many('waiting', 12), ...many('busy', 3, 20), ...many('idle', 30, 40)]);
+    expect(view(flowView(boardSections(loud, {}), at(500)))).toEqual([
+      ['waiting', 'open', 12],
+      ['busy', 'open', 3],
+      ['idle', 'closed', 30],
+    ]);
+  });
+
+  test("the owner's choice wins: closed stays a line, open shows everything", () => {
+    const views = flowView(boardSections(live, { idle: 'closed', ended: 'open' }), at(2000));
+    expect(view(views)).toEqual([
+      ['busy', 'open', 3],
+      ['idle', 'closed', 30],
+      ['ended', 'open', 80],
+    ]);
+  });
+
+  test('a quiet section small enough to fit whole shows whole, with no Show all', () => {
+    const small = board([...many('busy', 3), ...many('idle', 5, 10)]);
+    expect(view(flowView(boardSections(small, {}), at(900)))).toEqual([
+      ['busy', 'open', 3],
+      ['idle', 'open', 5],
+    ]);
+  });
+
+  test('compact rows are shorter, so the same room holds more of them, still at most three', () => {
+    expect(flowView(boardSections(live, {}), at(480))[1]?.shown.length).toBe(8);
+    expect(flowView(boardSections(live, {}), at(480, 'compact'))[1]?.shown.length).toBe(12);
+  });
+
+  test('peekCount: none without half a first row of room, else one to three full rows', () => {
+    expect(peekCount([], 900, gap)).toBe(0);
+    expect(peekCount([row, row], FLOW.heading + row / 2 - 1, gap)).toBe(0);
+    expect(peekCount([row, row], FLOW.heading + row / 2, gap)).toBe(1);
+    expect(peekCount([row, row, row, row, row], 5000, gap)).toBe(3);
+    expect(peekCount([row, row], 5000, gap)).toBe(2);
+  });
+});
+
+describe('cardRows', () => {
+  const entries = toEntries(
+    [
+      card('a', { updatedAt: 9 }),
+      card('b', { updatedAt: 8, covers: ['x'] }),
+      card('c', { updatedAt: 7, summary: 'Fixed the footer' }),
+      card('d', { updatedAt: 6 }),
+      card('e', { updatedAt: 5 }),
+    ],
+    'sessions',
+  );
+  const sizes = (rows: CardRow[]) => rows.map((r) => [r.entries.map((e) => e.key), r.size]);
+
+  test('fill rows of the grid in order: tall with pictures in them, short with words, bare with neither', () => {
+    expect(sizes(cardRows(entries, 2, 'comfortable'))).toEqual([
+      [['s:a', 's:b'], 'tall'],
+      [['s:c', 's:d'], 'short'],
+      [['s:e'], 'bare'],
+    ]);
+  });
+
+  test("what a waiting session asks, a ticket's sessions and what a session did count as words", () => {
+    const asks = toEntries([card('w', { status: 'waiting' })], 'sessions');
+    expect(cardRows(asks, 2, 'comfortable')[0]?.size).toBe('short');
+    const ticket = toEntries(
+      [card('t1', { ticket: 'T-1' }), card('t2', { ticket: 'T-1' })],
+      'tickets',
+    );
+    expect(cardRows(ticket, 2, 'comfortable')[0]?.size).toBe('short');
+    const activity = {
+      firstPrompt: null,
+      prUrl: null,
+      branch: null,
+      prompts: 3,
+      commits: 0,
+      files: 0,
+      lastMessageAt: null,
+    };
     expect(
-      columnTemplate({ waiting: 'open', busy: 'open', idle: 'rail', ended: 'empty' }, counts),
-    ).toBe('minmax(13.5rem,1fr) minmax(13.5rem,3fr) 3.25rem 3.25rem');
-    expect(
-      columnTemplate({ waiting: 'open', busy: 'open', idle: 'open', ended: 'empty' }, counts),
-    ).toBe('minmax(13.5rem,1fr) minmax(13.5rem,3fr) minmax(13.5rem,4fr) 3.25rem');
+      cardRows(toEntries([card('x', { activity })], 'sessions'), 2, 'comfortable')[0]?.size,
+    ).toBe('short');
+  });
+
+  test('compact rows are all one size', () => {
+    expect(cardRows(entries, 4, 'compact').map((r) => r.size)).toEqual(['bare', 'bare']);
+  });
+
+  test('one column at least', () => {
+    expect(cardRows(entries, 0, 'comfortable')).toHaveLength(5);
+  });
+});
+
+describe('entryWords', () => {
+  test('a summary, else what the session was first asked; never a placeholder', () => {
+    const [summary] = toEntries([card('a', { summary: 'Fixed it' })], 'sessions');
+    const activity = {
+      firstPrompt: 'Start',
+      prUrl: null,
+      branch: null,
+      prompts: 1,
+      commits: 0,
+      files: 0,
+      lastMessageAt: null,
+    };
+    const [prompt] = toEntries([card('b', { activity })], 'sessions');
+    const [nothing] = toEntries([card('c')], 'sessions');
+    expect(summary && entryWords(summary)).toBe('Fixed it');
+    expect(prompt && entryWords(prompt)).toBe('Start');
+    expect(nothing && entryWords(nothing)).toBeNull();
+  });
+});
+
+describe('countLabel', () => {
+  test('counts sessions, and the cards they make when grouping joined some', () => {
+    const one = toEntries([card('a')], 'sessions');
+    const grouped = toEntries(
+      [card('a', { ticket: 'T-1' }), card('b', { ticket: 'T-1' }), card('c')],
+      'tickets',
+    );
+    expect(countLabel(one)).toBe('1 session');
+    expect(countLabel(grouped)).toBe('3 sessions in 2 cards');
+    expect(sessionCount(grouped)).toBe(3);
   });
 });
 
