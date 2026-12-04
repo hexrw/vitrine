@@ -18,7 +18,7 @@ import type { SessionStatus } from '../shared/types.ts';
 import type { Db } from './db.ts';
 import { claudeDir, HOST } from './paths.ts';
 import * as t from './schema.ts';
-import { deriveProject, deriveTicket, nowMs } from './store.ts';
+import { deriveProject, deriveTicket, earliest, nowMs, transcriptStart } from './store.ts';
 import { syncSession } from './work.ts';
 
 type SessionRow = typeof t.sessions.$inferSelect;
@@ -242,9 +242,11 @@ export function syncLive(db: Db): boolean {
             waitingFor: rec.waitingFor,
             pid: rec.pid,
             host: HOST,
-            startedAt: rec.startedAt,
+            // The process may be a resume: its transcript knows when the session began.
+            startedAt: earliest(rec.startedAt, transcriptStart(db, id)),
             updatedAt: rec.updatedAt ?? rec.startedAt,
             statusAt: rec.statusAt,
+            processStartedAt: rec.startedAt,
           })
           .run();
         syncSession(db, id);
@@ -263,10 +265,12 @@ export function syncLive(db: Db): boolean {
         waitingFor: rec.waitingFor,
         pid: rec.pid,
         host: HOST,
-        startedAt: rec.startedAt ?? row.startedAt,
+        // The earliest start ever seen: a resumed session keeps the day it began.
+        startedAt: earliest(row.startedAt, rec.startedAt),
         updatedAt: Math.max(row.updatedAt ?? 0, rec.updatedAt ?? rec.startedAt ?? 0),
         endedAt: null,
         statusAt: rec.statusAt ?? row.statusAt,
+        processStartedAt: rec.startedAt ?? row.processStartedAt,
       };
       if (!row.ticket) next.ticket = deriveTicket(name, rec.cwd) ?? row.ticket;
       const diff = changes(row, next);
@@ -281,7 +285,13 @@ export function syncLive(db: Db): boolean {
       if (live.has(id) || row.status === 'ended') continue;
       if (row.host !== null && row.host !== HOST) continue;
       db.update(t.sessions)
-        .set({ status: 'ended', waitingFor: null, endedAt: ts, statusAt: ts })
+        .set({
+          status: 'ended',
+          waitingFor: null,
+          endedAt: ts,
+          statusAt: ts,
+          processStartedAt: null,
+        })
         .where(eq(t.sessions.id, id))
         .run();
       changed = true;
@@ -348,7 +358,10 @@ function scanTranscript(path: string, maxBytes = 3 << 20): TranscriptInfo {
   return info;
 }
 
-/** Adds past sessions from transcripts, skipping files already read. Returns how many were added. */
+/**
+ * Adds past sessions from transcripts, skipping files already read, and fills
+ * in what known sessions lack. Returns how many were added.
+ */
 export function importHistory(
   db: Db,
   { days = 30, log }: { days?: number; log?: (line: string) => void } = {},
@@ -425,9 +438,13 @@ export function importHistory(
   return added;
 }
 
+/** What a transcript adds to a known session: a missing name and branch, an earlier start. */
 function changesToFill(row: SessionRow, info: TranscriptInfo): Partial<SessionRow> | null {
   const fill: Partial<SessionRow> = {};
   if (row.name === null && info.title !== null) fill.name = info.title;
   if (row.branch === null && info.branch !== null) fill.branch = info.branch;
+  if (info.started !== null && (row.startedAt === null || info.started < row.startedAt)) {
+    fill.startedAt = info.started;
+  }
   return Object.keys(fill).length > 0 ? fill : null;
 }

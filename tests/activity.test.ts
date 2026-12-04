@@ -11,6 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getActivity } from '../src/core/activity.ts';
+import { sessionWork } from '../src/core/browse.ts';
 import { type Db, open } from '../src/core/db.ts';
 import { encodeCwd, Indexer, indexSession, indexStatus } from '../src/core/indexer.ts';
 import { HOST } from '../src/core/paths.ts';
@@ -249,6 +250,8 @@ describe('indexing a transcript', () => {
       join(DIR, SID, 'subagents', 'agent-a1b2c3.jsonl'),
       join(DIR, other, 'subagents', 'agent-a1b2c3.jsonl'),
     );
+    // On the board, like every session the indexer reads: its pull requests are linked to it.
+    store.ensureSession(db, other, { cwd: CWD });
     const run = indexSession(db, other, CWD, { stepBytes: 300, stepMs: 1000, maxLine: 1 << 20 });
     expect(run.steps).toBeGreaterThan(10);
     const strip = (a: ActivityResponse) => ({ ...a, sessionId: '', now: 0, timeline: [] });
@@ -285,6 +288,49 @@ describe('indexing a transcript', () => {
     indexSession(db, SID, CWD);
     expect(activity().facts?.prompts).toBe(4);
     expect(activity().commits).toHaveLength(3);
+  });
+});
+
+describe('pull request counts', () => {
+  const PRS = 'aaaaaaaa-1111-4222-8333-555555555555';
+  const P = lines({ sessionId: PRS, cwd: CWD });
+  const pr = (n: number) => `https://github.com/acme/shop/pull/${n}`;
+
+  test('created, referenced and linked come from one list: activity, timeline and work agree', () => {
+    store.ensureSession(db, PRS, { cwd: CWD });
+    writeFileSync(
+      join(DIR, `${PRS}.jsonl`),
+      jsonl([
+        P.typed(0, `Look at ${pr(9)} first`),
+        P.tool(1, 'c1', 'Bash', { command: 'gh pr create --title "Add coupons" --body x' }),
+        P.result(1, 'c1', pr(8)),
+        // Run again: gh prints the pull request that exists already.
+        P.tool(2, 'c2', 'Bash', { command: 'gh pr create --title "Add coupons" --body x || true' }),
+        P.result(2, 'c2', `a pull request for branch "coupons" already exists:\n${pr(8)}`),
+        P.tool(3, 'c3', 'Bash', { command: 'gh pr create --title "Fix tax" --body x' }),
+        P.result(3, 'c3', pr(10)),
+      ]),
+    );
+    indexSession(db, PRS, CWD);
+    store.addItem(db, PRS, { kind: 'link', title: 'Related', url: pr(11) });
+    const a = activity(PRS);
+    expect(a.pullRequestCounts).toEqual({ created: 2, referenced: 2, linked: 4 });
+    expect(a.pullRequests.map((p) => [p.number, p.created])).toEqual([
+      [8, true],
+      [10, true],
+      [9, false],
+      [11, false],
+    ]);
+    const timeline = a.timeline.filter((e) => e.kind === 'pr');
+    expect(timeline.map((e) => [e.ref, e.text, e.at])).toEqual([
+      [pr(8), 'Add coupons', T0 + 60_000],
+      [pr(10), 'Fix tax', T0 + 3 * 60_000],
+    ]);
+    const work = sessionWork(db, PRS);
+    expect(work.pullRequestCounts).toEqual(a.pullRequestCounts);
+    expect(work.pullRequests.map((p) => p.url).sort()).toEqual(
+      a.pullRequests.map((p) => p.url).sort(),
+    );
   });
 });
 

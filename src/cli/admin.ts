@@ -1,10 +1,10 @@
 // Commands that run and maintain Vitrine itself.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { BackupError, backupName, restoreBackup, writeBackup } from '../core/backup.ts';
 import { classifierModel, claudeBinary } from '../core/classify.ts';
 import { checkStatement, QUERY_ROWS_DEFAULT, QUERY_ROWS_MAX } from '../core/data.ts';
-import { SqliteData } from '../core/data-sqlite.ts';
+import { SqliteData, sqliteSyntaxError } from '../core/data-sqlite.ts';
 import { open } from '../core/db.ts';
 import {
   cleanPrefix,
@@ -82,7 +82,7 @@ async function sqlCommand(input: Input): Promise<void> {
     console.log(JSON.stringify({ error }));
     process.exitCode = 1;
   };
-  const checked = checkStatement(sql);
+  const checked = checkStatement(sql, sqliteSyntaxError);
   if ('error' in checked) {
     fail(checked.error);
     return;
@@ -112,6 +112,53 @@ async function sqlCommand(input: Input): Promise<void> {
 }
 
 const mb = (bytes: number) => `${(bytes / 1_000_000).toFixed(1)} MB`;
+
+/** The installed binary (dist/vitrine): the protocol it speaks and when it was built. */
+function installedBinary(): { path: string; builtAt: number; protocol: number | null } | null {
+  const path = join(rootDir(), 'dist', 'vitrine');
+  let builtAt: number;
+  try {
+    builtAt = statSync(path).mtimeMs;
+  } catch {
+    return null;
+  }
+  if (resolve(process.execPath) === resolve(path)) return { path, builtAt, protocol: PROTOCOL };
+  const out = Bun.spawnSync([path, 'session', 'daemon', '--protocol'], {
+    stdout: 'pipe',
+    stderr: 'ignore',
+    timeout: 10_000,
+  });
+  const n = Number(out.stdout.toString().trim());
+  return { path, builtAt, protocol: out.exitCode === 0 && Number.isInteger(n) ? n : null };
+}
+
+/**
+ * What doctor says when the running daemon is not what is installed: another protocol than
+ * this binary's or the installed one's (./install.sh restarts it then), or the same protocol
+ * but code older than the installed binary (it keeps running the code it started with).
+ */
+function daemonVersionLines(daemon: { protocol: number; startedAt: number }): string[] {
+  const lines: string[] = [];
+  if (daemon.protocol !== PROTOCOL) {
+    lines.push(`the daemon speaks protocol ${daemon.protocol}, this vitrine ${PROTOCOL}`);
+  }
+  const installed = installedBinary();
+  if (!installed) return lines;
+  if (installed.protocol === null) {
+    lines.push(`could not ask ${installed.path} for its protocol`);
+  } else if (installed.protocol !== daemon.protocol) {
+    lines.push(
+      `the daemon speaks protocol ${daemon.protocol}, the installed binary (${installed.path}) ` +
+        `${installed.protocol}: ./install.sh restarts it`,
+    );
+  } else if (installed.builtAt > daemon.startedAt) {
+    lines.push(
+      `the daemon started before ${installed.path} was built and runs the code it started ` +
+        'with; ./install.sh --restart-sessions moves it on (every terminal ends, sessions sleep)',
+    );
+  }
+  return lines;
+}
 
 async function backupCommand(input: Input): Promise<void> {
   const out = resolve(input.str('file') ?? backupName());
@@ -267,11 +314,11 @@ async function doctor(input: Input): Promise<void> {
   line(
     'sessions',
     daemon
-      ? `daemon up (pid ${daemon.pid}, protocol ${daemon.protocol}` +
-          `${daemon.protocol === PROTOCOL ? '' : `; this binary speaks ${PROTOCOL}: ./install.sh restarts it`}), ` +
+      ? `daemon up (pid ${daemon.pid}, protocol ${daemon.protocol}), ` +
           `${daemon.running} of ${daemon.sessions} sessions running, socket ${daemon.socket}`
       : `daemon NOT running on ${socketPath()} (./install.sh runs it as a service; by hand: vitrine session daemon)`,
   );
+  if (daemon) for (const text of daemonVersionLines(daemon)) line('', text);
   const hosts = new ProviderSync(db, { log: () => {} }).status().hosts;
   if (hosts.length === 0) line('providers', 'no pull requests or work items yet');
   hosts.forEach((h, i) => {

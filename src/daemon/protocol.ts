@@ -178,6 +178,7 @@ export type ServerMessage =
   | { t: 'attached'; session: HostedSession }
   | { t: 'size'; cols: number; rows: number }
   | { t: 'state'; session: HostedSession }
-  | { t: 'exit'; code: number | null; signal: string | null }
+  /** `stopped`: the stop was asked for (stop, remove, the daemon ending). */
+  | { t: 'exit'; code: number | null; signal: string | null; stopped?: boolean }
   | { t: 'removed' }
   | { t: 'error'; message: string };

@@ -18,7 +18,10 @@ export interface Cli {
   home: string;
   claude: string;
   /** Runs `vitrine <args>` as session `sid` unless env says otherwise. */
-  run(args: string[], opts?: { stdin?: string; env?: Record<string, string>; cwd?: string }): Run;
+  run(
+    args: string[],
+    opts?: { stdin?: string; env?: Record<string, string>; cwd?: string; shell?: boolean },
+  ): Run;
 }
 
 /**
@@ -88,7 +91,9 @@ export function makeCli(prefix: string, sid: string): Cli {
         opts.env,
       );
       for (const key of Object.keys(env)) if (env[key] === '') delete env[key];
-      const proc = Bun.spawnSync([process.execPath, MAIN, ...args], {
+      // shell: through a /bin/sh that stays the command's parent, as Claude Code runs hooks.
+      const via = opts.shell ? ['/bin/sh', '-c', '"$0" "$@"; exit $?'] : [];
+      const proc = Bun.spawnSync([...via, process.execPath, MAIN, ...args], {
         cwd: opts.cwd ?? home,
         env,
         stdin: opts.stdin === undefined ? 'ignore' : Buffer.from(opts.stdin),

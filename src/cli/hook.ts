@@ -4,6 +4,8 @@
 //   session-start  a typed session's short card (after compaction too); in a terminal the
 //                  session daemon runs ($VITRINE_TERMINAL), tells its record the Claude
 //                  session id
+// A claude started from inside another session (a `claude -p` that a tool call or a subagent
+// ran; see nestedSession) gets none of it: no card, no report, no classifier, no reminders.
 //   prompt         starts the classifier on a real prompt, detached, until it
 //                  finds a type (three tries at most; never once the agent or
 //                  the owner set one)
@@ -25,7 +27,7 @@ import {
   isRealPrompt,
 } from '../core/classify.ts';
 import { open } from '../core/db.ts';
-import { reportHostedSession, TERMINAL_ENV } from '../core/hosted.ts';
+import { nestedSession, reportHostedSession, TERMINAL_ENV } from '../core/hosted.ts';
 import { claudeDir, homeDir } from '../core/paths.ts';
 import { getSession } from '../core/store.ts';
 import { taskTypeDef } from '../core/task-types.ts';
@@ -74,14 +76,28 @@ export function selfCommand(): string[] {
 
 // --------------------------------------------------------------- the events
 
+/**
+ * Whether this claude was started from inside another session (nestedSession), asked once
+ * and only when a hook would say or start something: it reads the process tree.
+ */
+function nestedCheck(sid: string): () => boolean {
+  let answer: boolean | null = null;
+  return () => {
+    answer ??= nestedSession(sid);
+    return answer;
+  };
+}
+
 function sessionStart(data: Data): string | null {
   const sid = str(data.session_id);
   if (!usableId(sid)) return null;
   if (data.source === 'startup') pruneStates();
+  const nested = nestedCheck(sid);
   const db = open();
-  // In a terminal the session daemon runs: that record now resumes this Claude session.
-  if (process.env[TERMINAL_ENV]) reportHostedSession(db, sid);
-  if (!getSession(db, sid)?.taskType) return null;
+  // In a terminal the session daemon runs: that record now resumes this Claude session (never
+  // a claude started inside it).
+  if (process.env[TERMINAL_ENV] && !nested()) reportHostedSession(db, sid);
+  if (!getSession(db, sid)?.taskType || nested()) return null;
   return briefCard(buildCard(db, sid));
 }
 
@@ -176,6 +192,8 @@ function prompt(data: Data): string | null {
     claim(sid, attemptFile(started + 1), 'typed already');
     return told;
   }
+  // A claude -p that a session or a subagent started is not the owner's session: no classifier.
+  if (nestedCheck(sid)()) return null;
   const attempt = started + 1;
   if (!claim(sid, attemptFile(attempt), JSON.stringify({ at: Date.now(), attempt }))) return told;
   writeState(sid, 'prompt.txt', text.slice(0, 4000));
@@ -223,8 +241,9 @@ function postTool(data: Data): string | null {
   const fresh = notices(data, ctx).filter((n) => claimNotice(sid, n));
   // A subagent's context is not the session's: the type is told to the main conversation.
   const told = str(data.agent_id) ? null : pendingAnnouncement(sid);
-  const said = [told, fresh.length > 0 ? reminder(fresh) : null];
-  return said.filter(Boolean).join('\n') || null;
+  const said = [told, fresh.length > 0 ? reminder(fresh) : null].filter(Boolean).join('\n');
+  // Nothing for a claude started inside another session: that session records its own work.
+  return said && !nestedCheck(sid)() ? said : null;
 }
 
 const EVENTS: Record<string, { name: string; run: (data: Data) => string | null }> = {

@@ -9,6 +9,7 @@ import type {
   ProjectForge,
   ProjectRef,
   PullRequest,
+  PullRequestCounts,
   PullRequestForge,
   PullRequestRef,
   PullRequestState,
@@ -133,6 +134,12 @@ export const toLink = (row: { main: boolean; created?: boolean; source: string }
   created: row.created ?? false,
   source: pick(SOURCES, row.source) ?? 'session',
 });
+
+/** PullRequestCounts of one list of a session's pull requests (see shared/types.ts). */
+export function pullRequestCounts(list: readonly { created: boolean }[]): PullRequestCounts {
+  const created = list.filter((p) => p.created).length;
+  return { created, referenced: list.length - created, linked: list.length };
+}
 
 export interface SessionRefs {
   workItems: LinkedWorkItem[];

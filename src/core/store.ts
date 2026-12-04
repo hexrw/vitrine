@@ -66,6 +66,26 @@ type ItemRow = typeof t.items.$inferSelect;
 
 export const nowMs = () => Date.now();
 
+/** The earliest of some moments, those not known left out; null when none is known. */
+export function earliest(...times: (number | null | undefined)[]): number | null {
+  let first: number | null = null;
+  for (const at of times) {
+    if (typeof at === 'number' && at > 0 && (first === null || at < first)) first = at;
+  }
+  return first;
+}
+
+/** The first moment of a session's transcripts, once they have been read. */
+export function transcriptStart(db: Db, sessionId: string): number | null {
+  return (
+    db
+      .select({ at: t.activity.startedAt })
+      .from(t.activity)
+      .where(eq(t.activity.sessionId, sessionId))
+      .get()?.at ?? null
+  );
+}
+
 // ------------------------------------------------------------------ sessions
 
 const STATUSES: readonly SessionStatus[] = ['busy', 'waiting', 'idle', 'ended'];
@@ -98,6 +118,7 @@ export function toSession(row: SessionRow): Session {
     taskTypeBy: SETTERS.find((s) => s === row.taskTypeBy) ?? null,
     taskTypeAt: row.taskTypeAt,
     statusAt: row.statusAt,
+    processStartedAt: row.processStartedAt,
   };
 }
 
@@ -125,7 +146,7 @@ export function ensureSession(
           ticket: deriveTicket(name, cwd),
           status: 'idle',
           host: HOST,
-          startedAt: ts,
+          startedAt: earliest(ts, transcriptStart(db, sessionId)),
           updatedAt: ts,
         })
         .run();

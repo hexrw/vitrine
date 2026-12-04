@@ -159,8 +159,8 @@ class Conn implements Viewer {
     this.#write(encodeFrame(FRAME_SCREEN, screen), false);
   }
 
-  exit(code: number | null, signal: string | null): void {
-    this.send({ t: 'exit', code, signal });
+  exit(code: number | null, signal: string | null, stopped?: boolean): void {
+    this.send({ t: 'exit', code, signal, stopped: stopped === true });
   }
 
   closedBySocket(): void {
@@ -630,6 +630,7 @@ export class SessionDaemon {
         startedAt: now,
         exitCode: null,
         exitedAt: null,
+        exitReason: null,
         cols: rt.term.cols,
         rows: rt.term.rows,
       }) ?? row;
@@ -698,6 +699,7 @@ export class SessionDaemon {
     if (multiline && term.bracketedPaste) term.write(`\x1b[200~${text}\x1b[201~`);
     else term.write(multiline ? text.replace(/\r?\n/g, ' ') : text);
     await Bun.sleep(Math.min(1500, 150 + Math.floor(text.length / 50)));
+    updateHosted(this.db, id, { promptedAt: Date.now() });
     term.write('\r');
     return this.#view(getHosted(this.db, id) ?? row);
   }
@@ -754,28 +756,35 @@ export class SessionDaemon {
       onResize: (cols, rows) => {
         if (getHosted(this.db, id)) updateHosted(this.db, id, { cols, rows });
       },
-      onExit: (code, signal) => this.#exited(id, code, signal),
+      onExit: (code, signal, stopped) => this.#exited(id, code, signal, stopped),
     });
     const rt: Runtime = { term, idleSince: Date.now() };
     this.#runtimes.set(id, rt);
     return rt;
   }
 
-  #exited(id: string, code: number | null, signal: string | null): void {
+  #exited(id: string, code: number | null, signal: string | null, stopped: boolean): void {
     const rt = this.#runtimes.get(id);
     if (rt) rt.idleSince = Date.now();
     this.#watched.delete(id);
     const row = getHosted(this.db, id);
     if (!row) return;
+    // An end someone asked for is a stop, whatever code the process ended with (Claude Code
+    // answers SIGHUP with 129); one nobody asked for keeps its code.
+    const asked = stopped || this.#stopping;
+    const exitReason = asked ? 'stopped' : signal || code !== 0 ? 'crashed' : 'exited';
     // Stopped with the daemon: it sleeps until the next one wakes it.
     const next = updateHosted(this.db, id, {
       state: this.#stopping ? 'sleeping' : 'exited',
       pid: null,
       exitCode: code,
       exitedAt: Date.now(),
+      exitReason,
     });
     if (rt) this.#saveScreen(id, rt.term);
-    this.#log(`${id} ${signal ? `ended by ${signal}` : `exited with code ${code}`}`);
+    this.#log(
+      `${id} ${asked ? 'stopped' : signal ? `ended by ${signal}` : `exited with code ${code}`}`,
+    );
     if (next && !this.#stopping) this.#announce(next);
   }
 

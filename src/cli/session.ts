@@ -5,6 +5,7 @@ import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { type Db, open } from '../core/db.ts';
 import {
+  conversationText,
   deleteHosted,
   findHosted,
   getHosted,
@@ -15,6 +16,8 @@ import {
   renameHosted,
   statusOf,
   toHosted,
+  trustDialog,
+  updateHosted,
 } from '../core/hosted.ts';
 import { readLive } from '../core/sessions.ts';
 import { call, DaemonConnection, DaemonError, DaemonUnavailable, hello } from '../daemon/client.ts';
@@ -99,8 +102,17 @@ async function daemonCommand(input: Input): Promise<void> {
 
 // -------------------------------------------------------------------- list
 
+/** How a session that does not run got there: stopped, or exited with its code. */
+function endedLine(s: HostedSession): string {
+  if (s.exitReason === 'stopped') return `${s.state} (stopped)`;
+  if (s.exitReason === 'crashed') {
+    return `${s.state} (${s.exitCode !== null ? `code ${s.exitCode}` : 'ended by a signal'})`;
+  }
+  return s.state;
+}
+
 function statusLine(s: HostedSession): string {
-  if (s.state !== 'running') return s.state;
+  if (s.state !== 'running') return endedLine(s);
   return s.status ? `${s.status}${s.waitingFor ? ` (${s.waitingFor})` : ''}` : 'running';
 }
 
@@ -165,6 +177,47 @@ async function newCommand(input: Input): Promise<void> {
   );
   console.log(`started ${session.id} (pid ${session.pid}) in ${session.cwd}`);
   console.log(`attach: vitrine session attach ${short(session.id)}`);
+  await trustCheck(session.id, input.flag('trust'));
+}
+
+/** How long `new` watches a new session's screen for the folder trust dialog. */
+const TRUST_WATCH_MS = 15_000;
+/** Claude reported a status this long ago and shows no dialog: it is past them. */
+const TRUST_GRACE_MS = 1000;
+
+/**
+ * Watches a new session until Claude is up, or shows its folder trust dialog (a folder Claude
+ * Code has not been told to trust). With `answer`, presses Enter on the dialog's chosen "Yes";
+ * without, says in one line that the session waits there. Nothing else is ever answered: the
+ * dialog is recognised by its own words (trustDialog).
+ */
+async function trustCheck(id: string, answer: boolean): Promise<void> {
+  const db = open();
+  const end = Date.now() + TRUST_WATCH_MS;
+  let upSince: number | null = null;
+  while (Date.now() < end) {
+    const row = getHosted(db, id);
+    if (row?.state !== 'running') return;
+    const screen = (await daemon(() => call('read', { id }))).text;
+    if (trustDialog(screen)) {
+      if (!answer) {
+        console.log(
+          `the session waits at Claude Code's folder trust dialog: answer it with ` +
+            `vitrine session attach ${short(id)}, or start sessions here with --trust`,
+        );
+        return;
+      }
+      await daemon(() => call('send', { id, data: '\r' }));
+      console.log("trusted the folder (Claude Code's trust dialog asked)");
+      return;
+    }
+    if (statusOf(liveRecordOf(row, readLive())) !== null) {
+      upSince ??= Date.now();
+      // Claude's input box on the screen: it is past its start-up dialogs.
+      if (conversationText(screen) !== screen || Date.now() - upSince >= TRUST_GRACE_MS) return;
+    }
+    await Bun.sleep(200);
+  }
 }
 
 // ------------------------------------------------------------------ attach
@@ -215,7 +268,12 @@ async function attachCommand(input: Input): Promise<void> {
     DaemonConnection.open({
       message: (m) => {
         if (m.t === 'exit') {
-          note = `the session ${m.signal ? `ended by ${m.signal}` : `exited (code ${m.code})`}; wake it with: vitrine session wake ${short(row.id)}`;
+          const how = m.stopped
+            ? 'was stopped'
+            : m.signal
+              ? `ended by ${m.signal}`
+              : `exited (code ${m.code})`;
+          note = `the session ${how}; wake it with: vitrine session wake ${short(row.id)}`;
           conn.close();
         } else if (m.t === 'removed') {
           note = 'the session was removed';
@@ -331,6 +389,11 @@ async function keysCommand(input: Input): Promise<void> {
   await daemon(() => call('send', { id: row.id, data }));
 }
 
+/** The daemon presses Enter just before it answers `prompt`: this much earlier at most. */
+const ENTER_SLACK_MS = 100;
+/** How long `prompt` waits for Claude to take a prompt up, by default. */
+const ACCEPT_DEFAULT_S = 10;
+
 async function promptCommand(input: Input): Promise<void> {
   const db = open();
   const row = resolveRow(db, input.str('id'));
@@ -338,21 +401,34 @@ async function promptCommand(input: Input): Promise<void> {
   if (text === '-') text = await Bun.stdin.text();
   const until = input.flag('wait') ? untilSet(input) : null;
   const timeout = timeoutMs(input);
-  const submitted = Date.now();
+  const acceptMs = Math.max(0, (input.num('accept-timeout') ?? ACCEPT_DEFAULT_S) * 1000);
+  const claudeBefore = row.claudeSessionId;
   await daemon(() => call('prompt', { id: row.id, text, force: input.flag('force') }));
-  if (!until) return;
-  if (!(await takenUp(db, row.id, submitted, Math.min(5000, timeout)))) {
-    die('the prompt was not taken up within 5 s (stalled)', 1);
+  // When Enter was pressed: the daemon records it; one that does not is close enough by now.
+  const enteredAt = Math.max(Date.now() - ENTER_SLACK_MS, getHosted(db, row.id)?.promptedAt ?? 0);
+  updateHosted(db, row.id, { promptedAt: enteredAt });
+  if (!(await takenUp(db, row.id, enteredAt, claudeBefore, acceptMs))) {
+    die(
+      `the prompt was not taken up within ${acceptMs / 1000} s: Claude still says ` +
+        `${stateNow(db, row.id)} (vitrine session read ${short(row.id)} shows the screen)`,
+      1,
+    );
   }
-  await finishWait(db, row.id, until, timeout);
+  if (!until) return;
+  await finishWait(db, row.id, until, timeout, false);
 }
 
 /**
- * Whether Claude took a prompt up, as herdr's prompt --wait asks: it went busy or waiting, its
- * status changed after `since` (a quick command such as /clear may never look busy), or it
- * exited (/exit).
+ * Whether Claude took a prompt up: it went busy or waiting, its status or its session changed
+ * after `since` (a quick command such as /clear may never look busy), or it exited (/exit).
  */
-async function takenUp(db: Db, id: string, since: number, timeout: number): Promise<boolean> {
+async function takenUp(
+  db: Db,
+  id: string,
+  since: number,
+  claudeBefore: string | null,
+  timeout: number,
+): Promise<boolean> {
   const end = Date.now() + timeout;
   for (;;) {
     const row = getHosted(db, id);
@@ -360,7 +436,8 @@ async function takenUp(db: Db, id: string, since: number, timeout: number): Prom
     const live = liveRecordOf(row, readLive());
     const status = statusOf(live);
     if (status === 'busy' || status === 'waiting') return true;
-    if (live && (live.statusAt ?? 0) >= since) return true;
+    if (live && (live.statusAt ?? live.updatedAt ?? 0) >= since) return true;
+    if (live && claudeBefore !== null && live.sessionId !== claudeBefore) return true;
     if (Date.now() >= end) return false;
     await Bun.sleep(100);
   }
@@ -387,29 +464,78 @@ function timeoutMs(input: Input): number {
   return seconds === undefined ? Number.POSITIVE_INFINITY : Math.max(0, seconds * 1000);
 }
 
-/** The session's state now: Claude's status while running, `exited` once it is not. */
-function stateNow(db: Db, id: string): Until | 'starting' | 'gone' {
-  const row = getHosted(db, id);
-  if (!row) return 'gone';
-  if (row.state !== 'running') return 'exited';
-  return statusOf(liveRecordOf(row, readLive())) ?? 'starting';
+/** A prompt counts as just sent for this long: until its status changes, a wait looks past it. */
+const PROMPT_PENDING_MS = 60_000;
+
+interface Seen {
+  state: Until | 'starting' | 'gone';
+  /** When Claude last set its status (statusUpdatedAt); 0 when unknown. */
+  changedAt: number;
+  /** When a prompt was last submitted; null when never. */
+  promptedAt: number | null;
 }
 
-/** Polls until the state is one of `until`; 'timeout' or the state reached. */
-async function waitFor(db: Db, id: string, until: Set<string>, timeout: number): Promise<string> {
-  const end = Date.now() + timeout;
+/** The session now: Claude's status while running, `exited` once it is not. */
+function observe(db: Db, id: string): Seen {
+  const row = getHosted(db, id);
+  if (!row) return { state: 'gone', changedAt: 0, promptedAt: null };
+  if (row.state !== 'running') {
+    return { state: 'exited', changedAt: row.exitedAt ?? 0, promptedAt: row.promptedAt };
+  }
+  const live = liveRecordOf(row, readLive());
+  return {
+    state: statusOf(live) ?? 'starting',
+    changedAt: live?.statusAt ?? live?.updatedAt ?? 0,
+    promptedAt: row.promptedAt,
+  };
+}
+
+const stateNow = (db: Db, id: string) => observe(db, id).state;
+
+/**
+ * Polls until the state is one of `until`; 'timeout' or the state reached. A state counts only
+ * when it is news:
+ *   - after a prompt (one submitted in the last minute), a status Claude set before it is the
+ *     old one: `wait --until idle` right after `prompt` waits for the turn the prompt started;
+ *   - with `next`, the state must be reached after the wait began: one the session is in when
+ *     it starts counts only once it has left it.
+ * Exiting always counts.
+ */
+async function waitFor(
+  db: Db,
+  id: string,
+  until: Set<string>,
+  timeout: number,
+  next: boolean,
+): Promise<string> {
+  const started = Date.now();
+  const end = started + timeout;
+  let left = false;
   for (;;) {
-    const state = stateNow(db, id);
-    if (until.has(state)) return state;
-    if (state === 'gone') return state;
-    if (state === 'exited' && !until.has('exited')) return state;
+    const seen = observe(db, id);
+    if (seen.state === 'gone' || seen.state === 'exited') return seen.state;
+    if (!until.has(seen.state)) left = true;
+    else {
+      const pending =
+        seen.promptedAt !== null &&
+        Date.now() - seen.promptedAt < PROMPT_PENDING_MS &&
+        seen.changedAt < seen.promptedAt;
+      const fresh = left || (next ? seen.changedAt > started : !pending);
+      if (fresh) return seen.state;
+    }
     if (Date.now() >= end) return 'timeout';
     await Bun.sleep(Math.min(300, Math.max(10, end - Date.now())));
   }
 }
 
-async function finishWait(db: Db, id: string, until: Set<Until>, timeout: number): Promise<void> {
-  const state = await waitFor(db, id, until, timeout);
+async function finishWait(
+  db: Db,
+  id: string,
+  until: Set<Until>,
+  timeout: number,
+  next: boolean,
+): Promise<void> {
+  const state = await waitFor(db, id, until, timeout, next);
   if (state === 'timeout') die(`timed out (${stateNow(db, id)})`, 1);
   if (state === 'gone') die('the session was removed', 1);
   if (state === 'exited' && !until.has('exited')) die('the session exited', 1);
@@ -419,7 +545,7 @@ async function finishWait(db: Db, id: string, until: Set<Until>, timeout: number
 async function waitCommand(input: Input): Promise<void> {
   const db = open();
   const row = resolveRow(db, input.str('id'));
-  await finishWait(db, row.id, untilSet(input), timeoutMs(input));
+  await finishWait(db, row.id, untilSet(input), timeoutMs(input), input.flag('next'));
 }
 
 // -------------------------------------------------------- read, stop, wake
@@ -428,15 +554,18 @@ async function readCommand(input: Input): Promise<void> {
   const row = resolveRow(open(), input.str('id'));
   const lines = input.num('lines');
   const result = await daemon(() => call('read', { id: row.id, ...(lines ? { lines } : {}) }));
-  if (result.text) console.log(result.text);
+  const text = input.flag('conversation') ? conversationText(result.text) : result.text;
+  if (text) console.log(text);
 }
 
 async function stopCommand(input: Input): Promise<void> {
   const row = resolveRow(open(), input.str('id'));
+  const running = row.state === 'running';
   const session = await daemon(() => call('stop', { id: row.id }));
-  console.log(
-    `${short(session.id)} ${session.state}${session.exitCode !== null ? ` (code ${session.exitCode})` : ''}`,
-  );
+  // Asked to stop, it stopped: the code Claude Code ends with when hung up (129) is no news.
+  if (running && session.state !== 'running') console.log(`${short(session.id)} stopped`);
+  else if (running) console.log(`${short(session.id)} still running`);
+  else console.log(`${short(session.id)} was not running: ${endedLine(session)}`);
 }
 
 async function wakeCommand(input: Input): Promise<void> {
@@ -551,15 +680,24 @@ export const SESSION: CommandSpec[] = [
     details: [
       'The terminal runs your login shell, which starts claude (or claude --resume ID) in the ' +
         'folder; it keeps running when nothing is attached. The session daemon must run.',
+      'It then watches the screen until Claude is up: when Claude Code asks whether to trust ' +
+        'a new folder, it says so in one line, or with --trust answers Yes (that dialog only, ' +
+        'recognised by its words).',
     ],
     args: [{ name: 'folder', help: 'the folder claude works in' }],
     options: [
       { name: 'resume', type: 'string', metavar: 'ID', help: 'a Claude session to resume' },
       { name: 'title', type: 'string', short: 't', help: 'its title (default: the folder name)' },
       { name: 'prompt', type: 'string', short: 'p', help: 'the first prompt' },
+      {
+        name: 'trust',
+        type: 'boolean',
+        help: "answer Claude Code's folder trust dialog with Yes when it shows (nothing else)",
+      },
     ],
     examples: [
       'vitrine session new ~/Work/shop -t "Coupon fix" -p "Fix the coupon total"',
+      'vitrine session new ~/Work/new-repo --trust -p "Set the project up"',
       'vitrine session new ~/Work/shop --resume 2bbb1491-7803-4411-9eb1-f6966f81b562',
     ],
     run: newCommand,
@@ -592,8 +730,11 @@ export const SESSION: CommandSpec[] = [
     summary: 'Type a prompt into a session and submit it (slash commands too)',
     details: [
       'A sleeping session wakes first and the prompt waits until Claude is ready. Refused while ' +
-        'Claude waits on a question (it would answer it) unless --force. With --wait, it waits ' +
-        'until Claude takes the prompt up (within 5 s), then until --until.',
+        'Claude waits on a question (it would answer it) unless --force. Returns once Claude has ' +
+        'taken the prompt up (it went busy, or its status or session changed); exits 1 when it ' +
+        'did not within --accept-timeout. With --wait, it then waits until --until.',
+      'A wait that follows (here or `vitrine session wait`) waits for the turn the prompt ' +
+        'started: a status Claude set before the prompt does not count.',
     ],
     args: [ID_ARG, { name: 'text', help: 'the prompt; - reads it from stdin' }],
     options: [
@@ -601,8 +742,17 @@ export const SESSION: CommandSpec[] = [
       { name: 'wait', type: 'boolean', help: 'wait for the turn to end' },
       UNTIL_OPTION,
       TIMEOUT_OPTION,
+      {
+        name: 'accept-timeout',
+        type: 'float',
+        metavar: 'SECONDS',
+        help: `how long Claude may take to take the prompt up (default ${ACCEPT_DEFAULT_S})`,
+      },
     ],
-    examples: ['vitrine session prompt 3f2a "/compact keep the test plan" --wait'],
+    examples: [
+      'vitrine session prompt 3f2a "/compact keep the test plan" --wait',
+      'vitrine session prompt "$VITRINE_TERMINAL" "/compact keep the plan" --wait --timeout 900',
+    ],
     run: promptCommand,
   },
   {
@@ -624,10 +774,27 @@ export const SESSION: CommandSpec[] = [
       "The status is Claude Code's own (its live session file), not read from the screen. " +
         'Prints the state reached; exits 1 on a timeout, or when the session exits and exited ' +
         'was not asked for.',
+      'Right after a prompt (vitrine session prompt, within a minute, before Claude changed ' +
+        'its status) the status from before the prompt does not count: --until idle means the ' +
+        "prompt's turn ended. --next asks the same of any wait: a state the session is in when " +
+        'the wait begins counts only once it has left it. Inside a hosted session ' +
+        '$VITRINE_TERMINAL is its own id.',
     ],
     args: [ID_ARG],
-    options: [UNTIL_OPTION, TIMEOUT_OPTION],
-    examples: ['vitrine session wait 3f2a --until idle --timeout 3600'],
+    options: [
+      UNTIL_OPTION,
+      TIMEOUT_OPTION,
+      {
+        name: 'next',
+        type: 'boolean',
+        help: 'only a state reached after the wait began (the next idle, not the current one)',
+      },
+    ],
+    examples: [
+      'vitrine session wait 3f2a --until idle --timeout 3600',
+      'vitrine session wait "$VITRINE_TERMINAL" --until idle --timeout 3600',
+      'vitrine session wait 3f2a --until idle --next',
+    ],
     run: waitCommand,
   },
   {
@@ -641,13 +808,23 @@ export const SESSION: CommandSpec[] = [
         type: 'int',
         help: 'the last N lines, scrollback included (default: the visible screen)',
       },
+      {
+        name: 'conversation',
+        type: 'boolean',
+        help: "the conversation only: Claude Code's input box and the status lines under it left out",
+      },
     ],
+    examples: ['vitrine session read 3f2a --conversation --lines 60'],
     run: readCommand,
   },
   {
     name: 'session stop',
     group: 'sessions',
     summary: 'End a session (hang up its terminal); wake resumes it later',
+    details: [
+      'Prints "stopped" once it has ended. The record keeps how its last process ended: ' +
+        'stopped when asked to, or the exit code of one that ended on its own (session list).',
+    ],
     args: [ID_ARG],
     run: stopCommand,
   },

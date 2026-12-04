@@ -53,14 +53,18 @@ async function until(fn: () => boolean, what: string, ms = 8000): Promise<void> 
 const terms: HostedTerminal[] = [];
 function terminal(options: Partial<ConstructorParameters<typeof HostedTerminal>[0]> = {}) {
   const exits: [number | null, string | null][] = [];
+  const stops: boolean[] = [];
   const term = new HostedTerminal({
     cols: 80,
     rows: 24,
-    onExit: (code, signal) => exits.push([code, signal]),
+    onExit: (code, signal, stopped) => {
+      exits.push([code, signal]);
+      stops.push(stopped);
+    },
     ...options,
   });
   terms.push(term);
-  return { term, exits };
+  return { term, exits, stops };
 }
 
 afterEach(async () => {
@@ -89,12 +93,19 @@ describe('a hosted terminal', () => {
     await term.ended();
   });
 
-  test('a signal ends it, and stop hangs it up', async () => {
-    const { term, exits } = terminal();
+  test('a signal ends it, and stop hangs it up, said as a stop', async () => {
+    const { term, exits, stops } = terminal();
     term.start(['sleep', '30'], { cwd: tmpdir(), env: ENV });
     await term.stop(2000);
     expect(exits).toEqual([[null, 'SIGHUP']]);
-    expect(term.text()).toContain('[ended by SIGHUP]');
+    expect(stops).toEqual([true]);
+    expect(term.text()).toContain('[stopped]');
+    // A signal nobody asked for through stop() keeps its name.
+    term.start(['sleep', '30'], { cwd: tmpdir(), env: ENV });
+    term.kill('SIGTERM');
+    await term.ended();
+    expect(stops).toEqual([true, false]);
+    expect(term.text()).toContain('[ended by SIGTERM]');
   });
 
   test('a viewer gets the size and a snapshot first, then live output', async () => {

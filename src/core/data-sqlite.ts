@@ -15,6 +15,7 @@ import type {
   DataValue,
 } from '../shared/types.ts';
 import {
+  type DatabaseFiles,
   type DataSource,
   isSecretColumn,
   MASK,
@@ -70,16 +71,12 @@ export class SqliteData implements DataSource {
     this.#db = null;
   }
 
-  bytes(): number {
-    let total = 0;
-    for (const suffix of ['', '-wal']) {
-      try {
-        total += statSync(this.#path + suffix).size;
-      } catch {
-        // no such file
-      }
-    }
-    return total;
+  files(): DatabaseFiles {
+    return databaseFiles(this.#path);
+  }
+
+  syntaxError(sql: string): string | null {
+    return sqliteSyntaxError(sql);
   }
 
   #names(): { name: string; type: string }[] {
@@ -333,6 +330,43 @@ export class SqliteData implements DataSource {
       rows.push(row);
     }
     return { columns, rows, truncated, ms: Math.round(performance.now() - started) };
+  }
+}
+
+/**
+ * The size of a database on disk: the main file, its write-ahead log and the
+ * log's shared-memory index, as they are now. Every endpoint that reports the
+ * database's size uses this.
+ */
+export function databaseFiles(path: string): DatabaseFiles {
+  const size = (file: string) => {
+    try {
+      return statSync(file).size;
+    } catch {
+      return 0; // no such file
+    }
+  };
+  const main = size(path);
+  const wal = size(`${path}-wal`);
+  const shm = size(`${path}-shm`);
+  return { main, wal, shm, total: main + wal + shm };
+}
+
+let parser: Database | null = null;
+
+/**
+ * SQLite's own error for a statement it cannot parse ('near "SELEKT": syntax
+ * error'); null when it parses. Compiled on an empty in-memory database and
+ * never run, so unknown tables and columns do not count: only the grammar.
+ */
+export function sqliteSyntaxError(sql: string): string | null {
+  parser ??= new Database(':memory:');
+  try {
+    parser.prepare(sql).finalize();
+    return null;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return /syntax error|incomplete input|unrecognized token/i.test(message) ? message : null;
   }
 }
 

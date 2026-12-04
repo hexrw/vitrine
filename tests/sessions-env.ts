@@ -12,12 +12,30 @@ export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
  * The fake claude. Reads lines (the terminal is in cooked mode):
  *   /exit       exits 0            /clear   a new session id, reported by the hook
  *   busy N      busy for N s       ask      waits on the owner ("permission to run Bash")
- *   flood N     prints N bytes     other    busy 0.4 s, then "reply: <line>"
- * Its arguments go to claude.args (one per line) in its folder.
+ *   slow N      idle 1 s more, then busy for N s (Claude taking a prompt up late)
+ *   flood N     prints N bytes     crash    exits 3 on its own
+ *   nested      runs \`claude -p\` (itself) inside the session, as a tool call would
+ *   other       busy 0.4 s, then "reply: <line>"
+ * Its arguments go to claude.args (one per line) in its folder. In a folder holding .untrusted it
+ * first shows Claude Code's folder trust dialog (Enter trusts it); in one holding .box it draws
+ * an input box and status line under each reply, as Claude Code does; in one holding .deaf it
+ * ignores every line. Times are in ms.
  */
 const FAKE_CLAUDE = `#!/bin/sh
 dir="$CLAUDE_CONFIG_DIR/sessions"
 mkdir -p "$dir"
+ms() { perl -MTime::HiRes=time -e 'printf("%d", time() * 1000)' 2>/dev/null || echo "$(date +%s)000"; }
+hook() {
+  printf '{"session_id":"%s","source":"%s","cwd":"%s"}' "$sid" "$1" "$PWD" |
+    "$FAKE_BUN" "$FAKE_MAIN" hook session-start >/dev/null 2>&1
+}
+if [ "\${1:-}" = "-p" ]; then
+  # A claude -p run from inside a session: a session of its own, with its own SessionStart.
+  sid="fake-nested-$$"
+  hook startup
+  echo "nested: $2"
+  exit 0
+fi
 printf '%s\\n' "$@" > "$PWD/claude.args"
 env > "$PWD/claude.env"
 sid=""
@@ -25,25 +43,38 @@ source=startup
 if [ "\${1:-}" = "--resume" ]; then sid="$2"; source=resume; shift 2; fi
 [ -n "$sid" ] || sid="fake-$$-$(date +%s)"
 status() {
-  printf '{"pid":%s,"sessionId":"%s","cwd":"%s","status":"%s","waitingFor":%s,"updatedAt":%s000,"statusUpdatedAt":%s000}\\n' \\
-    $$ "$sid" "$PWD" "$1" "\${2:-null}" "$(date +%s)" "$(date +%s)" > "$dir/$$.tmp" && mv "$dir/$$.tmp" "$dir/$$.json"
-}
-hook() {
-  printf '{"session_id":"%s","source":"%s","cwd":"%s"}' "$sid" "$1" "$PWD" |
-    "$FAKE_BUN" "$FAKE_MAIN" hook session-start >/dev/null 2>&1
+  now=$(ms)
+  printf '{"pid":%s,"sessionId":"%s","cwd":"%s","status":"%s","waitingFor":%s,"updatedAt":%s,"statusUpdatedAt":%s}\\n' \\
+    $$ "$sid" "$PWD" "$1" "\${2:-null}" "$now" "$now" > "$dir/$$.tmp" && mv "$dir/$$.tmp" "$dir/$$.json"
 }
 trap 'rm -f "$dir/$$.json"' EXIT
+if [ -f "$PWD/.untrusted" ]; then
+  printf ' Do you trust the files in this folder?\\n\\n %s\\n\\n ❯ 1. Yes, proceed\\n   2. No, exit\\n' "$PWD"
+  IFS= read -r answer
+  if [ -n "$answer" ]; then echo "not trusted"; exit 1; fi
+  rm -f "$PWD/.untrusted"
+  echo "trusted"
+fi
 hook "$source"
 status idle
 echo "fake claude $sid ready"
 [ -n "\${1:-}" ] && echo "first prompt: $1"
-while printf '> '; IFS= read -r line; do
+rule=────────────────────────────────────────
+ask_line() {
+  [ -f "$PWD/.box" ] && printf '\\n%s\\n❯ \\n%s\\n  ? for shortcuts\\n' "$rule" "$rule"
+  printf '> '
+}
+while ask_line; IFS= read -r line; do
+  [ -f "$PWD/.deaf" ] && continue
   case "$line" in
     /exit) echo bye; exit 0 ;;
     /clear) sid="fake-clear-$$"; hook clear; status idle; echo cleared ;;
     busy*) status busy; sleep "\${line#busy }"; status idle; echo done ;;
+    slow*) sleep 1; status busy; sleep "\${line#slow }"; status idle; echo done ;;
     ask*) status waiting '"permission to run Bash"'; echo "question?" ;;
     flood*) status busy; head -c "\${line#flood }" /dev/zero | tr '\\0' x; echo; status idle ;;
+    crash) exit 3 ;;
+    nested) status busy; "$0" -p hello; status idle ;;
     *) status busy; sleep 0.4; echo "reply: $line"; status idle ;;
   esac
 done

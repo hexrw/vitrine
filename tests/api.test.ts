@@ -3,7 +3,13 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
+import { parsePullRequestUrl } from '../src/core/forge.ts';
 import * as store from '../src/core/store.ts';
+import {
+  linkSessionPullRequest,
+  linkSessionWorkItem,
+  upsertPullRequest,
+} from '../src/core/work.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import type {
   BoardResponse,
@@ -324,5 +330,45 @@ describe('projects, work items and pull requests', () => {
     expect((await get<WorkItemsResponse>('/api/work-items?project=nope')).body.workItems).toEqual(
       [],
     );
+  });
+
+  test('a work item page tells sessions that work on it from those that only mention it; evidence comes from the first', async () => {
+    const MENTION = 'bbbbbbbb-1111-2222-3333-444444444444';
+    const OPENER = 'cccccccc-1111-2222-3333-444444444444';
+    const shop5 = (await get<WorkItemsResponse>('/api/work-items')).body.workItems.find(
+      (w) => w.key === 'SHOP-5',
+    )!;
+    store.ensureSession(db, MENTION, { cwd: join(HOME, 'elsewhere'), name: 'Other work' });
+    store.addItem(db, MENTION, { kind: 'note', title: 'not evidence', body: 'x' });
+    linkSessionWorkItem(db, MENTION, shop5.id, 'transcript');
+    store.ensureSession(db, OPENER, { cwd: join(HOME, 'elsewhere'), name: 'Follow-up' });
+    store.addItem(db, OPENER, { kind: 'note', title: 'opener evidence', body: 'y' });
+    const address = parsePullRequestUrl('https://github.com/acme/shop/pull/8');
+    if (!address) throw new Error('no address');
+    // Its title names the ticket, so the pull request carries it; the session opened it.
+    const pr = upsertPullRequest(db, address, 'SHOP-5: tidy the coupons');
+    linkSessionPullRequest(db, OPENER, pr.id, 'transcript', { created: true });
+
+    const page = (await get<WorkItemResponse>(`/api/work-items/${shop5.id}`)).body;
+    expect(page.sessions.map((s) => s.id).sort()).toEqual([MENTION, SID].sort());
+    expect(page.workedBy?.map((s) => [s.id, s.role]).sort()).toEqual(
+      [
+        [SID, 'main'],
+        [OPENER, 'pullRequest'],
+      ].sort(),
+    );
+    expect(page.workedBy?.find((s) => s.id === OPENER)?.link).toEqual({
+      main: false,
+      created: false,
+      source: 'transcript',
+    });
+    expect(page.mentionedBy?.map((s) => [s.id, s.role, s.link.main])).toEqual([
+      [MENTION, 'mention', false],
+    ]);
+    const evidence = page.evidence ?? [];
+    expect(evidence.map((e) => e.sessionId).sort()).toEqual([OPENER, SID].sort());
+    const titles = evidence.flatMap((e) => e.items.map((i) => i.title));
+    expect(titles).toContain('opener evidence');
+    expect(titles).not.toContain('not evidence');
   });
 });

@@ -85,6 +85,11 @@ export interface Session {
   branch: string | null;
   prUrl: string | null;
   summary: string | null;
+  /**
+   * When the session began: the earliest moment known for it (the first line
+   * of its transcript, else the first time Vitrine saw it). A resume does not
+   * move it; `processStartedAt` is when the running process started.
+   */
   startedAt: number | null;
   updatedAt: number | null;
   endedAt: number | null;
@@ -116,6 +121,12 @@ export interface Session {
    * transcripts. Always sent; optional only so older fixtures compile.
    */
   statusAt?: number | null;
+  /**
+   * When the Claude Code process running the session now started: later than
+   * `startedAt` after a resume. Null when no process runs it (or it was never
+   * seen running). Always sent; optional only so older fixtures compile.
+   */
+  processStartedAt?: number | null;
 }
 
 /** Usual task types; any short lowercase word is accepted. */
@@ -227,8 +238,14 @@ export interface ActivityResponse {
   filesTotal: number;
   /** Oldest first. */
   commits: CommitInfo[];
-  /** Created by the session first, then referenced ones by first mention. */
+  /**
+   * Every pull request linked to the session: the same list as
+   * SessionWork.pullRequests (see PullRequestCounts), created ones first, then
+   * the others by first mention.
+   */
   pullRequests: PullRequestInfo[];
+  /** Counted from `pullRequests`. Always sent; optional only so older fixtures compile. */
+  pullRequestCounts?: PullRequestCounts;
   /** In the order the session first used them. */
   branches: BranchInfo[];
   /** Most mentioned first, at most 30. */
@@ -241,6 +258,8 @@ export interface ActivityResponse {
    * What happened, oldest first: prompts, commits, pull requests, checks,
    * subagents, idle gaps and the items published to Vitrine. A long timeline
    * keeps its first 100 and last 300 entries; `timelineOmitted` counts the rest.
+   * Pull requests: one 'pr' entry per pull request the session created
+   * (PullRequestCounts.created), when it was first created.
    */
   timeline: TimelineEntry[];
   timelineOmitted: number;
@@ -302,6 +321,23 @@ export interface CommitInfo {
   subject: string | null;
   branch: string | null;
   bySubagent: boolean;
+}
+
+/**
+ * A session's pull requests in three numbers, all counted from one list: the
+ * pull requests linked to it in the work model (SessionWork.pullRequests, the
+ * same as ActivityResponse.pullRequests), so they never disagree.
+ */
+export interface PullRequestCounts {
+  /** Pull requests the session opened itself (`gh pr create`, a forge's create tool): link.created. */
+  created: number;
+  /**
+   * Pull requests it did not open but is linked to: named in its transcript,
+   * published as a link, or set as its own pull request (prUrl).
+   */
+  referenced: number;
+  /** Distinct pull requests linked to it: created + referenced. */
+  linked: number;
 }
 
 export interface PullRequestInfo {
@@ -409,7 +445,7 @@ export interface TimelineEntry {
 //   GET /api/sessions/:id/usage                    -> SessionUsageResponse
 //   GET /api/sessions/:id/diff                     -> DiffResponse
 //   GET /api/sessions/:id/diff/file?path=P[&uncommitted=1][&repository=R] -> FileDiffResponse (400 without path)
-//   GET /api/usage?from=YYYY-MM-DD&to=YYYY-MM-DD&by=day|project|workItem -> UsageRollupResponse
+//   GET /api/usage?from=YYYY-MM-DD&to=YYYY-MM-DD&by=day|project|workItem[&limit=N][&offset=M] -> UsageRollupResponse
 //   GET /api/days?from=YYYY-MM-DD&to=YYYY-MM-DD    -> DaysResponse
 //   GET /api/search?q=TEXT[&kind=K][&limit=N]      -> SearchResponse
 //
@@ -682,32 +718,57 @@ export interface SessionUsageResponse extends UsageTime {
   now: number;
 }
 
-/** day: per calendar day; project: per project; workItem: per work item the sessions link to. */
+/**
+ * day: per calendar day; project: per project; workItem: per main work item.
+ * By project and by work item each session counts in exactly one row, so the
+ * rows add up to `total`: its project's, or (workItem) its main work item's,
+ * the one its ticket names (SessionLink.main). Work items a session only
+ * mentions get none of its usage. Sessions without a project, or without a
+ * main work item, count in the unassigned row, key 'none'.
+ */
 export type UsageGroupBy = 'day' | 'project' | 'workItem';
 
 export interface UsageRow extends UsageTime {
-  /** The day (YYYY-MM-DD), project id or work item id; 'none' for sessions without a project. */
+  /**
+   * The day (YYYY-MM-DD), project id or work item id; 'none' for the
+   * unassigned row (sessions without a project, or without a main work item);
+   * 'total' for UsageRollupResponse.total and 'rest' for its `rest`.
+   */
   key: string;
   /** The project's name or the work item's key; null for days and 'none'. */
   label: string | null;
-  /** Sessions with activity in the range. */
+  /** Sessions with activity in the range that count in this row. */
   sessions: number;
   total: UsageTotals;
   models: ModelUsage[];
 }
 
+/**
+ * GET /api/usage takes limit (1-500) and offset (0 or more) besides from, to
+ * and by: `rows` is then that page of the rows in their order, and `rest` adds
+ * up every row left out, so rows plus rest still add up to `total`.
+ */
 export interface UsageRollupResponse {
   from: string;
   to: string;
   by: UsageGroupBy;
   /**
-   * Days oldest first; projects and work items most output first. A session
-   * linked to several work items counts in each, so work item rows can add
-   * up to more than `total`.
+   * Days oldest first; projects and work items most output first. They add up
+   * to `total` (by day, a session active on several days counts on each, so
+   * only the time and tokens add up, not `sessions`).
    */
   rows: UsageRow[];
   total: UsageRow;
   now: number;
+  // Always sent; optional only so older fixtures compile.
+  /** Rows in all, before limit and offset. */
+  rowsTotal?: number;
+  /** The limit asked for; null when all rows are sent. */
+  limit?: number | null;
+  /** The offset applied (at most rowsTotal). */
+  offset?: number;
+  /** The rows left out by limit and offset, added up (key 'rest'); null when none was left out. */
+  rest?: UsageRow | null;
 }
 
 // ---------------------------------------------------------------- diffs
@@ -1300,6 +1361,8 @@ export interface SessionWork {
   pullRequests: LinkedPullRequest[];
   /** Kind by kind in RECORD_KINDS order, each in its own order. */
   records: WorkRecord[];
+  /** Counted from `pullRequests`. Always sent; optional only so older fixtures compile. */
+  pullRequestCounts?: PullRequestCounts;
 }
 
 export interface SessionWorkResponse extends SessionWork {
@@ -1329,11 +1392,43 @@ export interface WorkItemsResponse {
   now: number;
 }
 
+/**
+ * How a session relates to a work item. main: it is the session's own work
+ * item (its ticket names it). pullRequest: the session opened, or owns, a pull
+ * request that carries it. mention: the session only mentions it (its
+ * transcript, a link it published).
+ */
+export type WorkItemRole = 'main' | 'pullRequest' | 'mention';
+
+/**
+ * A session on a work item's page. `link` is its link to the work item; a
+ * session linked only through a pull request it opened has no such link and
+ * gets main and created false, with that pull request link's source.
+ */
+export type WorkItemSessionCard = LinkedSessionCard & { role: WorkItemRole };
+
+/** The items of one session, on the page in the owner's order (not in the trash). */
+export interface SessionEvidence {
+  sessionId: string;
+  items: Item[];
+}
+
 export interface WorkItemResponse {
   workItem: WorkItem;
+  /** Every session linked to it, mentions included (as before; see workedBy and mentionedBy). */
   sessions: LinkedSessionCard[];
   pullRequests: PullRequest[];
   now: number;
+  // Always sent; optional only so older fixtures compile.
+  /** Sessions that work on it (role main or pullRequest), most recently active first. */
+  workedBy?: WorkItemSessionCard[];
+  /** Sessions that only mention it (role mention), most recently active first. */
+  mentionedBy?: WorkItemSessionCard[];
+  /**
+   * Evidence: the items of the sessions in `workedBy` that have any, in that
+   * order. Sessions that only mention the work item never add evidence.
+   */
+  evidence?: SessionEvidence[];
 }
 
 export interface PullRequestsResponse {
@@ -1683,7 +1778,8 @@ export interface ProviderSyncResponse {
 //   GET  /api/data/tables/:table/row?KEY=VALUE   -> DataRowResponse (404 when there is no such row)
 //   POST /api/data/query   DataQueryRequest      -> DataQueryResponse
 //
-// rows: limit 1-500 (default 50) and offset; sort=COLUMN and dir=asc|desc;
+// rows: limit 1-500 (default 50) and offset, or page (1-based) instead of
+// offset; past the last row the last page is answered; sort=COLUMN and dir=asc|desc;
 // q=TEXT matches any text column (substring, any case); filter=COLUMN:OP:VALUE,
 // repeatable, all must hold, OP one of eq, ne, lt, lte, gt, gte, like
 // (substring), null, notnull (these two take no value). An unknown table is a
@@ -1737,10 +1833,26 @@ export interface DataTable {
   referencedBy: DataReference[];
 }
 
+/** A database's files on disk, in bytes. */
+export interface DatabaseFileSizes {
+  /** The database file itself. */
+  main: number;
+  /** Its write-ahead log: grows with writes, and shrinks back only when SQLite truncates it. */
+  wal: number;
+  /** The log's shared-memory index. */
+  shm: number;
+}
+
 export interface DataTablesResponse {
   dialect: DataDialect;
-  /** The database file with its write-ahead log, in bytes. */
+  /**
+   * The database's size on disk: the main file, its write-ahead log and the
+   * log's shared-memory index (main + wal + shm, see `files`), measured at
+   * the request. StorageResponse.databaseBytes is the same figure.
+   */
   bytes: number;
+  /** `bytes` file by file. Always sent; optional only so older fixtures compile. */
+  files?: DatabaseFileSizes;
   /** By name. SQLite's own tables and full-text index internals are left out. */
   tables: DataTable[];
   now: number;
@@ -1756,11 +1868,20 @@ export interface DataRowsResponse {
   /** Rows matching q and the filters, before limit and offset. */
   total: number;
   limit: number;
+  /**
+   * Where `rows` start. An offset (or page) past the last row answers the last
+   * page instead, and this says where it starts (0 when nothing matches).
+   */
   offset: number;
   /** Null: the table's own order (its primary key, else rowid). */
   sort: string | null;
   dir: 'asc' | 'desc';
   now: number;
+  // Always sent; optional only so older fixtures compile.
+  /** The 1-based page `rows` are: offset / limit + 1. */
+  page?: number;
+  /** Pages of `limit` rows in all; at least 1. */
+  pages?: number;
 }
 
 export interface DataRelated {
@@ -1784,7 +1905,12 @@ export interface DataRowResponse {
 }
 
 export interface DataQueryRequest {
-  /** One SELECT, WITH or EXPLAIN statement; anything else is refused (400). */
+  /**
+   * One SELECT, WITH or EXPLAIN statement; anything else is refused (400).
+   * Text SQLite cannot parse is answered with its parser's error ('near
+   * "SELEKT": syntax error'); a statement that parses but is no read with why
+   * it is refused.
+   */
   sql: string;
   /** Rows to return, 1-5000 (default 1000). */
   limit?: number;
@@ -1792,7 +1918,8 @@ export interface DataQueryRequest {
 
 /**
  * A refused statement or an SQL error answers 400 { error }; a query that runs
- * past the 5 s time limit is stopped and answers 504 { error }.
+ * past the 5 s time limit is stopped and answers 504 { error: 'took longer
+ * than 5 s' }.
  */
 export interface DataQueryResponse {
   /** In select order; names may repeat. */
@@ -1834,8 +1961,10 @@ export interface StorageItem {
 }
 
 export interface StorageResponse {
-  /** The database file with its write-ahead log. */
+  /** The database's size on disk, as DataTablesResponse.bytes: main + wal + shm. */
   databaseBytes: number;
+  /** `databaseBytes` file by file. Always sent; optional only so older fixtures compile. */
+  databaseFiles?: DatabaseFileSizes;
   /** Everything in the files folder, orphans included. */
   filesBytes: number;
   /** Files in the folder that no item uses; nothing deletes them. */
@@ -1926,6 +2055,12 @@ export type HostedBacking = 'terminal' | 'chat';
 export type HostedState = 'running' | 'exited' | 'sleeping';
 /** How the record was made: a new session, a resumed one, or one moved over from herdr. */
 export type HostedOrigin = 'new' | 'resume' | 'herdr';
+/**
+ * How a hosted session's last process ended. stopped: someone asked (stop, remove, the
+ * daemon shutting down), whatever its exit code; exited: Claude ended on its own with code 0
+ * (/exit); crashed: it ended on its own with another code or a signal (`exitCode` says which).
+ */
+export type HostedExitReason = 'stopped' | 'exited' | 'crashed';
 
 export interface HostedSession {
   id: string;
@@ -1950,6 +2085,11 @@ export interface HostedSession {
   startedAt: number | null;
   exitedAt: number | null;
   lastAttachedAt: number | null;
+  // Always sent; optional only so older fixtures compile.
+  /** When a prompt was last submitted to it (`vitrine session prompt`); null when never. */
+  promptedAt?: number | null;
+  /** How its last process ended; null while it never ended (or before this was recorded). */
+  exitReason?: HostedExitReason | null;
   /** Claude's own status from its live session file; null when not running or not known yet. */
   status: SessionStatus | null;
   waitingFor: string | null;
@@ -1985,7 +2125,8 @@ export type HostedTerminalServerMessage =
   | { t: 'attached'; session: HostedSession }
   | { t: 'size'; cols: number; rows: number }
   | { t: 'state'; session: HostedSession }
-  | { t: 'exit'; code: number | null; signal: string | null }
+  /** `stopped`: someone asked it to stop (code and signal are then how it took it). */
+  | { t: 'exit'; code: number | null; signal: string | null; stopped?: boolean }
   | { t: 'removed' }
   | { t: 'error'; message: string };
 

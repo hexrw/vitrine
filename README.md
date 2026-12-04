@@ -175,8 +175,8 @@ Vitrine can run Claude Code sessions itself, each in a real terminal that outliv
 | Session daemon | `vitrine session daemon`, its own launchd agent (`com.vitrine.sessions`) or systemd user unit (`vitrine-sessions.service`). Owns one pseudo-terminal per session (Bun's own `Bun.spawn` terminal: no native module), a headless xterm.js per terminal for its screen and 3000 rows of scrollback, and the viewers attached to it |
 | A terminal | Your login shell, started as a login and interactive shell so it reads your startup files and has your terminal's PATH, replaces itself with `claude` (or `claude --resume <id>`) in the session's folder. `SSH_AUTH_SOCK` is `<data>/terminals/agent.sock`, a link to a working agent socket that the daemon keeps pointing at the current one. `$VITRINE_TERMINAL` names the record |
 | When claude exits | The terminal ends with it and its last screen stays; `wake` resumes the same Claude session in the same terminal view. No shell is left behind: a record is one Claude session, and a reboot never restarts sessions you ended |
-| Session record | `hosted_sessions`: folder, title, the Claude session id, backing (`terminal`; `chat` later, through the Agent SDK, resuming the same session), state (`running`, `exited`, `sleeping`), order, created, started, exited and last-opened times, how it was made (`new`, `resume`, `herdr`) |
-| Claude session id | Vitrine's SessionStart hook reports it for the terminal named by `$VITRINE_TERMINAL`, again after `/clear`, a resume or a fork changes it; only the terminal's own claude counts (the record's process must be the hook's parent or grandparent), so a claude started inside the session never takes the record over. The daemon also reads it from Claude's live session file of the terminal's process |
+| Session record | `hosted_sessions`: folder, title, the Claude session id, backing (`terminal`; `chat` later, through the Agent SDK, resuming the same session), state (`running`, `exited`, `sleeping`), order, created, started, exited and last-opened times, how it was made (`new`, `resume`, `herdr`), when a prompt was last submitted, and how the last process ended (`stopped` when asked to, `exited` with code 0, `crashed` with another code or a signal) |
+| Claude session id | Vitrine's SessionStart hook reports it for the terminal named by `$VITRINE_TERMINAL`, again after `/clear`, a resume or a fork changes it; only the terminal's own claude counts (the record's process must be the hook's parent or grandparent, and Claude's live session file of that process, once written, must name the same session), so a claude started inside the session (a `claude -p` a tool call runs) never takes the record over. The daemon also reads it from Claude's live session file of the terminal's process |
 | Restore | When the daemon starts (after a reboot, a crash or an update of itself), sessions that were running come back sleeping and resume when first opened or prompted. The `sessionEagerResume` setting (0 to 10, default 0) resumes that many of the most recently opened at once, one every 20 s |
 | Duplicates | A session whose Claude session id still runs anywhere else (another terminal, herdr) is never started: two processes on one session would corrupt it |
 | Limits | Output reaches viewers only after the emulator parsed it, so a snapshot is always exactly what a viewer was sent. An emulator more than 2 MB behind skips output until it catches up and writes how much it skipped; a viewer more than 2 MB behind (1 MB for a browser) gets nothing until it drains, then a fresh snapshot. The PTY is read in small chunks, each terminal parses in its own time slices, so a flooding program slows only itself |
@@ -186,17 +186,29 @@ Vitrine can run Claude Code sessions itself, each in a real terminal that outliv
 
 ```bash
 vitrine session new ~/Work/shop -t "Coupon fix" -p "Fix the coupon total"
+vitrine session new ~/Work/new-repo --trust -p "Set it up"   # answers the folder trust dialog
 vitrine session list                      # --json for scripts
 vitrine session attach 3f2a               # this terminal; Ctrl-\ detaches (--detach-key ^])
 vitrine session prompt 3f2a "/compact keep the test plan" --wait --timeout 3600
 vitrine session keys 3f2a esc             # enter, tab, up, ctrl-c, y...
 vitrine session wait 3f2a --until idle --until waiting --timeout 600
-vitrine session read 3f2a --lines 40
+vitrine session wait 3f2a --until idle --next   # the next idle, not the current one
+vitrine session read 3f2a --lines 40      # --conversation: without the input box and status lines
 vitrine session stop 3f2a                 # wake resumes it; rm forgets it
 vitrine session import-herdr --dry-run    # see below
 ```
 
-A session id is the record's id or a prefix of it, or its Claude session id or a prefix of that. `wait` and `prompt --wait` follow Claude Code's own status from its live session file, never the screen: `busy`, `waiting` (on you), `idle`, and `exited`. `prompt` wakes a sleeping session and waits until Claude is ready, and is refused while Claude waits on a question unless `--force`. `vitrine doctor` reports the daemon.
+A session id is the record's id or a prefix of it, or its Claude session id or a prefix of that; inside a hosted terminal `$VITRINE_TERMINAL` is the session's own id. `wait` and `prompt --wait` follow Claude Code's own status from its live session file, never the screen: `busy`, `waiting` (on you), `idle`, and `exited`.
+
+| Command | Does |
+|---|---|
+| `prompt` | Wakes a sleeping session and waits until Claude is ready; refused while Claude waits on a question unless `--force`. Types the text, presses Enter, and returns only once Claude has taken the prompt up (it went busy or waiting, or its status or session changed, as `/clear` does); exits 1 when it did not within `--accept-timeout` seconds (default 10) |
+| `wait` | Prints the state reached. Within a minute of a prompt, a status Claude set before that prompt does not count, so `wait --until idle` right after `prompt` waits for the turn the prompt started. `--next` asks the same of any wait: the state must be reached after the wait began |
+| `new` | Watches the screen until Claude is up. When Claude Code shows its folder trust dialog it says so in one line; with `--trust` it presses Enter on that dialog's chosen Yes. Only that dialog, recognised by its own words, is ever answered |
+| `read --conversation` | The screen without Claude Code's input box, the status lines under it and a working spinner above it: the conversation, ending with the last reply |
+| `stop` | Prints `stopped` once the session has ended (Claude Code ends with code 129 when hung up; asked for, that is a stop). A session that ended on its own keeps its code: `list` shows `exited (code 3)` |
+
+`vitrine doctor` reports the daemon, and says when it is not what is installed: another protocol than the installed binary's (`./install.sh` restarts it), or the same protocol but started before the binary was built, so it still runs the code it started with (`./install.sh --restart-sessions` moves it on).
 
 ### The daemon's protocol
 
@@ -220,7 +232,16 @@ Threat model: typing into a terminal runs any command as you, so a terminal endp
 
 1. `vitrine session import-herdr --dry-run` lists herdr's Claude panes (through `herdr pane list`, read-only) with their folder (from the session's transcript), title and Claude session id; without `--dry-run` it adds each one not hosted yet as a sleeping session. It never asks herdr to change anything.
 2. Close a pane in herdr, then open its session here (`vitrine session attach <id>`, or `wake`). Waking is refused while that Claude session still runs in herdr.
-3. Scripts: `herdr agent wait <pane> --until idle --until done` becomes `vitrine session wait <id> --until idle`; `herdr agent prompt <pane> "/compact …" --wait` becomes `vitrine session prompt <id> "/compact …" --wait`; `herdr agent send-keys` becomes `vitrine session keys`; `herdr agent read` becomes `vitrine session read`. Inside a hosted terminal, `$VITRINE_TERMINAL` is the session id (`$HERDR_PANE_ID` in herdr).
+3. Scripts: `herdr agent send-keys` becomes `vitrine session keys`; `herdr agent read` becomes `vitrine session read` (`--conversation` for the conversation without the input box). Inside a hosted terminal, `$VITRINE_TERMINAL` is the session's own id, as `$HERDR_PANE_ID` is the pane's in herdr, so "the session I am running in" is `"$VITRINE_TERMINAL"`. herdr's timeouts are milliseconds, Vitrine's seconds. The compaction script (`~/.claude/hooks/schedule-compact.sh`) and the handoff-compact skill need three calls:
+
+| herdr | Vitrine |
+|---|---|
+| `pane="${HERDR_PANE_ID:?not running in a herdr pane}"` | `pane="${VITRINE_TERMINAL:?not running in a Vitrine session}"` |
+| `herdr agent wait "$pane" --until idle --until done --timeout 3600000` | `vitrine session wait "$pane" --until idle --timeout 3600` |
+| `herdr agent prompt "$pane" "/compact $focus" --wait --timeout 900000` | `vitrine session prompt "$pane" "/compact $focus" --wait --timeout 900` |
+| `herdr agent prompt "$pane" "Continue from the handoff."` | `vitrine session prompt "$pane" "Continue from the handoff."` |
+
+The skill's test for "in a herdr pane" (`$HERDR_PANE_ID` is set) becomes "in a Vitrine session" (`$VITRINE_TERMINAL` is set). `wait --until idle` covers herdr's `done`: the wait starts while the turn that ran the script is still going, and returns when Claude is idle again. `prompt` returns once Claude has taken the prompt up, so the `sleep 3` before it is no longer needed (it does no harm).
 
 ## Pull requests and tickets
 

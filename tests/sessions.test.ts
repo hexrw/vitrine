@@ -3,9 +3,11 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
+import { encodeCwd, indexSession } from '../src/core/indexer.ts';
 import { HOST } from '../src/core/paths.ts';
 import { CLASSIFIER_FOLDER, importHistory, syncLive } from '../src/core/sessions.ts';
 import * as store from '../src/core/store.ts';
+import { jsonl, T0, lines as transcript } from './transcript-lines.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-sessions-'));
 const CLAUDE = join(HOME, 'claude');
@@ -278,7 +280,7 @@ describe('importHistory', () => {
     expect(store.getSession(db, 'c1a55c1a-0000-0000-0000-000000000008')).toBeNull();
   });
 
-  test('fills only a missing name and branch on a known session', () => {
+  test('fills a missing name and branch, and an earlier start, on a known session', () => {
     const sid = 'abababab-0000-0000-0000-000000000007';
     store.ensureSession(db, sid, { name: 'Kept name' });
     writeFileSync(
@@ -289,6 +291,65 @@ describe('importHistory', () => {
       ),
     );
     expect(importHistory(db)).toBe(0);
-    expect(store.getSession(db, sid)).toMatchObject({ name: 'Kept name', branch: 'feat/x' });
+    expect(store.getSession(db, sid)).toMatchObject({
+      name: 'Kept name',
+      branch: 'feat/x',
+      startedAt: Date.UTC(2026, 10, 30, 10),
+    });
+  });
+});
+
+describe('start time', () => {
+  const R = 'a1a1a1a1-0000-0000-0000-000000000011';
+  const S = 'a2a2a2a2-0000-0000-0000-000000000012';
+  const NOV16 = Date.UTC(2026, 10, 16, 9);
+  const DEC2 = Date.UTC(2026, 11, 2, 9);
+
+  afterAll(() => {
+    for (const file of ['r.json', 's.json']) rmSync(join(LIVE, file), { force: true });
+  });
+
+  test('a resumed session keeps the day it began; the running process start is apart', () => {
+    const record = (startedAt: number) =>
+      live('r.json', {
+        pid: process.pid,
+        sessionId: R,
+        cwd: '/w/r',
+        status: 'idle',
+        startedAt,
+        updatedAt: startedAt,
+      });
+    record(NOV16);
+    syncLive(db);
+    expect(store.getSession(db, R)).toMatchObject({ startedAt: NOV16, processStartedAt: NOV16 });
+    rmSync(join(LIVE, 'r.json'));
+    syncLive(db);
+    expect(store.getSession(db, R)).toMatchObject({ status: 'ended', processStartedAt: null });
+    record(DEC2);
+    syncLive(db);
+    expect(store.getSession(db, R)).toMatchObject({
+      status: 'idle',
+      startedAt: NOV16,
+      processStartedAt: DEC2,
+    });
+  });
+
+  test('a session first seen at a resume starts when its transcript does', () => {
+    const cwd = '/w/s';
+    live('s.json', { pid: process.pid, sessionId: S, cwd, status: 'busy', startedAt: DEC2 });
+    syncLive(db);
+    expect(store.getSession(db, S)?.startedAt).toBe(DEC2);
+    const dir = join(CLAUDE, 'projects', encodeCwd(cwd));
+    mkdirSync(dir, { recursive: true });
+    const L = transcript({ sessionId: S, cwd });
+    writeFileSync(
+      join(dir, `${S}.jsonl`),
+      jsonl([L.typed(0, 'Start the work'), L.said(1, 'm1', 'ok')]),
+    );
+    indexSession(db, S, cwd);
+    expect(store.getSession(db, S)).toMatchObject({ startedAt: T0, processStartedAt: DEC2 });
+    // A later sync of the live file does not move it back.
+    syncLive(db);
+    expect(store.getSession(db, S)?.startedAt).toBe(T0);
   });
 });

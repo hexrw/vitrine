@@ -43,6 +43,7 @@ export interface Filter {
 
 export interface RowsQuery {
   limit: number;
+  /** Where the page starts; past the last row, the last page is answered (see pageOf). */
   offset: number;
   sort: string | null;
   dir: 'asc' | 'desc';
@@ -57,10 +58,22 @@ export interface QueryAnswer {
   ms: number;
 }
 
+/** The database's files on disk, in bytes: `total` is what every endpoint reports. */
+export interface DatabaseFiles {
+  main: number;
+  /** The write-ahead log: grows with writes until a checkpoint moves them into `main`. */
+  wal: number;
+  /** The log's shared-memory index. */
+  shm: number;
+  total: number;
+}
+
 /** What a dialect module answers. */
 export interface DataSource {
   readonly dialect: DataDialect;
-  bytes(): number;
+  files(): DatabaseFiles;
+  /** The parser's error for a statement it cannot parse; null when it parses. */
+  syntaxError(sql: string): string | null;
   tables(): DataTable[];
   table(name: string): DataTable | null;
   rows(table: string, query: RowsQuery): { rows: DataRow[]; total: number } | null;
@@ -85,7 +98,12 @@ export function parseRowsQuery(params: URLSearchParams, table: DataTable): RowsQ
     return n;
   };
   const limit = int('limit', ROWS_DEFAULT, ROWS_MAX) || ROWS_DEFAULT;
-  const offset = int('offset', 0, Number.MAX_SAFE_INTEGER);
+  // A 1-based page, when given, says where the page starts instead of offset.
+  const page = int('page', 0, Math.floor(Number.MAX_SAFE_INTEGER / ROWS_MAX));
+  if (params.get('page') && page < 1) throw new DataError('page: a whole number from 1');
+  const offset = params.get('page')
+    ? (page - 1) * limit
+    : int('offset', 0, Number.MAX_SAFE_INTEGER);
   const sort = params.get('sort') || null;
   if (sort !== null && !names.has(sort)) throw new DataError(`sort: no column ${sort}`);
   const dir = params.get('dir') ?? 'asc';
@@ -104,6 +122,21 @@ export function parseRowsQuery(params: URLSearchParams, table: DataTable): RowsQ
   return { limit, offset, sort, dir, q: (params.get('q') ?? '').slice(0, 200), filters };
 }
 
+/**
+ * Where a page of `limit` rows out of `total` really starts: an offset past the
+ * last row moves back to the start of the last page (0 when there are none).
+ * Returns that offset, its 1-based page and the number of pages (at least 1).
+ */
+export function pageOf(
+  offset: number,
+  limit: number,
+  total: number,
+): { offset: number; page: number; pages: number } {
+  const pages = Math.max(1, Math.ceil(total / limit));
+  const start = offset < total ? offset : (pages - 1) * limit;
+  return { offset: start, page: Math.floor(start / limit) + 1, pages };
+}
+
 // --------------------------------------------------------------- free SQL
 
 export type Checked = { body: string; kind: 'select' | 'explain' } | { error: string };
@@ -111,10 +144,14 @@ export type Checked = { body: string; kind: 'select' | 'explain' } | { error: st
 /**
  * Holds free SQL to one SELECT, WITH or EXPLAIN statement: comments and
  * quoted text are skipped while looking, a trailing semicolon is dropped, and
- * writes hidden in a WITH are refused. The read-only connection is what
- * enforces it; this says why early.
+ * writes hidden in a WITH are refused. A statement `syntaxError` cannot parse
+ * gets that error instead. The read-only connection is what enforces it; this
+ * says why early.
  */
-export function checkStatement(sql: string): Checked {
+export function checkStatement(
+  sql: string,
+  syntaxError: (statement: string) => string | null = () => null,
+): Checked {
   if (sql.length > 100_000) return { error: 'the statement is too long' };
   let plain = '';
   let end = -1;
@@ -156,6 +193,12 @@ export function checkStatement(sql: string): Checked {
   if (plain.includes('\u0000') || (plain.match(/;/g) ?? []).length > 1) {
     return { error: 'one statement only' };
   }
+  const body = (end >= 0 ? sql.slice(0, end) : sql).trim();
+  if (!body) return { error: 'an empty statement' };
+  // Text the parser cannot read gets the parser's own words: a refusal would not explain it,
+  // and run as a read it would fail inside the wrapper that caps its rows.
+  const syntax = syntaxError(body);
+  if (syntax) return { error: syntax };
   const words = plain.trim().toLowerCase();
   const first = /^[a-z]+/.exec(words)?.[0] ?? '';
   if (first !== 'select' && first !== 'with' && first !== 'explain') {
@@ -168,8 +211,6 @@ export function checkStatement(sql: string): Checked {
   ) {
     return { error: 'only reads are run' };
   }
-  const body = (end >= 0 ? sql.slice(0, end) : sql).trim();
-  if (!body) return { error: 'an empty statement' };
   return { body, kind: first === 'explain' ? 'explain' : 'select' };
 }
 
@@ -187,7 +228,7 @@ export type QueryOutcome =
 
 /**
  * Runs a checked statement in `vitrine sql --json`, a child process with a
- * read-only connection, stopped after `timeoutMs`.
+ * read-only connection, stopped after `timeoutMs` (504: "took longer than 5 s").
  */
 export async function queryInChild(
   sql: string,
@@ -216,7 +257,7 @@ export async function queryInChild(
   ]);
   await proc.exited;
   clearTimeout(timer);
-  if (timedOut) return { ok: false, status: 504, error: `stopped after ${timeoutMs / 1000} s` };
+  if (timedOut) return { ok: false, status: 504, error: `took longer than ${timeoutMs / 1000} s` };
   try {
     const parsed: unknown = JSON.parse(out);
     if (parsed && typeof parsed === 'object' && 'columns' in parsed) {

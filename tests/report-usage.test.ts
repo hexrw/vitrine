@@ -84,7 +84,8 @@ const BIG_LINES = [
 
 const O = lines({ sessionId: OTHER, cwd: BLOG, branch: 'main' });
 const OTHER_LINES = [
-  O.typed(0, 'Blog work'),
+  // Mentions another session's ticket: a link, but not its own work item.
+  O.typed(0, 'Blog work, unlike SHOP-42'),
   O.said(1, 'o1', 'ok', usage(1, 11)),
   O.turn(2, 30_000),
 ];
@@ -243,12 +244,42 @@ describe('usage', () => {
       ['shop', 2, 319 + 10],
       ['blog', 2, 11 + 40],
     ]);
-    const byItem = usageRollup(db, from, to, 'workItem');
-    expect(byItem.rows.map((r) => [r.label, r.sessions])).toEqual([
-      ['SHOP-42', 1],
-      [null, 3],
-    ]);
     expect(usageRollup(db, '2020-01-01', '2020-01-02', 'day').rows).toEqual([]);
+  });
+
+  test('by work item, a session counts for its main work item only, so rows add up to the total', () => {
+    const from = dayOf(min(0));
+    const to = dayOf(min(DAY));
+    const mentioned = db
+      .select()
+      .from(t.sessionWorkItems)
+      .where(eq(t.sessionWorkItems.sessionId, OTHER))
+      .all();
+    expect(mentioned.map((l) => [l.main, l.source])).toEqual([[false, 'transcript']]);
+    const byItem = usageRollup(db, from, to, 'workItem');
+    expect(
+      byItem.rows.map((r) => [r.key === 'none' ? 'none' : r.label, r.sessions, r.total.output]),
+    ).toEqual([
+      ['SHOP-42', 1, 319],
+      ['none', 3, 10 + 11 + 40],
+    ]);
+    const output = byItem.rows.reduce((n, r) => n + r.total.output, 0);
+    const workMs = byItem.rows.reduce((n, r) => n + r.workMs, 0);
+    expect([output, workMs]).toEqual([byItem.total.total.output, byItem.total.workMs]);
+    expect(byItem.rows.reduce((n, r) => n + r.sessions, 0)).toBe(byItem.total.sessions);
+    expect(byItem).toMatchObject({ rowsTotal: 2, limit: null, offset: 0, rest: null });
+  });
+
+  test('a page of rows: the rest added up into one row', () => {
+    const from = dayOf(min(0));
+    const page = usageRollup(db, from, dayOf(min(DAY)), 'workItem', { limit: 1, offset: 0 });
+    expect(page.rows.map((r) => r.label)).toEqual(['SHOP-42']);
+    expect(page).toMatchObject({ rowsTotal: 2, limit: 1, offset: 0 });
+    expect(page.rest).toMatchObject({ key: 'rest', sessions: 3 });
+    expect(page.rest?.total.output).toBe(10 + 11 + 40);
+    const past = usageRollup(db, from, dayOf(min(DAY)), 'project', { limit: 5, offset: 10 });
+    expect(past).toMatchObject({ rows: [], rowsTotal: 2, offset: 2 });
+    expect(past.rest?.total.output).toBe(past.total.total.output);
   });
 });
 
@@ -271,11 +302,20 @@ describe('the API', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as UsageRollupResponse;
     expect(body).toMatchObject({ from, to: from, by: 'project' });
+    const paged = (await (
+      await app.request(`/api/usage?from=${from}&by=project&limit=1&offset=1`)
+    ).json()) as UsageRollupResponse;
+    expect(paged).toMatchObject({ limit: 1, offset: 1, rowsTotal: 2 });
+    expect(paged.rows).toHaveLength(1);
     for (const bad of [
       '?from=2026-13-01',
       '?from=2026-11-30&to=2026-11-01',
       '?by=week',
       '?from=2026-01-01&to=2026-03-01',
+      '?limit=0',
+      '?limit=501',
+      '?offset=-1',
+      '?limit=x',
     ]) {
       expect((await app.request(`/api/usage${bad}`)).status).toBe(400);
     }
