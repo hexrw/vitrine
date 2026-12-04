@@ -1,11 +1,13 @@
 import type { DataRow, DataTable } from '@shared/types';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { ChevronLeft, ChevronRight, Columns3, Database, RefreshCw, Search } from 'lucide-react';
+import { Columns3, Database, RefreshCw, Search } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
-import { dataRowsQuery, dataTablesQuery } from '@/api/queries';
+import { dataRowsQuery } from '@/api/page-queries';
+import { dataTablesQuery } from '@/api/queries';
 import { EmptyState } from '@/components/empty-state';
 import { PageFrame, PageTitle } from '@/components/page-frame';
+import { Pager } from '@/components/pager';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -28,11 +30,13 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import {
+  clampPage,
   type DataFilter,
   type DataSearch,
   type DataTab,
   filterParam,
   PAGE_SIZES,
+  pageCount,
   pageRange,
   parseFilter,
   rowKeyOf,
@@ -135,9 +139,17 @@ function TableBrowser({
 }) {
   const queryClient = useQueryClient();
   const [visibility, setVisibility] = useState<Record<string, boolean>>({});
-  const page = search.page ?? 0;
+  const asked = search.page ?? 0;
   const size = search.size ?? DEFAULT_SIZE;
   const filters = (search.filter ?? []).map(parseFilter).filter((f): f is DataFilter => f !== null);
+  // A page past the end (an old link, rows deleted since) is the last page, in the address too.
+  // Without a search or filters the table's own count says where the end is; with them, the answer.
+  const [answered, setAnswered] = useState<number | null>(null);
+  const known = !search.q && filters.length === 0 ? table.rows : answered;
+  const page = known === null ? asked : clampPage(asked, known, size);
+  useEffect(() => {
+    if (page !== asked) setSearch({ page: page || undefined });
+  }, [page, asked, setSearch]);
   const sort: GridSort | null = search.sort
     ? { id: search.sort, desc: search.dir === 'desc' }
     : null;
@@ -149,16 +161,17 @@ function TableBrowser({
     q: search.q ?? '',
     filters,
   });
-  const { data, error, isFetching } = useQuery({
+  const { data, error, isFetching, isPlaceholderData } = useQuery({
     ...dataRowsQuery(table.name, request),
     placeholderData: keepPreviousData,
   });
+  const total = data?.total ?? 0;
+  if (data && !isPlaceholderData && answered !== data.total) setAnswered(data.total);
   const columns: GridColumn[] = table.columns.map((c) => ({ id: c.name, name: c.name, column: c }));
   const setFilters = (next: DataFilter[]) =>
     setSearch({ filter: next.length > 0 ? next.map(filterParam) : undefined, page: undefined });
   const hidden = table.columns.filter((c) => visibility[c.name] === false).length;
-  const total = data?.total ?? 0;
-  const pages = Math.max(1, Math.ceil(total / size));
+  const pages = pageCount(total, size);
 
   return (
     <div className="grid min-w-0 gap-3">
@@ -263,7 +276,7 @@ function TableBrowser({
           )}
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
             <p className="text-muted-foreground tabular-nums">
-              {pageRange(data.offset, data.rows.length, total)}
+              {pageRange(page * size, Math.min(size, Math.max(0, total - page * size)), total)}
             </p>
             <div className="flex items-center gap-2">
               <Select
@@ -285,29 +298,11 @@ function TableBrowser({
                   ))}
                 </SelectContent>
               </Select>
-              <Button
-                variant="outline"
-                size="icon"
-                className="size-8 bg-card"
-                aria-label="Previous page"
-                disabled={page === 0}
-                onClick={() => setSearch({ page: page - 1 || undefined })}
-              >
-                <ChevronLeft aria-hidden="true" />
-              </Button>
-              <span className="text-muted-foreground tabular-nums">
-                {page + 1} / {pages}
-              </span>
-              <Button
-                variant="outline"
-                size="icon"
-                className="size-8 bg-card"
-                aria-label="Next page"
-                disabled={page + 1 >= pages}
-                onClick={() => setSearch({ page: page + 1 })}
-              >
-                <ChevronRight aria-hidden="true" />
-              </Button>
+              <Pager
+                page={page}
+                pages={pages}
+                onPage={(to) => setSearch({ page: to || undefined })}
+              />
             </div>
           </div>
         </>

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { ago, bytes, clock, dimensions, stamp } from './format';
+import { ago, bytes, clock, clockTime, dimensions, stamp } from './format';
 
 // Local-time constructors keep these tests independent of the machine's time zone.
 const now = new Date(2026, 10, 30, 14, 5, 0).getTime();
@@ -42,12 +42,25 @@ describe('stamp', () => {
   });
 
   test('shows only the time today', () => {
-    expect(stamp(new Date(2026, 10, 30, 9, 7).getTime(), now, 'en-GB')).toBe('09:07');
+    expect(stamp(new Date(2026, 10, 30, 9, 7).getTime(), now, 'en-GB')).toBe('9:07');
   });
 
   test('adds the day on other days, and the year in other years', () => {
     expect(stamp(new Date(2026, 10, 28, 18, 30).getTime(), now, 'en-GB')).toBe('28 Nov, 18:30');
-    expect(stamp(new Date(2025, 0, 2, 8, 0).getTime(), now, 'en-GB')).toBe('2 Jan 2025, 08:00');
+    expect(stamp(new Date(2025, 0, 2, 8, 0).getTime(), now, 'en-GB')).toBe('2 Jan 2025, 8:00');
+  });
+});
+
+describe('clockTime', () => {
+  test('writes every time of day one way, without a leading zero', () => {
+    expect(clockTime(new Date(2026, 10, 30, 13, 20).getTime(), 'en-US')).toBe('1:20 PM');
+    expect(clockTime(new Date(2026, 10, 30, 11, 31).getTime(), 'en-US')).toBe('11:31 AM');
+    expect(clockTime(new Date(2026, 10, 30, 9, 7).getTime(), 'en-GB')).toBe('9:07');
+  });
+
+  test('stamp uses it for the time', () => {
+    const at = new Date(2026, 10, 30, 13, 20).getTime();
+    expect(stamp(at, now, 'en-US')).toBe(clockTime(at, 'en-US'));
   });
 });
 

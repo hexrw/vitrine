@@ -37,18 +37,11 @@ interface Guard {
   watch(context: BrowserContext): void;
 }
 
-/**
- * Known, and left alone here: the router starts a view transition on each
- * navigation, and one cut short by the next navigation (two shortcuts pressed
- * in a row) rejects a promise nobody handles.
- */
-const KNOWN: readonly RegExp[] = [/^page error: Transition was skipped/];
-
 const test = base.extend<{ guard: Guard }>({
   guard: [
     async ({ context }, use) => {
       const problems: string[] = [];
-      const allowed: RegExp[] = [...KNOWN];
+      const allowed: RegExp[] = [];
       const report = (line: string) => {
         if (!allowed.some((p) => p.test(line))) problems.push(line);
       };
@@ -226,10 +219,10 @@ test('rows load their tiles; the lightbox opens and steps; a video plays', async
 
   const flow = await expand(page, 'Flow');
   await expect(flow.getByRole('button', { name: `Open: ${CART_ITEMS.diagram}` })).toBeVisible();
+  // Play on a tile opens the viewer playing.
   await flow.getByRole('button', { name: `Play: ${CART_ITEMS.video}` }).click();
   const player = page.getByRole('dialog');
   await expect(player).toHaveAccessibleName(having(CART_ITEMS.video));
-  await player.getByRole('button', { name: `Play ${CART_ITEMS.video}` }).click();
   const video = player.locator('video');
   await expect
     .poll(() => video.evaluate((el: HTMLVideoElement) => (el.error ? -1 : el.currentTime)))
@@ -237,7 +230,7 @@ test('rows load their tiles; the lightbox opens and steps; a video plays', async
   await player.getByRole('button', { name: 'Close' }).click();
   await expect(player).toBeHidden();
 
-  const loose = await expand(page, 'Not in a section');
+  const loose = await expand(page, 'Other evidence');
   await expect(loose.getByText(NOTE_BODY)).toBeVisible();
   await expect(loose.getByRole('figure', { name: having(CART_ITEMS.log) })).toBeVisible();
   await expect(loose.getByRole('link', { name: CART_ITEMS.link, exact: true })).toBeVisible();
@@ -247,7 +240,7 @@ test('rows load their tiles; the lightbox opens and steps; a video plays', async
   await expect(
     (await expand(page, 'Goal and acceptance criteria')).getByText(CART_GOAL),
   ).toBeVisible();
-  await expect((await expand(page, 'What you did')).getByText(HUMAN_ACTION)).toBeVisible();
+  await expect((await expand(page, 'Your decisions')).getByText(HUMAN_ACTION)).toBeVisible();
   await expect(
     (await expand(page, 'Questions for you')).getByText(/Keep the old cart endpoint/).first(),
   ).toBeVisible();
@@ -265,7 +258,7 @@ test('an edited title stays after a reload and reaches other pages live', async 
   const items = await expand(page, 'Screenshots');
   await itemMenu(items, CHECKOUT_ITEM).click();
   await page.getByRole('menuitem', { name: /^Edit/ }).click();
-  const dialog = page.getByRole('dialog', { name: 'Edit the placard' });
+  const dialog = page.getByRole('dialog', { name: 'Edit the title and caption' });
   await dialog.getByRole('textbox', { name: 'Title' }).fill(renamed);
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toBeHidden();

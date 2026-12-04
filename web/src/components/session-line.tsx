@@ -18,9 +18,12 @@ export function SessionLine({
   now,
   note,
   showProject = true,
+  counts = true,
 }: {
   session: SessionCard;
   now: number;
+  /** Off where its evidence is not this page's business (a session that only mentions a ticket). */
+  counts?: boolean;
   /** Off on a project's own page. */
   showProject?: boolean;
   /** A word on how it relates to the page: "mentions it". */
@@ -71,11 +74,13 @@ export function SessionLine({
             </span>
           </span>
         </span>
-        <KindCounts
-          counts={session.counts}
-          limit={2}
-          className="shrink-0 flex-nowrap text-muted-foreground text-xs max-sm:hidden"
-        />
+        {counts && (
+          <KindCounts
+            counts={session.counts}
+            limit={2}
+            className="shrink-0 flex-nowrap text-muted-foreground text-xs max-sm:hidden"
+          />
+        )}
         <span className="w-16 shrink-0 text-right text-muted-foreground text-xs">
           {ago(lastActive(session), now)}
         </span>

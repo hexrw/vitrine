@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { CiState, PullRequestState, ReviewState, StateCategory } from '@shared/types';
 import {
+  linkStrength,
   NO_TITLE,
   pullRequestChips,
   pullRequestLabel,
@@ -93,7 +94,7 @@ describe('workItemChips', () => {
 
   test('a state without a category is neutral', () => {
     expect(workItemChips({ state: 'opened', stateCategory: null, type: null })).toEqual([
-      { key: 'state', label: 'opened', tone: 'neutral' },
+      { key: 'state', label: 'Opened', tone: 'neutral' },
     ]);
   });
 
@@ -101,6 +102,16 @@ describe('workItemChips', () => {
     expect(workItemChips({ state: 'Done', stateCategory: 'done', type: 'Bug' })).toEqual([
       { key: 'state', label: 'Done', tone: 'good' },
       { key: 'type', label: 'Bug', tone: 'outline' },
+    ]);
+  });
+
+  test('starts the tracker’s word with a capital, as every other chip does', () => {
+    expect(labels(workItemChips({ state: 'closed', stateCategory: 'done' }))).toEqual(['Closed']);
+    expect(labels(workItemChips({ state: 'in progress', stateCategory: 'in_progress' }))).toEqual([
+      'In progress',
+    ]);
+    expect(labels(workItemChips({ state: 'In Review', stateCategory: 'in_progress' }))).toEqual([
+      'In Review',
     ]);
   });
 
@@ -162,5 +173,23 @@ describe('sentences for screen readers and tooltips', () => {
       'PRJ-12: In Progress, Bug',
     );
     expect(workItemSentence({ key: 'PRJ-12', state: null, type: null })).toBe('PRJ-12');
+  });
+});
+
+describe('linkStrength', () => {
+  test('the session’s own ticket is its main work', () => {
+    expect(linkStrength({ main: true, created: false, source: 'transcript' })).toBe('main');
+    expect(linkStrength({ main: true, created: false, source: 'session' })).toBe('main');
+  });
+
+  test('a key only seen in the transcript is a mention', () => {
+    expect(linkStrength({ main: false, created: false, source: 'transcript' })).toBe('mention');
+  });
+
+  test('any other link is more than a mention', () => {
+    for (const source of ['session', 'item', 'title', 'owner', 'agent', 'provider'] as const) {
+      expect(linkStrength({ main: false, created: false, source })).toBe('linked');
+    }
+    expect(linkStrength({ main: false, created: true, source: 'transcript' })).toBe('linked');
   });
 });

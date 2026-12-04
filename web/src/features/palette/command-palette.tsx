@@ -27,7 +27,8 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { usePatchSettings } from '@/api/mutations';
-import { boardQuery, projectsQuery, searchQuery } from '@/api/queries';
+import { searchQuery } from '@/api/page-queries';
+import { boardQuery, projectsQuery } from '@/api/queries';
 import { StatusDot } from '@/components/status-dot';
 import {
   Command,
@@ -48,6 +49,7 @@ import { useSidebar } from '@/components/ui/sidebar';
 import { useNow } from '@/hooks/use-now';
 import { type BoardEntry, filterSessions, toEntries } from '@/lib/board';
 import { ago } from '@/lib/format';
+import { BOARD, GROUP_BY, GROUP_LABEL, LAYOUT_LABEL, NEEDS_YOU } from '@/lib/glossary';
 import { hitTarget, KIND_TITLE } from '@/lib/hits';
 import { titleText } from '@/lib/names';
 import type { BoardSearch } from '@/lib/search';
@@ -96,6 +98,12 @@ export default function CommandPalette({
   onOpenChange: (open: boolean) => void;
 }) {
   const [query, setQuery] = useState('');
+  // Every opening starts empty, however it was opened (⌘K, the sidebar, the shortcuts overlay).
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setQuery('');
+  }
   const { data } = useQuery(boardQuery);
   const navigate = useNavigate();
   const now = useNow();
@@ -153,7 +161,7 @@ export default function CommandPalette({
   const actions: Action[] = [
     {
       id: 'board',
-      label: 'Board',
+      label: BOARD,
       words: 'sessions home',
       icon: LayoutGrid,
       hint: 'G B',
@@ -161,11 +169,41 @@ export default function CommandPalette({
     },
     ...(
       [
-        ['board-layout', 'Layout: Board', 'board view sections', LayoutGrid, { layout: 'board' }],
-        ['columns-layout', 'Layout: Columns', 'board view status', Columns3, { layout: 'columns' }],
-        ['list-layout', 'Layout: List', 'board view table rows', List, { layout: 'list' }],
-        ['tickets-group', 'Group by: Tickets', 'board cards', Tags, { group: 'tickets' }],
-        ['sessions-group', 'Group by: Sessions', 'board cards', Tags, { group: 'sessions' }],
+        [
+          'board-layout',
+          `Layout: ${LAYOUT_LABEL.board}`,
+          'board view sections',
+          LayoutGrid,
+          { layout: 'board' },
+        ],
+        [
+          'columns-layout',
+          `Layout: ${LAYOUT_LABEL.columns}`,
+          'board view status',
+          Columns3,
+          { layout: 'columns' },
+        ],
+        [
+          'list-layout',
+          `Layout: ${LAYOUT_LABEL.list}`,
+          'board view table rows',
+          List,
+          { layout: 'list' },
+        ],
+        [
+          'tickets-group',
+          `${GROUP_BY}: ${GROUP_LABEL.tickets}`,
+          'board cards',
+          Tags,
+          { group: 'tickets' },
+        ],
+        [
+          'sessions-group',
+          `${GROUP_BY}: ${GROUP_LABEL.sessions}`,
+          'board cards',
+          Tags,
+          { group: 'sessions' },
+        ],
       ] as const
     ).map(
       ([id, label, words, icon, view]): Action => ({
@@ -348,13 +386,7 @@ export default function CommandPalette({
   );
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        onOpenChange(next);
-        if (next) setQuery('');
-      }}
-    >
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
         className="top-[18%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl"
@@ -384,7 +416,7 @@ export default function CommandPalette({
               <CommandEmpty>Nothing matches.</CommandEmpty>
             )}
             {waiting.length > 0 && (
-              <CommandGroup heading="Waiting on you">{waiting.map(item)}</CommandGroup>
+              <CommandGroup heading={NEEDS_YOU}>{waiting.map(item)}</CommandGroup>
             )}
             {shownActions.length > 0 && (
               <CommandGroup heading="Pages and actions">

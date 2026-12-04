@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ArrowLeft, ExternalLink, ListFilter } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { dataRowQuery } from '@/api/queries';
+import { dataRowQuery } from '@/api/page-queries';
 import { CopyButton } from '@/components/copy-button';
 import {
   Accordion,

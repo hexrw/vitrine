@@ -2,12 +2,13 @@ import type { AppSettings, StorageGroup, StorageItem, StorageResponse } from '@s
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Download, HardDrive, Trash2 } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { type ReactNode, useId } from 'react';
 import { toast } from 'sonner';
 import { usePurge } from '@/api/item-mutations';
 import { usePatchSettings } from '@/api/mutations';
 import { settingsQuery, storageQuery, trashQuery } from '@/api/queries';
 import { CopyButton } from '@/components/copy-button';
+import { DaysField } from '@/components/days-field';
 import { EmptyState, Phrase } from '@/components/empty-state';
 import { KindIcon } from '@/components/kind-icon';
 import { PageFrame, PageTitle } from '@/components/page-frame';
@@ -23,7 +24,6 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
@@ -187,49 +187,6 @@ function Largest({ items, now }: { items: readonly StorageItem[]; now: number })
   );
 }
 
-/** A number of days, saved when the field is left or Enter is pressed. */
-function DaysInput({
-  id,
-  value,
-  onSave,
-  disabled,
-}: {
-  id: string;
-  value: number;
-  onSave: (days: number) => void;
-  disabled?: boolean;
-}) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
-  const days = Number(text);
-  const valid = Number.isInteger(days) && days >= 1 && days <= 3650;
-  const save = () => {
-    if (valid && days !== value) onSave(days);
-    else if (!valid) setText(String(value));
-  };
-  return (
-    <div className="flex items-center gap-2">
-      <Input
-        id={id}
-        type="number"
-        inputMode="numeric"
-        min={1}
-        max={3650}
-        value={text}
-        disabled={disabled}
-        aria-invalid={!valid}
-        onChange={(event) => setText(event.target.value)}
-        onBlur={save}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') save();
-        }}
-        className="h-8 w-24 text-right tabular-nums"
-      />
-      <span className="text-muted-foreground">days</span>
-    </div>
-  );
-}
-
 const DEFAULT_VIDEO_DAYS = 90;
 
 function Retention({ settings }: { settings: AppSettings }) {
@@ -257,7 +214,7 @@ function Retention({ settings }: { settings: AppSettings }) {
             Then they and their files are deleted for good, unless restored.
           </p>
         </div>
-        <DaysInput
+        <DaysField
           id={trashId}
           value={settings.trashRetentionDays}
           onSave={(trashRetentionDays) =>
@@ -278,6 +235,7 @@ function Retention({ settings }: { settings: AppSettings }) {
         <div className="flex items-center gap-4">
           <Switch
             id={`${videoId}-on`}
+            aria-label="Move old videos to the trash"
             checked={videoDays !== null}
             onCheckedChange={(on) =>
               save(
@@ -288,8 +246,9 @@ function Retention({ settings }: { settings: AppSettings }) {
               )
             }
           />
-          <DaysInput
+          <DaysField
             id={videoId}
+            label="Move videos to the trash after"
             value={videoDays ?? DEFAULT_VIDEO_DAYS}
             disabled={videoDays === null}
             onSave={(days) =>
@@ -308,7 +267,16 @@ function EmptyTrashButton({ items, size }: { items: number; size: number }) {
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
-        <Button variant="outline" size="sm" disabled={items === 0 || purge.isPending}>
+        {/* Unavailable rather than disabled once empty: emptying it keeps the focus here. */}
+        <Button
+          variant="outline"
+          size="sm"
+          aria-disabled={items === 0 || purge.isPending}
+          onClick={(event) => {
+            if (items === 0 || purge.isPending) event.preventDefault();
+          }}
+          className="aria-disabled:opacity-50"
+        >
           <Trash2 aria-hidden="true" />
           Empty trash
         </Button>

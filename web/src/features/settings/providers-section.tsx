@@ -1,9 +1,9 @@
-import type { ProviderHost, ProviderSyncResponse } from '@shared/types';
+import type { ProviderHost, ProviderName, ProviderSyncResponse } from '@shared/types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { ApiError, api, jsonBody } from '@/api/client';
-import { providersQuery } from '@/api/queries';
+import { providersQuery } from '@/api/page-queries';
 import { Phrase } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -36,27 +36,41 @@ function Names({ names }: { names: readonly string[] }) {
   );
 }
 
-/** What to set so the sync can read a host: secret names only, never a value. */
-function Guidance({ host }: { host: ProviderHost }) {
-  const guide = setupGuidance(host.provider);
+/**
+ * What to set so the sync can read the hosts not configured yet, said once: where secrets go,
+ * then each provider's names (secret names only, never a value).
+ */
+function Guidance({ providers }: { providers: readonly ProviderName[] }) {
   return (
-    <div className="mt-1.5 grid gap-1 text-muted-foreground text-sm">
+    <div className="grid gap-1.5 px-5 py-4 text-muted-foreground text-sm">
+      <p className="font-medium text-[15px] text-foreground">Connect a host</p>
       <p>
-        Not configured: its records stay as they are. Set <Names names={guide.secrets} /> in{' '}
-        <Phrase>data/secrets.env</Phrase> or the server's environment
-        {guide.login && (
-          <>
-            , or log in with <Phrase>{guide.login}</Phrase> on this machine
-          </>
-        )}
-        , then restart the server.
+        Set its secrets in <Phrase>data/secrets.env</Phrase> or the server&apos;s environment, then
+        restart the server. Until then its records stay as they are.
       </p>
-      {guide.labelled.length > 0 && (
-        <p>
-          A second {host.provider === 'jira' ? 'site' : 'host'} takes its own group under a label of
-          capitals: <Names names={guide.labelled} />.
-        </p>
-      )}
+      <ul className="grid gap-1">
+        {providers.map((provider) => {
+          const guide = setupGuidance(provider);
+          return (
+            <li key={provider}>
+              <span className="font-medium text-foreground">{PROVIDER_LABEL[provider]}:</span>{' '}
+              <Names names={guide.secrets} />
+              {guide.login && (
+                <>
+                  , or log in with <Phrase>{guide.login}</Phrase> on this machine
+                </>
+              )}
+              {guide.labelled.length > 0 && (
+                <>
+                  . A second {provider === 'jira' ? 'site' : 'host'}:{' '}
+                  <Names names={guide.labelled} />
+                </>
+              )}
+              .
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
@@ -78,13 +92,11 @@ function HostRow({ host, now }: { host: ProviderHost; now: number }) {
           {records.length > 0 ? records.join(', ') : 'No records yet'}
         </p>
       </div>
-      {host.configured && host.source ? (
-        <p className="mt-0.5 text-muted-foreground text-sm">
-          Read with {credentialText(host.source)}.
-        </p>
-      ) : (
-        <Guidance host={host} />
-      )}
+      <p className="mt-0.5 text-muted-foreground text-sm">
+        {host.configured && host.source
+          ? `Read with ${credentialText(host.source)}.`
+          : 'Not configured: see Connect a host below.'}
+      </p>
       {(host.failing > 0 || limited) && (
         <p className="mt-1 flex items-center gap-1.5 text-muted-foreground text-sm">
           <CircleAlert aria-hidden="true" className="size-3.5 shrink-0" />
@@ -130,10 +142,16 @@ export function ProvidersSection() {
     },
   });
   const running = sync.isPending || data?.running === true;
+  const unconfigured = [
+    ...new Set((data?.hosts ?? []).filter((h) => !h.configured).map((h) => h.provider)),
+  ];
   const last = data?.lastRun ?? null;
 
   return (
-    <Group title="Pull requests and tickets">
+    <Group
+      title="Pull requests and tickets"
+      description="Titles, states, CI and reviews, read from GitHub, GitLab and Jira. Vitrine never writes to them."
+    >
       {error ? (
         <p className="px-5 py-4 text-muted-foreground">
           The sync status could not be read: {error.message}
@@ -181,6 +199,7 @@ export function ProvidersSection() {
           {data.hosts.map((host) => (
             <HostRow key={`${host.provider}:${host.host}`} host={host} now={now} />
           ))}
+          {unconfigured.length > 0 && <Guidance providers={unconfigured} />}
           {data.untouched > 0 && (
             <p className="px-5 py-3 text-muted-foreground text-sm">
               {count(data.untouched, 'ticket is', 'tickets are')} never read: the tracker is unknown

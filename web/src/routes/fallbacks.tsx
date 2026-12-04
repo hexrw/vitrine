@@ -1,26 +1,31 @@
-import { type ErrorComponentProps, useRouter } from '@tanstack/react-router';
+import { type ErrorComponentProps, Link, useRouter } from '@tanstack/react-router';
 import { Compass, RotateCw, TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { EmptyState, Phrase } from '@/components/empty-state';
+import { EmptyState } from '@/components/empty-state';
 import { PageFrame } from '@/components/page-frame';
 import { Button } from '@/components/ui/button';
+import { useDocumentTitle } from '@/hooks/use-document-title';
 
 export function NotFound(): ReactNode {
+  useDocumentTitle('Page not found');
   return (
     <PageFrame crumb="Not found">
       <EmptyState
+        page
         icon={Compass}
-        title="There is nothing at this address"
+        title="This page does not exist"
         action={
-          <Button asChild variant="outline" size="sm">
-            <a href="/">Go to the board</a>
-          </Button>
+          <>
+            <Button asChild size="sm">
+              <Link to="/search">Search Vitrine</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/">Go to the board</Link>
+            </Button>
+          </>
         }
       >
-        <p>
-          Sessions live at <Phrase>/s/</Phrase> and their id, tickets at <Phrase>/t/</Phrase> and
-          the ticket. The link may be cut short; ⌘K finds any session by name.
-        </p>
+        <p>The link may be cut short or out of date. Search finds any session, ticket or file.</p>
       </EmptyState>
     </PageFrame>
   );
@@ -28,11 +33,13 @@ export function NotFound(): ReactNode {
 
 export function RouteErrorPage({ error, reset }: ErrorComponentProps): ReactNode {
   const router = useRouter();
+  useDocumentTitle('Something went wrong');
   // A loader or component can throw anything, not only an Error.
   const message = error instanceof Error ? error.message : String(error);
   return (
     <PageFrame crumb="Error">
       <EmptyState
+        page
         icon={TriangleAlert}
         title="This page broke"
         action={

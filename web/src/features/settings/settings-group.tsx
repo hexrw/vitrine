@@ -30,14 +30,32 @@ export function Row({
   );
 }
 
-export function Group({ title, children }: { title: string; children: ReactNode }) {
+/**
+ * A group of settings: its name and what it is about on the left on a wide screen, the
+ * settings on a panel beside it; stacked on a narrow one.
+ */
+export function Group({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: ReactNode;
+  children: ReactNode;
+}) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="mt-8 first:mt-0">
-      <h2 id={id} className="mb-2 px-1 font-semibold text-[15px] tracking-[-0.01em]">
-        {title}
-      </h2>
-      <div className="divide-y overflow-hidden rounded-2xl bg-card border border-black/[0.06] dark:border-white/[0.08]">
+    <section
+      aria-labelledby={id}
+      className="mt-8 grid gap-x-10 gap-y-2 first:mt-0 lg:mt-10 lg:grid-cols-[minmax(12rem,17rem)_minmax(0,1fr)]"
+    >
+      <div className="px-1 lg:pt-3">
+        <h2 id={id} className="font-semibold text-[15px] tracking-[-0.01em]">
+          {title}
+        </h2>
+        {description && <p className="mt-1 text-muted-foreground text-sm">{description}</p>}
+      </div>
+      <div className="min-w-0 divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
         {children}
       </div>
     </section>

@@ -118,11 +118,39 @@ function stepRow(by: 1 | -1) {
   if (start) focusTrigger(start);
 }
 
-/** Clicks a control of the row the focus is in. */
+/**
+ * Runs an action that may take away the element with focus (a strip becoming a grid, a row
+ * closing) and keeps the focus where the reader was: on the same exhibit in its new place,
+ * else on the control that had it, else on the header of the row it was in.
+ */
+function keepingFocus(action: () => void): void {
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const row = active?.closest<HTMLElement>('[data-row]') ?? null;
+  const item = active?.closest<HTMLElement>('figure[data-item]')?.dataset.item ?? null;
+  action();
+  requestAnimationFrame(() => {
+    const now = document.activeElement;
+    if (active?.isConnected && !active.closest('[hidden]') && now === active) return;
+    if (now && now !== document.body && now !== main() && active?.isConnected) return;
+    const same = item && row ? row.querySelector<HTMLElement>(`figure[data-item="${item}"]`) : null;
+    if (same && !same.closest('[hidden]') && same.offsetParent !== null) {
+      focusExhibit(same);
+      return;
+    }
+    if (active?.isConnected && active.offsetParent !== null) {
+      active.focus({ preventScroll: true });
+      return;
+    }
+    row?.querySelector<HTMLElement>('[data-row-trigger]')?.focus({ preventScroll: true });
+  });
+}
+
+/** Clicks a control of the row the focus is in, keeping the focus where it was. */
 function inRow(selector: string): boolean {
   const control = currentRow()?.querySelector<HTMLElement>(selector);
-  control?.click();
-  return control !== undefined && control !== null;
+  if (!control) return false;
+  keepingFocus(() => control.click());
+  return true;
 }
 
 /** Enter on a focused video in the grid plays it and hands the keys to its player. */
@@ -150,8 +178,9 @@ function editFocused(): boolean {
 
 function click(selector: string): boolean {
   const el = document.querySelector<HTMLElement>(selector);
-  el?.click();
-  return el !== null;
+  if (!el) return false;
+  keepingFocus(() => el.click());
+  return true;
 }
 
 /**

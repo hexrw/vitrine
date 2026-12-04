@@ -1,8 +1,8 @@
 import type { Day, DaySession, LinkedPullRequest, Milestone } from '@shared/types';
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useSearch } from '@tanstack/react-router';
 import { CalendarDays } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { boardQuery, daysQuery } from '@/api/queries';
 import { EmptyState } from '@/components/empty-state';
 import { KindIcon } from '@/components/kind-icon';
@@ -16,17 +16,19 @@ import { SessionWorkLine } from '@/components/work-line';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { type DayEntry, dayEntries, dayLanes, milestoneAnchor } from '@/lib/day-lanes';
-import { addDays, dayTitle, isoDay, olderRange } from '@/lib/days';
+import { addDays, dayTitle, isoDay, olderRange, weeksToReach } from '@/lib/days';
+import { decisionVerb } from '@/lib/decisions';
 import { fileUrl } from '@/lib/files';
+import { clockTime } from '@/lib/format';
 import { groupOf, KIND_LABEL } from '@/lib/kinds';
-import { decisionVerb } from '@/lib/needs';
 import { duration } from '@/lib/timeline';
 import { cn } from '@/lib/utils';
 
 const ENTRIES_SHOWN = 6;
+/** Weeks before today and yesterday the page loads at most. */
+const MAX_WEEKS = 8;
 
-const time = (ms: number) =>
-  new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+const time = (ms: number) => clockTime(ms);
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -177,12 +179,13 @@ function ItemStrip({ sessionId, items }: { sessionId: string; items: Milestone[]
               params={{ id: sessionId }}
               hash={m.ref ? `item-${m.ref}` : undefined}
               title={m.text ?? undefined}
+              aria-label={`${KIND_LABEL[m.itemKind ?? 'file']}: ${m.text?.trim() || 'untitled'}`}
               className="press grid h-14 w-22 place-items-center overflow-hidden rounded-lg bg-muted text-muted-foreground no-underline ring-1 ring-black/[0.06] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:ring-white/[0.08]"
             >
               {thumb ? (
                 <img
                   src={fileUrl(thumb.key)}
-                  alt={m.text ?? ''}
+                  alt=""
                   width={thumb.width ?? undefined}
                   height={thumb.height ?? undefined}
                   loading="lazy"
@@ -275,7 +278,8 @@ function EntryLine({
           hash={anchor ?? undefined}
           className="col-start-2 min-w-0 truncate text-foreground no-underline hover:underline sm:col-start-auto"
         >
-          {text}
+          {/* An interrupt has no words of its own: the link still says where it goes. */}
+          {text || <span className="text-muted-foreground">Open in the session</span>}
         </Link>
       )}
     </li>
@@ -392,7 +396,11 @@ function DaySection({ day, today }: { day: Day; today: string }) {
   return (
     <section aria-labelledby={`day-${day.day}`} className="mt-8 first:mt-6">
       <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2 id={`day-${day.day}`} className="font-semibold text-[17px] tracking-[-0.015em]">
+        <h2
+          id={`day-${day.day}`}
+          tabIndex={-1}
+          className="scroll-mt-20 font-semibold text-[17px] tracking-[-0.015em] outline-none"
+        >
           {title}
         </h2>
         {title !== long && <span className="text-muted-foreground text-sm">{long}</span>}
@@ -443,7 +451,11 @@ export function DaysPage() {
   useDocumentTitle('Day by day');
   const now = useNow();
   const today = isoDay(now);
-  const [weeks, setWeeks] = useState(0);
+  // A link to a day (from the usage page) loads the weeks back to it and scrolls there.
+  const wanted = useSearch({ from: '/days' }).day ?? null;
+  const [weeks, setWeeks] = useState(() =>
+    wanted ? Math.min(MAX_WEEKS, weeksToReach(wanted, today)) : 0,
+  );
   const ranges = [{ from: addDays(today, -1), to: today }];
   for (let i = 0; i < weeks; i++) {
     const oldest = ranges[ranges.length - 1]?.from ?? today;
@@ -453,6 +465,15 @@ export function DaysPage() {
   const days = results.flatMap((r) => (r.data ? [...r.data.days].reverse() : []));
   const first = results[0];
   const loadingMore = results.slice(1).some((r) => r.isPending);
+  const reached = useRef(false);
+  useEffect(() => {
+    if (reached.current || !wanted || loadingMore) return;
+    const heading = document.getElementById(`day-${wanted}`);
+    if (!heading) return;
+    reached.current = true;
+    heading.scrollIntoView({ block: 'start' });
+    heading.focus({ preventScroll: true });
+  });
 
   return (
     <PageFrame crumb="Day by day" underBoard={false}>
@@ -478,15 +499,20 @@ export function DaysPage() {
             <DaySection key={day.day} day={day} today={today} />
           ))}
           <div className="mt-8 flex items-center gap-3">
+            {/* Busy rather than disabled while it loads, so the focus stays on it. */}
             <Button
               variant="outline"
               size="sm"
-              disabled={loadingMore || weeks >= 8}
-              onClick={() => setWeeks((w) => w + 1)}
+              aria-disabled={loadingMore || weeks >= MAX_WEEKS}
+              aria-busy={loadingMore}
+              onClick={() => {
+                if (!loadingMore && weeks < MAX_WEEKS) setWeeks((w) => w + 1);
+              }}
+              className="aria-disabled:opacity-50"
             >
               {loadingMore ? 'Loading the week before' : 'Show the week before'}
             </Button>
-            {weeks >= 8 && (
+            {weeks >= MAX_WEEKS && (
               <span className="text-muted-foreground text-sm">Older days: open a session.</span>
             )}
           </div>

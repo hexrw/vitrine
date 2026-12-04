@@ -17,6 +17,7 @@ import { Toggle } from '@/components/ui/toggle';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { type BoardSort, type ProjectCount, SORT_LABEL } from '@/lib/board';
+import { GROUP_BY, GROUP_LABEL, LAYOUT_LABEL } from '@/lib/glossary';
 import { type BoardSearch, type BoardSearchInput, type BoardView, layoutOf } from '@/lib/search';
 import { useShortcuts } from '../shortcuts/registry';
 import { ProjectPicker } from './project-picker';
@@ -120,7 +121,7 @@ export function BoardToolbar({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-3">
         <ToggleGroup
           type="single"
-          aria-label="Group by"
+          aria-label={GROUP_BY}
           variant="default"
           size="sm"
           spacing={0.5}
@@ -131,10 +132,10 @@ export function BoardToolbar({
           className={SEGMENTED}
         >
           <ToggleGroupItem value="tickets" className="h-7.5 px-3.5">
-            Tickets
+            {GROUP_LABEL.tickets}
           </ToggleGroupItem>
           <ToggleGroupItem value="sessions" className="h-7.5 px-3.5">
-            Sessions
+            {GROUP_LABEL.sessions}
           </ToggleGroupItem>
         </ToggleGroup>
         <div className="relative w-full max-sm:order-first sm:w-64">
@@ -208,27 +209,35 @@ export function BoardToolbar({
           >
             <Tooltip>
               <TooltipTrigger asChild>
-                <ToggleGroupItem value="board" aria-label="Board" className="h-7.5 px-3">
+                <ToggleGroupItem
+                  value="board"
+                  aria-label={LAYOUT_LABEL.board}
+                  className="h-7.5 px-3"
+                >
                   <LayoutGrid aria-hidden="true" />
                 </ToggleGroupItem>
               </TooltipTrigger>
-              <TooltipContent>Board</TooltipContent>
+              <TooltipContent>{LAYOUT_LABEL.board}</TooltipContent>
             </Tooltip>
             <Tooltip>
               <TooltipTrigger asChild>
-                <ToggleGroupItem value="columns" aria-label="Columns" className="h-7.5 px-3">
+                <ToggleGroupItem
+                  value="columns"
+                  aria-label={LAYOUT_LABEL.columns}
+                  className="h-7.5 px-3"
+                >
                   <Columns3 aria-hidden="true" />
                 </ToggleGroupItem>
               </TooltipTrigger>
-              <TooltipContent>Columns</TooltipContent>
+              <TooltipContent>{LAYOUT_LABEL.columns}</TooltipContent>
             </Tooltip>
             <Tooltip>
               <TooltipTrigger asChild>
-                <ToggleGroupItem value="list" aria-label="List" className="h-7.5 px-3">
+                <ToggleGroupItem value="list" aria-label={LAYOUT_LABEL.list} className="h-7.5 px-3">
                   <List aria-hidden="true" />
                 </ToggleGroupItem>
               </TooltipTrigger>
-              <TooltipContent>List</TooltipContent>
+              <TooltipContent>{LAYOUT_LABEL.list}</TooltipContent>
             </Tooltip>
           </ToggleGroup>
         </div>

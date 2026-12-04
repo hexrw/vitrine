@@ -1,6 +1,7 @@
 import type { Item, WorkRecord } from '@shared/types';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
+import { ASKED, HUMAN_ACTION, UNASKED } from '@/lib/glossary';
 import { KIND_LABEL } from '@/lib/kinds';
 import { cn } from '@/lib/utils';
 import { useExhibitContext } from './exhibit-context';
@@ -108,8 +109,7 @@ function Details({ record }: { record: WorkRecord }) {
     case 'human':
       return (
         <p className="text-muted-foreground">
-          {record.category}
-          {record.asked ? ', as the session asked' : ', on your own'}
+          {HUMAN_ACTION[record.category] ?? record.category}, {record.asked ? ASKED : UNASKED}
         </p>
       );
     default:

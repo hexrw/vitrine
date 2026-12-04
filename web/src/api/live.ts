@@ -2,6 +2,7 @@
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
 import { isStale, parseChange } from '@/lib/live';
+import { ApiError } from './client';
 
 type Connection = 'connecting' | 'live' | 'lost';
 
@@ -26,10 +27,15 @@ export function useConnection(): Connection {
   return useSyncExternalStore(subscribe, () => connection);
 }
 
-/** Marks what the change made stale; only what is on screen fetches again. */
+/**
+ * Marks what the change made stale; only what is on screen fetches again. An answer of 4xx
+ * (no such session) stays as it is: the next visit to the page asks again.
+ */
 function refreshLive(queryClient: QueryClient, sessions: readonly string[] | null = null) {
   return queryClient.invalidateQueries({
-    predicate: (query) => isStale(query.queryKey, sessions),
+    predicate: ({ queryKey, state }) =>
+      !(state.error instanceof ApiError && state.error.status >= 400 && state.error.status < 500) &&
+      isStale(queryKey, sessions),
   });
 }
 

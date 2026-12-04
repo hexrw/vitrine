@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import type * as React from 'react';
+import { Fragment } from 'react';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -9,6 +10,7 @@ import {
   BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb';
 import { lastBoardSearch } from '@/features/board/last-search';
+import { BOARD } from '@/lib/glossary';
 import { cn } from '@/lib/utils';
 import { AppHeader, ConnectionBanner } from './app-header';
 
@@ -20,6 +22,7 @@ import { AppHeader, ConnectionBanner } from './app-header';
 export function PageFrame({
   crumb,
   underBoard = true,
+  parents,
   actions,
   children,
 }: {
@@ -27,15 +30,29 @@ export function PageFrame({
   crumb?: React.ReactNode;
   /** Whether the page sits under the board (a session, a ticket) or beside it (settings, trash). */
   underBoard?: boolean;
+  /** The pages above this one, as links, when it sits under another page than the board. */
+  parents?: readonly React.ReactElement[];
   actions?: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const trail = parents ?? [];
   return (
     <>
       <AppHeader actions={actions}>
         <Breadcrumb>
           <BreadcrumbList className="flex-nowrap">
-            {(underBoard || !crumb) && (
+            {trail.map((link, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: a breadcrumb trail never reorders
+              <Fragment key={i}>
+                <BreadcrumbItem className="min-w-0 shrink max-sm:hidden">
+                  <BreadcrumbLink asChild className="truncate text-muted-foreground no-underline">
+                    {link}
+                  </BreadcrumbLink>
+                </BreadcrumbItem>
+                <BreadcrumbSeparator className="max-sm:hidden" />
+              </Fragment>
+            ))}
+            {trail.length === 0 && (underBoard || !crumb) && (
               <BreadcrumbItem className={crumb ? 'shrink-0 max-sm:hidden' : undefined}>
                 {crumb ? (
                   <BreadcrumbLink asChild>
@@ -44,17 +61,19 @@ export function PageFrame({
                       search={lastBoardSearch()}
                       className="text-muted-foreground no-underline"
                     >
-                      Board
+                      {BOARD}
                     </Link>
                   </BreadcrumbLink>
                 ) : (
-                  <BreadcrumbPage>Board</BreadcrumbPage>
+                  <BreadcrumbPage>{BOARD}</BreadcrumbPage>
                 )}
               </BreadcrumbItem>
             )}
             {crumb && (
               <>
-                {underBoard && <BreadcrumbSeparator className="max-sm:hidden" />}
+                {trail.length === 0 && underBoard && (
+                  <BreadcrumbSeparator className="max-sm:hidden" />
+                )}
                 <BreadcrumbItem className="min-w-0">
                   <BreadcrumbPage className="truncate font-medium">{crumb}</BreadcrumbPage>
                 </BreadcrumbItem>

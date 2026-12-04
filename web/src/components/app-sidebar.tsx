@@ -20,7 +20,7 @@ import {
   Sun,
   Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { usePatchSettings } from '@/api/mutations';
 import { boardQuery, projectsQuery, settingsQuery } from '@/api/queries';
 import { Wordmark } from '@/components/brand';
@@ -47,6 +47,7 @@ import { PullRequestMark } from '@/components/work-mark';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
 import { useNow } from '@/hooks/use-now';
 import { boardTally } from '@/lib/board';
+import { BOARD, NEEDS_YOU } from '@/lib/glossary';
 import { displayTitle, lastActive } from '@/lib/names';
 import { needsLine, waitedFor } from '@/lib/needs';
 import { cn } from '@/lib/utils';
@@ -94,7 +95,7 @@ function SessionLabel({ session }: { session: SessionCard }) {
  */
 export function AppSidebar() {
   const location = useLocation();
-  const { setOpenMobile, isMobile, state } = useSidebar();
+  const { setOpenMobile, openMobile, isMobile, state } = useSidebar();
   const board = useQuery(boardQuery);
   const projects = useQuery(projectsQuery);
   const settings = useQuery(settingsQuery).data?.settings;
@@ -124,6 +125,21 @@ export function AppSidebar() {
   };
   const theme = settings?.theme ?? 'system';
   const collapsed = state === 'collapsed' && !isMobile;
+
+  // The phone's sheet opens on the page you are on (the dialog would pick its first button).
+  useEffect(() => {
+    if (!isMobile || !openMobile) return;
+    const frame = requestAnimationFrame(() => {
+      const sheet = document.querySelector<HTMLElement>(
+        '[data-sidebar="sidebar"][data-mobile="true"]',
+      );
+      const target =
+        sheet?.querySelector<HTMLElement>('[data-sidebar="menu-button"][data-active="true"]') ??
+        sheet?.querySelector<HTMLElement>('[data-sidebar="menu-button"]');
+      target?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [isMobile, openMobile]);
 
   return (
     <Sidebar collapsible="icon" variant="floating" aria-label="Vitrine">
@@ -164,16 +180,23 @@ export function AppSidebar() {
                 <SidebarMenuButton
                   asChild
                   isActive={onBoard && !search.unread}
-                  tooltip={tally.waiting > 0 ? `Board, ${tally.waiting} waiting on you` : 'Board'}
+                  tooltip={tally.waiting > 0 ? `${BOARD}, ${NEEDS_YOU}: ${tally.waiting}` : BOARD}
                 >
-                  <Link to="/" onClick={close} className="no-underline">
+                  <Link
+                    to="/"
+                    // The unread view is the board too: only one of the two is the current page.
+                    search={{ unread: undefined }}
+                    activeOptions={{ explicitUndefined: true }}
+                    onClick={close}
+                    className="no-underline"
+                  >
                     <LayoutGrid aria-hidden="true" />
-                    <span>Board</span>
+                    <span>{BOARD}</span>
                   </Link>
                 </SidebarMenuButton>
                 {tally.waiting > 0 && (
                   <SidebarMenuBadge className="bg-waiting-wash font-semibold text-waiting-ink">
-                    <span className="sr-only">Waiting on you: </span>
+                    <span className="sr-only">{NEEDS_YOU}: </span>
                     {tally.waiting}
                   </SidebarMenuBadge>
                 )}
@@ -260,7 +283,7 @@ export function AppSidebar() {
 
         {waiting.length > 0 && (
           <SidebarGroup>
-            <SidebarGroupLabel>Waiting on you</SidebarGroupLabel>
+            <SidebarGroupLabel>{NEEDS_YOU}</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
                 {waiting.map((s) => (
@@ -270,7 +293,7 @@ export function AppSidebar() {
                       size="lg"
                       isActive={sessionHere(s.id)}
                       tooltip={`${displayTitle(s).name}: ${needsLine(s.needs, s.waitingFor)}`}
-                      className="h-auto min-h-11 py-1.5"
+                      className="h-auto min-h-11 py-1.5 group-data-[collapsible=icon]:min-h-0 group-data-[collapsible=icon]:justify-center"
                     >
                       <Link
                         to="/s/$id"
@@ -278,8 +301,12 @@ export function AppSidebar() {
                         onClick={close}
                         className="no-underline"
                       >
-                        <StatusDot status="waiting" className="mt-0.5 self-start" />
-                        <span className="grid min-w-0 gap-0.5 leading-4">
+                        <StatusDot
+                          status="waiting"
+                          className="mt-0.5 self-start group-data-[collapsible=icon]:mt-0 group-data-[collapsible=icon]:self-center"
+                        />
+                        {/* Folded to a rail, the dot alone; the tooltip has the words. */}
+                        <span className="grid min-w-0 gap-0.5 leading-4 group-data-[collapsible=icon]:hidden">
                           <SessionLabel session={s} />
                           <span className="truncate text-waiting-ink text-xs">
                             {needsLine(s.needs, s.waitingFor)}
@@ -313,6 +340,8 @@ export function AppSidebar() {
                         asChild
                         isActive={here(`/p/${p.id}`)}
                         tooltip={`${p.name}, ${p.sessions} sessions`}
+                        // Room for the count and, on hover, the board button beside it.
+                        className="group-has-data-[sidebar=menu-action]/menu-item:pr-16"
                       >
                         <Link
                           to="/p/$id"
@@ -327,7 +356,7 @@ export function AppSidebar() {
                       <SidebarMenuAction
                         asChild
                         showOnHover
-                        className="right-9 text-glass-ink-soft"
+                        className="right-9 text-glass-ink-soft max-md:hidden"
                       >
                         <Link
                           to="/"
@@ -371,47 +400,54 @@ export function AppSidebar() {
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+        {/* The system pages scroll with the rest, so a short window hides nothing. */}
+        <SidebarGroup className="mt-auto">
+          <SidebarGroupLabel>System</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild isActive={here('/data')} tooltip="Data (G A)">
+                  <Link to="/data" onClick={close} className="no-underline">
+                    <Database aria-hidden="true" />
+                    <span>Data</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  isActive={here('/storage')}
+                  tooltip="Storage and backup (G O)"
+                >
+                  <Link to="/storage" onClick={close} className="no-underline">
+                    <HardDrive aria-hidden="true" />
+                    <span>Storage and backup</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild isActive={here('/trash')} tooltip="Trash">
+                  <Link to="/trash" onClick={close} className="no-underline">
+                    <Trash2 aria-hidden="true" />
+                    <span>Trash</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild isActive={here('/settings')} tooltip="Settings">
+                  <Link to="/settings" onClick={close} className="no-underline">
+                    <Settings aria-hidden="true" />
+                    <span>Settings</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
       </SidebarContent>
 
       <SidebarFooter className="pb-3">
-        <SidebarGroupLabel className="h-6">System</SidebarGroupLabel>
         <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton asChild isActive={here('/data')} tooltip="Data (G A)">
-              <Link to="/data" onClick={close} className="no-underline">
-                <Database aria-hidden="true" />
-                <span>Data</span>
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              asChild
-              isActive={here('/storage')}
-              tooltip="Storage and backup (G O)"
-            >
-              <Link to="/storage" onClick={close} className="no-underline">
-                <HardDrive aria-hidden="true" />
-                <span>Storage and backup</span>
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton asChild isActive={here('/trash')} tooltip="Trash">
-              <Link to="/trash" onClick={close} className="no-underline">
-                <Trash2 aria-hidden="true" />
-                <span>Trash</span>
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton asChild isActive={here('/settings')} tooltip="Settings">
-              <Link to="/settings" onClick={close} className="no-underline">
-                <Settings aria-hidden="true" />
-                <span>Settings</span>
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
           <SidebarMenuItem>
             <SidebarMenuButton
               tooltip="Keyboard shortcuts (?)"

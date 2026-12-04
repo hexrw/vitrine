@@ -1,7 +1,16 @@
 // A session page below its overview: one collapsed row per section of evidence,
 // per kind of work record and for the activity, and which of them are open.
 import type { HumanActionRecord, Item, PlanProgress, WorkRecord } from '@shared/types';
-import { sectionAnchors, slugify, UNSECTIONED } from './anchors';
+import { sectionAnchors, slugify } from './anchors';
+import {
+  ACTIVITY,
+  FIRST_PROMPT,
+  LATEST_REPORT,
+  QUESTIONS,
+  SESSION_DECISIONS,
+  UNSECTIONED,
+  YOUR_DECISIONS,
+} from './glossary';
 import {
   countItems,
   type GroupCount,
@@ -51,8 +60,8 @@ export interface EvidenceRow {
  */
 const RECORD_GROUPS: readonly { key: string; kinds: readonly string[]; label: string }[] = [
   { key: 'goal', kinds: ['goal', 'criterion'], label: 'Goal and acceptance criteria' },
-  { key: 'questions', kinds: ['question'], label: 'Questions for you' },
-  { key: 'decisions', kinds: ['decision'], label: 'Decisions' },
+  { key: 'questions', kinds: ['question'], label: QUESTIONS },
+  { key: 'decisions', kinds: ['decision'], label: SESSION_DECISIONS },
   { key: 'verification', kinds: ['verification'], label: 'Verification' },
   { key: 'untracked', kinds: ['untracked'], label: 'Changes outside version control' },
 ];
@@ -62,13 +71,15 @@ const RECORD_GROUPS: readonly { key: string; kinds: readonly string[]; label: st
  * own plan, what the owner did, the code changes and the usage. Each loads
  * its data only when opened.
  */
-export type InsightKind = 'report' | 'plan' | 'human' | 'changes' | 'usage';
+export type InsightKind = 'prompt' | 'report' | 'plan' | 'human' | 'changes' | 'links' | 'usage';
 
 const INSIGHT_LABEL: Record<InsightKind, string> = {
-  report: 'Latest report',
+  prompt: FIRST_PROMPT,
+  report: LATEST_REPORT,
   plan: 'Plan',
-  human: 'What you did',
+  human: YOUR_DECISIONS,
   changes: 'Changes',
+  links: 'Tickets and pull requests',
   usage: 'Usage',
 };
 
@@ -95,11 +106,15 @@ export interface InsightSource {
 }
 
 export interface InsightSources {
+  /** What the session was first asked, in full in its row. */
+  prompt?: InsightSource | null;
   report?: InsightSource | null;
   plan?: InsightSource | null;
   /** How many decisions the owner made in Claude Code (the activity counts them). */
   human?: { decisions: number } | null;
   changes?: InsightSource | null;
+  /** The session's tickets and pull requests, beyond the overview's line. */
+  links?: InsightSource | null;
   usage?: InsightSource | null;
 }
 
@@ -178,7 +193,7 @@ function evidenceRows(items: readonly Item[], filter: KindFilter, seenAt: number
       const list = orderItems(unsectioned.filter((i) => groupOf(i.kind) === group.key));
       if (list.length === 0) continue;
       const key = unique(slugify(group.label), taken);
-      const aliases = rows.length === 0 ? [slugify(UNSECTIONED)] : [];
+      const aliases = rows.length === 0 ? [sectionAnchors([null])[0] ?? 'section'] : [];
       rows.push(
         evidenceRow(
           key,
@@ -196,7 +211,7 @@ function evidenceRows(items: readonly Item[], filter: KindFilter, seenAt: number
   for (let i = 0; i < sections.length; i++) {
     const group = sections[i];
     const next = sections[i + 1];
-    const anchor = anchors[i] ?? slugify(group?.name ?? UNSECTIONED);
+    const anchor = anchors[i] ?? slugify(group?.name ?? 'section');
     if (!group) continue;
     const label = group.name ?? UNSECTIONED;
     if (next && group.name !== null && isBefore(group.name) && isAfter(next.name)) {
@@ -382,6 +397,7 @@ export function sessionRows({
     });
   };
 
+  insight('prompt', insights.prompt);
   insight('report', insights.report);
   insight('plan', insights.plan);
   let human = false;
@@ -404,13 +420,14 @@ export function sessionRows({
   }
   if (!human) humanRow();
   insight('changes', insights.changes);
+  insight('links', insights.links);
   insight('usage', insights.usage);
   if (activity) {
     rows.push({
       type: 'activity',
       key: unique('activity', taken),
       aliases: [],
-      label: 'Activity',
+      label: ACTIVITY,
       summary: activity.summary,
     });
   }

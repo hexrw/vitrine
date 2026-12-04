@@ -21,6 +21,7 @@ import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { fileUrl } from '@/lib/files';
 import { ago } from '@/lib/format';
+import { PROJECTS } from '@/lib/glossary';
 import { lastActive, sessionName } from '@/lib/names';
 import { PageSkeleton } from '@/routes/root';
 import { projectPlace } from './projects-page';
@@ -164,14 +165,19 @@ export function ProjectPage({ id }: { id: string }) {
   const now = useNow();
   const { data, error, refetch, isFetching } = useQuery(projectQuery(id));
   const [allSessions, setAllSessions] = useState(false);
-  useDocumentTitle(data?.project.name ?? null);
+  const gone = error instanceof ApiError && error.notFound;
+  useDocumentTitle(data?.project.name ?? (gone ? 'No such project' : null));
+  const projects = [
+    <Link key="projects" to="/projects">
+      {PROJECTS}
+    </Link>,
+  ];
 
   if (!data) {
-    const gone = error instanceof ApiError && error.notFound;
     return (
-      <PageFrame crumb="Project" underBoard={false}>
+      <PageFrame crumb="Project" underBoard={false} parents={projects}>
         {gone ? (
-          <EmptyState icon={SearchX} title="There is no such project">
+          <EmptyState page icon={SearchX} title="There is no such project">
             <p>The link may be cut short; the Projects page lists them all.</p>
           </EmptyState>
         ) : error ? (
@@ -210,6 +216,7 @@ export function ProjectPage({ id }: { id: string }) {
     <PageFrame
       crumb={project.name}
       underBoard={false}
+      parents={projects}
       actions={
         <>
           {url && (

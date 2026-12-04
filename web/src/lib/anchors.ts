@@ -1,7 +1,12 @@
 // Anchors for a session's sections, and which one the reader is in.
 
-/** What the group of exhibits without a section is called in the index. */
-export const UNSECTIONED = 'Not in a section';
+/**
+ * The anchor of the group of exhibits without a section ("not-in-a-section"), kept as links
+ * to it were written; its label is the glossary's UNSECTIONED.
+ */
+const UNSECTIONED_ANCHOR = 'Not in a section';
+
+export { UNSECTIONED } from './glossary';
 
 const MAX = 60;
 
@@ -21,7 +26,7 @@ export function slugify(name: string): string {
 export function sectionAnchors(names: readonly (string | null)[]): string[] {
   const taken = new Set<string>();
   return names.map((name) => {
-    const base = slugify(name ?? UNSECTIONED);
+    const base = slugify(name ?? UNSECTIONED_ANCHOR);
     let anchor = base;
     for (let n = 2; taken.has(anchor); n++) anchor = `${base}-${n}`;
     taken.add(anchor);

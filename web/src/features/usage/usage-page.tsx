@@ -1,16 +1,18 @@
 import type { UsageGroupBy, UsageRow } from '@shared/types';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { ArrowDown, ArrowUp, ChartColumn } from 'lucide-react';
-import { lazy, type ReactNode, Suspense, useState } from 'react';
+import { ArrowDown, ArrowUp, ChartColumn, Info } from 'lucide-react';
+import { lazy, type ReactNode, Suspense, useEffect, useState } from 'react';
 import { usageRollupQuery } from '@/api/queries';
 import { EmptyState } from '@/components/empty-state';
 import { PageFrame, PageTitle } from '@/components/page-frame';
+import { Pager } from '@/components/pager';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { loadUsageChart } from '@/lazy';
 import { addDays, isoDay, shortDay } from '@/lib/days';
+import { clampPage, pageCount, pageRange } from '@/lib/paging';
 import { duration } from '@/lib/timeline';
 import {
   cacheShare,
@@ -90,6 +92,23 @@ const BY_LABEL: Record<UsageGroupBy, string> = {
   workItem: 'By ticket',
 };
 
+/**
+ * Until the server counts a session's time once across its tickets, the By ticket view says
+ * how its rows add up. Set to null when the server does.
+ */
+export const TICKET_OVERLAP_NOTE: string | null =
+  'A session’s time counts toward each ticket it is linked to, so these rows add up to more than the total.';
+
+/** Rows of the table per page. */
+const PAGE_SIZE = 50;
+
+/** What the first column holds. */
+const NAME_LABEL: Record<UsageGroupBy, string> = {
+  day: 'Day',
+  project: 'Project',
+  workItem: 'Ticket',
+};
+
 const COLUMNS: { sort: UsageSort; label: string; numeric: boolean }[] = [
   { sort: 'name', label: 'Name', numeric: false },
   { sort: 'sessions', label: 'Sessions', numeric: true },
@@ -102,8 +121,16 @@ const COLUMNS: { sort: UsageSort; label: string; numeric: boolean }[] = [
   { sort: 'cache', label: 'From cache', numeric: true },
 ];
 
+const ROW_LINK = 'text-foreground no-underline hover:underline';
+
 function rowName(row: UsageRow, by: UsageGroupBy): ReactNode {
-  if (by === 'day') return shortDay(row.key);
+  if (by === 'day') {
+    return (
+      <Link to="/days" search={{ day: row.key }} className={ROW_LINK}>
+        {shortDay(row.key)}
+      </Link>
+    );
+  }
   if (by === 'project') {
     return row.key === 'none' ? (
       <span className="text-muted-foreground">No project</span>
@@ -157,11 +184,13 @@ function Ranking({ rows, by, measure }: { rows: UsageRow[]; by: UsageGroupBy; me
 
 function SortHeader({
   column,
+  label,
   sort,
   dir,
   onSort,
 }: {
   column: (typeof COLUMNS)[number];
+  label: string;
   sort: UsageSort;
   dir: SortDir;
   onSort: (sort: UsageSort) => void;
@@ -184,7 +213,7 @@ function SortHeader({
           active && 'text-foreground',
         )}
       >
-        {column.label}
+        {label}
         {active &&
           (dir === 'asc' ? (
             <ArrowUp aria-hidden="true" className="size-3" />
@@ -250,6 +279,7 @@ export function UsagePage() {
     set({
       sort: next,
       dir: next === sort ? (dir === 'asc' ? 'desc' : 'asc') : next === 'name' ? 'asc' : 'desc',
+      page: undefined,
     });
 
   const rows = data?.rows ?? [];
@@ -261,6 +291,16 @@ export function UsagePage() {
     return { day: longDay(day), label: shortDay(day), value: row ? MEASURES[measure].of(row) : 0 };
   });
   const total = data?.total;
+
+  // The table a page at a time; a page past the end (an old link) is the last one.
+  const sorted = sortUsageRows(rows, sort, dir);
+  const asked = search.page ?? 0;
+  const page = data ? clampPage(asked, sorted.length, PAGE_SIZE) : asked;
+  const pages = pageCount(sorted.length, PAGE_SIZE);
+  const shown = sorted.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  useEffect(() => {
+    if (page !== asked) set({ page: page || undefined });
+  });
 
   return (
     <PageFrame crumb="Usage" underBoard={false}>
@@ -278,14 +318,21 @@ export function UsagePage() {
             label: BY_LABEL[b],
           }))}
           onChange={(next) =>
-            set({ by: next === 'day' ? undefined : next, sort: undefined, dir: undefined })
+            set({
+              by: next === 'day' ? undefined : next,
+              sort: undefined,
+              dir: undefined,
+              page: undefined,
+            })
           }
         />
         <Chips
           label="Range"
           value={String(days)}
           options={[7, 14, 30].map((d) => ({ value: String(d), label: `${d} days` }))}
-          onChange={(next) => set({ days: next === '7' ? 7 : next === '14' ? 14 : undefined })}
+          onChange={(next) =>
+            set({ days: next === '7' ? 7 : next === '14' ? 14 : undefined, page: undefined })
+          }
         />
       </div>
 
@@ -338,6 +385,13 @@ export function UsagePage() {
             </p>
           )}
 
+          {by === 'workItem' && TICKET_OVERLAP_NOTE && (
+            <p className="mt-4 flex max-w-3xl items-start gap-2 rounded-xl bg-fill px-3.5 py-2.5 text-sm">
+              <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+              {TICKET_OVERLAP_NOTE}
+            </p>
+          )}
+
           <section
             aria-labelledby="usage-chart"
             className="mt-6 rounded-2xl border border-black/[0.06] bg-card px-4 pt-4 pb-3 sm:px-5 dark:border-white/[0.08]"
@@ -387,6 +441,7 @@ export function UsagePage() {
                       <SortHeader
                         key={column.sort}
                         column={column}
+                        label={column.sort === 'name' ? NAME_LABEL[by] : column.label}
                         sort={sort}
                         dir={dir}
                         onSort={onSort}
@@ -395,7 +450,7 @@ export function UsagePage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {sortUsageRows(rows, sort, dir).map((row) => (
+                  {shown.map((row) => (
                     <tr key={row.key} className="border-t">
                       <th
                         scope="row"
@@ -418,13 +473,18 @@ export function UsagePage() {
                   </tfoot>
                 )}
               </table>
-              {by === 'workItem' && (
-                <p className="border-t px-4 py-2 text-muted-foreground text-xs">
-                  A session linked to several tickets counts in each, so the rows can add up to more
-                  than all.
-                </p>
-              )}
             </div>
+          )}
+          {rows.length > PAGE_SIZE && (
+            <nav
+              aria-label="Pages of the table"
+              className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm"
+            >
+              <p className="text-muted-foreground tabular-nums">
+                {pageRange(page * PAGE_SIZE, shown.length, sorted.length)}
+              </p>
+              <Pager page={page} pages={pages} onPage={(to) => set({ page: to || undefined })} />
+            </nav>
           )}
         </>
       )}

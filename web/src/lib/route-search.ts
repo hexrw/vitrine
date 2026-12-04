@@ -88,6 +88,8 @@ export interface UsageSearch {
   days?: 7 | 14;
   sort?: UsageSort;
   dir?: SortDir;
+  /** The table's page, 0-based; left out for the first. */
+  page?: number;
 }
 
 /** The usage page's controls from the URL; defaults (by day, 30 days, the page's own order) are left out. */
@@ -99,5 +101,18 @@ export function parseUsageSearch(raw: Record<string, unknown>): UsageSearch {
   if (days === 7 || days === 14) search.days = days;
   if (isUsageSort(raw.sort)) search.sort = raw.sort;
   if (raw.dir === 'asc' || raw.dir === 'desc') search.dir = raw.dir;
+  const page = Number(raw.page);
+  if (Number.isInteger(page) && page > 0) search.page = page;
   return search;
+}
+
+export interface DaysSearch {
+  /** The day to show and scroll to, YYYY-MM-DD. */
+  day?: string;
+}
+
+/** The day view's address: a calendar day to go to, when it names one. */
+export function parseDaysSearch(raw: Record<string, unknown>): DaysSearch {
+  const day = typeof raw.day === 'string' ? raw.day : '';
+  return /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(day) ? { day } : {};
 }

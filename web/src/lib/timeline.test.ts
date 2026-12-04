@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import type { ActivityResponse, TimelineEntry, TimelineKind } from '@shared/types';
-import { activitySummary, duration, layoutTimeline, nearestMark, plainText } from './timeline';
+import {
+  activitySummary,
+  duration,
+  layoutTimeline,
+  nearestMark,
+  plainText,
+  sessionStart,
+} from './timeline';
 
 const MIN = 60_000;
 
@@ -81,10 +88,10 @@ describe('activity words', () => {
       filesTotal: 1,
     } as unknown as ActivityResponse;
     expect(activitySummary(response)).toBe(
-      '7 prompts · 2 commits · 1 pull request · 2 checks, 1 failed · 1 file',
+      '7 prompts · 2 commits · 2 pull requests · 2 checks, 1 failed · 1 file',
     );
     expect(activitySummary({ ...response, facts: null } as ActivityResponse)).toBe(
-      '2 commits · 1 pull request · 2 checks, 1 failed · 1 file',
+      '2 commits · 2 pull requests · 2 checks, 1 failed · 1 file',
     );
     expect(
       activitySummary({
@@ -95,6 +102,54 @@ describe('activity words', () => {
         filesTotal: 0,
       } as unknown as ActivityResponse),
     ).toBeNull();
+  });
+});
+
+describe('one number of pull requests', () => {
+  test('the summary counts every pull request, opened or mentioned, as the tab does', () => {
+    const response = {
+      facts: null,
+      commits: [],
+      pullRequests: [{ created: true }, { created: true }, { created: false }],
+      checks: [],
+      filesTotal: 0,
+    } as unknown as ActivityResponse;
+    expect(activitySummary(response)).toBe('3 pull requests');
+  });
+
+  test('the session’s own count, when given, wins over the transcript’s', () => {
+    const response = {
+      facts: null,
+      commits: [],
+      pullRequests: [{ created: true }],
+      checks: [],
+      filesTotal: 0,
+    } as unknown as ActivityResponse;
+    expect(activitySummary(response, { pullRequests: 18 })).toBe('18 pull requests');
+    expect(activitySummary(response, { pullRequests: 0 })).toBeNull();
+  });
+});
+
+describe('sessionStart', () => {
+  const activity = (startedAt: number | null, first: number | null) =>
+    ({
+      facts: startedAt === null ? null : { startedAt },
+      timeline: first === null ? [] : [entry(first, 'prompt'), entry(first + 5 * MIN, 'commit')],
+    }) as unknown as ActivityResponse;
+
+  test('is the process start while the activity is not loaded', () => {
+    expect(sessionStart(5000, undefined)).toBe(5000);
+    expect(sessionStart(null, undefined)).toBeNull();
+  });
+
+  test('a resumed session started at its first timeline entry or transcript moment', () => {
+    expect(sessionStart(10 * MIN, activity(4 * MIN, 3 * MIN))).toBe(3 * MIN);
+    expect(sessionStart(10 * MIN, activity(2 * MIN, 3 * MIN))).toBe(2 * MIN);
+    expect(sessionStart(null, activity(null, 3 * MIN))).toBe(3 * MIN);
+  });
+
+  test('keeps the process start when it is the earliest', () => {
+    expect(sessionStart(MIN, activity(4 * MIN, 3 * MIN))).toBe(MIN);
   });
 });
 

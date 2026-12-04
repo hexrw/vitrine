@@ -1,4 +1,4 @@
-import type { ActivityResponse, TimelineEntry } from '@shared/types';
+import type { ActivityResponse, LinkedPullRequest, TimelineEntry } from '@shared/types';
 import { type ReactNode, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -7,7 +7,10 @@ import { isHttpUrl } from '@/lib/files';
 import { stamp } from '@/lib/format';
 import { KIND_LABEL } from '@/lib/kinds';
 import { duration } from '@/lib/timeline';
+import { modelName } from '@/lib/usage';
 import { cn } from '@/lib/utils';
+import { PullRequestLine } from './insights/links-row';
+import { TimelineStrip } from './timeline-strip';
 
 const CAP = 30;
 
@@ -66,17 +69,36 @@ function entryLine(entry: TimelineEntry): { what: string; text: string } {
   }
 }
 
+function Figure({ value, label }: { value: ReactNode; label: string }) {
+  return (
+    // The term comes first, as a list of terms needs; the figure shows above it.
+    <div className="flex min-w-0 flex-col-reverse">
+      <dt className="text-muted-foreground text-xs">{label}</dt>
+      <dd className="whitespace-nowrap font-semibold text-[17px] tabular-nums leading-6">
+        {value}
+      </dd>
+    </div>
+  );
+}
+
 /**
- * Everything the transcript shows, by kind: the timeline, commits, pull
- * requests, checks, files and links. Lists start with their first rows.
+ * Everything the transcript shows: its figures and a small timeline, then by kind the
+ * timeline, commits, pull requests (the session's own list, as the rest of the page counts
+ * them), checks, files and links. Lists start with their first rows.
  */
-export function ActivityPanel({ activity }: { activity: ActivityResponse }) {
+export function ActivityPanel({
+  activity,
+  pullRequests,
+}: {
+  activity: ActivityResponse;
+  pullRequests: readonly LinkedPullRequest[];
+}) {
   const now = useNow();
   const facts = activity.facts;
   const tabs = [
     { id: 'timeline', label: 'Timeline', n: activity.timeline.length },
     { id: 'commits', label: 'Commits', n: activity.commits.length },
-    { id: 'prs', label: 'Pull requests', n: activity.pullRequests.length },
+    { id: 'prs', label: 'Pull requests', n: pullRequests.length },
     { id: 'checks', label: 'Checks', n: activity.checks.length },
     { id: 'files', label: 'Files', n: activity.filesTotal },
     { id: 'links', label: 'Links', n: activity.links.length },
@@ -87,9 +109,18 @@ export function ActivityPanel({ activity }: { activity: ActivityResponse }) {
   return (
     <div className="grid gap-4">
       {facts && (
+        <dl className="grid max-w-xl grid-cols-4 gap-3">
+          <Figure value={activity.commits.length} label="commits" />
+          <Figure value={activity.filesTotal} label="files" />
+          <Figure value={facts.prompts} label="prompts" />
+          <Figure value={duration(facts.activeMs)} label="active" />
+        </dl>
+      )}
+      <TimelineStrip activity={activity} />
+      {facts && (
         <p className="text-muted-foreground text-sm">
           {[
-            facts.model,
+            facts.model ? modelName(facts.model) : null,
             `${facts.toolCalls} tool calls`,
             facts.subagents > 0 ? `${facts.subagents} subagents` : null,
             `${duration(facts.workMs)} of work`,
@@ -113,7 +144,7 @@ export function ActivityPanel({ activity }: { activity: ActivityResponse }) {
         <TabsContent value="timeline" className="mt-2">
           {activity.timelineOmitted > 0 && (
             <p className="mb-1 text-muted-foreground text-xs">
-              {activity.timelineOmitted} entries in the middle are left out.
+              {activity.timelineOmitted} events in the middle are left out.
             </p>
           )}
           <Capped
@@ -161,25 +192,7 @@ export function ActivityPanel({ activity }: { activity: ActivityResponse }) {
           />
         </TabsContent>
         <TabsContent value="prs" className="mt-2">
-          <Capped
-            list={activity.pullRequests}
-            render={(pr) => (
-              <li key={pr.url} className={ROW}>
-                <span className="w-28 shrink-0 text-muted-foreground text-xs">
-                  {pr.created ? 'Opened here' : 'Mentioned'}
-                </span>
-                <a
-                  href={pr.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="min-w-0 flex-1 truncate no-underline hover:underline"
-                >
-                  {pr.number ? `#${pr.number} ` : ''}
-                  {pr.title ?? pr.url}
-                </a>
-              </li>
-            )}
-          />
+          <Capped list={pullRequests} render={(pr) => <PullRequestLine key={pr.id} pr={pr} />} />
         </TabsContent>
         <TabsContent value="checks" className="mt-2">
           <Capped

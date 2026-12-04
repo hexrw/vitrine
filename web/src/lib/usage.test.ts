@@ -118,6 +118,14 @@ describe('parseUsageSearch', () => {
       dir: 'asc',
     });
   });
+
+  test('reads the table’s page, 0-based, leaving out the first and nonsense', () => {
+    expect(parseUsageSearch({ page: 3 })).toEqual({ page: 3 });
+    expect(parseUsageSearch({ page: '2' })).toEqual({ page: 2 });
+    expect(parseUsageSearch({ page: 0 })).toEqual({});
+    expect(parseUsageSearch({ page: -1 })).toEqual({});
+    expect(parseUsageSearch({ page: 1.5 })).toEqual({});
+  });
 });
 
 describe('the search params as their own types', () => {

@@ -124,14 +124,21 @@ export function duration(ms: number): string {
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** The activity in one line ("7 prompts · 22 commits · …"); null when there is nothing. */
-export function activitySummary(activity: ActivityResponse): string | null {
+/**
+ * The activity in one line ("7 prompts · 22 commits · …"); null when there is nothing. Pull
+ * requests count every one, opened or mentioned; `pullRequests` (the session's own list, which
+ * the page shows everywhere else) wins over the transcript's when given.
+ */
+export function activitySummary(
+  activity: ActivityResponse,
+  { pullRequests }: { pullRequests?: number } = {},
+): string | null {
   const parts: string[] = [];
   const prompts = activity.facts?.prompts ?? 0;
   if (prompts > 0) parts.push(count(prompts, 'prompt', 'prompts'));
   if (activity.commits.length > 0) parts.push(count(activity.commits.length, 'commit', 'commits'));
-  const opened = activity.pullRequests.filter((p) => p.created).length;
-  if (opened > 0) parts.push(count(opened, 'pull request', 'pull requests'));
+  const prs = pullRequests ?? activity.pullRequests.length;
+  if (prs > 0) parts.push(count(prs, 'pull request', 'pull requests'));
   if (activity.checks.length > 0) {
     const failed = activity.checks.filter((c) => c.status === 'failed').length;
     const checks = count(activity.checks.length, 'check', 'checks');
@@ -139,6 +146,19 @@ export function activitySummary(activity: ActivityResponse): string | null {
   }
   if (activity.filesTotal > 0) parts.push(count(activity.filesTotal, 'file', 'files'));
   return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+/**
+ * When the session really started. The server sends the process's start, which for a resumed
+ * session is the resume; the transcript's first moment and first timeline entry go further back.
+ */
+export function sessionStart(
+  startedAt: number | null,
+  activity: Pick<ActivityResponse, 'facts' | 'timeline'> | undefined,
+): number | null {
+  const known = [startedAt, activity?.facts?.startedAt ?? null, activity?.timeline[0]?.at ?? null];
+  const times = known.filter((t): t is number => typeof t === 'number' && t > 0);
+  return times.length > 0 ? Math.min(...times) : null;
 }
 
 /** A Markdown report as plain text for an excerpt: no code blocks, marks, link targets or headings' hashes. */

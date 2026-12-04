@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { HumanActionRecord, HumanDecision, WorkRecord } from '@shared/types';
-import { decisionVerb, needsLine, toolName, waitedFor, youDid } from './needs';
+import { decisionVerb, toolName, youDid } from './decisions';
+import { needsLine, waitedFor } from './needs';
 
 describe('needsLine', () => {
   test('says what a waiting session asks in one line, plainly when it gave no detail', () => {
@@ -14,7 +15,7 @@ describe('needsLine', () => {
 
   test("falls back on Claude Code's own words, then on a plain wait", () => {
     expect(needsLine(null, 'permission prompt')).toBe('Permission prompt');
-    expect(needsLine(undefined, null)).toBe('Waiting on you');
+    expect(needsLine(undefined, null)).toBe('Needs you');
   });
 });
 

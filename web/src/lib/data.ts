@@ -138,13 +138,7 @@ export function rowsSearch(request: RowsRequest): string {
   return params.toString();
 }
 
-const count = (n: number) => n.toLocaleString('en-US');
-
-/** "1–50 of 1,284". */
-export function pageRange(offset: number, shown: number, total: number): string {
-  if (total === 0) return 'No rows';
-  return `${count(offset + 1)}–${count(Math.min(offset + shown, total))} of ${count(total)}`;
-}
+export { clampPage, pageCount, pageRange } from './paging';
 
 // ------------------------------------------------------------------ one row
 

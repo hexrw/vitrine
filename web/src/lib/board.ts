@@ -2,6 +2,7 @@
 // goes in, and the rows of the card grid.
 import type { Density, NeedsBrief, PlanProgress, SessionCard, SessionStatus } from '@shared/types';
 import { CARD_SIZE, cardHeight, type RowSize } from './app';
+import { NEEDS_YOU } from './glossary';
 import { type Counts, totalCount } from './kinds';
 import { lastActive, sessionName } from './names';
 
@@ -34,7 +35,7 @@ export const STATUSES: readonly SessionStatus[] = ['waiting', 'busy', 'idle', 'e
 
 export const STATUS_LABEL: Record<SessionStatus, string> = {
   busy: 'Working',
-  waiting: 'Waiting on you',
+  waiting: NEEDS_YOU,
   idle: 'Idle',
   ended: 'Ended',
 };
@@ -287,7 +288,7 @@ export const SECTIONS: readonly SectionId[] = ['pinned', 'waiting', 'busy', 'idl
 
 export const SECTION_LABEL: Record<SectionId, string> = {
   pinned: 'Pinned',
-  waiting: 'Needs you',
+  waiting: NEEDS_YOU,
   busy: 'Working',
   idle: 'Idle',
   ended: 'Ended',

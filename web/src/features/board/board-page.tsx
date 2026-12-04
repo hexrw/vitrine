@@ -37,6 +37,7 @@ import {
   sortEntries,
   toEntries,
 } from '@/lib/board';
+import { BOARD } from '@/lib/glossary';
 import {
   type BoardSearch,
   type BoardSearchInput,
@@ -122,7 +123,7 @@ export function BoardPage({
     const id = window.setTimeout(preloadVirtualGrid, 1500);
     return () => window.clearTimeout(id);
   }, []);
-  useDocumentTitle(search.unread ? 'Unread' : search.project ? search.project : 'Board');
+  useDocumentTitle(search.unread ? 'Unread' : search.project ? search.project : BOARD);
   const keys = useRef<BoardKeysApi | null>(null);
   const focusLater = (session: string) => keys.current?.focusLater(session);
 
@@ -282,7 +283,7 @@ export function BoardPage({
         <BoardKeys options={keyOptions} api={keys} />
       </Suspense>
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <PageTitle>Board</PageTitle>
+        <PageTitle>{BOARD}</PageTitle>
         {data ? <Tally tally={tally} /> : !error && <Skeleton className="h-4 w-64 self-center" />}
       </div>
       {data && sessions.length > 0 && (
@@ -313,9 +314,11 @@ function Tally({ tally }: { tally: BoardTally }) {
       <span className="inline-flex items-center gap-1.5">
         <span aria-hidden="true" className="size-2 rounded-full bg-waiting" />
         {tally.waiting === 0 ? (
-          'Nothing waits on you'
+          'Nothing needs you'
         ) : (
-          <span className="font-medium text-foreground">{tally.waiting} waiting on you</span>
+          <span className="font-medium text-foreground">
+            {tally.waiting} {tally.waiting === 1 ? 'needs' : 'need'} you
+          </span>
         )}
       </span>
       <span className="inline-flex items-center gap-1.5">

@@ -2,7 +2,7 @@ import type { PullRequestRef, Tracker, WorkItemRef } from '@shared/types';
 import { CircleAlert } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import { NO_TITLE, pullRequestChips, pullRequestLabel, workItemChips } from '@/lib/work-status';
+import { pullRequestChips, pullRequestLabel, workItemChips } from '@/lib/work-status';
 import { StatusChips } from './work-mark';
 
 export { PullRequestMark, StatusChips, TONE_CLASS, TONE_INK, WorkItemStateChip } from './work-mark';
@@ -46,7 +46,7 @@ export function WorkItemChips({
   return <StatusChips chips={workItemChips(item)} className={className} />;
 }
 
-/** A title, or "No title yet" in grey while the sync has not read one. */
+/** A title; nothing at all while the sync has not read one (the key or number stands alone). */
 export function RecordTitle({
   title,
   className,
@@ -55,11 +55,7 @@ export function RecordTitle({
   className?: string;
 }) {
   const text = title?.trim();
-  return text ? (
-    <span className={className}>{text}</span>
-  ) : (
-    <span className={cn('text-muted-foreground', className)}>{NO_TITLE}</span>
-  );
+  return text ? <span className={className}>{text}</span> : null;
 }
 
 /**

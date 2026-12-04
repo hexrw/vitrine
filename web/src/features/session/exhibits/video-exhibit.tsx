@@ -6,7 +6,7 @@ import { Placard } from '../placard';
 import { VideoPlayer } from '../player/video-player';
 import { ExhibitFigure } from './frame';
 
-function knownRatio(item: Item): number | null {
+export function knownRatio(item: Item): number | null {
   const { crop, viewport } = item.meta;
   if (crop && crop.w > 0 && crop.h > 0) return crop.w / crop.h;
   if (viewport && viewport.width > 0 && viewport.height > 0)
@@ -16,7 +16,7 @@ function knownRatio(item: Item): number | null {
 }
 
 /** A cropped recording is shown larger than its pixels; a full page at its own width. */
-function maxWidth(item: Item): number | undefined {
+export function maxWidth(item: Item): number | undefined {
   const { crop, viewport } = item.meta;
   const width = crop?.w ?? viewport?.width;
   return width ? Math.max(420, Math.round(width * (crop ? 1.5 : 1))) : undefined;

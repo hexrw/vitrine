@@ -97,8 +97,11 @@ export function VideoPlayer({
   maxWidth,
   preload,
   onMeasured,
+  autoPlay = false,
 }: {
   item: Item;
+  /** Starts playing as it opens, with the keys (the viewer opened from a Play button). */
+  autoPlay?: boolean;
   ratio: number;
   /** The widest the video is shown, in CSS px; it also keeps within the column and 72% of the window's height. */
   maxWidth: number | undefined;
@@ -163,6 +166,11 @@ export function VideoPlayer({
       video.removeEventListener('playing', onPlaying);
     };
   }, [video, onMeasured]);
+
+  // Opened to be watched: play at once. Playback can be refused; the play button then stays.
+  useEffect(() => {
+    if (autoPlay) video.play().catch(quietly);
+  }, [autoPlay, video]);
 
   useEffect(() => {
     const onChange = () => setFullscreen(document.fullscreenElement === rootRef.current);
@@ -334,6 +342,7 @@ export function VideoPlayer({
       <div
         ref={rootRef}
         data-player=""
+        data-autofocus={autoPlay ? '' : undefined}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: the player takes its keys while focused, as native controls do
         tabIndex={0}
         role="group"
