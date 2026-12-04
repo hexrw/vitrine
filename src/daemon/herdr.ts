@@ -1,0 +1,148 @@
+// Moving sessions over from herdr: reads herdr's panes through its read-only API (`herdr pane
+// list`) and makes a sleeping hosted session for each Claude pane, so it can be opened in Vitrine
+// once it is closed in herdr. Nothing here ever asks herdr to change anything.
+import { closeSync, existsSync, openSync, readdirSync, readSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import type { Db } from '../core/db.ts';
+import { createHosted, listHosted } from '../core/hosted.ts';
+import { claudeDir } from '../core/paths.ts';
+import { readLive } from '../core/sessions.ts';
+
+export interface HerdrPane {
+  paneId: string;
+  workspaceId: string | null;
+  title: string | null;
+  /** The pane's shell folder. */
+  cwd: string | null;
+  agent: string | null;
+  agentStatus: string | null;
+  claudeSessionId: string | null;
+}
+
+export interface ImportRow {
+  pane: HerdrPane;
+  /** The folder the session resumes in: its transcript's, else Claude's live file's, else the pane's. */
+  cwd: string | null;
+  title: string;
+  /** What happens to it. */
+  action: 'add' | 'hosted already' | 'no Claude session' | 'no folder';
+  /** The Claude session still runs (in herdr): it can be woken only once that one is closed. */
+  live: boolean;
+  /** The record made (not in a dry run). */
+  id: string | null;
+}
+
+const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+
+/** The panes in `herdr pane list` output. */
+export function parsePanes(text: string): HerdrPane[] {
+  const data: unknown = JSON.parse(text);
+  const result = data && typeof data === 'object' ? (data as Record<string, unknown>).result : null;
+  const panes =
+    result && typeof result === 'object' ? (result as Record<string, unknown>).panes : null;
+  if (!Array.isArray(panes))
+    throw new Error('herdr pane list did not answer { result: { panes } }');
+  return panes
+    .filter((p): p is Record<string, unknown> => Boolean(p) && typeof p === 'object')
+    .map((p) => {
+      const session =
+        p.agent_session && typeof p.agent_session === 'object'
+          ? (p.agent_session as Record<string, unknown>)
+          : {};
+      return {
+        paneId: str(p.pane_id) ?? '?',
+        workspaceId: str(p.workspace_id),
+        title: str(p.label) ?? str(p.terminal_title_stripped),
+        cwd: str(p.cwd),
+        agent: str(p.agent),
+        agentStatus: str(p.agent_status),
+        claudeSessionId:
+          str(p.agent) === 'claude' || str(session.agent) === 'claude' ? str(session.value) : null,
+      };
+    });
+}
+
+/** Runs `herdr pane list` (read-only) and returns its panes. */
+export function herdrPanes(): HerdrPane[] {
+  const bin = process.env.VITRINE_HERDR_BIN || Bun.which('herdr');
+  if (!bin) throw new Error('herdr is not on PATH');
+  const out = Bun.spawnSync([bin, 'pane', 'list'], { stdout: 'pipe', stderr: 'pipe' });
+  if (out.exitCode !== 0) {
+    throw new Error(
+      `herdr pane list failed: ${out.stderr.toString().trim() || `exit ${out.exitCode}`}`,
+    );
+  }
+  return parsePanes(out.stdout.toString());
+}
+
+/** The first `cwd` a transcript names: the folder the session was started in. */
+function transcriptCwd(claudeSessionId: string): string | null {
+  const root = join(claudeDir(), 'projects');
+  let projects: string[];
+  try {
+    projects = readdirSync(root);
+  } catch {
+    return null;
+  }
+  for (const project of projects) {
+    const path = join(root, project, `${claudeSessionId}.jsonl`);
+    if (!existsSync(path)) continue;
+    let fd: number;
+    try {
+      fd = openSync(path, 'r');
+    } catch {
+      continue;
+    }
+    try {
+      const buffer = Buffer.alloc(256 * 1024);
+      const n = readSync(fd, buffer);
+      for (const line of buffer.subarray(0, n).toString('utf8').split('\n')) {
+        if (!line.includes('"cwd"')) continue;
+        try {
+          const cwd = str((JSON.parse(line) as Record<string, unknown>).cwd);
+          if (cwd) return cwd;
+        } catch {
+          // a line cut at the end of the buffer
+        }
+      }
+    } finally {
+      closeSync(fd);
+    }
+  }
+  return null;
+}
+
+/** Plans the import and, unless `dryRun`, makes the records. */
+export function importHerdr(db: Db, panes: HerdrPane[], { dryRun = false } = {}): ImportRow[] {
+  const hosted = new Set(listHosted(db).map((r) => r.claudeSessionId));
+  const live = readLive();
+  return panes.map((pane) => {
+    const sid = pane.claudeSessionId;
+    const liveRecord = sid ? live.get(sid) : undefined;
+    const cwd = sid ? (transcriptCwd(sid) ?? liveRecord?.cwd ?? pane.cwd) : pane.cwd;
+    const title = pane.title ?? (cwd ? basename(cwd) : pane.paneId);
+    const row: ImportRow = {
+      pane,
+      cwd,
+      title,
+      action: 'add',
+      live: Boolean(liveRecord),
+      id: null,
+    };
+    if (!sid) row.action = 'no Claude session';
+    else if (hosted.has(sid)) row.action = 'hosted already';
+    else if (!cwd) row.action = 'no folder';
+    if (row.action === 'add' && sid && cwd && !dryRun) {
+      row.id = createHosted(db, {
+        cwd,
+        title,
+        claudeSessionId: sid,
+        state: 'sleeping',
+        origin: 'herdr',
+        originRef: pane.paneId,
+      }).id;
+      hosted.add(sid);
+    }
+    return row;
+  });
+}

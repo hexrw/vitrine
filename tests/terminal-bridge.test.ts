@@ -1,0 +1,232 @@
+// The web server's bridge to the session daemon: who may use it (loopback, Host, Origin, proxy
+// headers, the terminal token, a non-loopback bind), the REST endpoints and the WebSocket relay.
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { open } from '../src/core/db.ts';
+import { getHosted } from '../src/core/hosted.ts';
+import { terminalToken } from '../src/daemon/paths.ts';
+import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
+import type { HostedSessionResponse, HostedSessionsResponse } from '../src/shared/types.ts';
+import { type Daemon, sandbox, startDaemon, until } from './sessions-env.ts';
+
+// Real processes and terminals: slower machines (CI) need more than the default 5 s.
+setDefaultTimeout(30_000);
+
+const box = sandbox('vitrine-bridge-');
+process.env.VITRINE_HOME = box.data;
+process.env.CLAUDE_CONFIG_DIR = box.claudeDir;
+const db = open();
+let daemon: Daemon;
+let server: Bun.Server<BridgeSocket>;
+let base = '';
+let token = '';
+let board: string | undefined;
+
+/** Serves a bridge on loopback; `host` is the address it believes it listens on. */
+function serveBridge(host: string): Bun.Server<BridgeSocket> {
+  const bridge = new TerminalBridge({
+    db,
+    host,
+    boardToken: () => board,
+    url: () => 'http://vitrine.test',
+  });
+  return Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    websocket: bridge.websocket,
+    fetch: (req, srv) =>
+      bridge.handles(new URL(req.url).pathname)
+        ? bridge.fetch(req, srv)
+        : new Response('board', { status: 200 }),
+  });
+}
+
+beforeAll(async () => {
+  daemon = await startDaemon(box);
+  server = serveBridge('127.0.0.1');
+  base = `http://127.0.0.1:${server.port}`;
+  token = terminalToken();
+});
+
+afterAll(async () => {
+  server?.stop(true);
+  await daemon?.stop();
+  db.sqlite.close();
+  box.cleanup();
+});
+
+const api = (path: string, init: RequestInit = {}, headers: Record<string, string> = {}) =>
+  fetch(`${base}/api/hosted-sessions${path}`, {
+    ...init,
+    headers: { 'X-Vitrine-Token': token, 'Content-Type': 'application/json', ...headers },
+  });
+
+async function refusal(res: Response): Promise<string> {
+  expect(res.status).toBe(403);
+  return ((await res.json()) as { error: string }).error;
+}
+
+describe('who may use terminals', () => {
+  test('the token comes from this server to its own pages only', async () => {
+    const own = await fetch(`${base}/api/hosted-sessions/token`, {
+      headers: { 'Sec-Fetch-Site': 'same-origin' },
+    });
+    expect(own.status).toBe(200);
+    expect(((await own.json()) as { token: string }).token).toBe(token);
+    expect(own.headers.get('Cache-Control')).toBe('no-store');
+    const evil = await fetch(`${base}/api/hosted-sessions/token`, {
+      headers: { Origin: 'http://evil.test' },
+    });
+    expect(await refusal(evil)).toContain('cross-origin');
+    const cross = await fetch(`${base}/api/hosted-sessions/token`, {
+      headers: { 'Sec-Fetch-Site': 'cross-site' },
+    });
+    expect(await refusal(cross)).toContain('cross-site');
+  });
+
+  test("a name that is not this server's is refused (DNS rebinding)", async () => {
+    const res = await fetch(`${base}/api/hosted-sessions/token`, {
+      headers: { Host: `rebound.evil.test:${server.port}` },
+    });
+    expect(await refusal(res)).toContain("not this server's name");
+    const named = await fetch(`${base}/api/hosted-sessions/token`, {
+      headers: { Host: 'vitrine.test' },
+    });
+    expect(named.status).toBe(200);
+  });
+
+  test('through a proxy, only with the board access token', async () => {
+    const proxied = await fetch(`${base}/api/hosted-sessions/token`, {
+      headers: { 'X-Forwarded-For': '100.64.0.7' },
+    });
+    expect(await refusal(proxied)).toContain('only from this machine');
+    board = 'board-secret';
+    const wrong = await fetch(`${base}/api/hosted-sessions/token`, {
+      headers: { 'Tailscale-User-Login': 'me@example.com', Authorization: 'Bearer nope' },
+    });
+    expect(wrong.status).toBe(403);
+    const right = await fetch(`${base}/api/hosted-sessions/token`, {
+      headers: { 'X-Forwarded-For': '100.64.0.7', Authorization: 'Bearer board-secret' },
+    });
+    expect(right.status).toBe(200);
+    board = undefined;
+  });
+
+  test('every other endpoint needs the terminal token', async () => {
+    expect(await refusal(await api('', {}, { 'X-Vitrine-Token': '' }))).toContain('terminal token');
+    expect(await refusal(await api('', {}, { 'X-Vitrine-Token': 'x'.repeat(64) }))).toContain(
+      'terminal token',
+    );
+    const ok = await api('');
+    expect(ok.status).toBe(200);
+    expect(((await ok.json()) as HostedSessionsResponse).daemon).toBe(true);
+  });
+
+  test('bound beyond loopback, terminals are off unless a board access token is configured', async () => {
+    const wide = serveBridge('0.0.0.0');
+    try {
+      const res = await fetch(`http://127.0.0.1:${wide.port}/api/hosted-sessions/token`);
+      expect(await refusal(res)).toContain('terminals are off');
+      board = 'board-secret';
+      const on = await fetch(`http://127.0.0.1:${wide.port}/api/hosted-sessions/token`);
+      expect(on.status).toBe(200);
+    } finally {
+      board = undefined;
+      wide.stop(true);
+    }
+  });
+});
+
+describe('the endpoints', () => {
+  let id = '';
+
+  test('create, rename, stop, wake, reorder and delete', async () => {
+    const cwd = join(box.work, 'rest');
+    mkdirSync(cwd, { recursive: true });
+    const created = await api('', {
+      method: 'POST',
+      body: JSON.stringify({ cwd, title: 'From the board', cols: 90, rows: 20 }),
+    });
+    expect(created.status).toBe(201);
+    const { session } = (await created.json()) as HostedSessionResponse;
+    id = session.id;
+    expect(session).toMatchObject({
+      state: 'running',
+      title: 'From the board',
+      cols: 90,
+      rows: 20,
+    });
+    await until(() => getHosted(db, id)?.claudeSessionId, 'the session id');
+    const renamed = await api(`/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ title: 'Renamed' }),
+    });
+    expect(((await renamed.json()) as HostedSessionResponse).session.title).toBe('Renamed');
+    const missing = await api('', {
+      method: 'POST',
+      body: JSON.stringify({ cwd: '/no/such/folder' }),
+    });
+    expect(missing.status).toBe(400);
+    const stopped = await api(`/${id}/stop`, { method: 'POST' });
+    expect(((await stopped.json()) as HostedSessionResponse).session.state).toBe('exited');
+    const woken = await api(`/${id}/wake`, { method: 'POST' });
+    expect(((await woken.json()) as HostedSessionResponse).session.state).toBe('running');
+    const order = await api('/order', { method: 'PUT', body: JSON.stringify({ ids: [id] }) });
+    expect(((await order.json()) as HostedSessionsResponse).sessions[0]?.id).toBe(id);
+    const unknown = await api('/nope-nope/stop', { method: 'POST' });
+    expect(unknown.status).toBe(404);
+  });
+
+  test('the WebSocket: refused without the token or from another origin; relays both ways', async () => {
+    const url = `ws://127.0.0.1:${server.port}/api/hosted-sessions/${id}/terminal`;
+    const closedWith = (ws: WebSocket) =>
+      new Promise<string>((resolve) => {
+        ws.onerror = () => resolve('error');
+        ws.onclose = (e) => resolve(`close ${e.code}`);
+        ws.onopen = () => resolve('open');
+      });
+    const origin = { Origin: `http://127.0.0.1:${server.port}` };
+    expect(await closedWith(new WebSocket(url, { headers: origin }))).not.toBe('open');
+    expect(
+      await closedWith(
+        new WebSocket(`${url}?token=${token}`, { headers: { Origin: 'http://evil.test' } }),
+      ),
+    ).not.toBe('open');
+    expect(await closedWith(new WebSocket(`${url}?token=${token}`))).not.toBe('open');
+
+    const ws = new WebSocket(`${url}?token=${token}&cols=100&rows=30`, { headers: origin });
+    ws.binaryType = 'arraybuffer';
+    const messages: { t: string; [key: string]: unknown }[] = [];
+    const screens: string[] = [];
+    let output = '';
+    const decoder = new TextDecoder();
+    ws.onmessage = (e) => {
+      if (typeof e.data === 'string') {
+        messages.push(JSON.parse(e.data));
+        return;
+      }
+      const bytes = new Uint8Array(e.data as ArrayBuffer);
+      const text = decoder.decode(bytes.subarray(1));
+      if (bytes[0] === 3) screens.push(text);
+      else if (bytes[0] === 2) output += text;
+    };
+    await until(() => screens.length > 0, 'the snapshot');
+    expect(messages.map((m) => m.t).slice(0, 2)).toEqual(['attached', 'size']);
+    expect(messages[1]).toMatchObject({ cols: 100, rows: 30 });
+    expect(screens[0]).toContain('fake claude');
+    const input = new TextEncoder().encode('\x02over the wire\r');
+    input[0] = 2;
+    ws.send(input);
+    await until(() => output.includes('reply: over the wire'), 'the reply');
+    ws.send(JSON.stringify({ t: 'resize', cols: 120, rows: 40 }));
+    await until(() => messages.some((m) => m.t === 'size' && m.cols === 120), 'the resize');
+    ws.send(JSON.stringify({ t: 'snapshot' }));
+    await until(() => screens.length > 1, 'a second snapshot');
+    expect(screens[1]).toContain('reply: over the wire');
+    const deleted = await api(`/${id}`, { method: 'DELETE' });
+    expect(deleted.status).toBe(200);
+    await until(() => messages.some((m) => m.t === 'removed'), 'the removal');
+    await until(() => ws.readyState === WebSocket.CLOSED, 'the close');
+  }, 30_000);
+});

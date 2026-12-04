@@ -1093,6 +1093,19 @@ export interface AppSettings {
    * optional only so older fixtures compile.
    */
   videoRetentionDays?: number | null;
+  /**
+   * A system notification when a session the session daemon runs starts
+   * waiting on the owner, or finishes a turn after working a while. Default
+   * true. Always sent; optional only so older fixtures compile.
+   */
+  sessionNotifications?: boolean;
+  /**
+   * How many of the sessions that were running when the session daemon last
+   * stopped it resumes at once when it starts again (most recently opened
+   * first, one every 20 s), 0 to 10; the rest wait, sleeping, until opened or
+   * prompted. Default 0. Always sent; optional only so older fixtures compile.
+   */
+  sessionEagerResume?: number;
 }
 
 export type SettingsPatch = Partial<AppSettings>;
@@ -1873,3 +1886,111 @@ export interface BackupManifest {
     databaseBytes: number;
   };
 }
+
+// --------------------------------------------------------- hosted sessions
+//
+// Claude Code sessions Vitrine runs itself: the session daemon (`vitrine
+// session daemon`) owns one terminal per session, which outlives the browser
+// and the web server. A record is backed by a terminal now and may be backed
+// by an Agent SDK chat later; either way it resumes the same Claude session.
+//
+// Every endpoint below needs the request to come from this machine (loopback,
+// not through a proxy) or carry the board access token, its Host to be this
+// server's own name, its Origin (when sent) to be this server, and the
+// header X-Vitrine-Token (or ?token= on the WebSocket) to hold the per-install
+// terminal token, which only the token endpoint hands out. Errors answer
+// { error } with 400, 403, 404, 409 or 503 (no daemon).
+//
+//   GET    /api/hosted-sessions/token        -> HostedTokenResponse
+//   GET    /api/hosted-sessions              -> HostedSessionsResponse
+//   POST   /api/hosted-sessions              HostedSessionCreate -> HostedSessionResponse (201)
+//   PATCH  /api/hosted-sessions/:id          { title }           -> HostedSessionResponse
+//   PUT    /api/hosted-sessions/order        { ids }             -> HostedSessionsResponse
+//   POST   /api/hosted-sessions/:id/stop                         -> HostedSessionResponse
+//   POST   /api/hosted-sessions/:id/wake                         -> HostedSessionResponse
+//   DELETE /api/hosted-sessions/:id                              -> { ok: true }
+//   GET    /api/hosted-sessions/:id/terminal?token=T&cols=C&rows=R&wake=1   WebSocket
+//
+// The WebSocket: text frames are JSON, HostedTerminalServerMessage from the
+// server and HostedTerminalClientMessage from the browser. Binary frames start
+// with one type byte: from the server 2 (terminal output, write it as is) or
+// 3 (a snapshot: reset the terminal, resize it to the last `size`, then write
+// it); from the browser 2 (keyboard input). The first messages are
+// `attached`, `size` and a snapshot; then live output. The terminal has one
+// size: that of the viewer that most recently attached, resized or typed;
+// every viewer is told each change with `size`. A browser that falls behind
+// gets no output until it drains, then a fresh snapshot.
+
+export type HostedBacking = 'terminal' | 'chat';
+/** running: a process runs; exited: Claude ended or was stopped; sleeping: to resume when opened. */
+export type HostedState = 'running' | 'exited' | 'sleeping';
+/** How the record was made: a new session, a resumed one, or one moved over from herdr. */
+export type HostedOrigin = 'new' | 'resume' | 'herdr';
+
+export interface HostedSession {
+  id: string;
+  title: string | null;
+  /** The folder Claude runs in. */
+  cwd: string;
+  /** Learned from Claude Code's SessionStart hook; follows /clear, resume and fork. */
+  claudeSessionId: string | null;
+  backing: HostedBacking;
+  state: HostedState;
+  position: number;
+  origin: HostedOrigin;
+  /** What it came from: a herdr pane id for 'herdr'. */
+  originRef: string | null;
+  /** The terminal's process while running. */
+  pid: number | null;
+  exitCode: number | null;
+  cols: number | null;
+  rows: number | null;
+  createdAt: number;
+  updatedAt: number;
+  startedAt: number | null;
+  exitedAt: number | null;
+  lastAttachedAt: number | null;
+  /** Claude's own status from its live session file; null when not running or not known yet. */
+  status: SessionStatus | null;
+  waitingFor: string | null;
+  /** Viewers attached now; 0 when the daemon is not running. */
+  viewers: number;
+}
+
+export interface HostedSessionsResponse {
+  sessions: HostedSession[];
+  /** Whether the session daemon answered; without it nothing runs and records are read-only. */
+  daemon: boolean;
+}
+
+export interface HostedSessionResponse {
+  session: HostedSession;
+}
+
+export interface HostedTokenResponse {
+  token: string;
+}
+
+export interface HostedSessionCreate {
+  cwd: string;
+  title?: string | null;
+  prompt?: string | null;
+  /** A Claude session id to resume. */
+  resume?: string | null;
+  cols?: number;
+  rows?: number;
+}
+
+export type HostedTerminalServerMessage =
+  | { t: 'attached'; session: HostedSession }
+  | { t: 'size'; cols: number; rows: number }
+  | { t: 'state'; session: HostedSession }
+  | { t: 'exit'; code: number | null; signal: string | null }
+  | { t: 'removed' }
+  | { t: 'error'; message: string };
+
+export type HostedTerminalClientMessage =
+  | { t: 'resize'; cols: number; rows: number }
+  /** Ask for a fresh snapshot. */
+  | { t: 'snapshot' }
+  | { t: 'detach' };

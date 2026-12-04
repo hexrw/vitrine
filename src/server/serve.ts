@@ -16,6 +16,7 @@ import { applyVideoRetention } from '../core/storage.ts';
 import { purgeExpiredTrash } from '../core/store.ts';
 import { ProviderSync } from '../core/sync.ts';
 import { ChangeHub, createApp } from './app.ts';
+import { TerminalBridge } from './terminals.ts';
 
 export interface WatchOptions {
   db: Db;
@@ -130,13 +131,17 @@ export function serve({ host = listenHost(), port = listenPort() }: ServeOptions
   const indexer = new Indexer({ db, onChange: () => hub.notify() });
   const sync = new ProviderSync(db, { onChange: (ids) => hub.notify(ids) });
   const app = createApp({ db, hub, indexer, sync });
+  // Hosted sessions' terminals: REST and a WebSocket relayed to the session daemon.
+  const terminals = new TerminalBridge({ db, host });
   const server = Bun.serve({
     hostname: host,
     port,
+    websocket: terminals.websocket,
     fetch(req, srv) {
       // The event stream is quiet between changes; keep Bun from closing it.
       // A provider sync of every record can take a minute before it answers.
       const path = new URL(req.url).pathname;
+      if (terminals.handles(path)) return terminals.fetch(req, srv);
       if (path === '/api/events') srv.timeout(req, 0);
       else if (path === '/api/providers/sync') srv.timeout(req, 600);
       return app.fetch(req);
@@ -162,6 +167,7 @@ export function serve({ host = listenHost(), port = listenPort() }: ServeOptions
     url,
     async stop() {
       clearInterval(purging);
+      terminals.close();
       stopWatching();
       indexer.stop();
       sync.stop();

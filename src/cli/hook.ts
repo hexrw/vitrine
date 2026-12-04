@@ -1,7 +1,9 @@
 // `vitrine hook EVENT`: what the hooks install.sh adds to Claude Code run,
 // with the hook's JSON on stdin. Each one is cheap, blocks nothing and always
 // exits 0; what it has to say goes back as additionalContext:
-//   session-start  a typed session's short card (after compaction too)
+//   session-start  a typed session's short card (after compaction too); in a terminal the
+//                  session daemon runs ($VITRINE_TERMINAL), tells its record the Claude
+//                  session id
 //   prompt         starts the classifier on a real prompt, detached, until it
 //                  finds a type (three tries at most; never once the agent or
 //                  the owner set one)
@@ -23,6 +25,7 @@ import {
   isRealPrompt,
 } from '../core/classify.ts';
 import { open } from '../core/db.ts';
+import { reportHostedSession, TERMINAL_ENV } from '../core/hosted.ts';
 import { claudeDir, homeDir } from '../core/paths.ts';
 import { getSession } from '../core/store.ts';
 import { taskTypeDef } from '../core/task-types.ts';
@@ -76,6 +79,8 @@ function sessionStart(data: Data): string | null {
   if (!usableId(sid)) return null;
   if (data.source === 'startup') pruneStates();
   const db = open();
+  // In a terminal the session daemon runs: that record now resumes this Claude session.
+  if (process.env[TERMINAL_ENV]) reportHostedSession(db, sid);
   if (!getSession(db, sid)?.taskType) return null;
   return briefCard(buildCard(db, sid));
 }

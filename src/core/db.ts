@@ -215,6 +215,15 @@ export const MIGRATIONS: readonly Migration[] = [
   // the ticket keys a project's own issues go by (PRJ-142 for issue #142):
   // LATER_COLUMNS, added only where missing.
   (db) => addLaterColumns(db.sqlite),
+  // Sessions the session daemon runs or can run (src/core/hosted.ts).
+  `CREATE TABLE hosted_sessions (
+     id TEXT PRIMARY KEY NOT NULL, title TEXT, cwd TEXT NOT NULL, claude_session_id TEXT,
+     backing TEXT NOT NULL DEFAULT 'terminal', state TEXT NOT NULL,
+     position INTEGER NOT NULL DEFAULT 0, origin TEXT NOT NULL, origin_ref TEXT, pid INTEGER,
+     exit_code INTEGER, cols INTEGER, rows INTEGER, created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL, started_at INTEGER, exited_at INTEGER,
+     last_attached_at INTEGER);
+   CREATE INDEX hosted_sessions_claude ON hosted_sessions (claude_session_id);`,
 ];
 
 /**

@@ -40,7 +40,7 @@ export interface ArgumentSpec {
   type?: 'string' | 'int';
 }
 
-export type Group = 'publish' | 'records' | 'look' | 'run';
+export type Group = 'publish' | 'records' | 'look' | 'run' | 'sessions';
 
 export interface CommandSpec {
   name: string;
@@ -294,6 +294,7 @@ const GROUPS: [Group, string][] = [
   ['records', "keep this session's card (goal, checks, decisions, changes, questions):"],
   ['look', 'look and tidy up:'],
   ['run', 'run and maintain Vitrine:'],
+  ['sessions', 'run Claude Code sessions in terminals Vitrine keeps (vitrine session <command>):'],
 ];
 
 export function mainHelp(commands: CommandSpec[]): string {

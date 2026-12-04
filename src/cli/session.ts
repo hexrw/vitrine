@@ -1,0 +1,711 @@
+// `vitrine session ...`: Claude Code sessions in terminals the session daemon keeps
+// (src/daemon/). The commands talk to the daemon over its socket; list, rename, rm and
+// import-herdr also work on the store alone when it is not running.
+import { statSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { type Db, open } from '../core/db.ts';
+import {
+  deleteHosted,
+  findHosted,
+  getHosted,
+  HostedError,
+  type HostedRow,
+  listHosted,
+  liveRecordOf,
+  renameHosted,
+  statusOf,
+  toHosted,
+} from '../core/hosted.ts';
+import { readLive } from '../core/sessions.ts';
+import { call, DaemonConnection, DaemonError, DaemonUnavailable, hello } from '../daemon/client.ts';
+import { SessionDaemon } from '../daemon/daemon.ts';
+import { herdrPanes, importHerdr } from '../daemon/herdr.ts';
+import { socketPath } from '../daemon/paths.ts';
+import { PROTOCOL } from '../daemon/protocol.ts';
+import type { HostedSession, SessionStatus } from '../shared/types.ts';
+import { type CommandSpec, die, type Input } from './args.ts';
+
+const ID_ARG = {
+  name: 'id',
+  help: 'the session: its id or a prefix of it, or its Claude session id (or a prefix)',
+};
+
+/** A record by what the person typed; exits 1 with the reason when none or several match. */
+function resolveRow(db: Db, ref: string | undefined): HostedRow {
+  try {
+    return findHosted(db, ref ?? '');
+  } catch (error) {
+    if (error instanceof HostedError) die(error.message, 1);
+    throw error;
+  }
+}
+
+/** Calls the daemon; its errors become `vitrine: <message>` with exit code 1. */
+async function daemon<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    if (error instanceof DaemonUnavailable || error instanceof DaemonError) die(error.message, 1);
+    throw error;
+  }
+}
+
+const short = (id: string | null) => (id ? id.slice(0, 8) : '-');
+
+function sizeOfTerminal(): { cols: number; rows: number } | undefined {
+  const { columns, rows } = process.stdout;
+  return process.stdout.isTTY && columns && rows ? { cols: columns, rows } : undefined;
+}
+
+// ------------------------------------------------------------------ daemon
+
+async function daemonCommand(input: Input): Promise<void> {
+  if (input.flag('protocol')) {
+    console.log(PROTOCOL);
+    return;
+  }
+  if (input.flag('check')) {
+    const info = await hello();
+    if (!info) die(`not running (socket ${socketPath()})`, 1);
+    console.log(
+      `running: protocol ${info.protocol}, pid ${info.pid}, ${info.running} of ${info.sessions} ` +
+        `sessions running, socket ${info.socket}`,
+    );
+    return;
+  }
+  const ms = (name: string) => {
+    const value = Number(process.env[name]);
+    return Number.isFinite(value) && value >= 0 ? value : undefined;
+  };
+  const d = new SessionDaemon({
+    staggerMs: ms('VITRINE_SESSIONS_STAGGER_MS'),
+    notifyAfterMs: ms('VITRINE_NOTIFY_AFTER_MS'),
+    scanMs: ms('VITRINE_SESSIONS_SCAN_MS'),
+  });
+  try {
+    await d.start();
+  } catch (error) {
+    die(error instanceof Error ? error.message : String(error), 1);
+  }
+  let stopping = false;
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.on(signal, () => {
+      if (stopping) return;
+      stopping = true;
+      d.stop().finally(() => process.exit(0));
+    });
+  }
+}
+
+// -------------------------------------------------------------------- list
+
+function statusLine(s: HostedSession): string {
+  if (s.state !== 'running') return s.state;
+  return s.status ? `${s.status}${s.waitingFor ? ` (${s.waitingFor})` : ''}` : 'running';
+}
+
+async function listCommand(input: Input): Promise<void> {
+  const db = open();
+  let sessions: HostedSession[];
+  let up = true;
+  try {
+    sessions = await call('list', {});
+  } catch (error) {
+    if (!(error instanceof DaemonUnavailable)) throw error;
+    up = false;
+    sessions = listHosted(db).map((row) => toHosted(row));
+  }
+  if (input.flag('json')) {
+    console.log(JSON.stringify({ daemon: up, sessions }, null, 2));
+    return;
+  }
+  if (!up) console.log('(the session daemon is not running: records only)');
+  if (sessions.length === 0) {
+    console.log('no sessions (vitrine session new <folder>, or vitrine session import-herdr)');
+    return;
+  }
+  const rows = sessions.map((s) => [
+    short(s.id),
+    statusLine(s),
+    short(s.claudeSessionId),
+    s.viewers > 0 ? String(s.viewers) : '',
+    `${s.title ?? ''}  ${s.cwd}`,
+  ]);
+  const head = ['ID', 'STATE', 'CLAUDE', 'VIEW', 'TITLE  FOLDER'];
+  const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => (r[i] ?? '').length)));
+  for (const r of [head, ...rows]) {
+    console.log(
+      r
+        .map((cell, i) => (i === r.length - 1 ? cell : cell.padEnd(widths[i] ?? 0)))
+        .join('  ')
+        .trimEnd(),
+    );
+  }
+}
+
+// --------------------------------------------------------------------- new
+
+async function newCommand(input: Input): Promise<void> {
+  const folder = resolve(input.str('folder') ?? '.');
+  try {
+    if (!statSync(folder).isDirectory()) die(`not a folder: ${folder}`, 1);
+  } catch {
+    die(`no such folder: ${folder}`, 1);
+  }
+  const size = sizeOfTerminal();
+  const session = await daemon(() =>
+    call('create', {
+      cwd: folder,
+      title: input.str('title') ?? null,
+      prompt: input.str('prompt') ?? null,
+      resume: input.str('resume') ?? null,
+      ...size,
+      sshAuthSock: process.env.SSH_AUTH_SOCK ?? null,
+    }),
+  );
+  console.log(`started ${session.id} (pid ${session.pid}) in ${session.cwd}`);
+  console.log(`attach: vitrine session attach ${short(session.id)}`);
+}
+
+// ------------------------------------------------------------------ attach
+
+/** ^\ and the like: the byte a control key sends. */
+export function parseDetachKey(text: string): number {
+  const char = (/^\^(.)$/.exec(text) ?? /^(?:ctrl|c)-(.)$/i.exec(text))?.[1];
+  const code = char ? char.toUpperCase().charCodeAt(0) : -1;
+  if (code < 0x40 || code > 0x5f) {
+    die(`--detach-key: a control key such as ^\\ or ^], got '${text}'`);
+  }
+  return code - 0x40;
+}
+
+/** Leaves the modes a program may have set, so the terminal is usable after detaching. */
+const RESTORE =
+  '\x1b[?25h\x1b[?2004l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l' +
+  '\x1b[>4;0m\x1b[<u\x1b[0m';
+
+/**
+ * Follows whether a stream left the terminal on the alternate screen, so detaching leaves it
+ * only then (leaving it when not on it would also move the cursor to a saved position).
+ */
+export class AltScreen {
+  on = false;
+
+  see(bytes: Uint8Array): void {
+    const text = Buffer.from(bytes).toString('latin1');
+    const re = new RegExp(`${String.fromCharCode(27)}\\[\\?(?:1049|1047|47)([hl])`, 'g');
+    for (let m = re.exec(text); m; m = re.exec(text)) this.on = m[1] === 'h';
+  }
+}
+
+async function attachCommand(input: Input): Promise<void> {
+  const stdin = process.stdin;
+  if (!stdin.isTTY || !process.stdout.isTTY) die('attach needs a terminal (stdin and stdout)', 1);
+  const row = resolveRow(open(), input.str('id'));
+  const detachKey = parseDetachKey(input.str('detach-key') ?? '^\\');
+  const readOnly = input.flag('read-only');
+  const alt = new AltScreen();
+  let exitCode = 0;
+  let note = '';
+  let done: () => void = () => {};
+  const finished = new Promise<void>((r) => {
+    done = r;
+  });
+  const conn = await daemon(() =>
+    DaemonConnection.open({
+      message: (m) => {
+        if (m.t === 'exit') {
+          note = `the session ${m.signal ? `ended by ${m.signal}` : `exited (code ${m.code})`}; wake it with: vitrine session wake ${short(row.id)}`;
+          conn.close();
+        } else if (m.t === 'removed') {
+          note = 'the session was removed';
+          conn.close();
+        } else if (m.t === 'error') {
+          note = m.message;
+          exitCode = 1;
+          conn.close();
+        } else if (m.t === 'attached' && m.session.state !== 'running') {
+          note = `the session is ${m.session.state}; this is its last screen (vitrine session attach --wake ${short(row.id)} resumes it)`;
+        }
+      },
+      output: (bytes) => {
+        alt.see(bytes);
+        process.stdout.write(bytes);
+      },
+      screen: (bytes) => {
+        // The snapshot sets the alternate screen again when the program is on it.
+        process.stdout.write(`${alt.on ? '\x1b[?1049l' : ''}\x1b[!p\x1b[H\x1b[2J`);
+        alt.on = false;
+        alt.see(bytes);
+        process.stdout.write(bytes);
+      },
+      close: () => done(),
+    }),
+  );
+  const size = sizeOfTerminal();
+  conn.send({
+    t: 'attach',
+    session: row.id,
+    ...size,
+    wake: input.flag('wake') ? 'any' : true,
+    readOnly,
+  });
+  stdin.setRawMode(true);
+  stdin.resume();
+  stdin.on('data', (chunk: Buffer | string) => {
+    const data = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+    const at = data.indexOf(detachKey);
+    if (at >= 0) {
+      if (at > 0 && !readOnly) conn.input(data.subarray(0, at));
+      note = note || `detached from ${short(row.id)}`;
+      conn.send({ t: 'detach' });
+      conn.close();
+      return;
+    }
+    if (!readOnly) conn.input(data);
+  });
+  const onResize = () => {
+    const now = sizeOfTerminal();
+    if (now) conn.send({ t: 'resize', ...now });
+  };
+  process.on('SIGWINCH', onResize);
+  await finished;
+  process.off('SIGWINCH', onResize);
+  stdin.setRawMode(false);
+  stdin.pause();
+  process.stdout.write(`${alt.on ? '\x1b[?1049l' : ''}${RESTORE}\r\n`);
+  if (note) process.stderr.write(`vitrine: ${note}\n`);
+  process.exitCode = exitCode;
+  // stdin keeps the event loop alive otherwise
+  process.exit(exitCode);
+}
+
+// ------------------------------------------------------------ prompt, keys
+
+const KEYS: Record<string, string> = {
+  enter: '\r',
+  return: '\r',
+  tab: '\t',
+  'shift-tab': '\x1b[Z',
+  btab: '\x1b[Z',
+  esc: '\x1b',
+  escape: '\x1b',
+  space: ' ',
+  backspace: '\x7f',
+  bs: '\x7f',
+  delete: '\x1b[3~',
+  del: '\x1b[3~',
+  up: '\x1b[A',
+  down: '\x1b[B',
+  right: '\x1b[C',
+  left: '\x1b[D',
+  home: '\x1b[H',
+  end: '\x1b[F',
+  pageup: '\x1b[5~',
+  pagedown: '\x1b[6~',
+};
+
+/** The bytes of one key: a name from KEYS, ctrl-x / C-x, alt-x / M-x, or one character. */
+export function keyBytes(name: string): string {
+  const named = KEYS[name.toLowerCase()];
+  if (named !== undefined) return named;
+  const ctrl = /^(?:ctrl-|c-|\^)(.)$/i.exec(name)?.[1];
+  if (ctrl) {
+    const code = ctrl.toUpperCase().charCodeAt(0);
+    if (code >= 0x40 && code <= 0x5f) return String.fromCharCode(code - 0x40);
+  }
+  const alt = /^(?:alt-|m-)(.+)$/i.exec(name)?.[1];
+  if (alt) return `\x1b${keyBytes(alt)}`;
+  if ([...name].length === 1) return name;
+  return die(
+    `keys: unknown key '${name}' (names: ${Object.keys(KEYS).join(', ')}, ctrl-x, alt-x, or one character)`,
+  );
+}
+
+async function keysCommand(input: Input): Promise<void> {
+  const row = resolveRow(open(), input.str('id'));
+  const data = input
+    .strs('key')
+    .map((k) => keyBytes(k))
+    .join('');
+  await daemon(() => call('send', { id: row.id, data }));
+}
+
+async function promptCommand(input: Input): Promise<void> {
+  const db = open();
+  const row = resolveRow(db, input.str('id'));
+  let text = input.str('text') ?? '';
+  if (text === '-') text = await Bun.stdin.text();
+  const until = input.flag('wait') ? untilSet(input) : null;
+  const timeout = timeoutMs(input);
+  const submitted = Date.now();
+  await daemon(() => call('prompt', { id: row.id, text, force: input.flag('force') }));
+  if (!until) return;
+  if (!(await takenUp(db, row.id, submitted, Math.min(5000, timeout)))) {
+    die('the prompt was not taken up within 5 s (stalled)', 1);
+  }
+  await finishWait(db, row.id, until, timeout);
+}
+
+/**
+ * Whether Claude took a prompt up, as herdr's prompt --wait asks: it went busy or waiting, its
+ * status changed after `since` (a quick command such as /clear may never look busy), or it
+ * exited (/exit).
+ */
+async function takenUp(db: Db, id: string, since: number, timeout: number): Promise<boolean> {
+  const end = Date.now() + timeout;
+  for (;;) {
+    const row = getHosted(db, id);
+    if (row?.state !== 'running') return true;
+    const live = liveRecordOf(row, readLive());
+    const status = statusOf(live);
+    if (status === 'busy' || status === 'waiting') return true;
+    if (live && (live.statusAt ?? 0) >= since) return true;
+    if (Date.now() >= end) return false;
+    await Bun.sleep(100);
+  }
+}
+
+// -------------------------------------------------------------------- wait
+
+type Until = SessionStatus | 'exited';
+const UNTIL: readonly Until[] = ['idle', 'waiting', 'busy', 'exited'];
+
+function untilSet(input: Input): Set<Until> {
+  const given = input.strs('until');
+  const set = new Set<Until>();
+  for (const word of given.length > 0 ? given : ['idle', 'waiting']) {
+    const known = UNTIL.find((u) => u === word);
+    if (!known) die(`--until: one of ${UNTIL.join(', ')}, got '${word}'`);
+    else set.add(known);
+  }
+  return set;
+}
+
+function timeoutMs(input: Input): number {
+  const seconds = input.num('timeout');
+  return seconds === undefined ? Number.POSITIVE_INFINITY : Math.max(0, seconds * 1000);
+}
+
+/** The session's state now: Claude's status while running, `exited` once it is not. */
+function stateNow(db: Db, id: string): Until | 'starting' | 'gone' {
+  const row = getHosted(db, id);
+  if (!row) return 'gone';
+  if (row.state !== 'running') return 'exited';
+  return statusOf(liveRecordOf(row, readLive())) ?? 'starting';
+}
+
+/** Polls until the state is one of `until`; 'timeout' or the state reached. */
+async function waitFor(db: Db, id: string, until: Set<string>, timeout: number): Promise<string> {
+  const end = Date.now() + timeout;
+  for (;;) {
+    const state = stateNow(db, id);
+    if (until.has(state)) return state;
+    if (state === 'gone') return state;
+    if (state === 'exited' && !until.has('exited')) return state;
+    if (Date.now() >= end) return 'timeout';
+    await Bun.sleep(Math.min(300, Math.max(10, end - Date.now())));
+  }
+}
+
+async function finishWait(db: Db, id: string, until: Set<Until>, timeout: number): Promise<void> {
+  const state = await waitFor(db, id, until, timeout);
+  if (state === 'timeout') die(`timed out (${stateNow(db, id)})`, 1);
+  if (state === 'gone') die('the session was removed', 1);
+  if (state === 'exited' && !until.has('exited')) die('the session exited', 1);
+  console.log(state);
+}
+
+async function waitCommand(input: Input): Promise<void> {
+  const db = open();
+  const row = resolveRow(db, input.str('id'));
+  await finishWait(db, row.id, untilSet(input), timeoutMs(input));
+}
+
+// -------------------------------------------------------- read, stop, wake
+
+async function readCommand(input: Input): Promise<void> {
+  const row = resolveRow(open(), input.str('id'));
+  const lines = input.num('lines');
+  const result = await daemon(() => call('read', { id: row.id, ...(lines ? { lines } : {}) }));
+  if (result.text) console.log(result.text);
+}
+
+async function stopCommand(input: Input): Promise<void> {
+  const row = resolveRow(open(), input.str('id'));
+  const session = await daemon(() => call('stop', { id: row.id }));
+  console.log(
+    `${short(session.id)} ${session.state}${session.exitCode !== null ? ` (code ${session.exitCode})` : ''}`,
+  );
+}
+
+async function wakeCommand(input: Input): Promise<void> {
+  const row = resolveRow(open(), input.str('id'));
+  const session = await daemon(() =>
+    call('wake', {
+      id: row.id,
+      ...sizeOfTerminal(),
+      sshAuthSock: process.env.SSH_AUTH_SOCK ?? null,
+    }),
+  );
+  console.log(
+    `${short(session.id)} running (pid ${session.pid})` +
+      (session.claudeSessionId ? `, resuming ${session.claudeSessionId}` : ''),
+  );
+}
+
+async function rmCommand(input: Input): Promise<void> {
+  const db = open();
+  const row = resolveRow(db, input.str('id'));
+  try {
+    await call('remove', { id: row.id });
+  } catch (error) {
+    if (error instanceof DaemonError) die(error.message, 1);
+    if (!(error instanceof DaemonUnavailable)) throw error;
+    // No daemon: nothing runs, the record alone goes.
+    deleteHosted(db, row.id);
+  }
+  console.log(`removed ${short(row.id)} (${row.title ?? row.cwd})`);
+}
+
+async function renameCommand(input: Input): Promise<void> {
+  const db = open();
+  const row = resolveRow(db, input.str('id'));
+  const title = input.str('title') ?? null;
+  try {
+    await call('rename', { id: row.id, title });
+  } catch (error) {
+    if (error instanceof DaemonError) die(error.message, 1);
+    if (!(error instanceof DaemonUnavailable)) throw error;
+    renameHosted(db, row.id, title);
+  }
+  console.log(`${short(row.id)} is now "${getHosted(db, row.id)?.title ?? ''}"`);
+}
+
+// ------------------------------------------------------------- import-herdr
+
+function importCommand(input: Input): void {
+  const db = open();
+  let panes: ReturnType<typeof herdrPanes>;
+  try {
+    panes = herdrPanes();
+  } catch (error) {
+    die(`import-herdr: ${error instanceof Error ? error.message : String(error)}`, 1);
+  }
+  const dryRun = input.flag('dry-run');
+  const rows = importHerdr(db, panes, { dryRun });
+  if (input.flag('json')) {
+    console.log(JSON.stringify(rows, null, 2));
+    return;
+  }
+  for (const r of rows) {
+    const what =
+      r.action === 'add' ? (dryRun ? 'would add' : `added ${short(r.id)}`) : `skipped: ${r.action}`;
+    const live = r.live ? '  (still running in herdr: close it there before opening it here)' : '';
+    console.log(
+      `${r.pane.paneId.padEnd(8)} ${short(r.pane.claudeSessionId)}  ${what}  "${r.title}"  ${r.cwd ?? '?'}${live}`,
+    );
+  }
+  const added = rows.filter((r) => r.action === 'add').length;
+  console.log(
+    `${added} session${added === 1 ? '' : 's'} ${dryRun ? 'would be added' : 'added'}, sleeping` +
+      (dryRun ? ' (dry run: nothing changed)' : ''),
+  );
+}
+
+// ------------------------------------------------------------------- specs
+
+const UNTIL_OPTION = {
+  name: 'until',
+  type: 'string' as const,
+  multiple: true,
+  choices: UNTIL,
+  help: 'a state to wait for: idle, waiting (on the owner), busy or exited (default idle and waiting)',
+};
+const TIMEOUT_OPTION = {
+  name: 'timeout',
+  type: 'float' as const,
+  metavar: 'SECONDS',
+  help: 'give up after this many seconds (exit 1)',
+};
+
+export const SESSION: CommandSpec[] = [
+  {
+    name: 'session list',
+    group: 'sessions',
+    summary: 'List the sessions Vitrine runs in terminals',
+    details: [
+      "Each session's short id, state (running, exited, sleeping) or, while running, Claude's " +
+        'own status (busy, waiting, idle), its Claude session id, attached viewers, title and ' +
+        'folder. Without the session daemon, the records alone.',
+    ],
+    options: [
+      { name: 'json', type: 'boolean', help: 'print { daemon, sessions: HostedSession[] }' },
+    ],
+    run: listCommand,
+  },
+  {
+    name: 'session new',
+    group: 'sessions',
+    summary: 'Start claude in a new terminal in a folder',
+    details: [
+      'The terminal runs your login shell, which starts claude (or claude --resume ID) in the ' +
+        'folder; it keeps running when nothing is attached. The session daemon must run.',
+    ],
+    args: [{ name: 'folder', help: 'the folder claude works in' }],
+    options: [
+      { name: 'resume', type: 'string', metavar: 'ID', help: 'a Claude session to resume' },
+      { name: 'title', type: 'string', short: 't', help: 'its title (default: the folder name)' },
+      { name: 'prompt', type: 'string', short: 'p', help: 'the first prompt' },
+    ],
+    examples: [
+      'vitrine session new ~/Work/shop -t "Coupon fix" -p "Fix the coupon total"',
+      'vitrine session new ~/Work/shop --resume 2bbb1491-7803-4411-9eb1-f6966f81b562',
+    ],
+    run: newCommand,
+  },
+  {
+    name: 'session attach',
+    group: 'sessions',
+    summary: 'Open a session in this terminal (detach with Ctrl-\\)',
+    details: [
+      'Shows the screen and scrollback, then live output; what you type goes to the session. ' +
+        "The session takes this terminal's size while you type in it. A sleeping session wakes; " +
+        'an exited one shows its last screen unless --wake. Detaching leaves it running.',
+    ],
+    args: [ID_ARG],
+    options: [
+      { name: 'wake', type: 'boolean', help: 'resume an exited session too' },
+      { name: 'read-only', type: 'boolean', help: 'watch only: no typing, no resizing' },
+      {
+        name: 'detach-key',
+        type: 'string',
+        metavar: 'KEY',
+        help: 'the key that detaches, such as ^] (default ^\\)',
+      },
+    ],
+    run: attachCommand,
+  },
+  {
+    name: 'session prompt',
+    group: 'sessions',
+    summary: 'Type a prompt into a session and submit it (slash commands too)',
+    details: [
+      'A sleeping session wakes first and the prompt waits until Claude is ready. Refused while ' +
+        'Claude waits on a question (it would answer it) unless --force. With --wait, it waits ' +
+        'until Claude takes the prompt up (within 5 s), then until --until.',
+    ],
+    args: [ID_ARG, { name: 'text', help: 'the prompt; - reads it from stdin' }],
+    options: [
+      { name: 'force', type: 'boolean', help: 'type it even while Claude waits on a question' },
+      { name: 'wait', type: 'boolean', help: 'wait for the turn to end' },
+      UNTIL_OPTION,
+      TIMEOUT_OPTION,
+    ],
+    examples: ['vitrine session prompt 3f2a "/compact keep the test plan" --wait'],
+    run: promptCommand,
+  },
+  {
+    name: 'session keys',
+    group: 'sessions',
+    summary: 'Press keys in a session: enter, esc, tab, up, ctrl-c, y...',
+    args: [
+      ID_ARG,
+      { name: 'key', count: '+', help: 'key names, ctrl-x, alt-x, or single characters' },
+    ],
+    examples: ['vitrine session keys 3f2a esc', 'vitrine session keys 3f2a down enter'],
+    run: keysCommand,
+  },
+  {
+    name: 'session wait',
+    group: 'sessions',
+    summary: "Wait until a session is idle, waits on you, or exited (from Claude's own status)",
+    details: [
+      "The status is Claude Code's own (its live session file), not read from the screen. " +
+        'Prints the state reached; exits 1 on a timeout, or when the session exits and exited ' +
+        'was not asked for.',
+    ],
+    args: [ID_ARG],
+    options: [UNTIL_OPTION, TIMEOUT_OPTION],
+    examples: ['vitrine session wait 3f2a --until idle --timeout 3600'],
+    run: waitCommand,
+  },
+  {
+    name: 'session read',
+    group: 'sessions',
+    summary: "Print a session's screen as text",
+    args: [ID_ARG],
+    options: [
+      {
+        name: 'lines',
+        type: 'int',
+        help: 'the last N lines, scrollback included (default: the visible screen)',
+      },
+    ],
+    run: readCommand,
+  },
+  {
+    name: 'session stop',
+    group: 'sessions',
+    summary: 'End a session (hang up its terminal); wake resumes it later',
+    args: [ID_ARG],
+    run: stopCommand,
+  },
+  {
+    name: 'session wake',
+    group: 'sessions',
+    summary: 'Resume a sleeping or exited session (claude --resume)',
+    details: [
+      'Refused while its Claude session still runs anywhere else (herdr, another terminal): ' +
+        'two processes on one session would corrupt it.',
+    ],
+    args: [ID_ARG],
+    run: wakeCommand,
+  },
+  {
+    name: 'session rename',
+    group: 'sessions',
+    summary: "Change a session's title",
+    args: [ID_ARG, { name: 'title', help: 'the new title' }],
+    run: renameCommand,
+  },
+  {
+    name: 'session rm',
+    group: 'sessions',
+    summary: 'Remove a session: ends it when running and forgets its record and screen',
+    details: ["Claude's own transcript stays; claude --resume still finds it."],
+    args: [ID_ARG],
+    run: rmCommand,
+  },
+  {
+    name: 'session import-herdr',
+    group: 'sessions',
+    summary: "Make sleeping sessions of herdr's Claude panes, to open them here",
+    details: [
+      'Reads herdr pane list (read-only; it never asks herdr to change anything) and adds a ' +
+        'sleeping session for each Claude pane not hosted yet: its folder (from the transcript), ' +
+        'title and Claude session id. Close a pane in herdr before opening it here: waking is ' +
+        'refused while its Claude session still runs.',
+    ],
+    options: [
+      { name: 'dry-run', type: 'boolean', help: 'show what would be added, add nothing' },
+      { name: 'json', type: 'boolean', help: 'print the plan as JSON' },
+    ],
+    run: importCommand,
+  },
+  {
+    name: 'session daemon',
+    group: 'sessions',
+    summary: 'Run the session daemon (install.sh runs it as a service)',
+    details: [
+      'Owns one terminal per session and serves them on <data>/terminals/daemon.sock (mode ' +
+        '0600). Sessions that were running when it last stopped come back sleeping. Stopping ' +
+        'it ends every terminal.',
+    ],
+    options: [
+      { name: 'check', type: 'boolean', help: 'say whether one runs, and exit 1 when none does' },
+      { name: 'protocol', type: 'boolean', help: 'print the protocol version of this binary' },
+    ],
+    run: daemonCommand,
+  },
+];

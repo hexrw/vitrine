@@ -7,15 +7,20 @@
 #                                add the Claude instructions and hooks, run the always-on server
 #   ./install.sh --no-build      use what is already built (dist/, web/dist/)
 #   ./install.sh --rebuild       build even when the sources did not change
-#   ./install.sh --no-service    everything except the server
+#   ./install.sh --no-service    everything except the server and the session daemon
+#   ./install.sh --no-sessions   everything except the session daemon
+#   ./install.sh --restart-sessions
+#                                restart the session daemon even when nothing requires it, so
+#                                it runs the newly built code (running sessions end and come
+#                                back sleeping)
 #   ./install.sh --no-instructions
 #                                leave ~/.claude/CLAUDE.md alone (no Vitrine block
 #                                written, updated or removed)
 #   ./install.sh --no-hooks      leave ~/.claude/settings.json alone (no Vitrine hooks
 #                                added, updated or removed)
 #   ./install.sh --dry-run       change nothing, print what would change
-#   ./install.sh --uninstall     remove the links, the instructions, the hooks and the server
-#                                of this folder (data is kept)
+#   ./install.sh --uninstall     remove the links, the instructions, the hooks, the server and
+#                                the session daemon of this folder (data is kept)
 #
 # Settings (environment; host, port, url and the classifier model are remembered in
 # data/config.json):
@@ -39,6 +44,11 @@ STAMP=$ROOT/dist/.built-from
 LABEL=com.vitrine.server
 PLIST=$HOME/Library/LaunchAgents/$LABEL.plist
 UNIT=$HOME/.config/systemd/user/vitrine.service
+# The session daemon: the terminals of hosted sessions, in a process of its own so the server can
+# restart without ending them.
+SLABEL=com.vitrine.sessions
+SPLIST=$HOME/Library/LaunchAgents/$SLABEL.plist
+SUNIT=$HOME/.config/systemd/user/vitrine-sessions.service
 MEMORY=$CLAUDE_DIR/CLAUDE.md
 SETTINGS=$CLAUDE_DIR/settings.json
 START='<!-- vitrine:start (managed by vitrine/install.sh) -->'
@@ -47,6 +57,8 @@ END='<!-- vitrine:end -->'
 UNINSTALL=
 BUILD=auto
 SERVICE=1
+SESSIONS=1
+RESTART_SESSIONS=
 INSTRUCTIONS=1
 HOOKS=1
 DRY=
@@ -56,6 +68,8 @@ for arg in "$@"; do
     --no-build) BUILD= ;;
     --rebuild) BUILD=always ;;
     --no-service) SERVICE= ;;
+    --no-sessions) SESSIONS= ;;
+    --restart-sessions) RESTART_SESSIONS=1 ;;
     --no-instructions) INSTRUCTIONS= ;;
     --no-hooks) HOOKS= ;;
     --dry-run) DRY=1 ;;
@@ -234,7 +248,78 @@ WantedBy=default.target
 EOF
 }
 
-launchd_loaded() { launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; }
+# The session daemon's launchd agent. Standard priority, not Background: the terminals and the
+# claude processes in them inherit it.
+sessions_plist() {
+  cat <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$SLABEL</string>
+  <key>ProgramArguments</key>
+  <array><string>$BINARY</string><string>session</string><string>daemon</string></array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>VITRINE_ROOT</key><string>$ROOT</string>
+    <key>VITRINE_HOME</key><string>$DATA</string>
+    <key>CLAUDE_CONFIG_DIR</key><string>$CLAUDE_DIR</string>
+    <key>PATH</key><string>$1</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ProcessType</key><string>Standard</string>
+  <key>ExitTimeOut</key><integer>20</integer>
+  <key>StandardOutPath</key><string>$DATA/sessions.log</string>
+  <key>StandardErrorPath</key><string>$DATA/sessions.log</string>
+</dict></plist>
+EOF
+}
+
+# KillMode=mixed: a stop sends SIGTERM to the daemon alone, which hangs up its terminals itself
+# and marks their sessions sleeping; whatever is left is killed after TimeoutStopSec.
+sessions_unit() {
+  cat <<EOF
+[Unit]
+Description=Vitrine session daemon (terminals for Claude Code sessions)
+
+[Service]
+ExecStart="$BINARY" session daemon
+Environment="VITRINE_ROOT=$ROOT"
+Environment="VITRINE_HOME=$DATA"
+Environment="CLAUDE_CONFIG_DIR=$CLAUDE_DIR"
+Environment="PATH=$1"
+Restart=on-failure
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target
+EOF
+}
+
+launchd_loaded() { launchctl print "gui/$(id -u)/${1:-$LABEL}" >/dev/null 2>&1; }
+
+# The running session daemon's protocol; empty when none answers.
+daemon_protocol() {
+  [ -x "$BINARY" ] || return 0
+  VITRINE_HOME=$DATA VITRINE_ROOT=$ROOT CLAUDE_CONFIG_DIR=$CLAUDE_DIR \
+    "$BINARY" session daemon --check 2>/dev/null |
+    sed -n 's/^running: protocol \([0-9]*\),.*/\1/p'
+}
+
+# Why the session daemon must restart, or nothing. Never because the server or the binary changed
+# alone: a restart ends every terminal (the sessions come back sleeping).
+sessions_restart_reason() {
+  if [ -n "$RESTART_SESSIONS" ]; then
+    echo "of --restart-sessions"
+    return 0
+  fi
+  running=$(daemon_protocol)
+  [ -n "$running" ] && [ -x "$BINARY" ] || return 0
+  wanted=$("$BINARY" session daemon --protocol 2>/dev/null || true)
+  [ -z "$wanted" ] || [ "$running" = "$wanted" ] || echo "its protocol changed from $running to $wanted"
+}
 
 if [ -n "$UNINSTALL" ]; then
   # Only the server of this folder: its unit runs this folder's binary.
@@ -253,6 +338,24 @@ if [ -n "$UNINSTALL" ]; then
     if [ -z "$DRY" ]; then
       systemctl --user disable --now vitrine.service 2>/dev/null || true
       rm -f "$UNIT"
+      systemctl --user daemon-reload 2>/dev/null || true
+    fi
+  fi
+  if [ -z "$SERVICE" ] || [ -z "$SESSIONS" ]; then
+    :
+  elif [ "$(uname)" = Darwin ]; then
+    if [ -f "$SPLIST" ] && grep -qF "<string>$BINARY</string>" "$SPLIST"; then
+      change "session daemon removed (launchd: $SLABEL; its terminals end, the sessions are kept)"
+      if [ -z "$DRY" ]; then
+        launchctl bootout "gui/$(id -u)/$SLABEL" 2>/dev/null || true
+        rm -f "$SPLIST"
+      fi
+    fi
+  elif [ -f "$SUNIT" ] && grep -qF "\"$BINARY\"" "$SUNIT"; then
+    change "session daemon removed (systemd user unit: vitrine-sessions.service; its terminals end, the sessions are kept)"
+    if [ -z "$DRY" ]; then
+      systemctl --user disable --now vitrine-sessions.service 2>/dev/null || true
+      rm -f "$SUNIT"
       systemctl --user daemon-reload 2>/dev/null || true
     fi
   fi
@@ -401,6 +504,49 @@ elif command -v systemctl >/dev/null 2>&1; then
     echo "to keep it running while logged out: sudo loginctl enable-linger $(id -un)"
 else
   echo "no launchd or systemd here. Run the server yourself: vitrine serve"
+fi
+
+# The session daemon: (re)started only when its unit changed, it is not running, its protocol
+# changed, or with --restart-sessions. A rebuilt binary alone never restarts it: it keeps running
+# the code it started with until then.
+SRESTART=
+if [ -z "$SERVICE" ]; then
+  :
+elif [ -z "$SESSIONS" ]; then
+  echo "no session daemon installed (--no-sessions). Run it with: vitrine session daemon"
+elif [ "$(uname)" = Darwin ]; then
+  write_file "$SPLIST" "$(sessions_plist "$SERVICE_PATH")" && SRESTART="its launchd agent changed"
+  launchd_loaded "$SLABEL" || SRESTART=${SRESTART:-"it was not running"}
+  SRESTART=${SRESTART:-$(sessions_restart_reason)}
+  if [ -n "$SRESTART" ]; then
+    change "session daemon restart (launchd: $SLABEL) because $SRESTART; running sessions end and come back sleeping"
+    if [ -z "$DRY" ]; then
+      launchctl bootout "gui/$(id -u)/$SLABEL" 2>/dev/null || true
+      launchctl bootstrap "gui/$(id -u)" "$SPLIST" 2>/dev/null ||
+        { sleep 1; launchctl bootstrap "gui/$(id -u)" "$SPLIST"; }
+    fi
+  fi
+elif command -v systemctl >/dev/null 2>&1; then
+  if write_file "$SUNIT" "$(sessions_unit "$SERVICE_PATH")"; then
+    SRESTART="its systemd unit changed"
+    apply systemctl --user daemon-reload
+  fi
+  if [ "$(systemctl --user is-enabled vitrine-sessions.service 2>/dev/null)" != enabled ]; then
+    change "session daemon enabled at login (systemd user unit: vitrine-sessions.service)"
+    [ -n "$DRY" ] || systemctl --user enable vitrine-sessions.service >/dev/null 2>&1 || true
+  fi
+  systemctl --user is-active --quiet vitrine-sessions.service 2>/dev/null ||
+    SRESTART=${SRESTART:-"it was not running"}
+  SRESTART=${SRESTART:-$(sessions_restart_reason)}
+  if [ -n "$SRESTART" ]; then
+    change "session daemon restart (systemd user unit: vitrine-sessions.service) because $SRESTART; running sessions end and come back sleeping"
+    apply systemctl --user restart vitrine-sessions.service
+  fi
+else
+  echo "no launchd or systemd here. Run the session daemon yourself: vitrine session daemon"
+fi
+if [ -n "$SERVICE" ] && [ -n "$SESSIONS" ] && [ -z "$SRESTART" ] && [ -n "$BUILT" ]; then
+  echo "note: the session daemon keeps running the code it started with; ./install.sh --restart-sessions applies the new build (running sessions end and come back sleeping)"
 fi
 
 [ "$CHANGES" -gt 0 ] || echo "nothing to change"

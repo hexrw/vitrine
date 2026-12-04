@@ -1,0 +1,183 @@
+// The session daemon's protocol, on its Unix socket (<data>/terminals/daemon.sock, mode 0600).
+//
+// Both ways the stream is a sequence of frames: one type byte, the payload's length as a 32-bit
+// big-endian number, then the payload.
+//
+//   1  JSON   a control message (UTF-8), one of the types below
+//   2  DATA   terminal bytes: output from the daemon, keyboard input to it
+//   3  SCREEN a snapshot (from the daemon): escape sequences that redraw the screen and its
+//             scrollback on an emulator that was just reset to the size of the last `size`
+//
+// A connection either makes calls ({t:'call'} answered by {t:'result'} with the same id, any
+// number, in any order) or attaches to one session: {t:'attach'} is answered by {t:'attached'},
+// then {t:'size'} and a SCREEN frame, then live DATA frames in order. While attached, DATA frames
+// from the client are typed into the terminal, and {t:'resize'}, {t:'snapshot'} (send a fresh
+// snapshot; a client that fell behind asks for one) and {t:'detach'} are accepted. The daemon
+// sends {t:'size'} whenever the terminal's size changes, {t:'state'} when the session starts,
+// exits or is removed, and {t:'error'} before closing a connection it refuses.
+import type { HostedSession } from '../shared/types.ts';
+
+/** Bumped when the protocol changes incompatibly; install.sh restarts the daemon only then. */
+export const PROTOCOL = 1;
+
+export const FRAME_JSON = 1;
+export const FRAME_DATA = 2;
+export const FRAME_SCREEN = 3;
+export type FrameType = typeof FRAME_JSON | typeof FRAME_DATA | typeof FRAME_SCREEN;
+
+/** No frame is larger; a peer that sends one is cut off. */
+export const MAX_FRAME = 16 * 1024 * 1024;
+
+export interface Frame {
+  type: FrameType;
+  payload: Uint8Array;
+}
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+export function encodeFrame(type: FrameType, payload: Uint8Array | string): Uint8Array {
+  const body = typeof payload === 'string' ? encoder.encode(payload) : payload;
+  const out = new Uint8Array(5 + body.byteLength);
+  out[0] = type;
+  new DataView(out.buffer).setUint32(1, body.byteLength);
+  out.set(body, 5);
+  return out;
+}
+
+export const jsonFrame = (message: ServerMessage | ClientMessage): Uint8Array =>
+  encodeFrame(FRAME_JSON, JSON.stringify(message));
+
+/** Splits a byte stream into frames; throws on a frame type it does not know or one too large. */
+export class FrameReader {
+  #buffer = new Uint8Array(0);
+
+  push(chunk: Uint8Array): Frame[] {
+    let joined = chunk;
+    if (this.#buffer.byteLength > 0) {
+      joined = new Uint8Array(this.#buffer.byteLength + chunk.byteLength);
+      joined.set(this.#buffer);
+      joined.set(chunk, this.#buffer.byteLength);
+    }
+    const view = new DataView(joined.buffer, joined.byteOffset, joined.byteLength);
+    const frames: Frame[] = [];
+    let at = 0;
+    while (joined.byteLength - at >= 5) {
+      const type = joined[at];
+      const length = view.getUint32(at + 1);
+      if (type !== FRAME_JSON && type !== FRAME_DATA && type !== FRAME_SCREEN) {
+        throw new Error(`unknown frame type ${type}`);
+      }
+      if (length > MAX_FRAME) throw new Error(`frame of ${length} bytes is too large`);
+      if (joined.byteLength - at - 5 < length) break;
+      frames.push({ type, payload: joined.slice(at + 5, at + 5 + length) });
+      at += 5 + length;
+    }
+    this.#buffer = joined.slice(at);
+    return frames;
+  }
+}
+
+export const decodeText = (payload: Uint8Array): string => decoder.decode(payload);
+
+/** A JSON frame's message, or null when it is not an object with a string `t`. */
+export function parseMessage(payload: Uint8Array): { t: string; [key: string]: unknown } | null {
+  try {
+    const value: unknown = JSON.parse(decoder.decode(payload));
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const record = value as Record<string, unknown>;
+      const t = record.t;
+      if (typeof t === 'string') return { ...record, t };
+    }
+  } catch {
+    // not JSON
+  }
+  return null;
+}
+
+// --------------------------------------------------------------------- calls
+
+export interface CreateParams {
+  cwd: string;
+  title?: string | null;
+  /** The first prompt, given to claude as its argument. */
+  prompt?: string | null;
+  /** A Claude session id to resume instead of starting a new one. */
+  resume?: string | null;
+  cols?: number;
+  rows?: number;
+  /** The caller's SSH agent, used when the daemon has none that works. */
+  sshAuthSock?: string | null;
+}
+
+/** Each call's parameters and answer. */
+export interface Calls {
+  hello: { params: Record<string, never>; result: Hello };
+  list: { params: Record<string, never>; result: HostedSession[] };
+  get: { params: { id: string }; result: HostedSession };
+  create: { params: CreateParams; result: HostedSession };
+  wake: {
+    params: { id: string; cols?: number; rows?: number; sshAuthSock?: string | null };
+    result: HostedSession;
+  };
+  stop: { params: { id: string }; result: HostedSession };
+  remove: { params: { id: string }; result: { removed: true } };
+  rename: { params: { id: string; title: string | null }; result: HostedSession };
+  reorder: { params: { ids: string[] }; result: HostedSession[] };
+  /** Types raw bytes (as text with escapes) into a running session. */
+  send: { params: { id: string; data: string }; result: { sent: number } };
+  /**
+   * Types a prompt and submits it: wakes a sleeping session first and waits until Claude is
+   * ready; refused while Claude waits on a question unless `force`.
+   */
+  prompt: { params: { id: string; text: string; force?: boolean }; result: HostedSession };
+  /** The screen as plain text: the visible rows, or the last `lines` rows with scrollback. */
+  read: { params: { id: string; lines?: number }; result: ReadResult };
+}
+
+export type Method = keyof Calls;
+
+export interface Hello {
+  protocol: number;
+  pid: number;
+  startedAt: number;
+  socket: string;
+  running: number;
+  sessions: number;
+}
+
+export interface ReadResult {
+  text: string;
+  cols: number;
+  rows: number;
+  state: HostedSession['state'];
+}
+
+// ------------------------------------------------------------------ messages
+
+export type ClientMessage =
+  | { t: 'call'; id: number; method: Method; params: unknown }
+  | {
+      t: 'attach';
+      session: string;
+      cols?: number;
+      rows?: number;
+      /** Wake a sleeping session (an exited one too with 'any'). */
+      wake?: boolean | 'any';
+      /** Watch only: the size and keyboard of this client never count. */
+      readOnly?: boolean;
+    }
+  | { t: 'resize'; cols: number; rows: number }
+  | { t: 'snapshot' }
+  | { t: 'detach' };
+
+export type ServerMessage =
+  | { t: 'result'; id: number; ok: true; value: unknown }
+  /** `status`: 400 bad input, 404 no such session, 409 not possible now. */
+  | { t: 'result'; id: number; ok: false; error: string; status?: number }
+  | { t: 'attached'; session: HostedSession }
+  | { t: 'size'; cols: number; rows: number }
+  | { t: 'state'; session: HostedSession }
+  | { t: 'exit'; code: number | null; signal: string | null }
+  | { t: 'removed' }
+  | { t: 'error'; message: string };

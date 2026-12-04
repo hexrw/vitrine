@@ -1,0 +1,935 @@
+// The session daemon: a long-lived process, separate from the web server, that owns one
+// terminal per hosted session (src/daemon/terminal.ts) and serves them on a private Unix socket
+// (src/daemon/protocol.ts). Restarting or rebuilding the web server never touches it.
+//
+// When it starts (after a reboot, a crash or an update of itself), the sessions that were
+// running come back as sleeping: each resumes (`claude --resume <id>`) when it is first opened or
+// prompted. The sessionEagerResume setting resumes the most recently opened few at once, one
+// every 20 s. A session whose Claude session id still runs somewhere else (in herdr, another
+// terminal) is never woken: two processes on one session would corrupt it.
+//
+// It also reads Claude Code's live session files (src/core/sessions.ts) for each running
+// session's status: to learn its Claude session id when the hook did not report it, to tell
+// viewers, and to raise a system notification when a session starts waiting on the owner or
+// finishes a turn after working a while.
+import {
+  chmodSync,
+  existsSync,
+  type FSWatcher,
+  readFileSync,
+  rmSync,
+  statSync,
+  watch,
+  writeFileSync,
+} from 'node:fs';
+import { basename, dirname, isAbsolute } from 'node:path';
+import { type Db, open } from '../core/db.ts';
+import {
+  createHosted,
+  deleteHosted,
+  findHosted,
+  getHosted,
+  HostedError,
+  type HostedRow,
+  type LiveRecord,
+  listHosted,
+  liveRecordOf,
+  renameHosted,
+  reorderHosted,
+  statusOf,
+  toHosted,
+  updateHosted,
+} from '../core/hosted.ts';
+import { baseUrl } from '../core/paths.ts';
+import { pidAlive, readLive } from '../core/sessions.ts';
+import { getSettings } from '../core/settings.ts';
+import type { HostedSession, SessionStatus } from '../shared/types.ts';
+import { liveDir, stableAgent, terminalArgv, terminalEnv } from './launch.ts';
+import { Notifier } from './notify.ts';
+import {
+  agentLink,
+  pidPath,
+  privateDir,
+  screenPath,
+  screensDir,
+  socketPath,
+  terminalsDir,
+  writePrivate,
+} from './paths.ts';
+import {
+  type CreateParams,
+  encodeFrame,
+  FRAME_DATA,
+  FRAME_JSON,
+  FRAME_SCREEN,
+  FrameReader,
+  type Hello,
+  jsonFrame,
+  type Method,
+  PROTOCOL,
+  parseMessage,
+  type ReadResult,
+  type ServerMessage,
+} from './protocol.ts';
+import { clampCols, clampRows, HostedTerminal, type Viewer } from './terminal.ts';
+
+export interface DaemonOptions {
+  /** The store; opened from VITRINE_HOME when not given. */
+  db?: Db;
+  socket?: string;
+  /** Between eager wakes. */
+  staggerMs?: number;
+  /** How often Claude's live session files are read besides the file watcher. */
+  scanMs?: number;
+  /** A turn longer than this raises a notification when it ends. */
+  notifyAfterMs?: number;
+  /** A sleeping or exited terminal nobody looks at is freed after this long. */
+  idleMs?: number;
+  /** How often changed screens are saved. */
+  saveMs?: number;
+  log?: (line: string) => void;
+}
+
+/** A connection's queued bytes past which its output is dropped until it drains. */
+const CONN_HIGH = 2 * 1024 * 1024;
+const DEFAULT_COLS = 120;
+const DEFAULT_ROWS = 40;
+
+const minutes = (ms: number) => {
+  const m = Math.round(ms / 60_000);
+  return m < 1 ? `${Math.round(ms / 1000)} s` : `${m} min`;
+};
+
+/** One client of the socket: makes calls, or watches one session as a Viewer. */
+class Conn implements Viewer {
+  readOnly = false;
+  session: string | null = null;
+  readonly #reader = new FrameReader();
+  readonly #queue: Uint8Array[] = [];
+  #queued = 0;
+  #behind = false;
+  #closed = false;
+
+  constructor(
+    readonly socket: Bun.Socket<undefined>,
+    private readonly daemon: SessionDaemon,
+  ) {}
+
+  get closed(): boolean {
+    return this.#closed;
+  }
+
+  receive(chunk: Uint8Array): void {
+    let frames: ReturnType<FrameReader['push']>;
+    try {
+      frames = this.#reader.push(chunk);
+    } catch (error) {
+      this.fail(error instanceof Error ? error.message : String(error));
+      return;
+    }
+    for (const frame of frames) this.daemon.handle(this, frame.type, frame.payload);
+  }
+
+  send(message: ServerMessage): void {
+    this.#write(jsonFrame(message), false);
+  }
+
+  /** Sends an error and closes the connection. */
+  fail(message: string): void {
+    this.send({ t: 'error', message });
+    this.end();
+  }
+
+  end(): void {
+    if (this.#closed) return;
+    this.#closed = true;
+    this.socket.end();
+  }
+
+  // Viewer
+  output(bytes: Uint8Array): void {
+    this.#write(encodeFrame(FRAME_DATA, bytes), true);
+  }
+
+  size(cols: number, rows: number): void {
+    this.send({ t: 'size', cols, rows });
+  }
+
+  snapshot(screen: string): void {
+    this.#write(encodeFrame(FRAME_SCREEN, screen), false);
+  }
+
+  exit(code: number | null, signal: string | null): void {
+    this.send({ t: 'exit', code, signal });
+  }
+
+  closedBySocket(): void {
+    this.#closed = true;
+    this.#queue.length = 0;
+    this.#queued = 0;
+  }
+
+  drain(): void {
+    while (this.#queue.length > 0) {
+      const head = this.#queue[0];
+      if (!head) break;
+      const n = this.socket.write(head);
+      if (n < 0) return;
+      this.#queued -= Math.max(0, n);
+      if (n < head.byteLength) {
+        this.#queue[0] = head.subarray(n);
+        return;
+      }
+      this.#queue.shift();
+    }
+    if (this.#behind) {
+      this.#behind = false;
+      this.daemon.resync(this);
+    }
+  }
+
+  #write(frame: Uint8Array, droppable: boolean): void {
+    if (this.#closed) return;
+    if (droppable && (this.#behind || this.#queued > CONN_HIGH)) {
+      this.#behind = true;
+      return;
+    }
+    if (this.#queue.length === 0) {
+      const n = this.socket.write(frame);
+      if (n < 0) return;
+      if (n >= frame.byteLength) return;
+      this.#queue.push(frame.subarray(n));
+      this.#queued += frame.byteLength - n;
+      return;
+    }
+    this.#queue.push(frame);
+    this.#queued += frame.byteLength;
+  }
+}
+
+interface Runtime {
+  term: HostedTerminal;
+  /** When a viewer last left or the process last ended: freed after idleMs with no viewers. */
+  idleSince: number;
+}
+
+interface Watched {
+  status: SessionStatus | null;
+  since: number;
+}
+
+export class SessionDaemon {
+  readonly db: Db;
+  readonly socket: string;
+  readonly startedAt = Date.now();
+  readonly #options: DaemonOptions;
+  readonly #log: (line: string) => void;
+  readonly #runtimes = new Map<string, Runtime>();
+  readonly #conns = new Set<Conn>();
+  readonly #sockets = new WeakMap<Bun.Socket<undefined>, Conn>();
+  readonly #watched = new Map<string, Watched>();
+  readonly #notifier: Notifier;
+  readonly #timers: ReturnType<typeof setTimeout>[] = [];
+  #listener: Bun.UnixSocketListener<undefined> | null = null;
+  #watcher: FSWatcher | null = null;
+  #scanPending: ReturnType<typeof setTimeout> | null = null;
+  #stopping = false;
+  #live: Map<string, LiveRecord> = new Map();
+
+  constructor(options: DaemonOptions = {}) {
+    this.#options = options;
+    this.db = options.db ?? open();
+    this.socket = options.socket ?? socketPath();
+    this.#log = options.log ?? ((line) => console.log(`${new Date().toISOString()} ${line}`));
+    this.#notifier = new Notifier(() => getSettings(this.db).sessionNotifications !== false);
+  }
+
+  // ------------------------------------------------------------ lifecycle
+
+  /** Takes the socket (refusing when another daemon has it), restores sessions, listens. */
+  async start(): Promise<void> {
+    privateDir(terminalsDir());
+    privateDir(screensDir());
+    // The fallback folder for a long data path (src/daemon/paths.ts); a socket given by hand
+    // lives where it was put.
+    if (this.socket === socketPath() && !process.env.VITRINE_SESSIONS_SOCKET) {
+      privateDir(dirname(this.socket));
+    }
+    await this.#claimSocket();
+    const restored = this.#restore();
+    const old = process.umask(0o077);
+    try {
+      this.#listener = Bun.listen({
+        unix: this.socket,
+        socket: {
+          binaryType: 'uint8array',
+          open: (socket) => {
+            const conn = new Conn(socket, this);
+            this.#sockets.set(socket, conn);
+            this.#conns.add(conn);
+          },
+          data: (socket, data) => this.#sockets.get(socket)?.receive(data),
+          drain: (socket) => this.#sockets.get(socket)?.drain(),
+          close: (socket) => this.#closeConn(socket),
+          error: (socket) => this.#closeConn(socket),
+        },
+      });
+    } finally {
+      process.umask(old);
+    }
+    try {
+      chmodSync(this.socket, 0o600);
+    } catch {
+      // the umask made it 0600 already
+    }
+    writeFileSync(pidPath(), `${process.pid}\n`, { mode: 0o600 });
+    this.#watchClaude();
+    this.#every(this.#options.saveMs ?? 60_000, () => this.#saveScreens(false));
+    this.#every(60_000, () => this.#freeIdle());
+    this.#log(
+      `vitrine session daemon (protocol ${PROTOCOL}, pid ${process.pid}) on ${this.socket}: ` +
+        `${listHosted(this.db).length} sessions, ${restored} were running and now sleep`,
+    );
+  }
+
+  /** Ends every terminal (they come back sleeping at the next start), saves screens, closes. */
+  async stop(): Promise<void> {
+    if (this.#stopping) return;
+    this.#stopping = true;
+    for (const timer of this.#timers) clearTimeout(timer);
+    if (this.#scanPending) clearTimeout(this.#scanPending);
+    this.#watcher?.close();
+    this.#listener?.stop(true);
+    this.#listener = null;
+    await Promise.all([...this.#runtimes.values()].map((rt) => rt.term.stop(3000)));
+    this.#saveScreens(true);
+    for (const conn of this.#conns) conn.end();
+    for (const rt of this.#runtimes.values()) rt.term.dispose();
+    this.#runtimes.clear();
+    rmSync(this.socket, { force: true });
+    try {
+      if (readFileSync(pidPath(), 'utf8').trim() === String(process.pid)) rmSync(pidPath());
+    } catch {
+      // gone already
+    }
+    this.#log('vitrine session daemon stopped');
+  }
+
+  async #claimSocket(): Promise<void> {
+    if (!existsSync(this.socket)) return;
+    let other = false;
+    try {
+      const probe = await Bun.connect({ unix: this.socket, socket: { data: () => {} } });
+      probe.end();
+      other = true;
+    } catch {
+      other = false; // a socket file nothing listens on: left by a daemon that died
+    }
+    if (other) {
+      let pid = '?';
+      try {
+        pid = readFileSync(pidPath(), 'utf8').trim();
+      } catch {}
+      throw new Error(`another session daemon (pid ${pid}) listens on ${this.socket}`);
+    }
+    rmSync(this.socket, { force: true });
+  }
+
+  /**
+   * Sessions a daemon left running (it crashed, or the machine went down without stopping it)
+   * sleep now, like those it stopped itself; the sessionEagerResume most recently opened
+   * sleeping ones are woken, one at a time. Returns how many were left running.
+   */
+  #restore(): number {
+    const rows = listHosted(this.db);
+    const was = rows.filter((row) => row.state === 'running');
+    for (const row of was) updateHosted(this.db, row.id, { state: 'sleeping', pid: null });
+    const eager = Math.min(10, Math.max(0, getSettings(this.db).sessionEagerResume ?? 0));
+    const stagger = this.#options.staggerMs ?? 20_000;
+    const first = rows
+      .filter((row) => row.state === 'running' || row.state === 'sleeping')
+      .sort(
+        (a, b) =>
+          (b.lastAttachedAt ?? 0) - (a.lastAttachedAt ?? 0) ||
+          (b.startedAt ?? 0) - (a.startedAt ?? 0),
+      )
+      .slice(0, eager);
+    first.forEach((row, i) => {
+      this.#later(Math.min(2000, stagger) + i * stagger, () => {
+        const now = getHosted(this.db, row.id);
+        if (now?.state !== 'sleeping') return;
+        this.wake(row.id).catch((error) =>
+          this.#log(
+            `eager wake of ${row.id} refused: ${error instanceof Error ? error.message : error}`,
+          ),
+        );
+      });
+    });
+    return was.length;
+  }
+
+  #later(ms: number, fn: () => void): void {
+    this.#timers.push(setTimeout(fn, ms));
+  }
+
+  #every(ms: number, fn: () => void): void {
+    const timer = setInterval(fn, ms);
+    this.#timers.push(timer);
+  }
+
+  #closeConn(socket: Bun.Socket<undefined>): void {
+    const conn = this.#sockets.get(socket);
+    if (!conn) return;
+    conn.closedBySocket();
+    this.#conns.delete(conn);
+    this.#sockets.delete(socket);
+    if (conn.session) {
+      const rt = this.#runtimes.get(conn.session);
+      if (rt) {
+        rt.term.detach(conn);
+        if (rt.term.viewers === 0) rt.idleSince = Date.now();
+      }
+    }
+  }
+
+  // ------------------------------------------------------------- messages
+
+  handle(conn: Conn, type: number, payload: Uint8Array): void {
+    if (type === FRAME_DATA) {
+      const rt = conn.session ? this.#runtimes.get(conn.session) : undefined;
+      rt?.term.input(conn, payload);
+      return;
+    }
+    if (type !== FRAME_JSON) return;
+    const message = parseMessage(payload);
+    if (!message) {
+      conn.fail('expected a JSON object with a string t');
+      return;
+    }
+    const rt = conn.session ? this.#runtimes.get(conn.session) : undefined;
+    switch (message.t) {
+      case 'call': {
+        const id = typeof message.id === 'number' ? message.id : -1;
+        const method = typeof message.method === 'string' ? message.method : '';
+        this.#call(method, message.params).then(
+          (value) => conn.send({ t: 'result', id, ok: true, value }),
+          (error: unknown) =>
+            conn.send({
+              t: 'result',
+              id,
+              ok: false,
+              error: error instanceof Error ? error.message : String(error),
+              status: error instanceof HostedError ? error.status : 500,
+            }),
+        );
+        return;
+      }
+      case 'attach':
+        this.#attach(conn, message).catch((error: unknown) =>
+          conn.fail(error instanceof Error ? error.message : String(error)),
+        );
+        return;
+      case 'resize': {
+        const cols = Number(message.cols);
+        const rows = Number(message.rows);
+        if (rt && cols > 0 && rows > 0) rt.term.resize(conn, cols, rows);
+        return;
+      }
+      case 'snapshot':
+        rt?.term.requestSnapshot(conn);
+        return;
+      case 'detach':
+        conn.end();
+        return;
+      default:
+        conn.fail(`unknown message ${message.t}`);
+    }
+  }
+
+  /** A connection drained after falling behind: it gets a fresh snapshot. */
+  resync(conn: Conn): void {
+    const rt = conn.session ? this.#runtimes.get(conn.session) : undefined;
+    rt?.term.requestSnapshot(conn);
+  }
+
+  async #attach(conn: Conn, message: Record<string, unknown>): Promise<void> {
+    if (conn.session) throw new Error('this connection is attached already');
+    const ref = typeof message.session === 'string' ? message.session : '';
+    let row = findHosted(this.db, ref);
+    const cols = Number(message.cols) || undefined;
+    const rows = Number(message.rows) || undefined;
+    const wake = message.wake;
+    if ((row.state === 'sleeping' && wake) || (row.state === 'exited' && wake === 'any')) {
+      await this.wake(row.id, { cols, rows });
+      row = getHosted(this.db, row.id) ?? row;
+    }
+    if (conn.closed) return;
+    const rt = this.#runtime(row);
+    conn.session = row.id;
+    conn.readOnly = message.readOnly === true;
+    if (!conn.readOnly) row = updateHosted(this.db, row.id, { lastAttachedAt: Date.now() }) ?? row;
+    conn.send({ t: 'attached', session: this.#view(row) });
+    rt.term.attach(conn, cols, rows);
+  }
+
+  // ---------------------------------------------------------------- calls
+
+  async #call(method: string, raw: unknown): Promise<unknown> {
+    const p: Record<string, unknown> =
+      raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+    const str = (key: string): string | undefined =>
+      typeof p[key] === 'string' ? (p[key] as string) : undefined;
+    const num = (key: string): number | undefined =>
+      typeof p[key] === 'number' && Number.isFinite(p[key]) ? (p[key] as number) : undefined;
+    const id = () => {
+      const ref = str('id');
+      if (!ref) throw new HostedError('give a session id');
+      return findHosted(this.db, ref).id;
+    };
+    switch (method as Method) {
+      case 'hello':
+        return this.hello();
+      case 'list':
+        return this.list();
+      case 'get':
+        return this.view(id());
+      case 'create':
+        return this.create({
+          cwd: str('cwd') ?? '',
+          title: str('title') ?? null,
+          prompt: str('prompt') ?? null,
+          resume: str('resume') ?? null,
+          cols: num('cols'),
+          rows: num('rows'),
+          sshAuthSock: str('sshAuthSock') ?? null,
+        });
+      case 'wake':
+        return this.wake(id(), {
+          cols: num('cols'),
+          rows: num('rows'),
+          sshAuthSock: str('sshAuthSock') ?? null,
+        });
+      case 'stop':
+        return this.stopSession(id());
+      case 'remove':
+        await this.remove(id());
+        return { removed: true };
+      case 'rename':
+        return this.#view(renameHosted(this.db, id(), str('title') ?? null));
+      case 'reorder': {
+        const ids = Array.isArray(p.ids)
+          ? p.ids.filter((x): x is string => typeof x === 'string')
+          : [];
+        return reorderHosted(this.db, ids).map((row) => this.#view(row));
+      }
+      case 'send':
+        return { sent: this.#runningTerm(id()).write(str('data') ?? '') };
+      case 'prompt':
+        return this.prompt(id(), str('text') ?? '', p.force === true);
+      case 'read':
+        return this.read(id(), num('lines'));
+      default:
+        throw new HostedError(`unknown method ${method}`);
+    }
+  }
+
+  hello(): Hello {
+    const rows = listHosted(this.db);
+    return {
+      protocol: PROTOCOL,
+      pid: process.pid,
+      startedAt: this.startedAt,
+      socket: this.socket,
+      running: rows.filter((r) => r.state === 'running').length,
+      sessions: rows.length,
+    };
+  }
+
+  list(): HostedSession[] {
+    this.#live = readLive();
+    return listHosted(this.db).map((row) => this.#view(row));
+  }
+
+  view(id: string): HostedSession {
+    const row = getHosted(this.db, id);
+    if (!row) throw new HostedError(`no session ${id}`, 404);
+    this.#live = readLive();
+    return this.#view(row);
+  }
+
+  async create(params: CreateParams): Promise<HostedSession> {
+    const cwd = params.cwd;
+    if (!cwd || !isAbsolute(cwd)) throw new HostedError('the folder must be an absolute path');
+    if (!isDir(cwd)) throw new HostedError(`no such folder: ${cwd}`);
+    const resume = params.resume?.trim() || null;
+    if (resume !== null) {
+      if (!/^[\w.-]+$/.test(resume)) throw new HostedError(`not a Claude session id: ${resume}`);
+      const hosted = listHosted(this.db).find((r) => r.claudeSessionId === resume);
+      if (hosted) {
+        throw new HostedError(`Claude session ${resume} is hosted already as ${hosted.id}`, 409);
+      }
+      this.#refuseDuplicate(resume, null);
+    }
+    const row = createHosted(this.db, {
+      cwd,
+      title: params.title?.trim() || basename(cwd),
+      claudeSessionId: resume,
+      state: 'exited',
+      origin: resume ? 'resume' : 'new',
+      cols: params.cols ? clampCols(params.cols) : DEFAULT_COLS,
+      rows: params.rows ? clampRows(params.rows) : DEFAULT_ROWS,
+    });
+    try {
+      return await this.wake(row.id, {
+        cols: params.cols,
+        rows: params.rows,
+        sshAuthSock: params.sshAuthSock,
+        prompt: params.prompt ?? null,
+      });
+    } catch (error) {
+      if (error instanceof HostedError) deleteHosted(this.db, row.id);
+      throw error;
+    }
+  }
+
+  /** Starts a sleeping or exited session: `claude --resume <id>` (or a new claude without one). */
+  async wake(
+    id: string,
+    opts: {
+      cols?: number;
+      rows?: number;
+      sshAuthSock?: string | null;
+      prompt?: string | null;
+    } = {},
+  ): Promise<HostedSession> {
+    if (this.#stopping) throw new HostedError('the daemon is stopping', 409);
+    const row = getHosted(this.db, id);
+    if (!row) throw new HostedError(`no session ${id}`, 404);
+    const rt = this.#runtime(row);
+    if (rt.term.running) return this.view(id);
+    await rt.term.ended();
+    if (row.claudeSessionId) this.#refuseDuplicate(row.claudeSessionId, row.id);
+    if (!isDir(row.cwd)) throw new HostedError(`the folder ${row.cwd} is gone`, 409);
+    if (opts.cols && opts.rows) rt.term.resize(RESIZER, opts.cols, opts.rows);
+    const agent = stableAgent(agentLink(), opts.sshAuthSock);
+    const argv = terminalArgv({ resume: row.claudeSessionId, prompt: opts.prompt });
+    const env = terminalEnv(row.id, row.cwd, process.env, agent);
+    let pid: number;
+    try {
+      pid = rt.term.start(argv, { cwd: row.cwd, env });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new HostedError(`could not start ${argv[0]}: ${message}`, 409);
+    }
+    const now = Date.now();
+    this.#watched.delete(row.id);
+    const next =
+      updateHosted(this.db, row.id, {
+        state: 'running',
+        pid,
+        startedAt: now,
+        exitCode: null,
+        exitedAt: null,
+        cols: rt.term.cols,
+        rows: rt.term.rows,
+      }) ?? row;
+    this.#log(
+      `started ${row.id} (pid ${pid}) in ${row.cwd}${row.claudeSessionId ? `, resuming ${row.claudeSessionId}` : ''}`,
+    );
+    this.#announce(next);
+    return this.#view(next);
+  }
+
+  async stopSession(id: string): Promise<HostedSession> {
+    const rt = this.#runtimes.get(id);
+    if (rt?.term.running) await rt.term.stop(3000);
+    const row = getHosted(this.db, id);
+    if (!row) throw new HostedError(`no session ${id}`, 404);
+    if (row.state === 'sleeping')
+      return this.#view(updateHosted(this.db, id, { state: 'exited' }) ?? row);
+    return this.#view(row);
+  }
+
+  async remove(id: string): Promise<void> {
+    const rt = this.#runtimes.get(id);
+    if (rt?.term.running) await rt.term.stop(3000);
+    deleteHosted(this.db, id);
+    rmSync(screenPath(id), { force: true });
+    for (const conn of this.#conns) {
+      if (conn.session !== id) continue;
+      conn.send({ t: 'removed' });
+      conn.end();
+    }
+    rt?.term.dispose();
+    this.#runtimes.delete(id);
+    this.#watched.delete(id);
+    this.#log(`removed ${id}`);
+  }
+
+  /**
+   * Types a prompt and presses Enter. A sleeping session wakes first, and the prompt waits until
+   * Claude is ready. Refused while Claude waits on the owner (it would answer that question)
+   * unless forced.
+   */
+  async prompt(id: string, text: string, force: boolean): Promise<HostedSession> {
+    if (!text.trim()) throw new HostedError('the prompt is empty');
+    let row = getHosted(this.db, id);
+    if (!row) throw new HostedError(`no session ${id}`, 404);
+    if (row.state !== 'running') {
+      await this.wake(id);
+      await this.#ready(id, 90_000);
+      row = getHosted(this.db, id) ?? row;
+    }
+    this.#live = readLive();
+    let status = statusOf(this.#liveOf(row));
+    if (status === null) {
+      // Just started: Claude has not said it is ready yet.
+      await this.#ready(id, 90_000);
+      status = statusOf(this.#liveOf(getHosted(this.db, id) ?? row));
+    }
+    const term = this.#runningTerm(id);
+    if (status === 'waiting' && !force) {
+      throw new HostedError(
+        'Claude is waiting on a question in this session: answer it there, or force the prompt',
+        409,
+      );
+    }
+    const multiline = text.includes('\n');
+    if (multiline && term.bracketedPaste) term.write(`\x1b[200~${text}\x1b[201~`);
+    else term.write(multiline ? text.replace(/\r?\n/g, ' ') : text);
+    await Bun.sleep(Math.min(1500, 150 + Math.floor(text.length / 50)));
+    term.write('\r');
+    return this.#view(getHosted(this.db, id) ?? row);
+  }
+
+  async read(id: string, lines?: number): Promise<ReadResult> {
+    const row = getHosted(this.db, id);
+    if (!row) throw new HostedError(`no session ${id}`, 404);
+    const rt = this.#runtime(row);
+    await rt.term.flushed();
+    return {
+      text: rt.term.text(lines),
+      cols: rt.term.cols,
+      rows: rt.term.rows,
+      state: toHosted(row).state,
+    };
+  }
+
+  // -------------------------------------------------------------- helpers
+
+  /** Refuses when another process runs this Claude session (two would corrupt it). */
+  #refuseDuplicate(claudeSessionId: string, own: string | null): void {
+    const live = readLive().get(claudeSessionId);
+    if (!live || !pidAlive(live.pid)) return;
+    const ownPid = own ? this.#runtimes.get(own)?.term.pid : null;
+    if (live.pid === ownPid) return;
+    throw new HostedError(
+      `Claude session ${claudeSessionId} is still running (pid ${live.pid}${live.cwd ? ` in ${live.cwd}` : ''}): ` +
+        'close it there first (in herdr: close the pane), then wake it here',
+      409,
+    );
+  }
+
+  #runningTerm(id: string): HostedTerminal {
+    const rt = this.#runtimes.get(id);
+    if (!rt?.term.running) throw new HostedError('the session is not running (wake it first)', 409);
+    return rt.term;
+  }
+
+  /** The runtime of a record: its terminal, made from the saved screen when there is none. */
+  #runtime(row: HostedRow): Runtime {
+    const known = this.#runtimes.get(row.id);
+    if (known) return known;
+    let screen: string | null = null;
+    try {
+      screen = readFileSync(screenPath(row.id), 'utf8');
+    } catch {
+      screen = null;
+    }
+    const id = row.id;
+    const term = new HostedTerminal({
+      cols: row.cols ?? DEFAULT_COLS,
+      rows: row.rows ?? DEFAULT_ROWS,
+      screen,
+      onResize: (cols, rows) => {
+        if (getHosted(this.db, id)) updateHosted(this.db, id, { cols, rows });
+      },
+      onExit: (code, signal) => this.#exited(id, code, signal),
+    });
+    const rt: Runtime = { term, idleSince: Date.now() };
+    this.#runtimes.set(id, rt);
+    return rt;
+  }
+
+  #exited(id: string, code: number | null, signal: string | null): void {
+    const rt = this.#runtimes.get(id);
+    if (rt) rt.idleSince = Date.now();
+    this.#watched.delete(id);
+    const row = getHosted(this.db, id);
+    if (!row) return;
+    // Stopped with the daemon: it sleeps until the next one wakes it.
+    const next = updateHosted(this.db, id, {
+      state: this.#stopping ? 'sleeping' : 'exited',
+      pid: null,
+      exitCode: code,
+      exitedAt: Date.now(),
+    });
+    if (rt) this.#saveScreen(id, rt.term);
+    this.#log(`${id} ${signal ? `ended by ${signal}` : `exited with code ${code}`}`);
+    if (next && !this.#stopping) this.#announce(next);
+  }
+
+  /** Tells the session's viewers its new state. */
+  #announce(row: HostedRow): void {
+    const view = this.#view(row);
+    for (const conn of this.#conns) {
+      if (conn.session === row.id) conn.send({ t: 'state', session: view });
+    }
+  }
+
+  #view(row: HostedRow): HostedSession {
+    const live = this.#liveOf(row);
+    return toHosted(row, {
+      status: statusOf(live),
+      waitingFor: live?.waitingFor ?? null,
+      viewers: this.#runtimes.get(row.id)?.term.viewers ?? 0,
+    });
+  }
+
+  #liveOf(row: HostedRow): LiveRecord | undefined {
+    return liveRecordOf(row, this.#live);
+  }
+
+  /** Waits until the session's claude reports idle or waiting. */
+  async #ready(id: string, timeoutMs: number): Promise<void> {
+    const until = Date.now() + timeoutMs;
+    while (Date.now() < until) {
+      const row = getHosted(this.db, id);
+      if (row?.state !== 'running') throw new HostedError('the session exited while starting', 409);
+      this.#live = readLive();
+      const status = statusOf(this.#liveOf(row));
+      if (status === 'idle' || status === 'waiting') return;
+      await Bun.sleep(250);
+    }
+    throw new HostedError('Claude did not get ready in time', 409);
+  }
+
+  #saveScreen(id: string, term: HostedTerminal): void {
+    try {
+      writePrivate(screenPath(id), term.screen());
+    } catch (error) {
+      this.#log(
+        `could not save the screen of ${id}: ${error instanceof Error ? error.message : error}`,
+      );
+    }
+  }
+
+  #saveScreens(all: boolean): void {
+    for (const [id, rt] of this.#runtimes) {
+      if ((all || rt.term.dirty) && getHosted(this.db, id)) this.#saveScreen(id, rt.term);
+    }
+  }
+
+  /** Frees the terminals of sessions that do not run and nobody watches. */
+  #freeIdle(): void {
+    const idle = this.#options.idleMs ?? 10 * 60_000;
+    for (const [id, rt] of this.#runtimes) {
+      if (rt.term.running || rt.term.viewers > 0 || Date.now() - rt.idleSince < idle) continue;
+      if (rt.term.dirty) this.#saveScreen(id, rt.term);
+      rt.term.dispose();
+      this.#runtimes.delete(id);
+    }
+  }
+
+  // ------------------------------------------------- Claude's live sessions
+
+  #watchClaude(): void {
+    const scan = () => {
+      if (this.#scanPending) return;
+      this.#scanPending = setTimeout(() => {
+        this.#scanPending = null;
+        this.#scan();
+      }, 150);
+    };
+    const attach = () => {
+      if (this.#watcher || !existsSync(liveDir())) return;
+      try {
+        this.#watcher = watch(liveDir(), scan);
+        this.#watcher.on('error', () => {
+          this.#watcher?.close();
+          this.#watcher = null;
+        });
+      } catch {
+        this.#watcher = null;
+      }
+    };
+    attach();
+    this.#every(Math.max(200, this.#options.scanMs ?? 3000), () => {
+      attach();
+      this.#scan();
+    });
+  }
+
+  #scan(): void {
+    if (this.#stopping) return;
+    const running = [...this.#runtimes.entries()].filter(([, rt]) => rt.term.running);
+    if (running.length === 0) return;
+    this.#live = readLive();
+    const now = Date.now();
+    for (const [id, rt] of running) {
+      const row = getHosted(this.db, id);
+      if (row?.state !== 'running') continue;
+      const live = this.#liveOf(row);
+      // The hook may not have said: Claude's own file for this process names the session.
+      if (live && live.pid === row.pid && live.sessionId !== row.claudeSessionId) {
+        updateHosted(this.db, id, { claudeSessionId: live.sessionId });
+      }
+      const status = statusOf(live);
+      const seen = this.#watched.get(id);
+      if (!seen) {
+        this.#watched.set(id, { status, since: now });
+        continue;
+      }
+      if (status === seen.status) continue;
+      this.#watched.set(id, { status, since: now });
+      if (now - rt.term.lastInputAt < 10_000) continue;
+      const title = row.title ?? basename(row.cwd);
+      const url = live ? `${baseUrl()}/s/${live.sessionId}` : undefined;
+      if (status === 'waiting') {
+        this.#notifier.notify({
+          session: id,
+          title: `${title} needs you`,
+          body: live?.waitingFor ?? 'Claude is waiting for an answer',
+          url,
+        });
+      } else if (status === 'idle' && seen.status === 'busy') {
+        const worked = now - seen.since;
+        if (worked >= (this.#options.notifyAfterMs ?? 45_000)) {
+          this.#notifier.notify({
+            session: id,
+            title: `${title} finished`,
+            body: `after ${minutes(worked)}`,
+            url,
+          });
+        }
+      }
+    }
+  }
+}
+
+/** A stand-in viewer for resizes the daemon makes itself (a wake with a size). */
+const RESIZER: Viewer = {
+  readOnly: false,
+  output: () => {},
+  size: () => {},
+  snapshot: () => {},
+  exit: () => {},
+};
+
+function isDir(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}

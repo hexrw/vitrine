@@ -553,3 +553,38 @@ export const settings = sqliteTable('settings', {
   value: text('value').notNull(),
   updatedAt: integer('updated_at').notNull(),
 });
+
+/**
+ * A Claude Code session the session daemon runs, or can run again: its
+ * folder and the Claude session to resume. Backed by a terminal now ('chat',
+ * an Agent SDK process, later). `claude_session_id` is not a foreign key: the
+ * hook reports it before the board's own row for that session exists.
+ */
+export const hostedSessions = sqliteTable(
+  'hosted_sessions',
+  {
+    id: text('id').primaryKey(),
+    title: text('title'),
+    cwd: text('cwd').notNull(),
+    claudeSessionId: text('claude_session_id'),
+    /** terminal, or chat later. */
+    backing: text('backing').notNull().default('terminal'),
+    /** running, exited or sleeping. */
+    state: text('state').notNull(),
+    position: integer('position').notNull().default(0),
+    /** new, resume or herdr: how it was made. */
+    origin: text('origin').notNull(),
+    /** What it came from, such as a herdr pane id. */
+    originRef: text('origin_ref'),
+    pid: integer('pid'),
+    exitCode: integer('exit_code'),
+    cols: integer('cols'),
+    rows: integer('rows'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    startedAt: integer('started_at'),
+    exitedAt: integer('exited_at'),
+    lastAttachedAt: integer('last_attached_at'),
+  },
+  (table) => [index('hosted_sessions_claude').on(table.claudeSessionId)],
+);
