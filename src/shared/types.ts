@@ -2060,9 +2060,15 @@ export type HostedOrigin = 'new' | 'resume' | 'herdr';
 /**
  * How a hosted session's last process ended. stopped: someone asked (stop, remove, the
  * daemon shutting down), whatever its exit code; exited: Claude ended on its own with code 0
- * (/exit); crashed: it ended on its own with another code or a signal (`exitCode` says which).
+ * (/exit); crashed: it ended on its own with another code or a signal (`exitCode` says which);
+ * untrusted: Claude Code ended at its folder trust dialog ("No, exit"), so it never started.
  */
-export type HostedExitReason = 'stopped' | 'exited' | 'crashed';
+export type HostedExitReason = 'stopped' | 'exited' | 'crashed' | 'untrusted';
+/**
+ * A question Claude Code shows on its screen before it starts, which waits on the owner.
+ * trust: its folder trust dialog ("Is this a project you created or one you trust?").
+ */
+export type HostedDialog = 'trust';
 
 export interface HostedSession {
   id: string;
@@ -2097,6 +2103,12 @@ export interface HostedSession {
   waitingFor: string | null;
   /** Viewers attached now; 0 when the daemon is not running. */
   viewers: number;
+  /**
+   * While it runs and Claude has no status yet: the start-up question its screen shows, which
+   * waits on the owner. Null otherwise, and when the daemon is not running. Optional only so
+   * older fixtures compile.
+   */
+  dialog?: HostedDialog | null;
 }
 
 export interface HostedSessionsResponse {

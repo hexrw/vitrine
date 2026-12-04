@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { asc, eq } from 'drizzle-orm';
 import type {
+  HostedDialog,
   HostedExitReason,
   HostedOrigin,
   HostedSession,
@@ -32,13 +33,18 @@ export class HostedError extends Error {
 export const TERMINAL_ENV = 'VITRINE_TERMINAL';
 
 const STATES: readonly HostedState[] = ['running', 'exited', 'sleeping'];
-const EXIT_REASONS: readonly HostedExitReason[] = ['stopped', 'exited', 'crashed'];
+const EXIT_REASONS: readonly HostedExitReason[] = ['stopped', 'exited', 'crashed', 'untrusted'];
 const ORIGINS: readonly HostedOrigin[] = ['new', 'resume', 'herdr'];
 
 /** What a viewer sees of a record; `live` adds what only the daemon and Claude know. */
 export function toHosted(
   row: HostedRow,
-  live: { status?: SessionStatus | null; waitingFor?: string | null; viewers?: number } = {},
+  live: {
+    status?: SessionStatus | null;
+    waitingFor?: string | null;
+    viewers?: number;
+    dialog?: HostedDialog | null;
+  } = {},
 ): HostedSession {
   return {
     id: row.id,
@@ -64,6 +70,7 @@ export function toHosted(
     status: live.status ?? null,
     waitingFor: live.waitingFor ?? null,
     viewers: live.viewers ?? 0,
+    dialog: live.dialog ?? null,
   };
 }
 
@@ -349,15 +356,71 @@ export function conversationText(screen: string): string {
   return lines.slice(0, end).join('\n');
 }
 
+/** The folder trust dialog's question, in older Claude Code versions' words and in 2.1's. */
+const TRUST_QUESTION =
+  /Do you trust the files in this folder\?|Is this a project you created or one you trust\?/i;
 /**
- * Whether a screen shows Claude Code's folder trust dialog ("Do you trust the files in this
- * folder?", or "Is this a project you created or one you trust?") with its Yes option chosen,
- * so that Enter trusts the folder. Nothing else counts.
+ * One option of the dialog: the pointer when it is the chosen one, a number in older versions,
+ * then Yes or No. A box side may stand on either end.
  */
-export function trustDialog(screen: string): boolean {
-  const asks =
-    /Do you trust the files in this folder\?|Is this a project you created or one you trust\?/i.test(
-      screen,
-    );
-  return asks && /^\s*[❯>]\s*1\.\s*Yes\b/m.test(screen);
+const TRUST_OPTION = /^\s*(?:│\s*)?([❯>])?\s*(?:\d+\.\s+)?((?:Yes|No)\b[^│]*?)\s*(?:│\s*)?$/;
+/** How far below the question its options may start. */
+const TRUST_OPTIONS_WITHIN = 16;
+
+/** Claude Code's folder trust dialog as a screen shows it. */
+export interface TrustDialog {
+  /** Its options, top to bottom ("No, exit", "Yes, I trust this folder"). */
+  options: string[];
+  /** The option the pointer (❯) is on: what Enter takes. */
+  chosen: number;
+  /** The option that trusts the folder. */
+  yes: number;
+}
+
+/**
+ * Claude Code's folder trust dialog, when a screen shows it: its question ("Do you trust the
+ * files in this folder?", or 2.1's "Is this a project you created or one you trust?", also
+ * wrapped over two lines), and below it a list of options with exactly one Yes, a No, and the
+ * pointer on exactly one of them. Null for anything else, also for the question's words in a
+ * conversation or a screen where the chosen option cannot be told.
+ */
+export function readTrustDialog(screen: string): TrustDialog | null {
+  const lines = screen.split('\n');
+  // The question may wrap: look for it in the lines joined, then find the line it ends on.
+  const inner = lines.map((line) => line.replace(/^\s*│/, '').replace(/│\s*$/, '').trim());
+  const ends: number[] = [];
+  let joined = '';
+  for (const line of inner) {
+    joined += `${line} `;
+    ends.push(joined.length);
+  }
+  let asked = -1;
+  for (const match of joined.matchAll(new RegExp(TRUST_QUESTION, 'gi'))) {
+    asked = match.index + match[0].length;
+  }
+  if (asked < 0) return null;
+  const question = ends.findIndex((end) => end >= asked);
+  let first = -1;
+  for (let i = question + 1; i < Math.min(lines.length, question + TRUST_OPTIONS_WITHIN); i++) {
+    if (TRUST_OPTION.test(lines[i] ?? '')) {
+      first = i;
+      break;
+    }
+  }
+  if (first < 0) return null;
+  const options: string[] = [];
+  const pointed: number[] = [];
+  for (let i = first; i < lines.length; i++) {
+    const match = TRUST_OPTION.exec(lines[i] ?? '');
+    if (!match) break;
+    if (match[1]) pointed.push(options.length);
+    options.push((match[2] ?? '').trim());
+  }
+  const yes = options.flatMap((o, i) => (/^Yes\b/.test(o) ? [i] : []));
+  const no = options.filter((o) => /^No\b/.test(o));
+  const chosen = pointed[0];
+  const trusts = yes[0];
+  if (yes.length !== 1 || no.length === 0 || pointed.length !== 1) return null;
+  if (chosen === undefined || trusts === undefined) return null;
+  return { options, chosen, yes: trusts };
 }

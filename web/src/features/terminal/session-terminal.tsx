@@ -12,7 +12,7 @@ import { Phrase } from '@/components/empty-state';
 import { StatusDot } from '@/components/status-dot';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
-import { TERMINAL } from '@/lib/glossary';
+import { TERMINAL } from '@/lib/glossary-terminal';
 import { hostedFor, hostedLook, shortPath } from '@/lib/hosted';
 import { titleText } from '@/lib/names';
 import { cn } from '@/lib/utils';

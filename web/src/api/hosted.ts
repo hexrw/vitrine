@@ -63,7 +63,7 @@ export const herdrPlanQuery = queryOptions({
 });
 
 /** Puts a changed record into the cached list (or takes one out). */
-function patchList(client: QueryClient, session: HostedSession | null, removed?: string) {
+export function patchList(client: QueryClient, session: HostedSession | null, removed?: string) {
   client.setQueryData<HostedSessionsResponse>(HOSTED_KEY, (old) => {
     if (!old) return old;
     if (removed) return { ...old, sessions: old.sessions.filter((s) => s.id !== removed) };

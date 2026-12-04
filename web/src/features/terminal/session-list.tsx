@@ -31,7 +31,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
-import { TERMINAL } from '@/lib/glossary';
+import { TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook, hostedTitle, shortPath } from '@/lib/hosted';
 import { moveId } from '@/lib/reorder';
 import { cn } from '@/lib/utils';

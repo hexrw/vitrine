@@ -26,8 +26,39 @@ function lazySidebarSheet(): Plugin {
   };
 }
 
+/**
+ * xterm's two renderers are patched (patches/, patchedDependencies in package.json): a dim cell's
+ * minimum contrast is checked on the colour as drawn, after dimming. A build whose xterm lacks
+ * the patch (it did not apply, or xterm changed under it) stops here instead of shipping dim
+ * text nobody can read.
+ */
+function xtermPatched(): Plugin {
+  const MARK = 'vitrine:dim-contrast';
+  const files = [/@xterm\/xterm\/lib\/xterm\.mjs$/, /@xterm\/addon-webgl\/lib\/addon-webgl\.mjs$/];
+  const seen = new Set<RegExp>();
+  return {
+    name: 'vitrine:xterm-patched',
+    apply: 'build',
+    transform(code, id) {
+      const file = files.find((f) => f.test(id));
+      if (!file) return null;
+      if (!code.includes(MARK)) {
+        this.error(`${id} lacks the dim-contrast patch (patches/): run bun install in web/`);
+      }
+      seen.add(file);
+      return null;
+    },
+    buildEnd(error) {
+      if (error) return;
+      const missing = files.filter((f) => !seen.has(f));
+      if (missing.length > 0) this.error(`the patched xterm files were not built: ${missing.join(', ')}`);
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
+    xtermPatched(),
     lazySidebarSheet(),
     react(),
     babel({ presets: [reactCompilerPreset()] }),

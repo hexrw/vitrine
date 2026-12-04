@@ -2,7 +2,8 @@
 // folders and states, the folders a new one may start in, and which changes are worth a
 // notification. Plain data in, plain data out.
 import type { HostedSession, SessionCard, SessionStatus } from '@shared/types';
-import { NEEDS_YOU, TERMINAL } from './glossary';
+import { NEEDS_YOU } from './glossary';
+import { TERMINAL } from './glossary-terminal';
 
 /** The folder's last part. */
 export const folderName = (cwd: string): string => cwd.replace(/\/+$/, '').split('/').pop() || cwd;
@@ -27,6 +28,10 @@ export interface HostedLook {
 export function hostedLook(s: HostedSession): HostedLook {
   if (s.state === 'running') {
     if (s.status === 'waiting') return { dot: 'waiting', label: NEEDS_YOU, needsYou: true };
+    // Before Claude has a status: its folder trust dialog waits on the owner.
+    if (!s.status && s.dialog === 'trust') {
+      return { dot: 'waiting', label: TERMINAL.asksTrust, needsYou: true };
+    }
     if (s.status === 'idle') return { dot: 'idle', label: TERMINAL.idle, needsYou: false };
     if (s.status === 'busy') return { dot: 'busy', label: TERMINAL.working, needsYou: false };
     return { dot: 'busy', label: TERMINAL.starting, needsYou: false };
@@ -38,6 +43,7 @@ export function hostedLook(s: HostedSession): HostedLook {
 /** How an exited session ended. */
 export function endedLabel(s: Pick<HostedSession, 'exitReason' | 'exitCode'>): string {
   if (s.exitReason === 'stopped') return TERMINAL.stopped;
+  if (s.exitReason === 'untrusted') return TERMINAL.untrusted;
   if (s.exitReason === 'crashed') return TERMINAL.crashed(s.exitCode);
   return TERMINAL.exited;
 }
@@ -86,8 +92,8 @@ export interface Notice {
 
 /**
  * What changed between two looks at the list that the owner would want to hear about: a
- * session that started waiting on them, or one that went from working to idle (its turn ended).
- * A session seen for the first time is no news.
+ * session that started waiting on them (a question, or the folder trust dialog), or one that
+ * went from working to idle (its turn ended). A session seen for the first time is no news.
  */
 export function noticesBetween(
   before: readonly HostedSession[] | null,
@@ -100,12 +106,13 @@ export function noticesBetween(
     const was = old.get(s.id);
     if (!was || s.state !== 'running') continue;
     const title = hostedTitle(s);
-    if (s.status === 'waiting' && was.status !== 'waiting') {
+    const look = hostedLook(s);
+    if (look.needsYou && !hostedLook(was).needsYou) {
       notices.push({
         id: s.id,
         kind: 'waiting',
         title: TERMINAL.needsYouNotice(title),
-        body: s.waitingFor ?? shortPath(s.cwd),
+        body: s.waitingFor ?? (s.status === 'waiting' ? shortPath(s.cwd) : look.label),
       });
     } else if (s.status === 'idle' && was.status === 'busy') {
       notices.push({

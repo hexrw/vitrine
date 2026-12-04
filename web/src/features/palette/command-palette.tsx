@@ -52,15 +52,8 @@ import { useSidebar } from '@/components/ui/sidebar';
 import { useNow } from '@/hooks/use-now';
 import { type BoardEntry, filterSessions, toEntries } from '@/lib/board';
 import { ago } from '@/lib/format';
-import {
-  BOARD,
-  GROUP_BY,
-  GROUP_LABEL,
-  LAYOUT_LABEL,
-  NEEDS_YOU,
-  TERMINAL,
-  TERMINALS,
-} from '@/lib/glossary';
+import { BOARD, GROUP_BY, GROUP_LABEL, LAYOUT_LABEL, NEEDS_YOU, TERMINALS } from '@/lib/glossary';
+import { TERMINAL } from '@/lib/glossary-terminal';
 import { hitTarget, KIND_TITLE } from '@/lib/hits';
 import { hostedLook, hostedTitle, shortPath } from '@/lib/hosted';
 import { titleText } from '@/lib/names';

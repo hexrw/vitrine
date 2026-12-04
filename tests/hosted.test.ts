@@ -14,10 +14,10 @@ import {
   type LiveRecord,
   listHosted,
   nestedSession,
+  readTrustDialog,
   reorderHosted,
   reportHostedSession,
   TERMINAL_ENV,
-  trustDialog,
   updateHosted,
 } from '../src/core/hosted.ts';
 import {
@@ -201,18 +201,56 @@ describe('the screen', () => {
     expect(conversationText(`a table\n${RULE}\nrow`)).toBe(`a table\n${RULE}\nrow`);
   });
 
-  test('the folder trust dialog is recognised by its words, and nothing else is', () => {
+  test('the folder trust dialog is read with its options and the chosen one; nothing else is', () => {
     const old =
       ' Do you trust the files in this folder?\n\n /w\n\n ❯ 1. Yes, proceed\n   2. No, exit';
-    const now =
-      ' Accessing workspace:\n /w\n Quick safety check: Is this a project you created or one you trust?\n' +
-      ' ❯ 1. Yes, I trust this folder\n   2. No, exit';
-    expect(trustDialog(old)).toBe(true);
-    expect(trustDialog(now)).toBe(true);
-    // the No option chosen, another dialog, or the words in a conversation
-    expect(trustDialog(old.replace('❯ 1.', '  1.').replace('  2. No', '❯ 2. No'))).toBe(false);
-    expect(trustDialog(' Do you want to proceed?\n ❯ 1. Yes\n   2. No')).toBe(false);
-    expect(trustDialog('> what does "Do you trust the files in this folder?" mean')).toBe(false);
+    // Claude Code 2.1.336's screen, as it was: "No, exit" listed first and chosen.
+    const now = [
+      '─'.repeat(60),
+      ' Accessing workspace:',
+      '',
+      ' /w',
+      '',
+      ' Quick safety check: Is this a project you created or one you trust? (Like your own code, a',
+      ' well-known open source project, or work from your team). If not, take a moment to review',
+      " what's in this folder first.",
+      '',
+      " Claude Code'll be able to read, edit, and execute files here.",
+      '',
+      ' Security guide',
+      '',
+      ' ❯ No, exit',
+      '   Yes, I trust this folder',
+      '',
+      ' Enter to confirm · Esc to cancel',
+    ].join('\n');
+    expect(readTrustDialog(old)).toEqual({
+      options: ['Yes, proceed', 'No, exit'],
+      chosen: 0,
+      yes: 0,
+    });
+    expect(readTrustDialog(now)).toEqual({
+      options: ['No, exit', 'Yes, I trust this folder'],
+      chosen: 0,
+      yes: 1,
+    });
+    const moved = now.replace(' ❯ No, exit', '   No, exit').replace('   Yes, I', ' ❯ Yes, I');
+    expect(readTrustDialog(moved)?.chosen).toBe(1);
+    // the question wrapped on a narrow terminal; the dialog in a box
+    const narrow = now.replace('created or one you trust?', 'created or one\n you trust?');
+    expect(readTrustDialog(narrow)?.yes).toBe(1);
+    const boxed =
+      '│ Do you trust the files in this folder? │\n│ ❯ 1. Yes, proceed │\n│   2. No, exit │';
+    expect(readTrustDialog(boxed)?.options).toEqual(['Yes, proceed', 'No, exit']);
+    // no pointer, or two: the chosen option cannot be told
+    expect(readTrustDialog(now.replace(' ❯ No', '   No'))).toBeNull();
+    expect(readTrustDialog(moved.replace('   No, exit', ' ❯ No, exit'))).toBeNull();
+    // another dialog, or the words in a conversation
+    expect(readTrustDialog(' Do you want to proceed?\n ❯ 1. Yes\n   2. No')).toBeNull();
+    expect(readTrustDialog('> what does "Do you trust the files in this folder?" mean')).toBeNull();
+    expect(
+      readTrustDialog('> what does "Do you trust the files in this folder?" mean\n● It asks.'),
+    ).toBeNull();
   });
 });
 

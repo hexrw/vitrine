@@ -2,7 +2,7 @@ import type { AppSettings } from '@shared/types';
 import { useId, useState } from 'react';
 import { Switch } from '@/components/ui/switch';
 import { setBrowserNotifications, useBrowserNotifications } from '@/features/terminal/notify-store';
-import { TERMINAL } from '@/lib/glossary';
+import { TERMINAL } from '@/lib/glossary-terminal';
 import { Group, Row } from './settings-group';
 
 const supported = () => typeof Notification !== 'undefined';

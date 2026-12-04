@@ -105,6 +105,7 @@ async function daemonCommand(input: Input): Promise<void> {
 /** How a session that does not run got there: stopped, or exited with its code. */
 function endedLine(s: HostedSession): string {
   if (s.exitReason === 'stopped') return `${s.state} (stopped)`;
+  if (s.exitReason === 'untrusted') return `${s.state} (folder not trusted)`;
   if (s.exitReason === 'crashed') {
     return `${s.state} (${s.exitCode !== null ? `code ${s.exitCode}` : 'ended by a signal'})`;
   }
@@ -113,6 +114,7 @@ function endedLine(s: HostedSession): string {
 
 function statusLine(s: HostedSession): string {
   if (s.state !== 'running') return endedLine(s);
+  if (!s.status && s.dialog === 'trust') return 'asks to trust the folder';
   return s.status ? `${s.status}${s.waitingFor ? ` (${s.waitingFor})` : ''}` : 'running';
 }
 
@@ -182,15 +184,17 @@ async function newCommand(input: Input): Promise<void> {
 
 /**
  * Watches a new session until Claude is up, or shows its folder trust dialog (a folder Claude
- * Code has not been told to trust). With `answer`, presses Enter on the dialog's chosen "Yes";
- * without, says in one line that the session waits there (see daemon/trust.ts).
+ * Code has not been told to trust). With `answer`, chooses the dialog's "Yes" and presses Enter
+ * once it is seen chosen; otherwise says in one line that the session waits there (see
+ * daemon/trust.ts).
  */
 async function trustCheck(id: string, answer: boolean): Promise<void> {
   const outcome = await daemon(() => watchTrust(open(), id, answer));
   if (outcome === 'asks') {
     console.log(
       `the session waits at Claude Code's folder trust dialog: answer it with ` +
-        `vitrine session attach ${short(id)}, or start sessions here with --trust`,
+        `vitrine session attach ${short(id)}` +
+        (answer ? ' (its Yes could not be seen chosen)' : ', or start sessions here with --trust'),
     );
   } else if (outcome === 'trusted') {
     console.log("trusted the folder (Claude Code's trust dialog asked)");
@@ -658,8 +662,9 @@ export const SESSION: CommandSpec[] = [
       'The terminal runs your login shell, which starts claude (or claude --resume ID) in the ' +
         'folder; it keeps running when nothing is attached. The session daemon must run.',
       'It then watches the screen until Claude is up: when Claude Code asks whether to trust ' +
-        'a new folder, it says so in one line, or with --trust answers Yes (that dialog only, ' +
-        'recognised by its words).',
+        'a new folder, it says so in one line, or with --trust answers Yes: it moves the choice ' +
+        'to Yes with the arrow keys and presses Enter only once the screen shows Yes chosen (that ' +
+        'dialog only, recognised by its words and options; anything else is left to you).',
     ],
     args: [{ name: 'folder', help: 'the folder claude works in' }],
     options: [

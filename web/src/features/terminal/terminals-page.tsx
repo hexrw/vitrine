@@ -2,7 +2,7 @@
 // terminal filling the rest. On a phone, one at a time: the list, then the terminal. Only the
 // terminal on screen holds a connection.
 import type { HostedSession } from '@shared/types';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
   ArrowDownToLine,
@@ -24,6 +24,7 @@ import { toast } from 'sonner';
 import { ApiError } from '@/api/client';
 import {
   hostedSessionsQuery,
+  patchList,
   useHostedAction,
   useRemoveHosted,
   useRenameHosted,
@@ -54,7 +55,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { useDocumentTitle } from '@/hooks/use-document-title';
-import { TERMINAL, TERMINALS } from '@/lib/glossary';
+import { TERMINALS } from '@/lib/glossary';
+import { TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook, hostedTitle, shortPath } from '@/lib/hosted';
 import { cn } from '@/lib/utils';
 import { Keys, onMac } from '../shortcuts/keys-view';
@@ -65,12 +67,19 @@ import { TerminalView, type TerminalViewHandle } from './terminal-view';
 
 export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boolean }) {
   const navigate = useNavigate();
+  const client = useQueryClient();
   const list = useQuery(hostedSessionsQuery);
   const sessions = list.data?.sessions ?? [];
   const daemon = list.data?.daemon ?? true;
   const known = id ? sessions.find((s) => s.id === id) : undefined;
-  // The list follows every change; until it has the session, what its terminal said of it.
+  // The list follows every change; until it has the session, what its terminal said of it. What
+  // the terminal hears goes into the list too: the daemon tells its viewers changes no event
+  // reports, such as Claude Code's folder trust dialog showing.
   const [heard, setHeard] = useState<HostedSession | null>(null);
+  const hear = (s: HostedSession) => {
+    setHeard(s);
+    patchList(client, s);
+  };
   const current: HostedSession | undefined = known ?? (heard?.id === id ? heard : undefined);
   const [renaming, setRenaming] = useState<string | null>(null);
 
@@ -130,16 +139,25 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
     reorder: (ids) => reorder.mutate(ids, { onError: fail(TERMINAL.reorder) }),
   };
 
-  /** Ctrl+\ in the terminal: the keys go back to the page, at the chosen row. */
+  /** Ctrl+\ in the terminal: the keys go back to the page, at the chosen row (else the bar). */
   const leave = () => {
     const row = document.querySelector<HTMLElement>('[data-session-link][data-active="true"]');
-    if (row && row.offsetParent !== null && !full) row.focus();
-    else document.querySelector<HTMLElement>('[data-terminal-bar] button')?.focus();
+    if (row && row.offsetParent !== null && !full) {
+      row.focus();
+      return;
+    }
+    // The bar's first button shown (in full window, its Back button is hidden).
+    const buttons = document.querySelectorAll<HTMLElement>('[data-terminal-bar] button');
+    [...buttons].find((b) => b.offsetParent !== null)?.focus();
   };
 
   // The terminal alone in the window is there to be typed in: it takes the keys (and its size).
+  // Back in the page, it takes this box's size again, whichever way full window was left.
+  const wasFull = useRef(false);
   useEffect(() => {
     if (full) terminal.current?.focus();
+    else if (wasFull.current) terminal.current?.fit();
+    wasFull.current = full;
   }, [full]);
 
   const step = (by: 1 | -1) => {
@@ -195,7 +213,13 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
       >
         <p className="truncate font-medium">{TERMINALS}</p>
       </AppHeader>
-      <ConnectionBanner />
+      {/* Over the page, not above it: the terminal's box keeps its size while the server
+          restarts, so the session is not resized by a banner. */}
+      <div className="relative z-30 h-0 shrink-0">
+        <div className="pointer-events-none absolute inset-x-0 top-0 [&_p]:shadow-lg">
+          <ConnectionBanner />
+        </div>
+      </div>
 
       <div
         id="main"
@@ -370,7 +394,7 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
                 ref={terminal}
                 sessionId={id}
                 autoFocus={focusOnAttach}
-                onSession={setHeard}
+                onSession={hear}
                 onLeave={leave}
                 onFocusChange={setFocused}
               />

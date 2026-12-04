@@ -5,6 +5,7 @@ import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import { getHosted } from '../src/core/hosted.ts';
+import { call } from '../src/daemon/client.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
 import type {
@@ -65,6 +66,9 @@ const api = (path: string, init: RequestInit = {}, headers: Record<string, strin
     ...init,
     headers: { 'X-Vitrine-Token': token, 'Content-Type': 'application/json', ...headers },
   });
+
+/** A session's screen as text, from the daemon. */
+const readScreen = async (id: string) => (await call('read', { id })).text;
 
 async function refusal(res: Response): Promise<string> {
   expect(res.status).toBe(403);
@@ -248,12 +252,22 @@ describe('starting from the board', () => {
     }
     const left = (await (await create({ cwd: asked })).json()) as HostedSessionResponse;
     const answered = (await (
-      await create({ cwd: trusted, trust: true })
+      await create({ cwd: trusted, trust: true, prompt: 'from the board' })
     ).json()) as HostedSessionResponse;
-    // The fake claude reports its session only once past the dialog.
+    // The fake claude reports its session only once past the dialog ("No, exit" chosen first).
     await until(() => getHosted(db, answered.session.id)?.claudeSessionId, 'the trusted session');
-    await Bun.sleep(1500);
+    await until(
+      async () => (await readScreen(answered.session.id)).includes('first prompt: from the board'),
+      'the first prompt after the dialog',
+    );
+    // The other one waits on the owner, and the list says so.
+    const listed = await until(async () => {
+      const { sessions } = (await (await api('')).json()) as HostedSessionsResponse;
+      return sessions.find((s) => s.id === left.session.id && s.dialog === 'trust');
+    }, 'the dialog in the list');
+    expect(listed.status).toBeNull();
     expect(getHosted(db, left.session.id)?.claudeSessionId).toBeNull();
+    expect(await readScreen(left.session.id)).toContain('❯ No, exit');
     for (const s of [left, answered]) await api(`/${s.session.id}`, { method: 'DELETE' });
   });
 

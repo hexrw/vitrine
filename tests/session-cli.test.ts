@@ -219,24 +219,71 @@ describe('vitrine session', () => {
     expect(next.finishedAt()).toBeGreaterThan(nextTypedAt + 500);
   });
 
-  test('new says when Claude Code asks to trust the folder; --trust answers that dialog only', async () => {
+  test('new says when Claude Code asks to trust the folder, and presses nothing there', async () => {
+    // Claude Code 2.1's dialog: "No, exit" chosen first.
     const asked = folder('lambda');
     writeFileSync(join(asked, '.untrusted'), '');
-    const plain = run('session', 'new', asked, '-t', 'lambda');
+    const plain = run('session', 'new', asked, '-t', 'lambda', '-p', 'after the dialog');
     expect(plain.code).toBe(0);
     expect(plain.out).toContain("the session waits at Claude Code's folder trust dialog");
     const id = /started (\S+)/.exec(plain.out)?.[1] ?? '';
-    expect(run('session', 'read', id).out).toContain('Do you trust the files in this folder?');
-    const trusting = folder('mu');
-    writeFileSync(join(trusting, '.untrusted'), '');
-    const trusted = run('session', 'new', trusting, '-t', 'mu', '--trust', '-p', 'set it up');
-    expect(trusted.out).toContain('trusted the folder');
-    const tid = /started (\S+)/.exec(trusted.out)?.[1] ?? '';
-    await until(
-      () => listJson().sessions.find((x) => x.id === tid && x.status === 'idle'),
-      'the trusted session',
+    const screen = run('session', 'read', id).out;
+    expect(screen).toContain('Is this a project you created or one you trust?');
+    expect(screen).toContain('❯ No, exit');
+    // The list says what it waits on.
+    const asking = await until(
+      () => listJson().sessions.find((x) => x.id === id && x.dialog === 'trust'),
+      'the dialog in the list',
     );
-    expect(run('session', 'read', tid).out).toContain('first prompt: set it up');
+    expect(asking.status).toBeNull();
+    expect(asking.state).toBe('running');
+    expect(run('session', 'list').out).toMatch(/asks to trust the folder/);
+    // The owner answers Yes: Claude starts and still gets the first prompt.
+    expect(run('session', 'keys', id, 'down').code).toBe(0);
+    await until(() => run('session', 'read', id).out.includes('❯ Yes, I trust'), 'Yes chosen');
+    expect(run('session', 'keys', id, 'enter').code).toBe(0);
+    const up = await until(
+      () => listJson().sessions.find((x) => x.id === id && x.status === 'idle'),
+      'Claude past the dialog',
+    );
+    expect(up.dialog ?? null).toBeNull();
+    expect(run('session', 'read', id).out).toContain('first prompt: after the dialog');
+  });
+
+  test('a session that ends at the trust dialog (No, exit) says so, not that it crashed', async () => {
+    const asked = folder('lambda2');
+    writeFileSync(join(asked, '.untrusted'), '');
+    const id = /started (\S+)/.exec(run('session', 'new', asked, '-t', 'lambda2').out)?.[1] ?? '';
+    await until(() => run('session', 'read', id).out.includes('❯ No, exit'), 'the dialog');
+    expect(run('session', 'keys', id, 'enter').code).toBe(0);
+    const ended = await until(
+      () => listJson().sessions.find((x) => x.id === id && x.state === 'exited'),
+      'the end',
+    );
+    expect(ended.exitReason).toBe('untrusted');
+    expect(ended.exitCode).toBe(1);
+    expect(run('session', 'list').out).toMatch(/exited \(folder not trusted\)/);
+  });
+
+  test('--trust moves to Yes, sees it chosen, then presses Enter; the first prompt follows', async () => {
+    // Claude Code 2.1's dialog, "No, exit" chosen first; then the older numbered one, Yes first.
+    for (const [name, marker] of [
+      ['mu', '.untrusted'],
+      ['mu2', '.untrusted-numbered'],
+    ] as const) {
+      const trusting = folder(name);
+      writeFileSync(join(trusting, marker), '');
+      const trusted = run('session', 'new', trusting, '-t', name, '--trust', '-p', 'set it up');
+      expect(trusted.out).toContain('trusted the folder');
+      const tid = /started (\S+)/.exec(trusted.out)?.[1] ?? '';
+      await until(
+        () => listJson().sessions.find((x) => x.id === tid && x.status === 'idle'),
+        `the trusted session in ${name}`,
+      );
+      const screen = run('session', 'read', tid).out;
+      expect(screen).toContain('trusted');
+      expect(screen).toContain('first prompt: set it up');
+    }
     // No dialog: --trust answers nothing and says nothing.
     const calm = run('session', 'new', folder('nu'), '-t', 'nu', '--trust');
     expect(calm.out).not.toContain('trust');
