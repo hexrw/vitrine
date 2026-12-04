@@ -311,6 +311,44 @@ describe('prompt and the classifier', () => {
     expect(started('busy', 'classify-2')).toBe(false);
   });
 
+  test('a claude -p started inside another session gets no classifier, card or reminder', () => {
+    // The outer session: a live Claude Code session file for a process above the hook's claude
+    // (this test runner; the shell the hook runs through stands for the inner claude).
+    const live = join(cli.claude, 'sessions');
+    mkdirSync(live, { recursive: true });
+    const file = join(live, `${process.pid}.json`);
+    writeFileSync(file, JSON.stringify({ pid: process.pid, sessionId: 'outer', status: 'busy' }));
+    try {
+      const inner = (event: string, input: Record<string, unknown>) =>
+        cli.run(['hook', event], {
+          stdin: JSON.stringify(input),
+          env: { ...env(), CLAUDE_CODE_SESSION_ID: '' },
+          shell: true,
+        });
+      const asked = inner('prompt', {
+        ...base('inner', 'UserPromptSubmit'),
+        prompt: 'Review the coupon code paths and list every risk you find',
+      });
+      expect(asked).toMatchObject({ code: 0, out: '' });
+      expect(started('inner', 'classify')).toBe(false);
+      store.ensureSession(store$(), 'inner');
+      store.setTaskType(store$(), 'inner', 'review', 'agent');
+      expect(
+        inner('session-start', { ...base('inner', 'SessionStart'), source: 'startup' }).out,
+      ).toBe('');
+      expect(inner('post-tool', bash('inner', "ssh web-9 'sudo reboot'")).out).toBe('');
+      // The outer session's own hook, through the same shell, still speaks.
+      expect(
+        cli.run(['hook', 'post-tool'], {
+          stdin: JSON.stringify(bash('outer', "ssh web-9 'sudo reboot'")),
+          env: { CLAUDE_CODE_SESSION_ID: '' },
+        }).out,
+      ).toContain('outside git or Ansible');
+    } finally {
+      rmSync(file, { force: true });
+    }
+  });
+
   test('a subagent prompt is left alone', () => {
     const r = hook(
       'prompt',

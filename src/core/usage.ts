@@ -111,12 +111,28 @@ interface Group {
   usage: UsageRowDb[];
 }
 
-/** Usage of every session in a range of days, grouped. */
+/** Rows past which a roll-up is cut when it is asked for a page (`limit`). */
+export const USAGE_ROWS_MAX = 500;
+
+export interface UsagePage {
+  /** Rows to return; null for all of them. */
+  limit: number | null;
+  offset: number;
+}
+
+/**
+ * Usage of every session in a range of days, grouped. Each session counts in
+ * exactly one row per day it was active (by day), one row in all (by project
+ * and by work item), so rows add up to the total. By work item, a session
+ * counts for its main work item only (what its ticket names); sessions with
+ * none, and those that only mention work items, count in the 'none' row.
+ */
 export function usageRollup(
   db: Db,
   from: string,
   to: string,
   by: UsageGroupBy,
+  page: UsagePage = { limit: null, offset: 0 },
 ): UsageRollupResponse {
   const usage = db
     .select()
@@ -146,7 +162,8 @@ export function usageRollup(
       .all()
       .map((p) => [p.id, p.name]),
   );
-  const items = new Map<string, string[]>();
+  /** Each session's main work item, and the keys of those work items. */
+  const mainItem = new Map<string, string>();
   const itemKeys = new Map<string, string>();
   if (by === 'workItem' && sessionIds.length) {
     for (const link of db
@@ -157,17 +174,18 @@ export function usageRollup(
       })
       .from(t.sessionWorkItems)
       .innerJoin(t.workItems, eq(t.workItems.id, t.sessionWorkItems.workItemId))
-      .where(inArray(t.sessionWorkItems.sessionId, sessionIds))
+      .where(
+        and(inArray(t.sessionWorkItems.sessionId, sessionIds), eq(t.sessionWorkItems.main, true)),
+      )
       .all()) {
-      items.set(link.sessionId, [...(items.get(link.sessionId) ?? []), link.id]);
+      mainItem.set(link.sessionId, link.id);
       itemKeys.set(link.id, link.key);
     }
   }
-  const keysOf = (sessionId: string, day: string): string[] => {
-    if (by === 'day') return [day];
-    if (by === 'project') return [sessions.get(sessionId) ?? 'none'];
-    const linked = items.get(sessionId);
-    return linked?.length ? linked : ['none'];
+  const keyOf = (sessionId: string, day: string): string => {
+    if (by === 'day') return day;
+    if (by === 'project') return sessions.get(sessionId) ?? 'none';
+    return mainItem.get(sessionId) ?? 'none';
   };
   const labelOf = (key: string): string | null => {
     if (by === 'day' || key === 'none') return null;
@@ -183,18 +201,14 @@ export function usageRollup(
     return g;
   };
   for (const r of usage) {
-    for (const key of keysOf(r.sessionId, r.day)) {
-      const g = group(key);
-      g.sessions.add(r.sessionId);
-      g.usage.push(r);
-    }
+    const g = group(keyOf(r.sessionId, r.day));
+    g.sessions.add(r.sessionId);
+    g.usage.push(r);
   }
   for (const r of dayRows) {
-    for (const key of keysOf(r.sessionId, r.day)) {
-      const g = group(key);
-      g.sessions.add(r.sessionId);
-      addTime(g.time, r);
-    }
+    const g = group(keyOf(r.sessionId, r.day));
+    g.sessions.add(r.sessionId);
+    addTime(g.time, r);
   }
   const toRow = (key: string, g: Group): UsageRow => {
     const total = noTokens();
@@ -212,9 +226,35 @@ export function usageRollup(
   rows.sort((a, b) =>
     by === 'day'
       ? a.key.localeCompare(b.key)
-      : b.total.output - a.total.output || b.workMs - a.workMs,
+      : b.total.output - a.total.output || b.workMs - a.workMs || a.key.localeCompare(b.key),
   );
   const all: Group = { label: null, sessions: new Set(sessionIds), time: noTime(), usage };
   for (const r of dayRows) addTime(all.time, r);
-  return { from, to, by, rows, total: toRow('total', all), now: Date.now() };
+  const offset = Math.min(page.offset, rows.length);
+  const end = page.limit === null ? rows.length : Math.min(rows.length, offset + page.limit);
+  const left = [...rows.slice(0, offset), ...rows.slice(end)];
+  let rest: UsageRow | null = null;
+  if (left.length > 0) {
+    const g: Group = { label: null, sessions: new Set(), time: noTime(), usage: [] };
+    for (const row of left) {
+      const other = groups.get(row.key);
+      if (!other) continue;
+      for (const id of other.sessions) g.sessions.add(id);
+      addTime(g.time, other.time);
+      g.usage.push(...other.usage);
+    }
+    rest = toRow('rest', g);
+  }
+  return {
+    from,
+    to,
+    by,
+    rows: rows.slice(offset, end),
+    total: toRow('total', all),
+    rowsTotal: rows.length,
+    limit: page.limit,
+    offset,
+    rest,
+    now: Date.now(),
+  };
 }

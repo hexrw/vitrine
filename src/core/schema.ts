@@ -53,6 +53,8 @@ export const sessions = sqliteTable('sessions', {
   taskTypeAt: integer('task_type_at'),
   /** Claude Code's statusUpdatedAt: when `status` last changed. */
   statusAt: integer('status_at'),
+  /** When the Claude Code process running it now started (a resume starts a new one); null when none runs. */
+  processStartedAt: integer('process_started_at'),
 });
 
 export const objects = sqliteTable('objects', {
@@ -585,6 +587,10 @@ export const hostedSessions = sqliteTable(
     startedAt: integer('started_at'),
     exitedAt: integer('exited_at'),
     lastAttachedAt: integer('last_attached_at'),
+    /** When a prompt was last submitted to it (`vitrine session prompt`): Enter pressed. */
+    promptedAt: integer('prompted_at'),
+    /** How the last process ended: stopped (asked to), exited (code 0) or crashed. */
+    exitReason: text('exit_reason'),
   },
   (table) => [index('hosted_sessions_claude').on(table.claudeSessionId)],
 );

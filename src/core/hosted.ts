@@ -5,10 +5,16 @@
 // the store alone, so they need no daemon.
 import { readFileSync } from 'node:fs';
 import { asc, eq } from 'drizzle-orm';
-import type { HostedOrigin, HostedSession, HostedState, SessionStatus } from '../shared/types.ts';
+import type {
+  HostedExitReason,
+  HostedOrigin,
+  HostedSession,
+  HostedState,
+  SessionStatus,
+} from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
 import * as t from './schema.ts';
-import type { readLive } from './sessions.ts';
+import { readLive } from './sessions.ts';
 
 export type HostedRow = typeof t.hostedSessions.$inferSelect;
 
@@ -26,6 +32,7 @@ export class HostedError extends Error {
 export const TERMINAL_ENV = 'VITRINE_TERMINAL';
 
 const STATES: readonly HostedState[] = ['running', 'exited', 'sleeping'];
+const EXIT_REASONS: readonly HostedExitReason[] = ['stopped', 'exited', 'crashed'];
 const ORIGINS: readonly HostedOrigin[] = ['new', 'resume', 'herdr'];
 
 /** What a viewer sees of a record; `live` adds what only the daemon and Claude know. */
@@ -52,6 +59,8 @@ export function toHosted(
     startedAt: row.startedAt,
     exitedAt: row.exitedAt,
     lastAttachedAt: row.lastAttachedAt,
+    promptedAt: row.promptedAt,
+    exitReason: EXIT_REASONS.find((r) => r === row.exitReason) ?? null,
     status: live.status ?? null,
     waitingFor: live.waitingFor ?? null,
     viewers: live.viewers ?? 0,
@@ -134,6 +143,8 @@ export function createHosted(db: Db, input: NewHosted, now = Date.now()): Hosted
       startedAt: null,
       exitedAt: null,
       lastAttachedAt: null,
+      promptedAt: null,
+      exitReason: null,
     };
     db.insert(t.hostedSessions).values(row).run();
     return row;
@@ -236,6 +247,7 @@ export function reportHostedSession(
   env: Record<string, string | undefined> = process.env,
   parent: number = process.ppid,
   parentOf: (pid: number) => number | null = parentPid,
+  liveOf: (pid: number) => LiveRecord | undefined = livePid,
 ): boolean {
   const id = env[TERMINAL_ENV];
   if (!id) return false;
@@ -243,6 +255,109 @@ export function reportHostedSession(
   if (row?.state !== 'running' || row.pid === null) return false;
   if (row.claudeSessionId === claudeSessionId) return false;
   if (parent !== row.pid && parentOf(parent) !== row.pid) return false;
+  // A claude started inside the session (claude -p from a tool, run without a shell between)
+  // also has the terminal's process as its grandparent; Claude's own file for that process
+  // names the session it really runs, and a report naming another one is not believed. (After
+  // /clear the file may lag: the daemon reads the new id from it moments later.)
+  const live = liveOf(row.pid);
+  if (live && live.sessionId !== claudeSessionId) return false;
   updateHosted(db, id, { claudeSessionId });
   return true;
+}
+
+/**
+ * Whether the claude a hook runs for was started from inside another Claude Code session: a
+ * `claude -p` that a tool call or a subagent ran. Vitrine's hooks say nothing and start nothing
+ * there. Found from Claude Code's live session files: some process above the hook's own claude
+ * runs another session. The hook's own claude is $CLAUDE_PID when Claude Code sets it, else the
+ * hook's parent, or its grandparent when that one's live file names this session (claude may run
+ * a hook through a shell). Without $CLAUDE_PID, a session whose live file still names the session
+ * before /clear can look nested for a moment.
+ */
+export function nestedSession(
+  sessionId: string,
+  env: Record<string, string | undefined> = process.env,
+  parent: number = process.ppid,
+  parentOf: (pid: number) => number | null = parentPid,
+  live: Map<string, LiveRecord> = readLive(),
+): boolean {
+  const sessionOf = new Map<number, string>();
+  for (const rec of live.values()) sessionOf.set(rec.pid, rec.sessionId);
+  if (sessionOf.size === 0) return false;
+  const given = Number(env.CLAUDE_PID);
+  let own = parent;
+  if (Number.isInteger(given) && given > 1) own = given;
+  else {
+    const above = parentOf(parent);
+    if (above !== null && sessionOf.get(above) === sessionId) own = above;
+  }
+  let pid = parentOf(own);
+  for (let depth = 0; pid !== null && pid > 1 && depth < 16; depth++) {
+    const other = sessionOf.get(pid);
+    if (other !== undefined && other !== sessionId) return true;
+    pid = parentOf(pid);
+  }
+  return false;
+}
+
+/** Claude's live record of a process, if it wrote one. */
+function livePid(pid: number): LiveRecord | undefined {
+  for (const rec of readLive().values()) if (rec.pid === pid) return rec;
+  return undefined;
+}
+
+// ------------------------------------------------------------ the screen
+
+/** A line of Claude Code's input box border: a run of box-drawing dashes, corners allowed. */
+const RULE = /^\s*[╭╰┌└]?[─━]{8,}[╮╯┐┘]?\s*$/;
+/** The prompt line inside the box: ❯ or >, alone or after a box side. */
+const PROMPT = /^\s*(?:│\s*)?[❯>]/;
+/** The line above the box that says Claude is working (a spinner and "esc to interrupt"). */
+const SPINNER = /esc to interrupt|\(\d+s\b.*tokens/i;
+
+/**
+ * The conversation part of a Claude Code screen: what is above its input box. The box (between
+ * its two border lines, or from its top corner), the status lines under it and a working
+ * spinner right above it are left out, and so are blank lines at the end. A screen without an
+ * input box (a dialog, a shell) comes back as it is.
+ */
+export function conversationText(screen: string): string {
+  const lines = screen.split('\n');
+  let bottom = -1;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (RULE.test(lines[i] ?? '')) {
+      bottom = i;
+      break;
+    }
+  }
+  if (bottom < 0) return screen;
+  let top = -1;
+  if (/^\s*[╭┌]/.test(lines[bottom] ?? '')) top = bottom;
+  for (let i = bottom - 1; top < 0 && i >= Math.max(0, bottom - 12); i--) {
+    const line = lines[i] ?? '';
+    if (RULE.test(line)) {
+      // The box's two borders hold the prompt line between them.
+      if (lines.slice(i + 1, bottom).some((l) => PROMPT.test(l))) top = i;
+      break;
+    }
+  }
+  if (top < 0) return screen;
+  let end = top;
+  while (end > 0 && (lines[end - 1] ?? '').trim() === '') end--;
+  if (end > 0 && SPINNER.test(lines[end - 1] ?? '')) end--;
+  while (end > 0 && (lines[end - 1] ?? '').trim() === '') end--;
+  return lines.slice(0, end).join('\n');
+}
+
+/**
+ * Whether a screen shows Claude Code's folder trust dialog ("Do you trust the files in this
+ * folder?", or "Is this a project you created or one you trust?") with its Yes option chosen,
+ * so that Enter trusts the folder. Nothing else counts.
+ */
+export function trustDialog(screen: string): boolean {
+  const asks =
+    /Do you trust the files in this folder\?|Is this a project you created or one you trust\?/i.test(
+      screen,
+    );
+  return asks && /^\s*[❯>]\s*1\.\s*Yes\b/m.test(screen);
 }

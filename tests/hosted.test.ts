@@ -6,14 +6,18 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
 import {
+  conversationText,
   createHosted,
   findHosted,
   getHosted,
   HostedError,
+  type LiveRecord,
   listHosted,
+  nestedSession,
   reorderHosted,
   reportHostedSession,
   TERMINAL_ENV,
+  trustDialog,
   updateHosted,
 } from '../src/core/hosted.ts';
 import {
@@ -98,12 +102,117 @@ describe("the SessionStart hook's report", () => {
     expect(getHosted(db, row.id)?.claudeSessionId).toBe('cleared-id');
   });
 
+  test('a claude -p run straight from the session cannot take the record over', () => {
+    const row = make('nested');
+    updateHosted(db, row.id, { state: 'running', pid: 5000, claudeSessionId: 'own-id' });
+    const env = { [TERMINAL_ENV]: row.id };
+    // tool call -> claude -p (300, no shell between) -> hook: its grandparent is the terminal's
+    const parents: Record<number, number> = { 300: 5000 };
+    const parentOf = (pid: number) => parents[pid] ?? null;
+    const live = (sessionId: string) => (pid: number) =>
+      pid === 5000 ? record(5000, sessionId) : undefined;
+    expect(reportHostedSession(db, 'nested-id', env, 300, parentOf, live('own-id'))).toBe(false);
+    expect(getHosted(db, row.id)?.claudeSessionId).toBe('own-id');
+    // the terminal's own claude after /clear, its live file already naming the new session
+    expect(reportHostedSession(db, 'new-id', env, 5000, parentOf, live('new-id'))).toBe(true);
+    // or before Claude wrote one at all
+    expect(reportHostedSession(db, 'newer-id', env, 5000, parentOf, () => undefined)).toBe(true);
+    expect(getHosted(db, row.id)?.claudeSessionId).toBe('newer-id');
+  });
+
   test('nothing happens without the variable, for an unknown record or one not running', () => {
     const row = make('idle');
     expect(reportHostedSession(db, 'x', {}, 1, () => null)).toBe(false);
     expect(reportHostedSession(db, 'x', { [TERMINAL_ENV]: 'missing' }, 1, () => null)).toBe(false);
     expect(reportHostedSession(db, 'x', { [TERMINAL_ENV]: row.id }, 1, () => 1)).toBe(false);
     expect(getHosted(db, row.id)?.claudeSessionId).toBeNull();
+  });
+});
+
+function record(pid: number, sessionId: string): LiveRecord {
+  return {
+    sessionId,
+    pid,
+    name: null,
+    cwd: null,
+    status: 'busy',
+    waitingFor: null,
+    startedAt: null,
+    updatedAt: null,
+    statusAt: null,
+  };
+}
+
+describe('a claude started inside another session', () => {
+  const live = (...records: LiveRecord[]) => new Map(records.map((r) => [r.sessionId, r]));
+  // launchd 1 -> terminal 10 -> claude 20 (outer) -> tool shell 30 -> claude -p 40 -> sh 50
+  const parents: Record<number, number> = { 10: 1, 20: 10, 30: 20, 40: 30, 50: 40 };
+  const parentOf = (pid: number) => parents[pid] ?? null;
+  const outer = live(record(20, 'outer'));
+
+  test('is told by a live session above its own claude', () => {
+    // its hook, through a shell (50) or straight (40), with or without $CLAUDE_PID
+    expect(nestedSession('inner', {}, 50, parentOf, outer)).toBe(true);
+    expect(nestedSession('inner', {}, 40, parentOf, outer)).toBe(true);
+    expect(nestedSession('inner', { CLAUDE_PID: '40' }, 50, parentOf, outer)).toBe(true);
+    // a claude -p that writes a live file of its own
+    expect(
+      nestedSession('inner', {}, 50, parentOf, live(record(20, 'outer'), record(40, 'inner'))),
+    ).toBe(true);
+  });
+
+  test("the session's own hooks are not", () => {
+    // the outer claude's hook through a shell (30), or straight (20)
+    expect(nestedSession('outer', {}, 30, parentOf, outer)).toBe(false);
+    expect(nestedSession('outer', {}, 20, parentOf, outer)).toBe(false);
+    expect(nestedSession('outer', { CLAUDE_PID: '20' }, 30, parentOf, outer)).toBe(false);
+    expect(nestedSession('anything', {}, 50, parentOf, new Map())).toBe(false);
+  });
+});
+
+describe('the screen', () => {
+  const RULE = '─'.repeat(40);
+  test('the conversation leaves out the input box, its status lines and the spinner', () => {
+    const screen = [
+      '> Fix the cart',
+      '',
+      '● The totals round once now.',
+      '',
+      '✻ Thinking… (esc to interrupt)',
+      '',
+      RULE,
+      '❯ draft of the next',
+      '  prompt',
+      RULE,
+      '  ⏵⏵ accept edits on (shift+tab to cycle)',
+    ].join('\n');
+    expect(conversationText(screen)).toBe('> Fix the cart\n\n● The totals round once now.');
+    const boxed = [
+      '● Done.',
+      '',
+      '╭────────────────────╮',
+      '│ >                  │',
+      '╰────────────────────╯',
+      '  ? for shortcuts',
+    ];
+    expect(conversationText(boxed.join('\n'))).toBe('● Done.');
+    // no input box (a dialog, a shell): the screen as it is
+    expect(conversationText('just\ntext')).toBe('just\ntext');
+    expect(conversationText(`a table\n${RULE}\nrow`)).toBe(`a table\n${RULE}\nrow`);
+  });
+
+  test('the folder trust dialog is recognised by its words, and nothing else is', () => {
+    const old =
+      ' Do you trust the files in this folder?\n\n /w\n\n ❯ 1. Yes, proceed\n   2. No, exit';
+    const now =
+      ' Accessing workspace:\n /w\n Quick safety check: Is this a project you created or one you trust?\n' +
+      ' ❯ 1. Yes, I trust this folder\n   2. No, exit';
+    expect(trustDialog(old)).toBe(true);
+    expect(trustDialog(now)).toBe(true);
+    // the No option chosen, another dialog, or the words in a conversation
+    expect(trustDialog(old.replace('❯ 1.', '  1.').replace('  2. No', '❯ 2. No'))).toBe(false);
+    expect(trustDialog(' Do you want to proceed?\n ❯ 1. Yes\n   2. No')).toBe(false);
+    expect(trustDialog('> what does "Do you trust the files in this folder?" mean')).toBe(false);
   });
 });
 
@@ -131,6 +240,7 @@ describe('what a terminal runs', () => {
       TERM_PROGRAM: 'ghostty',
       HERDR_PANE_ID: 'w1:p1',
       CLAUDECODE: '1',
+      CLAUDE_PID: '5886',
       CLAUDE_CODE_SESSION_ID: 'outer',
       CLAUDE_CONFIG_DIR: join(homedir(), '.claude'),
       TMUX: '/tmp/tmux',

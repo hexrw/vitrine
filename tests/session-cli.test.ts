@@ -3,7 +3,9 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from '
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
-import { getHosted, listHosted } from '../src/core/hosted.ts';
+import { getHosted, listHosted, liveRecordOf, statusOf, updateHosted } from '../src/core/hosted.ts';
+import { readLive } from '../src/core/sessions.ts';
+import { PROTOCOL } from '../src/daemon/protocol.ts';
 import type { HostedSession } from '../src/shared/types.ts';
 import { type Daemon, MAIN, sandbox, startDaemon, until, vitrine } from './sessions-env.ts';
 
@@ -122,8 +124,10 @@ describe('vitrine session', () => {
   test('stop ends a session; wake resumes it by its Claude session id', async () => {
     const s = await started('epsilon');
     const stop = run('session', 'stop', s.id);
-    expect(stop.out).toContain('exited');
-    expect(getHosted(db, s.id)?.state).toBe('exited');
+    // Claude Code ends with 129 when hung up: asked for, that is a stop, not an exit code.
+    expect(stop.out.trim()).toBe(`${s.id.slice(0, 8)} stopped`);
+    expect(getHosted(db, s.id)).toMatchObject({ state: 'exited', exitReason: 'stopped' });
+    expect(run('session', 'list').out).toContain('exited (stopped)');
     const wake = run('session', 'wake', s.id);
     expect(wake.code).toBe(0);
     expect(wake.out).toContain(`resuming ${s.claudeSessionId}`);
@@ -135,6 +139,184 @@ describe('vitrine session', () => {
       'the resumed claude',
     );
     expect(run('session', 'wake', s.id).out).toContain('running');
+  });
+
+  test('a session that ends on its own keeps its exit code', async () => {
+    const s = await started('crashing');
+    expect(run('session', 'prompt', s.id, 'crash').code).toBe(0);
+    await until(() => getHosted(db, s.id)?.state === 'exited', 'the crash');
+    expect(getHosted(db, s.id)).toMatchObject({ exitCode: 3, exitReason: 'crashed' });
+    expect(run('session', 'stop', s.id).out.trim()).toBe(
+      `${s.id.slice(0, 8)} was not running: exited (code 3)`,
+    );
+  });
+
+  test('prompt returns once Claude took the prompt up; a wait right after waits for its turn', async () => {
+    const s = await started('iota');
+    const before = Date.now();
+    // Claude takes a second to go busy: prompt returns only once it has.
+    expect(run('session', 'prompt', s.id, 'slow 1').code).toBe(0);
+    const row = getHosted(db, s.id);
+    expect(row ? statusOf(liveRecordOf(row, readLive())) : null).toBe('busy');
+    const waited = run('session', 'wait', s.id, '--until', 'idle', '--timeout', '20');
+    expect(waited.out.trim()).toBe('idle');
+    expect(Date.now() - before).toBeGreaterThan(1500);
+    expect(run('session', 'read', s.id, '--lines', '3').out).toContain('done');
+    expect(getHosted(db, s.id)?.promptedAt ?? 0).toBeGreaterThanOrEqual(before);
+  });
+
+  test('a prompt Claude never takes up makes prompt fail', async () => {
+    writeFileSync(join(folder('stuck'), '.deaf'), '');
+    const s = await started('stuck');
+    const r = run('session', 'prompt', s.id, 'anything', '--accept-timeout', '1');
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('the prompt was not taken up within 1 s: Claude still says idle');
+  });
+
+  test('a wait just after a prompt, before Claude went busy, waits for the turn; --next likewise', async () => {
+    const s = await started('kappa');
+    const keys = ['b', 'u', 's', 'y', 'space', '1', 'enter'];
+    const waitInBackground = (...extra: string[]) => {
+      const proc = Bun.spawn(
+        [
+          process.execPath,
+          MAIN,
+          'session',
+          'wait',
+          s.id,
+          '--until',
+          'idle',
+          '--timeout',
+          '20',
+          ...extra,
+        ],
+        { cwd: box.root, env: box.env, stdout: 'pipe', stderr: 'pipe' },
+      );
+      let doneAt = 0;
+      const done = proc.exited.then(async () => {
+        doneAt = Date.now();
+        return (await new Response(proc.stdout).text()).trim();
+      });
+      return { done, finishedAt: () => doneAt };
+    };
+    // A prompt was just submitted (as `prompt` records it), and Claude has not picked it up yet.
+    updateHosted(db, s.id, { promptedAt: Date.now() });
+    const afterPrompt = waitInBackground();
+    await Bun.sleep(800);
+    const typedAt = Date.now();
+    expect(run('session', 'keys', s.id, ...keys).code).toBe(0);
+    expect(await afterPrompt.done).toBe('idle');
+    expect(afterPrompt.finishedAt()).toBeGreaterThan(typedAt + 500);
+    // With --next, the idle the session is in now does not count; without, it does.
+    updateHosted(db, s.id, { promptedAt: null });
+    const plain = run('session', 'wait', s.id, '--until', 'idle', '--timeout', '1');
+    expect(plain.out.trim()).toBe('idle');
+    const next = waitInBackground('--next');
+    await Bun.sleep(800);
+    const nextTypedAt = Date.now();
+    expect(run('session', 'keys', s.id, ...keys).code).toBe(0);
+    expect(await next.done).toBe('idle');
+    expect(next.finishedAt()).toBeGreaterThan(nextTypedAt + 500);
+  });
+
+  test('new says when Claude Code asks to trust the folder; --trust answers that dialog only', async () => {
+    const asked = folder('lambda');
+    writeFileSync(join(asked, '.untrusted'), '');
+    const plain = run('session', 'new', asked, '-t', 'lambda');
+    expect(plain.code).toBe(0);
+    expect(plain.out).toContain("the session waits at Claude Code's folder trust dialog");
+    const id = /started (\S+)/.exec(plain.out)?.[1] ?? '';
+    expect(run('session', 'read', id).out).toContain('Do you trust the files in this folder?');
+    const trusting = folder('mu');
+    writeFileSync(join(trusting, '.untrusted'), '');
+    const trusted = run('session', 'new', trusting, '-t', 'mu', '--trust', '-p', 'set it up');
+    expect(trusted.out).toContain('trusted the folder');
+    const tid = /started (\S+)/.exec(trusted.out)?.[1] ?? '';
+    await until(
+      () => listJson().sessions.find((x) => x.id === tid && x.status === 'idle'),
+      'the trusted session',
+    );
+    expect(run('session', 'read', tid).out).toContain('first prompt: set it up');
+    // No dialog: --trust answers nothing and says nothing.
+    const calm = run('session', 'new', folder('nu'), '-t', 'nu', '--trust');
+    expect(calm.out).not.toContain('trust');
+  });
+
+  test('read --conversation leaves out the input box and the status lines under it', async () => {
+    writeFileSync(join(folder('xi'), '.box'), '');
+    const s = await started('xi');
+    expect(run('session', 'prompt', s.id, 'boxed', '--wait', '--timeout', '20').out.trim()).toBe(
+      'idle',
+    );
+    // The raw screen ends with the input box and its status line, drawn after the reply.
+    await until(() => {
+      const raw = run('session', 'read', s.id).out;
+      return raw.slice(raw.lastIndexOf('reply: boxed')).includes('? for shortcuts');
+    }, 'the input box under the reply');
+    const conversation = run('session', 'read', s.id, '--conversation').out;
+    expect(conversation.trimEnd().endsWith('reply: boxed')).toBe(true);
+  });
+
+  test('a claude -p started inside a session never takes its record over', async () => {
+    const s = await started('omicron');
+    const seen = new Set<string | null>();
+    const proc = Bun.spawn(
+      [process.execPath, MAIN, 'session', 'prompt', s.id, 'nested', '--wait', '--timeout', '20'],
+      { cwd: box.root, env: box.env, stdout: 'pipe', stderr: 'pipe' },
+    );
+    while (proc.exitCode === null) {
+      seen.add(getHosted(db, s.id)?.claudeSessionId ?? null);
+      await Bun.sleep(20);
+    }
+    expect((await new Response(proc.stdout).text()).trim()).toBe('idle');
+    expect(run('session', 'read', s.id, '--lines', '6').out).toContain('nested: hello');
+    await Bun.sleep(400);
+    seen.add(getHosted(db, s.id)?.claudeSessionId ?? null);
+    expect([...seen]).toEqual([s.claudeSessionId]);
+  });
+
+  test('the replacements of herdr agent wait and prompt work from inside the session', async () => {
+    const s = await started('pi');
+    const inside = (command: string) =>
+      Bun.spawnSync(['/bin/sh', '-c', command], {
+        cwd: box.root,
+        env: { ...box.env, VITRINE_TERMINAL: s.id },
+        timeout: 60_000,
+      });
+    const vitrineSh = '"$FAKE_BUN" "$FAKE_MAIN"';
+    // The turn that ran the script is still going when the script starts waiting.
+    expect(run('session', 'prompt', s.id, 'busy 2').code).toBe(0);
+    const waited = inside(
+      `${vitrineSh} session wait "$VITRINE_TERMINAL" --until idle --timeout 3600`,
+    );
+    expect(waited.stdout.toString().trim()).toBe('idle');
+    expect(run('session', 'read', s.id, '--lines', '3').out).toContain('done');
+    const compacted = inside(
+      `${vitrineSh} session prompt "$VITRINE_TERMINAL" "/compact keep the plan" --wait --timeout 900`,
+    );
+    expect([compacted.exitCode, compacted.stdout.toString().trim()]).toEqual([0, 'idle']);
+    expect(run('session', 'read', s.id, '--lines', '3').out).toContain(
+      'reply: /compact keep the plan',
+    );
+    const resumed = inside(
+      `${vitrineSh} session prompt "$VITRINE_TERMINAL" "Continue from the handoff."`,
+    );
+    expect(resumed.exitCode).toBe(0);
+  });
+
+  test('doctor says when the daemon is not what is installed', () => {
+    const root = join(box.root, 'installed');
+    mkdirSync(join(root, 'dist'), { recursive: true });
+    const binary = join(root, 'dist', 'vitrine');
+    const doctor = (protocol: number) => {
+      writeFileSync(binary, `#!/bin/sh\necho ${protocol}\n`);
+      chmodSync(binary, 0o755);
+      return vitrine(box, ['doctor'], { env: { VITRINE_ROOT: root } }).out;
+    };
+    expect(doctor(99)).toContain(
+      `the daemon speaks protocol ${PROTOCOL}, the installed binary (${binary}) 99: ./install.sh restarts it`,
+    );
+    expect(doctor(PROTOCOL)).toContain(`the daemon started before ${binary} was built`);
   });
 
   test('rename and rm', async () => {

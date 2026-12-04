@@ -1,6 +1,6 @@
 // Stores what the extractor finds in a transcript and reads it back for the
 // API: the activity of one session, and a small brief per board card.
-import { and, asc, count, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import {
   type ActivityBrief,
   type ActivityFacts,
@@ -27,7 +27,9 @@ import {
   type TaskItem,
   type TaskOp,
 } from './extract.ts';
+import { parsePullRequestUrl } from './forge.ts';
 import { clip } from './redact.ts';
+import { pullRequestCounts } from './refs.ts';
 import * as t from './schema.ts';
 import { linkRefs } from './work.ts';
 
@@ -450,6 +452,18 @@ export function storeDelta(db: Db, cursor: Cursor, state: CarryState, delta: Del
         .values(next)
         .onConflictDoUpdate({ target: t.activity.sessionId, set: next })
         .run();
+      // The session began when its transcript did, however late its row was made (a resume).
+      if (next.startedAt) {
+        db.update(t.sessions)
+          .set({ startedAt: next.startedAt })
+          .where(
+            and(
+              eq(t.sessions.id, sessionId),
+              or(isNull(t.sessions.startedAt), gt(t.sessions.startedAt, next.startedAt)),
+            ),
+          )
+          .run();
+      }
     }
     const record = {
       path: cursor.path,
@@ -642,6 +656,48 @@ function factsOf(row: ActivityRow): ActivityFacts {
   };
 }
 
+/**
+ * Every pull request linked to a session, as the work model has them (the one
+ * list its counts, its activity and its work all read): created ones first,
+ * then the others by when they were first mentioned. Titles fall back to what
+ * the transcript said; times are the first mention, else when it was linked.
+ */
+function sessionPullRequests(
+  db: Db,
+  sessionId: string,
+  refs: (typeof t.activityRefs.$inferSelect)[],
+): PullRequestInfo[] {
+  const mentioned = new Map<string, typeof t.activityRefs.$inferSelect>();
+  for (const r of refs) {
+    if (r.kind !== 'pr') continue;
+    const url = parsePullRequestUrl(r.value)?.url;
+    if (url && !mentioned.has(url)) mentioned.set(url, r);
+  }
+  return db
+    .select({ link: t.sessionPullRequests, pull: t.pullRequests })
+    .from(t.sessionPullRequests)
+    .innerJoin(t.pullRequests, eq(t.pullRequests.id, t.sessionPullRequests.pullRequestId))
+    .where(eq(t.sessionPullRequests.sessionId, sessionId))
+    .all()
+    .map(({ link, pull }): PullRequestInfo => {
+      const ref = mentioned.get(pull.url);
+      return {
+        url: pull.url,
+        repo: pull.repoPath,
+        number: pull.number,
+        title: pull.title ?? ref?.label ?? null,
+        created: link.created,
+        at: ref?.firstAt ?? link.createdAt,
+      };
+    })
+    .sort(
+      (a, b) =>
+        Number(b.created) - Number(a.created) ||
+        (a.at ?? 0) - (b.at ?? 0) ||
+        a.url.localeCompare(b.url),
+    );
+}
+
 const TIMELINE_HEAD = 100;
 const TIMELINE_TAIL = 300;
 
@@ -748,29 +804,46 @@ export function getActivity(db: Db, sessionId: string, status: IndexStatus): Act
       session ?? { id: sessionId, status: null, waitingFor: null, statusAt: null },
     ),
   );
-  timeline.sort((a, b) => a.at - b.at);
-  const omitted = Math.max(0, timeline.length - TIMELINE_HEAD - TIMELINE_TAIL);
-  if (omitted > 0) timeline.splice(TIMELINE_HEAD, omitted);
 
   const refs = db
     .select()
     .from(t.activityRefs)
     .where(eq(t.activityRefs.sessionId, sessionId))
     .all();
-  const pullRequests: PullRequestInfo[] = refs
-    .filter((r) => r.kind === 'pr')
-    .sort((a, b) => b.created - a.created || (a.firstAt ?? 0) - (b.firstAt ?? 0))
-    .map((r) => {
-      const m = /\/([^/]+\/[^/]+)\/(?:pull|-\/merge_requests)\/(\d+)$/.exec(r.value);
-      return {
-        url: r.value,
-        repo: m?.[1] ?? null,
-        number: m?.[2] ? Number(m[2]) : null,
-        title: r.label,
-        created: r.created === 1,
-        at: r.firstAt,
-      };
+  const pulls = sessionPullRequests(db, sessionId, refs);
+  // One 'pr' entry per pull request the session created, from the same list: the first
+  // time it was created (a repeated create of the same one folds), or when it was first seen.
+  const created = new Map(pulls.filter((p) => p.created).map((p) => [p.url, p]));
+  const placed = new Set<string>();
+  const kept = timeline.filter((entry) => {
+    if (entry.kind !== 'pr') return true;
+    const url = entry.ref ? (parsePullRequestUrl(entry.ref)?.url ?? entry.ref) : null;
+    if (!url || !created.has(url) || placed.has(url)) return false;
+    placed.add(url);
+    entry.ref = url;
+    return true;
+  });
+  for (const [url, pr] of created) {
+    if (placed.has(url)) continue;
+    kept.push({
+      at: pr.at ?? 0,
+      kind: 'pr',
+      text: pr.title,
+      ref: url,
+      status: null,
+      runs: 1,
+      durationMs: null,
+      bySubagent: false,
+      itemKind: null,
+      decision: null,
     });
+  }
+  timeline.length = 0;
+  timeline.push(...kept);
+  timeline.sort((a, b) => a.at - b.at);
+  const omitted = Math.max(0, timeline.length - TIMELINE_HEAD - TIMELINE_TAIL);
+  if (omitted > 0) timeline.splice(TIMELINE_HEAD, omitted);
+  const pullRequests: PullRequestInfo[] = pulls;
   const byMentions = (a: { mentions: number; firstAt: number | null }, b: typeof a) =>
     b.mentions - a.mentions || (a.firstAt ?? 0) - (b.firstAt ?? 0);
 
@@ -783,6 +856,7 @@ export function getActivity(db: Db, sessionId: string, status: IndexStatus): Act
     filesTotal,
     commits,
     pullRequests,
+    pullRequestCounts: pullRequestCounts(pullRequests),
     branches: refs
       .filter((r) => r.kind === 'branch')
       .sort((a, b) => (a.firstAt ?? 0) - (b.firstAt ?? 0))

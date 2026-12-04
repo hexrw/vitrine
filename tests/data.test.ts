@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkStatement, isSecretColumn, queryInChild } from '../src/core/data.ts';
-import { SqliteData } from '../src/core/data-sqlite.ts';
+import { SqliteData, sqliteSyntaxError } from '../src/core/data-sqlite.ts';
 import { type Db, open } from '../src/core/db.ts';
 import { createRecord } from '../src/core/records.ts';
 import * as store from '../src/core/store.ts';
@@ -17,6 +17,7 @@ import type {
   DataRowResponse,
   DataRowsResponse,
   DataTablesResponse,
+  StorageResponse,
 } from '../src/shared/types.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-data-'));
@@ -98,6 +99,16 @@ describe('tables', () => {
     expect(links.primaryKey).toEqual(['session_id', 'work_item_id']);
   });
 
+  test('the database size is one figure: main file, log and index, as the storage page says', async () => {
+    const { body } = await get<DataTablesResponse>('/api/data/tables');
+    const files = body.files!;
+    expect(files.main).toBeGreaterThan(0);
+    expect(body.bytes).toBe(files.main + files.wal + files.shm);
+    const storage = await get<StorageResponse>('/api/storage');
+    expect(storage.body.databaseBytes).toBe(body.bytes);
+    expect(storage.body.databaseFiles).toEqual(files);
+  });
+
   test('no column of the store holds a secret, so none is masked', async () => {
     const { body } = await get<DataTablesResponse>('/api/data/tables');
     const secretish = body.tables.flatMap((t) =>
@@ -119,6 +130,21 @@ describe('rows', () => {
     expect(page.body.rows).toHaveLength(2);
     const sorted = await rows('sort=title&dir=desc&limit=2');
     expect(sorted.body.rows.map((r) => r.title)).toEqual(['pull', 'note 7']);
+  });
+
+  test('a page past the last row answers the last page and says which', async () => {
+    for (const q of ['limit=3&offset=9999', 'limit=3&page=9999', 'limit=3&offset=8']) {
+      const r = await rows(q);
+      expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({ total: 8, limit: 3, offset: 6, page: 3, pages: 3 });
+      expect(r.body.rows).toHaveLength(2);
+      expect(r.body.rows[0]?.id).toBe(notes[6] ?? -1);
+    }
+    expect((await rows('limit=3&page=2')).body).toMatchObject({ offset: 3, page: 2, pages: 3 });
+    expect((await rows('limit=3&offset=4')).body).toMatchObject({ offset: 4, page: 2 });
+    const none = await rows('filter=kind:eq:video&offset=500');
+    expect(none.body).toMatchObject({ total: 0, offset: 0, page: 1, pages: 1, rows: [] });
+    expect((await rows('page=0')).status).toBe(400);
   });
 
   test('filters and a text search, all of which must hold', async () => {
@@ -221,6 +247,22 @@ describe('free SQL', () => {
     expect(r.body.error).toContain('no such column');
   });
 
+  test("text that is not SQL gets the parser's error; SQL that is no read gets the refusal", async () => {
+    const nonsense = await query('SELEKT nonsense');
+    expect(nonsense.status).toBe(400);
+    expect(nonsense.body.error).toBe('near "SELEKT": syntax error');
+    expect((await query('DELETE FROM items')).body.error).toBe(
+      'only SELECT, WITH or EXPLAIN statements are run',
+    );
+    expect((await query('WITH x AS (SELECT 1) DELETE FROM items')).body.error).toBe(
+      'only reads are run',
+    );
+    expect((await query('SELECT * FROM items WHERE')).body.error).toContain('incomplete input');
+    expect(checkStatement('UPDATE items SET', sqliteSyntaxError)).toEqual({
+      error: 'incomplete input',
+    });
+  });
+
   test('a response over 2 MB is cut', async () => {
     const r = await query(
       "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 3000) SELECT x, printf('%.1000c', 'a') FROM c",
@@ -234,7 +276,7 @@ describe('free SQL', () => {
     const forever =
       'WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c';
     const outcome = await queryInChild(forever, 10, { timeoutMs: 300, db: db.sqlite.filename });
-    expect(outcome).toEqual({ ok: false, status: 504, error: 'stopped after 0.3 s' });
+    expect(outcome).toEqual({ ok: false, status: 504, error: 'took longer than 0.3 s' });
   });
 
   test('the statement check', () => {

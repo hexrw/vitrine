@@ -63,7 +63,7 @@ export function terminalArgv(start: ClaudeStart, shell = loginShell()): string[]
 function inherited(key: string): boolean {
   if (key === TERMINAL_ENV || key.startsWith(`${TERMINAL_ENV}_`)) return false;
   // A Claude Code that started the daemon by hand: the terminal's claude is not its child.
-  if (key === 'CLAUDECODE' || key.startsWith('CLAUDE_CODE_')) return false;
+  if (key === 'CLAUDECODE' || key === 'CLAUDE_PID' || key.startsWith('CLAUDE_CODE_')) return false;
   if (key === 'VITRINE_SESSION') return false;
   // Another terminal's or multiplexer's identity.
   if (

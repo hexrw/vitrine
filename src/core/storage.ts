@@ -12,6 +12,7 @@ import {
   type StorageItem,
   type StorageResponse,
 } from '../shared/types.ts';
+import { databaseFiles } from './data-sqlite.ts';
 import type { Db } from './db.ts';
 import { filesDir } from './paths.ts';
 import * as t from './schema.ts';
@@ -45,19 +46,6 @@ export function walkFiles(root: string): Map<string, number> {
   };
   walk(root);
   return found;
-}
-
-/** The database file with its write-ahead log. */
-export function databaseBytes(path: string): number {
-  let total = 0;
-  for (const suffix of ['', '-wal']) {
-    try {
-      total += statSync(path + suffix).size;
-    } catch {
-      // not there
-    }
-  }
-  return total;
 }
 
 const toKind = (kind: string): ItemKind => ITEM_KINDS.find((k) => k === kind) ?? 'file';
@@ -187,8 +175,10 @@ export function storageReport(db: Db, now = Date.now()): StorageResponse {
   }
   const expired = expiredVideos(db, now);
   const byBytes = (a: { bytes: number }, b: { bytes: number }) => b.bytes - a.bytes;
+  const database = databaseFiles(db.sqlite.filename);
   return {
-    databaseBytes: databaseBytes(db.sqlite.filename),
+    databaseBytes: database.total,
+    databaseFiles: { main: database.main, wal: database.wal, shm: database.shm },
     filesBytes,
     orphanFiles,
     orphanBytes,

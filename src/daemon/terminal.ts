@@ -27,8 +27,8 @@ export interface Viewer {
   size(cols: number, rows: number): void;
   /** Redraws everything: reset the emulator, resize it to the last size, write this. */
   snapshot(screen: string): void;
-  /** The process ended; the screen stays. */
-  exit(code: number | null, signal: string | null): void;
+  /** The process ended; the screen stays. `stopped`: stop() ended it, as asked. */
+  exit(code: number | null, signal: string | null, stopped?: boolean): void;
 }
 
 export interface TerminalOptions {
@@ -43,7 +43,7 @@ export interface TerminalOptions {
   /** Called when the size changes. */
   onResize?(cols: number, rows: number): void;
   /** Called once the process has ended and its output is on the screen. */
-  onExit?(code: number | null, signal: string | null): void;
+  onExit?(code: number | null, signal: string | null, stopped: boolean): void;
 }
 
 export interface StartOptions {
@@ -148,6 +148,8 @@ export class HostedTerminal {
   #tailBytes = 0;
   #lastChunk: Uint8Array | null = null;
   #exiting: Promise<void> | null = null;
+  /** stop() was called for the running process: its end was asked for. */
+  #stopAsked = false;
   #disposed = false;
 
   constructor(options: TerminalOptions) {
@@ -223,15 +225,17 @@ export class HostedTerminal {
       const signal = raw === null || raw === undefined ? null : String(raw);
       await this.flushed();
       if (this.#disposed) return;
-      const how = signal ? `ended by ${signal}` : `exited with code ${code}`;
+      const stopped = this.#stopAsked;
+      this.#stopAsked = false;
+      const how = stopped ? 'stopped' : signal ? `ended by ${signal}` : `exited with code ${code}`;
       // Back to the normal screen (only when on the other one: leaving it also restores the
       // cursor), modes reset (DECSTR), then a line saying how it ended.
       const leave = this.#emulator.buffer.active.type === 'alternate' ? '\x1b[?1049l' : '';
       this.#feed(encoder.encode(`${leave}\x1b[!p\r\n\x1b[2m[${how}]\x1b[0m\r\n`));
       await this.flushed();
       this.#exiting = null;
-      for (const viewer of this.#viewers) viewer.exit(signal ? null : code, signal);
-      this.#options.onExit?.(signal ? null : code, signal);
+      for (const viewer of this.#viewers) viewer.exit(signal ? null : code, signal, stopped);
+      this.#options.onExit?.(signal ? null : code, signal, stopped);
     });
     return proc.pid;
   }
@@ -261,6 +265,7 @@ export class HostedTerminal {
       await this.#exiting;
       return;
     }
+    this.#stopAsked = true;
     this.kill('SIGHUP');
     const done = this.#exiting;
     const late = setTimeout(() => this.kill('SIGKILL'), graceMs);

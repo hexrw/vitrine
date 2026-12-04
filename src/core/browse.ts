@@ -10,14 +10,19 @@ import type {
   PullRequest,
   PullRequestSummary,
   SessionCard,
+  SessionEvidence,
+  SessionLink,
   SessionWork,
   WorkItem,
   WorkItemRef,
+  WorkItemRole,
+  WorkItemSessionCard,
   WorkItemSummary,
 } from '../shared/types.ts';
 import type { Db } from './db.ts';
 import { listRecords } from './records.ts';
 import {
+  pullRequestCounts,
   sessionRefs,
   toLink,
   toProject,
@@ -27,7 +32,7 @@ import {
   toWorkItemRef,
 } from './refs.ts';
 import * as t from './schema.ts';
-import { listSessions } from './store.ts';
+import { listSessions, sessionItems } from './store.ts';
 
 const add = <K, V>(map: Map<K, Set<V>>, key: K, value: V) => {
   const set = map.get(key) ?? new Set<V>();
@@ -211,10 +216,20 @@ function linkedCards(
   });
 }
 
+const activeAt = (card: SessionCard) =>
+  Math.max(card.updatedAt ?? 0, card.lastItemAt, card.activity?.lastMessageAt ?? 0);
+
 export function getWorkItem(
   db: Db,
   id: string,
-): { workItem: WorkItem; sessions: LinkedSessionCard[]; pullRequests: PullRequest[] } | null {
+): {
+  workItem: WorkItem;
+  sessions: LinkedSessionCard[];
+  pullRequests: PullRequest[];
+  workedBy: WorkItemSessionCard[];
+  mentionedBy: WorkItemSessionCard[];
+  evidence: SessionEvidence[];
+} | null {
   const row = db.select().from(t.workItems).where(eq(t.workItems.id, id)).get();
   if (!row) return null;
   const links = db
@@ -230,7 +245,55 @@ export function getWorkItem(
     .all()
     .map((r) => toPullRequest(r.pull))
     .sort((a, b) => b.createdAt - a.createdAt);
-  return { workItem: toWorkItem(row), sessions: linkedCards(db, links), pullRequests: pulls };
+  // Who works on it: sessions whose own ticket it is, then those that opened (or own) one of
+  // the pull requests that carry it. Everyone else linked to it only mentions it.
+  const roles = new Map<string, { role: WorkItemRole; link: SessionLink }>();
+  for (const l of links) if (l.main) roles.set(l.sessionId, { role: 'main', link: toLink(l) });
+  const pullLinks = pulls.length
+    ? db
+        .select()
+        .from(t.sessionPullRequests)
+        .where(
+          inArray(
+            t.sessionPullRequests.pullRequestId,
+            pulls.map((p) => p.id),
+          ),
+        )
+        .all()
+        .filter((l) => l.main || l.created)
+    : [];
+  for (const l of pullLinks) {
+    if (roles.has(l.sessionId)) continue;
+    const own = links.find((w) => w.sessionId === l.sessionId);
+    roles.set(l.sessionId, {
+      role: 'pullRequest',
+      link: own ? toLink(own) : { main: false, created: false, source: toLink(l).source },
+    });
+  }
+  for (const l of links) {
+    if (!roles.has(l.sessionId)) roles.set(l.sessionId, { role: 'mention', link: toLink(l) });
+  }
+  const cards = listSessions(db, { ids: [...roles.keys()] }).sort(
+    (a, b) => activeAt(b) - activeAt(a),
+  );
+  const withRole = (card: SessionCard): WorkItemSessionCard[] => {
+    const found = roles.get(card.id);
+    return found ? [{ ...card, link: found.link, role: found.role }] : [];
+  };
+  const workedBy = cards.flatMap(withRole).filter((c) => c.role !== 'mention');
+  const mentionedBy = cards.flatMap(withRole).filter((c) => c.role === 'mention');
+  const evidence = workedBy.flatMap((card): SessionEvidence[] => {
+    const items = sessionItems(db, card.id);
+    return items.length > 0 ? [{ sessionId: card.id, items }] : [];
+  });
+  return {
+    workItem: toWorkItem(row),
+    sessions: linkedCards(db, links),
+    pullRequests: pulls,
+    workedBy,
+    mentionedBy,
+    evidence,
+  };
 }
 
 // ------------------------------------------------------------- pull requests
@@ -302,10 +365,12 @@ export function sessionWork(db: Db, sessionId: string): SessionWork {
     .where(eq(t.sessions.id, sessionId))
     .get();
   const refs = sessionRefs(db, [sessionId], false).get(sessionId);
+  const pullRequests = refs?.pullRequests ?? [];
   return {
     project: project ? toProjectRef(project.project) : null,
     workItems: refs?.workItems ?? [],
-    pullRequests: refs?.pullRequests ?? [],
+    pullRequests,
     records: listRecords(db, sessionId),
+    pullRequestCounts: pullRequestCounts(pullRequests.map((p) => p.link)),
   };
 }

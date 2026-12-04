@@ -10,6 +10,7 @@ import {
   checkStatement,
   DataError,
   type DataSource,
+  pageOf,
   parseRowsQuery,
   QUERY_ROWS_DEFAULT,
   QUERY_ROWS_MAX,
@@ -31,7 +32,7 @@ import { getSettings, parseSettingsPatch, SettingsError, setSettings } from '../
 import { storageReport } from '../core/storage.ts';
 import * as store from '../core/store.ts';
 import { ProviderSync } from '../core/sync.ts';
-import { sessionUsage, usageRollup } from '../core/usage.ts';
+import { sessionUsage, USAGE_ROWS_MAX, usageRollup } from '../core/usage.ts';
 import type {
   ActivityResponse,
   BoardResponse,
@@ -718,14 +719,16 @@ export function createApp({
     });
   }
 
-  app.get('/api/data/tables', (c) =>
-    c.json({
+  app.get('/api/data/tables', (c) => {
+    const files = data.files();
+    return c.json({
       dialect: data.dialect,
-      bytes: data.bytes(),
+      bytes: files.total,
+      files: { main: files.main, wal: files.wal, shm: files.shm },
       tables: data.tables(),
       now: Date.now(),
-    } satisfies DataTablesResponse),
-  );
+    } satisfies DataTablesResponse);
+  });
 
   app.get('/api/data/tables/:table/rows', (c) => {
     const name = c.req.param('table');
@@ -733,16 +736,23 @@ export function createApp({
     if (!table) return c.json({ error: 'no such table' }, 404);
     try {
       const query = parseRowsQuery(new URL(c.req.url).searchParams, table);
-      const found = data.rows(name, query) ?? { rows: [], total: 0 };
+      let found = data.rows(name, query) ?? { rows: [], total: 0 };
+      // Past the last row: the last page, and say so.
+      const page = pageOf(query.offset, query.limit, found.total);
+      if (page.offset !== query.offset) {
+        found = data.rows(name, { ...query, offset: page.offset }) ?? found;
+      }
       return c.json({
         table: name,
         columns: table.columns,
         rows: found.rows,
         total: found.total,
         limit: query.limit,
-        offset: query.offset,
+        offset: page.offset,
         sort: query.sort,
         dir: query.dir,
+        page: page.page,
+        pages: page.pages,
         now: Date.now(),
       } satisfies DataRowsResponse);
     } catch (error) {
@@ -779,7 +789,7 @@ export function createApp({
     ) {
       return c.json({ error: `expected { sql, limit?: 1-${QUERY_ROWS_MAX} }` }, 400);
     }
-    const checked = checkStatement(sql);
+    const checked = checkStatement(sql, (statement) => data.syntaxError(statement));
     if ('error' in checked) return c.json({ error: checked.error }, 400);
     const outcome = await queryInChild(sql, limit, { db: db.sqlite.filename });
     if (!outcome.ok) return c.json({ error: outcome.error }, outcome.status);
@@ -888,13 +898,22 @@ export function createApp({
     if (by !== 'day' && by !== 'project' && by !== 'workItem') {
       return c.json({ error: 'by: day, project or workItem' }, 400);
     }
+    const whole = (name: string, min: number, max: number): number | null | undefined => {
+      const raw = c.req.query(name);
+      if (raw === undefined || raw === '') return null;
+      const n = Number(raw);
+      return Number.isInteger(n) && n >= min && n <= max ? n : undefined;
+    };
+    const limit = whole('limit', 1, USAGE_ROWS_MAX);
+    const offset = whole('offset', 0, Number.MAX_SAFE_INTEGER);
+    if (limit === undefined || offset === undefined) {
+      return c.json({ error: `limit: 1 to ${USAGE_ROWS_MAX}; offset: 0 or more` }, 400);
+    }
     return c.json(
-      usageRollup(
-        db,
-        range.from,
-        range.to,
-        by satisfies UsageGroupBy,
-      ) satisfies UsageRollupResponse,
+      usageRollup(db, range.from, range.to, by satisfies UsageGroupBy, {
+        limit,
+        offset: offset ?? 0,
+      }) satisfies UsageRollupResponse,
     );
   });
 

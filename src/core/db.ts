@@ -224,12 +224,24 @@ export const MIGRATIONS: readonly Migration[] = [
      updated_at INTEGER NOT NULL, started_at INTEGER, exited_at INTEGER,
      last_attached_at INTEGER);
    CREATE INDEX hosted_sessions_claude ON hosted_sessions (claude_session_id);`,
+  // A session's start is its earliest known moment: the first line of its
+  // transcript, not the process a resume started (kept apart now as
+  // process_started_at); when a prompt was last submitted to a hosted session,
+  // and how its process last ended: LATER_COLUMNS, added only where missing.
+  (db) => {
+    addLaterColumns(db.sqlite);
+    db.sqlite.exec(
+      `UPDATE sessions SET started_at = (SELECT a.started_at FROM activity a WHERE a.session_id = sessions.id)
+       WHERE EXISTS (SELECT 1 FROM activity a WHERE a.session_id = sessions.id
+         AND a.started_at IS NOT NULL AND (sessions.started_at IS NULL OR a.started_at < sessions.started_at))`,
+    );
+  },
 ];
 
 /**
  * Columns added after a code step that writes rows with today's schema (step
  * 4's backfill inserts work items and pull requests): migrate() adds them
- * before running such a step on an older store, and their own steps (6, 8)
+ * before running such a step on an older store, and their own steps (6, 8, 10)
  * add whatever is still missing.
  */
 const LATER_COLUMNS: readonly (readonly [table: string, column: string, type: string])[] = [
@@ -247,6 +259,9 @@ const LATER_COLUMNS: readonly (readonly [table: string, column: string, type: st
   ['activity_days', 'agent_ms', 'INTEGER NOT NULL DEFAULT 0'],
   ['projects', 'issue_key_prefix', 'TEXT'],
   ['projects', 'issue_key_by', 'TEXT'],
+  ['sessions', 'process_started_at', 'INTEGER'],
+  ['hosted_sessions', 'prompted_at', 'INTEGER'],
+  ['hosted_sessions', 'exit_reason', 'TEXT'],
 ];
 const LATER_COLUMNS_STEP = 6;
 
