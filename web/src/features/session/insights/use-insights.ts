@@ -1,4 +1,4 @@
-import type { ActivityResponse, SessionCard } from '@shared/types';
+import type { ActivityResponse, SessionCard, SessionWork } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import {
   decisionsQuery,
@@ -6,11 +6,11 @@ import {
   planQuery,
   reportQuery,
   sessionUsageQuery,
-} from '@/api/queries';
+} from '@/api/page-queries';
 import { useNow } from '@/hooks/use-now';
+import { isDone } from '@/lib/decisions';
 import { diffSummary } from '@/lib/diff';
 import { stamp } from '@/lib/format';
-import { isDone } from '@/lib/needs';
 import type { InsightSources } from '@/lib/rows';
 import { duration } from '@/lib/timeline';
 import { tokens } from '@/lib/usage';
@@ -27,6 +27,7 @@ export function useInsights(
   sessionId: string,
   activity: ActivityResponse | undefined,
   card: SessionCard | undefined,
+  work: SessionWork | undefined,
 ): InsightSources {
   const now = useNow();
   const commits = activity?.commits.length ?? 0;
@@ -79,11 +80,29 @@ export function useInsights(
         ? { summary: `${duration(facts.workMs)} working time` }
         : null;
 
+  // The row's line shows the start of the prompt; the row has all of it.
+  const prompt = facts?.firstPrompt?.replace(/\s+/g, ' ').trim().slice(0, 160);
+  const items = work?.workItems.length ?? 0;
+  const prs = work?.pullRequests.length ?? 0;
+  const linksSource =
+    items + prs > 0
+      ? {
+          summary: [
+            items > 0 ? count(items, 'ticket', 'tickets') : null,
+            prs > 0 ? count(prs, 'pull request', 'pull requests') : null,
+          ]
+            .filter((p) => p !== null)
+            .join(' · '),
+        }
+      : null;
+
   return {
+    prompt: prompt ? { summary: prompt } : null,
     report: reportSource,
     plan: planSource,
     human: { decisions: decided },
     changes: changesSource,
+    links: linksSource,
     usage: usageSource,
   };
 }

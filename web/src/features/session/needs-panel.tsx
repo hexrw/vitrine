@@ -1,13 +1,14 @@
 import type { AskedQuestion, NeedsBrief, NeedsYou } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useState } from 'react';
-import { decisionsQuery } from '@/api/queries';
+import { decisionsQuery } from '@/api/page-queries';
 import { StatusDot } from '@/components/status-dot';
 import { Badge } from '@/components/ui/badge';
 import { useNow } from '@/hooks/use-now';
 import { loadMarkdown } from '@/lazy';
+import { toolName } from '@/lib/decisions';
 import { stamp } from '@/lib/format';
-import { NEEDS_TITLE, needsLine, toolName, waitedFor } from '@/lib/needs';
+import { NEEDS_TITLE, needsLine, waitedFor } from '@/lib/needs';
 
 const Markdown = lazy(loadMarkdown);
 
@@ -106,12 +107,10 @@ function Detail({ needs }: { needs: NeedsYou }) {
 }
 
 /**
- * What a waiting session asks, in the overview: the badge says what kind of
- * wait it is and since when; the questions with their options, the permission
- * asked for, or the plan to approve, under it. A wait Claude Code gave no
- * detail for says plainly that it waits for input.
+ * The state of a waiting session in the overview's first line: what kind of wait it is and
+ * since when. The request itself is in the "Needs you" block (NeedsDetail).
  */
-export function NeedsYouOverview({
+export function NeedsBadge({
   sessionId,
   brief,
   waitingFor,
@@ -128,26 +127,28 @@ export function NeedsYouOverview({
   const since = needs?.since ?? brief?.since ?? null;
   const waited = waitedFor(since, now);
   const title = kind ? NEEDS_TITLE[kind] : needsLine(null, waitingFor);
-  const detail = needs && needs.kind !== 'input' ? <Detail needs={needs} /> : null;
   return (
-    <>
-      <Badge variant="waiting" className="gap-1.5 whitespace-normal text-left text-[13px]">
-        <StatusDot status="waiting" className="size-2" />
-        {title}
-        {waited && (
-          <span className="font-normal" title={since ? `Since ${stamp(since, now)}` : undefined}>
-            · {waited}
-          </span>
-        )}
-      </Badge>
-      {detail && (
-        <section
-          aria-label="What it asks you"
-          className="order-last grid w-full gap-2.5 rounded-xl bg-waiting-wash px-4 py-3 text-sm text-waiting-ink"
-        >
-          {detail}
-        </section>
+    <Badge variant="waiting" className="gap-1.5 whitespace-normal text-left text-[13px]">
+      <StatusDot status="waiting" className="size-2" />
+      {title}
+      {waited && (
+        <span className="font-normal" title={since ? `Since ${stamp(since, now)}` : undefined}>
+          · {waited}
+        </span>
       )}
-    </>
+    </Badge>
   );
+}
+
+/**
+ * What a waiting session asks, in full: the questions with their options, the permission
+ * asked for, or the plan to approve; plainly that it waits when Claude Code gave no detail.
+ */
+export function NeedsDetail({ sessionId }: { sessionId: string }) {
+  const { data } = useQuery(decisionsQuery(sessionId));
+  const needs = data?.needs ?? null;
+  if (!needs || needs.kind === 'input') {
+    return <p className="leading-5">It waits for your answer in Claude Code.</p>;
+  }
+  return <Detail needs={needs} />;
 }

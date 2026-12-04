@@ -2,7 +2,7 @@ import type { TrashedItem } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { RotateCcw, Trash2 } from 'lucide-react';
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { usePurge, useRestoreItem } from '@/api/item-mutations';
 import { trashQuery } from '@/api/queries';
@@ -99,9 +99,27 @@ export function TrashPage() {
   const purge = usePurge();
   const [busy, setBusy] = useState<number | null>(null);
   const items = data?.items ?? [];
+  // When an item leaves the list (restored or deleted), the focus goes to its neighbour's
+  // Restore, or to the page's heading when it was the last.
+  const [leaving, setLeaving] = useState<{ id: number; next: number | null } | null>(null);
+  useEffect(() => {
+    if (!leaving || items.some((i) => i.id === leaving.id)) return;
+    setLeaving(null);
+    const target =
+      (leaving.next !== null &&
+        document.querySelector<HTMLElement>(`[data-trash="${leaving.next}"] button`)) ||
+      document.querySelector<HTMLElement>('#main h1');
+    target?.focus();
+  }, [items, leaving]);
+  const leave = (item: TrashedItem) => {
+    const at = items.findIndex((i) => i.id === item.id);
+    const next = items[at + 1] ?? items[at - 1] ?? null;
+    setLeaving({ id: item.id, next: next?.id ?? null });
+  };
 
   const onRestore = (item: TrashedItem) => {
     setBusy(item.id);
+    leave(item);
     restore.mutate(
       { itemId: item.id, sessionId: item.sessionId },
       {
@@ -111,12 +129,14 @@ export function TrashPage() {
       },
     );
   };
-  const onPurge = (item: TrashedItem | null) =>
+  const onPurge = (item: TrashedItem | null) => {
+    if (item) leave(item);
     purge.mutate(item ? item.id : null, {
       onSuccess: () =>
         toast.success(item ? `Deleted ${nameOf(item)} for good` : 'Emptied the trash'),
       onError: (error) => toast.error('Could not delete', { description: error.message }),
     });
+  };
 
   return (
     <PageFrame
@@ -164,7 +184,11 @@ export function TrashPage() {
       ) : (
         <ul className="mt-6 divide-y overflow-hidden rounded-2xl bg-card border border-black/[0.06] dark:border-white/[0.08]">
           {items.map((item) => (
-            <li key={item.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+            <li
+              key={item.id}
+              data-trash={item.id}
+              className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3"
+            >
               <Thumb item={item} />
               <div className="min-w-0 flex-[1_1_16rem]">
                 <p className="truncate font-medium">{nameOf(item)}</p>
@@ -184,8 +208,11 @@ export function TrashPage() {
                 <Button
                   variant="secondary"
                   size="sm"
-                  disabled={busy === item.id}
-                  onClick={() => onRestore(item)}
+                  aria-disabled={busy === item.id}
+                  onClick={() => {
+                    if (busy !== item.id) onRestore(item);
+                  }}
+                  className="aria-disabled:opacity-50"
                 >
                   <RotateCcw aria-hidden="true" />
                   Restore

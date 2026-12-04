@@ -66,7 +66,7 @@ describe('sessionRows: evidence', () => {
     ];
     const rows = evidence(sessionRows({ items }));
     expect(rows.map((r) => [r.label, r.key, r.count])).toEqual([
-      ['Not in a section', 'not-in-a-section', 1],
+      ['Other evidence', 'not-in-a-section', 1],
       ['Pricing table', 'pricing-table', 2],
       ['Strata Lot filter', 'strata-lot-filter', 1],
     ]);
@@ -194,7 +194,33 @@ describe('sessionRows: what the transcript and git show', () => {
     const did = rows.find((r) => r.key === 'human');
     expect(
       did?.type === 'insight' && [did.label, did.count, did.summary, did.records.length],
-    ).toEqual(['What you did', 5, '4 decisions, 1 recorded', 1]);
+    ).toEqual(['Your decisions', 5, '4 decisions, 1 recorded', 1]);
+    const made = rows.find((r) => r.key === 'decisions');
+    expect(made?.label).toBe('Session decisions');
+  });
+
+  test('the first prompt and the tickets and pull requests have rows of their own, in place', () => {
+    const rows = sessionRows({
+      items: [],
+      records: [record({ kind: 'goal', state: 'open' })],
+      insights: {
+        prompt: { summary: 'Fix the lightbox width' },
+        report: { summary: 'Written 14:02' },
+        changes: { summary: '22 commits' },
+        links: { summary: '1 ticket · 18 pull requests' },
+        usage: { summary: '2 h working time' },
+      },
+      activity: { summary: '3 commits' },
+    });
+    expect(rows.map((r) => [r.key, r.label])).toEqual([
+      ['prompt', 'First prompt'],
+      ['report', 'Latest report'],
+      ['goal', 'Goal and acceptance criteria'],
+      ['changes', 'Changes'],
+      ['links', 'Tickets and pull requests'],
+      ['usage', 'Usage'],
+      ['activity', 'Activity'],
+    ]);
   });
 
   test('an empty insight has no row; what you did needs a decision or a record', () => {

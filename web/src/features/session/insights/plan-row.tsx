@@ -1,7 +1,7 @@
 import type { PlanProgress, PlanTask } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Check, Circle, LoaderCircle } from 'lucide-react';
-import { planQuery } from '@/api/queries';
+import { planQuery } from '@/api/page-queries';
 import { Progress } from '@/components/ui/progress';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';

@@ -1,7 +1,7 @@
 import type { Report } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useState } from 'react';
-import { reportQuery } from '@/api/queries';
+import { reportQuery } from '@/api/page-queries';
 import { useNow } from '@/hooks/use-now';
 import { loadMarkdown } from '@/lazy';
 import { stamp } from '@/lib/format';

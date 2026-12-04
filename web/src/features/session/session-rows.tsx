@@ -1,4 +1,10 @@
-import type { ActivityResponse, Item, WorkRecord } from '@shared/types';
+import type {
+  ActivityResponse,
+  Item,
+  LinkedPullRequest,
+  LinkedWorkItem,
+  WorkRecord,
+} from '@shared/types';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ChevronRight,
@@ -19,7 +25,7 @@ import {
   planQuery,
   reportQuery,
   sessionUsageQuery,
-} from '@/api/queries';
+} from '@/api/page-queries';
 import { Phrase } from '@/components/empty-state';
 import { KindCounts } from '@/components/kind-counts';
 import { Button } from '@/components/ui/button';
@@ -29,6 +35,7 @@ import { useNow } from '@/hooks/use-now';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { loadArrange, loadMarkdown } from '@/lazy';
 import { ago } from '@/lib/format';
+import { EVIDENCE } from '@/lib/glossary';
 import { countItems, groupCounts } from '@/lib/kinds';
 import { stepId } from '@/lib/reorder';
 import {
@@ -50,6 +57,7 @@ import { ItemChip, isChip, Strip, warmThumbnails } from './evidence-strip';
 import { ExhibitContext, type OrderTools } from './exhibit-context';
 import { Wall } from './exhibit-hall';
 import { ChangesBody } from './insights/changes-row';
+import { LinksBody } from './insights/links-row';
 import { PlanBar, PlanBody } from './insights/plan-row';
 import { ReportBody } from './insights/report-row';
 import { UsageBody } from './insights/usage-row';
@@ -291,13 +299,27 @@ function InsightBody({
   sessionId,
   commits,
   records,
+  activity,
+  workItems,
+  pullRequests,
 }: {
   row: InsightRow;
   sessionId: string;
   commits: number;
   records: readonly WorkRecord[];
+  activity: ActivityResponse | undefined;
+  workItems: readonly LinkedWorkItem[];
+  pullRequests: readonly LinkedPullRequest[];
 }) {
   switch (row.kind) {
+    case 'prompt':
+      return (
+        <p className="max-w-[80ch] whitespace-pre-line break-words text-[15px] leading-6">
+          {activity?.facts?.firstPrompt ?? ''}
+        </p>
+      );
+    case 'links':
+      return <LinksBody workItems={workItems} pullRequests={pullRequests} />;
     case 'report':
       return <ReportBody sessionId={sessionId} />;
     case 'plan':
@@ -323,6 +345,8 @@ export function SessionRows({
   sessionId,
   items,
   records,
+  workItems,
+  pullRequests,
   activity,
   insights,
   seenAt,
@@ -331,6 +355,9 @@ export function SessionRows({
   sessionId: string;
   items: readonly Item[];
   records: readonly WorkRecord[];
+  /** The session's tickets and pull requests: the one list every count on the page comes from. */
+  workItems: readonly LinkedWorkItem[];
+  pullRequests: readonly LinkedPullRequest[];
   activity: ActivityResponse | undefined;
   insights: InsightSources;
   /** When the owner last opened the page before now; null when never. */
@@ -343,7 +370,9 @@ export function SessionRows({
   const groups = groupCounts(countItems(items));
   // A filter whose kind is gone (removed, or moved) falls back to everything.
   const filter: Filter = groups.some((g) => g.key === chosen) ? chosen : 'all';
-  const summary = activity ? activitySummary(activity) : null;
+  const summary = activity
+    ? activitySummary(activity, { pullRequests: pullRequests.length })
+    : null;
   const commits = activity?.commits.length ?? 0;
   const sources = {
     items,
@@ -515,7 +544,9 @@ export function SessionRows({
     warmed.current.add(row.key);
     if (row.type === 'evidence') warmThumbnails(row.shown);
     if (row.type !== 'insight') return;
-    const prefetch = {
+    const prefetches: Record<InsightRow['kind'], () => unknown> = {
+      prompt: () => undefined,
+      links: () => undefined,
       report: () => {
         void loadMarkdown();
         return queryClient.prefetchQuery(reportQuery(sessionId));
@@ -524,8 +555,8 @@ export function SessionRows({
       human: () => queryClient.prefetchQuery(decisionsQuery(sessionId)),
       changes: () => queryClient.prefetchQuery(diffQuery(sessionId, commits)),
       usage: () => queryClient.prefetchQuery(sessionUsageQuery(sessionId)),
-    }[row.kind];
-    void prefetch();
+    };
+    void prefetches[row.kind]();
   };
 
   const renderRow = (row: SessionRow) => {
@@ -566,9 +597,17 @@ export function SessionRows({
             ) : row.type === 'records' ? (
               <RecordList records={row.records} items={byId} />
             ) : row.type === 'insight' ? (
-              <InsightBody row={row} sessionId={sessionId} commits={commits} records={records} />
+              <InsightBody
+                row={row}
+                sessionId={sessionId}
+                commits={commits}
+                records={records}
+                activity={activity}
+                workItems={workItems}
+                pullRequests={pullRequests}
+              />
             ) : activity ? (
-              <ActivityPanel activity={activity} />
+              <ActivityPanel activity={activity} pullRequests={pullRequests} />
             ) : null}
           </CollapsibleContent>
         </section>
@@ -583,7 +622,7 @@ export function SessionRows({
     <ExhibitContext value={context}>
       <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3">
         <h2 className="font-semibold text-[15px] tracking-[-0.01em]">
-          Evidence{' '}
+          {EVIDENCE}{' '}
           <span className="font-normal text-muted-foreground tabular-nums">{items.length}</span>
         </h2>
         {groups.length > 1 && (

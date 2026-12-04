@@ -2,7 +2,7 @@ import type { Item } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Play } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
-import { textHeadQuery } from '@/api/queries';
+import { textHeadQuery } from '@/api/page-queries';
 import { KindIcon } from '@/components/kind-icon';
 import { Button } from '@/components/ui/button';
 import { fileUrl, hostOf, isHttpUrl } from '@/lib/files';

@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import type { Day, DaySession, Milestone } from '@shared/types';
 import { dayEntries, dayLanes, milestoneAnchor } from './day-lanes';
-import { addDays, dayTitle, isoDay, olderRange } from './days';
+import { addDays, dayTitle, isoDay, olderRange, weeksToReach } from './days';
+import { parseDaysSearch } from './route-search';
 
 describe('calendar days', () => {
   test('writes a moment as its local day', () => {
@@ -65,6 +66,29 @@ function s(sessionId: string, firstAt: number | null): DaySession {
     tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   };
 }
+
+describe('a day asked for by its address', () => {
+  test('reads a calendar day, and nothing else', () => {
+    expect(parseDaysSearch({ day: '2026-11-20' })).toEqual({ day: '2026-11-20' });
+    expect(parseDaysSearch({ day: '2026-13-45' })).toEqual({});
+    expect(parseDaysSearch({ day: 'yesterday' })).toEqual({});
+    expect(parseDaysSearch({})).toEqual({});
+  });
+
+  test('counts the weeks to load before today and yesterday so the day is among them', () => {
+    const today = '2026-12-04';
+    expect(weeksToReach(today, today)).toBe(0);
+    expect(weeksToReach('2026-12-03', today)).toBe(0);
+    expect(weeksToReach('2026-12-02', today)).toBe(1);
+    expect(weeksToReach('2026-11-26', today)).toBe(1);
+    expect(weeksToReach('2026-11-25', today)).toBe(2);
+    expect(weeksToReach('2026-11-05', today)).toBe(4);
+  });
+
+  test('a day in the future needs nothing more', () => {
+    expect(weeksToReach('2026-12-09', '2026-12-04')).toBe(0);
+  });
+});
 
 describe('dayEntries', () => {
   test("folds a session's checks in a row into one entry with their results", () => {

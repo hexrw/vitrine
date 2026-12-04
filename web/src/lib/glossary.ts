@@ -1,0 +1,73 @@
+// One label per concept, for every page outside the board. A screen that names one of these
+// takes the word from here, so the same thing is never called two names.
+import type { HumanActionCategory } from '@shared/types';
+import type { SummarySource } from './overview';
+import type { BoardGroup, BoardLayout } from './search';
+
+/** The page of every session's card, and the root of the breadcrumbs. */
+export const BOARD = 'Board';
+export const PROJECTS = 'Projects';
+
+/** The board's layouts: its sections top to bottom, a column per status, a table. */
+export const LAYOUT_LABEL: Record<BoardLayout, string> = {
+  board: BOARD,
+  columns: 'Columns',
+  list: 'List',
+};
+/** Whether a card is a ticket (every session of it) or one session. */
+export const GROUP_BY = 'Group by';
+export const GROUP_LABEL: Record<BoardGroup, string> = {
+  tickets: 'Tickets',
+  sessions: 'Sessions',
+};
+
+/** What a session showed: screenshots, videos, diagrams, files, links and notes. */
+export const EVIDENCE = 'Evidence';
+/** The evidence a session put in no section. */
+export const UNSECTIONED = 'Other evidence';
+/** An item's own words: its title and its caption (never "placard"). */
+export const CAPTION = 'Title and caption';
+export const EDIT_CAPTION = 'Edit the title and caption';
+
+/** The one summary on top of a session's page, and where it came from when the session wrote none. */
+export const SUMMARY = 'Summary';
+export const SUMMARY_FROM: Record<SummarySource, string | null> = {
+  session: null,
+  recap: 'from Claude Code’s recap',
+  report: 'from the latest report',
+  prompt: 'from the first prompt',
+};
+
+/**
+ * What waits on the owner: a waiting session (the board's section, its status, the sidebar)
+ * and, on a session's page, its request and its open questions.
+ */
+export const NEEDS_YOU = 'Needs you';
+export const QUESTIONS = 'Questions for you';
+/** What the owner decided in Claude Code and what the session recorded they did. */
+export const YOUR_DECISIONS = 'Your decisions';
+/** The decisions the session itself recorded making. */
+export const SESSION_DECISIONS = 'Session decisions';
+export const FIRST_PROMPT = 'First prompt';
+export const LATEST_REPORT = 'Latest report';
+export const ACTIVITY = 'Activity';
+export const TICKETS = GROUP_LABEL.tickets;
+export const PULL_REQUESTS = 'Pull requests';
+
+/** Something the owner did, as the session recorded it. */
+export const HUMAN_ACTION: Record<HumanActionCategory, string> = {
+  approved: 'Approved',
+  rejected: 'Rejected',
+  cancelled: 'Cancelled',
+  checked: 'Checked it yourself',
+  manual: 'Did it by hand',
+  supplied: 'Supplied it',
+  instructed: 'Changed the plan',
+  other: 'Did',
+};
+/** Whether the session asked for it. */
+export const ASKED = 'asked by the session';
+export const UNASKED = 'on your own';
+
+/** A session that only names a ticket in its transcript. */
+export const MENTIONS = 'Also mentioned in';

@@ -1,27 +1,17 @@
 import type { AskedQuestion, HumanActionRecord, HumanDecision, WorkRecord } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useState } from 'react';
-import { decisionsQuery } from '@/api/queries';
+import { decisionsQuery } from '@/api/page-queries';
 import { Button } from '@/components/ui/button';
 import { useNow } from '@/hooks/use-now';
 import { loadMarkdown } from '@/lazy';
+import { decisionVerb, toolName, type YouDidEntry, youDid } from '@/lib/decisions';
 import { stamp } from '@/lib/format';
-import { decisionVerb, toolName, type YouDidEntry, youDid } from '@/lib/needs';
+import { ASKED, HUMAN_ACTION, UNASKED } from '@/lib/glossary';
 import { cn } from '@/lib/utils';
 import { RowError, RowLoading } from './parts';
 
 const Markdown = lazy(loadMarkdown);
-
-const CATEGORY: Record<HumanActionRecord['category'], string> = {
-  approved: 'Approved',
-  rejected: 'Rejected',
-  cancelled: 'Cancelled',
-  checked: 'Checked it yourself',
-  manual: 'Did it by hand',
-  supplied: 'Supplied it',
-  instructed: 'Changed the plan',
-  other: 'Did',
-};
 
 const RECORD_KIND: Record<WorkRecord['kind'], string> = {
   goal: 'the goal',
@@ -140,10 +130,8 @@ function RecordEntry({
   return (
     <div className="grid gap-1">
       <p className="flex flex-wrap items-baseline gap-x-2 leading-5">
-        <span className="font-semibold">{CATEGORY[record.category] ?? record.category}</span>
-        <span className="text-muted-foreground text-xs">
-          {record.asked ? 'as the session asked' : 'on your own'}, recorded by the session
-        </span>
+        <span className="font-semibold">{HUMAN_ACTION[record.category] ?? record.category}</span>
+        <span className="text-muted-foreground text-xs">{record.asked ? ASKED : UNASKED}</span>
         <span className="ml-auto text-muted-foreground text-xs tabular-nums">
           {stamp(record.createdAt, now)}
         </span>
@@ -180,7 +168,7 @@ export function YouDidBody({
 }) {
   const now = useNow();
   const { data, error, refetch } = useQuery(decisionsQuery(sessionId));
-  if (!data && !error) return <RowLoading lines={4} label="Loading what you did" />;
+  if (!data && !error) return <RowLoading lines={4} label="Loading your decisions" />;
   const entries = youDid(data?.decisions ?? [], humans, records);
   return (
     <div className="grid gap-3">

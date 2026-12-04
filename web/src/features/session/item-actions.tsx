@@ -25,6 +25,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { fileUrl } from '@/lib/files';
+import { EDIT_CAPTION } from '@/lib/glossary';
 import { KIND_LABEL } from '@/lib/kinds';
 import { cn } from '@/lib/utils';
 import { EditItemDialog } from './edit-item-dialog';
@@ -52,7 +53,7 @@ function useMoveToTrash(item: Item) {
     );
 }
 
-/** The one control on a placard: a menu to edit the words, open the file or move it to the trash. */
+/** The one control under an exhibit: a menu to edit its words, open the file or move it to the trash. */
 export function ItemActions({ item, className }: { item: Item; className?: string }) {
   const [editing, setEditing] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -95,7 +96,7 @@ export function ItemActions({ item, className }: { item: Item; className?: strin
         <DropdownMenuContent align="end" className="min-w-52 p-1.5">
           <DropdownMenuItem onSelect={() => setEditing(true)}>
             <Pencil aria-hidden="true" />
-            Edit the placard…
+            {EDIT_CAPTION}…
           </DropdownMenuItem>
           {file && (
             <DropdownMenuItem asChild className="text-popover-foreground">

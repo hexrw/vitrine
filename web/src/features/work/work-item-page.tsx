@@ -1,5 +1,6 @@
 import type { PullRequest } from '@shared/types';
 import { useQueries, useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { ExternalLink, GitPullRequest, SearchX } from 'lucide-react';
 import { ApiError } from '@/api/client';
 import { sessionQuery, workItemQuery } from '@/api/queries';
@@ -21,9 +22,10 @@ import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { isHttpUrl } from '@/lib/files';
 import { ago } from '@/lib/format';
+import { MENTIONS, PROJECTS } from '@/lib/glossary';
 import { type Counts, totalCount } from '@/lib/kinds';
 import { lastActive } from '@/lib/names';
-import { syncProblem } from '@/lib/work-status';
+import { linkStrength, syncProblem } from '@/lib/work-status';
 import { PageSkeleton } from '@/routes/root';
 import { useExhibitKeys } from '../session/use-exhibit-keys';
 import { TicketSession } from '../ticket/ticket-page';
@@ -67,10 +69,14 @@ export function WorkItemPage({ id }: { id: string }) {
   useExhibitKeys();
   const now = useNow();
   const { data, error, refetch, isFetching } = useQuery(workItemQuery(id));
-  useDocumentTitle(data ? data.workItem.key : null);
-  const sessions = data?.sessions ?? [];
-  // Evidence from the sessions that work on it, not from those that only mention it.
-  const withEvidence = sessions.filter((s) => s.link.main && totalCount(s.counts) > 0);
+  const missing = error instanceof ApiError && error.notFound;
+  useDocumentTitle(data ? data.workItem.key : missing ? 'No such ticket' : null);
+  const all = data?.sessions ?? [];
+  // The sessions that work on it (their own ticket, or linked by more than a mention) and their
+  // evidence; those whose transcript only names it are listed apart, without their evidence.
+  const sessions = all.filter((s) => linkStrength(s.link) !== 'mention');
+  const mentions = all.filter((s) => linkStrength(s.link) === 'mention');
+  const withEvidence = sessions.filter((s) => totalCount(s.counts) > 0);
   const details = useQueries({ queries: withEvidence.map((s) => sessionQuery(s.id)) });
 
   if (!data) {
@@ -78,7 +84,7 @@ export function WorkItemPage({ id }: { id: string }) {
     return (
       <PageFrame crumb="Ticket">
         {gone ? (
-          <EmptyState icon={SearchX} title="There is no such ticket">
+          <EmptyState page icon={SearchX} title="There is no such ticket">
             <p>Vitrine knows no work item under this address. The link may be cut short.</p>
           </EmptyState>
         ) : error ? (
@@ -112,10 +118,28 @@ export function WorkItemPage({ id }: { id: string }) {
     }
   }
   const newest = [...sessions].sort((a, b) => lastActive(b) - lastActive(a))[0];
+  // Its project: the issue's repository, else the project its sessions ran in.
+  const home =
+    sessions.find((s) => s.projectId && s.projectId === item.projectId) ??
+    sessions.find((s) => s.projectId);
+  const projectId = home?.projectId ?? null;
+  const projectName = home?.project ?? null;
 
   return (
     <PageFrame
       crumb={item.key}
+      parents={
+        projectId && projectName
+          ? [
+              <Link key="projects" to="/projects">
+                {PROJECTS}
+              </Link>,
+              <Link key="project" to="/p/$id" params={{ id: projectId }}>
+                {projectName}
+              </Link>,
+            ]
+          : undefined
+      }
       actions={
         isHttpUrl(item.url) ? (
           <Button asChild variant="outline" size="sm">
@@ -159,16 +183,34 @@ export function WorkItemPage({ id }: { id: string }) {
               {[...sessions]
                 .sort((a, b) => lastActive(b) - lastActive(a))
                 .map((s) => (
-                  <SessionLine
-                    key={s.id}
-                    session={s}
-                    now={now}
-                    note={s.link.main ? null : 'mentions it'}
-                  />
+                  <SessionLine key={s.id} session={s} now={now} />
                 ))}
             </ul>
           ) : (
-            <p className="text-muted-foreground">No session has worked on it.</p>
+            <p className="rounded-2xl border border-dashed px-4 py-3 text-muted-foreground">
+              No session has worked on it.
+            </p>
+          )}
+          {mentions.length > 0 && (
+            <>
+              <h3
+                id="work-mentions"
+                className="mt-6 mb-3 font-semibold text-[15px] tracking-[-0.01em]"
+              >
+                {MENTIONS}{' '}
+                <span className="font-normal text-muted-foreground">{mentions.length}</span>
+              </h3>
+              <p className="-mt-2 mb-3 text-muted-foreground text-sm">
+                Their transcripts name {item.key}; their evidence is about other work.
+              </p>
+              <ul className={LIST} aria-labelledby="work-mentions">
+                {[...mentions]
+                  .sort((a, b) => lastActive(b) - lastActive(a))
+                  .map((s) => (
+                    <SessionLine key={s.id} session={s} now={now} counts={false} />
+                  ))}
+              </ul>
+            </>
           )}
         </section>
         <section aria-labelledby="work-prs" className="min-w-0">

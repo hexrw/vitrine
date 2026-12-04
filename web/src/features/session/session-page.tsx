@@ -3,7 +3,8 @@ import { SearchX, ServerOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { useMarkViewed } from '@/api/item-mutations';
-import { activityQuery, boardQuery, sessionQuery } from '@/api/queries';
+import { activityQuery } from '@/api/page-queries';
+import { boardQuery, sessionQuery } from '@/api/queries';
 import { EmptyState, Phrase } from '@/components/empty-state';
 import { PageFrame } from '@/components/page-frame';
 import { Button } from '@/components/ui/button';
@@ -30,9 +31,10 @@ export function SessionPage({ id }: { id: string }) {
     ...boardQuery,
     select: (board) => board.sessions.find((s) => s.id === id),
   }).data;
-  const insights = useInsights(id, activity.data, card);
+  const insights = useInsights(id, activity.data, card, data?.work);
   const markViewed = useMarkViewed(id);
-  useDocumentTitle(data ? titleText(data.session) : null);
+  const gone = error instanceof ApiError && error.notFound;
+  useDocumentTitle(data ? titleText(data.session) : gone ? 'No such session' : null);
   useExhibitKeys();
   useEffect(() => rememberVisit(id), [id]);
 
@@ -46,15 +48,14 @@ export function SessionPage({ id }: { id: string }) {
     markViewed.mutate();
   }, [data, markViewed]);
 
-  const gone = error instanceof ApiError && error.notFound;
   if (!data || gone) {
     return (
       <PageFrame crumb={gone || error ? 'Session' : null}>
         {gone ? (
-          <EmptyState icon={SearchX} title="There is no such session">
+          <EmptyState page icon={SearchX} title="There is no such session">
             <p>
-              Nothing is stored under <Phrase>{id}</Phrase>. The link may be cut short, or the
-              session's data was removed. ⌘K finds a session by its name.
+              Vitrine has no session at this address. The link may be cut short, or the session was
+              removed. Search finds a session by its name.
             </p>
           </EmptyState>
         ) : error ? (
@@ -112,6 +113,8 @@ export function SessionPage({ id }: { id: string }) {
         sessionId={session.id}
         items={items}
         records={work?.records ?? []}
+        workItems={work?.workItems ?? []}
+        pullRequests={work?.pullRequests ?? []}
         activity={activity.data}
         insights={insights}
         seenAt={seenAt ?? null}

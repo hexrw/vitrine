@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
-import { boardQuery, workItemsQuery } from '@/api/queries';
+import { workItemsQuery } from '@/api/page-queries';
+import { boardQuery } from '@/api/queries';
 import { ProjectPage } from '@/features/projects/project-page';
 import { ProjectsPage } from '@/features/projects/projects-page';
 import { TicketPage } from '@/features/ticket/ticket-page';

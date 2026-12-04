@@ -2,7 +2,7 @@ import type { DiffFile, DiffRepository } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, GitBranch, GitCommitHorizontal } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
-import { diffQuery, fileDiffQuery } from '@/api/queries';
+import { diffQuery, fileDiffQuery } from '@/api/page-queries';
 import { Button } from '@/components/ui/button';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useStored } from '@/hooks/use-stored';

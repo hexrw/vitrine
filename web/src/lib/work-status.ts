@@ -5,6 +5,7 @@ import type {
   PullRequestForge,
   PullRequestState,
   ReviewState,
+  SessionLink,
   StateCategory,
 } from '@shared/types';
 
@@ -77,7 +78,8 @@ export function workItemChips(item: {
   if (state) {
     chips.push({
       key: 'state',
-      label: state,
+      // Sentence case like every other chip ("Merged", "Closed"); the tracker's capitals stay.
+      label: (state[0] ?? '').toUpperCase() + state.slice(1),
       tone: item.stateCategory ? CATEGORY_TONE[item.stateCategory] : 'neutral',
     });
   }
@@ -123,4 +125,15 @@ export function workItemSentence(item: {
 }): string {
   const parts = [item.state?.trim(), item.type?.trim()].filter((p): p is string => Boolean(p));
   return parts.length > 0 ? `${item.key}: ${parts.join(', ')}` : item.key;
+}
+
+/**
+ * How a session relates to a work item or pull request. main: its own; mention: its transcript
+ * only named the key; linked: anything more (an item, the owner, the agent, a pull request).
+ */
+export type LinkStrength = 'main' | 'linked' | 'mention';
+
+export function linkStrength(link: SessionLink): LinkStrength {
+  if (link.main) return 'main';
+  return link.source === 'transcript' && !link.created ? 'mention' : 'linked';
 }

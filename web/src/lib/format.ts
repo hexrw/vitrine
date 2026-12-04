@@ -26,12 +26,17 @@ export function ago(ms: Stamp, now: number, locale?: string): string {
   return day(new Date(ms), new Date(now), locale);
 }
 
+/** A clock time, the one way the app writes it: "1:20 PM", "11:31 AM" (or "13:20"). */
+export function clockTime(ms: number, locale?: string): string {
+  return new Date(ms).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
+}
+
 /** A point in time: the clock time today, with the day before that. */
 export function stamp(ms: Stamp, now: number, locale?: string): string {
   if (!ms) return '';
   const date = new Date(ms);
   const today = new Date(now);
-  const time = date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+  const time = clockTime(ms, locale);
   return sameDay(date, today) ? time : `${day(date, today, locale)}, ${time}`;
 }
 

@@ -102,14 +102,14 @@ export function TimelineStrip({ activity }: { activity: ActivityResponse | undef
   // A fixed height whatever arrives, so nothing below moves.
   if (!activity) {
     return (
-      <div className="mt-5 h-[4.25rem]" role="status" aria-label="Reading the timeline">
+      <div className="h-[4.25rem]" role="status" aria-label="Reading the timeline">
         <Skeleton className="h-11 w-full rounded-xl" />
       </div>
     );
   }
   if (!layout || layout.marks.length === 0) {
     return (
-      <p className="mt-5 flex h-[4.25rem] items-center rounded-xl bg-fill px-4 text-muted-foreground text-sm">
+      <p className="flex h-[4.25rem] items-center rounded-xl bg-fill px-4 text-muted-foreground text-sm">
         {activity.state === 'missing'
           ? 'No transcript of this session on this machine, so no timeline.'
           : activity.state === 'indexing'
@@ -123,7 +123,7 @@ export function TimelineStrip({ activity }: { activity: ActivityResponse | undef
     commits: layout.marks.filter((m) => m.kind === 'commit').length,
   };
   return (
-    <figure className="mt-5 h-[4.25rem]" aria-label="Timeline">
+    <figure className="h-[4.25rem]" aria-label="Timeline">
       <div
         role="img"
         aria-label={`Timeline from ${stamp(layout.start, now)} to ${stamp(layout.end, now)}: ${counts.prompts} prompts and ${counts.commits} commits; ${layout.breaks.length} long pauses folded.`}

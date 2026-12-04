@@ -1,6 +1,6 @@
 import type { SessionUsageResponse, UsageTotals } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { sessionUsageQuery } from '@/api/queries';
+import { sessionUsageQuery } from '@/api/page-queries';
 import { shortDay } from '@/lib/days';
 import { duration } from '@/lib/timeline';
 import { cacheShare, inputTokens, modelName, percent, tokens } from '@/lib/usage';

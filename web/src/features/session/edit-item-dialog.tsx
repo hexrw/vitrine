@@ -15,6 +15,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { EDIT_CAPTION } from '@/lib/glossary';
 import { KIND_LABEL } from '@/lib/kinds';
 import { useExhibitContext } from './exhibit-context';
 
@@ -43,7 +44,7 @@ export function EditItemDialog({ item, open, onOpenChange, onCloseAutoFocus }: D
         className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
       >
         <DialogHeader>
-          <DialogTitle>Edit the placard</DialogTitle>
+          <DialogTitle>{EDIT_CAPTION}</DialogTitle>
           <DialogDescription>The words shown with this {kindOf(item)}.</DialogDescription>
         </DialogHeader>
         {/* Mounted on each opening, so the fields start from the exhibit as it is now. */}
@@ -70,11 +71,11 @@ function PlacardForm({ item, onSaved }: { item: Item; onSaved: () => void }) {
       },
       {
         onSuccess: () => {
-          toast.success('Saved the placard');
+          toast.success('Saved the title and caption');
           onSaved();
         },
         onError: (error) =>
-          toast.error('Could not save the placard', { description: error.message }),
+          toast.error('Could not save the title and caption', { description: error.message }),
       },
     );
   };

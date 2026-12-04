@@ -18,9 +18,8 @@ function SourceText({ source }: { source: string }) {
   );
 }
 
-/** A Mermaid diagram in the page's colours; its source and the reason when it cannot be drawn. */
-export function DiagramExhibit({ item, hidden }: { item: Item; hidden: boolean }) {
-  const source = item.body ?? '';
+/** The diagram drawn in the page's colours, redrawn when the theme changes. */
+function useDiagram(source: string): Drawing {
   const dark = useDarkMode();
   const [drawing, setDrawing] = useState<Drawing>({ state: 'drawing' });
 
@@ -38,32 +37,60 @@ export function DiagramExhibit({ item, hidden }: { item: Item; hidden: boolean }
       current = false;
     };
   }, [source, dark]);
+  return drawing;
+}
 
+/** The drawing on its card, its source and the reason when it cannot be drawn. */
+function DiagramCard({
+  item,
+  drawing,
+  className,
+}: {
+  item: Item;
+  drawing: Drawing;
+  className?: string;
+}) {
+  const source = item.body ?? '';
+  return (
+    <Glass className={className ?? 'bg-card'}>
+      {drawing.state === 'drawn' ? (
+        <div
+          className="diagram-svg overflow-auto p-[22px] text-center"
+          role="img"
+          aria-label={item.title ?? 'Diagram'}
+          // Mermaid's own output, drawn with securityLevel "strict".
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitised by Mermaid
+          dangerouslySetInnerHTML={{ __html: drawing.svg }}
+        />
+      ) : drawing.state === 'failed' ? (
+        <>
+          <SourceText source={source} />
+          <p className="border-t px-4 py-2.5 text-muted-foreground text-sm">
+            This diagram could not be drawn: {drawing.reason}
+          </p>
+        </>
+      ) : (
+        <div className="grid min-h-40 place-items-center p-[22px] text-muted-foreground text-sm">
+          Drawing the diagram
+        </div>
+      )}
+    </Glass>
+  );
+}
+
+/** A diagram at full size, for the viewer. */
+export function DiagramView({ item }: { item: Item }) {
+  const drawing = useDiagram(item.body ?? '');
+  return <DiagramCard item={item} drawing={drawing} className="bg-card text-foreground" />;
+}
+
+/** A Mermaid diagram in the page's colours; its source and the reason when it cannot be drawn. */
+export function DiagramExhibit({ item, hidden }: { item: Item; hidden: boolean }) {
+  const source = item.body ?? '';
+  const drawing = useDiagram(source);
   return (
     <ExhibitFigure item={item} hidden={hidden}>
-      <Glass className="bg-card">
-        {drawing.state === 'drawn' ? (
-          <div
-            className="diagram-svg overflow-auto p-[22px] text-center"
-            role="img"
-            aria-label={item.title ?? 'Diagram'}
-            // Mermaid's own output, drawn with securityLevel "strict".
-            // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitised by Mermaid
-            dangerouslySetInnerHTML={{ __html: drawing.svg }}
-          />
-        ) : drawing.state === 'failed' ? (
-          <>
-            <SourceText source={source} />
-            <p className="border-t px-4 py-2.5 text-muted-foreground text-sm">
-              This diagram could not be drawn: {drawing.reason}
-            </p>
-          </>
-        ) : (
-          <div className="grid min-h-40 place-items-center p-[22px] text-muted-foreground text-sm">
-            Drawing the diagram
-          </div>
-        )}
-      </Glass>
+      <DiagramCard item={item} drawing={drawing} />
       {drawing.state === 'drawn' && (
         <details className="pt-1.5 text-sm">
           <summary className="w-fit rounded-md px-1 text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">

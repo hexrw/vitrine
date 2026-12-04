@@ -36,3 +36,13 @@ export function shortDay(day: string, locale?: string): string {
 export function olderRange(oldest: string): { from: string; to: string } {
   return { from: addDays(oldest, -7), to: addDays(oldest, -1) };
 }
+
+/**
+ * How many weeks to load before today and yesterday (each older range is a week) so that
+ * `day` is among the days shown; 0 when it already is.
+ */
+export function weeksToReach(day: string, today: string): number {
+  const yesterday = parseDay(addDays(today, -1)).getTime();
+  const behind = Math.round((yesterday - parseDay(day).getTime()) / 86_400_000);
+  return behind > 0 ? Math.ceil(behind / 7) : 0;
+}

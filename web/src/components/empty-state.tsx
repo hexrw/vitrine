@@ -17,8 +17,11 @@ export function EmptyState({
   children,
   action,
   className,
+  page = false,
 }: {
   title: string;
+  /** The page's own heading (a page that is only this message, such as "not found"). */
+  page?: boolean;
   icon?: LucideIcon;
   children?: React.ReactNode;
   action?: React.ReactNode;
@@ -32,7 +35,15 @@ export function EmptyState({
             <Icon aria-hidden="true" />
           </EmptyMedia>
         )}
-        <EmptyTitle className="font-semibold text-[17px] text-foreground">{title}</EmptyTitle>
+        <EmptyTitle className="font-semibold text-[17px] text-foreground">
+          {page ? (
+            <h1 tabIndex={-1} className="outline-none">
+              {title}
+            </h1>
+          ) : (
+            title
+          )}
+        </EmptyTitle>
         {children && (
           <EmptyDescription className="grid gap-1.5 text-muted-foreground">
             {children}

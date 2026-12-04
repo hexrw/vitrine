@@ -26,6 +26,7 @@ import { parseBoardSearch } from '@/lib/search';
 import '@/lazy';
 import {
   DEFAULT_USAGE_DAYS,
+  parseDaysSearch,
   parseFindSearch,
   parseUsageSearch,
   usageGroup,
@@ -107,6 +108,7 @@ const trashRoute = createRoute({
 const daysRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/days',
+  validateSearch: parseDaysSearch,
   loader: ({ context }) => {
     const today = isoDay(Date.now());
     return context.queryClient.prefetchQuery(daysQuery(addDays(today, -1), today));
@@ -199,7 +201,31 @@ const routeTree = rootRoute.addChildren([
   storageRoute,
 ]);
 
+/**
+ * The router starts a view transition for each navigation and listens only to its update.
+ * A navigation that comes before the last one's cross-fade has run (two shortcuts in a row)
+ * skips that transition, which rejects its `ready` with an AbortError nobody would handle.
+ * Each transition's outcome is handled here: a skipped one is expected, anything else is
+ * reported as the error it is.
+ */
+function handleSkippedTransitions(): void {
+  if (typeof document === 'undefined' || typeof document.startViewTransition !== 'function') {
+    return;
+  }
+  const start = document.startViewTransition.bind(document);
+  const settle = (error: unknown) => {
+    if (!(error instanceof DOMException && error.name === 'AbortError')) reportError(error);
+  };
+  document.startViewTransition = (update) => {
+    const transition = start(update);
+    transition.ready.catch(settle);
+    transition.finished.catch(settle);
+    return transition;
+  };
+}
+
 export function createAppRouter(queryClient: QueryClient) {
+  handleSkippedTransitions();
   return createRouter({
     routeTree,
     context: { queryClient },
