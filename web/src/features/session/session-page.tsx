@@ -12,6 +12,7 @@ import { useDocumentTitle } from '@/hooks/use-document-title';
 import { displayTitle, titleText } from '@/lib/names';
 import { PageSkeleton } from '@/routes/root';
 import { rememberVisit } from '../board/last-search';
+import { SessionTerminal } from '../terminal/session-terminal';
 import { useInsights } from './insights/use-insights';
 import { Overview } from './overview';
 import { CopyResumeButton, PinButton, SessionMenu } from './session-actions';
@@ -109,6 +110,7 @@ export function SessionPage({ id }: { id: string }) {
       }
     >
       <Overview session={session} card={card} work={work} activity={activity.data} />
+      <SessionTerminal session={session} />
       <SessionRows
         sessionId={session.id}
         items={items}

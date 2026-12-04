@@ -1,0 +1,144 @@
+import { describe, expect, test } from 'bun:test';
+import type { HostedSession } from '@shared/types';
+import {
+  endedLabel,
+  folderName,
+  folderSuggestions,
+  hostedFor,
+  hostedLook,
+  hostedTitle,
+  noticesBetween,
+  shortPath,
+} from './hosted';
+
+const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
+  id: 'h1',
+  title: null,
+  cwd: '/Users/me/Work/shop',
+  claudeSessionId: null,
+  backing: 'terminal',
+  state: 'running',
+  position: 0,
+  origin: 'new',
+  originRef: null,
+  pid: 10,
+  exitCode: null,
+  cols: 80,
+  rows: 24,
+  createdAt: 1,
+  updatedAt: 1,
+  startedAt: 1,
+  exitedAt: null,
+  lastAttachedAt: null,
+  promptedAt: null,
+  exitReason: null,
+  status: null,
+  waitingFor: null,
+  viewers: 0,
+  ...over,
+});
+
+describe('names and paths', () => {
+  test('the title, else the folder name', () => {
+    expect(hostedTitle(hosted())).toBe('shop');
+    expect(hostedTitle(hosted({ title: 'Coupon fix' }))).toBe('Coupon fix');
+    expect(hostedTitle(hosted({ title: '  ' }))).toBe('shop');
+    expect(folderName('/a/b/')).toBe('b');
+    expect(folderName('/')).toBe('/');
+  });
+
+  test('home folders read as ~', () => {
+    expect(shortPath('/Users/me/Work/shop')).toBe('~/Work/shop');
+    expect(shortPath('/home/me')).toBe('~');
+    expect(shortPath('/srv/app')).toBe('/srv/app');
+    expect(shortPath('/Users/meg-x/a')).toBe('~/a');
+  });
+});
+
+describe('hostedLook', () => {
+  test("while running, Claude's own status", () => {
+    expect(hostedLook(hosted({ status: 'busy' }))).toEqual({
+      dot: 'busy',
+      label: 'Working',
+      needsYou: false,
+    });
+    expect(hostedLook(hosted({ status: 'waiting' }))).toEqual({
+      dot: 'waiting',
+      label: 'Needs you',
+      needsYou: true,
+    });
+    expect(hostedLook(hosted({ status: 'idle' })).label).toBe('Idle');
+    expect(hostedLook(hosted()).label).toBe('Starting');
+  });
+
+  test('after it ends, how it ended', () => {
+    expect(hostedLook(hosted({ state: 'sleeping' })).label).toBe('Sleeping');
+    expect(
+      hostedLook(hosted({ state: 'exited', exitReason: 'stopped', exitCode: 129 })).label,
+    ).toBe('Stopped');
+    expect(endedLabel({ exitReason: 'crashed', exitCode: 3 })).toBe('Crashed, code 3');
+    expect(endedLabel({ exitReason: 'crashed', exitCode: null })).toBe('Ended by a signal');
+    expect(endedLabel({ exitReason: 'exited', exitCode: 0 })).toBe('Exited');
+    expect(endedLabel({ exitReason: null, exitCode: null })).toBe('Exited');
+  });
+});
+
+test('hostedFor finds the record of a Claude session', () => {
+  const list = [
+    hosted({ id: 'a', claudeSessionId: 's1' }),
+    hosted({ id: 'b', claudeSessionId: 's2' }),
+  ];
+  expect(hostedFor(list, 's2')?.id).toBe('b');
+  expect(hostedFor(list, 's3')).toBeUndefined();
+});
+
+describe('folderSuggestions', () => {
+  const board = [
+    { cwd: '/Users/me/Work/catalog', updatedAt: 50, startedAt: 1 },
+    { cwd: '/Users/me/Work/shop/', updatedAt: 10, startedAt: 1 },
+    { cwd: null, updatedAt: 99, startedAt: 1 },
+  ];
+
+  test('each folder once, the most recently used first, roots last', () => {
+    const list = folderSuggestions(
+      [hosted({ cwd: '/Users/me/Work/shop', lastAttachedAt: 100 })],
+      board,
+      ['/Users/me/Work/infra', null, 'relative/path'],
+    );
+    expect(list).toEqual(['/Users/me/Work/shop', '/Users/me/Work/catalog', '/Users/me/Work/infra']);
+  });
+
+  test('narrowed to what is typed, ~ or not', () => {
+    expect(folderSuggestions([], board, [], 'CAT')).toEqual(['/Users/me/Work/catalog']);
+    expect(folderSuggestions([], board, [], '~/Work/sh')).toEqual(['/Users/me/Work/shop']);
+  });
+});
+
+describe('noticesBetween', () => {
+  test('a session that starts waiting, or ends a turn, is news; anything else is not', () => {
+    const before = [
+      hosted({ id: 'a', status: 'busy' }),
+      hosted({ id: 'b', status: 'busy', title: 'Shop' }),
+      hosted({ id: 'c', status: 'idle' }),
+      hosted({ id: 'd', status: 'waiting' }),
+    ];
+    const after = [
+      hosted({ id: 'a', status: 'waiting', waitingFor: 'permission to run Bash' }),
+      hosted({ id: 'b', status: 'idle', title: 'Shop' }),
+      hosted({ id: 'c', status: 'busy' }),
+      hosted({ id: 'd', status: 'waiting' }),
+      hosted({ id: 'e', status: 'waiting' }),
+    ];
+    expect(noticesBetween(before, after)).toEqual([
+      { id: 'a', kind: 'waiting', title: 'shop needs you', body: 'permission to run Bash' },
+      { id: 'b', kind: 'finished', title: 'Shop finished its turn', body: '~/Work/shop' },
+    ]);
+  });
+
+  test('the first look and a session that stopped running say nothing', () => {
+    expect(noticesBetween(null, [hosted({ status: 'waiting' })])).toEqual([]);
+    expect(
+      noticesBetween([hosted({ status: 'busy' })], [hosted({ state: 'exited', status: null })]),
+    ).toEqual([]);
+  });
+});

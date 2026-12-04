@@ -1,0 +1,521 @@
+// One hosted session's terminal in the page: xterm.js (Unicode 11 widths, links, the WebGL
+// renderer with the DOM one as a fallback) on the terminal WebSocket. This module and xterm are
+// their own chunk: nothing here loads with the board.
+import '@xterm/xterm/css/xterm.css';
+import './terminal.css';
+import type { HostedSession } from '@shared/types';
+import { Link } from '@tanstack/react-router';
+import { FitAddon } from '@xterm/addon-fit';
+import { Unicode11Addon } from '@xterm/addon-unicode11';
+import { WebLinksAddon } from '@xterm/addon-web-links';
+import { WebglAddon } from '@xterm/addon-webgl';
+import { type ITheme, Terminal } from '@xterm/xterm';
+import { Moon, PlugZap, RotateCw, ServerOff, Trash2 } from 'lucide-react';
+import { type ReactNode, type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { ApiError } from '@/api/client';
+import { hostedApi, terminalToken, useHostedAction } from '@/api/hosted';
+import { Phrase } from '@/components/empty-state';
+import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
+import { TERMINAL } from '@/lib/glossary';
+import { endedLabel } from '@/lib/hosted';
+import {
+  type ExitInfo,
+  type LinkState,
+  type Probe,
+  TerminalConnection,
+} from '@/lib/terminal-connection';
+import { sameSize, type TerminalSize, terminalUrl } from '@/lib/terminal-protocol';
+import { cn } from '@/lib/utils';
+import { onMac } from '../shortcuts/keys-view';
+
+const FONT =
+  'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace';
+
+const PALETTE: [keyof ITheme, string][] = [
+  ['background', '--term-bg'],
+  ['foreground', '--term-fg'],
+  ['cursor', '--term-cursor'],
+  ['cursorAccent', '--term-bg'],
+  ['selectionBackground', '--term-selection'],
+  ['scrollbarSliderBackground', '--term-scrollbar'],
+  ['scrollbarSliderHoverBackground', '--term-scrollbar-hover'],
+  ['scrollbarSliderActiveBackground', '--term-scrollbar-active'],
+  ['black', '--term-black'],
+  ['red', '--term-red'],
+  ['green', '--term-green'],
+  ['yellow', '--term-yellow'],
+  ['blue', '--term-blue'],
+  ['magenta', '--term-magenta'],
+  ['cyan', '--term-cyan'],
+  ['white', '--term-white'],
+  ['brightBlack', '--term-bright-black'],
+  ['brightRed', '--term-bright-red'],
+  ['brightGreen', '--term-bright-green'],
+  ['brightYellow', '--term-bright-yellow'],
+  ['brightBlue', '--term-bright-blue'],
+  ['brightMagenta', '--term-bright-magenta'],
+  ['brightCyan', '--term-bright-cyan'],
+  ['brightWhite', '--term-bright-white'],
+];
+
+const isDark = () => document.documentElement.classList.contains('dark');
+
+/** The terminal's colours, read from the app's tokens (terminal.css) for the theme now on. */
+function themeNow(): ITheme {
+  const style = getComputedStyle(document.documentElement);
+  const theme: Record<string, string> = {};
+  for (const [key, token] of PALETTE) {
+    const value = style.getPropertyValue(token).trim();
+    if (value) theme[key] = value;
+  }
+  return theme as ITheme;
+}
+
+/** The WebGL renderer when the browser has one; on a lost context, back to the DOM renderer. */
+function loadWebgl(term: Terminal): void {
+  try {
+    const webgl = new WebglAddon();
+    webgl.onContextLoss(() => webgl.dispose());
+    term.loadAddon(webgl);
+  } catch {
+    // No WebGL 2: xterm keeps its DOM renderer.
+  }
+}
+
+async function copyText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // The browser's own copy (the copy event xterm answers) still runs.
+  }
+}
+
+/** What the REST API says about a session whose socket was refused. */
+async function probeSession(id: string): Promise<Probe> {
+  try {
+    const list = await hostedApi<{ sessions: HostedSession[]; daemon: boolean }>('');
+    if (!list.sessions.some((s) => s.id === id)) return 'removed';
+    return list.daemon ? 'ok' : 'daemon-down';
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 403) return { refused: error.message };
+    return 'ok';
+  }
+}
+
+export interface TerminalViewHandle {
+  focus(): void;
+}
+
+export interface TerminalViewProps {
+  sessionId: string;
+  /** Focus the terminal once it is attached. */
+  autoFocus?: boolean;
+  /** The session as the terminal last heard of it (attached, state). */
+  onSession?: (session: HostedSession) => void;
+  /** Ctrl+\ was pressed in the terminal: the page takes the keys back. */
+  onLeave?: () => void;
+  onFocusChange?: (focused: boolean) => void;
+  className?: string;
+  ref?: Ref<TerminalViewHandle>;
+}
+
+/**
+ * The terminal, its connection and its states: connecting, reconnecting (the last screen stays),
+ * exited (Resume), sleeping (Wake), no daemon, removed. One session at a time; switching
+ * `sessionId` keeps the terminal and connects again.
+ */
+export function TerminalView({
+  sessionId,
+  autoFocus = false,
+  onSession,
+  onLeave,
+  onFocusChange,
+  className,
+  ref,
+}: TerminalViewProps) {
+  const screenRef = useRef<HTMLDivElement>(null);
+  const termRef = useRef<Terminal | null>(null);
+  const fitRef = useRef<FitAddon | null>(null);
+  const connRef = useRef<TerminalConnection | null>(null);
+  const focusedRef = useRef(false);
+  const callbacks = useRef({ onSession, onLeave, onFocusChange, autoFocus });
+  useEffect(() => {
+    callbacks.current = { onSession, onLeave, onFocusChange, autoFocus };
+  });
+
+  const [link, setLink] = useState<{ state: LinkState; detail: string | null }>({
+    state: 'connecting',
+    detail: null,
+  });
+  const [session, setSession] = useState<HostedSession | null>(null);
+  const [exit, setExit] = useState<ExitInfo | null>(null);
+  const [painted, setPainted] = useState(false);
+  const [shown, setShown] = useState<TerminalSize | null>(null);
+  const [fits, setFits] = useState(true);
+  const action = useHostedAction();
+
+  useImperativeHandle(ref, () => ({ focus: () => termRef.current?.focus() }), []);
+
+  /** The size this viewer's box holds; null while it cannot be measured (hidden). */
+  const fitSize = (): TerminalSize | null => {
+    const dims = fitRef.current?.proposeDimensions();
+    if (!dims || !Number.isFinite(dims.cols) || !Number.isFinite(dims.rows)) return null;
+    if (dims.cols < 2 || dims.rows < 1) return null;
+    return { cols: dims.cols, rows: dims.rows };
+  };
+
+  /** Whether the terminal is drawn at this box's size; asks for it when `claim`. */
+  const checkSize = (claim: boolean) => {
+    const want = fitSize();
+    const have = connRef.current?.size ?? null;
+    if (claim && want && !sameSize(want, have)) connRef.current?.resize(want);
+    setFits(!want || !have || sameSize(want, have));
+  };
+
+  // The terminal itself: made once, kept while the page shows it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: made once; checkSize reads refs only
+  useEffect(() => {
+    const screen = screenRef.current;
+    if (!screen) return;
+    const mac = onMac();
+    const term = new Terminal({
+      allowProposedApi: true,
+      scrollback: 10_000,
+      fontFamily: FONT,
+      fontSize: window.matchMedia('(max-width: 40rem)').matches ? 12 : 13,
+      lineHeight: 1.15,
+      cursorBlink: true,
+      // Claude Code's own colours stay readable on either background.
+      minimumContrastRatio: isDark() ? 3 : 4.5,
+      theme: themeNow(),
+      rescaleOverlappingGlyphs: true,
+    });
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.loadAddon(new Unicode11Addon());
+    term.unicode.activeVersion = '11';
+    term.loadAddon(
+      new WebLinksAddon((event, uri) => {
+        event.preventDefault();
+        window.open(uri, '_blank', 'noopener,noreferrer');
+      }),
+    );
+    term.open(screen);
+    loadWebgl(term);
+    termRef.current = term;
+    fitRef.current = fit;
+
+    term.attachCustomKeyEventHandler((event) => {
+      if (event.type !== 'keydown') return true;
+      const key = event.key.toLowerCase();
+      // The one way out: Ctrl+\ (as `vitrine session attach` detaches).
+      if (
+        event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        (event.code === 'Backslash' || event.key === '\\')
+      ) {
+        event.preventDefault();
+        callbacks.current.onLeave?.();
+        return false;
+      }
+      // Copy: ⌘C on a Mac, Ctrl+C elsewhere, while something is selected (else Ctrl+C is ^C).
+      const copyKey = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+      if (copyKey && !event.altKey && key === 'c' && term.hasSelection()) {
+        void copyText(term.getSelection());
+        term.clearSelection();
+        return false;
+      }
+      // Paste: ⌘V on a Mac, Ctrl+Shift+V elsewhere; the browser's paste reaches the terminal.
+      if (key === 'v' && (mac ? event.metaKey : event.ctrlKey && event.shiftKey)) return false;
+      // Every other ⌘ key belongs to the browser and the app (⌘K the palette, ⌘B the sidebar).
+      if (mac && event.metaKey) return false;
+      return true;
+    });
+    // While the terminal has focus, its keys are Claude Code's: the app's shortcuts never see them.
+    const keepKeys = (event: KeyboardEvent) => {
+      if (mac && event.metaKey) return;
+      event.stopPropagation();
+    };
+    screen.addEventListener('keydown', keepKeys);
+
+    const textarea = term.textarea;
+    const onFocus = () => {
+      focusedRef.current = true;
+      callbacks.current.onFocusChange?.(true);
+      checkSize(true);
+    };
+    const onBlur = () => {
+      focusedRef.current = false;
+      callbacks.current.onFocusChange?.(false);
+    };
+    textarea?.addEventListener('focus', onFocus);
+    textarea?.addEventListener('blur', onBlur);
+
+    const data = term.onData((d) => connRef.current?.input(d));
+    const binary = term.onBinary((d) => connRef.current?.binary(d));
+
+    // The box changed: claimed only while this viewer is the one typing.
+    let timer = 0;
+    const observer = new ResizeObserver(() => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => checkSize(focusedRef.current), 120);
+    });
+    observer.observe(screen);
+
+    // The app's theme switched: so do the terminal's colours.
+    const themes = new MutationObserver(() => {
+      term.options.theme = themeNow();
+      term.options.minimumContrastRatio = isDark() ? 3 : 4.5;
+    });
+    themes.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+
+    return () => {
+      window.clearTimeout(timer);
+      observer.disconnect();
+      themes.disconnect();
+      data.dispose();
+      binary.dispose();
+      textarea?.removeEventListener('focus', onFocus);
+      textarea?.removeEventListener('blur', onBlur);
+      screen.removeEventListener('keydown', keepKeys);
+      termRef.current = null;
+      fitRef.current = null;
+      term.dispose();
+    };
+  }, []);
+
+  // The connection: one per session shown.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: one connection per session; the rest are refs
+  useEffect(() => {
+    const term = termRef.current;
+    if (!term) return;
+    let focusedOnce = false;
+    term.reset();
+    setPainted(false);
+    setSession(null);
+    setExit(null);
+    setLink({ state: 'connecting', detail: null });
+    const conn = new TerminalConnection(
+      {
+        link: (state, detail) => setLink({ state, detail }),
+        attached: (s) => {
+          setSession(s);
+          setExit(null);
+          callbacks.current.onSession?.(s);
+          // Once per session shown: coming back after a drop leaves the focus where it is.
+          if (callbacks.current.autoFocus && !focusedOnce) term.focus();
+          focusedOnce = true;
+        },
+        size: (size) => {
+          if (term.cols !== size.cols || term.rows !== size.rows) term.resize(size.cols, size.rows);
+          setShown(size);
+          checkSize(false);
+        },
+        output: (bytes) => term.write(bytes),
+        snapshot: (bytes, size) => {
+          term.reset();
+          if (size && (term.cols !== size.cols || term.rows !== size.rows)) {
+            term.resize(size.cols, size.rows);
+          }
+          term.write(bytes, () => setPainted(true));
+        },
+        state: (s) => {
+          setSession(s);
+          if (s.state === 'running') setExit(null);
+          callbacks.current.onSession?.(s);
+        },
+        exit: (info) => setExit(info),
+      },
+      {
+        token: (fresh) => terminalToken(fresh),
+        url: (token, size) => terminalUrl(window.location, sessionId, token, size),
+        socket: (url) => new WebSocket(url),
+        size: fitSize,
+        probe: () => probeSession(sessionId),
+        setTimer: (fn, ms) => window.setTimeout(fn, ms),
+        clearTimer: (handle) => window.clearTimeout(handle as number),
+      },
+    );
+    connRef.current = conn;
+    conn.start();
+    return () => {
+      conn.close();
+      if (connRef.current === conn) connRef.current = null;
+    };
+  }, [sessionId]);
+
+  const run = (what: 'wake' | 'stop') => {
+    action.reset();
+    action.mutate(
+      { id: sessionId, action: what },
+      {
+        onSuccess: (s) => {
+          setSession(s);
+          if (s.state === 'running') {
+            setExit(null);
+            termRef.current?.focus();
+          }
+        },
+      },
+    );
+  };
+
+  const ended = session && session.state !== 'running' ? session : null;
+  const dim = link.state === 'daemon-down' || link.state === 'removed' || link.state === 'failed';
+
+  return (
+    <div
+      className={cn('relative isolate flex min-h-0 flex-1 flex-col bg-(--term-bg)', className)}
+      data-terminal=""
+      data-link={link.state}
+    >
+      <div className="relative min-h-0 flex-1">
+        <div ref={screenRef} className="terminal-screen" data-dim={dim} />
+
+        {!painted && link.state === 'connecting' && (
+          <Overlay>
+            <p className="flex items-center gap-2 text-muted-foreground" role="status">
+              <Spinner /> {TERMINAL.connecting}
+            </p>
+          </Overlay>
+        )}
+
+        {link.state === 'reconnecting' && (
+          <p
+            role="status"
+            className="glass absolute top-3 right-3 z-10 flex items-center gap-2 rounded-full px-3 py-1.5 text-xs"
+          >
+            <Spinner className="size-3.5" /> {TERMINAL.reconnecting}
+          </p>
+        )}
+
+        {link.state === 'daemon-down' && (
+          <Overlay>
+            <StateCard icon={ServerOff} title={TERMINAL.daemonTitle}>
+              <p>
+                {TERMINAL.daemonBody} <Phrase>{TERMINAL.daemonCommand}</Phrase>.{' '}
+                {TERMINAL.daemonAfter}
+              </p>
+            </StateCard>
+          </Overlay>
+        )}
+
+        {link.state === 'removed' && (
+          <Overlay>
+            <StateCard
+              icon={Trash2}
+              title={TERMINAL.removedTitle}
+              action={
+                <Button asChild variant="outline" size="sm">
+                  <Link to="/terminals/{-$id}" params={{ id: undefined }}>
+                    {TERMINAL.back}
+                  </Link>
+                </Button>
+              }
+            >
+              <p>{TERMINAL.removedBody}</p>
+            </StateCard>
+          </Overlay>
+        )}
+
+        {link.state === 'failed' && (
+          <Overlay>
+            <StateCard
+              icon={PlugZap}
+              title={TERMINAL.failedTitle}
+              action={
+                <Button variant="outline" size="sm" onClick={() => connRef.current?.retry()}>
+                  <RotateCw aria-hidden="true" /> {TERMINAL.retry}
+                </Button>
+              }
+            >
+              <p>{link.detail}</p>
+            </StateCard>
+          </Overlay>
+        )}
+
+        {link.state === 'live' && !fits && shown && (
+          <button
+            type="button"
+            onClick={() => {
+              checkSize(true);
+              termRef.current?.focus();
+            }}
+            className="glass absolute right-3 bottom-3 z-10 rounded-full px-3 py-1.5 text-xs hover:text-foreground"
+          >
+            {TERMINAL.shownAt(shown.cols, shown.rows)} · {TERMINAL.fitHere}
+          </button>
+        )}
+      </div>
+
+      {ended && (link.state === 'live' || link.state === 'reconnecting') && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t bg-card px-4 py-2.5"
+        >
+          {ended.state === 'sleeping' && (
+            <Moon aria-hidden="true" className="size-4 text-muted-foreground" />
+          )}
+          <p className="min-w-0 flex-1 text-sm">
+            {ended.state === 'sleeping'
+              ? TERMINAL.sleepingNote
+              : TERMINAL.exitedNote(exitLabel(ended, exit))}
+          </p>
+          {action.error && (
+            <p className="basis-full text-destructive text-sm sm:order-last">
+              {action.error.message}
+            </p>
+          )}
+          <Button size="sm" disabled={action.isPending} onClick={() => run('wake')}>
+            {action.isPending && <Spinner />}
+            {ended.state === 'sleeping' ? TERMINAL.wake : TERMINAL.resume}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** How the last process ended, from the exit message when it came, else from the record. */
+function exitLabel(session: HostedSession, exit: ExitInfo | null): string {
+  if (!exit) return endedLabel(session);
+  if (exit.stopped) return TERMINAL.stopped;
+  if (exit.signal) return TERMINAL.crashed(null);
+  return exit.code === 0 ? TERMINAL.exited : TERMINAL.crashed(exit.code);
+}
+
+function Overlay({ children }: { children: ReactNode }) {
+  return (
+    <div className="absolute inset-0 z-10 grid place-items-center overflow-auto p-4">
+      {children}
+    </div>
+  );
+}
+
+function StateCard({
+  icon: Icon,
+  title,
+  action,
+  children,
+}: {
+  icon: typeof Moon;
+  title: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      role="status"
+      className="glass grid max-w-md justify-items-start gap-2 rounded-2xl p-5 text-sm"
+    >
+      <Icon aria-hidden="true" className="size-5 text-muted-foreground" />
+      <p className="font-semibold text-[15px]">{title}</p>
+      <div className="text-muted-foreground">{children}</div>
+      {action && <div className="pt-1">{action}</div>}
+    </div>
+  );
+}
+
+export default TerminalView;

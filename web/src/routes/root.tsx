@@ -13,6 +13,7 @@ import { PaletteHost } from '@/features/palette/palette-host';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { ShortcutsHost } from '@/features/shortcuts/shortcuts-host';
+import { NotifyHost } from '@/features/terminal/notify-host';
 import { useWindowTitle } from '@/hooks/use-document-title';
 import { useTheme } from '@/hooks/use-theme';
 import { sidebarOpenFromCookie } from '@/lib/app';
@@ -76,6 +77,7 @@ export function RootLayout(): ReactNode {
     goUsage: () => void navigate({ to: '/usage' }),
     goData: () => void navigate({ to: '/data' }),
     goStorage: () => void navigate({ to: '/storage' }),
+    goTerminals: () => void navigate({ to: '/terminals/{-$id}', params: { id: undefined } }),
     search: () => void navigate({ to: '/search' }),
   });
   return (
@@ -95,6 +97,7 @@ export function RootLayout(): ReactNode {
       </TooltipProvider>
       <ShortcutsHost />
       <PaletteHost />
+      <NotifyHost />
     </SidebarProvider>
   );
 }

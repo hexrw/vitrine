@@ -20,6 +20,10 @@ const GROUP: Record<ShortcutScope, { title: string; note?: string }> = {
   everywhere: { title: 'Everywhere' },
   board: { title: 'Board' },
   session: { title: 'Session page', note: 'Inside a strip, ← and → move between its exhibits.' },
+  terminals: {
+    title: 'Terminals',
+    note: 'While a terminal has focus every key goes to Claude Code (on a Mac, ⌘ keys excepted), until Ctrl+\\ hands the keys back to the page.',
+  },
   player: {
     title: 'Video player',
     note: 'While the player has focus. Esc hands the keys back to the page.',
@@ -40,6 +44,7 @@ const LABEL: Record<ShortcutId, string> = {
   goUsage: 'Go to the usage',
   goData: 'Go to the data browser',
   goStorage: 'Go to storage and backup',
+  goTerminals: 'Go to the terminals',
   search: 'Search everything (on the board: find a session)',
   'board.next': 'Next card, row by row and on into the next section',
   'board.prev': 'Previous card',
@@ -67,6 +72,13 @@ const LABEL: Record<ShortcutId, string> = {
   'session.edit': 'Edit the placard',
   'session.pin': 'Pin the session, or unpin it',
   'session.back': 'Back to the board',
+  'terminals.next': 'Next session',
+  'terminals.prev': 'Previous session',
+  'terminals.focus': 'Type in the terminal',
+  'terminals.new': 'Start a new session',
+  'terminals.full': 'Full window: the terminal alone, or the page again',
+  'terminals.leave': 'Leave the terminal: the keys go back to the page',
+  'terminals.paste': 'Paste into the terminal (Ctrl+Shift+V off a Mac); ⌘C copies a selection',
   'player.toggle': 'Play or pause',
   'player.back5': 'Back 5 seconds',
   'player.forward5': 'Forward 5 seconds',
@@ -111,6 +123,7 @@ const LABELS: Record<string, string> = {
 /** A key as a keyboard prints it; Mod is ⌘ on a Mac and Ctrl elsewhere. */
 export function keyLabel(key: string, mac = true): string {
   if (key === 'Mod') return mac ? '⌘' : 'Ctrl';
+  if (key === 'Control') return mac ? '⌃' : 'Ctrl';
   return LABELS[key] ?? (key.length === 1 ? key.toUpperCase() : key);
 }
 

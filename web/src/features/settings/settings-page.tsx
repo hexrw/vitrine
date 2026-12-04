@@ -14,6 +14,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { BOARD, GROUP_BY, GROUP_LABEL, LAYOUT_LABEL } from '@/lib/glossary';
 import { type BoardView, defaultViewWord, parseDefaultView } from '@/lib/search';
+import { NotificationsSection } from './notifications-section';
 import { ProvidersSection } from './providers-section';
 import { Group, Row } from './settings-group';
 
@@ -207,6 +208,8 @@ export function SettingsPage() {
               </div>
             )}
           </Group>
+
+          <NotificationsSection settings={settings} save={save} />
 
           <ProvidersSection />
 

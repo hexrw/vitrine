@@ -12,5 +12,5 @@
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["app.e2e.ts", "fixture.ts", "../../playwright.config.ts"]
+  "include": ["app.e2e.ts", "terminal.e2e.ts", "fixture.ts", "../../playwright.config.ts"]
 }

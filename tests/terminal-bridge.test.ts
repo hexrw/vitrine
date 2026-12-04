@@ -1,13 +1,17 @@
 // The web server's bridge to the session daemon: who may use it (loopback, Host, Origin, proxy
 // headers, the terminal token, a non-loopback bind), the REST endpoints and the WebSocket relay.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
-import { mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import { getHosted } from '../src/core/hosted.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
-import type { HostedSessionResponse, HostedSessionsResponse } from '../src/shared/types.ts';
+import type {
+  HerdrImportResponse,
+  HostedSessionResponse,
+  HostedSessionsResponse,
+} from '../src/shared/types.ts';
 import { type Daemon, sandbox, startDaemon, until } from './sessions-env.ts';
 
 // Real processes and terminals: slower machines (CI) need more than the default 5 s.
@@ -229,4 +233,130 @@ describe('the endpoints', () => {
     await until(() => messages.some((m) => m.t === 'removed'), 'the removal');
     await until(() => ws.readyState === WebSocket.CLOSED, 'the close');
   }, 30_000);
+});
+
+describe('starting from the board', () => {
+  const create = (body: Record<string, unknown>) =>
+    api('', { method: 'POST', body: JSON.stringify(body) });
+
+  test("trust answers Claude Code's folder trust dialog; without it the dialog waits", async () => {
+    const asked = join(box.work, 'asked');
+    const trusted = join(box.work, 'trusted');
+    for (const dir of [asked, trusted]) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, '.untrusted'), '');
+    }
+    const left = (await (await create({ cwd: asked })).json()) as HostedSessionResponse;
+    const answered = (await (
+      await create({ cwd: trusted, trust: true })
+    ).json()) as HostedSessionResponse;
+    // The fake claude reports its session only once past the dialog.
+    await until(() => getHosted(db, answered.session.id)?.claudeSessionId, 'the trusted session');
+    await Bun.sleep(1500);
+    expect(getHosted(db, left.session.id)?.claudeSessionId).toBeNull();
+    for (const s of [left, answered]) await api(`/${s.session.id}`, { method: 'DELETE' });
+  });
+
+  test('a folder under ~ is taken in the home folder', async () => {
+    const before = process.env.HOME;
+    process.env.HOME = box.root;
+    try {
+      const res = await create({ cwd: '~/work' });
+      expect(res.status).toBe(201);
+      const { session } = (await res.json()) as HostedSessionResponse;
+      expect(session.cwd).toBe(box.work);
+      await api(`/${session.id}`, { method: 'DELETE' });
+    } finally {
+      process.env.HOME = before;
+    }
+  });
+
+  test('a Claude session still running elsewhere is not started a second time (409, with why)', async () => {
+    const sid = 'elsewhere-0000-4000-8000-000000000001';
+    const live = join(box.claudeDir, 'sessions', `${process.pid}.json`);
+    writeFileSync(
+      live,
+      JSON.stringify({ pid: process.pid, sessionId: sid, cwd: box.work, status: 'idle' }),
+    );
+    try {
+      const res = await create({ cwd: box.work, resume: sid });
+      expect(res.status).toBe(409);
+      expect(((await res.json()) as { error: string }).error).toContain('still running');
+    } finally {
+      rmSync(live, { force: true });
+    }
+  });
+});
+
+describe('importing from herdr', () => {
+  const herdr = join(box.root, 'herdr');
+  const pane = (id: string, sid: string | null, label: string) => ({
+    pane_id: id,
+    workspace_id: 'w1',
+    label,
+    cwd: box.work,
+    agent: sid ? 'claude' : null,
+    agent_status: 'idle',
+    agent_session: sid ? { agent: 'claude', value: sid } : null,
+  });
+
+  beforeAll(() => {
+    const list = {
+      result: {
+        panes: [
+          pane('p1', 'herdr-a-0000-4000-8000-000000000001', 'Coupon fix'),
+          pane('p2', 'herdr-b-0000-4000-8000-000000000002', 'Shipping'),
+          pane('p3', null, 'a shell'),
+        ],
+      },
+    };
+    writeFileSync(join(box.root, 'panes.json'), JSON.stringify(list));
+    writeFileSync(herdr, `#!/bin/sh\ncat "${join(box.root, 'panes.json')}"\n`);
+    chmodSync(herdr, 0o755);
+  });
+
+  test('the plan, then only the chosen panes become sleeping sessions', async () => {
+    process.env.VITRINE_HERDR_BIN = herdr;
+    try {
+      const plan = (await (await api('/herdr')).json()) as HerdrImportResponse;
+      expect(plan.available).toBe(true);
+      expect(plan.rows.map((r) => [r.paneId, r.action, r.id])).toEqual([
+        ['p1', 'add', null],
+        ['p2', 'add', null],
+        ['p3', 'no Claude session', null],
+      ]);
+      expect(plan.rows[0]).toMatchObject({ title: 'Coupon fix', cwd: box.work, live: false });
+      const res = await api('/herdr', { method: 'POST', body: JSON.stringify({ panes: ['p1'] }) });
+      const done = (await res.json()) as HerdrImportResponse;
+      const made = done.rows.find((r) => r.paneId === 'p1')?.id ?? '';
+      expect(getHosted(db, made)).toMatchObject({
+        state: 'sleeping',
+        origin: 'herdr',
+        title: 'Coupon fix',
+      });
+      expect(done.rows.find((r) => r.paneId === 'p2')?.id).toBeNull();
+      const again = (await (await api('/herdr')).json()) as HerdrImportResponse;
+      expect(again.rows.map((r) => r.action)).toEqual([
+        'hosted already',
+        'add',
+        'no Claude session',
+      ]);
+      expect((await api('/herdr', { method: 'POST', body: '{}' })).status).toBe(400);
+      await api(`/${made}`, { method: 'DELETE' });
+    } finally {
+      delete process.env.VITRINE_HERDR_BIN;
+    }
+  });
+
+  test('without herdr, the plan says why', async () => {
+    process.env.VITRINE_HERDR_BIN = join(box.root, 'no-such-herdr');
+    try {
+      const plan = (await (await api('/herdr')).json()) as HerdrImportResponse;
+      expect(plan.available).toBe(false);
+      expect(plan.error).toBeTruthy();
+      expect(plan.rows).toEqual([]);
+    } finally {
+      delete process.env.VITRINE_HERDR_BIN;
+    }
+  });
 });

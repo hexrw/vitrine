@@ -12,14 +12,19 @@
 //     access token;
 //   - carry the per-install terminal token (<data>/terminals/token), which only this server's
 //     own pages can read, from GET /api/hosted-sessions/token.
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { Hono } from 'hono';
 import type { Db } from '../core/db.ts';
 import { findHosted, HostedError, listHosted, toHosted } from '../core/hosted.ts';
 import { baseUrl } from '../core/paths.ts';
 import { secret } from '../core/secrets.ts';
 import { call, DaemonConnection, DaemonError, DaemonUnavailable } from '../daemon/client.ts';
+import { herdrPanes, importHerdr, importRowView } from '../daemon/herdr.ts';
 import { sameToken, socketPath, terminalToken } from '../daemon/paths.ts';
+import { watchTrust } from '../daemon/trust.ts';
 import type {
+  HerdrImportResponse,
   HostedSessionResponse,
   HostedSessionsResponse,
   HostedTokenResponse,
@@ -254,7 +259,7 @@ export class TerminalBridge {
 
     app.post(HOSTED_PREFIX, async (c) => {
       const body = await jsonBody(c.req.raw);
-      const cwd = typeof body.cwd === 'string' ? body.cwd : '';
+      const cwd = homeRelative(typeof body.cwd === 'string' ? body.cwd.trim() : '');
       const text = (key: string) => (typeof body[key] === 'string' ? (body[key] as string) : null);
       const size = (key: string) =>
         typeof body[key] === 'number' ? (body[key] as number) : undefined;
@@ -270,7 +275,26 @@ export class TerminalBridge {
         },
         opts,
       );
+      // As `vitrine session new --trust`: answers the folder trust dialog once it shows. It runs
+      // on after the answer; a session that never shows the dialog is left alone.
+      if (body.trust === true) {
+        watchTrust(db, session.id, true, opts).catch((error: unknown) =>
+          console.warn(`vitrine: trust check of ${session.id}: ${message(error)}`),
+        );
+      }
       return c.json({ session } satisfies HostedSessionResponse, 201);
+    });
+
+    // herdr's Claude panes, as `vitrine session import-herdr` plans them (read-only on herdr).
+    app.get(`${HOSTED_PREFIX}/herdr`, (c) => c.json(herdrPlan(db, null)));
+
+    app.post(`${HOSTED_PREFIX}/herdr`, async (c) => {
+      const body = await jsonBody(c.req.raw);
+      const panes = Array.isArray(body.panes)
+        ? body.panes.filter((x): x is string => typeof x === 'string')
+        : null;
+      if (!panes) return c.json({ error: 'expected { panes: string[] }' }, 400);
+      return c.json(herdrPlan(db, new Set(panes)));
     });
 
     app.put(`${HOSTED_PREFIX}/order`, async (c) => {
@@ -422,6 +446,25 @@ export class TerminalBridge {
 }
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
+
+/** ~ and ~/x are taken in the home folder ($HOME), as a shell would. */
+function homeRelative(path: string): string {
+  const home = process.env.HOME || homedir();
+  if (path === '~') return home;
+  return path.startsWith('~/') ? join(home, path.slice(2)) : path;
+}
+
+/** The import plan of herdr's panes; with `only`, those panes are imported first. */
+function herdrPlan(db: Db, only: ReadonlySet<string> | null): HerdrImportResponse {
+  let panes: ReturnType<typeof herdrPanes>;
+  try {
+    panes = herdrPanes();
+  } catch (error) {
+    return { available: false, error: message(error), rows: [] };
+  }
+  const rows = only ? importHerdr(db, panes, { only }) : importHerdr(db, panes, { dryRun: true });
+  return { available: true, error: null, rows: rows.map(importRowView) };
+}
 
 async function jsonBody(req: Request): Promise<Record<string, unknown>> {
   try {

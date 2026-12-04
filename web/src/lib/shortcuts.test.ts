@@ -7,6 +7,7 @@ describe('the catalogue', () => {
       'everywhere',
       'board',
       'session',
+      'terminals',
       'player',
       'lightbox',
     ]);
@@ -62,6 +63,26 @@ describe('bindingsFor', () => {
     expect(session.get('o')).toBe('session.toggleRow');
     expect(session.get('x')).toBe('session.expandAll');
     expect(session.get('l')).toBe('session.nextItem');
+  });
+});
+
+describe('the terminals page', () => {
+  test('moves between sessions, types into one, starts one and fills the window', () => {
+    const page = bindingsFor(['everywhere', 'terminals']);
+    expect(page.get('j')).toBe('terminals.next');
+    expect(page.get('k')).toBe('terminals.prev');
+    expect(page.get('Enter')).toBe('terminals.focus');
+    expect(page.get('n')).toBe('terminals.new');
+    expect(page.get('f')).toBe('terminals.full');
+    expect(bindingsFor(['everywhere']).get('g c')).toBe('goTerminals');
+  });
+
+  test('the way out of a terminal is listed, and handled by the terminal itself', () => {
+    const group = SHORTCUT_GROUPS.find((g) => g.scope === 'terminals');
+    expect(group?.shortcuts.find((s) => s.id === 'terminals.leave')?.keys).toEqual(['Control+\\']);
+    expect(bindingsFor(['terminals']).has('Control+\\')).toBe(false);
+    expect(keyLabel('Control', true)).toBe('⌃');
+    expect(keyLabel('Control', false)).toBe('Ctrl');
   });
 });
 

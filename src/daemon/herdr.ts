@@ -7,6 +7,7 @@ import type { Db } from '../core/db.ts';
 import { createHosted, listHosted } from '../core/hosted.ts';
 import { claudeDir } from '../core/paths.ts';
 import { readLive } from '../core/sessions.ts';
+import type { HerdrImportRow } from '../shared/types.ts';
 
 export interface HerdrPane {
   paneId: string;
@@ -112,8 +113,15 @@ function transcriptCwd(claudeSessionId: string): string | null {
   return null;
 }
 
-/** Plans the import and, unless `dryRun`, makes the records. */
-export function importHerdr(db: Db, panes: HerdrPane[], { dryRun = false } = {}): ImportRow[] {
+/**
+ * Plans the import and, unless `dryRun`, makes the records: of every pane, or of the panes
+ * whose id is in `only` (the others stay planned).
+ */
+export function importHerdr(
+  db: Db,
+  panes: HerdrPane[],
+  { dryRun = false, only }: { dryRun?: boolean; only?: ReadonlySet<string> } = {},
+): ImportRow[] {
   const hosted = new Set(listHosted(db).map((r) => r.claudeSessionId));
   const live = readLive();
   return panes.map((pane) => {
@@ -132,7 +140,8 @@ export function importHerdr(db: Db, panes: HerdrPane[], { dryRun = false } = {})
     if (!sid) row.action = 'no Claude session';
     else if (hosted.has(sid)) row.action = 'hosted already';
     else if (!cwd) row.action = 'no folder';
-    if (row.action === 'add' && sid && cwd && !dryRun) {
+    const chosen = !only || only.has(pane.paneId);
+    if (row.action === 'add' && sid && cwd && !dryRun && chosen) {
       row.id = createHosted(db, {
         cwd,
         title,
@@ -145,4 +154,19 @@ export function importHerdr(db: Db, panes: HerdrPane[], { dryRun = false } = {})
     }
     return row;
   });
+}
+
+/** What the web pages see of a planned or imported pane. */
+export function importRowView(row: ImportRow): HerdrImportRow {
+  return {
+    paneId: row.pane.paneId,
+    workspaceId: row.pane.workspaceId,
+    title: row.title,
+    cwd: row.cwd,
+    claudeSessionId: row.pane.claudeSessionId,
+    agentStatus: row.pane.agentStatus,
+    action: row.action,
+    live: row.live,
+    id: row.id,
+  };
 }
