@@ -1,0 +1,359 @@
+// The Terminals page's list: which sessions show (the filters), in what order, under which group
+// heading, which are new since the owner last looked, where the keys go next, and how the view is
+// remembered. Plain data in, plain data out; loaded with the Terminals page only.
+import type { HostedSession } from '@shared/types';
+import { folderName, hostedLook, hostedTitle } from './hosted';
+
+/** What a row's state is, as the filters and the state groups name it, most urgent first. */
+export type StateKey = 'needs' | 'working' | 'idle' | 'sleeping' | 'ended';
+export const STATE_KEYS: readonly StateKey[] = ['needs', 'working', 'idle', 'sleeping', 'ended'];
+
+export function stateOf(s: HostedSession): StateKey {
+  if (s.state === 'sleeping') return 'sleeping';
+  if (s.state === 'exited') return 'ended';
+  if (hostedLook(s).needsYou) return 'needs';
+  return s.status === 'idle' ? 'idle' : 'working';
+}
+
+export type Grouping = 'project' | 'state' | 'none';
+export const GROUPINGS: readonly Grouping[] = ['project', 'state', 'none'];
+
+/** attention: what needs you first, then the latest activity. manual: the owner's own order. */
+export type Ordering = 'attention' | 'active' | 'name' | 'created' | 'manual';
+export const ORDERINGS: readonly Ordering[] = ['attention', 'active', 'name', 'created', 'manual'];
+
+export interface TerminalFilters {
+  /** Group keys of projects (projectKey); none: every project. */
+  projects: string[];
+  /** None: every state. */
+  states: StateKey[];
+  query: string;
+}
+
+export interface TerminalView {
+  group: Grouping;
+  order: Ordering;
+  filters: TerminalFilters;
+  /** Group keys (groupKey) the owner folded, whatever the grouping. */
+  collapsed: string[];
+}
+
+export const NO_FILTERS: TerminalFilters = { projects: [], states: [], query: '' };
+export const DEFAULT_VIEW: TerminalView = {
+  group: 'project',
+  order: 'attention',
+  filters: NO_FILTERS,
+  collapsed: [],
+};
+
+// ------------------------------------------------------------------ projects
+
+/** Its project's key: the project's id, else its folder's name (no known project holds it). */
+export const projectKey = (s: Pick<HostedSession, 'project' | 'cwd'>): string =>
+  s.project ? `p:${s.project.id}` : `f:${folderName(s.cwd)}`;
+
+export const projectLabel = (s: Pick<HostedSession, 'project' | 'cwd'>): string =>
+  s.project?.name ?? folderName(s.cwd);
+
+export interface Choice<K extends string = string> {
+  key: K;
+  label: string;
+  /** Sessions it holds, filters aside. */
+  count: number;
+  /** Of them, those that need the owner. */
+  needs: number;
+}
+
+/** Every project the sessions run in, with counts: most sessions first, then by name. */
+export function projectChoices(sessions: readonly HostedSession[]): Choice[] {
+  const byKey = new Map<string, Choice>();
+  for (const s of sessions) {
+    const key = projectKey(s);
+    const choice = byKey.get(key) ?? { key, label: projectLabel(s), count: 0, needs: 0 };
+    choice.count++;
+    if (stateOf(s) === 'needs') choice.needs++;
+    byKey.set(key, choice);
+  }
+  return [...byKey.values()].sort(
+    (a, b) => b.count - a.count || a.label.localeCompare(b.label, undefined, { numeric: true }),
+  );
+}
+
+/** Each state with its count, in STATE_KEYS order (empty ones too). */
+export function stateChoices(
+  sessions: readonly HostedSession[],
+  label: Record<StateKey, string>,
+): Choice<StateKey>[] {
+  const counts = new Map<StateKey, number>();
+  for (const s of sessions) counts.set(stateOf(s), (counts.get(stateOf(s)) ?? 0) + 1);
+  return STATE_KEYS.map((key) => {
+    const count = counts.get(key) ?? 0;
+    return { key, label: label[key], count, needs: key === 'needs' ? count : 0 };
+  });
+}
+
+// ------------------------------------------------------------------- filters
+
+export const hasFilters = (f: TerminalFilters): boolean =>
+  f.projects.length > 0 || f.states.length > 0 || f.query.trim() !== '';
+
+/** The words a row is found by: its titles, folder, tickets and project. */
+function rowText(s: HostedSession): string {
+  return [hostedTitle(s), s.title, s.claudeTitle, s.cwd, ...(s.tickets ?? []), projectLabel(s)]
+    .filter((v): v is string => Boolean(v))
+    .join('\n')
+    .toLowerCase();
+}
+
+/** The sessions the filters let through, in their order: every word typed must be found. */
+export function filterSessions(
+  sessions: readonly HostedSession[],
+  filters: TerminalFilters,
+): HostedSession[] {
+  const words = filters.query.toLowerCase().split(/\s+/).filter(Boolean);
+  const projects = new Set(filters.projects);
+  const states = new Set(filters.states);
+  return sessions.filter(
+    (s) =>
+      (projects.size === 0 || projects.has(projectKey(s))) &&
+      (states.size === 0 || states.has(stateOf(s))) &&
+      (words.length === 0 || words.every((w) => rowText(s).includes(w))),
+  );
+}
+
+// --------------------------------------------------------------------- order
+
+/** When it last did something (the server's activeAt; an older server's record has its own times). */
+export const activeAtOf = (s: HostedSession): number =>
+  s.activeAt ?? (Math.max(s.startedAt ?? 0, s.exitedAt ?? 0, s.promptedAt ?? 0) || s.createdAt);
+
+const byPosition = (a: HostedSession, b: HostedSession) =>
+  a.position - b.position || a.createdAt - b.createdAt;
+const byName = (a: HostedSession, b: HostedSession) =>
+  hostedTitle(a).localeCompare(hostedTitle(b), undefined, { numeric: true, sensitivity: 'base' });
+const byActivity = (a: HostedSession, b: HostedSession) => activeAtOf(b) - activeAtOf(a);
+const needsFirst = (a: HostedSession, b: HostedSession) =>
+  Number(stateOf(b) === 'needs') - Number(stateOf(a) === 'needs');
+
+export function sortSessions(sessions: readonly HostedSession[], order: Ordering): HostedSession[] {
+  const compare: Record<Ordering, (a: HostedSession, b: HostedSession) => number> = {
+    attention: (a, b) => needsFirst(a, b) || byActivity(a, b) || byPosition(a, b),
+    active: (a, b) => byActivity(a, b) || byPosition(a, b),
+    name: (a, b) => byName(a, b) || byPosition(a, b),
+    created: (a, b) => b.createdAt - a.createdAt || byPosition(a, b),
+    manual: byPosition,
+  };
+  return [...sessions].sort(compare[order]);
+}
+
+// -------------------------------------------------------------------- groups
+
+export interface TerminalGroup {
+  /** p:<project id>, f:<folder name>, s:<state>, or "all" when not grouped. */
+  key: string;
+  label: string;
+  /** In the list's order. */
+  sessions: HostedSession[];
+  needs: number;
+  collapsed: boolean;
+}
+
+/** The key of the group a session comes under. */
+export const groupKeyOf = (s: HostedSession, grouping: Grouping): string =>
+  grouping === 'none' ? 'all' : grouping === 'state' ? `s:${stateOf(s)}` : projectKey(s);
+
+/**
+ * The sorted sessions under their headings. By project, a group comes where its first session
+ * does (by name, groups go by name); by state, most urgent first. Not grouped: one group, "all",
+ * which never folds.
+ */
+export function groupSessions(
+  sorted: readonly HostedSession[],
+  grouping: Grouping,
+  order: Ordering,
+  collapsed: readonly string[],
+  stateLabel: Record<StateKey, string>,
+): TerminalGroup[] {
+  const folded = new Set(collapsed);
+  const make = (key: string, label: string, list: HostedSession[]): TerminalGroup => ({
+    key,
+    label,
+    sessions: list,
+    needs: list.filter((s) => stateOf(s) === 'needs').length,
+    collapsed: grouping !== 'none' && folded.has(key),
+  });
+  if (grouping === 'none') return sorted.length > 0 ? [make('all', '', [...sorted])] : [];
+  const groups = new Map<string, { label: string; list: HostedSession[] }>();
+  for (const s of sorted) {
+    const key = groupKeyOf(s, grouping);
+    const label = grouping === 'state' ? stateLabel[stateOf(s)] : projectLabel(s);
+    const group = groups.get(key) ?? { label, list: [] };
+    group.list.push(s);
+    groups.set(key, group);
+  }
+  let keys = [...groups.keys()];
+  if (grouping === 'state') {
+    keys = STATE_KEYS.map((k) => `s:${k}`).filter((k) => groups.has(k));
+  } else if (order === 'name') {
+    keys.sort((a, b) =>
+      (groups.get(a)?.label ?? '').localeCompare(groups.get(b)?.label ?? '', undefined, {
+        numeric: true,
+        sensitivity: 'base',
+      }),
+    );
+  }
+  return keys.flatMap((key) => {
+    const group = groups.get(key);
+    return group ? [make(key, group.label, group.list)] : [];
+  });
+}
+
+/** The ids the keys move through: every session in an open group, top to bottom. */
+export const visibleIds = (groups: readonly TerminalGroup[]): string[] =>
+  groups.flatMap((g) => (g.collapsed ? [] : g.sessions.map((s) => s.id)));
+
+/** The id `by` places from `current` in `ids`, wrapping; from outside the list, the first or last. */
+export function stepFrom(
+  ids: readonly string[],
+  current: string | null,
+  by: 1 | -1,
+): string | null {
+  if (ids.length === 0) return null;
+  const at = current === null ? -1 : ids.indexOf(current);
+  if (at < 0) return (by === 1 ? ids[0] : ids[ids.length - 1]) ?? null;
+  return ids[(at + by + ids.length) % ids.length] ?? null;
+}
+
+/** The next session after `current` (in `ordered`) that needs the owner, wrapping; null when none does. */
+export function nextNeedingYou(
+  ordered: readonly HostedSession[],
+  current: string | null,
+): HostedSession | null {
+  const needing = ordered.filter((s) => stateOf(s) === 'needs');
+  if (needing.length === 0) return null;
+  const at = ordered.findIndex((s) => s.id === current);
+  return needing.find((s) => ordered.indexOf(s) > at) ?? needing[0] ?? null;
+}
+
+/**
+ * The full order after the sessions of one run (a group's visible rows) were dragged into
+ * `moved`: they take the places the run held, in their new order, and every other session keeps
+ * its place.
+ */
+export function reorderRun(all: readonly string[], moved: readonly string[]): string[] {
+  const inRun = new Set(moved);
+  const next = [...moved];
+  return all.map((id) => (inRun.has(id) ? (next.shift() ?? id) : id));
+}
+
+// -------------------------------------------------------- new since you looked
+
+/** A session whose status went idle this soon after its start only came up: no turn ended. */
+const START_GRACE_MS = 5000;
+
+/**
+ * Whether a running session finished a turn or started waiting on the owner since the owner last
+ * looked at it: here (`seenAt`, this browser's mark), in any browser (its last attach), or now
+ * (someone has it open). `since` is when this browser began keeping marks, so a first visit
+ * marks nothing older.
+ */
+export function unseen(s: HostedSession, seenAt: number | undefined, since: number): boolean {
+  if (s.state !== 'running' || s.viewers > 0) return false;
+  const look = hostedLook(s);
+  let at: number | null = null;
+  if (look.needsYou) at = s.status === 'waiting' ? (s.statusAt ?? null) : s.startedAt;
+  else if (s.status === 'idle' && s.statusAt) {
+    at = s.statusAt - (s.startedAt ?? 0) < START_GRACE_MS ? null : s.statusAt;
+  }
+  if (at === null) return false;
+  return at > Math.max(seenAt ?? 0, s.lastAttachedAt ?? 0, since);
+}
+
+// ------------------------------------------------------------- titles, times
+
+/** A row's ticket and name: the first ticket on its own, the name without it in front. */
+export function rowTitle(s: HostedSession): { ticket: string | null; name: string } {
+  const name = hostedTitle(s);
+  const ticket = s.tickets?.[0]?.trim() || null;
+  if (!ticket) return { ticket: null, name };
+  if (!name.toUpperCase().startsWith(ticket.toUpperCase())) return { ticket, name };
+  const after = name.slice(ticket.length);
+  if (/^[A-Za-z0-9]/.test(after)) return { ticket, name };
+  return { ticket, name: after.replace(/^[\s:–—-]+/, '') || name };
+}
+
+/** How long ago, as short as a row's corner allows: now, 4m, 3h, 2d, 5w, then the date. */
+export function shortAgo(ms: number, now: number, locale?: string): string {
+  const s = Math.max(0, now - ms) / 1000;
+  if (s < 60) return 'now';
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86_400) return `${Math.floor(s / 3600)}h`;
+  if (s < 14 * 86_400) return `${Math.floor(s / 86_400)}d`;
+  if (s < 8 * 7 * 86_400) return `${Math.floor(s / (7 * 86_400))}w`;
+  return new Date(ms).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+}
+
+// ------------------------------------------------------------ remembering it
+
+const pick = <T extends string>(allowed: readonly T[], v: unknown): T | undefined =>
+  allowed.find((a) => a === v);
+const strings = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+
+/** The view as stored ("vitrine.terminals.view"); anything unknown falls back to the default. */
+export function parseView(raw: string | null): TerminalView {
+  let data: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(raw ?? '{}');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      data = parsed as Record<string, unknown>;
+    }
+  } catch {
+    data = {};
+  }
+  const filters =
+    data.filters && typeof data.filters === 'object'
+      ? (data.filters as Record<string, unknown>)
+      : {};
+  return {
+    group: pick(GROUPINGS, data.group) ?? DEFAULT_VIEW.group,
+    order: pick(ORDERINGS, data.order) ?? DEFAULT_VIEW.order,
+    filters: {
+      projects: strings(filters.projects),
+      states: strings(filters.states).flatMap((s) => pick(STATE_KEYS, s) ?? []),
+      query: typeof filters.query === 'string' ? filters.query : '',
+    },
+    collapsed: strings(data.collapsed),
+  };
+}
+
+export const viewWord = (view: TerminalView): string => JSON.stringify(view);
+
+/** This browser's marks of when the owner last looked at each session ("vitrine.terminals.seen"). */
+export function parseSeen(raw: string | null): Record<string, number> {
+  try {
+    const parsed: unknown = JSON.parse(raw ?? '{}');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const seen: Record<string, number> = {};
+    for (const [id, at] of Object.entries(parsed)) {
+      if (typeof at === 'number' && Number.isFinite(at)) seen[id] = at;
+    }
+    return seen;
+  } catch {
+    return {};
+  }
+}
+
+/** The marks with this session's set to `at`, those of sessions no longer listed dropped. */
+export function markSeen(
+  seen: Readonly<Record<string, number>>,
+  id: string,
+  at: number,
+  known: readonly string[],
+): Record<string, number> {
+  const keep = new Set(known);
+  const next: Record<string, number> = {};
+  for (const [key, value] of Object.entries(seen)) if (keep.has(key)) next[key] = value;
+  next[id] = at;
+  return next;
+}

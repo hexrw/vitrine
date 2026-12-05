@@ -1,11 +1,14 @@
-// The sessions in Vitrine's terminals, in the owner's order: each with its state and Claude's
-// status, a menu (rename, stop or wake, the session page, remove) and a handle to drag it
-// elsewhere (Space on the handle, then the arrows, from the keyboard).
+// The sessions in Vitrine's terminals as the list shows them: under their group's heading (a
+// project, a state, or none), each row with its state, ticket and title, how long since it last
+// did something, a mark when something happened since the owner last looked, and a menu (rename,
+// stop or wake, the session page, remove). In the owner's own order (By hand) a row drags to a
+// new place within its group (Space on the handle, then the arrows, from the keyboard).
 import {
   closestCenter,
   DndContext,
   type DragEndEvent,
   KeyboardSensor,
+  type Modifier,
   PointerSensor,
   useSensor,
   useSensors,
@@ -19,7 +22,16 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import type { HostedSession } from '@shared/types';
 import { Link } from '@tanstack/react-router';
-import { Ellipsis, ExternalLink, GripVertical, Pencil, Play, Square, Trash2 } from 'lucide-react';
+import {
+  ChevronRight,
+  Ellipsis,
+  ExternalLink,
+  GripVertical,
+  Pencil,
+  Play,
+  Square,
+  Trash2,
+} from 'lucide-react';
 import { useRef, useState } from 'react';
 import { StatusDot } from '@/components/status-dot';
 import { Button } from '@/components/ui/button';
@@ -31,9 +43,19 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
+import { PullRequestMark } from '@/components/work-mark';
+import { stamp } from '@/lib/format';
 import { TERMINAL } from '@/lib/glossary-terminal';
-import { hostedLook, hostedTitle, shortPath } from '@/lib/hosted';
+import { folderName, hostedLook, hostedTitle } from '@/lib/hosted';
 import { moveId } from '@/lib/reorder';
+import {
+  activeAtOf,
+  projectLabel,
+  reorderRun,
+  rowTitle,
+  shortAgo,
+  type TerminalGroup,
+} from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
 
 export interface SessionListActions {
@@ -45,15 +67,10 @@ export interface SessionListActions {
   reorder(ids: string[]): void;
 }
 
-export function SessionList({
-  sessions,
-  selected,
-  actions,
-  daemon,
-  renaming,
-  onRenaming,
-}: {
-  sessions: readonly HostedSession[];
+export interface SessionListProps {
+  groups: readonly TerminalGroup[];
+  /** Every session's id in the owner's order: what a drag rewrites. */
+  allIds: readonly string[];
   selected: string | null;
   actions: SessionListActions;
   /** Without the daemon, nothing can be stopped or woken. */
@@ -61,22 +78,127 @@ export function SessionList({
   /** The session whose title is being edited in place. */
   renaming: string | null;
   onRenaming: (id: string | null) => void;
+  /** Rows drag only in the owner's own order; otherwise this says why not. */
+  dragOff: string | null;
+  /** Grouped by project: the row names its folder rather than its project. */
+  byProject: boolean;
+  now: number;
+  isUnseen: (session: HostedSession) => boolean;
+  onToggleGroup: (key: string) => void;
+}
+
+export function SessionList({ groups, ...props }: SessionListProps) {
+  return (
+    <div className="grid gap-1.5">
+      {groups.map((group) =>
+        group.key === 'all' ? (
+          <GroupRows key={group.key} group={group} label={TERMINAL.list} {...props} />
+        ) : (
+          <section key={group.key} aria-label={group.label} data-group={group.key}>
+            <GroupHeading
+              group={group}
+              holdsSelected={group.sessions.some((s) => s.id === props.selected)}
+              onToggle={() => props.onToggleGroup(group.key)}
+            />
+            {!group.collapsed && <GroupRows group={group} label={group.label} {...props} />}
+          </section>
+        ),
+      )}
+    </div>
+  );
+}
+
+/** A group's heading: folds it; says how many it holds and how many of them need the owner. */
+function GroupHeading({
+  group,
+  holdsSelected,
+  onToggle,
+}: {
+  group: TerminalGroup;
+  holdsSelected: boolean;
+  onToggle: () => void;
 }) {
+  return (
+    <h2 className="sticky top-0 z-[2] bg-card pt-0.5">
+      <button
+        type="button"
+        aria-expanded={!group.collapsed}
+        data-group-heading={group.key}
+        onClick={onToggle}
+        className="group/heading flex h-8 w-full items-center gap-1.5 rounded-lg px-2 text-left outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50"
+      >
+        <ChevronRight
+          aria-hidden="true"
+          className={cn(
+            'size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ease-out-soft',
+            !group.collapsed && 'rotate-90',
+          )}
+        />
+        <span className="min-w-0 truncate font-semibold text-[13px]">{group.label}</span>
+        <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
+          <span className="sr-only">, </span>
+          {group.sessions.length}
+          <span className="sr-only"> {group.sessions.length === 1 ? 'session' : 'sessions'}</span>
+        </span>
+        {holdsSelected && group.collapsed && (
+          <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
+        )}
+        {group.needs > 0 && (
+          <span className="ml-auto inline-flex h-5 shrink-0 items-center rounded-full bg-waiting-wash px-1.5 font-semibold text-[11px] text-waiting-ink tabular-nums">
+            <span className="sr-only">, </span>
+            {TERMINAL.needCount(group.needs)}
+          </span>
+        )}
+      </button>
+    </h2>
+  );
+}
+
+/**
+ * A dragged row stays in its group's list and moves up and down only: dropped past the group's
+ * end, it goes to that end of its group.
+ */
+const withinGroup: Modifier = ({ transform, draggingNodeRect, containerNodeRect }) => {
+  if (!draggingNodeRect || !containerNodeRect) return { ...transform, x: 0 };
+  const top = containerNodeRect.top - draggingNodeRect.top;
+  const bottom = containerNodeRect.bottom - draggingNodeRect.bottom;
+  return { ...transform, x: 0, y: Math.min(Math.max(transform.y, top), bottom) };
+};
+
+/** A group's rows, which drag among themselves only. */
+function GroupRows({
+  group,
+  label,
+  allIds,
+  selected,
+  actions,
+  daemon,
+  renaming,
+  onRenaming,
+  dragOff,
+  byProject,
+  now,
+  isUnseen,
+}: Omit<SessionListProps, 'groups' | 'onToggleGroup'> & { group: TerminalGroup; label: string }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-  const ids = sessions.map((s) => s.id);
+  const ids = group.sessions.map((s) => s.id);
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return;
-    actions.reorder(moveId(ids, String(active.id), String(over.id)));
+    actions.reorder(reorderRun(allIds, moveId(ids, String(active.id), String(over.id))));
   };
-
   return (
-    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      modifiers={[withinGroup]}
+      onDragEnd={onDragEnd}
+    >
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-        <ul aria-label={TERMINAL.list} className="grid gap-0.5">
-          {sessions.map((s) => (
+        <ul aria-label={label} className="grid gap-px">
+          {group.sessions.map((s) => (
             <Row
               key={s.id}
               session={s}
@@ -85,12 +207,27 @@ export function SessionList({
               setRenaming={(on) => onRenaming(on ? s.id : null)}
               actions={actions}
               daemon={daemon}
+              dragOff={dragOff}
+              place={placeOf(s, byProject)}
+              now={now}
+              unseen={s.id !== selected && isUnseen(s)}
             />
           ))}
         </ul>
       </SortableContext>
     </DndContext>
   );
+}
+
+/**
+ * Where a row says it runs: under a project's heading, its folder (a worktree's name), unless
+ * that only repeats the project's name or the row's ticket; elsewhere, its project.
+ */
+function placeOf(s: HostedSession, byProject: boolean): string | null {
+  if (!byProject) return projectLabel(s);
+  const folder = folderName(s.cwd);
+  const said = [projectLabel(s), ...(s.tickets ?? [])].map((w) => w.toUpperCase());
+  return said.includes(folder.toUpperCase()) ? null : folder;
 }
 
 function Row({
@@ -100,6 +237,10 @@ function Row({
   setRenaming,
   actions,
   daemon,
+  dragOff,
+  place,
+  now,
+  unseen,
 }: {
   session: HostedSession;
   active: boolean;
@@ -107,15 +248,22 @@ function Row({
   setRenaming: (on: boolean) => void;
   actions: SessionListActions;
   daemon: boolean;
+  dragOff: string | null;
+  place: string | null;
+  now: number;
+  unseen: boolean;
 }) {
-  const sortable = useSortable({ id: session.id });
+  const sortable = useSortable({ id: session.id, disabled: dragOff !== null });
   const look = hostedLook(session);
   const title = hostedTitle(session);
+  const { ticket, name } = rowTitle(session);
   const running = session.state === 'running';
+  const activeAt = activeAtOf(session);
   const style = {
     transform: CSS.Translate.toString(sortable.transform),
     transition: sortable.transition,
   };
+  const detail = look.needsYou ? [look.label, session.waitingFor] : [look.label, place];
 
   return (
     <li
@@ -125,23 +273,36 @@ function Row({
     >
       <div
         data-active={active}
+        data-needs={look.needsYou}
         className={cn(
           'group/row relative flex items-center rounded-xl transition-colors',
           'hover:bg-fill/60 data-[active=true]:bg-fill',
+          look.needsYou && !active && 'bg-waiting-wash/55 hover:bg-waiting-wash',
           sortable.isDragging && 'bg-card shadow-md',
         )}
       >
-        <button
-          type="button"
-          ref={sortable.setActivatorNodeRef}
-          {...sortable.attributes}
-          {...sortable.listeners}
-          aria-label={`${TERMINAL.reorder}: ${title}`}
-          title={TERMINAL.reorder}
-          className="absolute top-1/2 left-0 grid h-8 w-4 -translate-y-1/2 cursor-grab place-items-center rounded text-muted-foreground opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 group-hover/row:opacity-100 active:cursor-grabbing max-md:hidden"
-        >
-          <GripVertical aria-hidden="true" className="size-3.5" />
-        </button>
+        {dragOff === null ? (
+          <button
+            type="button"
+            ref={sortable.setActivatorNodeRef}
+            {...sortable.attributes}
+            {...sortable.listeners}
+            aria-label={`${TERMINAL.reorder}: ${title}`}
+            title={TERMINAL.reorder}
+            className="absolute top-1/2 left-0 grid h-8 w-4 -translate-y-1/2 cursor-grab place-items-center rounded text-muted-foreground opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 group-hover/row:opacity-100 active:cursor-grabbing max-md:hidden"
+          >
+            <GripVertical aria-hidden="true" className="size-3.5" />
+          </button>
+        ) : (
+          // In another order the handle stays where the hand looks for it and says why it rests.
+          <span
+            aria-hidden="true"
+            title={dragOff}
+            className="absolute top-1/2 left-0 grid h-8 w-4 -translate-y-1/2 cursor-not-allowed place-items-center text-muted-foreground/50 opacity-0 group-hover/row:opacity-100 max-md:hidden"
+          >
+            <GripVertical className="size-3.5" />
+          </span>
+        )}
         {renaming ? (
           <RenameField
             title={session.title ?? ''}
@@ -159,20 +320,47 @@ function Row({
             data-active={active}
             aria-current={active ? 'page' : undefined}
             onClick={() => actions.open(session)}
-            className="flex min-w-0 flex-1 items-start gap-2.5 rounded-xl py-2.5 pr-9 pl-4 text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="flex min-w-0 flex-1 items-start gap-2.5 rounded-xl py-1 pr-2 pl-4 text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           >
-            <StatusDot status={look.dot} className="mt-[5px]" />
-            <span className="grid min-w-0 flex-1 gap-0.5">
-              <span className="truncate font-medium leading-5">{title}</span>
-              <span
-                className={cn(
-                  'truncate text-xs leading-4',
-                  look.needsYou ? 'text-waiting-ink' : 'text-muted-foreground',
+            <StatusDot status={look.dot} className="mt-[6px]" />
+            <span className="grid min-w-0 flex-1">
+              <span className="flex min-w-0 items-baseline gap-1.5 pr-6 text-[14px] leading-5">
+                {ticket && (
+                  <span className="shrink-0 font-semibold tabular-nums tracking-[-0.01em]">
+                    {ticket}
+                  </span>
                 )}
-              >
-                {look.needsYou
-                  ? `${look.label}${session.waitingFor ? ` · ${session.waitingFor}` : ''}`
-                  : `${look.label} · ${shortPath(session.cwd)}`}
+                <span className={cn('min-w-0 flex-1 truncate', unseen && 'font-semibold')}>
+                  {name}
+                </span>
+                {unseen && (
+                  <span className="size-2 shrink-0 self-center rounded-full bg-primary">
+                    <span className="sr-only">{TERMINAL.unseen}</span>
+                  </span>
+                )}
+              </span>
+              <span className="flex min-w-0 items-center gap-2 text-xs leading-4">
+                <span
+                  className={cn(
+                    'min-w-0 flex-1 truncate',
+                    look.needsYou ? 'font-medium text-waiting-ink' : 'text-muted-foreground',
+                  )}
+                >
+                  {detail.filter(Boolean).join(' · ')}
+                </span>
+                {session.pullRequest && (
+                  <PullRequestMark
+                    pr={session.pullRequest}
+                    className="text-[11px] text-muted-foreground tabular-nums"
+                  />
+                )}
+                <time
+                  dateTime={new Date(activeAt).toISOString()}
+                  title={TERMINAL.activeAgo(stamp(activeAt, now))}
+                  className="shrink-0 text-muted-foreground tabular-nums"
+                >
+                  {shortAgo(activeAt, now)}
+                </time>
               </span>
             </span>
           </Link>
@@ -184,7 +372,7 @@ function Row({
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`${title}: more`}
-                className="absolute top-1/2 right-1 size-7 -translate-y-1/2 text-muted-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 group-data-[active=true]/row:opacity-100 max-md:opacity-100"
+                className="absolute top-0.5 right-1 size-6 text-muted-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 group-data-[active=true]/row:opacity-100 max-md:opacity-100"
               >
                 <Ellipsis aria-hidden="true" />
               </Button>
@@ -242,7 +430,7 @@ function RenameField({
   };
   return (
     <form
-      className="flex-1 py-1.5 pr-1.5 pl-3"
+      className="flex-1 py-1 pr-1.5 pl-3"
       onSubmit={(event) => {
         event.preventDefault();
         finish(value);

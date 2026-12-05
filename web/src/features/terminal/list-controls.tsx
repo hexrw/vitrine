@@ -1,0 +1,304 @@
+// The Terminals list's controls: the text filter, the Filters menu (states and projects, several
+// of each at once, with their counts), the View menu (group and order), and a chip for each filter
+// on, each removable, all of them cleared in one go. What is chosen is remembered (the page keeps
+// it in this browser, as the board keeps its own).
+import type { HostedSession } from '@shared/types';
+import { ListFilter, Search, SlidersHorizontal, X } from 'lucide-react';
+import type { RefObject } from 'react';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { TERMINAL } from '@/lib/glossary-terminal';
+import {
+  GROUPINGS,
+  hasFilters,
+  NO_FILTERS,
+  ORDERINGS,
+  projectChoices,
+  type StateKey,
+  stateChoices,
+  type TerminalFilters,
+  type TerminalView,
+} from '@/lib/terminal-list';
+import { cn } from '@/lib/utils';
+
+const toggled = <K extends string>(list: readonly K[], key: K): K[] =>
+  list.includes(key) ? list.filter((k) => k !== key) : [...list, key];
+
+/** A menu item that changes a choice and leaves the menu open for the next one. */
+const keepOpen = (event: Event) => event.preventDefault();
+
+export function ListControls({
+  view,
+  onView,
+  sessions,
+  groupKeys,
+  inputRef,
+  onSubmit,
+  onLeave,
+}: {
+  view: TerminalView;
+  onView: (view: TerminalView) => void;
+  /** Every session, filters aside: the menus count from them. */
+  sessions: readonly HostedSession[];
+  /** The groups shown, for folding them all. */
+  groupKeys: readonly string[];
+  inputRef: RefObject<HTMLInputElement | null>;
+  /** Enter in the text filter: open the first session it lets through. */
+  onSubmit: () => void;
+  /** Esc in an empty text filter, or ↓: back to the list. */
+  onLeave: () => void;
+}) {
+  const filters = view.filters;
+  const setFilters = (patch: Partial<TerminalFilters>) =>
+    onView({ ...view, filters: { ...filters, ...patch } });
+  const projects = projectChoices(sessions);
+  const states = stateChoices(sessions, TERMINAL.state);
+  const on = filters.projects.length + filters.states.length;
+  const folded = groupKeys.length > 0 && groupKeys.every((k) => view.collapsed.includes(k));
+
+  // The chips: what is on, in the menus' order. A project chosen once that no session runs in
+  // any more still shows, so it can be taken off.
+  const chips: { key: string; label: string; remove: () => void }[] = [
+    ...states
+      .filter((c) => filters.states.includes(c.key))
+      .map((c) => ({
+        key: `s:${c.key}`,
+        label: c.label,
+        remove: () => setFilters({ states: filters.states.filter((k) => k !== c.key) }),
+      })),
+    ...filters.projects.map((key) => ({
+      key,
+      label: projects.find((p) => p.key === key)?.label ?? key.replace(/^[pf]:/, ''),
+      remove: () => setFilters({ projects: filters.projects.filter((k) => k !== key) }),
+    })),
+  ];
+
+  return (
+    <search className="grid gap-2 px-2 pb-2">
+      <div className="flex items-center gap-1.5">
+        <div className="relative min-w-0 flex-1">
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            ref={inputRef}
+            type="search"
+            aria-label={TERMINAL.filterLabel}
+            placeholder={TERMINAL.filterPlaceholder}
+            aria-keyshortcuts="/"
+            value={filters.query}
+            onChange={(event) => setFilters({ query: event.target.value })}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                if (filters.query) setFilters({ query: '' });
+                else onLeave();
+              } else if (event.key === 'ArrowDown') {
+                event.preventDefault();
+                onLeave();
+              } else if (event.key === 'Enter') {
+                event.preventDefault();
+                onSubmit();
+              }
+            }}
+            className="h-8 rounded-full border-transparent bg-fill pr-3 pl-8 text-sm shadow-none focus-visible:bg-card [&::-webkit-search-cancel-button]:hidden"
+          />
+        </div>
+
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="secondary"
+                  size="icon-sm"
+                  aria-label={TERMINAL.filtersCount(on)}
+                  className={cn('relative rounded-full bg-fill', on > 0 && 'bg-tint text-tint-ink')}
+                >
+                  <ListFilter aria-hidden="true" />
+                  {on > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 font-semibold text-[10px] text-primary-foreground tabular-nums"
+                    >
+                      {on}
+                    </span>
+                  )}
+                </Button>
+              </DropdownMenuTrigger>
+            </TooltipTrigger>
+            <TooltipContent>{TERMINAL.filters}</TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent align="end" className="w-64">
+            <DropdownMenuLabel className="text-muted-foreground text-xs">
+              {TERMINAL.states}
+            </DropdownMenuLabel>
+            {states.map((c) => (
+              <DropdownMenuCheckboxItem
+                key={c.key}
+                checked={filters.states.includes(c.key)}
+                disabled={c.count === 0 && !filters.states.includes(c.key)}
+                onSelect={keepOpen}
+                onCheckedChange={() =>
+                  setFilters({ states: toggled<StateKey>(filters.states, c.key) })
+                }
+              >
+                <span className="min-w-0 flex-1 truncate">{c.label}</span>
+                <Count n={c.count} needs={c.key === 'needs' && c.count > 0} />
+              </DropdownMenuCheckboxItem>
+            ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="text-muted-foreground text-xs">
+              {TERMINAL.projects}
+            </DropdownMenuLabel>
+            <div className="max-h-[min(18rem,40dvh)] overflow-y-auto overscroll-contain">
+              {projects.map((c) => (
+                <DropdownMenuCheckboxItem
+                  key={c.key}
+                  checked={filters.projects.includes(c.key)}
+                  onSelect={keepOpen}
+                  onCheckedChange={() => setFilters({ projects: toggled(filters.projects, c.key) })}
+                >
+                  <span className="min-w-0 flex-1 truncate">{c.label}</span>
+                  <Count n={c.count} needs={c.needs > 0} />
+                </DropdownMenuCheckboxItem>
+              ))}
+            </div>
+            {hasFilters(filters) && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => setFilters(NO_FILTERS)}>
+                  <X aria-hidden="true" /> {TERMINAL.clearFilters}
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="secondary"
+                  size="icon-sm"
+                  aria-label={`${TERMINAL.viewOptions}: ${TERMINAL.group[view.group]}, ${TERMINAL.order[view.order]}`}
+                  className="rounded-full bg-fill"
+                >
+                  <SlidersHorizontal aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+            </TooltipTrigger>
+            <TooltipContent>{TERMINAL.viewOptions}</TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent align="end" className="w-60">
+            <DropdownMenuLabel className="text-muted-foreground text-xs">
+              {TERMINAL.groupBy}
+            </DropdownMenuLabel>
+            <DropdownMenuRadioGroup
+              value={view.group}
+              onValueChange={(value) => {
+                const group = GROUPINGS.find((g) => g === value);
+                if (group) onView({ ...view, group });
+              }}
+            >
+              {GROUPINGS.map((g) => (
+                <DropdownMenuRadioItem key={g} value={g} onSelect={keepOpen}>
+                  {TERMINAL.group[g]}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="text-muted-foreground text-xs">
+              {TERMINAL.orderBy}
+            </DropdownMenuLabel>
+            <DropdownMenuRadioGroup
+              value={view.order}
+              onValueChange={(value) => {
+                const order = ORDERINGS.find((o) => o === value);
+                if (order) onView({ ...view, order });
+              }}
+            >
+              {ORDERINGS.map((o) => (
+                <DropdownMenuRadioItem key={o} value={o} onSelect={keepOpen}>
+                  {TERMINAL.order[o]}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+            {view.order !== 'manual' && (
+              <p className="px-2 pt-1 pb-1.5 text-muted-foreground text-xs">{TERMINAL.dragHint}</p>
+            )}
+            {view.group !== 'none' && groupKeys.length > 0 && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() =>
+                    onView({
+                      ...view,
+                      collapsed: folded
+                        ? view.collapsed.filter((k) => !groupKeys.includes(k))
+                        : [...new Set([...view.collapsed, ...groupKeys])],
+                    })
+                  }
+                >
+                  {folded ? TERMINAL.expandAll : TERMINAL.collapseAll}
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+
+      {chips.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1">
+          {chips.map((chip) => (
+            <button
+              key={chip.key}
+              type="button"
+              onClick={chip.remove}
+              aria-label={TERMINAL.removeFilter(chip.label)}
+              className="inline-flex h-6 max-w-full items-center gap-1 rounded-full bg-tint pr-1.5 pl-2.5 font-medium text-tint-ink text-xs outline-none hover:bg-tint/80 focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              <span className="truncate">{chip.label}</span>
+              <X aria-hidden="true" className="size-3 shrink-0" />
+            </button>
+          ))}
+          <Button
+            variant="ghost"
+            size="xs"
+            className="h-6 rounded-full px-2 text-muted-foreground"
+            onClick={() => setFilters(NO_FILTERS)}
+          >
+            {TERMINAL.clearFilters}
+          </Button>
+        </div>
+      )}
+    </search>
+  );
+}
+
+function Count({ n, needs }: { n: number; needs: boolean }) {
+  return (
+    <span
+      className={cn(
+        'shrink-0 text-xs tabular-nums',
+        needs ? 'font-semibold text-waiting-ink' : 'text-muted-foreground',
+      )}
+    >
+      {n}
+    </span>
+  );
+}

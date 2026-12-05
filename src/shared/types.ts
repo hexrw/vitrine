@@ -2109,6 +2109,31 @@ export interface HostedSession {
    * older fixtures compile.
    */
   dialog?: HostedDialog | null;
+  // What the board knows of the record, added by the web server as it answers (REST only: the
+  // daemon's own answers and the terminal WebSocket's messages leave these out, and so does an
+  // older server). Read them as absent when missing.
+  /**
+   * The project its folder belongs to, as the board resolves it: its Claude session's project,
+   * else the project whose checkout or worktree holds the folder. Null when no known project
+   * does (the Terminals page then groups it under its folder's name).
+   */
+  project?: ProjectRef | null;
+  /** Its Claude session's name as the board shows it (Claude Code's title for it); null when not known. */
+  claudeTitle?: string | null;
+  /** Ticket keys the board knows for it: its Claude session's own ticket first, each once. */
+  tickets?: string[];
+  /** Its Claude session's own pull request, else the one it opened (as on its board card). */
+  pullRequest?: PullRequestRef | null;
+  /**
+   * When it last did something, in ms: the latest of Claude Code's last report on its Claude
+   * session (its live file's update time, which the board's "Last active" reads), its current
+   * status beginning while it runs, its process starting or ending here, and a prompt sent to it
+   * (`vitrine session prompt`). Its creation only when none of these is known. Opening it,
+   * renaming it or a resize does not count.
+   */
+  activeAt?: number;
+  /** While it runs: when Claude's current status began (Claude Code's statusUpdatedAt); else null. */
+  statusAt?: number | null;
 }
 
 export interface HostedSessionsResponse {

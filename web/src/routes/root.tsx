@@ -61,8 +61,7 @@ export function RootLayout(): ReactNode {
   const settings = useQuery(settingsQuery).data?.settings;
   useTheme(settings?.theme);
   const sessions = useQuery(boardQuery).data?.sessions ?? [];
-  const waiting = boardTally(sessions).waiting;
-  useWindowTitle(waiting);
+  const waiting = useWindowTitle(boardTally(sessions).waiting);
   useFaviconBadge(waiting);
   useFocusOnNavigate();
   useShortcuts('everywhere', {

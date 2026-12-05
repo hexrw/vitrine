@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { Hono } from 'hono';
 import type { Db } from '../core/db.ts';
 import { findHosted, HostedError, listHosted, toHosted } from '../core/hosted.ts';
+import { withBoardFacts } from '../core/hosted-rows.ts';
 import { baseUrl } from '../core/paths.ts';
 import { secret } from '../core/secrets.ts';
 import { call, DaemonConnection, DaemonError, DaemonUnavailable } from '../daemon/client.ts';
@@ -25,6 +26,8 @@ import { sameToken, socketPath, terminalToken } from '../daemon/paths.ts';
 import { watchTrust } from '../daemon/trust.ts';
 import type {
   HerdrImportResponse,
+  HostedDialog,
+  HostedSession,
   HostedSessionResponse,
   HostedSessionsResponse,
   HostedTokenResponse,
@@ -59,6 +62,71 @@ export interface TerminalBridgeOptions {
   token?: () => string;
   /** The address people open (VITRINE_URL): its host name is accepted in Host. */
   url?: () => string;
+  /** The pages' change stream (/api/events): told when a starting session's dialog comes or goes. */
+  hub?: ChangeStream;
+  /** How often the list is read while a session starts up and pages listen (StartupWatch). */
+  startupPollMs?: number;
+}
+
+/** What the bridge needs of the server's ChangeHub. */
+export interface ChangeStream {
+  readonly clients: number;
+  notify(sessions?: readonly string[]): void;
+}
+
+/**
+ * A session starting up (running, Claude has no status yet) may show Claude Code's folder trust
+ * dialog. The daemon tells only that session's own viewers and writes nothing, so no change event
+ * reports it to a page whose terminal is not open. While such a session runs and pages listen,
+ * the list is read again every `everyMs` and the pages are told when a dialog comes or goes.
+ * Everything else a row shows reaches them already: the daemon's writes to the store and Claude's
+ * live files are watched by the server (serve.ts).
+ */
+export class StartupWatch {
+  #dialogs = new Map<string, HostedDialog | null>();
+  #timer: ReturnType<typeof setInterval> | null = null;
+  #reading = false;
+
+  constructor(
+    private readonly list: () => Promise<HostedSession[]>,
+    private readonly hub: ChangeStream | undefined,
+    private readonly everyMs = 1000,
+  ) {}
+
+  /** What a list says; `fresh` when the watch read it itself, so the pages may not know it yet. */
+  saw(sessions: readonly HostedSession[], fresh: boolean): void {
+    const next = new Map<string, HostedDialog | null>();
+    let changed = false;
+    for (const s of sessions) {
+      if (s.state !== 'running' || s.status !== null) continue;
+      const dialog = s.dialog ?? null;
+      if ((this.#dialogs.get(s.id) ?? null) !== dialog) changed = true;
+      next.set(s.id, dialog);
+    }
+    this.#dialogs = next;
+    if (fresh && changed) this.hub?.notify();
+    if (next.size > 0 && this.hub) {
+      this.#timer ??= setInterval(() => void this.#read(), this.everyMs);
+    } else this.stop();
+  }
+
+  stop(): void {
+    if (this.#timer) clearInterval(this.#timer);
+    this.#timer = null;
+  }
+
+  async #read(): Promise<void> {
+    if (this.#reading || !this.hub || this.hub.clients === 0) return;
+    this.#reading = true;
+    try {
+      this.saw(await this.list(), true);
+    } catch {
+      // No daemon: nothing starts; the pages hear of it when they ask.
+      this.saw([], false);
+    } finally {
+      this.#reading = false;
+    }
+  }
 }
 
 const LOOPBACK_NAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
@@ -96,9 +164,16 @@ export class TerminalBridge {
   readonly #options: TerminalBridgeOptions;
   readonly #app = new Hono();
   readonly #sockets = new Set<Bun.ServerWebSocket<BridgeSocket>>();
+  readonly #startup: StartupWatch;
 
   constructor(options: TerminalBridgeOptions) {
     this.#options = options;
+    const socket = options.socket ?? socketPath();
+    this.#startup = new StartupWatch(
+      () => call('list', {}, { socket }),
+      options.hub,
+      options.startupPollMs,
+    );
     this.websocket = {
       open: (ws) => this.#open(ws),
       message: (ws, data) => this.#message(ws, data),
@@ -161,6 +236,7 @@ export class TerminalBridge {
 
   /** Closes every terminal WebSocket (the server is stopping). */
   close(): void {
+    this.#startup.stop();
     for (const ws of this.#sockets) ws.close(1001, 'server stopping');
     this.#sockets.clear();
   }
@@ -246,13 +322,23 @@ export class TerminalBridge {
       c.json({ token: this.#token() } satisfies HostedTokenResponse),
     );
 
+    // Every record goes out with what the board knows of it (src/core/hosted-rows.ts).
+    const facts = (session: HostedSession) => withBoardFacts(db, [session])[0] ?? session;
+
     app.get(HOSTED_PREFIX, async (c) => {
       try {
         const sessions = await call('list', {}, opts);
-        return c.json({ sessions, daemon: true } satisfies HostedSessionsResponse);
+        this.#startup.saw(sessions, false);
+        return c.json({
+          sessions: withBoardFacts(db, sessions),
+          daemon: true,
+        } satisfies HostedSessionsResponse);
       } catch (error) {
         if (!(error instanceof DaemonUnavailable)) throw error;
-        const sessions = listHosted(db).map((row) => toHosted(row));
+        const sessions = withBoardFacts(
+          db,
+          listHosted(db).map((row) => toHosted(row)),
+        );
         return c.json({ sessions, daemon: false } satisfies HostedSessionsResponse);
       }
     });
@@ -282,7 +368,7 @@ export class TerminalBridge {
           console.warn(`vitrine: trust check of ${session.id}: ${message(error)}`),
         );
       }
-      return c.json({ session } satisfies HostedSessionResponse, 201);
+      return c.json({ session: facts(session) } satisfies HostedSessionResponse, 201);
     });
 
     // herdr's Claude panes, as `vitrine session import-herdr` plans them (read-only on herdr).
@@ -304,7 +390,10 @@ export class TerminalBridge {
         : null;
       if (!ids) return c.json({ error: 'expected { ids: string[] }' }, 400);
       const sessions = await call('reorder', { ids }, opts);
-      return c.json({ sessions, daemon: true } satisfies HostedSessionsResponse);
+      return c.json({
+        sessions: withBoardFacts(db, sessions),
+        daemon: true,
+      } satisfies HostedSessionsResponse);
     });
 
     app.patch(`${HOSTED_PREFIX}/:id`, async (c) => {
@@ -314,17 +403,17 @@ export class TerminalBridge {
         return c.json({ error: 'expected { title: string | null }' }, 400);
       }
       const session = await call('rename', { id: c.req.param('id'), title }, opts);
-      return c.json({ session } satisfies HostedSessionResponse);
+      return c.json({ session: facts(session) } satisfies HostedSessionResponse);
     });
 
     app.post(`${HOSTED_PREFIX}/:id/stop`, async (c) => {
       const session = await call('stop', { id: c.req.param('id') }, opts);
-      return c.json({ session } satisfies HostedSessionResponse);
+      return c.json({ session: facts(session) } satisfies HostedSessionResponse);
     });
 
     app.post(`${HOSTED_PREFIX}/:id/wake`, async (c) => {
       const session = await call('wake', { id: c.req.param('id') }, opts);
-      return c.json({ session } satisfies HostedSessionResponse);
+      return c.json({ session: facts(session) } satisfies HostedSessionResponse);
     });
 
     app.delete(`${HOSTED_PREFIX}/:id`, async (c) => {

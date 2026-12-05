@@ -20,7 +20,9 @@ export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
  * first shows Claude Code's folder trust dialog as Claude Code 2.1 draws it ("No, exit" chosen
  * first, then "Yes, I trust this folder", no numbers); in one holding .untrusted-numbered, as
  * older versions drew it ("❯ 1. Yes, proceed" chosen first). The arrow keys move the choice and
- * Enter takes it: Yes goes on, No exits 1 as Claude Code does. In a folder holding .box it draws
+ * Enter takes it: Yes goes on, No exits 1 as Claude Code does. In a folder holding .slow-start it
+ * first waits as many seconds as the file says, as a Claude Code that is slow to start (its dialog
+ * then shows after the record's last write). In a folder holding .box it draws
  * an input box and status line under each reply, as Claude Code does; in one holding .deaf it
  * ignores every line. Times are in ms.
  */
@@ -84,6 +86,7 @@ trust() {
   rm -f "$PWD/.untrusted" "$PWD/.untrusted-numbered"
   echo "trusted"
 }
+if [ -f "$PWD/.slow-start" ]; then sleep "$(cat "$PWD/.slow-start")"; fi
 if [ -f "$PWD/.untrusted" ]; then trust; fi
 if [ -f "$PWD/.untrusted-numbered" ]; then trust numbered; fi
 hook "$source"

@@ -1,11 +1,19 @@
 // The browser terminal against the e2e server's session daemon, whose terminals run a fake claude
 // (tests/sessions-env.ts: it echoes what is typed and answers each line with "reply: <line>").
-// One journey: start a session from the dialog, see its output, type into it, reload and get the
-// screen back, copy and paste, stop and resume it, remove it.
+// Two journeys: start a session from the dialog, see its output, type into it, reload and get the
+// screen back, copy and paste, stop and resume it, remove it; then a list of several sessions,
+// grouped, filtered, ordered and folded, whose rows follow sessions whose terminal is not open.
 //
 // WebGL is off here, so xterm draws with its DOM renderer and the screen can be read as text
 // (the WebGL renderer and its fallback are the same terminal otherwise).
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
+import type {
+  HostedSession,
+  HostedSessionResponse,
+  ProjectsResponse,
+} from '../../src/shared/types.ts';
 
 test.use({
   launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] },
@@ -137,5 +145,166 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   await expect(page).toHaveURL(/\/terminals$/);
   await expect(page.getByText('No session runs in Vitrine yet')).toBeVisible();
 
+  expect(problems).toEqual([]);
+});
+
+test('a list of sessions: grouped by project, filtered, ordered, folded, and live', async ({
+  page,
+  context,
+}) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+
+  // Sessions through the REST API, in the seeded shop and catalog folders and a new one.
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const rootOf = (name: string) => {
+    const path = projects.find((p) => p.name === name)?.roots[0]?.path;
+    if (!path) throw new Error(`no folder for ${name}`);
+    return path;
+  };
+  const shop = rootOf('shop');
+  const catalog = rootOf('catalog');
+  const start = async (cwd: string, title: string) => {
+    const res = await page.request.post('/api/hosted-sessions', {
+      headers,
+      data: { cwd, title, cols: 100, rows: 30 },
+    });
+    expect(res.status()).toBe(201);
+    return ((await res.json()) as HostedSessionResponse).session;
+  };
+  const made: HostedSession[] = [];
+  made.push(await start(shop, 'Coupon fix'));
+  made.push(await start(shop, 'Cart totals'));
+  made.push(await start(catalog, 'Search speed'));
+  const [coupon, cart] = made;
+  if (!coupon || !cart) throw new Error('not started');
+
+  try {
+    await page.goto(`/terminals/${coupon.id}`);
+    await shows(page, /fake claude \S+ ready/);
+    const nav = page.getByRole('navigation', { name: 'Sessions in terminals' });
+    const headings = nav.locator('[data-group-heading]');
+    const row = (title: string) => nav.locator('[data-session-link]', { hasText: title });
+
+    // Grouped by project by default, each heading with its count (in order of activity).
+    await expect(headings).toHaveCount(2);
+    await expect(headings.filter({ hasText: /^shop, 2 sessions$/ })).toHaveCount(1);
+    await expect(headings.filter({ hasText: /^catalog, 1 session$/ })).toHaveCount(1);
+    await expect(row('Coupon fix')).toHaveAttribute('data-active', 'true');
+    // Ordered by what needs you, rows do not drag.
+    await expect(nav.getByRole('button', { name: /^Drag to reorder/ })).toHaveCount(0);
+
+    // A session that is slow to start shows Claude Code's folder trust dialog after its record's
+    // last write: its row says so while another terminal is open, under its folder's name.
+    const vendor = join(dirname(shop), 'vendor');
+    mkdirSync(vendor, { recursive: true });
+    writeFileSync(join(vendor, '.untrusted'), '');
+    writeFileSync(join(vendor, '.slow-start'), '3');
+    made.push(await start(vendor, 'Vendor import'));
+    await expect(row('Vendor import')).toContainText('Asks to trust this folder', {
+      timeout: 15_000,
+    });
+    await expect(headings.first()).toHaveText(/^vendor.*1.*needs you/);
+    await expect(nav.getByRole('button', { name: '1 needs you', exact: true })).toBeVisible();
+
+    // Claude asks a question in a session whose terminal is open in another page only.
+    const other = await context.newPage();
+    await other.goto(`/terminals/${cart.id}`);
+    await shows(other, /fake claude \S+ ready/);
+    await other.keyboard.type('ask');
+    await other.keyboard.press('Enter');
+    await expect(row('Cart totals')).toContainText('Needs you · permission to run Bash');
+    await expect(nav.getByRole('button', { name: '2 need you', exact: true })).toBeVisible();
+    await other.close();
+
+    // The keys go back to the page; / filters by text (here a ticket-less title), Esc clears.
+    await page.keyboard.press('Control+Backslash');
+    await page.keyboard.press('/');
+    await expect(page.getByRole('searchbox', { name: /^Filter by/ })).toBeFocused();
+    await page.keyboard.type('cart');
+    await expect(nav.locator('[data-session-link]')).toHaveCount(1);
+    await expect(row('Cart totals')).toBeVisible();
+    await expect(nav.getByText('1 of 4')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(nav.locator('[data-session-link]')).toHaveCount(4);
+
+    // A project filter, shown as a chip that takes it off again.
+    await nav.getByRole('button', { name: 'Filters', exact: true }).click();
+    await page.getByRole('menuitemcheckbox', { name: /^catalog/ }).click();
+    await page.keyboard.press('Escape');
+    await expect(nav.locator('[data-session-link]')).toHaveText([/Search speed/]);
+    await nav.getByRole('button', { name: 'Remove the filter catalog' }).click();
+    await expect(nav.locator('[data-session-link]')).toHaveCount(4);
+
+    // By name, the groups and their rows go in alphabetical order; not grouped, one list.
+    const view = nav.getByRole('button', { name: /^Group and order/ });
+    await view.click();
+    await page.getByRole('menuitemradio', { name: 'Name' }).click();
+    await page.keyboard.press('Escape');
+    await expect(headings).toHaveText([/^catalog/, /^shop/, /^vendor/]);
+    await view.click();
+    await page.getByRole('menuitemradio', { name: 'None' }).click();
+    await page.keyboard.press('Escape');
+    await expect(headings).toHaveCount(0);
+    await expect(nav.locator('[data-session-link]')).toHaveText([
+      /Cart totals/,
+      /Coupon fix/,
+      /Search speed/,
+      /Vendor import/,
+    ]);
+
+    // Back to projects, by hand: a row drags within its group from the keyboard (dnd-kit: Space,
+    // an arrow, Space), the full order goes to the server and stays after a reload.
+    await view.click();
+    await page.getByRole('menuitemradio', { name: 'Project' }).click();
+    await page.getByRole('menuitemradio', { name: 'By hand' }).click();
+    await page.keyboard.press('Escape');
+    const shopGroup = nav.locator('section[data-group]').filter({ hasText: /^shop/ });
+    const shopOrder = () =>
+      shopGroup
+        .locator('[data-session-link]')
+        .evaluateAll((links) => links.map((l) => l.getAttribute('href')?.split('/').pop()));
+    await expect.poll(async () => (await shopOrder()).length).toBe(2);
+    const [top, second] = await shopOrder();
+    const sent = page.waitForRequest(
+      (r) => r.method() === 'PUT' && r.url().endsWith('/api/hosted-sessions/order'),
+      { timeout: 10_000 },
+    );
+    // dnd-kit measures the rows in the frames after a drag starts and after each move.
+    const frames = () =>
+      page.evaluate(
+        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+      );
+    await shopGroup.locator('li').nth(1).hover();
+    const handle = shopGroup.getByRole('button', { name: /^Drag to reorder/ }).nth(1);
+    await handle.focus();
+    await page.keyboard.press('Space');
+    await expect(handle).toHaveAttribute('aria-pressed', 'true');
+    await frames();
+    await page.keyboard.press('ArrowUp');
+    await frames();
+    await page.keyboard.press('Space');
+    expect(((await sent).postDataJSON() as { ids: string[] }).ids).toHaveLength(4);
+    await expect.poll(shopOrder).toEqual([second, top]);
+    await page.reload();
+    await expect.poll(shopOrder).toEqual([second, top]);
+
+    // A folded group stays folded after a reload.
+    await headings.filter({ hasText: /^shop/ }).click();
+    await expect(headings.filter({ hasText: /^shop/ })).toHaveAttribute('aria-expanded', 'false');
+    await expect(row('Coupon fix')).toHaveCount(0);
+    await page.reload();
+    await expect(headings.filter({ hasText: /^shop/ })).toHaveAttribute('aria-expanded', 'false');
+    await expect(row('Cart totals')).toHaveCount(0);
+    await expect(row('Search speed')).toBeVisible();
+  } finally {
+    for (const s of made) {
+      await page.request.delete(`/api/hosted-sessions/${s.id}`, { headers });
+    }
+  }
   expect(problems).toEqual([]);
 });

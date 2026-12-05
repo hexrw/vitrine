@@ -1,0 +1,154 @@
+// What the board knows of hosted sessions, added to each record as the web server answers (see
+// HostedSession in src/shared/types.ts): the project its folder belongs to, its Claude session's
+// name, tickets and pull request, and when it last did something. Read only: nothing here makes
+// a project or writes a row, so a list can be answered as often as it is asked for.
+import { and, eq, inArray } from 'drizzle-orm';
+import type { HostedSession, ProjectRef, PullRequestRef } from '../shared/types.ts';
+import type { Db } from './db.ts';
+import { deriveTicket } from './derive.ts';
+import { HOST } from './paths.ts';
+import { type Location, locate } from './projects.ts';
+import { type SessionRefs, sessionRefs, toProjectRef } from './refs.ts';
+import * as t from './schema.ts';
+
+type ProjectRow = typeof t.projects.$inferSelect;
+
+/** Where a folder sits on disk rarely changes: it is looked at again after this long. */
+const LOCATE_MS = 60_000;
+const located = new Map<string, { at: number; where: Location }>();
+
+function locateSoon(cwd: string, now: number): Location {
+  const known = located.get(cwd);
+  if (known && now - known.at < LOCATE_MS) return known.where;
+  const where = locate(cwd);
+  located.set(cwd, { at: now, where });
+  return where;
+}
+
+/**
+ * The project holding a folder on this machine, found the way projectForFolder finds it (its
+ * worktree, checkout or folder among the projects' roots, then its origin remote), but never
+ * made: null when no known project holds it.
+ */
+export function projectHolding(db: Db, cwd: string, now = Date.now()): ProjectRow | null {
+  const where = locateSoon(cwd, now);
+  const candidates = [where.worktreeRoot, where.mainRoot, where.folder].filter(
+    (p): p is string => p !== null,
+  );
+  const roots = db
+    .select({ path: t.projectRoots.path, projectId: t.projectRoots.projectId })
+    .from(t.projectRoots)
+    .where(and(eq(t.projectRoots.host, HOST), inArray(t.projectRoots.path, candidates)))
+    .all();
+  const byRoot = candidates
+    .map((path) => roots.find((r) => r.path === path)?.projectId)
+    .find((id) => id !== undefined);
+  if (byRoot) return db.select().from(t.projects).where(eq(t.projects.id, byRoot)).get() ?? null;
+  if (!where.remote) return null;
+  return (
+    db
+      .select()
+      .from(t.projects)
+      .where(
+        and(
+          eq(t.projects.forgeHost, where.remote.host),
+          eq(t.projects.repoPath, where.remote.repoPath),
+        ),
+      )
+      .get() ?? null
+  );
+}
+
+/** Each key once, the first spelling kept, compared without case. */
+function uniqueKeys(keys: readonly (string | null | undefined)[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of keys) {
+    const key = raw?.trim();
+    if (!key || seen.has(key.toUpperCase())) continue;
+    seen.add(key.toUpperCase());
+    out.push(key);
+  }
+  return out;
+}
+
+/** The records with what the board knows of each (HostedSession's last fields), in their order. */
+export function withBoardFacts(
+  db: Db,
+  sessions: readonly HostedSession[],
+  now = Date.now(),
+): HostedSession[] {
+  const claudeIds = [
+    ...new Set(sessions.map((s) => s.claudeSessionId).filter((id): id is string => !!id)),
+  ];
+  const rows =
+    claudeIds.length === 0
+      ? []
+      : db
+          .select({
+            id: t.sessions.id,
+            name: t.sessions.name,
+            ticket: t.sessions.ticket,
+            projectId: t.sessions.projectId,
+            updatedAt: t.sessions.updatedAt,
+            statusAt: t.sessions.statusAt,
+          })
+          .from(t.sessions)
+          .where(inArray(t.sessions.id, claudeIds))
+          .all();
+  const boardRow = new Map(rows.map((r) => [r.id, r]));
+  const refs: Map<string, SessionRefs> =
+    claudeIds.length === 0 ? new Map() : sessionRefs(db, claudeIds, true);
+  const projectIds = [...new Set(rows.map((r) => r.projectId).filter((id): id is string => !!id))];
+  const projects = new Map<string, ProjectRef>(
+    (projectIds.length === 0
+      ? []
+      : db.select().from(t.projects).where(inArray(t.projects.id, projectIds)).all()
+    ).map((p) => [p.id, toProjectRef(p)]),
+  );
+  // Folders without a Claude session the board placed: each looked up once per answer.
+  const byFolder = new Map<string, ProjectRef | null>();
+  const holding = (cwd: string): ProjectRef | null => {
+    if (!byFolder.has(cwd)) {
+      const found = projectHolding(db, cwd, now);
+      byFolder.set(cwd, found ? toProjectRef(found) : null);
+    }
+    return byFolder.get(cwd) ?? null;
+  };
+
+  return sessions.map((s): HostedSession => {
+    const row = s.claudeSessionId ? boardRow.get(s.claudeSessionId) : undefined;
+    const ref = s.claudeSessionId ? refs.get(s.claudeSessionId) : undefined;
+    const project = (row?.projectId ? projects.get(row.projectId) : undefined) ?? holding(s.cwd);
+    const main = ref?.pullRequests[0];
+    let pullRequest: PullRequestRef | null = null;
+    if (main) {
+      const { link: _link, ...rest } = main;
+      pullRequest = rest;
+    }
+    // Claude's status time belongs to the run on screen only: a stopped session's board row
+    // says when the board noticed it end, which may be long after.
+    const statusAt = s.state === 'running' && s.status !== null ? (row?.statusAt ?? null) : null;
+    const activeAt =
+      Math.max(
+        row?.updatedAt ?? 0,
+        statusAt ?? 0,
+        s.startedAt ?? 0,
+        s.exitedAt ?? 0,
+        s.promptedAt ?? 0,
+      ) || s.createdAt;
+    return {
+      ...s,
+      project,
+      claudeTitle: row?.name?.trim() || null,
+      tickets: uniqueKeys([
+        row?.ticket,
+        ...(ref?.workItems ?? []).map((w) => w.key),
+        deriveTicket(s.title, s.cwd),
+      ]),
+      pullRequest,
+      activeAt,
+      statusAt,
+    };
+  });
+}

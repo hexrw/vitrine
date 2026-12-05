@@ -8,9 +8,16 @@ import { TERMINAL } from './glossary-terminal';
 /** The folder's last part. */
 export const folderName = (cwd: string): string => cwd.replace(/\/+$/, '').split('/').pop() || cwd;
 
-/** A hosted session's name: its title, else its folder's name. */
-export const hostedTitle = (s: Pick<HostedSession, 'title' | 'cwd'>): string =>
-  s.title?.trim() || folderName(s.cwd);
+/**
+ * A hosted session's name: its title; when that is only its folder's name (what a session
+ * started without one gets), Claude's own title for its session, when the board knows it.
+ */
+export function hostedTitle(s: Pick<HostedSession, 'title' | 'cwd' | 'claudeTitle'>): string {
+  const own = s.title?.trim();
+  const folder = folderName(s.cwd);
+  if (own && own !== folder) return own;
+  return s.claudeTitle?.trim() || own || folder;
+}
 
 /** A path with the home folder as ~ (macOS and Linux homes). */
 export const shortPath = (path: string): string =>
@@ -39,6 +46,10 @@ export function hostedLook(s: HostedSession): HostedLook {
   if (s.state === 'sleeping') return { dot: 'ended', label: TERMINAL.sleeping, needsYou: false };
   return { dot: 'ended', label: endedLabel(s), needsYou: false };
 }
+
+/** How many of the sessions wait on the owner (a question, or the folder trust dialog). */
+export const needsYouCount = (sessions: readonly HostedSession[]): number =>
+  sessions.filter((s) => hostedLook(s).needsYou).length;
 
 /** How an exited session ended. */
 export function endedLabel(s: Pick<HostedSession, 'exitReason' | 'exitCode'>): string {

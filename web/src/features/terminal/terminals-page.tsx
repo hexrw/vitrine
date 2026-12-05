@@ -1,6 +1,7 @@
-// The Terminals page: the sessions Vitrine runs in its own terminals on the left, the chosen one's
-// terminal filling the rest. On a phone, one at a time: the list, then the terminal. Only the
-// terminal on screen holds a connection.
+// The Terminals page: the sessions Vitrine runs in its own terminals on the left, grouped,
+// filtered and ordered as the owner chose (remembered in this browser), the chosen one's terminal
+// filling the rest. On a phone, one at a time: the list, then the terminal. Only the terminal on
+// screen holds a connection.
 import type { HostedSession } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -19,7 +20,7 @@ import {
   SquareTerminal,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ApiError } from '@/api/client';
 import {
@@ -54,16 +55,39 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useShortcuts } from '@/features/shortcuts/registry';
-import { useDocumentTitle } from '@/hooks/use-document-title';
+import { useDocumentTitle, usePageWaiting } from '@/hooks/use-document-title';
+import { useNow } from '@/hooks/use-now';
+import { useStored } from '@/hooks/use-stored';
 import { TERMINALS } from '@/lib/glossary';
 import { TERMINAL } from '@/lib/glossary-terminal';
-import { hostedLook, hostedTitle, shortPath } from '@/lib/hosted';
+import { hostedLook, hostedTitle, needsYouCount, shortPath } from '@/lib/hosted';
+import {
+  filterSessions,
+  groupKeyOf,
+  groupSessions,
+  hasFilters,
+  type TerminalView as ListView,
+  NO_FILTERS,
+  nextNeedingYou,
+  parseView,
+  sortSessions,
+  stateOf,
+  stepFrom,
+  viewWord,
+  visibleIds,
+} from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
 import { Keys, onMac } from '../shortcuts/keys-view';
 import { HerdrDialog } from './herdr-dialog';
+import { ListControls } from './list-controls';
 import { NewSessionDialog } from './new-session-dialog';
 import { SessionList, type SessionListActions } from './session-list';
 import { TerminalView, type TerminalViewHandle } from './terminal-view';
+import { useSeen } from './use-seen';
+
+/** A row's link, by session id. */
+const rowLink = (id: string) =>
+  document.querySelector<HTMLElement>(`[data-session-link][href$="/${CSS.escape(id)}"]`);
 
 export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boolean }) {
   const navigate = useNavigate();
@@ -93,6 +117,29 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
   const mac = onMac();
 
   useDocumentTitle(current ? `${hostedTitle(current)} – ${TERMINALS}` : TERMINALS);
+
+  // The list as the owner set it up: filtered, ordered, grouped; folded groups stay folded.
+  const [view, setView] = useStored('vitrine.terminals.view', parseView, viewWord);
+  const query = useDeferredValue(view.filters.query);
+  const filtered = filterSessions(sessions, { ...view.filters, query });
+  const sorted = sortSessions(filtered, view.order);
+  const groups = groupSessions(sorted, view.group, view.order, view.collapsed, TERMINAL.state);
+  const shownIds = visibleIds(groups);
+  const filtering = hasFilters(view.filters);
+  const needs = needsYouCount(sessions);
+  usePageWaiting(list.data ? needs : null);
+  const isUnseen = useSeen(list.data?.sessions, current);
+  const now = useNow();
+  const filterInput = useRef<HTMLInputElement>(null);
+  const setFilters = (filters: ListView['filters']) => setView({ ...view, filters });
+  const toggleGroup = (key: string) =>
+    setView({
+      ...view,
+      collapsed: view.collapsed.includes(key)
+        ? view.collapsed.filter((k) => k !== key)
+        : [...view.collapsed, key],
+    });
+  const onlyNeeds = view.filters.states.length === 1 && view.filters.states[0] === 'needs';
 
   // The palette's "New session" lands here with ?new: the dialog opens, the address forgets it.
   useEffect(() => {
@@ -160,21 +207,47 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
     wasFull.current = full;
   }, [full]);
 
+  /** Chooses a session; from the list (or the filter), the focus moves along to its row. */
+  const choose = (to: string, focusRow: boolean) => {
+    go(to, false);
+    if (focusRow) requestAnimationFrame(() => rowLink(to)?.focus());
+  };
+  const inList = () =>
+    document.activeElement?.closest('[data-session-link], [data-group-heading]') != null;
+  // j and k follow the list as shown: across groups, past folded ones.
   const step = (by: 1 | -1) => {
-    if (sessions.length === 0) return;
-    const at = sessions.findIndex((s) => s.id === id);
-    const next = sessions[at < 0 ? 0 : (at + by + sessions.length) % sessions.length];
-    if (!next) return;
-    // From the list, the focus moves along with the choice.
-    const inList = document.activeElement?.hasAttribute('data-session-link') === true;
-    go(next.id, false);
-    if (inList) {
+    const next = stepFrom(shownIds, id, by);
+    if (next) choose(next, inList());
+  };
+  // w: the next session that needs the owner, in the list's order; one a filter hides, too.
+  const nextNeeds = () => {
+    const pool = sorted.some((s) => stateOf(s) === 'needs')
+      ? sorted
+      : sortSessions(sessions, view.order);
+    const next = nextNeedingYou(pool, id);
+    if (!next) return false;
+    const key = groupKeyOf(next, view.group);
+    if (view.collapsed.includes(key)) toggleGroup(key);
+    choose(next.id, inList());
+  };
+  // o: folds the group of the heading in focus, else the chosen session's.
+  const foldGroup = () => {
+    if (view.group === 'none') return false;
+    const heading = document.activeElement?.getAttribute('data-group-heading');
+    const key = heading ?? (current ? groupKeyOf(current, view.group) : null);
+    if (!key) return false;
+    toggleGroup(key);
+    if (!heading && current && !view.collapsed.includes(key)) {
+      // The chosen row folds away: the focus waits on its heading.
       requestAnimationFrame(() =>
-        document
-          .querySelector<HTMLElement>(`[data-session-link][href$="/${CSS.escape(next.id)}"]`)
-          ?.focus(),
+        document.querySelector<HTMLElement>(`[data-group-heading="${CSS.escape(key)}"]`)?.focus(),
       );
     }
+  };
+  /** From the filter back to the list: the chosen row, else the first one shown. */
+  const backToList = () => {
+    const target = (id && shownIds.includes(id) ? id : shownIds[0]) ?? null;
+    if (target) rowLink(target)?.focus();
   };
   /** Enter types in the terminal, unless it belongs to a button or another session's row. */
   const typeHere = () => {
@@ -187,6 +260,12 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
   useShortcuts('terminals', {
     'terminals.next': () => step(1),
     'terminals.prev': () => step(-1),
+    'terminals.needsYou': nextNeeds,
+    'terminals.search': () => {
+      filterInput.current?.focus();
+      filterInput.current?.select();
+    },
+    'terminals.toggleGroup': foldGroup,
     'terminals.focus': typeHere,
     'terminals.new': () => setNewOpen(true),
     'terminals.full': () => (id ? setFull((f) => !f) : false),
@@ -229,20 +308,51 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
         <nav
           aria-label={TERMINAL.list}
           className={cn(
-            'flex min-h-0 w-full shrink-0 flex-col rounded-2xl border border-black/[0.06] bg-card md:w-72 lg:w-80 dark:border-white/[0.08]',
+            'flex min-h-0 w-full shrink-0 flex-col rounded-2xl border border-black/[0.06] bg-card md:w-72 lg:w-80 xl:w-[22rem] 2xl:w-[26rem] dark:border-white/[0.08]',
             id && 'max-md:hidden',
           )}
         >
-          <div className="flex items-baseline justify-between gap-3 px-4 pt-3.5 pb-2">
-            <h1 tabIndex={-1} className="font-semibold text-[17px] tracking-[-0.01em] outline-none">
+          <div className="flex items-center gap-2 px-4 pt-3 pb-2">
+            <h1
+              tabIndex={-1}
+              className="mr-auto font-semibold text-[17px] tracking-[-0.01em] outline-none"
+            >
               {TERMINALS}
             </h1>
+            {needs > 0 && (
+              // What needs the owner, at a glance; pressed, the list shows only that.
+              <button
+                type="button"
+                aria-pressed={onlyNeeds}
+                onClick={() => setFilters({ ...view.filters, states: onlyNeeds ? [] : ['needs'] })}
+                className="inline-flex h-6 items-center gap-1.5 rounded-full bg-waiting-wash px-2 font-semibold text-waiting-ink text-xs outline-none transition-shadow hover:ring-2 hover:ring-waiting/40 focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:ring-2 aria-pressed:ring-waiting"
+              >
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-waiting" />
+                {TERMINAL.needCount(needs)}
+              </button>
+            )}
             {list.data && sessions.length > 0 && (
-              <span className="text-muted-foreground text-xs">
-                {TERMINAL.count(sessions.length)}
+              <span className="text-muted-foreground text-xs tabular-nums" aria-live="polite">
+                {filtering
+                  ? TERMINAL.shown(filtered.length, sessions.length)
+                  : TERMINAL.count(sessions.length)}
               </span>
             )}
           </div>
+          {list.data && sessions.length > 0 && (
+            <ListControls
+              view={view}
+              onView={setView}
+              sessions={sessions}
+              groupKeys={view.group === 'none' ? [] : groups.map((g) => g.key)}
+              inputRef={filterInput}
+              onSubmit={() => {
+                const first = shownIds[0];
+                if (first) choose(first, true);
+              }}
+              onLeave={backToList}
+            />
+          )}
           {list.data && !daemon && (
             <div
               role="status"
@@ -255,10 +365,23 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
             </div>
           )}
           <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5">
+            {id && current && filtering && !filtered.some((s) => s.id === id) && (
+              <div className="mx-0.5 mb-1.5 flex items-center gap-2 rounded-xl bg-fill px-3 py-2 text-xs">
+                <p className="min-w-0 flex-1 text-muted-foreground">{TERMINAL.hiddenOpen}</p>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  className="shrink-0"
+                  onClick={() => setFilters(NO_FILTERS)}
+                >
+                  {TERMINAL.clearFilters}
+                </Button>
+              </div>
+            )}
             {list.isPending ? (
               <div role="status" aria-label="Loading" className="grid gap-1 p-1">
-                {[0, 1, 2, 3].map((i) => (
-                  <Skeleton key={i} className="h-13 rounded-xl" />
+                {[0, 1, 2, 3, 4, 5].map((i) => (
+                  <Skeleton key={i} className="h-11 rounded-xl" />
                 ))}
               </div>
             ) : refused ? (
@@ -267,14 +390,29 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
               <div className="grid gap-3 px-3 py-2 text-sm">
                 <p className="text-muted-foreground">{TERMINAL.noneBody}</p>
               </div>
+            ) : filtered.length === 0 ? (
+              <div className="grid justify-items-start gap-2 px-3 py-3 text-sm">
+                <p className="text-muted-foreground">{TERMINAL.noMatch}</p>
+                <Button variant="secondary" size="sm" onClick={() => setFilters(NO_FILTERS)}>
+                  {TERMINAL.clearFilters}
+                </Button>
+              </div>
             ) : (
               <SessionList
-                sessions={sessions}
+                groups={groups}
+                allIds={sessions.map((s) => s.id)}
                 selected={id}
                 actions={actions}
                 daemon={daemon}
                 renaming={renaming}
                 onRenaming={setRenaming}
+                dragOff={
+                  view.order === 'manual' ? null : TERMINAL.dragOff(TERMINAL.order[view.order])
+                }
+                byProject={view.group === 'project'}
+                now={now}
+                isUnseen={isUnseen}
+                onToggleGroup={toggleGroup}
               />
             )}
           </div>
