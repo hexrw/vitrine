@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { documentTitle } from '@/lib/app';
 
 // The page's own title; the shell adds how many sessions wait on the owner: the board's count,
-// or the page's own when it counts them its own way (the Terminals page).
+// or the page's own when it counts them its own way (the Sessions page).
 let page: string | null = null;
 let pageWaiting: number | null = null;
 const listeners = new Set<() => void>();

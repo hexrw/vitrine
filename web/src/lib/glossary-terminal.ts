@@ -1,21 +1,32 @@
-// The glossary's part for the Claude Code sessions Vitrine runs in its own terminals (hosted
-// sessions): their page, its list, a terminal's states and actions, and the dialogs that start or
-// import one. Kept apart from glossary.ts because only pages loaded on demand show them (the
-// Terminals page, the palette, a session's terminal, the settings), so the board's first load
-// does not carry them. The same rule holds: one label per concept, taken from here.
-import { NEEDS_YOU, TERMINALS } from './glossary';
+// The glossary's part for the Claude Code sessions Vitrine runs itself (hosted sessions): their
+// page (Sessions), its list, a terminal's states and actions, and the dialogs that start or
+// import one. "Terminal" names only the terminal view itself. Kept apart from glossary.ts because
+// only pages loaded on demand show them (the Sessions page, the palette, a session's terminal,
+// the settings), so the board's first load does not carry them. The same rule holds: one label
+// per concept, taken from here.
+import { NEEDS_YOU, SESSIONS_ABOUT, SESSIONS_PAGE } from './glossary';
+
+/** Not running here, while its Claude session runs in herdr or another terminal. */
+const ELSEWHERE = 'Running elsewhere';
 
 export const TERMINAL = {
-  page: TERMINALS,
+  page: SESSIONS_PAGE,
+  /** What the page holds, told apart from the board's sessions. */
+  about: SESSIONS_ABOUT,
   one: 'Terminal',
   newSession: 'New session',
   importHerdr: 'Import from herdr',
-  list: 'Sessions in terminals',
+  list: 'Sessions running in Vitrine',
   count: (n: number) => (n === 1 ? '1 session' : `${n} sessions`),
   noneTitle: 'No session runs in Vitrine yet',
   noneBody:
     'Start Claude Code in a folder, resume one of the board’s sessions, or bring the sessions over from herdr.',
-  pickOne: 'Choose a session on the left, or start a new one.',
+  noneOpen: 'No session open',
+  /** The list, empty: what will be in it, told apart from the board. */
+  noneList:
+    'Sessions you start, resume or bring over from herdr show here, each in its terminal. Every session’s work, here or not, is on the board.',
+  pickOne:
+    'Choose one on the left to work in it, or start a new one. Every session’s work, here or not, is on the board.',
   shown: (n: number, of: number) => `${n} of ${of}`,
   needCount: (n: number) => (n === 1 ? '1 needs you' : `${n} need you`),
   // the list's filters, groups and order
@@ -45,6 +56,7 @@ export const TERMINAL = {
     needs: NEEDS_YOU,
     working: 'Working',
     idle: 'Idle',
+    elsewhere: ELSEWHERE,
     sleeping: 'Sleeping',
     ended: 'Ended',
   },
@@ -61,6 +73,9 @@ export const TERMINAL = {
   idle: 'Idle',
   starting: 'Starting',
   sleeping: 'Sleeping',
+  elsewhere: ELSEWHERE,
+  /** A row's second line for that state: what to do about it. */
+  elsewhereRow: 'Running elsewhere: close it there first',
   exited: 'Exited',
   stopped: 'Stopped',
   crashed: (code: number | null) => (code === null ? 'Ended by a signal' : `Crashed, code ${code}`),
@@ -79,7 +94,7 @@ export const TERMINAL = {
   fullWindow: 'Full window',
   leaveFullWindow: 'Leave full window',
   openSessionPage: 'Open the session page',
-  openInTerminals: 'Open in Terminals',
+  openInSessions: `Open in ${SESSIONS_PAGE}`,
   showHere: 'Show the terminal here',
   hideHere: 'Hide the terminal',
   back: 'Sessions',
@@ -88,6 +103,11 @@ export const TERMINAL = {
   connecting: 'Connecting to the terminal',
   reconnecting: 'Reconnecting',
   sleepingNote: 'Sleeping: this is its last screen. Waking resumes the Claude session.',
+  elsewhereNote:
+    'This Claude session is running somewhere else (herdr or another terminal). Close it there before waking it here: two processes on one session would corrupt it.',
+  neverRanTitle: 'No screen yet',
+  neverRan: (action: string) =>
+    `It has not run in Vitrine yet, so there is no last screen to show. ${action} resumes its Claude conversation in this terminal.`,
   exitedNote: (how: string) =>
     `${how}: this is its last screen. Resuming starts Claude again here.`,
   removedTitle: 'This session was removed',
@@ -98,7 +118,7 @@ export const TERMINAL = {
   daemonCommand: 'vitrine session daemon',
   daemonAfter: 'This page connects by itself once it answers.',
   failedTitle: 'The terminal could not be opened',
-  offTitle: 'Terminals are off on this server',
+  offTitle: 'Sessions are off on this server',
   leaveKey: 'leaves the terminal',
   shownAt: (cols: number, rows: number) => `Shown at ${cols}×${rows}`,
   fitHere: 'Fit to this window',
@@ -158,7 +178,7 @@ export const TERMINAL = {
   notifications: 'Notifications',
   browserNotifications: 'Browser notifications',
   browserNotificationsHint:
-    'In this browser only: when a session in Vitrine’s terminals needs you, or finishes a turn, while this page is in the background.',
+    'In this browser only: when a session running in Vitrine needs you, or finishes a turn, while this page is in the background.',
   browserBlocked:
     'The browser blocks notifications for this page: allow them in its site settings.',
   browserUnsupported: 'This browser cannot show notifications.',

@@ -1,5 +1,5 @@
 // How many sessions in Vitrine's terminals need the owner (a question, or the folder trust
-// dialog), on the sidebar's Terminals entry. Loaded once the sidebar is drawn, so the board's
+// dialog), on the sidebar's Sessions entry. Loaded once the sidebar is drawn, so the board's
 // first load does not carry it; on a server with terminals off it shows nothing.
 import { useQuery } from '@tanstack/react-query';
 import { hostedSessionsQuery } from '@/api/hosted';

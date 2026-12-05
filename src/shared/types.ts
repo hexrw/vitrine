@@ -2115,7 +2115,7 @@ export interface HostedSession {
   /**
    * The project its folder belongs to, as the board resolves it: its Claude session's project,
    * else the project whose checkout or worktree holds the folder. Null when no known project
-   * does (the Terminals page then groups it under its folder's name).
+   * does (the Sessions page then groups it under its folder's name).
    */
   project?: ProjectRef | null;
   /** Its Claude session's name as the board shows it (Claude Code's title for it); null when not known. */
@@ -2125,15 +2125,23 @@ export interface HostedSession {
   /** Its Claude session's own pull request, else the one it opened (as on its board card). */
   pullRequest?: PullRequestRef | null;
   /**
-   * When it last did something, in ms: the latest of Claude Code's last report on its Claude
-   * session (its live file's update time, which the board's "Last active" reads), its current
-   * status beginning while it runs, its process starting or ending here, and a prompt sent to it
-   * (`vitrine session prompt`). Its creation only when none of these is known. Opening it,
-   * renaming it or a resize does not count.
+   * When it last did something, in ms: the latest of its Claude session's transcript's last entry
+   * (as far as the board has read it), its current status beginning while it runs, its process
+   * starting here or ending here on its own or when stopped (not the daemon putting it to sleep),
+   * and a prompt sent to it (`vitrine session prompt`). Claude Code's last report on its Claude
+   * session (its live file's update time, which the board's "Last active" reads) counts while
+   * that session runs, here or elsewhere, or while the board has not read its transcript. Its
+   * creation only when none of these is known. Opening it, renaming it or a resize does not count.
    */
   activeAt?: number;
   /** While it runs: when Claude's current status began (Claude Code's statusUpdatedAt); else null. */
   statusAt?: number | null;
+  /**
+   * While it does not run here: its Claude session runs in a process outside Vitrine (Claude
+   * Code's live session file names it and that process runs, as in herdr or another terminal).
+   * Waking it is refused until that one is closed. False otherwise.
+   */
+  liveElsewhere?: boolean;
 }
 
 export interface HostedSessionsResponse {

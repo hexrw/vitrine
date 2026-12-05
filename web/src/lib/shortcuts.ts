@@ -21,7 +21,7 @@ const GROUP: Record<ShortcutScope, { title: string; note?: string }> = {
   board: { title: 'Board' },
   session: { title: 'Session page', note: 'Inside a strip, ← and → move between its exhibits.' },
   terminals: {
-    title: 'Terminals',
+    title: 'Sessions',
     note: 'While a terminal has focus every key goes to Claude Code (on a Mac, ⌘ keys excepted), until Ctrl+\\ hands the keys back to the page.',
   },
   player: {
@@ -44,8 +44,8 @@ const LABEL: Record<ShortcutId, string> = {
   goUsage: 'Go to the usage',
   goData: 'Go to the data browser',
   goStorage: 'Go to storage and backup',
-  goTerminals: 'Go to the terminals',
-  search: 'Search everything (on the board and in Terminals: find a session)',
+  goTerminals: 'Go to Sessions, the sessions running in Vitrine',
+  search: 'Search everything (on the board and on Sessions: find a session)',
   'board.next': 'Next card, row by row and on into the next section',
   'board.prev': 'Previous card',
   'board.down': 'Card below, on into the section below',

@@ -1,14 +1,26 @@
-// The Terminals page's list: which sessions show (the filters), in what order, under which group
+// The Sessions page's list: which sessions show (the filters), in what order, under which group
 // heading, which are new since the owner last looked, where the keys go next, and how the view is
-// remembered. Plain data in, plain data out; loaded with the Terminals page only.
+// remembered. Plain data in, plain data out; loaded with the Sessions page only.
 import type { HostedSession } from '@shared/types';
+import { TERMINAL } from './glossary-terminal';
 import { folderName, hostedLook, hostedTitle } from './hosted';
 
-/** What a row's state is, as the filters and the state groups name it, most urgent first. */
-export type StateKey = 'needs' | 'working' | 'idle' | 'sleeping' | 'ended';
-export const STATE_KEYS: readonly StateKey[] = ['needs', 'working', 'idle', 'sleeping', 'ended'];
+/**
+ * What a row's state is, as the filters and the state groups name it, most urgent first.
+ * elsewhere: it does not run here while its Claude session runs in herdr or another terminal.
+ */
+export type StateKey = 'needs' | 'working' | 'idle' | 'elsewhere' | 'sleeping' | 'ended';
+export const STATE_KEYS: readonly StateKey[] = [
+  'needs',
+  'working',
+  'idle',
+  'elsewhere',
+  'sleeping',
+  'ended',
+];
 
 export function stateOf(s: HostedSession): StateKey {
+  if (s.state !== 'running' && s.liveElsewhere) return 'elsewhere';
   if (s.state === 'sleeping') return 'sleeping';
   if (s.state === 'exited') return 'ended';
   if (hostedLook(s).needsYou) return 'needs';
@@ -271,15 +283,37 @@ export function unseen(s: HostedSession, seenAt: number | undefined, since: numb
 
 // ------------------------------------------------------------- titles, times
 
-/** A row's ticket and name: the first ticket on its own, the name without it in front. */
-export function rowTitle(s: HostedSession): { ticket: string | null; name: string } {
-  const name = hostedTitle(s);
-  const ticket = s.tickets?.[0]?.trim() || null;
-  if (!ticket) return { ticket: null, name };
-  if (!name.toUpperCase().startsWith(ticket.toUpperCase())) return { ticket, name };
-  const after = name.slice(ticket.length);
-  if (/^[A-Za-z0-9]/.test(after)) return { ticket, name };
-  return { ticket, name: after.replace(/^[\s:–—-]+/, '') || name };
+/**
+ * Where a row says it runs: under a project's heading, its folder (a worktree's name), unless
+ * that only repeats the project's name or the row's ticket; elsewhere, its project.
+ */
+export function rowPlace(s: HostedSession, byProject: boolean): string | null {
+  if (!byProject) return projectLabel(s);
+  const folder = folderName(s.cwd);
+  const said = [projectLabel(s), ...(s.tickets ?? [])].map((w) => w.toUpperCase());
+  return said.includes(folder.toUpperCase()) ? null : folder;
+}
+
+export interface RowDetail {
+  text: string;
+  /** needs: waits on the owner; elsewhere: says what to do first; plain: tells rows apart. */
+  tone: 'needs' | 'elsewhere' | 'plain';
+}
+
+/**
+ * A row's second line. The state mark says working, idle and sleeping, so the line does not:
+ * it tells sessions apart (the folder or project, see rowPlace). It names the state only where
+ * the mark cannot say it all: what a waiting session asks, that one runs elsewhere and what to do
+ * about it, how one ended.
+ */
+export function rowDetail(s: HostedSession, byProject: boolean): RowDetail {
+  const look = hostedLook(s);
+  const join = (parts: readonly (string | null | undefined)[]) => parts.filter(Boolean).join(' · ');
+  if (look.needsYou) return { text: join([look.label, s.waitingFor]), tone: 'needs' };
+  if (stateOf(s) === 'elsewhere') return { text: TERMINAL.elsewhereRow, tone: 'elsewhere' };
+  const place = rowPlace(s, byProject);
+  if (s.state === 'exited') return { text: join([look.label, place]), tone: 'plain' };
+  return { text: place ?? '', tone: 'plain' };
 }
 
 /** How long ago, as short as a row's corner allows: now, 4m, 3h, 2d, 5w, then the date. */

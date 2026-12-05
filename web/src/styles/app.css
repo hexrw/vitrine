@@ -103,6 +103,13 @@
   --waiting-ink: #8a4b00;
   --idle: #8e8e93;
   --ended: #c7c7cc;
+  /* The Sessions list's state marks: each at least 3:1 against every row background (resting,
+     hover, chosen, the needs-you wash), told apart by shape as well (filled while it runs here,
+     an outline otherwise). */
+  --mark-busy: #248a3d;
+  --mark-waiting: #c75c00;
+  --mark-idle: #6a6a70;
+  --mark-quiet: #86868b;
 
   --chart-1: #0071e3;
   --chart-2: #34c759;
@@ -176,6 +183,10 @@
   --waiting-ink: #ffd08a;
   --idle: #8e8e93;
   --ended: #48484a;
+  --mark-busy: #30d158;
+  --mark-waiting: #ff9f0a;
+  --mark-idle: #c7c7cc;
+  --mark-quiet: #8e8e93;
 
   --chart-1: #0a84ff;
   --chart-2: #30d158;
@@ -241,6 +252,10 @@
   --color-waiting-ink: var(--waiting-ink);
   --color-idle: var(--idle);
   --color-ended: var(--ended);
+  --color-mark-busy: var(--mark-busy);
+  --color-mark-waiting: var(--mark-waiting);
+  --color-mark-idle: var(--mark-idle);
+  --color-mark-quiet: var(--mark-quiet);
 
   --shadow-card: var(--card-shadow);
   --shadow-lift: var(--lift-shadow);

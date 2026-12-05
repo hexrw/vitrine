@@ -10,13 +10,34 @@ export const folderName = (cwd: string): string => cwd.replace(/\/+$/, '').split
 
 /**
  * A hosted session's name: its title; when that is only its folder's name (what a session
- * started without one gets), Claude's own title for its session, when the board knows it.
+ * started without one gets), Claude's own title for its session, when the board knows it. A
+ * title brought over from herdr, which cuts its pane titles, gives way to Claude's title when it
+ * is only the start of it; a title given in Vitrine always wins.
  */
-export function hostedTitle(s: Pick<HostedSession, 'title' | 'cwd' | 'claudeTitle'>): string {
+export function hostedTitle(
+  s: Pick<HostedSession, 'title' | 'cwd' | 'claudeTitle' | 'origin'>,
+): string {
   const own = s.title?.trim();
   const folder = folderName(s.cwd);
-  if (own && own !== folder) return own;
-  return s.claudeTitle?.trim() || own || folder;
+  const claude = s.claudeTitle?.trim();
+  if (own && own !== folder) {
+    if (s.origin === 'herdr' && claude && claude.length > own.length && claude.startsWith(own)) {
+      return claude;
+    }
+    return own;
+  }
+  return claude || own || folder;
+}
+
+/** A row's ticket and name: the first ticket on its own, the name without it in front. */
+export function rowTitle(s: HostedSession): { ticket: string | null; name: string } {
+  const name = hostedTitle(s);
+  const ticket = s.tickets?.[0]?.trim() || null;
+  if (!ticket) return { ticket: null, name };
+  if (!name.toUpperCase().startsWith(ticket.toUpperCase())) return { ticket, name };
+  const after = name.slice(ticket.length);
+  if (/^[A-Za-z0-9]/.test(after)) return { ticket, name };
+  return { ticket, name: after.replace(/^[\s:–—-]+/, '') || name };
 }
 
 /** A path with the home folder as ~ (macOS and Linux homes). */
@@ -43,6 +64,7 @@ export function hostedLook(s: HostedSession): HostedLook {
     if (s.status === 'busy') return { dot: 'busy', label: TERMINAL.working, needsYou: false };
     return { dot: 'busy', label: TERMINAL.starting, needsYou: false };
   }
+  if (s.liveElsewhere) return { dot: 'ended', label: TERMINAL.elsewhere, needsYou: false };
   if (s.state === 'sleeping') return { dot: 'ended', label: TERMINAL.sleeping, needsYou: false };
   return { dot: 'ended', label: endedLabel(s), needsYou: false };
 }

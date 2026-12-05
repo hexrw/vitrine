@@ -122,7 +122,7 @@ export interface TerminalsSearch {
   new?: true;
 }
 
-/** The Terminals page's search: whether to open the new session dialog. */
+/** The Sessions page's search: whether to open the new session dialog. */
 export function parseTerminalsSearch(raw: Record<string, unknown>): TerminalsSearch {
   return raw.new === true || raw.new === 'true' || raw.new === 1 || raw.new === '1'
     ? { new: true }

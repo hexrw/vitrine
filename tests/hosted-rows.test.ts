@@ -1,11 +1,13 @@
-// What the Terminals page's rows carry beyond the daemon's records: the project (from the Claude
+// What the Sessions page's rows carry beyond the daemon's records: the project (from the Claude
 // session, a folder's checkout or worktree, or its remote), the Claude session's name, tickets and
-// pull request, and an honest time of last activity; the list endpoint answering with them; and
+// pull request, an honest time of last activity, and whether its Claude session runs elsewhere;
+// the list endpoint answering with them; and
 // the watch that tells the pages when a starting session's dialog comes or goes.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PARSER_VERSION } from '../src/core/activity.ts';
 import { type Db, newId, open } from '../src/core/db.ts';
 import { parsePullRequestUrl } from '../src/core/forge.ts';
 import { createHosted, toHosted } from '../src/core/hosted.ts';
@@ -92,6 +94,10 @@ const board = (id: string, fields: Partial<typeof t.sessions.$inferInsert> = {})
     .insert(t.sessions)
     .values({ id, cwd: SHOP, status: 'ended', host: HOST, ...fields })
     .run();
+
+/** What the board read of a Claude session's transcript: its last entry at `endedAt`. */
+const transcript = (sessionId: string, endedAt: number) =>
+  db.insert(t.activity).values({ sessionId, version: PARSER_VERSION, endedAt }).run();
 
 describe('the project', () => {
   test("is the Claude session's, as the board placed it", () => {
@@ -187,6 +193,82 @@ describe('the time of last activity', () => {
     expect([running?.statusAt, running?.activeAt]).toEqual([6_000, 6_000]);
     expect([stopped?.statusAt, stopped?.activeAt]).toEqual([null, 1_000]);
     expect([starting?.statusAt, starting?.activeAt]).toEqual([null, 1_000]);
+  });
+
+  test("is the transcript's last entry once the board read it, not Claude Code reopening the session", () => {
+    // Another tool reopened the session at 50 s; its transcript last moved at 20 s.
+    board('claude-reopened', { updatedAt: 50_000 });
+    transcript('claude-reopened', 20_000);
+    const [sleeping, running] = withBoardFacts(db, [
+      record(SHOP, { origin: 'herdr', createdAt: 60_000 }, 'claude-reopened'),
+      record(SHOP, { state: 'running', status: 'idle', startedAt: 30_000 }, 'claude-reopened'),
+    ]);
+    expect(sleeping?.activeAt).toBe(20_000);
+    // While it runs here, Claude Code's own reports count again.
+    expect(running?.activeAt).toBe(50_000);
+  });
+
+  test('a stop or an exit counts; the daemon putting a session to sleep does not', () => {
+    const [slept, stopped] = withBoardFacts(db, [
+      record(LOOSE, { createdAt: 1, startedAt: 2_000, exitedAt: 9_000 }),
+      record(LOOSE, { state: 'exited', createdAt: 1, startedAt: 2_000, exitedAt: 9_000 }),
+    ]);
+    expect(slept?.activeAt).toBe(2_000);
+    expect(stopped?.activeAt).toBe(9_000);
+  });
+});
+
+describe('running elsewhere', () => {
+  const liveFile = join(ROOT, 'claude', 'sessions', `${process.pid}.json`);
+
+  test("a record that does not run here, whose Claude session's process runs, says so", () => {
+    // Claude Code's live file for a process that runs (this one): the session is open elsewhere.
+    mkdirSync(join(ROOT, 'claude', 'sessions'), { recursive: true });
+    writeFileSync(
+      liveFile,
+      JSON.stringify({
+        pid: process.pid,
+        sessionId: 'claude-elsewhere',
+        cwd: SHOP,
+        status: 'idle',
+      }),
+    );
+    try {
+      board('claude-elsewhere', { updatedAt: 70_000 });
+      transcript('claude-elsewhere', 40_000);
+      const [sleeping, exited, running, other] = withBoardFacts(db, [
+        record(SHOP, { origin: 'herdr' }, 'claude-elsewhere'),
+        record(SHOP, { state: 'exited' }, 'claude-elsewhere'),
+        record(SHOP, { state: 'running', status: 'idle' }, 'claude-elsewhere'),
+        record(SHOP, {}, 'claude-not-live'),
+      ]);
+      expect(sleeping?.liveElsewhere).toBe(true);
+      expect(exited?.liveElsewhere).toBe(true);
+      expect(running?.liveElsewhere).toBe(false);
+      expect(other?.liveElsewhere).toBe(false);
+      // It runs: Claude Code's reports count, past the transcript.
+      expect(sleeping?.activeAt).toBe(70_000);
+    } finally {
+      rmSync(liveFile, { force: true });
+    }
+  });
+
+  test('the live files are read only when a record that does not run here has a Claude session', () => {
+    let reads = 0;
+    const live = () => {
+      reads++;
+      return new Map<string, unknown>([['claude-elsewhere', {}]]);
+    };
+    withBoardFacts(
+      db,
+      [record(SHOP, { state: 'running' }, 'claude-elsewhere'), record(LOOSE)],
+      0,
+      live,
+    );
+    expect(reads).toBe(0);
+    const [row] = withBoardFacts(db, [record(SHOP, {}, 'claude-elsewhere')], 0, live);
+    expect(reads).toBe(1);
+    expect(row?.liveElsewhere).toBe(true);
   });
 });
 

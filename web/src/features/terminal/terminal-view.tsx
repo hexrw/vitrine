@@ -118,14 +118,20 @@ export interface TerminalViewProps {
   /** Ctrl+\ was pressed in the terminal: the page takes the keys back. */
   onLeave?: () => void;
   onFocusChange?: (focused: boolean) => void;
+  /**
+   * Its Claude session runs outside Vitrine (HostedSession.liveElsewhere, which only the list
+   * knows): the notice of a session that does not run here says to close that one first.
+   */
+  elsewhere?: boolean;
   className?: string;
   ref?: Ref<TerminalViewHandle>;
 }
 
 /**
  * The terminal, its connection and its states: connecting, reconnecting (the last screen stays),
- * exited (Resume), sleeping (Wake), no daemon, removed. One session at a time; switching
- * `sessionId` keeps the terminal and connects again.
+ * exited (Resume), sleeping (Wake), running elsewhere (close it there first), never run here (no
+ * screen yet), no daemon, removed. One session at a time; switching `sessionId` keeps the
+ * terminal and connects again.
  */
 export function TerminalView({
   sessionId,
@@ -133,6 +139,7 @@ export function TerminalView({
   onSession,
   onLeave,
   onFocusChange,
+  elsewhere = false,
   className,
   ref,
 }: TerminalViewProps) {
@@ -375,6 +382,9 @@ export function TerminalView({
 
   const ended = session && session.state !== 'running' ? session : null;
   const dim = link.state === 'daemon-down' || link.state === 'removed' || link.state === 'failed';
+  const wakeLabel = ended?.state === 'sleeping' ? TERMINAL.wake : TERMINAL.resume;
+  // Brought over (from herdr) and never started here: nothing was ever drawn to show.
+  const neverRan = ended !== null && ended.startedAt === null;
 
   return (
     <div
@@ -420,7 +430,7 @@ export function TerminalView({
               title={TERMINAL.removedTitle}
               action={
                 <Button asChild variant="outline" size="sm">
-                  <Link to="/terminals/{-$id}" params={{ id: undefined }}>
+                  <Link to="/sessions/{-$id}" params={{ id: undefined }}>
                     {TERMINAL.back}
                   </Link>
                 </Button>
@@ -447,6 +457,14 @@ export function TerminalView({
           </Overlay>
         )}
 
+        {neverRan && link.state === 'live' && (
+          <Overlay>
+            <StateCard icon={Moon} title={TERMINAL.neverRanTitle}>
+              <p>{TERMINAL.neverRan(wakeLabel)}</p>
+            </StateCard>
+          </Overlay>
+        )}
+
         {link.state === 'live' && !fits && shown && (
           <button
             type="button"
@@ -466,27 +484,45 @@ export function TerminalView({
           role="status"
           className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t bg-card px-4 py-2.5"
         >
-          {ended.state === 'sleeping' && (
+          {ended.state === 'sleeping' && !elsewhere && (
             <Moon aria-hidden="true" className="size-4 text-muted-foreground" />
           )}
-          <p className="min-w-0 flex-1 text-sm">
-            {ended.state === 'sleeping'
-              ? TERMINAL.sleepingNote
-              : TERMINAL.exitedNote(exitLabel(ended, exit))}
+          <p className={cn('min-w-0 flex-1 text-sm', elsewhere && 'font-medium')}>
+            {endedNote(ended, exit, elsewhere, neverRan)}
           </p>
           {action.error && (
             <p className="basis-full text-destructive text-sm sm:order-last">
               {action.error.message}
             </p>
           )}
-          <Button size="sm" disabled={action.isPending} onClick={() => run('wake')}>
+          <Button
+            size="sm"
+            variant={elsewhere ? 'outline' : 'default'}
+            disabled={action.isPending}
+            onClick={() => run('wake')}
+            className="pointer-coarse:h-11"
+          >
             {action.isPending && <Spinner />}
-            {ended.state === 'sleeping' ? TERMINAL.wake : TERMINAL.resume}
+            {wakeLabel}
           </Button>
         </div>
       )}
     </div>
   );
+}
+
+/** What the bar under a session that does not run here says. */
+function endedNote(
+  session: HostedSession,
+  exit: ExitInfo | null,
+  elsewhere: boolean,
+  neverRan: boolean,
+): string {
+  if (elsewhere) return TERMINAL.elsewhereNote;
+  const sleeping = session.state === 'sleeping';
+  // Never run here: the empty screen above says why; the bar only names the state.
+  if (neverRan) return sleeping ? TERMINAL.sleeping : exitLabel(session, exit);
+  return sleeping ? TERMINAL.sleepingNote : TERMINAL.exitedNote(exitLabel(session, exit));
 }
 
 /** How the last process ended, from the exit message when it came, else from the record. */

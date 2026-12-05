@@ -1,7 +1,8 @@
-// The Terminals list's controls: the text filter, the Filters menu (states and projects, several
+// The Sessions list's controls: the text filter, the Filters menu (states and projects, several
 // of each at once, with their counts), the View menu (group and order), and a chip for each filter
-// on, each removable, all of them cleared in one go. What is chosen is remembered (the page keeps
-// it in this browser, as the board keeps its own).
+// on, each removable, all of them cleared in one go (one Clear filters, also when the filters hide
+// the open session). What is chosen is remembered (the page keeps it in this browser, as the board
+// keeps its own). On a touch screen every control is 44px tall.
 import type { HostedSession } from '@shared/types';
 import { ListFilter, Search, SlidersHorizontal, X } from 'lucide-react';
 import type { RefObject } from 'react';
@@ -45,6 +46,7 @@ export function ListControls({
   sessions,
   groupKeys,
   inputRef,
+  openHidden,
   onSubmit,
   onLeave,
 }: {
@@ -55,6 +57,8 @@ export function ListControls({
   /** The groups shown, for folding them all. */
   groupKeys: readonly string[];
   inputRef: RefObject<HTMLInputElement | null>;
+  /** The filters hide the session open on the right: said here, by the one Clear filters. */
+  openHidden: boolean;
   /** Enter in the text filter: open the first session it lets through. */
   onSubmit: () => void;
   /** Esc in an empty text filter, or ↓: back to the list. */
@@ -114,7 +118,7 @@ export function ListControls({
                 onSubmit();
               }
             }}
-            className="h-8 rounded-full border-transparent bg-fill pr-3 pl-8 text-sm shadow-none focus-visible:bg-card [&::-webkit-search-cancel-button]:hidden"
+            className="h-8 rounded-full border-transparent bg-fill pr-3 pl-8 text-sm shadow-none focus-visible:bg-card pointer-coarse:h-11 [&::-webkit-search-cancel-button]:hidden"
           />
         </div>
 
@@ -126,7 +130,10 @@ export function ListControls({
                   variant="secondary"
                   size="icon-sm"
                   aria-label={TERMINAL.filtersCount(on)}
-                  className={cn('relative rounded-full bg-fill', on > 0 && 'bg-tint text-tint-ink')}
+                  className={cn(
+                    'relative rounded-full bg-fill pointer-coarse:size-11',
+                    on > 0 && 'bg-tint text-tint-ink',
+                  )}
                 >
                   <ListFilter aria-hidden="true" />
                   {on > 0 && (
@@ -196,7 +203,7 @@ export function ListControls({
                   variant="secondary"
                   size="icon-sm"
                   aria-label={`${TERMINAL.viewOptions}: ${TERMINAL.group[view.group]}, ${TERMINAL.order[view.order]}`}
-                  className="rounded-full bg-fill"
+                  className="rounded-full bg-fill pointer-coarse:size-11"
                 >
                   <SlidersHorizontal aria-hidden="true" />
                 </Button>
@@ -270,23 +277,35 @@ export function ListControls({
               type="button"
               onClick={chip.remove}
               aria-label={TERMINAL.removeFilter(chip.label)}
-              className="inline-flex h-6 max-w-full items-center gap-1 rounded-full bg-tint pr-1.5 pl-2.5 font-medium text-tint-ink text-xs outline-none hover:bg-tint/80 focus-visible:ring-2 focus-visible:ring-ring/50"
+              className="inline-flex h-6 max-w-full items-center gap-1 rounded-full bg-tint pr-1.5 pl-2.5 font-medium text-tint-ink text-xs outline-none hover:bg-tint/80 focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11 pointer-coarse:pr-3 pointer-coarse:pl-3.5"
             >
               <span className="truncate">{chip.label}</span>
               <X aria-hidden="true" className="size-3 shrink-0" />
             </button>
           ))}
-          <Button
-            variant="ghost"
-            size="xs"
-            className="h-6 rounded-full px-2 text-muted-foreground"
-            onClick={() => setFilters(NO_FILTERS)}
-          >
-            {TERMINAL.clearFilters}
-          </Button>
+          {!openHidden && <ClearFilters onClick={() => setFilters(NO_FILTERS)} />}
+        </div>
+      )}
+      {openHidden && (
+        <div className="flex items-center gap-2 rounded-xl bg-fill py-1 pr-1 pl-3 text-xs">
+          <p className="min-w-0 flex-1 text-muted-foreground">{TERMINAL.hiddenOpen}</p>
+          <ClearFilters onClick={() => setFilters(NO_FILTERS)} />
         </div>
       )}
     </search>
+  );
+}
+
+function ClearFilters({ onClick }: { onClick: () => void }) {
+  return (
+    <Button
+      variant="ghost"
+      size="xs"
+      className="h-6 shrink-0 rounded-full px-2 text-muted-foreground pointer-coarse:h-11 pointer-coarse:px-3"
+      onClick={onClick}
+    >
+      {TERMINAL.clearFilters}
+    </Button>
   );
 }
 

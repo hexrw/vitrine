@@ -1,7 +1,7 @@
-// The Terminals page: the sessions Vitrine runs in its own terminals on the left, grouped,
-// filtered and ordered as the owner chose (remembered in this browser), the chosen one's terminal
-// filling the rest. On a phone, one at a time: the list, then the terminal. Only the terminal on
-// screen holds a connection.
+// The Sessions page (`/sessions`): the Claude Code sessions Vitrine runs itself on the left,
+// grouped, filtered and ordered as the owner chose (remembered in this browser, under the keys it
+// had as the Terminals page), the chosen one's terminal filling the rest. On a phone, one at a
+// time: the list, then the terminal. Only the terminal on screen holds a connection.
 import type { HostedSession } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -33,7 +33,6 @@ import {
 } from '@/api/hosted';
 import { AppHeader, ConnectionBanner } from '@/components/app-header';
 import { EmptyState, Phrase } from '@/components/empty-state';
-import { StatusDot } from '@/components/status-dot';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -58,7 +57,7 @@ import { useShortcuts } from '@/features/shortcuts/registry';
 import { useDocumentTitle, usePageWaiting } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { useStored } from '@/hooks/use-stored';
-import { TERMINALS } from '@/lib/glossary';
+import { SESSIONS_PAGE } from '@/lib/glossary';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook, hostedTitle, needsYouCount, shortPath } from '@/lib/hosted';
 import {
@@ -81,13 +80,11 @@ import { Keys, onMac } from '../shortcuts/keys-view';
 import { HerdrDialog } from './herdr-dialog';
 import { ListControls } from './list-controls';
 import { NewSessionDialog } from './new-session-dialog';
-import { SessionList, type SessionListActions } from './session-list';
+import { RenameField } from './rename-field';
+import { rowLink, SessionList, type SessionListActions } from './session-list';
+import { StateMark } from './state-mark';
 import { TerminalView, type TerminalViewHandle } from './terminal-view';
 import { useSeen } from './use-seen';
-
-/** A row's link, by session id. */
-const rowLink = (id: string) =>
-  document.querySelector<HTMLElement>(`[data-session-link][href$="/${CSS.escape(id)}"]`);
 
 export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boolean }) {
   const navigate = useNavigate();
@@ -106,6 +103,12 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
   };
   const current: HostedSession | undefined = known ?? (heard?.id === id ? heard : undefined);
   const [renaming, setRenaming] = useState<string | null>(null);
+  // The title edited in the terminal's bar (by session id), whatever the list shows. Rename closes
+  // the bar's menu itself, in the same render that draws the field, so the field has the focus
+  // from the first key; the menu, as it goes, must not give the focus back to its button.
+  const [barRenaming, setBarRenaming] = useState<string | null>(null);
+  const [barMenu, setBarMenu] = useState(false);
+  const keepFocus = useRef(false);
 
   const [newOpen, setNewOpen] = useState(openNew);
   const [herdrOpen, setHerdrOpen] = useState(false);
@@ -116,7 +119,7 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
   const terminal = useRef<TerminalViewHandle>(null);
   const mac = onMac();
 
-  useDocumentTitle(current ? `${hostedTitle(current)} – ${TERMINALS}` : TERMINALS);
+  useDocumentTitle(current ? `${hostedTitle(current)} – ${SESSIONS_PAGE}` : SESSIONS_PAGE);
 
   // The list as the owner set it up: filtered, ordered, grouped; folded groups stay folded.
   const [view, setView] = useStored('vitrine.terminals.view', parseView, viewWord);
@@ -146,7 +149,7 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
     if (!openNew) return;
     setNewOpen(true);
     void navigate({
-      to: '/terminals/{-$id}',
+      to: '/sessions/{-$id}',
       params: { id: id ?? undefined },
       search: {},
       replace: true,
@@ -160,7 +163,7 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
 
   const go = (to: string | null, focus: boolean) => {
     setFocusOnAttach(focus);
-    void navigate({ to: '/terminals/{-$id}', params: { id: to ?? undefined } });
+    void navigate({ to: '/sessions/{-$id}', params: { id: to ?? undefined } });
   };
 
   const fail = (what: string) => (error: Error) =>
@@ -290,7 +293,7 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
           </>
         }
       >
-        <p className="truncate font-medium">{TERMINALS}</p>
+        <p className="truncate font-medium">{SESSIONS_PAGE}</p>
       </AppHeader>
       {/* Over the page, not above it: the terminal's box keeps its size while the server
           restarts, so the session is not resized by a banner. */}
@@ -317,7 +320,7 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
               tabIndex={-1}
               className="mr-auto font-semibold text-[17px] tracking-[-0.01em] outline-none"
             >
-              {TERMINALS}
+              {SESSIONS_PAGE}
             </h1>
             {needs > 0 && (
               // What needs the owner, at a glance; pressed, the list shows only that.
@@ -325,7 +328,7 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
                 type="button"
                 aria-pressed={onlyNeeds}
                 onClick={() => setFilters({ ...view.filters, states: onlyNeeds ? [] : ['needs'] })}
-                className="inline-flex h-6 items-center gap-1.5 rounded-full bg-waiting-wash px-2 font-semibold text-waiting-ink text-xs outline-none transition-shadow hover:ring-2 hover:ring-waiting/40 focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:ring-2 aria-pressed:ring-waiting"
+                className="relative inline-flex h-6 items-center gap-1.5 rounded-full bg-waiting-wash px-2 font-semibold text-waiting-ink text-xs outline-none transition-shadow after:absolute after:inset-x-0 after:-inset-y-2.5 hover:ring-2 hover:ring-waiting/40 focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:ring-2 aria-pressed:ring-waiting pointer-fine:after:hidden"
               >
                 <span aria-hidden="true" className="size-1.5 rounded-full bg-waiting" />
                 {TERMINAL.needCount(needs)}
@@ -346,6 +349,7 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
               sessions={sessions}
               groupKeys={view.group === 'none' ? [] : groups.map((g) => g.key)}
               inputRef={filterInput}
+              openHidden={Boolean(id && current && filtering && !filtered.some((s) => s.id === id))}
               onSubmit={() => {
                 const first = shownIds[0];
                 if (first) choose(first, true);
@@ -365,19 +369,6 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
             </div>
           )}
           <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5">
-            {id && current && filtering && !filtered.some((s) => s.id === id) && (
-              <div className="mx-0.5 mb-1.5 flex items-center gap-2 rounded-xl bg-fill px-3 py-2 text-xs">
-                <p className="min-w-0 flex-1 text-muted-foreground">{TERMINAL.hiddenOpen}</p>
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  className="shrink-0"
-                  onClick={() => setFilters(NO_FILTERS)}
-                >
-                  {TERMINAL.clearFilters}
-                </Button>
-              </div>
-            )}
             {list.isPending ? (
               <div role="status" aria-label="Loading" className="grid gap-1 p-1">
                 {[0, 1, 2, 3, 4, 5].map((i) => (
@@ -388,7 +379,7 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
               <p className="px-3 py-2 text-muted-foreground text-sm">{list.error?.message}</p>
             ) : sessions.length === 0 ? (
               <div className="grid gap-3 px-3 py-2 text-sm">
-                <p className="text-muted-foreground">{TERMINAL.noneBody}</p>
+                <p className="text-muted-foreground">{TERMINAL.noneList}</p>
               </div>
             ) : filtered.length === 0 ? (
               <div className="grid justify-items-start gap-2 px-3 py-3 text-sm">
@@ -419,7 +410,7 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
         </nav>
 
         <section
-          aria-label={current ? hostedTitle(current) : TERMINAL.one}
+          aria-label={current ? hostedTitle(current) : TERMINAL.noneOpen}
           className={cn(
             'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]',
             !id && 'max-md:hidden',
@@ -436,26 +427,42 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  className={cn('md:hidden', full && 'hidden')}
+                  className={cn('md:hidden pointer-coarse:size-11', full && 'hidden')}
                   aria-label={TERMINAL.back}
                   onClick={() => go(null, false)}
                 >
                   <ChevronLeft aria-hidden="true" />
                 </Button>
-                <StatusDot status={look.dot} className="ml-1" />
-                <div className="grid min-w-0 flex-1 leading-tight">
-                  <p className="truncate font-medium">{hostedTitle(current)}</p>
-                  <p
-                    className={cn(
-                      'truncate text-xs',
-                      look.needsYou ? 'text-waiting-ink' : 'text-muted-foreground',
-                    )}
-                  >
-                    {look.needsYou && current.waitingFor
-                      ? `${look.label} · ${current.waitingFor}`
-                      : `${look.label} · ${shortPath(current.cwd)}`}
-                  </p>
-                </div>
+                <StateMark state={stateOf(current)} label={look.label} className="ml-1" />
+                {barRenaming === current.id ? (
+                  <RenameField
+                    className="min-w-0 flex-1"
+                    title={current.title ?? ''}
+                    placeholder={hostedTitle({ ...current, title: null })}
+                    onDone={(next, how) => {
+                      setBarRenaming(null);
+                      if (next !== null) actions.rename(current, next.trim() || null);
+                      // Saved or put back from the keyboard: the keys go back to the terminal.
+                      if (how !== 'blur') terminal.current?.focus();
+                    }}
+                  />
+                ) : (
+                  <div className="grid min-w-0 flex-1 leading-tight">
+                    <p data-terminal-title="" className="truncate font-medium">
+                      {hostedTitle(current)}
+                    </p>
+                    <p
+                      className={cn(
+                        'truncate text-xs',
+                        look.needsYou ? 'text-waiting-ink' : 'text-muted-foreground',
+                      )}
+                    >
+                      {look.needsYou && current.waitingFor
+                        ? `${look.label} · ${current.waitingFor}`
+                        : `${look.label} · ${shortPath(current.cwd)}`}
+                    </p>
+                  </div>
+                )}
                 {focused && (
                   <span className="hidden items-center gap-1.5 text-muted-foreground text-xs lg:flex [&_kbd]:bg-fill">
                     <Keys keys={['Control+\\']} mac={mac} /> {TERMINAL.leaveKey}
@@ -479,6 +486,7 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
                       size="icon-sm"
                       aria-pressed={full}
                       aria-keyshortcuts="f"
+                      className="pointer-coarse:size-11"
                       aria-label={full ? TERMINAL.leaveFullWindow : TERMINAL.fullWindow}
                       onClick={() => setFull((f) => !f)}
                     >
@@ -489,25 +497,36 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
                     {full ? TERMINAL.leaveFullWindow : TERMINAL.fullWindow} (F)
                   </TooltipContent>
                 </Tooltip>
-                <DropdownMenu>
+                <DropdownMenu open={barMenu} onOpenChange={setBarMenu}>
                   <DropdownMenuTrigger asChild>
                     <Button
                       variant="ghost"
                       size="icon-sm"
+                      className="pointer-coarse:size-11"
                       aria-label={`${hostedTitle(current)}: more`}
                     >
                       <Ellipsis aria-hidden="true" />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="min-w-48">
-                    {!full && (
-                      <DropdownMenuItem
-                        className="max-md:hidden"
-                        onSelect={() => setRenaming(current.id)}
-                      >
-                        <Pencil aria-hidden="true" /> {TERMINAL.rename}
-                      </DropdownMenuItem>
-                    )}
+                  <DropdownMenuContent
+                    align="end"
+                    className="min-w-48"
+                    onCloseAutoFocus={(event) => {
+                      if (!keepFocus.current) return;
+                      keepFocus.current = false;
+                      event.preventDefault();
+                    }}
+                  >
+                    <DropdownMenuItem
+                      onSelect={(event) => {
+                        event.preventDefault();
+                        keepFocus.current = true;
+                        setBarMenu(false);
+                        setBarRenaming(current.id);
+                      }}
+                    >
+                      <Pencil aria-hidden="true" /> {TERMINAL.rename}
+                    </DropdownMenuItem>
                     {current.state !== 'running' && (
                       <DropdownMenuItem disabled={!daemon} onSelect={() => actions.wake(current)}>
                         <Play aria-hidden="true" />{' '}
@@ -535,6 +554,7 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
                 onSession={hear}
                 onLeave={leave}
                 onFocusChange={setFocused}
+                elsewhere={current.liveElsewhere === true}
               />
             </>
           ) : id && list.data && !known ? (
@@ -557,7 +577,7 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
                   ? TERMINAL.offTitle
                   : list.data && sessions.length === 0
                     ? TERMINAL.noneTitle
-                    : TERMINAL.one
+                    : TERMINAL.noneOpen
               }
               className="m-auto border-0 bg-transparent"
               action={

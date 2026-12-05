@@ -1,5 +1,5 @@
 // The Terminal section of a session's page: when Vitrine hosts the session, its terminal (shown
-// here on request, or opened on the Terminals page); when the session has ended and nothing
+// here on request, or opened on the Sessions page); when the session has ended and nothing
 // hosts it, a way to resume it in Vitrine; when it runs somewhere else, why it cannot be.
 import type { Session } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
@@ -26,7 +26,7 @@ export function SessionTerminal({ session }: { session: Session }) {
   const create = useCreateHosted();
   const [shown, setShown] = useState(false);
 
-  // Terminals are off on this server, or it cannot be asked: the page says nothing of them.
+  // Sessions are off on this server, or it cannot be asked: the page says nothing of them.
   if (!list.data) return null;
   const record = hostedFor(list.data.sessions, session.id);
   const elsewhere = session.host && host && session.host !== host;
@@ -40,7 +40,7 @@ export function SessionTerminal({ session }: { session: Session }) {
         title: titleText(session),
       },
       {
-        onSuccess: (s) => void navigate({ to: '/terminals/{-$id}', params: { id: s.id } }),
+        onSuccess: (s) => void navigate({ to: '/sessions/{-$id}', params: { id: s.id } }),
       },
     );
 
@@ -90,8 +90,8 @@ export function SessionTerminal({ session }: { session: Session }) {
                 {shown ? TERMINAL.hideHere : TERMINAL.showHere}
               </Button>
               <Button asChild size="sm">
-                <Link to="/terminals/{-$id}" params={{ id: record.id }}>
-                  {TERMINAL.openInTerminals}
+                <Link to="/sessions/{-$id}" params={{ id: record.id }}>
+                  {TERMINAL.openInSessions}
                 </Link>
               </Button>
             </>

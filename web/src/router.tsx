@@ -4,6 +4,7 @@ import {
   createRoute,
   createRouter,
   lazyRouteComponent,
+  redirect,
 } from '@tanstack/react-router';
 import {
   boardQuery,
@@ -187,14 +188,28 @@ const storageRoute = createRoute({
 });
 
 /**
- * The sessions Vitrine runs in its own terminals: `/terminals`, and one of them open beside the
- * list at `/terminals/<id>`. One route, so switching sessions keeps the page and its terminal.
+ * The Claude Code sessions Vitrine runs itself: `/sessions`, and one of them open beside the
+ * list at `/sessions/<id>`. One route, so switching sessions keeps the page and its terminal.
  */
 const terminalsRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/terminals/{-$id}',
+  path: '/sessions/{-$id}',
   validateSearch: parseTerminalsSearch,
   component: lazyRouteComponent(() => import('@/routes/terminals-route'), 'TerminalsRoute'),
+});
+
+/** The page's address before it was named Sessions: old links and open tabs land there. */
+const oldTerminalsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/terminals/{-$id}',
+  beforeLoad: ({ params, location }) => {
+    throw redirect({
+      to: '/sessions/{-$id}',
+      params: { id: params.id },
+      search: parseTerminalsSearch(location.search),
+      replace: true,
+    });
+  },
 });
 
 const routeTree = rootRoute.addChildren([
@@ -212,6 +227,7 @@ const routeTree = rootRoute.addChildren([
   dataRoute,
   storageRoute,
   terminalsRoute,
+  oldTerminalsRoute,
 ]);
 
 /**

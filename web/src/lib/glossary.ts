@@ -73,8 +73,11 @@ export const UNASKED = 'on your own';
 export const MENTIONS = 'Also mentioned in';
 
 /**
- * The page of the Claude Code sessions Vitrine runs in its own terminals (hosted sessions). Its
- * own labels (the list, a terminal's states and actions, the dialogs that start or import one)
- * are in glossary-terminal.ts, which loads with the pages that show them.
+ * The page of the Claude Code sessions Vitrine runs itself (hosted sessions), each shown in its
+ * terminal (a chat view may join it). The board shows every Claude session's work; this page is
+ * where the ones running here are worked with: SESSIONS_ABOUT says so wherever both could be
+ * meant. Its own labels (the list, a terminal's states and actions, the dialogs that start or
+ * import one) are in glossary-terminal.ts, which loads with the pages that show them.
  */
-export const TERMINALS = 'Terminals';
+export const SESSIONS_PAGE = 'Sessions';
+export const SESSIONS_ABOUT = 'Claude Code running in Vitrine';
