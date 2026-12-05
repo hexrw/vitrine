@@ -138,8 +138,9 @@ export function serve({ host = listenHost(), port = listenPort() }: ServeOptions
   const indexer = new Indexer({ db, onChange: (ids) => hub.notify(ids) });
   const sync = new ProviderSync(db, { onChange: (ids) => hub.notify(ids) });
   const app = createApp({ db, hub, indexer, sync });
-  // Hosted sessions' terminals: REST and a WebSocket relayed to the session daemon.
-  const terminals = new TerminalBridge({ db, host });
+  // Hosted sessions' terminals: REST and a WebSocket relayed to the session daemon. The pages
+  // hear through the hub when a starting session's dialog comes or goes.
+  const terminals = new TerminalBridge({ db, host, hub });
   const server = Bun.serve({
     hostname: host,
     port,

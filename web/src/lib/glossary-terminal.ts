@@ -3,7 +3,7 @@
 // import one. Kept apart from glossary.ts because only pages loaded on demand show them (the
 // Terminals page, the palette, a session's terminal, the settings), so the board's first load
 // does not carry them. The same rule holds: one label per concept, taken from here.
-import { TERMINALS } from './glossary';
+import { NEEDS_YOU, TERMINALS } from './glossary';
 
 export const TERMINAL = {
   page: TERMINALS,
@@ -16,6 +16,46 @@ export const TERMINAL = {
   noneBody:
     'Start Claude Code in a folder, resume one of the board’s sessions, or bring the sessions over from herdr.',
   pickOne: 'Choose a session on the left, or start a new one.',
+  shown: (n: number, of: number) => `${n} of ${of}`,
+  needCount: (n: number) => (n === 1 ? '1 needs you' : `${n} need you`),
+  // the list's filters, groups and order
+  filterPlaceholder: 'Filter sessions',
+  filterLabel: 'Filter by title, folder, ticket or project',
+  filters: 'Filters',
+  filtersCount: (n: number) => (n === 0 ? 'Filters' : `Filters, ${n} on`),
+  projects: 'Projects',
+  states: 'States',
+  clearFilters: 'Clear filters',
+  removeFilter: (label: string) => `Remove the filter ${label}`,
+  noMatch: 'No session matches the filters.',
+  hiddenOpen: 'The open session is hidden by the filters.',
+  view: 'View',
+  viewOptions: 'Group and order',
+  groupBy: 'Group by',
+  group: { project: 'Project', state: 'State', none: 'None' },
+  orderBy: 'Order',
+  order: {
+    attention: 'Needs you first',
+    active: 'Latest activity',
+    name: 'Name',
+    created: 'Created',
+    manual: 'By hand',
+  },
+  state: {
+    needs: NEEDS_YOU,
+    working: 'Working',
+    idle: 'Idle',
+    sleeping: 'Sleeping',
+    ended: 'Ended',
+  },
+  dragHint: 'Rows drag to a new place in By hand order.',
+  dragOff: (order: string) =>
+    `Ordered by ${order.toLowerCase()}: choose By hand under View to drag`,
+  collapseAll: 'Collapse every group',
+  expandAll: 'Expand every group',
+  groupCount: (n: number) => (n === 1 ? '1 session' : `${n} sessions`),
+  unseen: 'New since you last looked',
+  activeAgo: (when: string) => `Last active ${when}`,
   // states
   working: 'Working',
   idle: 'Idle',

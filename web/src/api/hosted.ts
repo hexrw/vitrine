@@ -62,7 +62,11 @@ export const herdrPlanQuery = queryOptions({
   gcTime: 0,
 });
 
-/** Puts a changed record into the cached list (or takes one out). */
+/**
+ * Puts a changed record into the cached list (or takes one out). What the board knows of it
+ * (project, tickets, activity) comes with the REST answers only: a record the terminal heard of
+ * keeps the list's.
+ */
 export function patchList(client: QueryClient, session: HostedSession | null, removed?: string) {
   client.setQueryData<HostedSessionsResponse>(HOSTED_KEY, (old) => {
     if (!old) return old;
@@ -72,7 +76,7 @@ export function patchList(client: QueryClient, session: HostedSession | null, re
     return {
       ...old,
       sessions: known
-        ? old.sessions.map((s) => (s.id === session.id ? session : s))
+        ? old.sessions.map((s) => (s.id === session.id ? { ...s, ...session } : s))
         : [...old.sessions, session],
     };
   });

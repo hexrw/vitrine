@@ -77,6 +77,13 @@ describe('the terminals page', () => {
     expect(bindingsFor(['everywhere']).get('g c')).toBe('goTerminals');
   });
 
+  test('jumps to what needs you, filters the list and folds a group', () => {
+    const page = bindingsFor(['everywhere', 'terminals']);
+    expect(page.get('w')).toBe('terminals.needsYou');
+    expect(page.get('/')).toBe('terminals.search');
+    expect(page.get('o')).toBe('terminals.toggleGroup');
+  });
+
   test('the way out of a terminal is listed, and handled by the terminal itself', () => {
     const group = SHORTCUT_GROUPS.find((g) => g.scope === 'terminals');
     expect(group?.shortcuts.find((s) => s.id === 'terminals.leave')?.keys).toEqual(['Control+\\']);

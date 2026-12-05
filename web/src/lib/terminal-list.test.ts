@@ -1,0 +1,345 @@
+import { describe, expect, test } from 'bun:test';
+import type { HostedSession, ProjectRef } from '@shared/types';
+import { hostedTitle, needsYouCount } from './hosted';
+import {
+  DEFAULT_VIEW,
+  filterSessions,
+  groupSessions,
+  markSeen,
+  NO_FILTERS,
+  nextNeedingYou,
+  parseSeen,
+  parseView,
+  projectChoices,
+  reorderRun,
+  rowTitle,
+  type StateKey,
+  shortAgo,
+  sortSessions,
+  stateChoices,
+  stateOf,
+  stepFrom,
+  type TerminalView,
+  unseen,
+  viewWord,
+  visibleIds,
+} from './terminal-list';
+
+const LABEL: Record<StateKey, string> = {
+  needs: 'Needs you',
+  working: 'Working',
+  idle: 'Idle',
+  sleeping: 'Sleeping',
+  ended: 'Ended',
+};
+
+const project = (id: string, name: string): ProjectRef => ({
+  id,
+  name,
+  forge: null,
+  forgeHost: null,
+  repoPath: null,
+});
+const SHOP = project('p-shop', 'shop');
+const CATALOG = project('p-catalog', 'catalog');
+
+const hosted = (id: string, over: Partial<HostedSession> = {}): HostedSession => ({
+  id,
+  title: id,
+  cwd: `/Users/me/Work/${id}`,
+  claudeSessionId: null,
+  backing: 'terminal',
+  state: 'sleeping',
+  position: 0,
+  origin: 'new',
+  originRef: null,
+  pid: null,
+  exitCode: null,
+  cols: 80,
+  rows: 24,
+  createdAt: 1,
+  updatedAt: 1,
+  startedAt: null,
+  exitedAt: null,
+  lastAttachedAt: null,
+  promptedAt: null,
+  exitReason: null,
+  status: null,
+  waitingFor: null,
+  viewers: 0,
+  dialog: null,
+  project: null,
+  claudeTitle: null,
+  tickets: [],
+  pullRequest: null,
+  activeAt: 1,
+  statusAt: null,
+  ...over,
+});
+
+const ids = (list: readonly HostedSession[]) => list.map((s) => s.id);
+
+describe('states', () => {
+  test('a row is needs you, working, idle, sleeping or ended', () => {
+    expect(stateOf(hosted('a', { state: 'running', status: 'waiting' }))).toBe('needs');
+    expect(stateOf(hosted('b', { state: 'running', dialog: 'trust' }))).toBe('needs');
+    expect(stateOf(hosted('c', { state: 'running', status: 'busy' }))).toBe('working');
+    expect(stateOf(hosted('d', { state: 'running' }))).toBe('working');
+    expect(stateOf(hosted('e', { state: 'running', status: 'idle' }))).toBe('idle');
+    expect(stateOf(hosted('f', { state: 'sleeping' }))).toBe('sleeping');
+    expect(stateOf(hosted('g', { state: 'exited' }))).toBe('ended');
+  });
+
+  test('needs you counts questions and the folder trust dialog, nothing else', () => {
+    const list = [
+      hosted('a', { state: 'running', status: 'waiting' }),
+      hosted('b', { state: 'running', dialog: 'trust' }),
+      hosted('c', { state: 'running', status: 'idle' }),
+      // The dialog only waits on the owner before Claude has a status.
+      hosted('d', { state: 'running', status: 'busy', dialog: 'trust' }),
+      hosted('e', { state: 'exited', status: null }),
+    ];
+    expect(needsYouCount(list)).toBe(2);
+    expect(stateChoices(list, LABEL).map((c) => [c.key, c.count])).toEqual([
+      ['needs', 2],
+      ['working', 1],
+      ['idle', 1],
+      ['sleeping', 0],
+      ['ended', 1],
+    ]);
+  });
+});
+
+describe('filters', () => {
+  const list = [
+    hosted('coupon', { project: SHOP, tickets: ['SHOP-12'], title: 'Coupon rounding' }),
+    hosted('search', { project: CATALOG, claudeTitle: 'Faster product search', title: null }),
+    hosted('notes', { state: 'running', status: 'waiting' }),
+    hosted('cart', { project: SHOP, cwd: '/Users/me/Work/shop-worktrees/cart' }),
+  ];
+
+  test('by several projects at once, a folder standing for a project it is in no known one', () => {
+    expect(ids(filterSessions(list, { ...NO_FILTERS, projects: ['p:p-shop'] }))).toEqual([
+      'coupon',
+      'cart',
+    ]);
+    expect(
+      ids(filterSessions(list, { ...NO_FILTERS, projects: ['p:p-catalog', 'f:notes'] })),
+    ).toEqual(['search', 'notes']);
+    expect(projectChoices(list)).toEqual([
+      { key: 'p:p-shop', label: 'shop', count: 2, needs: 0 },
+      { key: 'p:p-catalog', label: 'catalog', count: 1, needs: 0 },
+      { key: 'f:notes', label: 'notes', count: 1, needs: 1 },
+    ]);
+  });
+
+  test('by state', () => {
+    expect(ids(filterSessions(list, { ...NO_FILTERS, states: ['needs'] }))).toEqual(['notes']);
+    expect(ids(filterSessions(list, { ...NO_FILTERS, states: ['sleeping', 'needs'] }))).toEqual(
+      ids(list),
+    );
+  });
+
+  test('by text over the title, folder, ticket and project, every word found', () => {
+    const find = (query: string) => ids(filterSessions(list, { ...NO_FILTERS, query }));
+    expect(find('shop-12')).toEqual(['coupon']);
+    expect(find('product')).toEqual(['search']);
+    expect(find('catalog')).toEqual(['search']);
+    expect(find('worktrees')).toEqual(['cart']);
+    expect(find('SHOP rounding')).toEqual(['coupon']);
+    expect(find('shop nothing')).toEqual([]);
+  });
+});
+
+describe('order', () => {
+  const list = [
+    hosted('b-old', { position: 0, createdAt: 30, activeAt: 100 }),
+    hosted('a-new', { position: 1, createdAt: 50, activeAt: 300 }),
+    hosted('c-waits', {
+      position: 2,
+      createdAt: 10,
+      activeAt: 50,
+      state: 'running',
+      status: 'waiting',
+    }),
+    hosted('a-10', { position: 3, createdAt: 20, activeAt: 200 }),
+  ];
+
+  test('needs you first, then the latest activity (the default)', () => {
+    expect(DEFAULT_VIEW.order).toBe('attention');
+    expect(ids(sortSessions(list, 'attention'))).toEqual(['c-waits', 'a-new', 'a-10', 'b-old']);
+  });
+
+  test('by activity, name (numbers as numbers), creation, or by hand', () => {
+    expect(ids(sortSessions(list, 'active'))).toEqual(['a-new', 'a-10', 'b-old', 'c-waits']);
+    expect(ids(sortSessions(list, 'name'))).toEqual(['a-10', 'a-new', 'b-old', 'c-waits']);
+    expect(ids(sortSessions(list, 'created'))).toEqual(['a-new', 'b-old', 'a-10', 'c-waits']);
+    expect(ids(sortSessions(list, 'manual'))).toEqual(['b-old', 'a-new', 'c-waits', 'a-10']);
+  });
+
+  test('a record from an older server is placed by its own times', () => {
+    const old = hosted('old', { activeAt: undefined, startedAt: 400, createdAt: 2 });
+    expect(ids(sortSessions([...list, old], 'active'))[0]).toBe('old');
+  });
+});
+
+describe('groups', () => {
+  const list = [
+    hosted('notes', { state: 'running', status: 'waiting', activeAt: 10 }),
+    hosted('coupon', { project: SHOP, activeAt: 50 }),
+    hosted('search', { project: CATALOG, state: 'running', status: 'idle', activeAt: 40 }),
+    hosted('cart', { project: SHOP, state: 'exited', activeAt: 30 }),
+  ];
+
+  test('by project: a group where its first session comes, with its count of needs you', () => {
+    const groups = groupSessions(
+      sortSessions(list, 'attention'),
+      'project',
+      'attention',
+      [],
+      LABEL,
+    );
+    expect(groups.map((g) => [g.key, g.label, ids(g.sessions), g.needs])).toEqual([
+      ['f:notes', 'notes', ['notes'], 1],
+      ['p:p-shop', 'shop', ['coupon', 'cart'], 0],
+      ['p:p-catalog', 'catalog', ['search'], 0],
+    ]);
+  });
+
+  test('by project in name order, the groups go by name', () => {
+    const groups = groupSessions(sortSessions(list, 'name'), 'project', 'name', [], LABEL);
+    expect(groups.map((g) => g.label)).toEqual(['catalog', 'notes', 'shop']);
+  });
+
+  test('by state, most urgent first; empty states left out', () => {
+    const groups = groupSessions(sortSessions(list, 'active'), 'state', 'active', [], LABEL);
+    expect(groups.map((g) => [g.label, ids(g.sessions)])).toEqual([
+      ['Needs you', ['notes']],
+      ['Idle', ['search']],
+      ['Sleeping', ['coupon']],
+      ['Ended', ['cart']],
+    ]);
+  });
+
+  test('folded groups keep their sessions but the keys pass them by; one list never folds', () => {
+    const sorted = sortSessions(list, 'attention');
+    const groups = groupSessions(sorted, 'project', 'attention', ['p:p-shop'], LABEL);
+    expect(groups.find((g) => g.key === 'p:p-shop')?.collapsed).toBe(true);
+    expect(visibleIds(groups)).toEqual(['notes', 'search']);
+    const flat = groupSessions(sorted, 'none', 'attention', ['all'], LABEL);
+    expect(flat.map((g) => [g.key, g.collapsed, g.sessions.length])).toEqual([['all', false, 4]]);
+    expect(groupSessions([], 'none', 'attention', [], LABEL)).toEqual([]);
+  });
+});
+
+describe('the keys', () => {
+  test('j and k step through the visible order and wrap', () => {
+    expect(stepFrom(['a', 'b', 'c'], 'b', 1)).toBe('c');
+    expect(stepFrom(['a', 'b', 'c'], 'c', 1)).toBe('a');
+    expect(stepFrom(['a', 'b', 'c'], 'a', -1)).toBe('c');
+    // From a session the list does not show (filtered out, or folded away): an end.
+    expect(stepFrom(['a', 'b'], 'zz', 1)).toBe('a');
+    expect(stepFrom(['a', 'b'], null, -1)).toBe('b');
+    expect(stepFrom([], 'a', 1)).toBeNull();
+  });
+
+  test('the next session that needs you comes after the current one, wrapping', () => {
+    const list = [
+      hosted('a', { state: 'running', status: 'waiting' }),
+      hosted('b'),
+      hosted('c', { state: 'running', dialog: 'trust' }),
+      hosted('d'),
+    ];
+    expect(nextNeedingYou(list, 'a')?.id).toBe('c');
+    expect(nextNeedingYou(list, 'c')?.id).toBe('a');
+    expect(nextNeedingYou(list, 'b')?.id).toBe('c');
+    expect(nextNeedingYou(list, null)?.id).toBe('a');
+    expect(nextNeedingYou([hosted('x')], null)).toBeNull();
+  });
+});
+
+describe('reordering by hand', () => {
+  test("a run dragged within its group takes the run's places; the others keep theirs", () => {
+    const all = ['s1', 'c1', 's2', 'c2', 's3'];
+    // The shop group (s1, s2, s3): s3 dragged to the top.
+    expect(reorderRun(all, ['s3', 's1', 's2'])).toEqual(['s3', 'c1', 's1', 'c2', 's2']);
+    // Only the rows a filter let through move.
+    expect(reorderRun(all, ['s3', 's1'])).toEqual(['s3', 'c1', 's2', 'c2', 's1']);
+  });
+});
+
+describe('new since you last looked', () => {
+  const SINCE = 1_000;
+  const done = hosted('a', { state: 'running', status: 'idle', startedAt: 100, statusAt: 50_000 });
+
+  test('a turn that ended, or a question asked, after the last look', () => {
+    expect(unseen(done, undefined, SINCE)).toBe(true);
+    expect(unseen(done, 60_000, SINCE)).toBe(false);
+    expect(unseen({ ...done, lastAttachedAt: 70_000 }, 20_000, SINCE)).toBe(false);
+    const asks = { ...done, status: 'waiting' as const, statusAt: 90_000 };
+    expect(unseen(asks, 60_000, SINCE)).toBe(true);
+    const trust = hosted('t', { state: 'running', dialog: 'trust', startedAt: 80_000 });
+    expect(unseen(trust, 60_000, SINCE)).toBe(true);
+  });
+
+  test('not while someone has it open, while it works, once it stopped, or for a session that only came up', () => {
+    expect(unseen({ ...done, viewers: 1 }, undefined, SINCE)).toBe(false);
+    expect(unseen({ ...done, status: 'busy' }, undefined, SINCE)).toBe(false);
+    expect(unseen({ ...done, state: 'exited' }, undefined, SINCE)).toBe(false);
+    expect(unseen({ ...done, startedAt: 48_000 }, undefined, SINCE)).toBe(false);
+    // Before this browser kept marks: no mark.
+    expect(unseen(done, undefined, 100_000)).toBe(false);
+  });
+
+  test('the marks keep only listed sessions', () => {
+    expect(markSeen({ a: 1, gone: 2 }, 'b', 5, ['a', 'b'])).toEqual({ a: 1, b: 5 });
+    expect(parseSeen('{"a":3,"b":"x"}')).toEqual({ a: 3 });
+    expect(parseSeen('nonsense')).toEqual({});
+  });
+});
+
+describe('titles and times', () => {
+  test('the ticket stands on its own, the name without it in front', () => {
+    expect(
+      rowTitle(hosted('a', { title: 'SHOP-12 Coupon rounding', tickets: ['SHOP-12'] })),
+    ).toEqual({ ticket: 'SHOP-12', name: 'Coupon rounding' });
+    expect(rowTitle(hosted('a', { title: 'Coupons', tickets: ['SHOP-12'] }))).toEqual({
+      ticket: 'SHOP-12',
+      name: 'Coupons',
+    });
+    expect(rowTitle(hosted('a', { title: 'Coupons' }))).toEqual({ ticket: null, name: 'Coupons' });
+  });
+
+  test("a folder's name gives way to Claude's title for the session", () => {
+    const s = hosted('a', { title: 'shop', cwd: '/w/shop', claudeTitle: 'Fix coupon rounding' });
+    expect(hostedTitle(s)).toBe('Fix coupon rounding');
+    expect(hostedTitle({ ...s, title: 'Coupons' })).toBe('Coupons');
+    expect(hostedTitle({ ...s, claudeTitle: null })).toBe('shop');
+  });
+
+  test('how long ago, in a few characters', () => {
+    const now = 100 * 86_400_000;
+    expect(shortAgo(now - 20_000, now)).toBe('now');
+    expect(shortAgo(now - 4 * 60_000, now)).toBe('4m');
+    expect(shortAgo(now - 3 * 3_600_000, now)).toBe('3h');
+    expect(shortAgo(now - 2 * 86_400_000, now)).toBe('2d');
+    expect(shortAgo(now - 21 * 86_400_000, now)).toBe('3w');
+  });
+});
+
+describe('remembering the view', () => {
+  test('comes back as stored; anything unknown falls back to the default', () => {
+    const view: TerminalView = {
+      group: 'state',
+      order: 'manual',
+      filters: { projects: ['p:p-shop', 'f:notes'], states: ['needs'], query: 'coupon' },
+      collapsed: ['p:p-catalog'],
+    };
+    expect(parseView(viewWord(view))).toEqual(view);
+    expect(parseView(null)).toEqual(DEFAULT_VIEW);
+    expect(parseView('{"group":"tickets","order":7,"filters":{"states":["asleep"]}}')).toEqual(
+      DEFAULT_VIEW,
+    );
+    expect(parseView('[1,2]')).toEqual(DEFAULT_VIEW);
+  });
+});

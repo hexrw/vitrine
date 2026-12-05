@@ -21,7 +21,7 @@ import {
   Sun,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { usePatchSettings } from '@/api/mutations';
 import { boardQuery, projectsQuery, settingsQuery } from '@/api/queries';
 import { Wordmark } from '@/components/brand';
@@ -54,6 +54,9 @@ import { needsLine, waitedFor } from '@/lib/needs';
 import { cn } from '@/lib/utils';
 
 const PROJECTS_SHOWN = 6;
+
+// What needs the owner in Vitrine's terminals: its own chunk, after the sidebar is drawn.
+const TerminalsBadge = lazy(() => import('@/features/terminal/terminals-badge'));
 
 const THEMES: { value: Theme; label: string; icon: typeof Sun }[] = [
   { value: 'light', label: 'Light', icon: Sun },
@@ -236,6 +239,9 @@ export function AppSidebar() {
                     <span>{TERMINALS}</span>
                   </Link>
                 </SidebarMenuButton>
+                <Suspense fallback={null}>
+                  <TerminalsBadge />
+                </Suspense>
               </SidebarMenuItem>
               <SidebarMenuItem>
                 <SidebarMenuButton asChild isActive={here('/days')} tooltip="Day by day (G D)">

@@ -51,6 +51,9 @@ export type ShortcutId =
   | 'session.back'
   | 'terminals.next'
   | 'terminals.prev'
+  | 'terminals.needsYou'
+  | 'terminals.search'
+  | 'terminals.toggleGroup'
   | 'terminals.focus'
   | 'terminals.new'
   | 'terminals.full'
@@ -147,6 +150,9 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
   terminals: [
     { id: 'terminals.next', keys: ['j'] },
     { id: 'terminals.prev', keys: ['k'] },
+    { id: 'terminals.needsYou', keys: ['w'] },
+    { id: 'terminals.search', keys: ['/'] },
+    { id: 'terminals.toggleGroup', keys: ['o'] },
     { id: 'terminals.focus', keys: ['Enter', 'i'] },
     { id: 'terminals.new', keys: ['n'] },
     { id: 'terminals.full', keys: ['f'] },

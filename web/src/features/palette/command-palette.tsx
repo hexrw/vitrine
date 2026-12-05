@@ -375,7 +375,10 @@ export default function CommandPalette({
     typedWords.length > 0
       ? hostedList
           .filter((h) => {
-            const text = `${hostedTitle(h)} ${h.cwd}`.toLowerCase();
+            const text = [hostedTitle(h), h.cwd, h.project?.name, ...(h.tickets ?? [])]
+              .filter(Boolean)
+              .join(' ')
+              .toLowerCase();
             return typedWords.every((w) => text.includes(w));
           })
           .slice(0, HOSTED)
@@ -492,7 +495,7 @@ export default function CommandPalette({
                     <StatusDot status={hostedLook(h).dot} />
                     <span className="min-w-0 flex-1 truncate">{hostedTitle(h)}</span>
                     <span className="min-w-0 max-w-[45%] truncate text-muted-foreground text-xs">
-                      {hostedLook(h).label} · {shortPath(h.cwd)}
+                      {hostedLook(h).label} · {h.project?.name ?? shortPath(h.cwd)}
                     </span>
                     <CornerDownLeft
                       aria-hidden="true"

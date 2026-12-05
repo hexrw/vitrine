@@ -180,6 +180,9 @@ describe('the endpoints', () => {
     expect(((await stopped.json()) as HostedSessionResponse).session.state).toBe('exited');
     const woken = await api(`/${id}/wake`, { method: 'POST' });
     expect(((await woken.json()) as HostedSessionResponse).session.state).toBe('running');
+    // The stop may have come before the first claude said it was ready: the WebSocket below
+    // expects the screen to show a claude, so the woken one gets there first.
+    await until(async () => (await readScreen(id)).includes('fake claude'), 'the woken claude');
     const order = await api('/order', { method: 'PUT', body: JSON.stringify({ ids: [id] }) });
     expect(((await order.json()) as HostedSessionsResponse).sessions[0]?.id).toBe(id);
     const unknown = await api('/nope-nope/stop', { method: 'POST' });
