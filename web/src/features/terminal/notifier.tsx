@@ -33,7 +33,7 @@ export default function Notifier() {
         });
         shown.onclick = () => {
           window.focus();
-          void navigate({ to: '/terminals/{-$id}', params: { id: notice.id } });
+          void navigate({ to: '/sessions/{-$id}', params: { id: notice.id } });
           shown.close();
         };
       } catch {

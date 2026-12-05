@@ -48,7 +48,7 @@ import { PullRequestMark } from '@/components/work-mark';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
 import { useNow } from '@/hooks/use-now';
 import { boardTally } from '@/lib/board';
-import { BOARD, NEEDS_YOU, TERMINALS } from '@/lib/glossary';
+import { BOARD, NEEDS_YOU, SESSIONS_ABOUT, SESSIONS_PAGE } from '@/lib/glossary';
 import { displayTitle, lastActive } from '@/lib/names';
 import { needsLine, waitedFor } from '@/lib/needs';
 import { cn } from '@/lib/utils';
@@ -226,17 +226,17 @@ export function AppSidebar() {
               <SidebarMenuItem>
                 <SidebarMenuButton
                   asChild
-                  isActive={location.pathname.startsWith('/terminals')}
-                  tooltip={`${TERMINALS} (G C)`}
+                  isActive={location.pathname.startsWith('/sessions')}
+                  tooltip={`${SESSIONS_PAGE}: ${SESSIONS_ABOUT} (G C)`}
                 >
                   <Link
-                    to="/terminals/{-$id}"
+                    to="/sessions/{-$id}"
                     params={{ id: undefined }}
                     onClick={close}
                     className="no-underline"
                   >
                     <SquareTerminal aria-hidden="true" />
-                    <span>{TERMINALS}</span>
+                    <span>{SESSIONS_PAGE}</span>
                   </Link>
                 </SidebarMenuButton>
                 <Suspense fallback={null}>

@@ -66,7 +66,7 @@ describe('bindingsFor', () => {
   });
 });
 
-describe('the terminals page', () => {
+describe('the sessions page', () => {
   test('moves between sessions, types into one, starts one and fills the window', () => {
     const page = bindingsFor(['everywhere', 'terminals']);
     expect(page.get('j')).toBe('terminals.next');

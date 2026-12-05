@@ -1,8 +1,10 @@
 // The sessions in Vitrine's terminals as the list shows them: under their group's heading (a
-// project, a state, or none), each row with its state, ticket and title, how long since it last
+// project, a state, or none), each row with its state mark, ticket and title, a second line that
+// tells it from its neighbours (or what it waits on, or what to do first), how long since it last
 // did something, a mark when something happened since the owner last looked, and a menu (rename,
-// stop or wake, the session page, remove). In the owner's own order (By hand) a row drags to a
-// new place within its group (Space on the handle, then the arrows, from the keyboard).
+// stop or wake, the session page, remove). Running rows are in full ink, the others quiet. In the
+// owner's own order (By hand) a row drags to a new place within its group (Space on the handle,
+// then the arrows, from the keyboard). On a touch screen every control is 44px tall.
 import {
   closestCenter,
   DndContext,
@@ -32,8 +34,7 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
-import { StatusDot } from '@/components/status-dot';
+import { useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -42,21 +43,26 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
 import { PullRequestMark } from '@/components/work-mark';
 import { stamp } from '@/lib/format';
 import { TERMINAL } from '@/lib/glossary-terminal';
-import { folderName, hostedLook, hostedTitle } from '@/lib/hosted';
+import { hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
 import { moveId } from '@/lib/reorder';
 import {
   activeAtOf,
-  projectLabel,
   reorderRun,
-  rowTitle,
+  rowDetail,
   shortAgo,
+  stateOf,
   type TerminalGroup,
 } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
+import { RenameField } from './rename-field';
+import { StateMark } from './state-mark';
+
+/** A row's link, by session id. */
+export const rowLink = (id: string) =>
+  document.querySelector<HTMLElement>(`[data-session-link][href$="/${globalThis.CSS.escape(id)}"]`);
 
 export interface SessionListActions {
   open(session: HostedSession): void;
@@ -125,7 +131,7 @@ function GroupHeading({
         aria-expanded={!group.collapsed}
         data-group-heading={group.key}
         onClick={onToggle}
-        className="group/heading flex h-8 w-full items-center gap-1.5 rounded-lg px-2 text-left outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="group/heading flex h-8 w-full items-center gap-1.5 rounded-lg px-2 text-left outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11"
       >
         <ChevronRight
           aria-hidden="true"
@@ -208,7 +214,7 @@ function GroupRows({
               actions={actions}
               daemon={daemon}
               dragOff={dragOff}
-              place={placeOf(s, byProject)}
+              byProject={byProject}
               now={now}
               unseen={s.id !== selected && isUnseen(s)}
             />
@@ -219,17 +225,6 @@ function GroupRows({
   );
 }
 
-/**
- * Where a row says it runs: under a project's heading, its folder (a worktree's name), unless
- * that only repeats the project's name or the row's ticket; elsewhere, its project.
- */
-function placeOf(s: HostedSession, byProject: boolean): string | null {
-  if (!byProject) return projectLabel(s);
-  const folder = folderName(s.cwd);
-  const said = [projectLabel(s), ...(s.tickets ?? [])].map((w) => w.toUpperCase());
-  return said.includes(folder.toUpperCase()) ? null : folder;
-}
-
 function Row({
   session,
   active,
@@ -238,7 +233,7 @@ function Row({
   actions,
   daemon,
   dragOff,
-  place,
+  byProject,
   now,
   unseen,
 }: {
@@ -249,12 +244,21 @@ function Row({
   actions: SessionListActions;
   daemon: boolean;
   dragOff: string | null;
-  place: string | null;
+  byProject: boolean;
   now: number;
   unseen: boolean;
 }) {
   const sortable = useSortable({ id: session.id, disabled: dragOff !== null });
+  // Saved or put back from the keyboard: the keys come back to this row once it shows again.
+  const link = useRef<HTMLAnchorElement>(null);
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (renaming || !refocus.current) return;
+    refocus.current = false;
+    link.current?.focus();
+  }, [renaming]);
   const look = hostedLook(session);
+  const state = stateOf(session);
   const title = hostedTitle(session);
   const { ticket, name } = rowTitle(session);
   const running = session.state === 'running';
@@ -263,7 +267,9 @@ function Row({
     transform: CSS.Translate.toString(sortable.transform),
     transition: sortable.transition,
   };
-  const detail = look.needsYou ? [look.label, session.waitingFor] : [look.label, place];
+  const detail = rowDetail(session, byProject);
+  // The second line leaves these to the mark: a screen reader hears them with the title.
+  const unsaid = state === 'working' || state === 'idle' || state === 'sleeping';
 
   return (
     <li
@@ -305,33 +311,46 @@ function Row({
         )}
         {renaming ? (
           <RenameField
+            className="flex-1 py-1 pr-1.5 pl-3"
             title={session.title ?? ''}
-            placeholder={title}
-            onDone={(next) => {
+            placeholder={hostedTitle({ ...session, title: null })}
+            onDone={(next, how) => {
+              refocus.current = how !== 'blur';
               setRenaming(false);
               if (next !== null) actions.rename(session, next.trim() || null);
             }}
           />
         ) : (
           <Link
-            to="/terminals/{-$id}"
+            ref={link}
+            to="/sessions/{-$id}"
             params={{ id: session.id }}
             data-session-link=""
             data-active={active}
             aria-current={active ? 'page' : undefined}
             onClick={() => actions.open(session)}
-            className="flex min-w-0 flex-1 items-start gap-2.5 rounded-xl py-1 pr-2 pl-4 text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            className={cn(
+              'flex min-w-0 flex-1 items-start gap-2.5 rounded-xl py-1 pr-2 pl-4 no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:pr-12',
+              running || active ? 'text-foreground' : 'text-muted-foreground',
+            )}
           >
-            <StatusDot status={look.dot} className="mt-[6px]" />
+            <StateMark state={state} label={look.label} className="mt-[6px]" />
             <span className="grid min-w-0 flex-1">
-              <span className="flex min-w-0 items-baseline gap-1.5 pr-6 text-[14px] leading-5">
+              <span className="flex min-w-0 items-baseline gap-1.5 pr-6 text-[14px] leading-5 pointer-coarse:pr-0">
                 {ticket && (
                   <span className="shrink-0 font-semibold tabular-nums tracking-[-0.01em]">
                     {ticket}
                   </span>
                 )}
-                <span className={cn('min-w-0 flex-1 truncate', unseen && 'font-semibold')}>
+                <span
+                  className={cn(
+                    'min-w-0 flex-1 truncate',
+                    running && 'font-medium',
+                    unseen && 'font-semibold',
+                  )}
+                >
                   {name}
+                  {unsaid && <span className="sr-only">, {look.label}</span>}
                 </span>
                 {unseen && (
                   <span className="size-2 shrink-0 self-center rounded-full bg-primary">
@@ -341,12 +360,15 @@ function Row({
               </span>
               <span className="flex min-w-0 items-center gap-2 text-xs leading-4">
                 <span
+                  title={detail.tone === 'elsewhere' ? TERMINAL.elsewhereNote : undefined}
                   className={cn(
                     'min-w-0 flex-1 truncate',
-                    look.needsYou ? 'font-medium text-waiting-ink' : 'text-muted-foreground',
+                    detail.tone === 'needs' && 'font-medium text-waiting-ink',
+                    detail.tone === 'elsewhere' && 'font-medium text-foreground',
+                    detail.tone === 'plain' && 'text-muted-foreground',
                   )}
                 >
-                  {detail.filter(Boolean).join(' · ')}
+                  {detail.text}
                 </span>
                 {session.pullRequest && (
                   <PullRequestMark
@@ -372,11 +394,13 @@ function Row({
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`${title}: more`}
-                className="absolute top-0.5 right-1 size-6 text-muted-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 group-data-[active=true]/row:opacity-100 max-md:opacity-100"
+                className="absolute top-0.5 right-1 size-6 text-muted-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 group-data-[active=true]/row:opacity-100 max-md:opacity-100 pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:opacity-100"
               >
                 <Ellipsis aria-hidden="true" />
               </Button>
             </DropdownMenuTrigger>
+            {/* Rename takes the menu away with the row's other controls: the field has the focus
+                at once, and the menu has no button left to give it back to. */}
             <DropdownMenuContent align="end" className="min-w-48">
               <DropdownMenuItem onSelect={() => setRenaming(true)}>
                 <Pencil aria-hidden="true" /> {TERMINAL.rename}
@@ -407,52 +431,5 @@ function Row({
         )}
       </div>
     </li>
-  );
-}
-
-/** The title in place: Enter or leaving the field saves it, Esc puts it back. */
-function RenameField({
-  title,
-  placeholder,
-  onDone,
-}: {
-  title: string;
-  placeholder: string;
-  onDone: (title: string | null) => void;
-}) {
-  const [value, setValue] = useState(title);
-  // Once: Esc or Enter unmounts the field, which may blur it after.
-  const done = useRef(false);
-  const finish = (next: string | null) => {
-    if (done.current) return;
-    done.current = true;
-    onDone(next);
-  };
-  return (
-    <form
-      className="flex-1 py-1 pr-1.5 pl-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        finish(value);
-      }}
-    >
-      <Input
-        autoFocus
-        aria-label={TERMINAL.rename}
-        value={value}
-        placeholder={placeholder}
-        onChange={(event) => setValue(event.target.value)}
-        onFocus={(event) => event.currentTarget.select()}
-        onBlur={() => finish(value === title ? null : value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.preventDefault();
-            event.stopPropagation();
-            finish(null);
-          }
-        }}
-        className="h-8"
-      />
-    </form>
   );
 }

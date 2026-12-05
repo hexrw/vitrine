@@ -1,7 +1,8 @@
 // What the board knows of hosted sessions, added to each record as the web server answers (see
 // HostedSession in src/shared/types.ts): the project its folder belongs to, its Claude session's
-// name, tickets and pull request, and when it last did something. Read only: nothing here makes
-// a project or writes a row, so a list can be answered as often as it is asked for.
+// name, tickets and pull request, when it last did something, and whether its Claude session
+// runs somewhere else. Read only: nothing here makes a project or writes a row, so a list can be
+// answered as often as it is asked for.
 import { and, eq, inArray } from 'drizzle-orm';
 import type { HostedSession, ProjectRef, PullRequestRef } from '../shared/types.ts';
 import type { Db } from './db.ts';
@@ -10,6 +11,10 @@ import { HOST } from './paths.ts';
 import { type Location, locate } from './projects.ts';
 import { type SessionRefs, sessionRefs, toProjectRef } from './refs.ts';
 import * as t from './schema.ts';
+import { readLive } from './sessions.ts';
+
+/** The Claude sessions whose process runs now, from Claude Code's live session files. */
+export type LiveSessions = () => ReadonlyMap<string, unknown>;
 
 type ProjectRow = typeof t.projects.$inferSelect;
 
@@ -72,11 +77,15 @@ function uniqueKeys(keys: readonly (string | null | undefined)[]): string[] {
   return out;
 }
 
-/** The records with what the board knows of each (HostedSession's last fields), in their order. */
+/**
+ * The records with what the board knows of each (HostedSession's last fields), in their order.
+ * `live` is read only when a record that does not run here has a Claude session.
+ */
 export function withBoardFacts(
   db: Db,
   sessions: readonly HostedSession[],
   now = Date.now(),
+  live: LiveSessions = readLive,
 ): HostedSession[] {
   const claudeIds = [
     ...new Set(sessions.map((s) => s.claudeSessionId).filter((id): id is string => !!id)),
@@ -97,6 +106,20 @@ export function withBoardFacts(
           .where(inArray(t.sessions.id, claudeIds))
           .all();
   const boardRow = new Map(rows.map((r) => [r.id, r]));
+  // The last moment of each Claude session's transcript, as far as the board has read it.
+  const transcriptAt = new Map(
+    (claudeIds.length === 0
+      ? []
+      : db
+          .select({ id: t.activity.sessionId, at: t.activity.endedAt })
+          .from(t.activity)
+          .where(inArray(t.activity.sessionId, claudeIds))
+          .all()
+    ).map((r) => [r.id, r.at]),
+  );
+  const elsewhere = sessions.some((s) => s.state !== 'running' && s.claudeSessionId)
+    ? live()
+    : new Map<string, unknown>();
   const refs: Map<string, SessionRefs> =
     claudeIds.length === 0 ? new Map() : sessionRefs(db, claudeIds, true);
   const projectIds = [...new Set(rows.map((r) => r.projectId).filter((id): id is string => !!id))];
@@ -129,12 +152,23 @@ export function withBoardFacts(
     // Claude's status time belongs to the run on screen only: a stopped session's board row
     // says when the board noticed it end, which may be long after.
     const statusAt = s.state === 'running' && s.status !== null ? (row?.statusAt ?? null) : null;
+    const liveElsewhere =
+      s.state !== 'running' && !!s.claudeSessionId && elsewhere.has(s.claudeSessionId);
+    const transcript = s.claudeSessionId ? (transcriptAt.get(s.claudeSessionId) ?? null) : null;
+    // Claude Code writes its live file whenever its process starts (a resume, another tool
+    // reopening it), worked in or not: that time counts while the Claude session runs, here or
+    // elsewhere, and otherwise only until the board has read the transcript.
+    const reported =
+      s.state === 'running' || liveElsewhere || transcript === null ? (row?.updatedAt ?? 0) : 0;
+    // The daemon stopping puts what ran to sleep: that end says nothing of the work.
+    const ended = s.state === 'exited' ? s.exitedAt : null;
     const activeAt =
       Math.max(
-        row?.updatedAt ?? 0,
+        transcript ?? 0,
+        reported,
         statusAt ?? 0,
         s.startedAt ?? 0,
-        s.exitedAt ?? 0,
+        ended ?? 0,
         s.promptedAt ?? 0,
       ) || s.createdAt;
     return {
@@ -149,6 +183,7 @@ export function withBoardFacts(
       pullRequest,
       activeAt,
       statusAt,
+      liveElsewhere,
     };
   });
 }

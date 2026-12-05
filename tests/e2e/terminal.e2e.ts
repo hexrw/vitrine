@@ -43,8 +43,9 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
 
   await page.goto('/');
-  await page.getByRole('link', { name: 'Terminals', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Terminals' })).toBeVisible();
+  await page.getByRole('link', { name: 'Sessions', exact: true }).click();
+  await expect(page).toHaveURL(/\/sessions$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Sessions' })).toBeVisible();
   await expect(page.getByText('No session runs in Vitrine yet')).toBeVisible();
 
   // herdr is not there on this server: the import says so.
@@ -60,8 +61,8 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   await dialog.getByRole('textbox', { name: 'Title' }).fill('Coupon fix in a terminal');
   await dialog.getByRole('textbox', { name: 'First prompt' }).fill('look at the cart');
   await dialog.getByRole('button', { name: 'Start session' }).click();
-  await expect(page).toHaveURL(/\/terminals\/[0-9a-f-]{36}$/);
-  const row = page.getByRole('navigation', { name: 'Sessions in terminals' });
+  await expect(page).toHaveURL(/\/sessions\/[0-9a-f-]{36}$/);
+  const row = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
   await expect(row.getByRole('link', { name: /Coupon fix in a terminal/ })).toBeVisible();
   await shows(page, /fake claude \S+ ready/);
   await shows(page, 'first prompt: look at the cart');
@@ -124,6 +125,52 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   await expect.poll(rows).toBe(inPage);
   await expect(page.getByText('Fit to this window')).toHaveCount(0);
 
+  // Rename from the terminal bar's menu while the terminal holds the keys: the title is edited in
+  // the bar, typing goes there at once (not to the page's keys or the terminal), Enter saves it
+  // and the keys go back to the terminal; Esc cancels; an empty name brings back the default
+  // title (the folder's name).
+  const bar = page.locator('[data-terminal-bar]');
+  const barTitle = bar.locator('[data-terminal-title]');
+  const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+  const activeRow = nav.locator('[data-session-link][data-active="true"]');
+  const terminalKeys = page.locator('.xterm-helper-textarea');
+  const renameFromBar = async () => {
+    await terminalKeys.focus();
+    await bar.getByRole('button', { name: /: more$/ }).click();
+    await page.getByRole('menuitem', { name: 'Rename' }).click();
+  };
+  await renameFromBar();
+  await page.keyboard.type('Coupon fix, renamed');
+  await page.keyboard.press('Enter');
+  await expect(barTitle).toHaveText('Coupon fix, renamed');
+  await expect(activeRow).toContainText('Coupon fix, renamed');
+  await expect(terminalKeys).toBeFocused();
+  await renameFromBar();
+  await page.keyboard.type('never kept');
+  await page.keyboard.press('Escape');
+  await expect(bar.getByRole('textbox')).toHaveCount(0);
+  await expect(barTitle).toHaveText('Coupon fix, renamed');
+  await renameFromBar();
+  await expect(bar.getByRole('textbox', { name: 'Rename' })).toBeFocused();
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Enter');
+  await expect(barTitle).toHaveText('shop');
+
+  // Rename from the row's menu, the terminal holding the keys just before: Enter saves it and
+  // the focus stays on the row.
+  await terminalKeys.focus();
+  const listRow = nav.locator('li', {
+    has: page.locator('[data-session-link][data-active="true"]'),
+  });
+  await listRow.hover();
+  await listRow.getByRole('button', { name: /: more$/ }).click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await page.keyboard.type('Coupon fix in a terminal');
+  await page.keyboard.press('Enter');
+  await expect(activeRow).toContainText('Coupon fix in a terminal');
+  await expect(activeRow).toBeFocused();
+  await expect(barTitle).toHaveText('Coupon fix in a terminal');
+
   // Stop, then resume: claude starts again in the same terminal.
   await page.getByRole('button', { name: 'Stop' }).click();
   await expect(page.getByText('Stopped: this is its last screen')).toBeVisible();
@@ -142,7 +189,7 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
     .click();
   await page.getByRole('menuitem', { name: 'Remove' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
-  await expect(page).toHaveURL(/\/terminals$/);
+  await expect(page).toHaveURL(/\/sessions$/);
   await expect(page.getByText('No session runs in Vitrine yet')).toBeVisible();
 
   expect(problems).toEqual([]);
@@ -184,9 +231,15 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
   if (!coupon || !cart) throw new Error('not started');
 
   try {
+    // The page's former address still leads to it, the session and the search kept.
+    await page.goto('/terminals?new=1');
+    await expect(page.getByRole('dialog', { name: 'New session' })).toBeVisible();
+    await expect(page).toHaveURL(/\/sessions$/);
+    await page.keyboard.press('Escape');
     await page.goto(`/terminals/${coupon.id}`);
+    await expect(page).toHaveURL(new RegExp(`/sessions/${coupon.id}$`));
     await shows(page, /fake claude \S+ ready/);
-    const nav = page.getByRole('navigation', { name: 'Sessions in terminals' });
+    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
     const headings = nav.locator('[data-group-heading]');
     const row = (title: string) => nav.locator('[data-session-link]', { hasText: title });
 
@@ -213,7 +266,7 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
 
     // Claude asks a question in a session whose terminal is open in another page only.
     const other = await context.newPage();
-    await other.goto(`/terminals/${cart.id}`);
+    await other.goto(`/sessions/${cart.id}`);
     await shows(other, /fake claude \S+ ready/);
     await other.keyboard.type('ask');
     await other.keyboard.press('Enter');
@@ -237,6 +290,9 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await page.getByRole('menuitemcheckbox', { name: /^catalog/ }).click();
     await page.keyboard.press('Escape');
     await expect(nav.locator('[data-session-link]')).toHaveText([/Search speed/]);
+    // The open session is hidden now: said once, beside the one Clear filters.
+    await expect(nav.getByText('The open session is hidden by the filters.')).toBeVisible();
+    await expect(nav.getByRole('button', { name: 'Clear filters' })).toHaveCount(1);
     await nav.getByRole('button', { name: 'Remove the filter catalog' }).click();
     await expect(nav.locator('[data-session-link]')).toHaveCount(4);
 

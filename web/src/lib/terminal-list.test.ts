@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { HostedSession, ProjectRef } from '@shared/types';
-import { hostedTitle, needsYouCount } from './hosted';
+import { hostedTitle, needsYouCount, rowTitle } from './hosted';
 import {
   DEFAULT_VIEW,
   filterSessions,
@@ -12,7 +12,7 @@ import {
   parseView,
   projectChoices,
   reorderRun,
-  rowTitle,
+  rowDetail,
   type StateKey,
   shortAgo,
   sortSessions,
@@ -29,6 +29,7 @@ const LABEL: Record<StateKey, string> = {
   needs: 'Needs you',
   working: 'Working',
   idle: 'Idle',
+  elsewhere: 'Running elsewhere',
   sleeping: 'Sleeping',
   ended: 'Ended',
 };
@@ -90,6 +91,14 @@ describe('states', () => {
     expect(stateOf(hosted('g', { state: 'exited' }))).toBe('ended');
   });
 
+  test('one whose Claude session runs in another tool is running elsewhere, unless it runs here', () => {
+    expect(stateOf(hosted('a', { state: 'sleeping', liveElsewhere: true }))).toBe('elsewhere');
+    expect(stateOf(hosted('b', { state: 'exited', liveElsewhere: true }))).toBe('elsewhere');
+    expect(stateOf(hosted('c', { state: 'running', status: 'idle', liveElsewhere: true }))).toBe(
+      'idle',
+    );
+  });
+
   test('needs you counts questions and the folder trust dialog, nothing else', () => {
     const list = [
       hosted('a', { state: 'running', status: 'waiting' }),
@@ -104,6 +113,7 @@ describe('states', () => {
       ['needs', 2],
       ['working', 1],
       ['idle', 1],
+      ['elsewhere', 0],
       ['sleeping', 0],
       ['ended', 1],
     ]);
@@ -138,6 +148,22 @@ describe('filters', () => {
     expect(ids(filterSessions(list, { ...NO_FILTERS, states: ['sleeping', 'needs'] }))).toEqual(
       ids(list),
     );
+  });
+
+  test('running elsewhere is a state of its own, kept when stored', () => {
+    const away = hosted('away', { liveElsewhere: true });
+    const withAway = [...list, away];
+    expect(ids(filterSessions(withAway, { ...NO_FILTERS, states: ['elsewhere'] }))).toEqual([
+      'away',
+    ]);
+    expect(ids(filterSessions(withAway, { ...NO_FILTERS, states: ['sleeping'] }))).not.toContain(
+      'away',
+    );
+    const view: TerminalView = {
+      ...DEFAULT_VIEW,
+      filters: { ...NO_FILTERS, states: ['elsewhere'] },
+    };
+    expect(parseView(viewWord(view)).filters.states).toEqual(['elsewhere']);
   });
 
   test('by text over the title, folder, ticket and project, every word found', () => {
@@ -175,6 +201,17 @@ describe('order', () => {
     expect(ids(sortSessions(list, 'name'))).toEqual(['a-10', 'a-new', 'b-old', 'c-waits']);
     expect(ids(sortSessions(list, 'created'))).toEqual(['a-new', 'b-old', 'a-10', 'c-waits']);
     expect(ids(sortSessions(list, 'manual'))).toEqual(['b-old', 'a-new', 'c-waits', 'a-10']);
+  });
+
+  test('running elsewhere does not come first: it goes by its activity', () => {
+    const away = hosted('away', { position: 4, activeAt: 400, liveElsewhere: true });
+    expect(ids(sortSessions([...list, away], 'attention'))).toEqual([
+      'c-waits',
+      'away',
+      'a-new',
+      'a-10',
+      'b-old',
+    ]);
   });
 
   test('a record from an older server is placed by its own times', () => {
@@ -218,6 +255,24 @@ describe('groups', () => {
       ['Idle', ['search']],
       ['Sleeping', ['coupon']],
       ['Ended', ['cart']],
+    ]);
+  });
+
+  test('by state, running elsewhere comes after the running ones and before sleeping', () => {
+    const away = hosted('away', { liveElsewhere: true, activeAt: 60 });
+    const groups = groupSessions(
+      sortSessions([...list, away], 'active'),
+      'state',
+      'active',
+      [],
+      LABEL,
+    );
+    expect(groups.map((g) => g.label)).toEqual([
+      'Needs you',
+      'Idle',
+      'Running elsewhere',
+      'Sleeping',
+      'Ended',
     ]);
   });
 
@@ -315,6 +370,44 @@ describe('titles and times', () => {
     expect(hostedTitle(s)).toBe('Fix coupon rounding');
     expect(hostedTitle({ ...s, title: 'Coupons' })).toBe('Coupons');
     expect(hostedTitle({ ...s, claudeTitle: null })).toBe('shop');
+  });
+
+  test("a title herdr cut gives way to Claude's full title; one given in Vitrine never does", () => {
+    const full = 'PRJ-1215 [Sales] Invoice Settings > Send a Reminder to the client';
+    const cut = full.slice(0, 50);
+    const imported = hosted('a', { origin: 'herdr', title: cut, claudeTitle: `  ${full} ` });
+    expect(hostedTitle(imported)).toBe(full);
+    expect(rowTitle({ ...imported, tickets: ['PRJ-1215'] }).name).toBe(
+      '[Sales] Invoice Settings > Send a Reminder to the client',
+    );
+    // Typed in Vitrine (a new session's title, or a rename of one): kept as typed.
+    expect(hostedTitle({ ...imported, origin: 'new' })).toBe(cut);
+    expect(hostedTitle({ ...imported, origin: 'resume' })).toBe(cut);
+    // Not the start of Claude's title, or all of it: herdr's own.
+    expect(hostedTitle({ ...imported, title: 'Deals contract' })).toBe('Deals contract');
+    expect(hostedTitle({ ...imported, title: full })).toBe(full);
+  });
+
+  test('the second line tells rows apart; the state only where the mark cannot say it', () => {
+    const worktree = '/Users/me/Work/shop-worktrees/coupon';
+    const row = (over: Partial<HostedSession>) =>
+      rowDetail(hosted('a', { project: SHOP, cwd: worktree, ...over }), true);
+    expect(row({ state: 'running', status: 'busy' })).toEqual({ text: 'coupon', tone: 'plain' });
+    expect(row({ state: 'sleeping' })).toEqual({ text: 'coupon', tone: 'plain' });
+    // In the project's own checkout, under its heading, nothing repeats the heading.
+    expect(row({ cwd: '/Users/me/Work/shop' })).toEqual({ text: '', tone: 'plain' });
+    expect(rowDetail(hosted('a', { project: SHOP }), false).text).toBe('shop');
+    expect(
+      row({ state: 'running', status: 'waiting', waitingFor: 'permission to run Bash' }),
+    ).toEqual({ text: 'Needs you · permission to run Bash', tone: 'needs' });
+    expect(row({ liveElsewhere: true })).toEqual({
+      text: 'Running elsewhere: close it there first',
+      tone: 'elsewhere',
+    });
+    expect(row({ state: 'exited', exitReason: 'crashed', exitCode: 3 })).toEqual({
+      text: 'Crashed, code 3 · coupon',
+      tone: 'plain',
+    });
   });
 
   test('how long ago, in a few characters', () => {
