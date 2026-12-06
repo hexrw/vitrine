@@ -2,9 +2,12 @@
 // daemon and its fake claude (tests/sessions-env.ts): from a project heading's +, in a new
 // worktree made as `claude --worktree` makes one, for a ticket typed by its key, in a repository
 // whose origin is a bare repository beside it; the same name refused afterwards, that worktree
-// offered instead; then "New session here" from a row, a known ticket naming the session.
+// offered instead; the same ticket again starts in its worktree (the session already there
+// offered); then "New session here" from a row, a known ticket naming the session; a repository
+// no project holds, under a broad project's folder, gets a new worktree; and a ticket whose
+// sessions ran in two projects opens the dialog on none.
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import type {
@@ -12,6 +15,8 @@ import type {
   HostedSessionResponse,
   HostedSessionsResponse,
   ProjectsResponse,
+  WorkItemResponse,
+  WorkItemsResponse,
 } from '../../src/shared/types.ts';
 import { WORK_ITEMS } from './fixture.ts';
 
@@ -101,9 +106,16 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     await expect(group('kiosk').locator('[data-session-link]')).toHaveCount(1);
     const dialog = page.getByRole('dialog', { name: 'New session' });
 
-    // The kiosk heading's +: the dialog opens on kiosk, where its sessions run: its folder.
-    await group('kiosk').locator('h2').hover();
-    await nav.getByRole('button', { name: 'New session in kiosk' }).click();
+    // The kiosk heading's +: the dialog opens on kiosk, where its sessions run: its folder. Esc
+    // gives the focus back to the +.
+    const plus = nav.getByRole('button', { name: 'New session in kiosk' });
+    await expect(plus).toBeVisible();
+    await plus.click();
+    await expect(dialog.getByRole('combobox', { name: 'Project' })).toContainText('kiosk');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(plus).toBeFocused();
+    await plus.click();
     await expect(dialog.getByRole('combobox', { name: 'Project' })).toContainText('kiosk');
     await expect(dialog.getByRole('radio', { name: 'Folder' })).toHaveAttribute(
       'aria-checked',
@@ -146,20 +158,56 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
 
     // The same name again is refused before anything is made; that worktree is there to choose,
     // a session running in it.
-    await group('kiosk').locator('h2').hover();
-    await nav.getByRole('button', { name: 'New session in kiosk' }).click();
+    await plus.click();
     await dialog.getByRole('radio', { name: 'New worktree' }).click();
     await dialog.getByRole('textbox', { name: 'Name' }).fill('kio-7');
-    await expect(
-      dialog.getByText('A worktree named kio-7 already exists: choose it under Worktree.'),
-    ).toBeVisible();
+    await expect(dialog.getByText('A worktree named kio-7 already exists.')).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Start session' })).toBeDisabled();
-    await dialog.getByRole('radio', { name: 'Worktree', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Choose it' }).click();
+    await expect(dialog.getByRole('radio', { name: 'Worktree', exact: true })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
     await expect(dialog.getByRole('combobox', { name: 'Choose a worktree' })).toContainText(
       /kio-7.*In use/,
     );
+    await expect(dialog.getByText('“KIO-7” runs in this worktree.')).toBeVisible();
+    // A base that names no commit: said by the field, Start off until it does.
+    await dialog.getByRole('radio', { name: 'New worktree' }).click();
+    await dialog.getByRole('textbox', { name: 'Name' }).fill('kio-8');
+    await dialog.getByRole('textbox', { name: 'From' }).fill('no-such-branch');
+    await expect(dialog.getByText('Not a branch or commit here: no-such-branch')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Start session' })).toBeDisabled();
+    await dialog.getByRole('textbox', { name: 'From' }).fill('main');
+    await expect(dialog.getByRole('button', { name: 'Start session' })).toBeEnabled();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
+
+    // The ticket again: its worktree is chosen, and says so; the session there is offered, and
+    // starting another in it stays possible.
+    await plus.click();
+    await dialog.getByRole('combobox', { name: 'Ticket' }).focus();
+    await page.keyboard.type('kio-7');
+    // Known by now (its session ran in a worktree named after it), or taken as typed.
+    await expect(page.getByRole('option', { name: /KIO-7/ }).first()).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(dialog.getByRole('radio', { name: 'Worktree', exact: true })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect(dialog.getByRole('combobox', { name: 'Choose a worktree' })).toContainText(
+      'kio-7',
+    );
+    await expect(
+      dialog.getByText('KIO-7 already has this worktree: the session starts in it.'),
+    ).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Open it' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Start session' }).click();
+    await expect(page).toHaveURL(/\/sessions\/[0-9a-f-]{36}$/);
+    await expect.poll(async () => (await opened())?.id).not.toBe(inTree?.id);
+    const again = await opened();
+    if (again) made.push(again);
+    expect(again?.cwd).toBe(tree);
 
     // New session here, from a shop row's menu: shop, its folder; a known ticket names it.
     const shopRow = group('shop').locator('li').filter({ hasText: 'Coupon fix' });
@@ -183,6 +231,74 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     await expect(group('shop').locator('[data-session-link][data-active="true"]')).toContainText(
       WORK_ITEMS.checkout.title,
     );
+
+    // A repository no project holds, under a broad project's folder: Another folder, typed with
+    // ~, offers its worktrees, and a new one is made in its checkout.
+    made.push(await start(work, 'Notes in the work folder'));
+    const tool = join(work, 'tool');
+    git(work, 'init', '-q', '--bare', '-b', 'main', join(work, 'tool.git'));
+    git(work, 'clone', '-q', join(work, 'tool.git'), tool);
+    git(tool, 'commit', '-q', '--allow-empty', '-m', 'first');
+    git(tool, 'push', '-q', 'origin', 'main');
+    git(tool, 'remote', 'set-head', 'origin', '--auto');
+    await expect
+      .poll(async () => (await projects()).some((p) => p.name === 'work'), { timeout: 15_000 })
+      .toBe(true);
+    await page.locator('[data-new-session]').click();
+    const projectBox = dialog.getByRole('combobox', { name: 'Project' });
+    await projectBox.focus();
+    await page.keyboard.type('another');
+    await page.keyboard.press('Enter');
+    const folderField = dialog.getByRole('textbox', { name: 'Folder' });
+    await expect(folderField).toBeFocused();
+    await page.keyboard.type('~/work/nowhere');
+    await expect(dialog.getByText(`No such folder: ${join(work, 'nowhere')}`)).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Start session' })).toBeDisabled();
+    await folderField.fill('~/work/tool');
+    await expect(dialog.getByText('Project: work')).toBeVisible();
+    await dialog.getByRole('radio', { name: 'New worktree' }).click();
+    await expect(dialog.getByRole('textbox', { name: 'From' })).toHaveValue('origin/main');
+    await dialog.getByRole('textbox', { name: 'Name' }).fill('t-1');
+    await dialog.getByRole('button', { name: 'Start session' }).click();
+    await expect(page).toHaveURL(/\/sessions\/[0-9a-f-]{36}$/);
+    const toolTree = join(tool, '.claude', 'worktrees', 't-1');
+    await expect.poll(async () => (await opened())?.cwd).toBe(toolTree);
+    const inTool = await opened();
+    if (inTool) made.push(inTool);
+    expect(git(toolTree, 'branch', '--show-current')).toBe('worktree-t-1');
+
+    // A ticket whose sessions ran in two projects (shop, and catalog under a folder named after
+    // it): its page opens the dialog on no project, the ticket picked, Start off until one is.
+    const elsewhere = join(work, 'catalog', '.claude', 'worktrees', 'shop-51');
+    mkdirSync(elsewhere, { recursive: true });
+    made.push(await start(elsewhere, 'Gift message, catalog side'));
+    const items = ((await (await page.request.get('/api/work-items')).json()) as WorkItemsResponse)
+      .workItems;
+    const checkout = items.find((w) => w.key === WORK_ITEMS.checkout.key);
+    if (!checkout) throw new Error(`no work item ${WORK_ITEMS.checkout.key}`);
+    await expect
+      .poll(
+        async () =>
+          (
+            (await (
+              await page.request.get(`/api/work-items/${checkout.id}`)
+            ).json()) as WorkItemResponse
+          ).sessions.some((s) => s.cwd === elsewhere),
+        { timeout: 15_000 },
+      )
+      .toBe(true);
+    await page.goto(`/w/${checkout.id}`);
+    await page.getByRole('link', { name: 'New session' }).click();
+    await expect(projectBox).toContainText('Choose a project');
+    await expect(dialog.getByRole('combobox', { name: 'Ticket' })).toContainText(
+      WORK_ITEMS.checkout.key,
+    );
+    await expect(dialog.getByRole('button', { name: 'Start session' })).toBeDisabled();
+    await projectBox.click();
+    await page.getByRole('option', { name: /^shop/ }).click();
+    await expect(dialog.getByRole('button', { name: 'Start session' })).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
   } finally {
     for (const s of made) {
       await page.request.delete(`/api/hosted-sessions/${s.id}`, { headers });

@@ -152,6 +152,8 @@ export const TERMINAL = {
   anotherFolder: 'Another folder…',
   anotherFolderLabel: 'Another folder',
   noFolderHere: (project: string) => `No folder of ${project} is on this machine.`,
+  /** A project's folder that is no repository: a folder in it, which may be one, is typed instead. */
+  folderInIt: 'A folder in it…',
   where: 'Where',
   whereKind: { folder: 'Folder', worktree: 'Worktree', new: 'New worktree' },
   noWorktrees: 'No worktree yet',
@@ -160,6 +162,19 @@ export const TERMINAL = {
   chooseWorktree: 'Choose a worktree',
   findWorktree: 'Find a worktree',
   noWorktreeMatch: 'No worktree matches.',
+  /** The worktrees Claude Code's subagents left behind, listed last. */
+  agentWorktrees: 'Left by subagents',
+  /** The worktree chosen is the one a ticket already has. */
+  ticketWorktree: (key: string) => `${key} already has this worktree: the session starts in it.`,
+  /** A session Vitrine runs, or keeps asleep, in the worktree chosen. */
+  sessionHere: (title: string, sleeping: boolean) =>
+    sleeping ? `“${title}” sleeps in this worktree.` : `“${title}” runs in this worktree.`,
+  openIt: 'Open it',
+  worktreeTaken: (name: string) => `A worktree named ${name} already exists.`,
+  chooseIt: 'Choose it',
+  /** Why the repository holding a folder typed gets no worktrees. */
+  noWorktreesHere: (why: string) => `No worktree here: ${why}`,
+  checking: 'Checking',
   /** A worktree a session running in Vitrine works in. */
   inUse: 'In use',
   detached: 'detached',
@@ -172,6 +187,8 @@ export const TERMINAL = {
   noTicket: 'No ticket',
   findTicket: 'A key or words',
   openTickets: 'Open',
+  /** Tickets whose state Vitrine does not know (their tracker is not read). */
+  unknownTickets: 'State not known',
   doneTickets: 'Done',
   noTicketMatch: 'No ticket matches.',
   takeKey: (key: string) => `Use ${key}`,
@@ -186,9 +203,11 @@ export const TERMINAL = {
   folderHint: 'An absolute path, or one under ~.',
   folderSuggestions: 'Folders',
   resumeLabel: 'Session to resume',
-  resumePlaceholder: 'Find one by title, or paste its id',
+  resumePlaceholder: 'Find one by title, ticket or id',
   resumeSuggestions: 'Ended sessions',
   resumeNone: 'No ended session of this machine matches.',
+  resumeInProject: (project: string) => `In ${project}`,
+  resumeElsewhere: 'Elsewhere',
   resumeIn: (folder: string) => `Resumes in ${folder}`,
   title: 'Title',
   titlePlaceholder: 'The folder’s name',

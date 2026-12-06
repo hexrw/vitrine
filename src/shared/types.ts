@@ -2041,8 +2041,11 @@ export interface BackupManifest {
 //   GET    /api/hosted-sessions/herdr                            -> HerdrImportResponse
 //   POST   /api/hosted-sessions/herdr        HerdrImportRequest  -> HerdrImportResponse
 //   GET    /api/hosted-sessions/start/:project                   -> HostedStartResponse
+//   GET    /api/hosted-sessions/start/:project/tickets           -> HostedTicketsResponse
 //   POST   /api/hosted-sessions/worktrees    HostedWorktreeCreate -> HostedWorktreeResponse (201)
 //   GET    /api/hosted-sessions/folders?path=P                   -> HostedFoldersResponse
+//   GET    /api/hosted-sessions/place?path=P                     -> HostedPlaceResponse
+//   GET    /api/hosted-sessions/base?folder=F&base=B             -> HostedBaseResponse
 //   GET    /api/hosted-sessions/:id/terminal?token=T&cols=C&rows=R&wake=1   WebSocket
 //
 // The WebSocket: text frames are JSON, HostedTerminalServerMessage from the
@@ -2218,6 +2221,12 @@ export interface HostedWorktree {
   branch: string | null;
   /** Made where `claude --worktree` makes them: <repository>/.claude/worktrees/<name>. */
   claude: boolean;
+  /**
+   * When a session last ran in it (or in a folder in it), in ms, as the board and Vitrine's
+   * terminals know; null when none is known. Always sent by the start endpoints; optional only so
+   * older fixtures compile.
+   */
+  usedAt?: number | null;
 }
 
 /** One of a project's folders on this machine: its main checkout, or a plain folder. */
@@ -2252,9 +2261,14 @@ export interface HostedStartResponse {
 
 /** A new worktree, made as `claude --worktree <name>` makes one. */
 export interface HostedWorktreeCreate {
-  /** The project, by id. */
+  /** The project, by id; '' for none (a repository no project holds). A project named must exist. */
   project: string;
-  /** Its main checkout to make it in (one of HostedStartResponse.folders). */
+  /**
+   * A folder in the git repository to make it in: its main checkout (one of
+   * HostedStartResponse.folders), one of its worktrees, or a folder in either. It is made in the
+   * repository's main checkout. Bare repositories, submodules and repositories in temporary folders
+   * are refused.
+   */
   folder: string;
   /**
    * Letters, digits, dots, underscores and dashes, at most 64, not starting with a dot or a
@@ -2284,6 +2298,59 @@ export interface HostedFoldersResponse {
   folder: string | null;
   /** Its folders whose names start with what follows the last /, by name (at most 50). */
   folders: HostedFolderChoice[];
+}
+
+/** A folder typed for a new session, as the server finds it. */
+export interface HostedPlaceResponse {
+  /** The folder, ~ read as the home folder; null when it is not an absolute path. */
+  path: string | null;
+  /** Why no session can start there (not absolute, no such folder, a file); null when one can. */
+  problem: string | null;
+  /** The git repository holding it, as a project's folder is offered; null without one. */
+  repository: HostedStartFolder | null;
+  /**
+   * Why the repository holding it gets no worktrees (a bare repository, a submodule, one in a
+   * temporary folder); null otherwise.
+   */
+  repositoryProblem: string | null;
+  /** The repository's linked worktree it is in (one of repository.worktrees); null otherwise. */
+  worktree: string | null;
+}
+
+/** Whether a base names a commit in a repository, as a new worktree would start from it. */
+export interface HostedBaseResponse {
+  base: string;
+  /** The commit it names; null when it names none. */
+  commit: string | null;
+  /** Why it cannot be started from; null when it can. */
+  problem: string | null;
+}
+
+/** Where a ticket's title comes from: its tracker, or its latest session's title (without the key). */
+export type HostedTicketTitleFrom = 'tracker' | 'session';
+
+/** One of a project's tickets, as the New session dialog offers it. */
+export interface HostedTicket {
+  /** The work item's id. */
+  id: string;
+  /** As people write it: PRJ-1501, #12. */
+  key: string;
+  title: string | null;
+  /** Null when there is no title. */
+  titleFrom: HostedTicketTitleFrom | null;
+  state: string | null;
+  /** Null when the tracker's state is not known (a tracker Vitrine does not read). */
+  stateCategory: StateCategory | null;
+  /** The newest activity of a session linked to it. */
+  lastActiveAt: number | null;
+}
+
+export interface HostedTicketsResponse {
+  /**
+   * Most recently active first. An issue known both by a key of its project's prefix and by its
+   * number (PRJ-1614 and #1614) is one entry, in the key form.
+   */
+  tickets: HostedTicket[];
 }
 
 export type HostedTerminalServerMessage =
