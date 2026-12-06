@@ -22,8 +22,10 @@ export interface NewSessionSeed {
   project?: string | null;
   /** A folder: a project's own, one of its worktrees, or any other. */
   folder?: string | null;
-  /** A ticket key. */
+  /** A ticket key: PRJ-1501, or #1526 for an issue known by its number. */
   ticket?: string | null;
+  /** The ticket's own title, for as long as the project's tickets are not loaded (or lack it). */
+  ticketTitle?: string | null;
   title?: string | null;
   /** A Claude session to resume, by id: the dialog opens on Resume. */
   resume?: string | null;
@@ -245,9 +247,68 @@ export function sessionIn(
   );
 }
 
-/** A session's title from its ticket: "KEY Title", or the key alone. */
-export const ticketTitle = (key: string, title: string | null | undefined): string =>
-  title?.trim() ? `${key} ${title.trim()}` : key;
+/**
+ * The session to open rather than start another: the one Vitrine runs, or keeps asleep, in the
+ * worktree chosen (the owner works one session per ticket). Null when starting is what to do.
+ */
+export function sessionToOpen(
+  hosted: readonly HostedSession[],
+  where: WhereChoice | null,
+): HostedSession | null {
+  return where?.kind === 'worktree' ? sessionIn(hosted, where.worktree) : null;
+}
+
+/** A ticket key in a text as a word of its own, any case (PRJ-1501, not PRJ-15010 or XPRJ-1501). */
+const keyWord = (text: string, key: string) => {
+  const lower = text.toLowerCase();
+  const wanted = key.trim().toLowerCase();
+  if (!wanted) return false;
+  for (let at = lower.indexOf(wanted); at >= 0; at = lower.indexOf(wanted, at + 1)) {
+    const before = text[at - 1];
+    const after = text[at + wanted.length];
+    if (!(before && /[A-Za-z0-9]/.test(before)) && !(after && /[A-Za-z0-9]/.test(after))) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/**
+ * A session's title from its ticket: "KEY Title", or the key alone; a title that names the key
+ * already (one taken whole from a session naming two tickets) as it is.
+ */
+export const ticketTitle = (key: string, title: string | null | undefined): string => {
+  const text = title?.trim();
+  if (!text) return key;
+  return keyWord(text, key) ? text : `${key} ${text}`;
+};
+
+/** The ticket a key names among the project's: by its key or by another key of the same issue. */
+export function findTicket<T extends Pick<HostedTicket, 'key' | 'aliases'>>(
+  tickets: readonly T[],
+  key: string | null | undefined,
+): T | undefined {
+  const wanted = key?.trim().toUpperCase();
+  if (!wanted) return undefined;
+  return (
+    tickets.find((t) => t.key.toUpperCase() === wanted) ??
+    tickets.find((t) => (t.aliases ?? []).some((a) => a.toUpperCase() === wanted))
+  );
+}
+
+/** The key prefix most of the project's tickets have (PRJ for PRJ-1501); null when none does. */
+export function keyPrefixOf(tickets: readonly Pick<HostedTicket, 'key'>[]): string | null {
+  const counts = new Map<string, number>();
+  for (const t of tickets) {
+    const key = typedTicketKey(t.key);
+    if (!key) continue;
+    const prefix = key.slice(0, key.lastIndexOf('-'));
+    counts.set(prefix, (counts.get(prefix) ?? 0) + 1);
+  }
+  let best: string | null = null;
+  for (const [prefix, n] of counts) if (!best || n > (counts.get(best) ?? 0)) best = prefix;
+  return best;
+}
 
 /** A worktree's name from a ticket key, as the owner's are named: prj-1501. */
 export const worktreeNameOf = (key: string): string =>
@@ -323,19 +384,30 @@ const agentFolder = (cwd: string) => /\/\.claude\/worktrees\/agent-[0-9a-f]{6,}(
 
 type Resumable = Pick<
   SessionCard,
-  'id' | 'status' | 'cwd' | 'host' | 'projectId' | 'updatedAt' | 'startedAt' | 'activity'
+  | 'id'
+  | 'status'
+  | 'archived'
+  | 'cwd'
+  | 'host'
+  | 'projectId'
+  | 'updatedAt'
+  | 'startedAt'
+  | 'activity'
 >;
 
 /**
  * The board's ended sessions that can be resumed here, the dialog's project first, each part the
- * latest first: on this machine, with a folder (not a subagent's worktree), not already in
- * Vitrine, and with something a person typed (when that is known).
+ * latest first: on this machine, not archived, with a folder (not a subagent's worktree), not
+ * already in Vitrine, and with something a person typed (when that is known). `usable`, the
+ * server's word on which still have their folder (not a temporary one), leaves out the rest once
+ * known.
  */
 export function resumable<T extends Resumable>(
   sessions: readonly T[],
   hosted: readonly Pick<HostedSession, 'claudeSessionId'>[],
   host: string | null,
   projectId: string | null,
+  usable: ReadonlySet<string> | null = null,
 ): T[] {
   const inVitrine = new Set(hosted.map((s) => s.claudeSessionId).filter(Boolean));
   const at = (s: T) => s.updatedAt ?? s.startedAt ?? 0;
@@ -344,34 +416,52 @@ export function resumable<T extends Resumable>(
     .filter(
       (s) =>
         s.status === 'ended' &&
+        !s.archived &&
         !!s.cwd &&
         !agentFolder(s.cwd) &&
         !inVitrine.has(s.id) &&
+        (!usable || usable.has(s.id)) &&
         (!s.host || !host || s.host === host) &&
         (s.activity?.prompts ?? 1) > 0,
     )
     .sort((a, b) => mine(a) - mine(b) || at(b) - at(a));
 }
 
+/** How much of a first prompt names a session that has no title (the board shows its start). */
+const PROMPT_START = 80;
+
+/** The start of a text on one line, cut after a word with an ellipsis when longer than `max`. */
+function startOf(text: string, max: number): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  if (line.length <= max) return line;
+  const cut = line.slice(0, max);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.–—-]+$/, '')}…`;
+}
+
 /**
- * A session's title to resume it by: its name, else its summary, else the first prompt typed in it,
- * else its folder's name. Without the ticket in front (shown on its own).
+ * A session's title to resume it by: its name (not merely its folder's, nor its ticket's key),
+ * else its summary, else the start of the first prompt typed in it, else its folder's name (none
+ * when that is only its ticket's worktree). Without the ticket in front (shown on its own).
  */
 export function resumeTitle(
   s: Pick<Session, 'id' | 'name' | 'cwd' | 'ticket' | 'summary'> & Pick<SessionCard, 'activity'>,
 ): string {
-  const own = s.name?.trim();
-  const ticket = s.ticket?.trim();
-  if (own) {
-    if (ticket && own.toUpperCase().startsWith(ticket.toUpperCase())) {
-      const rest = own.slice(ticket.length);
-      if (!/^[A-Za-z0-9]/.test(rest)) return rest.replace(/^[\s:–—-]+/, '') || own;
-    }
-    return own;
+  const folder = s.cwd?.split('/').filter(Boolean).pop() ?? null;
+  const ticket = s.ticket?.trim() || null;
+  const named = s.name?.trim();
+  let own = named && named !== folder ? named : null;
+  if (own && ticket && own.toUpperCase().startsWith(ticket.toUpperCase())) {
+    const rest = own.slice(ticket.length);
+    if (!/^[A-Za-z0-9]/.test(rest)) own = rest.replace(/^[\s:–—-]+/, '') || null;
   }
-  const text = s.summary?.trim() || s.activity?.firstPrompt?.trim();
-  if (text) return text.replace(/\s+/g, ' ');
-  return s.cwd?.split('/').filter(Boolean).pop() || s.id.slice(0, 8);
+  if (own) return own;
+  const summary = s.summary?.trim();
+  if (summary) return summary.replace(/\s+/g, ' ');
+  const prompt = s.activity?.firstPrompt?.trim();
+  if (prompt) return startOf(prompt, PROMPT_START);
+  if (ticket) return folder && folder.toLowerCase() !== worktreeNameOf(ticket) ? folder : '';
+  return folder || s.id.slice(0, 8);
 }
 
 /** Whether the folder trust answer is ticked at first: when a known project holds the folder. */
@@ -381,13 +471,42 @@ export const trustByDefault = (
   host: string | null,
 ): boolean => folder !== null && projectOfFolder(projects, folder, host) !== null;
 
-/** The Sessions page's search that opens the dialog for a ticket, in its project when known. */
-export function ticketSessionSearch(key: string, title: string | null, projectId: string | null) {
-  const ticket = typedTicketKey(key) ? key.trim() : undefined;
+/** What a ticket's (or work item's) page opens the dialog with: its project when known, the ticket. */
+export function ticketSeed(
+  key: string,
+  title: string | null,
+  projectId: string | null,
+): NewSessionSeed {
   return {
-    new: true as const,
     ...(projectId ? { project: projectId } : {}),
-    // A key the dialog cannot take as a ticket (#123) still names the session.
-    ...(ticket ? { ticket } : { title: title ? `${key} ${title}` : key }),
+    ticket: key.trim(),
+    ...(title?.trim() ? { ticketTitle: title.trim() } : {}),
   };
+}
+
+/**
+ * Whether the folder field says why no session starts in the path typed: not while the folders
+ * offered go on from it (~/Work/vit, on its way to ~/Work/vitrine), nor while typing goes on; once
+ * typing has paused with nothing offered, or once the field is left.
+ */
+export function folderProblemShown({
+  problem,
+  typed,
+  offered,
+  paused,
+  left,
+}: {
+  /** The server's answer for the path typed; null when a session can start there. */
+  problem: string | null;
+  typed: string;
+  /** The folders offered for what is typed; null while they are being asked for. */
+  offered: number | null;
+  /** Typing has paused. */
+  paused: boolean;
+  /** The field has lost the focus since the path was typed. */
+  left: boolean;
+}): boolean {
+  if (!problem || !typed.trim()) return false;
+  if (left) return true;
+  return paused && offered === 0;
 }

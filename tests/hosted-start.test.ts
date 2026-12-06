@@ -1,9 +1,11 @@
 // The New session dialog's endpoints (src/core/start.ts through src/server/terminals.ts): a
-// project's folders, worktrees (with when each was last used), default base, usual place, recent
-// first prompts and tickets; a new worktree made as `claude --worktree <name>` makes one, in a
-// repository whose origin is a bare repository here, also in a repository no project holds (under
-// a broad project's folder), and every refusal; folders offered while a path is typed, and what the
-// server finds of a folder or a base typed. All behind the terminals' checks.
+// project's folders, worktrees (with when each was last used, from the sessions' real work or the
+// HEAD commit; none whose folder is gone), default base, usual place, recent first prompts and
+// tickets (their titles the fullest their sessions give, whole); a new worktree made as `claude
+// --worktree <name>` makes one, in a repository whose origin is a bare repository here, also in a
+// repository no project holds (under a broad project's folder), and every refusal; folders offered
+// while a path is typed and before (only those still there), what the server finds of a folder or a
+// base typed, and the ended sessions that can be resumed. All behind the terminals' checks.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import {
   mkdirSync,
@@ -26,7 +28,10 @@ import type {
   HostedBaseResponse,
   HostedFoldersResponse,
   HostedPlaceResponse,
+  HostedRecentFoldersResponse,
+  HostedResumableResponse,
   HostedStartResponse,
+  HostedTicket,
   HostedTicketsResponse,
   HostedWorktreeResponse,
 } from '../src/shared/types.ts';
@@ -492,20 +497,64 @@ describe('the tickets offered', () => {
         .insert(t.sessions)
         .values({ id, name, projectId, host: HOST, status: 'ended', cwd: '/x', updatedAt })
         .run();
+    // A Vitrine terminal hosting a Claude session; brought over from herdr, its title is cut at 50.
+    const terminal = (id: string, claudeSessionId: string, title: string, origin: string) =>
+      db
+        .insert(t.hostedSessions)
+        .values({
+          id,
+          title,
+          cwd: '/x/prj-worktree',
+          claudeSessionId,
+          state: 'sleeping',
+          origin,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
     // recipebox: keys only, their titles in the sessions' names.
     item('w-1215', 'PRJ-1215');
     item('w-1501', 'PRJ-1501');
     item('w-77', 'PRJ-77');
+    item('w-r1600', 'PRJ-1600');
+    item('w-r1700', 'PRJ-1700');
+    item('w-r1800', 'PRJ-1800');
+    item('w-828', 'PRJ-828');
+    // Of the project itself: its one session links it from the transcript only.
+    item('w-1289', 'PRJ-1289', { projectId: 'p-prj' });
     session('r1', 'p-prj', 'PRJ-1215 [Sales] Invoice Settings > Fix the date picker', now - 100);
     session('r2', 'p-prj', 'PRJ-1215 An older name', now - 5000);
+    session('r2b', 'p-prj', 'PRJ-1215 Review', now - 10);
     session('r3', 'p-prj', null, now - 50);
     session('r4', 'p-prj', 'PRJ-15010 Not this one', now - 10);
     session('r5', 'p-prj', 'PRJ-77', now - 7000);
     linkSessionWorkItem(db, 'r1', 'w-1215', 'session', true);
     linkSessionWorkItem(db, 'r2', 'w-1215', 'session', true);
+    linkSessionWorkItem(db, 'r2b', 'w-1215', 'session', true);
     linkSessionWorkItem(db, 'r3', 'w-1501', 'session', true);
     linkSessionWorkItem(db, 'r4', 'w-1501', 'transcript');
     linkSessionWorkItem(db, 'r5', 'w-77', 'session', true);
+    // PRJ-1600: herdr cut the terminal's title; Claude's title for the same session is whole.
+    const job = 'PRJ-1600 Build recurring job to sync Customer Feedback answers';
+    session('r6', 'p-prj', job, now - 300);
+    terminal('h6', 'r6', job.slice(0, 50), 'herdr');
+    linkSessionWorkItem(db, 'r6', 'w-r1600', 'session', true);
+    // PRJ-1700: the fullest title known is cut too (Claude Code's, at 73): an ellipsis.
+    const long = 'PRJ-1700 Reconcile the ledger exports with the partner payouts every nightly run';
+    session('r7', 'p-prj', long.slice(0, 73), now - 400);
+    terminal('h7', 'r7', long.slice(0, 50), 'herdr');
+    linkSessionWorkItem(db, 'r7', 'w-r1700', 'session', true);
+    // PRJ-1800: the latest session has herdr's cut title only; an older one has the whole.
+    const mail = 'PRJ-1800 Move the invoice reminders to the new mail queue with retries';
+    session('r9', 'p-prj', null, now - 450);
+    terminal('h9', 'r9', mail.slice(0, 50), 'herdr');
+    session('r9b', 'p-prj', mail, now - 9000);
+    linkSessionWorkItem(db, 'r9', 'w-r1800', 'session', true);
+    linkSessionWorkItem(db, 'r9b', 'w-r1800', 'session', true);
+    // One session for two tickets: its title stays whole for both.
+    session('r8', 'p-prj', 'PRJ-828 and PRJ-1289 ticket summaries', now - 500);
+    linkSessionWorkItem(db, 'r8', 'w-828', 'session', true);
+    linkSessionWorkItem(db, 'r8', 'w-1289', 'transcript');
     // alto: PRJ-1614 is #1614 of its repository, known both ways; #1600 is done.
     const issue = {
       tracker: 'github',
@@ -536,31 +585,176 @@ describe('the tickets offered', () => {
     const tickets = async (project: string) =>
       ((await (await api(`/start/${project}/tickets`)).json()) as HostedTicketsResponse).tickets;
     expect(prj?.id).toBe('p-prj');
-    expect(
-      (await tickets('p-prj')).map((x) => [x.key, x.title, x.titleFrom, x.stateCategory]),
-    ).toEqual([
-      ['PRJ-1501', null, null, null],
-      ['PRJ-1215', '[Sales] Invoice Settings', 'session', null],
-      ['PRJ-77', null, null, null],
+    const prjTickets = await tickets('p-prj');
+    const titled = (key: string) => {
+      const found: HostedTicket | undefined = prjTickets.find((x) => x.key === key);
+      return found ? [found.title, found.titleFrom] : null;
+    };
+    expect(prjTickets.map((x) => x.key).sort()).toEqual([
+      'PRJ-1215',
+      'PRJ-1289',
+      'PRJ-1501',
+      'PRJ-1600',
+      'PRJ-1700',
+      'PRJ-1800',
+      'PRJ-77',
+      'PRJ-828',
     ]);
+    expect(titled('PRJ-1501')).toEqual([null, null]);
+    expect(titled('PRJ-77')).toEqual([null, null]);
+    // The fullest its sessions give (not the latest, shorter one), whole: the subject after " > "
+    // is the ticket's own.
+    expect(titled('PRJ-1215')).toEqual([
+      '[Sales] Invoice Settings > Fix the date picker',
+      'session',
+    ]);
+    // Claude's whole title, not herdr's cut one.
+    expect(titled('PRJ-1600')).toEqual([
+      'Build recurring job to sync Customer Feedback answers',
+      'session',
+    ]);
+    // Cut where Claude Code cuts: an ellipsis.
+    expect(titled('PRJ-1700')).toEqual([`${long.slice(9, 73)}…`, 'session']);
+    // herdr's cut title, the latest, goes on in an older session's: that one, whole.
+    expect(titled('PRJ-1800')).toEqual([mail.slice(9), 'session']);
+    // Naming two tickets: the whole title, never "and PRJ-1289 ticket summaries".
+    expect(titled('PRJ-828')).toEqual(['PRJ-828 and PRJ-1289 ticket summaries', 'session']);
+    expect(titled('PRJ-1289')).toEqual(['PRJ-828 and PRJ-1289 ticket summaries', 'session']);
     expect(
-      (await tickets('p-alto')).map((x) => [x.id, x.key, x.title, x.titleFrom, x.stateCategory]),
+      (await tickets('p-alto')).map((x) => [
+        x.id,
+        x.key,
+        x.title,
+        x.titleFrom,
+        x.stateCategory,
+        x.aliases,
+      ]),
     ).toEqual([
-      ['w-prj', 'PRJ-1614', 'Crash on start', 'tracker', 'todo'],
-      ['w-1600', '#1600', 'Old export', 'tracker', 'done'],
+      // Known as #1614 too, as its work item's page may name it.
+      ['w-prj', 'PRJ-1614', 'Crash on start', 'tracker', 'todo', ['#1614']],
+      ['w-1600', '#1600', 'Old export', 'tracker', 'done', []],
     ]);
     expect(await error(await api('/start/nope/tickets'), 404)).toMatch(/No such project/);
   });
 
-  test('a worktree says when a session last ran in it', async () => {
+  test('a worktree says when a session last worked in it, else when its HEAD commit was made', async () => {
     const tree = join(repo, '.claude/worktrees/prj-1');
     db.insert(t.sessions)
       .values({ id: 'u1', cwd: join(tree, 'web'), host: HOST, status: 'ended', updatedAt: 4242 })
       .run();
+    // Brought over from herdr a moment ago, asleep: the record's making is no use of the
+    // worktree, nor is Claude Code's report when the import read it; its transcript's end is.
+    const imported = join(repo, '.claude/worktrees/from-head');
+    const worked = 1_700_000_000_000;
+    db.insert(t.sessions)
+      .values({ id: 'imp1', cwd: imported, host: HOST, status: 'ended', updatedAt: Date.now() })
+      .run();
+    db.sqlite
+      .query('INSERT INTO activity (session_id, version, ended_at) VALUES (?, 1, ?)')
+      .run('imp1', worked);
+    db.insert(t.hostedSessions)
+      .values({
+        id: 'h-imp1',
+        title: 'from-head',
+        cwd: imported,
+        claudeSessionId: 'imp1',
+        state: 'sleeping',
+        origin: 'herdr',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      })
+      .run();
     const info = (await (await api(`/start/${projectId}`)).json()) as HostedStartResponse;
     const trees = info.folders[0]?.worktrees ?? [];
     expect(trees.find((w) => w.path === tree)?.usedAt).toBeGreaterThanOrEqual(4242);
-    expect(trees.find((w) => w.name === 'from-head')?.usedAt).toBeNull();
+    expect(trees.find((w) => w.path === imported)?.usedAt).toBe(worked);
+    // No session known in it: its HEAD commit's time, read from git.
+    const fresh = join(repo, '.claude/worktrees/from-tree');
+    const committed = Number(git(fresh, 'log', '-1', '--format=%ct')) * 1000;
+    expect(trees.find((w) => w.path === fresh)?.usedAt).toBe(committed);
+  });
+
+  test('a worktree whose folder was removed is not offered, locked or not', async () => {
+    for (const name of ['gone-locked', 'gone-plain']) {
+      git(
+        repo,
+        'worktree',
+        'add',
+        '-q',
+        '--no-track',
+        '-b',
+        `worktree-${name}`,
+        join(repo, '.claude/worktrees', name),
+        'trunk',
+      );
+    }
+    git(repo, 'worktree', 'lock', join(repo, '.claude/worktrees/gone-locked'));
+    for (const name of ['gone-locked', 'gone-plain']) {
+      rmSync(join(repo, '.claude/worktrees', name), { recursive: true, force: true });
+    }
+    const info = (await (await api(`/start/${projectId}`)).json()) as HostedStartResponse;
+    const names = (info.folders[0]?.worktrees ?? []).map((w) => w.name);
+    expect(names).toContain('prj-1');
+    expect(names).not.toContain('gone-locked');
+    expect(names).not.toContain('gone-plain');
+  });
+});
+
+describe('what the dialog offers that is still there', () => {
+  test('the recent folders: where sessions ran and the projects’ folders, none gone or temporary', async () => {
+    const now = Date.now();
+    const gone = join(repo, '.claude/worktrees/gone-plain');
+    for (const [id, cwd, at] of [
+      ['f-gone', gone, now + 30],
+      ['f-temp', throwaway, now + 20],
+      ['f-agent', join(repo, '.claude/worktrees/agent-a5007411aae5fb55b'), now + 15],
+      ['f-tree', join(repo, '.claude/worktrees/prj-1'), now + 10],
+    ] as const) {
+      db.insert(t.sessions).values({ id, cwd, host: HOST, status: 'ended', updatedAt: at }).run();
+    }
+    // A project folder that is no longer there.
+    db.insert(t.projectRoots)
+      .values({
+        host: HOST,
+        path: join(work, 'gone-root'),
+        projectId,
+        worktree: false,
+        createdAt: now,
+      })
+      .run();
+    const res = await api('/recent-folders');
+    expect(res.status).toBe(200);
+    const { folders } = (await res.json()) as HostedRecentFoldersResponse;
+    const paths = folders.map((f) => f.path);
+    expect(paths[0]).toBe(join(repo, '.claude/worktrees/prj-1'));
+    expect(paths).not.toContain(gone);
+    expect(paths).not.toContain(throwaway);
+    expect(paths).not.toContain(join(work, 'gone-root'));
+    expect(paths.some((p) => p.includes('/agent-'))).toBe(false);
+    expect(folders.length).toBeLessThanOrEqual(6);
+  });
+
+  test('the sessions to resume: ended, not archived, their folder still there and not temporary', async () => {
+    const base = { host: HOST, updatedAt: Date.now() };
+    const rows = [
+      { id: 'z-ok', cwd: repo, status: 'ended' },
+      { id: 'z-archived', cwd: repo, status: 'ended', archived: 1 },
+      { id: 'z-temp', cwd: throwaway, status: 'ended' },
+      { id: 'z-gone', cwd: join(repo, '.claude/worktrees/gone-locked'), status: 'ended' },
+      { id: 'z-running', cwd: repo, status: 'busy' },
+      { id: 'z-away', cwd: repo, status: 'ended', host: 'otherbox' },
+    ];
+    for (const row of rows)
+      db.insert(t.sessions)
+        .values({ ...base, ...row })
+        .run();
+    const res = await api('/resumable');
+    expect(res.status).toBe(200);
+    const { ids } = (await res.json()) as HostedResumableResponse;
+    expect(ids).toContain('z-ok');
+    for (const id of ['z-archived', 'z-temp', 'z-gone', 'z-running', 'z-away']) {
+      expect(ids).not.toContain(id);
+    }
   });
 });
 
@@ -619,6 +813,8 @@ test('every one of them needs the terminal token', async () => {
     [`/start/${projectId}/tickets`, {}],
     [`/place?path=${encodeURIComponent(repo)}`, {}],
     [`/base?folder=${encodeURIComponent(repo)}&base=trunk`, {}],
+    ['/recent-folders', {}],
+    ['/resumable', {}],
   ] as const) {
     const res = await api(path, init, null);
     expect(res.status).toBe(403);

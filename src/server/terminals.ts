@@ -25,6 +25,8 @@ import {
   homeRelative,
   listFolders,
   placeInfo,
+  recentFolders,
+  resumableSessions,
   startInfo,
   startTickets,
 } from '../core/start.ts';
@@ -38,6 +40,8 @@ import type {
   HostedDialog,
   HostedFoldersResponse,
   HostedPlaceResponse,
+  HostedRecentFoldersResponse,
+  HostedResumableResponse,
   HostedSession,
   HostedSessionResponse,
   HostedSessionsResponse,
@@ -399,8 +403,9 @@ export class TerminalBridge {
     });
 
     // The New session dialog: a project's folders, worktrees, recent first prompts and tickets; a
-    // new worktree as `claude --worktree` makes one; folders while a path is typed, and what the
-    // server finds of a folder and a base typed (src/core/start.ts).
+    // new worktree as `claude --worktree` makes one; folders while a path is typed (and the recent
+    // ones before), what the server finds of a folder and a base typed, and the ended sessions
+    // that can be resumed here (src/core/start.ts).
     app.get(`${HOSTED_PREFIX}/start/:project`, async (c) => {
       const info = await startInfo(db, c.req.param('project'));
       if (!info) return c.json({ error: 'No such project.' }, 404);
@@ -443,6 +448,14 @@ export class TerminalBridge {
 
     app.get(`${HOSTED_PREFIX}/folders`, (c) =>
       c.json(listFolders(c.req.query('path') ?? '') satisfies HostedFoldersResponse),
+    );
+
+    app.get(`${HOSTED_PREFIX}/recent-folders`, (c) =>
+      c.json(recentFolders(db) satisfies HostedRecentFoldersResponse),
+    );
+
+    app.get(`${HOSTED_PREFIX}/resumable`, (c) =>
+      c.json(resumableSessions(db) satisfies HostedResumableResponse),
     );
 
     app.put(`${HOSTED_PREFIX}/order`, async (c) => {

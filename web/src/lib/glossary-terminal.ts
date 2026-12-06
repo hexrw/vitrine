@@ -170,6 +170,8 @@ export const TERMINAL = {
   sessionHere: (title: string, sleeping: boolean) =>
     sleeping ? `“${title}” sleeps in this worktree.` : `“${title}” runs in this worktree.`,
   openIt: 'Open it',
+  /** Starting a second session in a worktree where one runs or sleeps already. */
+  startAnother: 'Start another here',
   worktreeTaken: (name: string) => `A worktree named ${name} already exists.`,
   chooseIt: 'Choose it',
   /** Why the repository holding a folder typed gets no worktrees. */
@@ -179,7 +181,9 @@ export const TERMINAL = {
   inUse: 'In use',
   detached: 'detached',
   worktreeName: 'Name',
-  worktreeNamePlaceholder: 'prj-1501',
+  /** A hint, never a value: the project's ticket key pattern when it has one. */
+  worktreeNamePlaceholder: (prefix: string | null) =>
+    prefix ? `e.g. ${prefix.toLowerCase()}-123` : 'e.g. fix-login',
   worktreeBase: 'From',
   worktreeWhere: (path: string, branch: string) => `${path}, on a new branch ${branch}`,
   what: 'What',

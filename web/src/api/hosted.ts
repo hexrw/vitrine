@@ -6,6 +6,8 @@ import type {
   HostedBaseResponse,
   HostedFoldersResponse,
   HostedPlaceResponse,
+  HostedRecentFoldersResponse,
+  HostedResumableResponse,
   HostedSession,
   HostedSessionCreate,
   HostedSessionResponse,
@@ -106,6 +108,20 @@ export const foldersQuery = (path: string) =>
       hostedApi<HostedFoldersResponse>(`/folders?path=${encodeURIComponent(path)}`, { signal }),
     staleTime: 30_000,
   });
+
+/** The folders sessions last ran in and the projects' own, those still there: offered before a path is typed. */
+export const recentFoldersQuery = queryOptions({
+  queryKey: ['hosted-recent-folders'],
+  queryFn: ({ signal }) => hostedApi<HostedRecentFoldersResponse>('/recent-folders', { signal }),
+  staleTime: 30_000,
+});
+
+/** The board's ended sessions that can be resumed here (their folders still there), by id. */
+export const resumableQuery = queryOptions({
+  queryKey: ['hosted-resumable'],
+  queryFn: ({ signal }) => hostedApi<HostedResumableResponse>('/resumable', { signal }),
+  staleTime: 30_000,
+});
 
 /** A project's tickets as the dialog offers them, most recently active first, each issue once. */
 export const projectTicketsQuery = (project: string) =>
