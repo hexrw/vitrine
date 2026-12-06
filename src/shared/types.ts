@@ -2222,9 +2222,10 @@ export interface HostedWorktree {
   /** Made where `claude --worktree` makes them: <repository>/.claude/worktrees/<name>. */
   claude: boolean;
   /**
-   * When a session last ran in it (or in a folder in it), in ms, as the board and Vitrine's
-   * terminals know; null when none is known. Always sent by the start endpoints; optional only so
-   * older fixtures compile.
+   * When a session last worked in it (or in a folder in it), in ms, as the Sessions list tells it
+   * (its transcript's last entry, not when a record was made); else its HEAD commit's time; null
+   * when neither is known. Always sent by the start endpoints; optional only so older fixtures
+   * compile.
    */
   usedAt?: number | null;
 }
@@ -2300,6 +2301,14 @@ export interface HostedFoldersResponse {
   folders: HostedFolderChoice[];
 }
 
+/**
+ * The folders sessions last ran in on this machine, and the projects' own, the most recent first
+ * (GET .../recent-folders): only those that still exist, none temporary or a subagent's worktree.
+ */
+export interface HostedRecentFoldersResponse {
+  folders: HostedFolderChoice[];
+}
+
 /** A folder typed for a new session, as the server finds it. */
 export interface HostedPlaceResponse {
   /** The folder, ~ read as the home folder; null when it is not an absolute path. */
@@ -2343,6 +2352,19 @@ export interface HostedTicket {
   stateCategory: StateCategory | null;
   /** The newest activity of a session linked to it. */
   lastActiveAt: number | null;
+  /**
+   * The other keys the same issue is known by (#1614 for PRJ-1614), as a work item's page may name
+   * it. Always sent; optional only so older fixtures compile.
+   */
+  aliases?: string[];
+}
+
+/**
+ * The board's ended sessions that can be resumed on this machine (GET .../resumable): ended, not
+ * archived, in a folder that still exists and is not a temporary one or a subagent's worktree.
+ */
+export interface HostedResumableResponse {
+  ids: string[];
 }
 
 export interface HostedTicketsResponse {

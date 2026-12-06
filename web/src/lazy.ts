@@ -5,3 +5,4 @@ export const loadMarkdown = () => import('@/features/session/insights/markdown')
 export const loadDiffViewer = () => import('@/features/session/insights/diff-viewer');
 export const loadArrange = () => import('@/features/session/arrange');
 export const loadUsageChart = () => import('@/features/usage/usage-chart');
+export const loadNewSessionDialog = () => import('@/features/terminal/new-session-dialog');

@@ -3,6 +3,7 @@ import type {
   HostedSession,
   HostedStartFolder,
   HostedStartResponse,
+  HostedTicket,
   HostedWorktree,
   ProjectSummary,
   SessionCard,
@@ -11,16 +12,21 @@ import type {
 import {
   defaultProject,
   defaultWhere,
+  findTicket,
+  folderProblemShown,
+  keyPrefixOf,
+  type NewSessionSeed,
   orderTickets,
   orderWorktrees,
   projectOfTicket,
   resumable,
   resumeTitle,
   sessionIn,
+  sessionToOpen,
   startableProjects,
   type TicketGroup,
   ticketGroups,
-  ticketSessionSearch,
+  ticketSeed,
   ticketTitle,
   ticketWorktrees,
   trustByDefault,
@@ -287,6 +293,30 @@ describe('the worktree a ticket already has', () => {
     expect(sessionIn(list, '/Users/me/Work/recipebox/.claude/worktrees/deals')).toBeNull();
     expect(sessionIn(list, null)).toBeNull();
   });
+
+  test('that session is the one to open (Enter), rather than starting a second there', () => {
+    const path = '/Users/me/Work/recipebox/.claude/worktrees/prj-1501';
+    const asleep: HostedSession = { ...hosted('asleep', path, 'p-prj', 300), state: 'sleeping' };
+    const ended: HostedSession = { ...hosted('ended', path, 'p-prj', 900), state: 'exited' };
+    const tree: WhereChoice = {
+      kind: 'worktree',
+      folder: '/Users/me/Work/recipebox',
+      worktree: path,
+    };
+    expect(sessionToOpen([ended, asleep], tree)?.id).toBe('asleep');
+    // A session that has exited is not opened: a new one starts.
+    expect(sessionToOpen([ended], tree)).toBeNull();
+    // The project's folder, or a new worktree: always a new session.
+    expect(
+      sessionToOpen([asleep], {
+        kind: 'folder',
+        folder: '/Users/me/Work/recipebox',
+        worktree: null,
+      }),
+    ).toBeNull();
+    expect(sessionToOpen([asleep], { ...tree, kind: 'new', worktree: null })).toBeNull();
+    expect(sessionToOpen([asleep], null)).toBeNull();
+  });
 });
 
 describe('the existing worktrees listed', () => {
@@ -313,6 +343,37 @@ describe('what a ticket gives', () => {
     );
     expect(ticketTitle('PRJ-1215', '  ')).toBe('PRJ-1215');
     expect(ticketTitle('PRJ-1215', null)).toBe('PRJ-1215');
+    // A title that names the key already (taken whole from a session naming two): as it is.
+    expect(ticketTitle('PRJ-828', 'PRJ-828 and PRJ-1289 ticket summaries')).toBe(
+      'PRJ-828 and PRJ-1289 ticket summaries',
+    );
+    expect(ticketTitle('PRJ-1289', 'PRJ-828 and PRJ-1289 ticket summaries')).toBe(
+      'PRJ-828 and PRJ-1289 ticket summaries',
+    );
+    expect(ticketTitle('PRJ-82', 'PRJ-828 and PRJ-1289 ticket summaries')).toBe(
+      'PRJ-82 PRJ-828 and PRJ-1289 ticket summaries',
+    );
+  });
+
+  test('the ticket a page names: by its key, or another key of the same issue', () => {
+    const entry = (key: string, aliases: string[]): Pick<HostedTicket, 'key' | 'aliases'> => ({
+      key,
+      aliases,
+    });
+    const list = [entry('PRJ-1614', ['#1614']), entry('#1526', []), entry('PRJ-1501', [])];
+    expect(findTicket(list, '#1526')?.key).toBe('#1526');
+    expect(findTicket(list, '#1614')?.key).toBe('PRJ-1614');
+    expect(findTicket(list, 'prj-1501')?.key).toBe('PRJ-1501');
+    expect(findTicket(list, '#9')).toBeUndefined();
+    expect(findTicket(list, null)).toBeUndefined();
+  });
+
+  test('the worktree name’s hint: the project’s key pattern, never a value', () => {
+    expect(
+      keyPrefixOf([{ key: 'PRJ-1' }, { key: '#12' }, { key: 'PRJ-2' }, { key: 'OPS-3' }]),
+    ).toBe('PRJ');
+    expect(keyPrefixOf([{ key: '#12' }])).toBeNull();
+    expect(keyPrefixOf([])).toBeNull();
   });
 
   test('the worktree name: its key in lower case', () => {
@@ -364,16 +425,20 @@ describe('what a ticket gives', () => {
     expect(ticketGroups([])).toEqual([]);
   });
 
-  test('the dialog’s address from a ticket page', () => {
-    expect(ticketSessionSearch('PRJ-7', 'Fix', 'p-prj')).toEqual({
-      new: true,
+  test('what a ticket’s or work item’s page opens the dialog with', () => {
+    expect(ticketSeed('PRJ-7', null, 'p-prj')).toEqual<NewSessionSeed>({
       project: 'p-prj',
       ticket: 'PRJ-7',
     });
-    expect(ticketSessionSearch('#12', 'Crash on start', null)).toEqual({
-      new: true,
-      title: '#12 Crash on start',
+    // A work item known by its number: the ticket all the same, its title with it.
+    expect(
+      ticketSeed('#1526', 'infra(mail): retry bounced sends', 'p-alto'),
+    ).toEqual<NewSessionSeed>({
+      project: 'p-alto',
+      ticket: '#1526',
+      ticketTitle: 'infra(mail): retry bounced sends',
     });
+    expect(ticketSeed('#12', null, null)).toEqual<NewSessionSeed>({ ticket: '#12' });
   });
 });
 
@@ -457,6 +522,18 @@ describe('the sessions offered to resume', () => {
     expect(resumable(sessions, inVitrine, HOST, null).map((s) => s.id)).toEqual(['b', 'c', 'a']);
   });
 
+  test('not archived, and only those the server says still have their folder', () => {
+    const sessions = [
+      card('kept', { updatedAt: 300 }),
+      card('archived', { updatedAt: 200, archived: true }),
+      card('tmp', { updatedAt: 100, cwd: '/private/tmp/omb-claude-x1' }),
+    ];
+    expect(resumable(sessions, [], HOST, null).map((s) => s.id)).toEqual(['kept', 'tmp']);
+    expect(
+      resumable(sessions, [], HOST, null, new Set(['kept', 'archived'])).map((s) => s.id),
+    ).toEqual(['kept']);
+  });
+
   test('titled by name (its ticket apart), else summary, else first prompt, else folder', () => {
     expect(
       resumeTitle(
@@ -470,6 +547,59 @@ describe('the sessions offered to resume', () => {
       resumeTitle(card('a', { updatedAt: 0, activity: brief(2, 'Fix the  cart total') })),
     ).toBe('Fix the cart total');
     expect(resumeTitle(card('abcdef123', { updatedAt: 0 }))).toBe('alto');
+  });
+
+  test('a name that is only its folder’s is no title: the start of its first prompt is', () => {
+    const prompt =
+      'Look into why the nightly export to the partner portal stops after the first page of results and fix it';
+    const named = card('a', {
+      updatedAt: 0,
+      name: 'recipebox-cc',
+      cwd: '/Users/me/Work/recipebox-cc',
+      activity: brief(3, prompt),
+    });
+    expect(resumeTitle(named)).toBe(
+      'Look into why the nightly export to the partner portal stops after the first…',
+    );
+    expect(resumeTitle({ ...named, activity: null })).toBe('recipebox-cc');
+    // Only its ticket's key, in its ticket's worktree: nothing to repeat beside the ticket.
+    const keyOnly = card('k', {
+      updatedAt: 0,
+      name: 'PRJ-1302',
+      ticket: 'PRJ-1302',
+      cwd: '/Users/me/Work/recipebox/.claude/worktrees/prj-1302',
+    });
+    expect(resumeTitle(keyOnly)).toBe('');
+    expect(resumeTitle({ ...keyOnly, activity: brief(1, 'Fix the export') })).toBe(
+      'Fix the export',
+    );
+    expect(ticketTitle('PRJ-1302', resumeTitle(keyOnly))).toBe('PRJ-1302');
+  });
+});
+
+describe('the folder field’s error', () => {
+  const said = (over: Partial<Parameters<typeof folderProblemShown>[0]>) =>
+    folderProblemShown({
+      problem: 'No such folder: /Users/me/Work/vit',
+      typed: '~/Work/vit',
+      offered: 0,
+      paused: true,
+      left: false,
+      ...over,
+    });
+
+  test('not while the folders offered go on from what is typed, nor while typing goes on', () => {
+    // ~/Work/vit on its way to ~/Work/vitrine.
+    expect(said({ offered: 2 })).toBe(false);
+    expect(said({ offered: null })).toBe(false);
+    expect(said({ paused: false })).toBe(false);
+    expect(said({})).toBe(true);
+  });
+
+  test('once the field is left; never without a problem or anything typed', () => {
+    expect(said({ offered: 2, paused: false, left: true })).toBe(true);
+    expect(said({ problem: null, left: true })).toBe(false);
+    expect(said({ typed: '  ', left: true })).toBe(false);
   });
 });
 

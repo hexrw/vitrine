@@ -1,7 +1,7 @@
 import type { PullRequest } from '@shared/types';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ExternalLink, GitPullRequest, Plus, SearchX } from 'lucide-react';
+import { ExternalLink, GitPullRequest, SearchX } from 'lucide-react';
 import { ApiError } from '@/api/client';
 import { projectsQuery, sessionQuery, workItemQuery } from '@/api/queries';
 import { EmptyState } from '@/components/empty-state';
@@ -22,13 +22,14 @@ import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { isHttpUrl } from '@/lib/files';
 import { ago } from '@/lib/format';
-import { MENTIONS, NEW_SESSION, PROJECTS } from '@/lib/glossary';
+import { MENTIONS, PROJECTS } from '@/lib/glossary';
 import { type Counts, totalCount } from '@/lib/kinds';
 import { lastActive } from '@/lib/names';
-import { projectOfTicket, ticketSessionSearch } from '@/lib/new-session';
+import { projectOfTicket, ticketSeed } from '@/lib/new-session';
 import { linkStrength, syncProblem } from '@/lib/work-status';
 import { PageSkeleton } from '@/routes/root';
 import { useExhibitKeys } from '../session/use-exhibit-keys';
+import { NewSessionButton } from '../terminal/new-session-button';
 import { TicketSession } from '../ticket/ticket-page';
 
 const LIST =
@@ -156,18 +157,8 @@ export function WorkItemPage({ id }: { id: string }) {
               </a>
             </Button>
           )}
-          {/* A session for this ticket: the Sessions page's dialog, its project and ticket set. */}
-          <Button asChild size="sm">
-            <Link
-              to="/sessions/{-$id}"
-              params={{ id: undefined }}
-              search={ticketSessionSearch(item.key, item.title, projectId)}
-              className="no-underline"
-            >
-              <Plus aria-hidden="true" />
-              <span className="max-sm:sr-only">{NEW_SESSION}</span>
-            </Link>
-          </Button>
+          {/* A session for this ticket: the dialog opens here, its project and ticket set. */}
+          <NewSessionButton seed={ticketSeed(item.key, item.title, projectId)} />
         </>
       }
     >

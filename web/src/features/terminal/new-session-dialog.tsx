@@ -3,17 +3,19 @@
 //            the server's folder completion; the server says whether the folder typed is one a
 //            session can start in, and which git repository holds it);
 //   Where    the project's folder (or the folder typed), one of its repository's worktrees (the
-//            most recently used first, those subagents left last; whether a session runs there,
-//            with a way to open it instead), or a new worktree made as `claude --worktree <name>`
-//            makes one, from a base the server checks as it is typed;
+//            most recently used first, those subagents left last, the one chosen marked; a session
+//            running or asleep there is what Enter opens, another one starting only when asked),
+//            or a new worktree made as `claude --worktree <name>` makes one, from a base the server
+//            checks as it is typed;
 //   What     a ticket of the project (open ones first where states are known, else most recently
 //            active; by key or words; an unknown key typed is taken), which names the session and
 //            the worktree, and picks the worktree it already has; or a title; a first prompt, with
 //            the project's recent first prompts one click away; whether to trust the folder.
-// Resuming one of the board's ended sessions is the second tab. Each entry point opens it with
-// what it knows filled in (src/lib/new-session.ts works out the rest). Enter starts it from any
-// field (⌘/Ctrl+Enter in the prompt); a combobox opens with the arrow keys or by typing. Closed
-// without starting, it gives the focus back to what opened it.
+// Resuming one of the board's ended sessions is the second tab (those whose folders are still
+// there). Each entry point opens it with what it knows filled in (src/lib/new-session.ts works out
+// the rest), on its own page. Enter starts it from any field (⌘/Ctrl+Enter in the prompt); a
+// combobox opens with the arrow keys or by typing, on the entry chosen. Closed without starting,
+// it gives the focus back to what opened it.
 import type {
   HostedSession,
   HostedStartFolder,
@@ -46,6 +48,8 @@ import {
   hostedSessionsQuery,
   placeQuery,
   projectTicketsQuery,
+  recentFoldersQuery,
+  resumableQuery,
   startQuery,
   useCreateHosted,
   useCreateWorktree,
@@ -80,17 +84,20 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
 import { TERMINAL } from '@/lib/glossary-terminal';
-import { folderName, folderSuggestions, hostedTitle, shortPath } from '@/lib/hosted';
+import { folderName, hostedTitle, shortPath } from '@/lib/hosted';
 import {
   defaultProject,
   defaultWhere,
+  findTicket,
+  folderProblemShown,
+  keyPrefixOf,
   type NewSessionSeed,
   orderWorktrees,
   projectFolders,
   projectOfFolder,
   resumable,
   resumeTitle,
-  sessionIn,
+  sessionToOpen,
   startableProjects,
   type TicketGroup,
   ticketGroups,
@@ -114,6 +121,12 @@ const RESUMABLE = 60;
 const CHECK_MS = 300;
 /** A control's height, and 44 px for a finger. */
 const FIELD = 'h-9 pointer-coarse:h-11';
+/** A text field: as FIELD, its text 16 px to a finger (iOS zooms into smaller text on focus). */
+const TEXT_FIELD = `${FIELD} pointer-coarse:text-base`;
+/** A list's search field (cmdk's), likewise. */
+const SEARCH_FIELD = 'pointer-coarse:h-11 pointer-coarse:text-base';
+/** How long typing rests before a folder typed that is not there is said to be so. */
+const PAUSE_MS = 700;
 
 /** What the page knows when the dialog opens without a project: the open session, the filter. */
 export interface NewSessionContext {
@@ -232,6 +245,8 @@ function NewSessionForm(props: FormProps) {
   const [projectChosen, setProject] = useState<string | null>(null);
   const known = useProjects(props.seed, props.context);
   const projectId = projectChosen ?? known.seedProject;
+  // Asked for as the dialog opens, so the Resume tab lists only what can be resumed at once.
+  useQuery(resumableQuery);
   return (
     <Tabs value={tab} onValueChange={setTab} className="min-w-0 gap-4">
       <TabsList className="w-full sm:w-fit pointer-coarse:group-data-[orientation=horizontal]/tabs:h-auto">
@@ -331,14 +346,17 @@ function NewTab({
         : [];
 
   const [ticketChosen, setTicket] = useState<Ticket | null>(
-    seed.ticket ? { key: seed.ticket.toUpperCase(), title: null } : null,
+    seed.ticket ? { key: seed.ticket.trim().toUpperCase(), title: seed.ticketTitle ?? null } : null,
   );
   const ticketList = mode === 'project' ? (tickets ?? []) : [];
-  const ticketKnown = ticketChosen
-    ? ticketList.find((t) => t.key.toUpperCase() === ticketChosen.key.toUpperCase())
-    : undefined;
+  // The project's own entry for it, by its key or by another of the same issue's (#1614 for
+  // PRJ-1614): the session takes the entry's key.
+  const ticketKnown = ticketChosen ? findTicket(ticketList, ticketChosen.key) : undefined;
   const ticket = ticketChosen
-    ? { key: ticketChosen.key, title: ticketChosen.title ?? ticketKnown?.title ?? null }
+    ? {
+        key: ticketKnown?.key ?? ticketChosen.key,
+        title: ticketChosen.title ?? ticketKnown?.title ?? null,
+      }
     : null;
 
   const [whereChosen, setWhere] = useState<WhereChoice | null>(null);
@@ -421,6 +439,9 @@ function NewTab({
   const error = createWorktree.error ?? create.error;
   const ready =
     !!cwd && !busy && !baseChecking && !baseProblem && (mode === 'other' || (!!project && !!where));
+  // A session runs or sleeps in the worktree chosen: opening it is what Enter does; another one
+  // starts only when asked (Start another here).
+  const here = sessionToOpen(hosted, where);
 
   const submit = async () => {
     if (!ready || !cwd) return;
@@ -456,6 +477,9 @@ function NewTab({
     );
   };
   const enter = () => form.current?.requestSubmit();
+  const openHere = () => {
+    if (here && !busy) onStarted(here);
+  };
 
   const runningIn = (tree: HostedWorktree) =>
     hosted.some(
@@ -497,7 +521,8 @@ function NewTab({
       className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5"
       onSubmit={(event) => {
         event.preventDefault();
-        void submit();
+        if (here) openHere();
+        else void submit();
       }}
     >
       {/* Project */}
@@ -544,7 +569,6 @@ function NewTab({
             problem={placeNow?.problem ?? (place.error ? place.error.message : null)}
             checking={placeChecking}
             note={repositoryProblem ? TERMINAL.noWorktreesHere(repositoryProblem) : null}
-            hosted={hosted}
             projects={projectsData?.projects ?? []}
           />
         )}
@@ -586,8 +610,8 @@ function NewTab({
               baseChecking={baseChecking && !!baseNow}
               nameProblem={nameProblem}
               ticket={ticket?.key ?? null}
-              here={sessionIn(hosted, where?.kind === 'worktree' ? where.worktree : null)}
-              onOpen={onStarted}
+              here={here}
+              namePlaceholder={TERMINAL.worktreeNamePlaceholder(keyPrefixOf(ticketList))}
               onEnter={enter}
               onWhere={(next) => {
                 setWhere(next);
@@ -615,9 +639,9 @@ function NewTab({
             baseChecking={baseChecking && !!baseNow}
             nameProblem={nameProblem}
             ticket={ticket?.key ?? null}
-            here={sessionIn(hosted, where?.kind === 'worktree' ? where.worktree : null)}
+            here={here}
+            namePlaceholder={TERMINAL.worktreeNamePlaceholder(null)}
             folderPath={placeNow.path}
-            onOpen={onStarted}
             onEnter={enter}
             onWhere={(next) => {
               setWhere(next);
@@ -639,6 +663,7 @@ function NewTab({
               autoFocus={!seed.resume}
               tickets={ticketList}
               value={ticket}
+              chosenId={ticketKnown?.id ?? null}
               onEnter={enter}
               onPick={pickTicket}
               onTitle={(text) => {
@@ -654,7 +679,7 @@ function NewTab({
               value={title}
               placeholder={placeholder}
               onChange={(event) => setTitle(event.target.value)}
-              className={FIELD}
+              className={TEXT_FIELD}
             />
           </Field>
         </div>
@@ -671,7 +696,7 @@ function NewTab({
                 enter();
               }
             }}
-            className="min-h-16"
+            className="min-h-16 pointer-coarse:text-base"
           />
           {recent.length > 0 && (
             <ul aria-label={TERMINAL.recentPrompts} className="flex min-w-0 flex-wrap gap-1.5">
@@ -705,15 +730,35 @@ function NewTab({
         <Button type="button" variant="outline" className="pointer-coarse:h-11" onClick={onCancel}>
           {TERMINAL.cancel}
         </Button>
-        <Button type="submit" disabled={!ready} className="pointer-coarse:h-11">
-          {busy ? <Spinner /> : null}
-          {createWorktree.isPending
-            ? TERMINAL.makingWorktree
-            : create.isPending
-              ? TERMINAL.starting2
-              : TERMINAL.start}
-          {!busy && <CornerDownLeft aria-hidden="true" className="opacity-60" />}
-        </Button>
+        {here ? (
+          <>
+            {/* One session per ticket: another one in the same worktree only when asked for. */}
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!ready}
+              className="pointer-coarse:h-11"
+              onClick={() => void submit()}
+            >
+              {busy ? <Spinner /> : null}
+              {create.isPending ? TERMINAL.starting2 : TERMINAL.startAnother}
+            </Button>
+            <Button type="submit" disabled={busy} className="pointer-coarse:h-11">
+              {TERMINAL.openIt}
+              <CornerDownLeft aria-hidden="true" className="opacity-60" />
+            </Button>
+          </>
+        ) : (
+          <Button type="submit" disabled={!ready} className="pointer-coarse:h-11">
+            {busy ? <Spinner /> : null}
+            {createWorktree.isPending
+              ? TERMINAL.makingWorktree
+              : create.isPending
+                ? TERMINAL.starting2
+                : TERMINAL.start}
+            {!busy && <CornerDownLeft aria-hidden="true" className="opacity-60" />}
+          </Button>
+        )}
       </DialogFooter>
     </form>
   );
@@ -733,8 +778,8 @@ function WherePicker({
   nameProblem,
   ticket,
   here,
+  namePlaceholder,
   folderPath,
-  onOpen,
   onEnter,
   onWhere,
   onName,
@@ -754,11 +799,12 @@ function WherePicker({
   nameProblem: string | null;
   /** The ticket chosen, whose worktree may be the one chosen. */
   ticket: string | null;
-  /** A session Vitrine runs or keeps asleep in the worktree chosen. */
+  /** A session Vitrine runs or keeps asleep in the worktree chosen: the dialog opens it. */
   here: HostedSession | null;
+  /** The new worktree's name, as a hint (never a value). */
+  namePlaceholder: string;
   /** Another folder typed: Folder is that folder rather than the repository's checkout. */
   folderPath?: string | null;
-  onOpen: (session: HostedSession) => void;
   onEnter: () => void;
   onWhere: (where: WhereChoice) => void;
   onName: (name: string) => void;
@@ -864,20 +910,10 @@ function WherePicker({
           />
           {ticketsOwn && ticket && <Note icon={GitBranch}>{TERMINAL.ticketWorktree(ticket)}</Note>}
           {here && (
-            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl bg-tint/60 px-3 py-2 text-sm text-tint-ink">
-              <span className="min-w-0 flex-1 break-words">
-                {TERMINAL.sessionHere(hostedTitle(here), here.state === 'sleeping')}
-              </span>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                className="shrink-0 pointer-coarse:h-11"
-                onClick={() => onOpen(here)}
-              >
-                {TERMINAL.openIt}
-              </Button>
-            </div>
+            // What Open it (and Enter) opens; the footer's Start another here starts a second one.
+            <p className="min-w-0 break-words rounded-xl bg-tint/60 px-3 py-2 text-sm text-tint-ink">
+              {TERMINAL.sessionHere(hostedTitle(here), here.state === 'sleeping')}
+            </p>
           )}
         </div>
       )}
@@ -891,11 +927,11 @@ function WherePicker({
                 autoComplete="off"
                 spellCheck={false}
                 value={name}
-                placeholder={TERMINAL.worktreeNamePlaceholder}
+                placeholder={namePlaceholder}
                 aria-invalid={nameProblem || nameTaken ? true : undefined}
                 aria-describedby={`${ids.name}-where`}
                 onChange={(event) => onName(event.target.value)}
-                className={FIELD}
+                className={TEXT_FIELD}
               />
             </Field>
             <Field id={ids.base} label={TERMINAL.worktreeBase} small>
@@ -907,7 +943,7 @@ function WherePicker({
                 aria-invalid={baseProblem ? true : undefined}
                 aria-describedby={`${ids.base}-check`}
                 onChange={(event) => onBase(event.target.value)}
-                className={FIELD}
+                className={TEXT_FIELD}
               />
             </Field>
           </div>
@@ -985,13 +1021,18 @@ function ResumeTab({
   const board = useQuery(boardQuery).data;
   const hosted = useQuery(hostedSessionsQuery).data?.sessions ?? [];
   const projects = useQuery(projectsQuery).data?.projects ?? [];
+  // Which still have their folder (not a temporary one): the server's word, before any is listed.
+  const usableIds = useQuery(resumableQuery).data?.ids;
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState<string | null>(seed.resume ?? null);
   const [titleTyped, setTitle] = useState<string | null>(seed.resume ? (seed.title ?? null) : null);
   const [trustChosen, setTrust] = useState<boolean | null>(null);
   const create = useCreateHosted();
 
-  const ended = resumable(board?.sessions ?? [], hosted, board?.host ?? null, projectId);
+  const ended = usableIds
+    ? resumable(board?.sessions ?? [], hosted, board?.host ?? null, projectId, new Set(usableIds))
+    : [];
+  const loading = !usableIds || !board;
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = ended
     .filter((s) => {
@@ -1078,6 +1119,7 @@ function ResumeTab({
             autoFocus={!!seed.resume}
             data-first-focus={seed.resume ? '' : undefined}
             spellCheck={false}
+            className={SEARCH_FIELD}
             value={query}
             placeholder={TERMINAL.resumePlaceholder}
             onValueChange={(next) => {
@@ -1094,7 +1136,14 @@ function ResumeTab({
             aria-label={TERMINAL.resumeSuggestions}
             className="max-h-[min(16rem,36dvh)] overscroll-contain"
           >
-            <CommandEmpty>{TERMINAL.resumeNone}</CommandEmpty>
+            {loading ? (
+              <div className="grid gap-2 p-2">
+                <Skeleton className="h-7 rounded-lg" />
+                <Skeleton className="h-7 rounded-lg" />
+              </div>
+            ) : (
+              <CommandEmpty>{TERMINAL.resumeNone}</CommandEmpty>
+            )}
             {chosenSession && !shown.includes(chosenSession) && (
               <CommandGroup>{row(chosenSession)}</CommandGroup>
             )}
@@ -1123,7 +1172,7 @@ function ResumeTab({
           value={title}
           placeholder={cwd ? folderName(cwd) : TERMINAL.titlePlaceholder}
           onChange={(event) => setTitle(event.target.value)}
-          className={FIELD}
+          className={TEXT_FIELD}
         />
       </Field>
       <Trust id={ids.trust} checked={trust} onChange={setTrust} />
@@ -1259,11 +1308,23 @@ const matches = (query: string, ...texts: (string | null | undefined)[]) => {
   return words.every((w) => text.includes(w));
 };
 
+/** The mark of the entry chosen in a list, in a slot every entry has (the rows stay aligned). */
+function Chosen({ on }: { on: boolean }) {
+  return (
+    <Check
+      aria-hidden="true"
+      className={cn('size-4 shrink-0 text-primary', on ? 'opacity-100' : 'opacity-0')}
+    />
+  );
+}
+
 /**
  * A combobox: a button that opens a searchable list (stock popover + command). The arrow keys or
  * typing open it, what is typed going into its search (keys typed while it opens are kept); Enter
  * on it, closed, starts the session. `children` draws the list for the search typed; `close` may
- * name where the focus goes next (else back to the button).
+ * name where the focus goes next (else back to the button). Opened, the list's highlight starts
+ * on the entry chosen (`selected`, its item value), scrolled into view; a search typed moves it to
+ * the first match.
  */
 function Combo({
   id,
@@ -1273,6 +1334,8 @@ function Combo({
   display,
   placeholder,
   search,
+  selected,
+  wide,
   onEnter,
   children,
 }: {
@@ -1284,6 +1347,10 @@ function Combo({
   display: ReactNode;
   placeholder: string;
   search: string;
+  /** The item value of the entry chosen; undefined when none is. */
+  selected?: string;
+  /** Its list wider than the button (28rem at most): room for whole titles. */
+  wide?: boolean;
   onEnter: () => void;
   children: (query: string, close: (focusNext?: () => void) => void) => ReactNode;
 }) {
@@ -1344,7 +1411,10 @@ function Combo({
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        className="w-(--radix-popover-trigger-width) min-w-72 max-w-[calc(100vw-2rem)] p-0"
+        className={cn(
+          'w-(--radix-popover-trigger-width) max-w-[calc(100vw-2rem)] p-0',
+          wide ? 'min-w-[min(28rem,calc(100vw-2rem))]' : 'min-w-72',
+        )}
         // The search takes the focus with the caret after what was typed (not all of it selected,
         // which the next key would replace).
         onOpenAutoFocus={(event) => {
@@ -1365,12 +1435,14 @@ function Combo({
         <Command
           loop
           shouldFilter={false}
+          defaultValue={query ? undefined : selected}
           className="pointer-coarse:**:data-[slot=command-input-wrapper]:h-11"
         >
           <CommandInput
             ref={input}
             value={query}
             onValueChange={setQuery}
+            className={SEARCH_FIELD}
             onFocus={() => {
               opening.current = false;
             }}
@@ -1431,6 +1503,7 @@ function ProjectCombo({
       }
       placeholder={TERMINAL.chooseProject}
       search={TERMINAL.findProject}
+      selected={other ? 'another-folder' : value ? `project:${value.id}` : undefined}
       onEnter={onEnter}
     >
       {(query, close) => (
@@ -1449,6 +1522,7 @@ function ProjectCombo({
                   }}
                   className="gap-2.5 pointer-coarse:py-3"
                 >
+                  <Chosen on={!other && value?.id === p.id} />
                   <span className="max-w-[60%] shrink-0 truncate font-medium">{p.name}</span>
                   <span className="ml-auto min-w-0 truncate text-muted-foreground text-xs">
                     {shortPath(pathOf(p))}
@@ -1464,6 +1538,7 @@ function ProjectCombo({
                 }}
                 className="gap-2.5 pointer-coarse:py-3"
               >
+                <Chosen on={other} />
                 <FolderPlus aria-hidden="true" /> {TERMINAL.anotherFolder}
               </CommandItem>
             )}
@@ -1498,6 +1573,7 @@ function FolderCombo({
       }
       placeholder={TERMINAL.chooseFolder}
       search={TERMINAL.chooseFolder}
+      selected={value ?? undefined}
       onEnter={onEnter}
     >
       {(query, close) => (
@@ -1514,6 +1590,7 @@ function FolderCombo({
                 }}
                 className="pointer-coarse:py-3"
               >
+                <Chosen on={f.path === value} />
                 <Folder aria-hidden="true" />
                 <span className="truncate">{shortPath(f.path)}</span>
               </CommandItem>
@@ -1543,13 +1620,18 @@ function WorktreeCombo({
   const chosen = worktrees.find((w) => w.tree.path === value)?.tree ?? null;
   const folderOf = new Map(worktrees.map((w) => [w.tree.path, w.folder]));
   const { mine, agents } = orderWorktrees(worktrees.map((w) => w.tree));
+  // The name wins the room: the branch gives way first (shrinking a thousand times faster), and
+  // is left out where it only repeats the name (worktree-<name>, as Claude Code makes them).
   const line = (tree: HostedWorktree, listed: boolean) => (
     <>
+      {listed && <Chosen on={tree.path === value} />}
       <GitBranch aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-      <span className="truncate font-medium">{tree.name}</span>
-      <span className="min-w-0 truncate text-muted-foreground text-xs">
-        {tree.branch ?? TERMINAL.detached}
-      </span>
+      <span className="min-w-0 truncate font-medium">{tree.name}</span>
+      {tree.branch !== `worktree-${tree.name}` && (
+        <span className="min-w-0 shrink-[1000] truncate text-muted-foreground text-xs">
+          {tree.branch ?? TERMINAL.detached}
+        </span>
+      )}
       {runningIn(tree) ? (
         <span className="ml-auto shrink-0 rounded-full bg-tint px-1.5 font-medium text-[11px] text-tint-ink">
           {TERMINAL.inUse}
@@ -1568,6 +1650,7 @@ function WorktreeCombo({
       display={chosen ? line(chosen, false) : null}
       placeholder={TERMINAL.chooseWorktree}
       search={TERMINAL.findWorktree}
+      selected={chosen?.path}
       onEnter={onEnter}
     >
       {(query, close) => {
@@ -1579,6 +1662,7 @@ function WorktreeCombo({
               onPick(folderOf.get(tree.path) ?? '', tree);
               close();
             }}
+            data-chosen={tree.path === value ? '' : undefined}
             className="gap-2 pointer-coarse:py-3"
           >
             {line(tree, true)}
@@ -1617,6 +1701,7 @@ function TicketCombo({
   autoFocus,
   tickets,
   value,
+  chosenId,
   onPick,
   onTitle,
   onEnter,
@@ -1625,6 +1710,8 @@ function TicketCombo({
   autoFocus: boolean;
   tickets: HostedTicket[];
   value: Ticket | null;
+  /** The project's entry for the ticket chosen; null when it has none (a key typed). */
+  chosenId: string | null;
   onPick: (ticket: Ticket | null) => void;
   onTitle: (title: string) => void;
   onEnter: () => void;
@@ -1644,6 +1731,8 @@ function TicketCombo({
       }
       placeholder={TERMINAL.noTicket}
       search={TERMINAL.findTicket}
+      selected={chosenId ? `ticket:${chosenId}` : undefined}
+      wide
       onEnter={onEnter}
     >
       {(query, close) => {
@@ -1660,11 +1749,17 @@ function TicketCombo({
             key={t.id}
             value={`ticket:${t.id}`}
             onSelect={() => pick({ key: t.key, title: t.title })}
-            className="gap-2 pointer-coarse:py-3"
+            className="items-start gap-2 pointer-coarse:py-3 [&>svg]:mt-0.5"
           >
+            <Chosen on={t.id === chosenId} />
             <span className="shrink-0 font-semibold tabular-nums">{t.key}</span>
-            <span className="min-w-0 flex-1 truncate">{t.title}</span>
-            {t.state && <span className="shrink-0 text-muted-foreground text-xs">{t.state}</span>}
+            {/* The whole title, the subject after " > " too: two lines before it is cut. */}
+            <span title={t.title ?? undefined} className="line-clamp-2 min-w-0 flex-1 break-words">
+              {t.title}
+            </span>
+            {t.state && (
+              <span className="mt-0.5 shrink-0 text-muted-foreground text-xs">{t.state}</span>
+            )}
           </CommandItem>
         );
         return (
@@ -1731,7 +1826,6 @@ function FolderField({
   problem,
   checking,
   note,
-  hosted,
   projects,
 }: {
   id: string;
@@ -1745,30 +1839,43 @@ function FolderField({
   checking: boolean;
   /** What else the server says of it (why its repository gets no worktrees). */
   note: string | null;
-  hosted: HostedSession[];
   projects: ProjectSummary[];
 }) {
   const typed = useDeferredValue(value.trim());
   const board = useQuery(boardQuery).data;
   const asking = typed.startsWith('/') || typed.startsWith('~');
-  const listed = useQuery({ ...foldersQuery(typed), enabled: asking }).data;
+  const listed = useQuery({ ...foldersQuery(typed), enabled: asking });
+  // Before a path is typed: where sessions last ran, and the projects' folders, those still there.
+  const recent = useQuery({ ...recentFoldersQuery, enabled: !asking }).data?.folders ?? [];
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
-  const known = folderSuggestions(
-    hosted,
-    board?.sessions ?? [],
-    projects.flatMap((p) => p.roots.filter((r) => !r.worktree).map((r) => r.path)),
-    '',
-  );
-  const choices = asking
-    ? (listed?.folders ?? []).map((f) => ({ path: f.path, name: f.name, git: f.git }))
-    : known.map((path) => ({ path, name: folderName(path), git: false }));
+  const choices = asking ? (listed.data?.folders ?? []) : recent;
   const inProject = projectOfFolder(
     projects,
     resolved ?? value.trim().replace(/(.)\/+$/, '$1'),
     board?.host ?? null,
   );
-  const shownProblem = value.trim() ? problem : null;
+  // "No such folder" waits: not while the folders offered go on from what is typed, nor while
+  // typing goes on; once it pauses with nothing offered, or once the field is left.
+  const [left, setLeft] = useState(false);
+  const paused = useSettled(value, PAUSE_MS) === value;
+  const fresh = asking && typed === value.trim() && listed.isSuccess;
+  const shownProblem = folderProblemShown({
+    problem,
+    typed: value,
+    offered: !asking ? 0 : fresh ? choices.length : null,
+    paused,
+    left,
+  })
+    ? problem
+    : null;
+
+  // The focus going on to anything but the field and its folders.
+  const leave = (next: EventTarget | null) => {
+    const stays =
+      next instanceof Node && (next === input.current || !!list.current?.contains(next));
+    if (!stays) setLeft(true);
+  };
 
   return (
     <div className="grid min-w-0 gap-1.5">
@@ -1785,14 +1892,18 @@ function FolderField({
         placeholder={TERMINAL.folderPlaceholder}
         aria-invalid={shownProblem ? true : undefined}
         aria-describedby={`${id}-hint`}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => {
+          setLeft(false);
+          onChange(event.target.value);
+        }}
+        onBlur={(event) => leave(event.relatedTarget)}
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown') {
             event.preventDefault();
             list.current?.querySelector('button')?.focus();
           }
         }}
-        className={FIELD}
+        className={TEXT_FIELD}
       />
       <p
         id={`${id}-hint`}
@@ -1816,6 +1927,7 @@ function FolderField({
         <ul
           ref={list}
           aria-label={TERMINAL.folderSuggestions}
+          onBlur={(event) => leave(event.relatedTarget)}
           className="grid max-h-48 grid-cols-[minmax(0,1fr)] gap-0.5 overflow-y-auto overscroll-contain rounded-xl bg-fill/50 p-1"
           onKeyDown={(event) => {
             const buttons = [...(list.current?.querySelectorAll('button') ?? [])];
@@ -1833,6 +1945,7 @@ function FolderField({
               <button
                 type="button"
                 onClick={() => {
+                  setLeft(false);
                   onChange(`${f.path}/`);
                   input.current?.focus();
                 }}

@@ -2,10 +2,11 @@
 // daemon and its fake claude (tests/sessions-env.ts): from a project heading's +, in a new
 // worktree made as `claude --worktree` makes one, for a ticket typed by its key, in a repository
 // whose origin is a bare repository beside it; the same name refused afterwards, that worktree
-// offered instead; the same ticket again starts in its worktree (the session already there
-// offered); then "New session here" from a row, a known ticket naming the session; a repository
-// no project holds, under a broad project's folder, gets a new worktree; and a ticket whose
-// sessions ran in two projects opens the dialog on none.
+// offered instead; the same ticket again picks its worktree, where Enter opens the session already
+// there and "Start another here" starts a second one; then "New session here" from a row, a known
+// ticket naming the session; a repository no project holds, under a broad project's folder, gets a
+// new worktree; and a ticket whose sessions ran in two projects opens the dialog on its own page,
+// on no project, and Esc leaves that page as it was.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -183,26 +184,47 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
 
-    // The ticket again: its worktree is chosen, and says so; the session there is offered, and
-    // starting another in it stays possible.
+    // The ticket again: its worktree is chosen, and says so; the session running there is what
+    // Enter opens (one session per ticket), and nothing new starts.
+    const pickKio7 = async () => {
+      await dialog.getByRole('combobox', { name: 'Ticket' }).focus();
+      await page.keyboard.type('kio-7');
+      // Known by now (its session ran in a worktree named after it), or taken as typed.
+      await expect(page.getByRole('option', { name: /KIO-7/ }).first()).toBeVisible();
+      await page.keyboard.press('Enter');
+      await expect(dialog.getByRole('radio', { name: 'Worktree', exact: true })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+      await expect(dialog.getByRole('combobox', { name: 'Choose a worktree' })).toContainText(
+        'kio-7',
+      );
+      await expect(
+        dialog.getByText('KIO-7 already has this worktree: the session starts in it.'),
+      ).toBeVisible();
+      await expect(dialog.getByText('“KIO-7” runs in this worktree.')).toBeVisible();
+      await expect(dialog.getByRole('button', { name: 'Start session' })).toHaveCount(0);
+      await expect(dialog.getByRole('button', { name: 'Start another here' })).toBeVisible();
+    };
+    const counted = async () =>
+      (
+        (await (
+          await page.request.get('/api/hosted-sessions', { headers })
+        ).json()) as HostedSessionsResponse
+      ).sessions.length;
+    const before = await counted();
+    await page.goto('/sessions');
     await plus.click();
-    await dialog.getByRole('combobox', { name: 'Ticket' }).focus();
-    await page.keyboard.type('kio-7');
-    // Known by now (its session ran in a worktree named after it), or taken as typed.
-    await expect(page.getByRole('option', { name: /KIO-7/ }).first()).toBeVisible();
+    await pickKio7();
+    await expect(dialog.getByRole('combobox', { name: 'Ticket' })).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(dialog.getByRole('radio', { name: 'Worktree', exact: true })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    await expect(dialog.getByRole('combobox', { name: 'Choose a worktree' })).toContainText(
-      'kio-7',
-    );
-    await expect(
-      dialog.getByText('KIO-7 already has this worktree: the session starts in it.'),
-    ).toBeVisible();
-    await expect(dialog.getByRole('button', { name: 'Open it' })).toBeVisible();
-    await dialog.getByRole('button', { name: 'Start session' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/sessions/${inTree?.id}$`));
+    expect(await counted()).toBe(before);
+    // Start another here: a second session in the same worktree, when asked for.
+    await plus.click();
+    await pickKio7();
+    await dialog.getByRole('button', { name: 'Start another here' }).click();
     await expect(page).toHaveURL(/\/sessions\/[0-9a-f-]{36}$/);
     await expect.poll(async () => (await opened())?.id).not.toBe(inTree?.id);
     const again = await opened();
@@ -268,7 +290,8 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     expect(git(toolTree, 'branch', '--show-current')).toBe('worktree-t-1');
 
     // A ticket whose sessions ran in two projects (shop, and catalog under a folder named after
-    // it): its page opens the dialog on no project, the ticket picked, Start off until one is.
+    // it): its page opens the dialog right there, on no project, the ticket picked, Start off
+    // until one is; Esc leaves the page as it was, its button focused.
     const elsewhere = join(work, 'catalog', '.claude', 'worktrees', 'shop-51');
     mkdirSync(elsewhere, { recursive: true });
     made.push(await start(elsewhere, 'Gift message, catalog side'));
@@ -288,8 +311,10 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
       )
       .toBe(true);
     await page.goto(`/w/${checkout.id}`);
-    await page.getByRole('link', { name: 'New session' }).click();
+    const newHere = page.getByRole('button', { name: 'New session' });
+    await newHere.click();
     await expect(projectBox).toContainText('Choose a project');
+    await expect(page).toHaveURL(new RegExp(`/w/${checkout.id}$`));
     await expect(dialog.getByRole('combobox', { name: 'Ticket' })).toContainText(
       WORK_ITEMS.checkout.key,
     );
@@ -299,6 +324,8 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     await expect(dialog.getByRole('button', { name: 'Start session' })).toBeEnabled();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/w/${checkout.id}$`));
+    await expect(newHere).toBeFocused();
   } finally {
     for (const s of made) {
       await page.request.delete(`/api/hosted-sessions/${s.id}`, { headers });

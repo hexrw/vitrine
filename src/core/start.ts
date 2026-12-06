@@ -16,7 +16,9 @@
 // refused, and git never looks above the home folder for one.
 //
 // The dialog's tickets are a project's work items as the board knows them, each issue once, with a
-// title from its latest session when the tracker gave none.
+// title from its sessions when the tracker gave none (the fullest one known among them). The
+// folders it offers before a path is typed, and the sessions it offers to resume, are only those
+// whose folders are still there.
 import { type Dirent, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
@@ -26,6 +28,8 @@ import type {
   HostedFolderChoice,
   HostedFoldersResponse,
   HostedPlaceResponse,
+  HostedRecentFoldersResponse,
+  HostedResumableResponse,
   HostedStartFolder,
   HostedStartResponse,
   HostedStartWhere,
@@ -57,6 +61,8 @@ const GIT_TIMEOUT_MS = 15_000;
 const RECENT_SESSIONS = 20;
 const RECENT_PROMPTS = 4;
 const FOLDERS_MAX = 50;
+/** Recent folders offered before a path is typed. */
+const RECENT_FOLDERS = 6;
 
 // ----------------------------------------------------------------- git
 
@@ -146,27 +152,64 @@ const mainCheckout = (path: string) => isDir(join(path, '.git'));
 
 // ------------------------------------------------------------ worktrees
 
-/** The checkout's linked worktrees, from `git worktree list --porcelain`. */
-export async function listWorktrees(checkout: string): Promise<HostedWorktree[]> {
+/** A linked worktree and the commit checked out in it (null when git did not say). */
+interface Tree {
+  tree: HostedWorktree;
+  head: string | null;
+}
+
+/**
+ * The checkout's linked worktrees, from `git worktree list --porcelain`: those whose folder is
+ * still there (git keeps a locked one whose folder was removed, and calls the rest prunable).
+ */
+async function listTrees(checkout: string): Promise<Tree[]> {
   const out = await ok(checkout, ['worktree', 'list', '--porcelain']);
   if (out === null) return [];
   const claudeDir = real(join(checkout, WORKTREES_DIR));
   const main = real(checkout);
-  const trees: HostedWorktree[] = [];
+  const trees: Tree[] = [];
   for (const block of out.split(/\n\s*\n/)) {
     const lines = block.split('\n');
     const path = lines.find((l) => l.startsWith('worktree '))?.slice('worktree '.length);
     if (!path || real(path) === main) continue;
     if (lines.some((l) => l === 'bare' || l.startsWith('prunable'))) continue;
+    if (!isDir(path)) continue;
     const ref = lines.find((l) => l.startsWith('branch '))?.slice('branch '.length) ?? null;
+    const head = lines.find((l) => l.startsWith('HEAD '))?.slice('HEAD '.length) ?? null;
     trees.push({
-      path,
-      name: basename(path),
-      branch: ref ? ref.replace(/^refs\/heads\//, '') : null,
-      claude: dirname(real(path)) === claudeDir,
+      tree: {
+        path,
+        name: basename(path),
+        branch: ref ? ref.replace(/^refs\/heads\//, '') : null,
+        claude: dirname(real(path)) === claudeDir,
+      },
+      head: head && /^[0-9a-f]{7,64}$/.test(head) ? head : null,
     });
   }
-  return trees.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  return trees.sort((a, b) => a.tree.name.localeCompare(b.tree.name, undefined, { numeric: true }));
+}
+
+/** The checkout's linked worktrees whose folders are there, by name. */
+export async function listWorktrees(checkout: string): Promise<HostedWorktree[]> {
+  return (await listTrees(checkout)).map((x) => x.tree);
+}
+
+/**
+ * When each commit was made (committer time, in ms), read from git without changing anything:
+ * `git log --no-walk` takes no lock and writes nothing.
+ */
+async function commitTimes(checkout: string, commits: string[]): Promise<Map<string, number>> {
+  const times = new Map<string, number>();
+  if (commits.length === 0) return times;
+  const out = await ok(checkout, ['log', '--no-walk=unsorted', '--format=%H %ct', ...commits], {
+    GIT_OPTIONAL_LOCKS: '0',
+  });
+  for (const line of out?.split('\n') ?? []) {
+    const [sha, seconds] = line.split(' ');
+    const at = Number(seconds);
+    if (sha && Number.isFinite(at) && at > 0) times.set(sha, at * 1000);
+  }
+  return times;
 }
 
 /** The origin remote's default branch, as a ref name (origin/main); null when not known here. */
@@ -442,25 +485,54 @@ function recentPrompts(db: Db, projectId: string): string[] {
   return out;
 }
 
-/** When sessions last ran in each worktree (in it or a folder in it); null where none is known. */
-function withUse(db: Db, trees: HostedWorktree[]): HostedWorktree[] {
-  if (trees.length === 0) return trees;
-  const rows = db.sqlite
+/**
+ * When sessions last worked in each folder, as the Sessions list tells it (src/core/hosted-rows.ts):
+ * a Claude session's transcript's last entry, or its board update while it runs or before its
+ * transcript is read; a Vitrine terminal's own start, prompt, and end when it exited (not the
+ * daemon putting it to sleep). Never when a record was made: a herdr import makes them all at once.
+ */
+function sessionUse(db: Db): { cwd: string; at: number }[] {
+  return db.sqlite
     .query(
-      `SELECT cwd, MAX(COALESCE(updated_at, started_at, 0)) AS at FROM sessions
-         WHERE host = ? AND cwd IS NOT NULL GROUP BY cwd
+      `SELECT s.cwd AS cwd,
+              MAX(MAX(COALESCE(a.ended_at, 0),
+                      CASE WHEN a.ended_at IS NULL OR s.status <> 'ended'
+                           THEN COALESCE(s.updated_at, s.started_at, 0) ELSE 0 END)) AS at
+         FROM sessions s LEFT JOIN activity a ON a.session_id = s.id
+        WHERE s.host = ? AND s.cwd IS NOT NULL
+        GROUP BY s.cwd
        UNION ALL
-       SELECT cwd, MAX(COALESCE(started_at, created_at)) AS at FROM hosted_sessions GROUP BY cwd`,
+       SELECT h.cwd AS cwd,
+              MAX(MAX(COALESCE(a.ended_at, 0), COALESCE(h.started_at, 0),
+                      COALESCE(h.prompted_at, 0),
+                      CASE WHEN h.state = 'exited' THEN COALESCE(h.exited_at, 0) ELSE 0 END)) AS at
+         FROM hosted_sessions h LEFT JOIN activity a ON a.session_id = h.claude_session_id
+        GROUP BY h.cwd`,
     )
-    .all(HOST) as { cwd: string; at: number | null }[];
-  return trees.map((tree) => {
+    .all(HOST) as { cwd: string; at: number }[];
+}
+
+/**
+ * When each worktree was last used: the latest work of the sessions in it (or in a folder in it);
+ * for one no session is known in, its HEAD commit's time; null when neither is known.
+ */
+async function withUse(db: Db, checkout: string, trees: Tree[]): Promise<HostedWorktree[]> {
+  if (trees.length === 0) return [];
+  const rows = sessionUse(db).filter((r) => r.at > 0);
+  const used = trees.map(({ tree }) => {
     let usedAt: number | null = null;
     for (const { cwd, at } of rows) {
-      if (!at || !(cwd === tree.path || cwd.startsWith(`${tree.path}/`))) continue;
+      if (!(cwd === tree.path || cwd.startsWith(`${tree.path}/`))) continue;
       if (usedAt === null || at > usedAt) usedAt = at;
     }
-    return { ...tree, usedAt };
+    return usedAt;
   });
+  const unknown = trees.filter((x, i) => used[i] === null && x.head).map((x) => x.head as string);
+  const committed = await commitTimes(checkout, [...new Set(unknown)]);
+  return trees.map(({ tree, head }, i) => ({
+    ...tree,
+    usedAt: used[i] ?? (head ? (committed.get(head) ?? null) : null),
+  }));
 }
 
 /** A repository's main checkout as the dialog offers it: its base and its worktrees. */
@@ -469,7 +541,7 @@ async function repositoryFolder(db: Db, checkout: string): Promise<HostedStartFo
     path: checkout,
     git: true,
     base: await defaultBase(checkout),
-    worktrees: withUse(db, await listWorktrees(checkout)),
+    worktrees: await withUse(db, checkout, await listTrees(checkout)),
   };
 }
 
@@ -540,6 +612,68 @@ export function listFolders(typed: string): HostedFoldersResponse {
   return { folder, folders: folders.slice(0, FOLDERS_MAX) };
 }
 
+/** A folder in a worktree a subagent left behind (agent-a5007411aae5fb55b): its sessions are the subagents' own. */
+const AGENT_FOLDER = /\/\.claude\/worktrees\/agent-[0-9a-f]{6,}(?:\/|$)/i;
+
+/** A folder a session may start or resume in: still there, not temporary, not a subagent's worktree. */
+const usableFolder = (path: string) =>
+  isAbsolute(path) && !throwawayFolder(path) && !AGENT_FOLDER.test(path) && isDir(path);
+
+/**
+ * The folders sessions last ran in on this machine (Vitrine's terminals, the board's sessions) and
+ * the projects' own folders, the most recent first, each once: only those still there (a removed
+ * worktree's folder is not offered), none temporary or a subagent's worktree.
+ */
+export function recentFolders(db: Db, limit = RECENT_FOLDERS): HostedRecentFoldersResponse {
+  const rows = db.sqlite
+    .query(
+      `SELECT cwd AS path, MAX(COALESCE(last_attached_at, updated_at)) AS at
+         FROM hosted_sessions GROUP BY cwd
+       UNION ALL
+       SELECT cwd AS path, MAX(COALESCE(updated_at, started_at, 0)) AS at
+         FROM sessions WHERE host = ? AND cwd IS NOT NULL GROUP BY cwd
+       UNION ALL
+       SELECT path, 0 AS at FROM project_roots WHERE host = ? AND worktree = 0`,
+    )
+    .all(HOST, HOST) as { path: string; at: number | null }[];
+  const latest = new Map<string, number>();
+  for (const { path, at } of rows) {
+    const clean = path.replace(/(.)\/+$/, '$1');
+    latest.set(clean, Math.max(latest.get(clean) ?? 0, at ?? 0));
+  }
+  const folders: HostedFolderChoice[] = [];
+  for (const [path] of [...latest].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
+    if (!usableFolder(path)) continue;
+    folders.push({ path, name: basename(path) || path, git: exists(join(path, '.git')) });
+    if (folders.length === limit) break;
+  }
+  return { folders };
+}
+
+/**
+ * The board's ended sessions that can be resumed on this machine: not archived, in a folder that
+ * is still there and is no temporary one or subagent's worktree.
+ */
+export function resumableSessions(db: Db): HostedResumableResponse {
+  const rows = db.sqlite
+    .query(
+      `SELECT id, cwd FROM sessions
+        WHERE status = 'ended' AND archived = 0 AND cwd IS NOT NULL AND (host IS NULL OR host = ?)`,
+    )
+    .all(HOST) as { id: string; cwd: string }[];
+  const usable = new Map<string, boolean>();
+  const ids: string[] = [];
+  for (const { id, cwd } of rows) {
+    let fine = usable.get(cwd);
+    if (fine === undefined) {
+      fine = usableFolder(cwd);
+      usable.set(cwd, fine);
+    }
+    if (fine) ids.push(id);
+  }
+  return { ids };
+}
+
 // ---------------------------------------------------------------- places
 
 /**
@@ -568,27 +702,99 @@ export async function placeInfo(db: Db, typed: string): Promise<HostedPlaceRespo
 
 // --------------------------------------------------------------- tickets
 
+/** Claude Code cuts the titles it makes up for sessions at this length (web/src/lib/names.ts). */
+const CLAUDE_TITLE_CUT = 73;
+/** herdr cuts its pane titles, which sessions brought over from it keep, at this length. */
+const HERDR_TITLE_CUT = 50;
+const ELLIPSIS = '…';
+
+/** A title cut at a tool's fixed length in the middle of a word ends with an ellipsis (as the web's markCut). */
+const markCut = (name: string, cut: number): string =>
+  name.length === cut && /[\p{L}\p{N}]$/u.test(name) ? `${name}${ELLIPSIS}` : name;
+
+/** Where a ticket key stands in a text as a word of its own (any case), or -1: PRJ-15010 is not PRJ-1501. */
+function keyAt(text: string, key: string): number {
+  const lower = text.toLowerCase();
+  const wanted = key.toLowerCase();
+  if (!wanted) return -1;
+  for (let at = lower.indexOf(wanted); at >= 0; at = lower.indexOf(wanted, at + 1)) {
+    const before = text[at - 1];
+    const after = text[at + wanted.length];
+    if (!(before && /[A-Za-z0-9]/.test(before)) && !(after && /[A-Za-z0-9]/.test(after))) return at;
+  }
+  return -1;
+}
+
+/** What follows a key that is no title of its own: "and PRJ-1289 ticket summaries", ", PRJ-9 too". */
+const FRAGMENT = /^(?:(?:and|or|plus|with|vs\.?)(?:\s|$)|[,/&+]|[A-Z][A-Z0-9]{0,15}-\d|#\d)/i;
+
 /**
- * A ticket's title from a session's: what follows the key (not another key it starts: PRJ-15010 is
- * not PRJ-1501), up to " > " (the owner titles sessions "PRJ-1215 [Deals] Gift Wrap > step").
+ * A ticket's title from a session's: all that follows its key (the owner titles sessions "PRJ-1215
+ * [Deals] Gift Wrap > Print a Gift Card", the subject after " > " included). The whole title
+ * when it names the key further on, or when what follows the key is no title of its own ("PRJ-828
+ * and PRJ-1289 ticket summaries"). Null when it does not name the key, or nothing else.
  */
 export function titleFromSession(key: string, name: string): string | null {
-  const text = name.trim();
-  if (!text.toUpperCase().startsWith(key.toUpperCase())) return null;
-  const rest = text.slice(key.length);
-  if (/^[A-Za-z0-9]/.test(rest)) return null;
-  const title =
-    rest
-      .replace(/^[\s:–—-]+/, '')
-      .split(' > ')[0]
-      ?.trim() ?? '';
-  return title || null;
+  const text = name.trim().replace(/\s+/g, ' ');
+  const own = key.trim();
+  const at = keyAt(text, own);
+  if (at < 0) return null;
+  if (at > 0) return text;
+  const rest = text
+    .slice(own.length)
+    .replace(/^[\s:–—-]+/, '')
+    .trim();
+  if (!rest || rest === ELLIPSIS) return null;
+  return FRAGMENT.test(rest) ? text : rest;
+}
+
+/** A linked session's titles, the one the Sessions list shows first (web/src/lib/hosted.ts). */
+function sessionTitles(r: {
+  claude: string | null;
+  own: string | null;
+  origin: string | null;
+  cwd: string | null;
+}): string[] {
+  const claude = r.claude?.trim() || null;
+  const own = r.own?.trim() || null;
+  const fromClaude = claude ? markCut(claude, CLAUDE_TITLE_CUT) : null;
+  // A title Vitrine gave by default is its folder's name: no title.
+  const given = own && own !== (r.cwd ? basename(r.cwd) : null) ? own : null;
+  const fromOwn = given && r.origin === 'herdr' ? markCut(given, HERDR_TITLE_CUT) : given;
+  // herdr's cut title gives way to Claude's when it is only the start of it.
+  const herdrStart =
+    !!given &&
+    r.origin === 'herdr' &&
+    !!claude &&
+    claude.length > given.length &&
+    claude.startsWith(given);
+  const order = given && !herdrStart ? [fromOwn, fromClaude] : [fromClaude, fromOwn];
+  return [...new Set(order.filter((x): x is string => !!x))];
+}
+
+/**
+ * The title a ticket takes from its linked sessions' (latest first, each with its titles in the
+ * order the Sessions list prefers them): the fullest one known, the latest of equals; one that is a
+ * known cut (herdr's, Claude Code's) ends in an ellipsis. Null when none names the ticket.
+ */
+export function ticketTitleFrom(
+  keys: readonly string[],
+  sessions: readonly string[][],
+): string | null {
+  const bare = (title: string) =>
+    title.endsWith(ELLIPSIS) ? title.slice(0, -ELLIPSIS.length) : title;
+  let fullest: string | null = null;
+  for (const name of sessions.flat()) {
+    const title = keys.map((key) => titleFromSession(key, name)).find((x) => x !== null) ?? null;
+    if (title && (!fullest || bare(title).length > bare(fullest).length)) fullest = title;
+  }
+  return fullest;
 }
 
 /**
  * The project's tickets for the dialog, most recently active first: each issue once, in its key
- * form (PRJ-1614, not #1614 too), and a title from the latest session named after it when the
- * tracker gave none. Null when there is no such project.
+ * form (PRJ-1614, not #1614 too, which it keeps as an alias), and a title from its linked sessions
+ * when the tracker gave none (see ticketTitleFrom). Null when there is no such project.
  */
 export function startTickets(db: Db, projectId: string): HostedTicketsResponse | null {
   const project = db.select().from(t.projects).where(eq(t.projects.id, projectId)).get();
@@ -622,6 +828,7 @@ export function startTickets(db: Db, projectId: string): HostedTicketsResponse |
       state: item.state,
       stateCategory: item.stateCategory,
       lastActiveAt: item.lastActiveAt,
+      aliases: [],
     };
     const issue = issueOf(item);
     const same = issue ? byIssue.get(issue) : undefined;
@@ -630,10 +837,14 @@ export function startTickets(db: Db, projectId: string): HostedTicketsResponse |
       if (issue) byIssue.set(issue, ticket);
       continue;
     }
-    // The same issue twice: one entry, in the key form, with what either knows.
+    // The same issue twice: one entry, in the key form, with what either knows; the other key
+    // kept, as a work item's page may name it.
     if (ticketKey(ticket.key) && !ticketKey(same.key)) {
+      same.aliases = [...(same.aliases ?? []), same.key];
       same.id = ticket.id;
       same.key = ticket.key;
+    } else if (ticket.key.toUpperCase() !== same.key.toUpperCase()) {
+      same.aliases = [...(same.aliases ?? []), ticket.key];
     }
     same.title ??= ticket.title;
     same.titleFrom ??= ticket.titleFrom;
@@ -645,22 +856,27 @@ export function startTickets(db: Db, projectId: string): HostedTicketsResponse |
       same.lastActiveAt = ticket.lastActiveAt;
   }
 
-  // Untitled ones: the latest session (or Vitrine terminal) titled after the key.
+  // Untitled ones: from the titles of the sessions (and Vitrine terminals) linked to them.
   const untitled = new Map(tickets.filter((x) => !x.title).map((x) => [x.id, x]));
   const keyOf = new Map(items.map((i) => [i.id, i]));
   if (untitled.size > 0) {
     const rows = db.sqlite
       .query(
-        `SELECT l.work_item_id AS item, s.name AS name, COALESCE(s.updated_at, s.started_at, 0) AS at
-           FROM session_work_items l JOIN sessions s ON s.id = l.session_id
-           WHERE s.name IS NOT NULL
-         UNION ALL
-         SELECT l.work_item_id AS item, h.title AS name, h.updated_at AS at
-           FROM session_work_items l JOIN hosted_sessions h ON h.claude_session_id = l.session_id
-           WHERE h.title IS NOT NULL
-         ORDER BY at DESC`,
+        `SELECT l.work_item_id AS item, s.name AS claude, h.title AS own, h.origin AS origin,
+                h.cwd AS cwd, COALESCE(s.updated_at, s.started_at, h.updated_at, 0) AS at
+           FROM session_work_items l
+           LEFT JOIN sessions s ON s.id = l.session_id
+           LEFT JOIN hosted_sessions h ON h.claude_session_id = l.session_id
+          WHERE s.name IS NOT NULL OR h.title IS NOT NULL
+          ORDER BY at DESC`,
       )
-      .all() as { item: string; name: string; at: number }[];
+      .all() as {
+      item: string;
+      claude: string | null;
+      own: string | null;
+      origin: string | null;
+      cwd: string | null;
+    }[];
     // An item merged into another's entry names it by either key.
     const entryOf = new Map<string, HostedTicket>();
     for (const item of items) {
@@ -668,11 +884,17 @@ export function startTickets(db: Db, projectId: string): HostedTicketsResponse |
       const entry = (issue && byIssue.get(issue)) || untitled.get(item.id);
       if (entry) entryOf.set(item.id, entry);
     }
-    for (const { item, name } of rows) {
-      const entry = entryOf.get(item);
-      if (!entry || entry.title || !untitled.has(entry.id)) continue;
-      const own = keyOf.get(item)?.key ?? entry.key;
-      const title = titleFromSession(own, name) ?? titleFromSession(entry.key, name);
+    const linked = new Map<HostedTicket, { keys: Set<string>; sessions: string[][] }>();
+    for (const row of rows) {
+      const entry = entryOf.get(row.item);
+      if (!entry || !untitled.has(entry.id)) continue;
+      const found = linked.get(entry) ?? { keys: new Set([entry.key]), sessions: [] };
+      found.keys.add(keyOf.get(row.item)?.key ?? entry.key);
+      found.sessions.push(sessionTitles(row));
+      linked.set(entry, found);
+    }
+    for (const [entry, found] of linked) {
+      const title = ticketTitleFrom([...found.keys], found.sessions);
       if (title) {
         entry.title = title;
         entry.titleFrom = 'session';

@@ -1,7 +1,6 @@
 import type { SessionCard, SessionResponse } from '@shared/types';
 import { type UseQueryResult, useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Plus } from 'lucide-react';
 import { ApiError } from '@/api/client';
 import { boardQuery, sessionQuery } from '@/api/queries';
 import { EmptyState, Phrase } from '@/components/empty-state';
@@ -14,15 +13,15 @@ import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { sessionsOfTicket } from '@/lib/board';
 import { ago } from '@/lib/format';
-import { NEW_SESSION } from '@/lib/glossary';
 import { type Counts, totalCount } from '@/lib/kinds';
 import { lastActive, sessionName } from '@/lib/names';
-import { projectOfTicket, ticketSessionSearch } from '@/lib/new-session';
+import { projectOfTicket, ticketSeed } from '@/lib/new-session';
 import { PageSkeleton } from '@/routes/root';
 import { ExhibitHall } from '../session/exhibit-hall';
 import { SessionMenu } from '../session/session-actions';
 import { SessionFacts } from '../session/session-facts';
 import { useExhibitKeys } from '../session/use-exhibit-keys';
+import { NewSessionButton } from '../terminal/new-session-button';
 
 /** Every session of one ticket, newest first, each with its exhibits. */
 export function TicketPage({ ticket }: { ticket: string }) {
@@ -93,24 +92,17 @@ export function TicketPage({ ticket }: { ticket: string }) {
     <PageFrame
       crumb={ticket}
       actions={
-        <Button asChild size="sm">
-          <Link
-            to="/sessions/{-$id}"
-            params={{ id: undefined }}
-            search={ticketSessionSearch(
-              ticket,
+        // A session for this ticket: the dialog opens here, its project (when known) and ticket set.
+        <NewSessionButton
+          seed={ticketSeed(
+            ticket,
+            null,
+            projectOfTicket(
               null,
-              projectOfTicket(
-                null,
-                sessions.map((s) => s.projectId),
-              ),
-            )}
-            className="no-underline"
-          >
-            <Plus aria-hidden="true" />
-            <span className="max-sm:sr-only">{NEW_SESSION}</span>
-          </Link>
-        </Button>
+              sessions.map((s) => s.projectId),
+            ),
+          )}
+        />
       }
     >
       <PageTitle>{ticket}</PageTitle>
