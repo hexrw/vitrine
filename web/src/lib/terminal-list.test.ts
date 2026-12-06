@@ -5,12 +5,15 @@ import {
   DEFAULT_VIEW,
   filterSessions,
   groupSessions,
+  hasFilters,
   markSeen,
   NO_FILTERS,
   nextNeedingYou,
+  oneLine,
   parseSeen,
   parseView,
   projectChoices,
+  quickCounts,
   reorderRun,
   rowDetail,
   type StateKey,
@@ -177,6 +180,42 @@ describe('filters', () => {
   });
 });
 
+describe('the quick filter', () => {
+  const list = [
+    hosted('asks', { state: 'running', status: 'waiting' }),
+    hosted('trust', { state: 'running', dialog: 'trust' }),
+    hosted('busy', { state: 'running', status: 'busy' }),
+    hosted('idle', { state: 'running', status: 'idle' }),
+    hosted('away', { state: 'sleeping', liveElsewhere: true }),
+    hosted('sleeps', { state: 'sleeping' }),
+    hosted('ended', { state: 'exited' }),
+  ];
+
+  test('counts every session, those that run here, and those that need the owner', () => {
+    expect(quickCounts(list)).toEqual({ all: 7, running: 4, needs: 2 });
+    expect(quickCounts([])).toEqual({ all: 0, running: 0, needs: 0 });
+  });
+
+  test('lets through what it names, on top of the other filters', () => {
+    const quick = (q: TerminalView['filters']['quick'], states: StateKey[] = []) =>
+      ids(filterSessions(list, { ...NO_FILTERS, quick: q, states }));
+    expect(quick('all')).toEqual(ids(list));
+    // Running elsewhere does not run here.
+    expect(quick('running')).toEqual(['asks', 'trust', 'busy', 'idle']);
+    expect(quick('needs')).toEqual(['asks', 'trust']);
+    expect(quick('running', ['idle', 'sleeping'])).toEqual(['idle']);
+  });
+
+  test('is a filter: Clear filters takes it off, and it is remembered', () => {
+    expect(hasFilters({ ...NO_FILTERS, quick: 'running' })).toBe(true);
+    expect(NO_FILTERS.quick).toBe('all');
+    const view: TerminalView = { ...DEFAULT_VIEW, filters: { ...NO_FILTERS, quick: 'needs' } };
+    expect(parseView(viewWord(view)).filters.quick).toBe('needs');
+    expect(parseView('{"filters":{"quick":"bogus"}}').filters.quick).toBe('all');
+    expect(parseView(null).filters.quick).toBe('all');
+  });
+});
+
 describe('order', () => {
   const list = [
     hosted('b-old', { position: 0, createdAt: 30, activeAt: 100 }),
@@ -201,6 +240,35 @@ describe('order', () => {
     expect(ids(sortSessions(list, 'name'))).toEqual(['a-10', 'a-new', 'b-old', 'c-waits']);
     expect(ids(sortSessions(list, 'created'))).toEqual(['a-new', 'b-old', 'a-10', 'c-waits']);
     expect(ids(sortSessions(list, 'manual'))).toEqual(['b-old', 'a-new', 'c-waits', 'a-10']);
+  });
+
+  test('what runs here comes before what does not, even when nothing needs the owner', () => {
+    const idle = hosted('idle-old', {
+      position: 5,
+      activeAt: 20,
+      state: 'running',
+      status: 'idle',
+    });
+    const busy = hosted('busy-old', {
+      position: 6,
+      activeAt: 10,
+      state: 'running',
+      status: 'busy',
+    });
+    const calm = list.filter((s) => s.id !== 'c-waits');
+    expect(ids(sortSessions([...calm, busy, idle], 'attention'))).toEqual([
+      'idle-old',
+      'busy-old',
+      'a-new',
+      'a-10',
+      'b-old',
+    ]);
+    // Needs you stays first of all.
+    expect(ids(sortSessions([...list, busy, idle], 'attention')).slice(0, 3)).toEqual([
+      'c-waits',
+      'idle-old',
+      'busy-old',
+    ]);
   });
 
   test('running elsewhere does not come first: it goes by its activity', () => {
@@ -236,10 +304,11 @@ describe('groups', () => {
       [],
       LABEL,
     );
+    // The group of a session that runs comes before those of sessions that do not.
     expect(groups.map((g) => [g.key, g.label, ids(g.sessions), g.needs])).toEqual([
       ['f:notes', 'notes', ['notes'], 1],
-      ['p:p-shop', 'shop', ['coupon', 'cart'], 0],
       ['p:p-catalog', 'catalog', ['search'], 0],
+      ['p:p-shop', 'shop', ['coupon', 'cart'], 0],
     ]);
   });
 
@@ -388,6 +457,54 @@ describe('titles and times', () => {
     expect(hostedTitle({ ...imported, title: full })).toBe(full);
   });
 
+  test('a title cut at herdr’s or Claude Code’s fixed length ends with an ellipsis', () => {
+    // Cut in both places: herdr's label at 50 characters, Claude's own title at 73.
+    const claude = 'PRJ-1215 [Sales] Invoice Settings > Send a Reminder - Fill in the due dat';
+    const label = claude.slice(0, 50);
+    expect([claude.length, label.length]).toEqual([73, 50]);
+    const both = hosted('a', { origin: 'herdr', title: label, claudeTitle: claude });
+    expect(hostedTitle(both)).toBe(`${claude}…`);
+    expect(rowTitle({ ...both, tickets: ['PRJ-1215'] }).name).toBe(
+      '[Sales] Invoice Settings > Send a Reminder - Fill in the due dat…',
+    );
+    // Only herdr's label known: it is the cut one.
+    expect(hostedTitle({ ...both, claudeTitle: null })).toBe(`${label}…`);
+    // Claude's title for a session started here without a title (the folder's name).
+    expect(hostedTitle(hosted('b', { title: 'b', cwd: '/w/b', claudeTitle: claude }))).toBe(
+      `${claude}…`,
+    );
+    // A title typed in Vitrine is whole, whatever its length.
+    expect(hostedTitle({ ...both, origin: 'new', title: label })).toBe(label);
+    // At the length but ending on a mark or a space (trimmed): cannot be told, left alone.
+    const sentence = `${claude.slice(0, 72)}.`;
+    expect(hostedTitle({ ...both, title: null, claudeTitle: sentence })).toBe(sentence);
+    expect(hostedTitle({ ...both, title: `${label.slice(0, 49)})`, claudeTitle: null })).toBe(
+      `${label.slice(0, 49)})`,
+    );
+    // Shorter or longer than the cut: whole.
+    expect(hostedTitle({ ...both, claudeTitle: claude.slice(0, 72) })).toBe(claude.slice(0, 72));
+    expect(hostedTitle({ ...both, title: label.slice(0, 49), claudeTitle: null })).toBe(
+      label.slice(0, 49),
+    );
+  });
+
+  test('a row with nothing to say on its second line is one line', () => {
+    const shop = '/Users/me/Work/shop';
+    const line = (over: Partial<HostedSession>, byProject = true) =>
+      oneLine(rowDetail(hosted('a', { project: SHOP, cwd: shop, ...over }), byProject));
+    // Under its project's heading, in the project's own folder: nothing to add.
+    expect(line({ state: 'sleeping' })).toBe(true);
+    expect(line({ state: 'running', status: 'busy' })).toBe(true);
+    expect(line({ state: 'running', status: 'idle' })).toBe(true);
+    // A worktree, a question, running elsewhere, how it ended, or the project when not grouped
+    // by it: two lines.
+    expect(line({ cwd: '/Users/me/Work/shop-worktrees/coupon' })).toBe(false);
+    expect(line({ state: 'running', status: 'waiting' })).toBe(false);
+    expect(line({ liveElsewhere: true })).toBe(false);
+    expect(line({ state: 'exited' })).toBe(false);
+    expect(line({ state: 'sleeping' }, false)).toBe(false);
+  });
+
   test('the second line tells rows apart; the state only where the mark cannot say it', () => {
     const worktree = '/Users/me/Work/shop-worktrees/coupon';
     const row = (over: Partial<HostedSession>) =>
@@ -425,7 +542,12 @@ describe('remembering the view', () => {
     const view: TerminalView = {
       group: 'state',
       order: 'manual',
-      filters: { projects: ['p:p-shop', 'f:notes'], states: ['needs'], query: 'coupon' },
+      filters: {
+        projects: ['p:p-shop', 'f:notes'],
+        states: ['needs'],
+        query: 'coupon',
+        quick: 'running',
+      },
       collapsed: ['p:p-catalog'],
     };
     expect(parseView(viewWord(view))).toEqual(view);

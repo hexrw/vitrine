@@ -18,12 +18,12 @@ export function AppHeader({
 }) {
   return (
     <header className="scroll-edge sticky top-0 z-30 px-2 pt-2 sm:px-3">
-      <div className="glass flex h-12 items-center gap-2 rounded-full pr-2 pl-2">
+      <div className="glass flex h-12 items-center gap-2 rounded-full pr-2 pl-2 pointer-coarse:pr-0.5 pointer-coarse:pl-0.5">
         <Tooltip>
           <TooltipTrigger asChild>
             <SidebarTrigger
               aria-keyshortcuts="Meta+B Control+B"
-              className="size-8 rounded-full text-glass-ink-soft hover:text-glass-ink"
+              className="size-8 rounded-full text-glass-ink-soft hover:text-glass-ink pointer-coarse:size-11"
             />
           </TooltipTrigger>
           <TooltipContent>Sidebar (⌘B)</TooltipContent>

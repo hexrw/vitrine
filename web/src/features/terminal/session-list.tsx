@@ -1,10 +1,12 @@
 // The sessions in Vitrine's terminals as the list shows them: under their group's heading (a
-// project, a state, or none), each row with its state mark, ticket and title, a second line that
-// tells it from its neighbours (or what it waits on, or what to do first), how long since it last
-// did something, a mark when something happened since the owner last looked, and a menu (rename,
-// stop or wake, the session page, remove). Running rows are in full ink, the others quiet. In the
-// owner's own order (By hand) a row drags to a new place within its group (Space on the handle,
-// then the arrows, from the keyboard). On a touch screen every control is 44px tall.
+// project, a state, or none), each row with its state mark, ticket and title, its pull request
+// (quiet: a failed check is a cross, never a red dot), how long since it last did something, a
+// mark when something happened since the owner last looked, and a menu (rename, stop or wake, the
+// session page, remove). A row is one line unless it has something to tell it from its
+// neighbours (or what it waits on, or what to do first): that goes on a second line. Running rows
+// are in full ink, the others quiet. In the owner's own order (By hand) a row drags to a new place
+// within its group (Space on the handle, then the arrows, from the keyboard). On a touch screen
+// every control is 44px tall.
 import {
   closestCenter,
   DndContext,
@@ -22,17 +24,22 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import type { HostedSession } from '@shared/types';
+import type { HostedSession, PullRequestRef } from '@shared/types';
 import { Link } from '@tanstack/react-router';
 import {
   ChevronRight,
   Ellipsis,
   ExternalLink,
+  GitMerge,
+  GitPullRequest,
+  GitPullRequestClosed,
+  GitPullRequestDraft,
   GripVertical,
   Pencil,
   Play,
   Square,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
@@ -43,13 +50,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { PullRequestMark } from '@/components/work-mark';
 import { stamp } from '@/lib/format';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
 import { moveId } from '@/lib/reorder';
 import {
   activeAtOf,
+  oneLine,
   reorderRun,
   rowDetail,
   shortAgo,
@@ -57,8 +64,10 @@ import {
   type TerminalGroup,
 } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
+import { pullRequestChips, pullRequestLabel, pullRequestSentence } from '@/lib/work-status';
 import { RenameField } from './rename-field';
 import { StateMark } from './state-mark';
+import { TOUCH_ITEM } from './touch';
 
 /** A row's link, by session id. */
 export const rowLink = (id: string) =>
@@ -95,7 +104,7 @@ export interface SessionListProps {
 
 export function SessionList({ groups, ...props }: SessionListProps) {
   return (
-    <div className="grid gap-1.5">
+    <div className="grid gap-1">
       {groups.map((group) =>
         group.key === 'all' ? (
           <GroupRows key={group.key} group={group} label={TERMINAL.list} {...props} />
@@ -131,7 +140,7 @@ function GroupHeading({
         aria-expanded={!group.collapsed}
         data-group-heading={group.key}
         onClick={onToggle}
-        className="group/heading flex h-8 w-full items-center gap-1.5 rounded-lg px-2 text-left outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11"
+        className="group/heading flex h-6 w-full items-center gap-1.5 rounded-lg px-2 text-left outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11"
       >
         <ChevronRight
           aria-hidden="true"
@@ -203,7 +212,7 @@ function GroupRows({
       onDragEnd={onDragEnd}
     >
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-        <ul aria-label={label} className="grid gap-px">
+        <ul aria-label={label} className="grid">
           {group.sessions.map((s) => (
             <Row
               key={s.id}
@@ -268,8 +277,22 @@ function Row({
     transition: sortable.transition,
   };
   const detail = rowDetail(session, byProject);
+  const single = oneLine(detail);
   // The second line leaves these to the mark: a screen reader hears them with the title.
   const unsaid = state === 'working' || state === 'idle' || state === 'sleeping';
+  // Its pull request and when it was last active: at the end of its one line, else of its second.
+  const facts = (
+    <>
+      {session.pullRequest && <QuietPullRequest pr={session.pullRequest} />}
+      <time
+        dateTime={new Date(activeAt).toISOString()}
+        title={TERMINAL.activeAgo(stamp(activeAt, now))}
+        className="shrink-0 text-muted-foreground text-xs tabular-nums"
+      >
+        {shortAgo(activeAt, now)}
+      </time>
+    </>
+  );
 
   return (
     <li
@@ -280,6 +303,7 @@ function Row({
       <div
         data-active={active}
         data-needs={look.needsYou}
+        data-lines={single ? 1 : 2}
         className={cn(
           'group/row relative flex items-center rounded-xl transition-colors',
           'hover:bg-fill/60 data-[active=true]:bg-fill',
@@ -295,7 +319,7 @@ function Row({
             {...sortable.listeners}
             aria-label={`${TERMINAL.reorder}: ${title}`}
             title={TERMINAL.reorder}
-            className="absolute top-1/2 left-0 grid h-8 w-4 -translate-y-1/2 cursor-grab place-items-center rounded text-muted-foreground opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 group-hover/row:opacity-100 active:cursor-grabbing max-md:hidden"
+            className="absolute top-1/2 left-0 grid h-7 w-4 -translate-y-1/2 cursor-grab place-items-center rounded text-muted-foreground opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 group-hover/row:opacity-100 active:cursor-grabbing max-md:hidden"
           >
             <GripVertical aria-hidden="true" className="size-3.5" />
           </button>
@@ -304,7 +328,7 @@ function Row({
           <span
             aria-hidden="true"
             title={dragOff}
-            className="absolute top-1/2 left-0 grid h-8 w-4 -translate-y-1/2 cursor-not-allowed place-items-center text-muted-foreground/50 opacity-0 group-hover/row:opacity-100 max-md:hidden"
+            className="absolute top-1/2 left-0 grid h-7 w-4 -translate-y-1/2 cursor-not-allowed place-items-center text-muted-foreground/50 opacity-0 group-hover/row:opacity-100 max-md:hidden"
           >
             <GripVertical className="size-3.5" />
           </span>
@@ -330,13 +354,15 @@ function Row({
             aria-current={active ? 'page' : undefined}
             onClick={() => actions.open(session)}
             className={cn(
-              'flex min-w-0 flex-1 items-start gap-2.5 rounded-xl py-1 pr-2 pl-4 no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:pr-12',
+              // The right end is kept for the row's menu, so every row's facts end on one edge.
+              'flex min-w-0 flex-1 items-start gap-2.5 rounded-xl pr-8 pl-4 no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:pr-12',
+              single ? 'py-0.5 pointer-coarse:py-3' : 'py-0.5 pointer-coarse:py-1.5',
               running || active ? 'text-foreground' : 'text-muted-foreground',
             )}
           >
-            <StateMark state={state} label={look.label} className="mt-[6px]" />
+            <StateMark state={state} label={look.label} className="mt-[5.5px]" />
             <span className="grid min-w-0 flex-1">
-              <span className="flex min-w-0 items-baseline gap-1.5 pr-6 text-[14px] leading-5 pointer-coarse:pr-0">
+              <span className="flex min-w-0 items-baseline gap-1.5 text-[14px] leading-5">
                 {ticket && (
                   <span className="shrink-0 font-semibold tabular-nums tracking-[-0.01em]">
                     {ticket}
@@ -357,33 +383,27 @@ function Row({
                     <span className="sr-only">{TERMINAL.unseen}</span>
                   </span>
                 )}
-              </span>
-              <span className="flex min-w-0 items-center gap-2 text-xs leading-4">
-                <span
-                  title={detail.tone === 'elsewhere' ? TERMINAL.elsewhereNote : undefined}
-                  className={cn(
-                    'min-w-0 flex-1 truncate',
-                    detail.tone === 'needs' && 'font-medium text-waiting-ink',
-                    detail.tone === 'elsewhere' && 'font-medium text-foreground',
-                    detail.tone === 'plain' && 'text-muted-foreground',
-                  )}
-                >
-                  {detail.text}
-                </span>
-                {session.pullRequest && (
-                  <PullRequestMark
-                    pr={session.pullRequest}
-                    className="text-[11px] text-muted-foreground tabular-nums"
-                  />
+                {single && (
+                  // As tall as the title's line, whatever the pull request's icon: rows stay even.
+                  <span className="flex h-5 shrink-0 items-center gap-2 self-start">{facts}</span>
                 )}
-                <time
-                  dateTime={new Date(activeAt).toISOString()}
-                  title={TERMINAL.activeAgo(stamp(activeAt, now))}
-                  className="shrink-0 text-muted-foreground tabular-nums"
-                >
-                  {shortAgo(activeAt, now)}
-                </time>
               </span>
+              {!single && (
+                <span className="flex min-w-0 items-center gap-2 text-xs leading-4">
+                  <span
+                    title={detail.tone === 'elsewhere' ? TERMINAL.elsewhereNote : undefined}
+                    className={cn(
+                      'min-w-0 flex-1 truncate',
+                      detail.tone === 'needs' && 'font-medium text-waiting-ink',
+                      detail.tone === 'elsewhere' && 'font-medium text-foreground',
+                      detail.tone === 'plain' && 'text-muted-foreground',
+                    )}
+                  >
+                    {detail.text}
+                  </span>
+                  {facts}
+                </span>
+              )}
             </span>
           </Link>
         )}
@@ -394,7 +414,7 @@ function Row({
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`${title}: more`}
-                className="absolute top-0.5 right-1 size-6 text-muted-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 group-data-[active=true]/row:opacity-100 max-md:opacity-100 pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:opacity-100"
+                className="absolute top-0 right-1 size-6 text-muted-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 group-data-[active=true]/row:opacity-100 max-md:opacity-100 pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:opacity-100"
               >
                 <Ellipsis aria-hidden="true" />
               </Button>
@@ -402,28 +422,40 @@ function Row({
             {/* Rename takes the menu away with the row's other controls: the field has the focus
                 at once, and the menu has no button left to give it back to. */}
             <DropdownMenuContent align="end" className="min-w-48">
-              <DropdownMenuItem onSelect={() => setRenaming(true)}>
+              <DropdownMenuItem className={TOUCH_ITEM} onSelect={() => setRenaming(true)}>
                 <Pencil aria-hidden="true" /> {TERMINAL.rename}
               </DropdownMenuItem>
               {running ? (
-                <DropdownMenuItem disabled={!daemon} onSelect={() => actions.stop(session)}>
+                <DropdownMenuItem
+                  className={TOUCH_ITEM}
+                  disabled={!daemon}
+                  onSelect={() => actions.stop(session)}
+                >
                   <Square aria-hidden="true" /> {TERMINAL.stop}
                 </DropdownMenuItem>
               ) : (
-                <DropdownMenuItem disabled={!daemon} onSelect={() => actions.wake(session)}>
+                <DropdownMenuItem
+                  className={TOUCH_ITEM}
+                  disabled={!daemon}
+                  onSelect={() => actions.wake(session)}
+                >
                   <Play aria-hidden="true" />{' '}
                   {session.state === 'sleeping' ? TERMINAL.wake : TERMINAL.resume}
                 </DropdownMenuItem>
               )}
               {session.claudeSessionId && (
-                <DropdownMenuItem asChild>
+                <DropdownMenuItem asChild className={cn('text-popover-foreground', TOUCH_ITEM)}>
                   <Link to="/s/$id" params={{ id: session.claudeSessionId }}>
                     <ExternalLink aria-hidden="true" /> {TERMINAL.openSessionPage}
                   </Link>
                 </DropdownMenuItem>
               )}
               <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onSelect={() => actions.remove(session)}>
+              <DropdownMenuItem
+                className={TOUCH_ITEM}
+                variant="destructive"
+                onSelect={() => actions.remove(session)}
+              >
                 <Trash2 aria-hidden="true" /> {TERMINAL.remove}
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -431,5 +463,36 @@ function Row({
         )}
       </div>
     </li>
+  );
+}
+
+const PR_ICON = {
+  open: GitPullRequest,
+  draft: GitPullRequestDraft,
+  merged: GitMerge,
+  closed: GitPullRequestClosed,
+} as const;
+
+/**
+ * A row's pull request, quiet: its state's icon and its number in the row's grey, and a cross
+ * after them when its checks failed. Passing checks and the review say nothing here; the title
+ * says it all in words, as does the screen reader's sentence.
+ */
+function QuietPullRequest({ pr }: { pr: PullRequestRef }) {
+  const failed = pullRequestChips(pr).some((c) => c.key === 'ci' && c.tone === 'bad');
+  const Icon = pr.state ? PR_ICON[pr.state] : GitPullRequest;
+  const sentence = pullRequestSentence(pr);
+  return (
+    <span
+      data-pull-request=""
+      data-failed={failed}
+      className="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-muted-foreground tabular-nums"
+      title={pr.title ? `${sentence}. ${pr.title}` : sentence}
+    >
+      <Icon aria-hidden="true" className="size-3" />
+      <span aria-hidden="true">{pullRequestLabel(pr)}</span>
+      {failed && <X aria-hidden="true" strokeWidth={3} className="size-3 text-foreground/75" />}
+      <span className="sr-only">{sentence}</span>
+    </span>
   );
 }

@@ -4,15 +4,20 @@
 import type { HostedSession, SessionCard, SessionStatus } from '@shared/types';
 import { NEEDS_YOU } from './glossary';
 import { TERMINAL } from './glossary-terminal';
+import { CLAUDE_TITLE_CUT, markCut } from './names';
 
 /** The folder's last part. */
 export const folderName = (cwd: string): string => cwd.replace(/\/+$/, '').split('/').pop() || cwd;
+
+/** herdr cuts its pane titles (the label a record brought over from it carries) at this length. */
+export const HERDR_TITLE_CUT = 50;
 
 /**
  * A hosted session's name: its title; when that is only its folder's name (what a session
  * started without one gets), Claude's own title for its session, when the board knows it. A
  * title brought over from herdr, which cuts its pane titles, gives way to Claude's title when it
- * is only the start of it; a title given in Vitrine always wins.
+ * is only the start of it; a title given in Vitrine always wins. A title known to be cut (herdr's
+ * at its length, Claude Code's at its own) ends with an ellipsis, as the board shows Claude's.
  */
 export function hostedTitle(
   s: Pick<HostedSession, 'title' | 'cwd' | 'claudeTitle' | 'origin'>,
@@ -20,13 +25,14 @@ export function hostedTitle(
   const own = s.title?.trim();
   const folder = folderName(s.cwd);
   const claude = s.claudeTitle?.trim();
+  const fromClaude = claude ? markCut(claude, CLAUDE_TITLE_CUT) : '';
   if (own && own !== folder) {
     if (s.origin === 'herdr' && claude && claude.length > own.length && claude.startsWith(own)) {
-      return claude;
+      return fromClaude;
     }
-    return own;
+    return s.origin === 'herdr' ? markCut(own, HERDR_TITLE_CUT) : own;
   }
-  return claude || own || folder;
+  return fromClaude || own || folder;
 }
 
 /** A row's ticket and name: the first ticket on its own, the name without it in front. */

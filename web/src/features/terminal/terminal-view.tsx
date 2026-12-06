@@ -10,7 +10,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { type ITheme, Terminal } from '@xterm/xterm';
-import { Moon, PlugZap, RotateCw, ServerOff, Trash2 } from 'lucide-react';
+import { AppWindow, Moon, PlugZap, RotateCw, ServerOff, Trash2 } from 'lucide-react';
 import { type ReactNode, type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { hostedApi, terminalToken, useHostedAction } from '@/api/hosted';
@@ -129,9 +129,10 @@ export interface TerminalViewProps {
 
 /**
  * The terminal, its connection and its states: connecting, reconnecting (the last screen stays),
- * exited (Resume), sleeping (Wake), running elsewhere (close it there first), never run here (no
- * screen yet), no daemon, removed. One session at a time; switching `sessionId` keeps the
- * terminal and connects again.
+ * exited (Resume), sleeping (Wake), running elsewhere (close it there first: no Wake, which the
+ * daemon would refuse), never run here (no screen yet; one notice when it also runs elsewhere),
+ * no daemon, removed. One session at a time; switching `sessionId` keeps the terminal and
+ * connects again. A session with no screen does not take the keys.
  */
 export function TerminalView({
   sessionId,
@@ -322,8 +323,10 @@ export function TerminalView({
           setSession(s);
           setExit(null);
           callbacks.current.onSession?.(s);
-          // Once per session shown: coming back after a drop leaves the focus where it is.
-          if (callbacks.current.autoFocus && !focusedOnce) term.focus();
+          // Once per session shown: coming back after a drop leaves the focus where it is. One
+          // that never ran here has no screen to type in.
+          const screenless = s.state !== 'running' && s.startedAt === null;
+          if (callbacks.current.autoFocus && !focusedOnce && !screenless) term.focus();
           focusedOnce = true;
         },
         size: (size) => {
@@ -459,9 +462,16 @@ export function TerminalView({
 
         {neverRan && link.state === 'live' && (
           <Overlay>
-            <StateCard icon={Moon} title={TERMINAL.neverRanTitle}>
-              <p>{TERMINAL.neverRan(wakeLabel)}</p>
-            </StateCard>
+            {elsewhere ? (
+              // What to do first, once: the bar below has nothing to add.
+              <StateCard icon={AppWindow} title={TERMINAL.elsewhereTitle}>
+                <p>{TERMINAL.elsewhereNeverRan}</p>
+              </StateCard>
+            ) : (
+              <StateCard icon={Moon} title={TERMINAL.neverRanTitle}>
+                <p>{TERMINAL.neverRan(wakeLabel)}</p>
+              </StateCard>
+            )}
           </Overlay>
         )}
 
@@ -479,34 +489,38 @@ export function TerminalView({
         )}
       </div>
 
-      {ended && (link.state === 'live' || link.state === 'reconnecting') && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t bg-card px-4 py-2.5"
-        >
-          {ended.state === 'sleeping' && !elsewhere && (
-            <Moon aria-hidden="true" className="size-4 text-muted-foreground" />
-          )}
-          <p className={cn('min-w-0 flex-1 text-sm', elsewhere && 'font-medium')}>
-            {endedNote(ended, exit, elsewhere, neverRan)}
-          </p>
-          {action.error && (
-            <p className="basis-full text-destructive text-sm sm:order-last">
-              {action.error.message}
-            </p>
-          )}
-          <Button
-            size="sm"
-            variant={elsewhere ? 'outline' : 'default'}
-            disabled={action.isPending}
-            onClick={() => run('wake')}
-            className="pointer-coarse:h-11"
+      {ended &&
+        !(neverRan && elsewhere) &&
+        (link.state === 'live' || link.state === 'reconnecting') && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t bg-card px-4 py-2.5"
           >
-            {action.isPending && <Spinner />}
-            {wakeLabel}
-          </Button>
-        </div>
-      )}
+            {ended.state === 'sleeping' && !elsewhere && (
+              <Moon aria-hidden="true" className="size-4 text-muted-foreground" />
+            )}
+            <p className={cn('min-w-0 flex-1 text-sm', elsewhere && 'font-medium')}>
+              {endedNote(ended, exit, elsewhere, neverRan)}
+            </p>
+            {action.error && (
+              <p className="basis-full text-destructive text-sm sm:order-last">
+                {action.error.message}
+              </p>
+            )}
+            {/* Running elsewhere, the next step is closing it there; the daemon refuses a wake. */}
+            {!elsewhere && (
+              <Button
+                size="sm"
+                disabled={action.isPending}
+                onClick={() => run('wake')}
+                className="pointer-coarse:h-11"
+              >
+                {action.isPending && <Spinner />}
+                {wakeLabel}
+              </Button>
+            )}
+          </div>
+        )}
     </div>
   );
 }

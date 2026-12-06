@@ -17,7 +17,6 @@ export const TERMINAL = {
   newSession: 'New session',
   importHerdr: 'Import from herdr',
   list: 'Sessions running in Vitrine',
-  count: (n: number) => (n === 1 ? '1 session' : `${n} sessions`),
   noneTitle: 'No session runs in Vitrine yet',
   noneBody:
     'Start Claude Code in a folder, resume one of the board’s sessions, or bring the sessions over from herdr.',
@@ -28,6 +27,12 @@ export const TERMINAL = {
   pickOne:
     'Choose one on the left to work in it, or start a new one. Every session’s work, here or not, is on the board.',
   shown: (n: number, of: number) => `${n} of ${of}`,
+  // the quick filter over the list
+  quickLabel: 'Show',
+  quick: { all: 'All', running: 'Running', needs: NEEDS_YOU },
+  /** The quick filter alone lets nothing through. */
+  quickEmpty: { all: '', running: 'No session runs here now.', needs: 'Nothing needs you now.' },
+  showAll: 'Show all',
   needCount: (n: number) => (n === 1 ? '1 needs you' : `${n} need you`),
   // the list's filters, groups and order
   filterPlaceholder: 'Filter sessions',
@@ -106,6 +111,10 @@ export const TERMINAL = {
   elsewhereNote:
     'This Claude session is running somewhere else (herdr or another terminal). Close it there before waking it here: two processes on one session would corrupt it.',
   neverRanTitle: 'No screen yet',
+  /** Running elsewhere and never run here: what to do comes first. */
+  elsewhereTitle: 'Close it where it runs first',
+  elsewhereNeverRan:
+    'Its Claude session runs in herdr or another terminal, and it has not run in Vitrine yet. Close it there, then wake it here: two processes on one session would corrupt it.',
   neverRan: (action: string) =>
     `It has not run in Vitrine yet, so there is no last screen to show. ${action} resumes its Claude conversation in this terminal.`,
   exitedNote: (how: string) =>
@@ -121,6 +130,8 @@ export const TERMINAL = {
   offTitle: 'Sessions are off on this server',
   leaveKey: 'leaves the terminal',
   shownAt: (cols: number, rows: number) => `Shown at ${cols}×${rows}`,
+  resizeList: 'Resize the list',
+  resizeListHint: 'Drag, or use the arrow keys; double-click resets the width',
   fitHere: 'Fit to this window',
   // remove
   removeTitle: (name: string) => `Remove “${name}”?`,

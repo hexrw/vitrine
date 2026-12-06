@@ -236,6 +236,11 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await expect(page.getByRole('dialog', { name: 'New session' })).toBeVisible();
     await expect(page).toHaveURL(/\/sessions$/);
     await page.keyboard.press('Escape');
+    // ?new without a value opens it too, and leaves the address.
+    await page.goto('/sessions?new');
+    await expect(page.getByRole('dialog', { name: 'New session' })).toBeVisible();
+    await expect(page).toHaveURL(/\/sessions$/);
+    await page.keyboard.press('Escape');
     await page.goto(`/terminals/${coupon.id}`);
     await expect(page).toHaveURL(new RegExp(`/sessions/${coupon.id}$`));
     await shows(page, /fake claude \S+ ready/);
@@ -262,7 +267,8 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
       timeout: 15_000,
     });
     await expect(headings.first()).toHaveText(/^vendor.*1.*needs you/);
-    await expect(nav.getByRole('button', { name: '1 needs you', exact: true })).toBeVisible();
+    const quick = (name: string) => nav.getByRole('radio', { name: new RegExp(`^${name}`) });
+    await expect(quick('Needs you')).toHaveText(/Needs you\W*1$/);
 
     // Claude asks a question in a session whose terminal is open in another page only.
     const other = await context.newPage();
@@ -271,7 +277,7 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await other.keyboard.type('ask');
     await other.keyboard.press('Enter');
     await expect(row('Cart totals')).toContainText('Needs you · permission to run Bash');
-    await expect(nav.getByRole('button', { name: '2 need you', exact: true })).toBeVisible();
+    await expect(quick('Needs you')).toHaveText(/Needs you\W*2$/);
     await other.close();
 
     // The keys go back to the page; / filters by text (here a ticket-less title), Esc clears.
@@ -285,6 +291,18 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await page.keyboard.press('Escape');
     await expect(nav.locator('[data-session-link]')).toHaveCount(4);
 
+    // The quick filter: what needs the owner, what runs here (all four), everything.
+    await quick('Needs you').click();
+    await expect(nav.locator('[data-session-link]')).toHaveCount(2);
+    await expect(row('Vendor import')).toBeVisible();
+    await expect(row('Cart totals')).toBeVisible();
+    await expect(nav.getByText('2 of 4')).toBeVisible();
+    await quick('Running').click();
+    await expect(quick('Running')).toHaveAttribute('aria-checked', 'true');
+    await expect(nav.locator('[data-session-link]')).toHaveCount(4);
+    await quick('All').click();
+    await expect(nav.locator('[data-session-link]')).toHaveCount(4);
+
     // A project filter, shown as a chip that takes it off again.
     await nav.getByRole('button', { name: 'Filters', exact: true }).click();
     await page.getByRole('menuitemcheckbox', { name: /^catalog/ }).click();
@@ -293,6 +311,13 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     // The open session is hidden now: said once, beside the one Clear filters.
     await expect(nav.getByText('The open session is hidden by the filters.')).toBeVisible();
     await expect(nav.getByRole('button', { name: 'Clear filters' })).toHaveCount(1);
+    // Nothing matches as well: said once, in the list, with the one Clear filters.
+    const filterBox = page.getByRole('searchbox', { name: /^Filter by/ });
+    await filterBox.fill('no such session');
+    await expect(nav.getByText('No session matches the filters.')).toBeVisible();
+    await expect(nav.getByText('The open session is hidden by the filters.')).toHaveCount(0);
+    await expect(nav.getByRole('button', { name: 'Clear filters' })).toHaveCount(1);
+    await filterBox.fill('');
     await nav.getByRole('button', { name: 'Remove the filter catalog' }).click();
     await expect(nav.locator('[data-session-link]')).toHaveCount(4);
 

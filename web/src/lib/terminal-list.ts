@@ -30,9 +30,19 @@ export function stateOf(s: HostedSession): StateKey {
 export type Grouping = 'project' | 'state' | 'none';
 export const GROUPINGS: readonly Grouping[] = ['project', 'state', 'none'];
 
-/** attention: what needs you first, then the latest activity. manual: the owner's own order. */
+/**
+ * attention: what needs you first, then what runs here, then the latest activity. manual: the
+ * owner's own order.
+ */
 export type Ordering = 'attention' | 'active' | 'name' | 'created' | 'manual';
 export const ORDERINGS: readonly Ordering[] = ['attention', 'active', 'name', 'created', 'manual'];
+
+/**
+ * The quick filter over the list's top, on top of the others: every session, those that run
+ * here (whatever Claude is doing in them), or those that need the owner.
+ */
+export type QuickFilter = 'all' | 'running' | 'needs';
+export const QUICK_FILTERS: readonly QuickFilter[] = ['all', 'running', 'needs'];
 
 export interface TerminalFilters {
   /** Group keys of projects (projectKey); none: every project. */
@@ -40,6 +50,7 @@ export interface TerminalFilters {
   /** None: every state. */
   states: StateKey[];
   query: string;
+  quick: QuickFilter;
 }
 
 export interface TerminalView {
@@ -50,7 +61,7 @@ export interface TerminalView {
   collapsed: string[];
 }
 
-export const NO_FILTERS: TerminalFilters = { projects: [], states: [], query: '' };
+export const NO_FILTERS: TerminalFilters = { projects: [], states: [], query: '', quick: 'all' };
 export const DEFAULT_VIEW: TerminalView = {
   group: 'project',
   order: 'attention',
@@ -107,7 +118,21 @@ export function stateChoices(
 // ------------------------------------------------------------------- filters
 
 export const hasFilters = (f: TerminalFilters): boolean =>
-  f.projects.length > 0 || f.states.length > 0 || f.query.trim() !== '';
+  f.projects.length > 0 || f.states.length > 0 || f.query.trim() !== '' || f.quick !== 'all';
+
+/** Whether a session passes the quick filter. */
+export function inQuick(s: HostedSession, quick: QuickFilter): boolean {
+  if (quick === 'running') return s.state === 'running';
+  if (quick === 'needs') return stateOf(s) === 'needs';
+  return true;
+}
+
+/** How many sessions each quick filter lets through, the other filters aside. */
+export function quickCounts(sessions: readonly HostedSession[]): Record<QuickFilter, number> {
+  const counts: Record<QuickFilter, number> = { all: 0, running: 0, needs: 0 };
+  for (const s of sessions) for (const q of QUICK_FILTERS) if (inQuick(s, q)) counts[q]++;
+  return counts;
+}
 
 /** The words a row is found by: its titles, folder, tickets and project. */
 function rowText(s: HostedSession): string {
@@ -127,6 +152,7 @@ export function filterSessions(
   const states = new Set(filters.states);
   return sessions.filter(
     (s) =>
+      inQuick(s, filters.quick) &&
       (projects.size === 0 || projects.has(projectKey(s))) &&
       (states.size === 0 || states.has(stateOf(s))) &&
       (words.length === 0 || words.every((w) => rowText(s).includes(w))),
@@ -146,10 +172,13 @@ const byName = (a: HostedSession, b: HostedSession) =>
 const byActivity = (a: HostedSession, b: HostedSession) => activeAtOf(b) - activeAtOf(a);
 const needsFirst = (a: HostedSession, b: HostedSession) =>
   Number(stateOf(b) === 'needs') - Number(stateOf(a) === 'needs');
+const runningFirst = (a: HostedSession, b: HostedSession) =>
+  Number(b.state === 'running') - Number(a.state === 'running');
 
 export function sortSessions(sessions: readonly HostedSession[], order: Ordering): HostedSession[] {
   const compare: Record<Ordering, (a: HostedSession, b: HostedSession) => number> = {
-    attention: (a, b) => needsFirst(a, b) || byActivity(a, b) || byPosition(a, b),
+    attention: (a, b) =>
+      needsFirst(a, b) || runningFirst(a, b) || byActivity(a, b) || byPosition(a, b),
     active: (a, b) => byActivity(a, b) || byPosition(a, b),
     name: (a, b) => byName(a, b) || byPosition(a, b),
     created: (a, b) => b.createdAt - a.createdAt || byPosition(a, b),
@@ -316,6 +345,9 @@ export function rowDetail(s: HostedSession, byProject: boolean): RowDetail {
   return { text: place ?? '', tone: 'plain' };
 }
 
+/** Whether a row is one line: its second line would say nothing (see rowDetail). */
+export const oneLine = (detail: RowDetail): boolean => detail.text === '';
+
 /** How long ago, as short as a row's corner allows: now, 4m, 3h, 2d, 5w, then the date. */
 export function shortAgo(ms: number, now: number, locale?: string): string {
   const s = Math.max(0, now - ms) / 1000;
@@ -356,6 +388,7 @@ export function parseView(raw: string | null): TerminalView {
       projects: strings(filters.projects),
       states: strings(filters.states).flatMap((s) => pick(STATE_KEYS, s) ?? []),
       query: typeof filters.query === 'string' ? filters.query : '',
+      quick: pick(QUICK_FILTERS, filters.quick) ?? 'all',
     },
     collapsed: strings(data.collapsed),
   };

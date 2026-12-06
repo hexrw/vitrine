@@ -122,9 +122,13 @@ export interface TerminalsSearch {
   new?: true;
 }
 
-/** The Sessions page's search: whether to open the new session dialog. */
+/**
+ * The Sessions page's search: whether to open the new session dialog. `?new` alone counts (the
+ * router reads a key without a value as an empty string), as do `?new=1` and `?new=true`.
+ */
 export function parseTerminalsSearch(raw: Record<string, unknown>): TerminalsSearch {
-  return raw.new === true || raw.new === 'true' || raw.new === 1 || raw.new === '1'
+  const value = raw.new;
+  return value === true || value === 'true' || value === 1 || value === '1' || value === ''
     ? { new: true }
     : {};
 }

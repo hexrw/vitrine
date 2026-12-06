@@ -9,11 +9,16 @@ const lastFolder = (cwd: string | null) => cwd?.split('/').filter(Boolean).pop()
  * Claude Code cuts the titles it makes up for sessions at this many characters, often
  * mid-word; titles given by hand can be longer and are whole.
  */
-const TITLE_LIMIT = 73;
+export const CLAUDE_TITLE_CUT = 73;
 
-/** A title cut at the limit in the middle of a word ends with an ellipsis. */
-const marked = (name: string) =>
-  name.length === TITLE_LIMIT && /[\p{L}\p{N}]$/u.test(name) ? `${name}…` : name;
+/**
+ * A title cut at a tool's fixed length in the middle of a word ends with an ellipsis. One that
+ * ends on a space or a mark at that length cannot be told from a whole one and is left as it is.
+ */
+export const markCut = (name: string, cut: number): string =>
+  name.length === cut && /[\p{L}\p{N}]$/u.test(name) ? `${name}…` : name;
+
+const marked = (name: string) => markCut(name, CLAUDE_TITLE_CUT);
 
 /** The session's name without its ticket in front: the ticket is shown on its own. */
 export function sessionName(s: Named): string {

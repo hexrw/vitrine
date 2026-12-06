@@ -245,6 +245,77 @@ describe('upgrading', () => {
       again.sqlite.close();
     },
   );
+
+  test('projects made for throwaway folders go; their sessions, tickets and pull requests stay', () => {
+    const path = join(HOME, 'throwaway.db');
+    const before = open(path);
+    // Every folder in a temporary directory, but one in the folder this test's own store is in
+    // (what the end-to-end server's projects are), which stays.
+    const own = join(HOME, 'work', 'fixture');
+    before.sqlite.exec(
+      `INSERT INTO projects (id, name, created_at, updated_at) VALUES
+         ('tmp1', 'try', 1, 1), ('tmp2', 'repo', 1, 1), ('mixed', 'shop', 1, 1),
+         ('real', 'catalog', 1, 1), ('bare', 'Named by hand', 1, 1), ('own', 'fixture', 1, 1);
+       INSERT INTO project_roots (host, path, project_id, worktree, created_at) VALUES
+         ('box', '/tmp/vitrine-migration-try', 'tmp1', 0, 1),
+         ('box', '/private/tmp/vitrine-migration-again/repo', 'tmp2', 0, 1),
+         ('box', '/tmp/vitrine-migration-again/repo-wt', 'tmp2', 1, 1),
+         ('box', '/tmp/vitrine-migration-shop', 'mixed', 0, 1),
+         ('box', '/Users/me/Work/shop', 'mixed', 0, 1),
+         ('box', '/Users/me/Work/catalog', 'real', 0, 1),
+         ('box', '${own}', 'own', 0, 1);
+       INSERT INTO sessions (id, cwd, project, project_id, status, archived) VALUES
+         ('s-tmp', '/tmp/vitrine-migration-again/repo/sub', 'repo', 'tmp2', 'ended', 0),
+         ('s-real', '/Users/me/Work/catalog', 'catalog', 'real', 'ended', 0),
+         ('s-own', '${own}', 'fixture', 'own', 'ended', 0);
+       INSERT INTO pull_requests (id, forge, host, repo_path, number, url, project_id, created_at,
+           updated_at)
+         VALUES ('pr1', 'github', 'github.com', 'me/repo', 1, 'https://github.com/me/repo/pull/1',
+           'tmp2', 1, 1);
+       INSERT INTO work_items (id, ref, tracker, key, project_id, created_at, updated_at)
+         VALUES ('wi1', 'unknown:RE-1', 'unknown', 'RE-1', 'tmp2', 1, 1);
+       PRAGMA user_version = ${SCHEMA_VERSION - 1};`,
+    );
+    before.sqlite.close();
+
+    const up = open(path);
+    try {
+      const all = <T>(sql: string) => up.sqlite.query(sql).all() as T[];
+      expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({
+        user_version: SCHEMA_VERSION,
+      });
+      expect(all<{ id: string }>('SELECT id FROM projects ORDER BY id').map((p) => p.id)).toEqual([
+        'bare',
+        'mixed',
+        'own',
+        'real',
+      ]);
+      // A project with a real folder keeps all of its folders.
+      expect(
+        all<{ path: string }>("SELECT path FROM project_roots WHERE project_id = 'mixed'").length,
+      ).toBe(2);
+      expect(all("SELECT path FROM project_roots WHERE project_id IN ('tmp1', 'tmp2')")).toEqual(
+        [],
+      );
+      // The session stays, without a project, under its folder's name (which makes none again).
+      expect(
+        all("SELECT id, project, project_id FROM sessions WHERE id LIKE 's-%' ORDER BY id"),
+      ).toEqual([
+        { id: 's-own', project: 'fixture', project_id: 'own' },
+        { id: 's-real', project: 'catalog', project_id: 'real' },
+        { id: 's-tmp', project: 'sub', project_id: null },
+      ]);
+      expect(all("SELECT project_id FROM pull_requests WHERE id = 'pr1'")).toEqual([
+        { project_id: null },
+      ]);
+      expect(all("SELECT project_id FROM work_items WHERE id = 'wi1'")).toEqual([
+        { project_id: null },
+      ]);
+      expect(all('PRAGMA foreign_key_check')).toEqual([]);
+    } finally {
+      up.sqlite.close();
+    }
+  });
 });
 
 // ------------------------------------------------------------- foreign keys

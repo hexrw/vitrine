@@ -1,14 +1,15 @@
 // Which project a session's folder belongs to: found on disk from the git
 // repository around it (its checkout, worktree and origin remote), matched to
 // the stored projects by folder first and by remote second, created otherwise.
+// A folder in a temporary directory is throwaway and belongs to none.
 import { readFileSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { atomic, type Db, newId } from './db.ts';
-import { projectFolder } from './derive.ts';
+import { deriveProject, projectFolder } from './derive.ts';
 import { parseRemote, type RemoteInfo } from './forge.ts';
-import { HOST } from './paths.ts';
+import { HOST, homeDir as storeHome } from './paths.ts';
 import * as t from './schema.ts';
 
 type ProjectRow = typeof t.projects.$inferSelect;
@@ -37,6 +38,66 @@ function read(path: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** macOS's /tmp and /var are links into /private: one spelling for both. */
+const unprivate = (path: string) => path.replace(/^\/private(?=\/(?:tmp|var)(?:\/|$))/, '');
+
+/** macOS's per-user temporary directories ($TMPDIR), whichever one the process was given. */
+const MAC_USER_TEMP = /^\/var\/folders\/[^/]+\/[^/]+\/T(?=\/|$)/;
+
+/**
+ * Whether a folder is throwaway: in /tmp (/private/tmp) or the system's temporary directory
+ * (os.tmpdir(), and on macOS any per-user one under /var/folders). A Vitrine whose own store is
+ * in a temporary directory (a test's) counts the folder its store was made in as its own.
+ */
+export function throwawayFolder(cwd: string, home = storeHome(), temp = tmpdir()): boolean {
+  if (!cwd.startsWith('/')) return false;
+  const path = unprivate(resolve(cwd));
+  const under = (root: string) => path === root || path.startsWith(`${root}/`);
+  const root =
+    ['/tmp', unprivate(resolve(temp))].find((r) => r !== '/' && under(r)) ??
+    MAC_USER_TEMP.exec(path)?.[0];
+  if (!root) return false;
+  const store = unprivate(resolve(home));
+  if (store.startsWith(`${root}/`)) {
+    const own = `${root}/${store.slice(root.length + 1).split('/')[0]}`;
+    if (under(own)) return false;
+  }
+  return true;
+}
+
+/**
+ * Removes the projects all of whose folders are throwaway (see throwawayFolder): their sessions,
+ * work items and pull requests stay, without a project (a session keeps its folder's name as its
+ * project text, so nothing makes the project again). A project with no folders, or with one
+ * folder that is not throwaway, stays. Returns the ids removed.
+ */
+export function forgetThrowawayProjects(db: Db, home = storeHome(), temp = tmpdir()): string[] {
+  const { sqlite } = db;
+  const roots = sqlite.query('SELECT project_id AS id, path FROM project_roots').all() as {
+    id: string;
+    path: string;
+  }[];
+  const byProject = new Map<string, string[]>();
+  for (const r of roots) byProject.set(r.id, [...(byProject.get(r.id) ?? []), r.path]);
+  const gone = [...byProject]
+    .filter(([, paths]) => paths.every((p) => throwawayFolder(p, home, temp)))
+    .map(([id]) => id);
+  const sessions = sqlite.query('SELECT id, cwd FROM sessions WHERE project_id = ?');
+  const setSession = sqlite.query(
+    'UPDATE sessions SET project_id = NULL, project = ? WHERE id = ?',
+  );
+  for (const id of gone) {
+    for (const s of sessions.all(id) as { id: string; cwd: string | null }[]) {
+      setSession.run(deriveProject(s.cwd), s.id);
+    }
+    sqlite.query('UPDATE work_items SET project_id = NULL WHERE project_id = ?').run(id);
+    sqlite.query('UPDATE pull_requests SET project_id = NULL WHERE project_id = ?').run(id);
+    sqlite.query('DELETE FROM project_roots WHERE project_id = ?').run(id);
+    sqlite.query('DELETE FROM projects WHERE id = ?').run(id);
+  }
+  return gone;
 }
 
 /** The origin remote's URL from a git config file, or the first remote's. */
