@@ -59,7 +59,7 @@ const FETCH_TIMEOUT_MS = 5000;
 const GIT_TIMEOUT_MS = 15_000;
 /** Sessions looked at to tell where a project's sessions run. */
 const RECENT_SESSIONS = 20;
-const RECENT_PROMPTS = 4;
+const RECENT_PROMPTS = 3;
 const FOLDERS_MAX = 50;
 /** Recent folders offered before a path is typed. */
 const RECENT_FOLDERS = 6;
@@ -651,14 +651,16 @@ export function recentFolders(db: Db, limit = RECENT_FOLDERS): HostedRecentFolde
 }
 
 /**
- * The board's ended sessions that can be resumed on this machine: not archived, in a folder that
- * is still there and is no temporary one or subagent's worktree.
+ * The board's ended sessions that can be resumed on this machine: not archived, with a prompt a
+ * person typed (a transcript not read counts as none), in a folder that is still there and is no
+ * temporary one or subagent's worktree.
  */
 export function resumableSessions(db: Db): HostedResumableResponse {
   const rows = db.sqlite
     .query(
-      `SELECT id, cwd FROM sessions
-        WHERE status = 'ended' AND archived = 0 AND cwd IS NOT NULL AND (host IS NULL OR host = ?)`,
+      `SELECT s.id AS id, s.cwd AS cwd FROM sessions s JOIN activity a ON a.session_id = s.id
+        WHERE s.status = 'ended' AND s.archived = 0 AND s.cwd IS NOT NULL
+          AND (s.host IS NULL OR s.host = ?) AND a.prompts > 0`,
     )
     .all(HOST) as { id: string; cwd: string }[];
   const usable = new Map<string, boolean>();

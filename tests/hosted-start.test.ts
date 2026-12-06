@@ -734,7 +734,7 @@ describe('what the dialog offers that is still there', () => {
     expect(folders.length).toBeLessThanOrEqual(6);
   });
 
-  test('the sessions to resume: ended, not archived, their folder still there and not temporary', async () => {
+  test('the sessions to resume: ended, not archived, typed in, their folder still there and not temporary', async () => {
     const base = { host: HOST, updatedAt: Date.now() };
     const rows = [
       { id: 'z-ok', cwd: repo, status: 'ended' },
@@ -743,16 +743,32 @@ describe('what the dialog offers that is still there', () => {
       { id: 'z-gone', cwd: join(repo, '.claude/worktrees/gone-locked'), status: 'ended' },
       { id: 'z-running', cwd: repo, status: 'busy' },
       { id: 'z-away', cwd: repo, status: 'ended', host: 'otherbox' },
+      // Nobody typed in it (it lived 19 seconds), or its transcript was never read.
+      { id: 'z-quiet', cwd: repo, status: 'ended' },
+      { id: 'z-unread', cwd: repo, status: 'ended' },
     ];
-    for (const row of rows)
+    for (const row of rows) {
       db.insert(t.sessions)
         .values({ ...base, ...row })
         .run();
+      if (row.id === 'z-unread') continue;
+      db.sqlite
+        .query('INSERT INTO activity (session_id, version, prompts) VALUES (?, 1, ?)')
+        .run(row.id, row.id === 'z-quiet' ? 0 : 2);
+    }
     const res = await api('/resumable');
     expect(res.status).toBe(200);
     const { ids } = (await res.json()) as HostedResumableResponse;
     expect(ids).toContain('z-ok');
-    for (const id of ['z-archived', 'z-temp', 'z-gone', 'z-running', 'z-away']) {
+    for (const id of [
+      'z-archived',
+      'z-temp',
+      'z-gone',
+      'z-running',
+      'z-away',
+      'z-quiet',
+      'z-unread',
+    ]) {
       expect(ids).not.toContain(id);
     }
   });

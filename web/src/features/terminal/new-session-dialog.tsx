@@ -4,7 +4,8 @@
 //            session can start in, and which git repository holds it);
 //   Where    the project's folder (or the folder typed), one of its repository's worktrees (the
 //            most recently used first, those subagents left last, the one chosen marked; a session
-//            running or asleep there is what Enter opens, another one starting only when asked),
+//            running or asleep there is what Enter opens, another one starting only when asked:
+//            the fields only a new session takes show then, or once anything is typed in them),
 //            or a new worktree made as `claude --worktree <name>` makes one, from a base the server
 //            checks as it is typed;
 //   What     a ticket of the project (open ones first where states are known, else most recently
@@ -13,9 +14,10 @@
 //            the project's recent first prompts one click away; whether to trust the folder.
 // Resuming one of the board's ended sessions is the second tab (those whose folders are still
 // there). Each entry point opens it with what it knows filled in (src/lib/new-session.ts works out
-// the rest), on its own page. Enter starts it from any field (⌘/Ctrl+Enter in the prompt); a
-// combobox opens with the arrow keys or by typing, on the entry chosen. Closed without starting,
-// it gives the focus back to what opened it.
+// the rest), on its own page. Enter starts it from any field (⌘/Ctrl+Enter in the prompt), or
+// opens the session already there, as the description says; a combobox opens with the arrow keys
+// or by typing, on the entry chosen. Closed without starting, it gives the focus back to what
+// opened it.
 import type {
   HostedSession,
   HostedStartFolder,
@@ -32,6 +34,7 @@ import {
   FolderPlus,
   GitBranch,
   History,
+  Info,
 } from 'lucide-react';
 import {
   type KeyboardEvent,
@@ -39,6 +42,7 @@ import {
   useDeferredValue,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -91,7 +95,10 @@ import {
   findTicket,
   folderProblemShown,
   keyPrefixOf,
+  lastWorked,
+  type NewAction,
   type NewSessionSeed,
+  newAction,
   orderWorktrees,
   projectFolders,
   projectOfFolder,
@@ -105,6 +112,7 @@ import {
   ticketWhere,
   ticketWorktrees,
   trustByDefault,
+  typedForNew,
   typedTicketKey,
   type WhereChoice,
   type WhereKind,
@@ -127,6 +135,12 @@ const TEXT_FIELD = `${FIELD} pointer-coarse:text-base`;
 const SEARCH_FIELD = 'pointer-coarse:h-11 pointer-coarse:text-base';
 /** How long typing rests before a folder typed that is not there is said to be so. */
 const PAUSE_MS = 700;
+/**
+ * The actions stay in view at the dialog's foot while what is above scrolls under them (in the
+ * dialog's glass), the primary one always on screen; on a phone, one full-width button a row.
+ */
+const FOOTER =
+  'sticky -bottom-6 z-10 -mx-6 -mb-6 bg-[var(--glass-sheet)] px-6 pt-3 pb-6 [-webkit-backdrop-filter:var(--glass-blur-thick)] [backdrop-filter:var(--glass-blur-thick)] sm:items-center';
 
 /** What the page knows when the dialog opens without a project: the open session, the filter. */
 export interface NewSessionContext {
@@ -166,6 +180,8 @@ export function NewSessionDialog({
 }) {
   // A session opened takes the focus itself (its terminal); otherwise what opened the dialog does.
   const started = useRef(false);
+  // What Enter does as the form stands, which the description says.
+  const [does, setDoes] = useState<NewAction | 'resume'>(seed.resume ? 'resume' : 'start');
   const wasOpen = useRef(open);
   if (open && !wasOpen.current) started.current = false;
   wasOpen.current = open;
@@ -190,11 +206,12 @@ export function NewSessionDialog({
           const target = returnFocus?.();
           if (target?.isConnected) target.focus();
         }}
-        className="max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto overscroll-contain sm:max-w-xl pointer-coarse:[&>[data-slot=dialog-close]]:top-2 pointer-coarse:[&>[data-slot=dialog-close]]:right-2 pointer-coarse:[&>[data-slot=dialog-close]]:grid pointer-coarse:[&>[data-slot=dialog-close]]:size-11 pointer-coarse:[&>[data-slot=dialog-close]]:place-items-center"
+        // A field focused is kept clear of the actions pinned at the foot (stacked on a phone).
+        className="max-h-[calc(100dvh-2rem)] scroll-pb-24 gap-4 overflow-y-auto overscroll-contain max-sm:scroll-pb-52 sm:max-w-xl pointer-coarse:[&>[data-slot=dialog-close]]:top-2 pointer-coarse:[&>[data-slot=dialog-close]]:right-2 pointer-coarse:[&>[data-slot=dialog-close]]:grid pointer-coarse:[&>[data-slot=dialog-close]]:size-11 pointer-coarse:[&>[data-slot=dialog-close]]:place-items-center"
       >
         <DialogHeader>
           <DialogTitle>{TERMINAL.newSession}</DialogTitle>
-          <DialogDescription>{TERMINAL.newDescription}</DialogDescription>
+          <DialogDescription>{TERMINAL.newDescription(does)}</DialogDescription>
         </DialogHeader>
         {/* A new form per opening: nothing typed carries over. */}
         {open && (
@@ -202,6 +219,7 @@ export function NewSessionDialog({
             seed={seed}
             context={context}
             size={size}
+            onDoes={setDoes}
             onStarted={(session) => {
               started.current = true;
               onStarted(session);
@@ -239,8 +257,14 @@ function useProjects(seed: NewSessionSeed, context: NewSessionContext) {
   return { board, host, hosted, projectsData, projects, seedProject };
 }
 
-function NewSessionForm(props: FormProps) {
+function NewSessionForm({
+  onDoes,
+  ...props
+}: FormProps & { onDoes: (does: NewAction | 'resume') => void }) {
   const [tab, setTab] = useState(props.seed.resume ? 'resume' : 'new');
+  const [action, setAction] = useState<NewAction>('start');
+  // Before the first paint: the description never says what an earlier opening did.
+  useLayoutEffect(() => onDoes(tab === 'resume' ? 'resume' : action), [tab, action, onDoes]);
   // The project chosen on the New tab: the Resume tab lists its sessions first.
   const [projectChosen, setProject] = useState<string | null>(null);
   const known = useProjects(props.seed, props.context);
@@ -260,6 +284,7 @@ function NewSessionForm(props: FormProps) {
       <TabsContent value="new" className="min-w-0">
         <NewTab
           {...props}
+          onAction={setAction}
           known={known}
           projectChosen={projectChosen}
           projectId={projectId}
@@ -287,11 +312,14 @@ function NewTab({
   size,
   onStarted,
   onCancel,
+  onAction,
   known,
   projectChosen,
   projectId,
   onProject,
 }: FormProps & {
+  /** What Enter does as the tab stands. */
+  onAction: (action: NewAction) => void;
   known: ReturnType<typeof useProjects>;
   projectChosen: string | null;
   projectId: string | null;
@@ -310,6 +338,7 @@ function NewTab({
     trust: useId(),
   };
   const form = useRef<HTMLFormElement>(null);
+  const promptField = useRef<HTMLTextAreaElement>(null);
   const { host, hosted, projectsData, projects } = known;
 
   // Each choice follows its default (worked out from what is loaded) until the owner makes it.
@@ -377,8 +406,10 @@ function NewTab({
   const where = whereChosen ?? whereDefault;
   const whereFolder = folders.find((f) => f.path === where?.folder) ?? null;
 
+  // The Title field holds only a title of the person's own; left empty, the ticket's key and title
+  // name the session (the field says so), as the Ticket field shows them.
   const [titleTyped, setTitle] = useState<string | null>(seed.title ?? null);
-  const title = titleTyped ?? (ticket ? ticketTitle(ticket.key, ticket.title) : '');
+  const title = titleTyped?.trim() || (ticket ? ticketTitle(ticket.key, ticket.title) : '');
   const [nameTyped, setName] = useState<string | null>(null);
   const name = nameTyped ?? (ticket ? worktreeNameOf(ticket.key) : '');
   const [baseTyped, setBase] = useState<string | null>(null);
@@ -440,8 +471,25 @@ function NewTab({
   const ready =
     !!cwd && !busy && !baseChecking && !baseProblem && (mode === 'other' || (!!project && !!where));
   // A session runs or sleeps in the worktree chosen: opening it is what Enter does; another one
-  // starts only when asked (Start another here).
+  // starts only when asked (Start another here), or once something is typed for one, which is
+  // never dropped. Only then do the fields a new session takes show.
   const here = sessionToOpen(hosted, where);
+  const [anotherBeside, setAnotherBeside] = useState<string | null>(null);
+  const action = newAction({
+    here,
+    where,
+    another: !!here && anotherBeside === here.id,
+    typed: typedForNew(prompt, titleTyped, seed.title),
+  });
+  const opening = action === 'open';
+  useLayoutEffect(() => onAction(action), [action, onAction]);
+  // Start another here moves the focus to the first prompt once it shows.
+  const toPrompt = useRef(false);
+  useEffect(() => {
+    if (opening || !toPrompt.current) return;
+    toPrompt.current = false;
+    promptField.current?.focus();
+  }, [opening]);
 
   const submit = async () => {
     if (!ready || !cwd) return;
@@ -468,7 +516,7 @@ function NewTab({
     create.mutate(
       {
         cwd: folder,
-        title: title.trim() || null,
+        title: title || null,
         prompt: prompt.trim() || null,
         trust,
         ...(size ? { cols: size.cols, rows: size.rows } : {}),
@@ -479,6 +527,11 @@ function NewTab({
   const enter = () => form.current?.requestSubmit();
   const openHere = () => {
     if (here && !busy) onStarted(here);
+  };
+  const startAnother = () => {
+    if (!here) return;
+    toPrompt.current = true;
+    setAnotherBeside(here.id);
   };
 
   const runningIn = (tree: HostedWorktree) =>
@@ -512,7 +565,13 @@ function NewTab({
   };
 
   const recent = mode === 'project' ? (info.data?.recentPrompts ?? []) : [];
-  const placeholder = cwd ? folderName(cwd) : TERMINAL.titlePlaceholder;
+  const placeholder = ticket
+    ? ticket.title
+      ? TERMINAL.titleFromTicket
+      : ticket.key
+    : cwd
+      ? folderName(cwd)
+      : TERMINAL.titlePlaceholder;
   const repositoryProblem = placeNow?.repositoryProblem ?? null;
 
   return (
@@ -521,7 +580,7 @@ function NewTab({
       className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5"
       onSubmit={(event) => {
         event.preventDefault();
-        if (here) openHere();
+        if (opening) openHere();
         else void submit();
       }}
     >
@@ -611,6 +670,7 @@ function NewTab({
               nameProblem={nameProblem}
               ticket={ticket?.key ?? null}
               here={here}
+              opening={opening}
               namePlaceholder={TERMINAL.worktreeNamePlaceholder(keyPrefixOf(ticketList))}
               onEnter={enter}
               onWhere={(next) => {
@@ -640,6 +700,7 @@ function NewTab({
             nameProblem={nameProblem}
             ticket={ticket?.key ?? null}
             here={here}
+            opening={opening}
             namePlaceholder={TERMINAL.worktreeNamePlaceholder(null)}
             folderPath={placeNow.path}
             onEnter={enter}
@@ -654,9 +715,9 @@ function NewTab({
         </Part>
       )}
 
-      {/* What */}
+      {/* What: the ticket (which also picks the worktree), and what only a new session takes. */}
       <Part label={TERMINAL.what} as="group">
-        <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <div className="grid min-w-0 gap-3.5">
           <Field id={ids.ticket} label={TERMINAL.ticket}>
             <TicketCombo
               id={ids.ticket}
@@ -672,52 +733,59 @@ function NewTab({
               }}
             />
           </Field>
-          <Field id={ids.title} label={TERMINAL.title}>
-            <Input
-              id={ids.title}
-              autoComplete="off"
-              value={title}
-              placeholder={placeholder}
-              onChange={(event) => setTitle(event.target.value)}
-              className={TEXT_FIELD}
-            />
-          </Field>
-        </div>
-        <Field id={ids.prompt} label={TERMINAL.firstPrompt}>
-          <Textarea
-            id={ids.prompt}
-            rows={2}
-            value={prompt}
-            placeholder={TERMINAL.firstPromptPlaceholder}
-            onChange={(event) => setPrompt(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                event.preventDefault();
-                enter();
-              }
-            }}
-            className="min-h-16 pointer-coarse:text-base"
-          />
-          {recent.length > 0 && (
-            <ul aria-label={TERMINAL.recentPrompts} className="flex min-w-0 flex-wrap gap-1.5">
-              {recent.map((text) => (
-                <li key={text} className="min-w-0 max-w-full sm:max-w-[calc(50%-0.1875rem)]">
-                  <button
-                    type="button"
-                    title={text}
-                    aria-label={TERMINAL.takePrompt(text)}
-                    aria-pressed={prompt === text}
-                    onClick={() => setPrompt(text)}
-                    className="block h-7 max-w-full truncate rounded-full bg-fill px-3 text-left text-[13px] outline-none transition-colors hover:bg-fill-strong focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:bg-tint aria-pressed:text-tint-ink pointer-coarse:h-11"
-                  >
-                    {text.replace(/\s+/g, ' ')}
-                  </button>
-                </li>
-              ))}
-            </ul>
+          {!opening && (
+            <>
+              <Field id={ids.title} label={TERMINAL.title}>
+                <Input
+                  id={ids.title}
+                  autoComplete="off"
+                  value={titleTyped ?? ''}
+                  placeholder={placeholder}
+                  onChange={(event) => setTitle(event.target.value)}
+                  className={TEXT_FIELD}
+                />
+              </Field>
+              <Field id={ids.prompt} label={TERMINAL.firstPrompt}>
+                <Textarea
+                  ref={promptField}
+                  id={ids.prompt}
+                  rows={2}
+                  value={prompt}
+                  placeholder={TERMINAL.firstPromptPlaceholder}
+                  onChange={(event) => setPrompt(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                      event.preventDefault();
+                      enter();
+                    }
+                  }}
+                  className="min-h-16 pointer-coarse:text-base"
+                />
+                {recent.length > 0 && (
+                  // The latest first prompts, one line each: a click takes one.
+                  <ul aria-label={TERMINAL.recentPrompts} className="grid min-w-0 gap-0.5">
+                    {recent.map((text) => (
+                      <li key={text} className="min-w-0">
+                        <button
+                          type="button"
+                          title={text}
+                          aria-label={TERMINAL.takePrompt(text)}
+                          aria-pressed={prompt === text}
+                          onClick={() => setPrompt(text)}
+                          className="flex h-7 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left text-[13px] text-muted-foreground outline-none transition-colors hover:bg-fill hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:bg-tint aria-pressed:text-tint-ink pointer-coarse:h-11"
+                        >
+                          <History aria-hidden="true" className="size-3.5 shrink-0 opacity-70" />
+                          <span className="min-w-0 truncate">{text.replace(/\s+/g, ' ')}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Field>
+              <Trust id={ids.trust} checked={trust} onChange={setTrust} />
+            </>
           )}
-        </Field>
-        <Trust id={ids.trust} checked={trust} onChange={setTrust} />
+        </div>
       </Part>
 
       {error && (
@@ -726,22 +794,21 @@ function NewTab({
         </p>
       )}
 
-      <DialogFooter className="items-center">
+      <DialogFooter className={FOOTER}>
         <Button type="button" variant="outline" className="pointer-coarse:h-11" onClick={onCancel}>
           {TERMINAL.cancel}
         </Button>
-        {here ? (
+        {opening ? (
           <>
             {/* One session per ticket: another one in the same worktree only when asked for. */}
             <Button
               type="button"
               variant="secondary"
-              disabled={!ready}
+              disabled={busy}
               className="pointer-coarse:h-11"
-              onClick={() => void submit()}
+              onClick={startAnother}
             >
-              {busy ? <Spinner /> : null}
-              {create.isPending ? TERMINAL.starting2 : TERMINAL.startAnother}
+              {TERMINAL.startAnother}
             </Button>
             <Button type="submit" disabled={busy} className="pointer-coarse:h-11">
               {TERMINAL.openIt}
@@ -749,15 +816,29 @@ function NewTab({
             </Button>
           </>
         ) : (
-          <Button type="submit" disabled={!ready} className="pointer-coarse:h-11">
-            {busy ? <Spinner /> : null}
-            {createWorktree.isPending
-              ? TERMINAL.makingWorktree
-              : create.isPending
-                ? TERMINAL.starting2
-                : TERMINAL.start}
-            {!busy && <CornerDownLeft aria-hidden="true" className="opacity-60" />}
-          </Button>
+          <>
+            {/* Back to the session there, in one step. */}
+            {here && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                className="pointer-coarse:h-11"
+                onClick={openHere}
+              >
+                {TERMINAL.openIt}
+              </Button>
+            )}
+            <Button type="submit" disabled={!ready} className="pointer-coarse:h-11">
+              {busy ? <Spinner /> : null}
+              {createWorktree.isPending
+                ? TERMINAL.makingWorktree
+                : create.isPending
+                  ? TERMINAL.starting2
+                  : TERMINAL.start}
+              {!busy && <CornerDownLeft aria-hidden="true" className="opacity-60" />}
+            </Button>
+          </>
         )}
       </DialogFooter>
     </form>
@@ -778,6 +859,7 @@ function WherePicker({
   nameProblem,
   ticket,
   here,
+  opening,
   namePlaceholder,
   folderPath,
   onEnter,
@@ -799,8 +881,10 @@ function WherePicker({
   nameProblem: string | null;
   /** The ticket chosen, whose worktree may be the one chosen. */
   ticket: string | null;
-  /** A session Vitrine runs or keeps asleep in the worktree chosen: the dialog opens it. */
+  /** A session Vitrine runs or keeps asleep in the worktree chosen. */
   here: HostedSession | null;
+  /** Enter opens that session (else a second one starts beside it). */
+  opening: boolean;
   /** The new worktree's name, as a hint (never a value). */
   namePlaceholder: string;
   /** Another folder typed: Folder is that folder rather than the repository's checkout. */
@@ -908,11 +992,15 @@ function WherePicker({
             onEnter={onEnter}
             onPick={(folder, tree) => onWhere({ kind: 'worktree', folder, worktree: tree.path })}
           />
-          {ticketsOwn && ticket && <Note icon={GitBranch}>{TERMINAL.ticketWorktree(ticket)}</Note>}
+          {ticketsOwn && ticket && (
+            <Note icon={GitBranch}>{TERMINAL.ticketWorktree(ticket, !here)}</Note>
+          )}
           {here && (
-            // What Open it (and Enter) opens; the footer's Start another here starts a second one.
+            // What Open it (and Enter) opens, or the session a second one starts beside.
             <p className="min-w-0 break-words rounded-xl bg-tint/60 px-3 py-2 text-sm text-tint-ink">
-              {TERMINAL.sessionHere(hostedTitle(here), here.state === 'sleeping')}
+              {opening
+                ? TERMINAL.sessionHere(hostedTitle(here), here.state === 'sleeping')
+                : TERMINAL.anotherHere(hostedTitle(here))}
             </p>
           )}
         </div>
@@ -1040,7 +1128,12 @@ function ResumeTab({
       return words.every((w) => text.toLowerCase().includes(w));
     })
     .slice(0, RESUMABLE);
-  const chosenSession = ended.find((s) => s.id === chosen) ?? null;
+  // The session a page asked to resume, listed even where it is not offered (nobody typed in it).
+  const chosenSession =
+    ended.find((s) => s.id === chosen) ??
+    (chosen && chosen === seed.resume
+      ? (board?.sessions.find((s) => s.id === chosen && s.status === 'ended') ?? null)
+      : null);
   const cwd =
     chosenSession?.cwd ?? (chosen && seed.resume === chosen ? (seed.folder ?? null) : null);
   const title =
@@ -1091,7 +1184,7 @@ function ResumeTab({
       </span>
       <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
         {s.project && !(projectId && s.projectId === projectId) ? `${s.project} · ` : ''}
-        {ago(s.updatedAt ?? s.startedAt ?? now, now)}
+        {ago(lastWorked(s) || now, now)}
       </span>
     </CommandItem>
   );
@@ -1181,7 +1274,7 @@ function ResumeTab({
           {create.error.message}
         </p>
       )}
-      <DialogFooter>
+      <DialogFooter className={FOOTER}>
         <Button type="button" variant="outline" className="pointer-coarse:h-11" onClick={onCancel}>
           {TERMINAL.cancel}
         </Button>
@@ -1280,20 +1373,41 @@ function Trust({
   checked: boolean;
   onChange: (checked: boolean) => void;
 }) {
+  // What it answers, on demand: a click (or a tap) on the sign beside it.
   return (
-    <div className="flex items-start gap-3">
+    <div className="flex items-center gap-3">
       <Checkbox
         id={id}
         checked={checked}
         onCheckedChange={(next) => onChange(next === true)}
         // 44 px to a finger: the box stays 16 px, what takes the touch grows around it.
-        className="relative mt-0.5 pointer-coarse:after:absolute pointer-coarse:after:-inset-3.5"
+        className="relative pointer-coarse:after:absolute pointer-coarse:after:-inset-3.5"
       />
-      <div className="grid gap-0.5">
+      <div className="flex min-w-0 items-center gap-1">
         <Label htmlFor={id} className="font-medium">
           {TERMINAL.trust}
         </Label>
-        <p className="text-muted-foreground text-xs">{TERMINAL.trustHint}</p>
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label={TERMINAL.trustAbout}
+              className="rounded-full text-muted-foreground pointer-coarse:size-11"
+            >
+              <Info aria-hidden="true" className="size-3.5" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent
+            side="top"
+            align="start"
+            collisionPadding={8}
+            className="w-72 max-w-[calc(100vw-2rem)] p-3 text-sm"
+          >
+            {TERMINAL.trustHint}
+          </PopoverContent>
+        </Popover>
       </div>
     </div>
   );
@@ -1411,8 +1525,10 @@ function Combo({
       </PopoverTrigger>
       <PopoverContent
         align="start"
+        // Inside the window, whatever room the field leaves: the list gives way to it.
+        collisionPadding={8}
         className={cn(
-          'w-(--radix-popover-trigger-width) max-w-[calc(100vw-2rem)] p-0',
+          'flex max-h-(--radix-popover-content-available-height) w-(--radix-popover-trigger-width) max-w-[calc(100vw-2rem)] flex-col p-0',
           wide ? 'min-w-[min(28rem,calc(100vw-2rem))]' : 'min-w-72',
         )}
         // The search takes the focus with the caret after what was typed (not all of it selected,
@@ -1436,7 +1552,7 @@ function Combo({
           loop
           shouldFilter={false}
           defaultValue={query ? undefined : selected}
-          className="pointer-coarse:**:data-[slot=command-input-wrapper]:h-11"
+          className="min-h-0 pointer-coarse:**:data-[slot=command-input-wrapper]:h-11"
         >
           <CommandInput
             ref={input}
@@ -1448,7 +1564,7 @@ function Combo({
             }}
             placeholder={search}
           />
-          <CommandList className="max-h-[min(18rem,45dvh)] overscroll-contain">
+          <CommandList className="max-h-[min(18rem,45dvh)] min-h-0 flex-1 overscroll-contain">
             {children(query, (next) => {
               focusNext.current = next ?? null;
               show(false);
@@ -1620,24 +1736,27 @@ function WorktreeCombo({
   const chosen = worktrees.find((w) => w.tree.path === value)?.tree ?? null;
   const folderOf = new Map(worktrees.map((w) => [w.tree.path, w.folder]));
   const { mine, agents } = orderWorktrees(worktrees.map((w) => w.tree));
-  // The name wins the room: the branch gives way first (shrinking a thousand times faster), and
-  // is left out where it only repeats the name (worktree-<name>, as Claude Code makes them).
+  // The name wins the room: its column takes its whole width before the branch gets any, so it is
+  // cut only once the branch is gone (a flex shrink, however small, cuts it at once). The branch is
+  // left out where it only repeats the name (worktree-<name>, as Claude Code makes them).
   const line = (tree: HostedWorktree, listed: boolean) => (
     <>
       {listed && <Chosen on={tree.path === value} />}
       <GitBranch aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 truncate font-medium">{tree.name}</span>
-      {tree.branch !== `worktree-${tree.name}` && (
-        <span className="min-w-0 shrink-[1000] truncate text-muted-foreground text-xs">
-          {tree.branch ?? TERMINAL.detached}
-        </span>
-      )}
+      <span className="grid min-w-0 flex-1 grid-cols-[fit-content(calc(100%_-_0.5rem))_minmax(0,1fr)] items-baseline gap-2">
+        <span className="truncate font-medium">{tree.name}</span>
+        {tree.branch !== `worktree-${tree.name}` && (
+          <span className="truncate text-muted-foreground text-xs">
+            {tree.branch ?? TERMINAL.detached}
+          </span>
+        )}
+      </span>
       {runningIn(tree) ? (
-        <span className="ml-auto shrink-0 rounded-full bg-tint px-1.5 font-medium text-[11px] text-tint-ink">
+        <span className="shrink-0 rounded-full bg-tint px-1.5 font-medium text-[11px] text-tint-ink">
           {TERMINAL.inUse}
         </span>
       ) : listed && tree.usedAt ? (
-        <span className="ml-auto shrink-0 text-muted-foreground text-xs tabular-nums">
+        <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
           {ago(tree.usedAt, now)}
         </span>
       ) : null}
@@ -1723,9 +1842,12 @@ function TicketCombo({
       firstFocus={autoFocus}
       display={
         value ? (
+          // The ticket as the tracker names it; the session's own title is the Title field's.
           <>
             <span className="shrink-0 font-semibold tabular-nums">{value.key}</span>
-            {value.title && <span className="min-w-0 truncate">{value.title}</span>}
+            {value.title && (
+              <span className="min-w-0 truncate text-muted-foreground">{value.title}</span>
+            )}
           </>
         ) : null
       }
@@ -1744,7 +1866,7 @@ function TicketCombo({
           close();
         };
         const groups = ticketGroups(tickets.filter((t) => matches(query, t.key, t.title)));
-        const item = (t: HostedTicket) => (
+        const item = (t: HostedTicket, heading: string | null) => (
           <CommandItem
             key={t.id}
             value={`ticket:${t.id}`}
@@ -1757,7 +1879,8 @@ function TicketCombo({
             <span title={t.title ?? undefined} className="line-clamp-2 min-w-0 flex-1 break-words">
               {t.title}
             </span>
-            {t.state && (
+            {/* Said once: not "open" again under Open. */}
+            {t.state && t.state.toLowerCase() !== heading?.toLowerCase() && (
               <span className="mt-0.5 shrink-0 text-muted-foreground text-xs">{t.state}</span>
             )}
           </CommandItem>
@@ -1776,14 +1899,14 @@ function TicketCombo({
                 </CommandItem>
               </CommandGroup>
             )}
-            {groups.map((g) => (
-              <CommandGroup
-                key={g.group ?? 'all'}
-                heading={g.group ? GROUP_HEADING[g.group] : undefined}
-              >
-                {g.tickets.map(item)}
-              </CommandGroup>
-            ))}
+            {groups.map((g) => {
+              const heading = g.group ? GROUP_HEADING[g.group] : null;
+              return (
+                <CommandGroup key={g.group ?? 'all'} heading={heading ?? undefined}>
+                  {g.tickets.map((t) => item(t, heading))}
+                </CommandGroup>
+              );
+            })}
             {typed && !key && (
               <CommandGroup>
                 <CommandItem
@@ -1850,11 +1973,9 @@ function FolderField({
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const choices = asking ? (listed.data?.folders ?? []) : recent;
-  const inProject = projectOfFolder(
-    projects,
-    resolved ?? value.trim().replace(/(.)\/+$/, '$1'),
-    board?.host ?? null,
-  );
+  // Only for a folder that is there (the server's word): a path that is not names no project.
+  const inProject =
+    resolved && !problem ? projectOfFolder(projects, resolved, board?.host ?? null) : null;
   // "No such folder" waits: not while the folders offered go on from what is typed, nor while
   // typing goes on; once it pauses with nothing offered, or once the field is left.
   const [left, setLeft] = useState(false);
