@@ -368,9 +368,11 @@ function Row({
                     {ticket}
                   </span>
                 )}
+                {/* Relative: the state said to a screen reader sits after the whole title, and is
+                    clipped with it here instead of widening the list past its edge. */}
                 <span
                   className={cn(
-                    'min-w-0 flex-1 truncate',
+                    'relative min-w-0 flex-1 truncate',
                     running && 'font-medium',
                     unseen && 'font-semibold',
                   )}

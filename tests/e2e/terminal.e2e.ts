@@ -195,6 +195,83 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   expect(problems).toEqual([]);
 });
 
+test('the list narrows with the split and never scrolls sideways', async ({ page }) => {
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  // A title far longer than the list is wide: its row truncates it.
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: {
+      cwd: shop,
+      title: 'SHOP-9 A title long enough to run well past the edge of the narrowest list there is',
+      cols: 100,
+      rows: 30,
+    },
+  });
+  expect(res.status()).toBe(201);
+  const { session } = (await res.json()) as HostedSessionResponse;
+
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${session.id}`);
+    await shows(page, /fake claude \S+ ready/);
+    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    const split = page.getByRole('separator', { name: 'Resize the list' });
+    /** How far the list's panel and the list's own scroller scroll sideways (0: not at all). */
+    const sideways = () =>
+      nav.evaluate((el) => {
+        const body = [...el.children].find((c) => getComputedStyle(c).overflowY === 'auto');
+        const panel = el.parentElement;
+        if (!body || !panel) throw new Error('no list body');
+        return Math.max(body.scrollWidth - body.clientWidth, panel.scrollWidth - panel.clientWidth);
+      });
+    const width = async () => (await nav.boundingBox())?.width ?? 0;
+    const drag = async (by: number) => {
+      const box = await split.boundingBox();
+      if (!box) throw new Error('no split');
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + by, y, { steps: 10 });
+      await page.mouse.up();
+    };
+
+    expect(await sideways()).toBe(0);
+    const start = await width();
+    // Narrower, down to the minimum: the rows truncate, nothing scrolls.
+    await drag(-400);
+    await expect.poll(width).toBeLessThan(start - 40);
+    expect(await sideways()).toBe(0);
+    // Wider, then narrower again.
+    await drag(250);
+    await expect.poll(width).toBeGreaterThan(start);
+    await drag(-400);
+    await expect.poll(width).toBeLessThan(start - 40);
+    expect(await sideways()).toBe(0);
+    // The width remembered after a reload.
+    const narrow = await width();
+    await page.reload();
+    await expect.poll(width).toBe(narrow);
+    expect(await sideways()).toBe(0);
+    // A smaller window keeps the list's width.
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await expect.poll(width).toBe(narrow);
+    expect(await sideways()).toBe(0);
+    // A double click puts the window's default width back.
+    await split.dblclick();
+    await expect.poll(width).toBeGreaterThan(narrow);
+    expect(await sideways()).toBe(0);
+  } finally {
+    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+  }
+});
+
 test('a list of sessions: grouped by project, filtered, ordered, folded, and live', async ({
   page,
   context,
