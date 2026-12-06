@@ -157,8 +157,19 @@ export function WorkItemPage({ id }: { id: string }) {
               </a>
             </Button>
           )}
-          {/* A session for this ticket: the dialog opens here, its project and ticket set. */}
-          <NewSessionButton seed={ticketSeed(item.key, item.title, projectId)} />
+          {/* A session for this ticket: the dialog opens here, its project and ticket set; with
+              no session working on it, the one project every session mentioning it ran in. */}
+          <NewSessionButton
+            seed={ticketSeed(
+              item.key,
+              item.title,
+              projectOfTicket(
+                item.projectId,
+                sessions.map((s) => s.projectId),
+                mentions.map((s) => s.projectId),
+              ),
+            )}
+          />
         </>
       }
     >

@@ -2361,7 +2361,8 @@ export interface HostedTicket {
 
 /**
  * The board's ended sessions that can be resumed on this machine (GET .../resumable): ended, not
- * archived, in a folder that still exists and is not a temporary one or a subagent's worktree.
+ * archived, with a prompt a person typed (none known counts as none), in a folder that still
+ * exists and is not a temporary one or a subagent's worktree.
  */
 export interface HostedResumableResponse {
   ids: string[];

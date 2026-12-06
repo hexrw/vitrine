@@ -3,12 +3,13 @@
 // worktree made as `claude --worktree` makes one, for a ticket typed by its key, in a repository
 // whose origin is a bare repository beside it; the same name refused afterwards, that worktree
 // offered instead; the same ticket again picks its worktree, where Enter opens the session already
-// there and "Start another here" starts a second one; then "New session here" from a row, a known
-// ticket naming the session; a repository no project holds, under a broad project's folder, gets a
+// there (the fields only a new session takes are not shown) and "Start another here" shows them,
+// Enter then starting a second one with the prompt typed; then "New session here" from a row, a
+// known ticket naming the session; a repository no project holds, under a broad project's folder, gets a
 // new worktree; and a ticket whose sessions ran in two projects opens the dialog on its own page,
 // on no project, and Esc leaves that page as it was.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import type {
@@ -133,7 +134,13 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     await expect(page.getByRole('option', { name: 'Use KIO-7' })).toBeVisible();
     await page.keyboard.press('Enter');
     await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('kio-7');
-    await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveValue('KIO-7');
+    // The Title field holds a title of one's own only: left empty, the key names the session.
+    await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveValue('');
+    await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveAttribute(
+      'placeholder',
+      'KIO-7',
+    );
+    await expect(dialog.getByText('Enter makes the worktree and starts it there.')).toBeVisible();
     await expect(
       dialog.getByText(/\/kiosk\/\.claude\/worktrees\/kio-7, on a new branch worktree-kio-7$/),
     ).toBeVisible();
@@ -200,9 +207,18 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
         'kio-7',
       );
       await expect(
-        dialog.getByText('KIO-7 already has this worktree: the session starts in it.'),
+        dialog.getByText('KIO-7 already has this worktree.', { exact: true }),
       ).toBeVisible();
-      await expect(dialog.getByText('“KIO-7” runs in this worktree.')).toBeVisible();
+      await expect(
+        dialog.getByText('“KIO-7” runs in this worktree. Enter opens it.'),
+      ).toBeVisible();
+      await expect(
+        dialog.getByText('Enter opens the session already in this worktree.'),
+      ).toBeVisible();
+      // Nothing to type that opening it would drop: those fields are for a new session.
+      await expect(dialog.getByRole('textbox', { name: 'First prompt' })).toHaveCount(0);
+      await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveCount(0);
+      await expect(dialog.getByRole('checkbox', { name: 'Trust this folder' })).toHaveCount(0);
       await expect(dialog.getByRole('button', { name: 'Start session' })).toHaveCount(0);
       await expect(dialog.getByRole('button', { name: 'Start another here' })).toBeVisible();
     };
@@ -221,15 +237,34 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     await expect(dialog).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(`/sessions/${inTree?.id}$`));
     expect(await counted()).toBe(before);
-    // Start another here: a second session in the same worktree, when asked for.
+    // Start another here: the fields for a new session show, the prompt focused, and Start is what
+    // Enter does; Enter then starts a second session in the same worktree, with that prompt.
     await plus.click();
     await pickKio7();
     await dialog.getByRole('button', { name: 'Start another here' }).click();
+    const promptField = dialog.getByRole('textbox', { name: 'First prompt' });
+    await expect(promptField).toBeFocused();
+    await expect(dialog.getByRole('textbox', { name: 'Title' })).toBeVisible();
+    await expect(dialog.getByRole('checkbox', { name: 'Trust this folder' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Start session' })).toBeEnabled();
+    await expect(dialog.getByRole('button', { name: 'Start another here' })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: 'Open it' })).toBeVisible();
+    await expect(
+      dialog.getByText('A second session starts in this worktree, beside “KIO-7”.'),
+    ).toBeVisible();
+    await expect(dialog.getByText('Enter starts a second session in this worktree.')).toBeVisible();
+    const secondPrompt = 'check the receipt totals';
+    await page.keyboard.type(secondPrompt);
+    await dialog.getByRole('textbox', { name: 'Title' }).focus();
+    await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/sessions\/[0-9a-f-]{36}$/);
     await expect.poll(async () => (await opened())?.id).not.toBe(inTree?.id);
     const again = await opened();
     if (again) made.push(again);
     expect(again?.cwd).toBe(tree);
+    await expect
+      .poll(() => readFileSync(join(tree, 'claude.args'), 'utf8').split('\n'), { timeout: 15_000 })
+      .toContain(secondPrompt);
 
     // New session here, from a shop row's menu: shop, its folder; a known ticket names it.
     const shopRow = group('shop').locator('li').filter({ hasText: 'Coupon fix' });
@@ -244,7 +279,13 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     await dialog.getByRole('combobox', { name: 'Ticket' }).click();
     await page.getByRole('option', { name: new RegExp(WORK_ITEMS.checkout.key) }).click();
     const named = `${WORK_ITEMS.checkout.key} ${WORK_ITEMS.checkout.title}`;
-    await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveValue(named);
+    await expect(dialog.getByRole('combobox', { name: 'Ticket' })).toContainText(
+      WORK_ITEMS.checkout.title,
+    );
+    await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveAttribute(
+      'placeholder',
+      'The ticket’s key and title',
+    );
     await dialog.getByRole('button', { name: 'Start session' }).click();
     await expect(page.locator('[data-terminal-title]')).toHaveText(named);
     const here = await opened();

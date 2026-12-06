@@ -131,14 +131,19 @@ export function defaultProject({
 
 /**
  * The project a ticket's dialog opens on: the work item's own project, else the one project every
- * session working on it ran in; null when that cannot be told (none, or several).
+ * session working on it ran in, else (none working on it) the one every session mentioning it ran
+ * in; null when that cannot be told (none, or several).
  */
 export function projectOfTicket(
   itemProject: string | null | undefined,
   sessionProjects: readonly (string | null | undefined)[],
+  mentionProjects: readonly (string | null | undefined)[] = [],
 ): string | null {
   if (itemProject) return itemProject;
-  const found = new Set(sessionProjects.filter((p): p is string => !!p));
+  const known = (list: readonly (string | null | undefined)[]) =>
+    new Set(list.filter((p): p is string => !!p));
+  const working = known(sessionProjects);
+  const found = working.size > 0 ? working : known(mentionProjects);
   return found.size === 1 ? ([...found][0] ?? null) : null;
 }
 
@@ -257,6 +262,43 @@ export function sessionToOpen(
 ): HostedSession | null {
   return where?.kind === 'worktree' ? sessionIn(hosted, where.worktree) : null;
 }
+
+/**
+ * What Enter (the primary action) does on the New tab: open the session the worktree chosen has;
+ * start another there (asked for, or once anything is typed for one, which is never dropped);
+ * else start one, in a new worktree or where chosen.
+ */
+export type NewAction = 'open' | 'another' | 'start' | 'new-worktree';
+
+export function newAction({
+  here,
+  where,
+  another,
+  typed,
+}: {
+  /** The session the worktree chosen has (sessionToOpen). */
+  here: HostedSession | null;
+  where: WhereChoice | null;
+  /** Start another here was chosen. */
+  another: boolean;
+  /** Something is typed for a new session (typedForNew). */
+  typed: boolean;
+}): NewAction {
+  if (here) return another || typed ? 'another' : 'open';
+  return where?.kind === 'new' ? 'new-worktree' : 'start';
+}
+
+/**
+ * Whether the person typed anything only a new session takes: a first prompt, or a title of their
+ * own (not the one the dialog was opened with).
+ */
+export const typedForNew = (
+  prompt: string,
+  titleTyped: string | null,
+  seedTitle: string | null | undefined,
+): boolean =>
+  prompt.trim() !== '' ||
+  (titleTyped !== null && titleTyped.trim() !== '' && titleTyped !== (seedTitle ?? null));
 
 /** A ticket key in a text as a word of its own, any case (PRJ-1501, not PRJ-15010 or XPRJ-1501). */
 const keyWord = (text: string, key: string) => {
@@ -392,15 +434,25 @@ type Resumable = Pick<
   | 'projectId'
   | 'updatedAt'
   | 'startedAt'
+  | 'lastItemAt'
   | 'activity'
 >;
 
 /**
+ * When a session last did real work: its last message or item published; else (nothing said yet)
+ * its last update or its start. Not its end, which may come long after its last turn.
+ */
+export const lastWorked = (
+  s: Pick<SessionCard, 'updatedAt' | 'startedAt' | 'lastItemAt' | 'activity'>,
+): number =>
+  Math.max(s.activity?.lastMessageAt ?? 0, s.lastItemAt ?? 0) || s.updatedAt || s.startedAt || 0;
+
+/**
  * The board's ended sessions that can be resumed here, the dialog's project first, each part the
- * latest first: on this machine, not archived, with a folder (not a subagent's worktree), not
- * already in Vitrine, and with something a person typed (when that is known). `usable`, the
- * server's word on which still have their folder (not a temporary one), leaves out the rest once
- * known.
+ * latest real work first (lastWorked): on this machine, not archived, with a folder (not a
+ * subagent's worktree), not already in Vitrine, and with a prompt a person typed (none known
+ * counts as none). `usable`, the server's word on which still have their folder (not a temporary
+ * one), leaves out the rest once known.
  */
 export function resumable<T extends Resumable>(
   sessions: readonly T[],
@@ -410,7 +462,6 @@ export function resumable<T extends Resumable>(
   usable: ReadonlySet<string> | null = null,
 ): T[] {
   const inVitrine = new Set(hosted.map((s) => s.claudeSessionId).filter(Boolean));
-  const at = (s: T) => s.updatedAt ?? s.startedAt ?? 0;
   const mine = (s: T) => (projectId && s.projectId === projectId ? 0 : 1);
   return sessions
     .filter(
@@ -422,9 +473,9 @@ export function resumable<T extends Resumable>(
         !inVitrine.has(s.id) &&
         (!usable || usable.has(s.id)) &&
         (!s.host || !host || s.host === host) &&
-        (s.activity?.prompts ?? 1) > 0,
+        (s.activity?.prompts ?? 0) > 0,
     )
-    .sort((a, b) => mine(a) - mine(b) || at(b) - at(a));
+    .sort((a, b) => mine(a) - mine(b) || lastWorked(b) - lastWorked(a));
 }
 
 /** How much of a first prompt names a session that has no title (the board shows its start). */
@@ -440,9 +491,22 @@ function startOf(text: string, max: number): string {
 }
 
 /**
- * A session's title to resume it by: its name (not merely its folder's, nor its ticket's key),
- * else its summary, else the start of the first prompt typed in it, else its folder's name (none
- * when that is only its ticket's worktree). Without the ticket in front (shown on its own).
+ * A name made up from a folder's: the folder's own, or it with a short generated suffix
+ * (recipebox-cc, work-6d, fyzioplan-01), in any case. It says nothing of the session.
+ */
+export function folderSlug(name: string, folder: string | null): boolean {
+  if (!folder) return false;
+  const own = name.trim().toLowerCase();
+  const base = folder.toLowerCase();
+  if (own === base) return true;
+  return own.startsWith(base) && /^[-_.][0-9a-f]{1,4}$/.test(own.slice(base.length));
+}
+
+/**
+ * A session's title to resume it by: its name (not one made up from its folder's, nor its
+ * ticket's key), else its summary, else the start of the first prompt typed in it, else its
+ * folder's name (none when that is only its ticket's worktree). Without the ticket in front
+ * (shown on its own).
  */
 export function resumeTitle(
   s: Pick<Session, 'id' | 'name' | 'cwd' | 'ticket' | 'summary'> & Pick<SessionCard, 'activity'>,
@@ -450,7 +514,7 @@ export function resumeTitle(
   const folder = s.cwd?.split('/').filter(Boolean).pop() ?? null;
   const ticket = s.ticket?.trim() || null;
   const named = s.name?.trim();
-  let own = named && named !== folder ? named : null;
+  let own = named && !folderSlug(named, folder) ? named : null;
   if (own && ticket && own.toUpperCase().startsWith(ticket.toUpperCase())) {
     const rest = own.slice(ticket.length);
     if (!/^[A-Za-z0-9]/.test(rest)) own = rest.replace(/^[\s:–—-]+/, '') || null;

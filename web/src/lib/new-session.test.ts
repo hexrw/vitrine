@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type {
+  ActivityBrief,
   HostedSession,
   HostedStartFolder,
   HostedStartResponse,
@@ -15,7 +16,9 @@ import {
   findTicket,
   folderProblemShown,
   keyPrefixOf,
+  lastWorked,
   type NewSessionSeed,
+  newAction,
   orderTickets,
   orderWorktrees,
   projectOfTicket,
@@ -30,6 +33,7 @@ import {
   ticketTitle,
   ticketWorktrees,
   trustByDefault,
+  typedForNew,
   typedTicketKey,
   type WhereChoice,
   worktreeNameOf,
@@ -155,6 +159,16 @@ describe('the project it opens on', () => {
     expect(projectOfTicket(null, ['p-prj', null, 'p-prj'])).toBe('p-prj');
     expect(projectOfTicket(null, ['p-prj', 'p-work'])).toBeNull();
     expect(projectOfTicket(undefined, [])).toBeNull();
+  });
+
+  test('a ticket sessions only mention: the one project every one of them ran in', () => {
+    expect(projectOfTicket(null, [], ['p-prj', null, 'p-prj'])).toBe('p-prj');
+    expect(projectOfTicket(null, [null], ['p-prj'])).toBe('p-prj');
+    expect(projectOfTicket(null, [], ['p-prj', 'p-work'])).toBeNull();
+    // The sessions working on it decide, mentions only when there are none.
+    expect(projectOfTicket(null, ['p-alto'], ['p-prj'])).toBe('p-alto');
+    expect(projectOfTicket(null, ['p-alto', 'p-work'], ['p-prj'])).toBeNull();
+    expect(projectOfTicket('p-app3', [], ['p-prj'])).toBe('p-app3');
   });
 
   test('else the open session’s, else the one project filtered to, else the latest', () => {
@@ -316,6 +330,43 @@ describe('the worktree a ticket already has', () => {
     ).toBeNull();
     expect(sessionToOpen([asleep], { ...tree, kind: 'new', worktree: null })).toBeNull();
     expect(sessionToOpen([asleep], null)).toBeNull();
+  });
+});
+
+describe('what Enter does on the New tab', () => {
+  const path = '/Users/me/Work/recipebox/.claude/worktrees/prj-1501';
+  const asleep: HostedSession = { ...hosted('asleep', path, 'p-prj', 300), state: 'sleeping' };
+  const tree: WhereChoice = {
+    kind: 'worktree',
+    folder: '/Users/me/Work/recipebox',
+    worktree: path,
+  };
+  const fresh: WhereChoice = { kind: 'new', folder: '/Users/me/Work/recipebox', worktree: null };
+  const folder: WhereChoice = {
+    kind: 'folder',
+    folder: '/Users/me/Work/recipebox',
+    worktree: null,
+  };
+
+  test('opens the session the worktree has; starts another there only when asked', () => {
+    expect(newAction({ here: asleep, where: tree, another: false, typed: false })).toBe('open');
+    expect(newAction({ here: asleep, where: tree, another: true, typed: false })).toBe('another');
+    expect(newAction({ here: null, where: tree, another: false, typed: false })).toBe('start');
+    expect(newAction({ here: null, where: folder, another: true, typed: true })).toBe('start');
+    expect(newAction({ here: null, where: fresh, another: false, typed: false })).toBe(
+      'new-worktree',
+    );
+    expect(newAction({ here: null, where: null, another: false, typed: false })).toBe('start');
+  });
+
+  test('a prompt or title typed is never dropped: it starts a session with it', () => {
+    expect(newAction({ here: asleep, where: tree, another: false, typed: true })).toBe('another');
+    expect(typedForNew('Fix the totals', null, null)).toBe(true);
+    expect(typedForNew('  \n', null, null)).toBe(false);
+    expect(typedForNew('', 'Receipts, part 2', null)).toBe(true);
+    expect(typedForNew('', '   ', null)).toBe(false);
+    // A title the dialog was opened with is not one typed.
+    expect(typedForNew('', 'PRJ-1501 Receipts', 'PRJ-1501 Receipts')).toBe(false);
   });
 });
 
@@ -486,16 +537,22 @@ describe('the sessions offered to resume', () => {
     counts: {},
     lastItemAt: 0,
     covers: [],
+    // A person typed in it, unless a test says otherwise.
+    activity: brief(1),
     ...fields,
   });
-  const brief = (prompts: number, firstPrompt: string | null = null) => ({
+  const brief = (
+    prompts: number,
+    firstPrompt: string | null = null,
+    lastMessageAt: number | null = null,
+  ): ActivityBrief => ({
     firstPrompt,
     prUrl: null,
     branch: null,
     prompts,
     commits: 0,
     files: 0,
-    lastMessageAt: null,
+    lastMessageAt,
   });
 
   test('ended here, not in Vitrine already, the dialog’s project first, the latest first', () => {
@@ -532,6 +589,36 @@ describe('the sessions offered to resume', () => {
     expect(
       resumable(sessions, [], HOST, null, new Set(['kept', 'archived'])).map((s) => s.id),
     ).toEqual(['kept']);
+  });
+
+  test('only those a person typed in: none typed, or not known, is left out', () => {
+    const sessions = [
+      card('typed', { updatedAt: 100, activity: brief(2, 'Fix the export') }),
+      // Lived 19 seconds, nobody typed: its end is the latest update of all.
+      card('quiet', { updatedAt: 900, activity: brief(0) }),
+      card('unread', { updatedAt: 800, activity: null }),
+      card('old-fixture', { updatedAt: 700, activity: undefined }),
+    ];
+    expect(resumable(sessions, [], HOST, null).map((s) => s.id)).toEqual(['typed']);
+  });
+
+  test('the latest real work first: its last message or item, not a late update', () => {
+    const sessions = [
+      // Closed long after its last turn: the close is no work.
+      card('closed-late', { updatedAt: 900, activity: brief(3, null, 100) }),
+      card('worked-late', { updatedAt: 500, activity: brief(2, null, 400) }),
+      card('published', { updatedAt: 300, lastItemAt: 450, activity: brief(1, null, 200) }),
+      // Nothing said yet: its update is all there is.
+      card('unanswered', { updatedAt: 150 }),
+    ];
+    expect(resumable(sessions, [], HOST, null).map((s) => s.id)).toEqual([
+      'published',
+      'worked-late',
+      'unanswered',
+      'closed-late',
+    ]);
+    expect(lastWorked(sessions[0] as SessionCard)).toBe(100);
+    expect(lastWorked(sessions[3] as SessionCard)).toBe(150);
   });
 
   test('titled by name (its ticket apart), else summary, else first prompt, else folder', () => {
@@ -574,6 +661,30 @@ describe('the sessions offered to resume', () => {
       'Fix the export',
     );
     expect(ticketTitle('PRJ-1302', resumeTitle(keyOnly))).toBe('PRJ-1302');
+  });
+
+  test('a name that is its folder’s plus a short generated suffix is no title either', () => {
+    const prompt = 'Fix the coupon rounding on the checkout page';
+    const named = (name: string, cwd: string) =>
+      resumeTitle(card('a', { updatedAt: 0, name, cwd, activity: brief(2, prompt) }));
+    for (const name of [
+      'recipebox-cc',
+      'recipebox-20',
+      'recipebox-d4',
+      'Recipebox',
+      'recipebox_3',
+    ]) {
+      expect(named(name, '/Users/me/Work/recipebox')).toBe(prompt);
+    }
+    expect(named('work-6d', '/Users/me/Work')).toBe(prompt);
+    expect(named('fyzioplan-01', '/Users/me/Work/fyzioplan')).toBe(prompt);
+    expect(named('acme', '/Users/me/Work/acme')).toBe(prompt);
+    // Readable names stay, those that start with the folder's too.
+    expect(named('recipebox invoices export', '/Users/me/Work/recipebox')).toBe(
+      'recipebox invoices export',
+    );
+    expect(named('recipebox-api', '/Users/me/Work/recipebox')).toBe('recipebox-api');
+    expect(named('Receipts', '/Users/me/Work/recipebox')).toBe('Receipts');
   });
 });
 

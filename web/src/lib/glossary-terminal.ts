@@ -5,9 +5,19 @@
 // the settings), so the board's first load does not carry them. The same rule holds: one label
 // per concept, taken from here.
 import { NEEDS_YOU, NEW_SESSION, SESSIONS_ABOUT, SESSIONS_PAGE } from './glossary';
+import type { NewAction } from './new-session';
 
 /** Not running here, while its Claude session runs in herdr or another terminal. */
 const ELSEWHERE = 'Running elsewhere';
+
+/** What Enter does in the New session dialog, said in its description. */
+const ENTER_DOES: Record<NewAction | 'resume', string> = {
+  start: 'Enter starts it.',
+  'new-worktree': 'Enter makes the worktree and starts it there.',
+  open: 'Enter opens the session already in this worktree.',
+  another: 'Enter starts a second session in this worktree.',
+  resume: 'Enter resumes the session chosen.',
+};
 
 export const TERMINAL = {
   page: SESSIONS_PAGE,
@@ -140,7 +150,9 @@ export const TERMINAL = {
   removeRunning: 'It is running now: removing it ends Claude in it.',
   cancel: 'Cancel',
   // the new session dialog
-  newDescription: 'Claude Code in a terminal Vitrine keeps running. Enter starts it.',
+  /** What Enter does, as the dialog stands (the New tab's action, or resuming). */
+  newDescription: (does: NewAction | 'resume') =>
+    `Claude Code in a terminal Vitrine keeps running. ${ENTER_DOES[does]}`,
   newTab: 'New',
   resumeTab: 'Resume',
   newIn: (project: string) => `${NEW_SESSION} in ${project}`,
@@ -164,11 +176,16 @@ export const TERMINAL = {
   noWorktreeMatch: 'No worktree matches.',
   /** The worktrees Claude Code's subagents left behind, listed last. */
   agentWorktrees: 'Left by subagents',
-  /** The worktree chosen is the one a ticket already has. */
-  ticketWorktree: (key: string) => `${key} already has this worktree: the session starts in it.`,
-  /** A session Vitrine runs, or keeps asleep, in the worktree chosen. */
+  /** The worktree chosen is the one a ticket already has; `starts`: a session starts in it. */
+  ticketWorktree: (key: string, starts: boolean) =>
+    starts
+      ? `${key} already has this worktree: the session starts in it.`
+      : `${key} already has this worktree.`,
+  /** A session Vitrine runs, or keeps asleep, in the worktree chosen: Enter opens it. */
   sessionHere: (title: string, sleeping: boolean) =>
-    sleeping ? `“${title}” sleeps in this worktree.` : `“${title}” runs in this worktree.`,
+    `“${title}” ${sleeping ? 'sleeps' : 'runs'} in this worktree. Enter opens it.`,
+  /** Start another here chosen: a second session starts beside that one. */
+  anotherHere: (title: string) => `A second session starts in this worktree, beside “${title}”.`,
   openIt: 'Open it',
   /** Starting a second session in a worktree where one runs or sleeps already. */
   startAnother: 'Start another here',
@@ -215,9 +232,12 @@ export const TERMINAL = {
   resumeIn: (folder: string) => `Resumes in ${folder}`,
   title: 'Title',
   titlePlaceholder: 'The folder’s name',
+  /** The Title field left empty for a ticket with a title: the session takes both. */
+  titleFromTicket: 'The ticket’s key and title',
   firstPrompt: 'First prompt',
   firstPromptPlaceholder: 'What Claude starts on (optional)',
   trust: 'Trust this folder',
+  trustAbout: 'What trusting the folder answers',
   trustHint:
     'If Claude Code asks “Is this a project you created or one you trust?”, chooses “Yes, I trust this folder”. Nothing else is answered.',
   start: 'Start session',
