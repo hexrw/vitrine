@@ -20,7 +20,7 @@ import {
 } from './forge.ts';
 import { issueKeyAddress } from './issue-keys.ts';
 import { HOST } from './paths.ts';
-import { projectForFolder, projectNamed } from './projects.ts';
+import { projectForFolder, projectNamed, throwawayFolder } from './projects.ts';
 import * as t from './schema.ts';
 
 type ProjectRow = typeof t.projects.$inferSelect;
@@ -489,7 +489,11 @@ export function syncSession(
     if (projectName !== undefined) {
       project = projectName ? projectNamed(db, projectName) : null;
     } else {
-      const fromFolder = row.cwd ? projectForFolder(db, row.cwd, row.host ?? HOST) : null;
+      // A throwaway folder (a temporary directory) belongs to no project.
+      const fromFolder =
+        row.cwd && !throwawayFolder(row.cwd)
+          ? projectForFolder(db, row.cwd, row.host ?? HOST)
+          : null;
       const named =
         row.project !== null &&
         row.project !== fromFolder?.name &&

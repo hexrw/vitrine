@@ -1,7 +1,9 @@
 // The Sessions page (`/sessions`): the Claude Code sessions Vitrine runs itself on the left,
 // grouped, filtered and ordered as the owner chose (remembered in this browser, under the keys it
-// had as the Terminals page), the chosen one's terminal filling the rest. On a phone, one at a
-// time: the list, then the terminal. Only the terminal on screen holds a connection.
+// had as the Terminals page), the chosen one's terminal filling the rest. The split between them
+// drags (or moves with the arrow keys), its width remembered; a double click puts it back. On a
+// phone, one at a time: the list, then the terminal. Only the terminal on screen holds a
+// connection.
 import type { HostedSession } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -20,7 +22,8 @@ import {
   SquareTerminal,
   Trash2,
 } from 'lucide-react';
-import { useDeferredValue, useEffect, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { usePanelRef } from 'react-resizable-panels';
 import { toast } from 'sonner';
 import { ApiError } from '@/api/client';
 import {
@@ -51,12 +54,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { useDocumentTitle, usePageWaiting } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
-import { useStored } from '@/hooks/use-stored';
+import { readStored, useStored, writeStored } from '@/hooks/use-stored';
 import { SESSIONS_PAGE } from '@/lib/glossary';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook, hostedTitle, needsYouCount, shortPath } from '@/lib/hosted';
@@ -69,6 +73,7 @@ import {
   NO_FILTERS,
   nextNeedingYou,
   parseView,
+  type QuickFilter,
   sortSessions,
   stateOf,
   stepFrom,
@@ -84,7 +89,42 @@ import { RenameField } from './rename-field';
 import { rowLink, SessionList, type SessionListActions } from './session-list';
 import { StateMark } from './state-mark';
 import { TerminalView, type TerminalViewHandle } from './terminal-view';
+import { TOUCH_ITEM } from './touch';
 import { useSeen } from './use-seen';
+
+/** Where the list and the terminal sit side by side (Tailwind's md). */
+const WIDE = '(min-width: 48rem)';
+
+/** Whether the page is wide enough for the list and the terminal side by side, as it changes. */
+function useWide(): boolean {
+  return useSyncExternalStore(
+    (change) => {
+      const query = window.matchMedia(WIDE);
+      query.addEventListener('change', change);
+      return () => query.removeEventListener('change', change);
+    },
+    () => window.matchMedia(WIDE).matches,
+  );
+}
+
+/** The list's width the owner dragged it to, in px (this browser). */
+const LIST_WIDTH_KEY = 'vitrine.sessions.listWidth';
+const LIST_MIN = 280;
+
+/** The list's own width for this window: a quarter of it, from 288 to 416 px. */
+const listDefault = () => Math.round(Math.min(416, Math.max(288, window.innerWidth / 4)));
+
+function storedListWidth(): number | null {
+  const n = Number(readStored(LIST_WIDTH_KEY));
+  return Number.isFinite(n) && n >= LIST_MIN && n <= 4000 ? Math.round(n) : null;
+}
+
+/** What the list says when the filters let nothing through: one notice, one way back. */
+function noneShown(filters: ListView['filters']): { text: string; quickOnly: QuickFilter | null } {
+  const quickOnly =
+    filters.quick !== 'all' && !hasFilters({ ...filters, quick: 'all' }) ? filters.quick : null;
+  return { text: quickOnly ? TERMINAL.quickEmpty[quickOnly] : TERMINAL.noMatch, quickOnly };
+}
 
 export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boolean }) {
   const navigate = useNavigate();
@@ -142,7 +182,6 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
         ? view.collapsed.filter((k) => k !== key)
         : [...view.collapsed, key],
     });
-  const onlyNeeds = view.filters.states.length === 1 && view.filters.states[0] === 'needs';
 
   // The palette's "New session" lands here with ?new: the dialog opens, the address forgets it.
   useEffect(() => {
@@ -276,17 +315,332 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
 
   const refused = list.error instanceof ApiError && list.error.status === 403;
   const look = current ? hostedLook(current) : null;
+  // Brought over and never run here: no terminal to type in, so none to leave.
+  const screenless = current ? current.state !== 'running' && current.startedAt === null : false;
+  const empty = noneShown(view.filters);
+
+  // The split: the list's width as the owner left it (else the window's default), kept in px as
+  // the window changes; the terminal takes the rest.
+  const wide = useWide();
+  const listPanel = usePanelRef();
+  const [listWidth] = useState(() => storedListWidth() ?? listDefault());
+
+  const nav = (
+    <nav
+      aria-label={TERMINAL.list}
+      className={cn(
+        'flex h-full min-h-0 w-full flex-col rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]',
+        id && 'max-md:hidden',
+      )}
+    >
+      {/* The page's title is in the bar above; here it names the list for screen readers. */}
+      <h1 tabIndex={-1} className="sr-only">
+        {SESSIONS_PAGE}
+      </h1>
+      {list.data && sessions.length > 0 && (
+        <ListControls
+          view={view}
+          onView={setView}
+          sessions={sessions}
+          groupKeys={view.group === 'none' ? [] : groups.map((g) => g.key)}
+          inputRef={filterInput}
+          openHidden={Boolean(id && current && filtering && !filtered.some((s) => s.id === id))}
+          matches={filtered.length > 0}
+          shown={filtered.length}
+          onSubmit={() => {
+            const first = shownIds[0];
+            if (first) choose(first, true);
+          }}
+          onLeave={backToList}
+        />
+      )}
+      {list.data && !daemon && (
+        <div
+          role="status"
+          className="mx-2 mb-2 rounded-xl bg-waiting-wash px-3 py-2.5 text-waiting-ink text-xs"
+        >
+          <p className="font-semibold">{TERMINAL.daemonTitle}</p>
+          <p className="mt-0.5">
+            <Phrase>{TERMINAL.daemonCommand}</Phrase> {TERMINAL.daemonAfter}
+          </p>
+        </div>
+      )}
+      <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5">
+        {list.isPending ? (
+          <div role="status" aria-label="Loading" className="grid gap-1 p-1">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <Skeleton key={i} className="h-11 rounded-xl" />
+            ))}
+          </div>
+        ) : refused ? (
+          <p className="px-3 py-2 text-muted-foreground text-sm">{list.error?.message}</p>
+        ) : sessions.length === 0 ? (
+          <div className="grid gap-3 px-3 py-3 text-sm">
+            <p className="text-muted-foreground">{TERMINAL.noneList}</p>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div role="status" className="grid justify-items-start gap-2 px-3 py-3 text-sm">
+            <p className="text-muted-foreground">{empty.text}</p>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="pointer-coarse:h-11"
+              onClick={() =>
+                setFilters(empty.quickOnly ? { ...view.filters, quick: 'all' } : NO_FILTERS)
+              }
+            >
+              {empty.quickOnly ? TERMINAL.showAll : TERMINAL.clearFilters}
+            </Button>
+          </div>
+        ) : (
+          <SessionList
+            groups={groups}
+            allIds={sessions.map((s) => s.id)}
+            selected={id}
+            actions={actions}
+            daemon={daemon}
+            renaming={renaming}
+            onRenaming={setRenaming}
+            dragOff={view.order === 'manual' ? null : TERMINAL.dragOff(TERMINAL.order[view.order])}
+            byProject={view.group === 'project'}
+            now={now}
+            isUnseen={isUnseen}
+            onToggleGroup={toggleGroup}
+          />
+        )}
+      </div>
+    </nav>
+  );
+
+  const box = (
+    <section
+      aria-label={current ? hostedTitle(current) : TERMINAL.noneOpen}
+      className={cn(
+        'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]',
+        !id && 'max-md:hidden',
+        full &&
+          'fixed inset-0 z-50 rounded-none border-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
+      )}
+    >
+      {id && current && look ? (
+        <>
+          <div
+            data-terminal-bar=""
+            className="flex h-12 shrink-0 items-center gap-2 border-b px-2 sm:px-3"
+          >
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className={cn('md:hidden pointer-coarse:size-11', full && 'hidden')}
+              aria-label={TERMINAL.back}
+              onClick={() => go(null, false)}
+            >
+              <ChevronLeft aria-hidden="true" />
+            </Button>
+            <StateMark state={stateOf(current)} label={look.label} className="ml-1" />
+            {barRenaming === current.id ? (
+              <RenameField
+                className="min-w-0 flex-1"
+                title={current.title ?? ''}
+                placeholder={hostedTitle({ ...current, title: null })}
+                onDone={(next, how) => {
+                  setBarRenaming(null);
+                  if (next !== null) actions.rename(current, next.trim() || null);
+                  // Saved or put back from the keyboard: the keys go back to the terminal.
+                  if (how !== 'blur') terminal.current?.focus();
+                }}
+              />
+            ) : (
+              <div className="grid min-w-0 flex-1 leading-tight">
+                <p data-terminal-title="" className="truncate font-medium">
+                  {hostedTitle(current)}
+                </p>
+                <p
+                  className={cn(
+                    'truncate text-xs',
+                    look.needsYou ? 'text-waiting-ink' : 'text-muted-foreground',
+                  )}
+                >
+                  {look.needsYou && current.waitingFor
+                    ? `${look.label} · ${current.waitingFor}`
+                    : `${look.label} · ${shortPath(current.cwd)}`}
+                </p>
+              </div>
+            )}
+            {focused && !screenless && (
+              <span className="hidden items-center gap-1.5 text-muted-foreground text-xs lg:flex [&_kbd]:bg-fill">
+                <Keys keys={['Control+\\']} mac={mac} /> {TERMINAL.leaveKey}
+              </span>
+            )}
+            {current.state === 'running' && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="pointer-coarse:h-11 pointer-coarse:min-w-11"
+                disabled={!daemon || action.isPending}
+                onClick={() => actions.stop(current)}
+              >
+                <Square aria-hidden="true" />
+                <span className="max-sm:sr-only">{TERMINAL.stop}</span>
+              </Button>
+            )}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-pressed={full}
+                  aria-keyshortcuts="f"
+                  className="pointer-coarse:size-11"
+                  aria-label={full ? TERMINAL.leaveFullWindow : TERMINAL.fullWindow}
+                  onClick={() => setFull((f) => !f)}
+                >
+                  {full ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                {full ? TERMINAL.leaveFullWindow : TERMINAL.fullWindow} (F)
+              </TooltipContent>
+            </Tooltip>
+            <DropdownMenu open={barMenu} onOpenChange={setBarMenu}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="pointer-coarse:size-11"
+                  aria-label={`${hostedTitle(current)}: more`}
+                >
+                  <Ellipsis aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="end"
+                className="min-w-48"
+                onCloseAutoFocus={(event) => {
+                  if (!keepFocus.current) return;
+                  keepFocus.current = false;
+                  event.preventDefault();
+                }}
+              >
+                <DropdownMenuItem
+                  className={TOUCH_ITEM}
+                  onSelect={(event) => {
+                    event.preventDefault();
+                    keepFocus.current = true;
+                    setBarMenu(false);
+                    setBarRenaming(current.id);
+                  }}
+                >
+                  <Pencil aria-hidden="true" /> {TERMINAL.rename}
+                </DropdownMenuItem>
+                {current.state !== 'running' && (
+                  <DropdownMenuItem
+                    className={TOUCH_ITEM}
+                    disabled={!daemon}
+                    onSelect={() => actions.wake(current)}
+                  >
+                    <Play aria-hidden="true" />{' '}
+                    {current.state === 'sleeping' ? TERMINAL.wake : TERMINAL.resume}
+                  </DropdownMenuItem>
+                )}
+                {current.claudeSessionId && (
+                  <DropdownMenuItem asChild className={cn('text-popover-foreground', TOUCH_ITEM)}>
+                    <Link to="/s/$id" params={{ id: current.claudeSessionId }}>
+                      <ExternalLink aria-hidden="true" /> {TERMINAL.openSessionPage}
+                    </Link>
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  className={TOUCH_ITEM}
+                  variant="destructive"
+                  onSelect={() => setRemoving(current)}
+                >
+                  <Trash2 aria-hidden="true" /> {TERMINAL.remove}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+          <TerminalView
+            ref={terminal}
+            sessionId={id}
+            autoFocus={focusOnAttach}
+            onSession={hear}
+            onLeave={leave}
+            onFocusChange={setFocused}
+            elsewhere={current.liveElsewhere === true}
+          />
+        </>
+      ) : id && list.data && !known ? (
+        <EmptyState
+          icon={Trash2}
+          title={TERMINAL.removedTitle}
+          className="m-auto border-0 bg-transparent"
+        >
+          <p>{TERMINAL.removedBody}</p>
+        </EmptyState>
+      ) : id ? (
+        <div className="grid flex-1 place-items-center">
+          <Skeleton className="h-6 w-48" />
+        </div>
+      ) : (
+        <EmptyState
+          icon={refused ? ServerOff : SquareTerminal}
+          title={
+            refused
+              ? TERMINAL.offTitle
+              : list.data && sessions.length === 0
+                ? TERMINAL.noneTitle
+                : TERMINAL.noneOpen
+          }
+          className="m-auto border-0 bg-transparent"
+          action={
+            refused ? undefined : (
+              <>
+                <Button onClick={() => setNewOpen(true)}>
+                  <Plus aria-hidden="true" /> {TERMINAL.newSession}
+                </Button>
+                {list.data && sessions.length === 0 && (
+                  <Button variant="outline" onClick={() => setHerdrOpen(true)}>
+                    <ArrowDownToLine aria-hidden="true" /> {TERMINAL.importHerdr}
+                  </Button>
+                )}
+              </>
+            )
+          }
+        >
+          <p>
+            {refused
+              ? list.error?.message
+              : list.data && sessions.length === 0
+                ? TERMINAL.noneBody
+                : TERMINAL.pickOne}
+          </p>
+        </EmptyState>
+      )}
+    </section>
+  );
 
   return (
     <div className="flex h-dvh min-h-0 flex-col">
       <AppHeader
         actions={
           <>
-            <Button variant="outline" size="sm" onClick={() => setHerdrOpen(true)}>
+            <Button
+              variant="outline"
+              size="sm"
+              className="pointer-coarse:h-11 pointer-coarse:min-w-11"
+              onClick={() => setHerdrOpen(true)}
+            >
               <ArrowDownToLine aria-hidden="true" />
               <span className="max-md:sr-only">{TERMINAL.importHerdr}</span>
             </Button>
-            <Button size="sm" onClick={() => setNewOpen(true)} aria-keyshortcuts="n">
+            <Button
+              size="sm"
+              className="pointer-coarse:h-11 pointer-coarse:min-w-11"
+              onClick={() => setNewOpen(true)}
+              aria-keyshortcuts="n"
+            >
               <Plus aria-hidden="true" />
               <span className="max-sm:sr-only">{TERMINAL.newSession}</span>
             </Button>
@@ -306,305 +660,60 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
       <div
         id="main"
         tabIndex={-1}
-        className="flex min-h-0 flex-1 gap-3 px-2 pt-3 pb-2 outline-none sm:px-3 sm:pb-3"
+        className="flex min-h-0 flex-1 gap-3 px-2 pt-3 pb-2 outline-none sm:px-3 sm:pb-3 md:gap-0"
       >
-        <nav
-          aria-label={TERMINAL.list}
-          className={cn(
-            'flex min-h-0 w-full shrink-0 flex-col rounded-2xl border border-black/[0.06] bg-card md:w-72 lg:w-80 xl:w-[22rem] 2xl:w-[26rem] dark:border-white/[0.08]',
-            id && 'max-md:hidden',
-          )}
-        >
-          <div className="flex items-center gap-2 px-4 pt-3 pb-2">
-            <h1
-              tabIndex={-1}
-              className="mr-auto font-semibold text-[17px] tracking-[-0.01em] outline-none"
+        {wide ? (
+          <ResizablePanelGroup
+            orientation="horizontal"
+            className="min-h-0"
+            onLayoutChanged={(_, meta) => {
+              const px = listPanel.current?.getSize().inPixels;
+              if (meta.isUserInteraction && px) writeStored(LIST_WIDTH_KEY, String(Math.round(px)));
+            }}
+          >
+            <ResizablePanel
+              id="list"
+              panelRef={listPanel}
+              defaultSize={`${listWidth}px`}
+              minSize={`${LIST_MIN}px`}
+              maxSize="50%"
+              groupResizeBehavior="preserve-pixel-size"
             >
-              {SESSIONS_PAGE}
-            </h1>
-            {needs > 0 && (
-              // What needs the owner, at a glance; pressed, the list shows only that.
-              <button
-                type="button"
-                aria-pressed={onlyNeeds}
-                onClick={() => setFilters({ ...view.filters, states: onlyNeeds ? [] : ['needs'] })}
-                className="relative inline-flex h-6 items-center gap-1.5 rounded-full bg-waiting-wash px-2 font-semibold text-waiting-ink text-xs outline-none transition-shadow after:absolute after:inset-x-0 after:-inset-y-2.5 hover:ring-2 hover:ring-waiting/40 focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:ring-2 aria-pressed:ring-waiting pointer-fine:after:hidden"
-              >
-                <span aria-hidden="true" className="size-1.5 rounded-full bg-waiting" />
-                {TERMINAL.needCount(needs)}
-              </button>
-            )}
-            {list.data && sessions.length > 0 && (
-              <span className="text-muted-foreground text-xs tabular-nums" aria-live="polite">
-                {filtering
-                  ? TERMINAL.shown(filtered.length, sessions.length)
-                  : TERMINAL.count(sessions.length)}
-              </span>
-            )}
-          </div>
-          {list.data && sessions.length > 0 && (
-            <ListControls
-              view={view}
-              onView={setView}
-              sessions={sessions}
-              groupKeys={view.group === 'none' ? [] : groups.map((g) => g.key)}
-              inputRef={filterInput}
-              openHidden={Boolean(id && current && filtering && !filtered.some((s) => s.id === id))}
-              onSubmit={() => {
-                const first = shownIds[0];
-                if (first) choose(first, true);
+              {nav}
+            </ResizablePanel>
+            {/* Dragging it takes the focus from the terminal: given back once the drag ends, the
+                terminal takes its new size as it does after a window resize. */}
+            <ResizableHandle
+              aria-label={TERMINAL.resizeList}
+              title={TERMINAL.resizeListHint}
+              disableDoubleClick
+              // The separator sets its own onFocus; the capture phase is left to the page.
+              onFocusCapture={(event) => {
+                // Only a pointer takes the focus here from the terminal (it keeps Tab).
+                const from = event.relatedTarget;
+                if (!(from instanceof Element) || !from.closest('[data-terminal]')) return;
+                window.addEventListener(
+                  'pointerup',
+                  () => requestAnimationFrame(() => terminal.current?.focus()),
+                  { once: true, capture: true },
+                );
               }}
-              onLeave={backToList}
+              onDoubleClick={() => {
+                writeStored(LIST_WIDTH_KEY, '');
+                listPanel.current?.resize(`${listDefault()}px`);
+              }}
+              className="w-3 bg-transparent before:absolute before:top-1/2 before:left-1/2 before:h-10 before:w-1 before:-translate-x-1/2 before:-translate-y-1/2 before:rounded-full before:bg-foreground/20 before:opacity-0 before:transition-[opacity,background-color] after:w-3 focus-visible:ring-0 focus-visible:ring-offset-0 data-[separator=active]:before:bg-primary data-[separator=active]:before:opacity-100 data-[separator=focus]:before:bg-ring data-[separator=focus]:before:opacity-100 data-[separator=hover]:before:opacity-100"
             />
-          )}
-          {list.data && !daemon && (
-            <div
-              role="status"
-              className="mx-2 mb-2 rounded-xl bg-waiting-wash px-3 py-2.5 text-waiting-ink text-xs"
-            >
-              <p className="font-semibold">{TERMINAL.daemonTitle}</p>
-              <p className="mt-0.5">
-                <Phrase>{TERMINAL.daemonCommand}</Phrase> {TERMINAL.daemonAfter}
-              </p>
-            </div>
-          )}
-          <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5">
-            {list.isPending ? (
-              <div role="status" aria-label="Loading" className="grid gap-1 p-1">
-                {[0, 1, 2, 3, 4, 5].map((i) => (
-                  <Skeleton key={i} className="h-11 rounded-xl" />
-                ))}
-              </div>
-            ) : refused ? (
-              <p className="px-3 py-2 text-muted-foreground text-sm">{list.error?.message}</p>
-            ) : sessions.length === 0 ? (
-              <div className="grid gap-3 px-3 py-2 text-sm">
-                <p className="text-muted-foreground">{TERMINAL.noneList}</p>
-              </div>
-            ) : filtered.length === 0 ? (
-              <div className="grid justify-items-start gap-2 px-3 py-3 text-sm">
-                <p className="text-muted-foreground">{TERMINAL.noMatch}</p>
-                <Button variant="secondary" size="sm" onClick={() => setFilters(NO_FILTERS)}>
-                  {TERMINAL.clearFilters}
-                </Button>
-              </div>
-            ) : (
-              <SessionList
-                groups={groups}
-                allIds={sessions.map((s) => s.id)}
-                selected={id}
-                actions={actions}
-                daemon={daemon}
-                renaming={renaming}
-                onRenaming={setRenaming}
-                dragOff={
-                  view.order === 'manual' ? null : TERMINAL.dragOff(TERMINAL.order[view.order])
-                }
-                byProject={view.group === 'project'}
-                now={now}
-                isUnseen={isUnseen}
-                onToggleGroup={toggleGroup}
-              />
-            )}
-          </div>
-        </nav>
-
-        <section
-          aria-label={current ? hostedTitle(current) : TERMINAL.noneOpen}
-          className={cn(
-            'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]',
-            !id && 'max-md:hidden',
-            full &&
-              'fixed inset-0 z-50 rounded-none border-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
-          )}
-        >
-          {id && current && look ? (
-            <>
-              <div
-                data-terminal-bar=""
-                className="flex h-12 shrink-0 items-center gap-2 border-b px-2 sm:px-3"
-              >
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className={cn('md:hidden pointer-coarse:size-11', full && 'hidden')}
-                  aria-label={TERMINAL.back}
-                  onClick={() => go(null, false)}
-                >
-                  <ChevronLeft aria-hidden="true" />
-                </Button>
-                <StateMark state={stateOf(current)} label={look.label} className="ml-1" />
-                {barRenaming === current.id ? (
-                  <RenameField
-                    className="min-w-0 flex-1"
-                    title={current.title ?? ''}
-                    placeholder={hostedTitle({ ...current, title: null })}
-                    onDone={(next, how) => {
-                      setBarRenaming(null);
-                      if (next !== null) actions.rename(current, next.trim() || null);
-                      // Saved or put back from the keyboard: the keys go back to the terminal.
-                      if (how !== 'blur') terminal.current?.focus();
-                    }}
-                  />
-                ) : (
-                  <div className="grid min-w-0 flex-1 leading-tight">
-                    <p data-terminal-title="" className="truncate font-medium">
-                      {hostedTitle(current)}
-                    </p>
-                    <p
-                      className={cn(
-                        'truncate text-xs',
-                        look.needsYou ? 'text-waiting-ink' : 'text-muted-foreground',
-                      )}
-                    >
-                      {look.needsYou && current.waitingFor
-                        ? `${look.label} · ${current.waitingFor}`
-                        : `${look.label} · ${shortPath(current.cwd)}`}
-                    </p>
-                  </div>
-                )}
-                {focused && (
-                  <span className="hidden items-center gap-1.5 text-muted-foreground text-xs lg:flex [&_kbd]:bg-fill">
-                    <Keys keys={['Control+\\']} mac={mac} /> {TERMINAL.leaveKey}
-                  </span>
-                )}
-                {current.state === 'running' && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={!daemon || action.isPending}
-                    onClick={() => actions.stop(current)}
-                  >
-                    <Square aria-hidden="true" />
-                    <span className="max-sm:sr-only">{TERMINAL.stop}</span>
-                  </Button>
-                )}
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-pressed={full}
-                      aria-keyshortcuts="f"
-                      className="pointer-coarse:size-11"
-                      aria-label={full ? TERMINAL.leaveFullWindow : TERMINAL.fullWindow}
-                      onClick={() => setFull((f) => !f)}
-                    >
-                      {full ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {full ? TERMINAL.leaveFullWindow : TERMINAL.fullWindow} (F)
-                  </TooltipContent>
-                </Tooltip>
-                <DropdownMenu open={barMenu} onOpenChange={setBarMenu}>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="pointer-coarse:size-11"
-                      aria-label={`${hostedTitle(current)}: more`}
-                    >
-                      <Ellipsis aria-hidden="true" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent
-                    align="end"
-                    className="min-w-48"
-                    onCloseAutoFocus={(event) => {
-                      if (!keepFocus.current) return;
-                      keepFocus.current = false;
-                      event.preventDefault();
-                    }}
-                  >
-                    <DropdownMenuItem
-                      onSelect={(event) => {
-                        event.preventDefault();
-                        keepFocus.current = true;
-                        setBarMenu(false);
-                        setBarRenaming(current.id);
-                      }}
-                    >
-                      <Pencil aria-hidden="true" /> {TERMINAL.rename}
-                    </DropdownMenuItem>
-                    {current.state !== 'running' && (
-                      <DropdownMenuItem disabled={!daemon} onSelect={() => actions.wake(current)}>
-                        <Play aria-hidden="true" />{' '}
-                        {current.state === 'sleeping' ? TERMINAL.wake : TERMINAL.resume}
-                      </DropdownMenuItem>
-                    )}
-                    {current.claudeSessionId && (
-                      <DropdownMenuItem asChild>
-                        <Link to="/s/$id" params={{ id: current.claudeSessionId }}>
-                          <ExternalLink aria-hidden="true" /> {TERMINAL.openSessionPage}
-                        </Link>
-                      </DropdownMenuItem>
-                    )}
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(current)}>
-                      <Trash2 aria-hidden="true" /> {TERMINAL.remove}
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-              <TerminalView
-                ref={terminal}
-                sessionId={id}
-                autoFocus={focusOnAttach}
-                onSession={hear}
-                onLeave={leave}
-                onFocusChange={setFocused}
-                elsewhere={current.liveElsewhere === true}
-              />
-            </>
-          ) : id && list.data && !known ? (
-            <EmptyState
-              icon={Trash2}
-              title={TERMINAL.removedTitle}
-              className="m-auto border-0 bg-transparent"
-            >
-              <p>{TERMINAL.removedBody}</p>
-            </EmptyState>
-          ) : id ? (
-            <div className="grid flex-1 place-items-center">
-              <Skeleton className="h-6 w-48" />
-            </div>
-          ) : (
-            <EmptyState
-              icon={refused ? ServerOff : SquareTerminal}
-              title={
-                refused
-                  ? TERMINAL.offTitle
-                  : list.data && sessions.length === 0
-                    ? TERMINAL.noneTitle
-                    : TERMINAL.noneOpen
-              }
-              className="m-auto border-0 bg-transparent"
-              action={
-                refused ? undefined : (
-                  <>
-                    <Button onClick={() => setNewOpen(true)}>
-                      <Plus aria-hidden="true" /> {TERMINAL.newSession}
-                    </Button>
-                    {list.data && sessions.length === 0 && (
-                      <Button variant="outline" onClick={() => setHerdrOpen(true)}>
-                        <ArrowDownToLine aria-hidden="true" /> {TERMINAL.importHerdr}
-                      </Button>
-                    )}
-                  </>
-                )
-              }
-            >
-              <p>
-                {refused
-                  ? list.error?.message
-                  : list.data && sessions.length === 0
-                    ? TERMINAL.noneBody
-                    : TERMINAL.pickOne}
-              </p>
-            </EmptyState>
-          )}
-        </section>
+            <ResizablePanel id="terminal" minSize="320px" className="flex h-full min-h-0">
+              {box}
+            </ResizablePanel>
+          </ResizablePanelGroup>
+        ) : (
+          <>
+            {nav}
+            {box}
+          </>
+        )}
       </div>
 
       <NewSessionDialog

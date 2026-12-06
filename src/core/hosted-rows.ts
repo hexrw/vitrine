@@ -8,7 +8,7 @@ import type { HostedSession, ProjectRef, PullRequestRef } from '../shared/types.
 import type { Db } from './db.ts';
 import { deriveTicket } from './derive.ts';
 import { HOST } from './paths.ts';
-import { type Location, locate } from './projects.ts';
+import { type Location, locate, throwawayFolder } from './projects.ts';
 import { type SessionRefs, sessionRefs, toProjectRef } from './refs.ts';
 import * as t from './schema.ts';
 import { readLive } from './sessions.ts';
@@ -33,9 +33,11 @@ function locateSoon(cwd: string, now: number): Location {
 /**
  * The project holding a folder on this machine, found the way projectForFolder finds it (its
  * worktree, checkout or folder among the projects' roots, then its origin remote), but never
- * made: null when no known project holds it.
+ * made: null when no known project holds it, or the folder is throwaway.
  */
 export function projectHolding(db: Db, cwd: string, now = Date.now()): ProjectRow | null {
+  // A throwaway folder (a temporary directory) belongs to no project, whatever its remote.
+  if (throwawayFolder(cwd)) return null;
   const where = locateSoon(cwd, now);
   const candidates = [where.worktreeRoot, where.mainRoot, where.folder].filter(
     (p): p is string => p !== null,

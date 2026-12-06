@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { drizzle } from 'drizzle-orm/bun-sqlite';
 import { thumbnailSize } from './media.ts';
 import { dbPath, filesDir } from './paths.ts';
+import { forgetThrowawayProjects } from './projects.ts';
 import * as schema from './schema.ts';
 import { backfillWork } from './work.ts';
 
@@ -235,6 +236,11 @@ export const MIGRATIONS: readonly Migration[] = [
        WHERE EXISTS (SELECT 1 FROM activity a WHERE a.session_id = sessions.id
          AND a.started_at IS NOT NULL AND (sessions.started_at IS NULL OR a.started_at < sessions.started_at))`,
     );
+  },
+  // Projects made for throwaway folders (in /tmp or the system's temporary directory), which no
+  // longer get one: those all of whose folders are throwaway go, their sessions stay without one.
+  (db) => {
+    forgetThrowawayProjects(db);
   },
 ];
 
