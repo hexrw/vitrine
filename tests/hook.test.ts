@@ -1,12 +1,17 @@
 // `vitrine hook EVENT`, fed the JSON Claude Code sends each event, as a child
 // process. The classifier runs against a stand-in `claude`.
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
 import { createRecord } from '../src/core/records.ts';
 import * as store from '../src/core/store.ts';
 import { makeCli, stubClaude } from './run-cli.ts';
+
+// Every test runs the CLI as child processes (each run has its own deadline, see hook below),
+// some also a detached classifier: more than the default 5 s on a slow machine, with the
+// deadlines inside firing first and saying what did not finish.
+setDefaultTimeout(30_000);
 
 const cli = makeCli('vitrine-hook-', 'unused');
 process.env.VITRINE_HOME = cli.home;
@@ -25,8 +30,12 @@ afterAll(() => {
 });
 
 /** Runs a hook with the input Claude Code would send. */
-function hook(event: string, input: Record<string, unknown>, env: Record<string, string> = {}) {
-  const r = cli.run(['hook', event], {
+async function hook(
+  event: string,
+  input: Record<string, unknown>,
+  env: Record<string, string> = {},
+) {
+  const r = await cli.spawn(['hook', event], {
     stdin: JSON.stringify(input),
     env: { CLAUDE_CODE_SESSION_ID: '', ...env },
   });
@@ -56,21 +65,22 @@ const bash = (sid: string, command: string) => ({
 });
 
 describe('session-start', () => {
-  test('says nothing for a session without a type', () => {
+  test('says nothing for a session without a type', async () => {
     store.ensureSession(store$(), 'plain');
-    const r = hook('session-start', { ...base('plain', 'SessionStart'), source: 'startup' });
+    const r = await hook('session-start', { ...base('plain', 'SessionStart'), source: 'startup' });
     expect(r).toMatchObject({ code: 0, out: '', err: '' });
     expect(
-      hook('session-start', { ...base('brand-new', 'SessionStart'), source: 'startup' }).out,
+      (await hook('session-start', { ...base('brand-new', 'SessionStart'), source: 'startup' }))
+        .out,
     ).toBe('');
   });
 
-  test("injects a typed session's short card, at start and after compaction", () => {
+  test("injects a typed session's short card, at start and after compaction", async () => {
     store.ensureSession(store$(), 'typed');
     store.setTaskType(store$(), 'typed', 'feature', 'agent');
     createRecord(store$(), 'typed', { kind: 'goal', text: 'Coupons can be removed' }, 'agent');
     for (const source of ['startup', 'resume', 'compact']) {
-      const r = hook('session-start', {
+      const r = await hook('session-start', {
         ...base('typed', 'SessionStart'),
         source,
         model: 'claude-x',
@@ -86,25 +96,31 @@ describe('session-start', () => {
 });
 
 describe('post-tool', () => {
-  test('reminds once per target about a change outside version control', () => {
-    const first = hook('post-tool', bash('ops-1', "ssh web-1 'sudo systemctl restart nginx'"));
+  test('reminds once per target about a change outside version control', async () => {
+    const first = await hook(
+      'post-tool',
+      bash('ops-1', "ssh web-1 'sudo systemctl restart nginx'"),
+    );
     expect(first.context).toEqual({
       hookEventName: 'PostToolUse',
       additionalContext:
         'Vitrine: ssh web-1: systemctl restart: a change outside git or Ansible? If it changed ' +
         'something, record it: vitrine untracked "<what changed>" --where "web-1" --undo "<how to undo it>"',
     });
-    expect(hook('post-tool', bash('ops-1', "ssh web-1 'sudo systemctl reload nginx'")).out).toBe(
-      '',
-    );
     expect(
-      hook('post-tool', bash('ops-1', "ssh web-2 'sudo reboot'")).context?.additionalContext,
+      (await hook('post-tool', bash('ops-1', "ssh web-1 'sudo systemctl reload nginx'"))).out,
+    ).toBe('');
+    expect(
+      (await hook('post-tool', bash('ops-1', "ssh web-2 'sudo reboot'"))).context
+        ?.additionalContext,
     ).toContain('--where "web-2"');
     // another session is reminded on its own
-    expect(hook('post-tool', bash('ops-2', "ssh web-1 'sudo reboot'")).context).not.toBeNull();
+    expect(
+      (await hook('post-tool', bash('ops-2', "ssh web-1 'sudo reboot'"))).context,
+    ).not.toBeNull();
   });
 
-  test('an edit outside any repository, not one inside it', () => {
+  test('an edit outside any repository, not one inside it', async () => {
     const edit = (file_path: string) => ({
       ...base('edits', 'PostToolUse'),
       tool_name: 'Edit',
@@ -112,13 +128,14 @@ describe('post-tool', () => {
       tool_response: { filePath: file_path },
     });
     expect(
-      hook('post-tool', edit('/opt/vitrine-test-nowhere/app.conf')).context?.additionalContext,
+      (await hook('post-tool', edit('/opt/vitrine-test-nowhere/app.conf'))).context
+        ?.additionalContext,
     ).toContain('edited /opt/vitrine-test-nowhere/app.conf');
-    expect(hook('post-tool', edit(join(REPO, 'src', 'cli', 'main.ts'))).out).toBe('');
-    expect(hook('post-tool', edit(join(cli.home, 'scratch.txt'))).out).toBe('');
+    expect((await hook('post-tool', edit(join(REPO, 'src', 'cli', 'main.ts')))).out).toBe('');
+    expect((await hook('post-tool', edit(join(cli.home, 'scratch.txt')))).out).toBe('');
   });
 
-  test('MCP writes, not reads; failed calls never', () => {
+  test('MCP writes, not reads; failed calls never', async () => {
     const mcp = (tool_name: string, tool_response: unknown = { ok: true }) => ({
       ...base('mcp', 'PostToolUse'),
       tool_name,
@@ -126,24 +143,30 @@ describe('post-tool', () => {
       tool_response,
     });
     expect(
-      hook('post-tool', mcp('mcp__plugin_atlassian_atlassian__transitionJiraIssue')).context,
+      (await hook('post-tool', mcp('mcp__plugin_atlassian_atlassian__transitionJiraIssue')))
+        .context,
     ).not.toBeNull();
-    expect(hook('post-tool', mcp('mcp__plugin_atlassian_atlassian__getJiraIssue')).out).toBe('');
-    expect(hook('post-tool', mcp('mcp__claude_ai_Gmail__send_message', 'Error: denied')).out).toBe(
-      '',
-    );
+    expect(
+      (await hook('post-tool', mcp('mcp__plugin_atlassian_atlassian__getJiraIssue'))).out,
+    ).toBe('');
+    expect(
+      (await hook('post-tool', mcp('mcp__claude_ai_Gmail__send_message', 'Error: denied'))).out,
+    ).toBe('');
   });
 
-  test("the classifier's own run, and bad input, get nothing and fail nothing", () => {
+  test("the classifier's own run, and bad input, get nothing and fail nothing", async () => {
     const write = bash('guarded', "ssh web-9 'sudo reboot'");
-    expect(hook('post-tool', write, { VITRINE_CLASSIFIER: '1' })).toMatchObject({
+    expect(await hook('post-tool', write, { VITRINE_CLASSIFIER: '1' })).toMatchObject({
       code: 0,
       out: '',
     });
-    const broken = cli.run(['hook', 'post-tool'], { stdin: '{not json' });
+    const broken = await cli.spawn(['hook', 'post-tool'], { stdin: '{not json' });
     expect(broken).toMatchObject({ code: 0, out: '', err: '' });
     expect(readFileSync(join(cli.home, 'hooks', 'errors.log'), 'utf8')).toContain('post-tool:');
-    expect(cli.run(['hook', 'nonsense'], { stdin: '{}' })).toMatchObject({ code: 0, out: '' });
+    expect(await cli.spawn(['hook', 'nonsense'], { stdin: '{}' })).toMatchObject({
+      code: 0,
+      out: '',
+    });
   });
 });
 
@@ -152,25 +175,29 @@ describe('prompt and the classifier', () => {
     VITRINE_CLASSIFIER_MODEL: 'haiku',
     VITRINE_CLAUDE_BIN: stubClaude(STUB, 'bugfix'),
   });
-  const prompt = (sid: string, text: string, extra: Record<string, string> = env()) =>
+  const prompt = async (sid: string, text: string, extra: Record<string, string> = env()) =>
     hook('prompt', { ...base(sid, 'UserPromptSubmit'), prompt: text }, extra);
 
   async function classified(sid: string, attempt = 1): Promise<Record<string, unknown>> {
     const file = join(cli.home, 'hooks', sid, 'classified.json');
-    for (let i = 0; i < 100; i++) {
-      if (existsSync(file)) {
-        const answer = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
-        if (answer.attempt === attempt) return answer;
+    const end = Date.now() + 15_000;
+    while (Date.now() < end) {
+      let answer: Record<string, unknown> | null = null;
+      try {
+        answer = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+      } catch {
+        // not written yet, or caught halfway through being written
       }
-      await Bun.sleep(100);
+      if (answer && answer.attempt === attempt) return answer;
+      await Bun.sleep(50);
     }
-    throw new Error(`run ${attempt} of ${sid} never answered`);
+    throw new Error(`run ${attempt} of ${sid} had not answered after 15 s`);
   }
   const started = (sid: string, file: string) => existsSync(join(cli.home, 'hooks', sid, file));
 
   test('the first real prompt starts it detached; the next prompt hears the type once', async () => {
     const started = Date.now();
-    const r = prompt(
+    const r = await prompt(
       'fixing',
       'The cart total does not drop when I remove a coupon, please fix it',
     );
@@ -204,7 +231,7 @@ describe('prompt and the classifier', () => {
     expect(readFileSync(join(STUB, 'claude.stdin'), 'utf8')).toBe(
       'The cart total does not drop when I remove a coupon, please fix it',
     );
-    const next = prompt('fixing', 'go on');
+    const next = await prompt('fixing', 'go on');
     expect(next.context?.additionalContext).toBe(
       'Vitrine: this session looks like bugfix work: something does not work as it should ' +
         '(an error, a crash, a wrong or missing result); find why and fix it. Keep its card: ' +
@@ -212,16 +239,16 @@ describe('prompt and the classifier', () => {
         'that reproduces the bug, then the passing check after the fix. vitrine card shows ' +
         'what is missing; vitrine type changes the type.',
     );
-    expect(prompt('fixing', 'and the checkout page too please').out).toBe('');
+    expect((await prompt('fixing', 'and the checkout page too please')).out).toBe('');
   });
 
-  test('slash commands, short prompts, typed sessions and "off" start nothing', () => {
-    expect(prompt('slash', '/review the cart service please').out).toBe('');
-    expect(prompt('short', 'hi there').out).toBe('');
+  test('slash commands, short prompts, typed sessions and "off" start nothing', async () => {
+    expect((await prompt('slash', '/review the cart service please')).out).toBe('');
+    expect((await prompt('short', 'hi there')).out).toBe('');
     store.ensureSession(store$(), 'chosen');
     store.setTaskType(store$(), 'chosen', 'docs', 'agent');
-    prompt('chosen', 'Write the README section about coupons');
-    prompt('off', 'Write the README section about coupons', {
+    await prompt('chosen', 'Write the README section about coupons');
+    await prompt('off', 'Write the README section about coupons', {
       VITRINE_CLASSIFIER_MODEL: 'off',
       VITRINE_CLAUDE_BIN: join(STUB, 'claude'),
     });
@@ -235,18 +262,18 @@ describe('prompt and the classifier', () => {
   });
 
   test('a tool call after the classifier finished hears the type, not a subagent’s', async () => {
-    prompt('working', 'Investigate why checkout takes five seconds on staging', {
+    await prompt('working', 'Investigate why checkout takes five seconds on staging', {
       VITRINE_CLASSIFIER_MODEL: 'haiku',
       VITRINE_CLAUDE_BIN: stubClaude(join(STUB, 'investigation'), 'investigation'),
     });
     expect((await classified('working')).type).toBe('investigation');
     const read = bash('working', 'ls -la');
-    expect(hook('post-tool', { ...read, agent_id: 'a1' }).out).toBe('');
-    expect(hook('post-tool', read).context?.additionalContext).toStartWith(
+    expect((await hook('post-tool', { ...read, agent_id: 'a1' })).out).toBe('');
+    expect((await hook('post-tool', read)).context?.additionalContext).toStartWith(
       'Vitrine: this session looks like investigation work',
     );
-    expect(hook('post-tool', read).out).toBe('');
-    expect(prompt('working', 'what did you find so far then').out).toBe('');
+    expect((await hook('post-tool', read)).out).toBe('');
+    expect((await prompt('working', 'what did you find so far then')).out).toBe('');
   });
 
   test('a session no type fits is tried again on later real prompts, three runs at most', async () => {
@@ -255,34 +282,34 @@ describe('prompt and the classifier', () => {
       VITRINE_CLAUDE_BIN: stubClaude(join(STUB, 'none'), 'none'),
     };
     const ask = (text: string) => prompt('vague', text, none);
-    ask('Can we look at the thing from yesterday again');
+    await ask('Can we look at the thing from yesterday again');
     expect(await classified('vague', 1)).toMatchObject({ type: null, verdict: 'none' });
     expect(store.getSession(store$(), 'vague')).toMatchObject({
       taskType: null,
       taskTypeBy: 'classifier',
     });
-    ask('ok then');
+    await ask('ok then');
     expect(started('vague', 'classify-2')).toBe(false);
-    ask('Now please add a coupon field to the checkout form');
+    await ask('Now please add a coupon field to the checkout form');
     await classified('vague', 2);
-    ask('And make the coupon field optional for guests');
+    await ask('And make the coupon field optional for guests');
     await classified('vague', 3);
-    expect(ask('One more real prompt that would want a type').out).toBe('');
+    expect((await ask('One more real prompt that would want a type')).out).toBe('');
     expect(started('vague', 'classify-4')).toBe(false);
   });
 
   test('a later run that finds a type is announced once', async () => {
     const dir = join(STUB, 'later');
     const env = { VITRINE_CLASSIFIER_MODEL: 'haiku', VITRINE_CLAUDE_BIN: stubClaude(dir, 'none') };
-    prompt('later', 'Something about the shop we talked about', env);
+    await prompt('later', 'Something about the shop we talked about', env);
     await classified('later', 1);
     stubClaude(dir, 'feature');
-    expect(prompt('later', 'Add a wishlist page to the shop please', env).out).toBe('');
+    expect((await prompt('later', 'Add a wishlist page to the shop please', env)).out).toBe('');
     await classified('later', 2);
-    expect(prompt('later', 'go on', env).context?.additionalContext).toStartWith(
+    expect((await prompt('later', 'go on', env)).context?.additionalContext).toStartWith(
       'Vitrine: this session looks like feature work',
     );
-    expect(prompt('later', 'and the cart page as well please', env).out).toBe('');
+    expect((await prompt('later', 'and the cart page as well please', env)).out).toBe('');
     expect(readFileSync(join(cli.home, 'hooks', 'later', 'classify-3'), 'utf8')).toBe(
       'typed already',
     );
@@ -293,10 +320,10 @@ describe('prompt and the classifier', () => {
       VITRINE_CLASSIFIER_MODEL: 'haiku',
       VITRINE_CLAUDE_BIN: stubClaude(join(STUB, 'none-2'), 'none'),
     };
-    prompt('agent-set', 'Can we look at the thing from yesterday again', none);
+    await prompt('agent-set', 'Can we look at the thing from yesterday again', none);
     await classified('agent-set', 1);
     store.setTaskType(store$(), 'agent-set', null, 'agent');
-    prompt('agent-set', 'Now please add a coupon field to the checkout form', none);
+    await prompt('agent-set', 'Now please add a coupon field to the checkout form', none);
     expect(readFileSync(join(cli.home, 'hooks', 'agent-set', 'classify-2'), 'utf8')).toBe(
       'typed already',
     );
@@ -307,11 +334,11 @@ describe('prompt and the classifier', () => {
       join(cli.home, 'hooks', 'busy', 'classify'),
       JSON.stringify({ at: Date.now(), attempt: 1 }),
     );
-    prompt('busy', 'Please add a coupon field to the checkout form', none);
+    await prompt('busy', 'Please add a coupon field to the checkout form', none);
     expect(started('busy', 'classify-2')).toBe(false);
   });
 
-  test('a claude -p started inside another session gets no classifier, card or reminder', () => {
+  test('a claude -p started inside another session gets no classifier, card or reminder', async () => {
     // The outer session: a live Claude Code session file for a process above the hook's claude
     // (this test runner; the shell the hook runs through stands for the inner claude).
     const live = join(cli.claude, 'sessions');
@@ -320,12 +347,12 @@ describe('prompt and the classifier', () => {
     writeFileSync(file, JSON.stringify({ pid: process.pid, sessionId: 'outer', status: 'busy' }));
     try {
       const inner = (event: string, input: Record<string, unknown>) =>
-        cli.run(['hook', event], {
+        cli.spawn(['hook', event], {
           stdin: JSON.stringify(input),
           env: { ...env(), CLAUDE_CODE_SESSION_ID: '' },
           shell: true,
         });
-      const asked = inner('prompt', {
+      const asked = await inner('prompt', {
         ...base('inner', 'UserPromptSubmit'),
         prompt: 'Review the coupon code paths and list every risk you find',
       });
@@ -334,23 +361,25 @@ describe('prompt and the classifier', () => {
       store.ensureSession(store$(), 'inner');
       store.setTaskType(store$(), 'inner', 'review', 'agent');
       expect(
-        inner('session-start', { ...base('inner', 'SessionStart'), source: 'startup' }).out,
+        (await inner('session-start', { ...base('inner', 'SessionStart'), source: 'startup' })).out,
       ).toBe('');
-      expect(inner('post-tool', bash('inner', "ssh web-9 'sudo reboot'")).out).toBe('');
+      expect((await inner('post-tool', bash('inner', "ssh web-9 'sudo reboot'"))).out).toBe('');
       // The outer session's own hook, through the same shell, still speaks.
       expect(
-        cli.run(['hook', 'post-tool'], {
-          stdin: JSON.stringify(bash('outer', "ssh web-9 'sudo reboot'")),
-          env: { CLAUDE_CODE_SESSION_ID: '' },
-        }).out,
+        (
+          await cli.spawn(['hook', 'post-tool'], {
+            stdin: JSON.stringify(bash('outer', "ssh web-9 'sudo reboot'")),
+            env: { CLAUDE_CODE_SESSION_ID: '' },
+          })
+        ).out,
       ).toContain('outside git or Ansible');
     } finally {
       rmSync(file, { force: true });
     }
   });
 
-  test('a subagent prompt is left alone', () => {
-    const r = hook(
+  test('a subagent prompt is left alone', async () => {
+    const r = await hook(
       'prompt',
       { ...base('sub', 'UserPromptSubmit'), agent_id: 'a1', prompt: 'Find the coupon code paths' },
       env(),

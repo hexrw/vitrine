@@ -16,6 +16,9 @@ export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
  *   flood N     prints N bytes     crash    exits 3 on its own
  *   nested      runs \`claude -p\` (itself) inside the session, as a tool call would
  *   other       busy 0.4 s, then "reply: <line>"
+ * It prints its ready line (and the first prompt), and each turn its last line ("done",
+ * "reply: ..."), before it reports idle, as Claude Code shows them before it goes idle: a read
+ * right after a wait for idle finds them.
  * Its arguments go to claude.args (one per line) in its folder. In a folder holding .untrusted it
  * first shows Claude Code's folder trust dialog as Claude Code 2.1 draws it ("No, exit" chosen
  * first, then "Yes, I trust this folder", no numbers); in one holding .untrusted-numbered, as
@@ -90,9 +93,9 @@ if [ -f "$PWD/.slow-start" ]; then sleep "$(cat "$PWD/.slow-start")"; fi
 if [ -f "$PWD/.untrusted" ]; then trust; fi
 if [ -f "$PWD/.untrusted-numbered" ]; then trust numbered; fi
 hook "$source"
-status idle
 echo "fake claude $sid ready"
 [ -n "\${1:-}" ] && echo "first prompt: $1"
+status idle
 rule=────────────────────────────────────────
 ask_line() {
   [ -f "$PWD/.box" ] && printf '\\n%s\\n❯ \\n%s\\n  ? for shortcuts\\n' "$rule" "$rule"
@@ -103,8 +106,8 @@ while ask_line; IFS= read -r line; do
   case "$line" in
     /exit) echo bye; exit 0 ;;
     /clear) sid="fake-clear-$$"; hook clear; status idle; echo cleared ;;
-    busy*) status busy; sleep "\${line#busy }"; status idle; echo done ;;
-    slow*) sleep 1; status busy; sleep "\${line#slow }"; status idle; echo done ;;
+    busy*) status busy; sleep "\${line#busy }"; echo done; status idle ;;
+    slow*) sleep 1; status busy; sleep "\${line#slow }"; echo done; status idle ;;
     ask*) status waiting '"permission to run Bash"'; echo "question?" ;;
     flood*) status busy; head -c "\${line#flood }" /dev/zero | tr '\\0' x; echo; status idle ;;
     crash) exit 3 ;;
@@ -196,17 +199,23 @@ export function vitrine(
   return { code: proc.exitCode ?? -1, out: proc.stdout.toString(), err: proc.stderr.toString() };
 }
 
-/** Waits until `fn` returns something truthy; throws after `timeoutMs`. */
+/**
+ * Waits until `fn` returns something truthy; throws after `timeoutMs`, with what `detail` says
+ * about the state then.
+ */
 export async function until<T>(
   fn: () => T | Promise<T>,
   what: string,
   timeoutMs = 10_000,
+  detail?: () => string,
 ): Promise<NonNullable<T>> {
   const end = Date.now() + timeoutMs;
   for (;;) {
     const value = await fn();
     if (value) return value;
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    if (Date.now() > end) {
+      throw new Error(`timed out waiting for ${what}${detail ? ` (${detail()})` : ''}`);
+    }
     await Bun.sleep(50);
   }
 }
