@@ -17,4 +17,27 @@ describe('the Sessions page search', () => {
       expect(parseTerminalsSearch(read(search))).toEqual({});
     }
   });
+
+  test('with ?new, what the dialog opens with; what does not fit is dropped', () => {
+    const folder = encodeURIComponent('/Users/me/Work/shop/.claude/worktrees/prj-1');
+    expect(
+      parseTerminalsSearch(
+        read(`?new=1&project=p-1&folder=${folder}&ticket=PRJ-1&title=Fix%20it&resume=abc-123-def`),
+      ),
+    ).toEqual({
+      new: true,
+      project: 'p-1',
+      folder: '/Users/me/Work/shop/.claude/worktrees/prj-1',
+      ticket: 'PRJ-1',
+      title: 'Fix it',
+      resume: 'abc-123-def',
+    });
+    expect(
+      parseTerminalsSearch(
+        read('?new&project=a%20b&folder=relative&ticket=words%20here&title=%20'),
+      ),
+    ).toEqual({ new: true });
+    // Without ?new, nothing.
+    expect(parseTerminalsSearch(read('?project=p-1&ticket=PRJ-1'))).toEqual({});
+  });
 });

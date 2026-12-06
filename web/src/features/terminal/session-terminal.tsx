@@ -1,12 +1,13 @@
 // The Terminal section of a session's page: when Vitrine hosts the session, its terminal (shown
 // here on request, or opened on the Sessions page); when the session has ended and nothing
-// hosts it, a way to resume it in Vitrine; when it runs somewhere else, why it cannot be.
+// hosts it, a way to resume it in Vitrine (the Sessions page's new session dialog, on Resume,
+// with this session chosen); when it runs somewhere else, why it cannot be.
 import type { Session } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { ChevronDown, History, SquareTerminal } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
-import { hostedSessionsQuery, useCreateHosted } from '@/api/hosted';
+import { hostedSessionsQuery } from '@/api/hosted';
 import { boardQuery } from '@/api/queries';
 import { Phrase } from '@/components/empty-state';
 import { StatusDot } from '@/components/status-dot';
@@ -23,7 +24,6 @@ export function SessionTerminal({ session }: { session: Session }) {
   const navigate = useNavigate();
   const list = useQuery({ ...hostedSessionsQuery, retry: false });
   const host = useQuery({ ...boardQuery, select: (b) => b.host }).data;
-  const create = useCreateHosted();
   const [shown, setShown] = useState(false);
 
   // Sessions are off on this server, or it cannot be asked: the page says nothing of them.
@@ -33,16 +33,17 @@ export function SessionTerminal({ session }: { session: Session }) {
   if (!record && elsewhere) return null;
 
   const resume = () =>
-    create.mutate(
-      {
-        cwd: session.cwd ?? '',
+    void navigate({
+      to: '/sessions/{-$id}',
+      params: { id: undefined },
+      search: {
+        new: true,
         resume: session.id,
         title: titleText(session),
+        ...(session.cwd ? { folder: session.cwd } : {}),
+        ...(session.projectId ? { project: session.projectId } : {}),
       },
-      {
-        onSuccess: (s) => void navigate({ to: '/sessions/{-$id}', params: { id: s.id } }),
-      },
-    );
+    });
 
   const look = record ? hostedLook(record) : null;
   return (
@@ -96,17 +97,12 @@ export function SessionTerminal({ session }: { session: Session }) {
               </Button>
             </>
           ) : session.status === 'ended' && session.cwd ? (
-            <Button size="sm" disabled={create.isPending || !list.data.daemon} onClick={resume}>
-              {create.isPending ? <Spinner /> : <History aria-hidden="true" />}
+            <Button size="sm" disabled={!list.data.daemon} onClick={resume}>
+              <History aria-hidden="true" />
               {TERMINAL.resumeInVitrine}
             </Button>
           ) : null}
         </div>
-        {create.error && (
-          <p role="alert" className="basis-full text-destructive text-sm">
-            {create.error.message}
-          </p>
-        )}
       </div>
       {record && shown && (
         <div className="flex h-[min(34rem,70dvh)] flex-col border-t">

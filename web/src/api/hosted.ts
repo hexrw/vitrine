@@ -3,11 +3,16 @@
 import type {
   HerdrImportRequest,
   HerdrImportResponse,
+  HostedFoldersResponse,
   HostedSession,
   HostedSessionCreate,
   HostedSessionResponse,
   HostedSessionsResponse,
+  HostedStartResponse,
   HostedTokenResponse,
+  HostedWorktreeCreate,
+  HostedWorktreeResponse,
+  WorkItemsResponse,
 } from '@shared/types';
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api, jsonBody } from './client';
@@ -82,6 +87,33 @@ export function patchList(client: QueryClient, session: HostedSession | null, re
   });
 }
 
+/** What the New session dialog offers for a project: its folders, worktrees and recent prompts. */
+export const startQuery = (project: string) =>
+  queryOptions({
+    queryKey: ['hosted-start', project],
+    queryFn: ({ signal }) =>
+      hostedApi<HostedStartResponse>(`/start/${encodeURIComponent(project)}`, { signal }),
+    staleTime: 10_000,
+  });
+
+/** The folders a typed path may go on to (directories only). */
+export const foldersQuery = (path: string) =>
+  queryOptions({
+    queryKey: ['hosted-folders', path],
+    queryFn: ({ signal }) =>
+      hostedApi<HostedFoldersResponse>(`/folders?path=${encodeURIComponent(path)}`, { signal }),
+    staleTime: 30_000,
+  });
+
+/** A project's tickets (work items), most recently active first. */
+export const projectTicketsQuery = (project: string) =>
+  queryOptions({
+    queryKey: ['work-items', project],
+    queryFn: ({ signal }) =>
+      api<WorkItemsResponse>(`/api/work-items?project=${encodeURIComponent(project)}`, { signal }),
+    staleTime: 30_000,
+  });
+
 const post = (body?: unknown): RequestInit => ({
   method: 'POST',
   ...(body === undefined ? {} : { body: jsonBody(body) }),
@@ -95,6 +127,17 @@ export function useCreateHosted() {
       hostedApi<HostedSessionResponse>('', post(input)).then((r) => r.session),
     onSuccess: (session) => patchList(client, session),
     onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
+  });
+}
+
+/** Makes a worktree as `claude --worktree` does; the project's start info is asked again. */
+export function useCreateWorktree() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: HostedWorktreeCreate) =>
+      hostedApi<HostedWorktreeResponse>('/worktrees', post(input)),
+    onSettled: (_data, _error, input) =>
+      client.invalidateQueries({ queryKey: ['hosted-start', input.project] }),
   });
 }
 

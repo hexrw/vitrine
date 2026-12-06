@@ -2040,6 +2040,9 @@ export interface BackupManifest {
 //   DELETE /api/hosted-sessions/:id                              -> { ok: true }
 //   GET    /api/hosted-sessions/herdr                            -> HerdrImportResponse
 //   POST   /api/hosted-sessions/herdr        HerdrImportRequest  -> HerdrImportResponse
+//   GET    /api/hosted-sessions/start/:project                   -> HostedStartResponse
+//   POST   /api/hosted-sessions/worktrees    HostedWorktreeCreate -> HostedWorktreeResponse (201)
+//   GET    /api/hosted-sessions/folders?path=P                   -> HostedFoldersResponse
 //   GET    /api/hosted-sessions/:id/terminal?token=T&cols=C&rows=R&wake=1   WebSocket
 //
 // The WebSocket: text frames are JSON, HostedTerminalServerMessage from the
@@ -2204,6 +2207,83 @@ export interface HerdrImportResponse {
 /** The panes to import, by pane id; the rest of the plan is left as it is. */
 export interface HerdrImportRequest {
   panes: string[];
+}
+
+/** A git worktree of a project's repository, as `git worktree list` gives it. */
+export interface HostedWorktree {
+  path: string;
+  /** Its folder's name. */
+  name: string;
+  /** The branch checked out, without refs/heads/; null when detached. */
+  branch: string | null;
+  /** Made where `claude --worktree` makes them: <repository>/.claude/worktrees/<name>. */
+  claude: boolean;
+}
+
+/** One of a project's folders on this machine: its main checkout, or a plain folder. */
+export interface HostedStartFolder {
+  path: string;
+  /** A git repository's main checkout: worktrees can be listed and made in it. */
+  git: boolean;
+  /**
+   * What a new worktree starts from by default, as `claude --worktree` does: the default branch
+   * on the origin remote (origin/main), else the checkout's HEAD. Null without git.
+   */
+  base: string | null;
+  /** Its linked worktrees (the main checkout left out), by path. */
+  worktrees: HostedWorktree[];
+}
+
+/**
+ * Where a new session in a project runs by default: its folder, or a new worktree, from where
+ * the project's recent sessions ran.
+ */
+export type HostedStartWhere = 'folder' | 'new-worktree';
+
+/** What the New session dialog offers for a project. */
+export interface HostedStartResponse {
+  project: ProjectRef;
+  /** Its folders that exist on this machine; empty when none does. */
+  folders: HostedStartFolder[];
+  where: HostedStartWhere;
+  /** The first prompts of its latest sessions, newest first, each once. */
+  recentPrompts: string[];
+}
+
+/** A new worktree, made as `claude --worktree <name>` makes one. */
+export interface HostedWorktreeCreate {
+  /** The project, by id. */
+  project: string;
+  /** Its main checkout to make it in (one of HostedStartResponse.folders). */
+  folder: string;
+  /**
+   * Letters, digits, dots, underscores and dashes, at most 64, not starting with a dot or a
+   * dash. It goes to <folder>/.claude/worktrees/<name> on a new branch worktree-<name>.
+   */
+  name: string;
+  /** What it starts from (a branch, a remote branch or a commit); the folder's `base` when left out. */
+  base?: string | null;
+}
+
+export interface HostedWorktreeResponse {
+  worktree: HostedWorktree;
+  /** The commit it starts at. */
+  head: string;
+}
+
+/** A folder offered while a path is typed: directories only, never what is in them. */
+export interface HostedFolderChoice {
+  path: string;
+  name: string;
+  /** It holds a git repository (.git). */
+  git: boolean;
+}
+
+export interface HostedFoldersResponse {
+  /** The folder listed: the path typed when it ends in /, else the one it is in. */
+  folder: string | null;
+  /** Its folders whose names start with what follows the last /, by name (at most 50). */
+  folders: HostedFolderChoice[];
 }
 
 export type HostedTerminalServerMessage =

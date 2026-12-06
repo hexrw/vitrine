@@ -37,6 +37,7 @@ import {
   GripVertical,
   Pencil,
   Play,
+  Plus,
   Square,
   Trash2,
   X,
@@ -53,6 +54,7 @@ import {
 import { stamp } from '@/lib/format';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
+import type { NewSessionSeed } from '@/lib/new-session';
 import { moveId } from '@/lib/reorder';
 import {
   activeAtOf,
@@ -80,6 +82,8 @@ export interface SessionListActions {
   wake(session: HostedSession): void;
   remove(session: HostedSession): void;
   reorder(ids: string[]): void;
+  /** Opens the new session dialog with what is known: a project, a folder. */
+  newSession(seed: NewSessionSeed): void;
 }
 
 export interface SessionListProps {
@@ -114,6 +118,7 @@ export function SessionList({ groups, ...props }: SessionListProps) {
               group={group}
               holdsSelected={group.sessions.some((s) => s.id === props.selected)}
               onToggle={() => props.onToggleGroup(group.key)}
+              onNew={props.byProject ? () => props.actions.newSession(groupSeed(group)) : null}
             />
             {!group.collapsed && <GroupRows group={group} label={group.label} {...props} />}
           </section>
@@ -123,24 +128,35 @@ export function SessionList({ groups, ...props }: SessionListProps) {
   );
 }
 
-/** A group's heading: folds it; says how many it holds and how many of them need the owner. */
+/** A project group's new session: in its project, or in the folder of a group without one. */
+function groupSeed(group: TerminalGroup): NewSessionSeed {
+  if (group.key.startsWith('p:')) return { project: group.key.slice(2) };
+  return { folder: group.sessions[0]?.cwd ?? null };
+}
+
+/**
+ * A group's heading: folds it; says how many it holds and how many of them need the owner. By
+ * project, a + at its end starts a session in that project.
+ */
 function GroupHeading({
   group,
   holdsSelected,
   onToggle,
+  onNew,
 }: {
   group: TerminalGroup;
   holdsSelected: boolean;
   onToggle: () => void;
+  onNew: (() => void) | null;
 }) {
   return (
-    <h2 className="sticky top-0 z-[2] bg-card pt-0.5">
+    <h2 className="group/heading sticky top-0 z-[2] flex items-center gap-0.5 bg-card pt-0.5">
       <button
         type="button"
         aria-expanded={!group.collapsed}
         data-group-heading={group.key}
         onClick={onToggle}
-        className="group/heading flex h-6 w-full items-center gap-1.5 rounded-lg px-2 text-left outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11"
+        className="flex h-6 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-2 text-left outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11"
       >
         <ChevronRight
           aria-hidden="true"
@@ -165,6 +181,20 @@ function GroupHeading({
           </span>
         )}
       </button>
+      {onNew && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={TERMINAL.newIn(group.label)}
+          title={TERMINAL.newIn(group.label)}
+          data-group-new={group.key}
+          onClick={onNew}
+          className="size-6 shrink-0 rounded-lg text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/heading:opacity-100 max-md:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
+        >
+          <Plus aria-hidden="true" />
+        </Button>
+      )}
     </h2>
   );
 }
@@ -426,6 +456,14 @@ function Row({
             <DropdownMenuContent align="end" className="min-w-48">
               <DropdownMenuItem className={TOUCH_ITEM} onSelect={() => setRenaming(true)}>
                 <Pencil aria-hidden="true" /> {TERMINAL.rename}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className={TOUCH_ITEM}
+                onSelect={() =>
+                  actions.newSession({ project: session.project?.id ?? null, folder: session.cwd })
+                }
+              >
+                <Plus aria-hidden="true" /> {TERMINAL.newHere}
               </DropdownMenuItem>
               {running ? (
                 <DropdownMenuItem

@@ -247,7 +247,7 @@ export default function CommandPalette({
     {
       id: 'new-session',
       label: TERMINAL.newSession,
-      words: 'start claude code terminal folder resume',
+      words: 'start claude code terminal folder resume worktree ticket',
       icon: Plus,
       run: then(
         () =>
@@ -375,6 +375,23 @@ export default function CommandPalette({
       icon: Folder,
       run: then(() => void navigate({ to: '/p/$id', params: { id: p.id } })),
     })),
+    // A session in each project that has a folder on this machine.
+    ...projects
+      .filter((p) => p.roots.some((r) => !r.worktree && (!data?.host || r.host === data.host)))
+      .map((p) => ({
+        id: `new-in:${p.id}`,
+        label: TERMINAL.newIn(p.name),
+        words: `start claude code terminal worktree ${p.repoPath ?? ''}`,
+        icon: Plus,
+        run: then(
+          () =>
+            void navigate({
+              to: '/sessions/{-$id}',
+              params: { id: undefined },
+              search: { new: true, project: p.id },
+            }),
+        ),
+      })),
   ];
   // Sessions running in Vitrine, by title, folder or ticket, once something is typed.
   const typedWords = query.toLowerCase().split(/\s+/).filter(Boolean);

@@ -1,7 +1,7 @@
 import type { PullRequest } from '@shared/types';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ExternalLink, GitPullRequest, SearchX } from 'lucide-react';
+import { ExternalLink, GitPullRequest, Plus, SearchX } from 'lucide-react';
 import { ApiError } from '@/api/client';
 import { sessionQuery, workItemQuery } from '@/api/queries';
 import { EmptyState } from '@/components/empty-state';
@@ -22,9 +22,10 @@ import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { isHttpUrl } from '@/lib/files';
 import { ago } from '@/lib/format';
-import { MENTIONS, PROJECTS } from '@/lib/glossary';
+import { MENTIONS, NEW_SESSION, PROJECTS } from '@/lib/glossary';
 import { type Counts, totalCount } from '@/lib/kinds';
 import { lastActive } from '@/lib/names';
+import { ticketSessionSearch } from '@/lib/new-session';
 import { linkStrength, syncProblem } from '@/lib/work-status';
 import { PageSkeleton } from '@/routes/root';
 import { useExhibitKeys } from '../session/use-exhibit-keys';
@@ -141,14 +142,28 @@ export function WorkItemPage({ id }: { id: string }) {
           : undefined
       }
       actions={
-        isHttpUrl(item.url) ? (
-          <Button asChild variant="outline" size="sm">
-            <a href={item.url} target="_blank" rel="noopener noreferrer" className="no-underline">
-              <ExternalLink aria-hidden="true" />
-              <span className="max-sm:sr-only">Open in {TRACKER[item.tracker]}</span>
-            </a>
+        <>
+          {isHttpUrl(item.url) && (
+            <Button asChild variant="outline" size="sm">
+              <a href={item.url} target="_blank" rel="noopener noreferrer" className="no-underline">
+                <ExternalLink aria-hidden="true" />
+                <span className="max-sm:sr-only">Open in {TRACKER[item.tracker]}</span>
+              </a>
+            </Button>
+          )}
+          {/* A session for this ticket: the Sessions page's dialog, its project and ticket set. */}
+          <Button asChild size="sm">
+            <Link
+              to="/sessions/{-$id}"
+              params={{ id: undefined }}
+              search={ticketSessionSearch(item.key, item.title, projectId)}
+              className="no-underline"
+            >
+              <Plus aria-hidden="true" />
+              <span className="max-sm:sr-only">{NEW_SESSION}</span>
+            </Link>
           </Button>
-        ) : null
+        </>
       }
     >
       <PageTitle>

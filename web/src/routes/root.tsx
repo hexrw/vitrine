@@ -35,6 +35,8 @@ function useFocusOnNavigate() {
       const main = document.getElementById('main');
       const active = document.activeElement;
       if (main && active && active !== document.body && main.contains(active)) return;
+      // A dialog the new page opened (New session, from another page's link) keeps the focus.
+      if (active?.closest('[role="dialog"][data-state="open"]')) return;
       const heading = main?.querySelector<HTMLElement>('h1');
       if (heading) heading.focus({ preventScroll: true });
       else if (++tries < 30) frame = requestAnimationFrame(settle);
