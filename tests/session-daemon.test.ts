@@ -2,7 +2,7 @@
 // hook-reported session id, attach, restore after a restart, eager wakes, the duplicate-session
 // guard, notifications and a viewer that cannot keep up.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import { getHosted, listHosted } from '../src/core/hosted.ts';
@@ -44,6 +44,26 @@ const read = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : 
 
 const claudeId = (id: string) => getHosted(db, id)?.claudeSessionId ?? null;
 
+/**
+ * The Claude session id a new session's claude reported (through its SessionStart hook, or the
+ * daemon read it from Claude's live file). A timeout says how far the session got.
+ */
+const reportedId = (session: { id: string; pid: number | null }) =>
+  until(
+    () => claudeId(session.id),
+    `the Claude session id of ${session.id}`,
+    10_000,
+    () => {
+      const row = getHosted(db, session.id);
+      const live = existsSync(join(box.claudeDir, 'sessions', `${session.pid}.json`));
+      const log = daemon.log().trim().split('\n').slice(-4).join(' | ');
+      return (
+        `record ${row?.state ?? 'gone'} with pid ${row?.pid ?? 'none'}, ` +
+        `claude's live file ${live ? 'written' : 'not written'}; daemon log: ${log}`
+      );
+    },
+  );
+
 interface Watch {
   conn: DaemonConnection;
   text: () => string;
@@ -79,7 +99,7 @@ describe('the session daemon', () => {
     expect(session.state).toBe('running');
     expect(session.title).toBe('First');
     expect(session.origin).toBe('new');
-    const sid = await until(() => claudeId(session.id), 'the hook to report the session id');
+    const sid = await reportedId(session);
     expect(sid).toBe(`fake-${session.pid}-${sid.split('-')[2]}`);
     expect(read(join(cwd, 'claude.args')).trim()).toBe('hello there');
     const env = read(join(cwd, 'claude.env'));
@@ -95,7 +115,7 @@ describe('the session daemon', () => {
 
   test('an attached viewer gets a snapshot, then live output; input from either viewer arrives', async () => {
     const session = await call('create', { cwd: folder('attach'), title: 'Attach' });
-    await until(() => claudeId(session.id), 'the session id');
+    await reportedId(session);
     await until(
       async () => (await call('read', { id: session.id })).text.includes('ready'),
       'ready',
@@ -117,7 +137,7 @@ describe('the session daemon', () => {
 
   test('/clear gives the session a new Claude session id', async () => {
     const session = await call('create', { cwd: folder('clear'), title: 'Clear' });
-    const first = await until(() => claudeId(session.id), 'the first id');
+    const first = await reportedId(session);
     await call('prompt', { id: session.id, text: '/clear' });
     await until(() => claudeId(session.id) === `fake-clear-${session.pid}`, 'the new id');
     expect(claudeId(session.id)).not.toBe(first);
@@ -125,7 +145,7 @@ describe('the session daemon', () => {
 
   test('a prompt waits for a question to be answered unless forced, and the owner is notified', async () => {
     const session = await call('create', { cwd: folder('ask'), title: 'Asker' });
-    await until(() => claudeId(session.id), 'the id');
+    await reportedId(session);
     await call('prompt', { id: session.id, text: 'ask' });
     await until(
       async () => (await call('get', { id: session.id })).status === 'waiting',
@@ -148,7 +168,7 @@ describe('the session daemon', () => {
 
   test('a turn longer than the threshold notifies when it ends', async () => {
     const session = await call('create', { cwd: folder('busy'), title: 'Worker' });
-    await until(() => claudeId(session.id), 'the id');
+    await reportedId(session);
     await call('prompt', { id: session.id, text: 'busy 1.5' });
     const notes = await until(
       () => read(join(box.root, 'notify.log')).includes('Worker finished'),
@@ -159,19 +179,26 @@ describe('the session daemon', () => {
 
   test('waking is refused while the Claude session runs elsewhere', async () => {
     const live = 'still-in-herdr-0001';
-    // A live session file whose process (this test) runs.
+    // A live session file whose process (this test) runs. It goes again at the end: this
+    // process started the daemon, so while the file names it, every later session's claude has
+    // another live session above it and its SessionStart hook keeps quiet as a nested one.
+    const file = join(box.claudeDir, 'sessions', `${process.pid}.json`);
     writeFileSync(
-      join(box.claudeDir, 'sessions', `${process.pid}.json`),
+      file,
       JSON.stringify({ pid: process.pid, sessionId: live, cwd: box.work, status: 'idle' }),
     );
-    const create = call('create', { cwd: folder('dup'), resume: live });
-    await expect(create).rejects.toThrow(/still running \(pid \d+/);
-    expect(listHosted(db).some((r) => r.claudeSessionId === live)).toBe(false);
+    try {
+      const create = call('create', { cwd: folder('dup'), resume: live });
+      await expect(create).rejects.toThrow(/still running \(pid \d+/);
+      expect(listHosted(db).some((r) => r.claudeSessionId === live)).toBe(false);
+    } finally {
+      rmSync(file, { force: true });
+    }
   });
 
   test('a viewer that cannot keep up gets output dropped and a fresh snapshot, and the daemon stays small', async () => {
     const session = await call('create', { cwd: folder('flood'), title: 'Flood' });
-    await until(() => claudeId(session.id), 'the id');
+    await reportedId(session);
     let screens = 0;
     let bytes = 0;
     const conn = await DaemonConnection.open({
@@ -207,7 +234,7 @@ describe('the session daemon', () => {
   test('stopping the daemon leaves sessions sleeping; opening one resumes it by its id', async () => {
     const cwd = folder('restore');
     const session = await call('create', { cwd, title: 'Restore' });
-    const sid = await until(() => claudeId(session.id), 'the id');
+    const sid = await reportedId(session);
     await call('prompt', { id: session.id, text: 'before the restart' });
     await until(
       async () => (await call('read', { id: session.id })).text.includes('reply: before'),
@@ -229,7 +256,7 @@ describe('the session daemon', () => {
 
   test('after a crash, sessions sleep; the most recently opened wakes by itself with eager resume', async () => {
     const opened = await call('create', { cwd: folder('eager'), title: 'Eager' });
-    await until(() => claudeId(opened.id), 'the id');
+    await reportedId(opened);
     const v = await watch(opened.id);
     await until(() => v.screens.length > 0, 'attached');
     v.conn.close();
@@ -252,7 +279,7 @@ describe('the session daemon', () => {
 
   test('remove ends a session, forgets it and tells its viewers', async () => {
     const session = await call('create', { cwd: folder('remove'), title: 'Gone' });
-    await until(() => claudeId(session.id), 'the id');
+    await reportedId(session);
     const v = await watch(session.id);
     await until(() => v.screens.length > 0, 'attached');
     await call('remove', { id: session.id });

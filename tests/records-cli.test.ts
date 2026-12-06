@@ -1,7 +1,7 @@
 // The record commands, run as a child process: goal, criterion, decision,
 // verify, untracked, question, human, mark, type, card, and --for on the
 // publishing commands.
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { inferTarget } from '../src/cli/records.ts';
@@ -10,6 +10,9 @@ import { listRecords } from '../src/core/records.ts';
 import * as store from '../src/core/store.ts';
 import type { WorkRecord } from '../src/shared/types.ts';
 import { BASE, makeCli, type Run } from './run-cli.ts';
+
+// Several child processes per test: more than the default 5 s on a slow machine.
+setDefaultTimeout(20_000);
 
 const SID = 'records-cli';
 const cli = makeCli('vitrine-records-cli-', SID);

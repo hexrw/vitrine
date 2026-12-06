@@ -14,14 +14,27 @@ export interface Run {
   err: string;
 }
 
+export interface RunOptions {
+  stdin?: string;
+  env?: Record<string, string>;
+  cwd?: string;
+  /** Through a /bin/sh that stays the command's parent, as Claude Code runs hooks. */
+  shell?: boolean;
+}
+
 export interface Cli {
   home: string;
   claude: string;
   /** Runs `vitrine <args>` as session `sid` unless env says otherwise. */
-  run(
-    args: string[],
-    opts?: { stdin?: string; env?: Record<string, string>; cwd?: string; shell?: boolean },
-  ): Run;
+  run(args: string[], opts?: RunOptions): Run;
+  /**
+   * The same as a child the test awaits (Bun.spawn, not Bun.spawnSync). Bun 1.3's spawnSync
+   * can miss a child's exit when the garbage collector frees an earlier process or socket during
+   * the call (oven-sh/bun#34069), and then waits until the test times out; files that run many
+   * commands after others started daemons and terminals use this. Throws when the command has
+   * not exited within `deadlineMs`, naming it.
+   */
+  spawn(args: string[], opts?: RunOptions & { deadlineMs?: number }): Promise<Run>;
 }
 
 /**
@@ -62,47 +75,70 @@ export function makeCli(prefix: string, sid: string): Cli {
   const home = mkdtempSync(join(tmpdir(), prefix));
   const claude = join(home, 'claude');
   mkdirSync(claude, { recursive: true });
+  const command = (args: string[], opts: RunOptions) => {
+    const env: Record<string, string> = {};
+    for (const [key, value] of Object.entries(process.env)) {
+      if (
+        value !== undefined &&
+        !key.startsWith('VITRINE_') &&
+        !key.startsWith('CLAUDE') &&
+        key !== 'CLAUDECODE'
+      ) {
+        env[key] = value;
+      }
+    }
+    Object.assign(
+      env,
+      {
+        VITRINE_HOME: home,
+        CLAUDE_CONFIG_DIR: claude,
+        VITRINE_URL: BASE,
+        CLAUDE_CODE_SESSION_ID: sid,
+        VITRINE_CLASSIFIER_MODEL: 'off',
+        // No test reads the owner's gh or glab login.
+        VITRINE_TOKEN_HELPERS: 'off',
+      },
+      opts.env,
+    );
+    for (const key of Object.keys(env)) if (env[key] === '') delete env[key];
+    const via = opts.shell ? ['/bin/sh', '-c', '"$0" "$@"; exit $?'] : [];
+    return {
+      cmd: [...via, process.execPath, MAIN, ...args],
+      cwd: opts.cwd ?? home,
+      env,
+      stdin: opts.stdin === undefined ? ('ignore' as const) : Buffer.from(opts.stdin),
+    };
+  };
   return {
     home,
     claude,
     run(args, opts = {}) {
-      const env: Record<string, string> = {};
-      for (const [key, value] of Object.entries(process.env)) {
-        if (
-          value !== undefined &&
-          !key.startsWith('VITRINE_') &&
-          !key.startsWith('CLAUDE') &&
-          key !== 'CLAUDECODE'
-        ) {
-          env[key] = value;
-        }
-      }
-      Object.assign(
-        env,
-        {
-          VITRINE_HOME: home,
-          CLAUDE_CONFIG_DIR: claude,
-          VITRINE_URL: BASE,
-          CLAUDE_CODE_SESSION_ID: sid,
-          VITRINE_CLASSIFIER_MODEL: 'off',
-          // No test reads the owner's gh or glab login.
-          VITRINE_TOKEN_HELPERS: 'off',
-        },
-        opts.env,
-      );
-      for (const key of Object.keys(env)) if (env[key] === '') delete env[key];
-      // shell: through a /bin/sh that stays the command's parent, as Claude Code runs hooks.
-      const via = opts.shell ? ['/bin/sh', '-c', '"$0" "$@"; exit $?'] : [];
-      const proc = Bun.spawnSync([...via, process.execPath, MAIN, ...args], {
-        cwd: opts.cwd ?? home,
-        env,
-        stdin: opts.stdin === undefined ? 'ignore' : Buffer.from(opts.stdin),
-      });
+      const { cmd, ...options } = command(args, opts);
+      const proc = Bun.spawnSync(cmd, options);
       return {
         code: proc.exitCode ?? -1,
         out: proc.stdout.toString(),
         err: proc.stderr.toString(),
       };
+    },
+    async spawn(args, { deadlineMs = 10_000, ...opts } = {}) {
+      const { cmd, ...options } = command(args, opts);
+      const proc = Bun.spawn(cmd, { ...options, stdout: 'pipe', stderr: 'pipe' });
+      let late = false;
+      const timer = setTimeout(() => {
+        late = true;
+        proc.kill('SIGKILL');
+      }, deadlineMs);
+      const [out, err, code] = await Promise.all([
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+        proc.exited,
+      ]);
+      clearTimeout(timer);
+      if (late) {
+        throw new Error(`vitrine ${args.join(' ')} had not exited after ${deadlineMs} ms`);
+      }
+      return { code, out, err };
     },
   };
 }

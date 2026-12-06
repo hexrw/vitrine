@@ -176,6 +176,7 @@ describe('vitrine session', () => {
   test('a wait just after a prompt, before Claude went busy, waits for the turn; --next likewise', async () => {
     const s = await started('kappa');
     const keys = ['b', 'u', 's', 'y', 'space', '1', 'enter'];
+    // Each wait gives up after 20 s and says why; the test's own limit leaves room for two.
     const waitInBackground = (...extra: string[]) => {
       const proc = Bun.spawn(
         [
@@ -195,7 +196,9 @@ describe('vitrine session', () => {
       let doneAt = 0;
       const done = proc.exited.then(async () => {
         doneAt = Date.now();
-        return (await new Response(proc.stdout).text()).trim();
+        // What it printed: the state reached, else why it gave up.
+        const out = (await new Response(proc.stdout).text()).trim();
+        return out || (await new Response(proc.stderr).text()).trim();
       });
       return { done, finishedAt: () => doneAt };
     };
@@ -217,7 +220,7 @@ describe('vitrine session', () => {
     expect(run('session', 'keys', s.id, ...keys).code).toBe(0);
     expect(await next.done).toBe('idle');
     expect(next.finishedAt()).toBeGreaterThan(nextTypedAt + 500);
-  });
+  }, 60_000);
 
   test('new says when Claude Code asks to trust the folder, and presses nothing there', async () => {
     // Claude Code 2.1's dialog: "No, exit" chosen first.

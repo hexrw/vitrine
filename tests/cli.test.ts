@@ -1,12 +1,16 @@
 // The vitrine command, run as a child process against a temporary store.
 // No browser here: shot and record are covered by a manual capture run.
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { browserOpener } from '../src/cli/common.ts';
 import { type Db, open } from '../src/core/db.ts';
 import * as store from '../src/core/store.ts';
+
+// Child processes, and doctor waits up to 3 s for a server at VITRINE_URL that is not there:
+// more than the default 5 s on a slow machine.
+setDefaultTimeout(20_000);
 
 const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-cli-'));
