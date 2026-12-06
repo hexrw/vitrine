@@ -78,3 +78,43 @@ export const PULL_REQUESTS = {
 /** The file the cart session changed on its branch. */
 export const CHANGED_FILE = 'src/cart.ts';
 export const BRANCH = 'feat/cart-coupon';
+
+/**
+ * GitHub as the e2e server fakes it (tests/github-stub.ts): the account, its organisation, its
+ * repositories as GitHub lists them (the most recently pushed first), and others found by name.
+ * Every one is cloned from a bare repository on disk but lighthouse, whose clone fails.
+ */
+export const GITHUB = {
+  login: 'mira-okafor',
+  organizations: ['harbour-labs'],
+  repositories: [
+    {
+      owner: 'mira-okafor',
+      name: 'pantry',
+      private: true,
+      pushedHoursAgo: 2,
+      description: 'Recipes and the weekly shopping list',
+    },
+    {
+      owner: 'harbour-labs',
+      name: 'tide-tables',
+      pushedHoursAgo: 26,
+      description: 'Tide predictions for the harbour',
+    },
+    { owner: 'harbour-labs', name: 'buoy-firmware', private: true, pushedHoursAgo: 75 },
+    {
+      owner: 'harbour-labs',
+      name: 'lighthouse',
+      pushedHoursAgo: 200,
+      description: 'The harbour status page',
+    },
+    { owner: 'mira-okafor', name: 'dotfiles', pushedHoursAgo: 400 },
+  ],
+  /** Not the account's: found when pasted. example/shop is the seeded shop's origin. */
+  others: [
+    { owner: 'octo-garden', name: 'greenhouse', pushedHoursAgo: 30 },
+    { owner: 'example', name: 'shop', pushedHoursAgo: 3 },
+  ],
+  /** The repository whose clone fails: there is none on the fake GitHub to clone. */
+  failing: 'lighthouse',
+} as const;

@@ -5,6 +5,7 @@ import {
   CalendarDays,
   ChartColumn,
   CircleDot,
+  CloudDownload,
   Columns3,
   CornerDownLeft,
   Database,
@@ -179,7 +180,7 @@ export default function CommandPalette({
   };
   // What had the focus before the palette opened: the New session dialog gives it back there.
   const before = useRef<Element | null>(null);
-  const toNewSession = (search: { new: true; project?: string }) =>
+  const toNewSession = (search: { new: true; project?: string; from?: 'github' }) =>
     then(() => {
       handFocus(before.current);
       void navigate({ to: '/sessions/{-$id}', params: { id: undefined }, search });
@@ -261,6 +262,13 @@ export default function CommandPalette({
       words: 'start claude code terminal folder resume worktree ticket',
       icon: Plus,
       run: toNewSession({ new: true }),
+    },
+    {
+      id: 'new-session-github',
+      label: TERMINAL.newFromGitHub,
+      words: 'clone repository repo git start claude code terminal',
+      icon: CloudDownload,
+      run: toNewSession({ new: true, from: 'github' }),
     },
     {
       id: 'unread',

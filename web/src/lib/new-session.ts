@@ -29,6 +29,8 @@ export interface NewSessionSeed {
   title?: string | null;
   /** A Claude session to resume, by id: the dialog opens on Resume. */
   resume?: string | null;
+  /** github: the dialog opens on a repository to clone from GitHub. */
+  from?: 'github' | null;
 }
 
 /** Where the session runs: the project's folder, one of its worktrees, or a new worktree. */

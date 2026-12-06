@@ -1,0 +1,273 @@
+// GitHub without GitHub, for the clone tests (server, e2e): a fake `gh` and stubbed GraphQL answers.
+// Nothing here talks to github.com or clones from it.
+//
+// The fake gh (a /bin/sh script) answers what Vitrine asks of the real one:
+//   gh auth status --json hosts   the login written at creation; {"hosts":{}} when the file
+//                                 logged-out is beside it; status.json beside it, when there, instead
+//   gh repo clone [HOST/]OWNER/REPO <folder> -- <git flags>
+//                                 clones <repos>/OWNER/REPO.git with git (file://, so git prints its
+//                                 progress), passing the git flags on; says as gh does that there is
+//                                 no such repository when that one is missing. Files beside it change
+//                                 what it does: slow (prints progress for about two seconds first),
+//                                 fail-midway (writes part of the folder, then fails as git does),
+//                                 hang (writes part of the folder and never ends, for Cancel and
+//                                 the timeouts). Each clone's arguments go to calls.log and its
+//                                 environment to clone.env.
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Credentials } from '../src/core/providers/credentials.ts';
+import type { FetchLike } from '../src/core/providers/http.ts';
+
+/** The stub's token: it must never show in an answer or a log line. */
+export const STUB_TOKEN = 'ghp_stubTOKEN0123456789abcdefABCDEF';
+
+export interface StubRepository {
+  owner: string;
+  name: string;
+  private?: boolean;
+  /** Hours since the last push. */
+  pushedHoursAgo?: number;
+  description?: string;
+}
+
+export interface FakeGh {
+  /** The executable. */
+  path: string;
+  /** The folder it sits in, where the files that change what it does go. */
+  dir: string;
+  /** Where the bare repositories it clones from are: <repos>/<owner>/<name>.git. */
+  repos: string;
+}
+
+/** Writes the fake gh into `dir`, logged in to github.com as `login` with `scopes`. */
+export function writeFakeGh(
+  dir: string,
+  repos: string,
+  { login, scopes = 'gist, read:org, repo, workflow' }: { login: string; scopes?: string },
+): FakeGh {
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(repos, { recursive: true });
+  const status = JSON.stringify({
+    hosts: {
+      'github.com': [
+        {
+          state: 'success',
+          active: true,
+          host: 'github.com',
+          login,
+          tokenSource: 'keyring',
+          scopes,
+          gitProtocol: 'https',
+        },
+      ],
+    },
+  });
+  const path = join(dir, 'gh');
+  writeFileSync(
+    path,
+    `#!/bin/sh
+here='${dir}'
+repos='${repos}'
+case "$1 $2" in
+  "auth status")
+    if [ -f "$here/logged-out" ]; then
+      echo 'You are not logged into any GitHub hosts. To log in, run: gh auth login' >&2
+      echo '{"hosts":{}}'
+      exit 0
+    fi
+    if [ -f "$here/status.json" ]; then cat "$here/status.json"; else echo '${status}'; fi
+    exit 0 ;;
+  "repo clone")
+    repo="$3"; dest="$4"; shift 4
+    [ "$1" = "--" ] && shift
+    echo "$repo $dest $*" >> "$here/calls.log"
+    env > "$here/clone.env"
+    case "$repo" in */*/*) repo="\${repo#*/}" ;; esac
+    if [ -f "$here/hang" ]; then
+      echo $$ > "$here/hang.pid"
+      echo "Cloning into '$dest'..." >&2
+      mkdir -p "$dest/.git"; echo part > "$dest/part"
+      printf 'Receiving objects:   3%% (1/30)\\r' >&2
+      sleep 600
+      exit 0
+    fi
+    if [ -f "$here/fail-midway" ]; then
+      echo "Cloning into '$dest'..." >&2
+      mkdir -p "$dest/.git"; echo part > "$dest/part"
+      printf 'Receiving objects:  41%% (12/30)\\r' >&2
+      echo 'error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly: CANCEL (err 8)' >&2
+      echo 'fatal: early EOF' >&2
+      exit 128
+    fi
+    if [ ! -d "$repos/$repo.git" ]; then
+      echo "GraphQL: Could not resolve to a Repository with the name '$repo'. (repository)" >&2
+      exit 1
+    fi
+    if [ -f "$here/slow" ]; then
+      echo "Cloning into '$dest'..." >&2
+      for p in 0 9 21 34 48 63 77 90 100; do
+        printf 'Receiving objects: %3d%% (%d/240)\\r' "$p" $((p * 240 / 100)) >&2
+        sleep 0.25
+      done
+      printf 'Receiving objects: 100%% (240/240), done.\\n' >&2
+      for p in 0 50 100; do printf 'Resolving deltas: %3d%% (%d/80)\\r' "$p" $((p * 80 / 100)) >&2; sleep 0.2; done
+      printf 'Resolving deltas: 100%% (80/80), done.\\n' >&2
+    fi
+    exec git clone "$@" "file://$repos/$repo.git" "$dest" ;;
+esac
+echo "fake gh: not faked: $*" >&2
+exit 2
+`,
+  );
+  chmodSync(path, 0o755);
+  return { path, dir, repos };
+}
+
+/** Runs a command as an awaited child with a deadline (never Bun.spawnSync: see tests/run-cli.ts). */
+export async function run(cmd: string[], cwd: string, deadlineMs = 20_000): Promise<string> {
+  const proc = Bun.spawn(cmd, { cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
+  const timer = setTimeout(() => proc.kill('SIGKILL'), deadlineMs);
+  const [out, err, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  clearTimeout(timer);
+  if (code !== 0) throw new Error(`${cmd.join(' ')}: ${err || out}`);
+  return out.trim();
+}
+
+const GIT = [
+  'git',
+  '-c',
+  'user.email=t@example.com',
+  '-c',
+  'user.name=Test',
+  '-c',
+  'commit.gpgsign=false',
+];
+
+/** A bare repository <repos>/<owner>/<name>.git with a README in one commit, its default branch main. */
+export async function bareRepository(repos: string, owner: string, name: string): Promise<string> {
+  const bare = join(repos, owner, `${name}.git`);
+  const seed = join(repos, '.seed', owner, name);
+  mkdirSync(seed, { recursive: true });
+  await run([...GIT, 'init', '-q', '-b', 'main'], seed);
+  writeFileSync(join(seed, 'README.md'), `# ${name}\n`);
+  await run([...GIT, 'add', 'README.md'], seed);
+  await run([...GIT, 'commit', '-q', '-m', 'first'], seed);
+  mkdirSync(join(repos, owner), { recursive: true });
+  await run([...GIT, 'clone', '-q', '--bare', seed, bare], repos);
+  return bare;
+}
+
+/** Credentials whose GitHub login is the stub's token, on github.com only. */
+export const stubCredentials = (hosts: readonly string[] = ['github.com']): Credentials => ({
+  github: (host) => (hosts.includes(host) ? { token: STUB_TOKEN, source: 'gh' } : null),
+  gitlab: () => null,
+  jira: () => null,
+});
+
+export interface StubGitHub {
+  fetch: FetchLike;
+  /** The requests made: where, and whether the stub's token went with them. */
+  requests: { url: string; query: string; token: boolean }[];
+}
+
+/**
+ * GitHub's GraphQL API as the stub answers it: the viewer and its organisations, the viewer's
+ * repositories `pageSize` at a time in the order given, and one repository by owner and name
+ * (`others` are found that way too, but not listed). Refuses anything but a query.
+ */
+export function stubGitHub({
+  login,
+  organizations = [],
+  repositories,
+  others = [],
+  pageSize = 100,
+  now = Date.now(),
+}: {
+  login: string;
+  organizations?: string[];
+  repositories: StubRepository[];
+  others?: StubRepository[];
+  pageSize?: number;
+  now?: number;
+}): StubGitHub {
+  const requests: StubGitHub['requests'] = [];
+  const node = (r: StubRepository) => ({
+    name: r.name,
+    owner: { login: r.owner },
+    isPrivate: r.private === true,
+    pushedAt: new Date(now - (r.pushedHoursAgo ?? 1) * 3_600_000).toISOString(),
+    description: r.description ?? null,
+    isFork: false,
+    isArchived: false,
+  });
+  const answer = (body: unknown) =>
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json', 'x-ratelimit-remaining': '4999' },
+    });
+  const fetch: FetchLike = async (url, init) => {
+    const headers = new Headers(init.headers);
+    const body = JSON.parse(String(init.body ?? '{}')) as {
+      query?: string;
+      variables?: Record<string, unknown>;
+    };
+    const query = body.query ?? '';
+    requests.push({
+      url,
+      query,
+      token: headers.get('authorization') === `bearer ${STUB_TOKEN}`,
+    });
+    if (url !== 'https://api.github.com/graphql' || /\bmutation\b/.test(query)) {
+      return new Response('{"message":"not stubbed"}', { status: 404 });
+    }
+    if (/organizations\(/.test(query)) {
+      return answer({
+        data: {
+          viewer: { login, organizations: { nodes: organizations.map((o) => ({ login: o })) } },
+        },
+      });
+    }
+    if (/repositories\(/.test(query)) {
+      const after = body.variables?.after;
+      const start = typeof after === 'string' ? Number(after.replace('cursor-', '')) : 0;
+      const page = repositories.slice(start, start + pageSize);
+      const end = start + page.length;
+      return answer({
+        data: {
+          viewer: {
+            repositories: {
+              totalCount: repositories.length,
+              pageInfo: { hasNextPage: end < repositories.length, endCursor: `cursor-${end}` },
+              nodes: page.map(node),
+            },
+          },
+        },
+      });
+    }
+    if (/repository\(owner/.test(query)) {
+      const owner = String(body.variables?.owner ?? '').toLowerCase();
+      const name = String(body.variables?.name ?? '').toLowerCase();
+      const found = [...repositories, ...others].find(
+        (r) => r.owner.toLowerCase() === owner && r.name.toLowerCase() === name,
+      );
+      return found
+        ? answer({ data: { repository: node(found) } })
+        : answer({
+            data: { repository: null },
+            errors: [
+              {
+                type: 'NOT_FOUND',
+                path: ['repository'],
+                message: `Could not resolve to a Repository with the name '${owner}/${name}'.`,
+              },
+            ],
+          });
+    }
+    return new Response('{"message":"not stubbed"}', { status: 400 });
+  };
+  return { fetch, requests };
+}
