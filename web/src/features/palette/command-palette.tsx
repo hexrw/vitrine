@@ -27,7 +27,7 @@ import {
   Tags,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { hostedSessionsQuery } from '@/api/hosted';
 import { usePatchSettings } from '@/api/mutations';
 import { searchQuery } from '@/api/page-queries';
@@ -64,6 +64,7 @@ import { TERMINAL } from '@/lib/glossary-terminal';
 import { hitTarget, KIND_TITLE } from '@/lib/hits';
 import { hostedLook, hostedTitle, rowTitle, shortPath } from '@/lib/hosted';
 import { titleText } from '@/lib/names';
+import { handFocus } from '@/lib/return-focus';
 import type { BoardSearch } from '@/lib/search';
 import { findShortcuts } from '@/lib/shortcuts';
 import { entryTitle } from '../board/entry-title';
@@ -88,11 +89,14 @@ interface Action {
   run: () => void;
 }
 
-const found = (action: Action, query: string) => {
+const found = (action: Action, query: string, labelOnly = false) => {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const text = `${action.label} ${action.words ?? ''}`.toLowerCase();
+  const text = `${action.label} ${labelOnly ? '' : (action.words ?? '')}`.toLowerCase();
   return words.every((w) => text.includes(w));
 };
+
+/** Actions shown for a query when only their extra words match it. */
+const ACTIONS = 10;
 
 const label = (entry: BoardEntry) => {
   const title = entryTitle(entry);
@@ -173,6 +177,13 @@ export default function CommandPalette({
     onOpenChange(false);
     run();
   };
+  // What had the focus before the palette opened: the New session dialog gives it back there.
+  const before = useRef<Element | null>(null);
+  const toNewSession = (search: { new: true; project?: string }) =>
+    then(() => {
+      handFocus(before.current);
+      void navigate({ to: '/sessions/{-$id}', params: { id: undefined }, search });
+    });
   const theme = (value: Theme) => then(() => settings.mutate({ theme: value }));
   const actions: Action[] = [
     {
@@ -249,14 +260,7 @@ export default function CommandPalette({
       label: TERMINAL.newSession,
       words: 'start claude code terminal folder resume worktree ticket',
       icon: Plus,
-      run: then(
-        () =>
-          void navigate({
-            to: '/sessions/{-$id}',
-            params: { id: undefined },
-            search: { new: true },
-          }),
-      ),
+      run: toNewSession({ new: true }),
     },
     {
       id: 'unread',
@@ -383,14 +387,7 @@ export default function CommandPalette({
         label: TERMINAL.newIn(p.name),
         words: `start claude code terminal worktree ${p.repoPath ?? ''}`,
         icon: Plus,
-        run: then(
-          () =>
-            void navigate({
-              to: '/sessions/{-$id}',
-              params: { id: undefined },
-              search: { new: true, project: p.id },
-            }),
-        ),
+        run: toNewSession({ new: true, project: p.id }),
       })),
   ];
   // Sessions running in Vitrine, by title, folder or ticket, once something is typed.
@@ -407,9 +404,16 @@ export default function CommandPalette({
           })
           .slice(0, HOSTED)
       : [];
-  // With nothing typed, the pages; typing finds actions and projects too.
+  // With nothing typed, the pages; typing finds actions and projects too: every one whose label has
+  // the words (a project's name finds both of its entries), then a few found by their extra words.
+  const byLabel = query.trim() ? actions.filter((a) => found(a, query, true)) : [];
   const shownActions = query.trim()
-    ? actions.filter((a) => found(a, query)).slice(0, 10)
+    ? [
+        ...byLabel,
+        ...actions
+          .filter((a) => !byLabel.includes(a) && found(a, query))
+          .slice(0, Math.max(0, ACTIONS - byLabel.length)),
+      ]
     : actions.slice(0, 4);
 
   const openHit = (hit: SearchHit) => {
@@ -458,6 +462,9 @@ export default function CommandPalette({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
+        onOpenAutoFocus={() => {
+          before.current = document.activeElement;
+        }}
         className="top-[18%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl"
       >
         <DialogHeader className="sr-only">

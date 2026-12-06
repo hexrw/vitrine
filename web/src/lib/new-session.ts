@@ -1,11 +1,18 @@
 // The New session dialog's defaults, worked out from what the place it was opened from knows (a
 // project heading, a row, a ticket, a board session) and from what the server says of the
 // project: which project, where in it (its folder, one of its worktrees, a new worktree), the
-// title a ticket gives, the worktree name a ticket key gives, and whether to trust the folder.
+// worktree a ticket already has, the title a ticket gives, the worktree name a ticket key gives,
+// and whether to trust the folder; the worktrees and tickets in the order the dialog lists them,
+// and the ended sessions it offers to resume.
 import type {
   HostedSession,
-  HostedStartResponse,
+  HostedStartFolder,
+  HostedStartWhere,
+  HostedTicket,
+  HostedWorktree,
   ProjectSummary,
+  Session,
+  SessionCard,
   WorkItemRef,
 } from '@shared/types';
 
@@ -86,8 +93,9 @@ export function projectOfFolder(
 
 /**
  * The project the dialog opens on: the one it was opened for, else the one holding the folder it
- * was given, else the open session's, else the one project the list is filtered to, else the
- * most recently used. Null when no project can start a session here.
+ * was given, else none for a ticket whose project is not known (never a guess), else the open
+ * session's, else the one project the list is filtered to, else the most recently used. Null when
+ * no project can start a session here.
  */
 export function defaultProject({
   seed,
@@ -108,6 +116,7 @@ export function defaultProject({
     id && projects.some((p) => p.id === id) ? id : null;
   if (seed.project) return known(seed.project);
   if (seed.folder) return projectOfFolder(projects, seed.folder, host)?.id ?? null;
+  if (seed.ticket) return null;
   const open = known(current?.project?.id);
   if (open) return open;
   const filtered = filterKeys.filter((k) => k.startsWith('p:')).map((k) => k.slice(2));
@@ -119,10 +128,75 @@ export function defaultProject({
 }
 
 /**
- * Where the session runs at first. A folder it was opened with: that folder, or that worktree.
- * Otherwise where the project's sessions usually run: a new worktree, or its folder.
+ * The project a ticket's dialog opens on: the work item's own project, else the one project every
+ * session working on it ran in; null when that cannot be told (none, or several).
  */
-export function defaultWhere(info: HostedStartResponse, seedFolder: string | null): WhereChoice {
+export function projectOfTicket(
+  itemProject: string | null | undefined,
+  sessionProjects: readonly (string | null | undefined)[],
+): string | null {
+  if (itemProject) return itemProject;
+  const found = new Set(sessionProjects.filter((p): p is string => !!p));
+  return found.size === 1 ? ([...found][0] ?? null) : null;
+}
+
+/** The worktrees Claude Code's subagents leave behind (agent-a5007411aae5fb55b). */
+export const isAgentWorktree = (name: string) => /^agent-[0-9a-f]{6,}$/i.test(name);
+
+/** A ticket key in a text as a word of its own, any case: PRJ-1501 in feature/prj-1501-x, not in prj-15010. */
+const namesKey = (text: string, key: string) => {
+  const at = text.toLowerCase().indexOf(key.toLowerCase());
+  if (at < 0) return false;
+  const before = text[at - 1];
+  const after = text[at + key.length];
+  return !(before && /[A-Za-z0-9]/.test(before)) && !(after && /[0-9]/.test(after));
+};
+
+/**
+ * The worktrees a ticket already has, the best first: named after its key (prj-1501), then named
+ * from it (prj-1501-fix), then on a branch naming it; each part the most recently used first.
+ */
+export function ticketWorktrees<T extends Pick<HostedWorktree, 'name' | 'branch' | 'usedAt'>>(
+  key: string,
+  worktrees: readonly T[],
+): T[] {
+  const name = worktreeNameOf(key);
+  if (!name) return [];
+  const rank = (w: T) => {
+    const own = w.name.toLowerCase();
+    if (own === name) return 0;
+    if (own.startsWith(`${name}-`)) return 1;
+    if (w.branch && namesKey(w.branch, key.trim())) return 2;
+    return null;
+  };
+  return worktrees
+    .map((w) => ({ w, rank: rank(w) }))
+    .filter((x): x is { w: T; rank: number } => x.rank !== null)
+    .sort((a, b) => a.rank - b.rank || (b.w.usedAt ?? 0) - (a.w.usedAt ?? 0))
+    .map((x) => x.w);
+}
+
+/** A ticket's worktree among the folders' worktrees, as a place to run in; null when it has none. */
+export function ticketWhere(
+  folders: readonly HostedStartFolder[],
+  key: string | null,
+): WhereChoice | null {
+  if (!key) return null;
+  const all = folders.flatMap((f) => f.worktrees.map((tree) => ({ ...tree, folder: f.path })));
+  const best = ticketWorktrees(key, all)[0];
+  return best ? { kind: 'worktree', folder: best.folder, worktree: best.path } : null;
+}
+
+/**
+ * Where the session runs at first. A folder it was opened with: that folder, or that worktree.
+ * Else the worktree its ticket already has. Otherwise where the project's sessions usually run: a
+ * new worktree, or its folder.
+ */
+export function defaultWhere(
+  info: { folders: HostedStartFolder[]; where: HostedStartWhere },
+  seedFolder: string | null,
+  ticket: string | null = null,
+): WhereChoice {
   const folders = info.folders;
   if (seedFolder) {
     for (const f of folders) {
@@ -132,10 +206,43 @@ export function defaultWhere(info: HostedStartResponse, seedFolder: string | nul
     const own = folders.find((f) => inside(seedFolder, f.path));
     if (own) return { kind: 'folder', folder: own.path, worktree: null };
   }
+  const forTicket = ticketWhere(folders, ticket);
+  if (forTicket) return forTicket;
   const repo = folders.find((f) => f.git);
   if (info.where === 'new-worktree' && repo)
     return { kind: 'new', folder: repo.path, worktree: null };
   return { kind: 'folder', folder: folders[0]?.path ?? null, worktree: null };
+}
+
+/**
+ * The existing worktrees as the dialog lists them: the most recently used first (those never used
+ * by name), the ones subagents left behind apart, last.
+ */
+export function orderWorktrees<T extends Pick<HostedWorktree, 'name' | 'usedAt'>>(
+  worktrees: readonly T[],
+): { mine: T[]; agents: T[] } {
+  const sorted = [...worktrees].sort(
+    (a, b) =>
+      (b.usedAt ?? 0) - (a.usedAt ?? 0) ||
+      a.name.localeCompare(b.name, undefined, { numeric: true }),
+  );
+  return {
+    mine: sorted.filter((w) => !isAgentWorktree(w.name)),
+    agents: sorted.filter((w) => isAgentWorktree(w.name)),
+  };
+}
+
+/** A session Vitrine runs, or keeps asleep, in a folder or a folder in it; the latest active first. */
+export function sessionIn(
+  hosted: readonly HostedSession[],
+  folder: string | null,
+): HostedSession | null {
+  if (!folder) return null;
+  return (
+    hosted
+      .filter((s) => (s.state === 'running' || s.state === 'sleeping') && inside(s.cwd, folder))
+      .sort((a, b) => (b.activeAt ?? b.updatedAt) - (a.activeAt ?? a.updatedAt))[0] ?? null
+  );
 }
 
 /** A session's title from its ticket: "KEY Title", or the key alone. */
@@ -182,6 +289,89 @@ export function orderTickets<T extends Pick<WorkItemRef, 'stateCategory'>>(
     .map((item, i) => ({ item, i }))
     .sort((a, b) => done(a.item) - done(b.item) || a.i - b.i)
     .map(({ item }) => item);
+}
+
+/** A part of the ticket list: open, state not known, done; null for the one plain list. */
+export type TicketGroup = 'open' | 'unknown' | 'done' | null;
+
+/**
+ * The tickets in the parts the dialog shows, each in the order given (most recently active):
+ * open ones first, those whose state is not known, then done ones, where any state is known;
+ * else one plain list, labelled nothing.
+ */
+export function ticketGroups<T extends Pick<HostedTicket, 'stateCategory'>>(
+  tickets: readonly T[],
+): { group: TicketGroup; tickets: T[] }[] {
+  if (tickets.every((t) => t.stateCategory === null)) {
+    return tickets.length ? [{ group: null, tickets: [...tickets] }] : [];
+  }
+  const parts: { group: Exclude<TicketGroup, null>; tickets: T[] }[] = [
+    {
+      group: 'open',
+      tickets: tickets.filter(
+        (t) => t.stateCategory === 'todo' || t.stateCategory === 'in_progress',
+      ),
+    },
+    { group: 'unknown', tickets: tickets.filter((t) => t.stateCategory === null) },
+    { group: 'done', tickets: tickets.filter((t) => t.stateCategory === 'done') },
+  ];
+  return parts.filter((p) => p.tickets.length > 0);
+}
+
+/** A folder in a worktree a subagent left behind: its sessions are the subagents' own. */
+const agentFolder = (cwd: string) => /\/\.claude\/worktrees\/agent-[0-9a-f]{6,}(?:\/|$)/i.test(cwd);
+
+type Resumable = Pick<
+  SessionCard,
+  'id' | 'status' | 'cwd' | 'host' | 'projectId' | 'updatedAt' | 'startedAt' | 'activity'
+>;
+
+/**
+ * The board's ended sessions that can be resumed here, the dialog's project first, each part the
+ * latest first: on this machine, with a folder (not a subagent's worktree), not already in
+ * Vitrine, and with something a person typed (when that is known).
+ */
+export function resumable<T extends Resumable>(
+  sessions: readonly T[],
+  hosted: readonly Pick<HostedSession, 'claudeSessionId'>[],
+  host: string | null,
+  projectId: string | null,
+): T[] {
+  const inVitrine = new Set(hosted.map((s) => s.claudeSessionId).filter(Boolean));
+  const at = (s: T) => s.updatedAt ?? s.startedAt ?? 0;
+  const mine = (s: T) => (projectId && s.projectId === projectId ? 0 : 1);
+  return sessions
+    .filter(
+      (s) =>
+        s.status === 'ended' &&
+        !!s.cwd &&
+        !agentFolder(s.cwd) &&
+        !inVitrine.has(s.id) &&
+        (!s.host || !host || s.host === host) &&
+        (s.activity?.prompts ?? 1) > 0,
+    )
+    .sort((a, b) => mine(a) - mine(b) || at(b) - at(a));
+}
+
+/**
+ * A session's title to resume it by: its name, else its summary, else the first prompt typed in it,
+ * else its folder's name. Without the ticket in front (shown on its own).
+ */
+export function resumeTitle(
+  s: Pick<Session, 'id' | 'name' | 'cwd' | 'ticket' | 'summary'> & Pick<SessionCard, 'activity'>,
+): string {
+  const own = s.name?.trim();
+  const ticket = s.ticket?.trim();
+  if (own) {
+    if (ticket && own.toUpperCase().startsWith(ticket.toUpperCase())) {
+      const rest = own.slice(ticket.length);
+      if (!/^[A-Za-z0-9]/.test(rest)) return rest.replace(/^[\s:–—-]+/, '') || own;
+    }
+    return own;
+  }
+  const text = s.summary?.trim() || s.activity?.firstPrompt?.trim();
+  if (text) return text.replace(/\s+/g, ' ');
+  return s.cwd?.split('/').filter(Boolean).pop() || s.id.slice(0, 8);
 }
 
 /** Whether the folder trust answer is ticked at first: when a known project holds the folder. */

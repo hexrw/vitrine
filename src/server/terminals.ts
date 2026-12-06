@@ -12,25 +12,37 @@
 //     access token;
 //   - carry the per-install terminal token (<data>/terminals/token), which only this server's
 //     own pages can read, from GET /api/hosted-sessions/token.
+import { isAbsolute, resolve } from 'node:path';
 import { Hono } from 'hono';
 import type { Db } from '../core/db.ts';
 import { findHosted, HostedError, listHosted, toHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
 import { baseUrl } from '../core/paths.ts';
 import { secret } from '../core/secrets.ts';
-import { createWorktree, homeRelative, listFolders, startInfo } from '../core/start.ts';
+import {
+  checkBase,
+  createWorktree,
+  homeRelative,
+  listFolders,
+  placeInfo,
+  startInfo,
+  startTickets,
+} from '../core/start.ts';
 import { call, DaemonConnection, DaemonError, DaemonUnavailable } from '../daemon/client.ts';
 import { herdrPanes, importHerdr, importRowView } from '../daemon/herdr.ts';
 import { sameToken, socketPath, terminalToken } from '../daemon/paths.ts';
 import { watchTrust } from '../daemon/trust.ts';
 import type {
   HerdrImportResponse,
+  HostedBaseResponse,
   HostedDialog,
   HostedFoldersResponse,
+  HostedPlaceResponse,
   HostedSession,
   HostedSessionResponse,
   HostedSessionsResponse,
   HostedStartResponse,
+  HostedTicketsResponse,
   HostedTokenResponse,
   HostedWorktreeResponse,
 } from '../shared/types.ts';
@@ -347,7 +359,8 @@ export class TerminalBridge {
 
     app.post(HOSTED_PREFIX, async (c) => {
       const body = await jsonBody(c.req.raw);
-      const cwd = homeRelative(typeof body.cwd === 'string' ? body.cwd.trim() : '');
+      const typed = homeRelative(typeof body.cwd === 'string' ? body.cwd.trim() : '');
+      const cwd = isAbsolute(typed) ? resolve(typed) : typed;
       const text = (key: string) => (typeof body[key] === 'string' ? (body[key] as string) : null);
       const size = (key: string) =>
         typeof body[key] === 'number' ? (body[key] as number) : undefined;
@@ -385,18 +398,38 @@ export class TerminalBridge {
       return c.json(herdrPlan(db, new Set(panes)));
     });
 
-    // The New session dialog: a project's folders, worktrees and recent first prompts; a new
-    // worktree as `claude --worktree` makes one; folders while a path is typed (src/core/start.ts).
+    // The New session dialog: a project's folders, worktrees, recent first prompts and tickets; a
+    // new worktree as `claude --worktree` makes one; folders while a path is typed, and what the
+    // server finds of a folder and a base typed (src/core/start.ts).
     app.get(`${HOSTED_PREFIX}/start/:project`, async (c) => {
       const info = await startInfo(db, c.req.param('project'));
       if (!info) return c.json({ error: 'No such project.' }, 404);
       return c.json(info satisfies HostedStartResponse);
     });
 
+    app.get(`${HOSTED_PREFIX}/start/:project/tickets`, (c) => {
+      const tickets = startTickets(db, c.req.param('project'));
+      if (!tickets) return c.json({ error: 'No such project.' }, 404);
+      return c.json(tickets satisfies HostedTicketsResponse);
+    });
+
+    app.get(`${HOSTED_PREFIX}/place`, async (c) =>
+      c.json((await placeInfo(db, c.req.query('path') ?? '')) satisfies HostedPlaceResponse),
+    );
+
+    app.get(`${HOSTED_PREFIX}/base`, async (c) =>
+      c.json(
+        (await checkBase(
+          c.req.query('folder') ?? '',
+          c.req.query('base') ?? '',
+        )) satisfies HostedBaseResponse,
+      ),
+    );
+
     app.post(`${HOSTED_PREFIX}/worktrees`, async (c) => {
       const body = await jsonBody(c.req.raw);
       const text = (key: string) => (typeof body[key] === 'string' ? (body[key] as string) : '');
-      if (!text('project') || !text('folder') || !text('name')) {
+      if (!text('folder') || !text('name')) {
         return c.json({ error: 'expected { project, folder, name, base? }' }, 400);
       }
       const made = await createWorktree(db, {

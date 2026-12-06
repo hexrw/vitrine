@@ -3,7 +3,7 @@ import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ExternalLink, GitPullRequest, Plus, SearchX } from 'lucide-react';
 import { ApiError } from '@/api/client';
-import { sessionQuery, workItemQuery } from '@/api/queries';
+import { projectsQuery, sessionQuery, workItemQuery } from '@/api/queries';
 import { EmptyState } from '@/components/empty-state';
 import { KindCounts } from '@/components/kind-counts';
 import { PageFrame, PageTitle } from '@/components/page-frame';
@@ -25,7 +25,7 @@ import { ago } from '@/lib/format';
 import { MENTIONS, NEW_SESSION, PROJECTS } from '@/lib/glossary';
 import { type Counts, totalCount } from '@/lib/kinds';
 import { lastActive } from '@/lib/names';
-import { ticketSessionSearch } from '@/lib/new-session';
+import { projectOfTicket, ticketSessionSearch } from '@/lib/new-session';
 import { linkStrength, syncProblem } from '@/lib/work-status';
 import { PageSkeleton } from '@/routes/root';
 import { useExhibitKeys } from '../session/use-exhibit-keys';
@@ -70,6 +70,7 @@ export function WorkItemPage({ id }: { id: string }) {
   useExhibitKeys();
   const now = useNow();
   const { data, error, refetch, isFetching } = useQuery(workItemQuery(id));
+  const projects = useQuery(projectsQuery).data?.projects ?? [];
   const missing = error instanceof ApiError && error.notFound;
   useDocumentTitle(data ? data.workItem.key : missing ? 'No such ticket' : null);
   const all = data?.sessions ?? [];
@@ -119,12 +120,16 @@ export function WorkItemPage({ id }: { id: string }) {
     }
   }
   const newest = [...sessions].sort((a, b) => lastActive(b) - lastActive(a))[0];
-  // Its project: the issue's repository, else the project its sessions ran in.
-  const home =
-    sessions.find((s) => s.projectId && s.projectId === item.projectId) ??
-    sessions.find((s) => s.projectId);
-  const projectId = home?.projectId ?? null;
-  const projectName = home?.project ?? null;
+  // Its project: the issue's repository, else the one project its sessions ran in; none when that
+  // cannot be told (the New session dialog then asks rather than guess).
+  const projectId = projectOfTicket(
+    item.projectId,
+    sessions.map((s) => s.projectId),
+  );
+  const projectName =
+    sessions.find((s) => s.projectId === projectId)?.project ??
+    projects.find((p) => p.id === projectId)?.name ??
+    null;
 
   return (
     <PageFrame

@@ -17,7 +17,7 @@ import { ago } from '@/lib/format';
 import { NEW_SESSION } from '@/lib/glossary';
 import { type Counts, totalCount } from '@/lib/kinds';
 import { lastActive, sessionName } from '@/lib/names';
-import { ticketSessionSearch } from '@/lib/new-session';
+import { projectOfTicket, ticketSessionSearch } from '@/lib/new-session';
 import { PageSkeleton } from '@/routes/root';
 import { ExhibitHall } from '../session/exhibit-hall';
 import { SessionMenu } from '../session/session-actions';
@@ -97,7 +97,14 @@ export function TicketPage({ ticket }: { ticket: string }) {
           <Link
             to="/sessions/{-$id}"
             params={{ id: undefined }}
-            search={ticketSessionSearch(ticket, null, newest?.projectId ?? null)}
+            search={ticketSessionSearch(
+              ticket,
+              null,
+              projectOfTicket(
+                null,
+                sessions.map((s) => s.projectId),
+              ),
+            )}
             className="no-underline"
           >
             <Plus aria-hidden="true" />

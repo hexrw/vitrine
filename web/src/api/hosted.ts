@@ -3,16 +3,18 @@
 import type {
   HerdrImportRequest,
   HerdrImportResponse,
+  HostedBaseResponse,
   HostedFoldersResponse,
+  HostedPlaceResponse,
   HostedSession,
   HostedSessionCreate,
   HostedSessionResponse,
   HostedSessionsResponse,
   HostedStartResponse,
+  HostedTicketsResponse,
   HostedTokenResponse,
   HostedWorktreeCreate,
   HostedWorktreeResponse,
-  WorkItemsResponse,
 } from '@shared/types';
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api, jsonBody } from './client';
@@ -105,13 +107,36 @@ export const foldersQuery = (path: string) =>
     staleTime: 30_000,
   });
 
-/** A project's tickets (work items), most recently active first. */
+/** A project's tickets as the dialog offers them, most recently active first, each issue once. */
 export const projectTicketsQuery = (project: string) =>
   queryOptions({
-    queryKey: ['work-items', project],
+    queryKey: ['hosted-start', project, 'tickets'],
     queryFn: ({ signal }) =>
-      api<WorkItemsResponse>(`/api/work-items?project=${encodeURIComponent(project)}`, { signal }),
+      hostedApi<HostedTicketsResponse>(`/start/${encodeURIComponent(project)}/tickets`, {
+        signal,
+      }),
     staleTime: 30_000,
+  });
+
+/** What the server finds of a folder typed: why no session starts there, else its repository. */
+export const placeQuery = (path: string) =>
+  queryOptions({
+    queryKey: ['hosted-place', path],
+    queryFn: ({ signal }) =>
+      hostedApi<HostedPlaceResponse>(`/place?path=${encodeURIComponent(path)}`, { signal }),
+    staleTime: 10_000,
+  });
+
+/** Whether a base typed names a commit in the repository holding a folder. */
+export const baseQuery = (folder: string, base: string) =>
+  queryOptions({
+    queryKey: ['hosted-base', folder, base],
+    queryFn: ({ signal }) =>
+      hostedApi<HostedBaseResponse>(
+        `/base?folder=${encodeURIComponent(folder)}&base=${encodeURIComponent(base)}`,
+        { signal },
+      ),
+    staleTime: 10_000,
   });
 
 const post = (body?: unknown): RequestInit => ({
@@ -136,8 +161,11 @@ export function useCreateWorktree() {
   return useMutation({
     mutationFn: (input: HostedWorktreeCreate) =>
       hostedApi<HostedWorktreeResponse>('/worktrees', post(input)),
-    onSettled: (_data, _error, input) =>
-      client.invalidateQueries({ queryKey: ['hosted-start', input.project] }),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: ['hosted-start'] }),
+        client.invalidateQueries({ queryKey: ['hosted-place'] }),
+      ]),
   });
 }
 

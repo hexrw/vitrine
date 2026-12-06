@@ -66,6 +66,7 @@ import { SESSIONS_PAGE } from '@/lib/glossary';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook, hostedTitle, needsYouCount, shortPath } from '@/lib/hosted';
 import type { NewSessionSeed } from '@/lib/new-session';
+import { takeFocus } from '@/lib/return-focus';
 import {
   filterSessions,
   groupKeyOf,
@@ -159,8 +160,16 @@ export function TerminalsPage({
   const [barMenu, setBarMenu] = useState(false);
   const keepFocus = useRef(false);
 
-  // The new session dialog, open with what the place it was opened from knows (null: closed).
+  // The new session dialog, open with what the place it was opened from knows (null: closed), and
+  // what takes the focus back when it closes without a session: what opened it.
   const [newSeed, setNewSeed] = useState<NewSessionSeed | null>(openNew);
+  const opener = useRef<HTMLElement | null>(null);
+  const openNewSession = (seed: NewSessionSeed, from?: HTMLElement | null) => {
+    const active = document.activeElement;
+    opener.current =
+      from ?? (active instanceof HTMLElement && active !== document.body ? active : null);
+    setNewSeed(seed);
+  };
   const [herdrOpen, setHerdrOpen] = useState(false);
   const [removing, setRemoving] = useState<HostedSession | null>(null);
   const [full, setFull] = useState(false);
@@ -198,6 +207,8 @@ export function TerminalsPage({
   const openKey = openNew ? JSON.stringify(openNew) : null;
   useEffect(() => {
     if (openKey === null) return;
+    // From the palette: what had the focus before it opened, when that is on this page.
+    opener.current = takeFocus();
     setNewSeed(JSON.parse(openKey) as NewSessionSeed);
     void navigate({
       to: '/sessions/{-$id}',
@@ -238,7 +249,7 @@ export function TerminalsPage({
       ),
     remove: (s) => setRemoving(s),
     reorder: (ids) => reorder.mutate(ids, { onError: fail(TERMINAL.reorder) }),
-    newSession: (seed) => setNewSeed(seed),
+    newSession: (seed, from) => openNewSession(seed, from),
   };
 
   /** Ctrl+\ in the terminal: the keys go back to the page, at the chosen row (else the bar). */
@@ -322,7 +333,7 @@ export function TerminalsPage({
     },
     'terminals.toggleGroup': foldGroup,
     'terminals.focus': typeHere,
-    'terminals.new': () => setNewSeed({}),
+    'terminals.new': () => openNewSession({}),
     'terminals.full': () => (id ? setFull((f) => !f) : false),
   });
 
@@ -357,7 +368,7 @@ export function TerminalsPage({
             data-new-session=""
             aria-keyshortcuts="n"
             className="h-8 w-full justify-start gap-2 rounded-full pointer-coarse:h-11"
-            onClick={() => setNewSeed({})}
+            onClick={(event) => openNewSession({}, event.currentTarget)}
           >
             <Plus aria-hidden="true" />
             {TERMINAL.newSession}
@@ -628,7 +639,7 @@ export function TerminalsPage({
           action={
             refused ? undefined : (
               <>
-                <Button onClick={() => setNewSeed({})}>
+                <Button onClick={(event) => openNewSession({}, event.currentTarget)}>
                   <Plus aria-hidden="true" /> {TERMINAL.newSession}
                 </Button>
                 {list.data && sessions.length === 0 && (
@@ -674,7 +685,7 @@ export function TerminalsPage({
                 'pointer-coarse:h-11 pointer-coarse:min-w-11 md:hidden',
                 !id && 'hidden',
               )}
-              onClick={() => setNewSeed({})}
+              onClick={(event) => openNewSession({}, event.currentTarget)}
               aria-keyshortcuts="n"
             >
               <Plus aria-hidden="true" />
@@ -759,6 +770,12 @@ export function TerminalsPage({
         }}
         seed={newSeed ?? {}}
         context={{ current: current ?? null, filterKeys: view.filters.projects }}
+        returnFocus={() => {
+          if (opener.current?.isConnected) return opener.current;
+          // What opened it is gone (another page's button): the list's New session button.
+          const buttons = document.querySelectorAll<HTMLElement>('[data-new-session]');
+          return [...buttons].find((b) => b.offsetParent !== null) ?? null;
+        }}
         onStarted={(s) => {
           setNewSeed(null);
           go(s.id, true);

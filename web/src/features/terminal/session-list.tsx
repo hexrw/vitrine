@@ -82,8 +82,11 @@ export interface SessionListActions {
   wake(session: HostedSession): void;
   remove(session: HostedSession): void;
   reorder(ids: string[]): void;
-  /** Opens the new session dialog with what is known: a project, a folder. */
-  newSession(seed: NewSessionSeed): void;
+  /**
+   * Opens the new session dialog with what is known: a project, a folder. `from` takes the focus
+   * back when it closes without a session (else what has the focus now).
+   */
+  newSession(seed: NewSessionSeed, from?: HTMLElement | null): void;
 }
 
 export interface SessionListProps {
@@ -118,7 +121,9 @@ export function SessionList({ groups, ...props }: SessionListProps) {
               group={group}
               holdsSelected={group.sessions.some((s) => s.id === props.selected)}
               onToggle={() => props.onToggleGroup(group.key)}
-              onNew={props.byProject ? () => props.actions.newSession(groupSeed(group)) : null}
+              onNew={
+                props.byProject ? (from) => props.actions.newSession(groupSeed(group), from) : null
+              }
             />
             {!group.collapsed && <GroupRows group={group} label={group.label} {...props} />}
           </section>
@@ -147,7 +152,7 @@ function GroupHeading({
   group: TerminalGroup;
   holdsSelected: boolean;
   onToggle: () => void;
-  onNew: (() => void) | null;
+  onNew: ((from: HTMLElement) => void) | null;
 }) {
   return (
     <h2 className="group/heading sticky top-0 z-[2] flex items-center gap-0.5 bg-card pt-0.5">
@@ -189,8 +194,9 @@ function GroupHeading({
           aria-label={TERMINAL.newIn(group.label)}
           title={TERMINAL.newIn(group.label)}
           data-group-new={group.key}
-          onClick={onNew}
-          className="size-6 shrink-0 rounded-lg text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/heading:opacity-100 max-md:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
+          onClick={(event) => onNew(event.currentTarget)}
+          // Always there, quietly; full strength on hover or focus. 44 px to a finger.
+          className="size-6 shrink-0 rounded-lg text-muted-foreground/55 hover:text-foreground focus-visible:text-foreground group-hover/heading:text-muted-foreground pointer-coarse:size-11 pointer-coarse:text-muted-foreground"
         >
           <Plus aria-hidden="true" />
         </Button>
@@ -291,6 +297,8 @@ function Row({
   // Saved or put back from the keyboard: the keys come back to this row once it shows again.
   const link = useRef<HTMLAnchorElement>(null);
   const refocus = useRef(false);
+  // New session here: the dialog has the focus, so the menu closing does not take it back.
+  const toDialog = useRef(false);
   useEffect(() => {
     if (renaming || !refocus.current) return;
     refocus.current = false;
@@ -453,15 +461,27 @@ function Row({
             </DropdownMenuTrigger>
             {/* Rename takes the menu away with the row's other controls: the field has the focus
                 at once, and the menu has no button left to give it back to. */}
-            <DropdownMenuContent align="end" className="min-w-48">
+            <DropdownMenuContent
+              align="end"
+              className="min-w-48"
+              onCloseAutoFocus={(event) => {
+                if (!toDialog.current) return;
+                toDialog.current = false;
+                event.preventDefault();
+              }}
+            >
               <DropdownMenuItem className={TOUCH_ITEM} onSelect={() => setRenaming(true)}>
                 <Pencil aria-hidden="true" /> {TERMINAL.rename}
               </DropdownMenuItem>
               <DropdownMenuItem
                 className={TOUCH_ITEM}
-                onSelect={() =>
-                  actions.newSession({ project: session.project?.id ?? null, folder: session.cwd })
-                }
+                onSelect={() => {
+                  toDialog.current = true;
+                  actions.newSession(
+                    { project: session.project?.id ?? null, folder: session.cwd },
+                    link.current,
+                  );
+                }}
               >
                 <Plus aria-hidden="true" /> {TERMINAL.newHere}
               </DropdownMenuItem>
