@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { ApiError, api, jsonBody } from '@/api/client';
+import { githubQuery } from '@/api/clone';
 import { providersQuery } from '@/api/page-queries';
 import { Phrase } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
@@ -10,6 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
+import { TERMINAL } from '@/lib/glossary-terminal';
 import {
   credentialText,
   PROVIDER_LABEL,
@@ -113,6 +115,72 @@ function HostRow({ host, now }: { host: ProviderHost; now: number }) {
 }
 
 /**
+ * The GitHub CLI, which new sessions from GitHub clone with: as whom it is logged in on each host,
+ * or what to run (where Vitrine runs) when it is not. Vitrine never asks for a token itself.
+ */
+function GitHubCliRow() {
+  const { data, error } = useQuery(githubQuery);
+  const usable = data?.accounts.filter((a) => !a.problem) ?? [];
+  const state = !data
+    ? null
+    : !data.cli
+      ? TERMINAL.ghNotInstalled
+      : usable.length > 0
+        ? TERMINAL.ghConnected
+        : TERMINAL.ghNotConnected;
+  const run = (command: string) => (
+    <>
+      {TERMINAL.ghRun} <Phrase>{command}</Phrase> {TERMINAL.ghWhere}
+    </>
+  );
+  return (
+    <div className="px-5 py-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+        <p className="min-w-0">
+          <span className="font-medium text-[15px]">{TERMINAL.ghTitle}</span>{' '}
+          <span className="text-muted-foreground">{TERMINAL.ghAbout}</span>
+        </p>
+        {state && <p className="text-muted-foreground text-sm">{state}</p>}
+      </div>
+      {error ? (
+        <p className="mt-0.5 text-muted-foreground text-sm">
+          {TERMINAL.ghUnreadable(error.message)}
+        </p>
+      ) : !data ? (
+        <Skeleton className="mt-1.5 h-4 w-56" />
+      ) : (
+        <div className="mt-0.5 grid gap-1 text-muted-foreground text-sm">
+          {usable.map((a) => (
+            <p key={a.host}>{TERMINAL.ghAccount(a.login, a.host, a.protocol)}</p>
+          ))}
+          {usable.length === 0 && data.problem && (
+            <p>
+              {data.problem}{' '}
+              {data.fix &&
+                (data.cli ? (
+                  run(data.fix)
+                ) : (
+                  <>
+                    {TERMINAL.ghRun} <Phrase>{data.fix}</Phrase>, {TERMINAL.ghThenInline}{' '}
+                    <Phrase>gh auth login</Phrase>.
+                  </>
+                ))}
+            </p>
+          )}
+          {usable
+            .filter((a) => !a.privateRepositories && a.fix)
+            .map((a) => (
+              <p key={`${a.host}-scope`}>
+                {TERMINAL.ghPrivateFix} <Phrase>{a.fix}</Phrase>
+              </p>
+            ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
  * Where pull request and ticket titles and states come from: each provider
  * host, the login it is read with (or what to set when there is none), its
  * records, the last run, and "Sync now".
@@ -199,6 +267,7 @@ export function ProvidersSection() {
           {data.hosts.map((host) => (
             <HostRow key={`${host.provider}:${host.host}`} host={host} now={now} />
           ))}
+          <GitHubCliRow />
           {unconfigured.length > 0 && <Guidance providers={unconfigured} />}
           {data.untouched > 0 && (
             <p className="px-5 py-3 text-muted-foreground text-sm">

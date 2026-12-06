@@ -40,4 +40,10 @@ describe('the Sessions page search', () => {
     // Without ?new, nothing.
     expect(parseTerminalsSearch(read('?project=p-1&ticket=PRJ-1'))).toEqual({});
   });
+
+  test('?new&from=github opens it on a repository to clone; another source is dropped', () => {
+    expect(parseTerminalsSearch(read('?new&from=github'))).toEqual({ new: true, from: 'github' });
+    expect(parseTerminalsSearch(read('?new&from=gitlab'))).toEqual({ new: true });
+    expect(parseTerminalsSearch(read('?from=github'))).toEqual({});
+  });
 });

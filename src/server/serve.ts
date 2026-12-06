@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { type Db, dataVersion, open } from '../core/db.ts';
 import { Indexer } from '../core/indexer.ts';
 import { claudeDir, homeDir, listenHost, listenPort } from '../core/paths.ts';
+import { GitHubAccess, type GitHubAccessOptions } from '../core/repositories.ts';
 import { liveSignature, syncLive } from '../core/sessions.ts';
 import { applyVideoRetention } from '../core/storage.ts';
 import { purgeExpiredTrash } from '../core/store.ts';
@@ -124,6 +125,8 @@ export function watchChanges({
 export interface ServeOptions {
   host?: string;
   port?: number;
+  /** How the New session dialog reaches GitHub (tests hand it their own answers). */
+  github?: GitHubAccessOptions;
 }
 
 export interface Running {
@@ -132,7 +135,11 @@ export interface Running {
   stop(): Promise<void>;
 }
 
-export function serve({ host = listenHost(), port = listenPort() }: ServeOptions = {}): Running {
+export function serve({
+  host = listenHost(),
+  port = listenPort(),
+  github,
+}: ServeOptions = {}): Running {
   const db = open();
   const hub = new ChangeHub();
   const indexer = new Indexer({ db, onChange: (ids) => hub.notify(ids) });
@@ -140,7 +147,7 @@ export function serve({ host = listenHost(), port = listenPort() }: ServeOptions
   const app = createApp({ db, hub, indexer, sync });
   // Hosted sessions' terminals: REST and a WebSocket relayed to the session daemon. The pages
   // hear through the hub when a starting session's dialog comes or goes.
-  const terminals = new TerminalBridge({ db, host, hub });
+  const terminals = new TerminalBridge({ db, host, hub, github: new GitHubAccess(github) });
   const server = Bun.serve({
     hostname: host,
     port,

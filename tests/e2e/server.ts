@@ -6,10 +6,12 @@
 // It also runs a session daemon on that store, whose terminals run a fake
 // `claude` (tests/sessions-env.ts) through /bin/sh, so the Sessions page has
 // real terminals; its notifications go to a file, never to the desktop.
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { bareRepository, stubCredentials, stubGitHub, writeFakeGh } from '../github-stub.ts';
 import { MAIN, writeFakeClaude } from '../sessions-env.ts';
+import { GITHUB } from './fixture.ts';
 import { seed } from './seed.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-e2e-')));
@@ -43,9 +45,26 @@ const daemon = Bun.spawn([process.execPath, MAIN, 'session', 'daemon'], {
   stderr: 'inherit',
 });
 
+// GitHub, faked: a gh that clones from bare repositories here (printing git's progress for about
+// two seconds), and GitHub's answers stubbed (tests/github-stub.ts). Nothing talks to github.com.
+const fakeGh = writeFakeGh(join(root, 'gh-bin'), join(root, 'gh-repos'), { login: GITHUB.login });
+writeFileSync(join(fakeGh.dir, 'slow'), '');
+for (const r of [...GITHUB.repositories, ...GITHUB.others]) {
+  if (r.name !== GITHUB.failing) await bareRepository(fakeGh.repos, r.owner, r.name);
+}
+process.env.PATH = `${fakeGh.dir}:${process.env.PATH ?? ''}`;
+const github = stubGitHub({
+  login: GITHUB.login,
+  organizations: [...GITHUB.organizations],
+  repositories: [...GITHUB.repositories],
+  others: [...GITHUB.others],
+});
+
 // Imported only now: the store's paths come from the environment set above.
 const { serve } = await import('../../src/server/serve.ts');
-const running = serve();
+const running = serve({
+  github: { credentials: stubCredentials(), fetch: github.fetch, gh: () => fakeGh.path },
+});
 
 /** Waits for `promise`, at most `ms` (the timer also keeps the process alive meanwhile). */
 const atMost = (promise: Promise<unknown>, ms: number) =>

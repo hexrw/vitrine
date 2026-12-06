@@ -2390,3 +2390,149 @@ export type HostedTerminalClientMessage =
   /** Ask for a fresh snapshot. */
   | { t: 'snapshot' }
   | { t: 'detach' };
+
+// ------------------------------------------------- clone a repository first
+//
+// The New session dialog's third way in: a repository on GitHub, cloned to a folder the person
+// confirms, then started in as any other folder. Cloning runs the forge's own command line tool
+// (`gh repo clone`), so it uses the person's own protocol and login; Vitrine reads the login only
+// to list repositories (read-only requests) and never asks for, prints or stores a token. Only
+// GitHub is built; the forge names leave room for GitLab (`glab repo clone`). Behind the same
+// checks as every hosted-sessions endpoint.
+//
+//   GET    /api/hosted-sessions/github[?fresh=1]                    -> HostedGitHubResponse
+//          (gh's logins are asked again after 30 s, or at once with fresh=1)
+//   GET    /api/hosted-sessions/github/repositories?host=H&after=C  -> HostedRepositoriesResponse
+//   GET    /api/hosted-sessions/github/repository?repository=R      -> HostedRepositoryResponse
+//   GET    /api/hosted-sessions/clones/destination?path=P           -> HostedCloneDestination
+//   POST   /api/hosted-sessions/clones   HostedCloneRequest         -> 200, a stream of
+//          HostedCloneEvent, one JSON object a line (application/x-ndjson); refused before the
+//          stream with 400 (input), 409 (a clone to that folder runs already) or 503 (no gh, or
+//          gh not logged in to the host). Closing the stream cancels the clone.
+//   DELETE /api/hosted-sessions/clones/:id                          -> { ok: true } (404: none runs)
+//
+// A clone goes to a hidden folder beside the destination and is renamed to it only once it
+// finished, so a failed, cancelled or interrupted clone leaves nothing at the destination; the
+// hidden folder is removed then, and on the server's next start when it stopped mid-way.
+
+/** A forge Vitrine can clone from: GitHub (through gh). */
+export type HostedForge = 'github';
+
+/** A repository, as host, owner and name. */
+export interface HostedRepositoryRef {
+  forge: HostedForge;
+  /** github.com, or a GitHub Enterprise host gh is logged in to. */
+  host: string;
+  owner: string;
+  name: string;
+}
+
+/** A host the forge's command line tool is logged in to. */
+export interface HostedForgeAccount {
+  forge: HostedForge;
+  host: string;
+  /** The account it is logged in as; null when the tool did not say. */
+  login: string | null;
+  /** The organisations the account belongs to (to tell its own repositories); empty when not known. */
+  organizations: string[];
+  /** The login's scopes; null when the tool does not say (a token without classic scopes). */
+  scopes: string[] | null;
+  /** Whether private repositories are listed: the repo scope, or scopes not known. */
+  privateRepositories: boolean;
+  /** How the tool clones: https or ssh; null when not known. */
+  protocol: string | null;
+  /** Why this login cannot be used now (it failed its check); null when it can. */
+  problem: string | null;
+  /** The command that fixes `problem`, or that adds the scope private repositories need. */
+  fix: string | null;
+}
+
+export interface HostedGitHubResponse {
+  /** The GitHub CLI (gh) is installed where the server runs. */
+  cli: boolean;
+  /** Each host gh is logged in to, github.com first; empty when none. */
+  accounts: HostedForgeAccount[];
+  /** Why nothing can be cloned (no gh, no login); null when something can. */
+  problem: string | null;
+  /** The command that fixes it: `gh auth login`, or how to install gh. */
+  fix: string | null;
+  /** Where a repository is cloned by default: the folder most known projects are in. */
+  parent: string;
+}
+
+/** A repository the account can clone. */
+export interface HostedRepository extends HostedRepositoryRef {
+  private: boolean;
+  /** When something was last pushed to it, in ms; null when never. */
+  pushedAt: number | null;
+  description: string | null;
+  fork: boolean;
+  archived: boolean;
+}
+
+/** The account's own repositories and its organisations', the most recently pushed first. */
+export interface HostedRepositoriesResponse {
+  host: string;
+  repositories: HostedRepository[];
+  /** What to send as `after` for the next page; null on the last one. */
+  next: string | null;
+  /** How many there are in all; null when not known. */
+  total: number | null;
+}
+
+/** A folder on this machine that holds a repository already. */
+export interface HostedCloneHere {
+  path: string;
+  /** The known project it is a folder of; null for a folder no project has yet. */
+  project: ProjectRef | null;
+}
+
+/** A repository typed or chosen, as the server finds it. */
+export interface HostedRepositoryResponse {
+  /** Read as host, owner and name; null when it reads as none (`problem` says why). */
+  repository: HostedRepositoryRef | null;
+  /** What the forge says of it; null when it has no such repository the login can see. */
+  found: HostedRepository | null;
+  /** Why it cannot be cloned; null when it can. */
+  problem: string | null;
+  /** Owned by the account or one of its organisations; null when that cannot be told. */
+  own: boolean | null;
+  /** The folders on this machine that hold it already (a known project's, the default destination). */
+  here: HostedCloneHere[];
+  /**
+   * Where it is cloned by default: <usual parent>/<name>, or <name>-2 and on when that is taken (a
+   * copy already there); null without a repository.
+   */
+  destination: string | null;
+}
+
+/** A folder typed to clone into, as the server finds it. */
+export interface HostedCloneDestination {
+  /** The folder the repository lands in: absolute, its parent's links resolved; null when not told. */
+  path: string | null;
+  /** The missing parent folder made first (one level only); null when the parent is there. */
+  makes: string | null;
+  /** The destination is an empty folder already there, which the clone takes. */
+  empty: boolean;
+  /** Why nothing is cloned there; null when the clone can go there. */
+  problem: string | null;
+}
+
+export interface HostedCloneRequest {
+  /** owner/name, host/owner/name, or a repository URL (https or ssh form, .git optional). */
+  repository: string;
+  /** The folder to clone into: absolute, or starting with ~/. */
+  destination: string;
+}
+
+/**
+ * What a clone says as it goes: `started` first, then `progress` as git reports it (its phase,
+ * such as "Receiving objects", and that phase's percent when it gives one), and one of `done`,
+ * `failed` (why, from gh or git) and `cancelled` last.
+ */
+export type HostedCloneEvent =
+  | { t: 'started'; id: string; path: string; makes: string | null }
+  | { t: 'progress'; phase: string; percent: number | null }
+  | { t: 'done'; path: string }
+  | { t: 'failed'; error: string }
+  | { t: 'cancelled' };

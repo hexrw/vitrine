@@ -14,10 +14,12 @@
 //     own pages can read, from GET /api/hosted-sessions/token.
 import { isAbsolute, resolve } from 'node:path';
 import { Hono } from 'hono';
+import { CloneError } from '../core/clone.ts';
 import type { Db } from '../core/db.ts';
 import { findHosted, HostedError, listHosted, toHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
 import { baseUrl } from '../core/paths.ts';
+import { GitHubAccess } from '../core/repositories.ts';
 import { secret } from '../core/secrets.ts';
 import {
   checkBase,
@@ -50,6 +52,7 @@ import type {
   HostedTokenResponse,
   HostedWorktreeResponse,
 } from '../shared/types.ts';
+import { CLONES_PATH, cloneRoutes } from './clone-routes.ts';
 
 export const HOSTED_PREFIX = '/api/hosted-sessions';
 
@@ -84,6 +87,8 @@ export interface TerminalBridgeOptions {
   hub?: ChangeStream;
   /** How often the list is read while a session starts up and pages listen (StartupWatch). */
   startupPollMs?: number;
+  /** GitHub for the New session dialog's clones (src/core/repositories.ts); one is made when not given. */
+  github?: GitHubAccess;
 }
 
 /** What the bridge needs of the server's ChangeHub. */
@@ -166,7 +171,10 @@ const PROXY_HEADERS = ['forwarded', 'x-forwarded-for', 'x-real-ip', 'tailscale-u
 
 function statusOf(error: unknown): 400 | 403 | 404 | 409 | 500 | 503 {
   if (error instanceof DaemonUnavailable) return 503;
-  const status = error instanceof DaemonError || error instanceof HostedError ? error.status : 500;
+  const status =
+    error instanceof DaemonError || error instanceof HostedError || error instanceof CloneError
+      ? error.status
+      : 500;
   return status === 400 || status === 404 || status === 409 || status === 503 ? status : 500;
 }
 
@@ -183,9 +191,11 @@ export class TerminalBridge {
   readonly #app = new Hono();
   readonly #sockets = new Set<Bun.ServerWebSocket<BridgeSocket>>();
   readonly #startup: StartupWatch;
+  readonly #github: GitHubAccess;
 
   constructor(options: TerminalBridgeOptions) {
     this.#options = options;
+    this.#github = options.github ?? new GitHubAccess();
     const socket = options.socket ?? socketPath();
     this.#startup = new StartupWatch(
       () => call('list', {}, { socket }),
@@ -222,6 +232,8 @@ export class TerminalBridge {
     const url = new URL(req.url);
     const refused = this.#refuse(req, server, url);
     if (refused) return Response.json({ error: refused }, { status: 403, headers: NO_STORE });
+    // A clone's stream is quiet while git works out a large repository: its own timeouts stop it.
+    if (req.method === 'POST' && url.pathname === CLONES_PATH) server.timeout(req, 0);
     const terminal = /^\/api\/hosted-sessions\/([^/]+)\/terminal$/.exec(url.pathname);
     if (terminal?.[1]) {
       if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
@@ -255,6 +267,7 @@ export class TerminalBridge {
   /** Closes every terminal WebSocket (the server is stopping). */
   close(): void {
     this.#startup.stop();
+    this.#github.clones.cancelAll();
     for (const ws of this.#sockets) ws.close(1001, 'server stopping');
     this.#sockets.clear();
   }
@@ -457,6 +470,10 @@ export class TerminalBridge {
     app.get(`${HOSTED_PREFIX}/resumable`, (c) =>
       c.json(resumableSessions(db) satisfies HostedResumableResponse),
     );
+
+    // From GitHub: the account, its repositories, a repository typed, a folder to clone into, and
+    // the clone, streamed (src/server/clone-routes.ts).
+    cloneRoutes(app, db, this.#github, jsonBody);
 
     app.put(`${HOSTED_PREFIX}/order`, async (c) => {
       const body = await jsonBody(c.req.raw);

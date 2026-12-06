@@ -126,6 +126,8 @@ export interface TerminalsSearch {
   ticket?: string;
   title?: string;
   resume?: string;
+  /** github: open on a repository to clone from GitHub. */
+  from?: 'github';
 }
 
 const text = (value: unknown, valid: RegExp, max: number): string | undefined =>
@@ -135,7 +137,8 @@ const text = (value: unknown, valid: RegExp, max: number): string | undefined =>
  * The Sessions page's search: whether to open the new session dialog. `?new` alone counts (the
  * router reads a key without a value as an empty string), as do `?new=1` and `?new=true`. With
  * it, what the dialog opens with: a project id, a folder (an absolute path), a ticket key, a
- * title, a Claude session id to resume; anything else is dropped.
+ * title, a Claude session id to resume, or from=github (a repository to clone first); anything
+ * else is dropped.
  */
 export function parseTerminalsSearch(raw: Record<string, unknown>): TerminalsSearch {
   const value = raw.new;
@@ -152,5 +155,6 @@ export function parseTerminalsSearch(raw: Record<string, unknown>): TerminalsSea
   if (ticket) seed.ticket = ticket;
   if (title) seed.title = title;
   if (resume) seed.resume = resume;
+  if (raw.from === 'github') seed.from = 'github';
   return seed;
 }

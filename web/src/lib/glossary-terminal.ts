@@ -11,7 +11,8 @@ import type { NewAction } from './new-session';
 const ELSEWHERE = 'Running elsewhere';
 
 /** What Enter does in the New session dialog, said in its description. */
-const ENTER_DOES: Record<NewAction | 'resume', string> = {
+const ENTER_DOES: Record<NewAction | 'resume' | 'clone', string> = {
+  clone: 'Enter clones the repository; the session starts in it next.',
   start: 'Enter starts it.',
   'new-worktree': 'Enter makes the worktree and starts it there.',
   open: 'Enter opens the session already in this worktree.',
@@ -151,7 +152,7 @@ export const TERMINAL = {
   cancel: 'Cancel',
   // the new session dialog
   /** What Enter does, as the dialog stands (the New tab's action, or resuming). */
-  newDescription: (does: NewAction | 'resume') =>
+  newDescription: (does: NewAction | 'resume' | 'clone') =>
     `Claude Code in a terminal Vitrine keeps running. ${ENTER_DOES[does]}`,
   newTab: 'New',
   resumeTab: 'Resume',
@@ -242,6 +243,64 @@ export const TERMINAL = {
     'If Claude Code asks “Is this a project you created or one you trust?”, chooses “Yes, I trust this folder”. Nothing else is answered.',
   start: 'Start session',
   starting2: 'Starting',
+  // from GitHub: a repository cloned first
+  fromGitHub: 'From GitHub…',
+  fromGitHubLabel: 'From GitHub',
+  newFromGitHub: 'New session from GitHub',
+  repository: 'Repository',
+  chooseRepository: 'Choose a repository',
+  findRepository: 'Find one, or paste owner/name or a URL',
+  repositorySuggestions: 'Your repositories',
+  takeRepository: (name: string) => `Use ${name}`,
+  noRepositoryMatch:
+    'None of your repositories matches. Paste owner/name or a URL to clone another.',
+  moreRepositories: (n: number) => `${n} more: type to find them`,
+  loadingRepositories: 'Loading more repositories',
+  private: 'Private',
+  public: 'Public',
+  pushed: (when: string) => `Pushed ${when}`,
+  /** Where the list comes from and how cloning reaches GitHub. */
+  connectedAs: (login: string | null, host: string) =>
+    login ? `${login} on ${host}, through the GitHub CLI` : `${host}, through the GitHub CLI`,
+  noPrivate: 'Private repositories are not listed: gh’s login lacks the repo scope. To add it, run',
+  ghMissingBody: 'Vitrine clones with the GitHub CLI and its login. Install it where Vitrine runs:',
+  ghLoggedOutBody:
+    'Vitrine clones with the GitHub CLI and its login, and never asks for a token itself. Run this where Vitrine runs:',
+  ghScope: 'It asks for the repo scope, which listing private repositories takes.',
+  ghThen: 'Then log it in:',
+  ghThenInline: 'then log it in with',
+  checkAgain: 'Check again',
+  copyCommand: 'the command',
+  /** The repository chosen is on this machine already. */
+  alreadyHere: (name: string) => `${name} is on this machine already.`,
+  useThisFolder: 'Use this folder',
+  cloneAgain: 'Or clone it again into the folder below.',
+  cloneInto: 'Clone into',
+  clonesInto: (path: string) => `Clones into ${path}`,
+  takesEmpty: (path: string) => `Clones into the empty folder ${path}`,
+  makesFolder: (path: string) => `, making the folder ${path} first`,
+  clone: 'Clone',
+  cloning: 'Cloning',
+  stopClone: 'Stop',
+  stoppingClone: 'Stopping',
+  cloneProgress: 'Clone progress',
+  cloneFailed: (why: string) => `Not cloned: ${why}`,
+  nothingLeft: (path: string) => `Nothing was left at ${path}.`,
+  cloneStopped: 'The clone was stopped; nothing was left behind.',
+  /** The folder field, once a repository was cloned into it. */
+  cloned: (name: string, path: string) => `Cloned ${name} into ${path}.`,
+  // the GitHub CLI on the Providers page
+  ghTitle: 'GitHub CLI',
+  ghAbout: 'New sessions from GitHub clone with it',
+  ghConnected: 'Connected',
+  ghNotConnected: 'Not logged in',
+  ghNotInstalled: 'Not installed',
+  ghAccount: (login: string | null, host: string, protocol: string | null) =>
+    `${login ? `${login} on ${host}` : host}${protocol ? `, cloning over ${protocol}` : ''}.`,
+  ghRun: 'Run',
+  ghWhere: 'where Vitrine runs.',
+  ghPrivateFix: 'Private repositories are not listed until its login has the repo scope:',
+  ghUnreadable: (why: string) => `Could not ask: ${why}`,
   // herdr
   herdrDescription:
     'Each Claude pane in herdr becomes a sleeping session here. herdr itself is only read, never changed.',
