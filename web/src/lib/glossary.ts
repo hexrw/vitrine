@@ -81,3 +81,5 @@ export const MENTIONS = 'Also mentioned in';
  */
 export const SESSIONS_PAGE = 'Sessions';
 export const SESSIONS_ABOUT = 'Claude Code running in Vitrine';
+/** Starting one, from the Sessions page or from a ticket's page. */
+export const NEW_SESSION = 'New session';

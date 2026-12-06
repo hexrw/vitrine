@@ -53,11 +53,18 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   await expect(page.getByRole('dialog').getByText('herdr could not be asked')).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // Start one from the dialog, in a folder it suggests (the seeded shop repository).
-  await page.getByRole('button', { name: 'New session' }).first().click();
+  // Start one from the dialog, in the seeded shop repository's folder.
+  await page.getByRole('button', { name: 'New session', exact: true }).first().click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: /^shop/ }).first().click();
-  await expect(dialog.getByRole('textbox', { name: 'Folder' })).toHaveValue(/\/work\/shop$/);
+  await dialog.getByRole('combobox', { name: 'Project' }).click();
+  await page.getByRole('option', { name: /^shop/ }).click();
+  await expect(dialog.getByRole('radio', { name: 'Folder' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await expect(
+    dialog.getByRole('group', { name: 'Where' }).getByText(/\/work\/shop$/),
+  ).toBeVisible();
   await dialog.getByRole('textbox', { name: 'Title' }).fill('Coupon fix in a terminal');
   await dialog.getByRole('textbox', { name: 'First prompt' }).fill('look at the cart');
   await dialog.getByRole('button', { name: 'Start session' }).click();

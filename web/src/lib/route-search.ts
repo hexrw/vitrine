@@ -120,15 +120,37 @@ export function parseDaysSearch(raw: Record<string, unknown>): DaysSearch {
 export interface TerminalsSearch {
   /** Open the new session dialog (the palette's "New session"). */
   new?: true;
+  /** What the dialog opens with (src/lib/new-session.ts NewSessionSeed), with `new` only. */
+  project?: string;
+  folder?: string;
+  ticket?: string;
+  title?: string;
+  resume?: string;
 }
+
+const text = (value: unknown, valid: RegExp, max: number): string | undefined =>
+  typeof value === 'string' && value.length <= max && valid.test(value) ? value : undefined;
 
 /**
  * The Sessions page's search: whether to open the new session dialog. `?new` alone counts (the
- * router reads a key without a value as an empty string), as do `?new=1` and `?new=true`.
+ * router reads a key without a value as an empty string), as do `?new=1` and `?new=true`. With
+ * it, what the dialog opens with: a project id, a folder (an absolute path), a ticket key, a
+ * title, a Claude session id to resume; anything else is dropped.
  */
 export function parseTerminalsSearch(raw: Record<string, unknown>): TerminalsSearch {
   const value = raw.new;
-  return value === true || value === 'true' || value === 1 || value === '1' || value === ''
-    ? { new: true }
-    : {};
+  const open = value === true || value === 'true' || value === 1 || value === '1' || value === '';
+  if (!open) return {};
+  const seed: TerminalsSearch = { new: true };
+  const project = text(raw.project, /^[A-Za-z0-9_-]+$/, 64);
+  const folder = text(raw.folder, /^\/[^\0]*$/, 4096);
+  const ticket = text(raw.ticket, /^[A-Za-z][A-Za-z0-9]{0,15}-\d{1,9}$/, 32);
+  const title = text(raw.title, /\S/, 500);
+  const resume = text(raw.resume, /^[A-Za-z0-9-]{6,80}$/, 80);
+  if (project) seed.project = project;
+  if (folder) seed.folder = folder;
+  if (ticket) seed.ticket = ticket;
+  if (title) seed.title = title;
+  if (resume) seed.resume = resume;
+  return seed;
 }

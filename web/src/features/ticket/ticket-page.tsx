@@ -1,6 +1,7 @@
 import type { SessionCard, SessionResponse } from '@shared/types';
 import { type UseQueryResult, useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { Plus } from 'lucide-react';
 import { ApiError } from '@/api/client';
 import { boardQuery, sessionQuery } from '@/api/queries';
 import { EmptyState, Phrase } from '@/components/empty-state';
@@ -13,8 +14,10 @@ import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { sessionsOfTicket } from '@/lib/board';
 import { ago } from '@/lib/format';
+import { NEW_SESSION } from '@/lib/glossary';
 import { type Counts, totalCount } from '@/lib/kinds';
 import { lastActive, sessionName } from '@/lib/names';
+import { ticketSessionSearch } from '@/lib/new-session';
 import { PageSkeleton } from '@/routes/root';
 import { ExhibitHall } from '../session/exhibit-hall';
 import { SessionMenu } from '../session/session-actions';
@@ -87,7 +90,22 @@ export function TicketPage({ ticket }: { ticket: string }) {
   const newest = sessions[0];
 
   return (
-    <PageFrame crumb={ticket}>
+    <PageFrame
+      crumb={ticket}
+      actions={
+        <Button asChild size="sm">
+          <Link
+            to="/sessions/{-$id}"
+            params={{ id: undefined }}
+            search={ticketSessionSearch(ticket, null, newest?.projectId ?? null)}
+            className="no-underline"
+          >
+            <Plus aria-hidden="true" />
+            <span className="max-sm:sr-only">{NEW_SESSION}</span>
+          </Link>
+        </Button>
+      }
+    >
       <PageTitle>{ticket}</PageTitle>
       <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground">
         <span className="font-semibold text-foreground">

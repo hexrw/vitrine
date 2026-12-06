@@ -54,6 +54,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Kbd } from '@/components/ui/kbd';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -64,6 +65,7 @@ import { readStored, useStored, writeStored } from '@/hooks/use-stored';
 import { SESSIONS_PAGE } from '@/lib/glossary';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook, hostedTitle, needsYouCount, shortPath } from '@/lib/hosted';
+import type { NewSessionSeed } from '@/lib/new-session';
 import {
   filterSessions,
   groupKeyOf,
@@ -126,7 +128,14 @@ function noneShown(filters: ListView['filters']): { text: string; quickOnly: Qui
   return { text: quickOnly ? TERMINAL.quickEmpty[quickOnly] : TERMINAL.noMatch, quickOnly };
 }
 
-export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boolean }) {
+export function TerminalsPage({
+  id,
+  openNew,
+}: {
+  id: string | null;
+  /** Open the new session dialog with this (the address's ?new and what came with it). */
+  openNew: NewSessionSeed | null;
+}) {
   const navigate = useNavigate();
   const client = useQueryClient();
   const list = useQuery(hostedSessionsQuery);
@@ -150,7 +159,8 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
   const [barMenu, setBarMenu] = useState(false);
   const keepFocus = useRef(false);
 
-  const [newOpen, setNewOpen] = useState(openNew);
+  // The new session dialog, open with what the place it was opened from knows (null: closed).
+  const [newSeed, setNewSeed] = useState<NewSessionSeed | null>(openNew);
   const [herdrOpen, setHerdrOpen] = useState(false);
   const [removing, setRemoving] = useState<HostedSession | null>(null);
   const [full, setFull] = useState(false);
@@ -183,17 +193,19 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
         : [...view.collapsed, key],
     });
 
-  // The palette's "New session" lands here with ?new: the dialog opens, the address forgets it.
+  // The palette's "New session" (and a ticket's or a session's page) lands here with ?new and
+  // what it knows: the dialog opens with it, the address forgets it.
+  const openKey = openNew ? JSON.stringify(openNew) : null;
   useEffect(() => {
-    if (!openNew) return;
-    setNewOpen(true);
+    if (openKey === null) return;
+    setNewSeed(JSON.parse(openKey) as NewSessionSeed);
     void navigate({
       to: '/sessions/{-$id}',
       params: { id: id ?? undefined },
       search: {},
       replace: true,
     });
-  }, [openNew, id, navigate]);
+  }, [openKey, id, navigate]);
 
   const action = useHostedAction();
   const rename = useRenameHosted();
@@ -226,6 +238,7 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
       ),
     remove: (s) => setRemoving(s),
     reorder: (ids) => reorder.mutate(ids, { onError: fail(TERMINAL.reorder) }),
+    newSession: (seed) => setNewSeed(seed),
   };
 
   /** Ctrl+\ in the terminal: the keys go back to the page, at the chosen row (else the bar). */
@@ -309,7 +322,7 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
     },
     'terminals.toggleGroup': foldGroup,
     'terminals.focus': typeHere,
-    'terminals.new': () => setNewOpen(true),
+    'terminals.new': () => setNewSeed({}),
     'terminals.full': () => (id ? setFull((f) => !f) : false),
   });
 
@@ -337,6 +350,23 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
       <h1 tabIndex={-1} className="sr-only">
         {SESSIONS_PAGE}
       </h1>
+      {list.data && !refused && (
+        <div className="px-2 pt-2">
+          <Button
+            size="sm"
+            data-new-session=""
+            aria-keyshortcuts="n"
+            className="h-8 w-full justify-start gap-2 rounded-full pointer-coarse:h-11"
+            onClick={() => setNewSeed({})}
+          >
+            <Plus aria-hidden="true" />
+            {TERMINAL.newSession}
+            <Kbd aria-hidden="true" className="ml-auto bg-white/20 text-current max-md:hidden">
+              N
+            </Kbd>
+          </Button>
+        </div>
+      )}
       {list.data && sessions.length > 0 && (
         <ListControls
           view={view}
@@ -598,7 +628,7 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
           action={
             refused ? undefined : (
               <>
-                <Button onClick={() => setNewOpen(true)}>
+                <Button onClick={() => setNewSeed({})}>
                   <Plus aria-hidden="true" /> {TERMINAL.newSession}
                 </Button>
                 {list.data && sessions.length === 0 && (
@@ -636,10 +666,15 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
               <ArrowDownToLine aria-hidden="true" />
               <span className="max-md:sr-only">{TERMINAL.importHerdr}</span>
             </Button>
+            {/* Beside the list on a wide screen; here for a phone, whose list is hidden while a
+                session is open. */}
             <Button
               size="sm"
-              className="pointer-coarse:h-11 pointer-coarse:min-w-11"
-              onClick={() => setNewOpen(true)}
+              className={cn(
+                'pointer-coarse:h-11 pointer-coarse:min-w-11 md:hidden',
+                !id && 'hidden',
+              )}
+              onClick={() => setNewSeed({})}
               aria-keyshortcuts="n"
             >
               <Plus aria-hidden="true" />
@@ -718,10 +753,14 @@ export function TerminalsPage({ id, openNew }: { id: string | null; openNew: boo
       </div>
 
       <NewSessionDialog
-        open={newOpen}
-        onOpenChange={setNewOpen}
+        open={newSeed !== null}
+        onOpenChange={(open) => {
+          if (!open) setNewSeed(null);
+        }}
+        seed={newSeed ?? {}}
+        context={{ current: current ?? null, filterKeys: view.filters.projects }}
         onStarted={(s) => {
-          setNewOpen(false);
+          setNewSeed(null);
           go(s.id, true);
         }}
       />

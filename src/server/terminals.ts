@@ -12,14 +12,13 @@
 //     access token;
 //   - carry the per-install terminal token (<data>/terminals/token), which only this server's
 //     own pages can read, from GET /api/hosted-sessions/token.
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { Hono } from 'hono';
 import type { Db } from '../core/db.ts';
 import { findHosted, HostedError, listHosted, toHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
 import { baseUrl } from '../core/paths.ts';
 import { secret } from '../core/secrets.ts';
+import { createWorktree, homeRelative, listFolders, startInfo } from '../core/start.ts';
 import { call, DaemonConnection, DaemonError, DaemonUnavailable } from '../daemon/client.ts';
 import { herdrPanes, importHerdr, importRowView } from '../daemon/herdr.ts';
 import { sameToken, socketPath, terminalToken } from '../daemon/paths.ts';
@@ -27,10 +26,13 @@ import { watchTrust } from '../daemon/trust.ts';
 import type {
   HerdrImportResponse,
   HostedDialog,
+  HostedFoldersResponse,
   HostedSession,
   HostedSessionResponse,
   HostedSessionsResponse,
+  HostedStartResponse,
   HostedTokenResponse,
+  HostedWorktreeResponse,
 } from '../shared/types.ts';
 
 export const HOSTED_PREFIX = '/api/hosted-sessions';
@@ -383,6 +385,33 @@ export class TerminalBridge {
       return c.json(herdrPlan(db, new Set(panes)));
     });
 
+    // The New session dialog: a project's folders, worktrees and recent first prompts; a new
+    // worktree as `claude --worktree` makes one; folders while a path is typed (src/core/start.ts).
+    app.get(`${HOSTED_PREFIX}/start/:project`, async (c) => {
+      const info = await startInfo(db, c.req.param('project'));
+      if (!info) return c.json({ error: 'No such project.' }, 404);
+      return c.json(info satisfies HostedStartResponse);
+    });
+
+    app.post(`${HOSTED_PREFIX}/worktrees`, async (c) => {
+      const body = await jsonBody(c.req.raw);
+      const text = (key: string) => (typeof body[key] === 'string' ? (body[key] as string) : '');
+      if (!text('project') || !text('folder') || !text('name')) {
+        return c.json({ error: 'expected { project, folder, name, base? }' }, 400);
+      }
+      const made = await createWorktree(db, {
+        project: text('project'),
+        folder: text('folder'),
+        name: text('name'),
+        base: text('base') || null,
+      });
+      return c.json(made satisfies HostedWorktreeResponse, 201);
+    });
+
+    app.get(`${HOSTED_PREFIX}/folders`, (c) =>
+      c.json(listFolders(c.req.query('path') ?? '') satisfies HostedFoldersResponse),
+    );
+
     app.put(`${HOSTED_PREFIX}/order`, async (c) => {
       const body = await jsonBody(c.req.raw);
       const ids = Array.isArray(body.ids)
@@ -535,13 +564,6 @@ export class TerminalBridge {
 }
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
-
-/** ~ and ~/x are taken in the home folder ($HOME), as a shell would. */
-function homeRelative(path: string): string {
-  const home = process.env.HOME || homedir();
-  if (path === '~') return home;
-  return path.startsWith('~/') ? join(home, path.slice(2)) : path;
-}
 
 /** The import plan of herdr's panes; with `only`, those panes are imported first. */
 function herdrPlan(db: Db, only: ReadonlySet<string> | null): HerdrImportResponse {
