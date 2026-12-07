@@ -469,7 +469,8 @@ else
 fi
 
 # the hooks in Claude Code's settings: the session's card, the task-type classifier, reminders
-# to record changes made outside version control
+# to record changes made outside version control; the heavy slot's two while "Coordinate heavy
+# commands" is on (vitrine hooks install reads the setting, and takes them out once it is off)
 if [ -n "$HOOKS" ]; then
   hooks install "Vitrine hooks in $SETTINGS"
 else

@@ -1,6 +1,6 @@
 // The web app: a small JSON API, the stored files and the built UI.
 import { existsSync, realpathSync, statSync } from 'node:fs';
-import { basename, extname, resolve, sep } from 'node:path';
+import { basename, extname, join, resolve, sep } from 'node:path';
 import { type Context, Hono } from 'hono';
 import { getActivity, type IndexStatus } from '../core/activity.ts';
 import { backupName, backupStream } from '../core/backup.ts';
@@ -22,7 +22,7 @@ import { atomic, type Db } from '../core/db.ts';
 import { needsYou, sessionDecisions } from '../core/decisions.ts';
 import { sessionDiff, sessionFileDiff } from '../core/diff.ts';
 import { Indexer } from '../core/indexer.ts';
-import { HOST, homeDir, webDir } from '../core/paths.ts';
+import { claudeDir, HOST, homeDir, webDir } from '../core/paths.ts';
 import { sessionPlan } from '../core/plan.ts';
 import {
   closeRecord,
@@ -35,11 +35,14 @@ import { allProjectRefs } from '../core/refs.ts';
 import { sessionReport } from '../core/reports.ts';
 import { searchEngine } from '../core/search.ts';
 import { getSettings, parseSettingsPatch, SettingsError, setSettings } from '../core/settings.ts';
+import { patchConfig, readConfig, SlotConfigError, writeConfig } from '../core/slot-config.ts';
+import { configView } from '../core/slot-view.ts';
 import { storageReport } from '../core/storage.ts';
 import * as store from '../core/store.ts';
 import { ProviderSync } from '../core/sync.ts';
 import { closeOlder, closeTodo, listTodo } from '../core/todo.ts';
 import { sessionUsage, USAGE_ROWS_MAX, usageRollup } from '../core/usage.ts';
+import { slotHookStatus } from '../hooks/settings.ts';
 import type {
   ActivityResponse,
   BoardResponse,
@@ -73,6 +76,7 @@ import type {
   SessionUsageResponse,
   SessionWorkResponse,
   SettingsResponse,
+  SlotConfigResponse,
   StorageResponse,
   TodoCloseResponse,
   TodoResponse,
@@ -606,6 +610,28 @@ export function createApp({
     const settings = setSettings(db, patch);
     hub.notify();
     return c.json({ settings } satisfies SettingsResponse);
+  });
+
+  // -------------------------------------------------- heavy slot: what is heavy
+
+  /** The configuration, and whether Claude Code's settings hold the slot's hook (and another). */
+  const slotConfig = () =>
+    configView(
+      readConfig(),
+      slotHookStatus(join(claudeDir(), 'settings.json')),
+    ) satisfies SlotConfigResponse;
+
+  app.get('/api/slot/config', (c) => c.json(slotConfig()));
+
+  app.patch('/api/slot/config', async (c) => {
+    try {
+      writeConfig(patchConfig(readConfig(), await readBody(c)));
+    } catch (error) {
+      if (error instanceof SlotConfigError) return c.json({ error: error.message }, 400);
+      throw error;
+    }
+    hub.notify();
+    return c.json(slotConfig());
   });
 
   // ------------------------------------------------------------ work records

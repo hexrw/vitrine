@@ -13,6 +13,8 @@
 //                  session's action items and questions, and which expire soon
 //   post-tool      a reminder, once per target, to record a change made
 //                  outside version control
+//   pre-tool, session-end
+//                  the heavy slot's (src/cli/slot-hook.ts, which main.ts loads on its own)
 // The next prompt or tool call after the classifier finished says once which
 // type it chose.
 // `vitrine classify` is the detached classifier run; `vitrine hooks` adds the
@@ -31,6 +33,7 @@ import {
 import { type Db, open } from '../core/db.ts';
 import { nestedSession, reportHostedSession, TERMINAL_ENV } from '../core/hosted.ts';
 import { claudeDir, homeDir } from '../core/paths.ts';
+import { readConfig } from '../core/slot-config.ts';
 import { getSession } from '../core/store.ts';
 import { taskTypeDef } from '../core/task-types.ts';
 import {
@@ -61,6 +64,7 @@ import {
 } from '../hooks/state.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { sessionId } from './common.ts';
+import { runSlotHook } from './slot-hook.ts';
 
 type Data = Record<string, unknown>;
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
@@ -339,6 +343,7 @@ async function hook(input: Input): Promise<void> {
   const event = input.str('event') ?? '';
   // The classifier's own claude run, or anything it starts: never.
   if (process.env[CLASSIFIER_ENV]) return;
+  if (event === 'pre-tool' || event === 'session-end') return runSlotHook(event);
   const handler = EVENTS[event];
   if (!handler) return;
   try {
@@ -391,7 +396,10 @@ function hooksCommand(input: Input): void {
       return;
     }
     const bin = input.str('bin') ?? Bun.which('vitrine') ?? process.execPath;
-    const edit = action === 'install' ? (t: string) => installHooks(t, bin) : uninstallHooks;
+    // The heavy slot's hooks follow "Coordinate heavy commands": in while it is on, out when not.
+    const slot = readConfig().enabled;
+    const edit =
+      action === 'install' ? (t: string) => installHooks(t, bin, { slot }) : uninstallHooks;
     const result = editSettingsFile(file, edit, { dryRun: input.flag('dry-run') });
     const backup = result.backup ? ` (copy of the old one: ${result.backup})` : '';
     console.log(`${result.changed ? 'changed' : 'unchanged'}: ${file}${backup}`);
@@ -410,15 +418,18 @@ export const HOOK: CommandSpec[] = [
       'install.sh runs this. Three command hooks call `vitrine hook`: SessionStart (a typed ' +
         "session's card, also after compaction), UserPromptSubmit (the task-type classifier " +
         'on a real prompt, until a run finds a type) and PostToolUse on Bash, file edits and MCP tools (a ' +
-        'reminder to record changes outside version control). The marker is the command text ' +
-        'itself: installing again changes nothing, uninstall removes only these. Formatting ' +
-        'and every other setting stay; the first change keeps settings.json.vitrine-backup.',
+        'reminder to record changes outside version control). While "Coordinate heavy ' +
+        'commands" is on (Settings, or vitrine slot on), two more: PreToolUse on Bash and ' +
+        'SessionEnd, for the heavy slot; installing with it off takes them out. The marker is ' +
+        'the command text itself: installing again changes nothing, uninstall (or remove) ' +
+        'removes only these. Formatting and every other setting stay; the first change keeps ' +
+        'settings.json.vitrine-backup.',
     ],
     args: [
       {
         name: 'action',
         count: '?',
-        help: 'install, uninstall or show (default: show)',
+        help: 'install, uninstall (or remove) or show (default: show)',
       },
     ],
     options: [
@@ -436,11 +447,15 @@ export const HOOK: CommandSpec[] = [
       },
       { name: 'dry-run', type: 'boolean', help: 'change nothing; say whether it would' },
     ],
-    examples: ['vitrine hooks', 'vitrine hooks install --bin ~/.local/bin/vitrine'],
+    examples: [
+      'vitrine hooks',
+      'vitrine hooks install --bin ~/.local/bin/vitrine',
+      'vitrine hooks remove',
+    ],
     run: (input) => {
       const action = input.str('action') ?? 'show';
-      if (!['install', 'uninstall', 'show'].includes(action)) {
-        die('hooks: install, uninstall or show');
+      if (!['install', 'uninstall', 'remove', 'show'].includes(action)) {
+        die('hooks: install, uninstall (or remove) or show');
       }
       hooksCommand(input);
     },
@@ -453,7 +468,7 @@ export const HOOK: CommandSpec[] = [
       'Called by Claude Code, not by hand. Never blocks and always exits 0; failures go to ' +
         '<data>/hooks/errors.log.',
     ],
-    args: [{ name: 'event', help: 'session-start, prompt or post-tool' }],
+    args: [{ name: 'event', help: 'session-start, prompt, post-tool, pre-tool or session-end' }],
     run: hook,
   },
   {

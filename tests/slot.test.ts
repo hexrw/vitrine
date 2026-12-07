@@ -1,0 +1,469 @@
+// The heavy slot's coordinator (src/core/slot.ts) and what counts as heavy
+// (src/core/slot-config.ts), on a temporary folder with a clock and a process table the test
+// controls. The command, the hook and real processes are in slot-cli.test.ts.
+import { afterAll, describe, expect, test } from 'bun:test';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  holdsCommand,
+  type Proc,
+  parsePs,
+  parseStart,
+  Slot,
+  type SlotDeps,
+  span,
+  type Who,
+} from '../src/core/slot.ts';
+import {
+  classify,
+  compile,
+  defaultConfig,
+  type Heavy,
+  normalise,
+  parseConfig,
+  patchConfig,
+  readConfig,
+  type SlotConfig,
+  SlotConfigError,
+  writeConfig,
+} from '../src/core/slot-config.ts';
+
+const ROOT = mkdtempSync(join(tmpdir(), 'vitrine-slot-'));
+afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
+
+/** A folder of its own for each slot, always under the test's temporary folder. */
+let n = 0;
+function folder(): string {
+  const dir = join(ROOT, `s${++n}`);
+  if (!dir.startsWith(tmpdir()) && !dir.startsWith('/private/var') && !dir.startsWith('/tmp')) {
+    throw new Error(`refusing a slot folder outside the temporary folder: ${dir}`);
+  }
+  return dir;
+}
+
+const T0 = new Date(2026, 11, 7, 10, 0, 0).getTime();
+const MIN = 60_000;
+
+/** A machine the test drives: its clock, its processes, which pids are alive, signals sent. */
+class Machine implements SlotDeps {
+  at = T0;
+  procs: Proc[] = [];
+  dead = new Set<number>();
+  signals: [number, string][] = [];
+  now = () => this.at;
+  processes = async () => this.procs.map((p) => ({ ...p }));
+  alive = (pid: number | null) =>
+    pid !== null && !this.dead.has(pid) && (pid < 1000 || this.procs.some((p) => p.pid === pid));
+  signal = (target: number, signal: 'SIGTERM' | 'SIGKILL') => {
+    this.signals.push([target, signal]);
+    const pgid = -target;
+    this.procs = this.procs.filter((p) => p.pgid !== pgid);
+  };
+  sleep = async () => {};
+}
+
+function slotOn(machine = new Machine(), config: Partial<SlotConfig> = {}) {
+  const dir = folder();
+  const slot = new Slot({
+    dir,
+    deps: machine,
+    config: () => ({ ...defaultConfig(), enabled: true, ...config }),
+  });
+  return { slot, machine, dir };
+}
+
+const who = (session: string, pid: number | null = 100): Who => ({
+  session,
+  label: session,
+  cwd: `/work/${session}`,
+  pid,
+});
+const BUILD: Heavy = { kind: 'build', phrase: 'a build' };
+const SERVER: Heavy = { kind: 'server', phrase: 'a dev server' };
+
+describe('what counts as heavy', () => {
+  const kinds = compile({ ...defaultConfig(), enabled: true });
+  const kind = (command: string) => classify(command, kinds)?.kind ?? null;
+
+  test('common tools, through wrappers, prefixes and env assignments', () => {
+    expect(kind('npm run dev')).toBe('server');
+    expect(kind('cd web && PORT=3001 pnpm dev')).toBe('server');
+    expect(kind('nohup npx vite --port 5173 > log 2>&1 &')).toBe('server');
+    expect(kind('npm --prefix web run start')).toBe('server');
+    expect(kind('./node_modules/.bin/next dev')).toBe('server');
+    expect(kind('bunx playwright test tests/e2e/a.e2e.ts --project=chromium')).toBe('e2e');
+    expect(kind('yarn test:e2e')).toBe('e2e');
+    expect(kind('npm run test:integration -- --runInBand')).toBe('tests');
+    expect(kind('vitest run tests/integration/orders.test.ts')).toBe('tests');
+    expect(kind('bun run build:web')).toBe('build');
+    expect(kind('vite build')).toBe('build');
+    expect(kind('time cargo build --release')).toBe('build');
+    expect(kind('npm ci')).toBe('install');
+    expect(kind('pip install -r requirements.txt')).toBe('install');
+  });
+
+  test('light commands, help, quoted text and here-documents are not heavy', () => {
+    for (const light of [
+      'git status',
+      'npm test -- src/one.test.ts',
+      'bun test tests/slot.test.ts',
+      'npm run build --help',
+      'echo "npm run dev"',
+      "grep -n 'pnpm install' README.md",
+      'cat <<EOF\nnpm run build\nEOF',
+      'vitest run src/unit.test.ts',
+    ]) {
+      expect(kind(light)).toBeNull();
+    }
+  });
+
+  test('inside sh -c, but not over ssh', () => {
+    expect(kind(`bash -lc 'cd app && npm run build'`)).toBe('build');
+    expect(kind(`ssh box 'npm run build'`)).toBeNull();
+  });
+
+  test('VITRINE_SLOT=light and VITRINE_SLOT=heavy decide one call', () => {
+    expect(classify('VITRINE_SLOT=light npm run build', kinds)).toBeNull();
+    expect(classify('VITRINE_SLOT=heavy ./scripts/load-test.sh', kinds)).toEqual({
+      kind: null,
+      phrase: 'a command marked heavy',
+    });
+  });
+
+  test('normalise drops wrappers, env, the folder and --prefix', () => {
+    expect(normalise(' FOO=1 nohup /usr/local/bin/npm --prefix web run dev ')).toBe('npm run dev');
+    expect(normalise('timeout 600 bun run build')).toBe('bun run build');
+  });
+
+  test('from the configuration: a kind turned off, the owner’s own patterns', () => {
+    const config = parseConfig({
+      enabled: true,
+      kinds: { build: { on: false }, server: { patterns: ['^make serve( |$)'] } },
+    });
+    const mine = compile(config);
+    expect(classify('npm run build', mine)).toBeNull();
+    expect(classify('npm run dev', mine)).toBeNull();
+    expect(classify('make serve', mine)?.kind).toBe('server');
+    expect(classify('npm ci', mine)?.kind).toBe('install');
+  });
+});
+
+describe('the configuration file', () => {
+  test('missing or not JSON: the defaults, off', () => {
+    const dir = folder();
+    expect(readConfig(join(dir, 'config.json'))).toEqual(defaultConfig());
+    writeConfig(defaultConfig(), join(dir, 'config.json'));
+    writeFileSync(join(dir, 'config.json'), '{ not json');
+    expect(readConfig(join(dir, 'config.json')).enabled).toBe(false);
+  });
+
+  test('a bad field in the file falls back to its default; in a request it is refused', () => {
+    const odd = { enabled: true, kinds: { build: { patterns: ['(unclosed', '^ok$'] } } };
+    expect(parseConfig(odd).kinds.find((k) => k.id === 'build')?.patterns).toEqual(['^ok$']);
+    expect(() => patchConfig(defaultConfig(), { kinds: { build: { patterns: ['('] } } })).toThrow(
+      SlotConfigError,
+    );
+    expect(() => patchConfig(defaultConfig(), { limits: { capMinutes: 1 } })).toThrow(/capMinutes/);
+    expect(() => patchConfig(defaultConfig(), { colour: 'red' })).toThrow(/unknown field/);
+  });
+
+  test('written and read back; patterns null means the defaults', () => {
+    const path = join(folder(), 'config.json');
+    const next = patchConfig(defaultConfig(), {
+      enabled: true,
+      kinds: { install: { patterns: ['^uv sync$'] } },
+    });
+    writeConfig(next, path);
+    const back = readConfig(path);
+    expect(back.enabled).toBe(true);
+    expect(back.kinds.find((k) => k.id === 'install')?.patterns).toEqual(['^uv sync$']);
+    expect(back.kinds.find((k) => k.id === 'server')?.patterns).toBeNull();
+  });
+});
+
+describe('granting and refusing', () => {
+  test('free: granted, with what to do; the holder’s next heavy command goes through', () => {
+    const { slot } = slotOn();
+    const first = slot.request(who('a'), BUILD, 'npm run build');
+    expect(first.outcome).toBe('granted');
+    if (first.outcome === 'granted') {
+      expect(first.text).toContain('because this starts a build');
+      expect(first.text).toContain('vitrine slot release');
+    }
+    expect(slot.request(who('a'), SERVER, 'npm run dev').outcome).toBe('held');
+    expect(slot.state().runs.map((r) => r.command)).toEqual(['npm run build', 'npm run dev']);
+  });
+
+  test('another session is refused with who holds it and what to run', () => {
+    const { slot, machine } = slotOn();
+    slot.request(who('a'), BUILD, 'npm run build');
+    machine.at += 12 * MIN;
+    const answer = slot.request(who('b', 200), SERVER, 'npm run dev');
+    expect(answer.outcome).toBe('refused');
+    if (answer.outcome === 'refused') {
+      expect(answer.text).toContain('This starts a dev server');
+      expect(answer.text).toContain('held by a (session a) for 12m');
+      expect(answer.text).toContain('run `vitrine slot acquire` with run_in_background: true');
+      expect(answer.text).toContain('`VITRINE_SLOT=light `');
+    }
+    expect(slot.state().events.map((e) => e.what)).toEqual(['refused', 'granted']);
+  });
+
+  test('subagents run under their session’s id: they share its hold', () => {
+    const { slot } = slotOn();
+    slot.request(who('a'), BUILD, 'npm run build');
+    // A subagent of session a: same session id, another agent.
+    expect(slot.request({ ...who('a'), label: 'a / reviewer' }, BUILD, 'npm ci').outcome).toBe(
+      'held',
+    );
+  });
+
+  test('free but someone waits: the queue goes first', () => {
+    const { slot } = slotOn();
+    const ticket = slot.enqueue(who('w'), 424);
+    expect(slot.request(who('b'), BUILD, 'npm run build').outcome).toBe('refused');
+    expect(slot.take(ticket, who('w')).take).toBe('granted');
+  });
+});
+
+describe('the queue', () => {
+  test('waiters get it in the order they came, each once the one before releases', async () => {
+    const { slot } = slotOn();
+    slot.request(who('h'), BUILD, 'npm run build');
+    const tickets = ['w1', 'w2', 'w3'].map((s, i) => [s, slot.enqueue(who(s), 500 + i)] as const);
+    for (const [s, t] of tickets) expect(slot.take(t, who(s)).take).toBe('waiting');
+    expect(slot.take(tickets[2]?.[1] ?? 0, who('w3')).text).toContain('ahead in the queue: w1, w2');
+    const order: string[] = [];
+    let holder = 'h';
+    for (let round = 0; round < 3; round++) {
+      await slot.release({ session: holder }, 'by its session');
+      // Every waiter tries; only the first in line gets it.
+      const got = tickets.filter(
+        ([s, t]) => !order.includes(s) && slot.take(t, who(s)).take === 'granted',
+      );
+      expect(got).toHaveLength(1);
+      holder = got[0]?.[0] ?? '';
+      order.push(holder);
+    }
+    expect(order).toEqual(['w1', 'w2', 'w3']);
+  });
+
+  test('a waiter whose process is gone is dropped', () => {
+    const { slot, machine } = slotOn();
+    slot.request(who('h'), BUILD, 'npm run build');
+    slot.enqueue(who('gone'), 777);
+    machine.dead.add(777);
+    expect(slot.state().queue).toEqual([]);
+  });
+});
+
+describe('release, keep and unkeep', () => {
+  test('only the holder releases, unless forced', async () => {
+    const { slot } = slotOn();
+    slot.request(who('a'), BUILD, 'npm run build');
+    const refused = await slot.release({ session: 'b' }, 'by its session');
+    expect(refused.released).toBe(false);
+    expect(refused.holder?.session).toBe('a');
+    expect((await slot.release(null, 'by the owner')).released).toBe(true);
+    expect(slot.state().hold).toBeNull();
+    expect((await slot.release({ session: 'a' }, 'again')).released).toBe(false);
+  });
+
+  test('keep pauses the cap and the idle rules; unkeep resumes them', async () => {
+    const { slot, machine } = slotOn();
+    slot.request(who('a'), BUILD, 'npm run build');
+    expect(slot.keep(null)?.keepUntil).toBeGreaterThan(machine.at + 50 * 365 * 24 * 60 * MIN);
+    machine.at += 4 * 60 * MIN;
+    expect(await slot.reap({ force: true })).toBeNull();
+    slot.unkeep();
+    expect(await slot.reap({ force: true })).toBe('the 3h00m cap was reached');
+    expect(slot.keep(30)).toBeNull();
+  });
+});
+
+/** Claude Code's shell for a command: a child of claude (pid 100), leading its own group. */
+function shell(pid: number, command: string, start: number, cpu = 0): Proc {
+  return {
+    pid,
+    ppid: 100,
+    pgid: pid,
+    start: Math.floor(start / 1000) * 1000,
+    cpu,
+    command: `/bin/zsh -c source snap.sh && eval '${command.replaceAll("'", `'"'"'`)}' < /dev/null`,
+  };
+}
+const child = (pid: number, pgid: number, start: number, command: string, cpu = 0): Proc => ({
+  pid,
+  ppid: pgid,
+  pgid,
+  start: Math.floor(start / 1000) * 1000,
+  cpu,
+  command,
+});
+
+describe('the reaper', () => {
+  test('a hold with nothing heavy running ends after 5 minutes, and the session is told', async () => {
+    const { slot, machine } = slotOn();
+    slot.request(who('a'), BUILD, 'npm run build');
+    machine.at += 4 * MIN;
+    expect(await slot.reap({ force: true })).toBeNull();
+    machine.at += 2 * MIN;
+    expect(await slot.reap({ force: true })).toMatch(/^nothing heavy was running for 6m/);
+    expect(slot.state().hold).toBeNull();
+    const again = slot.request(who('a'), BUILD, 'npm run build');
+    expect(again.outcome === 'granted' && again.text).toContain(
+      'earlier hold of the heavy slot was ended',
+    );
+  });
+
+  test('a dev server that uses no CPU for 15 minutes is stopped', async () => {
+    const { slot, machine } = slotOn();
+    slot.request(who('a'), SERVER, 'npm run dev');
+    machine.procs = [
+      shell(1000, 'npm run dev', machine.at + 500),
+      child(1001, 1000, machine.at + 600, 'node next dev', 20),
+    ];
+    machine.at += 30_000;
+    await slot.reap({ force: true });
+    expect(slot.state().runs[0]?.members.map((m) => m.pid)).toEqual([1000, 1001]);
+    // Busy for ten minutes: CPU goes up between passes.
+    for (let i = 1; i <= 20; i++) {
+      machine.at += 30_000;
+      const next = machine.procs[1];
+      if (next) next.cpu += 2;
+      expect(await slot.reap({ force: true })).toBeNull();
+    }
+    // Then idle: still up after 14 minutes, stopped after 15.
+    machine.at += 14 * MIN;
+    expect(await slot.reap({ force: true })).toBeNull();
+    machine.at += 2 * MIN;
+    expect(await slot.reap({ force: true })).toMatch(/^the dev server was idle for 16m/);
+    expect(machine.signals).toContainEqual([-1000, 'SIGTERM']);
+  });
+
+  test('a running test run keeps the hold busy', async () => {
+    const { slot, machine } = slotOn();
+    slot.request(who('a'), { kind: 'e2e', phrase: 'an end-to-end run' }, 'npx playwright test');
+    machine.procs = [shell(1100, 'npx playwright test', machine.at + 200)];
+    for (let i = 0; i < 20; i++) {
+      machine.at += MIN;
+      expect(await slot.reap({ force: true })).toBeNull();
+    }
+    machine.procs = [];
+    machine.at += 6 * MIN;
+    expect(await slot.reap({ force: true })).toMatch(/^nothing heavy was running/);
+  });
+
+  test('any hold ends at 3 hours; one whose session is gone ends at once', async () => {
+    const { slot, machine } = slotOn();
+    slot.request(who('a'), SERVER, 'npm run dev');
+    machine.procs = [shell(1200, 'npm run dev', machine.at + 100, 0)];
+    for (let i = 0; i <= 180 / 5; i++) {
+      machine.at += 5 * MIN;
+      machine.procs[0] = { ...(machine.procs[0] as Proc), cpu: i * 10 };
+      const ended = await slot.reap({ force: true });
+      if (ended) {
+        expect(ended).toBe('the 3h00m cap was reached');
+        break;
+      }
+    }
+    expect(slot.state().hold).toBeNull();
+    slot.request(who('b', 300), BUILD, 'npm run build');
+    machine.dead.add(300);
+    expect(await slot.reap({ force: true })).toBe('its session was gone');
+  });
+
+  test('passes run at most every 30 s unless forced', async () => {
+    const { slot, machine } = slotOn();
+    slot.request(who('a'), BUILD, 'npm run build');
+    machine.at += 10 * MIN;
+    expect(await slot.reap({ force: true })).toMatch(/^nothing heavy/);
+    slot.request(who('a'), BUILD, 'npm run build');
+    machine.at += 10_000;
+    expect(slot.reapDue()).toBe(false);
+    expect(await slot.reap()).toBeNull();
+  });
+});
+
+describe('what a hold records, and what release stops', () => {
+  test('the shell of the heavy command, a child of the session’s claude, is recorded', async () => {
+    const { slot, machine } = slotOn();
+    slot.request(who('a'), SERVER, "npm run dev -- --host 'x y'");
+    machine.procs = [
+      // Another session's shell with the same command: its parent is another claude.
+      { ...shell(2000, "npm run dev -- --host 'x y'", machine.at + 100), ppid: 999 },
+      // A shell of this session from before the command.
+      shell(2100, "npm run dev -- --host 'x y'", machine.at - 60_000),
+      // This session's shell for another command.
+      shell(2200, 'git log', machine.at + 100),
+      // The one.
+      shell(2300, "npm run dev -- --host 'x y'", machine.at + 300),
+      child(2301, 2300, machine.at + 400, 'node vite'),
+    ];
+    await slot.reap({ force: true });
+    const run = slot.state().runs[0];
+    expect(run?.pgid).toBe(2300);
+    expect(run?.members.map((m) => m.pid)).toEqual([2300, 2301]);
+    const done = await slot.release({ session: 'a' }, 'by its session');
+    expect(done.stopped.sort()).toEqual([2300, 2301]);
+    expect(machine.signals).toEqual([[-2300, 'SIGTERM']]);
+  });
+
+  test('a group whose recorded processes are all gone is not stopped (its id may be reused)', async () => {
+    const { slot, machine } = slotOn();
+    slot.request(who('a'), SERVER, 'npm run dev');
+    machine.procs = [shell(2400, 'npm run dev', machine.at + 100)];
+    await slot.reap({ force: true });
+    // The group ended; a new, unrelated process now leads group 2400.
+    machine.procs = [{ ...shell(2400, 'something else', machine.at + 90_000), ppid: 1 }];
+    const done = await slot.release({ session: 'a' }, 'by its session');
+    expect(done.stopped).toEqual([]);
+    expect(machine.signals).toEqual([]);
+  });
+
+  test('holdsCommand knows how Claude Code quotes the command', () => {
+    expect(holdsCommand(`zsh -c eval 'echo '"'"'hi'"'"''`, "echo 'hi'")).toBe(true);
+    expect(holdsCommand(`sh -c eval 'echo '\\''hi'\\'''`, "echo 'hi'")).toBe(true);
+    expect(holdsCommand('zsh -c eval npm run dev', 'npm run build')).toBe(false);
+  });
+});
+
+describe('the state file', () => {
+  test('one that is not a database is moved aside and started afresh', () => {
+    const dir = folder();
+    new Slot({ dir }).close();
+    writeFileSync(join(dir, 'slot.db'), 'this is not a database'.repeat(200));
+    rmSync(join(dir, 'slot.db-wal'), { force: true });
+    rmSync(join(dir, 'slot.db-shm'), { force: true });
+    const slot = new Slot({ dir, config: () => ({ ...defaultConfig(), enabled: true }) });
+    expect(slot.request(who('a'), BUILD, 'npm run build').outcome).toBe('granted');
+    expect(readdirSync(dir).some((f) => f.startsWith('slot.db.corrupt-'))).toBe(true);
+    slot.close();
+  });
+
+  test('missing: made on first use', () => {
+    const dir = folder();
+    expect(existsSync(join(dir, 'slot.db'))).toBe(false);
+    const slot = new Slot({ dir });
+    expect(slot.state().hold).toBeNull();
+    slot.close();
+  });
+});
+
+describe('reading ps', () => {
+  test('pid, parent, group, start, cpu and the whole command line', () => {
+    const out = [
+      "  501     1   501 Mon Dec  7 09:05:01 2026   1:02.50 /bin/zsh -c eval 'npm run dev'",
+      ' 1200   501   501 Mon Dec  7 09:05:02 2026 2-01:00:00 node   next dev',
+      'garbage',
+    ].join('\n');
+    const procs = parsePs(out);
+    expect(procs).toHaveLength(2);
+    expect(procs[0]).toMatchObject({ pid: 501, ppid: 1, pgid: 501, cpu: 62.5 });
+    expect(procs[0]?.start).toBe(parseStart('Mon Dec  7 09:05:01 2026'));
+    expect(procs[1]?.command).toBe('node   next dev');
+    expect(procs[1]?.cpu).toBe(2 * 86_400 + 3600);
+    expect(span(3 * 3600_000 + 5 * MIN)).toBe('3h05m');
+  });
+});

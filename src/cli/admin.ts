@@ -23,12 +23,13 @@ import { baseUrl, claudeDir, dbPath, homeDir, rootDir, webDir } from '../core/pa
 import { commandLine, runCommand } from '../core/run.ts';
 import { secretStatus, secretsFile, secretsFileMode, siteStatus } from '../core/secrets.ts';
 import { importHistory, readLive, syncLive } from '../core/sessions.ts';
+import { readConfig } from '../core/slot-config.ts';
 import { reindex, sessionItems } from '../core/store.ts';
 import { hostLine, ProviderSync } from '../core/sync.ts';
 import { hello } from '../daemon/client.ts';
 import { socketPath } from '../daemon/paths.ts';
 import { PROTOCOL } from '../daemon/protocol.ts';
-import { installedHooks } from '../hooks/settings.ts';
+import { foreignSlotHooks, installedHooks } from '../hooks/settings.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { isFile, missingLine, warn } from './common.ts';
 
@@ -265,12 +266,46 @@ function hooksLine(): string {
   const file = join(claudeDir(), 'settings.json');
   try {
     const events = existsSync(file) ? installedHooks(readFileSync(file, 'utf8')) : [];
-    return events.length === 3
+    const base = events.filter((e) => e !== 'PreToolUse' && e !== 'SessionEnd');
+    return base.length === 3
       ? `installed in ${file}`
-      : `${events.length > 0 ? `only ${events.join(', ')}` : 'NOT installed'} in ${file} (vitrine hooks install)`;
+      : `${base.length > 0 ? `only ${base.join(', ')}` : 'NOT installed'} in ${file} (vitrine hooks install)`;
   } catch (error) {
     return `cannot read ${file}: ${error instanceof Error ? error.message : String(error)}`;
   }
+}
+
+/** The heavy slot: on or off, its hooks in Claude Code's settings, and a second coordinator. */
+function slotLines(): string[] {
+  const file = join(claudeDir(), 'settings.json');
+  const on = readConfig().enabled;
+  let text = '';
+  try {
+    text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  } catch {
+    text = '';
+  }
+  let events: string[] = [];
+  let foreign: string[] = [];
+  try {
+    events = installedHooks(text);
+    foreign = foreignSlotHooks(text);
+  } catch {
+    // hooksLine says the file cannot be read
+  }
+  const hooked = events.includes('PreToolUse') && events.includes('SessionEnd');
+  const lines = [
+    on
+      ? `on; its hooks ${hooked ? 'installed' : 'NOT installed (vitrine hooks install)'}`
+      : `off${events.includes('PreToolUse') ? '; its hooks still installed (vitrine hooks install takes them out)' : ''}`,
+  ];
+  for (const command of foreign) {
+    lines.push(
+      `another heavy-slot hook is installed, ${command}: two coordinators would refuse each ` +
+        "other's holders; keep one (Vitrine leaves it alone)",
+    );
+  }
+  return lines;
 }
 
 function issueKeysCommand(input: Input): void {
@@ -354,6 +389,9 @@ async function doctor(input: Input): Promise<void> {
     line('page', `${n} item${n === 1 ? '' : 's'}, ${missingLine(db, sid)}`);
   }
   line('hooks', hooksLine());
+  slotLines().forEach((text, i) => {
+    line(i === 0 ? 'heavy slot' : '', text);
+  });
   const daemon = await hello();
   line(
     'sessions',

@@ -39,6 +39,7 @@ import {
   useRenameHosted,
   useReorderHosted,
 } from '@/api/hosted';
+import { slotQuery } from '@/api/slot';
 import { AppHeader, ConnectionBanner } from '@/components/app-header';
 import { EmptyState, Phrase } from '@/components/empty-state';
 import {
@@ -74,6 +75,7 @@ import { hostedLook, hostedTitle, needsYouCount, shortPath, waitingWords } from 
 import type { NewSessionSeed } from '@/lib/new-session';
 import { type CopyFormat, plainText } from '@/lib/reply-pieces';
 import { takeFocus } from '@/lib/return-focus';
+import { slotRole } from '@/lib/slot';
 import {
   filterSessions,
   groupKeyOf,
@@ -99,6 +101,7 @@ import { ListControls } from './list-controls';
 import { NewSessionDialog } from './new-session-dialog';
 import { RenameField } from './rename-field';
 import { rowLink, SessionList, type SessionListActions } from './session-list';
+import { SlotIndicator } from './slot-indicator';
 import { StateMark } from './state-mark';
 import { TerminalView, type TerminalViewHandle } from './terminal-view';
 import { TOUCH_ITEM } from './touch';
@@ -433,6 +436,8 @@ export function TerminalsPage({
   });
 
   const refused = list.error instanceof ApiError && list.error.status === 403;
+  // The heavy slot: who holds it and who waits, in the bar and on their rows.
+  const slot = useQuery({ ...slotQuery, enabled: list.data !== undefined });
   const look = current ? hostedLook(current) : null;
   // Brought over and never run here: no terminal to type in, so none to leave.
   const screenless = current ? current.state !== 'running' && current.startedAt === null : false;
@@ -543,6 +548,7 @@ export function TerminalsPage({
             now={now}
             isUnseen={isUnseen}
             onToggleGroup={toggleGroup}
+            slotRoleOf={(s) => slotRole(slot.data, s)}
           />
         )}
       </div>
@@ -839,6 +845,7 @@ export function TerminalsPage({
       <AppHeader
         actions={
           <>
+            <SlotIndicator view={slot.data} now={now} />
             <Button
               variant="outline"
               size="sm"

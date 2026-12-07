@@ -1,7 +1,9 @@
 // Vitrine's hooks in Claude Code's settings.json. Each one is a command hook
 // that runs `<vitrine> hook <event>`; that command text is the marker, so a
 // second install changes nothing and an uninstall removes exactly these
-// entries. The file is edited in place: formatting, comments, key order and
+// entries. The heavy slot's two hooks (PreToolUse on Bash, SessionEnd) go in
+// only while "Coordinate heavy commands" is on; an install with it off takes
+// them out. The file is edited in place: formatting, comments, key order and
 // every other hook stay as they were. The write goes through a temp file and
 // a rename, and the first change keeps a copy (settings.json.vitrine-backup).
 import {
@@ -34,7 +36,7 @@ export interface HookSpec {
   /** Tool or source filter; null for none. */
   matcher: string | null;
   /** The argument of `vitrine hook`. */
-  arg: 'session-start' | 'prompt' | 'post-tool';
+  arg: 'session-start' | 'prompt' | 'post-tool' | 'pre-tool' | 'session-end';
 }
 
 /** The hooks Vitrine installs. */
@@ -48,12 +50,20 @@ export const HOOKS: readonly HookSpec[] = [
   },
 ];
 
+/** The heavy slot's hooks (src/core/slot.ts), installed while it is on. */
+export const SLOT_HOOKS: readonly HookSpec[] = [
+  { event: 'PreToolUse', matcher: 'Bash', arg: 'pre-tool' },
+  { event: 'SessionEnd', matcher: null, arg: 'session-end' },
+];
+
 const TIMEOUT = 10;
 
 /** True for a command Vitrine installed: `<path>/vitrine hook <event>`. */
 export const isVitrineCommand = (command: unknown): boolean =>
   typeof command === 'string' &&
-  /(^|[/\s'"])vitrine['"]? hook (session-start|prompt|post-tool)\b/.test(command);
+  /(^|[/\s'"])vitrine['"]? hook (session-start|prompt|post-tool|pre-tool|session-end)\b/.test(
+    command,
+  );
 
 const quote = (text: string) =>
   /^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", `'"'"'`)}'`;
@@ -230,12 +240,18 @@ function removeEvent(text: string, event: string): string {
   return out;
 }
 
-/** settings.json text with Vitrine's hooks in it; the same text when they already are. */
-export function installHooks(text: string, bin: string): string {
+/**
+ * settings.json text with Vitrine's hooks in it; the same text when they already are. `slot`:
+ * the heavy slot's hooks too; without it they are taken out.
+ */
+export function installHooks(text: string, bin: string, { slot = false } = {}): string {
   let out = text.trim() === '' ? '{}\n' : text;
   read(out);
   const format = formatOf(out);
-  for (const spec of HOOKS) {
+  if (!slot) {
+    for (const spec of SLOT_HOOKS) out = removeEvent(out, spec.event);
+  }
+  for (const spec of slot ? [...HOOKS, ...SLOT_HOOKS] : HOOKS) {
     const want = desiredGroup(spec, bin);
     const groups = eventGroups(read(out), spec.event) ?? [];
     const found = ours(groups);
@@ -265,13 +281,39 @@ export function uninstallHooks(text: string): string {
   return out;
 }
 
-/** Which of Vitrine's hooks the settings hold, by event. */
+/** Which of Vitrine's hooks the settings hold, by event (the heavy slot's included). */
 export function installedHooks(text: string): string[] {
   if (text.trim() === '') return [];
   const root = read(text);
-  return HOOKS.filter((spec) => ours(eventGroups(root, spec.event) ?? []).length > 0).map(
-    (spec) => spec.event,
-  );
+  return [...HOOKS, ...SLOT_HOOKS]
+    .filter((spec) => ours(eventGroups(root, spec.event) ?? []).length > 0)
+    .map((spec) => spec.event);
+}
+
+/**
+ * Hooks of another tool that also coordinate heavy commands (a PreToolUse or SessionEnd command
+ * that names a heavy slot): two coordinators would refuse each other's holders. Never removed.
+ */
+export function foreignSlotHooks(text: string): string[] {
+  if (text.trim() === '') return [];
+  const root = read(text);
+  const found: string[] = [];
+  for (const event of ['PreToolUse', 'SessionEnd']) {
+    for (const group of eventGroups(root, event) ?? []) {
+      if (!isObject(group) || !Array.isArray(group.hooks)) continue;
+      for (const handler of group.hooks) {
+        const command = isObject(handler) ? handler.command : undefined;
+        if (
+          typeof command === 'string' &&
+          !isVitrineCommand(command) &&
+          /heavy[\s_-]?slot/i.test(command)
+        ) {
+          found.push(`${event}: ${command}`);
+        }
+      }
+    }
+  }
+  return found;
 }
 
 export interface WriteResult {
@@ -308,4 +350,27 @@ export function editSettingsFile(
   if (exists) chmodSync(temp, statSync(target).mode & 0o7777);
   renameSync(temp, target);
   return { changed: true, backup };
+}
+
+/** What the heavy slot needs to know of a settings file: its hook in it, another one in it. */
+export function slotHookStatus(path: string): {
+  settings: string;
+  installed: boolean;
+  foreign: string | null;
+} {
+  let text = '';
+  try {
+    text = existsSync(path) ? readFileSync(path, 'utf8') : '';
+  } catch {
+    return { settings: path, installed: false, foreign: null };
+  }
+  try {
+    return {
+      settings: path,
+      installed: installedHooks(text).includes('PreToolUse'),
+      foreign: foreignSlotHooks(text)[0] ?? null,
+    };
+  } catch {
+    return { settings: path, installed: false, foreign: null };
+  }
 }

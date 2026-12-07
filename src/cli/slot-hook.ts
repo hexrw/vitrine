@@ -1,0 +1,80 @@
+// The heavy slot's hooks (src/core/slot.ts), loaded on their own by main.ts so a shell command
+// waits only for this module, not for the whole command:
+//   pre-tool     PreToolUse on Bash: a light command goes through untouched (the configuration
+//                file and a match, nothing else); a heavy one is recorded when its session holds
+//                the slot, granted when the slot is free, refused with what to do otherwise
+//   session-end  SessionEnd: frees the slot the ending session held (unless kept), stopping what
+//                was recorded for it, and drops its place in the queue
+// Both fail open: whatever goes wrong goes to <data>/hooks/errors.log and the command runs.
+
+import { logSlotError, Slot, whoIs } from '../core/slot.ts';
+import { classify, compile, readConfig } from '../core/slot-config.ts';
+
+type Data = Record<string, unknown>;
+
+/** Set in the classifier's own claude run (src/core/classify.ts): no hook acts there. */
+const CLASSIFIER_ENV = 'VITRINE_CLASSIFIER';
+
+const usableId = (sid: unknown): sid is string =>
+  typeof sid === 'string' && /^[\w.-]+$/.test(sid) && !/^\.+$/.test(sid);
+
+/** What the hook prints for Claude Code (a PreToolUse hookSpecificOutput), or null for nothing. */
+export async function preTool(data: Data): Promise<string | null> {
+  if (data.tool_name !== 'Bash') return null;
+  const input = data.tool_input;
+  const command =
+    input && typeof input === 'object' ? (input as Data).command : (undefined as unknown);
+  if (typeof command !== 'string' || !command.trim()) return null;
+  const config = readConfig();
+  if (!config.enabled) return null;
+  const heavy = classify(command, compile(config));
+  if (!heavy || !usableId(data.session_id)) return null;
+  const cwd = typeof data.cwd === 'string' ? data.cwd : null;
+  const me = whoIs(data.session_id, cwd, null);
+  const slot = new Slot();
+  try {
+    // Another session's hold may have ended without a server to notice: a pass of the reaper
+    // when one is due (at most every 30 s, whoever asks).
+    const holder = slot.state().hold;
+    if (holder && holder.session !== me.session && slot.reapDue()) await slot.reap();
+    const answer = slot.request(me, heavy, command);
+    if (answer.outcome === 'held') return null;
+    const out =
+      answer.outcome === 'granted'
+        ? { hookEventName: 'PreToolUse', additionalContext: answer.text }
+        : {
+            hookEventName: 'PreToolUse',
+            permissionDecision: 'deny',
+            permissionDecisionReason: answer.text,
+          };
+    return JSON.stringify({ hookSpecificOutput: out });
+  } finally {
+    slot.close();
+  }
+}
+
+export async function sessionEnd(data: Data): Promise<void> {
+  if (!usableId(data.session_id) || data.reason === 'clear') return;
+  const slot = new Slot();
+  try {
+    await slot.sessionEnded(data.session_id);
+  } finally {
+    slot.close();
+  }
+}
+
+/** `vitrine hook pre-tool|session-end`: reads the event's JSON on stdin; never fails the command. */
+export async function runSlotHook(event: string): Promise<void> {
+  if (process.env[CLASSIFIER_ENV]) return;
+  try {
+    const raw = await Bun.stdin.text();
+    const data: unknown = raw.trim() ? JSON.parse(raw) : {};
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+    if (event === 'pre-tool') {
+      const out = await preTool(data as Data);
+      if (out) process.stdout.write(`${out}\n`);
+    } else if (event === 'session-end') await sessionEnd(data as Data);
+  } catch (error) {
+    logSlotError(event, error);
+  }
+}

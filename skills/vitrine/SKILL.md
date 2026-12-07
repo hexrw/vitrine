@@ -100,11 +100,22 @@ Diagrams are drawn by Mermaid in the browser. The command does not check the syn
 
 Some sessions run in terminals Vitrine keeps (`$VITRINE_TERMINAL` is set inside one). `vitrine session list` shows them: id, state or Claude's status, folder. The other `vitrine session` commands start, type into and stop sessions; use them only when the user asks for exactly that, and never on the session you are in.
 
+## Heavy commands
+
+Only when the machine's heavy slot is on: a Vitrine hook granted or refused a heavy command, or `vitrine slot status` says `on`. Then one heavy process runs at a time across every session on the machine: a dev server, an end-to-end run, a test run, a build or an install.
+
+- The hook gives the slot to the first session that starts one. Its next heavy commands go through, and its subagents share the hold.
+- Refused, because another session holds it: run `vitrine slot acquire` with `run_in_background: true`, carry on with light work, and rerun the command once that exits. Never skip or replace the command, and never start it a way the hook does not see. `VITRINE_SLOT=light` in front is only for a command that starts nothing heavy.
+- Start a dev server with `run_in_background: true`: Vitrine records it then, and stops it on release.
+- Release the moment the heavy work is done: `vitrine slot release`. Only the session releases; a subagent never does, since the hold is its session's.
+- The user wants the server up to look at: `vitrine slot keep` first (`keep 240`, `keep forever`), `vitrine slot unkeep` when they are done.
+
 ## When it fails
 
 | Message | Cause | Fix |
 |---|---|---|
 | `no session id` | Run outside Claude Code | Pass `--session <id>` |
+| `This starts ..., which needs this machine's one heavy slot` | Another session holds the heavy slot | `vitrine slot acquire` in the background, then rerun (see Heavy commands) |
 | `server NOT reachable` in `vitrine doctor` | Server is down. Items are still stored | `vitrine serve`, or rerun `install.sh` in the Vitrine folder |
 | `Playwright not found` or `No usable browser` | Vitrine's own browser is not set up | The user runs `vitrine setup-browser` once |
 | `The profile ... is in use by another browser` | Another browser has the `--profile` folder open | Close it, or use another folder |

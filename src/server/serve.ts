@@ -21,6 +21,7 @@ import { purgeExpiredTrash } from '../core/store.ts';
 import { ProviderSync } from '../core/sync.ts';
 import { sweepTodo } from '../core/todo.ts';
 import { ChangeHub, createApp } from './app.ts';
+import { ServerSlot } from './slot-routes.ts';
 import { TerminalBridge } from './terminals.ts';
 
 export interface WatchOptions {
@@ -36,6 +37,8 @@ export interface WatchOptions {
   sweepMs?: number;
   /** How long the sessions folder must be quiet before it is read. */
   debounceMs?: number;
+  /** The heavy slot: asked on every poll whether what the pages show of it changed. */
+  slot?: { changed(): boolean };
 }
 
 /** Starts change detection; returns a function that stops it. */
@@ -47,6 +50,7 @@ export function watchChanges({
   debounceMs = 250,
   indexer,
   sync: providers,
+  slot,
 }: WatchOptions): () => void {
   let synced: string | null = null;
   const sync = () => {
@@ -99,7 +103,9 @@ export function watchChanges({
       seen = dataVersion(db);
       poll = setInterval(() => {
         const version = dataVersion(db);
-        if (version !== seen) {
+        // The heavy slot keeps its own file, which the hook and `vitrine slot` write.
+        const slotChanged = slot?.changed() ?? false;
+        if (version !== seen || slotChanged) {
           seen = version;
           hub.notify();
         }
@@ -148,7 +154,16 @@ export function serve({
   const app = createApp({ db, hub, indexer, sync });
   // Hosted sessions' terminals: REST and a WebSocket relayed to the session daemon. The pages
   // hear through the hub when a starting session's dialog comes or goes.
-  const terminals = new TerminalBridge({ db, host, hub, github: new GitHubAccess(github) });
+  // The heavy slot: its routes on the bridge, its reaper on a timer (src/server/slot-routes.ts).
+  const slot = new ServerSlot();
+  slot.start(() => hub.notify());
+  const terminals = new TerminalBridge({
+    db,
+    host,
+    hub,
+    github: new GitHubAccess(github),
+    slot,
+  });
   const server = Bun.serve({
     hostname: host,
     port,
@@ -165,7 +180,13 @@ export function serve({
   });
   // VITRINE_PROVIDER_SYNC=off: no background refresh (tests, demos); a manual sync still runs.
   const background = process.env.VITRINE_PROVIDER_SYNC !== 'off';
-  const stopWatching = watchChanges({ db, hub, indexer, sync: background ? sync : undefined });
+  const stopWatching = watchChanges({
+    db,
+    hub,
+    indexer,
+    sync: background ? sync : undefined,
+    slot,
+  });
   // Videos past the owner's video retention go to the trash; items trashed
   // longer ago than the trash retention go for good; open action items and
   // questions nobody changed for the expiry setting expire, and closed ones go
@@ -193,6 +214,7 @@ export function serve({
     url,
     async stop() {
       clearInterval(purging);
+      slot.close();
       terminals.close();
       stopWatching();
       indexer.stop();

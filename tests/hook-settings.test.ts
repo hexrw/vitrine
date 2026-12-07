@@ -14,6 +14,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import {
+  foreignSlotHooks,
   HOOKS,
   hookCommand,
   installedHooks,
@@ -159,6 +160,47 @@ describe('the text edits', () => {
   });
 });
 
+describe('the heavy slot’s hooks', () => {
+  const MINE = `{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "/home/me/bin/heavy-slot guard" }] }
+    ]
+  }
+}
+`;
+
+  test('in only with slot: PreToolUse on Bash and SessionEnd, beside the user’s own', () => {
+    const on = installHooks(MINE, BIN, { slot: true });
+    expect(installedHooks(on)).toEqual([
+      'SessionStart',
+      'UserPromptSubmit',
+      'PostToolUse',
+      'PreToolUse',
+      'SessionEnd',
+    ]);
+    const pre = (JSON.parse(on) as { hooks: { PreToolUse: { hooks: { command: string }[] }[] } })
+      .hooks.PreToolUse;
+    expect(pre.map((g) => g.hooks[0]?.command)).toEqual([
+      '/home/me/bin/heavy-slot guard',
+      `${BIN} hook pre-tool || true`,
+    ]);
+    expect(installHooks(on, BIN, { slot: true })).toBe(on);
+    // Off again: an install takes the slot's two out and leaves the user's.
+    const off = installHooks(on, BIN);
+    expect(installedHooks(off)).toEqual(['SessionStart', 'UserPromptSubmit', 'PostToolUse']);
+    expect(off).toContain('/home/me/bin/heavy-slot guard');
+    expect(uninstallHooks(on)).toBe(MINE);
+  });
+
+  test('another coordinator’s hook is found, never ours', () => {
+    expect(foreignSlotHooks(MINE)).toEqual(['PreToolUse: /home/me/bin/heavy-slot guard']);
+    expect(foreignSlotHooks(installHooks('', BIN, { slot: true }))).toEqual([]);
+    expect(isVitrineCommand(`${BIN} hook pre-tool || true`)).toBe(true);
+    expect(isVitrineCommand('/home/me/bin/heavy-slot guard')).toBe(false);
+  });
+});
+
 describe('vitrine hooks', () => {
   const settings = join(cli.claude, 'settings.json');
   const hooks = (...args: string[]) => cli.run(['hooks', ...args, '--bin', BIN]);
@@ -215,6 +257,8 @@ describe('vitrine hooks', () => {
     expect(r.code).toBe(1);
     expect(r.err).toContain('not valid JSON');
     expect(readFileSync(broken, 'utf8')).toBe('{ "model": ');
-    expect((await cli.run(['hooks', 'frob'])).err).toContain('install, uninstall or show');
+    expect((await cli.run(['hooks', 'frob'])).err).toContain(
+      'install, uninstall (or remove) or show',
+    );
   });
 });
