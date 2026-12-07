@@ -4,7 +4,7 @@
 // only pages loaded on demand show them (the Sessions page, the palette, a session's terminal,
 // the settings), so the board's first load does not carry them. The same rule holds: one label
 // per concept, taken from here.
-import type { HostedResumableHeld, HostedResumableSource } from '@shared/types';
+import type { HostedResumableHeld, HostedResumableSource, HostedState } from '@shared/types';
 import { NEEDS_YOU, NEW_SESSION, SESSIONS_ABOUT, SESSIONS_PAGE } from './glossary';
 import type { NewAction } from './new-session';
 
@@ -19,7 +19,7 @@ const ENTER_DOES: Record<NewAction | 'resume' | 'reopen' | 'clone', string> = {
   open: 'Enter opens the session already in this worktree.',
   another: 'Enter starts a second session in this worktree.',
   resume: 'Enter resumes the session chosen.',
-  reopen: 'Enter opens the session chosen: Vitrine runs it already.',
+  reopen: 'Enter opens the session chosen, which is open in Vitrine already.',
 };
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -38,7 +38,7 @@ const HELD_SHORT: Record<HostedResumableHeld, string> = {
 
 /** How many found are held back, for each reason. */
 const HELD_COUNT: Record<HostedResumableHeld, (n: number) => string> = {
-  hosted: (n) => `${n} in Vitrine already`,
+  hosted: (n) => `${n} open in Vitrine`,
   running: (n) => `${n} running in another terminal`,
   archived: (n) => `${n} archived`,
   temporary: (n) => plural(n, 'in a temporary folder', 'in temporary folders'),
@@ -64,7 +64,8 @@ const onBranch = (branch: string | null) => (branch ? `, on ${branch}` : '');
 
 /** The session chosen is held back: why, and what to do instead. */
 const HELD_WHY: Record<HostedResumableHeld, string> = {
-  hosted: 'Vitrine runs this session already. Enter opens it.',
+  // Its state there not known yet; IN_VITRINE says each.
+  hosted: 'It is open in Vitrine. Enter opens it.',
   running:
     'Its Claude runs in another terminal now. Close it there to resume it here: two processes on one session would corrupt it.',
   archived: 'Archived on the board.',
@@ -74,6 +75,15 @@ const HELD_WHY: Record<HostedResumableHeld, string> = {
   print:
     'Made by claude -p, the Agent SDK or /loop, which Claude Code’s own list leaves out too. claude --resume with its id still resumes it.',
   gone: 'Its folder is gone, and no checkout of its repository is here to resume it in.',
+};
+
+/** The session chosen is open in Vitrine already, by its state there. */
+const IN_VITRINE: Record<HostedState, string> = {
+  running: 'It runs in Vitrine now. Enter opens it.',
+  sleeping:
+    'It is open in Vitrine and asleep: opening it shows its last screen, and waking it there resumes it. Enter opens it.',
+  exited:
+    'It is open in Vitrine and has ended: opening it shows its last screen, and resuming it there starts Claude again. Enter opens it.',
 };
 
 export const TERMINAL = {
@@ -294,13 +304,26 @@ export const TERMINAL = {
   resumeOtherProjects: 'In other projects',
   resumeHeldHeading: 'Not offered',
   heldShort: (why: HostedResumableHeld) => HELD_SHORT[why],
-  heldWhy: (why: HostedResumableHeld) => HELD_WHY[why],
+  /** Why the one chosen is held back; for one open in Vitrine, by its state there when known. */
+  heldWhy: (why: HostedResumableHeld, state: HostedState | null = null) =>
+    why === 'hosted' && state ? IN_VITRINE[state] : HELD_WHY[why],
+  /** Running in another terminal, with a page in Vitrine too: what that page shows. */
+  runningHostedNote:
+    'Its page in Vitrine shows the last screen it had here and does not wake it while it runs there.',
+  openLastScreen: 'Open its last screen',
+  /** What is chosen, when its row is scrolled out of the list. */
+  resumeChosen: (title: string) => `Chosen: ${title}`,
   /** A search's matches held back: how many, and why. */
   resumeHeldFound: (counts: { reason: HostedResumableHeld; count: number }[]) =>
     `Also found, not offered: ${counts.map((c) => HELD_COUNT[c.reason](c.count)).join(', ')}.`,
+  /** The list without a search: how many of the scope's sessions are held back, and why. */
+  resumeHeldListed: (counts: { reason: HostedResumableHeld; count: number }[]) =>
+    `Not offered: ${counts.map((c) => HELD_COUNT[c.reason](c.count)).join(', ')}.`,
   showHeld: 'Show them',
   hideHeld: 'Hide them',
-  resumeMore: (n: number) => `Show ${n} more`,
+  /** Show more: how many it lists next, and of how many not listed yet. */
+  resumeMore: (next: number, left: number) =>
+    next < left ? `Show ${next} more of ${left}` : `Show ${next} more`,
   foundIn: (source: HostedResumableSource) => FOUND_IN[source],
   resumeNoFolder: 'Type a folder above: the sessions that worked in it are listed here.',
   prompts: (n: number) => plural(n, 'prompt', 'prompts'),

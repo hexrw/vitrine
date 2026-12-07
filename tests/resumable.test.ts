@@ -119,6 +119,8 @@ const IDS = {
   print: id(13),
   nowhere: id(14),
   inPlace: id(15),
+  asleepElsewhere: id(16),
+  hostedLive: id(17),
 };
 
 beforeAll(() => {
@@ -190,6 +192,25 @@ beforeAll(() => {
     join(claude, 'sessions', `${process.pid}.json`),
     JSON.stringify({ pid: process.pid, sessionId: IDS.running, cwd: shop, status: 'busy' }),
   );
+  // Asleep in Vitrine, while its Claude runs in another terminal: running elsewhere wins.
+  transcript(IDS.asleepElsewhere, shop, [typed(shop, 0.2, 'Refunds'), title('Refund flow')]);
+  // Running in a Vitrine terminal: the live file is that terminal's own Claude.
+  transcript(IDS.hostedLive, shop, [typed(shop, 0.3, 'Tax report'), title('Tax report')]);
+  for (const [id, state, claudeId] of [
+    ['h2', 'sleeping', IDS.asleepElsewhere],
+    ['h3', 'running', IDS.hostedLive],
+  ] as const) {
+    db.sqlite
+      .query(
+        `INSERT INTO hosted_sessions (id, title, cwd, claude_session_id, state, origin, created_at, updated_at)
+         VALUES (?, 'Asleep', ?, ?, ?, 'resume', ?, ?)`,
+      )
+      .run(id, shop, claudeId, state, NOW, NOW);
+    writeFileSync(
+      join(claude, 'sessions', `${id}.json`),
+      JSON.stringify({ pid: process.pid, sessionId: claudeId, cwd: shop, status: 'idle' }),
+    );
+  }
   transcript(IDS.temporary, throwaway, [typed(throwaway, 10, 'Try a thing'), title('Scratch')]);
   const agent = join(trees, 'agent-a5007411aae5fb55b');
   transcript(IDS.subagent, agent, [typed(agent, 11, 'Subagent work'), title('Agent')]);
@@ -344,6 +365,17 @@ describe('every session Claude Code could resume', () => {
     expect(times).toEqual([...times].sort((a, b) => b - a));
   });
 
+  test('running in another terminal wins over a record asleep in Vitrine; a Vitrine terminal’s own Claude is hosted', async () => {
+    const all = await list();
+    const asleep = get(all, 'asleepElsewhere');
+    expect(asleep.held).toBe('running');
+    // Its record in Vitrine is still named, for its page (which does not wake it).
+    expect(asleep.hostedId).toBe('h2');
+    const own = get(all, 'hostedLive');
+    expect(own.held).toBe('hosted');
+    expect(own.hostedId).toBe('h3');
+  });
+
   test('the board’s ids keep their meaning for pages loaded before the list', async () => {
     const res = await fetch(`${base}/api/hosted-sessions/resumable`, {
       headers: { 'X-Vitrine-Token': TOKEN },
@@ -385,10 +417,23 @@ const SEARCH = {
   // Its report has both words, apart: found by the words, not by the phrase.
   apart: 'd4e5f6a7-0000-4000-8000-000000000104',
 };
+// Its report is Markdown: a heading, a table, bold, code, a link (not ranked with those above).
+const MARKDOWN = 'e6f7a8b9-0000-4000-8000-000000000106';
 
-async function find(query: string): Promise<HostedResumableSearchResponse> {
+/** A report as Claude writes one: Markdown. */
+const MARKDOWN_REPORT = [
+  '## Release notes',
+  '',
+  '| Area | Change |',
+  '|---|:---:|',
+  '| **Checkout** | The `applyVoucher()` call now rounds a [voucher](https://example.com/vouchers/42) total |',
+  '',
+  'Parcels come **stickered** and _labelled_ before they leave.',
+].join('\n');
+
+async function find(query: string, limit?: number): Promise<HostedResumableSearchResponse> {
   const res = await fetch(
-    `${base}/api/hosted-sessions/resumable/search?q=${encodeURIComponent(query)}`,
+    `${base}/api/hosted-sessions/resumable/search?q=${encodeURIComponent(query)}${limit ? `&limit=${limit}` : ''}`,
     { headers: { 'X-Vitrine-Token': TOKEN } },
   );
   expect(res.status).toBe(200);
@@ -427,6 +472,11 @@ describe('searching what the sessions said', () => {
     db.sqlite
       .query('INSERT INTO activity_reports (session_id, at, text) VALUES (?, ?, ?)')
       .run(SEARCH.apart, NOW - 23 * HOUR, 'Wrap the boxes first, then add the gift card.');
+    transcript(MARKDOWN, shop, [typed(shop, 24, 'Release notes'), title('Release notes')]);
+    boardSession({ id: MARKDOWN, cwd: shop }, 1);
+    db.sqlite
+      .query('INSERT INTO activity_reports (session_id, at, text) VALUES (?, ?, ?)')
+      .run(MARKDOWN, NOW - 24 * HOUR, MARKDOWN_REPORT);
   });
 
   const order = (r: HostedResumableSearchResponse) =>
@@ -477,6 +527,75 @@ describe('searching what the sessions said', () => {
     // A space after it: the word is whole.
     expect((await find('zeppe ')).total).toBe(0);
     expect(order(await find('"gift wr'))).toContain(SEARCH.titled);
+  });
+
+  test('a report’s Markdown is read as words: no table rules, marks, code ticks, heading marks or link syntax', async () => {
+    const marked = (m: HostedResumableSearchResponse['matches'][number] | undefined) =>
+      (m?.highlights ?? []).map(([from, to]) => m?.snippet?.slice(from, to));
+    // A whole word (a space after it), found in a table cell, in code and in a link.
+    const voucher = (await find('voucher ')).matches.find((m) => m.id === MARKDOWN);
+    expect(voucher?.source).toBe('report');
+    const text = voucher?.snippet ?? '';
+    for (const mark of ['|', '**', '`', '](', '##', '---', 'https://']) {
+      expect(text).not.toContain(mark);
+    }
+    expect(text).toContain('Checkout The applyVoucher() call now rounds a voucher total');
+    expect(marked(voucher).map((w) => w?.toLowerCase())).toEqual(['voucher']);
+    expect(text).not.toMatch(/\s{2}|^\s|\s$/);
+    // A match inside a bold word, and the italic one beside it.
+    const stickered = (await find('sticker')).matches.find((m) => m.id === MARKDOWN);
+    expect(stickered?.snippet).toContain('Parcels come stickered and labelled before they leave.');
+    expect(marked(stickered)).toEqual(['stickered']);
+  });
+
+  test('a snippet is cleaned where it is made: words whole, the words found still marked', async () => {
+    const { plainSnippet, SNIPPET_MAX } = await import('../src/core/resume-search.ts');
+    // As the index cuts one, line breaks kept: an ellipsis, then text from inside `wrap_gift_tags`,
+    // and at the end another ellipsis.
+    const cut =
+      '…_tags() wraps **Gift** boxes | [docs](https://example.com/gift) and\n\n## more on the till…';
+    const at = (word: string, from = 0): [number, number] => {
+      const i = cut.indexOf(word, from);
+      return [i, i + word.length];
+    };
+    const out = plainSnippet(cut, [at('gift', cut.indexOf('example')), at('Gift')]);
+    // The words at the cut ends go, the marks go; the link keeps its address while a word found
+    // is in it.
+    expect(out.snippet).toBe('…wraps Gift boxes docs (https://example.com/gift) and more on the…');
+    expect(out.highlights.map(([a, b]) => out.snippet.slice(a, b))).toEqual(['Gift', 'gift']);
+    // Long text is cut at spaces around the first word found, never in a word.
+    const long = `${'alpha '.repeat(40)}zeppelin ${'omega '.repeat(40)}`.trim();
+    const z = long.indexOf('zeppelin');
+    const fit = plainSnippet(long, [[z, z + 8]]);
+    expect(fit.snippet.length).toBeLessThanOrEqual(SNIPPET_MAX);
+    expect(fit.snippet).toMatch(/^…(alpha )+zeppelin( omega)+…$/);
+    expect(fit.highlights.map(([a, b]) => fit.snippet.slice(a, b))).toEqual(['zeppelin']);
+  });
+
+  test('every session found is counted per project, held back by reason, past a capped page', async () => {
+    const quokka = (n: number) => `f7a8b9c0-0000-4000-8000-00000000020${n}`;
+    for (const [n, folder] of [
+      [1, shop],
+      [2, shop],
+      [3, shop],
+      [4, catalog],
+      [5, catalog],
+    ] as const) {
+      transcript(quokka(n), folder, [typed(folder, 30 + n, 'Quokka'), title(`Quokka ${n}`)]);
+    }
+    boardSession({ id: quokka(3), cwd: shop, archived: 1 }, 1);
+    // The documents are written at most every two seconds.
+    await Bun.sleep(2100);
+    const r = await find('quokka', 1);
+    expect(r.total).toBe(5);
+    expect(r.matches).toHaveLength(1);
+    const counts = new Map((r.counts ?? []).map((c) => [c.projectId, c]));
+    expect(counts.get(shopId)).toEqual({
+      projectId: shopId,
+      offered: 2,
+      held: [{ reason: 'archived', count: 1 }],
+    });
+    expect(counts.get(catalogId)).toEqual({ projectId: catalogId, offered: 2, held: [] });
   });
 
   test('held-back sessions are found too, and the board’s own search leaves these documents out', async () => {
@@ -531,6 +650,30 @@ describe('where a session whose worktree is gone resumes', () => {
     // What the person finds in the checkout: its own branch, not the session's.
     expect(s.resumeBranch).toBe('main');
     expect(s.reopen).toEqual({ branch, remote: false, folder: kiosk, name: 'kio-5' });
+  });
+
+  test('archived, its worktree outside .claude gone: both said, the same choices as any gone worktree', async () => {
+    // ledger: a repository whose linked worktree lived beside it, known to the board, removed since.
+    const ledger = join(work, 'ledger');
+    const outside = join(work, 'ledger-trees', 'l-1');
+    mkdirSync(ledger, { recursive: true });
+    await git(ledger, 'init', '-q', '-b', 'main');
+    await git(ledger, '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'first');
+    await git(ledger, 'worktree', 'add', '-q', '-b', 'feat/l-1', outside);
+    projectForFolder(db, outside);
+    const LEDGER = 'f6a7b8c9-0000-4000-8000-000000000107';
+    transcript(LEDGER, outside, [
+      typed(outside, 31, 'Export the ledger', { gitBranch: 'feat/l-1' }),
+      title('L-1 Ledger export'),
+    ]);
+    boardSession({ id: LEDGER, cwd: outside, archived: 1 }, 1);
+    await git(ledger, 'worktree', 'remove', outside);
+    const s = get(await list(), LEDGER);
+    expect(s.held).toBe('archived');
+    expect(s.gone).toBe(outside);
+    expect(s.resumeIn).toBe(ledger);
+    expect(s.resumeBranch).toBe('main');
+    expect(s.reopen).toEqual({ branch: 'feat/l-1', remote: false, folder: ledger, name: 'l-1' });
   });
 
   test('a new worktree takes that branch; another is refused while it is checked out', async () => {

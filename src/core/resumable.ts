@@ -12,7 +12,10 @@
 //
 // Where a session resumes: the folder it last worked in while that is there (a transcript says
 // `relocated` when the session left a worktree that was then removed); else, for a worktree that
-// is gone, its repository's checkout; else the closest folder of a known project holding it.
+// is gone (under .claude/worktrees, or elsewhere when the board knows it as a project's worktree),
+// its repository's checkout; else the closest folder of a known project holding it. A session
+// whose Claude runs in another process now is held back as running there, even when a Vitrine
+// terminal has it asleep.
 // Claude Code finds a session by id from any folder (the folder's project and its worktrees first,
 // then every other project), and resumes one whose worktree is gone in the folder it is started in.
 import { type Dirent, readdirSync, statSync } from 'node:fs';
@@ -348,6 +351,24 @@ function rootOf(roots: readonly Root[], path: string | null, checkouts = false):
   return best;
 }
 
+/**
+ * The checkout of a linked worktree the board knows outside .claude/worktrees (a project folder
+ * recorded as a worktree): its project's git checkout on this machine.
+ */
+function checkoutOfRoot(roots: readonly Root[], root: Root | null): string | null {
+  if (!root?.worktree) return null;
+  const own = roots.find((r) => !r.worktree && r.id === root.id && gitCheckout(r.path));
+  return own?.path ?? null;
+}
+
+const gitCheckout = (path: string) => {
+  try {
+    return statSync(join(path, '.git')).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
 // ----------------------------------------------------------------- list
 
 /** One session of the list, with what its search documents are made of (src/core/resume-search.ts). */
@@ -358,9 +379,10 @@ export interface CatalogueEntry {
   summary: string | null;
   /** The prompts typed in it, from Claude Code's prompt history. */
   typed: string[];
-  /** Its worktree that is gone, and the branch that worktree had checked out. */
+  /** Its worktree that is gone, the branch that worktree had checked out, and its checkout. */
   goneTree: string | null;
   goneBranch: string | null;
+  goneCheckout: string | null;
 }
 
 let running: Promise<CatalogueEntry[]> | null = null;
@@ -414,7 +436,7 @@ async function whereGoneOnesResume(
     s.resumeBranch = refs.head;
     const branch = entry.goneBranch;
     const tree = entry.goneTree;
-    if (!branch || !tree || checkoutOf(tree) !== s.resumeIn || refs.checkedOut.has(branch)) {
+    if (!branch || !tree || entry.goneCheckout !== s.resumeIn || refs.checkedOut.has(branch)) {
       continue;
     }
     const local = refs.local.has(branch);
@@ -441,13 +463,14 @@ async function catalogue(db: Db): Promise<CatalogueEntry[]> {
         .all() as (Board & { id: string })[]
     ).map((row) => [row.id, row]),
   );
-  const hosted = new Map<string, { id: string; title: string | null; cwd: string }>();
+  type Terminal = { id: string; title: string | null; cwd: string; state: string };
+  const hosted = new Map<string, Terminal>();
   for (const row of db.sqlite
     .query(
-      `SELECT id, claude_session_id AS claude, title, cwd FROM hosted_sessions
+      `SELECT id, claude_session_id AS claude, title, cwd, state FROM hosted_sessions
         WHERE claude_session_id IS NOT NULL ORDER BY updated_at`,
     )
-    .all() as { id: string; claude: string; title: string | null; cwd: string }[]) {
+    .all() as (Terminal & { claude: string })[]) {
     hosted.set(row.claude, row);
   }
   const roots = db.sqlite
@@ -500,7 +523,11 @@ async function catalogue(db: Db): Promise<CatalogueEntry[]> {
       for (const place of [...places, ...[...trees].reverse()]) {
         if (!place) continue;
         const own = worktreeOf(place);
-        const checkout = own ? checkoutOf(own) : rootOf(roots, place, true)?.path;
+        // A worktree elsewhere that the board knows resumes in its own repository's checkout,
+        // before any broader folder of a project holding it.
+        const checkout = own
+          ? checkoutOf(own)
+          : (checkoutOfRoot(roots, rootOf(roots, place)) ?? rootOf(roots, place, true)?.path);
         if (checkout && usableHere(checkout)) {
           resumeIn = checkout;
           break;
@@ -531,8 +558,10 @@ async function catalogue(db: Db): Promise<CatalogueEntry[]> {
         : rootOf(roots, folder ?? tree);
 
     let held: HostedResumableHeld | null = null;
-    if (terminal) held = 'hosted';
-    else if (live.has(file.id)) held = 'running';
+    // Its Claude runs in a process of its own, and not in a Vitrine terminal running now (whose
+    // own Claude it would be): another terminal runs it, even when Vitrine has it asleep.
+    if (live.has(file.id) && terminal?.state !== 'running') held = 'running';
+    else if (terminal) held = 'hosted';
     else if (facts.entrypoint?.startsWith('sdk') || facts.firstCommand === 'loop') held = 'print';
     else if (row?.archived) held = 'archived';
     else if (folder && (throwawayFolder(folder) || isClassifierFolder(folder))) held = 'temporary';
@@ -540,7 +569,11 @@ async function catalogue(db: Db): Promise<CatalogueEntry[]> {
     else if (!facts.prompted && !prompts) held = 'no-prompt';
     else if (!resumeIn) held = 'gone';
 
-    const goneTree = gone ? worktreeOf(gone) : null;
+    // The worktree that is gone: one under .claude/worktrees, or one elsewhere the board knows.
+    const claudeTree = gone ? worktreeOf(gone) : null;
+    const knownTree = gone && !claudeTree ? rootOf(roots, gone) : null;
+    const otherTree = knownTree?.worktree && !there(knownTree.path) ? knownTree.path : null;
+    const goneTree = claudeTree ?? otherTree;
     const session: HostedResumable = {
       id: file.id,
       names,
@@ -571,8 +604,15 @@ async function catalogue(db: Db): Promise<CatalogueEntry[]> {
       typed: typed.get(file.id) ?? [],
       goneTree,
       goneBranch: goneTree
-        ? (facts.treeBranches[goneTree] ?? (row?.cwd === goneTree ? row.branch : null))
+        ? (facts.treeBranches[goneTree] ??
+          (otherTree && cwd && inside(cwd, otherTree) ? facts.branch : null) ??
+          (row?.cwd === goneTree ? row.branch : null))
         : null,
+      goneCheckout: claudeTree
+        ? checkoutOf(claudeTree)
+        : otherTree
+          ? checkoutOfRoot(roots, knownTree)
+          : null,
     });
   }
   return list.sort((a, b) => (b.session.lastAt ?? 0) - (a.session.lastAt ?? 0));

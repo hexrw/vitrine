@@ -62,7 +62,10 @@ export interface DocMatch {
   inTitle: boolean;
   /** Lower is better. */
   rank: number;
-  /** The text around the words found, when asked for; the words marked by `highlights`. */
+  /**
+   * The text around the words found, when asked for, as written (line breaks kept, up to 64
+   * words, an ellipsis where it is cut); the words marked by `highlights`.
+   */
   snippet: string | null;
   highlights: [number, number][];
 }
@@ -267,8 +270,14 @@ function collect(db: Db): Doc[] {
 const MARK_OPEN = '\uE000';
 const MARK_CLOSE = '\uE001';
 
-/** Text with match markers into plain text and the ranges that matched. */
-export function unmark(marked: string): { snippet: string; highlights: [number, number][] } {
+/**
+ * Text with match markers into plain text and the ranges that matched; its whitespace collapsed
+ * unless it is kept as written (`asWritten`).
+ */
+export function unmark(
+  marked: string,
+  asWritten = false,
+): { snippet: string; highlights: [number, number][] } {
   let snippet = '';
   const highlights: [number, number][] = [];
   let open = -1;
@@ -279,6 +288,7 @@ export function unmark(marked: string): { snippet: string; highlights: [number, 
       open = -1;
     } else snippet += ch;
   }
+  if (asWritten) return { snippet, highlights };
   return { snippet: snippet.replace(/\s+/g, ' '), highlights: normalise(snippet, highlights) };
 }
 
@@ -551,7 +561,7 @@ class SqliteSearch implements SearchEngine {
         .query(
           `SELECT d.key, d.kind, d.session_id, d.heading, bm25(fts, 5.0, 1.0) AS rank,
              highlight(fts, 0, '${MARK_OPEN}', '${MARK_CLOSE}') AS title_marked
-             ${snippets ? `, snippet(fts, 1, '${MARK_OPEN}', '${MARK_CLOSE}', '…', 16) AS marked` : ''}
+             ${snippets ? `, snippet(fts, 1, '${MARK_OPEN}', '${MARK_CLOSE}', '…', 64) AS marked` : ''}
            FROM fts JOIN docs d ON d.id = fts.rowid
            WHERE fts MATCH ? AND ${inKinds} ${inKeys} ORDER BY rank LIMIT 5000`,
         )
@@ -565,7 +575,7 @@ class SqliteSearch implements SearchEngine {
         marked?: string;
       }[];
       return rows.map((r) => {
-        const shown = r.marked === undefined ? null : unmark(r.marked);
+        const shown = r.marked === undefined ? null : unmark(r.marked, true);
         return {
           key: r.key,
           kind: r.kind,
@@ -607,9 +617,10 @@ class SqliteSearch implements SearchEngine {
       let highlights: [number, number][] = [];
       if (snippets && first) {
         const at = body.indexOf(first);
-        const from = Math.max(0, at - 60);
+        const from = Math.max(0, at - 200);
+        const to = at + first.length + 200;
         const lead = from > 0 ? '…' : '';
-        snippet = `${lead}${r.body.slice(from, at + first.length + 100)}`;
+        snippet = `${lead}${r.body.slice(from, to)}${to < r.body.length ? '…' : ''}`;
         const start = lead.length + (at - from);
         highlights = [[start, start + first.length]];
       }
