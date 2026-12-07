@@ -1,0 +1,119 @@
+// The latest replies of a hosted session's Claude session, read from the end of its transcript as
+// the request comes, for copying what Claude wrote (the Sessions page's Copy panel and its clean
+// copy of a selection). It does not wait for the indexer: a reply is here once Claude Code has
+// written its line. The Claude session is the one the terminal runs now: Claude's live file for the
+// terminal's process names it at once after /clear, resume or fork; the record's id otherwise.
+import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+import type { HostedRepliesResponse, HostedReply } from '../shared/types.ts';
+import type { Db } from './db.ts';
+import { findHosted, liveRecordOf } from './hosted.ts';
+import { locateTranscript } from './indexer.ts';
+import { readLive } from './sessions.ts';
+import { parseLine } from './transcript.ts';
+
+/** How much of a transcript's end is read: replies further back are not offered. */
+export const TAIL_BYTES = 4 << 20;
+/** Replies sent at most, and by default. */
+export const MAX_REPLIES = 50;
+export const DEFAULT_REPLIES = 20;
+const PROMPT_CHARS = 300;
+
+export interface RepliesRead {
+  /** Newest first. */
+  replies: HostedReply[];
+  /** The part read did not start at the file's beginning, so earlier replies may exist. */
+  cut: boolean;
+}
+
+/** The replies in transcript lines, oldest first: text blocks grouped by message, with their prompt. */
+export function repliesIn(lines: readonly string[]): HostedReply[] {
+  const out: HostedReply[] = [];
+  const byId = new Map<string, HostedReply>();
+  let prompt: string | null = null;
+  let n = 0;
+  for (const text of lines) {
+    // Only user and assistant lines matter; the rest (tool output aside) is skipped unparsed.
+    if (!text.includes('"assistant"') && !text.includes('"user"')) continue;
+    const line = parseLine(text);
+    if (!line || line.sidechain) continue;
+    for (const rec of line.records) {
+      if (rec.kind === 'prompt') {
+        prompt = rec.text.length > PROMPT_CHARS ? `${rec.text.slice(0, PROMPT_CHARS)}…` : rec.text;
+      } else if (rec.kind === 'text') {
+        const key = rec.messageId ?? `line-${n++}`;
+        const seen = byId.get(key);
+        if (seen) {
+          seen.text = `${seen.text}\n\n${rec.text}`;
+          seen.at = line.at ?? seen.at;
+        } else {
+          const reply: HostedReply = { id: key, at: line.at, text: rec.text, prompt };
+          byId.set(key, reply);
+          out.push(reply);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+const cache = new Map<string, { size: number; mtimeMs: number; tail: number; read: RepliesRead }>();
+const CACHED_FILES = 16;
+
+/** The replies in the last `tailBytes` of a transcript, newest first; kept while the file stays the same. */
+export function readReplies(path: string, tailBytes = TAIL_BYTES): RepliesRead {
+  let fd: number;
+  try {
+    fd = openSync(path, 'r');
+  } catch {
+    return { replies: [], cut: false };
+  }
+  try {
+    const stat = fstatSync(fd);
+    const known = cache.get(path);
+    if (
+      known &&
+      known.size === stat.size &&
+      known.mtimeMs === stat.mtimeMs &&
+      known.tail === tailBytes
+    ) {
+      return known.read;
+    }
+    const start = Math.max(0, stat.size - tailBytes);
+    const buffer = Buffer.alloc(stat.size - start);
+    let got = 0;
+    while (got < buffer.length) {
+      const n = readSync(fd, buffer, got, buffer.length - got, start + got);
+      if (n <= 0) break;
+      got += n;
+    }
+    const lines = buffer.subarray(0, got).toString('utf8').split('\n');
+    // Read from the middle of the file, the first line is a piece of one.
+    if (start > 0) lines.shift();
+    const read: RepliesRead = { replies: repliesIn(lines).reverse(), cut: start > 0 };
+    cache.delete(path);
+    cache.set(path, { size: stat.size, mtimeMs: stat.mtimeMs, tail: tailBytes, read });
+    if (cache.size > CACHED_FILES) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+    return read;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** A hosted session's latest replies, from the Claude session its terminal runs now. */
+export function hostedReplies(db: Db, ref: string, limit = DEFAULT_REPLIES): HostedRepliesResponse {
+  const row = findHosted(db, ref);
+  const live = liveRecordOf(row, readLive());
+  const claudeSessionId = live?.sessionId ?? row.claudeSessionId;
+  const path = claudeSessionId ? locateTranscript(claudeSessionId, live?.cwd ?? row.cwd) : null;
+  const read = path ? readReplies(path) : { replies: [], cut: false };
+  const wanted = Math.max(1, Math.min(MAX_REPLIES, Math.floor(limit) || DEFAULT_REPLIES));
+  return {
+    id: row.id,
+    claudeSessionId,
+    replies: read.replies.slice(0, wanted),
+    more: read.cut || read.replies.length > wanted,
+  };
+}

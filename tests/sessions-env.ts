@@ -17,6 +17,10 @@ export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
  *   slow N      idle 1 s more, then busy for N s (Claude taking a prompt up late)
  *   flood N     prints N bytes     crash    exits 3 on its own
  *   nested      runs \`claude -p\` (itself) inside the session, as a tool call would
+ *   quote       a reply drawn as Claude Code 2.1 draws one: the reply marker, a block quote
+ *               (FAKE_QUOTE) with a bar on each line, wrapped at the terminal's width with a hanging
+ *               bar, a code block and a sentence; its prompt and reply go to the session's
+ *               transcript, as Claude Code writes them (FAKE_REPLY is the reply's Markdown)
  *   other       busy 0.4 s, then "reply: <line>"
  * It prints its ready line (and the first prompt), and each turn its last line ("done",
  * "reply: ..."), before it reports idle, as Claude Code shows them before it goes idle: a read
@@ -31,6 +35,14 @@ export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
  * an input box and status line under each reply, as Claude Code does; in one holding .deaf it
  * ignores every line. Times are in ms.
  */
+export const FAKE_QUOTE =
+  'Lighthouses have guided sailors along dangerous coastlines for centuries, warning them away ' +
+  'from rocks, shoals and hidden reefs. Each tower flashes its own pattern of light, so a ' +
+  'navigator can tell exactly which one they are looking at in the dark. Today most of them run ' +
+  'on their own, but many still stand as beloved landmarks.';
+/** The Markdown of the fake's `quote` reply. */
+export const FAKE_REPLY = `> ${FAKE_QUOTE}\n\n\`\`\`sh\necho "the lamp is lit"\n\`\`\`\n\nThat is all.`;
+
 const FAKE_CLAUDE = `#!/bin/sh
 dir="$CLAUDE_CONFIG_DIR/sessions"
 mkdir -p "$dir"
@@ -99,6 +111,26 @@ echo "fake claude $sid ready"
 [ -n "\${1:-}" ] && echo "first prompt: $1"
 status idle
 rule=────────────────────────────────────────
+# The quote reply: drawn as Claude Code draws it (the content 4 columns in from the left edge, the
+# quote wrapped at the terminal's width, each line under the bar), then written to the transcript.
+reply_quote() {
+  cols=$(stty size 2>/dev/null | cut -d' ' -f2)
+  case "$cols" in ''|*[!0-9]*) cols=80 ;; esac
+  # fold -s keeps a word's trailing space on its line: 3 columns less, that space dropped, lets
+  # a line end at the terminal's last column, as Claude Code's do.
+  printf '%s\\n' '${FAKE_QUOTE}' | fold -s -w $((cols - 3)) | {
+    mark='⏺'
+    while IFS= read -r part; do printf '%s ▎ %s\\n' "$mark" "\${part% }"; mark=' '; done
+  }
+  printf '\\n  echo "the lamp is lit"\\n\\n  That is all.\\n'
+  tdir="$CLAUDE_CONFIG_DIR/projects/$(printf '%s' "$PWD" | sed 's/[^A-Za-z0-9-]/-/g')"
+  mkdir -p "$tdir"
+  now=$(ms)
+  printf '{"type":"user","sessionId":"%s","timestamp":%s,"promptSource":"typed","message":{"role":"user","content":"%s"}}\\n' \\
+    "$sid" "$now" "$1" >> "$tdir/$sid.jsonl"
+  printf '{"type":"assistant","sessionId":"%s","timestamp":%s,"message":{"id":"msg_fake_%s","role":"assistant","model":"fake","content":[{"type":"text","text":"> %s\\\\n\\\\n\`\`\`sh\\\\necho \\\\"the lamp is lit\\\\"\\\\n\`\`\`\\\\n\\\\nThat is all."}]}}\\n' \\
+    "$sid" "$now" "$now" '${FAKE_QUOTE}' >> "$tdir/$sid.jsonl"
+}
 ask_line() {
   [ -f "$PWD/.box" ] && printf '\\n%s\\n❯ \\n%s\\n  ? for shortcuts\\n' "$rule" "$rule"
   printf '> '
@@ -114,6 +146,7 @@ while ask_line; IFS= read -r line; do
     flood*) status busy; head -c "\${line#flood }" /dev/zero | tr '\\0' x; echo; status idle ;;
     crash) exit 3 ;;
     nested) status busy; "$0" -p hello; status idle ;;
+    quote) status busy; reply_quote "$line"; status idle ;;
     *) status busy; sleep 0.4; echo "reply: $line"; status idle ;;
   esac
 done

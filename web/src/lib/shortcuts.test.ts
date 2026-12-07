@@ -91,6 +91,21 @@ describe('the sessions page', () => {
     expect(keyLabel('Control', true)).toBe('⌃');
     expect(keyLabel('Control', false)).toBe('Ctrl');
   });
+
+  test("copies Claude's last reply and opens the Copy panel; the copy keys around the terminal are listed", () => {
+    const page = bindingsFor(['everywhere', 'terminals']);
+    expect(page.get('y')).toBe('terminals.copyReply');
+    expect(page.get('c')).toBe('terminals.copyPieces');
+    expect(page.get('g c')).toBe('goTerminals');
+    const group = SHORTCUT_GROUPS.find((g) => g.scope === 'terminals');
+    const keys = (id: string) => group?.shortcuts.find((s) => s.id === id)?.keys;
+    expect(keys('terminals.copy')).toEqual(['Mod+c']);
+    expect(keys('terminals.copyShown')).toEqual(['Mod+Shift+c']);
+    expect(keys('terminals.copyReply')).toEqual(['y', 'Mod+Shift+l']);
+    expect(bindingsFor(['terminals']).has('Mod+Shift+c')).toBe(false);
+    expect(keyLabel('Shift', true)).toBe('⇧');
+    expect(keyLabel('Shift', false)).toBe('Shift');
+  });
 });
 
 describe('shortcutFor', () => {

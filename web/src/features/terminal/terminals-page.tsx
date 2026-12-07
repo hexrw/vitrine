@@ -10,6 +10,8 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import {
   ArrowDownToLine,
   ChevronLeft,
+  ClipboardCopy,
+  ClipboardType,
   Ellipsis,
   ExternalLink,
   Maximize2,
@@ -17,9 +19,11 @@ import {
   Pencil,
   Play,
   Plus,
+  ScanText,
   ServerOff,
   Square,
   SquareTerminal,
+  TextQuote,
   Trash2,
 } from 'lucide-react';
 import { useDeferredValue, useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -29,6 +33,7 @@ import { ApiError } from '@/api/client';
 import {
   hostedSessionsQuery,
   patchList,
+  repliesQuery,
   useHostedAction,
   useRemoveHosted,
   useRenameHosted,
@@ -49,6 +54,7 @@ import {
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -58,14 +64,15 @@ import { Kbd } from '@/components/ui/kbd';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { useShortcuts } from '@/features/shortcuts/registry';
+import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
 import { useDocumentTitle, usePageWaiting } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { readStored, useStored, writeStored } from '@/hooks/use-stored';
 import { SESSIONS_PAGE } from '@/lib/glossary';
-import { TERMINAL } from '@/lib/glossary-terminal';
+import { COPY, TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook, hostedTitle, needsYouCount, shortPath, waitingWords } from '@/lib/hosted';
 import type { NewSessionSeed } from '@/lib/new-session';
+import { type CopyFormat, plainText } from '@/lib/reply-pieces';
 import { takeFocus } from '@/lib/return-focus';
 import {
   filterSessions,
@@ -85,6 +92,8 @@ import {
 } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
 import { Keys, onMac } from '../shortcuts/keys-view';
+import { putOnClipboard } from './clipboard';
+import { CopyPanel } from './copy-panel';
 import { HerdrDialog } from './herdr-dialog';
 import { ListControls } from './list-controls';
 import { NewSessionDialog } from './new-session-dialog';
@@ -177,6 +186,90 @@ export function TerminalsPage({
   const [focusOnAttach, setFocusOnAttach] = useState(true);
   const terminal = useRef<TerminalViewHandle>(null);
   const mac = onMac();
+
+  // Copying what Claude wrote: its latest replies, kept fresh while the session shows (every
+  // change event marks them stale; Claude's status changing reads them again at once, and once
+  // more a moment later, for a reply written just after the status), the Copy panel, and how a
+  // selection copies (remembered in this browser).
+  // A session being removed is not asked for again: it would be gone by the answer.
+  const [removed, setRemoved] = useState<string | null>(null);
+  const replies = useQuery({
+    ...repliesQuery(id ?? ''),
+    enabled: Boolean(id && current && removed !== id),
+  });
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [asShown, setAsShown] = useStored(
+    'vitrine.sessions.copyAsShown',
+    (raw) => raw === '1',
+    (on) => (on ? '1' : ''),
+  );
+  const [copyFormat, setCopyFormat] = useStored<CopyFormat>('vitrine.sessions.copyFormat', (raw) =>
+    raw === 'plain' ? 'plain' : 'markdown',
+  );
+  const [selected, setSelected] = useState(false);
+  const statusSeen = useRef<string | null>(null);
+  const status = current ? `${current.id}:${current.state}:${current.status ?? ''}` : null;
+  useEffect(() => {
+    const was = statusSeen.current;
+    statusSeen.current = status;
+    if (!id || was === null || status === null || was === status) return;
+    const reread = () => void client.invalidateQueries({ queryKey: ['hosted-replies', id] });
+    reread();
+    const later = window.setTimeout(reread, 1500);
+    return () => window.clearTimeout(later);
+  }, [status, id, client]);
+
+  // Opened from the terminal, the panel gives the keys back to it when it closes.
+  const copyFromTerminal = useRef(false);
+  const openCopy = () => {
+    if (!id) return false;
+    copyFromTerminal.current = document.activeElement?.closest('[data-terminal]') != null;
+    setCopyOpen(true);
+    void replies.refetch();
+  };
+  /** The last reply on the clipboard, as Markdown or plain text; the note over the terminal says so. */
+  const copyReply = (format: CopyFormat = 'markdown') => {
+    if (!id) return false;
+    const say = (text: string, error = false) => terminal.current?.say(text, error);
+    const as = (text: string) => (format === 'plain' ? plainText(text) : text);
+    const done = (ok: boolean) => say(ok ? COPY.copiedReply : COPY.refused, !ok);
+    if (replies.data && !replies.isFetching) {
+      const latest = replies.data.replies[0];
+      if (!latest) say(COPY.noReply, true);
+      else void putOnClipboard(as(latest.text)).then(done);
+      return;
+    }
+    // Being read just now: the clipboard takes it once it is here.
+    let none = false;
+    const text = client.fetchQuery(repliesQuery(id)).then((r) => {
+      const latest = r.replies[0];
+      if (!latest) {
+        none = true;
+        throw new Error(COPY.noReply);
+      }
+      return as(latest.text);
+    });
+    void putOnClipboard(text).then((ok) => (none ? say(COPY.noReply, true) : done(ok)));
+  };
+  const copyKey = (what: 'reply' | 'pieces') => (what === 'reply' ? copyReply() : openCopy());
+  // Mod+Shift+L and Mod+Shift+X anywhere on the page (the terminal answers them itself while it
+  // has the keys).
+  const copyKeyRef = useRef(copyKey);
+  useEffect(() => {
+    copyKeyRef.current = copyKey;
+  });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || !event.shiftKey) return;
+      if (!(mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return;
+      const key = event.key.toLowerCase();
+      if ((key !== 'l' && key !== 'x') || dialogOpen()) return;
+      event.preventDefault();
+      copyKeyRef.current(key === 'l' ? 'reply' : 'pieces');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mac]);
 
   useDocumentTitle(current ? `${hostedTitle(current)} – ${SESSIONS_PAGE}` : SESSIONS_PAGE);
 
@@ -335,6 +428,8 @@ export function TerminalsPage({
     'terminals.focus': typeHere,
     'terminals.new': () => openNewSession({}),
     'terminals.full': () => (id ? setFull((f) => !f) : false),
+    'terminals.copyReply': () => copyReply(),
+    'terminals.copyPieces': openCopy,
   });
 
   const refused = list.error instanceof ApiError && list.error.status === 403;
@@ -524,6 +619,47 @@ export function TerminalsPage({
                 <span className="max-sm:sr-only">{TERMINAL.stop}</span>
               </Button>
             )}
+            {!screenless && (
+              <>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      data-copy-reply=""
+                      aria-keyshortcuts="y"
+                      className="max-sm:hidden"
+                      onClick={() => copyReply()}
+                    >
+                      <ClipboardCopy aria-hidden="true" />
+                      <span className="max-lg:sr-only">{COPY.lastReplyShort}</span>
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {COPY.lastReply} (Y, {mac ? '⌘⇧L' : 'Ctrl+Shift+L'})
+                  </TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      data-copy-pieces=""
+                      aria-haspopup="dialog"
+                      aria-keyshortcuts="c"
+                      className="pointer-coarse:size-11"
+                      aria-label={COPY.pieces}
+                      onClick={openCopy}
+                    >
+                      <TextQuote aria-hidden="true" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {COPY.pieces} (C, {mac ? '⌘⇧X' : 'Ctrl+Shift+X'})
+                  </TooltipContent>
+                </Tooltip>
+              </>
+            )}
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -542,7 +678,13 @@ export function TerminalsPage({
                 {full ? TERMINAL.leaveFullWindow : TERMINAL.fullWindow} (F)
               </TooltipContent>
             </Tooltip>
-            <DropdownMenu open={barMenu} onOpenChange={setBarMenu}>
+            <DropdownMenu
+              open={barMenu}
+              onOpenChange={(open) => {
+                setBarMenu(open);
+                if (open) setSelected(terminal.current?.hasSelection() ?? false);
+              }}
+            >
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
@@ -590,6 +732,34 @@ export function TerminalsPage({
                     </Link>
                   </DropdownMenuItem>
                 )}
+                {!screenless && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem className={TOUCH_ITEM} onSelect={() => copyReply()}>
+                      <ClipboardCopy aria-hidden="true" /> {COPY.lastReply}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem className={TOUCH_ITEM} onSelect={() => copyReply('plain')}>
+                      <ClipboardType aria-hidden="true" /> {COPY.lastReplyAs('plain')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem className={TOUCH_ITEM} onSelect={openCopy}>
+                      <TextQuote aria-hidden="true" /> {COPY.pieces}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className={TOUCH_ITEM}
+                      disabled={!selected}
+                      onSelect={() => void terminal.current?.copySelection('shown')}
+                    >
+                      <ScanText aria-hidden="true" /> {COPY.shownSelection}
+                    </DropdownMenuItem>
+                    <DropdownMenuCheckboxItem
+                      className={TOUCH_ITEM}
+                      checked={asShown}
+                      onCheckedChange={(on) => setAsShown(on === true)}
+                    >
+                      {COPY.asShownDefault}
+                    </DropdownMenuCheckboxItem>
+                  </>
+                )}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   className={TOUCH_ITEM}
@@ -609,6 +779,9 @@ export function TerminalsPage({
             onLeave={leave}
             onFocusChange={setFocused}
             elsewhere={current.liveElsewhere === true}
+            replies={() => replies.data?.replies.map((r) => r.text) ?? []}
+            copyPrefs={() => ({ mode: asShown ? 'shown' : 'clean', format: copyFormat })}
+            onCopyKey={copyKey}
           />
         </>
       ) : id && list.data && !known ? (
@@ -780,6 +953,20 @@ export function TerminalsPage({
         }}
       />
       <HerdrDialog open={herdrOpen} onOpenChange={setHerdrOpen} />
+      <CopyPanel
+        open={copyOpen && Boolean(id)}
+        onOpenChange={setCopyOpen}
+        replies={replies.data?.replies}
+        error={replies.error ? replies.error.message : null}
+        format={copyFormat}
+        onFormat={setCopyFormat}
+        bottom={!wide}
+        returnFocus={() =>
+          copyFromTerminal.current
+            ? document.querySelector<HTMLElement>('[data-terminal] .xterm-helper-textarea')
+            : null
+        }
+      />
       <AlertDialog open={removing !== null} onOpenChange={(open) => !open && setRemoving(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -798,11 +985,15 @@ export function TerminalsPage({
               onClick={() => {
                 const target = removing;
                 if (!target) return;
+                setRemoved(target.id);
                 remove.mutate(target.id, {
                   onSuccess: () => {
                     if (target.id === id) go(null, false);
                   },
-                  onError: fail(`${TERMINAL.remove}: ${hostedTitle(target)}`),
+                  onError: (error) => {
+                    setRemoved(null);
+                    fail(`${TERMINAL.remove}: ${hostedTitle(target)}`)(error);
+                  },
                 });
               }}
             >

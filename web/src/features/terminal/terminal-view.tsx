@@ -10,15 +10,26 @@ import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { type ITheme, Terminal } from '@xterm/xterm';
-import { AppWindow, Moon, PlugZap, RotateCw, ServerOff, Trash2 } from 'lucide-react';
+import {
+  AppWindow,
+  Check,
+  CircleAlert,
+  Moon,
+  PlugZap,
+  RotateCw,
+  ServerOff,
+  Trash2,
+} from 'lucide-react';
 import { type ReactNode, type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { hostedApi, terminalToken, useHostedAction } from '@/api/hosted';
 import { Phrase } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
-import { TERMINAL } from '@/lib/glossary-terminal';
+import { cleanSelection, type ScreenRow, shownText } from '@/lib/clean-copy';
+import { COPY, TERMINAL } from '@/lib/glossary-terminal';
 import { endedLabel } from '@/lib/hosted';
+import type { CopyFormat } from '@/lib/reply-pieces';
 import {
   type ExitInfo,
   type LinkState,
@@ -28,6 +39,7 @@ import {
 import { sameSize, type TerminalSize, terminalUrl } from '@/lib/terminal-protocol';
 import { cn } from '@/lib/utils';
 import { onMac } from '../shortcuts/keys-view';
+import { putOnClipboard } from './clipboard';
 
 const FONT =
   'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace';
@@ -83,12 +95,35 @@ function loadWebgl(term: Terminal): void {
   }
 }
 
-async function copyText(text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    // The browser's own copy (the copy event xterm answers) still runs.
+/** How a selection copies: clean (what Claude wrote) or as the screen shows it. */
+export type CopyMode = 'clean' | 'shown';
+
+export interface CopyPrefs {
+  /** What Cmd+C (Ctrl+C) and the browser's Copy give; Shift gives the other. */
+  mode: CopyMode;
+  /** A clean copy as Markdown or as plain text. */
+  format: CopyFormat;
+}
+
+/** The selection as rows of the buffer (lib/clean-copy.ts); null when nothing is selected. */
+function selectedRows(term: Terminal): ScreenRow[] | null {
+  const range = term.getSelectionPosition();
+  if (!range) return null;
+  const buffer = term.buffer.active;
+  const rows: ScreenRow[] = [];
+  for (let y = range.start.y; y <= range.end.y; y++) {
+    const line = buffer.getLine(y);
+    if (!line) continue;
+    const from = y === range.start.y ? range.start.x : 0;
+    const to = y === range.end.y ? range.end.x : term.cols;
+    rows.push({
+      line: line.translateToString(false),
+      start: line.translateToString(false, 0, from).length,
+      end: line.translateToString(false, 0, to).length,
+      wrapped: line.isWrapped,
+    });
   }
+  return rows.length > 0 ? rows : null;
 }
 
 /** What the REST API says about a session whose socket was refused. */
@@ -107,6 +142,11 @@ export interface TerminalViewHandle {
   focus(): void;
   /** Draws the session at this box's size (as "Fit to this window"), once the layout settled. */
   fit(): void;
+  hasSelection(): boolean;
+  /** Copies the selection (by default as the owner chose); false when nothing is selected. */
+  copySelection(mode?: CopyMode): Promise<boolean>;
+  /** A short note over the terminal: what was copied, or that the browser refused. */
+  say(text: string, error?: boolean): void;
 }
 
 export interface TerminalViewProps {
@@ -123,6 +163,12 @@ export interface TerminalViewProps {
    * knows): the notice of a session that does not run here says to close that one first.
    */
   elsewhere?: boolean;
+  /** The latest replies' Markdown, newest first: a clean copy finds a selection's words in them. */
+  replies?: () => readonly string[];
+  /** How a selection copies (CopyPrefs); clean as Markdown when not given. */
+  copyPrefs?: () => CopyPrefs;
+  /** A copy key pressed in the terminal: Mod+Shift+L (the last reply) or Mod+Shift+X (the panel). */
+  onCopyKey?: (what: 'reply' | 'pieces') => void;
   className?: string;
   ref?: Ref<TerminalViewHandle>;
 }
@@ -141,6 +187,9 @@ export function TerminalView({
   onLeave,
   onFocusChange,
   elsewhere = false,
+  replies,
+  copyPrefs,
+  onCopyKey,
   className,
   ref,
 }: TerminalViewProps) {
@@ -149,9 +198,25 @@ export function TerminalView({
   const fitRef = useRef<FitAddon | null>(null);
   const connRef = useRef<TerminalConnection | null>(null);
   const focusedRef = useRef(false);
-  const callbacks = useRef({ onSession, onLeave, onFocusChange, autoFocus });
+  const callbacks = useRef({
+    onSession,
+    onLeave,
+    onFocusChange,
+    autoFocus,
+    replies,
+    copyPrefs,
+    onCopyKey,
+  });
   useEffect(() => {
-    callbacks.current = { onSession, onLeave, onFocusChange, autoFocus };
+    callbacks.current = {
+      onSession,
+      onLeave,
+      onFocusChange,
+      autoFocus,
+      replies,
+      copyPrefs,
+      onCopyKey,
+    };
   });
 
   const [link, setLink] = useState<{ state: LinkState; detail: string | null }>({
@@ -163,7 +228,39 @@ export function TerminalView({
   const [painted, setPainted] = useState(false);
   const [shown, setShown] = useState<TerminalSize | null>(null);
   const [fits, setFits] = useState(true);
+  const [notice, setNotice] = useState<{ text: string; error: boolean; at: number } | null>(null);
   const action = useHostedAction();
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), notice.error ? 5000 : 2400);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  const say = (text: string, error = false) => setNotice({ text, error, at: Date.now() });
+
+  /** What copying the selection gives in `mode`, and the note that says so. */
+  const selectionCopy = (mode: CopyMode): { text: string; note: string } | null => {
+    const term = termRef.current;
+    const rows = term ? selectedRows(term) : null;
+    if (!term || !rows) return null;
+    if (mode === 'shown') return { text: shownText(rows), note: COPY.copiedShown };
+    const prefs = callbacks.current.copyPrefs?.();
+    const sources = callbacks.current.replies?.() ?? [];
+    const clean = cleanSelection(rows, term.cols, sources, prefs?.format ?? 'markdown');
+    return {
+      text: clean.text,
+      note: clean.how === 'source' ? COPY.copiedSource : COPY.copiedClean,
+    };
+  };
+
+  const copySelection = async (mode?: CopyMode): Promise<boolean> => {
+    const got = selectionCopy(mode ?? callbacks.current.copyPrefs?.().mode ?? 'clean');
+    if (!got) return false;
+    const ok = await putOnClipboard(got.text);
+    say(ok ? got.note : COPY.refused, !ok);
+    return ok;
+  };
 
   /** The size this viewer's box holds; null while it cannot be measured (hidden). */
   const fitSize = (): TerminalSize | null => {
@@ -188,6 +285,9 @@ export function TerminalView({
     () => ({
       focus: () => termRef.current?.focus(),
       fit: () => requestAnimationFrame(() => checkSize(true)),
+      hasSelection: () => termRef.current?.hasSelection() ?? false,
+      copySelection,
+      say,
     }),
     [],
   );
@@ -209,6 +309,8 @@ export function TerminalView({
       minimumContrastRatio: isDark() ? 3 : 4.5,
       theme: themeNow(),
       rescaleOverlappingGlyphs: true,
+      // Claude Code's fullscreen renderer takes the mouse: Option-drag still selects here.
+      macOptionClickForcesSelection: true,
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -239,11 +341,20 @@ export function TerminalView({
         callbacks.current.onLeave?.();
         return false;
       }
-      // Copy: ⌘C on a Mac, Ctrl+C elsewhere, while something is selected (else Ctrl+C is ^C).
-      const copyKey = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-      if (copyKey && !event.altKey && key === 'c' && term.hasSelection()) {
-        void copyText(term.getSelection());
-        term.clearSelection();
+      const mod = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+      // Copy: ⌘C on a Mac, Ctrl+C elsewhere, while something is selected (else Ctrl+C is ^C):
+      // clean or as shown, as the owner chose; with Shift, the other way.
+      if (mod && !event.altKey && key === 'c' && term.hasSelection()) {
+        event.preventDefault();
+        const usual = callbacks.current.copyPrefs?.().mode ?? 'clean';
+        const other: CopyMode = usual === 'clean' ? 'shown' : 'clean';
+        void copySelection(event.shiftKey ? other : usual).then(() => term.clearSelection());
+        return false;
+      }
+      // The last reply (L) and the Copy panel (X), with Shift: keys Claude Code does not read.
+      if (mod && event.shiftKey && !event.altKey && (key === 'l' || key === 'x')) {
+        event.preventDefault();
+        callbacks.current.onCopyKey?.(key === 'l' ? 'reply' : 'pieces');
         return false;
       }
       // Paste: ⌘V on a Mac, Ctrl+Shift+V elsewhere; the browser's paste reaches the terminal.
@@ -258,6 +369,17 @@ export function TerminalView({
       event.stopPropagation();
     };
     screen.addEventListener('keydown', keepKeys);
+    // The browser's own Copy (its menu, the context menu): the selection as the owner chose.
+    const onCopy = (event: ClipboardEvent) => {
+      if (!term.hasSelection() || !event.clipboardData) return;
+      const got = selectionCopy(callbacks.current.copyPrefs?.().mode ?? 'clean');
+      if (!got) return;
+      event.clipboardData.setData('text/plain', got.text);
+      event.preventDefault();
+      event.stopPropagation();
+      say(got.note);
+    };
+    screen.addEventListener('copy', onCopy, true);
 
     const textarea = term.textarea;
     const onFocus = () => {
@@ -299,6 +421,7 @@ export function TerminalView({
       textarea?.removeEventListener('focus', onFocus);
       textarea?.removeEventListener('blur', onBlur);
       screen.removeEventListener('keydown', keepKeys);
+      screen.removeEventListener('copy', onCopy, true);
       termRef.current = null;
       fitRef.current = null;
       term.dispose();
@@ -473,6 +596,22 @@ export function TerminalView({
               </StateCard>
             )}
           </Overlay>
+        )}
+
+        {notice && (
+          <p
+            key={notice.at}
+            role={notice.error ? 'alert' : 'status'}
+            data-copy-note=""
+            className="glass pointer-events-none absolute bottom-3 left-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-1.5 rounded-full px-3 py-1.5 text-xs"
+          >
+            {notice.error ? (
+              <CircleAlert aria-hidden="true" className="size-3.5 shrink-0 text-destructive" />
+            ) : (
+              <Check aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
+            )}
+            <span className="truncate">{notice.text}</span>
+          </p>
         )}
 
         {link.state === 'live' && !fits && shown && (

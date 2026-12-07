@@ -454,3 +454,69 @@ export const TERMINAL = {
   needsYouNotice: (title: string) => `${title} needs you`,
   finishedNotice: (title: string) => `${title} finished its turn`,
 } as const;
+
+/**
+ * Copying what Claude wrote out of a session: its last reply, the pieces of a reply (the Copy
+ * panel), and a selection in the terminal, clean or as shown.
+ */
+export const COPY = {
+  lastReply: 'Copy last reply',
+  lastReplyShort: 'Copy reply',
+  lastReplyAs: (format: 'markdown' | 'plain') =>
+    format === 'plain' ? 'Copy last reply as plain text' : 'Copy last reply as Markdown',
+  /** The panel, and what opens it. */
+  pieces: 'Copy from a reply',
+  title: 'Copy from Claude’s reply',
+  description: 'Each quote, code block, table and list on its own, or the whole reply.',
+  shownSelection: 'Copy selection as shown',
+  /** The setting: a selection copies as the screen shows it, not clean. */
+  asShownDefault: 'Selections copy as shown',
+  format: 'Copy as',
+  markdown: 'Markdown',
+  plain: 'Plain text',
+  kind: {
+    quote: 'Quote',
+    code: 'Code',
+    table: 'Table',
+    list: 'List',
+    reply: 'Whole reply',
+  },
+  /** What a piece is, in a few words: "Quote", "Code · sh · 3 lines", "List · 2 items". */
+  detail: (kind: 'quote' | 'code' | 'table' | 'list' | 'reply', n: number, lang: string | null) => {
+    if (kind === 'code') return [lang, plural(n, 'line', 'lines')].filter(Boolean).join(' · ');
+    if (kind === 'table') return plural(n, 'row', 'rows');
+    if (kind === 'list') return plural(n, 'item', 'items');
+    return '';
+  },
+  /** The copied piece, for the confirmation: "the quote", "the code". */
+  what: {
+    quote: 'the quote',
+    code: 'the code',
+    table: 'the table',
+    list: 'the list',
+    reply: 'the whole reply',
+  },
+  copy: 'Copy',
+  copied: 'Copied',
+  latest: 'Latest reply',
+  back: (n: number) => (n === 1 ? '1 reply back' : `${n} replies back`),
+  older: 'Older reply',
+  newer: 'Newer reply',
+  answers: 'Reply to',
+  none: 'Nothing to copy yet',
+  noneBody:
+    'Claude has not replied in this conversation yet. Its replies show here as it writes them.',
+  failed: 'The replies could not be read',
+  keysPick: 'copy that piece',
+  keysMove: 'choose',
+  keysReplies: 'other replies',
+  // what the note over the terminal says
+  copiedClean: 'Copied clean',
+  copiedSource: 'Copied clean, as Claude wrote it',
+  copiedShown: 'Copied as shown',
+  copiedReply: 'Copied the last reply',
+  copiedPiece: (what: string) => `Copied ${what}`,
+  noReply: 'No reply to copy yet',
+  refused: 'The browser refused the clipboard',
+  refusedBody: 'Select the text and copy it with the browser’s own Copy instead.',
+} as const;
