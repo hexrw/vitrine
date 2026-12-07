@@ -358,8 +358,13 @@ describe('vitrine session', () => {
     const root = join(box.root, 'installed');
     mkdirSync(join(root, 'dist'), { recursive: true });
     const binary = join(root, 'dist', 'vitrine');
-    const doctor = (protocol: number) => {
-      writeFileSync(binary, `#!/bin/sh\necho ${protocol}\n`);
+    // An installed binary that answers its protocol, and, when given, the Bun it was built with.
+    const doctor = (protocol: number, bun?: string) => {
+      const version = bun ? `vitrine 0.2.0, built with Bun ${bun}` : protocol;
+      writeFileSync(
+        binary,
+        `#!/bin/sh\nif [ "$1" = --version ]; then echo "${version}"; else echo ${protocol}; fi\n`,
+      );
       chmodSync(binary, 0o755);
       return vitrine(box, ['doctor'], { env: { VITRINE_ROOT: root } }).out;
     };
@@ -367,6 +372,14 @@ describe('vitrine session', () => {
       `the daemon speaks protocol ${PROTOCOL}, the installed binary (${binary}) 99: ./install.sh restarts it`,
     );
     expect(doctor(PROTOCOL)).toContain(`the daemon started before ${binary} was built`);
+    // the daemon says which Bun built it
+    expect(doctor(PROTOCOL, '9.9.9')).toContain(
+      `the daemon was built with Bun ${Bun.version}, ${binary} with Bun 9.9.9: ` +
+        './install.sh --restart-sessions moves it on',
+    );
+    expect(doctor(PROTOCOL, Bun.version)).toContain(
+      `the daemon started before ${binary} was built`,
+    );
   });
 
   test('rename and rm', async () => {

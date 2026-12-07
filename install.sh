@@ -84,6 +84,11 @@ for arg in "$@"; do
   esac
 done
 
+# The machine's Bun (1.3 or newer) runs this script's helpers and `bun install`. The build does not
+# use it: scripts/build-bin builds with the Bun package.json pins, which that install fetches, and
+# fails when it is missing or another version. The machine's Bun is always started from /, so a
+# version manager such as Volta does not hand over to the checkout's own Bun (a devDependency)
+# before the install has fetched it.
 BUN=$(command -v bun || true)
 [ -n "$BUN" ] || { echo "vitrine needs bun: https://bun.sh" >&2; exit 1; }
 
@@ -125,7 +130,7 @@ write_file() {
 # block add|remove <what>: the marked block in Claude's instructions.
 block() {
   # shellcheck disable=SC2016 # JavaScript, not shell
-  out=$(ACTION=$1 MEMORY=$MEMORY START=$START END=$END BODY=$ROOT/instructions.md DRY=$DRY "$BUN" -e '
+  out=$(cd / && ACTION=$1 MEMORY=$MEMORY START=$START END=$END BODY=$ROOT/instructions.md DRY=$DRY "$BUN" -e '
     const fs = require("node:fs");
     const { ACTION, MEMORY: path, START: start, END: end, BODY, DRY } = process.env;
     const quote = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -169,15 +174,16 @@ hooks() {
   fi
 }
 
-# A hash of everything the build reads, and of the Bun that builds. The build is skipped while
-# it matches the one saved after the last build.
-fingerprint() {
+# A hash of everything the build reads, the Bun that builds included (package.json pins it). The
+# build is skipped while it matches the one saved after the last build.
+fingerprint() (
+  cd /
   # shellcheck disable=SC2016 # JavaScript, not shell
   ROOT=$ROOT "$BUN" -e '
     const fs = require("node:fs");
     const { join } = require("node:path");
     const root = process.env.ROOT;
-    const hash = new Bun.CryptoHasher("sha256").update(Bun.version);
+    const hash = new Bun.CryptoHasher("sha256");
     const skip = new Set(["node_modules", "dist", ".DS_Store"]);
     const add = (rel) => {
       const path = join(root, rel);
@@ -187,12 +193,12 @@ fingerprint() {
         hash.update(`\0${rel}\0`).update(fs.readFileSync(path));
       }
     };
-    for (const rel of ["package.json", "bun.lock", "tsconfig.json", "src", "web"]) {
+    for (const rel of ["package.json", "bun.lock", "tsconfig.json", "scripts", "src", "web"]) {
       if (fs.existsSync(join(root, rel))) add(rel);
     }
     console.log(hash.digest("hex"));
   '
-}
+)
 
 # PATH for the server: the folders bun, node and ffmpeg were found in at install
 # time, then the usual system ones (a service starts with almost none).
@@ -382,9 +388,9 @@ if [ -n "$BUILD" ]; then
     if [ -z "$DRY" ]; then
       # build output goes to stderr, so stdout keeps only the lines about changes
       {
-        (cd "$ROOT" && "$BUN" install --frozen-lockfile)
-        (cd "$ROOT/web" && "$BUN" install --frozen-lockfile)
-        (cd "$ROOT" && "$BUN" run build)
+        (cd / && "$BUN" install --cwd "$ROOT" --frozen-lockfile)
+        (cd / && "$BUN" install --cwd "$ROOT/web" --frozen-lockfile)
+        (cd "$ROOT" && scripts/pinned-bun run build)
       } >&2
       printf '%s\n' "$want" > "$STAMP"
     fi
@@ -412,7 +418,7 @@ fi
 
 # settings: environment first, then what was saved last time, then defaults
 # shellcheck disable=SC2016 # JavaScript, not shell
-CONFIG=$(VITRINE_CONFIG=$DATA/config.json DRY=$DRY "$BUN" -e '
+CONFIG=$(cd / && VITRINE_CONFIG=$DATA/config.json DRY=$DRY "$BUN" -e '
   const fs = require("node:fs");
   const env = process.env;
   let old = null;

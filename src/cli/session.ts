@@ -71,8 +71,8 @@ async function daemonCommand(input: Input): Promise<void> {
     const info = await hello();
     if (!info) die(`not running (socket ${socketPath()})`, 1);
     console.log(
-      `running: protocol ${info.protocol}, pid ${info.pid}, ${info.running} of ${info.sessions} ` +
-        `sessions running, socket ${info.socket}`,
+      `running: protocol ${info.protocol}${info.bun ? `, Bun ${info.bun}` : ''}, pid ${info.pid}, ` +
+        `${info.running} of ${info.sessions} sessions running, socket ${info.socket}`,
     );
     return;
   }

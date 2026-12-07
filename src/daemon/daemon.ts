@@ -542,6 +542,7 @@ export class SessionDaemon {
       protocol: PROTOCOL,
       pid: process.pid,
       startedAt: this.startedAt,
+      bun: Bun.version,
       socket: this.socket,
       running: rows.filter((r) => r.state === 'running').length,
       sessions: rows.length,

@@ -141,6 +141,8 @@ export interface Hello {
   protocol: number;
   pid: number;
   startedAt: number;
+  /** The Bun the daemon runs on (built with); absent from daemons built before it was added. */
+  bun?: string;
   socket: string;
   running: number;
   sessions: number;

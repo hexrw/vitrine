@@ -52,7 +52,7 @@ vitrine import-history      # optional: add the last 30 days of sessions
 | `--dry-run` | Changes nothing; prints what would change |
 | `--uninstall` | Removes this folder's links, the CLAUDE.md block, the hooks, its server and its session daemon. Keeps `data/` |
 
-Needs `bun` 1.3 or newer. `record` and `shot` also need `node`; `setup-browser` runs `bun install` here and downloads the Chromium of the Playwright version pinned in `package.json`, unless it is already cached. Without it, the Playwright of the project the command runs from is tried, with the installed Google Chrome as the browser. `ffmpeg` adds thumbnails, posters, video lengths, cropping and smaller videos.
+Needs `bun` 1.3 or newer to run the install; the build uses the Bun `package.json` pins (see [Development](#development)). `record` and `shot` also need `node`; `setup-browser` runs `bun install` here and downloads the Chromium of the Playwright version pinned in `package.json`, unless it is already cached. Without it, the Playwright of the project the command runs from is tried, with the installed Google Chrome as the browser. `ffmpeg` adds thumbnails, posters, video lengths, cropping and smaller videos.
 
 ### Ansible
 
@@ -296,7 +296,7 @@ bun install && (cd web && bun install)
 bun src/cli/main.ts --help          # the command, from source
 VITRINE_PORT=4748 bun src/server/serve.ts   # the API the dev UI talks to
 cd web && bun run dev               # the UI with hot reload, in a second terminal
-bun test tests/cli.test.ts          # one test file (also records-cli, hook, rules, card, classify, ...)
+bun test tests/cli.test.ts          # one test file (also records-cli, hook, rules, card, classify, ...); scripts/pinned-bun test ... for the pinned Bun
 bun test tests/session-cli.test.ts  # the session daemon with a fake claude (also session-daemon, terminal, terminal-bridge, hosted)
 bun run build                       # web/dist and dist/vitrine
 bun tests/e2e/seed.ts /tmp/demo     # a complete demo store; prints how to serve it
@@ -304,5 +304,7 @@ bun tests/e2e/seed.ts /tmp/demo     # a complete demo store; prints how to serve
 ```
 
 CI runs Biome, the typecheck, every test, the UI build and the end-to-end test on each pull request.
+
+`package.json` pins the Bun that builds and tests Vitrine: `devDependencies.bun`, an exact version that `bun install` fetches into `node_modules`. CI, `install.sh`, `./deploy` and the package scripts read it there; `scripts/build-bin` builds `dist/vitrine` with it and fails rather than use the machine's Bun, and `vitrine --version` names the Bun a binary was built with. It is not 1.3.8: that release sometimes hangs at startup, a transpiler thread spinning in mimalloc's v3 allocator ([microsoft/mimalloc#1206](https://github.com/microsoft/mimalloc/issues/1206), shipped by [oven-sh/bun#26519](https://github.com/oven-sh/bun/pull/26519), reverted in 1.3.9 by [#26783](https://github.com/oven-sh/bun/pull/26783)). To move it: `bun add -d -E bun@<version>`, then `scripts/pinned-bun test tests/bun-pin.test.ts`. Volta runs a project's own `bun` inside it, so before the first install there it refuses; start that install elsewhere: `(cd / && bun install --cwd "$OLDPWD")`.
 
 The end-to-end test (`tests/e2e/app.e2e.ts`) opens the app in Chromium and walks the core journeys: the board and its groups, a session's rows, tiles, lightbox and player, editing, trash and undo, pin, sort, unread, search, the day view, usage, projects, a work item, settings, the data page, storage and the keyboard. It fails on any console error or failed request. Playwright starts the server (`tests/e2e/server.ts`) on a free port over a store `tests/e2e/seed.ts` builds in a temporary folder: sessions in every state, every item kind and record kind, tickets and pull requests, transcripts, a git repository, a trashed item. Nothing reaches the network or the real `~/.claude`. When it fails in CI, the run keeps the Playwright report and traces as an artifact.
