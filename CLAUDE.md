@@ -18,7 +18,8 @@ User-facing behaviour, commands and settings are in `README.md`. How the parts w
 | `capture/run.mjs` | Playwright under Node, for `vitrine shot` and `vitrine record` |
 | `skills/`, `instructions.md` | What Vitrine installs into its users' Claude Code. Development skills are in `.claude/skills/` |
 | `tests/` | Server, command and daemon tests (`bun test`). `tests/e2e/`: Playwright specs, the seeded store, the e2e server |
-| `scripts/` | `pinned-bun` runs the Bun `package.json` pins; `build-bin` builds `dist/vitrine` with it |
+| `scripts/` | `pinned-bun` runs the Bun `package.json` pins; `build-bin` builds `dist/vitrine` with it; `render-icons.mjs` writes the favicon and app icons from the mark |
+| `design/logo/` | The logo's candidates and how to switch between them; not built |
 | `install.sh`, `deploy`, `ansible/` | Install and deploy |
 
 ## Commands

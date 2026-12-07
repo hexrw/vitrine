@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import {
   badgeText,
   CARD_SIZE,
@@ -36,6 +37,11 @@ describe('the window title and icon', () => {
     expect(faviconSvg(0)).not.toContain('<circle');
     expect(faviconSvg(2)).toContain('>2</text>');
     expect(faviconSvg(2).startsWith('<svg')).toBe(true);
+  });
+
+  test('the static favicon is the mark as drawn now (scripts/render-icons.mjs writes it)', () => {
+    const file = readFileSync(new URL('../../public/favicon.svg', import.meta.url), 'utf8');
+    expect(file.trim()).toBe(faviconSvg(0));
   });
 });
 
