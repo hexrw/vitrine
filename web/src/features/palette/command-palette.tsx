@@ -15,6 +15,7 @@ import {
   HardDrive,
   Keyboard,
   LayoutGrid,
+  Library,
   List,
   ListChecks,
   type LucideIcon,
@@ -61,6 +62,7 @@ import {
   LAYOUT_LABEL,
   NEEDS_YOU,
   SESSIONS_PAGE,
+  SKILLS_PAGE,
   TODO_PAGE,
 } from '@/lib/glossary';
 import { TERMINAL } from '@/lib/glossary-terminal';
@@ -345,6 +347,14 @@ export default function CommandPalette({
       icon: ListChecks,
       hint: 'G I',
       run: then(() => void navigate({ to: '/todo' })),
+    },
+    {
+      id: 'skills',
+      label: SKILLS_PAGE,
+      words: 'skill commands slash plugins instructions SKILL.md',
+      icon: Library,
+      hint: 'G K',
+      run: then(() => void navigate({ to: '/skills/{-$id}', params: { id: undefined } })),
     },
     {
       id: 'trash',

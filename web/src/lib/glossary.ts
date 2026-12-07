@@ -107,3 +107,10 @@ export const NEW_SESSION = 'New session';
 export const ACTION_ITEMS = 'Action items';
 export const TODO_PAGE = 'To do';
 export const TODO_ABOUT = 'what sessions need you to do outside the chat, and their questions';
+
+/**
+ * The Claude Code skills this machine's sessions load: personal, each project's, each plugin's.
+ * The rest of their words are in glossary-skills.ts, which loads with the Skills page.
+ */
+export const SKILLS_PAGE = 'Skills';
+export const SKILLS_ABOUT = 'the skills Claude Code loads in your sessions';

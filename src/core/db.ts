@@ -271,6 +271,14 @@ export const MIGRATIONS: readonly Migration[] = [
   `INSERT OR IGNORE INTO settings (key, value, updated_at)
      VALUES ('checksSince', CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER),
              CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));`,
+  // The skills and slash commands each session used, read from its transcripts (extract.ts):
+  // filled as transcripts are read again for PARSER_VERSION 4. A table of its own, so running
+  // the step again changes nothing.
+  `CREATE TABLE IF NOT EXISTS activity_skills (
+     session_id TEXT NOT NULL, skill TEXT NOT NULL, via TEXT NOT NULL,
+     uses INTEGER NOT NULL DEFAULT 0, first_at INTEGER, last_at INTEGER,
+     PRIMARY KEY (session_id, skill, via));
+   CREATE INDEX IF NOT EXISTS activity_skills_skill ON activity_skills (skill);`,
 ];
 
 /**

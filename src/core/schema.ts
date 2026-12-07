@@ -278,6 +278,25 @@ export const activityEvents = sqliteTable(
   (table) => [index('activity_events_session').on(table.sessionId, table.at)],
 );
 
+/** Skills and slash commands a session used: how often and when, by how they were started. */
+export const activitySkills = sqliteTable(
+  'activity_skills',
+  {
+    sessionId: text('session_id').notNull(),
+    /** As it was started: `name`, or `plugin:name`; a slash command's name without the slash. */
+    skill: text('skill').notNull(),
+    /** tool: the Skill tool (a subagent's too); command: `/name` typed or sent by a plugin. */
+    via: text('via').notNull(),
+    uses: integer('uses').notNull().default(0),
+    firstAt: integer('first_at'),
+    lastAt: integer('last_at'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.skill, table.via] }),
+    index('activity_skills_skill').on(table.skill),
+  ],
+);
+
 export const activityFiles = sqliteTable(
   'activity_files',
   {

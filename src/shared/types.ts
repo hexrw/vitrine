@@ -3073,3 +3073,218 @@ export interface SlotConfigPatch {
   kinds?: Partial<Record<SlotKindId, { on?: boolean; patterns?: string[] | null }>>;
   limits?: Partial<SlotLimits>;
 }
+
+// ------------------------------------------------------------------- skills
+//
+// The Claude Code skills this machine's sessions can load, read from every place Claude Code
+// reads them (src/core/skills.ts, docs/skills.md), with how often the sessions Vitrine has read
+// used each one. Read-only: nothing here writes to a skill.
+//
+//   GET /api/skills                  -> SkillsResponse
+//   GET /api/skills/search?q=        -> SkillSearchResponse: the skills whose words match
+//   GET /api/skills/:id              -> SkillResponse
+//   GET /api/skills/:id/file?path=   -> SkillFileResponse: one file of the skill's folder
+//
+// Every file read stays inside the skill's own folder as it really is on disk (links resolved).
+
+/**
+ * Where a skill comes from. managed: an organisation's managed settings; personal: the owner's
+ * Claude folder; synced: the claude.ai account's skills; project: a project's checkout;
+ * plugin: an installed plugin.
+ */
+export type SkillSourceKind = 'managed' | 'personal' | 'synced' | 'project' | 'plugin';
+
+/** skill: a folder with a SKILL.md; command: the older single Markdown file in commands/. */
+export type SkillFormat = 'skill' | 'command';
+
+export interface SkillPluginInstall {
+  /** user, project, local or managed, as Claude Code recorded it. */
+  scope: string;
+  projectPath: string | null;
+  version: string | null;
+  path: string;
+}
+
+export interface SkillSource {
+  /** managed, personal, synced, project:<project id> or plugin:<plugin id>. */
+  key: string;
+  kind: SkillSourceKind;
+  /** The project's or the plugin's name; null for the others. */
+  name: string | null;
+  /** The folder its skills are read from: a project's first checkout, a plugin's install. */
+  path: string;
+  plugin?: {
+    /** name@marketplace */
+    id: string;
+    version: string | null;
+    /** Turned on or off in Claude Code's settings; null when they do not say. */
+    enabled: boolean | null;
+    /** Every install of it; the one read is `path`. */
+    installs: SkillPluginInstall[];
+  } | null;
+  /** A project's other checkouts and worktrees, read for skills the first one does not have. */
+  checkouts?: string[];
+}
+
+/** What may be worth a look about a skill: hints, not errors. */
+export type SkillProblemKind =
+  | 'noDescription'
+  | 'badFrontmatter'
+  | 'nameMismatch'
+  | 'duplicate'
+  | 'longDescription'
+  | 'missingFile'
+  | 'brokenLink'
+  | 'unused';
+
+export interface SkillProblem {
+  kind: SkillProblemKind;
+  /** missingFile: the path as the body writes it; brokenLink: where the link points; nameMismatch: the folder's name. */
+  path?: string | null;
+  /** longDescription: description and when_to_use together, in characters. */
+  chars?: number | null;
+  /** duplicate: the ids of the skills that go by the same name in the same sessions. */
+  others?: string[] | null;
+  /** duplicate: this one runs, by Claude Code's documented order; null when the docs do not say. */
+  wins?: boolean | null;
+  /** badFrontmatter: what the parser said. */
+  message?: string | null;
+  /** unused: when it was last used; null when never. */
+  lastAt?: number | null;
+}
+
+export interface SkillSummary {
+  /** Stable while the skill stays where it is: its source and its path inside it. */
+  id: string;
+  /** Its name: the frontmatter's `name`, else its folder's (a command: its file's). */
+  name: string;
+  /** What starts it: `/<invocation>`, and the Skill tool's `skill` (`plugin:name` for a plugin's). */
+  invocation: string;
+  format: SkillFormat;
+  /** Its source's key (SkillSource.key). */
+  source: string;
+  /** The frontmatter's description; null when it has none. */
+  description: string | null;
+  /** The frontmatter's when_to_use, which Claude reads after the description. */
+  whenToUse: string | null;
+  /** What Claude reads when it has no description: the body's first line. */
+  fallback: string | null;
+  /** Characters it adds to the skill listing of the sessions that load it (0: it adds none). */
+  listingChars: number;
+  /** Claude may start it on its own (disable-model-invocation is not set). */
+  model: boolean;
+  /** It shows in the / menu (user-invocable is not false). */
+  user: boolean;
+  /** Its folder (a command: its file), where Claude Code finds it. */
+  path: string;
+  /** Where the folder really lives when it is reached through a link; null otherwise. */
+  target: string | null;
+  /** A link into Vitrine's own skills folder: managed by Vitrine and replaced on deploy. */
+  vitrine: boolean;
+  /** When its SKILL.md (a command: its file) last changed. */
+  changedAt: number | null;
+  bytes: number;
+  /** Uses counted in the transcripts Vitrine has read. */
+  uses: number;
+  lastUsedAt: number | null;
+  /** Sessions that used it. */
+  sessions: number;
+  problems: SkillProblem[];
+}
+
+export interface SkillsResponse {
+  skills: SkillSummary[];
+  sources: SkillSource[];
+  /** The documented cap on one skill's description and when_to_use, in characters. */
+  descriptionLimit: number;
+  /** The skill listing every session carries: the skills that load everywhere and their characters. */
+  listing: { skills: number; chars: number };
+  /**
+   * Sessions whose transcripts have been read for skills, of every session Vitrine knows, and of
+   * those active in the last 30 days. A skill is called unused only once nearly all of the last
+   * 30 days' sessions have been read.
+   */
+  usage: {
+    read: number;
+    total: number;
+    recent?: { read: number; total: number } | null;
+    /** Enough of them were read for the "not used in 30 days" hints to be given. */
+    unusedChecked?: boolean;
+  };
+  now: number;
+}
+
+export interface SkillSearchResponse {
+  query: string;
+  /** Skills whose name, description or body hold every word of the query. */
+  ids: string[];
+}
+
+export type SkillFieldValue =
+  | string
+  | number
+  | boolean
+  | null
+  | SkillFieldValue[]
+  | { [key: string]: SkillFieldValue };
+
+export interface SkillField {
+  key: string;
+  value: SkillFieldValue;
+  /** A field Claude Code's documentation lists (others are ignored by Claude Code). */
+  known: boolean;
+}
+
+export interface SkillFileEntry {
+  /** Inside the skill's folder, with forward slashes. */
+  path: string;
+  dir: boolean;
+  size: number | null;
+  /** A link; `outside` when it points out of the skill's folder, and is then never read. */
+  link: boolean;
+  outside: boolean;
+}
+
+export interface SkillUse {
+  sessionId: string;
+  name: string | null;
+  cwd: string | null;
+  ticket: string | null;
+  project: string | null;
+  uses: number;
+  lastAt: number | null;
+  /** How it was started in that session: by Claude (tool), or as /name (command). */
+  via: ('tool' | 'command')[];
+}
+
+export interface SkillResponse {
+  skill: SkillSummary;
+  source: SkillSource;
+  /** Its SKILL.md, or the command's file, where Claude Code reads it. */
+  file: string;
+  /** The frontmatter, field by field, in the file's order. */
+  fields: SkillField[];
+  /** The whole file as written, cut at 512 kB. */
+  raw: string;
+  /** The Markdown after the frontmatter. */
+  body: string;
+  /** Everything in the skill's folder, SKILL.md included; none for a command. */
+  files: SkillFileEntry[];
+  /** More files than the list holds. */
+  filesCut: boolean;
+  /** The git repository its real folder is in; null when none. */
+  repository: string | null;
+  /** The project's other checkouts that hold the same skill. */
+  copies: string[];
+  /** The sessions that used it, latest first, at most 50. */
+  usedBy: SkillUse[];
+  now: number;
+}
+
+export interface SkillFileResponse {
+  path: string;
+  size: number;
+  /** Null when it is not shown: not text, or larger than the cap. */
+  text: string | null;
+  reason: 'binary' | 'tooLarge' | null;
+}

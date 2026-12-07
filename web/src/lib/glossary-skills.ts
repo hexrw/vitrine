@@ -1,0 +1,236 @@
+// The glossary's part for the Skills page: where a skill comes from, how the list is ordered and
+// filtered, what a skill's page says of it, and the hints. Kept apart from glossary.ts because only
+// the Skills page shows them, so the board's first load does not carry them. The same rule holds:
+// one label per concept, taken from here. "Skill" also covers the older commands/ files, which the
+// page calls commands where the two differ.
+import type { SkillFieldValue, SkillProblemKind, SkillSourceKind } from '@shared/types';
+import { SKILLS_ABOUT, SKILLS_PAGE } from './glossary';
+
+export { SKILLS_ABOUT, SKILLS_PAGE };
+
+const plural = (n: number, one: string, many: string) =>
+  `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
+
+/** Where skills come from, as a group heading or a filter names it. */
+export const SOURCE_KIND: Record<SkillSourceKind, string> = {
+  managed: 'Managed',
+  personal: 'Personal',
+  synced: 'From claude.ai',
+  project: 'Project',
+  plugin: 'Plugin',
+};
+/** What each kind of source is, in a sentence. */
+export const SOURCE_ABOUT: Record<SkillSourceKind, string> = {
+  managed: 'Set by your organisation for every session on this machine.',
+  personal: 'Yours, in every session on this machine.',
+  synced: 'Turned on for your claude.ai account.',
+  project: 'Loaded in sessions that run in this project.',
+  plugin: 'Installed with a plugin; started as plugin:skill.',
+};
+
+export const SKILLS = {
+  page: SKILLS_PAGE,
+  about: SKILLS_ABOUT,
+  list: 'Skills found',
+  count: (n: number) => plural(n, 'skill', 'skills'),
+
+  // The list's controls.
+  filterLabel: 'Filter the skills',
+  filterPlaceholder: 'Name, description or text',
+  shown: (shown: number, total: number) => `${shown} of ${total}`,
+  filters: 'Filters',
+  filtersCount: (n: number) => (n > 0 ? `Filters, ${n} on` : 'Filters'),
+  sources: 'Sources',
+  withHints: 'With hints only',
+  removeFilter: (label: string) => `Remove the filter ${label}`,
+  clearFilters: 'Clear filters',
+  viewOptions: 'View',
+  groupBy: 'Group',
+  group: { source: 'By source', none: 'One list' },
+  orderBy: 'Order',
+  order: { name: 'Name', used: 'Last used', uses: 'Most used', changed: 'Last changed' },
+  collapseAll: 'Collapse every group',
+  expandAll: 'Expand every group',
+  noMatch: 'No skill matches these filters.',
+  searchingText: 'Looking in the skills’ text too…',
+  resizeList: 'Resize the list',
+  resizeListHint: 'Drag to resize; double-click for the default width',
+
+  // Nothing found at all.
+  noneTitle: 'No skills yet',
+  noneBody:
+    'Claude Code reads skills from your Claude folder’s skills/, from each project’s .claude/skills/ and from installed plugins. None of them holds one on this machine.',
+  pickOne: 'Choose a skill to see what it says, where it lives and who used it.',
+  pickTitle: 'No skill open',
+  goneTitle: 'This skill is not here any more',
+  goneBody: 'Its folder moved or was removed since the list was read.',
+  back: 'Back to the skills',
+
+  // The summary over the list.
+  summary: 'Skills on this machine',
+  overview: 'All skills at a glance',
+  /** The open skill's pane, as a screen reader names it (a source may share the skill's name). */
+  pane: (name: string) => `Skill ${name}`,
+  everySession: 'In every session',
+  listing: (chars: number, skills: number) =>
+    `${plural(chars, 'character', 'characters')} of descriptions from ${plural(skills, 'skill', 'skills')}, about ${plural(Math.round(chars / 4), 'token', 'tokens')}`,
+  listingNote:
+    'Claude Code puts each skill’s description in every session’s context so Claude knows when to use it. Project skills add theirs only in their project.',
+  hints: (n: number) => plural(n, 'hint', 'hints'),
+  hintsShow: 'Show the skills with hints',
+  hintsAll: 'Show every skill',
+  noHints: 'No hints',
+  coverage: (read: number, total: number) =>
+    `Uses are counted from the transcripts Vitrine has read: ${read.toLocaleString('en')} of ${plural(total, 'session', 'sessions')}.`,
+  coverageWaiting: (read: number, total: number) =>
+    `Skills not used in 30 days are pointed out once those days’ sessions have been read: ${read.toLocaleString('en')} of ${total.toLocaleString('en')} so far. Vitrine reads them while a page is open.`,
+
+  // A row.
+  uses: (n: number) => plural(n, 'use', 'uses'),
+  neverUsed: 'Not used',
+  lastUsed: (when: string) => `Last used ${when}`,
+  lastUsedInline: (when: string) => `last used ${when}`,
+  hintCount: (n: number) => plural(n, 'hint', 'hints'),
+  vitrineMark: 'Installed by Vitrine',
+  command: 'Command',
+
+  // One skill.
+  description: 'Description',
+  whenToUse: 'When to use',
+  fallbackNote: 'No description: Claude reads the first line of the instructions instead.',
+  invokedAs: 'Started with',
+  source: 'Source',
+  format: { skill: 'Skill (a folder with SKILL.md)', command: 'Command (the older single file)' },
+  formatLabel: 'Format',
+  folder: 'Folder',
+  file: 'File',
+  livesIn: 'Lives in',
+  linkNote: 'The folder Claude Code reads is a link to this one.',
+  copyPath: 'Copy the path',
+  repository: 'Git repository',
+  noRepository: 'Not in a git repository',
+  vitrine: 'Managed by Vitrine, replaced on deploy',
+  vitrineNote:
+    'A link into Vitrine’s own skills folder: a change made here is lost at the next deploy.',
+  copies: 'Also in',
+  copiesNote: 'Other checkouts of the project hold the same skill.',
+  changed: 'Last changed',
+  size: 'Size',
+  claudeStarts: 'Claude may start it',
+  claudeStartsNo: 'Only you start it',
+  inMenu: 'In the / menu',
+  inMenuNo: 'Hidden from the / menu',
+  listingChars: 'In the listing',
+  listingCharsValue: (n: number) => (n > 0 ? plural(n, 'character', 'characters') : 'Not listed'),
+  plugin: 'Plugin',
+  pluginVersion: (v: string | null) => (v ? `version ${v}` : 'no version'),
+  pluginOff: 'Turned off in Claude Code’s settings: its skills do not load.',
+  installs: (n: number) => plural(n, 'install', 'installs'),
+  fields: 'Fields',
+  fieldUnknown: 'Claude Code does not read this field',
+  fieldYes: 'Yes',
+  fieldNo: 'No',
+  fieldEmpty: 'Empty',
+  raw: 'The file as written',
+  rawShow: 'Show the file as written',
+  rawHide: 'Hide the file',
+  instructions: 'Instructions',
+  noInstructions: 'The file has no instructions after its fields.',
+  files: 'Files',
+  filesCut: 'More files than the list shows.',
+  fileOutside: 'Links out of the folder; not read',
+  fileOpen: (path: string) => `Show ${path}`,
+  fileBinary: 'Not text: not shown.',
+  fileTooLarge: (size: string) => `${size}: too large to show here.`,
+  fileClose: 'Close the file',
+  usage: 'Usage',
+  usageLine: (uses: number, sessions: number) =>
+    `${plural(uses, 'use', 'uses')} in ${plural(sessions, 'session', 'sessions')}`,
+  usageNone: 'Not used in the sessions Vitrine has read.',
+  usedBy: 'Sessions that used it',
+  via: { tool: 'by Claude', command: 'as a / command' },
+  usedTimes: (n: number) => plural(n, 'time', 'times'),
+  hintsTitle: 'Worth a look',
+  openOther: (name: string) => `Open ${name}`,
+} as const;
+
+/** A frontmatter value in words: lists joined, flags as yes or no, maps as their keys. */
+export function fieldText(value: SkillFieldValue): string {
+  if (value === null) return SKILLS.fieldEmpty;
+  if (typeof value === 'boolean') return value ? SKILLS.fieldYes : SKILLS.fieldNo;
+  if (typeof value === 'number') return String(value);
+  if (typeof value === 'string') return value || SKILLS.fieldEmpty;
+  if (Array.isArray(value)) return value.map(fieldText).join(', ') || SKILLS.fieldEmpty;
+  return JSON.stringify(value, null, 2);
+}
+
+/** Readable names for the documented frontmatter fields. */
+export const FIELD_LABEL: Record<string, string> = {
+  name: 'Name',
+  description: SKILLS.description,
+  when_to_use: SKILLS.whenToUse,
+  'argument-hint': 'Argument hint',
+  arguments: 'Arguments',
+  'disable-model-invocation': 'Claude may not start it',
+  'user-invocable': 'In the / menu',
+  'allowed-tools': 'Tools allowed without asking',
+  'disallowed-tools': 'Tools taken away',
+  model: 'Model',
+  effort: 'Effort',
+  context: 'Context',
+  agent: 'Subagent',
+  background: 'In the background',
+  hooks: 'Hooks',
+  paths: 'Files that start it',
+  shell: 'Shell',
+  metadata: 'Metadata',
+  license: 'Licence',
+  compatibility: 'Compatibility',
+};
+
+/** How many skills come from one kind of source, as the summary says it. */
+export function kindCount(kind: SkillSourceKind, skills: number, sources: number): string {
+  if (kind === 'project')
+    return `${skills.toLocaleString('en')} in ${plural(sources, 'project', 'projects')}`;
+  if (kind === 'plugin')
+    return `${skills.toLocaleString('en')} in ${plural(sources, 'plugin', 'plugins')}`;
+  if (kind === 'synced') return `${skills.toLocaleString('en')} from claude.ai`;
+  return `${skills.toLocaleString('en')} ${kind}`;
+}
+
+/** Each kind of hint, as a short name. */
+export const HINT_KIND: Record<SkillProblemKind, string> = {
+  noDescription: 'No description',
+  badFrontmatter: 'Fields that do not parse',
+  nameMismatch: 'Name differs from its folder',
+  duplicate: 'Same name in two places',
+  longDescription: 'Description past the limit',
+  missingFile: 'Points to a missing file',
+  brokenLink: 'Link that leads nowhere',
+  unused: 'Not used in 30 days',
+};
+
+/** The hints, in words. */
+export const HINT = {
+  noDescription:
+    'No description. Claude picks a skill by its description; without one it reads the first line of the instructions.',
+  badFrontmatter: (message: string | null) =>
+    `The fields at the top do not parse, so Claude Code loads the instructions without them${message ? `: ${message}` : '.'}`,
+  nameMismatch: (name: string, folder: string) =>
+    `Named ${name}, in a folder named ${folder}: the name is what / and Claude use.`,
+  duplicateWins: (others: string) =>
+    `${others} has the same name; this one runs, by Claude Code’s order (managed, then personal, then project; a skill before a command).`,
+  duplicateLoses: (others: string) =>
+    `${others} has the same name and runs instead of this one, by Claude Code’s order (managed, then personal, then project; a skill before a command).`,
+  duplicateUnknown: (others: string) =>
+    `${others} has the same name; Claude Code’s documentation does not say which one runs.`,
+  longDescription: (chars: number, limit: number) =>
+    `The description and when_to_use run to ${chars.toLocaleString('en')} characters; Claude Code cuts them at ${limit.toLocaleString('en')} in its listing.`,
+  missingFile: (path: string) => `The instructions point to ${path}, which is not in the folder.`,
+  brokenLink: (target: string) =>
+    `The folder is a link to ${target}, which does not exist: Claude Code cannot load it.`,
+  unused: (when: string | null) =>
+    when
+      ? `Not used in the last 30 days (last ${when}).`
+      : 'Never used in the sessions Vitrine has read.',
+} as const;

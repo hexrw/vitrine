@@ -426,6 +426,37 @@ describe('upgrading to checks that say how', () => {
   });
 });
 
+describe('upgrading to skill uses', () => {
+  test('a store gains the table of skills used, keeps its activity, and a second run changes nothing', () => {
+    const path = join(HOME, 'before-skills.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE activity_skills;
+       INSERT INTO activity (session_id, version, tools) VALUES ('s1', 3, '{"Skill":2}');
+       PRAGMA user_version = ${VERSIONS_STEP + 2};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(up.sqlite.query('SELECT count(*) AS n FROM activity_skills').get()).toEqual({ n: 0 });
+    // Read again for skills: the parser version moved on, the row stays until then.
+    expect(up.sqlite.query('SELECT version, tools FROM activity').get()).toEqual({
+      version: 3,
+      tools: '{"Skill":2}',
+    });
+    up.sqlite.exec(
+      `INSERT INTO activity_skills (session_id, skill, via, uses) VALUES ('s1', 'review', 'tool', 2);
+       PRAGMA user_version = ${VERSIONS_STEP + 2};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT skill, uses FROM activity_skills').all()).toEqual([
+      { skill: 'review', uses: 2 },
+    ]);
+    again.sqlite.close();
+  });
+});
+
 // ------------------------------------------------------------- foreign keys
 
 describe('foreign keys', () => {

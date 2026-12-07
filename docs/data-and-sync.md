@@ -9,6 +9,7 @@ Most of what the board shows is read from somewhere else: Claude Code's own file
 | Live session files, `<claude dir>/sessions/*.json` (name, folder, status, pid) | `src/core/sessions.ts` | `sessions`. The server watches the folder, waits until it is quiet for 250 ms, and sweeps every 15 s for processes that died |
 | Transcripts, `<claude dir>/projects/<encoded folder>/<session>.jsonl`, with subagents' transcripts beside them | `src/core/indexer.ts`, `transcript.ts`, `extract.ts`, `activity.ts` | The `activity*` tables |
 | Claude Code's task folders, `<claude dir>/tasks/` | `src/core/plan.ts` | Nothing; a fallback for a running session whose transcript shows no task list |
+| Skills: `<claude dir>/skills/`, `commands/`, `plugins/installed_plugins.json` and the installs it names, each project checkout's `.claude/skills/` and `.claude/commands/`, the managed settings' folder | `src/core/skills.ts` | Nothing; read on each request of the Skills page ([skills.md](skills.md)) |
 | Transcripts' tails | `src/core/replies.ts` | Nothing; a hosted session's latest replies, read as asked, for copying (`docs/sessions.md`) |
 | Transcripts' heads and tails, and the prompt history `<claude dir>/history.jsonl` | `src/core/resumable.ts`, `resume-search.ts` | Nothing in the store; the New session dialog's Resume list, every session `claude --resume` finds, kept in memory per file until it changes, and its search documents in `search.db` (`docs/sessions.md`) |
 
@@ -18,7 +19,7 @@ Most of what the board shows is read from somewhere else: Claude Code's own file
 
 - Each transcript has a cursor in `transcripts`: bytes read, the file's size and first bytes when last seen, and what the extractor carries from one read to the next. A step reads one file from its cursor for a bounded number of bytes or milliseconds, always finishing the line it is in, and stores the result with the new cursor in one transaction. Nothing is read twice. A file that shrank or whose first bytes changed is read again from the start.
 - Steps run one at a time with pauses between them, and only when a session's page asks for its activity, for live sessions while a browser is connected, and for a slow backfill of recent sessions while a browser is connected. With no browser and no page asking it does nothing.
-- `extract.ts` is pure: it turns transcript lines into a delta (prompts, last message, files changed, commits, pull requests, test runs, a timeline, reports, the task list, decisions, usage, working time). `activity.ts` stores the delta.
+- `extract.ts` is pure: it turns transcript lines into a delta (prompts, last message, files changed, commits, pull requests, test runs, a timeline, reports, the task list, decisions, usage, working time, the skills and slash commands used). `activity.ts` stores the delta.
 - `PARSER_VERSION` in `src/core/activity.ts` is bumped whenever extraction changes; activity stored by an older version is read again.
 - What it stored is reported by session, so open pages reload only the sessions that changed.
 
@@ -67,9 +68,9 @@ Work records (`goal`, `criterion`, `decision`, `verification`, `untracked`, `que
 | Kind | Where | Lost when deleted? |
 |---|---|---|
 | Only in Vitrine | `items` and `files/` (with `objects`), `work_records` with their evidence and versions, the owner's state on sessions (pin, last viewed, cover, task type), item order and trash, `settings`, `hosted_sessions`, an issue key prefix set by hand | Yes: back these up |
-| Mirrored, rebuilt from the sources | `sessions` (live files and transcripts), the `activity*` tables (transcripts), projects and their roots (git on disk), work items, pull requests and their links (what sessions name), provider fields (the providers), thumbnails and posters (`vitrine reindex`) | No, while the sources exist |
+| Mirrored, rebuilt from the sources | `sessions` (live files and transcripts), the `activity*` tables (transcripts; `activity_skills` holds the skills each session used), projects and their roots (git on disk), work items, pull requests and their links (what sessions name), provider fields (the providers), thumbnails and posters (`vitrine reindex`) | No, while the sources exist |
 | Cache | `search.db`, with the Resume list's documents (kind `resume`) beside the board's | No: rebuilt on the next search |
-| Computed per request, never stored | Diffs (`diff.ts`, from git, read-only), the plan, decisions and what a session waits on, reports, usage roll-ups, the day view, the hosted sessions' board facts | Nothing to lose |
+| Computed per request, never stored | Diffs (`diff.ts`, from git, read-only), the plan, decisions and what a session waits on, reports, usage roll-ups, the day view, the hosted sessions' board facts, the Skills page (`skills.ts`, read from the skill folders) | Nothing to lose |
 
 `vitrine backup` writes one archive with a consistent copy of the database (`VACUUM INTO`, which never blocks writers) and every stored file; `vitrine restore` puts one back into an empty store, or with `--force` keeps what it replaces in `before-restore-<time>/`, and migrates an older archive.
 

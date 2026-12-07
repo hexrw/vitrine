@@ -36,9 +36,9 @@ import { linkRefs } from './work.ts';
 /**
  * Bump when extraction changes: stored activity of an older version is read
  * again. 3: working time from the transcript's timeline, agent time, the
- * folder each commit was made in.
+ * folder each commit was made in. 4: the skills and slash commands used.
  */
-export const PARSER_VERSION = 3;
+export const PARSER_VERSION = 4;
 
 /** Reports of ended turns kept per session (the newest report is kept on its own). */
 export const KEPT_REPORTS = 6;
@@ -110,7 +110,8 @@ function visible(delta: Delta): boolean {
     delta.usage.size > 0 ||
     delta.days.size > 0 ||
     delta.tasks.length > 0 ||
-    delta.decisions.size > 0
+    delta.decisions.size > 0 ||
+    delta.skills.size > 0
   );
 }
 
@@ -438,6 +439,7 @@ export function storeDelta(db: Db, cursor: Cursor, state: CarryState, delta: Del
       storeUsage(db, sessionId, delta);
       storeTasks(db, sessionId, delta.tasks);
       storeDecisions(db, sessionId, delta.decisions.values());
+      storeSkills(db, sessionId, delta);
       // Pull requests, issues and tickets it names join the work model. A
       // failure there (rolled back on its own) never stops the reading.
       if (delta.refs.size > 0) {
@@ -484,6 +486,30 @@ export function storeDelta(db: Db, cursor: Cursor, state: CarryState, delta: Del
       .run();
   })();
   return changed;
+}
+
+/** Uses of skills and slash commands, added to what earlier reads counted. */
+function storeSkills(db: Db, sessionId: string, delta: Delta): void {
+  for (const use of delta.skills.values()) {
+    db.insert(t.activitySkills)
+      .values({
+        sessionId,
+        skill: use.name,
+        via: use.via,
+        uses: use.uses,
+        firstAt: use.firstAt,
+        lastAt: use.lastAt,
+      })
+      .onConflictDoUpdate({
+        target: [t.activitySkills.sessionId, t.activitySkills.skill, t.activitySkills.via],
+        set: {
+          uses: sql`${t.activitySkills.uses} + ${use.uses}`,
+          firstAt: sql`coalesce(min(${t.activitySkills.firstAt}, ${use.firstAt}), ${t.activitySkills.firstAt}, ${use.firstAt})`,
+          lastAt: sql`coalesce(max(${t.activitySkills.lastAt}, ${use.lastAt}), ${t.activitySkills.lastAt}, ${use.lastAt})`,
+        },
+      })
+      .run();
+  }
 }
 
 function storeFiles(db: Db, sessionId: string, delta: Delta): void {
@@ -580,6 +606,7 @@ export function resetActivity(db: Db, sessionId: string): void {
     db.delete(t.activityDecisions).where(eq(t.activityDecisions.sessionId, sessionId)).run();
     db.delete(t.activityUsage).where(eq(t.activityUsage.sessionId, sessionId)).run();
     db.delete(t.activityDays).where(eq(t.activityDays.sessionId, sessionId)).run();
+    db.delete(t.activitySkills).where(eq(t.activitySkills.sessionId, sessionId)).run();
     db.delete(t.transcripts).where(eq(t.transcripts.sessionId, sessionId)).run();
   })();
 }
