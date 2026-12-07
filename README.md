@@ -17,7 +17,7 @@ A local board of Claude Code sessions and what each one produced: videos, screen
 | Shared types | `src/shared/types.ts` | The contract between the server and the UI |
 | Capture | `capture/run.mjs` | Headless Chromium through Playwright under Node, for `record` and `shot` |
 | Agent instructions | `instructions.md`, `skills/` | Installed into `~/.claude` by `install.sh` |
-| Hooks | `src/hooks/`, run by `vitrine hook` | Claude Code hooks `install.sh` adds to `~/.claude/settings.json`: the card after compaction, the task-type classifier, reminders to record changes outside version control |
+| Hooks | `src/hooks/`, run by `vitrine hook` | Claude Code hooks `install.sh` adds to `~/.claude/settings.json`: the card after compaction, the task-type classifier, reminders to record changes outside version control, what the owner did with the session's action items |
 | Ansible | `ansible/`, run by `./deploy` | Installs on this or other machines, with secrets from an encrypted vault |
 
 ## Install on a machine
@@ -132,6 +132,12 @@ vitrine verify "Removed a coupon in Chrome" --how browser --result passed -e 12 
 vitrine decision "Recompute on the server" --why "one source of truth"
 vitrine untracked "Raised the PHP memory limit" --where web-1:/etc/php/8.3/fpm/php.ini --undo "set it back to 256M"
 vitrine question "Keep the old endpoint?" --default "keep it for one release"
+vitrine action "Post the review reply on the pull request" --kind comment \
+  --where https://github.com/acme/shop/pull/7 --key pr7-reply --draft - < reply.md
+vitrine action a1 --draft "Thanks, fixed."           # a new version of a1, never a second item
+vitrine action a1 done                                # the owner said it is done
+vitrine action list                                   # what is open for the owner (--all: every session)
+vitrine action sweep                                  # expire, purge, then list what went stale
 vitrine human "Approved dropping the old endpoint" --approved --asked --re q1
 vitrine mark c2 met -e 14                             # state, evidence or a field of any record
 vitrine shot qa.mjs --url http://localhost:3000/cart/42 -t "Cart total" --for c2   # publish as evidence
@@ -140,12 +146,20 @@ vitrine card                                          # the records and what the
 
 The task types and what each expects live in `src/core/task-types.ts`; the `vitrine-records` skill explains them to sessions. `vitrine ls` and `vitrine card` end with the same `missing:` line.
 
+### Action items and To do
+
+When a session needs the owner to do something outside the conversation (post a comment, send a message, do a step by hand, review or approve something, provide something), it records an action item: a title in the imperative, a kind (`--kind manual`, `comment`, `message`, `review`, `provide`), where (`--where`, a URL or a place), to whom (`--to`), the exact text to use (`--draft`, kept as written; `-` reads standard input) and why (`--why`). One item per thing: `vitrine action a1 ...` changes it, and a `--key` given again (in the same session, or another session of the same ticket) updates the item that has it instead of adding one; a new item prints the session's other open ones. Every change is a new version; earlier ones stay readable.
+
+The **To do** page (`/todo`, `G I`, with the count of open items beside it in the sidebar) lists every open action item and open question across sessions, newest change first, grouped by project or ticket and filtered by kind. Each row shows its draft with a copy button, its place as a link, its session (and its terminal when Vitrine runs it), its age and when it expires; Mark done, Drop and, in the closed view, Reopen; and its versions with what each changed. Selected rows close together, and "Close older items" drops everything nobody changed in N days. The session's page and its board card show its open action items beside its questions.
+
+Open action items and open questions expire `todoExpiryDays` (Settings, default 30) after their last change, and leave the list for the closed view; closed action items and expired questions go for good after the trash's retention. The server sweeps at start and every hour; `vitrine action sweep` does the same by hand. Records of fact (decisions, checks, what the owner did, changes outside version control) never expire.
+
 `install.sh` adds three command hooks to `settings.json`, marked by their command (`<bin>/vitrine hook ...`), so running it again changes nothing and `--uninstall` removes only them. The file keeps its formatting and every other setting; the first change keeps `settings.json.vitrine-backup`. `vitrine hooks` shows them, `vitrine hooks install|uninstall` changes them by hand.
 
 | Event | Does | Adds to the session |
 |---|---|---|
-| `SessionStart` (start, resume, after compaction) | A typed session's short card: type, goal, what waits for the owner, what is still expected | About 200 to 350 characters; nothing for a session without a type |
-| `UserPromptSubmit` | On a real prompt, starts the classifier detached; again on later real prompts while no run found a type, three runs at most | Nothing; the next prompt or tool call after a run found a type says so once, about 300 characters |
+| `SessionStart` (start, resume, after compaction) | A typed session's short card: type, goal, what waits for the owner, what is still expected; then, typed or not, the session's open action items and questions nobody changed for a week, to confirm with the owner | About 200 to 350 characters for the card, nothing for a session without a type; at most 300 more for the week-old items |
+| `UserPromptSubmit` | On a real prompt, starts the classifier detached; again on later real prompts while no run found a type, three runs at most. Says once what the owner changed on the session's action items and questions in To do ("a2 done by the owner: ..."), and once which expire within three days | Nothing; the next prompt or tool call after a run found a type says so once, about 300 characters; at most 300 for each of the two notes, only when something changed |
 | `PostToolUse` on Bash, file edits and MCP tools | After a call that looks like a change outside git or Ansible (a local file in a place that matters, ssh or scp to a host, cloud CLIs with write verbs, database writes, `gh api` or `curl` writes, MCP tools that write), a reminder to record it, once per target | About 200 characters per new target |
 
 The rules are tables in `src/hooks/rules.ts`, conservative on purpose: files in a git or Ansible repository, scratch and temp files, local dev servers and read-only commands get nothing, and a local file counts only in a place that matters (system and service settings, another user's files, dotfiles and app settings in the home folder, mounted or synced volumes), never in a work or backup folder. An untracked record covers what its `--where` names and the paths beneath it; `--where` takes several places separated by commas. No hook blocks a session; failures go to `data/hooks/errors.log`.

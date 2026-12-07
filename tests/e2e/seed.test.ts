@@ -7,7 +7,7 @@ import { sessionDiff } from '../../src/core/diff.ts';
 import { sessionPlan } from '../../src/core/plan.ts';
 import * as store from '../../src/core/store.ts';
 import { ITEM_KINDS, RECORD_KINDS } from '../../src/shared/types.ts';
-import { BRANCH, CART_SECTIONS, CHANGED_FILE, SESSIONS, TRASHED_ITEM } from './fixture.ts';
+import { ACTIONS, BRANCH, CART_SECTIONS, CHANGED_FILE, SESSIONS, TRASHED_ITEM } from './fixture.ts';
 import { seed } from './seed.ts';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'vitrine-seed-test-'));
@@ -101,6 +101,32 @@ describe('the seeded store', () => {
       .query("SELECT session_id FROM work_records WHERE kind = 'question' AND state = 'open'")
       .all();
     expect(open).toEqual([{ session_id: SESSIONS.checkout.id }]);
+  });
+
+  test('holds open action items in two sessions, one with two versions, and an expired one', () => {
+    const actions = db.sqlite
+      .query(
+        `SELECT r.session_id, r.state, r.text, count(v.n) AS versions FROM work_records r
+           JOIN work_record_versions v ON v.record_id = r.id
+         WHERE r.kind = 'action' GROUP BY r.id ORDER BY r.session_id, r.state`,
+      )
+      .all();
+    // By session id: invoices, cart, checkout.
+    expect(actions).toEqual([
+      {
+        session_id: SESSIONS.invoices.id,
+        state: 'expired',
+        text: ACTIONS.expired.title,
+        versions: 2,
+      },
+      { session_id: SESSIONS.cart.id, state: 'open', text: ACTIONS.cart.title, versions: 2 },
+      {
+        session_id: SESSIONS.checkout.id,
+        state: 'open',
+        text: ACTIONS.checkout.title,
+        versions: 1,
+      },
+    ]);
   });
 
   test('has work items and pull requests with titles and states', () => {

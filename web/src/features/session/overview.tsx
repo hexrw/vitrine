@@ -1,4 +1,5 @@
 import type {
+  ActionRecord,
   ActivityResponse,
   LinkedPullRequest,
   LinkedWorkItem,
@@ -7,8 +8,10 @@ import type {
   SessionCard,
   SessionWork,
 } from '@shared/types';
+import { Link } from '@tanstack/react-router';
 import { GitBranch, GitPullRequest } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
+import { DraftBlock } from '@/components/draft-block';
 import { PageTitle } from '@/components/page-frame';
 import { StatusDot } from '@/components/status-dot';
 import { Badge } from '@/components/ui/badge';
@@ -19,7 +22,8 @@ import { WorkItemBadge } from '@/components/work-line';
 import { useNow } from '@/hooks/use-now';
 import { STATUS_LABEL } from '@/lib/board';
 import { ago, stamp } from '@/lib/format';
-import { NEEDS_YOU, SUMMARY, SUMMARY_FROM } from '@/lib/glossary';
+import { NEEDS_YOU, SUMMARY, SUMMARY_FROM, TODO_PAGE } from '@/lib/glossary';
+import { ACTION_KIND } from '@/lib/glossary-todo';
 import { displayTitle, lastActive } from '@/lib/names';
 import { type OverviewSummary, overviewSummary } from '@/lib/overview';
 import { sessionStart } from '@/lib/timeline';
@@ -173,6 +177,42 @@ function OpenQuestions({ questions }: { questions: readonly QuestionRecord[] }) 
   );
 }
 
+/** What the session needs the owner to do outside the chat, with the text to use. */
+function OpenActions({ actions }: { actions: readonly ActionRecord[] }) {
+  return (
+    <ul className="grid gap-3" aria-label="Open action items">
+      {actions.map((a) => (
+        <li key={a.id} className="grid gap-1">
+          <p className="text-xs opacity-85">
+            {ACTION_KIND[a.actionKind] ?? a.actionKind}
+            {a.to && `, to ${a.to}`}
+          </p>
+          <a
+            href={`#record-${a.id}`}
+            className="font-medium text-inherit no-underline hover:underline"
+          >
+            {a.text}
+          </a>
+          {a.where &&
+            (/^https?:\/\/\S+$/i.test(a.where.trim()) ? (
+              <a
+                href={a.where.trim()}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-fit break-all text-inherit text-xs underline-offset-2 hover:underline"
+              >
+                {a.where.trim()}
+              </a>
+            ) : (
+              <p className="break-words text-xs opacity-85">{a.where}</p>
+            ))}
+          {a.draft && <DraftBlock text={a.draft} className="mt-1 bg-background/60" />}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /**
  * The top of a session's page, all that shows on first look and the same blocks in the same
  * order for every session: its name and ticket, its state, its own ticket and pull request,
@@ -201,6 +241,9 @@ export function Overview({
       : (activity?.branches.at(-1)?.name ?? null);
   const questions = (work?.records ?? []).filter(
     (r): r is QuestionRecord => r.kind === 'question' && r.state === 'open',
+  );
+  const actions = (work?.records ?? []).filter(
+    (r): r is ActionRecord => r.kind === 'action' && r.state === 'open',
   );
   const summary = overviewSummary(session.summary, activity?.facts ?? null);
 
@@ -242,8 +285,13 @@ export function Overview({
       </div>
       <WorkChips items={work?.workItems ?? []} prs={work?.pullRequests ?? []} />
 
-      {(waiting || questions.length > 0) && (
-        <WaitingBlock sessionId={session.id} waiting={waiting} questions={questions} />
+      {(waiting || questions.length > 0 || actions.length > 0) && (
+        <WaitingBlock
+          sessionId={session.id}
+          waiting={waiting}
+          questions={questions}
+          actions={actions}
+        />
       )}
 
       <div className="mt-4">
@@ -265,16 +313,25 @@ export function Overview({
   );
 }
 
-/** What waits on the owner, first after the state: the request and the open questions. */
+/**
+ * What waits on the owner, first after the state: the request, the open questions and the
+ * open action items.
+ */
 function WaitingBlock({
   sessionId,
   waiting,
   questions,
+  actions,
 }: {
   sessionId: string;
   waiting: boolean;
   questions: readonly QuestionRecord[];
+  actions: readonly ActionRecord[];
 }) {
+  const counts = [
+    questions.length > 0 ? count(questions.length, 'open question', 'open questions') : null,
+    actions.length > 0 ? count(actions.length, 'action item', 'action items') : null,
+  ].filter((c) => c !== null);
   return (
     <section
       aria-labelledby="waiting-title"
@@ -282,15 +339,16 @@ function WaitingBlock({
     >
       <h2 id="waiting-title" className="font-semibold">
         {NEEDS_YOU}
-        {questions.length > 0 && (
-          <span className="font-normal">
-            {' '}
-            · {count(questions.length, 'open question', 'open questions')}
-          </span>
-        )}
+        {counts.length > 0 && <span className="font-normal"> · {counts.join(', ')}</span>}
       </h2>
       {waiting && <NeedsDetail sessionId={sessionId} />}
       {questions.length > 0 && <OpenQuestions questions={questions} />}
+      {actions.length > 0 && <OpenActions actions={actions} />}
+      {actions.length > 0 && (
+        <Link to="/todo" className="w-fit text-xs text-inherit underline-offset-2 hover:underline">
+          Close them in {TODO_PAGE}
+        </Link>
+      )}
     </section>
   );
 }

@@ -168,6 +168,8 @@ export interface SessionCard extends Session {
   pullRequests?: LinkedPullRequest[];
   /** Questions the session asked the owner that are still open. */
   openQuestions?: number;
+  /** Action items the session left for the owner that are still open. Always sent; optional for old fixtures. */
+  openActions?: number;
   /**
    * Claude Code's own task list, as done/total; null when the session keeps
    * none (most sessions). See PlanResponse. Always sent; optional for old fixtures.
@@ -1095,6 +1097,8 @@ export interface ItemPatch {
 //   POST   /api/sessions/:id/records    WorkRecordInput               -> RecordResponse (201)
 //   PATCH  /api/records/:id             WorkRecordPatch               -> RecordResponse
 //   POST   /api/records/:id/close       RecordClose                   -> RecordResponse
+//   POST   /api/todo/close              TodoClose                     -> TodoCloseResponse
+//   POST   /api/todo/close-older        TodoCloseOlder                -> TodoCloseResponse
 
 export interface ViewedResponse {
   ok: true;
@@ -1167,6 +1171,12 @@ export interface AppSettings {
    * prompted. Default 0. Always sent; optional only so older fixtures compile.
    */
   sessionEagerResume?: number;
+  /**
+   * Days an open action item or open question is kept after its last change, 1 to 3650; then it
+   * expires (state 'expired', out of the To do list) and goes for good after the trash's
+   * retention. Default 30. Always sent; optional only so older fixtures compile.
+   */
+  todoExpiryDays?: number;
 }
 
 export type SettingsPatch = Partial<AppSettings>;
@@ -1449,11 +1459,15 @@ export interface PullRequestResponse {
 // What a session records about its work, so much is known without reading its
 // transcript: its goal, acceptance criteria, decisions, verifications, changes
 // made outside version control, questions for the owner, and what the human
-// did or decided (recorded by the agent, done by the human). Each record has
-// a kind, a state in that kind's words, a one-line `text`, and fields of its
-// own. Records change over time; `closedAt` is set while the state is one of
-// the kind's closing states (RECORD_STATES). Claude Code's own task list,
-// status and messages are not kept here.
+// did or decided (recorded by the agent, done by the human), and action items:
+// what the session needs the owner to do outside the conversation. Each record
+// has a kind, a state in that kind's words, a one-line `text`, and fields of
+// its own. Records change over time; `closedAt` is set while the state is one
+// of the kind's closing states (RECORD_STATES). Every change of text, state or
+// fields keeps the record's previous version (GET /api/records/:id/versions).
+// Open action items and open questions expire after the owner's
+// `todoExpiryDays` without a change. Claude Code's own task list, status and
+// messages are not kept here.
 
 export const RECORD_KINDS = [
   'goal',
@@ -1462,6 +1476,7 @@ export const RECORD_KINDS = [
   'verification',
   'untracked',
   'question',
+  'action',
   'human',
 ] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
@@ -1473,8 +1488,9 @@ export const RECORD_STATES = {
   decision: { open: ['made'], closed: ['reversed'] },
   verification: { open: [], closed: ['passed', 'failed', 'partial', 'blocked'] },
   untracked: { open: ['open'], closed: ['undone', 'captured'] },
-  question: { open: ['open'], closed: ['answered', 'dropped'] },
+  question: { open: ['open'], closed: ['answered', 'dropped', 'expired'] },
   human: { open: [], closed: ['done', 'retracted'] },
+  action: { open: ['open'], closed: ['done', 'dropped', 'expired'] },
 } as const satisfies Record<RecordKind, { open: readonly string[]; closed: readonly string[] }>;
 
 type StatesOf<K extends RecordKind> =
@@ -1491,9 +1507,21 @@ export type UntrackedState = StatesOf<'untracked'>;
 export type QuestionState = StatesOf<'question'>;
 /** done: it happened; retracted: recorded by mistake, or the human took it back. */
 export type HumanState = StatesOf<'human'>;
+/** done: the owner did it; dropped: no longer needed; expired: nobody touched it for `todoExpiryDays`. */
+export type ActionState = StatesOf<'action'>;
 
-/** Who wrote a record: the owner (through the UI), the session's agent, or a classifier. */
-export type RecordAuthor = 'owner' | 'agent' | 'classifier';
+/**
+ * Who wrote a record: the owner (through the UI), the session's agent, a classifier, or
+ * Vitrine itself (an expiry).
+ */
+export type RecordAuthor = 'owner' | 'agent' | 'classifier' | 'system';
+
+/**
+ * What an action item asks of the owner: something done by hand, a comment to post, a message
+ * to send, something to review or approve, something to provide (information, an account).
+ */
+export const ACTION_KINDS = ['manual', 'comment', 'message', 'review', 'provide'] as const;
+export type ActionKind = (typeof ACTION_KINDS)[number];
 
 /** browser: in a real browser; test: an automated test; command: ran something and read its output; code: read the code only. */
 export type VerificationMethod = 'browser' | 'test' | 'command' | 'code' | 'other';
@@ -1536,6 +1564,8 @@ interface RecordBase {
   createdAt: number;
   updatedAt: number;
   closedAt: number | null;
+  /** Who moved it to its closing state; null while open. Always sent; optional for old fixtures. */
+  closedBy?: RecordAuthor | null;
 }
 
 export interface GoalRecord extends RecordBase {
@@ -1595,6 +1625,28 @@ export interface HumanActionRecord extends RecordBase {
   relatesTo: string | null;
 }
 
+/**
+ * Something the session needs the owner to do outside the conversation: `text` is its title in
+ * the imperative ("Post the review reply on the pull request"). Changed in place, never added
+ * twice: a later call with the same `key` (in the same session, or a session of the same
+ * ticket) updates it.
+ */
+export interface ActionRecord extends RecordBase {
+  kind: 'action';
+  state: ActionState;
+  actionKind: ActionKind;
+  /** Where to do it: a URL or a place. */
+  where: string | null;
+  /** Whom a message goes to. */
+  to: string | null;
+  /** The exact text to post or send, as written (never trimmed or reflowed). */
+  draft: string | null;
+  /** Why it is needed, in one line. */
+  why: string | null;
+  /** The session's handle for it: a short slug. */
+  key: string | null;
+}
+
 export type WorkRecord =
   | GoalRecord
   | CriterionRecord
@@ -1602,7 +1654,8 @@ export type WorkRecord =
   | VerificationRecord
   | UntrackedChangeRecord
   | QuestionRecord
-  | HumanActionRecord;
+  | HumanActionRecord
+  | ActionRecord;
 
 interface InputBase {
   text: string;
@@ -1645,6 +1698,17 @@ export type WorkRecordInput =
       category: HumanActionCategory;
       asked: boolean;
       relatesTo?: string | null;
+    })
+  | (InputBase & {
+      kind: 'action';
+      state?: ActionState;
+      /** Default 'manual'. */
+      actionKind?: ActionKind;
+      where?: string | null;
+      to?: string | null;
+      draft?: string | null;
+      why?: string | null;
+      key?: string | null;
     });
 
 /**
@@ -1660,13 +1724,18 @@ export interface WorkRecordPatch {
   method?: VerificationMethod;
   notes?: string | null;
   target?: UntrackedTarget;
-  where?: string;
+  /** An untracked change's place (text required); an action's (null clears it). */
+  where?: string | null;
   undo?: string | null;
   defaultAction?: string | null;
   answer?: string | null;
   category?: HumanActionCategory;
   asked?: boolean;
   relatesTo?: string | null;
+  actionKind?: ActionKind;
+  to?: string | null;
+  draft?: string | null;
+  key?: string | null;
 }
 
 /** POST /api/records/:id/close: one of the kind's closing states, and a question's answer. */
@@ -1677,6 +1746,95 @@ export interface RecordClose {
 
 export interface RecordResponse {
   record: WorkRecord;
+}
+
+/**
+ * One version of a record: what it said after a change. Version 1 is the record as made (for a
+ * record older than versions, as it stood when they began).
+ */
+export interface RecordVersion {
+  n: number;
+  at: number;
+  by: RecordAuthor;
+  /** The session whose agent wrote it; null for the owner and Vitrine. */
+  sessionId: string | null;
+  /** The record as it was then (its evidence is today's). */
+  record: WorkRecord;
+}
+
+// --------------------------------------------------------------------- to do
+//
+// What waits on the owner across sessions: open action items and open
+// questions, and those closed recently. An open one expires `todoExpiryDays`
+// after its last change; a closed action item, and an expired question, go
+// for good `trashRetentionDays` after they closed. The server sweeps at start
+// and every hour.
+//
+//   GET  /api/todo[?view=open|closed]      -> TodoResponse
+//   GET  /api/records/:id/versions         -> RecordVersionsResponse
+//   POST /api/todo/close        TodoClose      -> TodoCloseResponse
+//   POST /api/todo/close-older  TodoCloseOlder -> TodoCloseResponse
+
+export type TodoView = 'open' | 'closed';
+
+export interface TodoSession {
+  id: string;
+  name: string | null;
+  summary: string | null;
+  status: SessionStatus;
+  project: string | null;
+  projectId: string | null;
+  /** The session's own ticket: its key and work item id. */
+  ticket: string | null;
+  workItemId: string | null;
+  /** The hosted session (Sessions page) that runs this Claude session, when there is one. */
+  hostedId: string | null;
+}
+
+export interface TodoItem {
+  record: ActionRecord | QuestionRecord;
+  /** Its short name in its session: a1, q2. */
+  ref: string;
+  /** How many versions it has. */
+  versions: number;
+  session: TodoSession;
+  /** Open: when it expires unless changed. Null when closed. */
+  expiresAt: number | null;
+  /** Closed: when it goes for good; null when it stays (an answered or dropped question). */
+  purgeAt: number | null;
+}
+
+export interface TodoResponse {
+  view: TodoView;
+  /** Most recently changed first. */
+  items: TodoItem[];
+  expiryDays: number;
+  retentionDays: number;
+  now: number;
+}
+
+export interface RecordVersionsResponse {
+  recordId: string;
+  /** Oldest first. */
+  versions: RecordVersion[];
+}
+
+/**
+ * Closes open action items and questions as the owner. done: an action done, a question
+ * answered; dropped: no longer needed. Ids that are not open items are skipped.
+ */
+export interface TodoClose {
+  ids: string[];
+  state: 'done' | 'dropped';
+}
+
+/** Drops every open item not changed in the last `days` days (1 to 3650). */
+export interface TodoCloseOlder {
+  days: number;
+}
+
+export interface TodoCloseResponse {
+  closed: number;
 }
 
 // ------------------------------------------------------------ provider sync

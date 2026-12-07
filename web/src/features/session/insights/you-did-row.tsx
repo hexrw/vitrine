@@ -20,6 +20,7 @@ const RECORD_KIND: Record<WorkRecord['kind'], string> = {
   verification: 'a check',
   untracked: 'a change outside git',
   question: 'a question',
+  action: 'an action item',
   human: 'something you did',
 };
 

@@ -3,9 +3,11 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { TODO_NOTE_MAX } from '../src/cli/hook.ts';
 import { type Db, open } from '../src/core/db.ts';
-import { createRecord } from '../src/core/records.ts';
+import { closeRecord, createRecord, updateRecord } from '../src/core/records.ts';
 import * as store from '../src/core/store.ts';
+import { DAY_MS } from '../src/core/todo.ts';
 import { makeCli, stubClaude } from './run-cli.ts';
 
 // Every test runs the CLI as child processes (each run has its own deadline, see hook below),
@@ -92,6 +94,65 @@ describe('session-start', () => {
       );
       expect(r.context?.additionalContext.length).toBeLessThan(400);
     }
+  });
+});
+
+describe('action items', () => {
+  test('a prompt hears once what the owner changed and what expires soon, within budget', async () => {
+    const sid = 'todo-prompt';
+    store.ensureSession(store$(), sid);
+    const posted = createRecord(
+      store$(),
+      sid,
+      { kind: 'action', text: 'Post the review reply' },
+      'agent',
+    )!;
+    createRecord(store$(), sid, { kind: 'action', text: 'Renew the certificate' }, 'agent', {
+      now: Date.now() - 28 * DAY_MS,
+    });
+    closeRecord(store$(), posted.id, { state: 'done' }, 'owner');
+    const prompt = () =>
+      hook('prompt', { ...base(sid, 'UserPromptSubmit'), prompt: 'carry on with the fix please' });
+    const first = await prompt();
+    expect(first.code).toBe(0);
+    const [owner, expiry] = first.context?.additionalContext.split('\n') ?? [];
+    expect(owner).toBe(
+      'Vitrine, from the owner: a1 done by the owner: "Post the review reply". Do not ask for these again.',
+    );
+    expect(expiry).toBe(
+      'Vitrine: a2 expires in 2 d unless changed: "Renew the certificate". Still needed: vitrine ' +
+        'action REF open; not: vitrine action REF dropped.',
+    );
+    for (const line of [owner, expiry]) expect(line?.length).toBeLessThanOrEqual(TODO_NOTE_MAX);
+    expect((await prompt()).out).toBe('');
+    // The owner's next change is told once more.
+    updateRecord(store$(), posted.id, { state: 'open' }, 'owner');
+    expect((await prompt()).context?.additionalContext).toBe(
+      'Vitrine, from the owner: a1 reopened by the owner: "Post the review reply". Do not ask for these again.',
+    );
+    expect((await prompt()).out).toBe('');
+  });
+
+  test('session start lists open items unchanged for a week, after the card', async () => {
+    const sid = 'todo-start';
+    store.ensureSession(store$(), sid);
+    createRecord(store$(), sid, { kind: 'question', text: 'Keep the old endpoint?' }, 'agent', {
+      now: Date.now() - 9 * DAY_MS,
+    });
+    createRecord(store$(), sid, { kind: 'action', text: 'Fresh one' }, 'agent');
+    const stale =
+      'Vitrine: open for the owner and unchanged for a week: q1 "Keep the old endpoint?" (9 d). ' +
+      'Confirm each with the owner: keep (vitrine action REF open), update, or close (done, dropped).';
+    const start = async () =>
+      (await hook('session-start', { ...base(sid, 'SessionStart'), source: 'resume' })).context
+        ?.additionalContext;
+    expect(await start()).toBe(stale);
+    store.setTaskType(store$(), sid, 'feature', 'agent');
+    expect(await start()).toBe(
+      'Vitrine card: feature, set by this session. Waiting on the owner: q1. Open actions for ' +
+        'the owner: a1. Still expected: goal; acceptance criteria; passing check. `vitrine card` ' +
+        `shows it all.\n${stale}`,
+    );
   });
 });
 

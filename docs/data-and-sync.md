@@ -33,7 +33,14 @@ Most of what the board shows is read from somewhere else: Claude Code's own file
 
 `browse.ts` reads the work model back for the API and `refs.ts` shapes the small references cards carry. The tables are one person's work, so membership is worked out in code from a few plain queries.
 
-Work records (`goal`, `criterion`, `decision`, `verification`, `untracked`, `question`, `human`) are what agents and the owner record about a session; `src/core/records.ts` checks and stores them, with each kind's own fields as JSON in `data`. Task types and the records each type expects are defined once in `src/core/task-types.ts`. The classifier (`src/core/classify.ts`) runs one `claude -p` call and never overrides a type the agent or the owner set.
+Work records (`goal`, `criterion`, `decision`, `verification`, `untracked`, `question`, `action`, `human`) are what agents and the owner record about a session; `src/core/records.ts` checks and stores them, with each kind's own fields as JSON in `data`. Task types and the records each type expects are defined once in `src/core/task-types.ts`. The classifier (`src/core/classify.ts`) runs one `claude -p` call and never overrides a type the agent or the owner set.
+
+### Versions, action items and expiry
+
+- **Versions.** Every create, and every update that changes a record's text, state or fields, also writes the record as it now is to `work_record_versions` (`n` = 1, 2..., when, who: owner, agent, classifier or system, and the session whose agent wrote it). Evidence alone makes no version. `GET /api/records/:id/versions` reads them back as whole records; the To do page shows what each changed. Records older than versions got one version, as they stood.
+- **Action items** (`kind = 'action'`, short name `a1`) are what a session needs the owner to do outside the conversation: `text` is the title, and `data` holds the kind (`manual`, `comment`, `message`, `review`, `provide`), where, to whom, the draft (kept byte for byte) and why. States: open, done, dropped, expired; `closed_by` says who closed it (also for every other kind). `work_records.key` is the session's handle: `upsertAction` in `src/core/todo.ts` looks the key up in the session, then in the sessions whose own ticket is the same, and updates that item (opening it again when closed) instead of adding one.
+- **Expiry.** Open action items and open questions not changed for `todoExpiryDays` (a setting, default 30) move to `expired`, written by `system`. Closed action items and expired questions are deleted `trashRetentionDays` after they closed; answered or dropped questions stay on their session's card. Decisions, checks, what the owner did and changes outside version control are records of fact and never expire: an untracked change still in place stays until it is undone or captured. A session's waiting state and Claude Code's own pending prompts are read from Claude Code, not stored, so nothing of theirs piles up. `sweepTodo` runs when the server starts and every hour, and with `vitrine action sweep`.
+- **What the session is told.** The prompt hook tells a session once about each change the owner made to its items (one claim file per version under `hooks/<session>/`) and once per item that expires within three days; session start lists its open items nobody changed for a week.
 
 ## Providers
 
@@ -49,7 +56,7 @@ Work records (`goal`, `criterion`, `decision`, `verification`, `untracked`, `que
 
 | Kind | Where | Lost when deleted? |
 |---|---|---|
-| Only in Vitrine | `items` and `files/` (with `objects`), `work_records` and their evidence, the owner's state on sessions (pin, last viewed, cover, task type), item order and trash, `settings`, `hosted_sessions`, an issue key prefix set by hand | Yes: back these up |
+| Only in Vitrine | `items` and `files/` (with `objects`), `work_records` with their evidence and versions, the owner's state on sessions (pin, last viewed, cover, task type), item order and trash, `settings`, `hosted_sessions`, an issue key prefix set by hand | Yes: back these up |
 | Mirrored, rebuilt from the sources | `sessions` (live files and transcripts), the `activity*` tables (transcripts), projects and their roots (git on disk), work items, pull requests and their links (what sessions name), provider fields (the providers), thumbnails and posters (`vitrine reindex`) | No, while the sources exist |
 | Cache | `search.db`, with the Resume list's documents (kind `resume`) beside the board's | No: rebuilt on the next search |
 | Computed per request, never stored | Diffs (`diff.ts`, from git, read-only), the plan, decisions and what a session waits on, reports, usage roll-ups, the day view, the hosted sessions' board facts | Nothing to lose |

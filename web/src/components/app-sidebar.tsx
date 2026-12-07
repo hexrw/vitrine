@@ -12,6 +12,7 @@ import {
   HardDrive,
   Keyboard,
   LayoutGrid,
+  ListChecks,
   Monitor,
   Moon,
   Pin,
@@ -48,7 +49,14 @@ import { PullRequestMark } from '@/components/work-mark';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
 import { useNow } from '@/hooks/use-now';
 import { boardTally } from '@/lib/board';
-import { BOARD, NEEDS_YOU, SESSIONS_ABOUT, SESSIONS_PAGE } from '@/lib/glossary';
+import {
+  BOARD,
+  NEEDS_YOU,
+  SESSIONS_ABOUT,
+  SESSIONS_PAGE,
+  TODO_ABOUT,
+  TODO_PAGE,
+} from '@/lib/glossary';
 import { displayTitle, lastActive } from '@/lib/names';
 import { needsLine, waitedFor } from '@/lib/needs';
 import { cn } from '@/lib/utils';
@@ -57,6 +65,8 @@ const PROJECTS_SHOWN = 6;
 
 // What needs the owner in Vitrine's terminals: its own chunk, after the sidebar is drawn.
 const TerminalsBadge = lazy(() => import('@/features/terminal/terminals-badge'));
+// How many action items and questions wait on the owner: its own chunk too.
+const TodoBadge = lazy(() => import('@/features/todo/todo-badge'));
 
 const THEMES: { value: Theme; label: string; icon: typeof Sun }[] = [
   { value: 'light', label: 'Light', icon: Sun },
@@ -223,6 +233,21 @@ export function AppSidebar() {
                     {tally.unread}
                   </SidebarMenuBadge>
                 )}
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  isActive={here('/todo')}
+                  tooltip={`${TODO_PAGE}: ${TODO_ABOUT} (G I)`}
+                >
+                  <Link to="/todo" onClick={close} className="no-underline">
+                    <ListChecks aria-hidden="true" />
+                    <span>{TODO_PAGE}</span>
+                  </Link>
+                </SidebarMenuButton>
+                <Suspense fallback={null}>
+                  <TodoBadge />
+                </Suspense>
               </SidebarMenuItem>
               <SidebarMenuItem>
                 <SidebarMenuButton

@@ -1,0 +1,436 @@
+// What waits on the owner across sessions: open action items and open questions. Here they
+// are listed for the To do page, closed in bulk, found by their key, expired once nobody
+// changed them for the owner's `todoExpiryDays`, and purged once closed for the trash's
+// retention. The hooks read what changed for a session from here too.
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm';
+import type {
+  ActionRecord,
+  QuestionRecord,
+  RecordAuthor,
+  SessionStatus,
+  TodoItem,
+  TodoResponse,
+  TodoSession,
+  TodoView,
+  WorkRecord,
+} from '../shared/types.ts';
+import { refOf } from './card.ts';
+import { atomic, type Db } from './db.ts';
+import {
+  createRecord,
+  findByKey,
+  getRecord,
+  RecordError,
+  updateRecord,
+  versionCounts,
+  type WriteOptions,
+} from './records.ts';
+import * as t from './schema.ts';
+import { getSettings } from './settings.ts';
+
+export const DAY_MS = 86_400_000;
+/** The kinds the To do list holds. */
+export const TODO_KINDS = ['action', 'question'] as const;
+/** An open item untouched this long is called stale (`vitrine action sweep`, session start). */
+export const STALE_MS = 7 * DAY_MS;
+/** How long before it expires an item's session is told so. */
+export const EXPIRY_WARNING_MS = 3 * DAY_MS;
+
+export type TodoRecord = ActionRecord | QuestionRecord;
+
+const isTodo = (r: WorkRecord | null): r is TodoRecord =>
+  r !== null && (r.kind === 'action' || r.kind === 'question');
+
+const STATUSES: readonly SessionStatus[] = ['busy', 'waiting', 'idle', 'ended'];
+
+export interface TodoTimes {
+  expiryDays: number;
+  retentionDays: number;
+}
+
+export function todoTimes(db: Db): TodoTimes {
+  const settings = getSettings(db);
+  return {
+    expiryDays: settings.todoExpiryDays ?? 30,
+    retentionDays: settings.trashRetentionDays,
+  };
+}
+
+/** When an open item expires unless changed. */
+export const expiresAt = (r: WorkRecord, times: TodoTimes) =>
+  r.updatedAt + times.expiryDays * DAY_MS;
+
+/** When a closed item goes for good: closed actions and expired questions; null for the rest. */
+export function purgeAt(r: WorkRecord, times: TodoTimes): number | null {
+  if (r.closedAt === null) return null;
+  if (r.kind === 'action' || (r.kind === 'question' && r.state === 'expired')) {
+    return r.closedAt + times.retentionDays * DAY_MS;
+  }
+  return null;
+}
+
+/** Records by id, in the given order, To do kinds only. */
+function todoRecords(db: Db, ids: string[]): TodoRecord[] {
+  return ids.map((id) => getRecord(db, id)).filter(isTodo);
+}
+
+function sessionsOf(db: Db, ids: string[]): Map<string, TodoSession> {
+  const out = new Map<string, TodoSession>();
+  if (ids.length === 0) return out;
+  const rows = db
+    .select({
+      id: t.sessions.id,
+      name: t.sessions.name,
+      summary: t.sessions.summary,
+      status: t.sessions.status,
+      project: t.sessions.project,
+      projectId: t.sessions.projectId,
+      ticket: t.sessions.ticket,
+    })
+    .from(t.sessions)
+    .where(inArray(t.sessions.id, ids))
+    .all();
+  const tickets = new Map(
+    db
+      .select({ sessionId: t.sessionWorkItems.sessionId, id: t.sessionWorkItems.workItemId })
+      .from(t.sessionWorkItems)
+      .where(and(inArray(t.sessionWorkItems.sessionId, ids), eq(t.sessionWorkItems.main, true)))
+      .all()
+      .map((r) => [r.sessionId, r.id]),
+  );
+  const projectNames = new Map(
+    db
+      .select({ id: t.projects.id, name: t.projects.name })
+      .from(t.projects)
+      .all()
+      .map((p) => [p.id, p.name]),
+  );
+  // The newest hosted session that runs it (the Sessions page), read only.
+  const hosted = new Map<string, string>();
+  for (const h of db
+    .select({ id: t.hostedSessions.id, claude: t.hostedSessions.claudeSessionId })
+    .from(t.hostedSessions)
+    .where(inArray(t.hostedSessions.claudeSessionId, ids))
+    .orderBy(t.hostedSessions.updatedAt)
+    .all()) {
+    if (h.claude) hosted.set(h.claude, h.id);
+  }
+  for (const r of rows) {
+    out.set(r.id, {
+      id: r.id,
+      name: r.name,
+      summary: r.summary,
+      status: STATUSES.find((s) => s === r.status) ?? 'ended',
+      project: (r.projectId && projectNames.get(r.projectId)) ?? r.project,
+      projectId: r.projectId,
+      ticket: r.ticket,
+      workItemId: tickets.get(r.id) ?? null,
+      hostedId: hosted.get(r.id) ?? null,
+    });
+  }
+  return out;
+}
+
+/** The To do list: open items, or those closed within the trash's retention; newest change first. */
+export function listTodo(db: Db, view: TodoView, now = Date.now()): TodoResponse {
+  const times = todoTimes(db);
+  const kinds = inArray(t.workRecords.kind, [...TODO_KINDS]);
+  const where =
+    view === 'open'
+      ? and(kinds, isNull(t.workRecords.closedAt))
+      : and(
+          kinds,
+          isNotNull(t.workRecords.closedAt),
+          gte(t.workRecords.closedAt, now - times.retentionDays * DAY_MS),
+        );
+  const ids = db
+    .select({ id: t.workRecords.id })
+    .from(t.workRecords)
+    .where(where)
+    .orderBy(desc(t.workRecords.updatedAt), desc(t.workRecords.id))
+    .all()
+    .map((r) => r.id);
+  const records = todoRecords(db, ids);
+  const sessions = sessionsOf(db, [...new Set(records.map((r) => r.sessionId))]);
+  const versions = versionCounts(db, ids);
+  const items = records.flatMap((record): TodoItem[] => {
+    const session = sessions.get(record.sessionId);
+    if (!session) return [];
+    return [
+      {
+        record,
+        ref: refOf(record),
+        versions: versions.get(record.id) ?? 1,
+        session,
+        expiresAt: record.closedAt === null ? expiresAt(record, times) : null,
+        purgeAt: purgeAt(record, times),
+      },
+    ];
+  });
+  return { view, items, ...times, now };
+}
+
+/** The closing state a To do verb means for a kind: a question is answered, not done. */
+export function closingState(kind: TodoRecord['kind'], verb: 'done' | 'dropped'): string {
+  return kind === 'question' && verb === 'done' ? 'answered' : verb;
+}
+
+export interface Closed {
+  closed: number;
+  /** The sessions whose records changed. */
+  sessions: string[];
+}
+
+/** Closes open To do items by id; ids of anything else are skipped. */
+export function closeTodo(
+  db: Db,
+  ids: readonly string[],
+  verb: 'done' | 'dropped',
+  by: RecordAuthor,
+  options: WriteOptions = {},
+): Closed {
+  return atomic(db, () => {
+    const sessions = new Set<string>();
+    let closed = 0;
+    for (const record of todoRecords(db, [...new Set(ids)])) {
+      if (record.closedAt !== null) continue;
+      updateRecord(db, record.id, { state: closingState(record.kind, verb) }, by, options);
+      sessions.add(record.sessionId);
+      closed++;
+    }
+    return { closed, sessions: [...sessions] };
+  });
+}
+
+/** Drops every open item nobody changed in the last `days` days, as the owner. */
+export function closeOlder(db: Db, days: number, now = Date.now()): Closed {
+  const ids = db
+    .select({ id: t.workRecords.id })
+    .from(t.workRecords)
+    .where(
+      and(
+        inArray(t.workRecords.kind, [...TODO_KINDS]),
+        isNull(t.workRecords.closedAt),
+        lt(t.workRecords.updatedAt, now - days * DAY_MS),
+      ),
+    )
+    .all()
+    .map((r) => r.id);
+  return closeTodo(db, ids, 'dropped', 'owner', { now });
+}
+
+export interface Swept {
+  /** Items that expired now. */
+  expired: TodoRecord[];
+  /** Records deleted for good. */
+  purged: number;
+  /** Sessions whose records changed. */
+  sessions: string[];
+}
+
+/**
+ * The cleanup: open items nobody changed for `todoExpiryDays` expire (written by Vitrine, a
+ * version like any change); closed action items and expired questions go for good once
+ * closed longer than the trash's retention. Records of fact (decisions, checks, what the
+ * owner did, changes outside version control) are never touched.
+ */
+export function sweepTodo(db: Db, now = Date.now()): Swept {
+  const times = todoTimes(db);
+  return atomic(db, () => {
+    const stale = db
+      .select({ id: t.workRecords.id })
+      .from(t.workRecords)
+      .where(
+        and(
+          inArray(t.workRecords.kind, [...TODO_KINDS]),
+          isNull(t.workRecords.closedAt),
+          lt(t.workRecords.updatedAt, now - times.expiryDays * DAY_MS),
+        ),
+      )
+      .all()
+      .map((r) => r.id);
+    const expired = stale
+      .map((id) => updateRecord(db, id, { state: 'expired' }, 'system', { now }))
+      .filter(isTodo);
+    const cutoff = now - times.retentionDays * DAY_MS;
+    const gone = db
+      .delete(t.workRecords)
+      .where(
+        and(
+          isNotNull(t.workRecords.closedAt),
+          lt(t.workRecords.closedAt, cutoff),
+          or(
+            eq(t.workRecords.kind, 'action'),
+            and(eq(t.workRecords.kind, 'question'), eq(t.workRecords.state, 'expired')),
+          ),
+        ),
+      )
+      .returning({ sessionId: t.workRecords.sessionId })
+      .all();
+    return {
+      expired,
+      purged: gone.length,
+      sessions: [...new Set([...expired.map((r) => r.sessionId), ...gone.map((g) => g.sessionId)])],
+    };
+  });
+}
+
+/** The session itself and the sessions whose own ticket is the same as its own. */
+export function ticketSessions(db: Db, sessionId: string): string[] {
+  const mine = db
+    .select({ id: t.sessionWorkItems.workItemId })
+    .from(t.sessionWorkItems)
+    .where(and(eq(t.sessionWorkItems.sessionId, sessionId), eq(t.sessionWorkItems.main, true)))
+    .all()
+    .map((r) => r.id);
+  const others =
+    mine.length === 0
+      ? []
+      : db
+          .select({ id: t.sessionWorkItems.sessionId })
+          .from(t.sessionWorkItems)
+          .where(
+            and(inArray(t.sessionWorkItems.workItemId, mine), eq(t.sessionWorkItems.main, true)),
+          )
+          .all()
+          .map((r) => r.id);
+  return [sessionId, ...others.filter((id) => id !== sessionId)];
+}
+
+export interface Upserted {
+  record: ActionRecord;
+  /** True for a new item; false when the key found one. */
+  created: boolean;
+  /** The state it had before, when this write reopened it. */
+  reopened: string | null;
+}
+
+/**
+ * Adds an action item, or, when `key` names one already in this session (else in a session
+ * of the same ticket), updates that one: a new version, never a second item. A closed one it
+ * finds is opened again. Null when there is no such session.
+ */
+export function upsertAction(
+  db: Db,
+  sessionId: string,
+  input: Record<string, unknown>,
+  by: RecordAuthor,
+  options: WriteOptions = {},
+): Upserted | null {
+  return atomic(db, () => {
+    const key = typeof input.key === 'string' ? input.key : null;
+    const found = key
+      ? (findByKey(db, [sessionId], 'action', key) ??
+        findByKey(db, ticketSessions(db, sessionId).slice(1), 'action', key))
+      : null;
+    if (found?.kind === 'action') {
+      const { kind: _kind, key: _key, ...patch } = input;
+      const reopen = found.closedAt !== null && patch.state === undefined;
+      const record = updateRecord(db, found.id, reopen ? { ...patch, state: 'open' } : patch, by, {
+        ...options,
+        writer: sessionId,
+      });
+      if (record?.kind !== 'action') return null;
+      return { record, created: false, reopened: reopen ? found.state : null };
+    }
+    const record = createRecord(db, sessionId, { ...input, kind: 'action' }, by, options);
+    if (record === null) return null;
+    if (record.kind !== 'action') throw new RecordError('not an action item');
+    return { record, created: true, reopened: null };
+  });
+}
+
+/** The session's open To do items, oldest change first. */
+export function openOf(db: Db, sessionId: string): TodoRecord[] {
+  const ids = db
+    .select({ id: t.workRecords.id })
+    .from(t.workRecords)
+    .where(
+      and(
+        eq(t.workRecords.sessionId, sessionId),
+        inArray(t.workRecords.kind, [...TODO_KINDS]),
+        isNull(t.workRecords.closedAt),
+      ),
+    )
+    .orderBy(t.workRecords.updatedAt)
+    .all()
+    .map((r) => r.id);
+  return todoRecords(db, ids);
+}
+
+/** Every open To do item, oldest change first. */
+export function allOpen(db: Db): TodoRecord[] {
+  const ids = db
+    .select({ id: t.workRecords.id })
+    .from(t.workRecords)
+    .where(and(inArray(t.workRecords.kind, [...TODO_KINDS]), isNull(t.workRecords.closedAt)))
+    .orderBy(t.workRecords.updatedAt)
+    .all()
+    .map((r) => r.id);
+  return todoRecords(db, ids);
+}
+
+// ------------------------------------------------------------------ the hooks
+
+/** A change the owner made to an item a session keeps: its latest version by the owner. */
+export interface OwnerChange {
+  record: TodoRecord;
+  /** The version's number: what the hook remembers telling. */
+  n: number;
+  state: string;
+}
+
+/**
+ * The owner's changes to this session's items (its own, and those it wrote through a shared
+ * key) in the last `withinMs`: the latest owner version of each, newest first.
+ */
+export function ownerChanges(
+  db: Db,
+  sessionId: string,
+  now = Date.now(),
+  withinMs = STALE_MS,
+): OwnerChange[] {
+  const written = db
+    .select({ id: t.workRecordVersions.recordId })
+    .from(t.workRecordVersions)
+    .where(eq(t.workRecordVersions.sessionId, sessionId));
+  const rows = db
+    .select({
+      id: t.workRecordVersions.recordId,
+      n: t.workRecordVersions.n,
+      state: t.workRecordVersions.state,
+      at: t.workRecordVersions.at,
+    })
+    .from(t.workRecordVersions)
+    .innerJoin(t.workRecords, eq(t.workRecords.id, t.workRecordVersions.recordId))
+    .where(
+      and(
+        eq(t.workRecordVersions.author, 'owner'),
+        gte(t.workRecordVersions.at, now - withinMs),
+        inArray(t.workRecords.kind, [...TODO_KINDS]),
+        or(eq(t.workRecords.sessionId, sessionId), inArray(t.workRecords.id, written)),
+      ),
+    )
+    .orderBy(desc(t.workRecordVersions.at), desc(t.workRecordVersions.n))
+    .all();
+  const seen = new Set<string>();
+  const out: OwnerChange[] = [];
+  for (const row of rows) {
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+    const record = getRecord(db, row.id);
+    if (isTodo(record)) out.push({ record, n: row.n, state: row.state });
+  }
+  return out;
+}
+
+/** This session's open items that expire within EXPIRY_WARNING_MS. */
+export function expiringSoon(db: Db, sessionId: string, now = Date.now()): TodoRecord[] {
+  const times = todoTimes(db);
+  return openOf(db, sessionId).filter((r) => expiresAt(r, times) - now <= EXPIRY_WARNING_MS);
+}
+
+/** This session's open items nobody changed for a week. */
+export function staleOf(db: Db, sessionId: string, now = Date.now()): TodoRecord[] {
+  return openOf(db, sessionId).filter((r) => now - r.updatedAt >= STALE_MS);
+}

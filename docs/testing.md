@@ -32,11 +32,12 @@ The e2e specs end in `.e2e.ts`, not `.spec.ts`, because `bun test tests` would p
 | Transcript reading | `tests/transcript.test.ts`, `activity.test.ts`, `work-time.test.ts`, with lines from `tests/transcript-lines.ts` |
 | Work model, providers | `tests/projects.test.ts`, `backfill.test.ts`, `providers.test.ts`, `sync.test.ts`, `issue-keys.test.ts` |
 | API | `tests/api.test.ts`, `server.test.ts`, `data.test.ts`, `backup.test.ts` |
-| Command | `tests/cli.test.ts`, `records-cli.test.ts`, `batch.test.ts`, `capture.test.ts` |
+| Records, action items, To do (versions, keys, expiry on a set clock, the API) | `tests/records.test.ts`, `human-records.test.ts`, `todo.test.ts` |
+| Command | `tests/cli.test.ts`, `records-cli.test.ts`, `actions-cli.test.ts`, `batch.test.ts`, `capture.test.ts` |
 | Hooks | `tests/hook.test.ts`, `rules.test.ts`, `hook-settings.test.ts`, `classify.test.ts`, `card.test.ts` |
 | Hosted sessions | `tests/session-daemon.test.ts`, `session-launch.test.ts`, `session-cli.test.ts`, `terminal.test.ts`, `hosted.test.ts`, `hosted-rows.test.ts`, `hosted-start.test.ts`, `terminal-bridge.test.ts`, `clone.test.ts` |
 | Web logic | `web/src/lib/<module>.test.ts` |
-| A journey through the UI | `tests/e2e/app.e2e.ts` (board, session page, editing, search, day view, usage, projects, settings, data, storage, keys), `new-session.e2e.ts`, `terminal.e2e.ts`, `clone.e2e.ts` |
+| A journey through the UI | `tests/e2e/app.e2e.ts` (board, session page, editing, search, day view, usage, projects, settings, data, storage, keys), `new-session.e2e.ts`, `terminal.e2e.ts`, `clone.e2e.ts`, `todo.e2e.ts` (runs last: it closes a seeded action item) |
 
 ## Helpers and fakes
 

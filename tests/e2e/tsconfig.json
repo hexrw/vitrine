@@ -17,6 +17,7 @@
     "new-session.e2e.ts",
     "clone.e2e.ts",
     "terminal.e2e.ts",
+    "todo.e2e.ts",
     "fixture.ts",
     "../../playwright.config.ts"
   ]

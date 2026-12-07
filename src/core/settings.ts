@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   videoRetentionDays: null,
   sessionNotifications: true,
   sessionEagerResume: 0,
+  todoExpiryDays: 30,
 };
 
 /** Bad input: the message says what to fix. */
@@ -58,6 +59,10 @@ const CHECKS: { [K in keyof AppSettings]-?: Check<K> } = {
     typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 10
       ? v
       : fail('sessionEagerResume: a whole number of sessions from 0 to 10'),
+  todoExpiryDays: (v) =>
+    typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 3650
+      ? v
+      : fail('todoExpiryDays: a whole number of days from 1 to 3650'),
 };
 
 const KEYS = Object.keys(DEFAULT_SETTINGS) as (keyof AppSettings)[];
@@ -81,6 +86,8 @@ function checked(key: keyof AppSettings, value: unknown): SettingsPatch {
       return { sessionNotifications: CHECKS.sessionNotifications(value) };
     case 'sessionEagerResume':
       return { sessionEagerResume: CHECKS.sessionEagerResume(value) };
+    case 'todoExpiryDays':
+      return { todoExpiryDays: CHECKS.todoExpiryDays(value) };
   }
 }
 

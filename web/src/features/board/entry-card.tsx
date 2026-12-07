@@ -352,6 +352,11 @@ function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 
             {entry.openQuestions} {entry.openQuestions === 1 ? 'question' : 'questions'}
           </span>
         )}
+        {entry.openActions > 0 && (
+          <span className="font-medium text-waiting-ink">
+            {entry.openActions} {entry.openActions === 1 ? 'action item' : 'action items'}
+          </span>
+        )}
         {entry.newItems > 0 && (
           <span className="font-medium text-tint-ink">{entry.newItems} new</span>
         )}

@@ -152,6 +152,11 @@ describe('schema.ts and the migrations', () => {
 
 const FIRST_TABLES = MIGRATIONS[0];
 
+/** The step that forgets projects made for throwaway folders; the steps after it run again harmlessly. */
+const THROWAWAY_STEP = 11;
+/** The step that adds record keys, closers and versions. */
+const VERSIONS_STEP = 12;
+
 /** A database as a shipped version left it, built from the shipped migrations themselves. */
 function shipped(version: number, path: string): Database {
   const old = new Database(path, { create: true });
@@ -274,7 +279,7 @@ describe('upgrading', () => {
            'tmp2', 1, 1);
        INSERT INTO work_items (id, ref, tracker, key, project_id, created_at, updated_at)
          VALUES ('wi1', 'unknown:RE-1', 'unknown', 'RE-1', 'tmp2', 1, 1);
-       PRAGMA user_version = ${SCHEMA_VERSION - 1};`,
+       PRAGMA user_version = ${THROWAWAY_STEP};`,
     );
     before.sqlite.close();
 
@@ -315,6 +320,77 @@ describe('upgrading', () => {
     } finally {
       up.sqlite.close();
     }
+  });
+});
+
+describe('upgrading to record versions', () => {
+  test('every record gets its first version and its closer; nothing else changes', () => {
+    const path = join(HOME, 'before-versions.db');
+    const before = open(path);
+    // The store as the step before left it: no versions, no key or closed_by.
+    before.sqlite.exec(
+      `DROP TABLE work_record_versions;
+       ALTER TABLE work_records DROP COLUMN key;
+       ALTER TABLE work_records DROP COLUMN closed_by;
+       INSERT INTO sessions (id, status, archived) VALUES ('s1', 'ended', 0);
+       INSERT INTO work_records (id, session_id, kind, state, text, data, position, created_by,
+           updated_by, created_at, updated_at, closed_at) VALUES
+         ('r-goal', 's1', 'goal', 'open', 'Ship it', NULL, 1, 'agent', 'agent', 10, 20, NULL),
+         ('r-q', 's1', 'question', 'answered', 'Keep it?', '{"answer":"yes"}', 1, 'agent', 'owner',
+           10, 30, 30);
+       PRAGMA user_version = ${VERSIONS_STEP};`,
+    );
+    expect(MIGRATIONS.length).toBe(VERSIONS_STEP + 1);
+    before.sqlite.close();
+
+    const up = open(path);
+    try {
+      const all = <T>(q: string) => up.sqlite.query(q).all() as T[];
+      expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({
+        user_version: SCHEMA_VERSION,
+      });
+      expect(all('SELECT * FROM work_record_versions ORDER BY record_id')).toEqual([
+        {
+          record_id: 'r-goal',
+          n: 1,
+          at: 20,
+          author: 'agent',
+          session_id: 's1',
+          state: 'open',
+          text: 'Ship it',
+          data: null,
+        },
+        {
+          record_id: 'r-q',
+          n: 1,
+          at: 30,
+          author: 'owner',
+          session_id: null,
+          state: 'answered',
+          text: 'Keep it?',
+          data: '{"answer":"yes"}',
+        },
+      ]);
+      expect(all('SELECT id, key, closed_by FROM work_records ORDER BY id')).toEqual([
+        { id: 'r-goal', key: null, closed_by: null },
+        { id: 'r-q', key: null, closed_by: 'owner' },
+      ]);
+      for (const table of [schema.workRecords, schema.workRecordVersions]) {
+        expect(describeDb(up.sqlite, getTableName(table))).toEqual(describeSchema(table));
+      }
+      expect(all('PRAGMA foreign_key_check')).toEqual([]);
+    } finally {
+      up.sqlite.close();
+    }
+    // Run again, it adds nothing.
+    const again = open(path);
+    again.sqlite.exec(`PRAGMA user_version = ${VERSIONS_STEP}`);
+    again.sqlite.close();
+    const twice = open(path);
+    expect(twice.sqlite.query('SELECT count(*) AS n FROM work_record_versions').get()).toEqual({
+      n: 2,
+    });
+    twice.sqlite.close();
   });
 });
 

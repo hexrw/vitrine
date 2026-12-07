@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // vitrine: put evidence of a session's work where the user can see it.
 import { versionLine } from '../core/bun-version.ts';
+import { ACTIONS } from './actions.ts';
 import { ADMIN } from './admin.ts';
 import { CliError, type CommandSpec, commandHelp, mainHelp, parse } from './args.ts';
 import { BATCH } from './batch.ts';
@@ -13,8 +14,8 @@ import { SESSION } from './session.ts';
 // biome-ignore format: a list
 const ORDER = [
   'add', 'shot', 'record', 'batch', 'diagram', 'link', 'note', 'summary', 'set',
-  'goal', 'criterion', 'decision', 'verify', 'untracked', 'question', 'human', 'mark', 'type',
-  'card',
+  'goal', 'criterion', 'decision', 'verify', 'untracked', 'question', 'action', 'action list',
+  'action sweep', 'human', 'mark', 'type', 'card',
   'ls', 'edit', 'rm', 'url', 'open', 'sql', 'issue-keys',
   'serve', 'sync', 'import-history', 'reindex', 'backup', 'restore', 'setup-browser', 'doctor',
   'hooks', 'hook',
@@ -23,7 +24,10 @@ const ORDER = [
   'session wait', 'session read', 'session stop', 'session wake', 'session rename', 'session rm',
   'session import-herdr', 'session daemon',
 ];
-const COMMANDS = [...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ADMIN, ...HOOK, ...SESSION].sort(
+// biome-ignore format: a list
+const COMMANDS = [
+  ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...ADMIN, ...HOOK, ...SESSION,
+].sort(
   (a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name),
 );
 

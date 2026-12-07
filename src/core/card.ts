@@ -20,6 +20,7 @@ export const KIND_LETTERS: Record<RecordKind, string> = {
   untracked: 'u',
   question: 'q',
   human: 'h',
+  action: 'a',
 };
 
 export const refOf = (r: Pick<WorkRecord, 'kind' | 'position'>) =>
@@ -235,6 +236,8 @@ export function briefCard(card: Card): string | null {
   if (goal) parts.push(`Goal ${refOf(goal)}: ${clip(goal.text, 90)}.`);
   const questions = card.records.filter((r) => r.kind === 'question' && r.state === 'open');
   if (questions.length > 0) parts.push(`Waiting on the owner: ${refs(questions)}.`);
+  const actions = card.records.filter((r) => r.kind === 'action' && r.state === 'open');
+  if (actions.length > 0) parts.push(`Open actions for the owner: ${refs(actions)}.`);
   const gaps = card.gaps.map((g) => g.text);
   parts.push(
     gaps.length > 0

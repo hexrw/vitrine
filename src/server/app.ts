@@ -24,7 +24,13 @@ import { sessionDiff, sessionFileDiff } from '../core/diff.ts';
 import { Indexer } from '../core/indexer.ts';
 import { HOST, homeDir, webDir } from '../core/paths.ts';
 import { sessionPlan } from '../core/plan.ts';
-import { closeRecord, createRecord, RecordError, updateRecord } from '../core/records.ts';
+import {
+  closeRecord,
+  createRecord,
+  listVersions,
+  RecordError,
+  updateRecord,
+} from '../core/records.ts';
 import { allProjectRefs } from '../core/refs.ts';
 import { sessionReport } from '../core/reports.ts';
 import { searchEngine } from '../core/search.ts';
@@ -32,6 +38,7 @@ import { getSettings, parseSettingsPatch, SettingsError, setSettings } from '../
 import { storageReport } from '../core/storage.ts';
 import * as store from '../core/store.ts';
 import { ProviderSync } from '../core/sync.ts';
+import { closeOlder, closeTodo, listTodo } from '../core/todo.ts';
 import { sessionUsage, USAGE_ROWS_MAX, usageRollup } from '../core/usage.ts';
 import type {
   ActivityResponse,
@@ -56,6 +63,7 @@ import type {
   PullRequestResponse,
   PullRequestsResponse,
   RecordResponse,
+  RecordVersionsResponse,
   ReportResponse,
   SearchKind,
   SearchResponse,
@@ -66,6 +74,8 @@ import type {
   SessionWorkResponse,
   SettingsResponse,
   StorageResponse,
+  TodoCloseResponse,
+  TodoResponse,
   TrashResponse,
   UsageGroupBy,
   UsageRollupResponse,
@@ -636,6 +646,59 @@ export function createApp({
     if (!RECORD_ID.test(id)) return c.json({ error: 'not found' }, 404);
     const body = await readBody(c);
     return recordWrite(c, () => closeRecord(db, id, body, 'owner'), 200);
+  });
+
+  app.get('/api/records/:id/versions', (c) => {
+    const id = c.req.param('id');
+    const versions = RECORD_ID.test(id) ? listVersions(db, id) : null;
+    if (!versions) return c.json({ error: 'not found' }, 404);
+    return c.json({ recordId: id, versions } satisfies RecordVersionsResponse);
+  });
+
+  // ------------------------------------------------------------------- to do
+
+  app.get('/api/todo', (c) => {
+    const view = c.req.query('view') ?? 'open';
+    if (view !== 'open' && view !== 'closed') {
+      return c.json({ error: 'view: open or closed' }, 400);
+    }
+    return c.json(listTodo(db, view) satisfies TodoResponse);
+  });
+
+  app.post('/api/todo/close', async (c) => {
+    const body = await readBody(c);
+    const ids = body?.ids;
+    const state = body?.state;
+    if (
+      !Array.isArray(ids) ||
+      ids.length === 0 ||
+      ids.length > 1000 ||
+      !ids.every((id): id is string => typeof id === 'string' && RECORD_ID.test(id)) ||
+      (state !== 'done' && state !== 'dropped') ||
+      Object.keys(body ?? {}).some((key) => key !== 'ids' && key !== 'state')
+    ) {
+      return c.json({ error: 'expected { ids: [record ids], state: done or dropped }' }, 400);
+    }
+    const result = closeTodo(db, ids, state, 'owner');
+    if (result.sessions.length > 0) hub.notify(result.sessions);
+    return c.json({ closed: result.closed } satisfies TodoCloseResponse);
+  });
+
+  app.post('/api/todo/close-older', async (c) => {
+    const body = await readBody(c);
+    const days = body?.days;
+    if (
+      typeof days !== 'number' ||
+      !Number.isInteger(days) ||
+      days < 1 ||
+      days > 3650 ||
+      Object.keys(body ?? {}).some((key) => key !== 'days')
+    ) {
+      return c.json({ error: 'days: a whole number of days from 1 to 3650' }, 400);
+    }
+    const result = closeOlder(db, days);
+    if (result.sessions.length > 0) hub.notify(result.sessions);
+    return c.json({ closed: result.closed } satisfies TodoCloseResponse);
   });
 
   // -------------------------------------------------------------- work model

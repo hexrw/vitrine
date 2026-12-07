@@ -1,0 +1,581 @@
+import type { TodoItem, TodoView } from '@shared/types';
+import { useQuery } from '@tanstack/react-query';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import {
+  Check,
+  ChevronDown,
+  ExternalLink,
+  History,
+  ListChecks,
+  MessageCircleQuestion,
+  RotateCcw,
+  SquareTerminal,
+  X,
+} from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
+import { toast } from 'sonner';
+import { settingsQuery, todoQuery } from '@/api/queries';
+import { useCloseOlder, useCloseTodo, useReopen } from '@/api/todo';
+import { DraftBlock } from '@/components/draft-block';
+import { EmptyState } from '@/components/empty-state';
+import { PageFrame, PageTitle } from '@/components/page-frame';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Chips } from '@/features/session/insights/parts';
+import { useDocumentTitle } from '@/hooks/use-document-title';
+import { useNow } from '@/hooks/use-now';
+import { ago } from '@/lib/format';
+import { SESSIONS_PAGE, TODO_PAGE } from '@/lib/glossary';
+import {
+  ACTION_KIND,
+  DROP,
+  HISTORY,
+  MARK_ANSWERED,
+  MARK_DONE,
+  QUESTION,
+  REOPEN,
+  TODO_STATE,
+  TODO_VIEW,
+} from '@/lib/glossary-todo';
+import { displayTitle } from '@/lib/names';
+import {
+  AUTHOR,
+  expiryText,
+  FILTER_LABEL,
+  filterCounts,
+  filterTodo,
+  GROUP_BY_LABEL,
+  groupTodo,
+  keepSelected,
+  parseFilter,
+  parseGroupBy,
+  purgeText,
+  type TodoGroupBy,
+} from '@/lib/todo';
+import { cn } from '@/lib/utils';
+import { TodoHistory } from './todo-history';
+
+const DAY = 86_400_000;
+
+const sessionLabel = (item: TodoItem) =>
+  displayTitle({
+    id: item.session.id,
+    name: item.session.name ?? item.session.summary,
+    cwd: null,
+    ticket: item.session.ticket,
+  });
+
+/** Where the item comes from: its session's page and, when Vitrine runs it, its terminal. */
+function Source({ item }: { item: TodoItem }) {
+  const title = sessionLabel(item);
+  return (
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
+      <Link
+        to="/s/$id"
+        params={{ id: item.session.id }}
+        className="min-w-0 truncate text-foreground no-underline hover:underline"
+      >
+        {title.ticket && <span className="mr-1 font-medium">{title.ticket}</span>}
+        {title.name}
+      </Link>
+      {item.session.hostedId && (
+        <Link
+          to="/sessions/{-$id}"
+          params={{ id: item.session.hostedId }}
+          aria-label={`Open its terminal in ${SESSIONS_PAGE}`}
+          title={`Open its terminal in ${SESSIONS_PAGE}`}
+          className="inline-flex shrink-0 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        >
+          <SquareTerminal aria-hidden="true" className="size-3.5" />
+        </Link>
+      )}
+    </span>
+  );
+}
+
+/** Where to do it: a link when it is a web address, the words otherwise. */
+function Where({ where }: { where: string }) {
+  const url = /^https?:\/\/\S+$/i.test(where.trim());
+  return url ? (
+    <a
+      href={where.trim()}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex min-w-0 max-w-full items-center gap-1 text-link no-underline hover:underline"
+    >
+      <span className="truncate">{where.trim()}</span>
+      <ExternalLink aria-hidden="true" className="size-3.5 shrink-0" />
+    </a>
+  ) : (
+    <span className="break-words">{where}</span>
+  );
+}
+
+function TodoRow({
+  item,
+  view,
+  now,
+  selected,
+  onSelect,
+  onClose,
+  onReopen,
+  busy,
+}: {
+  item: TodoItem;
+  view: TodoView;
+  now: number;
+  selected: boolean;
+  onSelect: (on: boolean) => void;
+  onClose: (item: TodoItem, state: 'done' | 'dropped') => void;
+  onReopen: (item: TodoItem) => void;
+  busy: boolean;
+}) {
+  const [history, setHistory] = useState(false);
+  const r = item.record;
+  const titleId = useId();
+  const historyId = useId();
+  const kindLabel = r.kind === 'action' ? ACTION_KIND[r.actionKind] : QUESTION;
+  const closedWord = TODO_STATE[r.state];
+  const purge = purgeText(item.purgeAt, now);
+  return (
+    <li
+      data-todo={r.id}
+      aria-labelledby={titleId}
+      className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-4 py-3.5 sm:px-5"
+    >
+      {view === 'open' ? (
+        <Checkbox
+          checked={selected}
+          onCheckedChange={(on) => onSelect(on === true)}
+          aria-label={`Select “${r.text}”`}
+          className="mt-1"
+        />
+      ) : (
+        <span className="w-0" />
+      )}
+      <div className="grid min-w-0 gap-2">
+        <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+          <div className="grid min-w-0 flex-[1_1_18rem] gap-1">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
+              <Badge variant="secondary" className="gap-1">
+                {r.kind === 'question' && (
+                  <MessageCircleQuestion aria-hidden="true" className="size-3" />
+                )}
+                {kindLabel}
+              </Badge>
+              {r.kind === 'action' && r.to && <span>to {r.to}</span>}
+              {closedWord && (
+                <span className="font-medium text-foreground">
+                  {closedWord}
+                  {r.closedAt !== null &&
+                    ` ${ago(r.closedAt, now)}${r.closedBy && r.closedBy !== 'system' ? ` by ${AUTHOR[r.closedBy].toLowerCase()}` : ''}`}
+                </span>
+              )}
+            </p>
+            <h3 id={titleId} className="break-words font-medium text-[15px] leading-6">
+              {r.text}
+            </h3>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:ml-auto">
+            {view === 'open' ? (
+              <>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => onClose(item, 'done')}
+                >
+                  <Check aria-hidden="true" />
+                  {r.kind === 'question' ? MARK_ANSWERED : MARK_DONE}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => onClose(item, 'dropped')}
+                >
+                  <X aria-hidden="true" />
+                  {DROP}
+                </Button>
+              </>
+            ) : (
+              <Button size="sm" variant="secondary" disabled={busy} onClick={() => onReopen(item)}>
+                <RotateCcw aria-hidden="true" />
+                {REOPEN}
+              </Button>
+            )}
+          </div>
+        </div>
+        {r.kind === 'action' && r.where && (
+          <p className="flex min-w-0 text-sm">
+            <Where where={r.where} />
+          </p>
+        )}
+        {r.kind === 'action' && r.why && <p className="text-muted-foreground text-sm">{r.why}</p>}
+        {r.kind === 'action' && r.draft && <DraftBlock text={r.draft} className="max-w-3xl" />}
+        {r.kind === 'question' && r.answer && (
+          <p className="text-sm">
+            <span className="text-muted-foreground">Answer: </span>
+            {r.answer}
+          </p>
+        )}
+        {r.kind === 'question' && r.defaultAction && (
+          <p className="text-muted-foreground text-sm">If nobody answers: {r.defaultAction}</p>
+        )}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
+          <Source item={item} />
+          <span>
+            {AUTHOR[r.updatedBy]}, {ago(r.updatedAt, now)}
+          </span>
+          {item.expiresAt !== null && (
+            <span className={cn(item.expiresAt - now < 3 * DAY && 'text-waiting-ink')}>
+              {expiryText(item.expiresAt, now)}
+            </span>
+          )}
+          {purge && <span>{purge}</span>}
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-expanded={history}
+            aria-controls={historyId}
+            onClick={() => setHistory((on) => !on)}
+            className="-ml-2 h-7 px-2 text-muted-foreground text-xs"
+          >
+            <History aria-hidden="true" />
+            {HISTORY}, {item.versions} {item.versions === 1 ? 'version' : 'versions'}
+            <ChevronDown
+              aria-hidden="true"
+              className={cn('transition-transform', history && 'rotate-180')}
+            />
+          </Button>
+        </div>
+        <div id={historyId} hidden={!history}>
+          {history && <TodoHistory recordId={r.id} />}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+/** Drops everything nobody changed in N days, after saying how many that is. */
+function CloseOlder({ items, now }: { items: readonly TodoItem[]; now: number }) {
+  const id = useId();
+  const [days, setDays] = useState('14');
+  const closeOlder = useCloseOlder();
+  const n = Number(days);
+  const valid = Number.isInteger(n) && n >= 1 && n <= 3650;
+  const count = valid ? items.filter((i) => i.record.updatedAt < now - n * DAY).length : 0;
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+        <Button variant="outline" size="sm" disabled={items.length === 0}>
+          <ListChecks aria-hidden="true" />
+          <span className="max-sm:hidden">Close older items</span>
+          <span className="sm:hidden">Older</span>
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent size="sm">
+        <AlertDialogHeader>
+          <AlertDialogTitle>Drop everything older?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Open items nobody changed in this many days are dropped as no longer needed. They stay
+            in {TODO_VIEW.closed} until they go for good, and can be reopened there.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <div className="grid gap-1.5">
+          <Label htmlFor={id}>Not changed in</Label>
+          <div className="flex items-center gap-2">
+            <Input
+              id={id}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={3650}
+              value={days}
+              aria-invalid={!valid}
+              onChange={(event) => setDays(event.target.value)}
+              className="h-8 w-24 text-right tabular-nums"
+            />
+            <span className="text-muted-foreground">days</span>
+          </div>
+          <p role="status" className="text-muted-foreground text-sm">
+            {valid
+              ? `${count} ${count === 1 ? 'item' : 'items'} would be dropped.`
+              : 'Enter a whole number of days from 1 to 3,650.'}
+          </p>
+        </div>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep them</AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
+            disabled={!valid || count === 0}
+            onClick={() =>
+              closeOlder.mutate(n, {
+                onSuccess: ({ closed }) =>
+                  toast.success(`Dropped ${closed} ${closed === 1 ? 'item' : 'items'}`),
+                onError: (error) =>
+                  toast.error('Could not drop them', { description: error.message }),
+              })
+            }
+          >
+            Drop {count} {count === 1 ? 'item' : 'items'}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/**
+ * What every session needs the owner to do outside the chat (post a comment, send a message,
+ * do something by hand), and the questions they asked: newest change first, grouped by project
+ * or ticket, filtered by kind. Each item's draft copies in one click; marking it done here is
+ * the owner's doing, and its session is told. The closed view holds what was done, dropped or
+ * expired until it goes for good.
+ */
+export function TodoPage() {
+  useDocumentTitle(TODO_PAGE);
+  const now = useNow();
+  const search = useSearch({ from: '/todo' });
+  const navigate = useNavigate({ from: '/todo' });
+  const view: TodoView = search.view ?? 'open';
+  const filter = parseFilter(search.kind);
+  const groupBy = parseGroupBy(search.group);
+  const { data } = useQuery(todoQuery(view));
+  const expiryDays = useQuery(settingsQuery).data?.settings.todoExpiryDays ?? data?.expiryDays;
+  const closeTodo = useCloseTodo();
+  const reopen = useReopen();
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const all = data?.items ?? [];
+  const items = filterTodo(all, filter);
+  const groups = groupTodo(items, groupBy);
+  const chosen = keepSelected(selected, items);
+  // A selection drops what left the list (closed here or by a session) and resets with the view.
+  useEffect(() => {
+    if (chosen.length !== selected.size) setSelected(new Set(chosen));
+  });
+
+  const set = (patch: { view?: TodoView; kind?: string; group?: TodoGroupBy }) =>
+    void navigate({
+      search: (prev) => {
+        const next = { ...prev, ...patch };
+        return {
+          view: next.view === 'closed' ? 'closed' : undefined,
+          kind: next.kind === 'all' ? undefined : next.kind,
+          group: next.group === 'none' ? undefined : next.group,
+        };
+      },
+      replace: true,
+      resetScroll: false,
+      viewTransition: false,
+    });
+
+  const close = (ids: string[], state: 'done' | 'dropped', what: string) =>
+    closeTodo.mutate(
+      { ids, state },
+      {
+        onSuccess: () => toast.success(`${state === 'done' ? 'Done' : 'Dropped'}: ${what}`),
+        onError: (error) => toast.error('Could not change it', { description: error.message }),
+        onSettled: () => setBusy(null),
+      },
+    );
+  const onClose = (item: TodoItem, state: 'done' | 'dropped') => {
+    setBusy(item.record.id);
+    close([item.record.id], state, item.record.text);
+  };
+  const onReopen = (item: TodoItem) => {
+    setBusy(item.record.id);
+    reopen.mutate(item.record.id, {
+      onSuccess: () => toast.success(`Reopened: ${item.record.text}`),
+      onError: (error) => toast.error('Could not reopen it', { description: error.message }),
+      onSettled: () => setBusy(null),
+    });
+  };
+  const toggle = (id: string, on: boolean) =>
+    setSelected((old) => {
+      const next = new Set(old);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  const allChosen = items.length > 0 && chosen.length === items.length;
+
+  return (
+    <PageFrame
+      crumb={TODO_PAGE}
+      underBoard={false}
+      actions={view === 'open' && data ? <CloseOlder items={items} now={now} /> : null}
+    >
+      <PageTitle>{TODO_PAGE}</PageTitle>
+      <p className="mt-1 max-w-[70ch] text-muted-foreground">
+        What sessions need you to do outside the chat, and the questions they asked.{' '}
+        {expiryDays
+          ? `An open item nobody changes for ${expiryDays} days expires.`
+          : 'An open item nobody changes for a while expires.'}{' '}
+        <Link to="/settings" className="no-underline hover:underline">
+          Change how long
+        </Link>
+      </p>
+
+      <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3">
+        <Tabs
+          value={view}
+          onValueChange={(next) => set({ view: next === 'closed' ? 'closed' : 'open' })}
+        >
+          <TabsList aria-label="Open or closed">
+            <TabsTrigger value="open">{TODO_VIEW.open}</TabsTrigger>
+            <TabsTrigger value="closed">{TODO_VIEW.closed}</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <Chips
+          label="Group"
+          value={groupBy}
+          options={(['none', 'project', 'ticket'] as const).map((g) => ({
+            value: g,
+            label: GROUP_BY_LABEL[g],
+          }))}
+          onChange={(group) => set({ group })}
+        />
+      </div>
+      {all.length > 0 && (
+        <Chips
+          label="Kind"
+          value={filter}
+          options={filterCounts(all).map((f) => ({
+            value: f.filter,
+            label: (
+              <>
+                {FILTER_LABEL[f.filter]}{' '}
+                <span className="text-muted-foreground tabular-nums">{f.count}</span>
+              </>
+            ),
+          }))}
+          onChange={(kind) => set({ kind })}
+          className="mt-3"
+        />
+      )}
+
+      {view === 'open' && items.length > 0 && (
+        <div
+          role="toolbar"
+          aria-label="Selected items"
+          className="sticky top-14 z-10 mt-4 flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-card/90 px-4 py-1.5 backdrop-blur sm:px-5"
+        >
+          <Checkbox
+            checked={allChosen}
+            onCheckedChange={(on) =>
+              setSelected(on === true ? new Set(items.map((i) => i.record.id)) : new Set())
+            }
+            aria-label="Select every item shown"
+          />
+          <span className="text-muted-foreground text-sm" aria-live="polite">
+            {chosen.length > 0 ? `${chosen.length} selected` : `${items.length} open`}
+          </span>
+          {chosen.length > 0 && (
+            <span className="ml-auto flex flex-wrap gap-1.5">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={closeTodo.isPending}
+                onClick={() =>
+                  close(
+                    chosen,
+                    'done',
+                    `${chosen.length} ${chosen.length === 1 ? 'item' : 'items'}`,
+                  )
+                }
+              >
+                <Check aria-hidden="true" />
+                {MARK_DONE} ({chosen.length})
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={closeTodo.isPending}
+                onClick={() =>
+                  close(
+                    chosen,
+                    'dropped',
+                    `${chosen.length} ${chosen.length === 1 ? 'item' : 'items'}`,
+                  )
+                }
+              >
+                <X aria-hidden="true" />
+                {DROP} ({chosen.length})
+              </Button>
+            </span>
+          )}
+        </div>
+      )}
+
+      {!data ? (
+        <div
+          role="status"
+          aria-label="Loading the list"
+          className="mt-6 grid gap-px overflow-hidden rounded-2xl"
+        >
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-28 rounded-none" />
+          ))}
+        </div>
+      ) : items.length === 0 ? (
+        <EmptyState
+          icon={ListChecks}
+          title={view === 'open' ? 'Nothing waits on you' : 'Nothing closed recently'}
+        >
+          <p>
+            {view === 'open'
+              ? 'When a session asks you to post a comment, send a message or do something by hand, it shows here with the text to use.'
+              : 'Items you or a session closed, and those that expired, stay here until they go for good.'}
+          </p>
+        </EmptyState>
+      ) : (
+        <div className="mt-3 grid gap-6">
+          {groups.map((group) => (
+            <section key={group.key} aria-label={group.label ?? TODO_PAGE} className="grid gap-2">
+              {group.label && (
+                <h2 className="px-1 font-semibold text-muted-foreground text-sm">
+                  {group.label}{' '}
+                  <span className="font-normal tabular-nums">{group.items.length}</span>
+                </h2>
+              )}
+              <ul className="divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
+                {group.items.map((item) => (
+                  <TodoRow
+                    key={item.record.id}
+                    item={item}
+                    view={view}
+                    now={now}
+                    selected={selected.has(item.record.id)}
+                    onSelect={(on) => toggle(item.record.id, on)}
+                    onClose={onClose}
+                    onReopen={onReopen}
+                    busy={busy === item.record.id}
+                  />
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+    </PageFrame>
+  );
+}

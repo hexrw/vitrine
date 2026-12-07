@@ -1,7 +1,9 @@
 import type { Item, WorkRecord } from '@shared/types';
+import { DraftBlock } from '@/components/draft-block';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
 import { ASKED, HUMAN_ACTION, UNASKED } from '@/lib/glossary';
+import { ACTION_KIND, AUTHOR_LABEL } from '@/lib/glossary-todo';
 import { KIND_LABEL } from '@/lib/kinds';
 import { cn } from '@/lib/utils';
 import { useExhibitContext } from './exhibit-context';
@@ -39,8 +41,11 @@ const METHOD: Record<string, string> = {
 };
 
 function toneOf(record: WorkRecord): Tone {
-  // An open question, or a change still in place, waits on the owner.
-  if (record.state === 'open' && (record.kind === 'question' || record.kind === 'untracked'))
+  // An open question or action item, or a change still in place, waits on the owner.
+  if (
+    record.state === 'open' &&
+    (record.kind === 'question' || record.kind === 'untracked' || record.kind === 'action')
+  )
     return 'ask';
   return TONE[record.state] ?? 'plain';
 }
@@ -112,6 +117,18 @@ function Details({ record }: { record: WorkRecord }) {
           {HUMAN_ACTION[record.category] ?? record.category}, {record.asked ? ASKED : UNASKED}
         </p>
       );
+    case 'action':
+      return (
+        <>
+          <p className="text-muted-foreground">
+            {ACTION_KIND[record.actionKind] ?? record.actionKind}
+            {record.to && `, to ${record.to}`}
+          </p>
+          {line('Where:', record.where)}
+          {line('Why:', record.why)}
+          {record.draft && <DraftBlock text={record.draft} className="mt-1" />}
+        </>
+      );
     default:
       return null;
   }
@@ -181,12 +198,8 @@ export function RecordList({
           </div>
           <Evidence ids={record.evidence} items={items} />
           <p className="text-muted-foreground text-xs">
-            {record.updatedBy === 'owner'
-              ? 'You'
-              : record.updatedBy === 'agent'
-                ? 'The session'
-                : 'A classifier'}
-            , {ago(record.updatedAt, now)}
+            {AUTHOR_LABEL[record.updatedBy] ?? AUTHOR_LABEL.classifier},{' '}
+            {ago(record.updatedAt, now)}
           </p>
         </li>
       ))}

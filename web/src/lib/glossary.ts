@@ -83,3 +83,13 @@ export const SESSIONS_PAGE = 'Sessions';
 export const SESSIONS_ABOUT = 'Claude Code running in Vitrine';
 /** Starting one, from the Sessions page or from a ticket's page. */
 export const NEW_SESSION = 'New session';
+
+/**
+ * What a session needs the owner to do outside the conversation (post a comment, send a
+ * message, do a step by hand), one item per thing; and the page that lists them with the open
+ * questions of every session. The rest of their words are in glossary-todo.ts, which loads with
+ * the pages that show them.
+ */
+export const ACTION_ITEMS = 'Action items';
+export const TODO_PAGE = 'To do';
+export const TODO_ABOUT = 'what sessions need you to do outside the chat, and their questions';

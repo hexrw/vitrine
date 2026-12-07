@@ -57,6 +57,23 @@ export const SEARCH_PHRASE = 'marzipan';
 export const NOTE_BODY = `Rounding happens once, at checkout. The ${SEARCH_PHRASE} coupon from the demo shop is the one to try.`;
 
 export const OPEN_QUESTION = 'Keep the old checkout endpoint for one release?';
+
+/** Action items for the owner: the cart's has two versions, the invoices' one has expired. */
+export const ACTIONS = {
+  cart: {
+    title: 'Post the review reply on pull request 7',
+    key: 'pr7-reply',
+    first: 'Thanks for the review!',
+    draft:
+      'Thanks for the review!\n\n  - the total is recomputed on the server now\n  - the old endpoint stays for one release\n',
+  },
+  checkout: {
+    title: 'Send the gift message copy to design',
+    to: '#design',
+    draft: 'The gift message field takes 200 characters and shows on the packing slip.',
+  },
+  expired: { title: 'Renew the staging certificate' },
+} as const;
 export const HUMAN_ACTION = 'Approved dropping the old cart endpoint after one release';
 export const CART_GOAL = 'Removing a coupon updates the cart total';
 export const CART_REPORT_START = 'The cart total is now recomputed on the server';

@@ -1,11 +1,11 @@
 ---
 name: vitrine-records
-description: Use when starting real work in a session (a feature, a fix, an investigation, a review, ops), when the work's goal or acceptance criteria become clear, before and after running a check, when making a decision the user would want explained, when changing anything outside git or Ansible, when a question only the user can answer comes up, when the user tells you something they did or decided, when a Vitrine reminder or `vitrine card` names something missing, and before reporting work done.
+description: Use when starting real work in a session (a feature, a fix, an investigation, a review, ops), when the work's goal or acceptance criteria become clear, before and after running a check, when making a decision the user would want explained, when changing anything outside git or Ansible, when a question only the user can answer comes up, when you ask the user to do something outside the chat (post a comment, send a message, a manual step), when the user tells you something they did or decided, when a Vitrine reminder or `vitrine card` names something missing, and before reporting work done.
 ---
 
 # Keeping the session's card
 
-Next to the evidence on its Vitrine page, each session keeps a card: a few structured records that let the user understand the session without reading its transcript. Write each record when it happens, in one line, with the `vitrine` command. Every record command prints the record's short name (`g1`, `c2`, `v1`, `u1`, `q1`, `h1`); later commands take it.
+Next to the evidence on its Vitrine page, each session keeps a card: a few structured records that let the user understand the session without reading its transcript. Write each record when it happens, in one line, with the `vitrine` command. Every record command prints the record's short name (`g1`, `c2`, `v1`, `u1`, `q1`, `a1`, `h1`); later commands take it.
 
 Claude Code already keeps the task list, the session's status, what it waits for, its messages, commits, pull requests and test runs, and Vitrine reads them from the transcript. Never copy those into records.
 
@@ -19,6 +19,7 @@ Claude Code already keeps the task list, the session's status, what it waits for
 | Check | Each time you verify something: what, how, result | `vitrine verify "Removed a coupon in Chrome" --how browser --result passed -e 12` |
 | Untracked change | The moment you change anything outside git or Ansible | `vitrine untracked "Raised the PHP memory limit" --where web-1:/etc/php/8.3/fpm/php.ini --undo "set it back to 256M"` |
 | Question | Only the user can answer it; say what you do meanwhile | `vitrine question "Keep the old coupon endpoint?" --default "keep it for one release"` |
+| Action item | You ask the user to do something outside this chat | `vitrine action "Post the review reply on PR 7" --kind comment --where URL --draft - < reply.md` |
 | Human action | The user tells you they did or decided something | `vitrine human "Approved dropping the old endpoint" --approved --asked --re q1` |
 
 `--how` is `browser` (a real browser), `test` (an automated test), `command` (ran something and read its output), `code` (read the code only) or `other`. Say `code` when you only read the code; never present reading as testing.
@@ -32,6 +33,14 @@ Anything not tracked in git or code must always be recorded; Ansible counts as t
 `--where` takes several places separated by commas, and a folder covers the files beneath it. `--target` is inferred from a path (file), `host:/path` or `user@host` (server), a database URL (database) or another URL (service); give it otherwise.
 
 A hook reminds you once per target after a command that looks like such a change. If the command changed nothing, ignore the reminder.
+
+## Action items
+
+What you ask the user to do outside this chat goes on their To do list, with the exact text to post or send as `--draft` (kept as written; `-` reads standard input). `--kind` is `manual`, `comment`, `message`, `review` or `provide`; add `--where` (a URL) and `--to` when they apply.
+
+- One item per thing. When it changes, change it: `vitrine action a1 --draft ...` (or give the same `--key` again). Never record a second item for the same thing; a new item lists the open ones so you can check.
+- When the user says it is done: `vitrine action a1 done` (or `vitrine human ... --re a1`, which also closes it). No longer needed: `dropped`.
+- A hook tells you when the user closed or reopened one in To do, and when one is about to expire; at session start it lists those nobody changed for a week. Ask the user about each, then keep it (`vitrine action a1 open`), update it or close it. `vitrine action list` shows what is open.
 
 ## What the human did or decided
 
@@ -96,4 +105,4 @@ vitrine card                     # nothing missing but the summary
 
 ## Before reporting
 
-Run `vitrine ls` (or `vitrine card`). Its last line names what the page and the card still lack, with the commands that fix it. Close what is done (`mark g1 met`), drop what no longer applies, and leave open questions open: they are how the user sees what waits for them.
+Run `vitrine ls` (or `vitrine card`). Its last line names what the page and the card still lack, with the commands that fix it. Close what is done (`mark g1 met`), drop what no longer applies, and leave open questions and action items open: they are how the user sees what waits for them.

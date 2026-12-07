@@ -125,6 +125,10 @@ describe('sessionRows: records and activity', () => {
       record({ kind: 'criterion', state: 'dropped' }),
       record({ kind: 'question', state: 'open' }),
       record({ kind: 'question', state: 'answered' }),
+      record({ kind: 'action', state: 'open' } as Partial<WorkRecord> & {
+        kind: 'action';
+        state: 'open';
+      }),
       record({ kind: 'verification', state: 'passed' } as Partial<WorkRecord> & {
         kind: 'verification';
         state: 'passed';
@@ -138,6 +142,7 @@ describe('sessionRows: records and activity', () => {
     expect(rows.map((r) => [r.key, r.label, r.count, r.summary, r.attention])).toEqual([
       ['goal', 'Goal and acceptance criteria', 4, '1 of 2 criteria met', false],
       ['questions', 'Questions for you', 2, '1 open', true],
+      ['actions', 'Action items', 1, '1 open', true],
       ['verification', 'Verification', 2, '1 passed, 1 failed', true],
     ]);
   });

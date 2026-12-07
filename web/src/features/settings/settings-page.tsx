@@ -12,7 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useDocumentTitle } from '@/hooks/use-document-title';
-import { BOARD, GROUP_BY, GROUP_LABEL, LAYOUT_LABEL } from '@/lib/glossary';
+import { BOARD, GROUP_BY, GROUP_LABEL, LAYOUT_LABEL, TODO_PAGE } from '@/lib/glossary';
 import { type BoardView, defaultViewWord, parseDefaultView } from '@/lib/search';
 import { NotificationsSection } from './notifications-section';
 import { ProvidersSection } from './providers-section';
@@ -58,6 +58,20 @@ function Segmented<T extends string>({
         </ToggleGroupItem>
       ))}
     </ToggleGroup>
+  );
+}
+
+/** Days an open action item or question is kept without a change. */
+function ExpiryField({ value, onSave }: { value: number; onSave: (days: number) => void }) {
+  const id = useId();
+  return (
+    <Row
+      title="Expire open items after"
+      htmlFor={id}
+      description={`An action item or question in ${TODO_PAGE} that nobody changes for this many days expires; then it goes for good with the trash's retention.`}
+    >
+      <DaysField id={id} value={value} onSave={onSave} />
+    </Row>
   );
 }
 
@@ -213,11 +227,20 @@ export function SettingsPage() {
 
           <ProvidersSection />
 
-          <Group title="Trash" description="How long removed items wait before they go for good.">
+          <Group
+            title="Retention"
+            description="How long removed items and open action items wait before they go."
+          >
             <RetentionField
               value={settings.trashRetentionDays}
               onSave={(trashRetentionDays) =>
                 save({ trashRetentionDays }, `Trashed items are kept ${trashRetentionDays} days`)
+              }
+            />
+            <ExpiryField
+              value={settings.todoExpiryDays ?? 30}
+              onSave={(todoExpiryDays) =>
+                save({ todoExpiryDays }, `Open items expire after ${todoExpiryDays} days`)
               }
             />
           </Group>
