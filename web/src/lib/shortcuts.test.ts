@@ -8,6 +8,7 @@ describe('the catalogue', () => {
       'board',
       'session',
       'terminals',
+      'skills',
       'player',
       'lightbox',
     ]);
@@ -63,6 +64,18 @@ describe('bindingsFor', () => {
     expect(session.get('o')).toBe('session.toggleRow');
     expect(session.get('x')).toBe('session.expandAll');
     expect(session.get('l')).toBe('session.nextItem');
+  });
+});
+
+describe('the skills page', () => {
+  test('moves through the skills, filters them and folds a group; g k leads there from anywhere', () => {
+    const page = bindingsFor(['everywhere', 'skills']);
+    expect(page.get('j')).toBe('skills.next');
+    expect(page.get('k')).toBe('skills.prev');
+    expect(page.get('/')).toBe('skills.search');
+    expect(page.get('o')).toBe('skills.toggleGroup');
+    expect(page.get('g k')).toBe('goSkills');
+    expect(bindingsFor(['everywhere']).get('g k')).toBe('goSkills');
   });
 });
 

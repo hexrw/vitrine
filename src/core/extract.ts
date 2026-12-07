@@ -44,6 +44,8 @@ export const MAX = {
   feedback: 1000,
   task: 200,
   taskDescription: 400,
+  /** A skill's or slash command's name. */
+  skill: 200,
 } as const;
 
 /** A reply at least this long is "substantial": the report a person reads. */
@@ -133,6 +135,16 @@ export interface TurnReport extends Said {
 
 export interface UsageDelta extends Usage {
   replies: number;
+}
+
+/** Uses of one skill or slash command, by how it was started. */
+export interface SkillUseDelta {
+  /** tool: Claude called the Skill tool (a subagent too); command: `/name` was run. */
+  via: 'tool' | 'command';
+  name: string;
+  uses: number;
+  firstAt: number | null;
+  lastAt: number | null;
 }
 
 export interface DayDelta {
@@ -246,6 +258,8 @@ export interface Delta {
   days: Map<string, DayDelta>;
   tasks: TaskOp[];
   decisions: Map<string, DecisionDelta>;
+  /** Skills and slash commands used, keyed `${via}\0${name}`. */
+  skills: Map<string, SkillUseDelta>;
 }
 
 type CommandKind = 'commit' | 'pr' | 'test' | 'build' | 'check';
@@ -305,6 +319,8 @@ export interface CarryState {
   turn: { at: number | null; report: Said | null };
   /** The last interrupt, until the prompt typed after it is seen. */
   interrupt: { key: string; at: number } | null;
+  /** Recent slash commands (name, time, queued), to count one recorded twice once. */
+  commands: [string, number, boolean][];
 }
 
 export function newState(): CarryState {
@@ -324,6 +340,7 @@ export function newState(): CarryState {
     usage: null,
     turn: { at: null, report: null },
     interrupt: null,
+    commands: [],
   };
 }
 
@@ -703,6 +720,7 @@ function emptyDelta(): Delta {
     days: new Map(),
     tasks: [],
     decisions: new Map(),
+    skills: new Map(),
   };
 }
 
@@ -939,7 +957,38 @@ export class Extractor {
       case 'interrupt':
         if (this.#main) this.#interrupt(at);
         return;
+      case 'command':
+        if (this.#main) this.#command(record.name, record.queued, at);
+        return;
     }
+  }
+
+  /**
+   * A slash command run. One typed while the agent was busy can be recorded twice (queued, then
+   * as a user line), as prompts can: then the second is not counted.
+   */
+  #command(name: string, queued: boolean, at: number): void {
+    if (HOUSEKEEPING.has(name)) return;
+    if (!this.state.commands) this.state.commands = [];
+    const recent = this.state.commands;
+    const repeat = recent.some(
+      ([n, t, q]) => n === name && (q || queued) && Math.abs(at - t) <= DUPLICATE_WINDOW_MS,
+    );
+    recent.push([name, at, queued]);
+    if (recent.length > RECENT_PROMPTS) recent.splice(0, recent.length - RECENT_PROMPTS);
+    if (!repeat) this.#skillUse('command', name, at);
+  }
+
+  /** One use of a skill or a slash command, by name as it was started (`plugin:name` too). */
+  #skillUse(via: SkillUseDelta['via'], raw: string, at: number): void {
+    const name = raw.trim().replace(/^\//, '').slice(0, MAX.skill);
+    if (!name) return;
+    const key = `${via}\0${name}`;
+    const use = this.delta.skills.get(key) ?? { via, name, uses: 0, firstAt: null, lastAt: null };
+    use.uses++;
+    use.firstAt = use.firstAt === null ? at : Math.min(use.firstAt, at);
+    use.lastAt = use.lastAt === null ? at : Math.max(use.lastAt, at);
+    this.delta.skills.set(key, use);
   }
 
   /**
@@ -1114,6 +1163,11 @@ export class Extractor {
     const action = toolAction(name, input);
     this.state.calls.push([id, name, at, action ? excerpt(action, MAX.action) : null]);
     if (this.state.calls.length > MAX_CALLS) this.state.calls.shift();
+    if (name === 'Skill') {
+      const skill = inputString(input, 'skill');
+      if (skill) this.#skillUse('tool', skill, at);
+      return;
+    }
     if (name === 'AskUserQuestion') {
       this.#ask(id, input, at);
       return;

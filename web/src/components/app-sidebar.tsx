@@ -12,6 +12,7 @@ import {
   HardDrive,
   Keyboard,
   LayoutGrid,
+  Library,
   ListChecks,
   Monitor,
   Moon,
@@ -54,6 +55,8 @@ import {
   NEEDS_YOU,
   SESSIONS_ABOUT,
   SESSIONS_PAGE,
+  SKILLS_ABOUT,
+  SKILLS_PAGE,
   TODO_ABOUT,
   TODO_PAGE,
 } from '@/lib/glossary';
@@ -268,6 +271,23 @@ export function AppSidebar() {
                 <Suspense fallback={null}>
                   <TerminalsBadge />
                 </Suspense>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  isActive={location.pathname.startsWith('/skills')}
+                  tooltip={`${SKILLS_PAGE}: ${SKILLS_ABOUT} (G K)`}
+                >
+                  <Link
+                    to="/skills/{-$id}"
+                    params={{ id: undefined }}
+                    onClick={close}
+                    className="no-underline"
+                  >
+                    <Library aria-hidden="true" />
+                    <span>{SKILLS_PAGE}</span>
+                  </Link>
+                </SidebarMenuButton>
               </SidebarMenuItem>
               <SidebarMenuItem>
                 <SidebarMenuButton asChild isActive={here('/days')} tooltip="Day by day (G D)">

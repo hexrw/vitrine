@@ -147,9 +147,26 @@ describe('parseLine', () => {
       promptSource: undefined,
     });
     expect(records(command('review', '1234'))).toEqual([
+      { kind: 'command', name: 'review', queued: false },
       { kind: 'prompt', text: '/review 1234', queued: false, command: 'review' },
     ]);
-    expect(records(command('clear', ''))).toEqual([]);
+    expect(records(command('clear', ''))).toEqual([
+      { kind: 'command', name: 'clear', queued: false },
+    ]);
+  });
+
+  test('a slash command is a command whoever sent it, and only on its own line', () => {
+    const markup = '<command-message>ship</command-message>\n<command-name>/ship</command-name>';
+    expect(records(typed(4, markup, { origin: { kind: 'plugin', name: 'helper' } }))).toEqual([
+      { kind: 'command', name: 'ship', queued: false },
+    ]);
+    // A peer's message, and a prompt that only quotes the markup, run nothing.
+    expect(records(typed(4, markup, { origin: { kind: 'peer' }, promptSource: 'system' }))).toEqual(
+      [],
+    );
+    expect(records(typed(4, `What does ${markup} mean?`)).map((r) => r.kind)).not.toContain(
+      'command',
+    );
   });
 
   test('a prompt with an image keeps its text', () => {

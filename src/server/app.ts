@@ -35,6 +35,7 @@ import { allProjectRefs } from '../core/refs.ts';
 import { sessionReport } from '../core/reports.ts';
 import { searchEngine } from '../core/search.ts';
 import { getSettings, parseSettingsPatch, SettingsError, setSettings } from '../core/settings.ts';
+import type { SkillPlaces } from '../core/skills.ts';
 import { patchConfig, readConfig, SlotConfigError, writeConfig } from '../core/slot-config.ts';
 import { configView } from '../core/slot-view.ts';
 import { storageReport } from '../core/storage.ts';
@@ -87,6 +88,7 @@ import type {
   WorkItemResponse,
   WorkItemsResponse,
 } from '../shared/types.ts';
+import { skillRoutes } from './skill-routes.ts';
 
 /** `sessions`: the sessions that changed, or null when it may be anything. */
 type Listener = (at: number, sessions: string[] | null) => void;
@@ -158,6 +160,8 @@ export interface AppOptions {
   indexer?: Indexer;
   /** Reads pull requests and work items from their providers; one is made when not given. */
   sync?: ProviderSync;
+  /** Where the Skills page looks for skills (src/core/skills.ts); this machine's when not given. */
+  skillPlaces?: () => SkillPlaces;
 }
 
 const SESSION_ID = /^[\w.-]+$/;
@@ -372,6 +376,7 @@ export function createApp({
   heartbeatMs = 20_000,
   indexer = new Indexer({ db, onChange: (ids) => hub.notify(ids) }),
   sync = new ProviderSync(db, { onChange: (ids) => hub.notify(ids) }),
+  skillPlaces,
 }: AppOptions) {
   const app = new Hono();
 
@@ -1040,6 +1045,10 @@ export function createApp({
       now: Date.now(),
     } satisfies SearchResponse);
   });
+
+  // ------------------------------------------------------------------ skills
+
+  skillRoutes(app, db, skillPlaces);
 
   app.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
 

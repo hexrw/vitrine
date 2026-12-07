@@ -213,6 +213,16 @@ const terminalsRoute = createRoute({
   component: lazyRouteComponent(() => import('@/routes/terminals-route'), 'TerminalsRoute'),
 });
 
+/**
+ * The Claude Code skills this machine's sessions load: `/skills`, and one of them open beside the
+ * list at `/skills/<id>`. One route, so choosing another skill keeps the page and its list.
+ */
+const skillsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/skills/{-$id}',
+  component: lazyRouteComponent(() => import('@/routes/skills-route'), 'SkillsRoute'),
+});
+
 /** The page's address before it was named Sessions: old links and open tabs land there. */
 const oldTerminalsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -244,6 +254,7 @@ const routeTree = rootRoute.addChildren([
   storageRoute,
   terminalsRoute,
   oldTerminalsRoute,
+  skillsRoute,
 ]);
 
 /**

@@ -156,3 +156,31 @@ export const GITHUB = {
   /** The repository whose clone fails: there is none on the fake GitHub to clone. */
   failing: 'lighthouse',
 } as const;
+
+/**
+ * Skills (the Skills page): personal ones in the seeded Claude folder (one reached through a link,
+ * one with supporting files, one with no description), the shop's own, and a plugin's. The
+ * shipping session used the shop's through the Skill tool; the invoices session typed /csv-export.
+ */
+export const SKILLS_SEED = {
+  notes: {
+    name: 'release-notes',
+    /** Long enough to be cut in its row on a phone. */
+    description:
+      'Drafts release notes from the merged pull requests of a version, grouped by area, with a line for each change a user will notice and what to do before upgrading.',
+    /** Only in its instructions: found by searching the skills' text. */
+    bodyWord: 'marmalade',
+    file: 'template.md',
+    fileText: '## What changed',
+  },
+  csv: { name: 'csv-export', description: 'Exports a table of the shop as CSV.' },
+  linked: { name: 'tidy-imports', description: 'Sorts and groups import lines.' },
+  scratch: { name: 'scratch-pad' },
+  review: {
+    name: 'pr-review',
+    description: 'Reviews a pull request of the shop against its checklist.',
+    file: 'checklist.md',
+    fileText: 'Weights and prices have units',
+  },
+  plugin: { name: 'lint-kit', skill: 'fix-lint', description: 'Fixes what the linter reports.' },
+} as const;

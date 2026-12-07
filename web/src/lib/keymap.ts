@@ -6,6 +6,7 @@ export type ShortcutScope =
   | 'board'
   | 'session'
   | 'terminals'
+  | 'skills'
   | 'player'
   | 'lightbox';
 
@@ -24,6 +25,7 @@ export type ShortcutId =
   | 'goStorage'
   | 'goTerminals'
   | 'goTodo'
+  | 'goSkills'
   | 'search'
   | 'board.next'
   | 'board.prev'
@@ -64,6 +66,10 @@ export type ShortcutId =
   | 'terminals.copyShown'
   | 'terminals.copyReply'
   | 'terminals.copyPieces'
+  | 'skills.next'
+  | 'skills.prev'
+  | 'skills.search'
+  | 'skills.toggleGroup'
   | 'player.toggle'
   | 'player.back5'
   | 'player.forward5'
@@ -102,6 +108,7 @@ export const SCOPES: readonly ShortcutScope[] = [
   'board',
   'session',
   'terminals',
+  'skills',
   'player',
   'lightbox',
 ];
@@ -122,6 +129,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'goStorage', keys: ['g o'] },
     { id: 'goTerminals', keys: ['g c'] },
     { id: 'goTodo', keys: ['g i'] },
+    { id: 'goSkills', keys: ['g k'] },
     { id: 'search', keys: ['/'] },
   ],
   board: [
@@ -168,6 +176,12 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'terminals.copyShown', keys: ['Mod+Shift+c'], listed: true },
     { id: 'terminals.copyReply', keys: ['y', 'Mod+Shift+l'] },
     { id: 'terminals.copyPieces', keys: ['c', 'Mod+Shift+x'] },
+  ],
+  skills: [
+    { id: 'skills.next', keys: ['j'] },
+    { id: 'skills.prev', keys: ['k'] },
+    { id: 'skills.search', keys: ['/'] },
+    { id: 'skills.toggleGroup', keys: ['o'] },
   ],
   player: [
     { id: 'player.toggle', keys: ['Space', 'k', 'Enter'] },

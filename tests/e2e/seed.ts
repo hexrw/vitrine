@@ -13,7 +13,15 @@
 // Live sessions name a process that must be running for the server to keep
 // them live: the e2e server passes its own pid; the command line uses pid 1,
 // which always runs.
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { deflateSync } from 'node:zlib';
@@ -48,6 +56,7 @@ import {
   OPEN_QUESTION,
   PULL_REQUESTS,
   SESSIONS,
+  SKILLS_SEED,
   TRASHED_ITEM,
   WORK_ITEMS,
 } from './fixture.ts';
@@ -207,6 +216,14 @@ async function shopRepository(repo: string): Promise<string> {
   await git(repo, 'init', '-q', '-b', 'main');
   await git(repo, 'remote', 'add', 'origin', `${REPO_URL}.git`);
   put(repo, 'README.md', '# Shop\n\nA demo shop.\n');
+  // The shop's own skill, committed with it.
+  const review = SKILLS_SEED.review;
+  put(
+    repo,
+    `.claude/skills/${review.name}/SKILL.md`,
+    `---\nname: ${review.name}\ndescription: ${review.description}\n---\n# Review\n\nGo through [the checklist](${review.file}) for every change.\n`,
+  );
+  put(repo, `.claude/skills/${review.name}/${review.file}`, `- ${review.fileText}\n`);
   put(
     repo,
     CHANGED_FILE,
@@ -559,6 +576,67 @@ function insertSession(db: Db, s: SessionSeed, branch: string | null): void {
   syncSession(db, s.id);
 }
 
+/** Skill files as Claude Code finds them: personal ones (one a link, one without a description) and a plugin's. */
+function writeSkills(root: string, claude: string): void {
+  const skills = join(claude, 'skills');
+  const { notes, csv, linked, scratch, plugin } = SKILLS_SEED;
+  put(
+    skills,
+    `${notes.name}/SKILL.md`,
+    [
+      '---',
+      `name: ${notes.name}`,
+      `description: ${notes.description}`,
+      'when_to_use: When a version is tagged.',
+      'argument-hint: "[version]"',
+      'allowed-tools: Read Grep',
+      '---',
+      '# Release notes',
+      '',
+      `Start from [the template](${notes.file}), then add one line per pull request.`,
+      `Keep the ${notes.bodyWord} section for what users must do.`,
+      '',
+    ].join('\n'),
+  );
+  put(skills, `${notes.name}/${notes.file}`, `${notes.fileText}\n\n- \n`);
+  put(skills, `${notes.name}/examples/2-0.md`, '## What changed\n\n- Coupons\n');
+  put(
+    skills,
+    `${csv.name}/SKILL.md`,
+    `---\nname: ${csv.name}\ndescription: ${csv.description}\n---\nOne row per record.\n`,
+  );
+  put(skills, `${scratch.name}/SKILL.md`, 'Notes to self while working.\n');
+  // Kept elsewhere and reached through a link.
+  const kept = join(root, 'kept-skills', linked.name);
+  put(kept, 'SKILL.md', `---\ndescription: ${linked.description}\n---\nSort them.\n`);
+  symlinkSync(kept, join(skills, linked.name));
+  // An installed plugin.
+  const install = join(claude, 'plugins', 'cache', 'demo-market', plugin.name, '1.2.0');
+  put(install, '.claude-plugin/plugin.json', JSON.stringify({ name: plugin.name }));
+  put(
+    install,
+    `skills/${plugin.skill}/SKILL.md`,
+    `---\ndescription: ${plugin.description}\n---\nRun the linter, then fix.\n`,
+  );
+  put(
+    join(claude, 'plugins'),
+    'installed_plugins.json',
+    JSON.stringify({
+      version: 2,
+      plugins: {
+        [`${plugin.name}@demo-market`]: [
+          {
+            scope: 'user',
+            installPath: install,
+            version: '1.2.0',
+            lastUpdated: '2026-11-20T10:00:00Z',
+          },
+        ],
+      },
+    }),
+  );
+}
+
 function writeTranscript(claude: string, s: SessionSeed, c: Conversation): void {
   const dir = join(claude, 'projects', encodeCwd(s.cwd));
   mkdirSync(dir, { recursive: true });
@@ -634,6 +712,7 @@ export async function seed(
   process.env.VITRINE_HOME = home;
   process.env.CLAUDE_CONFIG_DIR = claude;
   for (const dir of [home, claude, work]) mkdirSync(dir, { recursive: true });
+  writeSkills(root, claude);
 
   const repo = join(work, 'shop');
   const sha = await shopRepository(repo);
@@ -691,17 +770,35 @@ export async function seed(
       'Looking at the query plan of the product search.',
     );
     const invoices = talk(sessions.invoices, 'main');
-    shortConversation(
-      invoices,
-      'Export the invoices of a month as CSV.',
+    invoices.typed(0, 'Export the invoices of a month as CSV.');
+    // The owner ran a skill by name.
+    const csv = SKILLS_SEED.csv.name;
+    invoices.typed(
+      1,
+      `<command-message>${csv}</command-message>\n<command-name>/${csv}</command-name>`,
+    );
+    invoices.said(
+      3,
       'Added an export button that writes one CSV row per invoice.',
+      usage(600, 80, 9000),
+      'claude-sonnet-4-5',
     );
+    invoices.turn(3, 3 * MINUTE);
     const shipping = talk(sessions.shipping, 'main');
-    shortConversation(
-      shipping,
-      `Review pull request #${PULL_REQUESTS.shipping.number}.`,
+    shipping.typed(0, `Review pull request #${PULL_REQUESTS.shipping.number}.`);
+    // Claude picked the shop's review skill.
+    const review = SKILLS_SEED.review.name;
+    shipping.tool(1, 'sk1', 'Skill', { skill: review });
+    shipping.answer(1, 'sk1', `Launching skill: ${review}`, {
+      toolUseResult: { success: true, commandName: review },
+    });
+    shipping.said(
+      3,
       'The weight brackets overlap at 5 kg; asked for a fix.',
+      usage(600, 80, 9000),
+      'claude-sonnet-4-5',
     );
+    shipping.turn(3, 3 * MINUTE);
     const conversations = { cart, checkout, search, invoices, shipping };
     for (const key of Object.keys(sessions) as (keyof typeof sessions)[]) {
       writeTranscript(claude, sessions[key], conversations[key]);

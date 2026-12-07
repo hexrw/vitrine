@@ -33,11 +33,12 @@ The e2e specs end in `.e2e.ts`, not `.spec.ts`, because `bun test tests` would p
 | Work model, providers | `tests/projects.test.ts`, `backfill.test.ts`, `providers.test.ts`, `sync.test.ts`, `issue-keys.test.ts` |
 | API | `tests/api.test.ts`, `server.test.ts`, `data.test.ts`, `backup.test.ts` |
 | Records, action items, To do (versions, keys, expiry on a set clock, the API) | `tests/records.test.ts`, `human-records.test.ts`, `todo.test.ts` |
+| Skills (finding them in a temporary Claude folder, projects and a plugin, the hints, the confined file read, uses from a transcript, the API's checks) | `tests/skills.test.ts` |
 | Command | `tests/cli.test.ts`, `records-cli.test.ts`, `actions-cli.test.ts`, `batch.test.ts`, `capture.test.ts` |
 | Hooks | `tests/hook.test.ts`, `rules.test.ts`, `hook-settings.test.ts`, `classify.test.ts`, `card.test.ts` |
 | Hosted sessions | `tests/session-daemon.test.ts`, `session-launch.test.ts`, `session-cli.test.ts`, `terminal.test.ts`, `hosted.test.ts`, `hosted-rows.test.ts`, `hosted-start.test.ts`, `terminal-bridge.test.ts`, `clone.test.ts` |
 | Web logic | `web/src/lib/<module>.test.ts` |
-| A journey through the UI | `tests/e2e/app.e2e.ts` (board, session page, editing, search, day view, usage, projects, settings, data, storage, keys), `new-session.e2e.ts`, `slot.e2e.ts` (the heavy slot: the seeded holder released from the page), `terminal.e2e.ts`, `clone.e2e.ts`, `todo.e2e.ts` (runs last: it closes a seeded action item) |
+| A journey through the UI | `tests/e2e/app.e2e.ts` (board, session page, editing, search, day view, usage, projects, settings, data, storage, keys), `new-session.e2e.ts`, `slot.e2e.ts` (the heavy slot: the seeded holder released from the page), `terminal.e2e.ts`, `clone.e2e.ts`, `skills.e2e.ts` (the Skills page on the seeded skills, at 390 px too), `todo.e2e.ts` (runs last: it closes a seeded action item) |
 
 ## Helpers and fakes
 
@@ -51,7 +52,7 @@ The e2e specs end in `.e2e.ts`, not `.spec.ts`, because `bun test tests` would p
 
 `playwright.config.ts` finds a free port and starts `bun tests/e2e/server.ts` with the `bun` on `PATH` (the pinned one in CI). The server:
 
-- seeds a store in a temporary folder with `tests/e2e/seed.ts`: sessions in every board state, every item and record kind, tickets and pull requests, transcripts and a git repository; the names the specs look for are in `tests/e2e/fixture.ts`;
+- seeds a store in a temporary folder with `tests/e2e/seed.ts`: sessions in every board state, every item and record kind, tickets and pull requests, transcripts and a git repository, and invented skills (personal ones in the seeded Claude folder, one reached through a link, the shop's own, a plugin's, two of them used); the names the specs look for are in `tests/e2e/fixture.ts`;
 - points `HOME` into that folder and turns off the provider sync, the token helpers and the classifier, so nothing reads the real `~/.claude`, git settings or logins;
 - runs a session daemon on that store whose terminals run the fake `claude`, with `/bin/sh` as the login shell, with notifications written to a file and herdr pointed at a missing binary;
 - puts the fake `gh` first on `PATH` and stubs GitHub's API answers;

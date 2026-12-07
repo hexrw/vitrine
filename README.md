@@ -119,6 +119,10 @@ vitrine --help               # every command; vitrine <command> --help for its o
 
 The session comes from `--session`, `$VITRINE_SESSION` or `$CLAUDE_CODE_SESSION_ID`.
 
+## Skills
+
+The **Skills** page (`/skills`, `G K`) lists every Claude Code skill your sessions load: personal ones, each project's (from every checkout Vitrine knows), each installed plugin's, the managed ones and the older `commands/` files, grouped by where they come from. Search covers names, descriptions and the skills' text; filter by source or to the skills with hints; order by name, last used, most used or last changed. A skill's page shows its description first (what makes Claude pick it), where it lives (the real folder when it is a link, its git repository, a mark for the skills Vitrine installs and replaces on deploy), its fields, its instructions, its files with a viewer, and how often it was used, by which sessions. Hints point at what may be worth a look: no description, one past the 1,536 characters Claude Code reads, fields that do not parse, a name that is not its folder's, two skills of one name (and which runs), a missing file the instructions point to, a broken link, a skill not used in 30 days. The summary over the list says what every session's skill listing costs in characters. Uses come from the transcripts Vitrine reads; the page changes nothing. How it works: [docs/skills.md](docs/skills.md).
+
 ## Records and hooks
 
 Each session also keeps a card: structured records the owner reads instead of the transcript. The task list, status, messages, commits, pull requests and test runs are not records; they are read from Claude Code's own transcript.

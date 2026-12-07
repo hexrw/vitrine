@@ -39,6 +39,15 @@
 //   interrupts  a user line whose text is "[Request interrupted by user]" or
 //               "... for tool use]": the person pressed Esc mid-turn.
 //
+// Skills (Claude Code 2.1.32x-2.1.337):
+//   Skill tool  an assistant tool_use named "Skill", input {skill: "name"} or
+//               {skill: "plugin:name"}; its result says "Launching skill: <name>". No
+//               <command-name> line is written for it.
+//   /name       a user line, content a string with <command-message>name</command-message>
+//               <command-name>/name</command-name> and <command-args> when given, origin.kind
+//               "human", or "plugin" when a plugin sent it. Built-in commands (/compact,
+//               /model) look the same. An isMeta line with the skill's text follows.
+//
 // What the Resume list reads of a session as a whole (Claude Code 2.1.33x, sessionLine):
 //   entrypoint  on most lines: "cli" for an interactive session, "sdk-cli" for `claude -p`,
 //               "sdk-ts"/"sdk-py" for the Agent SDK. Claude Code's own picker leaves the
@@ -102,7 +111,13 @@ export type TranscriptRecord =
   | { kind: 'turn'; ms: number }
   | { kind: 'recap'; text: string }
   /** The person stopped the agent mid-turn. */
-  | { kind: 'interrupt' };
+  | { kind: 'interrupt' }
+  /**
+   * A slash command was run (`/name`, with or without arguments), typed or sent by a plugin:
+   * a skill, a command or one of Claude Code's own. Comes besides the prompt record a command
+   * with arguments also makes. `queued`: typed while the agent was busy.
+   */
+  | { kind: 'command'; name: string; queued: boolean };
 
 export interface Line {
   type: string | null;
@@ -156,6 +171,22 @@ const NOT_TYPED =
 const COMMAND_NAME = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/;
 const COMMAND_ARGS = /<command-args>([\s\S]*?)<\/command-args>/;
 const RECAP_TAIL = /\s*\(turn off recaps in \/config\)\s*$/;
+
+// A slash command's own line starts with its markup; text that only mentions it does not.
+const COMMAND_LINE = /^\s*<command-(?:message|name)>/;
+const COMMAND_SENDERS = new Set(['human', 'plugin']);
+
+/** The slash command a line runs, when it is one: its name without the slash. */
+function commandRecord(
+  text: string,
+  origin: string | null,
+  queued: boolean,
+): TranscriptRecord | null {
+  if (!COMMAND_LINE.test(text)) return null;
+  if (origin !== null && !COMMAND_SENDERS.has(origin)) return null;
+  const name = COMMAND_NAME.exec(text)?.[1];
+  return name ? { kind: 'command', name, queued } : null;
+}
 
 function promptRecord(text: string, queued: boolean): TranscriptRecord | null {
   const name = COMMAND_NAME.exec(text)?.[1];
@@ -262,8 +293,11 @@ function userRecords(rec: Obj, out: TranscriptRecord[]): void {
   }
   const source = str(rec.promptSource);
   const origin = str(obj(rec.origin)?.kind);
+  const text = textOf(content);
+  const command = commandRecord(text, origin, source === 'queued');
+  if (command) out.push(command);
   if (source !== null ? !HUMAN_SOURCES.has(source) : origin !== null && origin !== 'human') return;
-  const prompt = promptRecord(textOf(content), source === 'queued');
+  const prompt = promptRecord(text, source === 'queued');
   if (prompt) out.push(prompt);
 }
 
@@ -295,6 +329,8 @@ function attachmentRecords(rec: Obj, out: TranscriptRecord[]): void {
   if (a?.type !== 'queued_command') return;
   const origin = str(obj(a.origin)?.kind);
   if (origin !== null ? origin !== 'human' : str(a.commandMode) !== 'prompt') return;
+  const command = commandRecord(textOf(a.prompt), origin, true);
+  if (command) out.push(command);
   const prompt = promptRecord(textOf(a.prompt), true);
   if (prompt) out.push(prompt);
 }
