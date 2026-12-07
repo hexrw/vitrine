@@ -20,6 +20,8 @@ import { findHosted, HostedError, listHosted, toHosted } from '../core/hosted.ts
 import { withBoardFacts } from '../core/hosted-rows.ts';
 import { baseUrl } from '../core/paths.ts';
 import { GitHubAccess } from '../core/repositories.ts';
+import { resumableList } from '../core/resumable.ts';
+import { searchResumable } from '../core/resume-search.ts';
 import { secret } from '../core/secrets.ts';
 import {
   checkBase,
@@ -28,7 +30,6 @@ import {
   listFolders,
   placeInfo,
   recentFolders,
-  resumableSessions,
   startInfo,
   startTickets,
 } from '../core/start.ts';
@@ -43,6 +44,7 @@ import type {
   HostedPlaceResponse,
   HostedRecentFoldersResponse,
   HostedResumableResponse,
+  HostedResumableSearchResponse,
   HostedSession,
   HostedSessionResponse,
   HostedSessionsResponse,
@@ -456,6 +458,7 @@ export class TerminalBridge {
         folder: text('folder'),
         name: text('name'),
         base: text('base') || null,
+        branch: text('branch') || null,
       });
       return c.json(made satisfies HostedWorktreeResponse, 201);
     });
@@ -468,8 +471,18 @@ export class TerminalBridge {
       c.json(recentFolders(db) satisfies HostedRecentFoldersResponse),
     );
 
-    app.get(`${HOSTED_PREFIX}/resumable`, (c) =>
-      c.json(resumableSessions(db) satisfies HostedResumableResponse),
+    app.get(`${HOSTED_PREFIX}/resumable`, async (c) =>
+      c.json((await resumableList(db)) satisfies HostedResumableResponse),
+    );
+
+    app.get(`${HOSTED_PREFIX}/resumable/search`, async (c) =>
+      c.json(
+        (await searchResumable(
+          db,
+          c.req.query('q') ?? '',
+          Number(c.req.query('limit')) || undefined,
+        )) satisfies HostedResumableSearchResponse,
+      ),
     );
 
     // From GitHub: the account, its repositories, a repository typed, a folder to clone into, and

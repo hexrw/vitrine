@@ -3,6 +3,10 @@
 // titles and captions, notes and diagrams, attached text files (the first
 // 64 KB) and work records.
 //
+// The New session dialog's Resume list keeps documents of its own in the same index, under keys
+// starting `resume:` (kind `resume`): what Claude Code's own files say of every session it could
+// resume, the board's or not (src/core/resume-search.ts). Search on the board leaves them out.
+//
 // This module is the only one that knows how: SQLite FTS5 in a database file
 // of its own next to the store (a cache, rebuilt when its version changes,
 // never migrated, safe to delete), with a plain substring search when this
@@ -33,11 +37,51 @@ export interface SearchOptions {
   limit?: number;
 }
 
+/** The kind, and key prefix, of the documents the Resume list keeps in the index. */
+export const RESUME_KIND = 'resume';
+const RESUME_PREFIX = `${RESUME_KIND}:`;
+
+/** A document another part of Vitrine writes into the index itself (the Resume list's). */
+export interface OwnDoc {
+  /** Starts with `resume:`. */
+  key: string;
+  sessionId: string;
+  /** What the text is (its source); kept with it, never searched. */
+  heading: string;
+  body: string;
+  at: number | null;
+}
+
+/** One document a match found, with where in it. */
+export interface DocMatch {
+  key: string;
+  kind: string;
+  sessionId: string | null;
+  heading: string | null;
+  /** The words were found in its title. */
+  inTitle: boolean;
+  /** Lower is better. */
+  rank: number;
+  /** The text around the words found, when asked for; the words marked by `highlights`. */
+  snippet: string | null;
+  highlights: [number, number][];
+}
+
 export interface SearchEngine {
   readonly engine: 'fts5' | 'like';
   /** Brings the index up to date; returns how many documents were written and removed. */
   sync(force?: boolean): { written: number; removed: number };
   search(query: string, options?: SearchOptions): SearchHit[];
+  /** Writes the Resume list's documents that changed and removes those it no longer has. */
+  syncOwn(docs: readonly OwnDoc[]): { written: number; removed: number };
+  /**
+   * The documents of some kinds an FTS5 query matches (`match`, see resumeQuery), every one, or
+   * only those with the keys given; with snippets when asked.
+   */
+  matchDocs(
+    match: string,
+    options: { kinds: readonly string[]; keys?: readonly string[]; snippets?: boolean },
+  ): DocMatch[];
   close(): void;
 }
 
@@ -400,7 +444,7 @@ class SqliteSearch implements SearchEngine {
         written++;
       }
       for (const key of have.keys()) {
-        if (wanted.has(key)) continue;
+        if (wanted.has(key) || key.startsWith(RESUME_PREFIX)) continue;
         drop.run(key);
         removed++;
       }
@@ -413,7 +457,7 @@ class SqliteSearch implements SearchEngine {
   search(query: string, { kind, limit = DEFAULT_LIMIT }: SearchOptions = {}): SearchHit[] {
     this.sync();
     const n = Math.max(1, Math.min(MAX_LIMIT, Math.trunc(limit)));
-    const byKind = kind ? 'AND d.kind = ?' : '';
+    const byKind = kind ? 'AND d.kind = ?' : `AND d.kind != '${RESUME_KIND}'`;
     const params = kind ? [kind] : [];
     if (this.engine === 'fts5') {
       const match = ftsQuery(query);
@@ -451,6 +495,136 @@ class SqliteSearch implements SearchEngine {
       const piece = `${from > 0 ? '…' : ''}${source.slice(from, at)}${MARK_OPEN}${source.slice(at, at + words.length)}${MARK_CLOSE}${source.slice(at + words.length, at + words.length + 120)}`;
       return toHit(r, 0, piece, inBody < 0 ? `${MARK_OPEN}${r.title ?? ''}${MARK_CLOSE}` : null);
     });
+  }
+
+  syncOwn(docs: readonly OwnDoc[]): { written: number; removed: number } {
+    const have = new Map(
+      (
+        this.#index.query('SELECT key, fp FROM docs WHERE kind = ?').all(RESUME_KIND) as {
+          key: string;
+          fp: string;
+        }[]
+      ).map((r) => [r.key, r.fp]),
+    );
+    const wanted = new Set<string>();
+    let written = 0;
+    let removed = 0;
+    const drop = this.#index.query('DELETE FROM docs WHERE key = ?');
+    const insert = this.#index.query(
+      `INSERT INTO docs (key, kind, session_id, heading, title, body, at, fp)
+       VALUES (?, ?, ?, ?, NULL, ?, ?, ?)`,
+    );
+    this.#index.transaction(() => {
+      for (const d of docs) {
+        if (!d.key.startsWith(RESUME_PREFIX)) continue;
+        wanted.add(d.key);
+        const body = d.body.length > BODY_CHARS ? d.body.slice(0, BODY_CHARS) : d.body;
+        const fp = hash(`${d.heading}\0${body}`);
+        if (have.get(d.key) === fp) continue;
+        drop.run(d.key);
+        insert.run(d.key, RESUME_KIND, d.sessionId, d.heading, body, d.at, fp);
+        written++;
+      }
+      for (const key of have.keys()) {
+        if (wanted.has(key)) continue;
+        drop.run(key);
+        removed++;
+      }
+    })();
+    return { written, removed };
+  }
+
+  matchDocs(
+    match: string,
+    {
+      kinds,
+      keys,
+      snippets = false,
+    }: { kinds: readonly string[]; keys?: readonly string[]; snippets?: boolean },
+  ): DocMatch[] {
+    if (kinds.length === 0 || (keys && keys.length === 0)) return [];
+    const inKinds = `d.kind IN (${kinds.map(() => '?').join(', ')})`;
+    const inKeys = keys ? `AND d.key IN (${keys.map(() => '?').join(', ')})` : '';
+    const params = [...kinds, ...(keys ?? [])];
+    if (this.engine === 'fts5') {
+      const rows = this.#index
+        .query(
+          `SELECT d.key, d.kind, d.session_id, d.heading, bm25(fts, 5.0, 1.0) AS rank,
+             highlight(fts, 0, '${MARK_OPEN}', '${MARK_CLOSE}') AS title_marked
+             ${snippets ? `, snippet(fts, 1, '${MARK_OPEN}', '${MARK_CLOSE}', '…', 16) AS marked` : ''}
+           FROM fts JOIN docs d ON d.id = fts.rowid
+           WHERE fts MATCH ? AND ${inKinds} ${inKeys} ORDER BY rank LIMIT 5000`,
+        )
+        .all(match, ...params) as {
+        key: string;
+        kind: string;
+        session_id: string | null;
+        heading: string | null;
+        rank: number;
+        title_marked: string | null;
+        marked?: string;
+      }[];
+      return rows.map((r) => {
+        const shown = r.marked === undefined ? null : unmark(r.marked);
+        return {
+          key: r.key,
+          kind: r.kind,
+          sessionId: r.session_id,
+          heading: r.heading,
+          inTitle: r.title_marked?.includes(MARK_OPEN) ?? false,
+          rank: r.rank,
+          snippet: shown?.snippet ?? null,
+          highlights: shown?.highlights ?? [],
+        };
+      });
+    }
+    // Without FTS5: each phrase of the query (its quotes and prefix star dropped) as a substring.
+    const phrases = [...match.matchAll(/"((?:[^"]|"")*)"/g)].map((m) =>
+      (m[1] ?? '').replace(/""/g, '"').toLowerCase(),
+    );
+    const any = / OR /.test(match);
+    const rows = this.#index
+      .query(
+        `SELECT d.key, d.kind, d.session_id, d.heading, d.title, d.body FROM docs d
+          WHERE ${inKinds} ${inKeys}`,
+      )
+      .all(...params) as {
+      key: string;
+      kind: string;
+      session_id: string | null;
+      heading: string | null;
+      title: string | null;
+      body: string;
+    }[];
+    const found: DocMatch[] = [];
+    for (const r of rows) {
+      const title = (r.title ?? '').toLowerCase();
+      const body = r.body.toLowerCase();
+      const hit = (p: string) => title.includes(p) || body.includes(p);
+      if (phrases.length === 0 || !(any ? phrases.some(hit) : phrases.every(hit))) continue;
+      const first = phrases.find((p) => body.includes(p));
+      let snippet: string | null = null;
+      let highlights: [number, number][] = [];
+      if (snippets && first) {
+        const at = body.indexOf(first);
+        const from = Math.max(0, at - 60);
+        const lead = from > 0 ? '…' : '';
+        snippet = `${lead}${r.body.slice(from, at + first.length + 100)}`;
+        const start = lead.length + (at - from);
+        highlights = [[start, start + first.length]];
+      }
+      found.push({
+        key: r.key,
+        kind: r.kind,
+        sessionId: r.session_id,
+        heading: r.heading,
+        inTitle: phrases.some((p) => title.includes(p)),
+        rank: 0,
+        snippet,
+        highlights,
+      });
+    }
+    return found;
   }
 
   close(): void {

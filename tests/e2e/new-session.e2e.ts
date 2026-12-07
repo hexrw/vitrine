@@ -7,9 +7,12 @@
 // Enter then starting a second one with the prompt typed; then "New session here" from a row, a
 // known ticket naming the session; a repository no project holds, under a broad project's folder, gets a
 // new worktree; and a ticket whose sessions ran in two projects opens the dialog on its own page,
-// on no project, and Esc leaves that page as it was.
+// on no project, and Esc leaves that page as it was. Then resuming: the project chosen above the
+// tabs lists its sessions on Resume, a ticket key only another project's session names is offered
+// under its own heading, All projects groups them by project and stays a Resume choice, and a
+// session whose worktree was removed resumes in the repository's checkout, saying so.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import type {
@@ -373,6 +376,204 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     for (const s of made) {
       await page.request.delete(`/api/hosted-sessions/${s.id}`, { headers });
     }
+  }
+  expect(problems).toEqual([]);
+});
+
+/**
+ * A transcript where Claude Code keeps it: the project folder of the folder it started in. A
+ * prompt, then (when given) a reply long enough to be its report, on a branch when given.
+ */
+function transcript(
+  claude: string,
+  id: string,
+  cwd: string,
+  title: string,
+  prompt: string,
+  { branch = null, said = null }: { branch?: string | null; said?: string | null } = {},
+) {
+  const dir = join(claude, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'));
+  mkdirSync(dir, { recursive: true });
+  const at = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+  const common = { isSidechain: false, cwd, sessionId: id, timestamp: at, entrypoint: 'cli' };
+  const lines = [
+    {
+      ...common,
+      type: 'user',
+      message: { role: 'user', content: prompt },
+      promptSource: 'typed',
+      origin: { kind: 'human' },
+      ...(branch ? { gitBranch: branch } : {}),
+    },
+    ...(said
+      ? [
+          {
+            ...common,
+            type: 'assistant',
+            message: {
+              id: `msg_${id.slice(-4)}`,
+              role: 'assistant',
+              content: [{ type: 'text', text: said }],
+            },
+          },
+        ]
+      : []),
+    { type: 'custom-title', customTitle: title, sessionId: id },
+  ];
+  writeFileSync(join(dir, `${id}.jsonl`), lines.map((l) => `${JSON.stringify(l)}\n`).join(''));
+}
+
+test('resuming: the project chosen above lists its sessions, a ticket found in another project, a removed worktree', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const projects = ((await (await page.request.get('/api/projects')).json()) as ProjectsResponse)
+    .projects;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  const catalog = projects.find((p) => p.name === 'catalog')?.roots[0]?.path;
+  if (!shop || !catalog) throw new Error('no folder for shop or catalog');
+  // Claude Code's folder, beside the projects' (tests/e2e/seed.ts).
+  const claude = join(dirname(dirname(shop)), 'claude');
+  // A session that worked in a worktree of shop removed since, never imported to the board; and one
+  // in catalog for a ticket no shop session names.
+  const gone = '5a0f3c1e-77aa-4d2b-9c11-0000000000a1';
+  const elsewhere = '5a0f3c1e-77aa-4d2b-9c11-0000000000a2';
+  const tree = join(shop, '.claude', 'worktrees', 'shop-77');
+  const branch = 'feat/shop-77-gift-message';
+  // The branch the removed worktree had is still in the repository; the checkout has its own.
+  git(shop, 'branch', branch);
+  const head = git(shop, 'branch', '--show-current');
+  transcript(
+    claude,
+    gone,
+    tree,
+    'SHOP-77 Gift message on the receipt',
+    'Print the gift message on the receipt',
+    { branch },
+  );
+  transcript(claude, elsewhere, catalog, 'KIO-31 Catalog import', 'Import the spring catalog');
+  // One whose report alone says "lighthouse".
+  const reported = '5a0f3c1e-77aa-4d2b-9c11-0000000000a3';
+  transcript(claude, reported, catalog, 'Spring banner', 'Make the spring banner', {
+    said: `The banner now shows a lighthouse over the bay. ${'Its colours follow the season. '.repeat(8)}`,
+  });
+  let resumed: string | null = null;
+
+  try {
+    // On a phone: the Project field above the tabs, nothing wider than the screen; the keys go
+    // from the Project field to the tabs, then to the tab's search; Esc gives the focus back.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/sessions');
+    const opener = page.locator('[data-new-session]:visible').first();
+    await opener.click();
+    const dialog = page.getByRole('dialog', { name: 'New session' });
+    const projectBox = dialog.getByRole('combobox', { name: 'Project' });
+    const resumeTab = dialog.getByRole('tab', { name: 'Resume' });
+    const search = dialog.getByRole('combobox', { name: 'Session to resume' });
+    // Keys alone: the Project field, Tab to the tabs, an arrow to Resume, Tab to its search.
+    await projectBox.focus();
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('tab', { name: 'New' })).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(resumeTab).toBeFocused();
+    await expect(resumeTab).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Tab');
+    // The tab's panel takes the focus on its way (Radix), then its search.
+    if (!(await search.evaluate((el) => el === document.activeElement))) {
+      await page.keyboard.press('Tab');
+    }
+    await expect(search).toBeFocused();
+    const top = async (l: typeof projectBox) => (await l.boundingBox())?.y ?? Number.NaN;
+    expect(await top(projectBox)).toBeLessThan(await top(dialog.getByRole('tablist')));
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(opener).toBeFocused();
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // The project is chosen above the tabs, and Resume lists that project's sessions.
+    await page.locator('[data-new-session]:visible').first().click();
+    await projectBox.click();
+    await page.getByRole('option', { name: /^shop/ }).click();
+    await resumeTab.click();
+    await expect(projectBox).toContainText('shop');
+    const list = dialog.getByRole('listbox', { name: 'Sessions', exact: true });
+    const row = (text: RegExp) => list.getByRole('option', { name: text });
+    await expect(row(/SHOP-77/)).toBeVisible();
+    await expect(row(/shop-77 \(gone\)/)).toBeVisible();
+    await expect(row(/KIO-31/)).toHaveCount(0);
+
+    // A ticket key only another project's session names: offered under its own heading.
+    await search.fill('kio-31');
+    await expect(list.getByRole('group', { name: 'In other projects' })).toBeVisible();
+    await expect(row(/KIO-31/)).toContainText('catalog');
+
+    // Every project's, grouped by project: a choice of the Project field on this tab only, kept
+    // across the tabs.
+    await search.fill('');
+    await projectBox.click();
+    await page.getByRole('option', { name: 'All projects' }).click();
+    await expect(projectBox).toContainText('All projects');
+    await expect(list.getByRole('group', { name: 'catalog' })).toBeVisible();
+    await expect(list.getByRole('group', { name: 'shop' })).toBeVisible();
+    await dialog.getByRole('tab', { name: 'New' }).click();
+    await expect(projectBox).toContainText('shop');
+    await projectBox.click();
+    await expect(page.getByRole('option', { name: 'All projects' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await resumeTab.click();
+    await expect(projectBox).toContainText('All projects');
+
+    // Found by what it said: a word only its report holds, shown where it was found.
+    await search.fill('lighthouse');
+    await expect(row(/Spring banner/)).toContainText('In its report:');
+    await expect(row(/Spring banner/).locator('mark')).toHaveText('lighthouse');
+
+    // The removed worktree: the row says where it runs instead, the checkout on its branch, as
+    // claude --resume there would; a new worktree on the branch it had is the other choice.
+    await search.fill('gift message');
+    await expect(row(/SHOP-77/)).toContainText(`shop-77 (gone): runs in shop, on ${head}`);
+    await row(/SHOP-77/).click();
+    const escaped = (text: string) => text.replace(/[/.]/g, '\\$&');
+    await expect(
+      dialog.getByText(
+        new RegExp(
+          `^Its worktree shop-77 is gone, so it resumes in ${escaped(shop)}, on ${escaped(head)}, as claude --resume there would\\.$`,
+        ),
+      ),
+    ).toBeVisible();
+    const inCheckout = dialog.getByRole('radio', { name: `shop, on ${head}` });
+    await expect(inCheckout).toHaveAttribute('aria-checked', 'true');
+    await dialog.getByRole('radio', { name: `New worktree shop-77 on ${branch}` }).click();
+    await expect(
+      dialog.getByText(
+        `A new worktree shop-77 is made on ${branch}, at ${tree}, and it resumes there.`,
+      ),
+    ).toBeVisible();
+    await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveValue(
+      'SHOP-77 Gift message on the receipt',
+    );
+    await dialog.getByRole('button', { name: 'Resume', exact: true }).click();
+    await expect(page).toHaveURL(/\/sessions\/[0-9a-f-]{36}$/);
+    resumed = page.url().split('/').pop() ?? null;
+    const record = (
+      (await (
+        await page.request.get('/api/hosted-sessions', { headers })
+      ).json()) as HostedSessionsResponse
+    ).sessions.find((s) => s.id === resumed);
+    expect(record?.cwd).toBe(tree);
+    expect(record?.claudeSessionId).toBe(gone);
+    expect(git(tree, 'branch', '--show-current')).toBe(branch);
+    await expect
+      .poll(() => readFileSync(join(tree, 'claude.args'), 'utf8').split('\n'), { timeout: 15_000 })
+      .toEqual(expect.arrayContaining(['--resume', gone]));
+  } finally {
+    if (resumed) await page.request.delete(`/api/hosted-sessions/${resumed}`, { headers });
   }
   expect(problems).toEqual([]);
 });

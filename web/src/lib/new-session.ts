@@ -2,8 +2,8 @@
 // project heading, a row, a ticket, a board session) and from what the server says of the
 // project: which project, where in it (its folder, one of its worktrees, a new worktree), the
 // worktree a ticket already has, the title a ticket gives, the worktree name a ticket key gives,
-// and whether to trust the folder; the worktrees and tickets in the order the dialog lists them,
-// and the ended sessions it offers to resume.
+// and whether to trust the folder; the worktrees and tickets in the order the dialog lists them.
+// The Resume tab's list is in resume-list.ts.
 import type {
   HostedSession,
   HostedStartFolder,
@@ -11,8 +11,6 @@ import type {
   HostedTicket,
   HostedWorktree,
   ProjectSummary,
-  Session,
-  SessionCard,
   WorkItemRef,
 } from '@shared/types';
 
@@ -423,68 +421,8 @@ export function ticketGroups<T extends Pick<HostedTicket, 'stateCategory'>>(
   return parts.filter((p) => p.tickets.length > 0);
 }
 
-/** A folder in a worktree a subagent left behind: its sessions are the subagents' own. */
-const agentFolder = (cwd: string) => /\/\.claude\/worktrees\/agent-[0-9a-f]{6,}(?:\/|$)/i.test(cwd);
-
-type Resumable = Pick<
-  SessionCard,
-  | 'id'
-  | 'status'
-  | 'archived'
-  | 'cwd'
-  | 'host'
-  | 'projectId'
-  | 'updatedAt'
-  | 'startedAt'
-  | 'lastItemAt'
-  | 'activity'
->;
-
-/**
- * When a session last did real work: its last message or item published; else (nothing said yet)
- * its last update or its start. Not its end, which may come long after its last turn.
- */
-export const lastWorked = (
-  s: Pick<SessionCard, 'updatedAt' | 'startedAt' | 'lastItemAt' | 'activity'>,
-): number =>
-  Math.max(s.activity?.lastMessageAt ?? 0, s.lastItemAt ?? 0) || s.updatedAt || s.startedAt || 0;
-
-/**
- * The board's ended sessions that can be resumed here, the dialog's project first, each part the
- * latest real work first (lastWorked): on this machine, not archived, with a folder (not a
- * subagent's worktree), not already in Vitrine, and with a prompt a person typed (none known
- * counts as none). `usable`, the server's word on which still have their folder (not a temporary
- * one), leaves out the rest once known.
- */
-export function resumable<T extends Resumable>(
-  sessions: readonly T[],
-  hosted: readonly Pick<HostedSession, 'claudeSessionId'>[],
-  host: string | null,
-  projectId: string | null,
-  usable: ReadonlySet<string> | null = null,
-): T[] {
-  const inVitrine = new Set(hosted.map((s) => s.claudeSessionId).filter(Boolean));
-  const mine = (s: T) => (projectId && s.projectId === projectId ? 0 : 1);
-  return sessions
-    .filter(
-      (s) =>
-        s.status === 'ended' &&
-        !s.archived &&
-        !!s.cwd &&
-        !agentFolder(s.cwd) &&
-        !inVitrine.has(s.id) &&
-        (!usable || usable.has(s.id)) &&
-        (!s.host || !host || s.host === host) &&
-        (s.activity?.prompts ?? 0) > 0,
-    )
-    .sort((a, b) => mine(a) - mine(b) || lastWorked(b) - lastWorked(a));
-}
-
-/** How much of a first prompt names a session that has no title (the board shows its start). */
-const PROMPT_START = 80;
-
 /** The start of a text on one line, cut after a word with an ellipsis when longer than `max`. */
-function startOf(text: string, max: number): string {
+export function startOf(text: string, max: number): string {
   const line = text.replace(/\s+/g, ' ').trim();
   if (line.length <= max) return line;
   const cut = line.slice(0, max);
@@ -502,32 +440,6 @@ export function folderSlug(name: string, folder: string | null): boolean {
   const base = folder.toLowerCase();
   if (own === base) return true;
   return own.startsWith(base) && /^[-_.][0-9a-f]{1,4}$/.test(own.slice(base.length));
-}
-
-/**
- * A session's title to resume it by: its name (not one made up from its folder's, nor its
- * ticket's key), else its summary, else the start of the first prompt typed in it, else its
- * folder's name (none when that is only its ticket's worktree). Without the ticket in front
- * (shown on its own).
- */
-export function resumeTitle(
-  s: Pick<Session, 'id' | 'name' | 'cwd' | 'ticket' | 'summary'> & Pick<SessionCard, 'activity'>,
-): string {
-  const folder = s.cwd?.split('/').filter(Boolean).pop() ?? null;
-  const ticket = s.ticket?.trim() || null;
-  const named = s.name?.trim();
-  let own = named && !folderSlug(named, folder) ? named : null;
-  if (own && ticket && own.toUpperCase().startsWith(ticket.toUpperCase())) {
-    const rest = own.slice(ticket.length);
-    if (!/^[A-Za-z0-9]/.test(rest)) own = rest.replace(/^[\s:–—-]+/, '') || null;
-  }
-  if (own) return own;
-  const summary = s.summary?.trim();
-  if (summary) return summary.replace(/\s+/g, ' ');
-  const prompt = s.activity?.firstPrompt?.trim();
-  if (prompt) return startOf(prompt, PROMPT_START);
-  if (ticket) return folder && folder.toLowerCase() !== worktreeNameOf(ticket) ? folder : '';
-  return folder || s.id.slice(0, 8);
 }
 
 /** Whether the folder trust answer is ticked at first: when a known project holds the folder. */
