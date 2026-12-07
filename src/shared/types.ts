@@ -2048,6 +2048,7 @@ export interface BackupManifest {
 //   GET    /api/hosted-sessions/folders?path=P                   -> HostedFoldersResponse
 //   GET    /api/hosted-sessions/place?path=P                     -> HostedPlaceResponse
 //   GET    /api/hosted-sessions/base?folder=F&base=B             -> HostedBaseResponse
+//   GET    /api/hosted-sessions/:id/replies?limit=N              -> HostedRepliesResponse
 //   GET    /api/hosted-sessions/:id/terminal?token=T&cols=C&rows=R&wake=1   WebSocket
 //
 // The WebSocket: text frames are JSON, HostedTerminalServerMessage from the
@@ -2172,6 +2173,31 @@ export interface HostedSessionResponse {
 
 export interface HostedTokenResponse {
   token: string;
+}
+
+/** One reply of Claude's: the text of one assistant message, as Markdown. */
+export interface HostedReply {
+  /** Claude's message id, stable while the reply is in the transcript. */
+  id: string;
+  /** When its last line was written (ms); null when the transcript did not say. */
+  at: number | null;
+  /** What Claude wrote: the message's text blocks, joined by a blank line. */
+  text: string;
+  /** The prompt it answers (at most 300 characters), when the part of the transcript read holds it. */
+  prompt: string | null;
+}
+
+/**
+ * The latest replies of the Claude session a hosted session's terminal runs now (it follows
+ * /clear, resume and fork), newest first, read from the end of its transcript as the request comes.
+ */
+export interface HostedRepliesResponse {
+  id: string;
+  /** The Claude session they come from; null while none is known. */
+  claudeSessionId: string | null;
+  replies: HostedReply[];
+  /** Earlier replies exist that were not sent. */
+  more: boolean;
 }
 
 export interface HostedSessionCreate {

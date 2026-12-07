@@ -1,8 +1,9 @@
 // The browser terminal against the e2e server's session daemon, whose terminals run a fake claude
 // (tests/sessions-env.ts: it echoes what is typed and answers each line with "reply: <line>").
-// Two journeys: start a session from the dialog, see its output, type into it, reload and get the
-// screen back, copy and paste, stop and resume it, remove it; then a list of several sessions,
-// grouped, filtered, ordered and folded, whose rows follow sessions whose terminal is not open.
+// The journeys: start a session from the dialog, see its output, type into it, reload and get the
+// screen back, copy and paste, stop and resume it, remove it; copy what Claude wrote (a selection
+// clean or as shown, the Copy panel, the last reply); then a list of several sessions, grouped,
+// filtered, ordered and folded, whose rows follow sessions whose terminal is not open.
 //
 // WebGL is off here, so xterm draws with its DOM renderer and the screen can be read as text
 // (the WebGL renderer and its fallback are the same terminal otherwise).
@@ -10,6 +11,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import type {
+  HostedRepliesResponse,
   HostedSession,
   HostedSessionResponse,
   ProjectsResponse,
@@ -199,6 +201,130 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   await expect(page).toHaveURL(/\/sessions$/);
   await expect(page.getByText('No session runs in Vitrine yet')).toBeVisible();
 
+  expect(problems).toEqual([]);
+});
+
+test('copying what Claude wrote: a selection clean or as shown, the Copy panel, the last reply', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd: shop, title: 'Lighthouses', cols: 100, rows: 30 },
+  });
+  expect(res.status()).toBe(201);
+  const { session } = (await res.json()) as HostedSessionResponse;
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+  // The app's own keys follow the browser's platform (⌘ on a Mac), whatever runs the test.
+  const appMac = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.userAgent));
+  const key = (k: string) => page.keyboard.press(`${appMac ? 'Meta' : 'Control'}+${k}`);
+  const note = page.locator('[data-copy-note]');
+
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${session.id}`);
+    await shows(page, /fake claude \S+ ready/);
+    await expect(page.locator('.xterm-helper-textarea')).toBeFocused();
+
+    // The fake draws a reply as Claude Code does: a marker, a quote with a bar on each line,
+    // wrapped at the terminal's width, a code block and a sentence; and writes its transcript.
+    await page.keyboard.type('quote');
+    await page.keyboard.press('Enter');
+    await shows(page, 'That is all.');
+    const replies = async () =>
+      (
+        (await (
+          await page.request.get(`/api/hosted-sessions/${session.id}/replies`, { headers })
+        ).json()) as HostedRepliesResponse
+      ).replies;
+    await expect.poll(async () => (await replies()).length).toBe(1);
+    const reply = (await replies())[0]?.text ?? '';
+    const quote = reply.split('\n')[0]?.replace(/^> /, '') ?? '';
+    expect(quote).toMatch(/^Lighthouses have guided .* beloved landmarks\.$/);
+
+    // The last reply, from the terminal's key (the page has it once the copy holds it) and from
+    // the bar: its Markdown.
+    await expect
+      .poll(async () => {
+        await key('Shift+l');
+        return clipboard();
+      })
+      .toBe(reply);
+    await expect(note).toContainText('Copied the last reply');
+    await page.evaluate(() => navigator.clipboard.writeText(''));
+    await page.locator('[data-copy-reply]').click();
+    await expect.poll(clipboard).toBe(reply);
+    await page.locator('.xterm-helper-textarea').focus();
+
+    // The quote on the screen: from its first row's start to its last row's end.
+    const rowsText = await screen(page);
+    const rows = rowsText.split('\n');
+    const first = rows.findIndex((r) => r.includes('⏺ ▎ Lighthouses'));
+    const last = rows.findIndex((r) => r.includes('beloved landmarks.'));
+    expect(last).toBeGreaterThan(first);
+    const shown = rows.slice(first, last + 1).map((r) => r.trimEnd());
+    const rowBox = async (i: number) => {
+      const box = await page.locator('.xterm-rows > div').nth(i).boundingBox();
+      if (!box) throw new Error(`no row ${i}`);
+      return box;
+    };
+    const selectQuote = async () => {
+      const from = await rowBox(first);
+      const to = await rowBox(last);
+      await page.mouse.move(from.x + 1, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(to.x + to.width - 2, to.y + to.height / 2, { steps: 12 });
+      await page.mouse.up();
+    };
+
+    // Selected with the mouse and copied: the quote's own text, no bars, no wrap breaks.
+    await selectQuote();
+    await key('c');
+    await expect.poll(clipboard).toBe(quote);
+    await expect(note).toContainText('Copied clean, as Claude wrote it');
+    // With Shift: exactly as the screen shows it.
+    await selectQuote();
+    await key('Shift+c');
+    await expect.poll(clipboard).toBe(shown.join('\n'));
+    await expect(note).toContainText('Copied as shown');
+
+    // The Copy panel from the keyboard: the quote first, 1 copies it, 2 the code.
+    await key('Shift+x');
+    const panel = page.getByRole('dialog', { name: 'Copy from Claude’s reply' });
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Copy: Quote' })).toBeFocused();
+    await page.keyboard.press('2');
+    await expect.poll(clipboard).toBe('echo "the lamp is lit"');
+    await page.keyboard.press('1');
+    await expect.poll(clipboard).toBe(quote);
+    await expect(panel.getByRole('button', { name: 'Copied: Quote' })).toBeVisible();
+    await panel.getByRole('radio', { name: 'Plain text' }).click();
+    await panel.getByRole('button', { name: 'Copy: Whole reply' }).click();
+    await expect.poll(clipboard).toBe(`${quote}\n\necho "the lamp is lit"\n\nThat is all.`);
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await expect(page.locator('.xterm-helper-textarea')).toBeFocused();
+
+    // Off the terminal, c opens the panel and y copies the last reply.
+    await page.locator('.xterm-helper-textarea').focus();
+    await page.keyboard.press('Control+Backslash');
+    await page.keyboard.press('c');
+    await expect(panel).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => navigator.clipboard.writeText(''));
+    await page.keyboard.press('y');
+    await expect.poll(clipboard).toBe(reply);
+  } finally {
+    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+  }
   expect(problems).toEqual([]);
 });
 

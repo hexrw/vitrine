@@ -1,0 +1,55 @@
+// Puts text on the clipboard from a key or a click. The browser's own copy command comes first:
+// it runs within the gesture in every browser, its copy event carries the text, and nothing asks
+// for a permission. When the browser does not fire that event (Safari with nothing selected), the
+// asynchronous Clipboard API takes over, still within the gesture. A text still being read (a
+// reply asked for just now) goes through a ClipboardItem that waits for it.
+
+let pending: string | null = null;
+let listening = false;
+
+function onCopy(event: ClipboardEvent) {
+  if (pending === null || !event.clipboardData) return;
+  event.clipboardData.setData('text/plain', pending);
+  event.preventDefault();
+  // Before the terminal's own copy handler, which would put the selection there instead.
+  event.stopImmediatePropagation();
+  pending = null;
+}
+
+/** Whether `text` reached the clipboard. */
+export async function putOnClipboard(text: string | Promise<string>): Promise<boolean> {
+  if (typeof text !== 'string') return putLater(text);
+  if (!listening) {
+    document.addEventListener('copy', onCopy, true);
+    listening = true;
+  }
+  pending = text;
+  let done = false;
+  try {
+    done = document.execCommand('copy') && pending === null;
+  } catch {
+    done = false;
+  }
+  pending = null;
+  if (done) return true;
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function putLater(text: Promise<string>): Promise<boolean> {
+  try {
+    if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+      const blob = text.then((t) => new Blob([t], { type: 'text/plain' }));
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
+      return true;
+    }
+    await navigator.clipboard.writeText(await text);
+    return true;
+  } catch {
+    return false;
+  }
+}

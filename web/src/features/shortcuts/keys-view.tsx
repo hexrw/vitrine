@@ -8,6 +8,7 @@ const SPOKEN: Record<string, string> = {
   ArrowRight: 'Right arrow',
   Backspace: 'Backspace',
   Mod: 'Command',
+  Shift: 'Shift',
 };
 
 function Kbd({ name, mac }: { name: string; mac: boolean }) {

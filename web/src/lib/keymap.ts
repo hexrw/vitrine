@@ -59,6 +59,10 @@ export type ShortcutId =
   | 'terminals.full'
   | 'terminals.leave'
   | 'terminals.paste'
+  | 'terminals.copy'
+  | 'terminals.copyShown'
+  | 'terminals.copyReply'
+  | 'terminals.copyPieces'
   | 'player.toggle'
   | 'player.back5'
   | 'player.forward5'
@@ -158,6 +162,10 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'terminals.full', keys: ['f'] },
     { id: 'terminals.leave', keys: ['Control+\\'], listed: true },
     { id: 'terminals.paste', keys: ['Mod+v'], listed: true },
+    { id: 'terminals.copy', keys: ['Mod+c'], listed: true },
+    { id: 'terminals.copyShown', keys: ['Mod+Shift+c'], listed: true },
+    { id: 'terminals.copyReply', keys: ['y', 'Mod+Shift+l'] },
+    { id: 'terminals.copyPieces', keys: ['c', 'Mod+Shift+x'] },
   ],
   player: [
     { id: 'player.toggle', keys: ['Space', 'k', 'Enter'] },

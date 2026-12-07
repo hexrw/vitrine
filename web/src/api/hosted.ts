@@ -7,6 +7,7 @@ import type {
   HostedFoldersResponse,
   HostedPlaceResponse,
   HostedRecentFoldersResponse,
+  HostedRepliesResponse,
   HostedResumableResponse,
   HostedResumableSearchResponse,
   HostedSession,
@@ -65,6 +66,17 @@ export const hostedSessionsQuery = queryOptions({
 });
 
 /** The import plan of herdr's panes: asked each time the dialog opens, never kept. */
+/**
+ * A session's latest replies (what Claude wrote, as Markdown), newest first. Read again on every
+ * change event while a page shows the session (lib/live.ts), and when Claude's status changes.
+ */
+export const repliesQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['hosted-replies', id],
+    queryFn: ({ signal }) =>
+      hostedApi<HostedRepliesResponse>(`/${encodeURIComponent(id)}/replies`, { signal }),
+  });
+
 export const herdrPlanQuery = queryOptions({
   queryKey: ['herdr-plan'],
   queryFn: ({ signal }) => hostedApi<HerdrImportResponse>('/herdr', { signal }),

@@ -22,7 +22,7 @@ const GROUP: Record<ShortcutScope, { title: string; note?: string }> = {
   session: { title: 'Session page', note: 'Inside a strip, ← and → move between its exhibits.' },
   terminals: {
     title: 'Sessions',
-    note: 'While a terminal has focus every key goes to Claude Code (on a Mac, ⌘ keys excepted), until Ctrl+\\ hands the keys back to the page.',
+    note: 'While a terminal has focus every key goes to Claude Code, until Ctrl+\\ hands the keys back to the page. The exceptions: on a Mac the ⌘ keys; elsewhere Ctrl+C with a selection and Ctrl+Shift+C, L, X and V.',
   },
   player: {
     title: 'Video player',
@@ -81,7 +81,12 @@ const LABEL: Record<ShortcutId, string> = {
   'terminals.new': 'Start a new session',
   'terminals.full': 'Full window: the terminal alone, or the page again',
   'terminals.leave': 'Leave the terminal: the keys go back to the page',
-  'terminals.paste': 'Paste into the terminal (Ctrl+Shift+V off a Mac); ⌘C copies a selection',
+  'terminals.paste': 'Paste into the terminal (Ctrl+Shift+V off a Mac)',
+  'terminals.copy':
+    'Copy the selection clean: what Claude wrote, without quote bars, markers or the line breaks of wrapping',
+  'terminals.copyShown': 'Copy the selection as the screen shows it',
+  'terminals.copyReply': "Copy Claude's last reply, as Markdown",
+  'terminals.copyPieces': 'Copy a quote, code block, table or list from a reply',
   'player.toggle': 'Play or pause',
   'player.back5': 'Back 5 seconds',
   'player.forward5': 'Forward 5 seconds',
@@ -123,10 +128,17 @@ const LABELS: Record<string, string> = {
   Escape: 'Esc',
 };
 
+/** A key that prints differently off a Mac. */
+const MAC_LABELS: Record<string, [mac: string, other: string]> = {
+  Shift: ['⇧', 'Shift'],
+};
+
 /** A key as a keyboard prints it; Mod is ⌘ on a Mac and Ctrl elsewhere. */
 export function keyLabel(key: string, mac = true): string {
   if (key === 'Mod') return mac ? '⌘' : 'Ctrl';
   if (key === 'Control') return mac ? '⌃' : 'Ctrl';
+  const both = MAC_LABELS[key];
+  if (both) return mac ? both[0] : both[1];
   return LABELS[key] ?? (key.length === 1 ? key.toUpperCase() : key);
 }
 
