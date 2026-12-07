@@ -64,7 +64,7 @@ import { useNow } from '@/hooks/use-now';
 import { readStored, useStored, writeStored } from '@/hooks/use-stored';
 import { SESSIONS_PAGE } from '@/lib/glossary';
 import { TERMINAL } from '@/lib/glossary-terminal';
-import { hostedLook, hostedTitle, needsYouCount, shortPath } from '@/lib/hosted';
+import { hostedLook, hostedTitle, needsYouCount, shortPath, waitingWords } from '@/lib/hosted';
 import type { NewSessionSeed } from '@/lib/new-session';
 import { takeFocus } from '@/lib/return-focus';
 import {
@@ -503,9 +503,7 @@ export function TerminalsPage({
                     look.needsYou ? 'text-waiting-ink' : 'text-muted-foreground',
                   )}
                 >
-                  {look.needsYou && current.waitingFor
-                    ? `${look.label} · ${current.waitingFor}`
-                    : `${look.label} · ${shortPath(current.cwd)}`}
+                  {`${look.label} · ${(look.needsYou && waitingWords(current)) || shortPath(current.cwd)}`}
                 </p>
               </div>
             )}

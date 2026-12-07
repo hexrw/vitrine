@@ -7,7 +7,7 @@ A hosted session is a Claude Code session that Vitrine runs itself, in a termina
 | Record | `src/core/hosted.ts`, table `hosted_sessions` | What must outlive the daemon: folder, title, the Claude session to resume, state, order, how it was made and how it last ended. With no daemon running, `vitrine session list`, `rename`, `rm` and `import-herdr` work on the records alone |
 | Daemon | `src/daemon/daemon.ts` | The processes and screens; the socket; status from Claude Code's live session files; notifications (`notify.ts`); saved screens in `<data>/terminals/screens/<id>.screen` |
 | Terminal | `src/daemon/terminal.ts` | A PTY from `Bun.spawn`'s `terminal` option, a headless xterm.js with its scrollback, the viewers, the size policy and the flood limits |
-| Launch | `src/daemon/launch.ts` | The owner's login shell started with `-l -i -c 'exec "$0" "$@"' claude ...`, so `claude` gets the terminal's own pid and the same PATH as a terminal window; the environment, `$VITRINE_TERMINAL`, and a stable `SSH_AUTH_SOCK` link |
+| Launch | `src/daemon/launch.ts`, `shell-env.ts` | `claude` started straight, with the environment the owner's login shell builds (read without a terminal), so it has the terminal's own pid and the same PATH as a terminal window; the login shell on the terminal as before when that cannot be had; `$VITRINE_TERMINAL` and a stable `SSH_AUTH_SOCK` link. See "How a terminal starts" |
 | Commands | `src/cli/session.ts` | `vitrine session list`, `new`, `attach`, `prompt`, `keys`, `wait`, `read`, `stop`, `wake`, `rename`, `rm`, `import-herdr`, `daemon` |
 | Bridge | `src/server/terminals.ts` | REST under `/api/hosted-sessions` and one WebSocket per open terminal, relayed to the socket |
 | Board facts | `src/core/hosted-rows.ts` | What the server adds to each record as it answers: project, Claude's title, tickets, pull request, `activeAt`, `liveElsewhere`. Read-only |
@@ -31,6 +31,7 @@ A hosted session is a Claude Code session that Vitrine runs itself, in a termina
 - A session whose Claude session id runs in another process (herdr, another terminal) is never woken; the daemon answers 409. Two processes on one session would corrupt it.
 - The Claude session id comes from Vitrine's SessionStart hook (`reportHostedSession`). It is believed only when the hook's claude is the terminal's own process or its child and Claude's live file for that process names the same session, so a `claude -p` that a tool call runs inside the session never takes the record over. The daemon also reads it from the live file of the terminal's process, which covers `/clear`.
 - Claude's status (`busy`, `waiting`, `idle`) comes from its live session file, never from the screen. `vitrine session wait` and `prompt --wait` follow it.
+- Before Claude has a status, `dialog` says what waits on the owner: `trust` (Claude Code's folder trust dialog) or `shell` (the login shell, started on the terminal, shows something that waits, `dialogText` its last line). Both count as needing the owner. Older daemons send only `trust` and no `dialogText`.
 
 ## The socket protocol
 
@@ -43,7 +44,7 @@ The daemon keeps running the build it started with until it is restarted, and a 
 - Bump `PROTOCOL` only for a change an older peer cannot survive, and only with the install owner's agreement, since the next deploy then restarts the daemon.
 - `vitrine session daemon --check` prints the running daemon's protocol, the Bun it was built with (absent from daemons built before it said), pid and session counts; `vitrine doctor` says when the daemon is older than the installed binary or was built with another Bun.
 
-Tests: `tests/session-daemon.test.ts` (the daemon as a process), `tests/session-cli.test.ts` (each command), `tests/terminal.test.ts` (one terminal in-process), `tests/hosted.test.ts` (records, the hook report, the launch environment).
+Tests: `tests/session-daemon.test.ts` (the daemon as a process), `tests/session-launch.test.ts` (how a terminal starts, with the fake login shell), `tests/session-cli.test.ts` (each command), `tests/terminal.test.ts` (one terminal in-process), `tests/hosted.test.ts` (records, the hook report, the launch environment and plan).
 
 ## The browser bridge
 
@@ -61,13 +62,33 @@ The WebSocket carries JSON text messages and binary frames: type 2 is terminal o
 
 A terminal has one size: that of the viewer that most recently attached, resized or typed. Opening someone's running session in another browser resizes it for them; live checks never attach to a session they did not create (see the `vitrine-live-check` skill).
 
-The daemon tells only a session's own viewers when the folder trust dialog shows. So while a session is starting (running, no status yet) and a page listens for events, `StartupWatch` reads the list every second and tells the pages when a dialog comes or goes.
+The daemon tells only a session's own viewers when the folder trust dialog shows or the login shell waits. So while a session is starting (running, no status yet) and a page listens for events, `StartupWatch` reads the list every second and tells the pages when a dialog comes, goes or changes its line.
+
+## How a terminal starts
+
+A terminal runs `claude` (or `claude --resume <id>`, with the first prompt as an argument) as its own process, with the environment the owner's login shell builds in a terminal window. `planLaunch` (`src/daemon/launch.ts`) decides how; the daemon logs every start that goes another way, with why.
+
+**The environment** (`src/daemon/shell-env.ts`). The login shell (from the password database, or `$VITRINE_SESSION_SHELL`; sh, bash, zsh, dash, ksh, mksh or yash, else `/bin/sh`: fish, for one, whose config is then not read, as before) runs as `<shell> -l -i -c <script>` in the session's folder, starting from the daemon's environment without what belongs to another terminal or to a Claude Code that started the daemon (`shellStartEnv`). Login and interactive, it reads the same start-up files as a terminal window: zsh `.zshenv`, `.zprofile`, `.zshrc`, `.zlogin` (under `$ZDOTDIR` when set); bash `.bash_profile` (or `.bash_login`, `.profile`), and `.bashrc` when that sources it; sh and dash `.profile` and `$ENV`. It runs through `runCommand` in a session of its own, so it has no controlling terminal: stdin is empty, stdout is a pipe, `/dev/tty` cannot be opened. Start-up code that asks only on a terminal stays quiet (oh-my-zsh's update check tests stdout; the powerlevel10k wizard and compinit's insecure-folder question look for a terminal), and code that reads the terminal anyway (zsh's `read -q`, `ssh-add`) fails at once. The script prints a marker, whether the claude command is an alias or a function there (one word, never the definition), `env -0` and an end marker; what the start-up files print around them is ignored. The environment is never logged, and the shell's standard error is not read.
+
+- Kept per shell, folder and starting environment for 10 minutes, read again sooner when a start-up file in the home folder or `/etc` changes; starts at the same time share one read. A failed read is kept a minute, so a burst of starts does not each wait out the deadline.
+- The deadline is 10 s (`VITRINE_SESSIONS_ENV_MS`, for tests).
+- Claude gets that environment as the shell would hand it over: what the start-up files set passes as it is (a `CLAUDE_CODE_` variable, another `SSH_AUTH_SOCK`, `TERM`), without `SHLVL`, `_` and `OLDPWD`, with `PWD` and `$VITRINE_TERMINAL`. When `GPG_TTY` was set from `$(tty)` (which says "not a tty" without one), `/bin/sh -c` sets it to the terminal's device before it execs claude.
+- `claude` is the program of that name on the PATH the start-up files set (or `$VITRINE_SESSION_CLAUDE`). An alias named `claude` is not used, as before: the shell's `exec` never expanded one. A function named `claude` in zsh, whose `exec` runs functions, keeps the shell launch below so it still runs; in other shells `exec` runs the program, as straight.
+- Hooks that run only at a prompt (direnv, `chpwd`) never ran in either way.
+
+**Through the shell, as before**, when the environment cannot be had: the start-up files fail or exit, take longer than the deadline, leave no PATH or no `claude` on it; claude is a zsh function there; or `VITRINE_SESSION_LAUNCH=shell` asks for it. The terminal then starts `<shell> -l -i -c 'exec "$0" "$@"' claude ...` on itself, with the starting environment and `$VITRINE_TERMINAL`; the shell runs its start-up files on the terminal and replaces itself with claude.
+
+**A shell that waits.** Started that way, the start-up files may ask something on the terminal before Claude is up. While Claude has no status, the shell has had 3 s, has written text that is neither Claude Code's input box nor its trust dialog (`showsBeforeClaude`, on what this run wrote, below an earlier run's screen) and the screen has rested a second, the daemon asks `ps` whether the terminal's process still runs the launch script (claude's argv does not). If it does, the record's `dialog` is `shell` with the screen's last line in `dialogText`, shown as "Waiting in the shell before Claude starts" and counted under needs-you, until claude replaces the shell. Nothing answers it; the owner does, in the terminal. The trust watch keeps watching meanwhile (below), and the first prompt, an argument of claude, reaches Claude whenever it starts.
+
+Daemon changes take effect when a daemon starts: one already running keeps launching through the shell and never reports `shell`, while the web server and commands of this build read its answers as before (no `dialogText`, `dialog` only `trust`).
 
 ## The folder trust dialog
 
 Claude Code asks whether to trust a folder it has not seen. Claude Code 2.1 lists "No, exit" first and chooses it, without numbers; older versions listed "1. Yes, proceed" first. `readTrustDialog` (`src/core/hosted.ts`) recognises the dialog only by its own words and options: exactly one pointer, a Yes and a No. It is read only while Claude has no status of its own, because Claude writes none while the dialog shows.
 
 `watchTrust` (`src/daemon/trust.ts`) answers only when asked (`vitrine session new --trust`, the dialog's "Trust this folder", `trust: true` on `POST /api/hosted-sessions`). It moves the pointer one arrow key at a time, reads the screen again after each, and presses Enter only once a read shows Yes chosen. If it cannot see that, it presses nothing more and the dialog waits for the owner. While the dialog waits the record's `dialog` is `trust`, which counts as needing the owner. A session that exits with code 1 at the dialog ends as `untrusted`.
+
+It watches for 15 s. With an answer to give, it does not give up while the screen shows something before Claude is up (text that is not Claude Code's UI, read from the screen, so also with a daemon that does not report `shell`): it looks once a second, for a day at most, and answers the dialog once Claude shows it. Without one, it ends as `shell` when the daemon reports the shell waiting, and `vitrine session new` says so in one line.
 
 The fake `claude` in `tests/sessions-env.ts` draws both wordings (a folder holding `.untrusted` or `.untrusted-numbered`). Any change to how Vitrine reads Claude Code's screen is also checked with the real Claude Code in a throwaway session, with the version noted.
 

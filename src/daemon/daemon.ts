@@ -12,6 +12,12 @@
 // session's status: to learn its Claude session id when the hook did not report it, to tell
 // viewers, and to raise a system notification when a session starts waiting on the owner or
 // finishes a turn after working a while.
+//
+// A terminal runs claude straight, with the environment the owner's login shell builds
+// (launch.ts, shell-env.ts). One started through the shell instead may show something that waits
+// before Claude is up (a start-up file's question): while the shell is still the terminal's
+// process, Claude has no status and the screen has shown text and then rested, the record's
+// `dialog` is `shell`, with the screen's last line. Nothing answers it.
 import {
   chmodSync,
   existsSync,
@@ -32,20 +38,33 @@ import {
   HostedError,
   type HostedRow,
   type LiveRecord,
+  lastScreenLine,
   listHosted,
   liveRecordOf,
   readTrustDialog,
   renameHosted,
   reorderHosted,
+  showsBeforeClaude,
   statusOf,
   toHosted,
   updateHosted,
 } from '../core/hosted.ts';
 import { baseUrl } from '../core/paths.ts';
+import { runCommand } from '../core/run.ts';
 import { pidAlive, readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import type { HostedSession, SessionStatus } from '../shared/types.ts';
-import { liveDir, stableAgent, terminalArgv, terminalEnv } from './launch.ts';
+import {
+  type ClaudeStart,
+  claudeCommand,
+  type LaunchPlan,
+  liveDir,
+  loginShell,
+  planLaunch,
+  SHELL_LAUNCH,
+  shellStartEnv,
+  stableAgent,
+} from './launch.ts';
 import { Notifier } from './notify.ts';
 import {
   agentLink,
@@ -72,6 +91,7 @@ import {
   type ReadResult,
   type ServerMessage,
 } from './protocol.ts';
+import { ShellEnvCache } from './shell-env.ts';
 import { clampCols, clampRows, HostedTerminal, type Viewer } from './terminal.ts';
 
 export interface DaemonOptions {
@@ -88,6 +108,8 @@ export interface DaemonOptions {
   idleMs?: number;
   /** How often changed screens are saved. */
   saveMs?: number;
+  /** How long the login shell's start-up files may take when its environment is read. */
+  envTimeoutMs?: number;
   log?: (line: string) => void;
 }
 
@@ -95,6 +117,10 @@ export interface DaemonOptions {
 const CONN_HIGH = 2 * 1024 * 1024;
 const DEFAULT_COLS = 120;
 const DEFAULT_ROWS = 40;
+/** A shell started on the terminal has had this long to become claude before its screen counts. */
+const SHELL_WAIT_MS = 3000;
+/** ...and its screen has rested this long: what shows there waits. */
+const SHELL_REST_MS = 1000;
 
 const minutes = (ms: number) => {
   const m = Math.round(ms / 60_000);
@@ -212,6 +238,16 @@ interface Runtime {
   term: HostedTerminal;
   /** When a viewer last left or the process last ended: freed after idleMs with no viewers. */
   idleSince: number;
+  /** How its current process was started through the login shell; null when claude runs straight. */
+  shell: ShellStart | null;
+}
+
+interface ShellStart {
+  pid: number;
+  /** The shell has been seen replaced (by claude): its screen is Claude's from then on. */
+  replaced: boolean;
+  /** A look at which program the process runs is under way. */
+  looking: boolean;
 }
 
 interface Watched {
@@ -231,6 +267,9 @@ export class SessionDaemon {
   readonly #watched = new Map<string, Watched>();
   /** Sessions whose screen showed Claude Code's folder trust dialog at the last scan. */
   readonly #asking = new Set<string>();
+  /** Sessions whose login shell waits on the owner before Claude is up: the screen's last line. */
+  readonly #shellWaits = new Map<string, string>();
+  readonly #shellEnv: ShellEnvCache;
   readonly #notifier: Notifier;
   readonly #timers: ReturnType<typeof setTimeout>[] = [];
   #listener: Bun.UnixSocketListener<undefined> | null = null;
@@ -244,6 +283,7 @@ export class SessionDaemon {
     this.db = options.db ?? open();
     this.socket = options.socket ?? socketPath();
     this.#log = options.log ?? ((line) => console.log(`${new Date().toISOString()} ${line}`));
+    this.#shellEnv = new ShellEnvCache({ timeoutMs: options.envTimeoutMs });
     this.#notifier = new Notifier(() => getSettings(this.db).sessionNotifications !== false);
   }
 
@@ -611,15 +651,22 @@ export class SessionDaemon {
     if (!row) throw new HostedError(`no session ${id}`, 404);
     const rt = this.#runtime(row);
     if (rt.term.running) return this.view(id);
-    // Found before the wait below (asking launchd is a child process), so nothing else runs
-    // between the checks after it and the start.
+    // Found before the wait below (asking launchd and reading the login shell's environment run
+    // child processes), so nothing else runs between the checks after it and the start.
     const agent = await stableAgent(agentLink(), opts.sshAuthSock);
+    const plan = await this.#plan(row, agent, {
+      resume: row.claudeSessionId,
+      prompt: opts.prompt,
+    });
     await rt.term.ended();
+    // The screen it had is parsed: what the new process writes begins below it.
+    await rt.term.flushed();
+    // Another wake started it meanwhile.
+    if (rt.term.running) return this.view(id);
     if (row.claudeSessionId) this.#refuseDuplicate(row.claudeSessionId, row.id);
     if (!isDir(row.cwd)) throw new HostedError(`the folder ${row.cwd} is gone`, 409);
     if (opts.cols && opts.rows) rt.term.resize(RESIZER, opts.cols, opts.rows);
-    const argv = terminalArgv({ resume: row.claudeSessionId, prompt: opts.prompt });
-    const env = terminalEnv(row.id, row.cwd, process.env, agent);
+    const { argv, env } = plan;
     let pid: number;
     try {
       pid = rt.term.start(argv, { cwd: row.cwd, env });
@@ -627,9 +674,11 @@ export class SessionDaemon {
       const message = error instanceof Error ? error.message : String(error);
       throw new HostedError(`could not start ${argv[0]}: ${message}`, 409);
     }
+    rt.shell = plan.how === 'shell' ? { pid, replaced: false, looking: false } : null;
     const now = Date.now();
     this.#watched.delete(row.id);
     this.#asking.delete(row.id);
+    this.#shellWaits.delete(row.id);
     const next =
       updateHosted(this.db, row.id, {
         state: 'running',
@@ -642,10 +691,35 @@ export class SessionDaemon {
         rows: rt.term.rows,
       }) ?? row;
     this.#log(
-      `started ${row.id} (pid ${pid}) in ${row.cwd}${row.claudeSessionId ? `, resuming ${row.claudeSessionId}` : ''}`,
+      `started ${row.id} (pid ${pid}) in ${row.cwd}${row.claudeSessionId ? `, resuming ${row.claudeSessionId}` : ''}` +
+        (plan.why ? `, through the login shell: ${plan.why}` : ''),
     );
     this.#announce(next);
     return this.#view(next);
+  }
+
+  /**
+   * How a terminal starts: claude straight with the login shell's environment (read without a
+   * terminal, kept a while per folder), or the shell as before when that cannot be had. A read
+   * that fails is logged once, with why; the environment itself never is.
+   */
+  async #plan(row: HostedRow, agent: string | null, start: ClaudeStart): Promise<LaunchPlan> {
+    const shell = loginShell();
+    const command = claudeCommand();
+    const base = shellStartEnv(row.cwd, process.env, agent);
+    const plan = (shellEnv: Parameters<typeof planLaunch>[0]['shellEnv']) =>
+      planLaunch({ id: row.id, cwd: row.cwd, start, shell, command, base, shellEnv });
+    // The way it always was, when the owner asks for it.
+    if (process.env.VITRINE_SESSION_LAUNCH === 'shell') {
+      return plan({ ok: false, reason: 'VITRINE_SESSION_LAUNCH is shell' });
+    }
+    const { result, read } = await this.#shellEnv.get(shell, row.cwd, base, command);
+    const planned = plan(result);
+    if (read && !result.ok) {
+      this.#log(`could not read the environment ${shell} sets up in ${row.cwd}: ${result.reason}`);
+    }
+    if (read && planned.note) this.#log(planned.note);
+    return planned;
   }
 
   async stopSession(id: string): Promise<HostedSession> {
@@ -672,6 +746,7 @@ export class SessionDaemon {
     this.#runtimes.delete(id);
     this.#watched.delete(id);
     this.#asking.delete(id);
+    this.#shellWaits.delete(id);
     this.#log(`removed ${id}`);
   }
 
@@ -766,18 +841,22 @@ export class SessionDaemon {
       },
       onExit: (code, signal, stopped) => this.#exited(id, code, signal, stopped),
     });
-    const rt: Runtime = { term, idleSince: Date.now() };
+    const rt: Runtime = { term, idleSince: Date.now(), shell: null };
     this.#runtimes.set(id, rt);
     return rt;
   }
 
   #exited(id: string, code: number | null, signal: string | null, stopped: boolean): void {
     const rt = this.#runtimes.get(id);
-    if (rt) rt.idleSince = Date.now();
+    if (rt) {
+      rt.idleSince = Date.now();
+      rt.shell = null;
+    }
     // Claude had a status of its own this run: it was past its start-up dialogs.
     const wasUp = (this.#watched.get(id)?.status ?? null) !== null;
     this.#watched.delete(id);
     this.#asking.delete(id);
+    this.#shellWaits.delete(id);
     const row = getHosted(this.db, id);
     if (!row) return;
     // An end someone asked for is a stop, whatever code the process ended with (Claude Code
@@ -824,11 +903,17 @@ export class SessionDaemon {
     const live = this.#liveOf(row);
     const status = statusOf(live);
     const term = this.#runtimes.get(row.id)?.term;
+    const trust = status === null && term !== undefined && asksTrust(row, term);
+    const shellLine =
+      status === null && !trust && row.state === 'running'
+        ? (this.#shellWaits.get(row.id) ?? null)
+        : null;
     return toHosted(row, {
       status,
       waitingFor: live?.waitingFor ?? null,
       viewers: term?.viewers ?? 0,
-      dialog: status === null && term && asksTrust(row, term) ? 'trust' : null,
+      dialog: trust ? 'trust' : shellLine !== null ? 'shell' : null,
+      dialogText: shellLine || null,
     });
   }
 
@@ -928,6 +1013,7 @@ export class SessionDaemon {
         else this.#asking.delete(id);
         this.#announce(row);
       }
+      this.#watchShell(id, rt, status === null && !asks);
       const seen = this.#watched.get(id);
       if (!seen) {
         this.#watched.set(id, { status, since: now });
@@ -958,6 +1044,58 @@ export class SessionDaemon {
       }
     }
   }
+
+  /**
+   * A terminal started through the login shell, before Claude has a status (`starting`): once the
+   * shell has had SHELL_WAIT_MS, has written something that is not Claude's and the screen has
+   * rested, ps tells whether the shell is still the process (its argv still holds SHELL_LAUNCH;
+   * claude's does not). If it is, it waits on the owner: the record says so, with the screen's last
+   * line, until claude replaces it. Once replaced, the screen is Claude's and is not looked at here.
+   */
+  #watchShell(id: string, rt: Runtime, starting: boolean): void {
+    const shell = rt.shell;
+    const term = rt.term;
+    const known = this.#shellWaits.has(id);
+    if (!starting || !shell || shell.replaced || term.pid !== shell.pid) {
+      if (known) this.#shellWait(id, null);
+      return;
+    }
+    if (shell.looking || term.written === 0 || Date.now() - term.startedAt < SHELL_WAIT_MS) return;
+    // Reported already, it stays while the owner types the answer (the screen moves then).
+    if (!known) {
+      if (Date.now() - term.lastOutputAt < SHELL_REST_MS) return;
+      if (!showsBeforeClaude(term.textSinceStart())) return;
+    }
+    shell.looking = true;
+    void argsOf(shell.pid).then((args) => {
+      shell.looking = false;
+      if (args === null || rt.shell !== shell || term.pid !== shell.pid) return;
+      if (!args.includes(SHELL_LAUNCH)) {
+        shell.replaced = true;
+        this.#shellWait(id, null);
+        return;
+      }
+      this.#shellWait(id, lastScreenLine(term.textSinceStart()) ?? this.#shellWaits.get(id) ?? '');
+    });
+  }
+
+  /** Records what the session's shell waits with (null: nothing) and tells its viewers of a change. */
+  #shellWait(id: string, line: string | null): void {
+    if ((this.#shellWaits.get(id) ?? null) === line) return;
+    if (line === null) this.#shellWaits.delete(id);
+    else this.#shellWaits.set(id, line);
+    const row = getHosted(this.db, id);
+    if (row) this.#announce(row);
+  }
+}
+
+/** The argv a process runs now, as ps shows it; null when that cannot be read. */
+async function argsOf(pid: number): Promise<string | null> {
+  const out = await runCommand(['ps', '-ww', '-o', 'args=', '-p', String(pid)], {
+    timeoutMs: 3000,
+    stderr: 'ignore',
+  });
+  return out.code === 0 ? out.out : null;
 }
 
 /** A stand-in viewer for resizes the daemon makes itself (a wake with a size). */

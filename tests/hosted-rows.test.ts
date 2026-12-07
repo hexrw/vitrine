@@ -363,4 +363,26 @@ describe('the startup watch', () => {
       watch.stop();
     }
   });
+
+  test('a login shell that waits, and a new line from it, are news too', async () => {
+    const shell = (line: string): HostedSession => ({
+      ...starting(null),
+      dialog: 'shell',
+      dialogText: line,
+    });
+    let answer: HostedSession[] = [starting(null)];
+    const told: string[] = [];
+    const hub = { clients: 1, notify: () => told.push(answer[0]?.dialogText ?? '') };
+    const watch = new StartupWatch(async () => answer, hub, 20);
+    try {
+      watch.saw(answer, false);
+      answer = [shell('Update? [Y/n]')];
+      await Bun.sleep(70);
+      answer = [shell('Update? [Y/n] y')];
+      await Bun.sleep(70);
+      expect(told).toEqual(['Update? [Y/n]', 'Update? [Y/n] y']);
+    } finally {
+      watch.stop();
+    }
+  });
 });

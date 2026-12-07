@@ -16,7 +16,7 @@
 // typed (read-only viewers never count). Every viewer is told each change.
 import { SerializeAddon } from '@xterm/addon-serialize';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
-import { Terminal as Emulator } from '@xterm/headless';
+import { Terminal as Emulator, type IMarker } from '@xterm/headless';
 
 /** Whoever watches a terminal: a socket connection of the daemon, or a test. */
 export interface Viewer {
@@ -121,6 +121,12 @@ export class HostedTerminal {
   dirty = false;
   /** When a non-read-only viewer last typed. */
   lastInputAt = 0;
+  /** When the current (or last) program started. */
+  startedAt = 0;
+  /** When the program last wrote something. */
+  lastOutputAt = 0;
+  /** Bytes the current (or last) program wrote. */
+  written = 0;
   /** Bytes of output skipped because the emulator was too far behind, in all. */
   skipped = 0;
 
@@ -147,6 +153,8 @@ export class HostedTerminal {
   #tail: Uint8Array[] = [];
   #tailBytes = 0;
   #lastChunk: Uint8Array | null = null;
+  /** The row the cursor was on when the current program started (it moves as the screen scrolls). */
+  #startMark: IMarker | undefined;
   #exiting: Promise<void> | null = null;
   /** stop() was called for the running process: its end was asked for. */
   #stopAsked = false;
@@ -188,7 +196,10 @@ export class HostedTerminal {
     return this.#emulator.modes.bracketedPasteMode;
   }
 
-  /** Starts the program; throws when one runs or it cannot be started. Returns its pid. */
+  /**
+   * Starts the program; throws when one runs or it cannot be started. Returns its pid. Wait for
+   * `flushed()` first when output may still be unparsed, so `textSinceStart` begins in the right row.
+   */
   start(argv: string[], { cwd, env }: StartOptions): number {
     if (this.#proc || this.#exiting) throw new Error('the terminal already runs a program');
     if (this.#disposed) throw new Error('the terminal is closed');
@@ -214,6 +225,10 @@ export class HostedTerminal {
     }
     this.#proc = proc;
     this.#pty = pty;
+    this.startedAt = Date.now();
+    this.written = 0;
+    this.#startMark?.dispose();
+    this.#startMark = this.#emulator.registerMarker(0);
     this.#exiting = proc.exited.then(async (code) => {
       // The rest of the output is still in the PTY: wait for its end of file, but not for long
       // (a background process may keep the terminal open; closing it hangs that one up).
@@ -342,6 +357,22 @@ export class HostedTerminal {
     return out.join('\n');
   }
 
+  /**
+   * Plain text the current (or last) program wrote: the rows from the one the cursor was on when
+   * it started, without what an earlier run left above. The visible rows when that row has gone.
+   */
+  textSinceStart(): string {
+    const mark = this.#startMark;
+    if (!mark || mark.isDisposed || mark.line < 0) return this.text();
+    const buffer = this.#emulator.buffer.active;
+    const row = (y: number) => buffer.getLine(y)?.translateToString(true) ?? '';
+    let end = buffer.length;
+    while (end > mark.line && row(end - 1) === '') end--;
+    const out: string[] = [];
+    for (let y = mark.line; y < end; y++) out.push(row(y));
+    return out.join('\n');
+  }
+
   /** Frees the emulator; the program must have ended. */
   dispose(): void {
     if (this.#disposed) return;
@@ -369,6 +400,8 @@ export class HostedTerminal {
 
   #onData(data: Uint8Array): void {
     if (this.#disposed) return;
+    this.written += data.byteLength;
+    this.lastOutputAt = Date.now();
     if (this.#dropping || this.#pending > this.#high) {
       // Skipped, except the newest TAIL_BYTES: they are shown after the notice, so the screen
       // still ends with what the program wrote last.

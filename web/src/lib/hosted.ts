@@ -62,9 +62,12 @@ export interface HostedLook {
 export function hostedLook(s: HostedSession): HostedLook {
   if (s.state === 'running') {
     if (s.status === 'waiting') return { dot: 'waiting', label: NEEDS_YOU, needsYou: true };
-    // Before Claude has a status: its folder trust dialog waits on the owner.
+    // Before Claude has a status: its folder trust dialog, or the login shell, waits on the owner.
     if (!s.status && s.dialog === 'trust') {
       return { dot: 'waiting', label: TERMINAL.asksTrust, needsYou: true };
+    }
+    if (!s.status && s.dialog === 'shell') {
+      return { dot: 'waiting', label: TERMINAL.waitsInShell, needsYou: true };
     }
     if (s.status === 'idle') return { dot: 'idle', label: TERMINAL.idle, needsYou: false };
     if (s.status === 'busy') return { dot: 'busy', label: TERMINAL.working, needsYou: false };
@@ -75,9 +78,21 @@ export function hostedLook(s: HostedSession): HostedLook {
   return { dot: 'ended', label: endedLabel(s), needsYou: false };
 }
 
-/** How many of the sessions wait on the owner (a question, or the folder trust dialog). */
+/** How many of the sessions wait on the owner (a question, the folder trust dialog, the shell). */
 export const needsYouCount = (sessions: readonly HostedSession[]): number =>
   sessions.filter((s) => hostedLook(s).needsYou).length;
+
+/**
+ * What a running session waits on, in its own words: Claude Code's ("permission prompt"), else
+ * the line its login shell shows, quoted. Null when neither is known.
+ */
+export function waitingWords(
+  s: Pick<HostedSession, 'state' | 'status' | 'waitingFor' | 'dialog' | 'dialogText'>,
+): string | null {
+  if (s.state !== 'running') return null;
+  if (s.waitingFor) return s.waitingFor;
+  return !s.status && s.dialog === 'shell' && s.dialogText ? `“${s.dialogText}”` : null;
+}
 
 /** How an exited session ended. */
 export function endedLabel(s: Pick<HostedSession, 'exitReason' | 'exitCode'>): string {
@@ -151,7 +166,7 @@ export function noticesBetween(
         id: s.id,
         kind: 'waiting',
         title: TERMINAL.needsYouNotice(title),
-        body: s.waitingFor ?? (s.status === 'waiting' ? shortPath(s.cwd) : look.label),
+        body: waitingWords(s) ?? (s.status === 'waiting' ? shortPath(s.cwd) : look.label),
       });
     } else if (s.status === 'idle' && was.status === 'busy') {
       notices.push({

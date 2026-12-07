@@ -84,6 +84,7 @@ async function daemonCommand(input: Input): Promise<void> {
     staggerMs: ms('VITRINE_SESSIONS_STAGGER_MS'),
     notifyAfterMs: ms('VITRINE_NOTIFY_AFTER_MS'),
     scanMs: ms('VITRINE_SESSIONS_SCAN_MS'),
+    envTimeoutMs: ms('VITRINE_SESSIONS_ENV_MS'),
   });
   try {
     await d.start();
@@ -104,6 +105,9 @@ async function daemonCommand(input: Input): Promise<void> {
 
 /** How a session that does not run got there: stopped, or exited with its code. */
 function endedLine(s: HostedSession): string {
+  // Sleeping is how the daemon leaves what ran when it stops (its stop is recorded as one asked
+  // for); nobody stopped the session itself.
+  if (s.state === 'sleeping') return s.state;
   if (s.exitReason === 'stopped') return `${s.state} (stopped)`;
   if (s.exitReason === 'untrusted') return `${s.state} (folder not trusted)`;
   if (s.exitReason === 'crashed') {
@@ -115,6 +119,9 @@ function endedLine(s: HostedSession): string {
 function statusLine(s: HostedSession): string {
   if (s.state !== 'running') return endedLine(s);
   if (!s.status && s.dialog === 'trust') return 'asks to trust the folder';
+  if (!s.status && s.dialog === 'shell') {
+    return `waiting in the shell before Claude starts${s.dialogText ? `: "${s.dialogText}"` : ''}`;
+  }
   return s.status ? `${s.status}${s.waitingFor ? ` (${s.waitingFor})` : ''}` : 'running';
 }
 
@@ -186,10 +193,24 @@ async function newCommand(input: Input): Promise<void> {
  * Watches a new session until Claude is up, or shows its folder trust dialog (a folder Claude
  * Code has not been told to trust). With `answer`, chooses the dialog's "Yes" and presses Enter
  * once it is seen chosen; otherwise says in one line that the session waits there (see
- * daemon/trust.ts).
+ * daemon/trust.ts). A login shell that waits on the owner before Claude is up is named in one
+ * line too; with `answer` the watch goes on until Claude comes up.
  */
 async function trustCheck(id: string, answer: boolean): Promise<void> {
-  const outcome = await daemon(() => watchTrust(open(), id, answer));
+  const inShell = (line: string | null) =>
+    `the session waits in the shell before Claude starts${line ? ` ("${line}")` : ''}: ` +
+    `answer it with vitrine session attach ${short(id)}`;
+  const outcome = await daemon(() =>
+    watchTrust(open(), id, answer, {
+      // With --trust the watch goes on: the dialog is answered once Claude is up.
+      onShell: (line) =>
+        console.log(
+          answer
+            ? `${inShell(line)}; the trust dialog is answered once Claude shows it`
+            : inShell(line),
+        ),
+    }),
+  );
   if (outcome === 'asks') {
     console.log(
       `the session waits at Claude Code's folder trust dialog: answer it with ` +
@@ -659,12 +680,15 @@ export const SESSION: CommandSpec[] = [
     group: 'sessions',
     summary: 'Start claude in a new terminal in a folder',
     details: [
-      'The terminal runs your login shell, which starts claude (or claude --resume ID) in the ' +
-        'folder; it keeps running when nothing is attached. The session daemon must run.',
+      'The terminal runs claude (or claude --resume ID) in the folder, with the environment your ' +
+        "login shell's start-up files set up (read without a terminal, so nothing they ask shows " +
+        'there); it keeps running when nothing is attached. The session daemon must run.',
       'It then watches the screen until Claude is up: when Claude Code asks whether to trust ' +
         'a new folder, it says so in one line, or with --trust answers Yes: it moves the choice ' +
         'to Yes with the arrow keys and presses Enter only once the screen shows Yes chosen (that ' +
-        'dialog only, recognised by its words and options; anything else is left to you).',
+        'dialog only, recognised by its words and options; anything else is left to you). When ' +
+        'the terminal had to start through your login shell and the shell waits on you before ' +
+        'Claude is up, it says so; with --trust it goes on watching until Claude is up.',
     ],
     args: [{ name: 'folder', help: 'the folder claude works in' }],
     options: [

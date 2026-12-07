@@ -39,7 +39,6 @@ import { watchTrust } from '../daemon/trust.ts';
 import type {
   HerdrImportResponse,
   HostedBaseResponse,
-  HostedDialog,
   HostedFoldersResponse,
   HostedPlaceResponse,
   HostedRecentFoldersResponse,
@@ -99,14 +98,15 @@ export interface ChangeStream {
 
 /**
  * A session starting up (running, Claude has no status yet) may show Claude Code's folder trust
- * dialog. The daemon tells only that session's own viewers and writes nothing, so no change event
- * reports it to a page whose terminal is not open. While such a session runs and pages listen,
- * the list is read again every `everyMs` and the pages are told when a dialog comes or goes.
- * Everything else a row shows reaches them already: the daemon's writes to the store and Claude's
- * live files are watched by the server (serve.ts).
+ * dialog, or a login shell that waits on the owner. The daemon tells only that session's own
+ * viewers and writes nothing, so no change event reports it to a page whose terminal is not open.
+ * While such a session runs and pages listen, the list is read again every `everyMs` and the pages
+ * are told when a dialog comes, goes or changes its words. Everything else a row shows reaches
+ * them already: the daemon's writes to the store and Claude's live files are watched by the
+ * server (serve.ts).
  */
 export class StartupWatch {
-  #dialogs = new Map<string, HostedDialog | null>();
+  #dialogs = new Map<string, string | null>();
   #timer: ReturnType<typeof setInterval> | null = null;
   #reading = false;
 
@@ -118,11 +118,11 @@ export class StartupWatch {
 
   /** What a list says; `fresh` when the watch read it itself, so the pages may not know it yet. */
   saw(sessions: readonly HostedSession[], fresh: boolean): void {
-    const next = new Map<string, HostedDialog | null>();
+    const next = new Map<string, string | null>();
     let changed = false;
     for (const s of sessions) {
       if (s.state !== 'running' || s.status !== null) continue;
-      const dialog = s.dialog ?? null;
+      const dialog = s.dialog ? `${s.dialog}\n${s.dialogText ?? ''}` : null;
       if ((this.#dialogs.get(s.id) ?? null) !== dialog) changed = true;
       next.set(s.id, dialog);
     }
@@ -393,8 +393,9 @@ export class TerminalBridge {
         },
         opts,
       );
-      // As `vitrine session new --trust`: answers the folder trust dialog once it shows. It runs
-      // on after the answer; a session that never shows the dialog is left alone.
+      // As `vitrine session new --trust`: answers the folder trust dialog once it shows, also
+      // after a login shell kept Claude waiting. It runs on after the answer; a session that never
+      // shows the dialog is left alone.
       if (body.trust === true) {
         watchTrust(db, session.id, true, opts).catch((error: unknown) =>
           console.warn(`vitrine: trust check of ${session.id}: ${message(error)}`),

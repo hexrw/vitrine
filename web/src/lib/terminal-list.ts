@@ -3,7 +3,7 @@
 // remembered. Plain data in, plain data out; loaded with the Sessions page only.
 import type { HostedSession } from '@shared/types';
 import { TERMINAL } from './glossary-terminal';
-import { folderName, hostedLook, hostedTitle } from './hosted';
+import { folderName, hostedLook, hostedTitle, waitingWords } from './hosted';
 
 /**
  * What a row's state is, as the filters and the state groups name it, most urgent first.
@@ -338,7 +338,7 @@ export interface RowDetail {
 export function rowDetail(s: HostedSession, byProject: boolean): RowDetail {
   const look = hostedLook(s);
   const join = (parts: readonly (string | null | undefined)[]) => parts.filter(Boolean).join(' · ');
-  if (look.needsYou) return { text: join([look.label, s.waitingFor]), tone: 'needs' };
+  if (look.needsYou) return { text: join([look.label, waitingWords(s)]), tone: 'needs' };
   if (stateOf(s) === 'elsewhere') return { text: TERMINAL.elsewhereRow, tone: 'elsewhere' };
   const place = rowPlace(s, byProject);
   if (s.state === 'exited') return { text: join([look.label, place]), tone: 'plain' };

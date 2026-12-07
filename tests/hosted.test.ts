@@ -1,7 +1,7 @@
 // Hosted session records: finding one by what a person types, order, the SessionStart hook's
 // report of the Claude session id, the launch environment and the two settings.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
@@ -27,7 +27,14 @@ import {
   setSettings,
 } from '../src/core/settings.ts';
 import { herdrPanes, parsePanes } from '../src/daemon/herdr.ts';
-import { terminalArgv, terminalEnv } from '../src/daemon/launch.ts';
+import { planLaunch, terminalArgv, terminalEnv } from '../src/daemon/launch.ts';
+import {
+  captureScript,
+  parseCapture,
+  readShellEnv,
+  type ShellEnv,
+  ShellEnvCache,
+} from '../src/daemon/shell-env.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-hosted-'));
 process.env.VITRINE_HOME = HOME;
@@ -314,6 +321,165 @@ describe('what a terminal runs', () => {
     expect(custom.CLAUDE_CONFIG_DIR).toBe('/elsewhere');
     expect(custom.LANG).toBe('cs_CZ.UTF-8');
     expect(custom.SSH_AUTH_SOCK).toBe('/a.sock');
+  });
+});
+
+describe("the login shell's environment", () => {
+  // A folder with an executable `claude`, on the PATH the start-up files leave.
+  const bin = join(HOME, 'bin');
+  const claude = join(bin, 'claude');
+  beforeAll(() => {
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(claude, '#!/bin/sh\n', { mode: 0o755 });
+  });
+
+  const plan = (shellEnv: ShellEnv, shell = '/bin/zsh') =>
+    planLaunch({
+      id: 'rec-1',
+      cwd: '/work',
+      start: { resume: 'abc', prompt: 'hi' },
+      shell,
+      command: 'claude',
+      base: { PATH: '/usr/bin', TERM: 'xterm-256color', SSH_AUTH_SOCK: '/link.sock' },
+      shellEnv,
+    });
+  const read = (env: Record<string, string>, claudeIs: 'alias' | 'function' | null = null) =>
+    ({ ok: true, env, claudeIs }) as const;
+
+  test('claude starts straight, found on their PATH, with their environment and its own variables', () => {
+    const direct = plan(
+      read({
+        PATH: `${bin}:/usr/bin`,
+        TERM: 'xterm-256color',
+        API_URL: 'https://proxy.test',
+        // Set by the start-up files: passed as they are, as the shell's exec would.
+        CLAUDE_CODE_USE_BEDROCK: '1',
+        SHLVL: '2',
+        _: '/usr/bin/env',
+        OLDPWD: '/elsewhere',
+        PWD: '/home/me',
+        SSH_AUTH_SOCK: '/link.sock',
+      }),
+    );
+    expect(direct.how).toBe('direct');
+    expect(direct.argv).toEqual([claude, '--resume', 'abc', 'hi']);
+    expect(direct.env).toEqual({
+      PATH: `${bin}:/usr/bin`,
+      TERM: 'xterm-256color',
+      API_URL: 'https://proxy.test',
+      CLAUDE_CODE_USE_BEDROCK: '1',
+      PWD: '/work',
+      SSH_AUTH_SOCK: '/link.sock',
+      [TERMINAL_ENV]: 'rec-1',
+    });
+    // An agent the start-up files chose is kept.
+    const own = plan(read({ PATH: bin, SSH_AUTH_SOCK: '/their/agent.sock' }));
+    expect(own.env.SSH_AUTH_SOCK).toBe('/their/agent.sock');
+  });
+
+  test('GPG_TTY=$(tty), read without a terminal, is set to the terminal once claude starts', () => {
+    const gpg = plan(read({ PATH: bin, GPG_TTY: 'not a tty' }));
+    expect(gpg.argv.slice(0, 2)).toEqual(['/bin/sh', '-c']);
+    expect(gpg.argv[2]).toContain('GPG_TTY=$(tty)');
+    expect(gpg.argv.slice(3)).toEqual([claude, '--resume', 'abc', 'hi']);
+    expect(plan(read({ PATH: bin, GPG_TTY: '/dev/ttys004' })).argv[0]).toBe(claude);
+  });
+
+  test('through the login shell as before when the environment is not had, or claude is a zsh function', () => {
+    const failed = plan({ ok: false, reason: '/bin/zsh exited with code 1' });
+    expect(failed).toMatchObject({ how: 'shell', why: '/bin/zsh exited with code 1' });
+    expect(failed.argv).toEqual([
+      '/bin/zsh',
+      '-l',
+      '-i',
+      '-c',
+      'exec "$0" "$@"',
+      'claude',
+      '--resume',
+      'abc',
+      'hi',
+    ]);
+    expect(failed.env).toEqual({
+      PATH: '/usr/bin',
+      TERM: 'xterm-256color',
+      SSH_AUTH_SOCK: '/link.sock',
+      [TERMINAL_ENV]: 'rec-1',
+    });
+    expect(plan(read({ PATH: '/nowhere' })).why).toMatch(/not on the PATH/);
+    // zsh's exec runs a function of that name; bash's exec runs the program, as now.
+    expect(plan(read({ PATH: bin }, 'function')).how).toBe('shell');
+    expect(plan(read({ PATH: bin }, 'function'), '/bin/bash').how).toBe('direct');
+    // An alias never ran (exec does not expand one): claude runs straight, and the log says so.
+    const alias = plan(read({ PATH: bin }, 'alias'));
+    expect(alias.how).toBe('direct');
+    expect(alias.note).toMatch(/claude is an alias in zsh's start-up files/);
+  });
+
+  test('the environment is read between its markers, whatever the start-up files print', () => {
+    const out = Buffer.from(
+      `welcome\n\0vitrine-env-begin-n1\0alias\0PATH=/bin\0MULTI=a\nb\0EMPTY=\0vitrine-env-end-n1\0bye\n`,
+    );
+    expect(parseCapture(out, 'n1')).toEqual({
+      env: { PATH: '/bin', MULTI: 'a\nb', EMPTY: '' },
+      claudeIs: 'alias',
+    });
+    expect(parseCapture(out, 'other')).toBeNull();
+    expect(parseCapture('\0vitrine-env-begin-n1\0\0PATH=/bin\0', 'n1')).toBeNull();
+    // Only a plain name goes into the script.
+    expect(captureScript('n1', 'claude')).toContain('type claude');
+    expect(captureScript('n1', '/opt/claude')).not.toContain('type');
+    expect(captureScript('n1', 'x; rm -rf ~')).not.toContain('rm');
+  });
+
+  test('a real sh: its environment, without a terminal; a failure and a deadline say why', async () => {
+    const home = mkdtempSync(join(HOME, 'sh-'));
+    writeFileSync(join(home, '.profile'), 'export FROM_PROFILE="yes"\necho noise\n');
+    const env = { HOME: home, PATH: '/usr/bin:/bin', ENV: '' };
+    const got = await readShellEnv('/bin/sh', home, env, 'claude', 5000);
+    expect(got.ok && got.env.FROM_PROFILE).toBe('yes');
+    writeFileSync(join(home, '.profile'), 'exit 4\n');
+    expect(await readShellEnv('/bin/sh', home, env, null, 5000)).toEqual({
+      ok: false,
+      reason: '/bin/sh exited with code 4 before it printed its environment',
+    });
+    writeFileSync(join(home, '.profile'), 'sleep 30\n');
+    expect(await readShellEnv('/bin/sh', home, env, null, 500)).toEqual({
+      ok: false,
+      reason: '/bin/sh did not finish its start-up files within 1 s',
+    });
+  });
+
+  test('kept per folder a while; read again after a start-up file changes; one read for starts at once', async () => {
+    const home = mkdtempSync(join(HOME, 'cache-'));
+    let reads = 0;
+    let now = 1000;
+    const cache = new ShellEnvCache({
+      now: () => now,
+      read: async () => {
+        reads++;
+        await Bun.sleep(20);
+        return { ok: true, env: { PATH: `/p${reads}` }, claudeIs: null };
+      },
+    });
+    const env = { HOME: home };
+    const [a, b] = await Promise.all([
+      cache.get('/bin/zsh', '/w', env, 'claude'),
+      cache.get('/bin/zsh', '/w', env, 'claude'),
+    ]);
+    expect(reads).toBe(1);
+    expect([a.read, b.read].sort()).toEqual([false, true]);
+    expect((await cache.get('/bin/zsh', '/w', env, 'claude')).read).toBe(false);
+    // Another folder is read on its own.
+    await cache.get('/bin/zsh', '/other', env, 'claude');
+    expect(reads).toBe(2);
+    // A start-up file changed: read again.
+    writeFileSync(join(home, '.zshrc'), 'export X=1\n');
+    expect((await cache.get('/bin/zsh', '/w', env, 'claude')).read).toBe(true);
+    expect(reads).toBe(3);
+    // Stale after a while.
+    now += 11 * 60_000;
+    expect((await cache.get('/bin/zsh', '/w', env, 'claude')).read).toBe(true);
+    expect(reads).toBe(4);
   });
 });
 

@@ -3,6 +3,7 @@
 // line, and the combobox every list of the dialog opens in.
 import { Check, ChevronsUpDown, type LucideIcon } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { Command, CommandInput, CommandList } from '@/components/ui/command';
 import { Label } from '@/components/ui/label';
@@ -79,9 +80,10 @@ export function Chosen({ on }: { on: boolean }) {
  * A combobox: a button that opens a searchable list (stock popover + command). The arrow keys or
  * typing open it, what is typed going into its search (keys typed while it opens are kept); Enter
  * on it, closed, starts the session. `children` draws the list for the search typed; `close` may
- * name where the focus goes next (else back to the button). Opened, the list's highlight starts
- * on the entry chosen (`selected`, its item value), scrolled into view; a search typed moves it to
- * the first match.
+ * name where the focus goes next (else back to the button). That field takes the focus at once,
+ * not when the list has faded out, so keys typed right after choosing land in it. Opened, the
+ * list's highlight starts on the entry chosen (`selected`, its item value), scrolled into view; a
+ * search typed moves it to the first match.
  */
 export function Combo({
   id,
@@ -116,7 +118,10 @@ export function Combo({
   // Opened by typing, until its search has the focus: later keys add to what was typed.
   const opening = useRef(false);
   const input = useRef<HTMLInputElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const focusNext = useRef<(() => void) | null>(null);
+  /** The next field took the focus as the list closed: its fading out must not take it back. */
+  const handedOff = useRef(false);
   const show = (next: boolean) => {
     if (!next) opening.current = false;
     setOpen(next);
@@ -167,6 +172,7 @@ export function Combo({
         </Button>
       </PopoverTrigger>
       <PopoverContent
+        ref={content}
         align="start"
         // Inside the window, whatever room the field leaves: the list gives way to it.
         collisionPadding={8}
@@ -185,6 +191,11 @@ export function Combo({
         onCloseAutoFocus={(event) => {
           const next = focusNext.current;
           focusNext.current = null;
+          if (handedOff.current) {
+            handedOff.current = false;
+            event.preventDefault();
+            return;
+          }
           if (!next) return;
           event.preventDefault();
           next();
@@ -210,7 +221,20 @@ export function Combo({
           <CommandList className="max-h-[min(18rem,45dvh)] min-h-0 flex-1 overscroll-contain">
             {children(query, (next) => {
               focusNext.current = next ?? null;
-              show(false);
+              if (!next) {
+                show(false);
+                return;
+              }
+              // Closed now, with the chooser's own state changes (the field it shows), so the list
+              // no longer holds the focus; then the field takes it before the next key comes.
+              // When it is not there yet, it takes it once the list has gone, as before.
+              flushSync(() => show(false));
+              next();
+              const now = document.activeElement;
+              if (now && now !== document.body && !content.current?.contains(now)) {
+                handedOff.current = true;
+                focusNext.current = null;
+              }
             })}
           </CommandList>
         </Command>

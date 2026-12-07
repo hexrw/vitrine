@@ -2071,10 +2071,13 @@ export type HostedOrigin = 'new' | 'resume' | 'herdr';
  */
 export type HostedExitReason = 'stopped' | 'exited' | 'crashed' | 'untrusted';
 /**
- * A question Claude Code shows on its screen before it starts, which waits on the owner.
- * trust: its folder trust dialog ("Is this a project you created or one you trust?").
+ * What waits on the owner on a session's screen before Claude has a status of its own.
+ * trust: Claude Code's folder trust dialog ("Is this a project you created or one you trust?").
+ * shell: the login shell, started on the terminal (when its environment could not be read without
+ * one), still runs its start-up files and shows something that waits, such as a question
+ * (`dialogText` is its last line). Older daemons send only trust; read any other value as none.
  */
-export type HostedDialog = 'trust';
+export type HostedDialog = 'trust' | 'shell';
 
 export interface HostedSession {
   id: string;
@@ -2115,6 +2118,11 @@ export interface HostedSession {
    * older fixtures compile.
    */
   dialog?: HostedDialog | null;
+  /**
+   * With dialog `shell`: the last line the screen shows (the shell's question), trimmed, at most
+   * 200 characters. Null otherwise; absent from older daemons.
+   */
+  dialogText?: string | null;
   // What the board knows of the record, added by the web server as it answers (REST only: the
   // daemon's own answers and the terminal WebSocket's messages leave these out, and so does an
   // older server). Read them as absent when missing.

@@ -312,9 +312,11 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     await projectBox.focus();
     await page.keyboard.type('another');
     await page.keyboard.press('Enter');
+    // Typed at once, while the list fades out: every key lands in the path field.
+    await page.keyboard.type('~/work/nowhere');
     const folderField = dialog.getByRole('textbox', { name: 'Folder' });
     await expect(folderField).toBeFocused();
-    await page.keyboard.type('~/work/nowhere');
+    await expect(folderField).toHaveValue('~/work/nowhere');
     await expect(dialog.getByText(`No such folder: ${join(work, 'nowhere')}`)).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Start session' })).toBeDisabled();
     await folderField.fill('~/work/tool');

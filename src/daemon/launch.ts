@@ -1,16 +1,26 @@
 // What a hosted terminal runs, and with which environment.
 //
-// The owner's login shell (from the password database, or $VITRINE_SESSION_SHELL) starts as a
-// login and interactive shell, so it reads the same startup files as a terminal window and ends
-// up with the same PATH, then replaces itself with claude: `$SHELL -l -i -c 'exec "$0" "$@"'
-// claude --resume <id>`. Claude therefore has the terminal's own pid, and when it exits the
-// terminal ends with it (the screen stays; waking resumes the session in the same terminal).
+// Claude starts straight in the terminal, as its own process (`claude --resume <id>`), with the
+// environment the owner's login shell (from the password database, or $VITRINE_SESSION_SHELL)
+// builds in a terminal window: its start-up files are run once without a terminal and the
+// environment they leave is read (shell-env.ts), so nothing they ask can wait on the session's
+// screen. `claude` is the program of that name on the PATH they set. Claude therefore has the
+// terminal's own pid, and when it exits the terminal ends with it (the screen stays; waking
+// resumes the session in the same terminal).
 //
-// The environment is the daemon's, without what belongs to another terminal or to a Claude Code
-// that started the daemon, plus TERM, COLORTERM, a UTF-8 locale when none is set, $VITRINE_TERMINAL
-// (which record this is, for the SessionStart hook) and a stable SSH_AUTH_SOCK: a link in the data
-// folder that points at a working agent socket, so a session keeps working when the agent's own
-// path changes (after a reboot, or a new login).
+// When that environment cannot be read (the start-up files fail or hang without a terminal, or
+// leave no claude on PATH), or claude is a zsh function there, the terminal starts the way it
+// always did: the login shell as a login and interactive shell on the terminal, which then
+// replaces itself with claude: `$SHELL -l -i -c 'exec "$0" "$@"' claude --resume <id>`. Its
+// start-up files may then ask something before Claude is up; the daemon reports that (the
+// `shell` dialog) and never answers it.
+//
+// The environment the shell starts from is the daemon's, without what belongs to another terminal
+// or to a Claude Code that started the daemon, plus TERM, COLORTERM, a UTF-8 locale when none is
+// set and a stable SSH_AUTH_SOCK: a link in the data folder that points at a working agent socket,
+// so a session keeps working when the agent's own path changes (after a reboot, or a new login).
+// Start-up files that choose another agent keep theirs. Claude also gets $VITRINE_TERMINAL (which
+// record this is, for the SessionStart hook).
 import {
   existsSync,
   lstatSync,
@@ -25,6 +35,7 @@ import { basename, join, resolve } from 'node:path';
 import { TERMINAL_ENV } from '../core/hosted.ts';
 import { claudeDir } from '../core/paths.ts';
 import { runCommand } from '../core/run.ts';
+import type { ShellEnv } from './shell-env.ts';
 
 const POSIX_SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'yash']);
 
@@ -42,7 +53,7 @@ function safeUserShell(): string | null {
   }
 }
 
-/** The claude command: $VITRINE_SESSION_CLAUDE, or `claude` as the login shell finds it. */
+/** The claude command: $VITRINE_SESSION_CLAUDE, or `claude` on the PATH the login shell sets. */
 export const claudeCommand = () => process.env.VITRINE_SESSION_CLAUDE || 'claude';
 
 export interface ClaudeStart {
@@ -52,12 +63,83 @@ export interface ClaudeStart {
   prompt?: string | null;
 }
 
-/** The argv of a hosted terminal. */
+const claudeArgs = (start: ClaudeStart): string[] => [
+  ...(start.resume ? ['--resume', start.resume] : []),
+  ...(start.prompt ? [start.prompt] : []),
+];
+
+/** The script of a start through the login shell: it replaces itself with claude. */
+export const SHELL_LAUNCH = 'exec "$0" "$@"';
+
+/** The argv of a hosted terminal started through the login shell. */
 export function terminalArgv(start: ClaudeStart, shell = loginShell()): string[] {
-  const args: string[] = [];
-  if (start.resume) args.push('--resume', start.resume);
-  if (start.prompt) args.push(start.prompt);
-  return [shell, '-l', '-i', '-c', 'exec "$0" "$@"', claudeCommand(), ...args];
+  return [shell, '-l', '-i', '-c', SHELL_LAUNCH, claudeCommand(), ...claudeArgs(start)];
+}
+
+/**
+ * The argv of a hosted terminal that runs claude straight. With `gpgTty`, GPG_TTY is first set to
+ * the terminal's own device, as `export GPG_TTY=$(tty)` in a start-up file does in a terminal
+ * window (read without one, it says "not a tty"); /bin/sh -c reads no start-up file.
+ */
+export function directArgv(program: string, start: ClaudeStart, gpgTty = false): string[] {
+  const args = claudeArgs(start);
+  if (!gpgTty) return [program, ...args];
+  return ['/bin/sh', '-c', `GPG_TTY=$(tty); export GPG_TTY; ${SHELL_LAUNCH}`, program, ...args];
+}
+
+/** How a terminal is started: its argv and environment, and why not straight when it is not. */
+export interface LaunchPlan {
+  argv: string[];
+  env: Record<string, string>;
+  how: 'direct' | 'shell';
+  /** Why it starts through the shell; null when it starts straight. */
+  why: string | null;
+  /** Worth a line in the log about a straight start (an alias that does not run). */
+  note: string | null;
+}
+
+/**
+ * Plans the start of record `id`'s terminal from what reading the login shell's environment gave
+ * (`shellEnv`, or why it failed): claude straight with that environment, or the shell as before.
+ * `base` is the environment the shell starts from (shellStartEnv).
+ */
+export function planLaunch(input: {
+  id: string;
+  cwd: string;
+  start: ClaudeStart;
+  shell: string;
+  command: string;
+  base: Record<string, string>;
+  shellEnv: ShellEnv;
+}): LaunchPlan {
+  const { id, cwd, start, shell, command, base, shellEnv } = input;
+  const viaShell = (why: string): LaunchPlan => ({
+    argv: [shell, '-l', '-i', '-c', SHELL_LAUNCH, command, ...claudeArgs(start)],
+    env: { ...base, [TERMINAL_ENV]: id },
+    how: 'shell',
+    why,
+    note: null,
+  });
+  if (!shellEnv.ok) return viaShell(shellEnv.reason);
+  // zsh's exec runs a function of that name (other shells' exec runs the program): as before.
+  if (shellEnv.claudeIs === 'function' && basename(shell) === 'zsh') {
+    return viaShell(`${command} is a function in zsh's start-up files, which only zsh can run`);
+  }
+  const program = Bun.which(command, { PATH: shellEnv.env.PATH ?? '', cwd });
+  if (!program) return viaShell(`${command} is not on the PATH the start-up files set`);
+  const env = claudeEnv(id, cwd, shellEnv.env);
+  const gpgTty = env.GPG_TTY !== undefined && !env.GPG_TTY.startsWith('/dev/');
+  const kind = shellEnv.claudeIs;
+  return {
+    argv: directArgv(program, start, gpgTty),
+    env,
+    how: 'direct',
+    why: null,
+    note: kind
+      ? `${command} is ${kind === 'alias' ? 'an alias' : 'a function'} in ${basename(shell)}'s ` +
+        `start-up files; sessions run ${program} without it, as an exec from the shell would`
+      : null,
+  };
 }
 
 /** Variables of the daemon's environment a hosted terminal does not inherit. */
@@ -81,12 +163,13 @@ function inherited(key: string): boolean {
 const hasLocale = (env: Record<string, string>) => Boolean(env.LC_ALL || env.LC_CTYPE || env.LANG);
 
 /**
- * The environment of a hosted terminal for record `id`. CLAUDE_CONFIG_DIR passes through only
- * when it is not the default folder: set to ~/.claude explicitly, Claude Code would look for its
- * settings file there instead of in ~/.claude.json and start as if logged out.
+ * The environment the login shell starts from, in a terminal or to have its environment read:
+ * `base` (the daemon's) without what belongs elsewhere, plus the terminal's own variables.
+ * CLAUDE_CONFIG_DIR passes through only when it is not the default folder: set to ~/.claude
+ * explicitly, Claude Code would look for its settings file there instead of in ~/.claude.json and
+ * start as if logged out.
  */
-export function terminalEnv(
-  id: string,
+export function shellStartEnv(
   cwd: string,
   base: Record<string, string | undefined> = process.env,
   agent: string | null = null,
@@ -102,8 +185,40 @@ export function terminalEnv(
   env.COLORTERM = 'truecolor';
   env.PWD = cwd;
   if (!hasLocale(env)) env.LANG = process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8';
-  env[TERMINAL_ENV] = id;
   if (agent) env.SSH_AUTH_SOCK = agent;
+  return env;
+}
+
+/** The environment of a hosted terminal for record `id` that starts the login shell on it. */
+export function terminalEnv(
+  id: string,
+  cwd: string,
+  base: Record<string, string | undefined> = process.env,
+  agent: string | null = null,
+): Record<string, string> {
+  return { ...shellStartEnv(cwd, base, agent), [TERMINAL_ENV]: id };
+}
+
+/**
+ * The environment of a hosted terminal for record `id` that runs claude straight: the one the
+ * login shell's start-up files left (they started from shellStartEnv), as the shell would hand it
+ * to claude, so what they set passes as it is (a CLAUDE_CODE_ variable, another agent, TERM);
+ * without the shell's own bookkeeping, with $VITRINE_TERMINAL.
+ */
+export function claudeEnv(
+  id: string,
+  cwd: string,
+  fromShell: Record<string, string>,
+): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(fromShell)) {
+    if (!['SHLVL', '_', 'OLDPWD', TERMINAL_ENV].includes(key)) env[key] = value;
+  }
+  if (env.CLAUDE_CONFIG_DIR && resolve(env.CLAUDE_CONFIG_DIR) === join(homedir(), '.claude')) {
+    delete env.CLAUDE_CONFIG_DIR;
+  }
+  env.PWD = cwd;
+  env[TERMINAL_ENV] = id;
   return env;
 }
 

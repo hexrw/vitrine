@@ -1,7 +1,8 @@
 // A sandbox for the session daemon's tests: a temporary home, store and Claude folder, a fake
 // `claude` (a shell script that behaves like Claude Code where Vitrine looks: it writes its live
-// session file, runs Vitrine's SessionStart hook and answers prompts), and the daemon itself as a
-// child process. /bin/sh is the login shell, so nothing of the machine's own shell setup runs.
+// session file, runs Vitrine's SessionStart hook and answers prompts), a fake login shell (see
+// FAKE_SHELL), and the daemon itself as a child process. Nothing of the machine's own shell setup
+// runs.
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -124,6 +125,68 @@ export function writeFakeClaude(path: string): void {
   chmodSync(path, 0o755);
 }
 
+/**
+ * The fake login shell, named `sh` so the daemon takes it: `sh [-l] [-i] -c SCRIPT [NAME [ARG...]]`.
+ * Its start-up files are marker files in the folder it starts in (the session's), and each start
+ * adds a line to shell.log there: `start (terminal)` on the session's terminal, `start (none)`
+ * without one (the daemon reading its environment). Every start puts the sandbox's bin folder
+ * (a `claude` that is the fake one) first on PATH and exports FAKE_SHELL_VAR and
+ * FAKE_SHELL_SECRET, as a .zshrc does. Markers:
+ *   .shell-noise     prints a line on stdout and one on stderr
+ *   .shell-slow      sleeps as many seconds as the file says
+ *   .shell-fail      exits 7 when it has no terminal (a start-up that needs one)
+ *   .shell-ask       on a terminal only (as oh-my-zsh's update check), asks
+ *                    "[fake-shell] Would you like to update? [Y/n]" and waits for a line
+ *   .shell-ask-tty   asks on /dev/tty whatever its output is (as zsh's read -q does)
+ *   .shell-alias     defines an alias named claude
+ *   .shell-function  defines a function named claude
+ * Each answer it gets goes to shell.log. Then it runs SCRIPT with sh, NAME as $0.
+ */
+const FAKE_SHELL = `#!/bin/sh
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -l|-i) shift ;;
+    *) break ;;
+  esac
+done
+if [ "$1" != -c ] || [ $# -lt 2 ]; then echo "fake shell: expected -c SCRIPT" >&2; exit 2; fi
+script=$2
+shift 2
+if [ -t 0 ]; then on=terminal; else on=none; fi
+echo "start ($on)" >> shell.log
+bin=$(cd "$(dirname "$0")/../bin" && pwd)
+PATH="$bin:$PATH"
+export PATH
+export FAKE_SHELL_VAR="set by the start-up files"
+export FAKE_SHELL_SECRET="fake-secret-0f4c2a"
+startup=
+if [ -f .shell-noise ]; then echo "fake shell: welcome back"; echo "fake shell: a warning" >&2; fi
+if [ -f .shell-slow ]; then sleep "$(cat .shell-slow)"; fi
+if [ -f .shell-fail ] && [ "$on" = none ]; then exit 7; fi
+if [ -f .shell-ask ] && [ -t 1 ]; then
+  printf '[fake-shell] Would you like to update? [Y/n] '
+  IFS= read -r answer
+  echo "answered: $answer" >> shell.log
+fi
+if [ -f .shell-ask-tty ]; then
+  if { printf '[fake-shell] Continue? [y/N] ' >/dev/tty; IFS= read -r answer </dev/tty; } 2>/dev/null; then
+    echo "answered on the terminal: $answer" >> shell.log
+  else
+    echo "no terminal to ask on" >> shell.log
+  fi
+fi
+if [ -f .shell-alias ]; then startup="alias claude='echo from the alias'"; fi
+if [ -f .shell-function ]; then startup='claude() { command claude from-the-function "$@"; }'; fi
+exec /bin/sh -c "$startup
+$script" "$@"
+`;
+
+/** Writes the fake login shell (see FAKE_SHELL) as an executable at `path`. */
+export function writeFakeShell(path: string): void {
+  writeFileSync(path, FAKE_SHELL);
+  chmodSync(path, 0o755);
+}
+
 export interface Sandbox {
   root: string;
   home: string;
@@ -132,6 +195,8 @@ export interface Sandbox {
   /** A folder sessions run in. */
   work: string;
   fakeClaude: string;
+  /** The fake login shell (FAKE_SHELL), the sandbox's $VITRINE_SESSION_SHELL. */
+  fakeShell: string;
   env: Record<string, string>;
   cleanup(): void;
 }
@@ -142,11 +207,16 @@ export function sandbox(prefix = 'vitrine-sessions-'): Sandbox {
   const data = join(root, 'data');
   const claudeDir = join(root, 'claude');
   const work = join(root, 'work');
-  for (const dir of [home, data, join(claudeDir, 'sessions'), join(claudeDir, 'projects'), work]) {
+  const dirs = [home, data, join(claudeDir, 'sessions'), join(claudeDir, 'projects'), work];
+  for (const dir of [...dirs, join(root, 'bin'), join(root, 'shell')]) {
     mkdirSync(dir, { recursive: true });
   }
   const fakeClaude = join(root, 'fake-claude');
   writeFakeClaude(fakeClaude);
+  // `claude` on the PATH the fake shell's start-up sets, and only there.
+  writeFakeClaude(join(root, 'bin', 'claude'));
+  const fakeShell = join(root, 'shell', 'sh');
+  writeFakeShell(fakeShell);
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value === undefined) continue;
@@ -158,7 +228,7 @@ export function sandbox(prefix = 'vitrine-sessions-'): Sandbox {
     HOME: home,
     VITRINE_HOME: data,
     CLAUDE_CONFIG_DIR: claudeDir,
-    VITRINE_SESSION_SHELL: '/bin/sh',
+    VITRINE_SESSION_SHELL: fakeShell,
     VITRINE_SESSION_CLAUDE: fakeClaude,
     VITRINE_NOTIFY_LOG: join(root, 'notify.log'),
     VITRINE_CLASSIFIER_MODEL: 'off',
@@ -174,6 +244,7 @@ export function sandbox(prefix = 'vitrine-sessions-'): Sandbox {
     claudeDir,
     work,
     fakeClaude,
+    fakeShell,
     env,
     cleanup: () => rmSync(root, { recursive: true, force: true }),
   };
