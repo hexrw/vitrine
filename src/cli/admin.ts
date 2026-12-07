@@ -20,6 +20,7 @@ import {
   setIssueKeyPrefix,
 } from '../core/issue-keys.ts';
 import { baseUrl, claudeDir, dbPath, homeDir, rootDir, webDir } from '../core/paths.ts';
+import { commandLine, runCommand } from '../core/run.ts';
 import { secretStatus, secretsFile, secretsFileMode, siteStatus } from '../core/secrets.ts';
 import { importHistory, readLive, syncLive } from '../core/sessions.ts';
 import { reindex, sessionItems } from '../core/store.ts';
@@ -29,7 +30,7 @@ import { socketPath } from '../daemon/paths.ts';
 import { PROTOCOL } from '../daemon/protocol.ts';
 import { installedHooks } from '../hooks/settings.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
-import { isFile, missingLine } from './common.ts';
+import { isFile, missingLine, warn } from './common.ts';
 
 async function serveCommand(input: Input): Promise<void> {
   const { serve } = await import('../server/serve.ts');
@@ -50,7 +51,7 @@ async function sync(input: Input): Promise<void> {
   }
   const engine = new ProviderSync(open(), { log: () => {} });
   const run = await engine.run({ all: input.flag('all') }, 'manual');
-  for (const host of engine.status().hosts) console.log(hostLine(host));
+  for (const host of (await engine.status()).hosts) console.log(hostLine(host));
   const counts = (n: { checked: number; changed: number; failed: number }, what: string) =>
     `${n.checked + n.failed} ${what} (${n.changed} changed, ${n.failed} failed)`;
   console.log(
@@ -69,9 +70,9 @@ function importHistoryCommand(input: Input): void {
   console.log(`${added} past sessions added`);
 }
 
-function reindexCommand(input: Input): void {
+async function reindexCommand(input: Input): Promise<void> {
   const log = input.flag('verbose') ? (line: string) => console.log(line) : undefined;
-  const { scanned, thumbnails, dimensions } = reindex(open(), log);
+  const { scanned, thumbnails, dimensions } = await reindex(open(), log);
   console.log(
     `${scanned} images without a thumbnail or size: ${thumbnails} thumbnails and ` +
       `${dimensions} sizes added`,
@@ -121,12 +122,12 @@ async function sqlCommand(input: Input): Promise<void> {
 const mb = (bytes: number) => `${(bytes / 1_000_000).toFixed(1)} MB`;
 
 /** The installed binary (dist/vitrine): the protocol it speaks, the Bun it was built with, and when. */
-function installedBinary(): {
+async function installedBinary(): Promise<{
   path: string;
   builtAt: number;
   protocol: number | null;
   bun: string | null;
-} | null {
+} | null> {
   const path = join(rootDir(), 'dist', 'vitrine');
   let builtAt: number;
   try {
@@ -137,22 +138,16 @@ function installedBinary(): {
   if (resolve(process.execPath) === resolve(path)) {
     return { path, builtAt, protocol: PROTOCOL, bun: Bun.version };
   }
-  const out = Bun.spawnSync([path, 'session', 'daemon', '--protocol'], {
-    stdout: 'pipe',
-    stderr: 'ignore',
-    timeout: 10_000,
-  });
-  const n = Number(out.stdout.toString().trim());
-  const version = Bun.spawnSync([path, '--version'], {
-    stdout: 'pipe',
-    stderr: 'ignore',
-    timeout: 10_000,
-  });
+  const [out, version] = await Promise.all([
+    runCommand([path, 'session', 'daemon', '--protocol'], { timeoutMs: 10_000, stderr: 'ignore' }),
+    runCommand([path, '--version'], { timeoutMs: 10_000, stderr: 'ignore' }),
+  ]);
+  const n = Number(out.out.trim());
   return {
     path,
     builtAt,
-    protocol: out.exitCode === 0 && Number.isInteger(n) ? n : null,
-    bun: version.exitCode === 0 ? bunOfVersionLine(version.stdout.toString()) : null,
+    protocol: out.code === 0 && Number.isInteger(n) ? n : null,
+    bun: version.code === 0 ? bunOfVersionLine(version.out) : null,
   };
 }
 
@@ -163,7 +158,7 @@ function installedBinary(): {
  */
 function daemonVersionLines(
   daemon: { protocol: number; startedAt: number; bun?: string },
-  installed: ReturnType<typeof installedBinary>,
+  installed: Awaited<ReturnType<typeof installedBinary>>,
 ): string[] {
   const lines: string[] = [];
   if (daemon.protocol !== PROTOCOL) {
@@ -228,19 +223,38 @@ async function restoreCommand(input: Input): Promise<void> {
   }
 }
 
-function run(cmd: string[], cwd: string): number {
-  return Bun.spawnSync(cmd, { cwd, stdio: ['inherit', 'inherit', 'inherit'] }).exitCode ?? 1;
+/** An install step in this terminal (Ctrl-C reaches it), stopped after half an hour. */
+async function run(cmd: string[], cwd: string): Promise<number> {
+  const ran = await runCommand(cmd, {
+    cwd,
+    timeoutMs: 30 * 60_000,
+    stdin: 'inherit',
+    stdout: 'inherit',
+    stderr: 'inherit',
+    group: false,
+  });
+  if (ran.timedOut) warn(`${commandLine(cmd)} took longer than 30 minutes and was stopped`);
+  return ran.code ?? 1;
 }
 
-function setupBrowser(input: Input): void {
-  const bun = Bun.which('bun');
+async function setupBrowser(input: Input): Promise<void> {
+  const root = rootDir();
+  // The Bun the checkout pins (scripts/pinned-bun), once installed; before that the machine's,
+  // started from / so a version manager such as Volta does not look for the pinned one first.
+  const pinned = await runCommand([join(root, 'scripts', 'pinned-bun'), '--path'], {
+    timeoutMs: 10_000,
+    stderr: 'ignore',
+  });
+  const bun = pinned.code === 0 ? pinned.out.trim() : Bun.which('bun');
   if (!bun) die('bun is needed (https://bun.sh)');
   if (!Bun.which('npx')) die('npx is needed: install Node.js');
-  const root = rootDir();
-  let code = run([bun, 'install'], root);
+  let code =
+    pinned.code === 0
+      ? await run([bun, 'install'], root)
+      : await run([bun, 'install', '--cwd', root], '/');
   if (code === 0) {
     const deps = input.flag('with-deps') ? ['--with-deps'] : [];
-    code = run(['npx', 'playwright', 'install', ...deps, 'chromium'], root);
+    code = await run(['npx', 'playwright', 'install', ...deps, 'chromium'], root);
   }
   process.exitCode = code;
 }
@@ -348,9 +362,9 @@ async function doctor(input: Input): Promise<void> {
           `${daemon.running} of ${daemon.sessions} sessions running, socket ${daemon.socket}`
       : `daemon NOT running on ${socketPath()} (./install.sh runs it as a service; by hand: vitrine session daemon)`,
   );
-  const installed = daemon ? installedBinary() : null;
+  const installed = daemon ? await installedBinary() : null;
   if (daemon) for (const text of daemonVersionLines(daemon, installed)) line('', text);
-  const hosts = new ProviderSync(db, { log: () => {} }).status().hosts;
+  const hosts = (await new ProviderSync(db, { log: () => {} }).status()).hosts;
   if (hosts.length === 0) line('providers', 'no pull requests or work items yet');
   hosts.forEach((h, i) => {
     line(i === 0 ? 'providers' : '', hostLine(h));
@@ -381,8 +395,8 @@ async function doctor(input: Input): Promise<void> {
     "try{const r=c(p.join(b,'x.js'));r(n);" +
     "console.log(n+' '+r(n+'/package.json').version+' from '+b);process.exit(0)}" +
     "catch(e){}}}console.log('missing: run vitrine setup-browser')";
-  const out = Bun.spawnSync(['node', '-e', probe], { stdout: 'pipe', stderr: 'ignore' });
-  line('playwright', out.stdout.toString().trim());
+  const out = await runCommand(['node', '-e', probe], { timeoutMs: 10_000, stderr: 'ignore' });
+  line('playwright', out.timedOut ? 'node did not answer within 10 s' : out.out.trim());
 }
 
 export const ADMIN: CommandSpec[] = [

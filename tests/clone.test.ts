@@ -717,7 +717,7 @@ describe('the clone', () => {
     expect(readFileSync(join(gh.dir, 'calls.log'), 'utf8')).not.toContain('acme');
   });
 
-  test('what a stopped server left is removed at the next start; nothing else is touched', () => {
+  test('what a stopped server left is removed at the next start; nothing else is touched', async () => {
     mkdirSync(state, { recursive: true });
     const left = join(work, '.left.vitrine-clone-0123456789ab');
     mkdirSync(join(left, '.git'), { recursive: true });
@@ -745,7 +745,7 @@ describe('the clone', () => {
     expect(existsSync(left)).toBe(false);
     expect(existsSync(join(work, 'shop'))).toBe(true);
     expect(readdirSync(state)).toEqual([]);
-    expect(new Clones({ stateDir: state }).sweep()).toBe(0);
+    expect(await new Clones({ stateDir: state }).sweep()).toBe(0);
   });
 
   test('a refusal is a CloneError with the status it answers', () => {

@@ -1,10 +1,11 @@
 // `vitrine batch`: many items from one manifest, run as a child process against a temporary store.
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
 import * as store from '../src/core/store.ts';
+import { child } from './run-cli.ts';
 
 const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-batch-'));
@@ -17,6 +18,10 @@ mkdirSync(IN, { recursive: true });
 mkdirSync(SHOTS, { recursive: true });
 /** The working folder as the command sees it, symlinks resolved (/var is /private/var on macOS). */
 const CWD = realpathSync(IN);
+
+// Each test awaits vitrine as a child process (several in some): more than the default 5 s on a
+// slow machine.
+setDefaultTimeout(30_000);
 
 // A 1x1 PNG.
 const PNG = Buffer.from(
@@ -41,7 +46,7 @@ interface Run {
   err: string;
 }
 
-function cli(args: string[], sid: string, stdin?: string): Run {
+async function cli(args: string[], sid: string, stdin?: string): Promise<Run> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && !key.startsWith('VITRINE_') && key !== 'CLAUDE_CODE_SESSION_ID') {
@@ -54,12 +59,12 @@ function cli(args: string[], sid: string, stdin?: string): Run {
     VITRINE_URL: BASE,
     CLAUDE_CODE_SESSION_ID: sid,
   });
-  const proc = Bun.spawnSync([process.execPath, MAIN, ...args], {
+  const proc = await child([process.execPath, MAIN, ...args], {
     cwd: IN,
     env,
     stdin: stdin === undefined ? 'ignore' : Buffer.from(stdin),
   });
-  return { code: proc.exitCode ?? -1, out: proc.stdout.toString(), err: proc.stderr.toString() };
+  return { code: proc.code ?? -1, out: proc.out, err: proc.err };
 }
 
 function file(path: string, content: string | Uint8Array): string {
@@ -71,7 +76,7 @@ const added = (out: string) => [...out.matchAll(/^added #(\d+) /gm)].map((m) => 
 const items = (sid: string) => store.sessionItems(store$(), sid);
 
 describe('batch', () => {
-  test('publishes every item of a manifest file, then one view line', () => {
+  test('publishes every item of a manifest file, then one view line', async () => {
     file(join(SHOTS, 'cart.png'), PNG);
     file(join(SHOTS, 'flow.mmd'), 'flowchart LR\n  A-->B\n');
     const manifest = file(
@@ -98,7 +103,7 @@ describe('batch', () => {
         ],
       }),
     );
-    const run = cli(['batch', manifest], 'batch-file');
+    const run = await cli(['batch', manifest], 'batch-file');
     expect(run.err).toBe('');
     expect(run.code).toBe(0);
     const ids = added(run.out);
@@ -135,12 +140,12 @@ describe('batch', () => {
     });
   });
 
-  test('reads a plain list from standard input, files relative to the working folder', () => {
+  test('reads a plain list from standard input, files relative to the working folder', async () => {
     file(join(IN, 'header.png'), PNG);
     const manifest = JSON.stringify([
       { file: 'header.png', title: 'Header on a phone', caption: 'The badge no longer wraps.' },
     ]);
-    const run = cli(['batch', '-'], 'batch-stdin', manifest);
+    const run = await cli(['batch', '-'], 'batch-stdin', manifest);
     expect(run.code).toBe(0);
     expect(items('batch-stdin')[0]).toMatchObject({
       kind: 'image',
@@ -149,7 +154,7 @@ describe('batch', () => {
     });
   });
 
-  test('a manifest with problems lists them all and stores nothing', () => {
+  test('a manifest with problems lists them all and stores nothing', async () => {
     const manifest = JSON.stringify({
       pr: 'not a url',
       items: [
@@ -161,7 +166,7 @@ describe('batch', () => {
         'not an object',
       ],
     });
-    const run = cli(['batch', '-'], 'batch-bad', manifest);
+    const run = await cli(['batch', '-'], 'batch-bad', manifest);
     expect(run.code).toBe(2);
     expect(run.out).toBe('');
     expect(run.err).toBe(
@@ -180,16 +185,16 @@ describe('batch', () => {
     expect(store.getSession(store$(), 'batch-bad')).toBeNull();
   });
 
-  test('refuses what is not a manifest', () => {
-    expect(cli(['batch', '-'], 'batch-bad', '{').err).toStartWith(
+  test('refuses what is not a manifest', async () => {
+    expect((await cli(['batch', '-'], 'batch-bad', '{')).err).toStartWith(
       'vitrine: batch: the manifest is not valid JSON',
     );
-    expect(cli(['batch', '-'], 'batch-bad', '{"items": []}').err).toBe(
+    expect((await cli(['batch', '-'], 'batch-bad', '{"items": []}')).err).toBe(
       'vitrine: batch: the manifest lists no items\n',
     );
-    expect(cli(['batch', join(IN, 'nope.json')], 'batch-bad').err).toBe(
+    expect((await cli(['batch', join(IN, 'nope.json')], 'batch-bad')).err).toBe(
       `vitrine: no such file: ${join(IN, 'nope.json')}\n`,
     );
-    expect(cli(['batch', '--help'], 'batch-bad').out).toContain('"items"');
+    expect((await cli(['batch', '--help'], 'batch-bad')).out).toContain('"items"');
   });
 });

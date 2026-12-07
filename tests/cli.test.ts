@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { browserOpener } from '../src/cli/common.ts';
 import { type Db, open } from '../src/core/db.ts';
 import * as store from '../src/core/store.ts';
+import { child } from './run-cli.ts';
 
 // Child processes, and doctor waits up to 3 s for a server at VITRINE_URL that is not there:
 // more than the default 5 s on a slow machine.
@@ -46,7 +47,10 @@ interface Run {
 }
 
 /** Runs `vitrine <args>` as the session SID unless env says otherwise. */
-function cli(args: string[], opts: { stdin?: string; env?: Record<string, string> } = {}): Run {
+async function cli(
+  args: string[],
+  opts: { stdin?: string; env?: Record<string, string> } = {},
+): Promise<Run> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && !key.startsWith('VITRINE_') && key !== 'CLAUDE_CODE_SESSION_ID') {
@@ -64,12 +68,12 @@ function cli(args: string[], opts: { stdin?: string; env?: Record<string, string
     opts.env,
   );
   for (const key of Object.keys(env)) if (env[key] === '') delete env[key];
-  const proc = Bun.spawnSync([process.execPath, MAIN, ...args], {
+  const proc = await child([process.execPath, MAIN, ...args], {
     cwd: IN,
     env,
     stdin: opts.stdin === undefined ? 'ignore' : Buffer.from(opts.stdin),
   });
-  return { code: proc.exitCode ?? -1, out: proc.stdout.toString(), err: proc.stderr.toString() };
+  return { code: proc.code ?? -1, out: proc.out, err: proc.err };
 }
 
 function file(name: string, content: string | Uint8Array): string {
@@ -84,9 +88,9 @@ const items = (sid = SID) => store.sessionItems(store$(), sid);
 const item = (id: number, sid = SID) => items(sid).find((i) => i.id === id);
 
 describe('help', () => {
-  test('vitrine --help lists every command', () => {
+  test('vitrine --help lists every command', async () => {
     for (const args of [['--help'], ['-h'], []]) {
-      const run = cli(args);
+      const run = await cli(args);
       expect(run.code).toBe(0);
       for (const name of [
         'add',
@@ -130,27 +134,27 @@ describe('help', () => {
     }
   });
 
-  test('each command explains its arguments, options and defaults', () => {
-    const add = cli(['add', '--help']);
+  test('each command explains its arguments, options and defaults', async () => {
+    const add = await cli(['add', '--help']);
     expect(add.code).toBe(0);
     expect(add.out).toStartWith('usage: vitrine add');
     expect(add.out).toContain('--section NAME');
     expect(add.out.replace(/\s+/g, ' ')).toContain(
       'one of: video, image, diagram, pdf, html, text, file, link, note',
     );
-    const record = cli(['record', '-h']);
+    const record = await cli(['record', '-h']);
     expect(record.code).toBe(0);
     for (const text of ['--crop-selector CSS', 'step(text)', '(default 1280x800)', '(required)']) {
       expect(record.out).toContain(text);
     }
-    expect(cli(['help', 'shot']).out).toContain('--selector CSS');
+    expect((await cli(['help', 'shot'])).out).toContain('--selector CSS');
   });
 
-  test('an unknown command or option fails with a usage line', () => {
-    const unknown = cli(['frobnicate']);
+  test('an unknown command or option fails with a usage line', async () => {
+    const unknown = await cli(['frobnicate']);
     expect(unknown.code).toBe(2);
     expect(unknown.err).toContain("vitrine: unknown command 'frobnicate'");
-    const option = cli(['add', '--nope', 'x']);
+    const option = await cli(['add', '--nope', 'x']);
     expect(option.code).toBe(2);
     expect(option.err).toStartWith('usage: vitrine add');
     expect(option.err).toContain("vitrine: add: unknown option '--nope'");
@@ -158,32 +162,36 @@ describe('help', () => {
 });
 
 describe('session id', () => {
-  test('without one, publishing fails and writes nothing', () => {
+  test('without one, publishing fails and writes nothing', async () => {
     const path = file('orphan.log', 'x');
-    const run = cli(['add', path], { env: { CLAUDE_CODE_SESSION_ID: '' } });
+    const run = await cli(['add', path], { env: { CLAUDE_CODE_SESSION_ID: '' } });
     expect(run.code).toBe(2);
     expect(run.out).toBe('');
     expect(run.err).toStartWith('vitrine: no session id: pass --session ID');
     expect(store.listSessions(store$())).toEqual([]);
   });
 
-  test('--session wins over $VITRINE_SESSION, which wins over $CLAUDE_CODE_SESSION_ID', () => {
-    expect(cli(['url']).out).toBe(`${BASE}/s/${SID}\n`);
-    expect(cli(['url'], { env: { VITRINE_SESSION: 'from-env' } }).out).toBe(`${BASE}/s/from-env\n`);
-    const flag = cli(['url', '--session', 'from-flag'], { env: { VITRINE_SESSION: 'from-env' } });
+  test('--session wins over $VITRINE_SESSION, which wins over $CLAUDE_CODE_SESSION_ID', async () => {
+    expect((await cli(['url'])).out).toBe(`${BASE}/s/${SID}\n`);
+    expect((await cli(['url'], { env: { VITRINE_SESSION: 'from-env' } })).out).toBe(
+      `${BASE}/s/from-env\n`,
+    );
+    const flag = await cli(['url', '--session', 'from-flag'], {
+      env: { VITRINE_SESSION: 'from-env' },
+    });
     expect(flag.out).toBe(`${BASE}/s/from-flag\n`);
-    expect(cli(['url', '--board']).out).toBe(`${BASE}\n`);
+    expect((await cli(['url', '--board'])).out).toBe(`${BASE}\n`);
   });
 
-  test('an id that is not a plain name is refused', () => {
-    const run = cli(['note', 'x', '--session', '../escape']);
+  test('an id that is not a plain name is refused', async () => {
+    const run = await cli(['note', 'x', '--session', '../escape']);
     expect(run.code).toBe(2);
     expect(run.err).toContain('not a usable session id');
   });
 });
 
 describe('add', () => {
-  test('several files become one item each, of the detected kind, titled by file name', () => {
+  test('several files become one item each, of the detected kind, titled by file name', async () => {
     const paths = [
       file('run.log', '0123456789'.repeat(10)),
       file('page.html', '<!doctype html><p>hi</p>'),
@@ -192,7 +200,7 @@ describe('add', () => {
       file('shot.png', PNG),
       file('bundle.bin', 'binary'),
     ];
-    const run = cli(['add', ...paths, '-c', 'Shared caption']);
+    const run = await cli(['add', ...paths, '-c', 'Shared caption']);
     expect(run.code).toBe(0);
     const ids = added(run.out);
     const lines = run.out.trimEnd().split('\n');
@@ -216,18 +224,18 @@ describe('add', () => {
     expect(store.getSession(store$(), SID)?.cwd).toEndWith('/in');
   });
 
-  test('one file takes -t, --kind overrides the detected kind, --section groups it', () => {
+  test('one file takes -t, --kind overrides the detected kind, --section groups it', async () => {
     const path = file('notes.data', 'plain words');
-    const run = cli(['add', path, '-t', 'Notes', '--kind', 'text', '--section', 'Before']);
+    const run = await cli(['add', path, '-t', 'Notes', '--kind', 'text', '--section', 'Before']);
     expect(run.code).toBe(0);
     const [id] = added(run.out);
     expect(run.out).toStartWith(`added #${id} text "Notes"\n`);
     expect(item(id!)).toMatchObject({ kind: 'text', title: 'Notes', section: 'Before' });
   });
 
-  test('several files take one -t and one -c each, matched in order', () => {
+  test('several files take one -t and one -c each, matched in order', async () => {
     const paths = [file('before.png', PNG), file('after.png', PNG)];
-    const run = cli([
+    const run = await cli([
       'add',
       ...paths,
       '-t',
@@ -252,24 +260,24 @@ describe('add', () => {
     });
   });
 
-  test('one -c is shared by every file; titles still need one each', () => {
+  test('one -c is shared by every file; titles still need one each', async () => {
     const paths = [file('a.log', 'a'), file('b.log', 'b')];
-    const run = cli(['add', ...paths, '-t', 'Log A', '-t', 'Log B', '-c', 'Same run.']);
+    const run = await cli(['add', ...paths, '-t', 'Log A', '-t', 'Log B', '-c', 'Same run.']);
     expect(run.code).toBe(0);
     const ids = added(run.out);
     expect(ids.map((id) => item(id)?.caption)).toEqual(['Same run.', 'Same run.']);
     expect(ids.map((id) => item(id)?.title)).toEqual(['Log A', 'Log B']);
   });
 
-  test('titles or captions that do not match the files fail before anything is stored', () => {
+  test('titles or captions that do not match the files fail before anything is stored', async () => {
     const before = items().length;
     const paths = [file('x.log', 'x'), file('y.log', 'y'), file('z.log', 'z')];
-    const one = cli(['add', ...paths, '-t', 'Only one']);
+    const one = await cli(['add', ...paths, '-t', 'Only one']);
     expect(one.code).toBe(2);
     expect(one.err).toContain(
       'vitrine: add: 3 files but 1 title: give one -t per file, in the same order, or none',
     );
-    const two = cli(['add', ...paths, '-c', 'one', '-c', 'two']);
+    const two = await cli(['add', ...paths, '-c', 'one', '-c', 'two']);
     expect(two.code).toBe(2);
     expect(two.err).toContain(
       'vitrine: add: 3 files but 2 captions: give one -c per file, in the same order, one for all, or none',
@@ -277,42 +285,53 @@ describe('add', () => {
     expect(items().length).toBe(before);
   });
 
-  test('a missing file fails before anything is stored', () => {
+  test('a missing file fails before anything is stored', async () => {
     const before = items().length;
-    const run = cli(['add', file('real.log', 'x'), '/nonexistent/file.png']);
+    const run = await cli(['add', file('real.log', 'x'), '/nonexistent/file.png']);
     expect(run.code).toBe(2);
     expect(run.err).toBe('vitrine: no such file: /nonexistent/file.png\n');
     expect(items().length).toBe(before);
   });
 
-  test('an unknown --kind is refused', () => {
-    const run = cli(['add', file('k.log', 'x'), '--kind', 'movie']);
+  test('an unknown --kind is refused', async () => {
+    const run = await cli(['add', file('k.log', 'x'), '--kind', 'movie']);
     expect(run.code).toBe(2);
     expect(run.err).toContain('--kind must be one of');
   });
 });
 
 describe('diagram, link, note', () => {
-  test('a diagram is read from standard input', () => {
+  test('a diagram is read from standard input', async () => {
     const body = 'sequenceDiagram\n  UI->>API: PATCH /cart/42\n';
-    const run = cli(['diagram', '-', '-t', 'Save request', '--section', 'After'], { stdin: body });
+    const run = await cli(['diagram', '-', '-t', 'Save request', '--section', 'After'], {
+      stdin: body,
+    });
     expect(run.code).toBe(0);
     const [id] = added(run.out);
     expect(run.out).toBe(`added #${id} diagram "Save request"\nview: ${BASE}/s/${SID}\n`);
     expect(item(id!)).toMatchObject({ kind: 'diagram', body, section: 'After', objectKey: null });
   });
 
-  test('a diagram needs a title and some text', () => {
-    expect(cli(['diagram', '-'], { stdin: 'flowchart LR\n' }).err).toContain('--title is required');
-    const empty = cli(['diagram', '-', '-t', 'Empty'], { stdin: '  \n' });
+  test('a diagram needs a title and some text', async () => {
+    expect((await cli(['diagram', '-'], { stdin: 'flowchart LR\n' })).err).toContain(
+      '--title is required',
+    );
+    const empty = await cli(['diagram', '-', '-t', 'Empty'], { stdin: '  \n' });
     expect(empty.code).toBe(2);
     expect(empty.err).toBe('vitrine: empty diagram\n');
   });
 
-  test('a link is titled by its URL unless given a title', () => {
-    const bare = cli(['link', 'https://example.com/a']);
+  test('a link is titled by its URL unless given a title', async () => {
+    const bare = await cli(['link', 'https://example.com/a']);
     expect(bare.out).toStartWith(`added #${added(bare.out)[0]} link "https://example.com/a"\n`);
-    const titled = cli(['link', 'https://example.com/b', '-t', 'Staging', '--section', 'Staging']);
+    const titled = await cli([
+      'link',
+      'https://example.com/b',
+      '-t',
+      'Staging',
+      '--section',
+      'Staging',
+    ]);
     const [id] = added(titled.out);
     expect(item(id!)).toMatchObject({
       kind: 'link',
@@ -322,11 +341,13 @@ describe('diagram, link, note', () => {
     });
   });
 
-  test('a note comes from the argument or standard input', () => {
+  test('a note comes from the argument or standard input', async () => {
     const text = 'Blocked on the staging database until the migration runs.';
-    const plain = cli(['note', text]);
+    const plain = await cli(['note', text]);
     expect(plain.out).toStartWith(`added #${added(plain.out)[0]} note "${text.slice(0, 40)}"\n`);
-    const piped = cli(['note', '-', '-t', 'Open point', '--section', 'Later'], { stdin: 'piped' });
+    const piped = await cli(['note', '-', '-t', 'Open point', '--section', 'Later'], {
+      stdin: 'piped',
+    });
     const [id] = added(piped.out);
     expect(item(id!)).toMatchObject({
       kind: 'note',
@@ -338,18 +359,18 @@ describe('diagram, link, note', () => {
 });
 
 describe('session details', () => {
-  test('summary saves trimmed text, from the argument or standard input', () => {
-    const run = cli(['summary', '  It works.  ']);
+  test('summary saves trimmed text, from the argument or standard input', async () => {
+    const run = await cli(['summary', '  It works.  ']);
     expect(run.out).toBe(`summary saved\nview: ${BASE}/s/${SID}\n`);
     expect(store.getSession(store$(), SID)?.summary).toBe('It works.');
-    cli(['summary', '-'], { stdin: 'From stdin.\n' });
+    await cli(['summary', '-'], { stdin: 'From stdin.\n' });
     expect(store.getSession(store$(), SID)?.summary).toBe('From stdin.');
   });
 
-  test('set changes only the fields given, and an empty value clears one', () => {
-    const run = cli(['set', '--ticket', 'SHOP-152', '--pr', 'https://github.com/o/r/pull/1']);
+  test('set changes only the fields given, and an empty value clears one', async () => {
+    const run = await cli(['set', '--ticket', 'SHOP-152', '--pr', 'https://github.com/o/r/pull/1']);
     expect(run.out).toBe(`view: ${BASE}/s/${SID}\n`);
-    cli(['set', '--name', 'Coupon fix', '--branch', 'fix/coupon']);
+    await cli(['set', '--name', 'Coupon fix', '--branch', 'fix/coupon']);
     expect(store.getSession(store$(), SID)).toMatchObject({
       ticket: 'SHOP-152',
       prUrl: 'https://github.com/o/r/pull/1',
@@ -357,14 +378,14 @@ describe('session details', () => {
       branch: 'fix/coupon',
       summary: 'From stdin.',
     });
-    cli(['set', '--pr=']);
+    await cli(['set', '--pr=']);
     expect(store.getSession(store$(), SID)?.prUrl).toBeNull();
   });
 });
 
 describe('ls, rm', () => {
-  test('ls lists the items with their sections, ls --all the sessions', () => {
-    const run = cli(['ls']);
+  test('ls lists the items with their sections, ls --all the sessions', async () => {
+    const run = await cli(['ls']);
     expect(run.code).toBe(0);
     const lines = run.out.trimEnd().split('\n');
     expect(lines.at(-2)).toBe(`view: ${BASE}/s/${SID}`);
@@ -372,32 +393,32 @@ describe('ls, rm', () => {
     expect(lines.length - 2).toBe(items().length);
     const notes = items().find((i) => i.title === 'Notes')!;
     expect(lines).toContain(`#${String(notes.id).padEnd(4)} text     Notes  [Before]`);
-    const all = cli(['ls', '--all']);
+    const all = await cli(['ls', '--all']);
     expect(all.out).toContain(
       `${SID.slice(0, 8)}  ended   ${String(items().length).padStart(3)}  Coupon fix`,
     );
   });
 
-  test('rm moves items to the trash, keeping their files, and says which ids it did not find', () => {
-    const [id] = added(cli(['add', file('gone.log', 'bye')]).out);
+  test('rm moves items to the trash, keeping their files, and says which ids it did not find', async () => {
+    const [id] = added((await cli(['add', file('gone.log', 'bye')])).out);
     const path = store.objectPath(item(id!)!.objectKey!)!;
     expect(existsSync(path)).toBe(true);
-    const run = cli(['rm', String(id), '999999']);
+    const run = await cli(['rm', String(id), '999999']);
     expect(run.code).toBe(0);
     expect(run.out).toBe(`removed #${id}\nno item #999999\n`);
     expect(existsSync(path)).toBe(true);
     expect(item(id!)).toBeUndefined();
     expect(store.trashedItems(store$()).map((i) => i.id)).toContain(id!);
-    expect(cli(['rm', 'twelve']).code).toBe(2);
+    expect((await cli(['rm', 'twelve'])).code).toBe(2);
   });
 });
 
 describe('pull request links', () => {
   const pr = (sid: string) => store.getSession(store$(), sid)?.prUrl ?? null;
 
-  test("a GitHub pull request link also becomes the session's PR when none is set", () => {
+  test("a GitHub pull request link also becomes the session's PR when none is set", async () => {
     const s = ['--session', 'pr-github'];
-    const run = cli([
+    const run = await cli([
       'link',
       'https://github.com/org/shop/pull/123/files',
       '-t',
@@ -412,17 +433,17 @@ describe('pull request links', () => {
         `view: ${BASE}/s/pr-github\n`,
     );
     expect(pr('pr-github')).toBe('https://github.com/org/shop/pull/123');
-    const again = cli(['link', 'https://github.com/org/shop/pull/123', ...s]);
+    const again = await cli(['link', 'https://github.com/org/shop/pull/123', ...s]);
     expect(again.out).not.toContain('pr:');
-    const other = cli(['link', 'https://github.com/org/shop/pull/124', ...s]);
+    const other = await cli(['link', 'https://github.com/org/shop/pull/124', ...s]);
     expect(other.out).toContain(
       'pr: kept https://github.com/org/shop/pull/123 (vitrine set --pr URL changes it)\n',
     );
     expect(pr('pr-github')).toBe('https://github.com/org/shop/pull/123');
   });
 
-  test('a GitLab merge request counts too; other links do not', () => {
-    const mr = cli([
+  test('a GitLab merge request counts too; other links do not', async () => {
+    const mr = await cli([
       'link',
       'https://gitlab.example.com/group/sub/shop/-/merge_requests/7/diffs',
       '--session',
@@ -430,7 +451,12 @@ describe('pull request links', () => {
     ]);
     expect(mr.out).toContain('pr: https://gitlab.example.com/group/sub/shop/-/merge_requests/7 is');
     expect(pr('pr-gitlab')).toBe('https://gitlab.example.com/group/sub/shop/-/merge_requests/7');
-    const issue = cli(['link', 'https://github.com/org/shop/issues/5', '--session', 'pr-none']);
+    const issue = await cli([
+      'link',
+      'https://github.com/org/shop/issues/5',
+      '--session',
+      'pr-none',
+    ]);
     expect(issue.code).toBe(0);
     expect(issue.out).not.toContain('pr:');
     expect(pr('pr-none')).toBeNull();
@@ -438,9 +464,9 @@ describe('pull request links', () => {
 });
 
 describe('edit', () => {
-  test('changes the title, caption or section of an item; an empty value clears one', () => {
-    const [id] = added(cli(['add', file('edit.log', 'x')]).out);
-    const run = cli([
+  test('changes the title, caption or section of an item; an empty value clears one', async () => {
+    const [id] = added((await cli(['add', file('edit.log', 'x')])).out);
+    const run = await cli([
       'edit',
       String(id),
       '-t',
@@ -457,21 +483,21 @@ describe('edit', () => {
       caption: 'Line 3 has the 500.',
       section: 'Before',
     });
-    cli(['edit', String(id), '--section=']);
+    await cli(['edit', String(id), '--section=']);
     expect(item(id!)).toMatchObject({ title: 'API log during the save', section: null });
   });
 
-  test('refuses an unknown id, an item of another session, and an empty change', () => {
-    const missing = cli(['edit', '999999', '-t', 'x']);
+  test('refuses an unknown id, an item of another session, and an empty change', async () => {
+    const missing = await cli(['edit', '999999', '-t', 'x']);
     expect(missing.code).toBe(1);
     expect(missing.err).toBe('vitrine: no item #999999\n');
-    const [id] = added(cli(['note', 'elsewhere', '--session', 'edit-other']).out);
-    const foreign = cli(['edit', String(id), '-t', 'x']);
+    const [id] = added((await cli(['note', 'elsewhere', '--session', 'edit-other'])).out);
+    const foreign = await cli(['edit', String(id), '-t', 'x']);
     expect(foreign.code).toBe(2);
     expect(foreign.err).toBe(
       `vitrine: item #${id} belongs to session edit-other; pass --session edit-other to edit it\n`,
     );
-    const nothing = cli(['edit', String(id), '--session', 'edit-other']);
+    const nothing = await cli(['edit', String(id), '--session', 'edit-other']);
     expect(nothing.code).toBe(2);
     expect(nothing.err).toContain('give -t, -c or --section');
   });
@@ -481,34 +507,34 @@ describe('page check', () => {
   const s = ['--session', 'check-page'];
   const last = (run: Run) => run.out.trimEnd().split('\n').at(-1);
 
-  test('ls ends with what the page still lacks, and how to add it', () => {
-    const empty = cli(['ls', ...s]);
+  test('ls ends with what the page still lacks, and how to add it', async () => {
+    const empty = await cli(['ls', ...s]);
     expect(empty.out).toBe(
       `view: ${BASE}/s/check-page\n` +
         'missing: items, summary, PR link (vitrine summary, vitrine set --pr URL)\n',
     );
-    const [shot] = added(cli(['add', file('c1.png', PNG), ...s]).out);
-    cli(['link', 'https://github.com/o/r/pull/9', '-t', 'Pull request', ...s]);
-    const [log] = added(cli(['add', file('c2.log', 'x'), '-t', 'Server log', ...s]).out);
-    cli(['note', 'No caption needed on a note.', ...s]);
-    expect(last(cli(['ls', ...s]))).toBe(
+    const [shot] = added((await cli(['add', file('c1.png', PNG), ...s])).out);
+    await cli(['link', 'https://github.com/o/r/pull/9', '-t', 'Pull request', ...s]);
+    const [log] = added((await cli(['add', file('c2.log', 'x'), '-t', 'Server log', ...s])).out);
+    await cli(['note', 'No caption needed on a note.', ...s]);
+    expect(last(await cli(['ls', ...s]))).toBe(
       `missing: summary, title on #${shot}, caption on #${shot} #${log} ` +
         '(vitrine summary, vitrine edit ID -t -c)',
     );
-    cli(['summary', 'Done.', ...s]);
-    cli(['edit', String(shot), '-t', 'Cart total', '-c', 'The total row.', ...s]);
-    cli(['edit', String(log), '-c', 'Line 2 is the retry.', ...s]);
-    expect(last(cli(['ls', ...s]))).toBe('missing: nothing');
+    await cli(['summary', 'Done.', ...s]);
+    await cli(['edit', String(shot), '-t', 'Cart total', '-c', 'The total row.', ...s]);
+    await cli(['edit', String(log), '-c', 'Line 2 is the retry.', ...s]);
+    expect(last(await cli(['ls', ...s]))).toBe('missing: nothing');
   });
 
-  test('doctor shows the same check for the session', () => {
-    const run = cli(['doctor', ...s]);
+  test('doctor shows the same check for the session', async () => {
+    const run = await cli(['doctor', ...s]);
     expect(run.out).toMatch(/^page {7}4 items, missing: nothing$/m);
   });
 });
 
 describe('issue-keys', () => {
-  test('lists the projects with a repository, sets a prefix, refuses what it cannot set', () => {
+  test('lists the projects with a repository, sets a prefix, refuses what it cannot set', async () => {
     const now = Date.now();
     store$()
       .sqlite.query(
@@ -516,19 +542,19 @@ describe('issue-keys', () => {
          VALUES ('p-shop', 'shop', 'github', 'github.com', 'acme/shop', ?, ?)`,
       )
       .run(now, now);
-    expect(cli(['issue-keys']).out).toContain(
+    expect((await cli(['issue-keys'])).out).toContain(
       "shop: no ticket keys known for github.com/acme/shop's issues",
     );
-    const set = cli(['issue-keys', 'shop', 'shp']);
+    const set = await cli(['issue-keys', 'shop', 'shp']);
     expect(set.code).toBe(0);
     expect(set.out.trim()).toBe('shop: SHP-<n> is github.com/acme/shop issue #<n> (owner)');
-    expect(cli(['doctor']).out).toContain(
+    expect((await cli(['doctor'])).out).toContain(
       'shop: SHP-<n> is github.com/acme/shop issue #<n> (owner)',
     );
-    const off = cli(['issue-keys', 'shop', 'none']);
+    const off = await cli(['issue-keys', 'shop', 'none']);
     expect(off.out.trim()).toBe("shop: no ticket keys for github.com/acme/shop's issues (owner)");
-    expect(cli(['issue-keys', 'nope', 'SHP']).code).toBe(2);
-    expect(cli(['issue-keys', 'shop', 'x-1']).err).toContain('is not a key prefix');
+    expect((await cli(['issue-keys', 'nope', 'SHP'])).code).toBe(2);
+    expect((await cli(['issue-keys', 'shop', 'x-1'])).err).toContain('is not a key prefix');
   });
 });
 

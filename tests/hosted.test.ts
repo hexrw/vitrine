@@ -1,7 +1,7 @@
 // Hosted session records: finding one by what a person types, order, the SessionStart hook's
 // report of the Claude session id, the launch environment and the two settings.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
@@ -26,7 +26,7 @@ import {
   SettingsError,
   setSettings,
 } from '../src/core/settings.ts';
-import { parsePanes } from '../src/daemon/herdr.ts';
+import { herdrPanes, parsePanes } from '../src/daemon/herdr.ts';
 import { terminalArgv, terminalEnv } from '../src/daemon/launch.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-hosted-'));
@@ -84,25 +84,25 @@ describe('records', () => {
 });
 
 describe("the SessionStart hook's report", () => {
-  test("only the terminal's own claude sets the Claude session id", () => {
+  test("only the terminal's own claude sets the Claude session id", async () => {
     const row = make('hooked');
     updateHosted(db, row.id, { state: 'running', pid: 4242 });
     const env = { [TERMINAL_ENV]: row.id };
     const parents: Record<number, number> = { 100: 4242, 200: 300, 300: 4242 };
     const parentOf = (pid: number) => parents[pid] ?? null;
     // claude runs the hook through a shell: the hook's grandparent is the terminal's process
-    expect(reportHostedSession(db, 'first-id', env, 100, parentOf)).toBe(true);
+    expect(await reportHostedSession(db, 'first-id', env, 100, parentOf)).toBe(true);
     expect(getHosted(db, row.id)?.claudeSessionId).toBe('first-id');
     // or directly
-    expect(reportHostedSession(db, 'cleared-id', env, 4242, parentOf)).toBe(true);
+    expect(await reportHostedSession(db, 'cleared-id', env, 4242, parentOf)).toBe(true);
     expect(getHosted(db, row.id)?.claudeSessionId).toBe('cleared-id');
     // a claude started inside the session inherits the variable, but its hook's grandparent is
     // that claude, not the terminal's
-    expect(reportHostedSession(db, 'nested-id', env, 200, parentOf)).toBe(false);
+    expect(await reportHostedSession(db, 'nested-id', env, 200, parentOf)).toBe(false);
     expect(getHosted(db, row.id)?.claudeSessionId).toBe('cleared-id');
   });
 
-  test('a claude -p run straight from the session cannot take the record over', () => {
+  test('a claude -p run straight from the session cannot take the record over', async () => {
     const row = make('nested');
     updateHosted(db, row.id, { state: 'running', pid: 5000, claudeSessionId: 'own-id' });
     const env = { [TERMINAL_ENV]: row.id };
@@ -111,20 +111,26 @@ describe("the SessionStart hook's report", () => {
     const parentOf = (pid: number) => parents[pid] ?? null;
     const live = (sessionId: string) => (pid: number) =>
       pid === 5000 ? record(5000, sessionId) : undefined;
-    expect(reportHostedSession(db, 'nested-id', env, 300, parentOf, live('own-id'))).toBe(false);
+    expect(await reportHostedSession(db, 'nested-id', env, 300, parentOf, live('own-id'))).toBe(
+      false,
+    );
     expect(getHosted(db, row.id)?.claudeSessionId).toBe('own-id');
     // the terminal's own claude after /clear, its live file already naming the new session
-    expect(reportHostedSession(db, 'new-id', env, 5000, parentOf, live('new-id'))).toBe(true);
+    expect(await reportHostedSession(db, 'new-id', env, 5000, parentOf, live('new-id'))).toBe(true);
     // or before Claude wrote one at all
-    expect(reportHostedSession(db, 'newer-id', env, 5000, parentOf, () => undefined)).toBe(true);
+    expect(await reportHostedSession(db, 'newer-id', env, 5000, parentOf, () => undefined)).toBe(
+      true,
+    );
     expect(getHosted(db, row.id)?.claudeSessionId).toBe('newer-id');
   });
 
-  test('nothing happens without the variable, for an unknown record or one not running', () => {
+  test('nothing happens without the variable, for an unknown record or one not running', async () => {
     const row = make('idle');
-    expect(reportHostedSession(db, 'x', {}, 1, () => null)).toBe(false);
-    expect(reportHostedSession(db, 'x', { [TERMINAL_ENV]: 'missing' }, 1, () => null)).toBe(false);
-    expect(reportHostedSession(db, 'x', { [TERMINAL_ENV]: row.id }, 1, () => 1)).toBe(false);
+    expect(await reportHostedSession(db, 'x', {}, 1, () => null)).toBe(false);
+    expect(await reportHostedSession(db, 'x', { [TERMINAL_ENV]: 'missing' }, 1, () => null)).toBe(
+      false,
+    );
+    expect(await reportHostedSession(db, 'x', { [TERMINAL_ENV]: row.id }, 1, () => 1)).toBe(false);
     expect(getHosted(db, row.id)?.claudeSessionId).toBeNull();
   });
 });
@@ -150,23 +156,29 @@ describe('a claude started inside another session', () => {
   const parentOf = (pid: number) => parents[pid] ?? null;
   const outer = live(record(20, 'outer'));
 
-  test('is told by a live session above its own claude', () => {
+  test('is told by a live session above its own claude', async () => {
     // its hook, through a shell (50) or straight (40), with or without $CLAUDE_PID
-    expect(nestedSession('inner', {}, 50, parentOf, outer)).toBe(true);
-    expect(nestedSession('inner', {}, 40, parentOf, outer)).toBe(true);
-    expect(nestedSession('inner', { CLAUDE_PID: '40' }, 50, parentOf, outer)).toBe(true);
+    expect(await nestedSession('inner', {}, 50, parentOf, outer)).toBe(true);
+    expect(await nestedSession('inner', {}, 40, parentOf, outer)).toBe(true);
+    expect(await nestedSession('inner', { CLAUDE_PID: '40' }, 50, parentOf, outer)).toBe(true);
     // a claude -p that writes a live file of its own
     expect(
-      nestedSession('inner', {}, 50, parentOf, live(record(20, 'outer'), record(40, 'inner'))),
+      await nestedSession(
+        'inner',
+        {},
+        50,
+        parentOf,
+        live(record(20, 'outer'), record(40, 'inner')),
+      ),
     ).toBe(true);
   });
 
-  test("the session's own hooks are not", () => {
+  test("the session's own hooks are not", async () => {
     // the outer claude's hook through a shell (30), or straight (20)
-    expect(nestedSession('outer', {}, 30, parentOf, outer)).toBe(false);
-    expect(nestedSession('outer', {}, 20, parentOf, outer)).toBe(false);
-    expect(nestedSession('outer', { CLAUDE_PID: '20' }, 30, parentOf, outer)).toBe(false);
-    expect(nestedSession('anything', {}, 50, parentOf, new Map())).toBe(false);
+    expect(await nestedSession('outer', {}, 30, parentOf, outer)).toBe(false);
+    expect(await nestedSession('outer', {}, 20, parentOf, outer)).toBe(false);
+    expect(await nestedSession('outer', { CLAUDE_PID: '20' }, 30, parentOf, outer)).toBe(false);
+    expect(await nestedSession('anything', {}, 50, parentOf, new Map())).toBe(false);
   });
 });
 
@@ -361,5 +373,19 @@ describe('herdr pane list', () => {
       },
     ]);
     expect(() => parsePanes('{"result":{}}')).toThrow(/panes/);
+  });
+
+  test('a herdr that does not answer is stopped at the deadline, and the error says so', async () => {
+    const herdr = join(HOME, 'hung-herdr');
+    const pids = join(HOME, 'hung-herdr.pids');
+    writeFileSync(herdr, `#!/bin/sh\necho $$ >> "${pids}"\nexec sleep 600\n`, { mode: 0o755 });
+    process.env.VITRINE_HERDR_BIN = herdr;
+    try {
+      await expect(herdrPanes(300)).rejects.toThrow('herdr pane list did not answer within 300 ms');
+    } finally {
+      delete process.env.VITRINE_HERDR_BIN;
+    }
+    const pid = Number(readFileSync(pids, 'utf8').trim());
+    expect(() => process.kill(pid, 0)).toThrow();
   });
 });

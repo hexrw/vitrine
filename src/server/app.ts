@@ -686,7 +686,7 @@ export function createApp({
 
   // ------------------------------------------------------------ provider sync
 
-  app.get('/api/providers', (c) => c.json(sync.status() satisfies ProvidersResponse));
+  app.get('/api/providers', async (c) => c.json((await sync.status()) satisfies ProvidersResponse));
 
   app.post('/api/providers/sync', async (c) => {
     const text = await c.req.text();

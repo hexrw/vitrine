@@ -89,11 +89,11 @@ const ready = { state: 'ready', bytesRead: 0, bytesTotal: 0 } as const;
 const activity = (id = SID) => getActivity(db, id, ready);
 const writes = () => (db.sqlite.query('SELECT total_changes() AS n').get() as { n: number }).n;
 
-beforeAll(() => {
+beforeAll(async () => {
   db = open();
   writeTranscript();
   store.ensureSession(db, SID, { cwd: CWD });
-  store.addItem(db, SID, { kind: 'note', title: 'Before and after', body: 'x' });
+  await store.addItem(db, SID, { kind: 'note', title: 'Before and after', body: 'x' });
   db.sqlite
     .query('UPDATE items SET created_at = ? WHERE session_id = ?')
     .run(T0 + 30 * 60_000, SID);
@@ -296,7 +296,7 @@ describe('pull request counts', () => {
   const P = lines({ sessionId: PRS, cwd: CWD });
   const pr = (n: number) => `https://github.com/acme/shop/pull/${n}`;
 
-  test('created, referenced and linked come from one list: activity, timeline and work agree', () => {
+  test('created, referenced and linked come from one list: activity, timeline and work agree', async () => {
     store.ensureSession(db, PRS, { cwd: CWD });
     writeFileSync(
       join(DIR, `${PRS}.jsonl`),
@@ -312,7 +312,7 @@ describe('pull request counts', () => {
       ]),
     );
     indexSession(db, PRS, CWD);
-    store.addItem(db, PRS, { kind: 'link', title: 'Related', url: pr(11) });
+    await store.addItem(db, PRS, { kind: 'link', title: 'Related', url: pr(11) });
     const a = activity(PRS);
     expect(a.pullRequestCounts).toEqual({ created: 2, referenced: 2, linked: 4 });
     expect(a.pullRequests.map((p) => [p.number, p.created])).toEqual([

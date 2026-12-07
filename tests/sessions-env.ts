@@ -5,6 +5,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { CHILD_DEADLINE_MS, child } from './run-cli.ts';
 
 export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
 
@@ -184,19 +185,19 @@ export interface Run {
   err: string;
 }
 
-/** `vitrine <args>` in the sandbox. */
-export function vitrine(
+/** `vitrine <args>` in the sandbox, as an awaited child (see child in run-cli.ts). */
+export async function vitrine(
   box: Sandbox,
   args: string[],
   opts: { env?: Record<string, string>; stdin?: string; timeoutMs?: number } = {},
-): Run {
-  const proc = Bun.spawnSync([process.execPath, MAIN, ...args], {
+): Promise<Run> {
+  const proc = await child([process.execPath, MAIN, ...args], {
     cwd: box.root,
     env: { ...box.env, ...opts.env },
     stdin: opts.stdin === undefined ? 'ignore' : Buffer.from(opts.stdin),
-    timeout: opts.timeoutMs ?? 60_000,
+    deadlineMs: opts.timeoutMs ?? CHILD_DEADLINE_MS,
   });
-  return { code: proc.exitCode ?? -1, out: proc.stdout.toString(), err: proc.stderr.toString() };
+  return { code: proc.code ?? -1, out: proc.out, err: proc.err };
 }
 
 /**
@@ -243,8 +244,9 @@ export async function startDaemon(box: Sandbox, env: Record<string, string> = {}
     }
   };
   await until(
-    () =>
-      vitrine(box, ['session', 'daemon', '--check'], { env }).code === 0 || proc.exitCode !== null,
+    async () =>
+      (await vitrine(box, ['session', 'daemon', '--check'], { env })).code === 0 ||
+      proc.exitCode !== null,
     'the daemon to answer',
     15_000,
   );

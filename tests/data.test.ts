@@ -29,16 +29,16 @@ let hub: ChangeHub;
 let app: ReturnType<typeof createApp>;
 const notes: number[] = [];
 
-beforeAll(() => {
+beforeAll(async () => {
   db = open();
   hub = new ChangeHub(1);
   app = createApp({ db, hub, webRoot: join(HOME, 'web') });
   store.ensureSession(db, 'alpha', { name: 'Alpha cart' });
   store.ensureSession(db, 'beta', { name: 'Beta 100% done' });
   for (let i = 1; i <= 7; i++) {
-    notes.push(store.addItem(db, 'alpha', { kind: 'note', title: `note ${i}`, body: 'x' }));
+    notes.push(await store.addItem(db, 'alpha', { kind: 'note', title: `note ${i}`, body: 'x' }));
   }
-  store.addItem(db, 'beta', {
+  await store.addItem(db, 'beta', {
     kind: 'link',
     title: 'pull',
     url: 'https://github.com/acme/shop/pull/1',

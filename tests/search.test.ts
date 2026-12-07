@@ -43,7 +43,7 @@ let noteId = 0;
 let fileId = 0;
 let bigId = 0;
 
-beforeAll(() => {
+beforeAll(async () => {
   db = open();
   const dir = join(CLAUDE, 'projects', encodeCwd(SHOP));
   mkdirSync(dir, { recursive: true });
@@ -52,12 +52,12 @@ beforeAll(() => {
   store.ensureSession(db, BLOG, { cwd: '/Users/me/Work/blog', name: 'Blog post about otters' });
   store.setSession(db, BLOG, { summary: 'A post on river otters and their habits' });
   indexSession(db, CART, SHOP);
-  noteId = store.addItem(db, CART, {
+  noteId = await store.addItem(db, CART, {
     kind: 'note',
     title: 'Tax note',
     body: 'VAT is added before rounding',
   });
-  store.addItem(db, CART, {
+  await store.addItem(db, CART, {
     kind: 'link',
     title: 'Staging',
     caption: 'The pelican deploy',
@@ -66,13 +66,17 @@ beforeAll(() => {
   const files = join(HOME, 'in');
   mkdirSync(files, { recursive: true });
   writeFileSync(join(files, 'log.txt'), 'step 1\nthe zeppelin message appears here\n');
-  fileId = store.addItem(db, CART, {
+  fileId = await store.addItem(db, CART, {
     kind: 'text',
     title: 'Server log',
     src: join(files, 'log.txt'),
   });
   writeFileSync(join(files, 'big.txt'), `${'a'.repeat(FILE_BYTES + 100)}\nquokka\n`);
-  bigId = store.addItem(db, CART, { kind: 'text', title: 'Big log', src: join(files, 'big.txt') });
+  bigId = await store.addItem(db, CART, {
+    kind: 'text',
+    title: 'Big log',
+    src: join(files, 'big.txt'),
+  });
   const now = Date.now();
   db.insert(t.workRecords)
     .values({

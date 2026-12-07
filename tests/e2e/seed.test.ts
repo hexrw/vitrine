@@ -12,7 +12,7 @@ import { seed } from './seed.ts';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'vitrine-seed-test-'));
 const NOW = Date.UTC(2026, 11, 3, 15, 0);
-const first = seed(join(ROOT, 'a'), { now: NOW, pid: process.pid, ffmpeg: false });
+const first = await seed(join(ROOT, 'a'), { now: NOW, pid: process.pid, ffmpeg: false });
 const db = open(join(first.home, 'vitrine.db'));
 
 afterAll(() => {
@@ -137,10 +137,11 @@ describe('the seeded store', () => {
     expect(diff.uncommitted.map((f) => f.path)).toContain('README.md');
   });
 
-  test('is the same every time for the same moment', () => {
-    const second = seed(join(ROOT, 'b'), { now: NOW, pid: process.pid, ffmpeg: false });
+  test('is the same every time for the same moment', async () => {
+    const second = await seed(join(ROOT, 'b'), { now: NOW, pid: process.pid, ffmpeg: false });
     expect(snapshot(join(second.home, 'vitrine.db'))).toEqual(
       snapshot(join(first.home, 'vitrine.db')),
     );
-  });
+    // A second seed: a dozen git commands and the media measured, each a child process.
+  }, 30_000);
 });

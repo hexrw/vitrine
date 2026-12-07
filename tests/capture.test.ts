@@ -1,7 +1,7 @@
 // `vitrine shot` and `vitrine record` against a fake capture runner: what the command
 // hands the runner, what it publishes, and what --dry-run keeps. The real runner and
 // its browser are covered by a manual capture round.
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import {
   existsSync,
   mkdirSync,
@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
 import * as store from '../src/core/store.ts';
+import { child } from './run-cli.ts';
 
 const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-capture-'));
@@ -31,6 +32,10 @@ mkdirSync(IN, { recursive: true });
 writeFileSync(join(IN, 'flow.mjs'), 'export default async () => {};\n');
 /** The working folder as the command sees it, symlinks resolved (/var is /private/var on macOS). */
 const CWD = realpathSync(IN);
+
+// Each test awaits vitrine as a child process (several in some): more than the default 5 s on a
+// slow machine.
+setDefaultTimeout(30_000);
 
 // Stands in for capture/run.mjs: records the options it was given, prints a line the
 // way a script's console.log does, and leaves a screenshot (and a video) behind.
@@ -81,7 +86,7 @@ interface Run {
   err: string;
 }
 
-function cli(args: string[], sid: string): Run {
+async function cli(args: string[], sid: string): Promise<Run> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && !key.startsWith('VITRINE_') && key !== 'CLAUDE_CODE_SESSION_ID') {
@@ -97,8 +102,8 @@ function cli(args: string[], sid: string): Run {
     FAKE_OPTS: OPTS,
   });
   rmSync(OPTS, { force: true });
-  const proc = Bun.spawnSync([process.execPath, MAIN, ...args], { cwd: IN, env, stdin: 'ignore' });
-  return { code: proc.exitCode ?? -1, out: proc.stdout.toString(), err: proc.stderr.toString() };
+  const proc = await child([process.execPath, MAIN, ...args], { cwd: IN, env });
+  return { code: proc.code ?? -1, out: proc.out, err: proc.err };
 }
 
 const given = (): Record<string, unknown> => JSON.parse(readFileSync(OPTS, 'utf8'));
@@ -107,8 +112,11 @@ const keptIn = (out: string) =>
   /^dry run: nothing published; the captures are in (.+)$/m.exec(out)?.[1];
 
 describe.skipIf(!HAVE_NODE)('shot and record', () => {
-  test('hand the runner default timeouts and no profile', () => {
-    const run = cli(['shot', '--url', 'http://app.test', '-t', 'Header', '--dry-run'], 'cap-a');
+  test('hand the runner default timeouts and no profile', async () => {
+    const run = await cli(
+      ['shot', '--url', 'http://app.test', '-t', 'Header', '--dry-run'],
+      'cap-a',
+    );
     expect(run.code).toBe(0);
     expect(given()).toMatchObject({
       profile: null,
@@ -119,8 +127,8 @@ describe.skipIf(!HAVE_NODE)('shot and record', () => {
     });
   });
 
-  test('shot --dry-run passes the script output through, keeps the capture, publishes nothing', () => {
-    const run = cli(
+  test('shot --dry-run passes the script output through, keeps the capture, publishes nothing', async () => {
+    const run = await cli(
       ['shot', '--url', 'http://app.test', '-t', 'Header', '--selector', 'header', '--dry-run'],
       'cap-dry',
     );
@@ -140,8 +148,8 @@ describe.skipIf(!HAVE_NODE)('shot and record', () => {
     rmSync(dir!, { recursive: true, force: true });
   });
 
-  test('--profile, --nav-timeout and --action-timeout reach the runner; the run publishes', () => {
-    const run = cli(
+  test('--profile, --nav-timeout and --action-timeout reach the runner; the run publishes', async () => {
+    const run = await cli(
       [
         'shot',
         '--url',
@@ -173,8 +181,8 @@ describe.skipIf(!HAVE_NODE)('shot and record', () => {
     expect(store.sessionItems(store$(), 'cap-profile')).toHaveLength(1);
   });
 
-  test('--profile and --storage-state do not mix', () => {
-    const run = cli(
+  test('--profile and --storage-state do not mix', async () => {
+    const run = await cli(
       [
         'shot',
         '--url',
@@ -193,9 +201,9 @@ describe.skipIf(!HAVE_NODE)('shot and record', () => {
     expect(existsSync(OPTS)).toBe(false);
   });
 
-  test('record --dry-run says what the video and its screenshots would be', () => {
+  test('record --dry-run says what the video and its screenshots would be', async () => {
     const args = ['record', 'flow.mjs', '--url', 'http://app.test', '-t', 'Removing a coupon'];
-    const raw = cli([...args, '--section', 'After', '--raw', '--dry-run'], 'cap-rec');
+    const raw = await cli([...args, '--section', 'After', '--raw', '--dry-run'], 'cap-rec');
     expect(raw.code).toBe(0);
     const dir = keptIn(raw.out);
     expect(raw.out).toBe(
@@ -209,7 +217,7 @@ describe.skipIf(!HAVE_NODE)('shot and record', () => {
     );
     expect(given()).toMatchObject({ mode: 'record', script: join(CWD, 'flow.mjs') });
     if (HAVE_FFMPEG) {
-      const cut = cli([...args, '--dry-run'], 'cap-rec');
+      const cut = await cli([...args, '--dry-run'], 'cap-rec');
       expect(cut.out).toContain('(about 7.3 s once the 1.2 s lead-in is cut, 2 chapters)');
       rmSync(keptIn(cut.out)!, { recursive: true, force: true });
     }
@@ -217,8 +225,8 @@ describe.skipIf(!HAVE_NODE)('shot and record', () => {
     rmSync(dir!, { recursive: true, force: true });
   });
 
-  test('record publishes the video, then its screenshots, then one view line', () => {
-    const run = cli(
+  test('record publishes the video, then its screenshots, then one view line', async () => {
+    const run = await cli(
       ['record', 'flow.mjs', '--url', 'http://app.test', '-t', 'Removing a coupon', '--raw'],
       'cap-pub',
     );

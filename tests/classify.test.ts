@@ -158,9 +158,9 @@ describe('setting the type', () => {
     expect(store.getSession(db, 'call-session-id')).toBeNull();
   });
 
-  test('vitrine classify prints what it did and saves it for the prompt hook', () => {
+  test('vitrine classify prints what it did and saves it for the prompt hook', async () => {
     const cli = makeCli('vitrine-classify-cli-', 'from-cli');
-    const r = cli.run(['classify', 'Fix the cart total please'], {
+    const r = await cli.run(['classify', 'Fix the cart total please'], {
       env: {
         VITRINE_CLASSIFIER_MODEL: 'haiku',
         VITRINE_CLAUDE_BIN: stubClaude(join(cli.home, 'stub'), 'bugfix'),
@@ -175,5 +175,6 @@ describe('setting the type', () => {
     );
     expect(saved).toMatchObject({ type: 'bugfix', verdict: 'bugfix' });
     rmSync(cli.home, { recursive: true, force: true });
-  });
+    // vitrine and the stub claude it runs, as child processes.
+  }, 20_000);
 });

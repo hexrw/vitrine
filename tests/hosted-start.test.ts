@@ -35,6 +35,7 @@ import type {
   HostedTicketsResponse,
   HostedWorktreeResponse,
 } from '../src/shared/types.ts';
+import { child } from './run-cli.ts';
 
 setDefaultTimeout(30_000);
 
@@ -58,8 +59,8 @@ let projectId = '';
 let base = '';
 let server: ReturnType<typeof Bun.serve>;
 
-function git(cwd: string, ...args: string[]): string {
-  const r = Bun.spawnSync(
+async function git(cwd: string, ...args: string[]): Promise<string> {
+  const r = await child(
     [
       'git',
       '-c',
@@ -70,10 +71,10 @@ function git(cwd: string, ...args: string[]): string {
       'commit.gpgsign=false',
       ...args,
     ],
-    { cwd, stdout: 'pipe', stderr: 'pipe' },
+    { cwd },
   );
-  if (r.exitCode !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr.toString()}`);
-  return r.stdout.toString().trim();
+  if (r.code !== 0) throw new Error(`git ${args.join(' ')}: ${r.err}`);
+  return r.out.trim();
 }
 
 const api = (path: string, init: RequestInit = {}, token: string | null = TOKEN) =>
@@ -93,23 +94,23 @@ async function error(res: Response, status: number): Promise<string> {
   return ((await res.json()) as { error: string }).error;
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   mkdirSync(work, { recursive: true });
   // The origin: a bare repository whose default branch is trunk, one commit on it.
-  git(work, 'init', '-q', '--bare', '-b', 'trunk', remote);
-  git(work, 'clone', '-q', remote, repo);
-  git(repo, 'commit', '-q', '--allow-empty', '-m', 'first');
-  git(repo, 'push', '-q', 'origin', 'trunk');
-  git(repo, 'remote', 'set-head', 'origin', '--auto');
+  await git(work, 'init', '-q', '--bare', '-b', 'trunk', remote);
+  await git(work, 'clone', '-q', remote, repo);
+  await git(repo, 'commit', '-q', '--allow-empty', '-m', 'first');
+  await git(repo, 'push', '-q', 'origin', 'trunk');
+  await git(repo, 'remote', 'set-head', 'origin', '--auto');
   // A local commit not pushed: a new worktree must not start from it.
-  git(repo, 'commit', '-q', '--allow-empty', '-m', 'local only');
+  await git(repo, 'commit', '-q', '--allow-empty', '-m', 'local only');
   // Another clone pushes a commit this checkout has not fetched yet.
   const pusher = join(work, 'pusher');
-  git(work, 'clone', '-q', remote, pusher);
-  git(pusher, 'commit', '-q', '--allow-empty', '-m', 'from elsewhere');
-  git(pusher, 'push', '-q', 'origin', 'trunk');
+  await git(work, 'clone', '-q', remote, pusher);
+  await git(pusher, 'commit', '-q', '--allow-empty', '-m', 'from elsewhere');
+  await git(pusher, 'push', '-q', 'origin', 'trunk');
   // An existing worktree made by Claude Code, and one made by hand beside the repository.
-  git(
+  await git(
     repo,
     'worktree',
     'add',
@@ -120,7 +121,7 @@ beforeAll(() => {
     join(repo, '.claude/worktrees/prj-1'),
     'origin/trunk',
   );
-  git(repo, 'worktree', 'add', '-q', '-b', 'by-hand', join(work, 'kiosk-by-hand'), 'HEAD');
+  await git(repo, 'worktree', 'add', '-q', '-b', 'by-hand', join(work, 'kiosk-by-hand'), 'HEAD');
   mkdirSync(other, { recursive: true });
   writeFileSync(join(work, 'notes.txt'), 'not a folder');
   mkdirSync(join(work, '.hidden'), { recursive: true });
@@ -144,7 +145,8 @@ beforeAll(() => {
     fetch: (req, srv) => bridge.fetch(req, srv) ?? new Response(null, { status: 101 }),
   });
   base = `http://127.0.0.1:${server.port}`;
-});
+  // Many git commands, each a child process.
+}, 30_000);
 
 afterAll(() => {
   server?.stop(true);
@@ -216,8 +218,8 @@ describe('a project to start a session in', () => {
 
 describe('a new worktree', () => {
   test('is made as claude --worktree makes it, from the origin default branch fetched fresh', async () => {
-    const remoteTip = git(remote, 'rev-parse', 'trunk');
-    expect(git(repo, 'rev-parse', 'origin/trunk')).not.toBe(remoteTip);
+    const remoteTip = await git(remote, 'rev-parse', 'trunk');
+    expect(await git(repo, 'rev-parse', 'origin/trunk')).not.toBe(remoteTip);
     const res = await makeWorktree({ project: projectId, folder: repo, name: 'prj-1501' });
     expect(res.status).toBe(201);
     const made = (await res.json()) as HostedWorktreeResponse;
@@ -229,13 +231,13 @@ describe('a new worktree', () => {
       claude: true,
     });
     expect(made.head).toBe(remoteTip);
-    expect(git(path, 'rev-parse', 'HEAD')).toBe(remoteTip);
-    expect(git(path, 'branch', '--show-current')).toBe('worktree-prj-1501');
+    expect(await git(path, 'rev-parse', 'HEAD')).toBe(remoteTip);
+    expect(await git(path, 'branch', '--show-current')).toBe('worktree-prj-1501');
     // No upstream, as Claude Code's --no-track.
-    expect(() => git(path, 'rev-parse', '--abbrev-ref', '@{upstream}')).toThrow();
+    await expect(git(path, 'rev-parse', '--abbrev-ref', '@{upstream}')).rejects.toThrow();
     // The main checkout stays on its branch and commit.
-    expect(git(repo, 'branch', '--show-current')).toBe('trunk');
-    expect(git(repo, 'log', '-1', '--format=%s')).toBe('local only');
+    expect(await git(repo, 'branch', '--show-current')).toBe('trunk');
+    expect(await git(repo, 'log', '-1', '--format=%s')).toBe('local only');
   });
 
   test('from a base given by name', async () => {
@@ -247,22 +249,22 @@ describe('a new worktree', () => {
     });
     expect(res.status).toBe(201);
     const made = (await res.json()) as HostedWorktreeResponse;
-    expect(made.head).toBe(git(repo, 'rev-parse', 'trunk'));
+    expect(made.head).toBe(await git(repo, 'rev-parse', 'trunk'));
   });
 
   test('a name that exists is refused and the worktree there is left as it was', async () => {
     const existing = join(repo, '.claude/worktrees/prj-1');
-    const before = git(existing, 'rev-parse', 'HEAD');
+    const before = await git(existing, 'rev-parse', 'HEAD');
     writeFileSync(join(existing, 'work.txt'), 'unsaved work');
     const message = await error(
       await makeWorktree({ project: projectId, folder: repo, name: 'prj-1' }),
       409,
     );
     expect(message).toMatch(/A worktree named prj-1 already exists/);
-    expect(git(existing, 'rev-parse', 'HEAD')).toBe(before);
-    expect(git(existing, 'status', '--porcelain')).toBe('?? work.txt');
+    expect(await git(existing, 'rev-parse', 'HEAD')).toBe(before);
+    expect(await git(existing, 'status', '--porcelain')).toBe('?? work.txt');
     // Its branch taken by something else: refused too.
-    git(repo, 'branch', 'worktree-taken', 'trunk');
+    await git(repo, 'branch', 'worktree-taken', 'trunk');
     expect(
       await error(await makeWorktree({ project: projectId, folder: repo, name: 'taken' }), 409),
     ).toMatch(/The branch worktree-taken already exists/);
@@ -284,7 +286,7 @@ describe('a new worktree', () => {
       expect(res.status).toBe(400);
     }
     expect(statSync(join(repo, '.claude/worktrees')).isDirectory()).toBe(true);
-    expect(git(repo, 'worktree', 'list').split('\n')).toHaveLength(5);
+    expect((await git(repo, 'worktree', 'list')).split('\n')).toHaveLength(5);
   });
 
   test('only in a git repository here, from a real commit', async () => {
@@ -343,7 +345,7 @@ describe('a new worktree', () => {
     expect(res.status).toBe(201);
     const made = (await res.json()) as HostedWorktreeResponse;
     expect(made.worktree.path).toBe(join(repo, '.claude/worktrees/from-tree'));
-    expect(git(made.worktree.path, 'branch', '--show-current')).toBe('worktree-from-tree');
+    expect(await git(made.worktree.path, 'branch', '--show-current')).toBe('worktree-from-tree');
   });
 
   test('bare repositories, submodules, temporary folders and links are refused', async () => {
@@ -354,18 +356,18 @@ describe('a new worktree', () => {
     await refused(remote, /is a bare repository/);
     // A submodule of another repository.
     const outer = join(work, 'outer');
-    git(work, 'init', '-q', '-b', 'trunk', outer);
-    git(outer, 'commit', '-q', '--allow-empty', '-m', 'outer');
-    git(outer, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', remote, 'inner');
+    await git(work, 'init', '-q', '-b', 'trunk', outer);
+    await git(outer, 'commit', '-q', '--allow-empty', '-m', 'outer');
+    await git(outer, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', remote, 'inner');
     await refused(join(outer, 'inner'), /is in a submodule of/);
     // A repository in a temporary folder.
-    git(throwaway, 'init', '-q', '-b', 'trunk');
-    git(throwaway, 'commit', '-q', '--allow-empty', '-m', 'scratch');
+    await git(throwaway, 'init', '-q', '-b', 'trunk');
+    await git(throwaway, 'commit', '-q', '--allow-empty', '-m', 'scratch');
     await refused(throwaway, /temporary folder/);
     // .claude a link elsewhere: worktrees are not made through it.
     const linked = join(work, 'linked');
-    git(work, 'init', '-q', '-b', 'trunk', linked);
-    git(linked, 'commit', '-q', '--allow-empty', '-m', 'linked');
+    await git(work, 'init', '-q', '-b', 'trunk', linked);
+    await git(linked, 'commit', '-q', '--allow-empty', '-m', 'linked');
     mkdirSync(join(work, 'away'));
     symlinkSync(join(work, 'away'), join(linked, '.claude'));
     await refused(linked, /is a symbolic link/);
@@ -375,16 +377,17 @@ describe('a new worktree', () => {
 
 describe('a repository no project holds, under a broad project folder', () => {
   let broadId = '';
-  beforeAll(() => {
+  beforeAll(async () => {
     mkdirSync(tool, { recursive: true });
-    git(tool, 'init', '-q', '-b', 'trunk');
-    git(tool, 'remote', 'add', 'origin', remote);
-    git(tool, 'fetch', '-q', 'origin');
-    git(tool, 'remote', 'set-head', 'origin', 'trunk');
-    git(tool, 'reset', '-q', '--hard', 'origin/trunk');
+    await git(tool, 'init', '-q', '-b', 'trunk');
+    await git(tool, 'remote', 'add', 'origin', remote);
+    await git(tool, 'fetch', '-q', 'origin');
+    await git(tool, 'remote', 'set-head', 'origin', 'trunk');
+    await git(tool, 'reset', '-q', '--hard', 'origin/trunk');
     mkdirSync(join(tool, 'src'));
     broadId = projectForFolder(db, broad).id;
-  });
+    // Five git commands, each a child process.
+  }, 30_000);
 
   test('a folder in it: the repository, its base and worktrees', async () => {
     const res = await api(`/place?path=${encodeURIComponent(join(tool, 'src'))}`);
@@ -410,7 +413,9 @@ describe('a repository no project holds, under a broad project folder', () => {
       expect(res.status).toBe(201);
       const made = (await res.json()) as HostedWorktreeResponse;
       expect(made.worktree.path).toBe(join(tool, '.claude/worktrees', name));
-      expect(git(made.worktree.path, 'rev-parse', 'HEAD')).toBe(git(remote, 'rev-parse', 'trunk'));
+      expect(await git(made.worktree.path, 'rev-parse', 'HEAD')).toBe(
+        await git(remote, 'rev-parse', 'trunk'),
+      );
     }
     // A folder in that worktree: the worktree, in the same repository.
     const tree = join(tool, '.claude/worktrees/t-1');
@@ -447,7 +452,7 @@ describe('a repository no project holds, under a broad project folder', () => {
     const good = (await (await base(tool, 'origin/trunk')).json()) as HostedBaseResponse;
     expect(good).toEqual({
       base: 'origin/trunk',
-      commit: git(remote, 'rev-parse', 'trunk'),
+      commit: await git(remote, 'rev-parse', 'trunk'),
       problem: null,
     });
     for (const name of ['no-such', '--all', 'origin/trunk..HEAD']) {
@@ -670,13 +675,13 @@ describe('the tickets offered', () => {
     expect(trees.find((w) => w.path === imported)?.usedAt).toBe(worked);
     // No session known in it: its HEAD commit's time, read from git.
     const fresh = join(repo, '.claude/worktrees/from-tree');
-    const committed = Number(git(fresh, 'log', '-1', '--format=%ct')) * 1000;
+    const committed = Number(await git(fresh, 'log', '-1', '--format=%ct')) * 1000;
     expect(trees.find((w) => w.path === fresh)?.usedAt).toBe(committed);
   });
 
   test('a worktree whose folder was removed is not offered, locked or not', async () => {
     for (const name of ['gone-locked', 'gone-plain']) {
-      git(
+      await git(
         repo,
         'worktree',
         'add',
@@ -688,7 +693,7 @@ describe('the tickets offered', () => {
         'trunk',
       );
     }
-    git(repo, 'worktree', 'lock', join(repo, '.claude/worktrees/gone-locked'));
+    await git(repo, 'worktree', 'lock', join(repo, '.claude/worktrees/gone-locked'));
     for (const name of ['gone-locked', 'gone-plain']) {
       rmSync(join(repo, '.claude/worktrees', name), { recursive: true, force: true });
     }

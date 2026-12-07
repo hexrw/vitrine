@@ -1,7 +1,8 @@
 import { Database } from 'bun:sqlite';
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -22,10 +23,14 @@ import {
 } from '../src/core/media.ts';
 import * as store from '../src/core/store.ts';
 import type { ItemKind } from '../src/shared/types.ts';
+import { child } from './run-cli.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-store-'));
 process.env.VITRINE_HOME = HOME;
 process.env.CLAUDE_CONFIG_DIR = join(HOME, 'no-claude');
+
+// The media tests await ffmpeg and ffprobe as child processes, several per test.
+setDefaultTimeout(30_000);
 
 const SID = '11111111-2222-3333-4444-555555555555';
 const HAVE_FFMPEG = Bun.which('ffmpeg') !== null && Bun.which('ffprobe') !== null;
@@ -48,9 +53,9 @@ function fixture(name: string, content: string | Uint8Array): string {
   return path;
 }
 
-function ffmpeg(...args: string[]): void {
-  const run = Bun.spawnSync(['ffmpeg', '-y', '-loglevel', 'error', ...args]);
-  if (run.exitCode !== 0) throw new Error(run.stderr.toString());
+async function ffmpeg(...args: string[]): Promise<void> {
+  const run = await child(['ffmpeg', '-y', '-loglevel', 'error', ...args], { deadlineMs: 60_000 });
+  if (run.code !== 0) throw new Error(run.err);
 }
 
 function objectRow(key: string) {
@@ -152,9 +157,9 @@ describe('objectPath', () => {
 });
 
 describe('items', () => {
-  test('addItem stores a file with its size, section and meta', () => {
+  test('addItem stores a file with its size, section and meta', async () => {
     const src = fixture('run.log', '0123456789'.repeat(10));
-    const id = store.addItem(db, SID, {
+    const id = await store.addItem(db, SID, {
       kind: 'text',
       title: 'Run log',
       caption: 'ten digits, ten times',
@@ -181,10 +186,17 @@ describe('items', () => {
     expect(typeof item?.createdAt).toBe('number');
   });
 
-  test('notes, links and diagrams carry no file', () => {
-    const note = store.addItem(db, SID, { kind: 'note', body: 'hello' });
-    const link = store.addItem(db, SID, { kind: 'link', title: 'Ex', url: 'https://example.com' });
-    const diagram = store.addItem(db, SID, { kind: 'diagram', body: 'flowchart LR\n A-->B\n' });
+  test('notes, links and diagrams carry no file', async () => {
+    const note = await store.addItem(db, SID, { kind: 'note', body: 'hello' });
+    const link = await store.addItem(db, SID, {
+      kind: 'link',
+      title: 'Ex',
+      url: 'https://example.com',
+    });
+    const diagram = await store.addItem(db, SID, {
+      kind: 'diagram',
+      body: 'flowchart LR\n A-->B\n',
+    });
     const items = store.sessionItems(db, SID);
     for (const id of [note, link, diagram]) {
       const item = items.find((i) => i.id === id);
@@ -206,8 +218,8 @@ describe('items', () => {
     ).toThrow();
   });
 
-  test('patchItem changes title, caption and section, and clears with null', () => {
-    const id = store.addItem(db, SID, { kind: 'note', title: 'Old', body: 'b' });
+  test('patchItem changes title, caption and section, and clears with null', async () => {
+    const id = await store.addItem(db, SID, { kind: 'note', title: 'Old', body: 'b' });
     expect(store.patchItem(db, id, { title: 'New', caption: 'Why', section: 'After' })).toBe(true);
     let item = store.sessionItems(db, SID).find((i) => i.id === id);
     expect(item).toMatchObject({ title: 'New', caption: 'Why', section: 'After' });
@@ -217,9 +229,9 @@ describe('items', () => {
     expect(store.patchItem(db, 999_999, { title: 'x' })).toBe(false);
   });
 
-  test('deleteItem removes the rows and every file it owns', () => {
+  test('deleteItem removes the rows and every file it owns', async () => {
     const src = fixture('gone.txt', 'bye');
-    const id = store.addItem(db, SID, { kind: 'text', src });
+    const id = await store.addItem(db, SID, { kind: 'text', src });
     const keys = ['poster', 'thumb'].map((n) => store.putObject(db, SID, fixture(`${n}.jpg`, n)));
     db.sqlite
       .query('UPDATE items SET poster_key = ?, thumb_key = ? WHERE id = ?')
@@ -365,77 +377,90 @@ describe('migrations', () => {
 });
 
 describe.skipIf(!HAVE_FFMPEG)('media', () => {
-  test('helpers answer null for files they cannot read', () => {
+  test('helpers answer null for files they cannot read', async () => {
     const junk = fixture('junk.png', 'not an image');
     const missing = join(HOME, 'missing.mp4');
-    expect(imageSize(junk)).toBeNull();
-    expect(imageThumbnail(junk, join(HOME, 'in', 't.jpg'))).toBeNull();
-    expect(videoDuration(missing)).toBeNull();
-    expect(videoPoster(missing, join(HOME, 'in', 'p.jpg'))).toBeNull();
+    expect(await imageSize(junk)).toBeNull();
+    expect(await imageThumbnail(junk, join(HOME, 'in', 't.jpg'))).toBeNull();
+    expect(await videoDuration(missing)).toBeNull();
+    expect(await videoPoster(missing, join(HOME, 'in', 'p.jpg'))).toBeNull();
   });
 
-  test('a tall image gets its size and a JPEG thumbnail cropped to the top', () => {
+  test('a tall image gets its size and a JPEG thumbnail cropped to the top', async () => {
     const src = join(HOME, 'in', 'tall.png');
-    ffmpeg('-f', 'lavfi', '-i', 'color=c=blue:s=1000x3000', '-frames:v', '1', src);
-    const id = store.addItem(db, SID, { kind: 'image', title: 'Tall page', src });
+    await ffmpeg('-f', 'lavfi', '-i', 'color=c=blue:s=1000x3000', '-frames:v', '1', src);
+    const id = await store.addItem(db, SID, { kind: 'image', title: 'Tall page', src });
     const item = store.sessionItems(db, SID).find((i) => i.id === id)!;
     expect(item).toMatchObject({ width: 1000, height: 3000 });
     expect(item.thumbKey).toMatch(/-thumb\.jpg$/);
     const thumb = store.objectPath(item.thumbKey!)!;
-    expect(imageSize(thumb)).toEqual({ width: 800, height: 1000 });
+    expect(await imageSize(thumb)).toEqual({ width: 800, height: 1000 });
     expect(item).toMatchObject({ thumbWidth: 800, thumbHeight: 1000 });
     expect(objectRow(item.thumbKey!)?.mime).toBe('image/jpeg');
   });
 
-  test('the thumbnail size worked out for older items is the size ffmpeg makes', () => {
+  test('the thumbnail size worked out for older items is the size ffmpeg makes', async () => {
     for (const [w, h] of [
       [333, 777],
       [1001, 99],
       [2560, 1600],
     ] as const) {
       const src = join(HOME, 'in', `odd-${w}x${h}.png`);
-      ffmpeg('-f', 'lavfi', '-i', `color=c=green:s=${w}x${h}`, '-frames:v', '1', src);
-      const thumb = imageThumbnail(src, join(HOME, 'in', `odd-${w}x${h}-thumb.jpg`));
-      expect(imageSize(thumb!)).toEqual(thumbnailSize(w, h));
+      await ffmpeg('-f', 'lavfi', '-i', `color=c=green:s=${w}x${h}`, '-frames:v', '1', src);
+      const thumb = await imageThumbnail(src, join(HOME, 'in', `odd-${w}x${h}-thumb.jpg`));
+      expect(await imageSize(thumb!)).toEqual(thumbnailSize(w, h));
     }
   });
 
-  test('a transparent PNG gets a thumbnail on white, not on black', () => {
+  test('a transparent PNG gets a thumbnail on white, not on black', async () => {
     const src = join(HOME, 'in', 'clear.png');
-    ffmpeg('-f', 'lavfi', '-i', 'color=c=black@0.0:s=200x100,format=rgba', '-frames:v', '1', src);
-    const thumb = imageThumbnail(src, join(HOME, 'in', 'clear-thumb.jpg'));
+    await ffmpeg(
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=black@0.0:s=200x100,format=rgba',
+      '-frames:v',
+      '1',
+      src,
+    );
+    const thumb = await imageThumbnail(src, join(HOME, 'in', 'clear-thumb.jpg'));
     expect(thumb).not.toBeNull();
-    const rgb = Bun.spawnSync(
-      ['ffmpeg', '-loglevel', 'error', '-i', thumb!, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
-      { stderr: 'ignore' },
+    const rgb = (
+      await child(
+        ['ffmpeg', '-loglevel', 'error', '-i', thumb!, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+        { stderr: 'ignore' },
+      )
     ).stdout;
     expect(rgb.length).toBe(200 * 100 * 3);
     expect(rgb.reduce((low, value) => Math.min(low, value), 255)).toBeGreaterThan(240);
   });
 
-  test('a wide image is only scaled', () => {
+  test('a wide image is only scaled', async () => {
     const src = join(HOME, 'in', 'wide.png');
-    ffmpeg('-f', 'lavfi', '-i', 'color=c=red:s=1600x400', '-frames:v', '1', src);
-    const id = store.addItem(db, SID, { kind: 'image', src });
+    await ffmpeg('-f', 'lavfi', '-i', 'color=c=red:s=1600x400', '-frames:v', '1', src);
+    const id = await store.addItem(db, SID, { kind: 'image', src });
     const item = store.sessionItems(db, SID).find((i) => i.id === id)!;
-    expect(imageSize(store.objectPath(item.thumbKey!)!)).toEqual({ width: 800, height: 200 });
+    expect(await imageSize(store.objectPath(item.thumbKey!)!)).toEqual({ width: 800, height: 200 });
     expect(item).toMatchObject({ thumbWidth: 800, thumbHeight: 200 });
   });
 
-  test('a video gets a poster and a duration', () => {
+  test('a video gets a poster and a duration', async () => {
     const src = join(HOME, 'in', 'clip.mp4');
-    ffmpeg('-f', 'lavfi', '-i', 'testsrc=d=2:s=320x240:r=10', '-pix_fmt', 'yuv420p', src);
-    const id = store.addItem(db, SID, { kind: 'video', title: 'Clip', src });
+    await ffmpeg('-f', 'lavfi', '-i', 'testsrc=d=2:s=320x240:r=10', '-pix_fmt', 'yuv420p', src);
+    const id = await store.addItem(db, SID, { kind: 'video', title: 'Clip', src });
     const item = store.sessionItems(db, SID).find((i) => i.id === id)!;
     expect(item.posterKey).not.toBeNull();
     expect(existsSync(store.objectPath(item.posterKey!)!)).toBe(true);
     expect(item.meta.duration).toBeCloseTo(2, 0);
-    expect(imageSize(store.objectPath(item.posterKey!)!)).toEqual({ width: 320, height: 240 });
+    expect(await imageSize(store.objectPath(item.posterKey!)!)).toEqual({
+      width: 320,
+      height: 240,
+    });
   });
 
-  test('deleteItem also removes the thumbnail', () => {
+  test('deleteItem also removes the thumbnail', async () => {
     const src = join(HOME, 'in', 'tall.png');
-    const id = store.addItem(db, SID, { kind: 'image', src });
+    const id = await store.addItem(db, SID, { kind: 'image', src });
     const item = store.sessionItems(db, SID).find((i) => i.id === id)!;
     const thumb = store.objectPath(item.thumbKey!)!;
     expect(existsSync(thumb)).toBe(true);
@@ -443,7 +468,7 @@ describe.skipIf(!HAVE_FFMPEG)('media', () => {
     expect(existsSync(thumb)).toBe(false);
   });
 
-  test('reindex backfills thumbnails and sizes for images stored before them, once', () => {
+  test('reindex backfills thumbnails and sizes for images stored before them, once', async () => {
     const src = join(HOME, 'in', 'tall.png');
     const key = store.putObject(db, SID, src, 'from python');
     const { lastInsertRowid } = db.sqlite
@@ -451,13 +476,44 @@ describe.skipIf(!HAVE_FFMPEG)('media', () => {
         'INSERT INTO items (session_id, kind, title, object_key, created_at) VALUES (?,?,?,?,?)',
       )
       .run(SID, 'image', 'from python', key, Date.now());
-    const first = store.reindex(db);
+    const first = await store.reindex(db);
     expect(first.thumbnails).toBeGreaterThanOrEqual(1);
     expect(first.dimensions).toBeGreaterThanOrEqual(1);
     const item = store.sessionItems(db, SID).find((i) => i.id === Number(lastInsertRowid))!;
     expect(item).toMatchObject({ width: 1000, height: 3000, thumbWidth: 800, thumbHeight: 1000 });
     expect(item.thumbKey).toBe(key.replace(/\.png$/, '-thumb.jpg'));
     expect(existsSync(store.objectPath(item.thumbKey!)!)).toBe(true);
-    expect(store.reindex(db)).toMatchObject({ thumbnails: 0, dimensions: 0 });
+    expect(await store.reindex(db)).toMatchObject({ thumbnails: 0, dimensions: 0 });
+  });
+});
+
+describe('media tools that hang', () => {
+  test('are stopped at their deadline: the video is stored without poster or length', async () => {
+    // An ffmpeg and an ffprobe that never answer, first on PATH; each notes its process id.
+    const bin = join(HOME, 'hung-bin');
+    mkdirSync(bin, { recursive: true });
+    const pids = join(bin, 'pids');
+    for (const tool of ['ffmpeg', 'ffprobe']) {
+      writeFileSync(join(bin, tool), `#!/bin/sh\necho $$ >> "${pids}"\nexec sleep 600\n`);
+      chmodSync(join(bin, tool), 0o755);
+    }
+    const src = fixture('hung.mp4', 'a video ffprobe never reads');
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path}`;
+    process.env.VITRINE_MEDIA_TIMEOUT_MS = '300';
+    try {
+      const id = await store.addItem(db, SID, { kind: 'video', title: 'Hung', src });
+      const item = store.sessionItems(db, SID).find((i) => i.id === id)!;
+      expect(item.objectKey).not.toBeNull();
+      expect(item.posterKey).toBeNull();
+      expect(item.meta.duration).toBeNull();
+    } finally {
+      process.env.PATH = path;
+      delete process.env.VITRINE_MEDIA_TIMEOUT_MS;
+    }
+    // Two poster tries and one length: each was stopped, none is left running.
+    const started = readFileSync(pids, 'utf8').trim().split('\n').map(Number);
+    expect(started).toHaveLength(3);
+    for (const pid of started) expect(() => process.kill(pid, 0)).toThrow();
   });
 });

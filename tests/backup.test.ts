@@ -22,7 +22,7 @@ import * as store from '../src/core/store.ts';
 import { tarChunks } from '../src/core/tar.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import type { StorageResponse } from '../src/shared/types.ts';
-import { makeCli } from './run-cli.ts';
+import { child, makeCli } from './run-cli.ts';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'vitrine-backup-'));
 const HOME = join(ROOT, 'home');
@@ -52,29 +52,37 @@ function idOf(name: string): number {
   return id;
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   db = open();
   hub = new ChangeHub(1);
   app = createApp({ db, hub, webRoot: join(ROOT, 'web') });
   store.ensureSession(db, 'big', { name: 'Big one' });
   store.ensureSession(db, SMALL, { name: 'Small one' });
-  ids.log = store.addItem(db, 'big', { kind: 'text', title: 'log', src: fixture('a.log', 5000) });
-  ids.old = store.addItem(db, 'big', {
+  ids.log = await store.addItem(db, 'big', {
+    kind: 'text',
+    title: 'log',
+    src: fixture('a.log', 5000),
+  });
+  ids.old = await store.addItem(db, 'big', {
     kind: 'video',
     title: 'old video',
     src: fixture('old.mp4', 20_000),
     poster: null,
     meta: { duration: 3 },
   });
-  ids.pinned = store.addItem(db, SMALL, {
+  ids.pinned = await store.addItem(db, SMALL, {
     kind: 'video',
     title: 'pinned video',
     src: fixture('pinned.mp4', 1000),
     poster: null,
     meta: { duration: 1 },
   });
-  ids.gone = store.addItem(db, SMALL, { kind: 'text', title: 'gone', src: fixture('b.log', 300) });
-  ids.long = store.addItem(db, SMALL, {
+  ids.gone = await store.addItem(db, SMALL, {
+    kind: 'text',
+    title: 'gone',
+    src: fixture('b.log', 300),
+  });
+  ids.long = await store.addItem(db, SMALL, {
     kind: 'text',
     title: `a title long enough to make a stored name past the hundred bytes of a plain tar header ${'x'.repeat(40)}`,
     src: fixture('long-name.log', 10),
@@ -176,7 +184,7 @@ describe('backup and restore', () => {
     });
     expect(backupManifest(archive)).toEqual(manifest);
     // Any tar reads it, long names included.
-    const listed = Bun.spawnSync(['tar', '-tf', archive]).stdout.toString().trim().split('\n');
+    const listed = (await child(['tar', '-tf', archive])).out.trim().split('\n');
     expect(listed.slice(0, 2)).toEqual(['manifest.json', 'vitrine.db']);
     expect(listed.filter((p) => p.startsWith('files/'))).toHaveLength(5);
     expect(listed.some((p) => p.length > 100)).toBe(true);
@@ -279,7 +287,7 @@ describe('backup and restore', () => {
     writeFileSync(file, body);
     expect(backupManifest(file).counts.items).toBe(5);
     expect(existsSync(join(HOME, 'files', 'stray.bin'))).toBe(true);
-    const leftovers = Bun.spawnSync(['ls', '-a', HOME]).stdout.toString();
+    const leftovers = (await child(['ls', '-a', HOME])).out;
     expect(leftovers).not.toContain('.backup-');
     const evil = await app.request('/api/backup', {
       headers: { Origin: 'http://evil.example', Host: 'localhost:4747' },
@@ -289,24 +297,25 @@ describe('backup and restore', () => {
 });
 
 describe('the commands', () => {
-  test('vitrine backup, then vitrine restore into an empty store, then a refusal', () => {
+  test('vitrine backup, then vitrine restore into an empty store, then a refusal', async () => {
     const from = makeCli('vitrine-backup-cli-', 'one');
     const to = makeCli('vitrine-restore-cli-', 'two');
     try {
-      expect(from.run(['note', 'hello', '-t', 'A note']).code).toBe(0);
+      expect((await from.run(['note', 'hello', '-t', 'A note'])).code).toBe(0);
       const file = join(from.home, 'b.tar');
-      const made = from.run(['backup', file]);
+      const made = await from.run(['backup', file]);
       expect(made.code).toBe(0);
       expect(made.out).toContain(`wrote ${file}: 1 sessions, 1 items`);
-      const restored = to.run(['restore', file]);
+      const restored = await to.run(['restore', file]);
       expect(restored.err).toBe('');
       expect(restored.out).toContain('restored 1 sessions, 1 items and 0 files');
-      const again = to.run(['restore', file]);
+      const again = await to.run(['restore', file]);
       expect(again.code).toBe(1);
       expect(again.err).toContain('--force');
     } finally {
       rmSync(from.home, { recursive: true, force: true });
       rmSync(to.home, { recursive: true, force: true });
     }
-  });
+    // Four commands as child processes: more than the default 5 s on a slow machine.
+  }, 30_000);
 });

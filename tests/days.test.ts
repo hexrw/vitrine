@@ -65,7 +65,7 @@ function write(cwd: string, id: string, values: unknown[]) {
   writeFileSync(join(dir, `${id}.jsonl`), jsonl(values));
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   db = open();
   write(SHOP, CART, CART_LINES);
   write(BLOG, POST, POST_LINES);
@@ -78,7 +78,7 @@ beforeAll(() => {
     store.ensureSession(db, id, { cwd });
     indexSession(db, id, cwd);
   }
-  const item = store.addItem(db, POST, { kind: 'note', title: 'Outline', body: 'x' });
+  const item = await store.addItem(db, POST, { kind: 'note', title: 'Outline', body: 'x' });
   db.update(t.items)
     .set({ createdAt: min(23) })
     .where(eq(t.items.id, item))
@@ -166,22 +166,22 @@ describe('the day view', () => {
     expect(daysBetween(DAY, to)).toHaveLength(3);
   });
 
-  test("an item milestone carries its picture's key and size; other milestones none", () => {
+  test("an item milestone carries its picture's key and size; other milestones none", async () => {
     const day = nextDay(nextDay(nextDay(DAY)));
     const start = min(3 * 24 * 60 + 60);
-    const picture = (
+    const picture = async (
       kind: string,
       title: string,
       minute: number,
       set: Partial<typeof t.items.$inferInsert>,
     ) => {
-      const id = store.addItem(db, POST, { kind: 'note', title, body: 'x' });
+      const id = await store.addItem(db, POST, { kind: 'note', title, body: 'x' });
       db.update(t.items)
         .set({ kind, createdAt: start + minute * 60_000, ...set })
         .where(eq(t.items.id, id))
         .run();
     };
-    picture('image', 'Shot', 1, {
+    await picture('image', 'Shot', 1, {
       objectKey: 'shot.png',
       thumbKey: 'shot.thumb.jpg',
       width: 1600,
@@ -189,9 +189,13 @@ describe('the day view', () => {
       thumbWidth: 480,
       thumbHeight: 300,
     });
-    picture('image', 'Icon', 2, { objectKey: 'icon.png', width: 64, height: 32 });
-    picture('video', 'Flow', 3, { objectKey: 'flow.mp4', posterKey: 'flow.jpg', width: 1280 });
-    picture('note', 'Words', 4, {});
+    await picture('image', 'Icon', 2, { objectKey: 'icon.png', width: 64, height: 32 });
+    await picture('video', 'Flow', 3, {
+      objectKey: 'flow.mp4',
+      posterKey: 'flow.jpg',
+      width: 1280,
+    });
+    await picture('note', 'Words', 4, {});
     const items = dayView(db, day, day).days[0]!.milestones.filter((m) => m.kind === 'item');
     expect(items.map((m) => [m.text, m.thumb])).toEqual([
       ['Shot', { key: 'shot.thumb.jpg', width: 480, height: 300 }],

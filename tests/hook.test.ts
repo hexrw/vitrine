@@ -35,7 +35,7 @@ async function hook(
   input: Record<string, unknown>,
   env: Record<string, string> = {},
 ) {
-  const r = await cli.spawn(['hook', event], {
+  const r = await cli.run(['hook', event], {
     stdin: JSON.stringify(input),
     env: { CLAUDE_CODE_SESSION_ID: '', ...env },
   });
@@ -160,10 +160,10 @@ describe('post-tool', () => {
       code: 0,
       out: '',
     });
-    const broken = await cli.spawn(['hook', 'post-tool'], { stdin: '{not json' });
+    const broken = await cli.run(['hook', 'post-tool'], { stdin: '{not json' });
     expect(broken).toMatchObject({ code: 0, out: '', err: '' });
     expect(readFileSync(join(cli.home, 'hooks', 'errors.log'), 'utf8')).toContain('post-tool:');
-    expect(await cli.spawn(['hook', 'nonsense'], { stdin: '{}' })).toMatchObject({
+    expect(await cli.run(['hook', 'nonsense'], { stdin: '{}' })).toMatchObject({
       code: 0,
       out: '',
     });
@@ -347,7 +347,7 @@ describe('prompt and the classifier', () => {
     writeFileSync(file, JSON.stringify({ pid: process.pid, sessionId: 'outer', status: 'busy' }));
     try {
       const inner = (event: string, input: Record<string, unknown>) =>
-        cli.spawn(['hook', event], {
+        cli.run(['hook', event], {
           stdin: JSON.stringify(input),
           env: { ...env(), CLAUDE_CODE_SESSION_ID: '' },
           shell: true,
@@ -367,7 +367,7 @@ describe('prompt and the classifier', () => {
       // The outer session's own hook, through the same shell, still speaks.
       expect(
         (
-          await cli.spawn(['hook', 'post-tool'], {
+          await cli.run(['hook', 'post-tool'], {
             stdin: JSON.stringify(bash('outer', "ssh web-9 'sudo reboot'")),
             env: { CLAUDE_CODE_SESSION_ID: '' },
           })

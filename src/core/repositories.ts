@@ -31,7 +31,7 @@ import {
   type ToolLogin,
   toolLogins,
 } from './forge-cli.ts';
-import { type Credentials, machineCredentials } from './providers/credentials.ts';
+import { type Credential, type Credentials, machineCredentials } from './providers/credentials.ts';
 import {
   ForgeReadError,
   githubRepositories,
@@ -78,7 +78,7 @@ export class GitHubAccess {
     this.#run = options.run ?? spawnCommand;
     this.clones = new Clones({ ...options, run: this.#run });
     // What clones a stopped server left behind goes as this one starts.
-    this.clones.sweep();
+    void this.clones.sweep().catch(() => 0);
   }
 
   /** The gh executable, or why there is none. */
@@ -112,10 +112,13 @@ export class GitHubAccess {
     const hit = this.#orgs.get(host);
     const now = this.#now();
     if (hit && now - hit.at < ORGS_MS) return hit.value;
-    const credential = this.#credentials.github(host);
-    const value = credential
-      ? githubViewer(this.#http, host, credential).catch(() => ({ login: null, organizations: [] }))
-      : Promise.resolve({ login: null, organizations: [] });
+    const nobody: { login: string | null; organizations: string[] } = {
+      login: null,
+      organizations: [],
+    };
+    const value = Promise.resolve(this.#credentials.github(host))
+      .then((credential) => (credential ? githubViewer(this.#http, host, credential) : nobody))
+      .catch(() => nobody);
     this.#orgs.set(host, { at: now, value });
     return value;
   }
@@ -202,8 +205,8 @@ export class GitHubAccess {
     return ((await logins) ?? []).filter((l) => l.state !== 'error').map((l) => l.host);
   }
 
-  #credential(host: string) {
-    const credential = this.#credentials.github(host);
+  async #credential(host: string): Promise<Credential> {
+    const credential = await this.#credentials.github(host);
     if (!credential) {
       throw new CloneError(
         `Vitrine has no GitHub login for ${host}: run ${this.tool.login(host)}.`,
@@ -224,7 +227,8 @@ export class GitHubAccess {
     }
     if (after !== null && !CURSOR.test(after)) throw new CloneError('Not a page of repositories.');
     try {
-      const page = await githubRepositories(this.#http, wanted, this.#credential(wanted), after);
+      const credential = await this.#credential(wanted);
+      const page = await githubRepositories(this.#http, wanted, credential, after);
       return { host: wanted, ...page };
     } catch (error) {
       if (error instanceof ForgeReadError) throw new CloneError(error.message, 503);
@@ -252,7 +256,7 @@ export class GitHubAccess {
       found = await githubRepository(
         this.#http,
         repository.host,
-        this.#credential(repository.host),
+        await this.#credential(repository.host),
         repository.owner,
         repository.name,
       );

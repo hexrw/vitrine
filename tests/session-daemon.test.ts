@@ -9,6 +9,7 @@ import { getHosted, listHosted } from '../src/core/hosted.ts';
 import { setSettings } from '../src/core/settings.ts';
 import { call, DaemonConnection, DaemonError } from '../src/daemon/client.ts';
 import { screenPath, socketPath } from '../src/daemon/paths.ts';
+import { child } from './run-cli.ts';
 import { type Daemon, sandbox, startDaemon, until } from './sessions-env.ts';
 
 // Real processes and terminals: slower machines (CI) need more than the default 5 s.
@@ -223,9 +224,7 @@ describe('the session daemon', () => {
     await until(() => screens > 1, 'a resync snapshot', 20_000);
     expect(bytes).toBeLessThan(60_000_000);
     const rss = Number(
-      Bun.spawnSync(['ps', '-o', 'rss=', '-p', String(daemon.proc.pid)])
-        .stdout.toString()
-        .trim(),
+      (await child(['ps', '-o', 'rss=', '-p', String(daemon.proc.pid)])).out.trim(),
     );
     expect(rss).toBeLessThan(400 * 1024);
     conn.close();
@@ -288,8 +287,8 @@ describe('the session daemon', () => {
     expect(existsSync(screenPath(session.id))).toBe(false);
   });
 
-  test('the socket is private', () => {
-    const mode = Bun.spawnSync(['ls', '-l', socketPath()]).stdout.toString();
+  test('the socket is private', async () => {
+    const mode = (await child(['ls', '-l', socketPath()])).out;
     expect(mode.startsWith('srw-------')).toBe(true);
   });
 });

@@ -516,7 +516,7 @@ describe('backfill from a store of the last shipped version', () => {
     expect(tables.map(count)).toEqual(before);
   });
 
-  test('later writes keep the links in step with the text fields', () => {
+  test('later writes keep the links in step with the text fields', async () => {
     store.setSession(db, 'gl', { ticket: 'https://gitlab.com/acme/platform/infra/-/issues/9' });
     expect(work('gl').workItems.map((w) => [w.key, w.link.main])).toEqual([
       ['#9', true],
@@ -527,7 +527,10 @@ describe('backfill from a store of the last shipped version', () => {
     store.setSession(db, 'gl', { project: 'renamed' });
     expect(store.getSession(db, 'gl')).toMatchObject({ project: 'renamed' });
     expect(work('gl').project?.name).toBe('renamed');
-    store.addItem(db, 'plain', { kind: 'link', url: 'https://acme.atlassian.net/browse/SHOP-99' });
+    await store.addItem(db, 'plain', {
+      kind: 'link',
+      url: 'https://acme.atlassian.net/browse/SHOP-99',
+    });
     expect(work('plain').workItems.map((w) => [w.key, w.tracker])).toEqual([['SHOP-99', 'jira']]);
   });
 });

@@ -25,11 +25,11 @@ let db: Db;
 let proof = 0;
 let question: WorkRecord;
 
-beforeAll(() => {
+beforeAll(async () => {
   db = open();
   store.ensureSession(db, SID);
   store.ensureSession(db, 'other');
-  proof = store.addItem(db, SID, { kind: 'note', title: 'proof', body: 'seen it' });
+  proof = await store.addItem(db, SID, { kind: 'note', title: 'proof', body: 'seen it' });
   question = createRecord(db, SID, { kind: 'question', text: 'Drop the old endpoint?' }, 'agent')!;
 });
 
@@ -129,8 +129,8 @@ describe('store helpers', () => {
     expect(findRecord(db, SID, 'question', 9)).toBeNull();
   });
 
-  test('addEvidence keeps what a record had', () => {
-    const second = store.addItem(db, SID, { kind: 'note', body: 'more' });
+  test('addEvidence keeps what a record had', async () => {
+    const second = await store.addItem(db, SID, { kind: 'note', body: 'more' });
     const human = findRecord(db, SID, 'human', 1)!;
     expect(addEvidence(db, human.id, [second, proof], 'agent')?.evidence).toEqual([proof, second]);
     expect(addEvidence(db, 'no-such-record', [proof], 'agent')).toBeNull();

@@ -206,15 +206,16 @@ async function capture(
   return { dir, result: readResult(dir, code) };
 }
 
-function publishShots(
+async function publishShots(
   db: Db,
   sid: string,
   result: CaptureResult,
   caption: string | null,
   section: string | null,
-): number[] {
-  return result.shots.map((shot) => {
-    const id = addItem(db, sid, {
+): Promise<number[]> {
+  const ids: number[] = [];
+  for (const shot of result.shots) {
+    const id = await addItem(db, sid, {
       kind: 'image',
       title: shot.title,
       caption: shot.caption ?? caption,
@@ -223,8 +224,9 @@ function publishShots(
       meta: { viewport: result.viewport },
     });
     printAdded(id, 'image', shot.title, shot.what);
-    return id;
-  });
+    ids.push(id);
+  }
+  return ids;
 }
 
 const inSection = (section: string | null) => (section ? ` [${section}]` : '');
@@ -272,7 +274,7 @@ async function shot(input: Input): Promise<void> {
       return;
     }
     const { db, sid } = session;
-    const ids = publishShots(db, sid, result, input.str('caption') ?? null, section);
+    const ids = await publishShots(db, sid, result, input.str('caption') ?? null, section);
     attachEvidence(db, records, ids);
     printView(sid);
     hintGaps(db, sid, ids);
@@ -345,7 +347,7 @@ async function record(input: Input): Promise<void> {
       }
       args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p');
       args.push('-movflags', '+faststart', '-an', out);
-      if (ffmpeg(args, TRANSCODE_MS) && nonEmpty(out)) {
+      if ((await ffmpeg(args, TRANSCODE_MS)) && nonEmpty(out)) {
         final = out;
       } else {
         lead = 0;
@@ -362,7 +364,7 @@ async function record(input: Input): Promise<void> {
       label: c.label,
     }));
     const meta: ItemMeta = {
-      duration: videoDuration(final),
+      duration: await videoDuration(final),
       chapters,
       crop,
       viewport: result.viewport,
@@ -371,7 +373,7 @@ async function record(input: Input): Promise<void> {
     };
     const title = input.str('title');
     const section = input.str('section') ?? null;
-    const id = addItem(db, sid, {
+    const id = await addItem(db, sid, {
       kind: 'video',
       title,
       caption: input.str('caption') ?? null,
@@ -383,7 +385,7 @@ async function record(input: Input): Promise<void> {
     if (crop) detail += `, cropped to ${crop.w}x${crop.h}`;
     if (chapters.length > 0) detail += `, ${chaptersText(chapters.length)}`;
     printAdded(id, 'video', title, detail);
-    const ids = [id, ...publishShots(db, sid, result, null, section)];
+    const ids = [id, ...(await publishShots(db, sid, result, null, section))];
     attachEvidence(db, records, ids);
     printView(sid);
     hintGaps(db, sid, ids);

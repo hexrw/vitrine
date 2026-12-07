@@ -594,11 +594,11 @@ async function renameCommand(input: Input): Promise<void> {
 
 // ------------------------------------------------------------- import-herdr
 
-function importCommand(input: Input): void {
+async function importCommand(input: Input): Promise<void> {
   const db = open();
-  let panes: ReturnType<typeof herdrPanes>;
+  let panes: Awaited<ReturnType<typeof herdrPanes>>;
   try {
-    panes = herdrPanes();
+    panes = await herdrPanes();
   } catch (error) {
     die(`import-herdr: ${error instanceof Error ? error.message : String(error)}`, 1);
   }

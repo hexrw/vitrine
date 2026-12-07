@@ -16,6 +16,7 @@ import * as t from '../src/core/schema.ts';
 import * as store from '../src/core/store.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import type { DiffResponse, FileDiffResponse } from '../src/shared/types.ts';
+import { child } from './run-cli.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-diff-'));
 process.env.VITRINE_HOME = join(HOME, 'vitrine');
@@ -36,8 +37,8 @@ const WORK = join(HOME, 'work');
 const OTHER = join(HOME, 'work', 'other');
 const THIRD = join(HOME, 'work', 'third');
 
-function sh(cwd: string, ...args: string[]): string {
-  const r = Bun.spawnSync(['git', ...args], {
+async function sh(cwd: string, ...args: string[]): Promise<string> {
+  const r = await child(['git', ...args], {
     cwd,
     env: {
       ...process.env,
@@ -47,8 +48,8 @@ function sh(cwd: string, ...args: string[]): string {
       GIT_COMMITTER_EMAIL: 't@example.org',
     },
   });
-  if (r.exitCode !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr.toString()}`);
-  return r.stdout.toString().trim();
+  if (r.code !== 0) throw new Error(`git ${args.join(' ')}: ${r.err}`);
+  return r.out.trim();
 }
 
 function put(dir: string, path: string, content: string | Uint8Array) {
@@ -64,87 +65,87 @@ let mergedSha = '';
 const mixedShas: string[] = [];
 const otherShas: string[] = [];
 
-beforeAll(() => {
+beforeAll(async () => {
   mkdirSync(REPO, { recursive: true });
-  sh(REPO, 'init', '-q', '-b', 'main');
+  await sh(REPO, 'init', '-q', '-b', 'main');
   put(REPO, 'src/app.ts', 'export const a = 1;\nexport const b = 2;\n');
   put(REPO, 'old.txt', 'kept as it was\n');
   put(REPO, 'README.md', '# Shop\n');
-  sh(REPO, 'add', '-A');
-  sh(REPO, 'commit', '-q', '-m', 'first');
-  sh(REPO, 'update-ref', 'refs/remotes/origin/main', 'main');
+  await sh(REPO, 'add', '-A');
+  await sh(REPO, 'commit', '-q', '-m', 'first');
+  await sh(REPO, 'update-ref', 'refs/remotes/origin/main', 'main');
   // staging is ahead of main: the feature branch is cut from it, so it is the base.
-  sh(REPO, 'checkout', '-q', '-b', 'staging');
+  await sh(REPO, 'checkout', '-q', '-b', 'staging');
   put(REPO, 'staging.txt', 'only on staging\n');
-  sh(REPO, 'add', '-A');
-  sh(REPO, 'commit', '-q', '-m', 'staging work');
-  sh(REPO, 'checkout', '-q', 'main');
-  sh(REPO, 'worktree', 'add', '-q', '-b', 'feat/cart', WORKTREE, 'staging');
+  await sh(REPO, 'add', '-A');
+  await sh(REPO, 'commit', '-q', '-m', 'staging work');
+  await sh(REPO, 'checkout', '-q', 'main');
+  await sh(REPO, 'worktree', 'add', '-q', '-b', 'feat/cart', WORKTREE, 'staging');
   put(WORKTREE, 'src/app.ts', 'export const a = 1;\nexport const b = 3;\nexport const c = 4;\n');
-  sh(WORKTREE, 'mv', 'old.txt', 'new.txt');
+  await sh(WORKTREE, 'mv', 'old.txt', 'new.txt');
   put(WORKTREE, 'logo.bin', new Uint8Array([0, 1, 2, 3, 0, 255, 0, 7]));
-  sh(WORKTREE, 'add', '-A');
-  sh(WORKTREE, 'commit', '-q', '-m', 'cart: rename, logo, constants');
+  await sh(WORKTREE, 'add', '-A');
+  await sh(WORKTREE, 'commit', '-q', '-m', 'cart: rename, logo, constants');
   put(WORKTREE, 'big.txt', `${'0123456789'.repeat(8)}\n`.repeat(4000));
-  sh(WORKTREE, 'add', '-A');
-  sh(WORKTREE, 'commit', '-q', '-m', 'cart: a big file');
+  await sh(WORKTREE, 'add', '-A');
+  await sh(WORKTREE, 'commit', '-q', '-m', 'cart: a big file');
   // Not committed: an edit and a new file.
   put(WORKTREE, 'README.md', '# Shop\n\nNow with a cart.\n');
   put(WORKTREE, 'notes/todo.md', 'remember the tax\n');
 
   // A branch whose commits the session made, then deleted.
-  sh(REPO, 'checkout', '-q', '-b', 'feat/gone', 'main');
+  await sh(REPO, 'checkout', '-q', '-b', 'feat/gone', 'main');
   put(REPO, 'gone.txt', 'one\n');
-  sh(REPO, 'add', '-A');
-  sh(REPO, 'commit', '-q', '-m', 'gone one');
-  goneShas.push(sh(REPO, 'rev-parse', '--short', 'HEAD'));
+  await sh(REPO, 'add', '-A');
+  await sh(REPO, 'commit', '-q', '-m', 'gone one');
+  goneShas.push(await sh(REPO, 'rev-parse', '--short', 'HEAD'));
   put(REPO, 'gone.txt', 'one\ntwo\n');
-  sh(REPO, 'commit', '-q', '-am', 'gone two');
-  goneShas.push(sh(REPO, 'rev-parse', 'HEAD'));
-  sh(REPO, 'checkout', '-q', 'main');
-  sh(REPO, 'branch', '-q', '-D', 'feat/gone');
+  await sh(REPO, 'commit', '-q', '-am', 'gone two');
+  goneShas.push(await sh(REPO, 'rev-parse', 'HEAD'));
+  await sh(REPO, 'checkout', '-q', 'main');
+  await sh(REPO, 'branch', '-q', '-D', 'feat/gone');
   // A session that committed straight onto main.
   put(REPO, 'direct.txt', 'on main\n');
-  sh(REPO, 'add', '-A');
-  sh(REPO, 'commit', '-q', '-m', 'direct');
-  mainSha = sh(REPO, 'rev-parse', 'HEAD');
+  await sh(REPO, 'add', '-A');
+  await sh(REPO, 'commit', '-q', '-m', 'direct');
+  mainSha = await sh(REPO, 'rev-parse', 'HEAD');
   // A branch merged into main by fast-forward: nothing left past its base.
-  sh(REPO, 'checkout', '-q', '-b', 'feat/merged');
+  await sh(REPO, 'checkout', '-q', '-b', 'feat/merged');
   put(REPO, 'merged.txt', 'merged\n');
-  sh(REPO, 'add', '-A');
-  sh(REPO, 'commit', '-q', '-m', 'merged work');
-  mergedSha = sh(REPO, 'rev-parse', 'HEAD');
-  sh(REPO, 'checkout', '-q', 'main');
-  sh(REPO, 'merge', '-q', '--ff-only', 'feat/merged');
+  await sh(REPO, 'add', '-A');
+  await sh(REPO, 'commit', '-q', '-m', 'merged work');
+  mergedSha = await sh(REPO, 'rev-parse', 'HEAD');
+  await sh(REPO, 'checkout', '-q', 'main');
+  await sh(REPO, 'merge', '-q', '--ff-only', 'feat/merged');
   // The session's commits with someone else's in between, on a branch since deleted.
-  sh(REPO, 'checkout', '-q', '-b', 'feat/mixed');
+  await sh(REPO, 'checkout', '-q', '-b', 'feat/mixed');
   for (const name of ['mine-1', 'theirs', 'mine-2']) {
     put(REPO, `${name}.txt`, `${name}\n`);
-    sh(REPO, 'add', '-A');
-    sh(REPO, 'commit', '-q', '-m', name);
-    if (name !== 'theirs') mixedShas.push(sh(REPO, 'rev-parse', 'HEAD'));
+    await sh(REPO, 'add', '-A');
+    await sh(REPO, 'commit', '-q', '-m', name);
+    if (name !== 'theirs') mixedShas.push(await sh(REPO, 'rev-parse', 'HEAD'));
   }
-  sh(REPO, 'checkout', '-q', 'main');
-  sh(REPO, 'branch', '-q', '-D', 'feat/mixed');
+  await sh(REPO, 'checkout', '-q', 'main');
+  await sh(REPO, 'branch', '-q', '-D', 'feat/mixed');
 
   // A session in WORK committed twice in OTHER and left edits in THIRD.
   for (const dir of [OTHER, THIRD]) {
     mkdirSync(dir, { recursive: true });
-    sh(dir, 'init', '-q', '-b', 'main');
+    await sh(dir, 'init', '-q', '-b', 'main');
     put(dir, 'base.md', 'base\n');
-    sh(dir, 'add', '-A');
-    sh(dir, 'commit', '-q', '-m', 'base');
+    await sh(dir, 'add', '-A');
+    await sh(dir, 'commit', '-q', '-m', 'base');
   }
   put(OTHER, 'lib.ts', 'export const x = 1;\n');
-  sh(OTHER, 'add', '-A');
-  sh(OTHER, 'commit', '-q', '-m', 'lib');
-  otherShas.push(sh(OTHER, 'rev-parse', 'HEAD'));
+  await sh(OTHER, 'add', '-A');
+  await sh(OTHER, 'commit', '-q', '-m', 'lib');
+  otherShas.push(await sh(OTHER, 'rev-parse', 'HEAD'));
   put(OTHER, 'lib.ts', 'export const x = 1;\nexport const y = 2;\n');
-  sh(OTHER, 'commit', '-q', '-am', 'lib y');
-  otherShas.push(sh(OTHER, 'rev-parse', 'HEAD'));
+  await sh(OTHER, 'commit', '-q', '-am', 'lib y');
+  otherShas.push(await sh(OTHER, 'rev-parse', 'HEAD'));
   put(THIRD, 'notes.md', 'mine\n');
-  sh(THIRD, 'add', '-A');
-  sh(THIRD, 'commit', '-q', '-m', 'notes');
+  await sh(THIRD, 'add', '-A');
+  await sh(THIRD, 'commit', '-q', '-m', 'notes');
   put(THIRD, 'notes.md', 'mine\nedited\n');
   put(THIRD, 'new.md', 'new\n');
   // Someone else's change in the same checkout: not the session's.
@@ -196,7 +197,8 @@ beforeAll(() => {
     db.insert(t.activityFiles).values({ sessionId: OUTSIDE, path, edits: 1 }).run();
   }
   app = createApp({ db, hub: new ChangeHub(5), webRoot: join(HOME, 'no-web') });
-});
+  // Some fifty git commands, each a child process.
+}, 30_000);
 
 afterAll(() => {
   db.sqlite.close();

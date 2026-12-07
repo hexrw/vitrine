@@ -34,7 +34,7 @@ function fixture(name: string, content: string): string {
   return path;
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   mkdirSync(join(WEB, 'assets'), { recursive: true });
   writeFileSync(join(WEB, 'index.html'), '<!doctype html><title>Vitrine</title>');
   writeFileSync(join(WEB, 'assets', 'app-1a2b3c.js'), 'console.log(1)');
@@ -43,20 +43,20 @@ beforeAll(() => {
   app = createApp({ db, hub, webRoot: WEB, heartbeatMs: 50 });
 
   store.ensureSession(db, SID, { cwd: '/Users/me/Work/acme/shop' });
-  store.addItem(db, SID, {
+  await store.addItem(db, SID, {
     kind: 'text',
     title: 'Run log',
     caption: 'ten digits, ten times',
     src: fixture('run.log', '0123456789'.repeat(10)),
   });
-  store.addItem(db, SID, { kind: 'diagram', title: 'Flow', body: 'flowchart LR\n A-->B\n' });
-  store.addItem(db, SID, { kind: 'link', title: 'Example', url: 'https://example.com' });
+  await store.addItem(db, SID, { kind: 'diagram', title: 'Flow', body: 'flowchart LR\n A-->B\n' });
+  await store.addItem(db, SID, { kind: 'link', title: 'Example', url: 'https://example.com' });
   store.setSession(db, SID, { summary: 'It works.', ticket: 'ABC-12' });
   logKey = store.sessionItems(db, SID)[0]!.objectKey!;
 
   store.ensureSession(db, PAGES);
-  store.addItem(db, PAGES, { kind: 'html', src: fixture('page.html', '<script>1</script>') });
-  store.addItem(db, PAGES, { kind: 'image', src: fixture('logo.svg', '<svg></svg>') });
+  await store.addItem(db, PAGES, { kind: 'html', src: fixture('page.html', '<script>1</script>') });
+  await store.addItem(db, PAGES, { kind: 'image', src: fixture('logo.svg', '<svg></svg>') });
   const pages = store.sessionItems(db, PAGES);
   htmlKey = pages[0]!.objectKey!;
   svgKey = pages[1]!.objectKey!;

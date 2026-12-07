@@ -20,7 +20,7 @@ import type {
 import { atomic, type Db } from './db.ts';
 import { keysIn, parseWorkItemUrl } from './forge.ts';
 import { inferIssueKeys } from './issue-keys.ts';
-import { type Credentials, machineCredentials } from './providers/credentials.ts';
+import { type Credential, type Credentials, machineCredentials } from './providers/credentials.ts';
 import { githubProvider } from './providers/github.ts';
 import { gitlabProvider } from './providers/gitlab.ts';
 import { type FetchLike, HttpClient, RateLimits } from './providers/http.ts';
@@ -281,13 +281,13 @@ export class ProviderSync {
     return groups;
   }
 
-  #provider(name: ProviderName, host: string): Provider | null {
+  async #provider(name: ProviderName, host: string): Promise<Provider | null> {
     if (name === 'github') {
-      const credential = this.#credentials.github(host);
+      const credential = await this.#credentials.github(host);
       return credential ? githubProvider(host, credential) : null;
     }
     if (name === 'gitlab') {
-      const credential = this.#credentials.gitlab(host);
+      const credential = await this.#credentials.gitlab(host);
       return credential ? gitlabProvider(host, credential) : null;
     }
     const credential = this.#credentials.jira(host);
@@ -323,7 +323,7 @@ export class ProviderSync {
     }
     const { pulls, items } = this.#select(request);
     for (const group of this.#groups(pulls, items).values()) {
-      const provider = this.#provider(group.provider, group.host);
+      const provider = await this.#provider(group.provider, group.host);
       if (!provider || this.#limits.blockedUntil(apiHost(group.provider, group.host)) !== null) {
         run.skipped += group.pulls.length + group.items.length;
         continue;
@@ -580,32 +580,37 @@ export class ProviderSync {
 
   // ---------------------------------------------------------------- status
 
-  status(): ProvidersResponse {
+  async status(): Promise<ProvidersResponse> {
     const db = this.#db;
     const hosts = new Map<string, ProviderHost>();
+    // Each host's credential, asked for as the host is first seen and awaited together below (a
+    // login gh or glab keeps is a child process).
+    const credentials = new Map<ProviderHost, Promise<Credential | null>>();
     const entry = (provider: ProviderName, host: string) => {
       const key = `${provider} ${host}`;
       let h = hosts.get(key);
       if (!h) {
-        const found =
-          provider === 'github'
-            ? this.#credentials.github(host)
-            : provider === 'gitlab'
-              ? this.#credentials.gitlab(host)
-              : this.#credentials.jira(host);
-        const configured =
-          found !== null && (provider !== 'jira' || this.#credentials.jira(host)?.host === host);
         h = {
           provider,
           host,
-          configured,
-          source: configured ? (found?.source ?? null) : null,
+          configured: false,
+          source: null,
           pullRequests: 0,
           workItems: 0,
           failing: 0,
           rateLimitedUntil: this.#limits.blockedUntil(apiHost(provider, host)),
         };
         hosts.set(key, h);
+        credentials.set(
+          h,
+          Promise.resolve(
+            provider === 'github'
+              ? this.#credentials.github(host)
+              : provider === 'gitlab'
+                ? this.#credentials.gitlab(host)
+                : this.#credentials.jira(host),
+          ),
+        );
       }
       return h;
     };
@@ -627,6 +632,15 @@ export class ProviderSync {
       if (row.syncError !== null) h.failing++;
     }
     for (const host of this.#credentials.jiraHosts?.() ?? []) entry('jira', host);
+    await Promise.all(
+      [...credentials].map(async ([h, credential]) => {
+        const found = await credential;
+        h.configured =
+          found !== null &&
+          (h.provider !== 'jira' || this.#credentials.jira(h.host)?.host === h.host);
+        h.source = h.configured ? (found?.source ?? null) : null;
+      }),
+    );
     return {
       hosts: [...hosts.values()].sort(
         (a, b) => a.provider.localeCompare(b.provider) || a.host.localeCompare(b.host),
