@@ -60,7 +60,7 @@ Role variables, set per host in `inventory.yml` or for all in `group_vars/all/va
 | `vitrine_hooks` | `true` | `false` is `--no-hooks`: `settings.json` is left alone |
 | `vitrine_classifier_model` | `""` | Model that picks a session's task type; empty is `haiku`, `off` turns the classifier off |
 | `vitrine_install_bun` | `true` | Install Bun when none is found |
-| `vitrine_bun_version` | `1.3.8` | The Bun it installs |
+| `vitrine_bun_version` | `devDependencies.bun` of this checkout's `package.json` | The Bun it installs. It only runs `install.sh`: the build uses the pinned Bun, which `bun install` fetches |
 | `vitrine_path` | the user's `PATH`, then `~/.bun/bin`, `~/.local/bin`, Homebrew, `/usr/local/bin` | Where `bun`, `node` and `ffmpeg` are looked up; the server keeps the folders found |
 | `vitrine_tailscale_serve` | `false` | Serve the board on the tailnet over HTTPS. The user must be Tailscale's operator (`sudo tailscale set --operator=USER`; a machine has one) |
 | `vitrine_tailscale_https_port` | `443` | One per user on a shared machine |

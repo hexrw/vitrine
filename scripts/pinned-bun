@@ -1,0 +1,42 @@
+#!/bin/sh
+# Runs the Bun this checkout pins (package.json devDependencies.bun), never the machine's.
+#
+# `bun install` (any Bun 1.3 or newer starts it) fetches the pinned Bun as the `bun` package with
+# the binary for this platform; the package's postinstall, trusted in package.json, links that
+# binary into node_modules/bun/bin (Bun runs it as `node` when Node is missing). Fails, naming
+# the fix, when that Bun is missing or reports another version.
+#
+#   scripts/pinned-bun <arguments>   run it: scripts/pinned-bun test tests/cli.test.ts
+#   scripts/pinned-bun --pin         print the pinned version
+#   scripts/pinned-bun --path        print its path, once checked
+set -eu
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# "bun": "<version>" is devDependencies.bun: no other key of package.json is named bun.
+PIN=$(sed -n 's/.*"bun"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/package.json")
+case $PIN in
+  *[!0-9.]* | *.*.*.* | *..* | *.) PIN_OK= ;;
+  [0-9]*.[0-9]*.[0-9]*) PIN_OK=1 ;;
+  *) PIN_OK= ;;
+esac
+if [ -z "$PIN_OK" ]; then
+  echo "pinned-bun: $ROOT/package.json devDependencies.bun is not one exact version: '$PIN'" >&2
+  exit 1
+fi
+if [ "${1:-}" = --pin ]; then
+  echo "$PIN"
+  exit 0
+fi
+
+BIN=$ROOT/node_modules/bun/bin/bun.exe
+GOT=$("$BIN" --version 2>/dev/null) || GOT=
+if [ "$GOT" != "$PIN" ]; then
+  echo "pinned-bun: this checkout pins Bun $PIN; $BIN is ${GOT:+Bun }${GOT:-missing or not a working Bun}." >&2
+  echo "pinned-bun: run 'bun install' in $ROOT, without --ignore-scripts: it fetches Bun $PIN and links it there." >&2
+  exit 1
+fi
+if [ "${1:-}" = --path ]; then
+  echo "$BIN"
+  exit 0
+fi
+exec "$BIN" "$@"

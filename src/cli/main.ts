@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 // vitrine: put evidence of a session's work where the user can see it.
+import { versionLine } from '../core/bun-version.ts';
 import { ADMIN } from './admin.ts';
 import { CliError, type CommandSpec, commandHelp, mainHelp, parse } from './args.ts';
 import { BATCH } from './batch.ts';
@@ -39,6 +40,10 @@ async function main(argv: string[]): Promise<void> {
   const [name, ...rest] = argv;
   if (!name || name === '-h' || name === '--help') {
     console.log(mainHelp(COMMANDS));
+    return;
+  }
+  if (name === '--version' || name === '-V') {
+    console.log(versionLine());
     return;
   }
   if (name === 'help') {

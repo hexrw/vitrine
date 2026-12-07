@@ -2,6 +2,13 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { BackupError, backupName, restoreBackup, writeBackup } from '../core/backup.ts';
+import {
+  bunLines,
+  bunOfVersionLine,
+  daemonBunLine,
+  isCompiled,
+  pinnedBun,
+} from '../core/bun-version.ts';
 import { classifierModel, claudeBinary } from '../core/classify.ts';
 import { checkStatement, QUERY_ROWS_DEFAULT, QUERY_ROWS_MAX } from '../core/data.ts';
 import { SqliteData, sqliteSyntaxError } from '../core/data-sqlite.ts';
@@ -113,8 +120,13 @@ async function sqlCommand(input: Input): Promise<void> {
 
 const mb = (bytes: number) => `${(bytes / 1_000_000).toFixed(1)} MB`;
 
-/** The installed binary (dist/vitrine): the protocol it speaks and when it was built. */
-function installedBinary(): { path: string; builtAt: number; protocol: number | null } | null {
+/** The installed binary (dist/vitrine): the protocol it speaks, the Bun it was built with, and when. */
+function installedBinary(): {
+  path: string;
+  builtAt: number;
+  protocol: number | null;
+  bun: string | null;
+} | null {
   const path = join(rootDir(), 'dist', 'vitrine');
   let builtAt: number;
   try {
@@ -122,14 +134,26 @@ function installedBinary(): { path: string; builtAt: number; protocol: number | 
   } catch {
     return null;
   }
-  if (resolve(process.execPath) === resolve(path)) return { path, builtAt, protocol: PROTOCOL };
+  if (resolve(process.execPath) === resolve(path)) {
+    return { path, builtAt, protocol: PROTOCOL, bun: Bun.version };
+  }
   const out = Bun.spawnSync([path, 'session', 'daemon', '--protocol'], {
     stdout: 'pipe',
     stderr: 'ignore',
     timeout: 10_000,
   });
   const n = Number(out.stdout.toString().trim());
-  return { path, builtAt, protocol: out.exitCode === 0 && Number.isInteger(n) ? n : null };
+  const version = Bun.spawnSync([path, '--version'], {
+    stdout: 'pipe',
+    stderr: 'ignore',
+    timeout: 10_000,
+  });
+  return {
+    path,
+    builtAt,
+    protocol: out.exitCode === 0 && Number.isInteger(n) ? n : null,
+    bun: version.exitCode === 0 ? bunOfVersionLine(version.stdout.toString()) : null,
+  };
 }
 
 /**
@@ -137,12 +161,14 @@ function installedBinary(): { path: string; builtAt: number; protocol: number | 
  * this binary's or the installed one's (./install.sh restarts it then), or the same protocol
  * but code older than the installed binary (it keeps running the code it started with).
  */
-function daemonVersionLines(daemon: { protocol: number; startedAt: number }): string[] {
+function daemonVersionLines(
+  daemon: { protocol: number; startedAt: number; bun?: string },
+  installed: ReturnType<typeof installedBinary>,
+): string[] {
   const lines: string[] = [];
   if (daemon.protocol !== PROTOCOL) {
     lines.push(`the daemon speaks protocol ${daemon.protocol}, this vitrine ${PROTOCOL}`);
   }
-  const installed = installedBinary();
   if (!installed) return lines;
   if (installed.protocol === null) {
     lines.push(`could not ask ${installed.path} for its protocol`);
@@ -151,11 +177,15 @@ function daemonVersionLines(daemon: { protocol: number; startedAt: number }): st
       `the daemon speaks protocol ${daemon.protocol}, the installed binary (${installed.path}) ` +
         `${installed.protocol}: ./install.sh restarts it`,
     );
-  } else if (installed.builtAt > daemon.startedAt) {
-    lines.push(
-      `the daemon started before ${installed.path} was built and runs the code it started ` +
-        'with; ./install.sh --restart-sessions moves it on (every terminal ends, sessions sleep)',
-    );
+  } else {
+    const otherBun = daemonBunLine(daemon.bun, installed);
+    if (otherBun) lines.push(otherBun);
+    else if (installed.builtAt > daemon.startedAt) {
+      lines.push(
+        `the daemon started before ${installed.path} was built and runs the code it started ` +
+          'with; ./install.sh --restart-sessions moves it on (every terminal ends, sessions sleep)',
+      );
+    }
   }
   return lines;
 }
@@ -318,7 +348,8 @@ async function doctor(input: Input): Promise<void> {
           `${daemon.running} of ${daemon.sessions} sessions running, socket ${daemon.socket}`
       : `daemon NOT running on ${socketPath()} (./install.sh runs it as a service; by hand: vitrine session daemon)`,
   );
-  if (daemon) for (const text of daemonVersionLines(daemon)) line('', text);
+  const installed = daemon ? installedBinary() : null;
+  if (daemon) for (const text of daemonVersionLines(daemon, installed)) line('', text);
   const hosts = new ProviderSync(db, { log: () => {} }).status().hosts;
   if (hosts.length === 0) line('providers', 'no pull requests or work items yet');
   hosts.forEach((h, i) => {
@@ -335,7 +366,12 @@ async function doctor(input: Input): Promise<void> {
       ? 'off'
       : `${model} through ${claudeBinary() ?? 'claude, which is NOT on PATH: types stay unset'}`,
   );
-  line('bun', `${Bun.version} (${Bun.which('bun') ?? 'no bun on PATH; setup-browser needs it'})`);
+  bunLines({ running: Bun.version, compiled: isCompiled(), pinned: pinnedBun(rootDir()) }).forEach(
+    (text, i) => {
+      line(i === 0 ? 'bun' : '', text);
+    },
+  );
+  line('', `on PATH: ${Bun.which('bun') ?? 'none (setup-browser needs one)'}`);
   for (const tool of ['node', 'ffmpeg', 'ffprobe']) line(tool, Bun.which(tool) ?? 'missing');
   if (!Bun.which('node')) return;
   const probe =

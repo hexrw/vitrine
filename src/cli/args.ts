@@ -323,7 +323,11 @@ export function mainHelp(commands: CommandSpec[]): string {
       WIDTH,
     ),
     '',
-    "Run `vitrine <command> --help` for a command's arguments, options and examples.",
+    ...wrap(
+      "Run `vitrine <command> --help` for a command's arguments, options and examples, and " +
+        '`vitrine --version` for the Bun this vitrine was built with.',
+      WIDTH,
+    ),
   );
   return parts.join('\n');
 }
