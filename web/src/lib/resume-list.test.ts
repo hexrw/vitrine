@@ -6,12 +6,17 @@ import type {
 } from '@shared/types';
 import {
   byId,
+  heldFacts,
   idLike,
   inScope,
   resumableTitle,
   resumeAction,
+  resumeNote,
   resumeScope,
   resumeView,
+  SEARCH_MAX,
+  searchSize,
+  stillChosen,
 } from './resume-list';
 
 const SHOP = '/Users/me/Work/shop';
@@ -87,8 +92,13 @@ describe('the list', () => {
     expect(view.groups).toHaveLength(1);
     expect(ids(view.groups[0]?.sessions ?? [])).toEqual(['KIO-7 Gift wrap', 'Coupon page']);
     expect(view.elsewhere).toEqual([]);
-    // Nothing searched: nothing said of what is held back.
-    expect(view.held).toEqual([]);
+    // Nothing searched: the project's own held back, counted, there to show.
+    expect(view.held).toEqual([
+      { reason: 'archived', count: 1 },
+      { reason: 'hosted', count: 1 },
+    ]);
+    expect(ids(view.heldSessions)).toEqual(['KIO-9 Old try', 'KIO-9 Running one']);
+    expect(view.groups[0]?.total).toBe(2);
   });
 
   test('every project’s, grouped by project, those of no project last', () => {
@@ -138,11 +148,28 @@ describe('the list', () => {
     expect(find('invoice coupon')).toBe(0);
   });
 
-  test('cut at the limit, the rest counted', () => {
+  test('cut at the limit: the total, the rest counted, and how many the next step lists', () => {
     const many = Array.from({ length: 7 }, () => session());
     const view = resumeView(many, { kind: 'project', id: 'p-shop' }, '', 5);
     expect(view.groups[0]?.sessions).toHaveLength(5);
+    expect(view.groups[0]?.total).toBe(7);
     expect(view.more).toBe(2);
+    expect(view.next).toBe(2);
+    const step = resumeView(many, { kind: 'project', id: 'p-shop' }, '', 3, null, 3);
+    expect([step.more, step.next]).toEqual([4, 3]);
+  });
+
+  test('every project’s, cut at the limit: each heading has its project’s whole count', () => {
+    const shop = Array.from({ length: 4 }, () => session());
+    const kiosk = Array.from({ length: 3 }, () =>
+      session({ projectId: 'p-kiosk', project: 'kiosk', cwd: KIOSK, resumeIn: KIOSK }),
+    );
+    const view = resumeView([...shop, ...kiosk], { kind: 'all' }, '', 5);
+    expect(view.groups.map((g) => [g.project, g.sessions.length, g.total])).toEqual([
+      ['shop', 4, 4],
+      ['kiosk', 1, 3],
+    ]);
+    expect([view.more, view.next]).toEqual([2, 2]);
   });
 });
 
@@ -259,6 +286,115 @@ describe('the server’s search', () => {
   });
 });
 
+describe('the server’s counts, past the page it sent', () => {
+  const shop = Array.from({ length: 3 }, (_, i) => session({ names: [`Gift ${i}`] }));
+  const kiosk = session({
+    names: ['Gift kiosk'],
+    projectId: 'p-kiosk',
+    project: 'kiosk',
+    cwd: KIOSK,
+    resumeIn: KIOSK,
+  });
+  const searched: HostedResumableSearchResponse = {
+    query: 'gift',
+    total: 160,
+    matches: [...shop, kiosk].map((s) => ({
+      id: s.id,
+      rank: 1,
+      source: 'title' as const,
+      snippet: null,
+      highlights: [],
+    })),
+    ms: 3,
+    counts: [
+      { projectId: 'p-shop', offered: 120, held: [{ reason: 'archived', count: 10 }] },
+      { projectId: 'p-kiosk', offered: 25, held: [{ reason: 'hosted', count: 5 }] },
+    ],
+  };
+
+  test('headings, the rest and what is held back are the server’s whole counts', () => {
+    const view = resumeView([...shop, kiosk], { kind: 'all' }, 'gift', 50, searched);
+    expect(view.groups.map((g) => [g.project, g.total])).toEqual([
+      ['shop', 120],
+      ['kiosk', 25],
+    ]);
+    expect(view.more).toBe(145 - 4);
+    expect(view.next).toBe(100);
+    expect(view.held).toEqual([
+      { reason: 'archived', count: 10 },
+      { reason: 'hosted', count: 5 },
+    ]);
+    const one = resumeView(
+      [...shop, kiosk],
+      { kind: 'project', id: 'p-shop' },
+      'gift',
+      50,
+      searched,
+    );
+    expect([one.groups[0]?.total, one.more]).toEqual([120, 117]);
+  });
+
+  test('enough are asked for that every row to list is sent, whatever ranks above it', () => {
+    // Nothing known yet, or all of them sent: the rows to list.
+    expect(searchSize(50, { kind: 'all' }, null)).toBe(50);
+    expect(searchSize(50, { kind: 'all' }, { ...searched, total: 40 })).toBe(50);
+    // 15 held back, 40 more in other projects: that many more.
+    expect(searchSize(50, { kind: 'all' }, searched)).toBe(65);
+    expect(searchSize(50, { kind: 'project', id: 'p-shop' }, searched)).toBe(90);
+    expect(searchSize(180, { kind: 'project', id: 'p-shop' }, { ...searched, total: 300 })).toBe(
+      SEARCH_MAX,
+    );
+  });
+});
+
+describe('the session chosen as the search changes', () => {
+  const gift = session({ names: ['Gift wrap'] });
+  const coupon = session({ names: ['Coupon page'] });
+  const old = session({ names: ['Old gift idea'], held: 'archived' });
+  const all = [gift, coupon, old];
+  const scope = { kind: 'project', id: 'p-shop' } as const;
+
+  test('stays chosen while the list has it, held back ones too', () => {
+    const chosen = { id: gift.id, query: '' };
+    expect(stillChosen(chosen, '', resumeView(all, scope, ''))).toBe(true);
+    expect(stillChosen(chosen, 'gift', resumeView(all, scope, 'gift'))).toBe(true);
+    expect(stillChosen({ id: old.id, query: '' }, 'gift', resumeView(all, scope, 'gift'))).toBe(
+      true,
+    );
+  });
+
+  test('is let go once a search it does not match is typed, not before', () => {
+    const chosen = { id: gift.id, query: 'gift' };
+    expect(stillChosen(chosen, 'coupon', resumeView(all, scope, 'coupon'))).toBe(false);
+    // The search it was chosen with, still typed (a session opened to resume, say): kept.
+    const elsewhere = session({ names: ['Kiosk'], projectId: 'p-kiosk', project: 'kiosk' });
+    expect(
+      stillChosen({ id: elsewhere.id, query: '' }, '', resumeView([...all, elsewhere], scope, '')),
+    ).toBe(true);
+  });
+});
+
+describe('what the note under the list says of the one chosen', () => {
+  test('running in another terminal, asleep in Vitrine: close it there; its page does not wake it', () => {
+    const s = session({ held: 'running', hostedId: 'h2' });
+    const note = resumeNote(s, resumeAction(s));
+    expect(resumeAction(s)).toEqual({ kind: 'none', why: 'running' });
+    expect(note).toContain('runs in another terminal now. Close it there');
+    expect(note).toContain('does not wake it');
+    expect(note).not.toContain('Enter opens it');
+  });
+
+  test('open in Vitrine: what is true in each state', () => {
+    const s = session({ held: 'hosted', hostedId: 'h1' });
+    const action = resumeAction(s);
+    expect(resumeNote(s, action, 'running')).toBe('It runs in Vitrine now. Enter opens it.');
+    expect(resumeNote(s, action, 'sleeping')).toContain('open in Vitrine and asleep');
+    expect(resumeNote(s, action, 'sleeping')).toContain('opening it shows its last screen');
+    expect(resumeNote(s, action, 'sleeping')).not.toContain('runs');
+    expect(resumeNote(s, action, 'exited')).toContain('has ended');
+  });
+});
+
 describe('a session whose worktree is gone', () => {
   test('resumes in the checkout, or, chosen, in a new worktree on the branch its worktree had', () => {
     const s = session({
@@ -278,5 +414,31 @@ describe('a session whose worktree is gone', () => {
     });
     // No branch left to take: the checkout, whatever was chosen.
     expect(resumeAction({ ...s, reopen: null }, true)).toEqual({ kind: 'resume', cwd: SHOP });
+  });
+
+  test('archived too: both said, and the same choices', () => {
+    const tree = `${SHOP}/.claude/worktrees/kio-1`;
+    const s = session({
+      held: 'archived',
+      cwd: tree,
+      gone: tree,
+      worktree: 'kio-1',
+      resumeIn: SHOP,
+      resumeBranch: 'main',
+      reopen: { branch: 'feat/kio-1', remote: false, folder: SHOP, name: 'kio-1' },
+    });
+    expect(resumeAction(s)).toEqual({ kind: 'resume', cwd: SHOP });
+    expect(resumeAction(s, true)).toMatchObject({ kind: 'reopen', branch: 'feat/kio-1' });
+    expect(heldFacts(s)).toEqual(['archived']);
+    expect(resumeNote(s, resumeAction(s))).toBe(
+      'Archived on the board. Its worktree kio-1 is gone, so it resumes in ~/Work/shop, on main, as claude --resume there would.',
+    );
+    // Nowhere to resume (no checkout here): both reasons, and nothing to press.
+    const nowhere = { ...s, resumeIn: null, reopen: null };
+    expect(resumeAction(nowhere)).toEqual({ kind: 'none', why: 'archived' });
+    expect(heldFacts(nowhere)).toEqual(['archived', 'gone']);
+    expect(resumeNote(nowhere, resumeAction(nowhere))).toBe(
+      'Archived on the board. Its folder is gone, and no checkout of its repository is here to resume it in.',
+    );
   });
 });

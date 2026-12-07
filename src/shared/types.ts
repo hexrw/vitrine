@@ -2484,6 +2484,21 @@ export interface HostedResumableSearchResponse {
   matches: HostedResumableMatch[];
   /** How long the search took on the server. */
   ms: number;
+  /**
+   * Every session found, not only those sent, counted per project: the dialog's totals. Absent
+   * from an older server.
+   */
+  counts?: HostedResumableCount[];
+}
+
+/** The sessions a search found in one project, all of them. */
+export interface HostedResumableCount {
+  /** The project; null for the sessions of no project known. */
+  projectId: string | null;
+  /** How many are offered to resume. */
+  offered: number;
+  /** How many are held back, for each reason, the most first. */
+  held: { reason: HostedResumableHeld; count: number }[];
 }
 
 export interface HostedTicketsResponse {

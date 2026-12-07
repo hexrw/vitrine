@@ -10,9 +10,11 @@
 // on no project, and Esc leaves that page as it was. Then resuming: the project chosen above the
 // tabs lists its sessions on Resume, a ticket key only another project's session names is offered
 // under its own heading, All projects groups them by project and stays a Resume choice, and a
-// session whose worktree was removed resumes in the repository's checkout, saying so.
+// session whose worktree was removed resumes in the repository's checkout, saying so. Keys typed
+// right after choosing Resume, by a click or the arrow keys, go to its search; a session whose
+// Claude runs in another terminal is held back, and chosen, says to close it there.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import type {
@@ -482,11 +484,8 @@ test('resuming: the project chosen above lists its sessions, a ticket found in a
     await page.keyboard.press('ArrowRight');
     await expect(resumeTab).toBeFocused();
     await expect(resumeTab).toHaveAttribute('aria-selected', 'true');
+    // The tab's panel takes no focus of its own: Tab goes straight to its search.
     await page.keyboard.press('Tab');
-    // The tab's panel takes the focus on its way (Radix), then its search.
-    if (!(await search.evaluate((el) => el === document.activeElement))) {
-      await page.keyboard.press('Tab');
-    }
     await expect(search).toBeFocused();
     const top = async (l: typeof projectBox) => (await l.boundingBox())?.y ?? Number.NaN;
     expect(await top(projectBox)).toBeLessThan(await top(dialog.getByRole('tablist')));
@@ -574,6 +573,70 @@ test('resuming: the project chosen above lists its sessions, a ticket found in a
       .toEqual(expect.arrayContaining(['--resume', gone]));
   } finally {
     if (resumed) await page.request.delete(`/api/hosted-sessions/${resumed}`, { headers });
+  }
+  expect(problems).toEqual([]);
+});
+
+test('resuming: keys typed right after choosing Resume go to its search; a session running in another terminal says to close it there', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const projects = ((await (await page.request.get('/api/projects')).json()) as ProjectsResponse)
+    .projects;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const claude = join(dirname(dirname(shop)), 'claude');
+  const running = '5a0f3c1e-77aa-4d2b-9c11-0000000000b1';
+  transcript(claude, running, shop, 'Zeppelin hangar doors', 'Open the zeppelin hangar doors');
+  // Its Claude runs in another terminal: Claude Code's live file, for a process that runs (this one).
+  const live = join(claude, 'sessions', 'e2e-elsewhere.json');
+  mkdirSync(dirname(live), { recursive: true });
+  writeFileSync(
+    live,
+    JSON.stringify({ pid: process.pid, sessionId: running, cwd: shop, status: 'idle' }),
+  );
+
+  try {
+    await page.goto('/sessions');
+    await page.locator('[data-new-session]:visible').first().click();
+    const dialog = page.getByRole('dialog', { name: 'New session' });
+    const newTab = dialog.getByRole('tab', { name: 'New' });
+    const resumeTab = dialog.getByRole('tab', { name: 'Resume' });
+    const search = dialog.getByRole('combobox', { name: 'Session to resume' });
+
+    // Clicked, then typed at once: the words go to the search.
+    await resumeTab.click();
+    await page.keyboard.type('zep');
+    await expect(search).toHaveValue('zep');
+
+    // Reached by the arrow keys, the focus stays on the tab; a key typed there goes to the search.
+    await newTab.click();
+    await newTab.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(resumeTab).toBeFocused();
+    await page.keyboard.type('zeppelin');
+    await expect(search).toHaveValue('zeppelin');
+    await expect(search).toBeFocused();
+
+    // Held back, as running in another terminal: counted, listed on request, and once chosen the
+    // note says to close it there; Resume stays off.
+    await expect(
+      dialog.getByText(/^Also found, not offered: 1 running in another terminal\.$/),
+    ).toBeVisible();
+    await dialog.getByRole('button', { name: 'Show them' }).click();
+    const list = dialog.getByRole('listbox', { name: 'Sessions', exact: true });
+    const row = list.getByRole('option', { name: /Zeppelin hangar doors/ });
+    await expect(row).toContainText('Running elsewhere');
+    await row.click();
+    await expect(
+      dialog.getByText(
+        'Its Claude runs in another terminal now. Close it there to resume it here: two processes on one session would corrupt it.',
+      ),
+    ).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Resume', exact: true })).toBeDisabled();
+  } finally {
+    rmSync(live, { force: true });
   }
   expect(problems).toEqual([]);
 });

@@ -26,16 +26,19 @@
 // opens the session already there, as the description says; a combobox opens with the arrow keys
 // or by typing, on the entry chosen. Closed without starting, it gives the focus back to what
 // opened it.
+
+import { fitSnippet } from '@shared/snippet';
 import type {
   HostedCloneHere,
   HostedResumable,
+  HostedResumableSearchResponse,
   HostedSession,
   HostedStartFolder,
   HostedTicket,
   HostedWorktree,
   ProjectSummary,
 } from '@shared/types';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Check,
   CloudDownload,
@@ -48,8 +51,10 @@ import {
   Layers,
 } from 'lucide-react';
 import {
+  createContext,
   type ReactNode,
   type RefObject,
+  useContext,
   useDeferredValue,
   useEffect,
   useId,
@@ -57,6 +62,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 import {
   baseQuery,
   foldersQuery,
@@ -97,6 +103,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { useNow } from '@/hooks/use-now';
 import { useSettled } from '@/hooks/use-settled';
 import { ago } from '@/lib/format';
@@ -131,7 +138,17 @@ import {
   worktreeNameProblem,
   worktreePath,
 } from '@/lib/new-session';
-import { byId, resumableTitle, resumeAction, resumeScope, resumeView } from '@/lib/resume-list';
+import {
+  byId,
+  type ResumeChoice,
+  resumableTitle,
+  resumeAction,
+  resumeNote,
+  resumeScope,
+  resumeView,
+  searchSize,
+  stillChosen,
+} from '@/lib/resume-list';
 import { cn } from '@/lib/utils';
 import { HitSnippet } from '../search/hit-snippet';
 import {
@@ -151,11 +168,21 @@ const CHECK_MS = 300;
 /** How long typing rests before a folder typed that is not there is said to be so. */
 const PAUSE_MS = 700;
 /**
- * The actions stay in view at the dialog's foot while what is above scrolls under them (in the
- * dialog's glass), the primary one always on screen; on a phone, one full-width button a row.
+ * The actions stay at the dialog's foot, below what scrolls (never over it), the primary one
+ * always on screen; on a phone, one full-width button a row. Each tab's form puts them there
+ * through a portal (useFooter); its submit button names the form.
  */
-const FOOTER =
-  'sticky -bottom-6 z-10 -mx-6 -mb-6 bg-[var(--glass-sheet)] px-6 pt-3 pb-6 [-webkit-backdrop-filter:var(--glass-blur-thick)] [backdrop-filter:var(--glass-blur-thick)] sm:items-center';
+const FOOTER = 'border-border/60 border-t px-6 pt-3 pb-6 sm:items-center';
+
+/** Where the tab shown puts its actions: the dialog's foot, outside the part that scrolls. */
+const FooterSlot = createContext<HTMLElement | null>(null);
+
+/** The actions of a tab's form, at the dialog's foot (in place until the foot is there). */
+function Footer({ children }: { children: ReactNode }) {
+  const slot = useContext(FooterSlot);
+  const footer = <DialogFooter className={FOOTER}>{children}</DialogFooter>;
+  return slot ? createPortal(footer, slot) : footer;
+}
 
 /** What the page knows when the dialog opens without a project: the open session, the filter. */
 export interface NewSessionContext {
@@ -192,6 +219,7 @@ export function NewSessionDialog({
   const wasOpen = useRef(open);
   if (open && !wasOpen.current) started.current = false;
   wasOpen.current = open;
+  const [foot, setFoot] = useState<HTMLDivElement | null>(null);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -213,27 +241,35 @@ export function NewSessionDialog({
           const target = returnFocus?.();
           if (target?.isConnected) target.focus();
         }}
-        // A field focused is kept clear of the actions pinned at the foot (stacked on a phone).
-        className="max-h-[calc(100dvh-2rem)] scroll-pb-24 gap-4 overflow-y-auto overscroll-contain max-sm:scroll-pb-52 sm:max-w-xl pointer-coarse:[&>[data-slot=dialog-close]]:top-2 pointer-coarse:[&>[data-slot=dialog-close]]:right-2 pointer-coarse:[&>[data-slot=dialog-close]]:grid pointer-coarse:[&>[data-slot=dialog-close]]:size-11 pointer-coarse:[&>[data-slot=dialog-close]]:place-items-center"
+        // Everything but the actions scrolls; the actions stay at the foot, below it.
+        className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl pointer-coarse:[&>[data-slot=dialog-close]]:top-2 pointer-coarse:[&>[data-slot=dialog-close]]:right-2 pointer-coarse:[&>[data-slot=dialog-close]]:grid pointer-coarse:[&>[data-slot=dialog-close]]:size-11 pointer-coarse:[&>[data-slot=dialog-close]]:place-items-center"
       >
-        <DialogHeader>
-          <DialogTitle>{TERMINAL.newSession}</DialogTitle>
-          <DialogDescription>{TERMINAL.newDescription(does)}</DialogDescription>
-        </DialogHeader>
-        {/* A new form per opening: nothing typed carries over. */}
-        {open && (
-          <NewSessionForm
-            seed={seed}
-            context={context}
-            size={size}
-            onDoes={setDoes}
-            onStarted={(session) => {
-              started.current = true;
-              onStarted(session);
-            }}
-            onCancel={() => onOpenChange(false)}
-          />
-        )}
+        <div
+          data-dialog-body=""
+          className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto overscroll-contain p-6 pb-5"
+        >
+          <DialogHeader>
+            <DialogTitle>{TERMINAL.newSession}</DialogTitle>
+            <DialogDescription>{TERMINAL.newDescription(does)}</DialogDescription>
+          </DialogHeader>
+          {/* A new form per opening: nothing typed carries over. */}
+          {open && (
+            <FooterSlot.Provider value={foot}>
+              <NewSessionForm
+                seed={seed}
+                context={context}
+                size={size}
+                onDoes={setDoes}
+                onStarted={(session) => {
+                  started.current = true;
+                  onStarted(session);
+                }}
+                onCancel={() => onOpenChange(false)}
+              />
+            </FooterSlot.Provider>
+          )}
+        </div>
+        <div ref={setFoot} className="shrink-0 empty:hidden" />
       </DialogContent>
     </Dialog>
   );
@@ -284,6 +320,7 @@ function NewSessionForm({ onDoes, ...props }: FormProps & { onDoes: (does: Does)
   useQuery(resumableQuery);
   const newForm = useRef<HTMLFormElement>(null);
   const resumeForm = useRef<HTMLFormElement>(null);
+  const resumeSearch = useRef<HTMLInputElement>(null);
   // Enter in the Project part does what Enter does on the tab shown.
   const enter = () => (tab === 'resume' ? resumeForm : newForm).current?.requestSubmit();
   return (
@@ -298,15 +335,38 @@ function NewSessionForm({ onDoes, ...props }: FormProps & { onDoes: (does: Does)
         <TabsTrigger value="new" className="px-4 pointer-coarse:h-11">
           {TERMINAL.newTab}
         </TabsTrigger>
-        <TabsTrigger value="resume" className="px-4 pointer-coarse:h-11">
+        <TabsTrigger
+          value="resume"
+          className="px-4 pointer-coarse:h-11"
+          // Chosen by a click (or Enter, Space), the search takes the focus. Reached by the arrow
+          // keys, the focus stays on the tab so the arrows go on working, and a key typed there
+          // goes to the search, as does Tab.
+          onClick={() => resumeSearch.current?.focus()}
+          onKeyDown={(event) => {
+            const typed =
+              event.key.length === 1 &&
+              event.key !== ' ' &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              !event.altKey;
+            if (typed) resumeSearch.current?.focus();
+          }}
+        >
           <History aria-hidden="true" /> {TERMINAL.resumeTab}
         </TabsTrigger>
       </TabsList>
-      <TabsContent value="new" className="min-w-0">
+      {/* The panels take no focus of their own: Tab goes from the tabs to the first field. */}
+      <TabsContent value="new" tabIndex={-1} className="min-w-0">
         <NewTab {...props} form={newForm} onAction={setAction} known={known} choice={choice} />
       </TabsContent>
-      <TabsContent value="resume" className="min-w-0">
-        <ResumeTab {...props} form={resumeForm} onDoes={setResumeDoes} choice={choice} />
+      <TabsContent value="resume" tabIndex={-1} className="min-w-0">
+        <ResumeTab
+          {...props}
+          form={resumeForm}
+          search={resumeSearch}
+          onDoes={setResumeDoes}
+          choice={choice}
+        />
       </TabsContent>
     </Tabs>
   );
@@ -751,6 +811,7 @@ function NewTab({
     );
   };
   const enter = () => form.current?.requestSubmit();
+  const formId = useId();
   const openHere = () => {
     if (here && !busy) onStarted(here);
   };
@@ -796,6 +857,7 @@ function NewTab({
   return (
     <form
       ref={form}
+      id={formId}
       className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5"
       onSubmit={(event) => {
         event.preventDefault();
@@ -967,13 +1029,18 @@ function NewTab({
         </p>
       )}
 
-      <DialogFooter className={FOOTER}>
+      <Footer>
         <Button type="button" variant="outline" className="pointer-coarse:h-11" onClick={onCancel}>
           {TERMINAL.cancel}
         </Button>
         {mode === 'github' ? (
           // Enter clones; once cloned, the dialog goes on in the folder and starts the session.
-          <Button type="submit" disabled={!github.ready} className="pointer-coarse:h-11">
+          <Button
+            type="submit"
+            form={formId}
+            disabled={!github.ready}
+            className="pointer-coarse:h-11"
+          >
             {github.cloning ? <Spinner /> : null}
             {github.cloning
               ? TERMINAL.cloning
@@ -994,7 +1061,7 @@ function NewTab({
             >
               {TERMINAL.startAnother}
             </Button>
-            <Button type="submit" disabled={busy} className="pointer-coarse:h-11">
+            <Button type="submit" form={formId} disabled={busy} className="pointer-coarse:h-11">
               {TERMINAL.openIt}
               <CornerDownLeft aria-hidden="true" className="opacity-60" />
             </Button>
@@ -1013,7 +1080,7 @@ function NewTab({
                 {TERMINAL.openIt}
               </Button>
             )}
-            <Button type="submit" disabled={!ready} className="pointer-coarse:h-11">
+            <Button type="submit" form={formId} disabled={!ready} className="pointer-coarse:h-11">
               {busy ? <Spinner /> : null}
               {createWorktree.isPending
                 ? TERMINAL.makingWorktree
@@ -1024,7 +1091,7 @@ function NewTab({
             </Button>
           </>
         )}
-      </DialogFooter>
+      </Footer>
     </form>
   );
 }
@@ -1286,6 +1353,8 @@ const RESUMABLE = 100;
 const FOUND = 50;
 /** How long typing rests before the server searches. */
 const SEARCH_MS = 150;
+/** A snippet's length at most on a phone: two lines of its list, beside where it was found. */
+const SNIPPET_NARROW = 64;
 
 function ResumeTab({
   seed,
@@ -1293,15 +1362,20 @@ function ResumeTab({
   onStarted,
   onCancel,
   form,
+  search: searchField,
   onDoes,
   choice,
 }: FormProps & {
   form: RefObject<HTMLFormElement | null>;
+  /** The search field, which the Resume tab hands the focus to. */
+  search: RefObject<HTMLInputElement | null>;
   onDoes: (does: 'resume' | 'reopen') => void;
   choice: ProjectChoice;
 }) {
-  const ids = { title: useId(), trust: useId(), place: useId(), where: useId() };
+  const ids = { title: useId(), trust: useId(), place: useId(), where: useId(), form: useId() };
   const now = useNow();
+  const narrow = useIsMobile();
+  const client = useQueryClient();
   const host = useQuery(boardQuery).data?.host ?? null;
   const hosted = useQuery(hostedSessionsQuery).data?.sessions ?? [];
   const projects = useQuery(projectsQuery).data?.projects ?? [];
@@ -1309,7 +1383,9 @@ function ResumeTab({
   const answer = useQuery(resumableQuery).data;
   const sessions = answer?.sessions ?? [];
   const [query, setQuery] = useState('');
-  const [chosen, setChosen] = useState<string | null>(seed.resume ?? null);
+  const [chosen, setChosen] = useState<ResumeChoice | null>(
+    seed.resume ? { id: seed.resume, query: '' } : null,
+  );
   const [titleTyped, setTitle] = useState<string | null>(seed.resume ? (seed.title ?? null) : null);
   const [trustChosen, setTrust] = useState<boolean | null>(null);
   const [showHeld, setShowHeld] = useState(false);
@@ -1317,6 +1393,8 @@ function ResumeTab({
   const [inNewWorktree, setInNewWorktree] = useState(false);
   // More rows asked for, for the words typed then.
   const [more, setMore] = useState<{ query: string; limit: number } | null>(null);
+  // The server's last answer, which says how many it found outside the scope.
+  const [lastAnswer, setLastAnswer] = useState<HostedResumableSearchResponse | null>(null);
   const create = useCreateHosted();
   const createWorktree = useCreateWorktree();
 
@@ -1332,31 +1410,44 @@ function ResumeTab({
   const limit = more?.query === query ? more.limit : searching ? FOUND : RESUMABLE;
   const settled = useSettled(query, SEARCH_MS);
   const search = useQuery({
-    ...resumableSearchQuery(settled, Math.min(limit, 200)),
+    ...resumableSearchQuery(
+      settled,
+      searchSize(limit, scope, lastAnswer?.query === settled ? lastAnswer : null),
+    ),
     enabled: searching && settled.trim() !== '',
     placeholderData: keepPreviousData,
   });
-  const searched = searching && search.data?.query === query ? search.data : null;
-  const view = resumeView(sessions, scope, query, limit, searched);
-  const chosenSession = sessions.find((s) => s.id === chosen) ?? null;
+  const found = search.data;
+  useEffect(() => {
+    if (found) setLastAnswer(found);
+  }, [found]);
+  const searched = searching && found?.query === query ? found : null;
+  const view = resumeView(sessions, scope, query, limit, searched, RESUMABLE);
+  // Once the list stands for the words typed, the one chosen stays chosen only while it has it.
+  const keep = !chosen || !answer || (searching && !searched) || stillChosen(chosen, query, view);
+  useEffect(() => {
+    if (!keep) setChosen(null);
+  }, [keep]);
+  const chosenSession = (keep && sessions.find((s) => s.id === chosen?.id)) || null;
   const action = chosenSession ? resumeAction(chosenSession, inNewWorktree) : null;
   const reopens = action?.kind === 'open';
   useLayoutEffect(() => onDoes(reopens ? 'reopen' : 'resume'), [reopens, onDoes]);
   const cwd = action?.kind === 'resume' || action?.kind === 'reopen' ? action.cwd : null;
-  const title =
-    titleTyped ??
-    (chosenSession
-      ? chosenSession.ticket
-        ? ticketTitle(chosenSession.ticket, resumableTitle(chosenSession))
-        : resumableTitle(chosenSession)
-      : '');
+  const named = (s: HostedResumable) =>
+    s.ticket ? ticketTitle(s.ticket, resumableTitle(s)) : resumableTitle(s);
+  const title = titleTyped ?? (chosenSession ? named(chosenSession) : '');
   const trust = trustChosen ?? trustByDefault(cwd, projects, host);
   const opens = action?.kind === 'open' ? hosted.find((h) => h.id === action.hostedId) : undefined;
+  // Running in another terminal, asleep in Vitrine: its page, which shows its last screen.
+  const asleep =
+    chosenSession?.held === 'running' && chosenSession.hostedId
+      ? hosted.find((h) => h.id === chosenSession.hostedId)
+      : undefined;
   const busy = create.isPending || createWorktree.isPending;
   const ready = !busy && (!!cwd || !!opens);
 
-  const choose = (id: string) => {
-    setChosen(id);
+  const choose = (id: string, typed: string) => {
+    setChosen({ id, query: typed });
     setTitle(null);
     setInNewWorktree(false);
   };
@@ -1389,39 +1480,50 @@ function ResumeTab({
         trust,
         ...(size ? { cols: size.cols, rows: size.rows } : {}),
       },
-      { onSuccess: onStarted },
+      {
+        onSuccess: onStarted,
+        // Refused (it runs elsewhere since the list was read, say): the list says so again.
+        onError: () => void client.invalidateQueries({ queryKey: resumableQuery.queryKey }),
+      },
     );
   };
 
+  const heldShown = showHeld ? view.heldSessions.slice(0, limit) : [];
   const listed = new Set(
-    [...view.groups.flatMap((g) => g.sessions), ...view.elsewhere].map((s) => s.id),
+    [...view.groups.flatMap((g) => g.sessions), ...view.elsewhere, ...heldShown].map((s) => s.id),
   );
-  if (showHeld) for (const s of view.heldSessions) listed.add(s.id);
   // Which project a row names: one of another project than the one chosen, or a folder's (every
   // project's are under their project's heading).
-  const named = (s: HostedResumable) =>
+  const inOtherProject = (s: HostedResumable) =>
     scope.kind === 'folder' || (scope.kind === 'project' && s.projectId !== scope.id);
   const row = (s: HostedResumable) => {
     const place = s.worktree ?? folderName(s.cwd ?? s.gone ?? '');
     const why = view.found.get(s.id);
+    // Cut shorter on a phone, at spaces, so two lines hold it whole.
+    const said = why?.snippet
+      ? fitSnippet(why.snippet, why.highlights, narrow ? SNIPPET_NARROW : why.snippet.length)
+      : null;
+    const isChosen = s.id === chosenSession?.id;
     return (
       <CommandItem
         key={s.id}
         value={s.id}
+        data-chosen={isChosen ? '' : undefined}
         onSelect={() => {
           // Enter on the one chosen resumes it.
-          if (s.id === chosen) void submit();
-          else choose(s.id);
+          if (isChosen) void submit();
+          else choose(s.id, query);
         }}
         className="items-start gap-2.5 py-2 pointer-coarse:py-3"
       >
         <Check
           aria-hidden="true"
-          className={cn('mt-0.5 size-4 shrink-0', s.id === chosen ? 'opacity-100' : 'opacity-0')}
+          className={cn('mt-0.5 size-4 shrink-0', isChosen ? 'opacity-100' : 'opacity-0')}
         />
         <span className="grid min-w-0 flex-1 gap-0.5">
           <span className="flex min-w-0 items-baseline gap-3">
-            <span className="min-w-0 flex-1 truncate">
+            {/* On a phone the title takes two lines, its ticket's key first. */}
+            <span className="min-w-0 flex-1 break-words max-sm:line-clamp-2 sm:truncate">
               {s.ticket && <span className="mr-1.5 font-semibold tabular-nums">{s.ticket}</span>}
               {resumableTitle(s)}
             </span>
@@ -1431,7 +1533,9 @@ function ResumeTab({
           </span>
           {/* What tells two sessions of one ticket apart: where it worked, how long it ran. */}
           <span className="flex min-w-0 flex-wrap gap-x-3 text-muted-foreground text-xs">
-            {named(s) && s.project && <span className="truncate font-medium">{s.project}</span>}
+            {inOtherProject(s) && s.project && (
+              <span className="truncate font-medium">{s.project}</span>
+            )}
             {/* Its project's own folder says nothing the project's name does not. */}
             {place && (s.gone || place !== s.project) && (
               <span className="truncate">
@@ -1446,10 +1550,10 @@ function ResumeTab({
             {s.held && <span>{TERMINAL.heldShort(s.held)}</span>}
           </span>
           {/* Found by what it said rather than by its title: where, and the words in their place. */}
-          {why?.snippet && (
+          {why && said && (
             <span className="line-clamp-2 min-w-0 text-muted-foreground text-xs">
               <span className="font-medium text-foreground/80">{TERMINAL.foundIn(why.source)}</span>{' '}
-              <HitSnippet snippet={why.snippet} highlights={why.highlights} />
+              <HitSnippet snippet={said.snippet} highlights={said.highlights} />
             </span>
           )}
         </span>
@@ -1457,29 +1561,34 @@ function ResumeTab({
     );
   };
 
-  // Where the one chosen resumes, and why there when its own folder is gone.
-  // A gone worktree is named by its name, any other gone folder by its path.
-  const gone = chosenSession?.gone ?? null;
-  const worktree = chosenSession?.worktree ?? null;
-  const goneWorktree = gone && worktree && gone.endsWith(`/${worktree}`) ? worktree : null;
-  const goneFolder = gone && !goneWorktree ? shortPath(gone) : null;
-  const resumeBranch = chosenSession?.resumeBranch ?? null;
-  const placeNote = !chosenSession
-    ? null
-    : action?.kind === 'reopen'
-      ? TERMINAL.resumeReopen(action.name, action.branch, shortPath(action.cwd))
-      : action?.kind === 'resume'
-        ? goneWorktree
-          ? TERMINAL.resumeGoneWorktree(goneWorktree, shortPath(action.cwd), resumeBranch)
-          : goneFolder
-            ? TERMINAL.resumeGoneFolder(goneFolder, shortPath(action.cwd), resumeBranch)
-            : TERMINAL.resumeIn(shortPath(action.cwd))
-        : TERMINAL.heldWhy(action?.kind === 'none' ? action.why : 'hosted');
+  // The one chosen, when its row is scrolled out of the list: said in a line under it.
+  const list = useRef<HTMLDivElement>(null);
+  const [chosenOut, setChosenOut] = useState(false);
+  useEffect(() => {
+    const box = list.current;
+    const shown = box?.querySelector<HTMLElement>('[data-chosen]');
+    if (!box || !shown) {
+      setChosenOut(false);
+      return;
+    }
+    const watch = new IntersectionObserver(
+      ([entry]) => setChosenOut(entry ? !entry.isIntersecting : false),
+      { root: box, threshold: 0.6 },
+    );
+    watch.observe(shown);
+    return () => watch.disconnect();
+  });
+
+  // Where the one chosen resumes, and why there when its own folder is gone; or why not.
+  const placeNote =
+    chosenSession && action ? resumeNote(chosenSession, action, opens?.state ?? null) : null;
   const reopen = chosenSession?.gone ? (chosenSession.reopen ?? null) : null;
+  const resumeBranch = chosenSession?.resumeBranch ?? null;
 
   return (
     <form
       ref={form}
+      id={ids.form}
       className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5"
       onSubmit={(event) => {
         event.preventDefault();
@@ -1498,6 +1607,7 @@ function ResumeTab({
           className="rounded-xl border pointer-coarse:**:data-[slot=command-input-wrapper]:h-11"
         >
           <CommandInput
+            ref={searchField}
             autoFocus={!!seed.resume}
             data-first-focus={seed.resume ? '' : undefined}
             spellCheck={false}
@@ -1509,10 +1619,11 @@ function ResumeTab({
               setQuery(next);
               // An id pasted, whole or its start, chooses the one session it names, any project.
               const [only, ...others] = byId(sessions, next);
-              if (only && others.length === 0) choose(only.id);
+              if (only && others.length === 0) choose(only.id, next);
             }}
           />
           <CommandList
+            ref={list}
             label={TERMINAL.resumeSuggestions}
             className="max-h-[min(18rem,40dvh)] overscroll-contain"
           >
@@ -1534,7 +1645,15 @@ function ResumeTab({
             {view.groups.map((group) => (
               <CommandGroup
                 key={group.projectId ?? ''}
-                heading={scope.kind === 'all' ? (group.project ?? TERMINAL.noProject) : undefined}
+                heading={
+                  scope.kind === 'all' ? (
+                    // Its name, and how many it has for the search typed, listed or not.
+                    <span className="flex items-baseline justify-between gap-3">
+                      <span className="truncate">{group.project ?? TERMINAL.noProject}</span>{' '}
+                      <span className="tabular-nums">{group.total}</span>
+                    </span>
+                  ) : undefined
+                }
               >
                 {group.sessions.map(row)}
               </CommandGroup>
@@ -1544,25 +1663,30 @@ function ResumeTab({
                 {view.elsewhere.map(row)}
               </CommandGroup>
             )}
-            {showHeld && view.heldSessions.length > 0 && (
-              <CommandGroup heading={TERMINAL.resumeHeldHeading}>
-                {view.heldSessions.map(row)}
-              </CommandGroup>
+            {heldShown.length > 0 && (
+              <CommandGroup heading={TERMINAL.resumeHeldHeading}>{heldShown.map(row)}</CommandGroup>
             )}
-            {view.more > 0 && (
+            {view.next > 0 && (
               <CommandItem
                 value="show-more"
                 onSelect={() => setMore({ query, limit: limit + RESUMABLE })}
                 className="justify-center py-2 text-muted-foreground text-xs pointer-coarse:py-3"
               >
-                {TERMINAL.resumeMore(view.more)}
+                {TERMINAL.resumeMore(view.next, view.more)}
               </CommandItem>
             )}
           </CommandList>
         </Command>
+        {chosenSession && chosenOut && (
+          <p className="truncate text-xs">{TERMINAL.resumeChosen(named(chosenSession))}</p>
+        )}
         {view.held.length > 0 && (
           <div className="flex flex-wrap items-center gap-x-2 text-muted-foreground text-xs">
-            <span>{TERMINAL.resumeHeldFound(view.held)}</span>
+            <span>
+              {searching
+                ? TERMINAL.resumeHeldFound(view.held)
+                : TERMINAL.resumeHeldListed(view.held)}
+            </span>
             <Button
               type="button"
               variant="link"
@@ -1578,6 +1702,20 @@ function ResumeTab({
         {placeNote && (
           <p id={ids.place} className="text-muted-foreground text-xs">
             {placeNote}
+            {asleep && (
+              <>
+                {' '}
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="h-auto p-0 text-xs pointer-coarse:h-11"
+                  onClick={() => onStarted(asleep)}
+                >
+                  {TERMINAL.openLastScreen}
+                </Button>
+              </>
+            )}
           </p>
         )}
       </div>
@@ -1653,11 +1791,11 @@ function ResumeTab({
           {(createWorktree.error ?? create.error)?.message}
         </p>
       )}
-      <DialogFooter className={FOOTER}>
+      <Footer>
         <Button type="button" variant="outline" className="pointer-coarse:h-11" onClick={onCancel}>
           {TERMINAL.cancel}
         </Button>
-        <Button type="submit" disabled={!ready} className="pointer-coarse:h-11">
+        <Button type="submit" form={ids.form} disabled={!ready} className="pointer-coarse:h-11">
           {busy ? <Spinner /> : null}
           {createWorktree.isPending
             ? TERMINAL.makingWorktree
@@ -1668,7 +1806,7 @@ function ResumeTab({
                 : TERMINAL.resume}
           {!busy && <CornerDownLeft aria-hidden="true" className="opacity-60" />}
         </Button>
-      </DialogFooter>
+      </Footer>
     </form>
   );
 }
