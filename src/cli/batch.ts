@@ -189,12 +189,13 @@ async function batch(input: Input): Promise<void> {
   for (const ref of new Set(items.flatMap((p) => p.for)))
     records.set(ref, resolveRef(db, sid, ref));
   const proofs = new Map<string, number[]>();
-  const ids = items.map(({ item, title, for: refs }) => {
-    const id = addItem(db, sid, item);
+  const ids: number[] = [];
+  for (const { item, title, for: refs } of items) {
+    const id = await addItem(db, sid, item);
     printAdded(id, item.kind, title);
     for (const ref of refs) proofs.set(ref, [...(proofs.get(ref) ?? []), id]);
-    return id;
-  });
+    ids.push(id);
+  }
   for (const [ref, proof] of proofs) {
     const record = records.get(ref);
     const updated = record ? addEvidence(db, record.id, proof, 'agent') : null;

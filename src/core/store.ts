@@ -467,17 +467,21 @@ export interface NewItem {
   meta?: ItemMeta | null;
 }
 
-function withTempDir<T>(fn: (dir: string) => T): T {
+async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
   const dir = mkdtempSync(join(tmpdir(), 'vitrine-'));
   try {
-    return fn(dir);
+    return await fn(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
-/** Adds an item, copying its files in. Returns the new item's id. */
-export function addItem(db: Db, sessionId: string, input: NewItem): number {
+/**
+ * Adds an item, copying its files in. Resolves to the new item's id. A video or image is measured
+ * first (ffmpeg and ffprobe, each an awaited child with a deadline). An unknown kind throws at
+ * once.
+ */
+export function addItem(db: Db, sessionId: string, input: NewItem): Promise<number> {
   if (!ITEM_KINDS.includes(input.kind))
     throw new Error(`unknown kind ${JSON.stringify(input.kind)}`);
   const media = Boolean(input.src) && (input.kind === 'video' || input.kind === 'image');
@@ -486,7 +490,12 @@ export function addItem(db: Db, sessionId: string, input: NewItem): number {
     : insertItem(db, sessionId, input, null);
 }
 
-function insertItem(db: Db, sessionId: string, input: NewItem, tmp: string | null): number {
+async function insertItem(
+  db: Db,
+  sessionId: string,
+  input: NewItem,
+  tmp: string | null,
+): Promise<number> {
   const { kind, src } = input;
   const meta: ItemMeta = { ...(input.meta ?? {}) };
   // Slow media work happens before the write transaction opens.
@@ -495,13 +504,13 @@ function insertItem(db: Db, sessionId: string, input: NewItem, tmp: string | nul
   let size: { width: number; height: number } | null = null;
   let thumbSize: { width: number; height: number } | null = null;
   if (tmp && src && kind === 'video') {
-    if (input.poster === undefined) poster = videoPoster(src, join(tmp, 'poster.jpg'));
-    if (meta.duration === undefined) meta.duration = videoDuration(src);
+    if (input.poster === undefined) poster = await videoPoster(src, join(tmp, 'poster.jpg'));
+    if (meta.duration === undefined) meta.duration = await videoDuration(src);
   }
   if (tmp && src && kind === 'image') {
-    size = imageSize(src);
-    thumb = imageThumbnail(src, join(tmp, 'thumb.jpg'));
-    thumbSize = thumb ? imageSize(thumb) : null;
+    size = await imageSize(src);
+    thumb = await imageThumbnail(src, join(tmp, 'thumb.jpg'));
+    thumbSize = thumb ? await imageSize(thumb) : null;
   }
   return db.sqlite.transaction(() => {
     const objectKey = src ? putObject(db, sessionId, src, input.title) : null;
@@ -939,7 +948,7 @@ export interface ReindexResult {
 }
 
 /** Gives image items stored before thumbnails existed their thumbnail and size. */
-export function reindex(db: Db, log?: (line: string) => void): ReindexResult {
+export async function reindex(db: Db, log?: (line: string) => void): Promise<ReindexResult> {
   const result: ReindexResult = { scanned: 0, thumbnails: 0, dimensions: 0 };
   const rows = db
     .select()
@@ -959,7 +968,7 @@ export function reindex(db: Db, log?: (line: string) => void): ReindexResult {
     result.scanned++;
     const set: Partial<ItemRow> = {};
     if (row.width === null) {
-      const size = imageSize(path);
+      const size = await imageSize(path);
       if (size) {
         set.width = size.width;
         set.height = size.height;
@@ -968,10 +977,10 @@ export function reindex(db: Db, log?: (line: string) => void): ReindexResult {
     }
     if (row.thumbKey === null) {
       const objectKey = row.objectKey;
-      withTempDir((tmp) => {
-        const thumb = imageThumbnail(path, join(tmp, 'thumb.jpg'));
+      await withTempDir(async (tmp) => {
+        const thumb = await imageThumbnail(path, join(tmp, 'thumb.jpg'));
         if (!thumb) return;
-        const measured = imageSize(thumb);
+        const measured = await imageSize(thumb);
         set.thumbKey = putCompanion(db, objectKey, thumb, 'thumb');
         set.thumbWidth = measured?.width ?? null;
         set.thumbHeight = measured?.height ?? null;
@@ -979,7 +988,7 @@ export function reindex(db: Db, log?: (line: string) => void): ReindexResult {
       });
     } else if (row.thumbWidth === null) {
       const thumbPath = objectPath(row.thumbKey);
-      const measured = thumbPath && existsSync(thumbPath) ? imageSize(thumbPath) : null;
+      const measured = thumbPath && existsSync(thumbPath) ? await imageSize(thumbPath) : null;
       if (measured) {
         set.thumbWidth = measured.width;
         set.thumbHeight = measured.height;

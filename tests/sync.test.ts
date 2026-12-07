@@ -2,12 +2,12 @@
 // links it adds, the sessions it reports changed, and its schedule. The
 // providers answer from fakes; nothing reaches the network.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { type Db, open } from '../src/core/db.ts';
-import type { Credentials } from '../src/core/providers/credentials.ts';
+import { type Credentials, machineCredentials } from '../src/core/providers/credentials.ts';
 import type { FetchLike } from '../src/core/providers/http.ts';
 import * as t from '../src/core/schema.ts';
 import * as store from '../src/core/store.ts';
@@ -265,8 +265,8 @@ describe('a run', () => {
 });
 
 describe('status', () => {
-  test('every host, configured or not, with its records', () => {
-    const status = sync.status();
+  test('every host, configured or not, with its records', async () => {
+    const status = await sync.status();
     expect(
       status.hosts.map((h) => [
         h.provider,
@@ -285,6 +285,39 @@ describe('status', () => {
     ]);
     expect(status).toMatchObject({ untouched: 1, background: false, running: false });
     expect(status.lastRun?.trigger).toBe('manual');
+  });
+
+  test('a gh that does not answer is stopped: no credential this time, asked again the next', async () => {
+    // A gh that never answers and a glab that knows nothing, alone on PATH with the system's tools.
+    const bin = mkdtempSync(join(HOME, 'bin-'));
+    const gh = join(bin, 'gh');
+    const pids = join(bin, 'pids');
+    writeFileSync(gh, `#!/bin/sh\necho $$ >> "${pids}"\nexec sleep 600\n`, { mode: 0o755 });
+    writeFileSync(join(bin, 'glab'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const path = process.env.PATH;
+    const helpers = process.env.VITRINE_TOKEN_HELPERS;
+    process.env.PATH = `${bin}:/usr/bin:/bin`;
+    delete process.env.VITRINE_TOKEN_HELPERS;
+    try {
+      const machine = new ProviderSync(db, {
+        credentials: machineCredentials({ helperTimeoutMs: 300 }),
+        fetch,
+        now: () => clock,
+        log: () => {},
+      });
+      const host = async () =>
+        (await machine.status()).hosts.find((h) => h.host === 'github.example.com');
+      expect(await host()).toMatchObject({ configured: false, source: null });
+      const asked = readFileSync(pids, 'utf8').trim().split('\n').map(Number);
+      expect(asked.length).toBeGreaterThan(0);
+      for (const pid of asked) expect(() => process.kill(pid, 0)).toThrow();
+      writeFileSync(gh, '#!/bin/sh\necho gho_from_the_gh_cli\n', { mode: 0o755 });
+      expect(await host()).toMatchObject({ configured: true, source: 'gh' });
+    } finally {
+      process.env.PATH = path;
+      if (helpers === undefined) delete process.env.VITRINE_TOKEN_HELPERS;
+      else process.env.VITRINE_TOKEN_HELPERS = helpers;
+    }
   });
 });
 
@@ -392,7 +425,7 @@ describe('more than one Jira site', () => {
     const item = db.select().from(t.workItems).where(eq(t.workItems.ref, 'PRJ-3')).get();
     expect(item).toMatchObject({ host: 'team.atlassian.net', title: 'Summary of PRJ-3' });
     expect(auth[0]).toBe(`Basic ${btoa('me@example.com:t-team.atlassian.net')}`);
-    const jira = twoSites.status().hosts.filter((h) => h.provider === 'jira');
+    const jira = (await twoSites.status()).hosts.filter((h) => h.provider === 'jira');
     expect(jira.map((h) => [h.host, h.configured, h.workItems])).toEqual([
       ['acme.atlassian.net', true, 2],
       ['team.atlassian.net', true, 1],

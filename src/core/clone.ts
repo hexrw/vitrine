@@ -46,6 +46,7 @@ import { type CloneTool, type CommandRunner, spawnCommand, toolEnv } from './for
 import { HOST, homeDir } from './paths.ts';
 import { locate, throwawayFolder } from './projects.ts';
 import { toProjectRef } from './refs.ts';
+import { runCommand } from './run.ts';
 import * as t from './schema.ts';
 
 /** A refusal the clone endpoints answer with its status. */
@@ -449,9 +450,9 @@ export class Clones {
   /**
    * Removes what clones a stopped server left behind: their hidden folders (stopping their tool
    * when it still runs, recognised by the hidden folder in its arguments) and the parents made for
-   * them, when empty. Returns how many it cleaned up.
+   * them, when empty. Resolves to how many it cleaned up.
    */
-  sweep(): number {
+  async sweep(): Promise<number> {
     let files: string[];
     try {
       files = readdirSync(this.#stateDir).filter((f) => f.endsWith('.json'));
@@ -476,7 +477,7 @@ export class Clones {
         dirname(temp) === dirname(path) &&
         !this.busy(path)
       ) {
-        if (typeof note.pid === 'number' && note.pid > 1) stopLeftover(note.pid, temp);
+        if (typeof note.pid === 'number' && note.pid > 1) await stopLeftover(note.pid, temp);
         try {
           rmSync(temp, { recursive: true, force: true });
         } catch {
@@ -717,14 +718,13 @@ export class Clones {
 }
 
 /** Stops a clone a stopped server left running, when the process still is that clone. */
-function stopLeftover(pid: number, temp: string): void {
+async function stopLeftover(pid: number, temp: string): Promise<void> {
+  const ps = await runCommand(['ps', '-o', 'command=', '-p', String(pid)], {
+    timeoutMs: 2000,
+    stderr: 'ignore',
+  });
+  if (!ps.out.includes(temp)) return;
   try {
-    const ps = Bun.spawnSync(['ps', '-o', 'command=', '-p', String(pid)], {
-      stdout: 'pipe',
-      stderr: 'ignore',
-      timeout: 2000,
-    });
-    if (!ps.stdout.toString().includes(temp)) return;
     process.kill(-pid, 'SIGKILL');
   } catch {
     // not running

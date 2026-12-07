@@ -1,6 +1,6 @@
 // Vitrine's hooks in Claude Code's settings.json: install, install again,
 // uninstall, next to the user's own hooks and in oddly formatted files.
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import {
   existsSync,
   lstatSync,
@@ -22,6 +22,10 @@ import {
   uninstallHooks,
 } from '../src/hooks/settings.ts';
 import { makeCli } from './run-cli.ts';
+
+// The command tests await vitrine as a child process, several per test: more than the default
+// 5 s on a slow machine.
+setDefaultTimeout(30_000);
 
 const BIN = '/home/me/.local/bin/vitrine';
 const cli = makeCli('vitrine-settings-', 'unused');
@@ -159,56 +163,58 @@ describe('vitrine hooks', () => {
   const settings = join(cli.claude, 'settings.json');
   const hooks = (...args: string[]) => cli.run(['hooks', ...args, '--bin', BIN]);
 
-  test('show, install (with one backup), again, uninstall', () => {
+  test('show, install (with one backup), again, uninstall', async () => {
     writeFileSync(settings, USERS, { mode: 0o600 });
-    expect(cli.run(['hooks']).out).toBe(`not installed in ${settings}\n`);
-    expect(hooks('install', '--dry-run').out).toBe(`changed: ${settings}\n`);
+    expect((await cli.run(['hooks'])).out).toBe(`not installed in ${settings}\n`);
+    expect((await hooks('install', '--dry-run')).out).toBe(`changed: ${settings}\n`);
     expect(readFileSync(settings, 'utf8')).toBe(USERS);
-    const first = hooks('install');
+    const first = await hooks('install');
     // The copy sits next to the real file (the temp folder is behind a link on macOS).
     expect(first.out).toBe(
       `changed: ${settings} (copy of the old one: ${realpathSync(settings)}.vitrine-backup)\n`,
     );
     expect(readFileSync(`${settings}.vitrine-backup`, 'utf8')).toBe(USERS);
     expect(statSync(settings).mode & 0o777).toBe(0o600);
-    expect(cli.run(['hooks', 'show']).out).toBe(
+    expect((await cli.run(['hooks', 'show'])).out).toBe(
       `installed in ${settings}: SessionStart, UserPromptSubmit, PostToolUse\n`,
     );
-    expect(hooks('install').out).toBe(`unchanged: ${settings}\n`);
-    expect(hooks('uninstall').out).toBe(`changed: ${settings}\n`);
+    expect((await hooks('install')).out).toBe(`unchanged: ${settings}\n`);
+    expect((await hooks('uninstall')).out).toBe(`changed: ${settings}\n`);
     expect(readFileSync(settings, 'utf8')).toBe(USERS);
-    expect(hooks('uninstall').out).toBe(`unchanged: ${settings}\n`);
+    expect((await hooks('uninstall')).out).toBe(`unchanged: ${settings}\n`);
   });
 
-  test('no settings file yet: one is made; uninstall then leaves nothing behind', () => {
+  test('no settings file yet: one is made; uninstall then leaves nothing behind', async () => {
     const fresh = join(cli.home, 'fresh', 'settings.json');
-    expect(cli.run(['hooks', 'uninstall', '--settings', fresh]).out).toBe(`unchanged: ${fresh}\n`);
+    expect((await cli.run(['hooks', 'uninstall', '--settings', fresh])).out).toBe(
+      `unchanged: ${fresh}\n`,
+    );
     expect(existsSync(fresh)).toBe(false);
-    cli.run(['hooks', 'install', '--settings', fresh, '--bin', BIN]);
+    await cli.run(['hooks', 'install', '--settings', fresh, '--bin', BIN]);
     expect(installedHooks(readFileSync(fresh, 'utf8'))).toHaveLength(3);
-    cli.run(['hooks', 'uninstall', '--settings', fresh]);
+    await cli.run(['hooks', 'uninstall', '--settings', fresh]);
     expect(JSON.parse(readFileSync(fresh, 'utf8'))).toEqual({});
   });
 
-  test('a linked settings file is edited where it lives', () => {
+  test('a linked settings file is edited where it lives', async () => {
     const dotfiles = join(cli.home, 'dotfiles');
     mkdirSync(dotfiles, { recursive: true });
     const real = join(dotfiles, 'claude-settings.json');
     writeFileSync(real, '{\n  "model": "opus"\n}\n');
     const link = join(cli.home, 'linked-settings.json');
     symlinkSync(real, link);
-    cli.run(['hooks', 'install', '--settings', link, '--bin', BIN]);
+    await cli.run(['hooks', 'install', '--settings', link, '--bin', BIN]);
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
     expect(installedHooks(readFileSync(real, 'utf8'))).toHaveLength(3);
   });
 
-  test('a broken file is left alone and the command says why', () => {
+  test('a broken file is left alone and the command says why', async () => {
     const broken = join(cli.home, 'broken.json');
     writeFileSync(broken, '{ "model": ');
-    const r = cli.run(['hooks', 'install', '--settings', broken, '--bin', BIN]);
+    const r = await cli.run(['hooks', 'install', '--settings', broken, '--bin', BIN]);
     expect(r.code).toBe(1);
     expect(r.err).toContain('not valid JSON');
     expect(readFileSync(broken, 'utf8')).toBe('{ "model": ');
-    expect(cli.run(['hooks', 'frob']).err).toContain('install, uninstall or show');
+    expect((await cli.run(['hooks', 'frob'])).err).toContain('install, uninstall or show');
   });
 });

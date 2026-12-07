@@ -30,12 +30,12 @@ let db: Db;
 let shot = 0;
 let other = 0;
 
-beforeAll(() => {
+beforeAll(async () => {
   db = open();
   store.ensureSession(db, SID);
   store.ensureSession(db, 'someone-else');
-  shot = store.addItem(db, SID, { kind: 'note', title: 'proof', body: 'it works' });
-  other = store.addItem(db, 'someone-else', { kind: 'note', body: 'not yours' });
+  shot = await store.addItem(db, SID, { kind: 'note', title: 'proof', body: 'it works' });
+  other = await store.addItem(db, 'someone-else', { kind: 'note', body: 'not yours' });
 });
 
 afterAll(() => {

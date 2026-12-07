@@ -14,6 +14,7 @@ import {
   pinnedBun,
   versionLine,
 } from '../src/core/bun-version.ts';
+import { child } from './run-cli.ts';
 
 // Child processes: more than the default 5 s on a slow machine.
 setDefaultTimeout(20_000);
@@ -25,22 +26,9 @@ const IN_CI = process.env.GITHUB_ACTIONS === 'true';
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-bun-pin-'));
 afterAll(() => rmSync(HOME, { recursive: true, force: true }));
 
-/** Runs a command as an awaited child; its exit code and output. */
-async function run(cmd: string[], env: Record<string, string> = {}) {
-  const proc = Bun.spawn(cmd, {
-    cwd: ROOT,
-    env: { ...process.env, ...env },
-    stdin: 'ignore',
-    stdout: 'pipe',
-    stderr: 'pipe',
-  });
-  const [out, err, code] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]);
-  return { code, out, err };
-}
+/** Runs a command from the checkout as an awaited child with a deadline (see child). */
+const run = (cmd: string[], env: Record<string, string> = {}) =>
+  child(cmd, { cwd: ROOT, env: { ...process.env, ...env } });
 
 interface Step {
   id?: string;

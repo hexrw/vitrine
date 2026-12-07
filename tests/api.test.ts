@@ -45,7 +45,7 @@ function fixture(name: string, content: string): string {
   return path;
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   const repo = join(HOME, 'repos', 'shop');
   mkdirSync(join(repo, '.git'), { recursive: true });
   writeFileSync(
@@ -59,9 +59,17 @@ beforeAll(() => {
   store.ensureSession(db, SID, { cwd: repo, name: 'SHOP-5 coupons' });
   store.setSession(db, SID, { prUrl: 'https://github.com/acme/shop/pull/7' });
   ids = [
-    store.addItem(db, SID, { kind: 'note', title: 'one', body: '1' }),
-    store.addItem(db, SID, { kind: 'image', title: 'two', src: fixture('two.svg', '<svg/>') }),
-    store.addItem(db, SID, { kind: 'text', title: 'three', src: fixture('three.log', 'log') }),
+    await store.addItem(db, SID, { kind: 'note', title: 'one', body: '1' }),
+    await store.addItem(db, SID, {
+      kind: 'image',
+      title: 'two',
+      src: fixture('two.svg', '<svg/>'),
+    }),
+    await store.addItem(db, SID, {
+      kind: 'text',
+      title: 'three',
+      src: fixture('three.log', 'log'),
+    }),
   ];
 });
 
@@ -225,7 +233,7 @@ describe('owner writes', () => {
     await send('DELETE', `/api/items/${log}`);
     await changing(() => send('DELETE', `/api/trash/${log}`));
     expect(existsSync(file)).toBe(false);
-    const extra = store.addItem(db, SID, { kind: 'note', body: 'x' });
+    const extra = await store.addItem(db, SID, { kind: 'note', body: 'x' });
     await send('DELETE', `/api/items/${extra}`);
     const emptied = await changing(() =>
       send<{ ok: boolean; purged: number }>('DELETE', '/api/trash'),
@@ -339,10 +347,10 @@ describe('projects, work items and pull requests', () => {
       (w) => w.key === 'SHOP-5',
     )!;
     store.ensureSession(db, MENTION, { cwd: join(HOME, 'elsewhere'), name: 'Other work' });
-    store.addItem(db, MENTION, { kind: 'note', title: 'not evidence', body: 'x' });
+    await store.addItem(db, MENTION, { kind: 'note', title: 'not evidence', body: 'x' });
     linkSessionWorkItem(db, MENTION, shop5.id, 'transcript');
     store.ensureSession(db, OPENER, { cwd: join(HOME, 'elsewhere'), name: 'Follow-up' });
-    store.addItem(db, OPENER, { kind: 'note', title: 'opener evidence', body: 'y' });
+    await store.addItem(db, OPENER, { kind: 'note', title: 'opener evidence', body: 'y' });
     const address = parsePullRequestUrl('https://github.com/acme/shop/pull/8');
     if (!address) throw new Error('no address');
     // Its title names the ticket, so the pull request carries it; the session opened it.

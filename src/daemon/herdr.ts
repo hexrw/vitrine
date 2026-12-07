@@ -6,6 +6,7 @@ import { basename, join } from 'node:path';
 import type { Db } from '../core/db.ts';
 import { createHosted, listHosted } from '../core/hosted.ts';
 import { claudeDir } from '../core/paths.ts';
+import { runCommand } from '../core/run.ts';
 import { readLive } from '../core/sessions.ts';
 import type { HerdrImportRow } from '../shared/types.ts';
 
@@ -63,17 +64,25 @@ export function parsePanes(text: string): HerdrPane[] {
     });
 }
 
-/** Runs `herdr pane list` (read-only) and returns its panes. */
-export function herdrPanes(): HerdrPane[] {
+/** How long `herdr pane list` may take. */
+export const HERDR_TIMEOUT_MS = 15_000;
+
+/** Runs `herdr pane list` (read-only) and returns its panes; throws saying why it could not. */
+export async function herdrPanes(timeoutMs = HERDR_TIMEOUT_MS): Promise<HerdrPane[]> {
   const bin = process.env.VITRINE_HERDR_BIN || Bun.which('herdr');
   if (!bin) throw new Error('herdr is not on PATH');
-  const out = Bun.spawnSync([bin, 'pane', 'list'], { stdout: 'pipe', stderr: 'pipe' });
-  if (out.exitCode !== 0) {
+  const out = await runCommand([bin, 'pane', 'list'], { timeoutMs });
+  if (out.failed) throw new Error(out.failed);
+  if (out.timedOut) {
+    const took = timeoutMs >= 1000 ? `${Math.round(timeoutMs / 1000)} s` : `${timeoutMs} ms`;
+    throw new Error(`herdr pane list did not answer within ${took}`);
+  }
+  if (out.code !== 0) {
     throw new Error(
-      `herdr pane list failed: ${out.stderr.toString().trim() || `exit ${out.exitCode}`}`,
+      `herdr pane list failed: ${out.err.trim() || `exit ${out.code ?? out.signal}`}`,
     );
   }
-  return parsePanes(out.stdout.toString());
+  return parsePanes(out.out);
 }
 
 /** The first `cwd` a transcript names: the folder the session was started in. */

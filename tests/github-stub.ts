@@ -17,6 +17,7 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Credentials } from '../src/core/providers/credentials.ts';
 import type { FetchLike } from '../src/core/providers/http.ts';
+import { child } from './run-cli.ts';
 
 /** The stub's token: it must never show in an answer or a log line. */
 export const STUB_TOKEN = 'ghp_stubTOKEN0123456789abcdefABCDEF';
@@ -123,16 +124,9 @@ exit 2
   return { path, dir, repos };
 }
 
-/** Runs a command as an awaited child with a deadline (never Bun.spawnSync: see tests/run-cli.ts). */
+/** Runs a command as an awaited child with a deadline (see child in tests/run-cli.ts). */
 export async function run(cmd: string[], cwd: string, deadlineMs = 20_000): Promise<string> {
-  const proc = Bun.spawn(cmd, { cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
-  const timer = setTimeout(() => proc.kill('SIGKILL'), deadlineMs);
-  const [out, err, code] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]);
-  clearTimeout(timer);
+  const { code, out, err } = await child(cmd, { cwd, deadlineMs });
   if (code !== 0) throw new Error(`${cmd.join(' ')}: ${err || out}`);
   return out.trim();
 }

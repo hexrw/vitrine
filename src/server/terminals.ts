@@ -404,7 +404,7 @@ export class TerminalBridge {
     });
 
     // herdr's Claude panes, as `vitrine session import-herdr` plans them (read-only on herdr).
-    app.get(`${HOSTED_PREFIX}/herdr`, (c) => c.json(herdrPlan(db, null)));
+    app.get(`${HOSTED_PREFIX}/herdr`, async (c) => c.json(await herdrPlan(db, null)));
 
     app.post(`${HOSTED_PREFIX}/herdr`, async (c) => {
       const body = await jsonBody(c.req.raw);
@@ -412,7 +412,7 @@ export class TerminalBridge {
         ? body.panes.filter((x): x is string => typeof x === 'string')
         : null;
       if (!panes) return c.json({ error: 'expected { panes: string[] }' }, 400);
-      return c.json(herdrPlan(db, new Set(panes)));
+      return c.json(await herdrPlan(db, new Set(panes)));
     });
 
     // The New session dialog: a project's folders, worktrees, recent first prompts and tickets; a
@@ -629,10 +629,10 @@ export class TerminalBridge {
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
 /** The import plan of herdr's panes; with `only`, those panes are imported first. */
-function herdrPlan(db: Db, only: ReadonlySet<string> | null): HerdrImportResponse {
-  let panes: ReturnType<typeof herdrPanes>;
+async function herdrPlan(db: Db, only: ReadonlySet<string> | null): Promise<HerdrImportResponse> {
+  let panes: Awaited<ReturnType<typeof herdrPanes>>;
   try {
-    panes = herdrPanes();
+    panes = await herdrPanes();
   } catch (error) {
     return { available: false, error: message(error), rows: [] };
   }

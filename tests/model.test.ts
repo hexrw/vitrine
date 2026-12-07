@@ -171,7 +171,7 @@ describe('upgrading', () => {
 
   test.each([0, 1, 2, 3])(
     'a store at user_version %d keeps its rows, ids and order and gains the model',
-    (version) => {
+    async (version) => {
       const path = join(HOME, `shipped-${version}.db`);
       const old = shipped(version, path);
       // user_version 0 with tables: a store the first Python version made.
@@ -213,7 +213,7 @@ describe('upgrading', () => {
         expect(items[1]).toMatchObject({ objectKey: 'old/a.txt', size: 3 });
         if (version >= 2) expect(items[1]?.section).toBe('After');
         // The id of a deleted item is never handed out again.
-        const next = store.addItem(up, 'old', { kind: 'note', body: 'new' });
+        const next = await store.addItem(up, 'old', { kind: 'note', body: 'new' });
         expect(next).toBeGreaterThan(4);
         expect(store.sessionItems(up, 'old').at(-1)?.id).toBe(next);
         // An item whose session had no row keeps it, under a session made for it.
@@ -340,9 +340,9 @@ describe('foreign keys', () => {
     ).toThrow(/FOREIGN KEY/);
   });
 
-  test('deleting a session takes its items, links and records with it', () => {
+  test('deleting a session takes its items, links and records with it', async () => {
     store.ensureSession(db, 'doomed', { cwd: '/nowhere/acme/doomed', name: 'DOOM-1' });
-    const item = store.addItem(db, 'doomed', {
+    const item = await store.addItem(db, 'doomed', {
       kind: 'link',
       url: 'https://github.com/a/b/pull/1',
     });
@@ -359,9 +359,9 @@ describe('foreign keys', () => {
     expect(db.sqlite.query('SELECT id FROM items WHERE id = ?').get(item)).toBeNull();
   });
 
-  test('purging the cover item puts the card back on automatic covers', () => {
+  test('purging the cover item puts the card back on automatic covers', async () => {
     store.ensureSession(db, 'covered');
-    const id = store.addItem(db, 'covered', {
+    const id = await store.addItem(db, 'covered', {
       kind: 'image',
       src: fixture('pic.svg', '<svg></svg>'),
     });
@@ -379,10 +379,10 @@ describe('foreign keys', () => {
 describe('the trash', () => {
   const SID = 'trashy';
 
-  test('keeps the files until a purge, and restore brings the item back as it was', () => {
+  test('keeps the files until a purge, and restore brings the item back as it was', async () => {
     store.ensureSession(db, SID);
-    const keep = store.addItem(db, SID, { kind: 'note', body: 'stays' });
-    const id = store.addItem(db, SID, {
+    const keep = await store.addItem(db, SID, { kind: 'note', body: 'stays' });
+    const id = await store.addItem(db, SID, {
       kind: 'text',
       title: 'Log',
       src: fixture('run.log', 'hello'),
@@ -411,9 +411,9 @@ describe('the trash', () => {
     expect(store.restoreItem(db, id)).toBe(false);
   });
 
-  test('expired items go after the retention setting, the rest stay', () => {
-    const old = store.addItem(db, SID, { kind: 'note', body: 'old' });
-    const recent = store.addItem(db, SID, { kind: 'note', body: 'recent' });
+  test('expired items go after the retention setting, the rest stay', async () => {
+    const old = await store.addItem(db, SID, { kind: 'note', body: 'old' });
+    const recent = await store.addItem(db, SID, { kind: 'note', body: 'recent' });
     store.trashItem(db, old);
     store.trashItem(db, recent);
     const now = Date.now();
@@ -437,7 +437,7 @@ describe('item order', () => {
   const order = () =>
     store.sessionItems(db, SID).map((i): [number, string | null] => [i.id, i.section]);
 
-  test('new items go last, oldest first', () => {
+  test('new items go last, oldest first', async () => {
     store.ensureSession(db, SID);
     for (const [title, section] of [
       ['a', 'Before'],
@@ -445,7 +445,7 @@ describe('item order', () => {
       ['c', 'After'],
       ['d', 'After'],
     ] as const) {
-      ids.push(store.addItem(db, SID, { kind: 'note', title, section }));
+      ids.push(await store.addItem(db, SID, { kind: 'note', title, section }));
     }
     const [a, b, c, d] = ids as [number, number, number, number];
     expect(order()).toEqual([
@@ -456,7 +456,7 @@ describe('item order', () => {
     ]);
   });
 
-  test('reorder takes the whole page and refuses a stale list', () => {
+  test('reorder takes the whole page and refuses a stale list', async () => {
     const [a, b, c, d] = ids as [number, number, number, number];
     expect(store.reorderItems(db, SID, [d, c, b, a])).toBe('ok');
     expect(order().map(([id]) => id)).toEqual([d, c, b, a]);
@@ -464,7 +464,7 @@ describe('item order', () => {
     expect(store.reorderItems(db, SID, [d, c, b, b])).toBe('stale');
     expect(store.reorderItems(db, SID, [d, c, b, 999_999])).toBe('stale');
     expect(store.reorderItems(db, 'no-such-session', [])).toBe('no-session');
-    const e = store.addItem(db, SID, { kind: 'note', title: 'e' });
+    const e = await store.addItem(db, SID, { kind: 'note', title: 'e' });
     ids.push(e);
     expect(order().map(([id]) => id)).toEqual([d, c, b, a, e]);
   });
@@ -506,18 +506,18 @@ describe('item order', () => {
 // ------------------------------------------------------------- owner state
 
 describe('owner state on sessions', () => {
-  test('pin, view and new-since-viewed', () => {
+  test('pin, view and new-since-viewed', async () => {
     store.ensureSession(db, 'watched');
     expect(store.setPinned(db, 'watched', true)).toBe(true);
     expect(store.setPinned(db, 'nobody', true)).toBe(false);
-    const first = store.addItem(db, 'watched', { kind: 'note', body: 'one' });
+    const first = await store.addItem(db, 'watched', { kind: 'note', body: 'one' });
     let card = store.listSessions(db).find((s) => s.id === 'watched')!;
     expect(card).toMatchObject({ pinned: true, newItems: 1, unread: true, viewedAt: null });
     const at = store.markViewed(db, 'watched')!;
     card = store.listSessions(db).find((s) => s.id === 'watched')!;
     expect(card).toMatchObject({ newItems: 0, unread: false, viewedAt: at });
     db.sqlite.query('UPDATE items SET created_at = ? WHERE id = ?').run(at + 1, first);
-    store.addItem(db, 'watched', { kind: 'note', body: 'two' });
+    await store.addItem(db, 'watched', { kind: 'note', body: 'two' });
     db.sqlite
       .query('UPDATE items SET created_at = ? WHERE session_id = ? AND id != ?')
       .run(at + 5, 'watched', first);
@@ -528,12 +528,15 @@ describe('owner state on sessions', () => {
     expect(store.getSession(db, 'watched')).toMatchObject({ pinned: false, pinnedAt: null });
   });
 
-  test('a cover must be a picture of the same session', () => {
+  test('a cover must be a picture of the same session', async () => {
     store.ensureSession(db, 'pictures');
     store.ensureSession(db, 'elsewhere');
-    const note = store.addItem(db, 'pictures', { kind: 'note', body: 'x' });
-    const img = store.addItem(db, 'pictures', { kind: 'image', src: fixture('a.svg', '<svg/>') });
-    const other = store.addItem(db, 'elsewhere', {
+    const note = await store.addItem(db, 'pictures', { kind: 'note', body: 'x' });
+    const img = await store.addItem(db, 'pictures', {
+      kind: 'image',
+      src: fixture('a.svg', '<svg/>'),
+    });
+    const other = await store.addItem(db, 'elsewhere', {
       kind: 'image',
       src: fixture('b.svg', '<svg/>'),
     });

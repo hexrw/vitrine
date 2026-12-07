@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { open } from '../core/db.ts';
 import { baseUrl, sessionUrl } from '../core/paths.ts';
+import { runCommand } from '../core/run.ts';
 import { syncLive } from '../core/sessions.ts';
 import {
   addItem,
@@ -41,7 +42,7 @@ const toKind = (text: string | undefined): ItemKind | undefined =>
 
 const counted = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-function add(input: Input): void {
+async function add(input: Input): Promise<void> {
   const files = input.strs('files');
   const titles = input.strs('title');
   const captions = input.strs('caption');
@@ -63,12 +64,13 @@ function add(input: Input): void {
   const { db, sid } = openSession(input);
   const records = forRecords(db, sid, input);
   const section = input.str('section') ?? null;
-  const ids = files.map((path, n) => {
+  const ids: number[] = [];
+  for (const [n, path] of files.entries()) {
     const kind = toKind(input.str('kind')) ?? kindFor(path, guessMime(path));
     const title = titles[n] ?? basename(path);
     const caption = (captions.length === 1 ? captions[0] : captions[n]) ?? null;
     const diagram = kind === 'diagram';
-    const id = addItem(db, sid, {
+    const id = await addItem(db, sid, {
       kind,
       title,
       caption,
@@ -78,8 +80,8 @@ function add(input: Input): void {
       meta: { source: resolve(path) },
     });
     printAdded(id, kind, title);
-    return id;
-  });
+    ids.push(id);
+  }
   attachEvidence(db, records, ids);
   printView(sid);
   hintGaps(db, sid, ids);
@@ -94,7 +96,7 @@ async function diagram(input: Input): Promise<void> {
   const { db, sid } = openSession(input);
   const records = forRecords(db, sid, input);
   const title = input.str('title');
-  const id = addItem(db, sid, {
+  const id = await addItem(db, sid, {
     kind: 'diagram',
     title,
     caption: input.str('caption') ?? null,
@@ -107,12 +109,12 @@ async function diagram(input: Input): Promise<void> {
   hintGaps(db, sid, [id]);
 }
 
-function link(input: Input): void {
+async function link(input: Input): Promise<void> {
   const { db, sid } = openSession(input);
   const records = forRecords(db, sid, input);
   const url = input.str('url') ?? '';
   const title = input.str('title') || url;
-  const id = addItem(db, sid, {
+  const id = await addItem(db, sid, {
     kind: 'link',
     title,
     caption: input.str('caption') ?? null,
@@ -132,7 +134,12 @@ async function note(input: Input): Promise<void> {
   const { db, sid } = openSession(input);
   const records = forRecords(db, sid, input);
   const title = input.str('title') ?? null;
-  const id = addItem(db, sid, { kind: 'note', title, section: input.str('section') ?? null, body });
+  const id = await addItem(db, sid, {
+    kind: 'note',
+    title,
+    section: input.str('section') ?? null,
+    body,
+  });
   printAdded(id, 'note', title || body.slice(0, 40));
   attachEvidence(db, records, [id]);
   printView(sid);
@@ -227,7 +234,7 @@ function url(input: Input): void {
   console.log(input.flag('board') ? baseUrl() : sessionUrl(sessionId(input)));
 }
 
-function openPage(input: Input): void {
+async function openPage(input: Input): Promise<void> {
   const target = input.flag('board') ? baseUrl() : sessionUrl(sessionId(input));
   console.log(target);
   const opener = browserOpener(process.platform, process.env, (command) => Bun.which(command));
@@ -235,8 +242,17 @@ function openPage(input: Input): void {
     warn('no display here: open the address above in a browser');
     return;
   }
-  const done = Bun.spawnSync([opener, target], { stdio: ['ignore', 'inherit', 'inherit'] });
-  if (done.exitCode !== 0) warn('could not open a browser: open the address above yourself');
+  // In this terminal's process group, as before; an opener still running after 30 s is stopped
+  // (the browser it started is left alone) and the command returns.
+  const done = await runCommand([opener, target], {
+    timeoutMs: 30_000,
+    stdout: 'inherit',
+    stderr: 'inherit',
+    group: false,
+  });
+  if (done.code !== 0 && !done.timedOut) {
+    warn('could not open a browser: open the address above yourself');
+  }
 }
 
 export const PUBLISH: CommandSpec[] = [

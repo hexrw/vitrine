@@ -45,6 +45,7 @@ import { HostedError } from './hosted.ts';
 import { HOST } from './paths.ts';
 import { locate, throwawayFolder } from './projects.ts';
 import { toProjectRef } from './refs.ts';
+import { runCommand } from './run.ts';
 import * as t from './schema.ts';
 
 /** Where Claude Code keeps the worktrees it makes, under a repository's main checkout. */
@@ -94,24 +95,13 @@ async function git(
   timeoutMs = GIT_TIMEOUT_MS,
   extraEnv: Record<string, string> = {},
 ): Promise<Ran> {
-  const proc = Bun.spawn(['git', '-c', 'core.fsmonitor=false', '--no-pager', ...args], {
+  const r = await runCommand(['git', '-c', 'core.fsmonitor=false', '--no-pager', ...args], {
     cwd,
     env: { ...gitEnv(), ...extraEnv },
-    stdin: 'ignore',
-    stdout: 'pipe',
-    stderr: 'pipe',
+    timeoutMs,
   });
-  const timer = setTimeout(() => proc.kill(), timeoutMs);
-  try {
-    const [out, err, code] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
-    return { code, out: out.trim(), err: err.trim() };
-  } finally {
-    clearTimeout(timer);
-  }
+  if (r.failed) throw new Error(r.failed);
+  return { code: r.code ?? -1, out: r.out.trim(), err: r.err.trim() };
 }
 
 const ok = async (cwd: string, args: string[], env: Record<string, string> = {}) => {

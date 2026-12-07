@@ -611,11 +611,13 @@ export class SessionDaemon {
     if (!row) throw new HostedError(`no session ${id}`, 404);
     const rt = this.#runtime(row);
     if (rt.term.running) return this.view(id);
+    // Found before the wait below (asking launchd is a child process), so nothing else runs
+    // between the checks after it and the start.
+    const agent = await stableAgent(agentLink(), opts.sshAuthSock);
     await rt.term.ended();
     if (row.claudeSessionId) this.#refuseDuplicate(row.claudeSessionId, row.id);
     if (!isDir(row.cwd)) throw new HostedError(`the folder ${row.cwd} is gone`, 409);
     if (opts.cols && opts.rows) rt.term.resize(RESIZER, opts.cols, opts.rows);
-    const agent = stableAgent(agentLink(), opts.sshAuthSock);
     const argv = terminalArgv({ resume: row.claudeSessionId, prompt: opts.prompt });
     const env = terminalEnv(row.id, row.cwd, process.env, agent);
     let pid: number;

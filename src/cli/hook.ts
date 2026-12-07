@@ -80,15 +80,15 @@ export function selfCommand(): string[] {
  * Whether this claude was started from inside another session (nestedSession), asked once
  * and only when a hook would say or start something: it reads the process tree.
  */
-function nestedCheck(sid: string): () => boolean {
-  let answer: boolean | null = null;
+function nestedCheck(sid: string): () => Promise<boolean> {
+  let answer: Promise<boolean> | null = null;
   return () => {
     answer ??= nestedSession(sid);
     return answer;
   };
 }
 
-function sessionStart(data: Data): string | null {
+async function sessionStart(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid)) return null;
   if (data.source === 'startup') pruneStates();
@@ -96,8 +96,8 @@ function sessionStart(data: Data): string | null {
   const db = open();
   // In a terminal the session daemon runs: that record now resumes this Claude session (never
   // a claude started inside it).
-  if (process.env[TERMINAL_ENV] && !nested()) reportHostedSession(db, sid);
-  if (!getSession(db, sid)?.taskType || nested()) return null;
+  if (process.env[TERMINAL_ENV] && !(await nested())) await reportHostedSession(db, sid);
+  if (!getSession(db, sid)?.taskType || (await nested())) return null;
   return briefCard(buildCard(db, sid));
 }
 
@@ -178,7 +178,7 @@ function announcement(sid: string, classified: string): string | null {
  * MAX_ATTEMPTS runs, one at a time. Never once the agent or the owner set the
  * type, or decided it needs none.
  */
-function prompt(data: Data): string | null {
+async function prompt(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid) || str(data.agent_id)) return null;
   const told = pendingAnnouncement(sid);
@@ -193,7 +193,7 @@ function prompt(data: Data): string | null {
     return told;
   }
   // A claude -p that a session or a subagent started is not the owner's session: no classifier.
-  if (nestedCheck(sid)()) return null;
+  if (await nestedCheck(sid)()) return null;
   const attempt = started + 1;
   if (!claim(sid, attemptFile(attempt), JSON.stringify({ at: Date.now(), attempt }))) return told;
   writeState(sid, 'prompt.txt', text.slice(0, 4000));
@@ -229,7 +229,7 @@ export function reminder(fresh: Notice[]): string {
   );
 }
 
-function postTool(data: Data): string | null {
+async function postTool(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid)) return null;
   const ctx = ruleContext(
@@ -243,10 +243,10 @@ function postTool(data: Data): string | null {
   const told = str(data.agent_id) ? null : pendingAnnouncement(sid);
   const said = [told, fresh.length > 0 ? reminder(fresh) : null].filter(Boolean).join('\n');
   // Nothing for a claude started inside another session: that session records its own work.
-  return said && !nestedCheck(sid)() ? said : null;
+  return said && !(await nestedCheck(sid)()) ? said : null;
 }
 
-const EVENTS: Record<string, { name: string; run: (data: Data) => string | null }> = {
+const EVENTS: Record<string, { name: string; run: (data: Data) => Promise<string | null> }> = {
   'session-start': { name: 'SessionStart', run: sessionStart },
   prompt: { name: 'UserPromptSubmit', run: prompt },
   'post-tool': { name: 'PostToolUse', run: postTool },
@@ -262,7 +262,7 @@ async function hook(input: Input): Promise<void> {
     const raw = await Bun.stdin.text();
     const data: unknown = raw.trim() ? JSON.parse(raw) : {};
     if (!data || typeof data !== 'object' || Array.isArray(data)) return;
-    const context = handler.run(data as Data);
+    const context = await handler.run(data as Data);
     if (context) {
       process.stdout.write(
         `${JSON.stringify({ hookSpecificOutput: { hookEventName: handler.name, additionalContext: context } })}\n`,

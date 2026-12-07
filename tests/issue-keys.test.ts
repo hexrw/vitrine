@@ -102,7 +102,7 @@ describe('issue keys', () => {
     expect(inferIssueKeys(db)).toEqual([]);
   });
 
-  test("turn the prefix's items into the repository's issues, which the provider sync reads", () => {
+  test("turn the prefix's items into the repository's issues, which the provider sync reads", async () => {
     for (const n of [12, 13, 14]) {
       expect(item(`SHP-${n}`)).toMatchObject({
         key: `SHP-${n}`,
@@ -116,9 +116,9 @@ describe('issue keys', () => {
     }
     expect(item('ONE-3')?.tracker).toBe('unknown');
     expect(item('DSK-7')?.tracker).toBe('jira');
-    const github = new ProviderSync(db, { log: () => {} })
-      .status()
-      .hosts.find((h) => h.provider === 'github' && h.host === 'github.com');
+    const github = (await new ProviderSync(db, { log: () => {} }).status()).hosts.find(
+      (h) => h.provider === 'github' && h.host === 'github.com',
+    );
     // The three keys and the issues #12, #13, #3, #7 and #8.
     expect(github?.workItems).toBe(8);
   });

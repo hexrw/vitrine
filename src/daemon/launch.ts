@@ -24,6 +24,7 @@ import { homedir, userInfo } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { TERMINAL_ENV } from '../core/hosted.ts';
 import { claudeDir } from '../core/paths.ts';
+import { runCommand } from '../core/run.ts';
 
 const POSIX_SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'yash']);
 
@@ -116,14 +117,14 @@ function isSocket(path: string | null | undefined): path is string {
 }
 
 /** The agent socket macOS's launchd hands out, when there is one. */
-function launchdAgent(): string | null {
+async function launchdAgent(): Promise<string | null> {
   if (process.platform !== 'darwin') return null;
-  const out = Bun.spawnSync(['launchctl', 'getenv', 'SSH_AUTH_SOCK'], {
-    stdout: 'pipe',
+  const out = await runCommand(['launchctl', 'getenv', 'SSH_AUTH_SOCK'], {
+    timeoutMs: 5000,
     stderr: 'ignore',
   });
-  const path = out.stdout.toString().trim();
-  return out.exitCode === 0 && path ? path : null;
+  const path = out.out.trim();
+  return out.code === 0 && path ? path : null;
 }
 
 /**
@@ -132,10 +133,10 @@ function launchdAgent(): string | null {
  * daemon's own SSH_AUTH_SOCK, the caller's (a `vitrine session new` from a terminal), the one
  * launchd hands out.
  */
-export function stableAgent(
+export async function stableAgent(
   link: string,
   ...candidates: (string | null | undefined)[]
-): string | null {
+): Promise<string | null> {
   let current: string | null = null;
   try {
     if (lstatSync(link).isSymbolicLink()) current = readlinkSync(link);
@@ -144,7 +145,7 @@ export function stableAgent(
   }
   if (current && isSocket(current)) return link;
   const own = process.env.SSH_AUTH_SOCK;
-  const target = [own === link ? null : own, ...candidates, launchdAgent()].find(
+  const target = [own === link ? null : own, ...candidates, await launchdAgent()].find(
     (path) => path !== link && isSocket(path),
   );
   if (!target) return null;

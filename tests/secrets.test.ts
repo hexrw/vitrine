@@ -174,16 +174,16 @@ describe('more Jira sites and GitLab hosts', () => {
     ]);
   });
 
-  test("a GitLab host's own login, next to gitlab.com's", () => {
+  test("a GitLab host's own login, next to gitlab.com's", async () => {
     secretsEnv(`${file}VITRINE_GITLAB_TOKEN="glpat_com"\n`);
     const credentials = machineCredentials();
-    expect(credentials.gitlab('git.work.example')).toEqual({
+    expect(await credentials.gitlab('git.work.example')).toEqual({
       token: 'glpat_work',
       source: 'file',
       api: 'https://git.work.example/api/v4',
     });
-    expect(credentials.gitlab('gitlab.com')).toMatchObject({ token: 'glpat_com' });
-    expect(credentials.gitlab('git.other.example')).toBeNull();
+    expect(await credentials.gitlab('gitlab.com')).toMatchObject({ token: 'glpat_com' });
+    expect(await credentials.gitlab('git.other.example')).toBeNull();
   });
 
   test('the status names labels, hosts and sources, never a value', () => {

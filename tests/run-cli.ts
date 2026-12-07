@@ -4,6 +4,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { commandLine, type Ran, type RunOptions, runCommand } from '../src/core/run.ts';
 
 export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
 export const BASE = 'http://vitrine.test';
@@ -14,27 +15,46 @@ export interface Run {
   err: string;
 }
 
-export interface RunOptions {
+/** How long a test's command may take before it is stopped and the test fails, naming it. */
+export const CHILD_DEADLINE_MS = 20_000;
+
+/**
+ * Runs a command as a child the test awaits, never with Bun.spawnSync: Bun 1.3's spawnSync can
+ * miss a child's exit (oven-sh/bun#34069) and then blocks the whole test run, where no timeout
+ * fires. The child is stopped (with all it started) after `deadlineMs`, and the call throws
+ * naming the command; one that cannot start throws too.
+ */
+export async function child(
+  cmd: string[],
+  {
+    deadlineMs = CHILD_DEADLINE_MS,
+    ...opts
+  }: Omit<RunOptions, 'timeoutMs'> & { deadlineMs?: number } = {},
+): Promise<Ran> {
+  const ran = await runCommand(cmd, { ...opts, timeoutMs: deadlineMs });
+  if (ran.failed) throw new Error(`${commandLine(cmd)} could not start: ${ran.failed}`);
+  if (ran.timedOut) throw new Error(`${commandLine(cmd)} had not exited after ${deadlineMs} ms`);
+  return ran;
+}
+
+export interface CliOptions {
   stdin?: string;
   env?: Record<string, string>;
   cwd?: string;
   /** Through a /bin/sh that stays the command's parent, as Claude Code runs hooks. */
   shell?: boolean;
+  /** How long it may take (CHILD_DEADLINE_MS by default). */
+  deadlineMs?: number;
 }
 
 export interface Cli {
   home: string;
   claude: string;
-  /** Runs `vitrine <args>` as session `sid` unless env says otherwise. */
-  run(args: string[], opts?: RunOptions): Run;
   /**
-   * The same as a child the test awaits (Bun.spawn, not Bun.spawnSync). Bun 1.3's spawnSync
-   * can miss a child's exit when the garbage collector frees an earlier process or socket during
-   * the call (oven-sh/bun#34069), and then waits until the test times out; files that run many
-   * commands after others started daemons and terminals use this. Throws when the command has
-   * not exited within `deadlineMs`, naming it.
+   * Runs `vitrine <args>` as session `sid` unless env says otherwise, as an awaited child (see
+   * child). Throws when the command has not exited within the deadline, naming it.
    */
-  spawn(args: string[], opts?: RunOptions & { deadlineMs?: number }): Promise<Run>;
+  run(args: string[], opts?: CliOptions): Promise<Run>;
 }
 
 /**
@@ -75,7 +95,7 @@ export function makeCli(prefix: string, sid: string): Cli {
   const home = mkdtempSync(join(tmpdir(), prefix));
   const claude = join(home, 'claude');
   mkdirSync(claude, { recursive: true });
-  const command = (args: string[], opts: RunOptions) => {
+  const command = (args: string[], opts: CliOptions) => {
     const env: Record<string, string> = {};
     for (const [key, value] of Object.entries(process.env)) {
       if (
@@ -112,33 +132,10 @@ export function makeCli(prefix: string, sid: string): Cli {
   return {
     home,
     claude,
-    run(args, opts = {}) {
+    async run(args, opts = {}) {
       const { cmd, ...options } = command(args, opts);
-      const proc = Bun.spawnSync(cmd, options);
-      return {
-        code: proc.exitCode ?? -1,
-        out: proc.stdout.toString(),
-        err: proc.stderr.toString(),
-      };
-    },
-    async spawn(args, { deadlineMs = 10_000, ...opts } = {}) {
-      const { cmd, ...options } = command(args, opts);
-      const proc = Bun.spawn(cmd, { ...options, stdout: 'pipe', stderr: 'pipe' });
-      let late = false;
-      const timer = setTimeout(() => {
-        late = true;
-        proc.kill('SIGKILL');
-      }, deadlineMs);
-      const [out, err, code] = await Promise.all([
-        new Response(proc.stdout).text(),
-        new Response(proc.stderr).text(),
-        proc.exited,
-      ]);
-      clearTimeout(timer);
-      if (late) {
-        throw new Error(`vitrine ${args.join(' ')} had not exited after ${deadlineMs} ms`);
-      }
-      return { code, out, err };
+      const proc = await child(cmd, { ...options, deadlineMs: opts.deadlineMs });
+      return { code: proc.code ?? -1, out: proc.out, err: proc.err };
     },
   };
 }

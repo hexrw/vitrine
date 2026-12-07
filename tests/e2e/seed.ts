@@ -28,6 +28,7 @@ import * as t from '../../src/core/schema.ts';
 import * as store from '../../src/core/store.ts';
 import { syncSession, upsertPullRequest, upsertWorkItem } from '../../src/core/work.ts';
 import type { RecordKind } from '../../src/shared/types.ts';
+import { child } from '../run-cli.ts';
 import {
   BRANCH,
   CART_GOAL,
@@ -170,9 +171,9 @@ const EMPTY_ZIP = Buffer.from([0x50, 0x4b, 0x05, 0x06, ...new Array<number>(18).
 
 // --------------------------------------------------------------- git
 
-function git(cwd: string, ...args: string[]): string {
+async function git(cwd: string, ...args: string[]): Promise<string> {
   const when = '2026-11-30T10:00:00Z';
-  const r = Bun.spawnSync(['git', '-c', 'commit.gpgsign=false', ...args], {
+  const r = await child(['git', '-c', 'commit.gpgsign=false', ...args], {
     cwd,
     env: {
       PATH: process.env.PATH ?? '/usr/bin:/bin',
@@ -186,8 +187,8 @@ function git(cwd: string, ...args: string[]): string {
       GIT_COMMITTER_DATE: when,
     },
   });
-  if (r.exitCode !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr.toString()}`);
-  return r.stdout.toString().trim();
+  if (r.code !== 0) throw new Error(`git ${args.join(' ')}: ${r.err}`);
+  return r.out.trim();
 }
 
 function put(dir: string, path: string, content: string): void {
@@ -196,10 +197,10 @@ function put(dir: string, path: string, content: string): void {
 }
 
 /** The shop repository: main, the cart branch one commit ahead, and an edit not committed. */
-function shopRepository(repo: string): string {
+async function shopRepository(repo: string): Promise<string> {
   mkdirSync(repo, { recursive: true });
-  git(repo, 'init', '-q', '-b', 'main');
-  git(repo, 'remote', 'add', 'origin', `${REPO_URL}.git`);
+  await git(repo, 'init', '-q', '-b', 'main');
+  await git(repo, 'remote', 'add', 'origin', `${REPO_URL}.git`);
   put(repo, 'README.md', '# Shop\n\nA demo shop.\n');
   put(
     repo,
@@ -214,10 +215,10 @@ function shopRepository(repo: string): string {
       '',
     ].join('\n'),
   );
-  git(repo, 'add', '-A');
-  git(repo, 'commit', '-q', '-m', 'Start the shop');
-  git(repo, 'update-ref', 'refs/remotes/origin/main', 'main');
-  git(repo, 'checkout', '-q', '-b', BRANCH);
+  await git(repo, 'add', '-A');
+  await git(repo, 'commit', '-q', '-m', 'Start the shop');
+  await git(repo, 'update-ref', 'refs/remotes/origin/main', 'main');
+  await git(repo, 'checkout', '-q', '-b', BRANCH);
   put(
     repo,
     CHANGED_FILE,
@@ -237,9 +238,9 @@ function shopRepository(repo: string): string {
     'tests/cart.test.ts',
     "import { expect, test } from 'bun:test';\nimport { total } from '../src/cart.ts';\n\ntest('a removed coupon drops out of the total', () => {\n  expect(total([{ price: 10, quantity: 2 }], 5)).toBe(15);\n});\n",
   );
-  git(repo, 'add', '-A');
-  git(repo, 'commit', '-q', '-m', PULL_REQUESTS.cart.title);
-  const sha = git(repo, 'rev-parse', '--short', 'HEAD');
+  await git(repo, 'add', '-A');
+  await git(repo, 'commit', '-q', '-m', PULL_REQUESTS.cart.title);
+  const sha = await git(repo, 'rev-parse', '--short', 'HEAD');
   put(repo, 'README.md', '# Shop\n\nA demo shop. The cart total follows coupons.\n');
   return sha;
 }
@@ -617,10 +618,10 @@ function pullRequest(
  * Seeds a store under `root`. Points VITRINE_HOME and CLAUDE_CONFIG_DIR at
  * it (the store's functions read them), so call it in a process of its own.
  */
-export function seed(
+export async function seed(
   root: string,
   { now = Date.now(), pid = 1, ffmpeg: useFfmpeg = true }: SeedOptions = {},
-): Seeded {
+): Promise<Seeded> {
   const home = join(root, 'vitrine');
   const claude = join(root, 'claude');
   const work = join(root, 'work');
@@ -630,7 +631,7 @@ export function seed(
   for (const dir of [home, claude, work]) mkdirSync(dir, { recursive: true });
 
   const repo = join(work, 'shop');
-  const sha = shopRepository(repo);
+  const sha = await shopRepository(repo);
   const catalog = join(work, 'catalog');
   mkdirSync(catalog, { recursive: true });
   const media = mkdtempSync(join(tmpdir(), 'vitrine-seed-'));
@@ -768,8 +769,8 @@ export function seed(
       writeFileSync(path, content);
       return path;
     };
-    const add = (sessionId: string, input: store.NewItem) => {
-      const id = store.addItem(db, sessionId, input);
+    const add = async (sessionId: string, input: store.NewItem) => {
+      const id = await store.addItem(db, sessionId, input);
       if (input.title) items[input.title] = id;
       return id;
     };
@@ -779,14 +780,14 @@ export function seed(
       return id;
     };
     const cartId = SESSIONS.cart.id;
-    add(cartId, {
+    await add(cartId, {
       kind: 'image',
       title: CART_ITEMS.before,
       caption: 'The total keeps the coupon after it is removed.',
       section: CART_SECTIONS.before,
       src: file('cart-before.png', shopScreen([214, 69, 65])),
     });
-    add(cartId, {
+    await add(cartId, {
       kind: 'image',
       title: CART_ITEMS.after,
       caption: 'The total drops back once the coupon is gone.',
@@ -796,7 +797,7 @@ export function seed(
     const video = join(media, 'removing-a-coupon.webm');
     videoMade =
       useFfmpeg &&
-      ffmpeg([
+      (await ffmpeg([
         '-f',
         'lavfi',
         '-i',
@@ -809,10 +810,10 @@ export function seed(
         'yuv420p',
         '-an',
         video,
-      ]) &&
+      ])) &&
       existsSync(video);
     if (!videoMade) copyFileSync(FALLBACK_CLIP, video);
-    add(cartId, {
+    await add(cartId, {
       kind: 'video',
       title: CART_ITEMS.video,
       caption: 'Apply the coupon, remove it, watch the total.',
@@ -827,7 +828,7 @@ export function seed(
         browser: 'chromium',
       },
     });
-    add(cartId, {
+    await add(cartId, {
       kind: 'diagram',
       title: CART_ITEMS.diagram,
       section: CART_SECTIONS.flow,
@@ -838,7 +839,7 @@ export function seed(
         '  Totals --> Orders[(Orders)]',
       ].join('\n'),
     });
-    add(cartId, {
+    await add(cartId, {
       kind: 'text',
       title: CART_ITEMS.log,
       src: file(
@@ -852,14 +853,14 @@ export function seed(
         ].join('\n'),
       ),
     });
-    add(cartId, {
+    await add(cartId, {
       kind: 'link',
       title: CART_ITEMS.link,
       url: `${REPO_URL}/pull/${PULL_REQUESTS.cart.number}`,
     });
-    add(cartId, { kind: 'note', title: CART_ITEMS.note, body: NOTE_BODY });
+    await add(cartId, { kind: 'note', title: CART_ITEMS.note, body: NOTE_BODY });
 
-    add(SESSIONS.checkout.id, {
+    await add(SESSIONS.checkout.id, {
       kind: 'image',
       title: CHECKOUT_ITEM,
       caption: 'The new field under the address.',
@@ -867,7 +868,7 @@ export function seed(
     });
 
     const invoicesId = SESSIONS.invoices.id;
-    add(invoicesId, {
+    await add(invoicesId, {
       kind: 'text',
       title: INVOICE_ITEM,
       src: file(
@@ -875,12 +876,12 @@ export function seed(
         'number,date,total\nINV-1001,2026-11-02,120.00\nINV-1002,2026-11-03,45.50\n',
       ),
     });
-    add(invoicesId, {
+    await add(invoicesId, {
       kind: 'pdf',
       title: 'Invoice as PDF',
       src: file('invoice.pdf', pdf('Invoice INV-1001')),
     });
-    add(invoicesId, {
+    await add(invoicesId, {
       kind: 'html',
       title: 'Export page',
       src: file(
@@ -888,12 +889,12 @@ export function seed(
         '<!doctype html><title>Export</title><h1>Export invoices</h1><button>CSV</button>\n',
       ),
     });
-    add(invoicesId, {
+    await add(invoicesId, {
       kind: 'file',
       title: 'Export settings',
       src: file('export-settings.zip', EMPTY_ZIP),
     });
-    const trashed = add(invoicesId, {
+    const trashed = await add(invoicesId, {
       kind: 'image',
       title: TRASHED_ITEM,
       src: file('old-export.png', shopScreen([120, 120, 120], 1)),
@@ -978,7 +979,7 @@ if (import.meta.main) {
     process.exit(2);
   }
   const root = resolve(dir);
-  const seeded = seed(root);
+  const seeded = await seed(root);
   console.log(`seeded ${root}${seeded.videoMade ? '' : ' (video: the stored clip; no ffmpeg)'}`);
   console.log('serve it with:');
   console.log(

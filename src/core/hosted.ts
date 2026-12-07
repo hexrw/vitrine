@@ -14,6 +14,7 @@ import type {
   SessionStatus,
 } from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
+import { runCommand } from './run.ts';
 import * as t from './schema.ts';
 import { readLive } from './sessions.ts';
 
@@ -221,8 +222,11 @@ export function statusOf(rec: LiveRecord | undefined): SessionStatus | null {
 
 // ----------------------------------------------------- the SessionStart hook
 
+/** How a process's parent is found: parentPid, or a test's own map, which may answer at once. */
+export type ParentOf = (pid: number) => number | null | Promise<number | null>;
+
 /** The parent of a process, or null when it cannot be read. */
-export function parentPid(pid: number): number | null {
+export async function parentPid(pid: number): Promise<number | null> {
   try {
     // Linux: the fourth field of /proc/<pid>/stat (the name in brackets may hold spaces).
     const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
@@ -232,12 +236,12 @@ export function parentPid(pid: number): number | null {
   } catch {
     // no /proc: macOS
   }
-  const out = Bun.spawnSync(['ps', '-o', 'ppid=', '-p', String(pid)], {
-    stdout: 'pipe',
+  const out = await runCommand(['ps', '-o', 'ppid=', '-p', String(pid)], {
+    timeoutMs: 5000,
     stderr: 'ignore',
   });
-  const ppid = Number(out.stdout.toString().trim());
-  return out.exitCode === 0 && Number.isInteger(ppid) && ppid > 0 ? ppid : null;
+  const ppid = Number(out.out.trim());
+  return out.code === 0 && Number.isInteger(ppid) && ppid > 0 ? ppid : null;
 }
 
 /**
@@ -248,20 +252,20 @@ export function parentPid(pid: number): number | null {
  * inside the session, which inherits the variable, never takes the record over. Returns whether
  * the record changed.
  */
-export function reportHostedSession(
+export async function reportHostedSession(
   db: Db,
   claudeSessionId: string,
   env: Record<string, string | undefined> = process.env,
   parent: number = process.ppid,
-  parentOf: (pid: number) => number | null = parentPid,
+  parentOf: ParentOf = parentPid,
   liveOf: (pid: number) => LiveRecord | undefined = livePid,
-): boolean {
+): Promise<boolean> {
   const id = env[TERMINAL_ENV];
   if (!id) return false;
   const row = getHosted(db, id);
   if (row?.state !== 'running' || row.pid === null) return false;
   if (row.claudeSessionId === claudeSessionId) return false;
-  if (parent !== row.pid && parentOf(parent) !== row.pid) return false;
+  if (parent !== row.pid && (await parentOf(parent)) !== row.pid) return false;
   // A claude started inside the session (claude -p from a tool, run without a shell between)
   // also has the terminal's process as its grandparent; Claude's own file for that process
   // names the session it really runs, and a report naming another one is not believed. (After
@@ -281,13 +285,13 @@ export function reportHostedSession(
  * a hook through a shell). Without $CLAUDE_PID, a session whose live file still names the session
  * before /clear can look nested for a moment.
  */
-export function nestedSession(
+export async function nestedSession(
   sessionId: string,
   env: Record<string, string | undefined> = process.env,
   parent: number = process.ppid,
-  parentOf: (pid: number) => number | null = parentPid,
+  parentOf: ParentOf = parentPid,
   live: Map<string, LiveRecord> = readLive(),
-): boolean {
+): Promise<boolean> {
   const sessionOf = new Map<number, string>();
   for (const rec of live.values()) sessionOf.set(rec.pid, rec.sessionId);
   if (sessionOf.size === 0) return false;
@@ -295,14 +299,14 @@ export function nestedSession(
   let own = parent;
   if (Number.isInteger(given) && given > 1) own = given;
   else {
-    const above = parentOf(parent);
+    const above = await parentOf(parent);
     if (above !== null && sessionOf.get(above) === sessionId) own = above;
   }
-  let pid = parentOf(own);
+  let pid = await parentOf(own);
   for (let depth = 0; pid !== null && pid > 1 && depth < 16; depth++) {
     const other = sessionOf.get(pid);
     if (other !== undefined && other !== sessionId) return true;
-    pid = parentOf(pid);
+    pid = await parentOf(pid);
   }
   return false;
 }

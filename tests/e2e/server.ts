@@ -20,7 +20,7 @@ process.env.HOME = root;
 process.env.VITRINE_PROVIDER_SYNC = 'off';
 process.env.VITRINE_TOKEN_HELPERS = 'off';
 process.env.VITRINE_CLASSIFIER_MODEL = 'off';
-const seeded = seed(root, { pid: process.pid });
+const seeded = await seed(root, { pid: process.pid });
 console.log(`vitrine e2e: seeded ${root}${seeded.videoMade ? '' : ' (stored clip, no ffmpeg)'}`);
 
 // Hosted sessions: the daemon and the terminals it starts see this environment.
