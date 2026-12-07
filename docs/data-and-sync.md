@@ -1,0 +1,57 @@
+# Data and sync
+
+Most of what the board shows is read from somewhere else: Claude Code's own files, git, and the pull request and ticket providers. The store keeps what only Vitrine knows (published items, work records, the owner's choices) and a mirror of the rest that can be rebuilt.
+
+## Claude Code's files
+
+| Source | Read by | Into |
+|---|---|---|
+| Live session files, `<claude dir>/sessions/*.json` (name, folder, status, pid) | `src/core/sessions.ts` | `sessions`. The server watches the folder, waits until it is quiet for 250 ms, and sweeps every 15 s for processes that died |
+| Transcripts, `<claude dir>/projects/<encoded folder>/<session>.jsonl`, with subagents' transcripts beside them | `src/core/indexer.ts`, `transcript.ts`, `extract.ts`, `activity.ts` | The `activity*` tables |
+| Claude Code's task folders, `<claude dir>/tasks/` | `src/core/plan.ts` | Nothing; a fallback for a running session whose transcript shows no task list |
+
+`<claude dir>` is `CLAUDE_CONFIG_DIR`, by default `~/.claude`. The transcript format is undocumented and changes between Claude Code versions. `transcript.ts` reads every field through tolerant accessors, drops what it does not expect, and its header records what the format looked like when it was written. `vitrine sync` reads the live files once; `vitrine import-history --days N` adds past sessions from their transcripts.
+
+## The indexer
+
+- Each transcript has a cursor in `transcripts`: bytes read, the file's size and first bytes when last seen, and what the extractor carries from one read to the next. A step reads one file from its cursor for a bounded number of bytes or milliseconds, always finishing the line it is in, and stores the result with the new cursor in one transaction. Nothing is read twice. A file that shrank or whose first bytes changed is read again from the start.
+- Steps run one at a time with pauses between them, and only when a session's page asks for its activity, for live sessions while a browser is connected, and for a slow backfill of recent sessions while a browser is connected. With no browser and no page asking it does nothing.
+- `extract.ts` is pure: it turns transcript lines into a delta (prompts, last message, files changed, commits, pull requests, test runs, a timeline, reports, the task list, decisions, usage, working time). `activity.ts` stores the delta.
+- `PARSER_VERSION` in `src/core/activity.ts` is bumped whenever extraction changes; activity stored by an older version is read again.
+- What it stored is reported by session, so open pages reload only the sessions that changed.
+
+## The work model
+
+| Table | Comes from | Code |
+|---|---|---|
+| `projects`, `project_roots` | The git repository around a session's folder: its checkout, worktree and `origin` remote. Matched to a stored project by folder first, by remote second, created otherwise. A folder in a temporary directory belongs to no project | `src/core/projects.ts` |
+| `work_items` (tickets) and `pull_requests` | What sessions name: their folder and branch, ticket, pull request URL, the links they publish and the references in their transcripts | `src/core/work.ts`, parsing in `forge.ts` (GitHub, GitLab, Jira, Linear) |
+| `session_work_items`, `session_pull_requests`, `work_item_pull_requests` | The same, plus the provider sync (issues a pull request closes, keys its title or branch names). Each link records its source | `src/core/work.ts`, `sync.ts` |
+| `projects.issue_key_prefix` | Inferred once a project has at least two sessions naming both `KEY-N` and issue #N of its repository, for a prefix no Jira or Linear URL ever claimed; or set with `vitrine issue-keys`, which inference never undoes | `src/core/issue-keys.ts` |
+
+`browse.ts` reads the work model back for the API and `refs.ts` shapes the small references cards carry. The tables are one person's work, so membership is worked out in code from a few plain queries.
+
+Work records (`goal`, `criterion`, `decision`, `verification`, `untracked`, `question`, `human`) are what agents and the owner record about a session; `src/core/records.ts` checks and stores them, with each kind's own fields as JSON in `data`. Task types and the records each type expects are defined once in `src/core/task-types.ts`. The classifier (`src/core/classify.ts`) runs one `claude -p` call and never overrides a type the agent or the owner set.
+
+## Providers
+
+`src/core/sync.ts` fills in what the work model knows only by address: a pull request's title, state, CI, review and branches; a ticket's title, state and type.
+
+- Only what is due is asked: open pull requests and unfinished tickets of sessions active in the last three days every five minutes, the rest once a day; a record whose read failed waits longer each time (`syncError` says why). GitHub goes through GraphQL in batches of 25, GitLab through REST v4, Jira Cloud through one JQL search per 50 keys. Conditional requests are used where the API has ETags, and a host whose rate limit is nearly spent is left alone until it resets.
+- In the background it runs only while a browser is connected; `vitrine sync --providers` (`--all` for every record) runs it once. `VITRINE_PROVIDER_SYNC=off` stops the background runs.
+- `src/core/providers/http.ts` is the one door to the providers. It has `get` and `graphql` and nothing that writes: Vitrine never writes to a provider.
+- Logins (`src/core/providers/credentials.ts`): Vitrine's own secrets first (the environment, then `<data>/secrets.env`, read by `src/core/secrets.ts` at each use), then the `gh` and `glab` logins, which `VITRINE_TOKEN_HELPERS=off` turns off. A token is only ever sent to its own host and is never printed, logged or stored in the database.
+- Tests: `tests/providers.test.ts` answers with fakes shaped like each API's real answers, `tests/sync.test.ts` runs the sync over a real store with those fakes, `tests/issue-keys.test.ts` covers the prefixes. Nothing reaches the network.
+
+## Stored and derived
+
+| Kind | Where | Lost when deleted? |
+|---|---|---|
+| Only in Vitrine | `items` and `files/` (with `objects`), `work_records` and their evidence, the owner's state on sessions (pin, last viewed, cover, task type), item order and trash, `settings`, `hosted_sessions`, an issue key prefix set by hand | Yes: back these up |
+| Mirrored, rebuilt from the sources | `sessions` (live files and transcripts), the `activity*` tables (transcripts), projects and their roots (git on disk), work items, pull requests and their links (what sessions name), provider fields (the providers), thumbnails and posters (`vitrine reindex`) | No, while the sources exist |
+| Cache | `search.db` | No: rebuilt on the next search |
+| Computed per request, never stored | Diffs (`diff.ts`, from git, read-only), the plan, decisions and what a session waits on, reports, usage roll-ups, the day view, the hosted sessions' board facts | Nothing to lose |
+
+`vitrine backup` writes one archive with a consistent copy of the database (`VACUUM INTO`, which never blocks writers) and every stored file; `vitrine restore` puts one back into an empty store, or with `--force` keeps what it replaces in `before-restore-<time>/`, and migrates an older archive.
+
+The Data page reads the store through `src/core/data.ts` and `data-sqlite.ts`. Free SQL there is held to one SELECT, WITH or EXPLAIN statement, run read-only in a child process (`vitrine sql --json`) that is stopped at the time limit. No value in the database is a secret; a column named like one would be masked, and `tests/data.test.ts` fails when one appears.

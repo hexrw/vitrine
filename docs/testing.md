@@ -1,0 +1,87 @@
+# Testing
+
+## The CI jobs
+
+`.github/workflows/ci.yml` runs three jobs on every pull request and every push to `main`, on Ubuntu. Each job first reads `devDependencies.bun` from `package.json` and sets up that Bun with `oven-sh/setup-bun`, so plain `bun` in CI is the pinned one. In the `server` and `web` jobs each check runs even when an earlier one failed, so one run reports every failure; the `e2e` job stops at its first failing step.
+
+| Job | Runs |
+|---|---|
+| `server` | `ansible/check-vault.sh` (the vault is encrypted), `bunx biome check src tests`, `bunx tsc --noEmit -p .`, `bun test tests`, `scripts/build-bin "$RUNNER_TEMP/vitrine"` (fails unless the binary says the pinned Bun built it) |
+| `web` | `bun run typecheck` (`tsconfig.app.json`, then `tsconfig.node.json`), `bun test src/lib`, `bun run build` |
+| `e2e` | `bunx tsc --noEmit -p tests/e2e`, the UI build, `bunx playwright test --project=chromium --workers=1`. On failure the Playwright report and traces are kept as the `playwright-report` artifact for 14 days |
+
+CI is the only place the full typecheck and the full suites run. Locally, run the files that cover the change. One check in `tests/bun-pin.test.ts` runs only in CI: the Bun running the tests and `scripts/pinned-bun --version` both report the pin.
+
+## Running one file
+
+| Kind | Command | Notes |
+|---|---|---|
+| Server, store, command, hooks, daemon | `scripts/pinned-bun test tests/<name>.test.ts` | The media checks are skipped without `ffmpeg` |
+| Web logic | `cd web && ../scripts/pinned-bun test src/lib/<name>.test.ts` | Plain data, no DOM |
+| End-to-end | `bun run build:web`, then `bunx playwright test tests/e2e/<name>.e2e.ts --project=chromium --workers=1` | Chromium once: `bunx playwright install chromium` |
+
+`scripts/pinned-bun` runs the same Bun as CI. Plain `bun test` runs the machine's Bun, which may be one that hangs at startup (see the table of flaky tests below).
+
+The e2e specs end in `.e2e.ts`, not `.spec.ts`, because `bun test tests` would pick up a `.spec.ts` as a Bun test.
+
+## Where a change gets its test
+
+| Change | Test |
+|---|---|
+| Store, migration | `tests/model.test.ts` (schema drift, upgrades), `tests/store.test.ts` |
+| Transcript reading | `tests/transcript.test.ts`, `activity.test.ts`, `work-time.test.ts`, with lines from `tests/transcript-lines.ts` |
+| Work model, providers | `tests/projects.test.ts`, `backfill.test.ts`, `providers.test.ts`, `sync.test.ts`, `issue-keys.test.ts` |
+| API | `tests/api.test.ts`, `server.test.ts`, `data.test.ts`, `backup.test.ts` |
+| Command | `tests/cli.test.ts`, `records-cli.test.ts`, `batch.test.ts`, `capture.test.ts` |
+| Hooks | `tests/hook.test.ts`, `rules.test.ts`, `hook-settings.test.ts`, `classify.test.ts`, `card.test.ts` |
+| Hosted sessions | `tests/session-daemon.test.ts`, `session-cli.test.ts`, `terminal.test.ts`, `hosted.test.ts`, `hosted-rows.test.ts`, `hosted-start.test.ts`, `terminal-bridge.test.ts`, `clone.test.ts` |
+| Web logic | `web/src/lib/<module>.test.ts` |
+| A journey through the UI | `tests/e2e/app.e2e.ts` (board, session page, editing, search, day view, usage, projects, settings, data, storage, keys), `new-session.e2e.ts`, `terminal.e2e.ts`, `clone.e2e.ts` |
+
+## Helpers and fakes
+
+- Each test file points `VITRINE_HOME` and `CLAUDE_CONFIG_DIR` at a temporary folder of its own at its top, before it opens a store, and removes it afterwards.
+- `tests/run-cli.ts`: `child(cmd, opts)` runs a command through `runCommand` as an awaited child. When its deadline passes (20 s, or `deadlineMs`), it stops the command and everything it started and throws, naming the command. `makeCli(prefix, sid).run(args)` runs `vitrine` that way against a temporary store and Claude folder. `stubClaude` writes a stand-in `claude` for the classifier, so no test calls a model. `tests/no-blocking-spawn.test.ts` fails when a synchronous spawn appears under `src/` or `tests/` (Playwright specs, which run in Node, are left out).
+- `tests/sessions-env.ts`: `sandbox()` (temporary home, store and Claude folder, `/bin/sh` as the login shell), `startDaemon()`, `until()` (waits for a condition and, on timeout, says how far it got), and the fake `claude`. The fake writes its live session file, runs Vitrine's SessionStart hook and answers lines: `/exit`, `/clear`, `busy N`, `ask`, `slow N`, `flood N`, `crash`, `nested`, anything else gets `reply: <line>`. Marker files in its folder change it: `.untrusted` (Claude Code 2.1's trust dialog), `.untrusted-numbered` (the older one), `.slow-start`, `.box` (input box and status line under each reply), `.deaf`. The comment above `FAKE_CLAUDE` is the full list.
+- `tests/github-stub.ts`: `writeFakeGh()` writes a fake `gh` that answers `gh auth status` and clones from bare repositories on disk with git's real progress output; files beside it make it slow, fail midway or hang. `stubGitHub()` answers GitHub's API calls, and `stubCredentials()` gives a token that must never appear in an answer or a log. `run()` runs a command through `child()` and throws when it exits non-zero.
+- The fake `claude` and the fake `gh` copy the real tools only where Vitrine looks. When the real tool changes, change the fake to match it, after checking the real one.
+
+## The e2e server and seed
+
+`playwright.config.ts` finds a free port and starts `bun tests/e2e/server.ts` with the `bun` on `PATH` (the pinned one in CI). The server:
+
+- seeds a store in a temporary folder with `tests/e2e/seed.ts`: sessions in every board state, every item and record kind, tickets and pull requests, transcripts and a git repository; the names the specs look for are in `tests/e2e/fixture.ts`;
+- points `HOME` into that folder and turns off the provider sync, the token helpers and the classifier, so nothing reads the real `~/.claude`, git settings or logins;
+- runs a session daemon on that store whose terminals run the fake `claude` through `/bin/sh`, with notifications written to a file and herdr pointed at a missing binary;
+- puts the fake `gh` first on `PATH` and stubs GitHub's API answers;
+- on SIGTERM stops the server and the daemon, waiting at most 3 s for each (the server's stop does not settle after a terminal WebSocket was open), and removes the folder.
+
+All specs share the one server and run one file after another on one worker, the tests of a file in order, so a test must leave the data as later ones expect (`app.e2e.ts`'s header says what must come first). Selectors are roles and visible words. The tests in `app.e2e.ts` fail on a console error or a failed request they did not expect, and those in `terminal.e2e.ts` on a console or page error.
+
+`bun run demo-seed <dir>` (or `scripts/pinned-bun tests/e2e/seed.ts <dir>`) writes the same store into a folder and prints the command that serves it. It is the way to look at a UI change on realistic data without touching a real store. The server serves `web/dist`, so build it first (`bun run build:web`), and add `VITRINE_PROVIDER_SYNC=off` to the printed command so the demo's made-up pull requests and tickets are not looked up with your provider logins.
+
+## Known causes of flaky tests
+
+| Symptom | Cause | Fix in place |
+|---|---|---|
+| A test that runs the command fails with `... had not exited after 20000 ms` | Bun 1.3.8 hangs now and then as a process starts: a transpiler thread spins in mimalloc. Measured in CI at 2.7 per 1,000 CLI starts; none on the pinned Bun | The pin (`devDependencies.bun`), which CI runs and `scripts/pinned-bun` runs locally. `tests/bun-pin.test.ts` fails when the pin is a release known to hang (`HANGS_AT_STARTUP` in `src/core/bun-version.ts`) |
+| The whole run freezes and no timeout fires | Bun 1.3's synchronous spawn can lose a child's exit and then block the process for good | No synchronous spawn: `runCommand`, `child()`, `makeCli().run`, guarded by `tests/no-blocking-spawn.test.ts` |
+| Later sessions' hooks act as nested sessions | A daemon test left the live session file it wrote, so a later process looked like a child of a running Claude | Tests remove the live session files they write |
+| A read right after `wait --until idle` misses the last line | The fake `claude` reported idle before printing its reply | The fake prints first and reports idle after, as Claude Code does |
+| Timeouts on CI only | CI machines are slower | Deadlines with headroom; `until()` says how far the session got when it times out |
+| The e2e job hangs at the end | The server's stop does not settle after a terminal WebSocket | The e2e server caps each wait at 3 s |
+| CI green, feature broken with the real Claude Code | The fake showed an older trust dialog wording | The fake draws both wordings; screen reading is also checked with the real Claude Code |
+
+A new cause goes into this table with its fix.
+
+## Proving a test red
+
+A new test proves something only when it has failed for the right reason once. Run it before writing the fix, or with the fix reverted, and see it fail with the message you expect; then run it with the fix and see it pass. Once is enough.
+
+## When CI fails on a test the change did not touch
+
+1. Read the failing step: `gh run view <run-id> --log-failed`. For e2e, `gh run download <run-id> -n playwright-report` and open the trace.
+2. Decide whether the change can reach it: shared helpers, the seed, labels a spec looks for, timing on a slower path, the first-load chunks. If it can, the failure is the change's.
+3. If it cannot, run that one file locally once and compare the failure with the table above.
+4. Rerun only the failed jobs once: `gh run rerun <run-id> --failed`. If it passes, it is a flake: say so in the pull request and fix the flake in its own tests-only pull request, adding the cause to the table. If it fails again, treat it as real.
+5. Never merge on red, and never skip or loosen a test to get green.
