@@ -56,6 +56,7 @@ import type {
   HostedWorktreeResponse,
 } from '../shared/types.ts';
 import { CLONES_PATH, cloneRoutes } from './clone-routes.ts';
+import { type ServerSlot, slotRoutes } from './slot-routes.ts';
 
 export const HOSTED_PREFIX = '/api/hosted-sessions';
 
@@ -92,6 +93,8 @@ export interface TerminalBridgeOptions {
   startupPollMs?: number;
   /** GitHub for the New session dialog's clones (src/core/repositories.ts); one is made when not given. */
   github?: GitHubAccess;
+  /** The heavy slot (src/server/slot-routes.ts); its routes are left out when not given. */
+  slot?: ServerSlot;
 }
 
 /** What the bridge needs of the server's ChangeHub. */
@@ -490,6 +493,9 @@ export class TerminalBridge {
     // From GitHub: the account, its repositories, a repository typed, a folder to clone into, and
     // the clone, streamed (src/server/clone-routes.ts).
     cloneRoutes(app, db, this.#github, jsonBody);
+    if (this.#options.slot) {
+      slotRoutes(app, db, this.#options.slot, jsonBody, () => this.#options.hub?.notify());
+    }
 
     app.put(`${HOSTED_PREFIX}/order`, async (c) => {
       const body = await jsonBody(c.req.raw);

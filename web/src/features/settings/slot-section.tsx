@@ -1,0 +1,182 @@
+// Settings: the heavy slot. "Coordinate heavy commands" on or off, whether Claude Code's settings
+// hold its hook (and another tool's, which would fight it), and what counts as heavy: each kind
+// on or off, its patterns shown and edited in place, or put back to the defaults.
+import type { SlotConfigPatch, SlotKindSetting } from '@shared/types';
+import { useQuery } from '@tanstack/react-query';
+import { useId, useState } from 'react';
+import { toast } from 'sonner';
+import { slotConfigQuery, usePatchSlotConfig } from '@/api/slot';
+import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Label } from '@/components/ui/label';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
+import { SLOT } from '@/lib/glossary-terminal';
+import { patternLines, patternProblem } from '@/lib/slot';
+import { cn } from '@/lib/utils';
+import { Group, Row } from './settings-group';
+
+export function SlotSection() {
+  const config = useQuery(slotConfigQuery).data;
+  const patch = usePatchSlotConfig();
+  const id = useId();
+  const save = (change: SlotConfigPatch, done: string) =>
+    patch.mutate(change, {
+      onSuccess: () => toast.success(done, { id: 'settings-saved' }),
+      onError: (error) =>
+        toast.error('Could not save the setting', {
+          id: 'settings-saved',
+          description: error.message,
+        }),
+    });
+
+  return (
+    <Group title={SLOT.settingsTitle} description={SLOT.settingsAbout}>
+      {!config ? (
+        <div className="p-5">
+          <Skeleton className="h-5 w-48" />
+        </div>
+      ) : (
+        <>
+          <Row
+            title={SLOT.coordinate}
+            htmlFor={id}
+            description={
+              <>
+                {SLOT.coordinateHint}{' '}
+                <span
+                  data-slot-hook={config.hooks.installed ? 'installed' : 'missing'}
+                  className={cn(
+                    'block',
+                    config.enabled !== config.hooks.installed && 'font-medium text-waiting-ink',
+                  )}
+                >
+                  {config.enabled
+                    ? config.hooks.installed
+                      ? SLOT.hookInstalled
+                      : SLOT.hookMissing
+                    : config.hooks.installed
+                      ? SLOT.hookLeft
+                      : null}
+                </span>
+                {config.hooks.foreign && (
+                  <span className="block font-medium text-waiting-ink">
+                    {SLOT.foreign(config.hooks.foreign)}
+                  </span>
+                )}
+              </>
+            }
+          >
+            <Switch
+              id={id}
+              checked={config.enabled}
+              onCheckedChange={(enabled) =>
+                save({ enabled }, `${SLOT.coordinate}: ${enabled ? 'on' : 'off'}`)
+              }
+            />
+          </Row>
+          {config.kinds.map((kind) => (
+            <KindRow key={kind.id} kind={kind} save={save} />
+          ))}
+          <p className="px-5 py-3 text-muted-foreground text-xs">{SLOT.override}</p>
+        </>
+      )}
+    </Group>
+  );
+}
+
+/** One kind of heavy command: on or off, and its patterns (shown on demand, edited in place). */
+function KindRow({
+  kind,
+  save,
+}: {
+  kind: SlotKindSetting;
+  save: (change: SlotConfigPatch, done: string) => void;
+}) {
+  const id = useId();
+  const title = SLOT.kinds[kind.id];
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState(kind.patterns.join('\n'));
+  const lines = patternLines(text);
+  const problems = lines
+    .map((line) => [line, patternProblem(line)] as const)
+    .filter(([, problem]) => problem !== null);
+  const changed = lines.join('\n') !== kind.patterns.join('\n');
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) setText(kind.patterns.join('\n'));
+      }}
+    >
+      <Row
+        title={title}
+        htmlFor={id}
+        description={
+          <>
+            {SLOT.kindCount(kind.patterns.length)}, {kind.edited ? SLOT.edited : SLOT.defaults}.{' '}
+            <CollapsibleTrigger asChild>
+              <Button variant="link" size="sm" className="h-auto p-0 text-sm pointer-coarse:h-11">
+                {SLOT.editPatterns}
+              </Button>
+            </CollapsibleTrigger>
+          </>
+        }
+      >
+        <Switch
+          id={id}
+          checked={kind.on}
+          onCheckedChange={(on) =>
+            save({ kinds: { [kind.id]: { on } } }, `${title}: ${on ? 'on' : 'off'}`)
+          }
+        />
+      </Row>
+      <CollapsibleContent className="px-5 pb-4">
+        <Label htmlFor={`${id}-patterns`} className="font-medium text-sm">
+          {SLOT.patterns}
+        </Label>
+        <p className="mt-0.5 text-muted-foreground text-xs">{SLOT.patternsHint}</p>
+        <Textarea
+          id={`${id}-patterns`}
+          value={text}
+          spellCheck={false}
+          aria-invalid={problems.length > 0}
+          onChange={(event) => setText(event.target.value)}
+          className="mt-2 max-h-72 font-mono text-[12.5px] leading-5"
+        />
+        {problems.map(([line, problem]) => (
+          <p key={line} className="mt-1 text-destructive text-xs">
+            {line}: {problem}
+          </p>
+        ))}
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            disabled={!changed || problems.length > 0 || lines.length === 0}
+            className="pointer-coarse:h-11"
+            onClick={() =>
+              save({ kinds: { [kind.id]: { patterns: lines } } }, `${title}: ${SLOT.saved}`)
+            }
+          >
+            {SLOT.savePatterns}
+          </Button>
+          {kind.edited && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="pointer-coarse:h-11"
+              onClick={() => {
+                setText(kind.defaults.join('\n'));
+                save({ kinds: { [kind.id]: { patterns: null } } }, `${title}: ${SLOT.defaults}`);
+              }}
+            >
+              {SLOT.resetPatterns}
+            </Button>
+          )}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}

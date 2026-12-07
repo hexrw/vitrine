@@ -1,0 +1,95 @@
+// The vitrine command: every command but the heavy slot's hooks (main.ts loads this module).
+import { versionLine } from '../core/bun-version.ts';
+import { ACTIONS } from './actions.ts';
+import { ADMIN } from './admin.ts';
+import { CliError, type CommandSpec, commandHelp, mainHelp, parse } from './args.ts';
+import { BATCH } from './batch.ts';
+import { CAPTURE } from './capture.ts';
+import { HOOK } from './hook.ts';
+import { PUBLISH } from './publish.ts';
+import { RECORDS } from './records.ts';
+import { SESSION } from './session.ts';
+import { SLOT } from './slot.ts';
+
+// biome-ignore format: a list
+const ORDER = [
+  'add', 'shot', 'record', 'batch', 'diagram', 'link', 'note', 'summary', 'set',
+  'goal', 'criterion', 'decision', 'verify', 'untracked', 'question', 'action', 'action list',
+  'action sweep', 'human', 'mark', 'type', 'card',
+  'ls', 'edit', 'rm', 'url', 'open', 'sql', 'issue-keys',
+  'serve', 'sync', 'import-history', 'reindex', 'backup', 'restore', 'setup-browser', 'doctor',
+  'hooks', 'hook',
+  'slot status', 'slot queue', 'slot acquire', 'slot release', 'slot keep', 'slot unkeep',
+  'slot on', 'slot off',
+  'classify',
+  'session list', 'session new', 'session attach', 'session prompt', 'session keys',
+  'session wait', 'session read', 'session stop', 'session wake', 'session rename', 'session rm',
+  'session import-herdr', 'session daemon',
+];
+// biome-ignore format: a list
+const COMMANDS = [
+  ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...ADMIN, ...HOOK, ...SLOT,
+  ...SESSION,
+].sort(
+  (a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name),
+);
+
+/** The command and its arguments; two-word commands (`session list`) take the second word too. */
+function lookup(name: string, rest: string[]): { spec: CommandSpec | undefined; args: string[] } {
+  const word = rest[0];
+  const two = word && !word.startsWith('-') ? `${name} ${word}` : null;
+  const spec = two ? COMMANDS.find((c) => c.name === two) : undefined;
+  if (spec) return { spec, args: rest.slice(1) };
+  return { spec: COMMANDS.find((c) => c.name === name), args: rest };
+}
+
+async function main(argv: string[]): Promise<void> {
+  const [name, ...rest] = argv;
+  if (!name || name === '-h' || name === '--help') {
+    console.log(mainHelp(COMMANDS));
+    return;
+  }
+  if (name === '--version' || name === '-V') {
+    console.log(versionLine());
+    return;
+  }
+  if (name === 'help') {
+    const { spec } = lookup(rest[0] ?? '', rest.slice(1));
+    console.log(spec ? commandHelp(spec) : mainHelp(COMMANDS));
+    return;
+  }
+  // `vitrine slot` alone: its status.
+  const { spec, args } = lookup(name, name === 'slot' && rest.length === 0 ? ['status'] : rest);
+  const grouped = name === 'session' || name === 'slot';
+  if (!spec && grouped && (!rest[0] || rest[0] === '-h' || rest[0] === '--help')) {
+    console.log(mainHelp(COMMANDS));
+    return;
+  }
+  if (!spec) {
+    const what = grouped ? `${name} command '${rest[0] ?? ''}'` : `command '${name}'`;
+    throw new CliError(`unknown ${what} (vitrine --help lists them)`, 2, null);
+  }
+  const input = parse(spec, args);
+  if (input === 'help') {
+    console.log(commandHelp(spec));
+    return;
+  }
+  await spec.run(input);
+}
+
+try {
+  await main(process.argv.slice(2));
+} catch (error) {
+  if (error instanceof CliError) {
+    if (error.usage) process.stderr.write(`${error.usage}\n`);
+    process.stderr.write(`vitrine: ${error.message}\n`);
+    process.exitCode = error.code;
+  } else {
+    const message = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`vitrine: ${message}\n`);
+    if (process.env.VITRINE_DEBUG && error instanceof Error) {
+      process.stderr.write(`${error.stack}\n`);
+    }
+    process.exitCode = 1;
+  }
+}

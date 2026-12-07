@@ -1,0 +1,382 @@
+// What the heavy slot counts as heavy, and whether it is on: <data>/slot/config.json, a small
+// file the PreToolUse hook reads on every shell command without the server or the store.
+//
+//   { "enabled": false,
+//     "kinds": { "server": { "on": true, "patterns": null }, ... },
+//     "limits": { "capMinutes": 180, ... } }
+//
+// A kind's `patterns` is null while the owner has not edited it: the defaults below apply, and
+// a newer release's defaults reach it. Each pattern is a regular expression matched against one
+// simple command of the shell line, as `normalise` leaves it (wrappers and `VAR=value` dropped,
+// the program's folder dropped). Nothing here starts a process or opens a database.
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { homeDir } from './paths.ts';
+
+export const KIND_IDS = ['server', 'e2e', 'tests', 'build', 'install'] as const;
+export type SlotKindId = (typeof KIND_IDS)[number];
+
+/** What a kind is called in messages ("this starts a build") and on the Settings page. */
+export const KIND_NAMES: Record<SlotKindId, { title: string; phrase: string }> = {
+  server: { title: 'Dev servers', phrase: 'a dev server' },
+  e2e: { title: 'End-to-end runs', phrase: 'an end-to-end run' },
+  tests: { title: 'Test runs', phrase: 'a test run' },
+  build: { title: 'Builds', phrase: 'a build' },
+  install: { title: 'Installs', phrase: 'an install' },
+};
+
+const PM = '(npm|pnpm|yarn|bun)';
+const END = '( |$)';
+
+/** Common tools' heavy commands. Anchored at the start of one simple command. */
+export const DEFAULT_PATTERNS: Record<SlotKindId, readonly string[]> = {
+  server: [
+    `^${PM} (run )?(dev|start|serve|preview)(:\\S+)?${END}`,
+    `^(next|vite|astro|nuxt|nuxi|remix|wrangler|ng|webpack-dev-server|parcel) (dev|start|serve|preview)${END}`,
+    '^vite(?! (build|optimize)( |$))( |$)',
+    `^(tsx|node) (watch|--watch)${END}`,
+    `^nodemon${END}`,
+    `^(python3? )?manage\\.py runserver${END}`,
+    `^rails (s|server)${END}`,
+    `^(flask|uvicorn|gunicorn|hugo server|jekyll serve)${END}`,
+    `^(docker compose|docker-compose) up${END}`,
+  ],
+  e2e: [`^playwright test${END}`, `^cypress run${END}`, `^${PM} (run )?(test:)?e2e(:\\S+)?${END}`],
+  tests: [
+    `^${PM} (run )?test:integration\\S*${END}`,
+    '^(vitest|jest|pytest|go test|cargo test|(npm|pnpm|yarn|bun) (run )?test)( .*)? \\S*integration\\S*( |$)',
+  ],
+  build: [
+    `^${PM} (run )?build(:\\S+)?${END}`,
+    `^(next|vite|astro|nuxt|nuxi|ng|remix) build${END}`,
+    `^(cargo|go|swift) build${END}`,
+    `^xcodebuild${END}`,
+    `^(gradle|gradlew|mvn|mvnw) (build|assemble|package|install)${END}`,
+    `^docker (build|compose build|buildx build)${END}`,
+  ],
+  install: [
+    `^${PM} (ci|install|i|add)${END}`,
+    '^(yarn|pnpm i)$',
+    `^(pip3?|uv pip) install${END}`,
+    `^uv sync${END}`,
+    `^(poetry|bundle|bundler|composer|cargo) install${END}`,
+    `^brew (install|upgrade|reinstall)${END}`,
+  ],
+};
+
+export interface SlotKind {
+  id: SlotKindId;
+  on: boolean;
+  /** The owner's own patterns; null: the defaults. */
+  patterns: string[] | null;
+}
+
+export interface SlotLimits {
+  /** The longest a hold lasts, unless kept. */
+  capMinutes: number;
+  /** A dev server that used no CPU for this long is stopped and the slot freed. */
+  idleServerMinutes: number;
+  /** A hold with nothing heavy running is freed after this long. */
+  idleEmptyMinutes: number;
+  /** What `vitrine slot keep` keeps without a number. */
+  keepMinutes: number;
+}
+
+export interface SlotConfig {
+  /** Coordinate heavy commands: the hooks act, `vitrine hooks install` adds them. */
+  enabled: boolean;
+  kinds: SlotKind[];
+  limits: SlotLimits;
+}
+
+export const DEFAULT_LIMITS: SlotLimits = {
+  capMinutes: 180,
+  idleServerMinutes: 15,
+  idleEmptyMinutes: 5,
+  keepMinutes: 120,
+};
+
+const LIMIT_RANGE: Record<keyof SlotLimits, [number, number]> = {
+  capMinutes: [5, 24 * 60],
+  idleServerMinutes: [1, 24 * 60],
+  idleEmptyMinutes: [1, 24 * 60],
+  keepMinutes: [1, 7 * 24 * 60],
+};
+
+export const MAX_PATTERNS = 50;
+export const MAX_PATTERN_LENGTH = 300;
+
+export const slotDir = () => join(homeDir(), 'slot');
+export const configPath = () => join(slotDir(), 'config.json');
+
+export const defaultConfig = (): SlotConfig => ({
+  enabled: false,
+  kinds: KIND_IDS.map((id) => ({ id, on: true, patterns: null })),
+  limits: { ...DEFAULT_LIMITS },
+});
+
+/** Bad input: the message says what to fix. */
+export class SlotConfigError extends Error {}
+
+/** Why a pattern cannot be used, or null. */
+export function patternProblem(pattern: string): string | null {
+  if (pattern.trim() === '') return 'an empty pattern';
+  if (pattern.length > MAX_PATTERN_LENGTH) return `longer than ${MAX_PATTERN_LENGTH} characters`;
+  try {
+    new RegExp(pattern);
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : 'not a regular expression';
+  }
+}
+
+type Json = Record<string, unknown>;
+const isObject = (v: unknown): v is Json =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * A configuration from parsed JSON. `strict` (a request) throws SlotConfigError on the first bad
+ * field; otherwise (the file) a bad field falls back to its default, so a hand edit gone wrong
+ * never turns the hook into a blocker.
+ */
+export function parseConfig(value: unknown, strict = false): SlotConfig {
+  const config = defaultConfig();
+  const bad = (message: string) => {
+    if (strict) throw new SlotConfigError(message);
+  };
+  if (!isObject(value)) {
+    bad('expected a JSON object');
+    return config;
+  }
+  if (value.enabled !== undefined) {
+    if (typeof value.enabled === 'boolean') config.enabled = value.enabled;
+    else bad('enabled: true or false');
+  }
+  if (value.kinds !== undefined) {
+    if (!isObject(value.kinds)) bad('kinds: an object by kind');
+    else {
+      for (const [id, raw] of Object.entries(value.kinds)) {
+        const kind = config.kinds.find((k) => k.id === id);
+        if (!kind) {
+          bad(`kinds: unknown kind ${id} (one of ${KIND_IDS.join(', ')})`);
+          continue;
+        }
+        if (!isObject(raw)) {
+          bad(`kinds.${id}: an object`);
+          continue;
+        }
+        if (raw.on !== undefined) {
+          if (typeof raw.on === 'boolean') kind.on = raw.on;
+          else bad(`kinds.${id}.on: true or false`);
+        }
+        if (raw.patterns === null) kind.patterns = null;
+        else if (raw.patterns !== undefined) {
+          if (!Array.isArray(raw.patterns) || raw.patterns.length > MAX_PATTERNS) {
+            bad(`kinds.${id}.patterns: a list of at most ${MAX_PATTERNS} patterns, or null`);
+            continue;
+          }
+          const kept: string[] = [];
+          for (const p of raw.patterns) {
+            const problem = typeof p === 'string' ? patternProblem(p) : 'not text';
+            if (problem) bad(`kinds.${id}.patterns: ${JSON.stringify(p)}: ${problem}`);
+            else kept.push(p as string);
+          }
+          kind.patterns = kept;
+        }
+      }
+    }
+  }
+  if (value.limits !== undefined) {
+    if (!isObject(value.limits)) bad('limits: an object');
+    else {
+      for (const [key, raw] of Object.entries(value.limits)) {
+        const name = (Object.keys(LIMIT_RANGE) as (keyof SlotLimits)[]).find((k) => k === key);
+        if (!name) {
+          bad(`limits: unknown limit ${key}`);
+          continue;
+        }
+        const [min, max] = LIMIT_RANGE[name];
+        if (typeof raw === 'number' && Number.isInteger(raw) && raw >= min && raw <= max) {
+          config.limits[name] = raw;
+        } else bad(`limits.${key}: whole minutes from ${min} to ${max}`);
+      }
+    }
+  }
+  return config;
+}
+
+/** The configuration as stored: defaults left out of `patterns` (null). */
+export function storedForm(config: SlotConfig): Json {
+  return {
+    enabled: config.enabled,
+    kinds: Object.fromEntries(config.kinds.map((k) => [k.id, { on: k.on, patterns: k.patterns }])),
+    limits: config.limits,
+  };
+}
+
+/** The file's configuration; the defaults (off) when it is missing or unreadable. */
+export function readConfig(path = configPath()): SlotConfig {
+  let text: string;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch {
+    return defaultConfig();
+  }
+  try {
+    return parseConfig(JSON.parse(text));
+  } catch {
+    return defaultConfig();
+  }
+}
+
+/** Writes the configuration through a temp file and a rename, so a reader never sees half. */
+export function writeConfig(config: SlotConfig, path = configPath()): void {
+  mkdirSync(join(path, '..'), { recursive: true, mode: 0o700 });
+  const temp = `${path}.${process.pid}.tmp`;
+  writeFileSync(temp, `${JSON.stringify(storedForm(config), null, 2)}\n`, { mode: 0o600 });
+  renameSync(temp, path);
+}
+
+/** Applies a patch from a request (the same shape as the file, every field optional). */
+export function patchConfig(current: SlotConfig, patch: unknown): SlotConfig {
+  if (!isObject(patch)) throw new SlotConfigError('expected a JSON object');
+  const merged: Json = storedForm(current);
+  if (patch.enabled !== undefined) merged.enabled = patch.enabled;
+  if (patch.kinds !== undefined) {
+    if (!isObject(patch.kinds)) throw new SlotConfigError('kinds: an object by kind');
+    const kinds = { ...(merged.kinds as Json) };
+    for (const [id, raw] of Object.entries(patch.kinds)) {
+      kinds[id] = { ...(isObject(kinds[id]) ? kinds[id] : {}), ...(isObject(raw) ? raw : {}) };
+      if (!isObject(raw)) throw new SlotConfigError(`kinds.${id}: an object`);
+    }
+    merged.kinds = kinds;
+  }
+  if (patch.limits !== undefined) {
+    if (!isObject(patch.limits)) throw new SlotConfigError('limits: an object');
+    merged.limits = { ...(merged.limits as Json), ...patch.limits };
+  }
+  for (const key of Object.keys(patch)) {
+    if (!['enabled', 'kinds', 'limits'].includes(key)) {
+      throw new SlotConfigError(`unknown field ${key}`);
+    }
+  }
+  return parseConfig(merged, true);
+}
+
+/** A kind's patterns in force. */
+export const patternsOf = (kind: SlotKind): readonly string[] =>
+  kind.patterns ?? DEFAULT_PATTERNS[kind.id];
+
+// ------------------------------------------------------------------- matching
+
+/** Words that run the command after them: `nohup npm run dev` is `npm run dev`. */
+const WRAPPERS = new Set([
+  'nohup',
+  'time',
+  'exec',
+  'env',
+  'command',
+  'sudo',
+  'npx',
+  'bunx',
+  'pnpx',
+  'caffeinate',
+  'nice',
+  'timeout',
+  'gtimeout',
+  '--',
+]);
+
+/** The override for one call: `VITRINE_SLOT=light <command>` or `VITRINE_SLOT=heavy <command>`. */
+export const OVERRIDE = 'VITRINE_SLOT';
+
+/**
+ * One simple command as the patterns see it: leading `VAR=value` words, wrappers and their
+ * options dropped, the program's folder dropped, and `--prefix DIR` / `-C DIR` / `--cwd DIR`
+ * taken out (`npm --prefix web run dev` is `npm run dev`).
+ */
+export function normalise(segment: string): string {
+  const words = segment.trim().split(/\s+/).filter(Boolean);
+  while (words.length > 0) {
+    const first = words[0] ?? '';
+    if (/^\w+=/.test(first) || WRAPPERS.has(first) || first.startsWith('-')) words.shift();
+    else if (/^\d+(\.\d+)?[smhd]?$/.test(first) && words.length > 1)
+      words.shift(); // timeout 600 ...
+    else break;
+  }
+  if (words.length === 0) return '';
+  words[0] = (words[0] ?? '').replace(/^.*\//, '');
+  const out: string[] = [];
+  let skip = false;
+  for (const word of words) {
+    if (skip) skip = false;
+    else if (
+      ['--prefix', '-C', '--cwd', '--dir', '--filter', '-F', '-w', '--workspace'].includes(word)
+    ) {
+      skip = true;
+    } else if (!/^--(prefix|cwd|dir|filter|workspace)=/.test(word)) out.push(word);
+  }
+  return out.join(' ');
+}
+
+export interface Compiled {
+  id: SlotKindId;
+  rules: RegExp[];
+}
+
+/** The kinds that are on, their patterns compiled; a pattern that does not compile is skipped. */
+export function compile(config: SlotConfig): Compiled[] {
+  return config.kinds
+    .filter((k) => k.on)
+    .map((k) => ({
+      id: k.id,
+      rules: patternsOf(k).flatMap((p) => {
+        try {
+          return [new RegExp(p)];
+        } catch {
+          return [];
+        }
+      }),
+    }));
+}
+
+export interface Heavy {
+  /** The kind it matched; null when the call marked itself heavy. */
+  kind: SlotKindId | null;
+  /** "a build", "a command marked heavy". */
+  phrase: string;
+}
+
+const HELP = /(^| )(--help|-h|--version|-V)( |$)/;
+
+/**
+ * Whether a shell command line starts heavy work, and what kind. Looks into `sh -c '...'`
+ * strings (not over ssh), leaves quoted text and here-documents out, and checks each simple
+ * command of the line. `VITRINE_SLOT=light` anywhere makes the line light, `VITRINE_SLOT=heavy`
+ * heavy.
+ */
+export function classify(command: string, kinds: readonly Compiled[]): Heavy | null {
+  if (new RegExp(`(^|\\s)${OVERRIDE}=(light|off|0)(\\s|$)`).test(command)) return null;
+  if (new RegExp(`(^|\\s)${OVERRIDE}=(heavy|on|1)(\\s|$)`).test(command)) {
+    return { kind: null, phrase: 'a command marked heavy' };
+  }
+  if (!/\bssh\b/.test(command)) {
+    for (const m of command.matchAll(/\b(?:bash|zsh|sh)\s+-\w*c\s+(['"])([\s\S]*?)\1/g)) {
+      const inner = classify(m[2] ?? '', kinds);
+      if (inner) return inner;
+    }
+  }
+  let text = command.replace(/<<-?\s*['"]?(\w+)['"]?[\s\S]*?\n\1\b/g, ' ');
+  text = text.replace(/'[^']*'/g, ' Q ');
+  text = text.replace(/"(?:\\.|[^"\\])*"/g, ' Q ');
+  for (const segment of text.split(/&&|\|\||[;|&\n]|\$\(|`|\(|\)/)) {
+    const seg = normalise(segment);
+    if (!seg || HELP.test(seg)) continue;
+    for (const kind of kinds) {
+      if (kind.rules.some((rule) => rule.test(seg))) {
+        return { kind: kind.id, phrase: KIND_NAMES[kind.id].phrase };
+      }
+    }
+  }
+  return null;
+}

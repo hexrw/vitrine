@@ -17,6 +17,7 @@ import { type BoardView, defaultViewWord, parseDefaultView } from '@/lib/search'
 import { NotificationsSection } from './notifications-section';
 import { ProvidersSection } from './providers-section';
 import { Group, Row } from './settings-group';
+import { SlotSection } from './slot-section';
 
 const SEGMENTED = 'segmented grid auto-cols-fr grid-flow-col';
 
@@ -224,6 +225,8 @@ export function SettingsPage() {
           </Group>
 
           <NotificationsSection settings={settings} save={save} />
+
+          <SlotSection />
 
           <ProvidersSection />
 

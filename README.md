@@ -154,13 +154,15 @@ The **To do** page (`/todo`, `G I`, with the count of open items beside it in th
 
 Open action items and open questions expire `todoExpiryDays` (Settings, default 30) after their last change, and leave the list for the closed view; closed action items and expired questions go for good after the trash's retention. The server sweeps at start and every hour; `vitrine action sweep` does the same by hand. Records of fact (decisions, checks, what the owner did, changes outside version control) never expire.
 
-`install.sh` adds three command hooks to `settings.json`, marked by their command (`<bin>/vitrine hook ...`), so running it again changes nothing and `--uninstall` removes only them. The file keeps its formatting and every other setting; the first change keeps `settings.json.vitrine-backup`. `vitrine hooks` shows them, `vitrine hooks install|uninstall` changes them by hand.
+`install.sh` adds three command hooks to `settings.json`, marked by their command (`<bin>/vitrine hook ...`), so running it again changes nothing and `--uninstall` removes only them; two more while "Coordinate heavy commands" is on ([Heavy commands](#heavy-commands)). The file keeps its formatting and every other setting; the first change keeps `settings.json.vitrine-backup`. `vitrine hooks` shows them, `vitrine hooks install|uninstall` (or `remove`) changes them by hand.
 
 | Event | Does | Adds to the session |
 |---|---|---|
 | `SessionStart` (start, resume, after compaction) | A typed session's short card: type, goal, what waits for the owner, what is still expected; then, typed or not, the session's open action items and questions nobody changed for a week, to confirm with the owner | About 200 to 350 characters for the card, nothing for a session without a type; at most 300 more for the week-old items |
 | `UserPromptSubmit` | On a real prompt, starts the classifier detached; again on later real prompts while no run found a type, three runs at most. Says once what the owner changed on the session's action items and questions in To do ("a2 done by the owner: ..."), and once which expire within three days | Nothing; the next prompt or tool call after a run found a type says so once, about 300 characters; at most 300 for each of the two notes, only when something changed |
 | `PostToolUse` on Bash, file edits and MCP tools | After a call that looks like a change outside git or Ansible (a local file in a place that matters, ssh or scp to a host, cloud CLIs with write verbs, database writes, `gh api` or `curl` writes, MCP tools that write), a reminder to record it, once per target | About 200 characters per new target |
+| `PreToolUse` on Bash, while the heavy slot is on | A heavy command (a dev server, an end-to-end run, a test run, a build, an install) gets the slot when it is free and is refused, with what to do, while another session holds it ([Heavy commands](#heavy-commands)) | About 900 characters when it grants or refuses; nothing for a light command or the holder's next ones |
+| `SessionEnd`, while the heavy slot is on | Frees the slot the ending session held, unless kept | Nothing |
 
 The rules are tables in `src/hooks/rules.ts`, conservative on purpose: files in a git or Ansible repository, scratch and temp files, local dev servers and read-only commands get nothing, and a local file counts only in a place that matters (system and service settings, another user's files, dotfiles and app settings in the home folder, mounted or synced volumes), never in a work or backup folder. An untracked record covers what its `--where` names and the paths beneath it; `--where` takes several places separated by commas. No hook blocks a session; failures go to `data/hooks/errors.log`.
 
@@ -258,6 +260,23 @@ Threat model: typing into a terminal runs any command as you, so a terminal endp
 | `herdr agent prompt "$pane" "Continue from the handoff."` | `vitrine session prompt "$pane" "Continue from the handoff."` |
 
 The skill's test for "in a herdr pane" (`$HERDR_PANE_ID` is set) becomes "in a Vitrine session" (`$VITRINE_TERMINAL` is set). `wait --until idle` covers herdr's `done`: the wait starts while the turn that ran the script is still going, and returns when Claude is idle again. `prompt` returns once Claude has taken the prompt up, so the `sleep 3` before it is no longer needed (it does no harm).
+
+## Heavy commands
+
+One heavy process at a time on this machine, across every Claude Code session: a dev server, an end-to-end run, a test run, a build or an install. Off by default; turn it on in Settings (Heavy commands) or with `vitrine slot on`, then run `vitrine hooks install`, which adds a `PreToolUse` hook on Bash and a `SessionEnd` hook while it is on (and takes them out once it is off). Before each shell command the hook checks the command against the patterns of `<data>/slot/config.json` (shown and edited in Settings, with defaults for common tools): a light command goes through untouched; a heavy one gets the slot when it is free, goes through when its session holds it, and is refused with what to do while another session holds it. Subagents share their session's hold.
+
+```bash
+vitrine slot status                 # who holds it, since when, kept or not, who waits (vitrine slot alone too)
+vitrine slot acquire                # wait for it in the background after a refusal; exits 0 once held
+vitrine slot acquire --no-wait      # take it only if free now (exit 3 otherwise)
+vitrine slot release                # as soon as the heavy work is done: frees it, stops what it recorded
+vitrine slot keep 240               # keep a dev server up to look at: pauses the reaper (forever: until released)
+vitrine slot unkeep                 # let the reaper end the hold again
+vitrine slot queue                  # who waits, in order
+VITRINE_SLOT=light npm run build    # one call counted as light (a false match); VITRINE_SLOT=heavy: as heavy
+```
+
+A release stops only the process groups recorded for the hold (the shell Claude Code started for each heavy command and what it started), never anything found by name, so start a dev server with `run_in_background: true`. A hold that is not kept ends after 3 hours, when its session ends, when its dev server used no CPU for 15 minutes, or when nothing heavy ran for 5 minutes; the server checks every 30 s, and the hook and the command check too, so no server is needed. The Sessions page shows the slot in its bar and on the rows of the sessions that hold it or wait, with a panel to release it or keep it. `vitrine doctor` says whether it is on, whether its hooks are installed, and whether another tool's heavy-slot hook is installed too. How it works: [docs/slot.md](docs/slot.md).
 
 ## Pull requests and tickets
 

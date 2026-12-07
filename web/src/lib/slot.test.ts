@@ -1,0 +1,147 @@
+import { describe, expect, test } from 'bun:test';
+import type { SlotHolder, SlotResponse } from '@shared/types';
+import {
+  historyLine,
+  holderFacts,
+  keptWords,
+  patternLines,
+  patternProblem,
+  slotLook,
+  slotRole,
+  spanWords,
+} from './slot';
+
+const NOW = new Date(2026, 11, 7, 14, 0, 0).getTime();
+const MIN = 60_000;
+
+const holder = (over: Partial<SlotHolder> = {}): SlotHolder => ({
+  session: 'claude-a',
+  name: 'Fix the login',
+  hosted: 'hosted-a',
+  cwd: '/work/api',
+  since: NOW - 12 * MIN,
+  lastActive: NOW - MIN,
+  keptUntil: null,
+  keptForever: false,
+  kind: 'build',
+  phrase: 'a build',
+  command: 'npm run build',
+  processes: 0,
+  server: false,
+  ...over,
+});
+
+const view = (over: Partial<SlotResponse> = {}): SlotResponse => ({
+  enabled: true,
+  now: NOW,
+  holder: null,
+  queue: [],
+  history: [],
+  limits: { capMinutes: 180, idleServerMinutes: 15, idleEmptyMinutes: 5, keepMinutes: 120 },
+  ...over,
+});
+
+const waiter = (session: string, hosted: string | null = null) => ({
+  session,
+  name: session,
+  hosted,
+  cwd: null,
+  since: NOW - 3 * MIN,
+});
+
+describe('the indicator', () => {
+  test('off and free: hidden; on and free: free', () => {
+    expect(slotLook(undefined, NOW).tone).toBe('off');
+    expect(slotLook(view({ enabled: false }), NOW).tone).toBe('off');
+    expect(slotLook(view(), NOW)).toEqual({
+      tone: 'free',
+      short: 'Slot free',
+      long: 'Heavy slot: Slot free',
+      waiting: 0,
+    });
+  });
+
+  test('held, with who waits', () => {
+    const look = slotLook(view({ holder: holder(), queue: [waiter('b'), waiter('c')] }), NOW);
+    expect(look).toEqual({
+      tone: 'held',
+      short: 'Held by Fix the login',
+      long: 'Heavy slot: Held by Fix the login for 12 min, 2 waiting',
+      waiting: 2,
+    });
+  });
+
+  test('kept: until a time, or until released', () => {
+    const until = NOW + 2 * 60 * MIN;
+    const kept = slotLook(view({ holder: holder({ keptUntil: until }) }), NOW, 'en-GB');
+    expect(kept.tone).toBe('kept');
+    expect(kept.short).toBe('Kept for Fix the login');
+    expect(kept.long).toBe('Heavy slot: Held by Fix the login for 12 min, Kept until 16:00');
+    expect(keptWords(holder({ keptUntil: until, keptForever: true }))).toBe('Kept until released');
+  });
+
+  test('a hold that outlived turning it off still shows', () => {
+    expect(slotLook(view({ enabled: false, holder: holder() }), NOW).tone).toBe('held');
+  });
+});
+
+describe('a row’s mark', () => {
+  const v = view({ holder: holder(), queue: [waiter('claude-x'), waiter('claude-b', 'hosted-b')] });
+  test('by its hosted id, or by its Claude session', () => {
+    expect(slotRole(v, { id: 'hosted-a', claudeSessionId: null })).toEqual({ role: 'holds' });
+    expect(slotRole(v, { id: 'other', claudeSessionId: 'claude-a' })).toEqual({ role: 'holds' });
+    expect(slotRole(v, { id: 'hosted-b', claudeSessionId: 'zzz' })).toEqual({
+      role: 'waits',
+      place: 2,
+    });
+    expect(slotRole(v, { id: 'none', claudeSessionId: null })).toBeNull();
+    expect(slotRole(undefined, { id: 'hosted-a', claudeSessionId: null })).toBeNull();
+  });
+});
+
+describe('the panel’s words', () => {
+  test('the holder’s facts', () => {
+    expect(holderFacts(holder(), NOW)).toBe('Held 12 min, for a build');
+    expect(holderFacts(holder({ processes: 3, server: true }), NOW)).toBe(
+      'Held 12 min, for a build, 3 processes recorded, dev server up',
+    );
+  });
+
+  test('each kind of event', () => {
+    const e = (what: SlotResponse['history'][number]['what'], detail: string | null) =>
+      historyLine({ id: 1, at: NOW, what, session: 's', name: 'api', detail });
+    expect(e('granted', 'a build')).toBe('api got it for a build');
+    expect(e('refused', 'a dev server')).toBe('api was told to wait (a dev server)');
+    expect(e('waiting', null)).toBe('api joined the queue');
+    expect(e('released', 'by the owner')).toBe('You released api’s hold');
+    expect(e('released', 'by its session')).toBe('api released it');
+    expect(e('released', 'its session ended')).toBe('api’s session ended; its hold went with it');
+    expect(e('reaped', 'nothing heavy was running for 6m')).toBe(
+      'api’s hold ended: nothing heavy was running for 6m',
+    );
+    expect(e('kept', 'until released')).toBe('api’s hold: kept until released');
+    expect(
+      historyLine(
+        {
+          id: 2,
+          at: NOW,
+          what: 'kept',
+          session: 's',
+          name: 'api',
+          detail: String(NOW + 3_600_000),
+        },
+        'en-GB',
+      ),
+    ).toBe('api’s hold: kept until 15:00');
+    expect(e('unkept', null)).toBe('api’s hold no longer kept');
+  });
+
+  test('spans and patterns', () => {
+    expect(spanWords(45_000)).toBe('45 s');
+    expect(spanWords(3 * 60 * MIN)).toBe('3 h');
+    expect(spanWords(3 * 60 * MIN + 5 * MIN)).toBe('3 h 5 min');
+    expect(patternLines(' ^a$ \n\n^b( |$)\n')).toEqual(['^a$', '^b( |$)']);
+    expect(patternProblem('^ok$')).toBeNull();
+    expect(patternProblem('(oops')).not.toBeNull();
+  });
+});

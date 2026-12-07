@@ -25,6 +25,8 @@ import { ffmpeg } from '../../src/core/media.ts';
 import { HOST } from '../../src/core/paths.ts';
 import { createRecord, updateRecord } from '../../src/core/records.ts';
 import * as t from '../../src/core/schema.ts';
+import { Slot } from '../../src/core/slot.ts';
+import { DEFAULT_LIMITS, defaultConfig, writeConfig } from '../../src/core/slot-config.ts';
 import * as store from '../../src/core/store.ts';
 import { DAY_MS, sweepTodo } from '../../src/core/todo.ts';
 import { syncSession, upsertPullRequest, upsertWorkItem } from '../../src/core/work.ts';
@@ -972,6 +974,22 @@ export async function seed(
       now: now - 40 * DAY_MS,
     });
     sweepTodo(db, now);
+
+    // The heavy slot, on: the cart's session holds it for a build and the checkout's waits. Both
+    // have the server's pid, so they stay; a day without heavy work before the reaper ends it.
+    writeConfig({
+      ...defaultConfig(),
+      enabled: true,
+      limits: { ...DEFAULT_LIMITS, idleEmptyMinutes: 24 * 60 },
+    });
+    const slot = new Slot();
+    slot.request(
+      { session: SESSIONS.cart.id, label: 'shop', cwd: repo, pid },
+      { kind: 'build', phrase: 'a build' },
+      'npm run build',
+    );
+    slot.enqueue({ session: SESSIONS.checkout.id, label: 'shop', cwd: repo, pid }, pid);
+    slot.close();
 
     // What the transcripts say: activity, plan, decisions, report, usage.
     for (const s of Object.values(sessions)) indexSession(db, s.id, s.cwd);

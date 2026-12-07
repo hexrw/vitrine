@@ -63,7 +63,7 @@ The first load is the entry script plus every `modulepreload` in the built `web/
 What keeps it there:
 
 - Routes load on demand (`lazyRouteComponent`), and links preload a session's page on hover or focus.
-- Chunks loaded from inside other lazy pages are declared in `web/src/lazy.ts` (markdown, the diff viewer, the arrange view, the usage chart, the New session dialog). Their `import()` calls sit in the first-load graph so the bundler keeps the modules they share with the first load in it, instead of splitting the first load into many small chunks.
+- Chunks loaded from inside other lazy pages are declared in `web/src/lazy.ts` (markdown, the diff viewer, the arrange view, the usage chart, the New session dialog, the heavy slot's panel). Their `import()` calls sit in the first-load graph so the bundler keeps the modules they share with the first load in it, instead of splitting the first load into many small chunks.
 - Popovers (`components/lazy-popover.tsx`), the phone sheet, the toaster (`LateToaster` in `main.tsx`), the shortcut engine (`features/shortcuts/registry.ts`), the terminal labels, the sessions badge and the To do badge load after the first paint or when first wanted. The To do page's list query is in `api/queries.ts` (the route's loader prefetches it); its versions query and writes are in `api/todo.ts`, loaded with the page.
 - `api/page-queries.ts` and `api/item-mutations.ts` keep what later pages need out of `api/queries.ts`.
 - `web/vite.config.ts` gives Radix's focus code a chunk of its own and maps `lowlight` to the common grammars only (`web/vendor/lowlight-common.js`).

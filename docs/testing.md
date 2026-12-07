@@ -37,7 +37,7 @@ The e2e specs end in `.e2e.ts`, not `.spec.ts`, because `bun test tests` would p
 | Hooks | `tests/hook.test.ts`, `rules.test.ts`, `hook-settings.test.ts`, `classify.test.ts`, `card.test.ts` |
 | Hosted sessions | `tests/session-daemon.test.ts`, `session-launch.test.ts`, `session-cli.test.ts`, `terminal.test.ts`, `hosted.test.ts`, `hosted-rows.test.ts`, `hosted-start.test.ts`, `terminal-bridge.test.ts`, `clone.test.ts` |
 | Web logic | `web/src/lib/<module>.test.ts` |
-| A journey through the UI | `tests/e2e/app.e2e.ts` (board, session page, editing, search, day view, usage, projects, settings, data, storage, keys), `new-session.e2e.ts`, `terminal.e2e.ts`, `clone.e2e.ts`, `todo.e2e.ts` (runs last: it closes a seeded action item) |
+| A journey through the UI | `tests/e2e/app.e2e.ts` (board, session page, editing, search, day view, usage, projects, settings, data, storage, keys), `new-session.e2e.ts`, `slot.e2e.ts` (the heavy slot: the seeded holder released from the page), `terminal.e2e.ts`, `clone.e2e.ts`, `todo.e2e.ts` (runs last: it closes a seeded action item) |
 
 ## Helpers and fakes
 

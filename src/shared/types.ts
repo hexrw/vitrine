@@ -2853,3 +2853,130 @@ export type HostedCloneEvent =
   | { t: 'done'; path: string }
   | { t: 'failed'; error: string }
   | { t: 'cancelled' };
+
+// --------------------------------------------------------------- heavy slot
+// One heavy process at a time on this machine, across every Claude Code session (src/core/slot.ts).
+// What is heavy and whether the slot is on is its configuration (src/core/slot-config.ts); its
+// state is read and changed by the hook and `vitrine slot` too, with or without the server.
+//
+//   GET    /api/hosted-sessions/slot                         -> SlotResponse
+//   POST   /api/hosted-sessions/slot/release  {}             -> SlotResponse   frees it whoever holds
+//          it and stops what was recorded for the hold
+//   POST   /api/hosted-sessions/slot/keep     SlotKeepRequest -> SlotResponse  409 when it is free
+//   POST   /api/hosted-sessions/slot/unkeep   {}             -> SlotResponse
+//   GET    /api/slot/config                                  -> SlotConfigResponse
+//   PATCH  /api/slot/config                   SlotConfigPatch -> SlotConfigResponse; 400 { error }
+//
+// The slot's routes are the hosted sessions' (they carry the terminal token): releasing stops
+// processes. A change of holder, queue or history reaches the pages as a `change` event.
+
+export type SlotKindId = 'server' | 'e2e' | 'tests' | 'build' | 'install';
+
+export interface SlotLimits {
+  capMinutes: number;
+  idleServerMinutes: number;
+  idleEmptyMinutes: number;
+  keepMinutes: number;
+}
+
+export interface SlotHolder {
+  /** The Claude Code session id (or manual-<pid> for a person's shell). */
+  session: string;
+  /** The name Vitrine knows it by: its hosted session's title, its own name, else its folder. */
+  name: string;
+  /** The hosted session that runs it, when Vitrine runs it. */
+  hosted: string | null;
+  cwd: string | null;
+  since: number;
+  lastActive: number;
+  /** Kept running at the owner's request until then; null when not kept. */
+  keptUntil: number | null;
+  /** Kept until released. */
+  keptForever: boolean;
+  kind: SlotKindId | null;
+  /** What the heavy command that took it starts: "a build". */
+  phrase: string;
+  /** The heavy command that took it; empty when it was taken with `vitrine slot acquire`. */
+  command: string;
+  /** Processes recorded alive for the hold at the last pass. */
+  processes: number;
+  /** A dev server is among them. */
+  server: boolean;
+}
+
+export interface SlotWaiter {
+  session: string;
+  name: string;
+  hosted: string | null;
+  cwd: string | null;
+  since: number;
+}
+
+export type SlotEventKind =
+  | 'granted'
+  | 'refused'
+  | 'waiting'
+  | 'released'
+  | 'reaped'
+  | 'kept'
+  | 'unkept';
+
+export interface SlotHistoryEvent {
+  id: number;
+  at: number;
+  what: SlotEventKind;
+  session: string | null;
+  name: string | null;
+  /**
+   * granted, refused: what the command starts; released: by whom; reaped: why; kept: until when
+   * (the time in ms, or "until released").
+   */
+  detail: string | null;
+}
+
+export interface SlotResponse {
+  /** "Coordinate heavy commands" is on. A hold can outlast turning it off. */
+  enabled: boolean;
+  now: number;
+  holder: SlotHolder | null;
+  /** In the order they get it. */
+  queue: SlotWaiter[];
+  /** The last day, newest first. */
+  history: SlotHistoryEvent[];
+  limits: SlotLimits;
+}
+
+export interface SlotKeepRequest {
+  /** Minutes from now; null: until released. */
+  minutes: number | null;
+}
+
+export interface SlotKindSetting {
+  id: SlotKindId;
+  on: boolean;
+  /** The patterns in force: the owner's, else the defaults. */
+  patterns: string[];
+  defaults: string[];
+  /** The owner changed the patterns. */
+  edited: boolean;
+}
+
+export interface SlotConfigResponse {
+  enabled: boolean;
+  kinds: SlotKindSetting[];
+  limits: SlotLimits;
+  /** Claude Code's settings: whether Vitrine's PreToolUse hook is in them. */
+  hooks: {
+    settings: string;
+    installed: boolean;
+    /** Another PreToolUse hook that coordinates heavy commands (two would fight); null when none. */
+    foreign: string | null;
+  };
+}
+
+export interface SlotConfigPatch {
+  enabled?: boolean;
+  /** patterns null: back to the defaults. */
+  kinds?: Partial<Record<SlotKindId, { on?: boolean; patterns?: string[] | null }>>;
+  limits?: Partial<SlotLimits>;
+}

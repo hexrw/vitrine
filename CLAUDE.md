@@ -8,11 +8,11 @@ User-facing behaviour, commands and settings are in `README.md`. How the parts w
 
 | Path | Owns |
 |---|---|
-| `src/cli/` | The `vitrine` command. `main.ts` lists every command; `session.ts` is `vitrine session ...`; `hook.ts` is what the Claude Code hooks run |
-| `src/core/` | What the command, server and daemon share: the store (`db.ts` migrations, `schema.ts`, `store.ts`), the mirror of Claude Code's sessions (`sessions.ts`), the transcript indexer (`indexer.ts`, `transcript.ts`, `extract.ts`), the work model (`work.ts`, `projects.ts`, `forge.ts`), the provider sync (`sync.ts`, `providers/`), hosted session records (`hosted.ts`, `hosted-rows.ts`), the New session dialog's server side (`start.ts`, `resumable.ts`, `resume-search.ts`, `clone.ts`, `repositories.ts`), running a command (`run.ts`), which Bun built the binary (`bun-version.ts`) |
-| `src/server/` | The Hono app (`app.ts`), startup and change detection (`serve.ts`), the bridge to the session daemon (`terminals.ts`, `clone-routes.ts`) |
+| `src/cli/` | The `vitrine` command. `commands.ts` lists every command; `main.ts` loads it, or only `slot-hook.ts` for the heavy slot's hooks; `session.ts` is `vitrine session ...`; `slot.ts` is `vitrine slot ...`; `hook.ts` is what the other Claude Code hooks run |
+| `src/core/` | What the command, server and daemon share: the store (`db.ts` migrations, `schema.ts`, `store.ts`), the mirror of Claude Code's sessions (`sessions.ts`), the transcript indexer (`indexer.ts`, `transcript.ts`, `extract.ts`), the work model (`work.ts`, `projects.ts`, `forge.ts`), the provider sync (`sync.ts`, `providers/`), hosted session records (`hosted.ts`, `hosted-rows.ts`), the New session dialog's server side (`start.ts`, `resumable.ts`, `resume-search.ts`, `clone.ts`, `repositories.ts`), running a command (`run.ts`), which Bun built the binary (`bun-version.ts`), the heavy slot (`slot.ts`, `slot-config.ts`, `slot-view.ts`) |
+| `src/server/` | The Hono app (`app.ts`), startup and change detection (`serve.ts`), the bridge to the session daemon (`terminals.ts`, `clone-routes.ts`, `slot-routes.ts`) |
 | `src/daemon/` | The session daemon: socket protocol (`protocol.ts`), one terminal (`terminal.ts`), what a terminal runs (`launch.ts`), the folder trust dialog (`trust.ts`), the herdr import (`herdr.ts`) |
-| `src/hooks/` | Detection rules for changes outside version control, and what the hooks remember per session |
+| `src/hooks/` | Detection rules for changes outside version control, what the hooks remember per session, and the hooks in Claude Code's `settings.json` (`settings.ts`) |
 | `src/shared/types.ts` | The contract between server and web app; the REST and WebSocket endpoints are documented in its comments |
 | `web/src/` | The web app: `router.tsx`, `routes/`, `features/<area>/`, pure logic and its tests in `lib/`, `api/`, stock shadcn in `components/ui/`, tokens in `styles/app.css` |
 | `capture/run.mjs` | Playwright under Node, for `vitrine shot` and `vitrine record` |
@@ -87,6 +87,7 @@ Each of these has cost a failed pull request or a bug.
 | `docs/data-and-sync.md` | Transcripts and the indexer, projects, work items, pull requests, providers, what is stored and what is derived |
 | `docs/web.md` | Routes, features, design tokens, the glossary, lazy chunks and the budget, keys around the terminal |
 | `docs/testing.md` | The CI jobs, running one test, the fakes, the e2e server and seed, causes of flaky tests, proving a test red |
+| `docs/slot.md` | The heavy slot: one heavy command at a time across sessions, its hook, state, reaper and page |
 | `docs/releasing.md` | `install.sh`, the Ansible deploy, what a deploy restarts, backups, checks afterwards |
 
 Skills in `.claude/skills/`:

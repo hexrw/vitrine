@@ -56,6 +56,7 @@ import { TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
 import type { NewSessionSeed } from '@/lib/new-session';
 import { moveId } from '@/lib/reorder';
+import type { SlotRole } from '@/lib/slot';
 import {
   activeAtOf,
   oneLine,
@@ -68,6 +69,7 @@ import {
 import { cn } from '@/lib/utils';
 import { pullRequestChips, pullRequestLabel, pullRequestSentence } from '@/lib/work-status';
 import { RenameField } from './rename-field';
+import { SlotRowMark } from './slot-indicator';
 import { StateMark } from './state-mark';
 import { TOUCH_ITEM } from './touch';
 
@@ -107,6 +109,8 @@ export interface SessionListProps {
   now: number;
   isUnseen: (session: HostedSession) => boolean;
   onToggleGroup: (key: string) => void;
+  /** Whether a session holds the heavy slot or waits for it. */
+  slotRoleOf?: (session: HostedSession) => SlotRole;
 }
 
 export function SessionList({ groups, ...props }: SessionListProps) {
@@ -230,6 +234,7 @@ function GroupRows({
   byProject,
   now,
   isUnseen,
+  slotRoleOf,
 }: Omit<SessionListProps, 'groups' | 'onToggleGroup'> & { group: TerminalGroup; label: string }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -262,6 +267,7 @@ function GroupRows({
               byProject={byProject}
               now={now}
               unseen={s.id !== selected && isUnseen(s)}
+              slot={slotRoleOf?.(s) ?? null}
             />
           ))}
         </ul>
@@ -281,6 +287,7 @@ function Row({
   byProject,
   now,
   unseen,
+  slot,
 }: {
   session: HostedSession;
   active: boolean;
@@ -292,6 +299,7 @@ function Row({
   byProject: boolean;
   now: number;
   unseen: boolean;
+  slot: SlotRole;
 }) {
   const sortable = useSortable({ id: session.id, disabled: dragOff !== null });
   // Saved or put back from the keyboard: the keys come back to this row once it shows again.
@@ -321,6 +329,7 @@ function Row({
   // Its pull request and when it was last active: at the end of its one line, else of its second.
   const facts = (
     <>
+      <SlotRowMark role={slot} />
       {session.pullRequest && <QuietPullRequest pr={session.pullRequest} />}
       <time
         dateTime={new Date(activeAt).toISOString()}

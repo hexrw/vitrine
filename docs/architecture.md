@@ -9,7 +9,7 @@ Vitrine is one Bun program (`src/cli/main.ts`, compiled to `dist/vitrine` by `sc
 | Web server | `vitrine serve`; launchd `com.vitrine.server` or systemd `vitrine.service` | `src/server/` | JSON API, server-sent events (`/api/events`), stored files with range requests, the built web app. Mirrors Claude Code's live sessions, runs the indexer and the provider sync, relays hosted sessions to the daemon |
 | Session daemon | `vitrine session daemon`; launchd `com.vitrine.sessions` or systemd `vitrine-sessions.service` | `src/daemon/` | One pseudo-terminal per hosted session, its screen kept in a headless xterm.js, the viewers attached to it. Serves a Unix socket |
 | Command | `vitrine <command>`, run by agents and people | `src/cli/` | Publishes items and records straight into the store, runs captures, talks to the daemon for `vitrine session ...` |
-| Hooks | Claude Code, through `vitrine hook session-start`, `prompt`, `post-tool` | `src/cli/hook.ts`, `src/hooks/` | Short-lived. Inject a session's card, start the classifier, remind about changes outside version control, tell a hosted session's record its Claude session id. Never block, always exit 0; failures go to `<data>/hooks/errors.log` |
+| Hooks | Claude Code, through `vitrine hook session-start`, `prompt`, `post-tool`; `pre-tool` and `session-end` while the heavy slot is on | `src/cli/hook.ts`, `src/cli/slot-hook.ts`, `src/hooks/` | Short-lived. Inject a session's card, start the classifier, remind about changes outside version control, tell a hosted session's record its Claude session id; grant or refuse the heavy slot ([slot.md](slot.md)). Never fail a command, always exit 0; failures go to `<data>/hooks/errors.log` |
 | Classifier | the `prompt` hook, detached | `src/core/classify.ts` | One `claude -p` call that picks a session's task type |
 | Capture | `vitrine shot`, `vitrine record` | `src/cli/capture.ts`, `capture/run.mjs` | Node and Playwright drive a headless Chromium; the command publishes what it made |
 
@@ -56,6 +56,7 @@ What talks to what:
 | `secrets.env` | Provider tokens and the board access token, mode 0600, written by the Ansible role |
 | `terminals/` | The daemon's socket, pid file, terminal token, SSH agent link and saved screens (see [sessions.md](sessions.md)) |
 | `hooks/<session-id>/` | What the hooks remember per session; `hooks/errors.log` |
+| `slot/` | The heavy slot: `config.json` (on or off, what counts as heavy) and `slot.db`, its state, a SQLite file of its own ([slot.md](slot.md)) |
 | `clones/` | Clones in progress, so the next server start cleans up after one that stopped mid-way |
 | `server.log`, `sessions.log` | The server's and the daemon's output under launchd (macOS) |
 | `before-restore-<time>/` | What `vitrine restore --force` replaced |

@@ -520,3 +520,103 @@ export const COPY = {
   refused: 'The browser refused the clipboard',
   refusedBody: 'Select the text and copy it with the browser’s own Copy instead.',
 } as const;
+
+/**
+ * The heavy slot: one heavy command at a time across every Claude Code session on this machine
+ * (a dev server, an end-to-end run, a test run, a build, an install). Shown on the Sessions page
+ * (its bar, the rows of the sessions that hold or wait, the panel) and set in Settings.
+ */
+export const SLOT = {
+  name: 'Heavy slot',
+  about:
+    'One heavy command at a time on this machine: dev servers, end-to-end runs, test runs, builds and installs. The other sessions wait their turn.',
+  free: 'Slot free',
+  freeBody: 'Nobody holds it. The next session to start a heavy command gets it.',
+  off: 'Coordinating heavy commands is off. Settings turns it on.',
+  heldBy: (name: string) => `Held by ${name}`,
+  keptBy: (name: string) => `Kept for ${name}`,
+  waiting: (n: number) => `${n} waiting`,
+  heldFor: (span: string, phrase: string) => `Held ${span}, for ${phrase}`,
+  forTime: (span: string) => `for ${span}`,
+  processes: (n: number) => (n === 1 ? '1 process recorded' : `${n} processes recorded`),
+  serverUp: 'dev server up',
+  keptUntil: (time: string) => `Kept until ${time}`,
+  keptForever: 'Kept until released',
+  // a row of the list
+  rowHolds: 'Slot',
+  rowHoldsLong: 'Holds the heavy slot',
+  rowWaits: (place: number) => `Waits ${place}`,
+  rowWaitsLong: (place: number) => `Waits for the heavy slot, ${place} in line`,
+  // the panel
+  holder: 'Holds it',
+  queue: 'Waiting',
+  queueEmpty: 'Nobody waits.',
+  history: 'Last day',
+  historyEmpty: 'Nothing in the last day.',
+  openSession: 'Open its session',
+  release: 'Release',
+  releaseAsk: 'Release this hold?',
+  releaseStops: (n: number) =>
+    n === 0
+      ? 'Nothing is recorded as running for it.'
+      : n === 1
+        ? 'Stops the 1 process Vitrine recorded for it.'
+        : `Stops the ${n} processes Vitrine recorded for it.`,
+  releaseNext: 'The next session waiting gets the slot.',
+  releaseDone: (name: string) => `Released ${name}’s hold`,
+  cancel: 'Cancel',
+  keep: 'Keep',
+  keepFor: (hours: number) => `For ${hours} hours`,
+  keepForever: 'Until released',
+  keepHint: 'Pauses the reaper and the time limit, so a dev server stays up to look at.',
+  keptDone: 'Kept',
+  unkeep: 'Unkeep',
+  unkeptDone: 'No longer kept',
+  failed: 'The heavy slot could not be changed',
+  limits: (cap: string, server: number, empty: number) =>
+    `A hold ends after ${cap}, a dev server idle for ${server} min is stopped, and a hold with nothing heavy running ends after ${empty} min.`,
+  event: {
+    granted: (name: string, what: string) => `${name} got it for ${what}`,
+    refused: (name: string, what: string) => `${name} was told to wait (${what})`,
+    waiting: (name: string) => `${name} joined the queue`,
+    released: (name: string, by: string) =>
+      by === 'by the owner'
+        ? `You released ${name}’s hold`
+        : by === 'its session ended'
+          ? `${name}’s session ended; its hold went with it`
+          : `${name} released it`,
+    reaped: (name: string, why: string) => `${name}’s hold ended: ${why}`,
+    kept: (name: string, until: string) => `${name}’s hold: ${until.toLowerCase()}`,
+    unkept: (name: string) => `${name}’s hold no longer kept`,
+  },
+  // Settings
+  settingsTitle: 'Heavy commands',
+  settingsAbout:
+    'One heavy command at a time across every Claude Code session on this machine; the others wait their turn instead of slowing everything down.',
+  coordinate: 'Coordinate heavy commands',
+  coordinateHint:
+    'A hook before each shell command gives the slot to one session and tells the others to wait for it.',
+  hookInstalled: 'Its hook is in Claude Code’s settings.',
+  hookMissing: 'Its hook is not in Claude Code’s settings yet: run vitrine hooks install.',
+  hookLeft: 'Its hook is still in Claude Code’s settings: vitrine hooks install takes it out.',
+  foreign: (command: string) =>
+    `Another tool’s heavy-slot hook is installed (${command}). Two would refuse each other’s sessions: keep one.`,
+  kinds: {
+    server: 'Dev servers',
+    e2e: 'End-to-end runs',
+    tests: 'Test runs',
+    build: 'Builds',
+    install: 'Installs',
+  },
+  kindCount: (n: number) => (n === 1 ? '1 pattern' : `${n} patterns`),
+  edited: 'your patterns',
+  defaults: 'the defaults',
+  patterns: 'Patterns',
+  patternsHint:
+    'One regular expression a line, matched against each command of a shell line, with wrappers such as npx, nohup and FOO=1 left out.',
+  savePatterns: 'Save',
+  resetPatterns: 'Back to the defaults',
+  editPatterns: 'Edit',
+  override: 'VITRINE_SLOT=light or VITRINE_SLOT=heavy in front of a command decides that one call.',
+  saved: 'Saved',
+} as const;
