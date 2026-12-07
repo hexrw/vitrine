@@ -83,7 +83,7 @@ describe('help', () => {
       expect(r.out).toStartWith(`usage: vitrine ${name}`);
     }
     const verify = (await run(['verify', '--help'])).out.replace(/\s+/g, ' ');
-    expect(verify).toContain('one of: browser, test, command, code, other');
+    expect(verify).toContain('one of: test, command, browser, screen, code, other');
     expect(verify).toContain('one of: passed, failed, partial, blocked');
     expect((await run(['human', '--help'])).out).toContain('--approved');
     expect((await run(['--help'])).out).toContain("keep this session's card");
@@ -181,7 +181,9 @@ describe('a bugfix keeps its card', () => {
     expect((await run(['verify', 'x', '--how', 'vibes', '--result', 'passed'])).err).toContain(
       '--how must be one of',
     );
-    expect((await run(['verify', 'x', '--result', 'passed'])).err).toContain('--how is required');
+    expect((await run(['verify', 'x', '--result', 'passed'])).err).toContain(
+      'say how it was checked with --how',
+    );
   });
 
   test('mark ticks a criterion with more evidence and checks states and fields', async () => {

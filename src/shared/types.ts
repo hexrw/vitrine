@@ -187,6 +187,31 @@ export interface SessionCard extends Session {
    * page lists them (DecisionsResponse). Always sent; optional for old fixtures.
    */
   decisions?: DecisionCount;
+  /**
+   * How the session's work was confirmed, for the card's small state and the "Waiting for your
+   * check" group; null when there is nothing to say (no checks, or a session that started
+   * before checks said how they were confirmed). Optional: older servers do not send it.
+   */
+  checks?: CheckBrief | null;
+}
+
+/**
+ * The state of a session's checks. verified: a passing check that ran or was seen; read: its
+ * passing checks only read the code; checked: the owner said it looks right (or the session
+ * recorded that they checked it); wrong: the owner said it is not right. The owner's word
+ * counts while no check is newer than it.
+ */
+export interface CheckBrief {
+  state: 'verified' | 'read' | 'checked' | 'wrong';
+  /** Reported done (a summary, a goal met or a line for the owner to check) and not looked at yet. */
+  waiting: boolean;
+  /** Checks by how they were confirmed. */
+  ran: number;
+  seen: number;
+  read: number;
+  notChecked: number;
+  /** When the newest check or the owner's word was recorded. */
+  at: number;
 }
 
 export interface DecisionCount {
@@ -1523,8 +1548,19 @@ export type RecordAuthor = 'owner' | 'agent' | 'classifier' | 'system';
 export const ACTION_KINDS = ['manual', 'comment', 'message', 'review', 'provide'] as const;
 export type ActionKind = (typeof ACTION_KINDS)[number];
 
-/** browser: in a real browser; test: an automated test; command: ran something and read its output; code: read the code only. */
-export type VerificationMethod = 'browser' | 'test' | 'command' | 'code' | 'other';
+/**
+ * browser: in a real browser; screen: looked at it on another screen (an app, a simulator, a
+ * terminal); test: an automated test; command: ran something and read its output; code: read
+ * the code only.
+ */
+export type VerificationMethod = 'browser' | 'screen' | 'test' | 'command' | 'code' | 'other';
+
+/**
+ * How a check was confirmed, in one word for the owner, derived from its method: ran (test,
+ * command, other), seen (browser, screen), read (code: reasoned from the code, nothing ran),
+ * not-checked (recorded as not verified, with why).
+ */
+export type CheckLabel = 'ran' | 'seen' | 'read' | 'not-checked';
 
 /** What was changed outside version control. */
 export type UntrackedTarget = 'server' | 'database' | 'service' | 'file' | 'other';
@@ -1576,6 +1612,11 @@ export interface GoalRecord extends RecordBase {
 export interface CriterionRecord extends RecordBase {
   kind: 'criterion';
   state: CriterionState;
+  // Optional: older servers do not send them.
+  /** The check that will show it is met, ideally a command. */
+  doneWhen?: string | null;
+  /** Why it is met without a check behind it, in one line. */
+  na?: string | null;
 }
 
 export interface DecisionRecord extends RecordBase {
@@ -1591,6 +1632,30 @@ export interface VerificationRecord extends RecordBase {
   method: VerificationMethod;
   /** What was seen, in a sentence or two. */
   notes: string | null;
+  // How it was confirmed; every field optional, none required. Older servers send none.
+  /** How it was confirmed, from the method; not-checked for a check recorded as not verified. */
+  label?: CheckLabel;
+  /** The exact command that was run. */
+  command?: string | null;
+  /** Where: a URL, a path, a host. */
+  at?: string | null;
+  /** Steps to reproduce it, in order. */
+  steps?: string[];
+  /** What should happen after the steps. */
+  expect?: string | null;
+  /** What the owner can do in a minute to see it themselves. */
+  checkYourself?: string | null;
+  /**
+   * True: it was not verified, `why` says why. Stored with state 'blocked', so a build that
+   * does not know the field never shows it as passed.
+   */
+  notVerified?: boolean;
+  /** Why it was not verified. */
+  why?: string | null;
+  /** Why a field that would usually be given does not apply here, in one line. */
+  na?: string | null;
+  /** Ids of the criteria this check meets. */
+  meets?: string[];
 }
 
 export interface UntrackedChangeRecord extends RecordBase {
@@ -1666,7 +1731,12 @@ interface InputBase {
 /** POST /api/sessions/:id/records. Omitted fields take the kind's defaults. */
 export type WorkRecordInput =
   | (InputBase & { kind: 'goal'; state?: GoalState })
-  | (InputBase & { kind: 'criterion'; state?: CriterionState })
+  | (InputBase & {
+      kind: 'criterion';
+      state?: CriterionState;
+      doneWhen?: string | null;
+      na?: string | null;
+    })
   | (InputBase & {
       kind: 'decision';
       state?: DecisionState;
@@ -1675,9 +1745,23 @@ export type WorkRecordInput =
     })
   | (InputBase & {
       kind: 'verification';
-      state: VerificationState;
-      method: VerificationMethod;
+      /** Required, except with notVerified (then blocked). */
+      state?: VerificationState;
+      /** Required, except with notVerified (then other). */
+      method?: VerificationMethod;
       notes?: string | null;
+      command?: string | null;
+      at?: string | null;
+      /** At most 20. */
+      steps?: string[];
+      expect?: string | null;
+      checkYourself?: string | null;
+      /** True needs `why`; the state is then blocked. */
+      notVerified?: boolean;
+      why?: string | null;
+      na?: string | null;
+      /** Criterion ids of the same session. */
+      meets?: string[];
     })
   | (InputBase & {
       kind: 'untracked';
@@ -1723,6 +1807,15 @@ export interface WorkRecordPatch {
   rejected?: RejectedOption[];
   method?: VerificationMethod;
   notes?: string | null;
+  command?: string | null;
+  at?: string | null;
+  steps?: string[];
+  expect?: string | null;
+  checkYourself?: string | null;
+  notVerified?: boolean;
+  na?: string | null;
+  meets?: string[];
+  doneWhen?: string | null;
   target?: UntrackedTarget;
   /** An untracked change's place (text required); an action's (null clears it). */
   where?: string | null;

@@ -340,7 +340,7 @@ describe('upgrading to record versions', () => {
            10, 30, 30);
        PRAGMA user_version = ${VERSIONS_STEP};`,
     );
-    expect(MIGRATIONS.length).toBe(VERSIONS_STEP + 1);
+    expect(MIGRATIONS.length).toBeGreaterThan(VERSIONS_STEP);
     before.sqlite.close();
 
     const up = open(path);
@@ -391,6 +391,38 @@ describe('upgrading to record versions', () => {
       n: 2,
     });
     twice.sqlite.close();
+  });
+});
+
+describe('upgrading to checks that say how', () => {
+  test('the store remembers when it first ran such a build, and keeps that time', () => {
+    const path = join(HOME, 'before-checks.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DELETE FROM settings WHERE key = 'checksSince';
+       INSERT INTO settings (key, value, updated_at) VALUES ('theme', '"dark"', 5);
+       PRAGMA user_version = ${VERSIONS_STEP + 1};`,
+    );
+    before.sqlite.close();
+    const start = Date.now();
+    const up = open(path);
+    const since = () =>
+      up.sqlite.query("SELECT value FROM settings WHERE key = 'checksSince'").get() as {
+        value: string;
+      };
+    const first = Number(since().value);
+    expect(first).toBeGreaterThanOrEqual(start - 1000);
+    expect(first).toBeLessThanOrEqual(Date.now() + 1000);
+    expect(up.sqlite.query("SELECT value FROM settings WHERE key = 'theme'").get()).toEqual({
+      value: '"dark"',
+    });
+    // Run again, it keeps the first time.
+    up.sqlite.exec(`PRAGMA user_version = ${VERSIONS_STEP + 1}`);
+    up.sqlite.close();
+    const again = open(path);
+    const kept = again.sqlite.query("SELECT value FROM settings WHERE key = 'checksSince'").get();
+    expect(kept).toEqual({ value: String(first) });
+    again.sqlite.close();
   });
 });
 

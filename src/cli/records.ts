@@ -2,7 +2,9 @@
 // instead of the transcript. Each prints the record's short name (g1, c2, v1)
 // for later commands; `vitrine card` prints them all and what is missing.
 import { buildCard, type Card, refOf } from '../core/card.ts';
+import { verifiedText } from '../core/checks.ts';
 import type { Db } from '../core/db.ts';
+import { sessionUrl } from '../core/paths.ts';
 import {
   closeRecord,
   createRecord,
@@ -26,12 +28,20 @@ import {
   itemIdsOf,
   missingLine,
   openSession,
+  printHints,
   printView,
   resolveRef,
   warn,
 } from './common.ts';
 
-const METHODS: readonly VerificationMethod[] = ['browser', 'test', 'command', 'code', 'other'];
+const METHODS: readonly VerificationMethod[] = [
+  'test',
+  'command',
+  'browser',
+  'screen',
+  'code',
+  'other',
+];
 const RESULTS = RECORD_STATES.verification.closed;
 const TARGETS: readonly UntrackedTarget[] = ['server', 'database', 'service', 'file', 'other'];
 
@@ -80,8 +90,18 @@ function goal(input: Input): void {
 
 function criterion(input: Input): void {
   const texts = input.strs('texts');
+  const doneWhen = input.strs('done-when');
+  if (doneWhen.length > texts.length) {
+    die('criterion: one --done-when per criterion at most, matched in order');
+  }
   const { db, sid } = openSession(input);
-  for (const text of texts) printRecord('recorded', create(db, sid, { kind: 'criterion', text }));
+  texts.forEach((text, n) => {
+    const when = doneWhen[n];
+    printRecord(
+      'recorded',
+      create(db, sid, { kind: 'criterion', text, ...(when ? { doneWhen: when } : {}) }),
+    );
+  });
 }
 
 /** "OPTION" or "OPTION: why it lost". */
@@ -105,9 +125,41 @@ function decision(input: Input): void {
   printRecord('recorded', record);
 }
 
+/** The optional fields that say how a check was confirmed, from the options given. */
+function checkFields(input: Input): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  const options: [string, string][] = [
+    ['cmd', 'command'],
+    ['at', 'at'],
+    ['expect', 'expect'],
+    ['check-yourself', 'checkYourself'],
+    ['na', 'na'],
+    ['notes', 'notes'],
+    ['why', 'why'],
+  ];
+  for (const [option, field] of options) {
+    const value = input.str(option);
+    if (value !== undefined) fields[field] = value;
+  }
+  const steps = input.strs('step');
+  if (steps.length > 0) fields.steps = steps;
+  return fields;
+}
+
 function verify(input: Input): void {
-  const result = input.str('result') ?? '';
+  const notVerified = input.flag('not-verified');
+  const result = input.str('result');
+  const how = input.str('how');
   const meets = input.strs('meets');
+  if (notVerified) {
+    if (result !== undefined) die('verify: --not-verified has no --result');
+    if (!input.str('why')) die('verify: --not-verified needs --why "why it was not checked"');
+    if (meets.length > 0) die('verify: a check that was not verified meets no criteria');
+  } else {
+    if (!how) die(`verify: say how it was checked with --how (${METHODS.join(', ')})`);
+    if (!result) die(`verify: give its --result (${RESULTS.join(', ')})`);
+    if (input.str('why') !== undefined) die('verify: --why goes with --not-verified');
+  }
   if (meets.length > 0 && result !== 'passed') die('verify: only a passed check meets criteria');
   const evidence = itemIdsOf(input);
   const { db, sid } = openSession(input);
@@ -119,12 +171,17 @@ function verify(input: Input): void {
   const record = create(db, sid, {
     kind: 'verification',
     text: input.str('text') ?? '',
-    state: result,
-    method: input.str('how'),
-    ...(input.str('notes') !== undefined ? { notes: input.str('notes') } : {}),
+    ...(notVerified ? { notVerified: true } : { state: result }),
+    ...(how ? { method: how } : {}),
+    ...checkFields(input),
+    ...(criteria.length > 0 ? { meets: criteria.map((c) => c.id) } : {}),
     ...(evidence.length > 0 ? { evidence } : {}),
   });
-  printRecord('recorded', record, ` ${result}${evidenceText(record.evidence)}`);
+  printRecord(
+    'recorded',
+    record,
+    ` ${notVerified ? 'not checked' : result}${evidenceText(record.evidence)}`,
+  );
   for (const c of criteria) {
     const ids = [...new Set([...c.evidence, ...evidence])];
     const met = guard(() => updateRecord(db, c.id, { state: 'met', evidence: ids }, 'agent'));
@@ -252,8 +309,14 @@ const FIELD_OPTIONS: [string, string, readonly RecordKind[]][] = [
     'text',
     ['goal', 'criterion', 'decision', 'verification', 'untracked', 'question', 'human', 'action'],
   ],
-  ['why', 'why', ['decision', 'action']],
+  ['why', 'why', ['decision', 'action', 'verification']],
   ['notes', 'notes', ['verification']],
+  ['cmd', 'command', ['verification']],
+  ['at', 'at', ['verification']],
+  ['expect', 'expect', ['verification']],
+  ['check-yourself', 'checkYourself', ['verification']],
+  ['na', 'na', ['verification', 'criterion']],
+  ['done-when', 'doneWhen', ['criterion']],
   ['where', 'where', ['untracked', 'action']],
   ['undo', 'undo', ['untracked']],
   ['default', 'defaultAction', ['question']],
@@ -279,6 +342,11 @@ function mark(input: Input): void {
     if (value === undefined) continue;
     if (!kinds.includes(record.kind)) die(`mark: --${option} does not apply to a ${record.kind}`);
     patch[field] = value;
+  }
+  const steps = input.strs('step');
+  if (steps.length > 0) {
+    if (record.kind !== 'verification') die(`mark: --step does not apply to a ${record.kind}`);
+    patch.steps = steps;
   }
   if (evidence.length > 0) patch.evidence = [...new Set([...record.evidence, ...evidence])];
   if (Object.keys(patch).length === 0) die('mark: give a state, -e ID or a field to change');
@@ -351,7 +419,21 @@ function detail(r: WorkRecord, byId: Map<string, WorkRecord>): string {
         .filter(Boolean)
         .join('; ');
     case 'verification':
-      return [r.method, r.notes ?? ''].filter(Boolean).join('; ');
+      return [
+        r.notVerified ? `not checked: ${r.why ?? ''}` : r.method,
+        r.command ? `\`${r.command}\`` : '',
+        r.at ? `at ${r.at}` : '',
+        r.steps && r.steps.length > 0 ? `${r.steps.length} steps` : '',
+        r.checkYourself ? 'check it yourself' : '',
+        r.na ? `n/a: ${r.na}` : '',
+        r.notes ?? '',
+      ]
+        .filter(Boolean)
+        .join('; ');
+    case 'criterion':
+      return [r.doneWhen ? `done when: ${r.doneWhen}` : '', r.na ? `n/a: ${r.na}` : '']
+        .filter(Boolean)
+        .join('; ');
     case 'untracked':
       return `${r.target} ${r.where}; undo: ${r.undo ?? 'NOT GIVEN'}`;
     case 'question':
@@ -400,8 +482,16 @@ function card(input: Input): void {
       `${(i === 0 ? 'noticed' : '').padEnd(10)}${n.what}: no untracked record names ${n.where}`,
     );
   });
+  printHints(c);
   printView(sid);
   console.log(missingLine(db, sid));
+}
+
+// --------------------------------------------------------------- verified
+
+function verified(input: Input): void {
+  const { db, sid } = openSession(input);
+  console.log(verifiedText(listRecords(db, sid), sessionUrl(sid)));
 }
 
 // ------------------------------------------------------------------- specs
@@ -443,14 +533,25 @@ export const RECORDS: CommandSpec[] = [
     group: 'records',
     summary: 'Add acceptance criteria, one per argument',
     details: [
-      'Each becomes c1, c2... Tick one off with evidence: vitrine mark c1 met -e 12, or in the ' +
-        'same call as its check: vitrine verify ... --result passed --meets c1. A criterion ' +
-        'that no longer applies: vitrine mark c2 dropped.',
+      'Each becomes c1, c2... Tick one off in the same call as its check: vitrine verify ... ' +
+        '--result passed --meets c1, or with evidence: vitrine mark c1 met -e 12. --done-when ' +
+        'says what will show it is met (ideally a command), one per criterion in order. A ' +
+        'criterion that no longer applies: vitrine mark c2 dropped.',
     ],
     session: true,
     args: [{ name: 'texts', count: '+', help: 'one criterion per argument, each checkable' }],
+    options: [
+      {
+        name: 'done-when',
+        type: 'string',
+        multiple: true,
+        metavar: 'CHECK',
+        help: 'what will show it is met, such as "bun test tests/cart.test.ts passes"',
+      },
+    ],
     examples: [
       'vitrine criterion "The total drops when a coupon is removed" "The checkout shows the new total"',
+      'vitrine criterion "Removing a coupon updates the total" --done-when "bun test tests/cart.test.ts passes"',
     ],
     run: criterion,
   },
@@ -483,21 +584,58 @@ export const RECORDS: CommandSpec[] = [
   {
     name: 'verify',
     group: 'records',
-    summary: 'Record a check you ran: what, how, and its result',
+    summary: 'Record a check: what, how it was confirmed, and its result',
     details: [
-      '--how says how it was checked: browser (in a real browser), test (an automated test), ' +
-        'command (ran something and read its output), code (read the code only), other. ' +
-        '--result is passed, failed, partial or blocked. For a bugfix, record the failing check ' +
-        'that reproduces the bug before the fix, then the passing one after it.',
+      '--how says how it was checked, and the page shows it in one word: test or command ' +
+        '(Ran), browser or screen (Seen: in a browser, or in an app, a simulator, a terminal), ' +
+        'code (Read only: reasoned from the code, nothing ran), other. --result is passed, ' +
+        'failed, partial or blocked. For a bugfix, record the failing check that reproduces the ' +
+        'bug before the fix, then the same check passing after it.',
+      'Say how, with what fits the work and nothing more: --cmd for the exact command; --at ' +
+        'for where (a URL, a path, a host); --step for each step to reproduce it, in order, ' +
+        'with --expect for what should happen; --check-yourself for what the owner can do in a ' +
+        'minute to see it. A refactor needs a command and its result; a change a person can ' +
+        'see deserves steps, a capture and a check-it-yourself line. When a usual field does ' +
+        'not apply, say why in one line with --na: it is shown, and not suggested again.',
+      'Something that matters but was not checked: --not-verified --why "...", with ' +
+        '--check-yourself when the owner could check it. It never counts as passed.',
       'Attach proof with -e (item ids from vitrine ls), or publish it with --for v1 on add, ' +
         'shot, record or batch. --meets c1 also marks criterion c1 met. A check the human did ' +
-        'themselves is vitrine human --checked, not this.',
+        'themselves is vitrine human --checked, not this. vitrine verified prints all checks ' +
+        'as a block to end a reply with.',
     ],
     session: true,
     args: [TEXT('what was checked, such as "Removed a coupon from a cart with three items"')],
     options: [
-      { name: 'how', type: 'string', required: true, choices: METHODS, help: 'how it was checked' },
-      { name: 'result', type: 'string', required: true, choices: RESULTS, help: 'what came out' },
+      { name: 'how', type: 'string', choices: METHODS, help: 'how it was checked (required)' },
+      { name: 'result', type: 'string', choices: RESULTS, help: 'what came out (required)' },
+      { name: 'cmd', type: 'string', metavar: 'COMMAND', help: 'the exact command that was run' },
+      { name: 'at', type: 'string', metavar: 'WHERE', help: 'where: a URL, a path or a host' },
+      {
+        name: 'step',
+        type: 'string',
+        multiple: true,
+        help: 'a step to reproduce it, one per option, in order',
+      },
+      { name: 'expect', type: 'string', help: 'what should happen after the steps' },
+      {
+        name: 'check-yourself',
+        type: 'string',
+        metavar: 'HOW',
+        help: 'what the owner can do in a minute to see it themselves',
+      },
+      {
+        name: 'na',
+        type: 'string',
+        metavar: 'WHY',
+        help: 'why a usual field (steps, a capture, a command) does not apply here',
+      },
+      {
+        name: 'not-verified',
+        type: 'boolean',
+        help: 'it was not checked: say why with --why (no --how or --result needed)',
+      },
+      { name: 'why', type: 'string', help: 'why it was not verified' },
       NOTES,
       EVIDENCE,
       {
@@ -509,8 +647,16 @@ export const RECORDS: CommandSpec[] = [
       },
     ],
     examples: [
-      'vitrine verify "Cart total ignores a removed coupon" --how test --result failed -e 10',
-      'vitrine verify "Removed a coupon in Chrome" --how browser --result passed -e 12 --meets c1',
+      'vitrine verify "Cart test reproduces the stale total" --how test --result failed ' +
+        '--cmd "bun test tests/cart.test.ts" --notes "expected 35.70, got 42.00"',
+      'vitrine verify "Cart test" --how test --result passed --cmd "bun test tests/cart.test.ts" ' +
+        '--meets c1 --na "no screen changed: the total is computed on the server"',
+      'vitrine verify "Removed a coupon in Chrome" --how browser --result passed ' +
+        '--at http://localhost:3000/cart/42 --step "Open the cart with SAVE15 applied" ' +
+        '--step "Remove SAVE15" --expect "The total drops from 42.00 to 35.70" -e 12 ' +
+        '--check-yourself "Watch #12, or open /cart/42 on staging and remove SAVE15"',
+      'vitrine verify "Receipt email shows the new total" --not-verified ' +
+        '--why "no mail provider here" --check-yourself "Buy with a test card; the receipt says 35.70"',
     ],
     run: verify,
   },
@@ -637,8 +783,30 @@ export const RECORDS: CommandSpec[] = [
     options: [
       EVIDENCE,
       { name: 'text', type: 'string', help: 'new text' },
-      { name: 'why', type: 'string', help: "a decision's reason" },
+      { name: 'why', type: 'string', help: "a decision's reason, or why a check was not verified" },
       NOTES,
+      { name: 'cmd', type: 'string', metavar: 'COMMAND', help: "a check's command" },
+      { name: 'at', type: 'string', metavar: 'WHERE', help: "a check's place" },
+      {
+        name: 'step',
+        type: 'string',
+        multiple: true,
+        help: "a check's steps to reproduce, in order (replaces them)",
+      },
+      { name: 'expect', type: 'string', help: 'what should happen after the steps' },
+      {
+        name: 'check-yourself',
+        type: 'string',
+        metavar: 'HOW',
+        help: 'what the owner can do in a minute to see it',
+      },
+      {
+        name: 'na',
+        type: 'string',
+        metavar: 'WHY',
+        help: 'why a usual field does not apply (a check), or why a criterion needs no check',
+      },
+      { name: 'done-when', type: 'string', metavar: 'CHECK', help: "a criterion's done-when" },
       { name: 'where', type: 'string', help: "an untracked change's place" },
       { name: 'undo', type: 'string', help: 'how to undo an untracked change' },
       { name: 'default', type: 'string', metavar: 'WHAT', help: "a question's default" },
@@ -646,6 +814,7 @@ export const RECORDS: CommandSpec[] = [
     ],
     examples: [
       'vitrine mark c1 met -e 12 -e 13',
+      'vitrine mark v2 --check-yourself "Open /cart/42 and remove SAVE15: the total reads 35.70"',
       'vitrine mark u1 --undo "restore /etc/hosts from /etc/hosts.bak"',
       'vitrine mark u1 captured',
       'vitrine mark g1 met',
@@ -673,12 +842,28 @@ export const RECORDS: CommandSpec[] = [
     run: typeCommand,
   },
   {
+    name: 'verified',
+    group: 'records',
+    summary: 'Print how the work was confirmed, as a block to end a reply with',
+    details: [
+      'Verified (what, and how: Ran, Seen, Read only), what did not pass, what was not ' +
+        'checked and why, what the owner can do to check it themselves (shortest first), and ' +
+        'the view line, all from the checks recorded with vitrine verify. A check run again ' +
+        'counts once. End a reply that reports work done with it, in your own words where ' +
+        'that reads better.',
+    ],
+    session: true,
+    examples: ['vitrine verified'],
+    run: verified,
+  },
+  {
     name: 'card',
     group: 'records',
     summary: "Show the session's card: type, records, and what is missing",
     details: [
       'Each record with its short name, state and evidence; changes noticed outside version ' +
-        'control that no record names yet; then the view line and the same missing line as ' +
+        'control that no record names yet; up to three suggestions on how the work was ' +
+        'confirmed, under "worth a look"; then the view line and the same missing line as ' +
         'vitrine ls, with the commands that fix it.',
     ],
     session: true,

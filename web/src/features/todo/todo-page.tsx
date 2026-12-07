@@ -1,9 +1,10 @@
-import type { TodoItem, TodoView } from '@shared/types';
+import type { SessionCard, TodoItem, TodoView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
   Check,
   ChevronDown,
+  CircleCheck,
   ExternalLink,
   History,
   ListChecks,
@@ -14,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
-import { settingsQuery, todoQuery } from '@/api/queries';
+import { boardQuery, settingsQuery, todoQuery } from '@/api/queries';
 import { useCloseOlder, useCloseTodo, useReopen } from '@/api/todo';
 import { DraftBlock } from '@/components/draft-block';
 import { EmptyState } from '@/components/empty-state';
@@ -41,13 +42,14 @@ import { Chips } from '@/features/session/insights/parts';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
-import { SESSIONS_PAGE, TODO_PAGE } from '@/lib/glossary';
+import { CHECK_STATE, SESSIONS_PAGE, TODO_PAGE, WAITING_FOR_CHECK } from '@/lib/glossary';
 import {
   ACTION_KIND,
   DROP,
   HISTORY,
   MARK_ANSWERED,
   MARK_DONE,
+  OPEN_CHECKS,
   QUESTION,
   REOPEN,
   TODO_STATE,
@@ -273,6 +275,79 @@ function TodoRow({
   );
 }
 
+/** "2 ran, 1 seen, 1 not checked": what a session's checks say, in a few words. */
+function checkCounts(s: SessionCard): string {
+  const c = s.checks;
+  if (!c) return '';
+  return [
+    [c.ran, 'ran'],
+    [c.seen, 'seen'],
+    [c.read, 'read only'],
+    [c.notChecked, 'not checked'],
+  ]
+    .filter(([n]) => Number(n) > 0)
+    .map(([n, what]) => `${n} ${what}`)
+    .join(', ');
+}
+
+/**
+ * Sessions that reported their work done and that the owner has not looked at: each opens its
+ * Verified block, where "Looks right" and "Not right" are.
+ */
+function WaitingForCheck({ sessions, now }: { sessions: readonly SessionCard[]; now: number }) {
+  return (
+    <section aria-label={WAITING_FOR_CHECK} className="grid gap-2">
+      <h2 className="px-1 font-semibold text-muted-foreground text-sm">
+        {WAITING_FOR_CHECK} <span className="font-normal tabular-nums">{sessions.length}</span>
+      </h2>
+      <ul className="divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
+        {sessions.map((s) => {
+          const title = displayTitle(s);
+          return (
+            <li
+              key={s.id}
+              data-check-session={s.id}
+              className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5 sm:px-5"
+            >
+              <div className="grid min-w-0 flex-[1_1_18rem] gap-1">
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
+                  <Badge variant="secondary" className="gap-1">
+                    <CircleCheck aria-hidden="true" className="size-3" />
+                    {s.checks ? CHECK_STATE[s.checks.state] : ''}
+                  </Badge>
+                  <span>{checkCounts(s)}</span>
+                </p>
+                <h3 className="break-words font-medium text-[15px] leading-6">
+                  <Link
+                    to="/s/$id"
+                    params={{ id: s.id }}
+                    hash="verified"
+                    className="text-foreground no-underline hover:underline"
+                  >
+                    {title.ticket && (
+                      <span className="mr-1.5 text-muted-foreground">{title.ticket}</span>
+                    )}
+                    {title.name}
+                  </Link>
+                </h3>
+                <p className="flex flex-wrap gap-x-3 text-muted-foreground text-xs">
+                  {s.project && <span>{s.project}</span>}
+                  {s.checks && <span>{ago(s.checks.at, now)}</span>}
+                </p>
+              </div>
+              <Button asChild size="sm" variant="secondary" className="sm:ml-auto">
+                <Link to="/s/$id" params={{ id: s.id }} hash="verified">
+                  {OPEN_CHECKS}
+                </Link>
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 /** Drops everything nobody changed in N days, after saying how many that is. */
 function CloseOlder({ items, now }: { items: readonly TodoItem[]; now: number }) {
   const id = useId();
@@ -359,6 +434,16 @@ export function TodoPage() {
   const groupBy = parseGroupBy(search.group);
   const { data } = useQuery(todoQuery(view));
   const expiryDays = useQuery(settingsQuery).data?.settings.todoExpiryDays ?? data?.expiryDays;
+  // Sessions reported done that wait for the owner's look, newest first, from the board's cards.
+  const toCheck =
+    useQuery({
+      ...boardQuery,
+      select: (board) =>
+        board.sessions
+          .filter((s) => s.checks?.waiting && !s.archived)
+          .sort((a, b) => (b.checks?.at ?? 0) - (a.checks?.at ?? 0)),
+    }).data ?? [];
+  const showChecks = view === 'open' && filter === 'all' && toCheck.length > 0;
   const closeTodo = useCloseTodo();
   const reopen = useReopen();
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -473,6 +558,12 @@ export function TodoPage() {
         />
       )}
 
+      {showChecks && (
+        <div className="mt-4">
+          <WaitingForCheck sessions={toCheck} now={now} />
+        </div>
+      )}
+
       {view === 'open' && items.length > 0 && (
         <div
           role="toolbar"
@@ -536,7 +627,7 @@ export function TodoPage() {
             <Skeleton key={i} className="h-28 rounded-none" />
           ))}
         </div>
-      ) : items.length === 0 ? (
+      ) : items.length === 0 && showChecks ? null : items.length === 0 ? (
         <EmptyState
           icon={ListChecks}
           title={view === 'open' ? 'Nothing waits on you' : 'Nothing closed recently'}

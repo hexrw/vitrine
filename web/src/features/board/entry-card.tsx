@@ -1,6 +1,6 @@
-import type { Density, SessionCard } from '@shared/types';
+import type { CheckBrief, Density, SessionCard } from '@shared/types';
 import { Link } from '@tanstack/react-router';
-import { Pin, UserCheck } from 'lucide-react';
+import { CircleCheck, CircleX, Pin, UserCheck } from 'lucide-react';
 import type * as React from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { KindCounts } from '@/components/kind-counts';
@@ -11,6 +11,7 @@ import { PullRequestMark, WorkItemStateChip } from '@/components/work-mark';
 import { CARD_SIZE, cardHeight, type RowSize } from '@/lib/app';
 import { type BoardEntry, entryWords } from '@/lib/board';
 import { ago } from '@/lib/format';
+import { CHECK_STATE, WAITING_FOR_CHECK } from '@/lib/glossary';
 import { displayTitle, lastActive } from '@/lib/names';
 import { NEEDS_TITLE, needsLine, waitedFor } from '@/lib/needs';
 import { cn } from '@/lib/utils';
@@ -357,6 +358,7 @@ function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 
             {entry.openActions} {entry.openActions === 1 ? 'action item' : 'action items'}
           </span>
         )}
+        {entry.checks && <CheckMark brief={entry.checks} />}
         {entry.newItems > 0 && (
           <span className="font-medium text-tint-ink">{entry.newItems} new</span>
         )}
@@ -389,6 +391,38 @@ function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 
         className="h-[18px] shrink-0 flex-nowrap gap-x-2 text-xs"
       />
     </div>
+  );
+}
+
+/**
+ * How the work was confirmed: verified by the session (it ran or saw it), only read from the
+ * code, checked by the owner, or not right in the owner's view.
+ */
+function CheckMark({ brief }: { brief: CheckBrief }) {
+  const counts = [
+    [brief.ran, 'ran'],
+    [brief.seen, 'seen'],
+    [brief.read, 'read only'],
+    [brief.notChecked, 'not checked'],
+  ]
+    .filter(([n]) => Number(n) > 0)
+    .map(([n, what]) => `${n} ${what}`)
+    .join(', ');
+  const Icon = brief.state === 'wrong' ? CircleX : CircleCheck;
+  return (
+    <span
+      data-check-state={brief.state}
+      title={[counts, brief.waiting ? WAITING_FOR_CHECK : ''].filter(Boolean).join('. ')}
+      className={cn(
+        'inline-flex items-center gap-0.5 font-medium',
+        brief.state === 'wrong' && 'text-destructive',
+        (brief.state === 'verified' || brief.state === 'checked') &&
+          'text-[#1c6b33] dark:text-[#7ee2a0]',
+      )}
+    >
+      <Icon aria-hidden="true" className="size-3" />
+      {CHECK_STATE[brief.state]}
+    </span>
   );
 }
 

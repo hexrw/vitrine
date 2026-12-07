@@ -58,6 +58,27 @@ export const NOTE_BODY = `Rounding happens once, at checkout. The ${SEARCH_PHRAS
 
 export const OPEN_QUESTION = 'Keep the old checkout endpoint for one release?';
 
+/**
+ * How the cart and invoices sessions confirmed their work: the cart's test failed first and
+ * passes, it was seen in a browser with steps and a line for the owner, and one thing was not
+ * checked; the invoices' export ran and waits for the owner's check.
+ */
+export const CHECKS = {
+  command: 'bun test tests/cart.test.ts',
+  test: 'The cart test',
+  browser: 'Removed a coupon in Chrome',
+  at: 'http://localhost:3000/cart/42',
+  steps: ['Open the cart with the coupon SAVE15 applied', 'Remove SAVE15'],
+  expect: 'The total drops from 42.00 to 35.70',
+  yourself:
+    'Watch the Flow video, or open /cart/42 on staging and remove SAVE15: the total reads 35.70',
+  notChecked: 'The receipt email shows the new total',
+  why: 'No mail provider in this environment',
+  invoices: 'Exported March as CSV and counted the rows',
+  invoicesYourself: 'On the billing page, choose March and Export: one row per invoice',
+  note: 'The total still reads 42.00 on a phone',
+} as const;
+
 /** Action items for the owner: the cart's has two versions, the invoices' one has expired. */
 export const ACTIONS = {
   cart: {

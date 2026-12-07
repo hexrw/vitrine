@@ -1,7 +1,7 @@
 // What the commands share: the session, the printed report, the page check, small helpers.
 import { statSync } from 'node:fs';
 import { basename } from 'node:path';
-import { buildCard, parseRef, refOf } from '../core/card.ts';
+import { buildCard, type Card, parseRef, refOf } from '../core/card.ts';
 import { type Db, open } from '../core/db.ts';
 import { sessionUrl } from '../core/paths.ts';
 import { addEvidence, findRecord, getRecord } from '../core/records.ts';
@@ -138,6 +138,13 @@ export function missingLine(db: Db, sid: string): string {
   }
   if (parts.length === 0) return 'missing: nothing';
   return `missing: ${parts.join(', ')}${fixes.length > 0 ? ` (${fixes.join(', ')})` : ''}`;
+}
+
+/** The card's suggestions on how the work was confirmed, under a soft heading; nothing when none. */
+export function printHints(card: Pick<Card, 'hints'>): void {
+  if (card.hints.length === 0) return;
+  console.log('worth a look (suggestions; skip what does not apply, --na says why):');
+  for (const hint of card.hints) console.log(`  ${hint.text} (${hint.fix})`);
 }
 
 // ------------------------------------------------------------------ records

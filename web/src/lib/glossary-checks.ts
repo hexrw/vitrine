@@ -1,0 +1,54 @@
+// The glossary's part for a session's checks: the Verified block on its page, how each check
+// was confirmed, and the owner's two answers. Kept apart from glossary.ts because only the
+// session page shows them, so the board's first load does not carry them. The same rule holds:
+// one label per concept, taken from here. The board's words for the same states are
+// CHECK_STATE and WAITING_FOR_CHECK in glossary.ts.
+import type { CheckLabel } from '@shared/types';
+
+/** The block on top of a session's page: how its work was confirmed. */
+export const VERIFIED = 'Verified';
+/** How one check was confirmed, in one word. */
+export const CHECK_LABEL: Record<CheckLabel, string> = {
+  ran: 'Ran',
+  seen: 'Seen',
+  read: 'Read only',
+  'not-checked': 'Not checked',
+};
+/** What each word means, for its tooltip. */
+export const CHECK_LABEL_HELP: Record<CheckLabel, string> = {
+  ran: 'A test or a command ran',
+  seen: 'Looked at in a browser or on a screen',
+  read: 'Reasoned from the code; nothing ran',
+  'not-checked': 'Not verified, and why',
+};
+/** The result of a check that is not a pass. */
+export const CHECK_RESULT: Record<string, string> = {
+  passed: 'Passed',
+  failed: 'Failed',
+  partial: 'Partly',
+  blocked: 'Blocked',
+};
+export const STEPS = 'Steps to reproduce';
+export const EXPECTED = 'Expected';
+export const CHECK_YOURSELF = 'Check it yourself';
+export const COPY_CHECK_YOURSELF = 'Copy how to check it';
+/** A check's command that the transcript also shows running. */
+export const SEEN_IN_SESSION = 'Seen in this session';
+/** An earlier run of the same check failed: the bug was reproduced. */
+export const FAILED_FIRST = 'Failed first';
+/** Why a usual field (steps, a capture, a command) does not apply. */
+export const LEFT_OUT = 'Left out';
+export const NOT_CHECKED = CHECK_LABEL['not-checked'];
+export const DID_NOT_PASS = 'Did not pass';
+/** The owner's two answers on the session's checks, saved as what they did. */
+export const LOOKS_RIGHT = 'Looks right';
+export const NOT_RIGHT = 'Not right';
+export const NOT_RIGHT_NOTE = 'What is not right (optional)';
+export const SEND = 'Send';
+export const CANCEL = 'Cancel';
+/** The owner's word, as the block shows it. */
+export const YOU_SAID = {
+  checked: 'You checked it: looks right',
+  wrong: 'You said it is not right',
+};
+export const NOTHING_CHECKED = 'No checks recorded';

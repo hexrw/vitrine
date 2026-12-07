@@ -57,14 +57,14 @@ export interface EvidenceRow {
 /**
  * How records are grouped into rows: goals with their criteria, each other
  * kind alone. What the human did is not here: it shares a row with the
- * owner's decisions (an insight row).
+ * owner's decisions (an insight row). Checks are not here either: the
+ * Verified block above the rows shows them (lib/verified.ts).
  */
 const RECORD_GROUPS: readonly { key: string; kinds: readonly string[]; label: string }[] = [
   { key: 'goal', kinds: ['goal', 'criterion'], label: 'Goal and acceptance criteria' },
   { key: 'questions', kinds: ['question'], label: QUESTIONS },
   { key: 'actions', kinds: ['action'], label: ACTION_ITEMS },
   { key: 'decisions', kinds: ['decision'], label: SESSION_DECISIONS },
-  { key: 'verification', kinds: ['verification'], label: 'Verification' },
   { key: 'untracked', kinds: ['untracked'], label: 'Changes outside version control' },
 ];
 
@@ -295,16 +295,6 @@ function summarize(
         attention: false,
       };
     }
-    case 'verification': {
-      const parts = (['passed', 'failed', 'partial', 'blocked'] as const)
-        .map((state) => [state, stateCount(list, state)] as const)
-        .filter(([, n]) => n > 0)
-        .map(([state, n]) => `${n} ${state}`);
-      return {
-        summary: parts.join(', ') || plural(list.length, 'check', 'checks'),
-        attention: stateCount(list, 'failed') + stateCount(list, 'blocked') > 0,
-      };
-    }
     case 'untracked': {
       const open = stateCount(list, 'open');
       return {
@@ -327,7 +317,7 @@ function recordRows(
   records: readonly WorkRecord[],
 ): { key: string; label: string; records: WorkRecord[] }[] {
   const groups: { key: string; label: string; records: WorkRecord[] }[] = [];
-  const known = new Set([...RECORD_GROUPS.flatMap((g) => g.kinds), 'human']);
+  const known = new Set([...RECORD_GROUPS.flatMap((g) => g.kinds), 'human', 'verification']);
   for (const group of RECORD_GROUPS) {
     const list = records.filter((r) => group.kinds.includes(r.kind));
     if (list.length > 0) groups.push({ key: group.key, label: group.label, records: list });

@@ -1,7 +1,8 @@
 // `vitrine hook EVENT`: what the hooks install.sh adds to Claude Code run,
 // with the hook's JSON on stdin. Each one is cheap, blocks nothing and always
 // exits 0; what it has to say goes back as additionalContext:
-//   session-start  a typed session's short card (after compaction too), and the session's
+//   session-start  a typed session's short card (after compaction too), once its suggestions
+//                  on how the work was confirmed, and the session's
 //                  open action items and questions unchanged for a week; in a terminal the
 //                  session daemon runs ($VITRINE_TERMINAL), tells its record the Claude
 //                  session id
@@ -10,9 +11,11 @@
 //   prompt         starts the classifier on a real prompt, detached, until it
 //                  finds a type (three tries at most; never once the agent or
 //                  the owner set one); says once what the owner changed on the
-//                  session's action items and questions, and which expire soon
+//                  session's action items and questions, which expire soon, and
+//                  what the owner said of its checks ("Looks right", "Not right")
 //   post-tool      a reminder, once per target, to record a change made
-//                  outside version control
+//                  outside version control; once, after a pull request is opened,
+//                  a word on recording how the work was confirmed
 //   pre-tool, session-end
 //                  the heavy slot's (src/cli/slot-hook.ts, which main.ts loads on its own)
 // The next prompt or tool call after the classifier finished says once which
@@ -22,7 +25,8 @@
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { briefCard, buildCard, refOf } from '../core/card.ts';
+import { briefCard, buildCard, type Card, refOf } from '../core/card.ts';
+import { ownerVerdicts } from '../core/checks.ts';
 import {
   CLASSIFIER_ENV,
   classifierModel,
@@ -33,6 +37,7 @@ import {
 import { type Db, open } from '../core/db.ts';
 import { nestedSession, reportHostedSession, TERMINAL_ENV } from '../core/hosted.ts';
 import { claudeDir, homeDir } from '../core/paths.ts';
+import { listRecords } from '../core/records.ts';
 import { readConfig } from '../core/slot-config.ts';
 import { getSession } from '../core/store.ts';
 import { taskTypeDef } from '../core/task-types.ts';
@@ -159,15 +164,62 @@ export function staleNote(records: readonly TodoRecord[], now: number): string |
   );
 }
 
+/** What the owner said of the session's checks on its page: "Looks right", "Not right: ...". */
+export function verdictNote(texts: readonly string[]): string | null {
+  return fit(
+    'Vitrine, from the owner, on your checks: ',
+    texts.map((text) => `"${clip(text, 120)}"`),
+    'Act on it; do not ask them to check again unless something changed.',
+  );
+}
+
 /**
- * The prompt hook's word on action items, each thing once: what the owner changed (each
- * version told once) and what expires soon (once per expiry).
+ * The prompt hook's word on action items and checks, each thing once: what the owner changed
+ * (each version told once), what expires soon (once per expiry), and each "Looks right" or
+ * "Not right" the owner gave the session's checks.
  */
 function todoNews(sid: string, now = Date.now()): string | null {
   const db = open();
   const changes = ownerChanges(db, sid, now).filter((c) => claim(sid, `o-${c.record.id}-${c.n}`));
   const expiring = expiringSoon(db, sid, now).filter((r) => claim(sid, `x-${r.id}-${r.updatedAt}`));
-  return [ownerNote(changes), expiryNote(expiring, db, now)].filter(Boolean).join('\n') || null;
+  const verdicts = ownerVerdicts(listRecords(db, sid), now).filter((h) => claim(sid, `v-${h.id}`));
+  return (
+    [ownerNote(changes), expiryNote(expiring, db, now), verdictNote(verdicts.map((h) => h.text))]
+      .filter(Boolean)
+      .join('\n') || null
+  );
+}
+
+/** The card's suggestions on how the work was confirmed, in one note; null when none. */
+export function hintNote(
+  card: Pick<Card, 'hints'>,
+  head = 'Vitrine, worth a look: ',
+): string | null {
+  return fit(
+    head,
+    card.hints.map((h) => h.text),
+    'Add what fits, or say why not with --na; `vitrine card` has the commands.',
+  );
+}
+
+/** A pull request opened or marked ready: the moment work is usually reported done. */
+const PULL_REQUEST_OPENED = /\b(gh\s+pr\s+(create|ready)|glab\s+mr\s+create)\b/;
+
+/**
+ * After a pull request is opened, once per session that started with checks that say how:
+ * the card's suggestions, or, with none and no check recorded, how to record one. Nothing
+ * when the card has checks and nothing to suggest.
+ */
+export function pullRequestNote(card: Card): string | null {
+  if (!card.gated) return null;
+  const hints = hintNote(card, 'Vitrine, a pull request is open; worth a look: ');
+  if (hints) return hints;
+  if (card.records.some((r) => r.kind === 'verification')) return null;
+  return (
+    'Vitrine: a pull request is open. Record how you confirmed the work (vitrine verify, with ' +
+    '--cmd, or --step and --check-yourself for what a person sees; --not-verified --why for ' +
+    'what you did not check), then end the reply with what vitrine verified prints.'
+  );
 }
 
 const joined = (...said: (string | null)[]) => said.filter(Boolean).join('\n') || null;
@@ -181,9 +233,13 @@ async function sessionStart(data: Data): Promise<string | null> {
   // In a terminal the session daemon runs: that record now resumes this Claude session (never
   // a claude started inside it).
   if (process.env[TERMINAL_ENV] && !(await nested())) await reportHostedSession(db, sid);
-  const card = getSession(db, sid)?.taskType ? briefCard(buildCard(db, sid)) : null;
+  const built = getSession(db, sid)?.taskType ? buildCard(db, sid) : null;
+  const card = built ? briefCard(built) : null;
+  // The suggestions on how the work was confirmed, once per session: an unfinished card.
+  const hints =
+    built && built.hints.length > 0 && claim(sid, 'told-start') ? hintNote(built) : null;
   const now = Date.now();
-  const said = joined(card, staleNote(staleOf(db, sid, now), now));
+  const said = joined(card, hints, staleNote(staleOf(db, sid, now), now));
   if (!said || (await nested())) return null;
   return said;
 }
@@ -328,9 +384,22 @@ async function postTool(data: Data): Promise<string | null> {
   const fresh = notices(data, ctx).filter((n) => claimNotice(sid, n));
   // A subagent's context is not the session's: the type is told to the main conversation.
   const told = str(data.agent_id) ? null : pendingAnnouncement(sid);
-  const said = [told, fresh.length > 0 ? reminder(fresh) : null].filter(Boolean).join('\n');
+  const said = [told, fresh.length > 0 ? reminder(fresh) : null, pullRequestSaid(sid, data)]
+    .filter(Boolean)
+    .join('\n');
   // Nothing for a claude started inside another session: that session records its own work.
   return said && !(await nestedCheck(sid)()) ? said : null;
+}
+
+/** The word after a pull request is opened: only for that command, once per session. */
+function pullRequestSaid(sid: string, data: Data): string | null {
+  if (data.tool_name !== 'Bash' || str(data.agent_id)) return null;
+  const input = data.tool_input;
+  const command = input && typeof input === 'object' ? (input as Data).command : null;
+  if (typeof command !== 'string' || !PULL_REQUEST_OPENED.test(command)) return null;
+  if (readState(sid, 'told-pr') !== null) return null;
+  const note = pullRequestNote(buildCard(open(), sid));
+  return note && claim(sid, 'told-pr') ? note : null;
 }
 
 const EVENTS: Record<string, { name: string; run: (data: Data) => Promise<string | null> }> = {
@@ -418,7 +487,8 @@ export const HOOK: CommandSpec[] = [
       'install.sh runs this. Three command hooks call `vitrine hook`: SessionStart (a typed ' +
         "session's card, also after compaction), UserPromptSubmit (the task-type classifier " +
         'on a real prompt, until a run finds a type) and PostToolUse on Bash, file edits and MCP tools (a ' +
-        'reminder to record changes outside version control). While "Coordinate heavy ' +
+        'reminder to record changes outside version control; once, after a pull request is ' +
+        'opened, a word on how the work was confirmed). While "Coordinate heavy ' +
         'commands" is on (Settings, or vitrine slot on), two more: PreToolUse on Bash and ' +
         'SessionEnd, for the heavy slot; installing with it off takes them out. The marker is ' +
         'the command text itself: installing again changes nothing, uninstall (or remove) ' +

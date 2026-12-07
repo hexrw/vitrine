@@ -17,7 +17,7 @@ A local board of Claude Code sessions and what each one produced: videos, screen
 | Shared types | `src/shared/types.ts` | The contract between the server and the UI |
 | Capture | `capture/run.mjs` | Headless Chromium through Playwright under Node, for `record` and `shot` |
 | Agent instructions | `instructions.md`, `skills/` | Installed into `~/.claude` by `install.sh` |
-| Hooks | `src/hooks/`, run by `vitrine hook` | Claude Code hooks `install.sh` adds to `~/.claude/settings.json`: the card after compaction, the task-type classifier, reminders to record changes outside version control, what the owner did with the session's action items |
+| Hooks | `src/hooks/`, run by `vitrine hook` | Claude Code hooks `install.sh` adds to `~/.claude/settings.json`: the card after compaction, the task-type classifier, reminders to record changes outside version control and how the work was confirmed, what the owner did with the session's action items and said of its checks |
 | Ansible | `ansible/`, run by `./deploy` | Installs on this or other machines, with secrets from an encrypted vault |
 
 ## Install on a machine
@@ -126,9 +126,14 @@ Each session also keeps a card: structured records the owner reads instead of th
 ```bash
 vitrine type bugfix                                   # or let the classifier pick it
 vitrine goal "Removing a coupon updates the cart total"
-vitrine criterion "The total drops" "Checkout shows the new total"
-vitrine verify "Cart test reproduces it" --how test --result failed -e 10
-vitrine verify "Removed a coupon in Chrome" --how browser --result passed -e 12 --meets c1
+vitrine criterion "The total drops" "Checkout shows the new total" --done-when "bun test tests/cart.test.ts passes"
+vitrine verify "Cart test" --how test --result failed --cmd "bun test tests/cart.test.ts"
+vitrine verify "Cart test" --how test --result passed --cmd "bun test tests/cart.test.ts" --meets c1
+vitrine verify "Removed a coupon in Chrome" --how browser --result passed -e 12 \
+  --at http://localhost:3000/cart/42 --step "Remove SAVE15" --expect "The total reads 35.70" \
+  --check-yourself "Open /cart/42 on staging and remove SAVE15"
+vitrine verify "Receipt email" --not-verified --why "no mail provider here"
+vitrine verified                                      # how it was confirmed, to end a reply with
 vitrine decision "Recompute on the server" --why "one source of truth"
 vitrine untracked "Raised the PHP memory limit" --where web-1:/etc/php/8.3/fpm/php.ini --undo "set it back to 256M"
 vitrine question "Keep the old endpoint?" --default "keep it for one release"
@@ -146,6 +151,14 @@ vitrine card                                          # the records and what the
 
 The task types and what each expects live in `src/core/task-types.ts`; the `vitrine-records` skill explains them to sessions. `vitrine ls` and `vitrine card` end with the same `missing:` line.
 
+### How the work was confirmed
+
+A check (`vitrine verify`) says how it was confirmed, in one word the owner reads: **Ran** (`--how test` or `command`), **Seen** (`browser`, or `screen` for an app, a simulator or a terminal), **Read only** (`code`: reasoned from the code, nothing ran) or **Not checked** (`--not-verified --why "..."`, stored as blocked so no older build shows it as passed). The rest is optional and the session chooses what fits: the exact command (`--cmd`), the place (`--at`), the steps to reproduce (`--step`, in order) and what should happen (`--expect`), what the owner can do in a minute to see it (`--check-yourself`), and, when a usual field does not apply, why (`--na "..."`). `vitrine mark vN` fills any of them in later; `vitrine criterion --done-when` says what will show a criterion is met. `vitrine verified` prints the checks as a block to end a reply with: Verified (and how), what did not pass, Not checked (and why), Check it yourself (shortest first) and the view line.
+
+Nothing is required. `vitrine card` and `vitrine ls` add up to three suggestions under "worth a look": a visible change in a feature or bugfix with no capture, steps or check-it-yourself line; a bugfix whose passing check does not repeat the failing one; a criterion met with no check behind it; work reported done on read-only checks where something could run. A reason given with `--na` silences them. They apply only to sessions that started once the store ran a build with this (the `checksSince` setting), and are said once more, at most, when the summary is set, after a pull request is opened, and at session start.
+
+The session's page opens with a **Verified** block, collapsed to one line (what was confirmed and how, what did not pass, what was not checked): each check with its word, its command (marked when the transcript shows it running), its place, its steps and expected result, its capture and its check-it-yourself line with a copy button; then what was not checked and why. **Looks right** and **Not right** (with a note) save the owner's word as what they did, and the session hears it at its next prompt. Board cards show the state (Verified, Read only, Checked by you, Not right); the board's **Waiting for your check** filter and the same group on the To do page list the sessions reported done that the owner has not looked at.
+
 ### Action items and To do
 
 When a session needs the owner to do something outside the conversation (post a comment, send a message, do a step by hand, review or approve something, provide something), it records an action item: a title in the imperative, a kind (`--kind manual`, `comment`, `message`, `review`, `provide`), where (`--where`, a URL or a place), to whom (`--to`), the exact text to use (`--draft`, kept as written; `-` reads standard input) and why (`--why`). One item per thing: `vitrine action a1 ...` changes it, and a `--key` given again (in the same session, or another session of the same ticket) updates the item that has it instead of adding one; a new item prints the session's other open ones. Every change is a new version; earlier ones stay readable.
@@ -158,9 +171,9 @@ Open action items and open questions expire `todoExpiryDays` (Settings, default 
 
 | Event | Does | Adds to the session |
 |---|---|---|
-| `SessionStart` (start, resume, after compaction) | A typed session's short card: type, goal, what waits for the owner, what is still expected; then, typed or not, the session's open action items and questions nobody changed for a week, to confirm with the owner | About 200 to 350 characters for the card, nothing for a session without a type; at most 300 more for the week-old items |
-| `UserPromptSubmit` | On a real prompt, starts the classifier detached; again on later real prompts while no run found a type, three runs at most. Says once what the owner changed on the session's action items and questions in To do ("a2 done by the owner: ..."), and once which expire within three days | Nothing; the next prompt or tool call after a run found a type says so once, about 300 characters; at most 300 for each of the two notes, only when something changed |
-| `PostToolUse` on Bash, file edits and MCP tools | After a call that looks like a change outside git or Ansible (a local file in a place that matters, ssh or scp to a host, cloud CLIs with write verbs, database writes, `gh api` or `curl` writes, MCP tools that write), a reminder to record it, once per target | About 200 characters per new target |
+| `SessionStart` (start, resume, after compaction) | A typed session's short card: type, goal, what waits for the owner, what is still expected; once per session, the card's suggestions on how the work was confirmed; then, typed or not, the session's open action items and questions nobody changed for a week, to confirm with the owner | About 200 to 350 characters for the card, nothing for a session without a type; at most 300 each for the suggestions and the week-old items |
+| `UserPromptSubmit` | On a real prompt, starts the classifier detached; again on later real prompts while no run found a type, three runs at most. Says once what the owner changed on the session's action items and questions in To do ("a2 done by the owner: ..."), once which expire within three days, and once each "Looks right" or "Not right" the owner gave its checks | Nothing; the next prompt or tool call after a run found a type says so once, about 300 characters; at most 300 for each note, only when something changed |
+| `PostToolUse` on Bash, file edits and MCP tools | After a call that looks like a change outside git or Ansible (a local file in a place that matters, ssh or scp to a host, cloud CLIs with write verbs, database writes, `gh api` or `curl` writes, MCP tools that write), a reminder to record it, once per target. Once per session, after `gh pr create`, `gh pr ready` or `glab mr create`, the card's suggestions on how the work was confirmed, or how to record a check when there is none | About 200 characters per new target; at most 300 for the pull request note |
 | `PreToolUse` on Bash, while the heavy slot is on | A heavy command (a dev server, an end-to-end run, a test run, a build, an install) gets the slot when it is free and is refused, with what to do, while another session holds it ([Heavy commands](#heavy-commands)) | About 900 characters when it grants or refuses; nothing for a light command or the holder's next ones |
 | `SessionEnd`, while the heavy slot is on | Frees the slot the ending session held, unless kept | Nothing |
 

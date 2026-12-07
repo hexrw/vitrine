@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { useExhibitContext } from './exhibit-context';
 
 /** How a state reads: done well, done badly, waiting on the owner, or neutral. */
-type Tone = 'good' | 'bad' | 'ask' | 'plain';
+export type Tone = 'good' | 'bad' | 'ask' | 'plain';
 
 const TONE: Record<string, Tone> = {
   met: 'good',
@@ -25,7 +25,7 @@ const TONE: Record<string, Tone> = {
   partial: 'ask',
 };
 
-const TONE_CLASS: Record<Tone, string> = {
+export const TONE_CLASS: Record<Tone, string> = {
   good: 'bg-busy/15 text-[#1c6b33] dark:text-[#7ee2a0]',
   bad: 'bg-destructive/12 text-destructive',
   ask: 'bg-waiting-wash text-waiting-ink',
@@ -34,6 +34,7 @@ const TONE_CLASS: Record<Tone, string> = {
 
 const METHOD: Record<string, string> = {
   browser: 'in a browser',
+  screen: 'on a screen',
   test: 'by a test',
   command: 'by running a command',
   code: 'by reading the code',
@@ -135,7 +136,13 @@ function Details({ record }: { record: WorkRecord }) {
 }
 
 /** The items that prove a record, as small links that open them. */
-function Evidence({ ids, items }: { ids: readonly number[]; items: ReadonlyMap<number, Item> }) {
+export function Evidence({
+  ids,
+  items,
+}: {
+  ids: readonly number[];
+  items: ReadonlyMap<number, Item>;
+}) {
   const { openItem } = useExhibitContext();
   const found = ids.flatMap((id) => {
     const item = items.get(id);

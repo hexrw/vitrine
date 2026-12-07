@@ -1,5 +1,6 @@
 import type { Density } from '@shared/types';
 import {
+  CircleCheck,
   CircleDot,
   Columns3,
   EyeOff,
@@ -17,7 +18,7 @@ import { Toggle } from '@/components/ui/toggle';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { type BoardSort, type ProjectCount, SORT_LABEL } from '@/lib/board';
-import { GROUP_BY, GROUP_LABEL, LAYOUT_LABEL } from '@/lib/glossary';
+import { GROUP_BY, GROUP_LABEL, LAYOUT_LABEL, WAITING_FOR_CHECK } from '@/lib/glossary';
 import { type BoardSearch, type BoardSearchInput, type BoardView, layoutOf } from '@/lib/search';
 import { useShortcuts } from '../shortcuts/registry';
 import { ProjectPicker } from './project-picker';
@@ -75,6 +76,7 @@ export function BoardToolbar({
   shown,
   showHiddenToggle,
   unread,
+  toCheck = 0,
   sort,
   density,
   onSort,
@@ -90,6 +92,8 @@ export function BoardToolbar({
   showHiddenToggle: boolean;
   /** Sessions with something new, for the Unread chip. */
   unread: number;
+  /** Sessions reported done that wait for the owner's check; the chip shows while there are any. */
+  toCheck?: number;
   sort: BoardSort;
   density: Density;
   onSort: (sort: BoardSort) => void;
@@ -179,6 +183,17 @@ export function BoardToolbar({
           Unread
           {unread > 0 && <span className="font-normal tabular-nums opacity-75">{unread}</span>}
         </Toggle>
+        {(toCheck > 0 || search.check) && (
+          <Toggle
+            pressed={search.check ?? false}
+            onPressedChange={(pressed) => onChange({ check: pressed })}
+            className="chip bg-fill px-3.5"
+          >
+            <CircleCheck aria-hidden="true" />
+            {WAITING_FOR_CHECK}
+            <span className="font-normal tabular-nums opacity-75">{toCheck}</span>
+          </Toggle>
+        )}
         {showHiddenToggle && (
           <Toggle
             pressed={search.hidden ?? false}

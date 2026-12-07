@@ -265,6 +265,12 @@ export const MIGRATIONS: readonly Migration[] = [
          WHERE id NOT IN (SELECT record_id FROM work_record_versions);`,
     );
   },
+  // Checks say how they were confirmed from here on: the moment this store first ran such a
+  // build. Sessions that started earlier get no hints and no check state (checks.ts). Data
+  // only; no table changes.
+  `INSERT OR IGNORE INTO settings (key, value, updated_at)
+     VALUES ('checksSince', CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER),
+             CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));`,
 ];
 
 /**

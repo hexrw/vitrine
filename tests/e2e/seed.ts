@@ -41,6 +41,7 @@ import {
   CART_SECTIONS,
   CHANGED_FILE,
   CHECKOUT_ITEM,
+  CHECKS,
   HUMAN_ACTION,
   INVOICE_ITEM,
   NOTE_BODY,
@@ -918,19 +919,49 @@ export async function seed(
       why: 'One source of truth for prices',
       rejected: [{ option: 'Patch the total in the browser', why: 'It drifts from the server' }],
     });
+    // Checks: the test failed first, then passed; a browser check with steps and a line for
+    // the owner; something not checked. The invoices' export ran and waits for the owner.
     record(db, cartId, 'verification', {
-      text: 'The cart test reproduces the bug',
+      text: CHECKS.test,
       method: 'test',
       state: 'failed',
-      notes: 'tests/cart.test.ts, before the fix',
+      command: CHECKS.command,
+      notes: 'Before the fix: the total stays 42.00',
     });
     record(db, cartId, 'verification', {
-      text: 'Removed a coupon in Chrome',
+      text: CHECKS.browser,
       method: 'browser',
       state: 'passed',
       evidence: [itemId(CART_ITEMS.video)],
-      notes: `Meets: ${met.text}`,
+      at: CHECKS.at,
+      steps: [...CHECKS.steps],
+      expect: CHECKS.expect,
+      checkYourself: CHECKS.yourself,
+      meets: [met.id],
     });
+    record(db, cartId, 'verification', {
+      text: CHECKS.test,
+      method: 'test',
+      state: 'passed',
+      command: CHECKS.command,
+    });
+    record(db, cartId, 'verification', {
+      text: CHECKS.notChecked,
+      notVerified: true,
+      why: CHECKS.why,
+    });
+    record(db, invoicesId, 'verification', {
+      text: CHECKS.invoices,
+      method: 'command',
+      state: 'passed',
+      command: 'bun run export -- --month 2026-03',
+      checkYourself: CHECKS.invoicesYourself,
+    });
+    // Every seeded session started once checks said how, so their cards show it.
+    db.update(t.settings)
+      .set({ value: String(now - 30 * DAY_MS) })
+      .where(eq(t.settings.key, 'checksSince'))
+      .run();
     record(db, cartId, 'untracked', {
       text: 'Cleared the cart cache on staging',
       target: 'service',
