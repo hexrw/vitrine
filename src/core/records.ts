@@ -1,15 +1,19 @@
 // Work records: what a session recorded about its work (goal, criteria,
 // decisions, verifications, untracked changes, questions for the owner, what
-// the human did or decided). The shapes are in shared/types.ts; here they are
-// checked, stored and read back. Common fields are columns; each kind's own
-// fields live in `data` as JSON.
-import { and, asc, eq, inArray, isNull, max } from 'drizzle-orm';
+// the human did or decided, action items for the owner). The shapes are in
+// shared/types.ts; here they are checked, stored and read back. Common fields
+// are columns; each kind's own fields live in `data` as JSON. Every write that
+// changes a record's text, state or fields also stores it as a new version.
+import { and, asc, desc, eq, inArray, isNull, max } from 'drizzle-orm';
 import {
+  ACTION_KINDS,
+  type ActionKind,
   type HumanActionCategory,
   RECORD_KINDS,
   RECORD_STATES,
   type RecordAuthor,
   type RecordKind,
+  type RecordVersion,
   type RejectedOption,
   type UntrackedTarget,
   type VerificationMethod,
@@ -19,6 +23,7 @@ import { atomic, type Db, newId } from './db.ts';
 import * as t from './schema.ts';
 
 type RecordRow = typeof t.workRecords.$inferSelect;
+type VersionRow = typeof t.workRecordVersions.$inferSelect;
 type StateOf<K extends RecordKind> =
   | (typeof RECORD_STATES)[K]['open'][number]
   | (typeof RECORD_STATES)[K]['closed'][number];
@@ -28,9 +33,13 @@ export class RecordError extends Error {}
 
 const TEXT_MAX = 2000;
 const LONG_MAX = 8000;
+/** A draft is the text to post or send: a long comment or message fits. */
+const DRAFT_MAX = 20_000;
+/** An action item's handle: a short slug. */
+const KEY = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
 const METHODS: readonly VerificationMethod[] = ['browser', 'test', 'command', 'code', 'other'];
 const TARGETS: readonly UntrackedTarget[] = ['server', 'database', 'service', 'file', 'other'];
-const AUTHORS: readonly RecordAuthor[] = ['owner', 'agent', 'classifier'];
+const AUTHORS: readonly RecordAuthor[] = ['owner', 'agent', 'classifier', 'system'];
 export const HUMAN_CATEGORIES: readonly HumanActionCategory[] = [
   'approved',
   'rejected',
@@ -51,7 +60,11 @@ const FIELDS: Record<RecordKind, readonly string[]> = {
   untracked: ['target', 'where', 'undo'],
   question: ['defaultAction', 'answer'],
   human: ['category', 'asked', 'relatesTo'],
+  action: ['actionKind', 'where', 'to', 'draft', 'why', 'key'],
 };
+
+/** States only Vitrine sets (an expiry). */
+const SYSTEM_STATES = new Set(['expired']);
 
 const statesOf = (kind: RecordKind): readonly string[] => [
   ...RECORD_STATES[kind].open,
@@ -74,6 +87,15 @@ function text(value: unknown, name: string, max = TEXT_MAX): string {
 function optionalText(value: unknown, name: string): string | null {
   if (value === null || (typeof value === 'string' && value.trim() === '')) return null;
   return text(value, name, LONG_MAX);
+}
+
+/** The text as written, kept exactly (a draft); blank counts as null. */
+function verbatim(value: unknown, name: string, max: number): string | null {
+  if (value === null) return null;
+  if (typeof value !== 'string') throw new RecordError(`${name}: expected some text, or null`);
+  if (value.trim() === '') return null;
+  if (value.length > max) throw new RecordError(`${name}: at most ${max} characters`);
+  return value;
 }
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], name: string): T {
@@ -119,6 +141,8 @@ interface Checked {
   text?: string;
   state?: string;
   evidence?: number[];
+  /** An action item's handle (a column, not in data); null clears it. */
+  key?: string | null;
   /** The kind's own fields that were given. */
   data: Record<string, unknown>;
 }
@@ -146,7 +170,20 @@ function check(kind: RecordKind, body: Record<string, unknown>, creating: boolea
   if (body.method !== undefined) d.method = oneOf(body.method, METHODS, 'method');
   if (body.notes !== undefined) d.notes = optionalText(body.notes, 'notes');
   if (body.target !== undefined) d.target = oneOf(body.target, TARGETS, 'target');
-  if (body.where !== undefined) d.where = text(body.where, 'where');
+  if (body.where !== undefined) {
+    d.where = kind === 'action' ? optionalText(body.where, 'where') : text(body.where, 'where');
+  }
+  if (body.actionKind !== undefined) {
+    d.actionKind = oneOf(body.actionKind, ACTION_KINDS, 'actionKind');
+  }
+  if (body.to !== undefined) d.to = optionalText(body.to, 'to');
+  if (body.draft !== undefined) d.draft = verbatim(body.draft, 'draft', DRAFT_MAX);
+  if (body.key !== undefined) {
+    if (body.key !== null && (typeof body.key !== 'string' || !KEY.test(body.key))) {
+      throw new RecordError('key: a short slug (letters, digits, . _ -; at most 64), or null');
+    }
+    out.key = body.key === null ? null : body.key.toLowerCase();
+  }
   if (body.undo !== undefined) d.undo = optionalText(body.undo, 'undo');
   if (body.defaultAction !== undefined)
     d.defaultAction = optionalText(body.defaultAction, 'defaultAction');
@@ -182,8 +219,16 @@ function check(kind: RecordKind, body: Record<string, unknown>, creating: boolea
         `a human action needs category (${HUMAN_CATEGORIES.join(', ')}) and asked (true or false)`,
       );
     }
+    if (kind === 'action' && d.actionKind === undefined) d.actionKind = 'manual';
   }
   return out;
+}
+
+/** Bad states for this writer: only Vitrine expires a record. */
+function checkState(state: string | undefined, by: RecordAuthor): void {
+  if (state !== undefined && SYSTEM_STATES.has(state) && by !== 'system') {
+    throw new RecordError(`state: ${state} is set by Vitrine itself, when nobody changed it`);
+  }
 }
 
 /** A record a human action relates to must be another record of the same session. */
@@ -219,6 +264,8 @@ function parseData(json: string | null): Record<string, unknown> {
 }
 
 const strOrNull = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+const authorOf = (v: string | null): RecordAuthor | null =>
+  v === null ? null : (AUTHORS.find((a) => a === v) ?? 'agent');
 
 function stateOf<K extends RecordKind>(kind: K, state: string): StateOf<K> {
   const all = statesOf(kind);
@@ -228,7 +275,7 @@ function stateOf<K extends RecordKind>(kind: K, state: string): StateOf<K> {
 function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
   if (!isKind(row.kind)) return null;
   const d = parseData(row.data);
-  const author = (v: string) => AUTHORS.find((a) => a === v) ?? 'agent';
+  const author = (v: string) => authorOf(v) ?? 'agent';
   const base = {
     id: row.id,
     sessionId: row.sessionId,
@@ -240,6 +287,7 @@ function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     closedAt: row.closedAt,
+    closedBy: row.closedAt === null ? null : (authorOf(row.closedBy) ?? author(row.updatedBy)),
   };
   switch (row.kind) {
     case 'goal':
@@ -294,6 +342,18 @@ function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
         category: HUMAN_CATEGORIES.find((c) => c === d.category) ?? 'other',
         asked: d.asked === true,
         relatesTo: strOrNull(d.relatesTo),
+      };
+    case 'action':
+      return {
+        ...base,
+        kind: 'action',
+        state: stateOf('action', row.state),
+        actionKind: ACTION_KINDS.find((k): k is ActionKind => k === d.actionKind) ?? 'manual',
+        where: strOrNull(d.where),
+        to: strOrNull(d.to),
+        draft: strOrNull(d.draft),
+        why: strOrNull(d.why),
+        key: row.key,
       };
   }
 }
@@ -364,6 +424,35 @@ function setEvidence(db: Db, record: RecordRow, ids: number[], now: number): voi
   }
 }
 
+/** Who writes and when: the session whose agent writes (default: the record's own), and the time. */
+export interface WriteOptions {
+  /** The session whose agent writes, when it is not the record's own (a key shared by a ticket). */
+  writer?: string;
+  /** The time of the write (tests); default now. */
+  now?: number;
+}
+
+/** Stores the record as it is now as its next version. */
+function addVersion(db: Db, row: RecordRow, by: RecordAuthor, at: number, writer?: string): void {
+  const last = db
+    .select({ n: max(t.workRecordVersions.n) })
+    .from(t.workRecordVersions)
+    .where(eq(t.workRecordVersions.recordId, row.id))
+    .get();
+  db.insert(t.workRecordVersions)
+    .values({
+      recordId: row.id,
+      n: (last?.n ?? 0) + 1,
+      at,
+      author: by,
+      sessionId: by === 'agent' ? (writer ?? row.sessionId) : null,
+      state: row.state,
+      text: row.text,
+      data: row.data,
+    })
+    .run();
+}
+
 /**
  * Adds a record (a WorkRecordInput) to a session. Returns null when there is
  * no such session; throws RecordError when the input is not a valid record.
@@ -373,11 +462,13 @@ export function createRecord(
   sessionId: string,
   input: unknown,
   by: RecordAuthor,
+  options: WriteOptions = {},
 ): WorkRecord | null {
   const body = asObject(input);
   if (!isKind(body.kind)) throw new RecordError(`kind: one of ${RECORD_KINDS.join(', ')}`);
   const kind = body.kind;
   const checked = check(kind, body, true);
+  checkState(checked.state, by);
   return atomic(db, () => {
     const session = db
       .select({ id: t.sessions.id })
@@ -386,7 +477,7 @@ export function createRecord(
       .get();
     if (!session) return null;
     checkRelated(db, sessionId, checked.data.relatesTo, null);
-    const now = Date.now();
+    const now = options.now ?? Date.now();
     const state = checked.state ?? statesOf(kind)[0] ?? 'open';
     const last = db
       .select({ n: max(t.workRecords.position) })
@@ -408,9 +499,12 @@ export function createRecord(
         createdAt: now,
         updatedAt: now,
         closedAt: isClosing(kind, state) ? now : null,
+        closedBy: isClosing(kind, state) ? by : null,
+        key: checked.key ?? null,
       })
       .returning()
       .get();
+    addVersion(db, row, by, now, options.writer);
     if (checked.evidence) setEvidence(db, row, checked.evidence, now);
     return getRecord(db, row.id);
   });
@@ -425,6 +519,7 @@ export function updateRecord(
   id: string,
   patch: unknown,
   by: RecordAuthor,
+  options: WriteOptions = {},
 ): WorkRecord | null {
   const body = asObject(patch);
   return atomic(db, () => {
@@ -432,26 +527,29 @@ export function updateRecord(
     if (!row || !isKind(row.kind)) return null;
     const kind = row.kind;
     const checked = check(kind, body, false);
+    if (checked.state !== row.state) checkState(checked.state, by);
     checkRelated(db, row.sessionId, checked.data.relatesTo, id);
-    const now = Date.now();
+    const now = options.now ?? Date.now();
     const state = checked.state ?? row.state;
-    const closedAt = isClosing(kind, state)
-      ? isClosing(kind, row.state)
-        ? row.closedAt
-        : now
-      : null;
+    const stillClosed = isClosing(kind, state) && isClosing(kind, row.state);
+    const closedAt = isClosing(kind, state) ? (stillClosed ? row.closedAt : now) : null;
+    const closedBy = isClosing(kind, state) ? (stillClosed ? row.closedBy : by) : null;
     const data = { ...parseData(row.data), ...checked.data };
-    db.update(t.workRecords)
-      .set({
-        text: checked.text ?? row.text,
-        state,
-        data: Object.keys(data).length > 0 ? JSON.stringify(data) : null,
-        updatedBy: by,
-        updatedAt: now,
-        closedAt: closedAt ?? null,
-      })
+    const next = {
+      text: checked.text ?? row.text,
+      state,
+      data: Object.keys(data).length > 0 ? JSON.stringify(data) : null,
+      key: checked.key === undefined ? row.key : checked.key,
+    };
+    const updated = db
+      .update(t.workRecords)
+      .set({ ...next, updatedBy: by, updatedAt: now, closedAt, closedBy })
       .where(eq(t.workRecords.id, id))
-      .run();
+      .returning()
+      .get();
+    if (next.text !== row.text || next.state !== row.state || next.data !== row.data) {
+      addVersion(db, updated, by, now, options.writer);
+    }
     if (checked.evidence) setEvidence(db, row, checked.evidence, now);
     return getRecord(db, id);
   });
@@ -463,6 +561,7 @@ export function closeRecord(
   id: string,
   input: unknown,
   by: RecordAuthor,
+  options: WriteOptions = {},
 ): WorkRecord | null {
   const body = asObject(input);
   const row = db
@@ -481,7 +580,7 @@ export function closeRecord(
   for (const key of Object.keys(body)) {
     if (key !== 'state' && key !== 'answer') throw new RecordError(`unknown field ${key}`);
   }
-  return updateRecord(db, id, patch, by);
+  return updateRecord(db, id, patch, by, options);
 }
 
 /** A session's record of a kind by its position (the n of c2, v1 in the CLI). */
@@ -519,14 +618,86 @@ export function addEvidence(
   });
 }
 
-/** Open questions per session, for the board. */
-export function openQuestionCounts(db: Db): Map<string, number> {
+/** Open records of a kind per session, for the board: questions, action items. */
+export function openCounts(db: Db, kind: RecordKind): Map<string, number> {
   const rows = db
     .select({ sessionId: t.workRecords.sessionId })
     .from(t.workRecords)
-    .where(and(eq(t.workRecords.kind, 'question'), isNull(t.workRecords.closedAt)))
+    .where(and(eq(t.workRecords.kind, kind), isNull(t.workRecords.closedAt)))
     .all();
   const counts = new Map<string, number>();
   for (const row of rows) counts.set(row.sessionId, (counts.get(row.sessionId) ?? 0) + 1);
   return counts;
+}
+
+/** Open questions per session, for the board. */
+export const openQuestionCounts = (db: Db): Map<string, number> => openCounts(db, 'question');
+
+/** A version row as the record it was then. */
+function versionOf(row: RecordRow, v: VersionRow, evidence: number[]): RecordVersion | null {
+  const record = toRecord(
+    {
+      ...row,
+      state: v.state,
+      text: v.text,
+      data: v.data,
+      updatedAt: v.at,
+      updatedBy: v.author,
+    },
+    evidence,
+  );
+  return record
+    ? { n: v.n, at: v.at, by: authorOf(v.author) ?? 'agent', sessionId: v.sessionId, record }
+    : null;
+}
+
+/** Every version of a record, oldest first; null when there is no such record. */
+export function listVersions(db: Db, id: string): RecordVersion[] | null {
+  const row = db.select().from(t.workRecords).where(eq(t.workRecords.id, id)).get();
+  if (!row) return null;
+  const evidence = evidenceOf(db, [id]).get(id) ?? [];
+  return db
+    .select()
+    .from(t.workRecordVersions)
+    .where(eq(t.workRecordVersions.recordId, id))
+    .orderBy(asc(t.workRecordVersions.n))
+    .all()
+    .flatMap((v) => versionOf(row, v, evidence) ?? []);
+}
+
+/** How many versions each record has. */
+export function versionCounts(db: Db, ids: string[]): Map<string, number> {
+  const out = new Map<string, number>();
+  if (ids.length === 0) return out;
+  const rows = db
+    .select({ id: t.workRecordVersions.recordId, n: max(t.workRecordVersions.n) })
+    .from(t.workRecordVersions)
+    .where(inArray(t.workRecordVersions.recordId, ids))
+    .groupBy(t.workRecordVersions.recordId)
+    .all();
+  for (const r of rows) out.set(r.id, r.n ?? 1);
+  return out;
+}
+
+/** The newest record of a kind with this key among these sessions, any state. */
+export function findByKey(
+  db: Db,
+  sessionIds: string[],
+  kind: RecordKind,
+  key: string,
+): WorkRecord | null {
+  if (sessionIds.length === 0) return null;
+  const row = db
+    .select({ id: t.workRecords.id })
+    .from(t.workRecords)
+    .where(
+      and(
+        inArray(t.workRecords.sessionId, sessionIds),
+        eq(t.workRecords.kind, kind),
+        eq(t.workRecords.key, key.toLowerCase()),
+      ),
+    )
+    .orderBy(desc(t.workRecords.updatedAt))
+    .get();
+  return row ? getRecord(db, row.id) : null;
 }

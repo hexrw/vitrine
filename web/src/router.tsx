@@ -15,6 +15,7 @@ import {
   sessionQuery,
   settingsQuery,
   storageQuery,
+  todoQuery,
   trashQuery,
   usageRollupQuery,
   workItemQuery,
@@ -30,6 +31,7 @@ import {
   parseDaysSearch,
   parseFindSearch,
   parseTerminalsSearch,
+  parseTodoSearch,
   parseUsageSearch,
   usageGroup,
   usageRange,
@@ -96,6 +98,19 @@ const settingsRoute = createRoute({
   path: '/settings',
   loader: ({ context }) => context.queryClient.prefetchQuery(settingsQuery),
   component: lazyRouteComponent(() => import('@/routes/settings-route'), 'SettingsRoute'),
+});
+
+/**
+ * What sessions need the owner to do outside the chat, and their open questions: `/todo`,
+ * `?view=closed` for what was closed or expired, with its filter and grouping in the address.
+ */
+const todoRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/todo',
+  validateSearch: parseTodoSearch,
+  loaderDeps: ({ search }) => ({ view: search.view ?? 'open' }),
+  loader: ({ context, deps }) => context.queryClient.prefetchQuery(todoQuery(deps.view)),
+  component: lazyRouteComponent(() => import('@/routes/todo-route'), 'TodoRoute'),
 });
 
 /** What was removed, until it is deleted for good: `/trash`. */
@@ -217,6 +232,7 @@ const routeTree = rootRoute.addChildren([
   sessionRoute,
   ticketRoute,
   settingsRoute,
+  todoRoute,
   trashRoute,
   daysRoute,
   searchRoute,

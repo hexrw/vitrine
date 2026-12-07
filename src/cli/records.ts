@@ -236,6 +236,11 @@ function human(input: Input): void {
     );
     printRecord('marked', answered, ' answered');
   }
+  // What the owner did closes the action item it concerns.
+  if (related?.kind === 'action' && related.state === 'open') {
+    const done = guard(() => closeRecord(db, related.id, { state: 'done' }, 'agent'));
+    printRecord('marked', done, ' done');
+  }
 }
 
 // ------------------------------------------------------------------- mark
@@ -245,11 +250,11 @@ const FIELD_OPTIONS: [string, string, readonly RecordKind[]][] = [
   [
     'text',
     'text',
-    ['goal', 'criterion', 'decision', 'verification', 'untracked', 'question', 'human'],
+    ['goal', 'criterion', 'decision', 'verification', 'untracked', 'question', 'human', 'action'],
   ],
-  ['why', 'why', ['decision']],
+  ['why', 'why', ['decision', 'action']],
   ['notes', 'notes', ['verification']],
-  ['where', 'where', ['untracked']],
+  ['where', 'where', ['untracked', 'action']],
   ['undo', 'undo', ['untracked']],
   ['default', 'defaultAction', ['question']],
   ['answer', 'answer', ['question']],
@@ -315,6 +320,7 @@ const SECTIONS: [RecordKind, string][] = [
   ['verification', 'checks'],
   ['untracked', 'untracked'],
   ['question', 'needs you'],
+  ['action', 'to do'],
   ['human', 'human'],
 ];
 
@@ -350,6 +356,17 @@ function detail(r: WorkRecord, byId: Map<string, WorkRecord>): string {
       return `${r.target} ${r.where}; undo: ${r.undo ?? 'NOT GIVEN'}`;
     case 'question':
       return r.answer ? `answer: ${r.answer}` : `default: ${r.defaultAction ?? 'NOT GIVEN'}`;
+    case 'action': {
+      const draft = r.draft?.split('\n')[0];
+      return [
+        r.actionKind,
+        r.where ? `where: ${r.where}` : '',
+        r.to ? `to: ${r.to}` : '',
+        draft !== undefined ? `draft: ${draft.length > 40 ? `${draft.slice(0, 39)}…` : draft}` : '',
+      ]
+        .filter(Boolean)
+        .join('; ');
+    }
     case 'human': {
       const related = r.relatesTo ? byId.get(r.relatesTo) : undefined;
       return [r.asked ? 'asked' : 'own initiative', related ? `re ${refOf(related)}` : '']
@@ -575,7 +592,8 @@ export const RECORDS: CommandSpec[] = [
         "silence. Answers given through Claude Code's own question, plan and permission " +
         'dialogs are read from the transcript: do not record those.',
       'Give one category flag and --asked (you asked for it) or --own (they did it unasked). ' +
-        '--re names the record it concerns; an open question it names is marked answered.',
+        '--re names the record it concerns; an open question it names is marked answered, an ' +
+        'open action item done.',
     ],
     session: true,
     args: [TEXT('what they did or decided, such as "Approved the migration plan"')],
@@ -589,7 +607,7 @@ export const RECORDS: CommandSpec[] = [
         name: 're',
         type: 'string',
         metavar: 'REF',
-        help: 'the record it concerns (q1, c2, v1, u1, d1)',
+        help: 'the record it concerns (q1, a1, c2, v1, u1, d1)',
       },
       EVIDENCE,
     ],
@@ -605,10 +623,11 @@ export const RECORDS: CommandSpec[] = [
     group: 'records',
     summary: 'Change a record: its state, its evidence or a field',
     details: [
-      'REF is a short name from vitrine card: g1, c2, d1, v3, u1, q1, h1. States: goal open, ' +
-        'met, dropped; criterion open, met, failed, dropped; decision made, reversed; check ' +
-        'passed, failed, partial, blocked; untracked open, undone, captured; question open, ' +
-        'answered, dropped; human done, retracted. -e adds evidence to what it has.',
+      'REF is a short name from vitrine card: g1, c2, d1, v3, u1, q1, a1, h1. States: goal ' +
+        'open, met, dropped; criterion open, met, failed, dropped; decision made, reversed; ' +
+        'check passed, failed, partial, blocked; untracked open, undone, captured; question ' +
+        'open, answered, dropped; action open, done, dropped; human done, retracted. -e adds ' +
+        'evidence to what it has. An action item has its own command: vitrine action a1 ...',
     ],
     session: true,
     args: [

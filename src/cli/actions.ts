@@ -1,0 +1,337 @@
+// `vitrine action`: what the session needs the owner to do outside the conversation (post a
+// comment, send a message, do something by hand), kept as one item per thing. A later call
+// with the item's short name (a1) or its --key changes it, as a new version; `action list`
+// and `action sweep` show what is open and what has gone stale.
+import { parseRef, refOf } from '../core/card.ts';
+import type { Db } from '../core/db.ts';
+import { RecordError, updateRecord, versionCounts } from '../core/records.ts';
+import { getSession } from '../core/store.ts';
+import {
+  allOpen,
+  closingState,
+  DAY_MS,
+  expiresAt,
+  openOf,
+  STALE_MS,
+  staleOf,
+  sweepTodo,
+  type TodoRecord,
+  todoTimes,
+  upsertAction,
+} from '../core/todo.ts';
+import { ACTION_KINDS, type ActionRecord } from '../shared/types.ts';
+import { type CommandSpec, die, type Input } from './args.ts';
+import { openSession, resolveRef, textOrStdin } from './common.ts';
+
+const VERBS = ['open', 'done', 'dropped'] as const;
+type Verb = (typeof VERBS)[number];
+const isVerb = (v: string | undefined): v is Verb => VERBS.some((x) => x === v);
+
+/** Store errors (bad input) become command errors. */
+function guard<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (error) {
+    if (error instanceof RecordError) die(error.message);
+    throw error;
+  }
+}
+
+const clip = (text: string, n = 70) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
+const quoted = (text: string) => `"${clip(text)}"`;
+
+/** 40 min, 5 h, 3 d. */
+export function span(ms: number): string {
+  const minutes = Math.max(0, Math.round(ms / 60_000));
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} h`;
+  return `${Math.round(ms / DAY_MS)} d`;
+}
+
+const kindWord = (r: TodoRecord) => (r.kind === 'action' ? r.actionKind : 'question');
+
+/** One line for an open item: its name, kind, title, and its clock. */
+function line(db: Db, r: TodoRecord, now: number, withSession: boolean): string {
+  const times = todoTimes(db);
+  const left = expiresAt(r, times) - now;
+  const session = withSession
+    ? `[${clip(getSession(db, r.sessionId)?.name ?? r.sessionId.slice(0, 8), 24)}] `
+    : '';
+  const where = r.kind === 'action' && r.where ? `  ${clip(r.where, 50)}` : '';
+  return (
+    `  ${session}${refOf(r).padEnd(4)}${kindWord(r).padEnd(9)} ${clip(r.text, 60)}${where}` +
+    `  (unchanged ${span(now - r.updatedAt)}, ${left > 0 ? `expires in ${span(left)}` : 'expires at the next sweep'})`
+  );
+}
+
+/** The other open items of the session, with the hint to update one instead of adding it again. */
+function others(db: Db, sid: string, except: string, now: number): void {
+  const open = openOf(db, sid).filter((r) => r.id !== except);
+  if (open.length === 0) return;
+  console.log(
+    'also open for the owner here; when one is the same thing, change it (vitrine action REF ...) and drop the new one:',
+  );
+  for (const r of open) console.log(line(db, r, now, false));
+}
+
+/** The item in full: its fields, its draft as written, its clock. */
+function show(db: Db, r: TodoRecord, now: number): void {
+  const versions = versionCounts(db, [r.id]).get(r.id) ?? 1;
+  const by =
+    r.updatedBy === 'owner' ? 'the owner' : r.updatedBy === 'system' ? 'Vitrine' : 'a session';
+  const clock =
+    r.closedAt === null
+      ? `expires in ${span(expiresAt(r, todoTimes(db)) - now)}`
+      : `closed ${span(now - r.closedAt)} ago by ${r.closedBy === 'owner' ? 'the owner' : r.closedBy === 'system' ? 'Vitrine' : 'a session'}`;
+  console.log(
+    `${refOf(r)} ${r.kind} ${r.state} (${kindWord(r)}), version ${versions}, ` +
+      `changed ${span(now - r.updatedAt)} ago by ${by}, ${clock}`,
+  );
+  const field = (name: string, value: string | null) => {
+    if (value) console.log(`${name.padEnd(7)}${value}`);
+  };
+  field('title', r.text);
+  if (r.kind === 'action') {
+    field('where', r.where);
+    field('to', r.to);
+    field('why', r.why);
+    field('key', r.key);
+    if (r.draft !== null) console.log(`draft:\n${r.draft}`);
+  } else {
+    field('default', r.defaultAction);
+    field('answer', r.answer);
+  }
+}
+
+/** The fields given on the command line, as a record patch. */
+async function fields(input: Input): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = {};
+  const kind = input.str('kind');
+  if (kind !== undefined) out.actionKind = kind;
+  for (const name of ['where', 'to', 'why'] as const) {
+    const value = input.str(name);
+    if (value !== undefined) out[name] = value;
+  }
+  const draft = input.str('draft');
+  if (draft !== undefined) out.draft = await textOrStdin(draft);
+  return out;
+}
+
+async function action(input: Input): Promise<void> {
+  const what = input.str('what');
+  const more = input.str('more');
+  const { db, sid } = openSession(input);
+  const now = Date.now();
+  const short = what ? parseRef(what) : null;
+
+  // vitrine action a1 [STATE | NEW TITLE] [--draft ...]: change the item it names.
+  if (what && short && (short.kind === 'action' || short.kind === 'question')) {
+    const record = resolveRef(db, sid, what) as TodoRecord;
+    const patch = await fields(input);
+    if (input.str('key') !== undefined) patch.key = input.str('key');
+    if (record.kind === 'question' && Object.keys(patch).length > 0) {
+      die(
+        `action: ${what} is a question; --kind, --where, --to, --why, --draft and --key are for action items`,
+      );
+    }
+    if (more !== undefined) {
+      // One word is a state; a new title is more than one.
+      if (isVerb(more)) patch.state = more === 'open' ? 'open' : closingState(record.kind, more);
+      else if (!/\s/.test(more.trim())) {
+        die(
+          `action: ${what} takes open, done or dropped, not ${more} (a new title is more than one word)`,
+        );
+      } else patch.text = more;
+    }
+    if (Object.keys(patch).length === 0) {
+      show(db, record, now);
+      return;
+    }
+    const before = versionCounts(db, [record.id]).get(record.id) ?? 1;
+    const updated = guard(() => updateRecord(db, record.id, patch, 'agent')) as TodoRecord | null;
+    if (!updated) die('no such record', 1);
+    const after = versionCounts(db, [updated.id]).get(updated.id) ?? 1;
+    if (patch.state !== undefined && Object.keys(patch).length === 1) {
+      console.log(
+        updated.state === 'open' && record.state === 'open'
+          ? `kept ${refOf(updated)} open: still needed (expires in ${span(expiresAt(updated, todoTimes(db)) - now)})`
+          : `marked ${refOf(updated)} ${updated.state}`,
+      );
+      return;
+    }
+    console.log(
+      `updated ${refOf(updated)} ${updated.kind} ${quoted(updated.text)}` +
+        (after > before ? ` (version ${after})` : ' (no change)'),
+    );
+    return;
+  }
+  if (more !== undefined) {
+    die(`action: give the title as one quoted argument (or a short name such as a1, then a state)`);
+  }
+  if (!what)
+    die('action: give the title of what the owner should do, such as "Post the review reply"');
+
+  // vitrine action "TITLE" [--key K] ...: a new item, or the one the key names.
+  const patch = await fields(input);
+  const key = input.str('key');
+  const result = guard(() =>
+    upsertAction(db, sid, { text: what, ...patch, ...(key !== undefined ? { key } : {}) }, 'agent'),
+  );
+  if (!result) die('no such session', 1);
+  const r: ActionRecord = result.record;
+  const detail = [r.actionKind, r.to ? `to ${r.to}` : '', r.draft !== null ? 'with a draft' : '']
+    .filter(Boolean)
+    .join(', ');
+  if (result.created) {
+    console.log(`recorded ${refOf(r)} action ${quoted(r.text)} (${detail})`);
+    others(db, sid, r.id, now);
+    return;
+  }
+  const versions = versionCounts(db, [r.id]).get(r.id) ?? 1;
+  const where =
+    r.sessionId === sid ? '' : `, kept by session ${r.sessionId.slice(0, 8)} of the same ticket`;
+  console.log(
+    `updated ${refOf(r)} action ${quoted(r.text)} (key ${r.key}, version ${versions}${where}` +
+      `${result.reopened ? `; open again, it was ${result.reopened}` : ''})`,
+  );
+}
+
+// ------------------------------------------------------------- list, sweep
+
+function list(input: Input): void {
+  const { db, sid } = openSession(input);
+  const all = input.flag('all');
+  const now = Date.now();
+  const open = all ? allOpen(db) : openOf(db, sid);
+  if (open.length === 0) {
+    console.log(all ? 'nothing open for the owner' : 'nothing open for the owner in this session');
+    return;
+  }
+  console.log(
+    `${open.length} open for the owner${all ? '' : ' in this session'} (vitrine action REF shows one in full):`,
+  );
+  for (const r of open) console.log(line(db, r, now, all));
+}
+
+function sweep(input: Input): void {
+  const { db, sid } = openSession(input);
+  const all = input.flag('all');
+  const now = Date.now();
+  const swept = sweepTodo(db, now);
+  const days = todoTimes(db).expiryDays;
+  console.log(
+    `swept: ${swept.expired.length} expired (open and unchanged for ${days} d), ` +
+      `${swept.purged} closed ones deleted for good`,
+  );
+  for (const r of swept.expired.filter((x) => all || x.sessionId === sid)) {
+    console.log(`  expired ${refOf(r)} ${quoted(r.text)}`);
+  }
+  const stale = all
+    ? allOpen(db).filter((r) => now - r.updatedAt >= STALE_MS)
+    : staleOf(db, sid, now);
+  if (stale.length === 0) {
+    console.log(`nothing stale: no open item unchanged for ${STALE_MS / DAY_MS} days`);
+    return;
+  }
+  console.log(`stale (unchanged for ${STALE_MS / DAY_MS} days or more):`);
+  for (const r of stale) console.log(line(db, r, now, all));
+  console.log(
+    'ask the owner about each: still needed (vitrine action REF open), changed (vitrine action ' +
+      'REF --draft ...), or closed (vitrine action REF done, or dropped)',
+  );
+}
+
+// ------------------------------------------------------------------- specs
+
+export const ACTIONS: CommandSpec[] = [
+  {
+    name: 'action',
+    group: 'records',
+    summary: 'Record what the owner must do outside this chat, or change it: one item per thing',
+    details: [
+      'When you ask the owner to do something outside the conversation (post a comment, send ' +
+        'a message, do a step by hand, review or approve something, provide something), record ' +
+        'it with its exact draft text when there is one. It prints the short name (a1); the ' +
+        "owner's To do page lists it with a copy button for the draft.",
+      'Never add a second item for the same thing: change the one you have with vitrine action ' +
+        'a1 ... (a new version; earlier ones stay readable), or give a --key and use the same ' +
+        'key again: a later call with it updates that item, in this session or another session ' +
+        'of the same ticket. A new item lists the session’s other open ones.',
+      'vitrine action a1 shows it in full. vitrine action a1 done (or dropped) closes it when ' +
+        'the owner says so; vitrine action a1 open keeps it open when it is still needed. ' +
+        'An item nobody changes for 30 days (the owner’s setting) expires. q1 and the other ' +
+        'questions take open, done (answered) and dropped too.',
+    ],
+    session: true,
+    args: [
+      {
+        name: 'what',
+        count: '?',
+        help: 'the title, in the imperative ("Post the review reply on the pull request"); or a short name such as a1',
+      },
+      {
+        name: 'more',
+        count: '?',
+        help: 'after a short name: open, done or dropped, or a new title',
+      },
+    ],
+    options: [
+      {
+        name: 'kind',
+        type: 'string',
+        choices: ACTION_KINDS,
+        help: 'what it asks (default manual)',
+      },
+      { name: 'where', type: 'string', help: 'where to do it: a URL or a place' },
+      { name: 'to', type: 'string', metavar: 'WHOM', help: 'whom a message goes to' },
+      {
+        name: 'draft',
+        type: 'string',
+        metavar: 'TEXT',
+        help: 'the exact text to post or send, kept as written; - reads it from standard input',
+      },
+      { name: 'why', type: 'string', help: 'why it is needed, in one line' },
+      {
+        name: 'key',
+        type: 'string',
+        help: 'a short slug for it, such as pr7-reply: a later call with the same key updates it',
+      },
+    ],
+    examples: [
+      'vitrine action "Post the review reply on the pull request" --kind comment --where ' +
+        "https://github.com/acme/shop/pull/7 --key pr7-reply --draft - <<'EOF'",
+      'vitrine action "Send the release date to the support team" --kind message --to "#support" ' +
+        '--draft "The coupon fix ships on Thursday."',
+      'vitrine action a1 --draft - < reply.md        # a new version of a1',
+      'vitrine action a1 done                         # the owner said it is done',
+      'vitrine action a1                              # show it in full',
+    ],
+    run: action,
+  },
+  {
+    name: 'action list',
+    group: 'records',
+    summary: 'List the open action items and questions for the owner, one line each',
+    details: ['This session’s, or every session’s with --all.'],
+    session: true,
+    options: [{ name: 'all', type: 'boolean', help: 'every session, not only this one' }],
+    examples: ['vitrine action list', 'vitrine action list --all'],
+    run: list,
+  },
+  {
+    name: 'action sweep',
+    group: 'records',
+    summary: 'Expire and purge as the server does, then list stale open items',
+    details: [
+      'Open items unchanged for the expiry setting (30 days by default) expire; closed action ' +
+        'items and expired questions go for good after the trash’s retention. Then it lists ' +
+        "this session's open items unchanged for a week (--all: every session's), to confirm, " +
+        'update or close each with the owner.',
+    ],
+    session: true,
+    options: [{ name: 'all', type: 'boolean', help: 'every session, not only this one' }],
+    examples: ['vitrine action sweep'],
+    run: sweep,
+  },
+];

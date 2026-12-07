@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { parseSearchWith } from '@tanstack/react-router';
-import { parseTerminalsSearch } from './route-search';
+import { parseTerminalsSearch, parseTodoSearch } from './route-search';
 
 // The router's own reading of an address's search, as the app's router uses it (the default).
 const read = parseSearchWith(JSON.parse);
@@ -45,5 +45,17 @@ describe('the Sessions page search', () => {
     expect(parseTerminalsSearch(read('?new&from=github'))).toEqual({ new: true, from: 'github' });
     expect(parseTerminalsSearch(read('?new&from=gitlab'))).toEqual({ new: true });
     expect(parseTerminalsSearch(read('?from=github'))).toEqual({});
+  });
+});
+
+describe('the To do page’s address', () => {
+  test('keeps the closed view, a known kind and a grouping; drops the rest', () => {
+    expect(parseTodoSearch({})).toEqual({});
+    expect(parseTodoSearch({ view: 'closed', kind: 'comment', group: 'ticket' })).toEqual({
+      view: 'closed',
+      kind: 'comment',
+      group: 'ticket',
+    });
+    expect(parseTodoSearch({ view: 'all', kind: 'phone', group: 'person', x: 1 })).toEqual({});
   });
 });

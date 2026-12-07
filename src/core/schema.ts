@@ -503,9 +503,10 @@ export const workItemPullRequests = sqliteTable(
 
 /**
  * What a session recorded about its work: goal, acceptance criteria,
- * decisions, verifications, changes outside version control and questions
- * for the owner. One table; `kind` says which, `state` uses that kind's
- * words, and `data` (JSON) holds the kind's own fields (see records.ts).
+ * decisions, verifications, changes outside version control, questions
+ * for the owner, what the owner did, and action items for the owner. One
+ * table; `kind` says which, `state` uses that kind's words, and `data` (JSON)
+ * holds the kind's own fields (see records.ts).
  */
 export const workRecords = sqliteTable(
   'work_records',
@@ -527,8 +528,39 @@ export const workRecords = sqliteTable(
     updatedAt: integer('updated_at').notNull(),
     /** When it reached a closing state (met, dropped, answered...). */
     closedAt: integer('closed_at'),
+    /** The session's handle for it (an action item's --key): a later write with it updates this one. */
+    key: text('key'),
+    /** Who moved it to its closing state: owner, agent, classifier or system. */
+    closedBy: text('closed_by'),
   },
   (table) => [index('work_records_session').on(table.sessionId, table.kind)],
+);
+
+/**
+ * Each version of a record: its text, state and fields after a change, oldest
+ * first (n = 1, 2...). records.ts writes one with every create and every
+ * update that changes them.
+ */
+export const workRecordVersions = sqliteTable(
+  'work_record_versions',
+  {
+    recordId: text('record_id')
+      .notNull()
+      .references(() => workRecords.id, { onDelete: 'cascade' }),
+    n: integer('n').notNull(),
+    at: integer('at').notNull(),
+    /** owner, agent, classifier or system. */
+    author: text('author').notNull(),
+    /** The session whose agent wrote it; null for the owner and Vitrine. */
+    sessionId: text('session_id').references(() => sessions.id, { onDelete: 'set null' }),
+    state: text('state').notNull(),
+    text: text('text').notNull(),
+    data: text('data'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.recordId, table.n] }),
+    index('work_record_versions_session').on(table.sessionId),
+  ],
 );
 
 /** Items that prove a record: a criterion's or a verification's evidence. */

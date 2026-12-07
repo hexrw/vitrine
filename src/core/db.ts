@@ -242,6 +242,29 @@ export const MIGRATIONS: readonly Migration[] = [
   (db) => {
     forgetThrowawayProjects(db);
   },
+  // Action items and record versions: a record's handle (key) and who closed it
+  // (LATER_COLUMNS, added only where missing), and each version of a record. Every record gets
+  // its first version: what it says today. Running it again changes nothing.
+  (db) => {
+    addLaterColumns(db.sqlite);
+    db.sqlite.exec(
+      `UPDATE work_records SET closed_by = updated_by
+         WHERE closed_at IS NOT NULL AND closed_by IS NULL;
+       CREATE TABLE IF NOT EXISTS work_record_versions (
+         record_id TEXT NOT NULL REFERENCES work_records(id) ON DELETE CASCADE,
+         n INTEGER NOT NULL, at INTEGER NOT NULL, author TEXT NOT NULL,
+         session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+         state TEXT NOT NULL, text TEXT NOT NULL, data TEXT,
+         PRIMARY KEY (record_id, n));
+       CREATE INDEX IF NOT EXISTS work_record_versions_session
+         ON work_record_versions (session_id);
+       INSERT INTO work_record_versions (record_id, n, at, author, session_id, state, text, data)
+         SELECT id, 1, updated_at, updated_by,
+           CASE WHEN updated_by = 'agent' THEN session_id END, state, text, data
+         FROM work_records
+         WHERE id NOT IN (SELECT record_id FROM work_record_versions);`,
+    );
+  },
 ];
 
 /**
@@ -268,6 +291,8 @@ const LATER_COLUMNS: readonly (readonly [table: string, column: string, type: st
   ['sessions', 'process_started_at', 'INTEGER'],
   ['hosted_sessions', 'prompted_at', 'INTEGER'],
   ['hosted_sessions', 'exit_reason', 'TEXT'],
+  ['work_records', 'key', 'TEXT'],
+  ['work_records', 'closed_by', 'TEXT'],
 ];
 const LATER_COLUMNS_STEP = 6;
 

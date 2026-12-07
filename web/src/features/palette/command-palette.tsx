@@ -16,6 +16,7 @@ import {
   Keyboard,
   LayoutGrid,
   List,
+  ListChecks,
   type LucideIcon,
   Monitor,
   Moon,
@@ -60,6 +61,7 @@ import {
   LAYOUT_LABEL,
   NEEDS_YOU,
   SESSIONS_PAGE,
+  TODO_PAGE,
 } from '@/lib/glossary';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { hitTarget, KIND_TITLE } from '@/lib/hits';
@@ -335,6 +337,14 @@ export default function CommandPalette({
       icon: Settings,
       hint: 'G S',
       run: then(() => void navigate({ to: '/settings' })),
+    },
+    {
+      id: 'todo',
+      label: TODO_PAGE,
+      words: 'action items tasks questions inbox drafts comments messages',
+      icon: ListChecks,
+      hint: 'G I',
+      run: then(() => void navigate({ to: '/todo' })),
     },
     {
       id: 'trash',

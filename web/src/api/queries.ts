@@ -9,6 +9,8 @@ import type {
   SessionResponse,
   SettingsResponse,
   StorageResponse,
+  TodoResponse,
+  TodoView,
   TrashResponse,
   UsageGroupBy,
   UsageRollupResponse,
@@ -72,6 +74,13 @@ export const trashQuery = queryOptions({
   queryKey: ['trash'],
   queryFn: ({ signal }) => api<TrashResponse>('/api/trash', { signal }),
 });
+
+/** Open action items and questions across sessions, or those closed recently. */
+export const todoQuery = (view: TodoView) =>
+  queryOptions({
+    queryKey: ['todo', view],
+    queryFn: ({ signal }) => api<TodoResponse>(`/api/todo?view=${view}`, { signal }),
+  });
 
 /** Disk use by project, session and kind, the trash and what a cleanup frees. */
 export const storageQuery = queryOptions({

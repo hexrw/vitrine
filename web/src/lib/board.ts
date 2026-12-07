@@ -131,6 +131,8 @@ interface EntryBase {
   unread: boolean;
   newItems: number;
   openQuestions: number;
+  /** Action items left for the owner that are still open. */
+  openActions: number;
   /** What the waiting session asks, in one line; null unless one waits with detail. */
   needs: NeedsBrief | null;
   /** Claude's own task list as done of all (the newest session's, for a ticket). */
@@ -177,6 +179,7 @@ function sessionEntry(s: SessionCard): SessionEntry {
     unread: s.unread === true,
     newItems: s.newItems ?? 0,
     openQuestions: s.openQuestions ?? 0,
+    openActions: s.openActions ?? 0,
     needs: s.status === 'waiting' ? (s.needs ?? null) : null,
     progress: s.progress ?? null,
   };
@@ -223,6 +226,7 @@ function ticketEntry(ticket: string, sessions: SessionCard[]): TicketEntry {
     unread: sorted.some((s) => s.unread === true),
     newItems: sorted.reduce((sum, s) => sum + (s.newItems ?? 0), 0),
     openQuestions: sorted.reduce((sum, s) => sum + (s.openQuestions ?? 0), 0),
+    openActions: sorted.reduce((sum, s) => sum + (s.openActions ?? 0), 0),
     needs: sorted.find((s) => s.status === 'waiting' && s.needs)?.needs ?? null,
     progress: sorted.find((s) => s.progress)?.progress ?? null,
   };

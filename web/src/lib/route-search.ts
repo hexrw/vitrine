@@ -158,3 +158,23 @@ export function parseTerminalsSearch(raw: Record<string, unknown>): TerminalsSea
   if (raw.from === 'github') seed.from = 'github';
   return seed;
 }
+
+export interface TodoSearch {
+  /** closed: what was closed or expired, until it goes for good. */
+  view?: 'open' | 'closed';
+  /** What kind of item: manual, comment, message, review, provide, question. */
+  kind?: string;
+  /** project or ticket groups the list. */
+  group?: 'project' | 'ticket';
+}
+
+const TODO_KINDS = ['manual', 'comment', 'message', 'review', 'provide', 'question'];
+
+/** The To do page's address: the closed view, a kind, a grouping; anything else is dropped. */
+export function parseTodoSearch(raw: Record<string, unknown>): TodoSearch {
+  const out: TodoSearch = {};
+  if (raw.view === 'closed') out.view = 'closed';
+  if (typeof raw.kind === 'string' && TODO_KINDS.includes(raw.kind)) out.kind = raw.kind;
+  if (raw.group === 'project' || raw.group === 'ticket') out.group = raw.group;
+  return out;
+}

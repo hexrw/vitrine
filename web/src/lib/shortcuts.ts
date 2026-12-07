@@ -45,6 +45,7 @@ const LABEL: Record<ShortcutId, string> = {
   goData: 'Go to the data browser',
   goStorage: 'Go to storage and backup',
   goTerminals: 'Go to Sessions, the sessions running in Vitrine',
+  goTodo: 'Go to To do, what sessions need you to do outside the chat',
   search: 'Search everything (on the board and on Sessions: find a session)',
   'board.next': 'Next card, row by row and on into the next section',
   'board.prev': 'Previous card',

@@ -19,6 +19,7 @@ import { liveSignature, syncLive } from '../core/sessions.ts';
 import { applyVideoRetention } from '../core/storage.ts';
 import { purgeExpiredTrash } from '../core/store.ts';
 import { ProviderSync } from '../core/sync.ts';
+import { sweepTodo } from '../core/todo.ts';
 import { ChangeHub, createApp } from './app.ts';
 import { TerminalBridge } from './terminals.ts';
 
@@ -166,11 +167,19 @@ export function serve({
   const background = process.env.VITRINE_PROVIDER_SYNC !== 'off';
   const stopWatching = watchChanges({ db, hub, indexer, sync: background ? sync : undefined });
   // Videos past the owner's video retention go to the trash; items trashed
-  // longer ago than the trash retention go for good.
+  // longer ago than the trash retention go for good; open action items and
+  // questions nobody changed for the expiry setting expire, and closed ones go
+  // for good after the trash's retention.
   const purge = () => {
     try {
       const moved = applyVideoRetention(db);
       if (purgeExpiredTrash(db) + moved > 0) hub.notify();
+    } catch (error) {
+      console.error(error);
+    }
+    try {
+      const swept = sweepTodo(db);
+      if (swept.sessions.length > 0) hub.notify(swept.sessions);
     } catch (error) {
       console.error(error);
     }

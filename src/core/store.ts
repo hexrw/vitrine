@@ -53,7 +53,7 @@ import { deriveProject, deriveTicket } from './derive.ts';
 import { imageSize, imageThumbnail, videoDuration, videoPoster } from './media.ts';
 import { filesDir, HOST } from './paths.ts';
 import { taskProgress } from './plan.ts';
-import { openQuestionCounts } from './records.ts';
+import { openCounts, openQuestionCounts } from './records.ts';
 import { sessionRefs } from './refs.ts';
 import * as t from './schema.ts';
 import { getSettings } from './settings.ts';
@@ -902,6 +902,7 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
   const briefs = activityBriefs(db, ids);
   const refs = sessionRefs(db, ids ?? null, true);
   const questions = openQuestionCounts(db);
+  const actions = openCounts(db, 'action');
   const progress = taskProgress(db, ids);
   const decided = decisionCounts(db, ids);
   const activity = (card: SessionCard) => Math.max(card.updatedAt ?? 0, card.lastItemAt);
@@ -930,6 +931,7 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
         workItems: refs.get(row.id)?.workItems ?? [],
         pullRequests: refs.get(row.id)?.pullRequests ?? [],
         openQuestions: questions.get(row.id) ?? 0,
+        openActions: actions.get(row.id) ?? 0,
         progress: progress.get(row.id) ?? null,
         needs: needs.get(row.id) ?? null,
         decisions: decided.get(row.id) ?? { count: 0, lastAt: null },

@@ -1,0 +1,62 @@
+// The To do page's other reads and its writes: a record's versions, closing and reopening.
+// Loaded with the pages that use them; the list itself is todoQuery in queries.ts.
+import type { RecordResponse, RecordVersionsResponse, TodoCloseResponse } from '@shared/types';
+import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
+import { api, jsonBody } from './client';
+
+export const recordVersionsQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['record-versions', id],
+    queryFn: ({ signal }) =>
+      api<RecordVersionsResponse>(`/api/records/${encodeURIComponent(id)}/versions`, { signal }),
+  });
+
+/** What a change touches: the lists, the board's counts, the sessions' pages. */
+function useRefresh() {
+  const queryClient = useQueryClient();
+  return () =>
+    Promise.all(
+      ['todo', 'board', 'session', 'record-versions'].map((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] }),
+      ),
+    );
+}
+
+/** Marks open items done (a question answered) or drops them, as the owner. */
+export function useCloseTodo() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({ ids, state }: { ids: readonly string[]; state: 'done' | 'dropped' }) =>
+      api<TodoCloseResponse>('/api/todo/close', {
+        method: 'POST',
+        body: jsonBody({ ids, state }),
+      }),
+    onSuccess: refresh,
+  });
+}
+
+/** Drops every open item nobody changed in the last `days` days. */
+export function useCloseOlder() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (days: number) =>
+      api<TodoCloseResponse>('/api/todo/close-older', {
+        method: 'POST',
+        body: jsonBody({ days }),
+      }),
+    onSuccess: refresh,
+  });
+}
+
+/** Opens a closed item again: back on the list, its expiry clock started over. */
+export function useReopen() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (id: string) =>
+      api<RecordResponse>(`/api/records/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: jsonBody({ state: 'open' }),
+      }),
+    onSuccess: refresh,
+  });
+}

@@ -79,6 +79,7 @@ export function RootLayout(): ReactNode {
     goData: () => void navigate({ to: '/data' }),
     goStorage: () => void navigate({ to: '/storage' }),
     goTerminals: () => void navigate({ to: '/sessions/{-$id}', params: { id: undefined } }),
+    goTodo: () => void navigate({ to: '/todo' }),
     search: () => void navigate({ to: '/search' }),
   });
   return (

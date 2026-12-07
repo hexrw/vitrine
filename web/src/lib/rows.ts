@@ -3,6 +3,7 @@
 import type { HumanActionRecord, Item, PlanProgress, WorkRecord } from '@shared/types';
 import { sectionAnchors, slugify } from './anchors';
 import {
+  ACTION_ITEMS,
   ACTIVITY,
   FIRST_PROMPT,
   LATEST_REPORT,
@@ -61,6 +62,7 @@ export interface EvidenceRow {
 const RECORD_GROUPS: readonly { key: string; kinds: readonly string[]; label: string }[] = [
   { key: 'goal', kinds: ['goal', 'criterion'], label: 'Goal and acceptance criteria' },
   { key: 'questions', kinds: ['question'], label: QUESTIONS },
+  { key: 'actions', kinds: ['action'], label: ACTION_ITEMS },
   { key: 'decisions', kinds: ['decision'], label: SESSION_DECISIONS },
   { key: 'verification', kinds: ['verification'], label: 'Verification' },
   { key: 'untracked', kinds: ['untracked'], label: 'Changes outside version control' },
@@ -279,6 +281,10 @@ function summarize(
       const open = stateCount(list, 'open');
       return { summary: open > 0 ? `${open} open` : 'All answered', attention: open > 0 };
     }
+    case 'actions': {
+      const open = stateCount(list, 'open');
+      return { summary: open > 0 ? `${open} open` : 'All closed', attention: open > 0 };
+    }
     case 'decisions': {
       const reversed = stateCount(list, 'reversed');
       return {
@@ -402,8 +408,8 @@ export function sessionRows({
   insight('plan', insights.plan);
   let human = false;
   for (const group of recordRows(records)) {
-    // The owner's own row comes right after the goal and the questions put to them.
-    if (!human && group.key !== 'goal' && group.key !== 'questions') {
+    // The owner's own row comes right after the goal and what was put to them.
+    if (!human && group.key !== 'goal' && group.key !== 'questions' && group.key !== 'actions') {
       humanRow();
       human = true;
     }

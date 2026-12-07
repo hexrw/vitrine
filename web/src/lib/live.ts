@@ -27,6 +27,8 @@ export const LIVE_KEYS = [
   'providers',
   'hosted-sessions',
   'hosted-replies',
+  'todo',
+  'record-versions',
 ] as const;
 
 /** Keys of one session's answers: [key, sessionId]. */

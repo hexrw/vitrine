@@ -1,0 +1,66 @@
+// The glossary's part for action items and the To do page: an action's kinds, the draft, the
+// verbs that close or reopen an item, the list's views and groupings, and the fields a record's
+// history names. Kept apart from glossary.ts because only pages loaded on demand show them (To
+// do, a session's page), so the board's first load does not carry them. The same rule holds:
+// one label per concept, taken from here.
+import type { ActionKind, RecordAuthor } from '@shared/types';
+
+export const ACTION_KIND: Record<ActionKind, string> = {
+  manual: 'By hand',
+  comment: 'Post a comment',
+  message: 'Send a message',
+  review: 'Review or approve',
+  provide: 'Provide something',
+};
+/** The text the session drafted for the owner to post or send, as written. */
+export const DRAFT = 'Draft';
+export const COPY_DRAFT = 'Copy the draft';
+/** The owner closes an item: an action is done, a question answered; or no longer needed. */
+export const MARK_DONE = 'Mark done';
+export const MARK_ANSWERED = 'Mark answered';
+export const DROP = 'Drop';
+export const REOPEN = 'Reopen';
+export const HISTORY = 'History';
+/** An open item nobody changed for the owner's expiry setting. */
+export const EXPIRED = 'Expired';
+export const EVERYTHING = 'Everything';
+export const NO_PROJECT = 'No project';
+export const NO_TICKET = 'No ticket';
+/** How the To do list is laid out: one list, or grouped. */
+export const TODO_GROUP_LABEL = {
+  none: 'Newest first',
+  project: 'By project',
+  ticket: 'By ticket',
+} as const;
+/** Who wrote a record or one of its versions. */
+export const AUTHOR_LABEL: Record<RecordAuthor, string> = {
+  owner: 'You',
+  agent: 'The session',
+  classifier: 'A classifier',
+  system: 'Vitrine',
+};
+/** A record's fields, as the history of its versions names them. */
+export const RECORD_FIELD = {
+  text: 'Title',
+  state: 'State',
+  actionKind: 'Kind',
+  where: 'Where',
+  to: 'To',
+  why: 'Why',
+  draft: DRAFT,
+  defaultAction: 'If nobody answers',
+  answer: 'Answer',
+} as const;
+/** One question, as a To do item's kind. */
+export const QUESTION = 'Question';
+/** The To do list's two views: what is open, and what was closed or expired. */
+export const TODO_VIEW = { open: 'Open', closed: 'Closed' } as const;
+/** How an item was closed. */
+export const TODO_STATE: Record<string, string> = {
+  done: 'Done',
+  answered: 'Answered',
+  dropped: 'Dropped',
+  expired: EXPIRED,
+};
+/** A To do item's state, open or closed, as its history names it. */
+export const STATE_LABEL: Record<string, string> = { open: TODO_VIEW.open, ...TODO_STATE };

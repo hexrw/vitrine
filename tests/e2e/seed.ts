@@ -23,13 +23,15 @@ import { parsePullRequestUrl, parseWorkItemUrl } from '../../src/core/forge.ts';
 import { encodeCwd, indexSession } from '../../src/core/indexer.ts';
 import { ffmpeg } from '../../src/core/media.ts';
 import { HOST } from '../../src/core/paths.ts';
-import { createRecord } from '../../src/core/records.ts';
+import { createRecord, updateRecord } from '../../src/core/records.ts';
 import * as t from '../../src/core/schema.ts';
 import * as store from '../../src/core/store.ts';
+import { DAY_MS, sweepTodo } from '../../src/core/todo.ts';
 import { syncSession, upsertPullRequest, upsertWorkItem } from '../../src/core/work.ts';
 import type { RecordKind } from '../../src/shared/types.ts';
 import { child } from '../run-cli.ts';
 import {
+  ACTIONS,
   BRANCH,
   CART_GOAL,
   CART_ITEMS,
@@ -950,6 +952,26 @@ export async function seed(
       text: OPEN_QUESTION,
       defaultAction: 'Keep it for one release',
     });
+    // Action items: the cart's changed once (two versions), the checkout's waits on a message,
+    // and the invoices' was left alone past the expiry and has expired.
+    const reply = record(db, cartId, 'action', {
+      text: ACTIONS.cart.title,
+      actionKind: 'comment',
+      where: 'https://github.com/example/shop/pull/7',
+      key: ACTIONS.cart.key,
+      draft: ACTIONS.cart.first,
+    });
+    updateRecord(db, reply.id, { draft: ACTIONS.cart.draft }, 'agent');
+    record(db, SESSIONS.checkout.id, 'action', {
+      text: ACTIONS.checkout.title,
+      actionKind: 'message',
+      to: ACTIONS.checkout.to,
+      draft: ACTIONS.checkout.draft,
+    });
+    createRecord(db, invoicesId, { kind: 'action', text: ACTIONS.expired.title }, 'agent', {
+      now: now - 40 * DAY_MS,
+    });
+    sweepTodo(db, now);
 
     // What the transcripts say: activity, plan, decisions, report, usage.
     for (const s of Object.values(sessions)) indexSession(db, s.id, s.cwd);

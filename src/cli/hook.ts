@@ -1,14 +1,16 @@
 // `vitrine hook EVENT`: what the hooks install.sh adds to Claude Code run,
 // with the hook's JSON on stdin. Each one is cheap, blocks nothing and always
 // exits 0; what it has to say goes back as additionalContext:
-//   session-start  a typed session's short card (after compaction too); in a terminal the
+//   session-start  a typed session's short card (after compaction too), and the session's
+//                  open action items and questions unchanged for a week; in a terminal the
 //                  session daemon runs ($VITRINE_TERMINAL), tells its record the Claude
 //                  session id
 // A claude started from inside another session (a `claude -p` that a tool call or a subagent
 // ran; see nestedSession) gets none of it: no card, no report, no classifier, no reminders.
 //   prompt         starts the classifier on a real prompt, detached, until it
 //                  finds a type (three tries at most; never once the agent or
-//                  the owner set one)
+//                  the owner set one); says once what the owner changed on the
+//                  session's action items and questions, and which expire soon
 //   post-tool      a reminder, once per target, to record a change made
 //                  outside version control
 // The next prompt or tool call after the classifier finished says once which
@@ -18,7 +20,7 @@
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { briefCard, buildCard } from '../core/card.ts';
+import { briefCard, buildCard, refOf } from '../core/card.ts';
 import {
   CLASSIFIER_ENV,
   classifierModel,
@@ -26,11 +28,21 @@ import {
   claudeBinary,
   isRealPrompt,
 } from '../core/classify.ts';
-import { open } from '../core/db.ts';
+import { type Db, open } from '../core/db.ts';
 import { nestedSession, reportHostedSession, TERMINAL_ENV } from '../core/hosted.ts';
 import { claudeDir, homeDir } from '../core/paths.ts';
 import { getSession } from '../core/store.ts';
 import { taskTypeDef } from '../core/task-types.ts';
+import {
+  DAY_MS,
+  expiresAt,
+  expiringSoon,
+  type OwnerChange,
+  ownerChanges,
+  staleOf,
+  type TodoRecord,
+  todoTimes,
+} from '../core/todo.ts';
 import { type Notice, notices, ruleContext } from '../hooks/rules.ts';
 import {
   editSettingsFile,
@@ -88,6 +100,74 @@ function nestedCheck(sid: string): () => Promise<boolean> {
   };
 }
 
+// ------------------------------------------------------------ action items
+
+/** The most an action-item note adds to what a hook says. */
+export const TODO_NOTE_MAX = 300;
+
+const clip = (text: string, n: number) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
+const days = (ms: number) => Math.max(1, Math.round(ms / DAY_MS));
+
+/** `head` and as many `parts` as fit in TODO_NOTE_MAX with `tail`, counting the rest. */
+function fit(head: string, parts: string[], tail: string): string | null {
+  if (parts.length === 0) return null;
+  for (let n = parts.length; n > 0; n--) {
+    const rest = parts.length - n;
+    const text = `${head}${parts.slice(0, n).join('; ')}${rest > 0 ? `; ${rest} more` : ''}. ${tail}`;
+    if (text.length <= TODO_NOTE_MAX) return text;
+  }
+  return clip(`${head}${parts.length} items. ${tail}`, TODO_NOTE_MAX);
+}
+
+const WORD: Record<string, string> = { open: 'reopened' };
+
+/** What the owner changed on the To do page: "a2 done by the owner: ...". */
+export function ownerNote(changes: readonly OwnerChange[]): string | null {
+  return fit(
+    'Vitrine, from the owner: ',
+    changes.map(
+      (c) =>
+        `${refOf(c.record)} ${WORD[c.state] ?? c.state} by the owner: "${clip(c.record.text, 50)}"`,
+    ),
+    'Do not ask for these again.',
+  );
+}
+
+/** This session's items that expire within days. */
+export function expiryNote(records: readonly TodoRecord[], db: Db, now: number): string | null {
+  const times = todoTimes(db);
+  return fit(
+    'Vitrine: ',
+    records.map(
+      (r) =>
+        `${refOf(r)} expires in ${days(expiresAt(r, times) - now)} d unless changed: "${clip(r.text, 50)}"`,
+    ),
+    'Still needed: vitrine action REF open; not: vitrine action REF dropped.',
+  );
+}
+
+/** This session's open items nobody changed for a week, for session start. */
+export function staleNote(records: readonly TodoRecord[], now: number): string | null {
+  return fit(
+    'Vitrine: open for the owner and unchanged for a week: ',
+    records.map((r) => `${refOf(r)} "${clip(r.text, 45)}" (${days(now - r.updatedAt)} d)`),
+    'Confirm each with the owner: keep (vitrine action REF open), update, or close (done, dropped).',
+  );
+}
+
+/**
+ * The prompt hook's word on action items, each thing once: what the owner changed (each
+ * version told once) and what expires soon (once per expiry).
+ */
+function todoNews(sid: string, now = Date.now()): string | null {
+  const db = open();
+  const changes = ownerChanges(db, sid, now).filter((c) => claim(sid, `o-${c.record.id}-${c.n}`));
+  const expiring = expiringSoon(db, sid, now).filter((r) => claim(sid, `x-${r.id}-${r.updatedAt}`));
+  return [ownerNote(changes), expiryNote(expiring, db, now)].filter(Boolean).join('\n') || null;
+}
+
+const joined = (...said: (string | null)[]) => said.filter(Boolean).join('\n') || null;
+
 async function sessionStart(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid)) return null;
@@ -97,8 +177,11 @@ async function sessionStart(data: Data): Promise<string | null> {
   // In a terminal the session daemon runs: that record now resumes this Claude session (never
   // a claude started inside it).
   if (process.env[TERMINAL_ENV] && !(await nested())) await reportHostedSession(db, sid);
-  if (!getSession(db, sid)?.taskType || (await nested())) return null;
-  return briefCard(buildCard(db, sid));
+  const card = getSession(db, sid)?.taskType ? briefCard(buildCard(db, sid)) : null;
+  const now = Date.now();
+  const said = joined(card, staleNote(staleOf(db, sid, now), now));
+  if (!said || (await nested())) return null;
+  return said;
 }
 
 /** Classifier runs per session at most; a later real prompt tries again while none found a type. */
@@ -181,7 +264,7 @@ function announcement(sid: string, classified: string): string | null {
 async function prompt(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid) || str(data.agent_id)) return null;
-  const told = pendingAnnouncement(sid);
+  const told = joined(pendingAnnouncement(sid), todoNews(sid));
   const { started, running, typed } = attempts(sid);
   if (typed || running || started >= MAX_ATTEMPTS) return told;
   const text = str(data.prompt) ?? '';
