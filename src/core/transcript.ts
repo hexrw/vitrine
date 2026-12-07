@@ -38,6 +38,19 @@
 //               TaskList's {tasks: [...]}.
 //   interrupts  a user line whose text is "[Request interrupted by user]" or
 //               "... for tool use]": the person pressed Esc mid-turn.
+//
+// What the Resume list reads of a session as a whole (Claude Code 2.1.33x, sessionLine):
+//   entrypoint  on most lines: "cli" for an interactive session, "sdk-cli" for `claude -p`,
+//               "sdk-ts"/"sdk-py" for the Agent SDK. Claude Code's own picker leaves the
+//               last ones out.
+//   custom-title {customTitle}: the name set with -n or /rename (written again after each
+//               turn, so the last one is near the end of the file).
+//   ai-title    {aiTitle}: the title Claude Code generated.
+//   summary     {summary}: older versions' conversation summary.
+//   worktree-state {worktreeSession: {worktreePath, ...} | null}: the worktree the session
+//               entered with --worktree or EnterWorktree; null once it left it.
+//   relocated   {relocatedCwd}: the session moved folders (it left a worktree, /cd), and its
+//               transcript moved to that folder's project directory.
 
 export interface Usage {
   input: number;
@@ -322,6 +335,73 @@ export function parseLine(text: string): Line | null {
   else if (type === 'pr-link') {
     const url = str(rec.prUrl);
     if (url) line.records.push({ kind: 'pr-link', url });
+  }
+  return line;
+}
+
+/** What one line says of its session as a whole (see the header), for listing it unindexed. */
+export interface SessionLine {
+  type: string | null;
+  at: number | null;
+  cwd: string | null;
+  branch: string | null;
+  entrypoint: string | null;
+  sidechain: boolean;
+  customTitle: string | null;
+  aiTitle: string | null;
+  summary: string | null;
+  relocated: string | null;
+  /** A worktree-state line: the worktree entered, or null once left; undefined on other lines. */
+  worktree?: string | null;
+  /** A prompt a person typed (or a slash command with its arguments). */
+  prompt: { text: string; command: string | null } | null;
+  /** An assistant line's text (one block of a reply; lines of one reply share `messageId`). */
+  reply?: { messageId: string | null; text: string };
+  /** Claude Code's own recap of where things stand (system away_summary). */
+  recap?: string;
+}
+
+/** Reads one transcript line for what it says of the session. Null when it is not a JSON object. */
+export function sessionLine(text: string): SessionLine | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const rec = obj(raw);
+  if (!rec) return null;
+  const type = str(rec.type);
+  const line: SessionLine = {
+    type,
+    at: time(rec.timestamp),
+    cwd: str(rec.cwd),
+    branch: str(rec.gitBranch),
+    entrypoint: str(rec.entrypoint),
+    sidechain: rec.isSidechain === true,
+    customTitle: type === 'custom-title' ? str(rec.customTitle)?.trim() || null : null,
+    aiTitle: type === 'ai-title' ? str(rec.aiTitle)?.trim() || null : null,
+    summary: type === 'summary' ? str(rec.summary)?.trim() || null : null,
+    relocated: type === 'relocated' ? str(rec.relocatedCwd) : null,
+    prompt: null,
+  };
+  if (type === 'worktree-state') {
+    line.worktree = str(obj(rec.worktreeSession)?.worktreePath);
+  }
+  if (type === 'user' || type === 'attachment') {
+    const records: TranscriptRecord[] = [];
+    if (type === 'user') userRecords(rec, records);
+    else attachmentRecords(rec, records);
+    const prompt = records.find((r) => r.kind === 'prompt');
+    if (prompt?.kind === 'prompt') line.prompt = { text: prompt.text, command: prompt.command };
+  } else if (type === 'assistant' || type === 'system') {
+    const records: TranscriptRecord[] = [];
+    if (type === 'assistant') assistantRecords(rec, records);
+    else systemRecords(rec, records);
+    for (const r of records) {
+      if (r.kind === 'text') line.reply = { messageId: r.messageId, text: r.text };
+      else if (r.kind === 'recap') line.recap = r.text;
+    }
   }
   return line;
 }

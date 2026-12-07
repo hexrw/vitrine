@@ -4,6 +4,7 @@
 // only pages loaded on demand show them (the Sessions page, the palette, a session's terminal,
 // the settings), so the board's first load does not carry them. The same rule holds: one label
 // per concept, taken from here.
+import type { HostedResumableHeld, HostedResumableSource } from '@shared/types';
 import { NEEDS_YOU, NEW_SESSION, SESSIONS_ABOUT, SESSIONS_PAGE } from './glossary';
 import type { NewAction } from './new-session';
 
@@ -11,13 +12,68 @@ import type { NewAction } from './new-session';
 const ELSEWHERE = 'Running elsewhere';
 
 /** What Enter does in the New session dialog, said in its description. */
-const ENTER_DOES: Record<NewAction | 'resume' | 'clone', string> = {
+const ENTER_DOES: Record<NewAction | 'resume' | 'reopen' | 'clone', string> = {
   clone: 'Enter clones the repository; the session starts in it next.',
   start: 'Enter starts it.',
   'new-worktree': 'Enter makes the worktree and starts it there.',
   open: 'Enter opens the session already in this worktree.',
   another: 'Enter starts a second session in this worktree.',
   resume: 'Enter resumes the session chosen.',
+  reopen: 'Enter opens the session chosen: Vitrine runs it already.',
+};
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** Why a session found is not offered to resume, in a row of its own. */
+const HELD_SHORT: Record<HostedResumableHeld, string> = {
+  hosted: 'In Vitrine',
+  running: ELSEWHERE,
+  archived: 'Archived',
+  temporary: 'Temporary folder',
+  subagent: 'Subagent',
+  'no-prompt': 'Nothing typed',
+  print: 'claude -p',
+  gone: 'Folder gone',
+};
+
+/** How many found are held back, for each reason. */
+const HELD_COUNT: Record<HostedResumableHeld, (n: number) => string> = {
+  hosted: (n) => `${n} in Vitrine already`,
+  running: (n) => `${n} running in another terminal`,
+  archived: (n) => `${n} archived`,
+  temporary: (n) => plural(n, 'in a temporary folder', 'in temporary folders'),
+  subagent: (n) => `${n} by subagents`,
+  'no-prompt': (n) => `${n} nobody typed in`,
+  print: (n) => `${n} made by claude -p or /loop`,
+  gone: (n) => plural(n, 'whose folder is gone', 'whose folders are gone'),
+};
+
+/** Where a search found a session, said before the words found there. */
+const FOUND_IN: Record<HostedResumableSource, string> = {
+  id: 'Its id:',
+  ticket: 'Its ticket:',
+  title: 'One of its names:',
+  place: 'Its folder or branch:',
+  report: 'In its report:',
+  summary: 'In its summary:',
+  'pull-request': 'In a pull request:',
+  prompt: 'In a prompt:',
+};
+
+const onBranch = (branch: string | null) => (branch ? `, on ${branch}` : '');
+
+/** The session chosen is held back: why, and what to do instead. */
+const HELD_WHY: Record<HostedResumableHeld, string> = {
+  hosted: 'Vitrine runs this session already. Enter opens it.',
+  running:
+    'Its Claude runs in another terminal now. Close it there to resume it here: two processes on one session would corrupt it.',
+  archived: 'Archived on the board.',
+  temporary: 'It ran in a temporary folder, which Vitrine does not resume in.',
+  subagent: 'A subagent ran it, in a worktree of its own.',
+  'no-prompt': 'Nobody typed in it: there is nothing to resume.',
+  print:
+    'Made by claude -p, the Agent SDK or /loop, which Claude Code’s own list leaves out too. claude --resume with its id still resumes it.',
+  gone: 'Its folder is gone, and no checkout of its repository is here to resume it in.',
 };
 
 export const TERMINAL = {
@@ -154,7 +210,7 @@ export const TERMINAL = {
   cancel: 'Cancel',
   // the new session dialog
   /** What Enter does, as the dialog stands (the New tab's action, or resuming). */
-  newDescription: (does: NewAction | 'resume' | 'clone') =>
+  newDescription: (does: NewAction | 'resume' | 'reopen' | 'clone') =>
     `Claude Code in a terminal Vitrine keeps running. ${ENTER_DOES[does]}`,
   newTab: 'New',
   resumeTab: 'Resume',
@@ -227,12 +283,43 @@ export const TERMINAL = {
   folderHint: 'An absolute path, or one under ~.',
   folderSuggestions: 'Folders',
   resumeLabel: 'Session to resume',
-  resumePlaceholder: 'Find one by title, ticket or id',
-  resumeSuggestions: 'Ended sessions',
-  resumeNone: 'No ended session of this machine matches.',
-  resumeInProject: (project: string) => `In ${project}`,
-  resumeElsewhere: 'Elsewhere',
+  resumePlaceholder: 'Find one by title, ticket, folder or id',
+  resumeSuggestions: 'Sessions',
+  resumeNone: 'No session of this machine matches.',
+  /** The Project field's choice that lists every project's sessions on the Resume tab. */
+  allProjects: 'All projects',
+  /** A group of sessions that belong to no project Vitrine knows. */
+  noProject: 'No project',
+  /** A search's matches outside the project chosen, offered when it has none. */
+  resumeOtherProjects: 'In other projects',
+  resumeHeldHeading: 'Not offered',
+  heldShort: (why: HostedResumableHeld) => HELD_SHORT[why],
+  heldWhy: (why: HostedResumableHeld) => HELD_WHY[why],
+  /** A search's matches held back: how many, and why. */
+  resumeHeldFound: (counts: { reason: HostedResumableHeld; count: number }[]) =>
+    `Also found, not offered: ${counts.map((c) => HELD_COUNT[c.reason](c.count)).join(', ')}.`,
+  showHeld: 'Show them',
+  hideHeld: 'Hide them',
+  resumeMore: (n: number) => `Show ${n} more`,
+  foundIn: (source: HostedResumableSource) => FOUND_IN[source],
+  resumeNoFolder: 'Type a folder above: the sessions that worked in it are listed here.',
+  prompts: (n: number) => plural(n, 'prompt', 'prompts'),
+  /** A worktree or folder a session worked in, removed since, and where it runs instead. */
+  placeGone: (name: string, where: string, branch: string | null) =>
+    `${name} (gone): runs in ${where}${onBranch(branch)}`,
   resumeIn: (folder: string) => `Resumes in ${folder}`,
+  resumeGoneWorktree: (name: string, where: string, branch: string | null) =>
+    `Its worktree ${name} is gone, so it resumes in ${where}${onBranch(branch)}, as claude --resume there would.`,
+  resumeGoneFolder: (folder: string, where: string, branch: string | null) =>
+    `Its folder ${folder} is gone, so it resumes in ${where}${onBranch(branch)}, as claude --resume there would.`,
+  resumeReopen: (name: string, branch: string, path: string) =>
+    `A new worktree ${name} is made on ${branch}, at ${path}, and it resumes there.`,
+  /** Its worktree gone, its branch not: where it resumes. */
+  resumeWhere: 'Resume in',
+  resumeInCheckout: (name: string, branch: string | null) => `${name}${onBranch(branch)}`,
+  resumeInNewWorktree: (name: string, branch: string) => `New worktree ${name} on ${branch}`,
+  newWorktreeNamed: (name: string) => `New worktree ${name}`,
+  onBranch: (branch: string) => `on ${branch}`,
   title: 'Title',
   titlePlaceholder: 'The folder’s name',
   /** The Title field left empty for a ticket with a title: the session takes both. */

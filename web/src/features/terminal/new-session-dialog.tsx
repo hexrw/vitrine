@@ -1,4 +1,5 @@
-// Starting a session in a Vitrine terminal, keyboard first, in three short parts:
+// Starting a session in a Vitrine terminal, keyboard first. The Project part sits above the two
+// tabs and governs both: New starts a session in it, Resume lists its sessions.
 //   Project  the projects Vitrine knows, the most recently used first (or another folder, with
 //            the server's folder completion; the server says whether the folder typed is one a
 //            session can start in, and which git repository holds it; or a repository from
@@ -14,21 +15,27 @@
 //            active; by key or words; an unknown key typed is taken), which names the session and
 //            the worktree, and picks the worktree it already has; or a title; a first prompt, with
 //            the project's recent first prompts one click away; whether to trust the folder.
-// Resuming one of the board's ended sessions is the second tab (those whose folders are still
-// there). Each entry point opens it with what it knows filled in (src/lib/new-session.ts works out
+// Where and What are the New tab's. The Resume tab lists this machine's Claude Code sessions
+// (src/core/resumable.ts): the project's, every project's grouped by project (All projects, a
+// choice on this tab), or the folder's typed. A search finds a title, summary, first prompt, ticket
+// key, folder or worktree name, or id; offers matches in other projects when the project has none;
+// and says which matches are held back and why. A session whose worktree is gone resumes in its
+// repository's checkout, saying so (src/lib/resume-list.ts).
+// Each entry point opens the dialog with what it knows filled in (src/lib/new-session.ts works out
 // the rest), on its own page. Enter starts it from any field (⌘/Ctrl+Enter in the prompt), or
 // opens the session already there, as the description says; a combobox opens with the arrow keys
 // or by typing, on the entry chosen. Closed without starting, it gives the focus back to what
 // opened it.
 import type {
   HostedCloneHere,
+  HostedResumable,
   HostedSession,
   HostedStartFolder,
   HostedTicket,
   HostedWorktree,
   ProjectSummary,
 } from '@shared/types';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   Check,
   CloudDownload,
@@ -38,9 +45,11 @@ import {
   GitBranch,
   History,
   Info,
+  Layers,
 } from 'lucide-react';
 import {
   type ReactNode,
+  type RefObject,
   useDeferredValue,
   useEffect,
   useId,
@@ -56,6 +65,7 @@ import {
   projectTicketsQuery,
   recentFoldersQuery,
   resumableQuery,
+  resumableSearchQuery,
   startQuery,
   useCreateHosted,
   useCreateWorktree,
@@ -98,15 +108,12 @@ import {
   findTicket,
   folderProblemShown,
   keyPrefixOf,
-  lastWorked,
   type NewAction,
   type NewSessionSeed,
   newAction,
   orderWorktrees,
   projectFolders,
   projectOfFolder,
-  resumable,
-  resumeTitle,
   sessionToOpen,
   startableProjects,
   type TicketGroup,
@@ -124,7 +131,9 @@ import {
   worktreeNameProblem,
   worktreePath,
 } from '@/lib/new-session';
+import { byId, resumableTitle, resumeAction, resumeScope, resumeView } from '@/lib/resume-list';
 import { cn } from '@/lib/utils';
+import { HitSnippet } from '../search/hit-snippet';
 import {
   Chosen,
   Combo,
@@ -137,8 +146,6 @@ import {
 } from './dialog-parts';
 import { type Cloned, GitHubSource, useGitHubSource } from './github-source';
 
-/** Ended sessions listed to resume at most (the search finds the rest). */
-const RESUMABLE = 60;
 /** How long typing rests before the server checks a folder or a base. */
 const CHECK_MS = 300;
 /** How long typing rests before a folder typed that is not there is said to be so. */
@@ -179,7 +186,7 @@ export function NewSessionDialog({
   // A session opened takes the focus itself (its terminal); otherwise what opened the dialog does.
   const started = useRef(false);
   // What Enter does as the form stands, which the description says.
-  const [does, setDoes] = useState<NewAction | 'resume' | 'clone'>(
+  const [does, setDoes] = useState<Does>(
     seed.resume ? 'resume' : seed.from === 'github' ? 'clone' : 'start',
   );
   const wasOpen = useRef(open);
@@ -257,24 +264,36 @@ function useProjects(seed: NewSessionSeed, context: NewSessionContext) {
   return { board, host, hosted, projectsData, projects, seedProject };
 }
 
-function NewSessionForm({
-  onDoes,
-  ...props
-}: FormProps & { onDoes: (does: NewAction | 'resume' | 'clone') => void }) {
-  const [tab, setTab] = useState(props.seed.resume ? 'resume' : 'new');
+type Tab = 'new' | 'resume';
+type Does = NewAction | 'resume' | 'reopen' | 'clone';
+
+function NewSessionForm({ onDoes, ...props }: FormProps & { onDoes: (does: Does) => void }) {
+  const [tab, setTab] = useState<Tab>(props.seed.resume ? 'resume' : 'new');
   const [action, setAction] = useState<NewAction | 'clone'>(
     props.seed.from === 'github' ? 'clone' : 'start',
   );
+  const [resumeDoes, setResumeDoes] = useState<'resume' | 'reopen'>('resume');
   // Before the first paint: the description never says what an earlier opening did.
-  useLayoutEffect(() => onDoes(tab === 'resume' ? 'resume' : action), [tab, action, onDoes]);
-  // The project chosen on the New tab: the Resume tab lists its sessions first.
-  const [projectChosen, setProject] = useState<string | null>(null);
+  useLayoutEffect(
+    () => onDoes(tab === 'resume' ? resumeDoes : action),
+    [tab, action, resumeDoes, onDoes],
+  );
   const known = useProjects(props.seed, props.context);
-  const projectId = projectChosen ?? known.seedProject;
-  // Asked for as the dialog opens, so the Resume tab lists only what can be resumed at once.
+  const choice = useProjectChoice(props.seed, known, tab);
+  // Asked for as the dialog opens, so the Resume tab lists what can be resumed at once.
   useQuery(resumableQuery);
+  const newForm = useRef<HTMLFormElement>(null);
+  const resumeForm = useRef<HTMLFormElement>(null);
+  // Enter in the Project part does what Enter does on the tab shown.
+  const enter = () => (tab === 'resume' ? resumeForm : newForm).current?.requestSubmit();
   return (
-    <Tabs value={tab} onValueChange={setTab} className="min-w-0 gap-4">
+    <Tabs
+      value={tab}
+      onValueChange={(next) => setTab(next === 'resume' ? 'resume' : 'new')}
+      className="min-w-0 gap-4"
+    >
+      {/* The project governs both tabs: a new session starts in it, Resume lists its sessions. */}
+      <ProjectPart tab={tab} known={known} choice={choice} onEnter={enter} />
       <TabsList className="w-full sm:w-fit pointer-coarse:group-data-[orientation=horizontal]/tabs:h-auto">
         <TabsTrigger value="new" className="px-4 pointer-coarse:h-11">
           {TERMINAL.newTab}
@@ -284,78 +303,262 @@ function NewSessionForm({
         </TabsTrigger>
       </TabsList>
       <TabsContent value="new" className="min-w-0">
-        <NewTab
-          {...props}
-          onAction={setAction}
-          known={known}
-          projectChosen={projectChosen}
-          projectId={projectId}
-          onProject={setProject}
-        />
+        <NewTab {...props} form={newForm} onAction={setAction} known={known} choice={choice} />
       </TabsContent>
       <TabsContent value="resume" className="min-w-0">
-        <ResumeTab
-          {...props}
-          projectId={projectId}
-          projectName={known.projects.find((p) => p.id === projectId)?.name ?? null}
-        />
+        <ResumeTab {...props} form={resumeForm} onDoes={setResumeDoes} choice={choice} />
       </TabsContent>
     </Tabs>
   );
 }
 
-// ------------------------------------------------------------------ new
+// -------------------------------------------------------------- project
 
-/** Where the session starts: a project, another folder, or a repository cloned from GitHub first. */
-type Mode = 'project' | 'other' | 'github';
+/**
+ * Where the dialog's sessions are: a project, another folder, a repository from GitHub (cloned
+ * first, for a new session), or every project (the Resume tab's list).
+ */
+type Mode = 'project' | 'other' | 'github' | 'all';
 type Ticket = { key: string; title: string | null };
+
+/** What a choice in the Project part resets on the New tab; counted, so the tab sees each one. */
+interface Picked {
+  n: number;
+  /** The place the choice names (a folder the repository is in already); null for the default. */
+  where: WhereChoice | null;
+  base: boolean;
+  trust: boolean;
+  ticket: boolean;
+}
+
+type ProjectChoice = ReturnType<typeof useProjectChoice>;
+
+/** The Project part's choice, which both tabs follow; switching tabs keeps it. */
+function useProjectChoice(seed: NewSessionSeed, known: ReturnType<typeof useProjects>, tab: Tab) {
+  const seedIsOther = Boolean(seed.folder && known.projectsData && !known.seedProject);
+  const [modeChosen, setMode] = useState<Mode | null>(null);
+  const mode: Mode =
+    modeChosen ?? (seed.from === 'github' ? 'github' : seedIsOther ? 'other' : 'project');
+  const [projectChosen, setProjectChosen] = useState<string | null>(null);
+  const projectId = projectChosen ?? known.seedProject;
+  const project = known.projects.find((p) => p.id === projectId) ?? null;
+  // A repository cloned: the folder it went to is the one typed, its owner says whether to trust it.
+  const [cloned, setCloned] = useState<Cloned | null>(null);
+  // Choosing From GitHub moves the focus to the repository once its list shows.
+  const [focusRepository, setFocusRepository] = useState(seed.from === 'github');
+
+  // Another folder: what the server finds of it once typing rests.
+  const [path, setPath] = useState(seedIsOther ? (seed.folder ?? '') : '');
+  const otherPath = path.trim().replace(/(.)\/+$/, '$1');
+  const settledPath = useSettled(otherPath, CHECK_MS);
+  const place = useQuery({
+    ...placeQuery(settledPath),
+    enabled: mode === 'other' && !!settledPath,
+  });
+  const placeNow = mode === 'other' && settledPath === otherPath ? (place.data ?? null) : null;
+  const placeChecking = mode === 'other' && !!otherPath && !placeNow && !place.error;
+  const placePath = placeNow && !placeNow.problem ? placeNow.path : null;
+  const clonedHere = mode === 'other' && cloned && placePath === cloned.path ? cloned : null;
+
+  const [picked, setPicked] = useState<Picked>({
+    n: 0,
+    where: null,
+    base: false,
+    trust: false,
+    ticket: false,
+  });
+  const pick = (reset: Omit<Picked, 'n'>) => setPicked((p) => ({ ...reset, n: p.n + 1 }));
+
+  // From GitHub: once cloned, the dialog goes on in that folder as for another folder.
+  const github = useGitHubSource(mode === 'github' && tab === 'new', (done) => {
+    setCloned(done);
+    setMode('other');
+    setPath(shortPath(done.path));
+    pick({ where: null, base: false, trust: true, ticket: false });
+  });
+  const otherFolder = (start: string) => {
+    setMode('other');
+    setPath(start);
+    pick({ where: null, base: false, trust: true, ticket: false });
+  };
+  return {
+    mode,
+    projectChosen,
+    projectId,
+    project,
+    path,
+    otherPath,
+    place,
+    placeNow,
+    placeChecking,
+    placePath,
+    cloned,
+    clonedHere,
+    focusRepository,
+    picked,
+    github,
+    otherFolder,
+    onPick: (p: ProjectSummary) => {
+      setMode('project');
+      setProjectChosen(p.id);
+      // A ticket of another project means nothing here.
+      pick({ where: null, base: true, trust: true, ticket: p.id !== projectId });
+    },
+    onOther: () => {
+      setMode('other');
+      setCloned(null);
+      pick({ where: null, base: false, trust: true, ticket: false });
+    },
+    onGitHub: () => {
+      setMode('github');
+      setFocusRepository(true);
+    },
+    onAll: () => setMode('all'),
+    onPath: (next: string) => {
+      setPath(next);
+      pick({ where: null, base: false, trust: false, ticket: false });
+    },
+    // A folder the repository is in already, used instead of cloning: its project, when it has one.
+    takeFolder: (here: HostedCloneHere) => {
+      const holder = here.project
+        ? known.projects.find((p) => p.id === here.project?.id)
+        : undefined;
+      if (!holder) {
+        otherFolder(shortPath(here.path));
+        return;
+      }
+      setMode('project');
+      setProjectChosen(holder.id);
+      pick({
+        where: { kind: 'folder', folder: here.path, worktree: null },
+        base: true,
+        trust: true,
+        ticket: holder.id !== projectId,
+      });
+    },
+  };
+}
+
+/** The mode as a tab takes it: New has no "every project", Resume clones nothing. */
+const modeOn = (tab: Tab, mode: Mode): Mode =>
+  tab === 'new' ? (mode === 'all' ? 'project' : mode) : mode === 'github' ? 'all' : mode;
+
+function ProjectPart({
+  tab,
+  known,
+  choice,
+  onEnter,
+}: {
+  tab: Tab;
+  known: ReturnType<typeof useProjects>;
+  choice: ProjectChoice;
+  onEnter: () => void;
+}) {
+  const ids = { project: useId(), path: useId(), repository: useId(), destination: useId() };
+  const mode = modeOn(tab, choice.mode);
+  const resume = tab === 'resume';
+  const placeNow = choice.placeNow;
+  const repositoryProblem = placeNow?.repositoryProblem ?? null;
+  return (
+    // Enter in a field of its own (the folder typed) does what Enter does on the tab.
+    <form
+      className="grid min-w-0 grid-cols-[minmax(0,1fr)]"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onEnter();
+      }}
+    >
+      <Part label={TERMINAL.project} htmlFor={ids.project}>
+        {!known.projectsData ? (
+          <Skeleton className="h-9 rounded-xl" />
+        ) : (
+          <ProjectCombo
+            id={ids.project}
+            projects={known.projects}
+            host={known.host}
+            value={mode === 'project' ? choice.project : null}
+            mode={mode}
+            cloned={choice.clonedHere}
+            onEnter={onEnter}
+            onPick={choice.onPick}
+            onOther={choice.onOther}
+            onGitHub={resume ? null : choice.onGitHub}
+            onAll={resume ? choice.onAll : null}
+            pathField={ids.path}
+            githubField={ids.repository}
+          />
+        )}
+        {mode === 'github' && (
+          <GitHubSource
+            source={choice.github}
+            ids={{ repository: ids.repository, destination: ids.destination }}
+            autoFocus={choice.focusRepository}
+            onEnter={onEnter}
+            onUse={choice.takeFolder}
+          />
+        )}
+        {/* A folder just cloned is shown in the Project field; Another folder… types another. */}
+        {mode === 'other' && !choice.clonedHere && (
+          <FolderField
+            id={ids.path}
+            value={choice.path}
+            onChange={choice.onPath}
+            resolved={placeNow?.path ?? null}
+            // Resume lists a folder's sessions even when the folder is gone.
+            problem={
+              resume
+                ? null
+                : (placeNow?.problem ?? (choice.place.error ? choice.place.error.message : null))
+            }
+            checking={choice.placeChecking}
+            note={!resume && repositoryProblem ? TERMINAL.noWorktreesHere(repositoryProblem) : null}
+            projects={known.projectsData?.projects ?? []}
+          />
+        )}
+        {choice.clonedHere && (
+          <Note icon={Check}>
+            {TERMINAL.cloned(choice.clonedHere.name, choice.clonedHere.path)}
+          </Note>
+        )}
+      </Part>
+    </form>
+  );
+}
+
+// ------------------------------------------------------------------ new
 
 function NewTab({
   seed,
   size,
   onStarted,
   onCancel,
+  form,
   onAction,
   known,
-  projectChosen,
-  projectId,
-  onProject,
+  choice,
 }: FormProps & {
+  form: RefObject<HTMLFormElement | null>;
   /** What Enter does as the tab stands. */
   onAction: (action: NewAction | 'clone') => void;
   known: ReturnType<typeof useProjects>;
-  projectChosen: string | null;
-  projectId: string | null;
-  onProject: (id: string) => void;
+  choice: ProjectChoice;
 }) {
   const ids = {
-    project: useId(),
     where: useId(),
     worktree: useId(),
     name: useId(),
     base: useId(),
-    path: useId(),
     ticket: useId(),
     title: useId(),
     prompt: useId(),
     trust: useId(),
-    repository: useId(),
-    destination: useId(),
   };
-  const form = useRef<HTMLFormElement>(null);
   const promptField = useRef<HTMLTextAreaElement>(null);
-  const { host, hosted, projectsData, projects } = known;
-
-  // Each choice follows its default (worked out from what is loaded) until the owner makes it.
-  const seedIsOther = Boolean(seed.folder && projectsData && !known.seedProject);
-  const [modeChosen, setMode] = useState<Mode | null>(null);
-  const mode: Mode =
-    modeChosen ?? (seed.from === 'github' ? 'github' : seedIsOther ? 'other' : 'project');
-  // A repository cloned: the folder it went to is the one typed, its owner says whether to trust it.
-  const [cloned, setCloned] = useState<Cloned | null>(null);
-  // Choosing From GitHub moves the focus to the repository once its list shows.
-  const [focusRepository, setFocusRepository] = useState(seed.from === 'github');
-  const project = projects.find((p) => p.id === projectId) ?? null;
+  const { host, hosted, projectsData } = known;
+  const mode = modeOn('new', choice.mode);
+  const { projectChosen, projectId, project, otherPath, placeNow, placePath, cloned } = choice;
+  const clonedHere = choice.clonedHere;
+  const github = choice.github;
 
   const info = useQuery({
     ...startQuery(projectId ?? ''),
@@ -365,15 +568,6 @@ function NewTab({
     ...projectTicketsQuery(projectId ?? ''),
     enabled: mode === 'project' && !!projectId,
   }).data?.tickets;
-
-  // Another folder: what the server finds of it once typing rests.
-  const [path, setPath] = useState(seedIsOther ? (seed.folder ?? '') : '');
-  const otherPath = path.trim().replace(/(.)\/+$/, '$1');
-  const settledPath = useSettled(otherPath, CHECK_MS);
-  const placeAsked = mode === 'other' && !!settledPath;
-  const place = useQuery({ ...placeQuery(settledPath), enabled: placeAsked });
-  const placeNow = mode === 'other' && settledPath === otherPath ? (place.data ?? null) : null;
-  const placeChecking = mode === 'other' && !!otherPath && !placeNow && !place.error;
 
   // The seed's folder counts for the project it was found in (or given with) only.
   const seedFolder = seed.folder && !projectChosen ? seed.folder : null;
@@ -426,6 +620,20 @@ function NewTab({
   const base = baseTyped ?? whereFolder?.base ?? '';
   const [prompt, setPrompt] = useState('');
   const [trustChosen, setTrust] = useState<boolean | null>(null);
+  // The worktree made for this session already, when starting it failed after.
+  const [made, setMade] = useState<string | null>(null);
+  // A choice in the Project part: the place chosen goes (or becomes the one it names), and with it
+  // what belonged to the project before.
+  const [pickSeen, setPickSeen] = useState(choice.picked.n);
+  if (pickSeen !== choice.picked.n) {
+    const picked = choice.picked;
+    setPickSeen(picked.n);
+    setWhere(picked.where);
+    setMade(null);
+    if (picked.base) setBase(null);
+    if (picked.trust) setTrust(null);
+    if (picked.ticket) setTicket(null);
+  }
 
   const allWorktrees = folders.flatMap((f) =>
     f.worktrees.map((w) => ({ folder: f.path, tree: w })),
@@ -452,7 +660,6 @@ function NewTab({
   const baseChecking = !!baseWanted && (!baseNow || baseNow.isPending);
 
   // Where Claude starts: the folder (or the one typed), the worktree, the one to be made.
-  const placePath = placeNow && !placeNow.problem ? placeNow.path : null;
   const cwd =
     mode === 'other' && !placeNow?.repository
       ? placePath
@@ -467,7 +674,6 @@ function NewTab({
             : name && !nameProblem && !nameTaken && where.folder
               ? worktreePath(where.folder, name)
               : null;
-  const clonedHere = mode === 'other' && cloned && placePath === cloned.path ? cloned : null;
   const trust =
     trustChosen ??
     (mode === 'project'
@@ -480,19 +686,9 @@ function NewTab({
   useEffect(() => {
     if (cloned) document.getElementById(ids.ticket)?.focus();
   }, [cloned, ids.ticket]);
-  // From GitHub: once cloned, the dialog goes on in that folder as for another folder.
-  const github = useGitHubSource(mode === 'github', (done) => {
-    setCloned(done);
-    setMode('other');
-    setPath(shortPath(done.path));
-    setWhere(null);
-    setTrust(null);
-    setMade(null);
-  });
 
   const createWorktree = useCreateWorktree();
   const create = useCreateHosted();
-  const [made, setMade] = useState<string | null>(null);
   const busy = createWorktree.isPending || create.isPending;
   const error = createWorktree.error ?? create.error;
   const ready =
@@ -586,29 +782,7 @@ function NewTab({
     setTicket(next);
   };
 
-  const otherFolder = (start: string) => {
-    setMode('other');
-    setPath(start);
-    setWhere(null);
-    setTrust(null);
-    setMade(null);
-  };
-
-  // A folder the repository is in already, used instead of cloning: its project, when it has one.
-  const takeFolder = (here: HostedCloneHere) => {
-    const holder = here.project ? projects.find((p) => p.id === here.project?.id) : undefined;
-    if (!holder) {
-      otherFolder(shortPath(here.path));
-      return;
-    }
-    setMode('project');
-    onProject(holder.id);
-    setWhere({ kind: 'folder', folder: here.path, worktree: null });
-    setBase(null);
-    setTrust(null);
-    setMade(null);
-    if (holder.id !== projectId) setTicket(null);
-  };
+  const otherFolder = choice.otherFolder;
 
   const recent = mode === 'project' ? (info.data?.recentPrompts ?? []) : [];
   const placeholder = ticket
@@ -618,7 +792,6 @@ function NewTab({
     : cwd
       ? folderName(cwd)
       : TERMINAL.titlePlaceholder;
-  const repositoryProblem = placeNow?.repositoryProblem ?? null;
 
   return (
     <form
@@ -631,75 +804,6 @@ function NewTab({
         else void submit();
       }}
     >
-      {/* Project */}
-      <Part label={TERMINAL.project} htmlFor={ids.project}>
-        {!projectsData ? (
-          <Skeleton className="h-9 rounded-xl" />
-        ) : (
-          <ProjectCombo
-            id={ids.project}
-            projects={projects}
-            host={host}
-            value={mode === 'project' ? project : null}
-            mode={mode}
-            cloned={clonedHere}
-            onEnter={enter}
-            onPick={(p) => {
-              setMode('project');
-              onProject(p.id);
-              setWhere(null);
-              setBase(null);
-              setTrust(null);
-              setMade(null);
-              // A ticket of another project means nothing here.
-              if (p.id !== projectId) setTicket(null);
-            }}
-            onOther={() => {
-              setMode('other');
-              setCloned(null);
-              setWhere(null);
-              setTrust(null);
-              setMade(null);
-            }}
-            onGitHub={() => {
-              setMode('github');
-              setFocusRepository(true);
-            }}
-            pathField={ids.path}
-            githubField={ids.repository}
-          />
-        )}
-        {mode === 'github' && (
-          <GitHubSource
-            source={github}
-            ids={{ repository: ids.repository, destination: ids.destination }}
-            autoFocus={focusRepository}
-            onEnter={enter}
-            onUse={takeFolder}
-          />
-        )}
-        {/* A folder just cloned is shown in the Project field; Another folder… types another. */}
-        {mode === 'other' && !clonedHere && (
-          <FolderField
-            id={ids.path}
-            value={path}
-            onChange={(next) => {
-              setPath(next);
-              setWhere(null);
-              setMade(null);
-            }}
-            resolved={placeNow?.path ?? null}
-            problem={placeNow?.problem ?? (place.error ? place.error.message : null)}
-            checking={placeChecking}
-            note={repositoryProblem ? TERMINAL.noWorktreesHere(repositoryProblem) : null}
-            projects={projectsData?.projects ?? []}
-          />
-        )}
-        {clonedHere && (
-          <Note icon={Check}>{TERMINAL.cloned(clonedHere.name, clonedHere.path)}</Note>
-        )}
-      </Part>
-
       {/* Where */}
       {mode === 'project' && project && (
         <Part label={TERMINAL.where} htmlFor={ids.where} as="group">
@@ -1176,62 +1280,111 @@ function WherePicker({
 
 // -------------------------------------------------------------- resume
 
+/** Sessions listed at most before a search (it finds the rest), and each time more are asked for. */
+const RESUMABLE = 100;
+/** Sessions a search lists at first. */
+const FOUND = 50;
+/** How long typing rests before the server searches. */
+const SEARCH_MS = 150;
+
 function ResumeTab({
   seed,
   size,
   onStarted,
   onCancel,
-  projectId,
-  projectName,
-}: FormProps & { projectId: string | null; projectName: string | null }) {
-  const ids = { title: useId(), trust: useId() };
+  form,
+  onDoes,
+  choice,
+}: FormProps & {
+  form: RefObject<HTMLFormElement | null>;
+  onDoes: (does: 'resume' | 'reopen') => void;
+  choice: ProjectChoice;
+}) {
+  const ids = { title: useId(), trust: useId(), place: useId(), where: useId() };
   const now = useNow();
-  const board = useQuery(boardQuery).data;
+  const host = useQuery(boardQuery).data?.host ?? null;
   const hosted = useQuery(hostedSessionsQuery).data?.sessions ?? [];
   const projects = useQuery(projectsQuery).data?.projects ?? [];
-  // Which still have their folder (not a temporary one): the server's word, before any is listed.
-  const usableIds = useQuery(resumableQuery).data?.ids;
+  // Every session of this machine's Claude Code, each offered or held back with why.
+  const answer = useQuery(resumableQuery).data;
+  const sessions = answer?.sessions ?? [];
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState<string | null>(seed.resume ?? null);
   const [titleTyped, setTitle] = useState<string | null>(seed.resume ? (seed.title ?? null) : null);
   const [trustChosen, setTrust] = useState<boolean | null>(null);
+  const [showHeld, setShowHeld] = useState(false);
+  // A worktree gone: resume in a new worktree on the branch it had, rather than in the checkout.
+  const [inNewWorktree, setInNewWorktree] = useState(false);
+  // More rows asked for, for the words typed then.
+  const [more, setMore] = useState<{ query: string; limit: number } | null>(null);
   const create = useCreateHosted();
+  const createWorktree = useCreateWorktree();
 
-  const ended = usableIds
-    ? resumable(board?.sessions ?? [], hosted, board?.host ?? null, projectId, new Set(usableIds))
-    : [];
-  const loading = !usableIds || !board;
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = ended
-    .filter((s) => {
-      const text = `${resumeTitle(s)} ${s.name ?? ''} ${s.ticket ?? ''} ${s.project ?? ''} ${s.id}`;
-      return words.every((w) => text.toLowerCase().includes(w));
-    })
-    .slice(0, RESUMABLE);
-  // The session a page asked to resume, listed even where it is not offered (nobody typed in it).
-  const chosenSession =
-    ended.find((s) => s.id === chosen) ??
-    (chosen && chosen === seed.resume
-      ? (board?.sessions.find((s) => s.id === chosen && s.status === 'ended') ?? null)
-      : null);
-  const cwd =
-    chosenSession?.cwd ?? (chosen && seed.resume === chosen ? (seed.folder ?? null) : null);
+  const mode = modeOn('resume', choice.mode);
+  const scope = resumeScope(
+    mode,
+    choice.projectId,
+    mode === 'other' ? (choice.place.data?.path ?? null) : null,
+  );
+  // The server searches what the sessions said once typing rests; until it answers for the very
+  // words typed, the rows' own words are searched.
+  const searching = query.trim() !== '';
+  const limit = more?.query === query ? more.limit : searching ? FOUND : RESUMABLE;
+  const settled = useSettled(query, SEARCH_MS);
+  const search = useQuery({
+    ...resumableSearchQuery(settled, Math.min(limit, 200)),
+    enabled: searching && settled.trim() !== '',
+    placeholderData: keepPreviousData,
+  });
+  const searched = searching && search.data?.query === query ? search.data : null;
+  const view = resumeView(sessions, scope, query, limit, searched);
+  const chosenSession = sessions.find((s) => s.id === chosen) ?? null;
+  const action = chosenSession ? resumeAction(chosenSession, inNewWorktree) : null;
+  const reopens = action?.kind === 'open';
+  useLayoutEffect(() => onDoes(reopens ? 'reopen' : 'resume'), [reopens, onDoes]);
+  const cwd = action?.kind === 'resume' || action?.kind === 'reopen' ? action.cwd : null;
   const title =
     titleTyped ??
     (chosenSession
       ? chosenSession.ticket
-        ? ticketTitle(chosenSession.ticket, resumeTitle(chosenSession))
-        : resumeTitle(chosenSession)
+        ? ticketTitle(chosenSession.ticket, resumableTitle(chosenSession))
+        : resumableTitle(chosenSession)
       : '');
-  const trust = trustChosen ?? trustByDefault(cwd, projects, board?.host ?? null);
-  const ready = !!chosen && !!cwd && !create.isPending;
+  const trust = trustChosen ?? trustByDefault(cwd, projects, host);
+  const opens = action?.kind === 'open' ? hosted.find((h) => h.id === action.hostedId) : undefined;
+  const busy = create.isPending || createWorktree.isPending;
+  const ready = !busy && (!!cwd || !!opens);
 
-  const submit = () => {
-    if (!ready || !chosen || !cwd) return;
+  const choose = (id: string) => {
+    setChosen(id);
+    setTitle(null);
+    setInNewWorktree(false);
+  };
+  const submit = async () => {
+    if (!ready || !chosenSession) return;
+    if (opens) {
+      onStarted(opens);
+      return;
+    }
+    if (!cwd || !action) return;
+    if (action.kind === 'reopen') {
+      try {
+        await createWorktree.mutateAsync({
+          project: chosenSession.projectId ?? '',
+          folder: action.folder,
+          name: action.name,
+          branch: action.branch,
+        });
+      } catch {
+        return;
+      }
+      // Made: resuming again, should starting fail, goes on in it.
+      setInNewWorktree(false);
+    }
     create.mutate(
       {
         cwd,
-        resume: chosen,
+        resume: chosenSession.id,
         title: title.trim() || null,
         trust,
         ...(size ? { cols: size.cols, rows: size.rows } : {}),
@@ -1240,41 +1393,97 @@ function ResumeTab({
     );
   };
 
-  const inProject = shown.filter((s) => projectId && s.projectId === projectId);
-  const elsewhere = shown.filter((s) => !(projectId && s.projectId === projectId));
-  const row = (s: (typeof ended)[number]) => (
-    <CommandItem
-      key={s.id}
-      value={s.id}
-      onSelect={() => {
-        // Enter on the one chosen resumes it.
-        if (s.id === chosen) submit();
-        setChosen(s.id);
-        setTitle(null);
-      }}
-      className="gap-2.5 py-2 pointer-coarse:py-3"
-    >
-      <Check
-        aria-hidden="true"
-        className={cn('size-4 shrink-0', s.id === chosen ? 'opacity-100' : 'opacity-0')}
-      />
-      <span className="min-w-0 flex-1 truncate">
-        {s.ticket && <span className="mr-1.5 font-semibold tabular-nums">{s.ticket}</span>}
-        {resumeTitle(s)}
-      </span>
-      <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
-        {s.project && !(projectId && s.projectId === projectId) ? `${s.project} · ` : ''}
-        {ago(lastWorked(s) || now, now)}
-      </span>
-    </CommandItem>
+  const listed = new Set(
+    [...view.groups.flatMap((g) => g.sessions), ...view.elsewhere].map((s) => s.id),
   );
+  if (showHeld) for (const s of view.heldSessions) listed.add(s.id);
+  // Which project a row names: one of another project than the one chosen, or a folder's (every
+  // project's are under their project's heading).
+  const named = (s: HostedResumable) =>
+    scope.kind === 'folder' || (scope.kind === 'project' && s.projectId !== scope.id);
+  const row = (s: HostedResumable) => {
+    const place = s.worktree ?? folderName(s.cwd ?? s.gone ?? '');
+    const why = view.found.get(s.id);
+    return (
+      <CommandItem
+        key={s.id}
+        value={s.id}
+        onSelect={() => {
+          // Enter on the one chosen resumes it.
+          if (s.id === chosen) void submit();
+          else choose(s.id);
+        }}
+        className="items-start gap-2.5 py-2 pointer-coarse:py-3"
+      >
+        <Check
+          aria-hidden="true"
+          className={cn('mt-0.5 size-4 shrink-0', s.id === chosen ? 'opacity-100' : 'opacity-0')}
+        />
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="flex min-w-0 items-baseline gap-3">
+            <span className="min-w-0 flex-1 truncate">
+              {s.ticket && <span className="mr-1.5 font-semibold tabular-nums">{s.ticket}</span>}
+              {resumableTitle(s)}
+            </span>
+            <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
+              {ago(s.lastAt || now, now)}
+            </span>
+          </span>
+          {/* What tells two sessions of one ticket apart: where it worked, how long it ran. */}
+          <span className="flex min-w-0 flex-wrap gap-x-3 text-muted-foreground text-xs">
+            {named(s) && s.project && <span className="truncate font-medium">{s.project}</span>}
+            {/* Its project's own folder says nothing the project's name does not. */}
+            {place && (s.gone || place !== s.project) && (
+              <span className="truncate">
+                {s.gone && s.resumeIn
+                  ? TERMINAL.placeGone(place, folderName(s.resumeIn), s.resumeBranch ?? null)
+                  : place}
+              </span>
+            )}
+            {s.prompts !== null && s.prompts > 0 && (
+              <span className="tabular-nums">{TERMINAL.prompts(s.prompts)}</span>
+            )}
+            {s.held && <span>{TERMINAL.heldShort(s.held)}</span>}
+          </span>
+          {/* Found by what it said rather than by its title: where, and the words in their place. */}
+          {why?.snippet && (
+            <span className="line-clamp-2 min-w-0 text-muted-foreground text-xs">
+              <span className="font-medium text-foreground/80">{TERMINAL.foundIn(why.source)}</span>{' '}
+              <HitSnippet snippet={why.snippet} highlights={why.highlights} />
+            </span>
+          )}
+        </span>
+      </CommandItem>
+    );
+  };
+
+  // Where the one chosen resumes, and why there when its own folder is gone.
+  // A gone worktree is named by its name, any other gone folder by its path.
+  const gone = chosenSession?.gone ?? null;
+  const worktree = chosenSession?.worktree ?? null;
+  const goneWorktree = gone && worktree && gone.endsWith(`/${worktree}`) ? worktree : null;
+  const goneFolder = gone && !goneWorktree ? shortPath(gone) : null;
+  const resumeBranch = chosenSession?.resumeBranch ?? null;
+  const placeNote = !chosenSession
+    ? null
+    : action?.kind === 'reopen'
+      ? TERMINAL.resumeReopen(action.name, action.branch, shortPath(action.cwd))
+      : action?.kind === 'resume'
+        ? goneWorktree
+          ? TERMINAL.resumeGoneWorktree(goneWorktree, shortPath(action.cwd), resumeBranch)
+          : goneFolder
+            ? TERMINAL.resumeGoneFolder(goneFolder, shortPath(action.cwd), resumeBranch)
+            : TERMINAL.resumeIn(shortPath(action.cwd))
+        : TERMINAL.heldWhy(action?.kind === 'none' ? action.why : 'hosted');
+  const reopen = chosenSession?.gone ? (chosenSession.reopen ?? null) : null;
 
   return (
     <form
+      ref={form}
       className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5"
       onSubmit={(event) => {
         event.preventDefault();
-        submit();
+        void submit();
       }}
     >
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
@@ -1295,63 +1504,153 @@ function ResumeTab({
             className={SEARCH_FIELD}
             value={query}
             placeholder={TERMINAL.resumePlaceholder}
+            aria-describedby={chosenSession ? ids.place : undefined}
             onValueChange={(next) => {
               setQuery(next);
-              // A pasted id chooses itself when it names an ended session.
-              const id = next.trim();
-              if (ended.some((s) => s.id === id)) {
-                setChosen(id);
-                setTitle(null);
-              }
+              // An id pasted, whole or its start, chooses the one session it names, any project.
+              const [only, ...others] = byId(sessions, next);
+              if (only && others.length === 0) choose(only.id);
             }}
           />
           <CommandList
-            aria-label={TERMINAL.resumeSuggestions}
-            className="max-h-[min(16rem,36dvh)] overscroll-contain"
+            label={TERMINAL.resumeSuggestions}
+            className="max-h-[min(18rem,40dvh)] overscroll-contain"
           >
-            {loading ? (
+            {!answer ? (
               <div className="grid gap-2 p-2">
-                <Skeleton className="h-7 rounded-lg" />
-                <Skeleton className="h-7 rounded-lg" />
+                <Skeleton className="h-9 rounded-lg" />
+                <Skeleton className="h-9 rounded-lg" />
               </div>
             ) : (
-              <CommandEmpty>{TERMINAL.resumeNone}</CommandEmpty>
+              <CommandEmpty>
+                {scope.kind === 'folder' && !scope.path
+                  ? TERMINAL.resumeNoFolder
+                  : TERMINAL.resumeNone}
+              </CommandEmpty>
             )}
-            {chosenSession && !shown.includes(chosenSession) && (
+            {chosenSession && !listed.has(chosenSession.id) && (
               <CommandGroup>{row(chosenSession)}</CommandGroup>
             )}
-            {inProject.length > 0 && (
+            {view.groups.map((group) => (
               <CommandGroup
-                heading={projectName ? TERMINAL.resumeInProject(projectName) : undefined}
+                key={group.projectId ?? ''}
+                heading={scope.kind === 'all' ? (group.project ?? TERMINAL.noProject) : undefined}
               >
-                {inProject.map(row)}
+                {group.sessions.map(row)}
+              </CommandGroup>
+            ))}
+            {view.elsewhere.length > 0 && (
+              <CommandGroup heading={TERMINAL.resumeOtherProjects}>
+                {view.elsewhere.map(row)}
               </CommandGroup>
             )}
-            {elsewhere.length > 0 && (
-              <CommandGroup heading={inProject.length > 0 ? TERMINAL.resumeElsewhere : undefined}>
-                {elsewhere.map(row)}
+            {showHeld && view.heldSessions.length > 0 && (
+              <CommandGroup heading={TERMINAL.resumeHeldHeading}>
+                {view.heldSessions.map(row)}
               </CommandGroup>
+            )}
+            {view.more > 0 && (
+              <CommandItem
+                value="show-more"
+                onSelect={() => setMore({ query, limit: limit + RESUMABLE })}
+                className="justify-center py-2 text-muted-foreground text-xs pointer-coarse:py-3"
+              >
+                {TERMINAL.resumeMore(view.more)}
+              </CommandItem>
             )}
           </CommandList>
         </Command>
-        {cwd && (
-          <p className="text-muted-foreground text-xs">{TERMINAL.resumeIn(shortPath(cwd))}</p>
+        {view.held.length > 0 && (
+          <div className="flex flex-wrap items-center gap-x-2 text-muted-foreground text-xs">
+            <span>{TERMINAL.resumeHeldFound(view.held)}</span>
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="h-auto p-0 text-xs pointer-coarse:h-11"
+              aria-expanded={showHeld}
+              onClick={() => setShowHeld((shown) => !shown)}
+            >
+              {showHeld ? TERMINAL.hideHeld : TERMINAL.showHeld}
+            </Button>
+          </div>
+        )}
+        {placeNote && (
+          <p id={ids.place} className="text-muted-foreground text-xs">
+            {placeNote}
+          </p>
         )}
       </div>
-      <Field id={ids.title} label={TERMINAL.title}>
-        <Input
-          id={ids.title}
-          autoComplete="off"
-          value={title}
-          placeholder={cwd ? folderName(cwd) : TERMINAL.titlePlaceholder}
-          onChange={(event) => setTitle(event.target.value)}
-          className={TEXT_FIELD}
-        />
-      </Field>
-      <Trust id={ids.trust} checked={trust} onChange={setTrust} />
-      {create.error && (
+      {reopen && chosenSession?.resumeIn && (
+        // Its worktree is gone, its branch is not: the checkout (as Claude Code would) or a new
+        // worktree on that branch.
+        <Field id={ids.where} label={TERMINAL.resumeWhere}>
+          <ToggleGroup
+            id={ids.where}
+            type="single"
+            size="sm"
+            spacing={0.5}
+            aria-label={TERMINAL.resumeWhere}
+            value={inNewWorktree ? 'worktree' : 'checkout'}
+            onValueChange={(next) => {
+              if (next) setInNewWorktree(next === 'worktree');
+            }}
+            className="segmented grid w-full auto-cols-fr grid-flow-col"
+          >
+            {[
+              {
+                value: 'checkout',
+                label: TERMINAL.resumeInCheckout(folderName(chosenSession.resumeIn), resumeBranch),
+                place: folderName(chosenSession.resumeIn),
+                branch: resumeBranch,
+              },
+              {
+                value: 'worktree',
+                label: TERMINAL.resumeInNewWorktree(reopen.name, reopen.branch),
+                place: TERMINAL.newWorktreeNamed(reopen.name),
+                branch: reopen.branch,
+              },
+            ].map((option) => (
+              <ToggleGroupItem
+                key={option.value}
+                value={option.value}
+                aria-label={option.label}
+                title={option.label}
+                onFocus={() => setInNewWorktree(option.value === 'worktree')}
+                className="h-auto min-h-8 min-w-0 px-3 py-1 text-[13px] pointer-coarse:min-h-11"
+              >
+                {/* Where, then on which branch: a branch name too long is cut, never wrapped. */}
+                <span className="grid min-w-0 text-center leading-tight">
+                  <span className="truncate">{option.place}</span>
+                  {option.branch && (
+                    <span className="truncate text-[11px] opacity-70">
+                      {TERMINAL.onBranch(option.branch)}
+                    </span>
+                  )}
+                </span>
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </Field>
+      )}
+      {cwd && (
+        <>
+          <Field id={ids.title} label={TERMINAL.title}>
+            <Input
+              id={ids.title}
+              autoComplete="off"
+              value={title}
+              placeholder={folderName(cwd)}
+              onChange={(event) => setTitle(event.target.value)}
+              className={TEXT_FIELD}
+            />
+          </Field>
+          <Trust id={ids.trust} checked={trust} onChange={setTrust} />
+        </>
+      )}
+      {(createWorktree.error ?? create.error) && (
         <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-destructive text-sm">
-          {create.error.message}
+          {(createWorktree.error ?? create.error)?.message}
         </p>
       )}
       <DialogFooter className={FOOTER}>
@@ -1359,9 +1658,15 @@ function ResumeTab({
           {TERMINAL.cancel}
         </Button>
         <Button type="submit" disabled={!ready} className="pointer-coarse:h-11">
-          {create.isPending ? <Spinner /> : null}
-          {create.isPending ? TERMINAL.starting2 : TERMINAL.resume}
-          {!create.isPending && <CornerDownLeft aria-hidden="true" className="opacity-60" />}
+          {busy ? <Spinner /> : null}
+          {createWorktree.isPending
+            ? TERMINAL.makingWorktree
+            : create.isPending
+              ? TERMINAL.starting2
+              : opens
+                ? TERMINAL.openIt
+                : TERMINAL.resume}
+          {!busy && <CornerDownLeft aria-hidden="true" className="opacity-60" />}
         </Button>
       </DialogFooter>
     </form>
@@ -1464,6 +1769,7 @@ function ProjectCombo({
   onPick,
   onOther,
   onGitHub,
+  onAll,
   onEnter,
   pathField,
   githubField,
@@ -1477,7 +1783,10 @@ function ProjectCombo({
   cloned: Cloned | null;
   onPick: (project: ProjectSummary) => void;
   onOther: () => void;
-  onGitHub: () => void;
+  /** From GitHub… (the New tab); null where it is not offered. */
+  onGitHub: (() => void) | null;
+  /** All projects (the Resume tab); null where it is not offered. */
+  onAll: (() => void) | null;
   onEnter: () => void;
   /** The path field's id: choosing Another folder moves the focus there. */
   pathField: string;
@@ -1508,6 +1817,11 @@ function ProjectCombo({
             <FolderPlus aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
             {TERMINAL.anotherFolderLabel}
           </>
+        ) : mode === 'all' ? (
+          <>
+            <Layers aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            {TERMINAL.allProjects}
+          </>
         ) : value ? (
           <>
             <span className="max-w-[60%] shrink-0 truncate font-medium">{value.name}</span>
@@ -1524,9 +1838,11 @@ function ProjectCombo({
           ? 'from-github'
           : other
             ? 'another-folder'
-            : value
-              ? `project:${value.id}`
-              : undefined
+            : mode === 'all'
+              ? 'all-projects'
+              : value
+                ? `project:${value.id}`
+                : undefined
       }
       onEnter={onEnter}
     >
@@ -1534,6 +1850,19 @@ function ProjectCombo({
         <>
           <CommandEmpty>{TERMINAL.noProjectMatch}</CommandEmpty>
           <CommandGroup>
+            {onAll && matches(query, TERMINAL.allProjects, 'every project') && (
+              <CommandItem
+                value="all-projects"
+                onSelect={() => {
+                  onAll();
+                  close();
+                }}
+                className="gap-2.5 pointer-coarse:py-3"
+              >
+                <Chosen on={mode === 'all'} />
+                <Layers aria-hidden="true" /> {TERMINAL.allProjects}
+              </CommandItem>
+            )}
             {projects
               .filter((p) => matches(query, p.name, shortPath(pathOf(p)), p.repoPath))
               .map((p) => (
@@ -1566,7 +1895,7 @@ function ProjectCombo({
                 <FolderPlus aria-hidden="true" /> {TERMINAL.anotherFolder}
               </CommandItem>
             )}
-            {matches(query, TERMINAL.fromGitHub, 'clone repository repo') && (
+            {onGitHub && matches(query, TERMINAL.fromGitHub, 'clone repository repo') && (
               <CommandItem
                 value="from-github"
                 onSelect={() => {

@@ -650,6 +650,9 @@ const HOUSEKEEPING = new Set([
   'plugin', 'plugins', 'add-dir', 'export', 'release-notes', 'upgrade', 'bug', 'feedback',
 ]);
 
+/** A slash command that runs Claude Code itself rather than asking anything: no prompt. */
+export const isHousekeeping = (command: string): boolean => HOUSEKEEPING.has(command);
+
 // --------------------------------------------------------------- extractor
 
 /** A short hash, for remembering that a text was seen without keeping it. */

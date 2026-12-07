@@ -184,6 +184,45 @@ export async function listWorktrees(checkout: string): Promise<HostedWorktree[]>
   return (await listTrees(checkout)).map((x) => x.tree);
 }
 
+/** What a repository has of its branches, read without changing anything. */
+export interface Refs {
+  /** The branch its main checkout has checked out; null when detached or not known. */
+  head: string | null;
+  local: Set<string>;
+  /** origin's branches, as fetched last. */
+  remote: Set<string>;
+  /** Branches checked out in a worktree (or the checkout): git would not check them out again. */
+  checkedOut: Set<string>;
+}
+
+/** A repository's branches: its checkout's own, origin's as last fetched, those checked out. */
+export async function repositoryRefs(checkout: string): Promise<Refs> {
+  const refs = await ok(checkout, [
+    'for-each-ref',
+    '--format=%(refname)',
+    'refs/heads',
+    'refs/remotes/origin',
+  ]);
+  const local = new Set<string>();
+  const remote = new Set<string>();
+  for (const ref of (refs ?? '').split('\n')) {
+    if (ref.startsWith('refs/heads/')) local.add(ref.slice('refs/heads/'.length));
+    else if (ref.startsWith('refs/remotes/origin/')) {
+      const name = ref.slice('refs/remotes/origin/'.length);
+      if (name !== 'HEAD') remote.add(name);
+    }
+  }
+  const list = (await ok(checkout, ['worktree', 'list', '--porcelain'])) ?? '';
+  const checkedOut = new Set(
+    list
+      .split('\n')
+      .filter((l) => l.startsWith('branch refs/heads/'))
+      .map((l) => l.slice('branch refs/heads/'.length)),
+  );
+  const head = (await ok(checkout, ['symbolic-ref', '--short', '-q', 'HEAD'])) || null;
+  return { head, local, remote, checkedOut };
+}
+
 /**
  * When each commit was made (committer time, in ms), read from git without changing anything:
  * `git log --no-walk` takes no lock and writes nothing.
@@ -362,8 +401,15 @@ async function freshen(checkout: string, remoteRef: string): Promise<void> {
  */
 export async function createWorktree(
   db: Db,
-  input: { project?: string | null; folder: string; name: string; base?: string | null },
+  input: {
+    project?: string | null;
+    folder: string;
+    name: string;
+    base?: string | null;
+    branch?: string | null;
+  },
 ): Promise<HostedWorktreeResponse> {
+  if (input.branch?.trim()) return worktreeOnBranch(db, { ...input, branch: input.branch.trim() });
   if (
     input.project &&
     !db.select().from(t.projects).where(eq(t.projects.id, input.project)).get()
@@ -424,6 +470,63 @@ export async function createWorktree(
       409,
     );
   }
+  return { worktree: { path, name, branch, claude: true }, head };
+}
+
+/**
+ * A new worktree on a branch the repository has already (the one a removed worktree had): its
+ * own branch checked out, or origin's taken as a new local branch tracking it. Refused when the
+ * branch is checked out elsewhere (git would refuse too) or the folder is there.
+ */
+async function worktreeOnBranch(
+  db: Db,
+  input: { project?: string | null; folder: string; name: string; branch: string },
+): Promise<HostedWorktreeResponse> {
+  if (
+    input.project &&
+    !db.select().from(t.projects).where(eq(t.projects.id, input.project)).get()
+  ) {
+    throw new HostedError('No such project.', 404);
+  }
+  const checkout = await worktreeCheckout(input.folder);
+  const name = input.name.trim();
+  const problem = worktreeNameProblem(name);
+  if (problem) throw new HostedError(problem);
+  const branch = input.branch;
+  if (
+    branch.startsWith('-') ||
+    (await git(checkout, ['check-ref-format', '--branch', branch])).code !== 0
+  ) {
+    throw new HostedError(`Not a branch name: ${branch}`);
+  }
+  for (const part of ['.claude', WORKTREES_DIR]) {
+    const at = join(checkout, part);
+    if (exists(at) && lstatSync(at).isSymbolicLink()) {
+      throw new HostedError(`${at} is a symbolic link: worktrees are not made through it.`);
+    }
+  }
+  const path = join(checkout, WORKTREES_DIR, name);
+  if (exists(path)) {
+    throw new HostedError(`A folder is at ${path} already: give the worktree another name.`, 409);
+  }
+  const refs = await repositoryRefs(checkout);
+  if (refs.checkedOut.has(branch)) {
+    throw new HostedError(`The branch ${branch} is checked out in another worktree already.`, 409);
+  }
+  const args = refs.local.has(branch)
+    ? ['worktree', 'add', '--', path, branch]
+    : refs.remote.has(branch)
+      ? ['worktree', 'add', '--track', '-b', branch, '--', path, `origin/${branch}`]
+      : null;
+  if (!args) throw new HostedError(`No branch ${branch} here or on origin.`, 404);
+  const made = await git(checkout, args);
+  if (made.code !== 0) {
+    throw new HostedError(
+      `git could not make the worktree: ${made.err.split('\n').at(-1) ?? ''}`,
+      409,
+    );
+  }
+  const head = (await ok(path, ['rev-parse', 'HEAD'])) ?? '';
   return { worktree: { path, name, branch, claude: true }, head };
 }
 
@@ -603,10 +706,10 @@ export function listFolders(typed: string): HostedFoldersResponse {
 }
 
 /** A folder in a worktree a subagent left behind (agent-a5007411aae5fb55b): its sessions are the subagents' own. */
-const AGENT_FOLDER = /\/\.claude\/worktrees\/agent-[0-9a-f]{6,}(?:\/|$)/i;
+export const AGENT_FOLDER = /\/\.claude\/worktrees\/agent-[0-9a-f]{6,}(?:\/|$)/i;
 
 /** A folder a session may start or resume in: still there, not temporary, not a subagent's worktree. */
-const usableFolder = (path: string) =>
+export const usableFolder = (path: string) =>
   isAbsolute(path) && !throwawayFolder(path) && !AGENT_FOLDER.test(path) && isDir(path);
 
 /**

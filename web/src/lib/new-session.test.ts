@@ -1,13 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import type {
-  ActivityBrief,
   HostedSession,
   HostedStartFolder,
   HostedStartResponse,
   HostedTicket,
   HostedWorktree,
   ProjectSummary,
-  SessionCard,
   StateCategory,
 } from '@shared/types';
 import {
@@ -16,14 +14,11 @@ import {
   findTicket,
   folderProblemShown,
   keyPrefixOf,
-  lastWorked,
   type NewSessionSeed,
   newAction,
   orderTickets,
   orderWorktrees,
   projectOfTicket,
-  resumable,
-  resumeTitle,
   sessionIn,
   sessionToOpen,
   startableProjects,
@@ -511,180 +506,6 @@ describe('worktree names, as the server takes them', () => {
       expect(worktreeNameProblem(name)).not.toBeNull();
     }
     expect(worktreeNameProblem('prj-1', ['prj-1'])).toMatch(/already exists/);
-  });
-});
-
-describe('the sessions offered to resume', () => {
-  const card = (
-    id: string,
-    fields: Partial<SessionCard> & Pick<SessionCard, 'updatedAt'>,
-  ): SessionCard => ({
-    id,
-    name: null,
-    cwd: '/Users/me/Work/alto',
-    project: 'alto',
-    projectId: 'p-alto',
-    ticket: null,
-    status: 'ended',
-    waitingFor: null,
-    host: HOST,
-    branch: null,
-    prUrl: null,
-    summary: null,
-    startedAt: null,
-    endedAt: null,
-    archived: false,
-    counts: {},
-    lastItemAt: 0,
-    covers: [],
-    // A person typed in it, unless a test says otherwise.
-    activity: brief(1),
-    ...fields,
-  });
-  const brief = (
-    prompts: number,
-    firstPrompt: string | null = null,
-    lastMessageAt: number | null = null,
-  ): ActivityBrief => ({
-    firstPrompt,
-    prUrl: null,
-    branch: null,
-    prompts,
-    commits: 0,
-    files: 0,
-    lastMessageAt,
-  });
-
-  test('ended here, not in Vitrine already, the dialog’s project first, the latest first', () => {
-    const sessions = [
-      card('a', { updatedAt: 100 }),
-      card('b', { updatedAt: 300, projectId: 'p-prj', project: 'recipebox' }),
-      card('c', { updatedAt: 200 }),
-      card('running', { updatedAt: 999, status: 'busy' }),
-      card('hosted', { updatedAt: 998 }),
-      card('away', { updatedAt: 997, host: 'linux' }),
-      card('subagent', {
-        updatedAt: 996,
-        cwd: '/Users/me/Work/alto/.claude/worktrees/agent-a5007411aae5fb55b',
-      }),
-      card('machine', { updatedAt: 995, activity: brief(0) }),
-      card('nowhere', { updatedAt: 994, cwd: null }),
-    ];
-    const inVitrine = [{ claudeSessionId: 'hosted' }];
-    expect(resumable(sessions, inVitrine, HOST, 'p-alto').map((s) => s.id)).toEqual([
-      'c',
-      'a',
-      'b',
-    ]);
-    expect(resumable(sessions, inVitrine, HOST, null).map((s) => s.id)).toEqual(['b', 'c', 'a']);
-  });
-
-  test('not archived, and only those the server says still have their folder', () => {
-    const sessions = [
-      card('kept', { updatedAt: 300 }),
-      card('archived', { updatedAt: 200, archived: true }),
-      card('tmp', { updatedAt: 100, cwd: '/private/tmp/omb-claude-x1' }),
-    ];
-    expect(resumable(sessions, [], HOST, null).map((s) => s.id)).toEqual(['kept', 'tmp']);
-    expect(
-      resumable(sessions, [], HOST, null, new Set(['kept', 'archived'])).map((s) => s.id),
-    ).toEqual(['kept']);
-  });
-
-  test('only those a person typed in: none typed, or not known, is left out', () => {
-    const sessions = [
-      card('typed', { updatedAt: 100, activity: brief(2, 'Fix the export') }),
-      // Lived 19 seconds, nobody typed: its end is the latest update of all.
-      card('quiet', { updatedAt: 900, activity: brief(0) }),
-      card('unread', { updatedAt: 800, activity: null }),
-      card('old-fixture', { updatedAt: 700, activity: undefined }),
-    ];
-    expect(resumable(sessions, [], HOST, null).map((s) => s.id)).toEqual(['typed']);
-  });
-
-  test('the latest real work first: its last message or item, not a late update', () => {
-    const sessions = [
-      // Closed long after its last turn: the close is no work.
-      card('closed-late', { updatedAt: 900, activity: brief(3, null, 100) }),
-      card('worked-late', { updatedAt: 500, activity: brief(2, null, 400) }),
-      card('published', { updatedAt: 300, lastItemAt: 450, activity: brief(1, null, 200) }),
-      // Nothing said yet: its update is all there is.
-      card('unanswered', { updatedAt: 150 }),
-    ];
-    expect(resumable(sessions, [], HOST, null).map((s) => s.id)).toEqual([
-      'published',
-      'worked-late',
-      'unanswered',
-      'closed-late',
-    ]);
-    expect(lastWorked(sessions[0] as SessionCard)).toBe(100);
-    expect(lastWorked(sessions[3] as SessionCard)).toBe(150);
-  });
-
-  test('titled by name (its ticket apart), else summary, else first prompt, else folder', () => {
-    expect(
-      resumeTitle(
-        card('a', { updatedAt: 0, name: 'PRJ-1215 [Sales] Changes', ticket: 'PRJ-1215' }),
-      ),
-    ).toBe('[Sales] Changes');
-    expect(resumeTitle(card('a', { updatedAt: 0, summary: 'Invoices as CSV' }))).toBe(
-      'Invoices as CSV',
-    );
-    expect(
-      resumeTitle(card('a', { updatedAt: 0, activity: brief(2, 'Fix the  cart total') })),
-    ).toBe('Fix the cart total');
-    expect(resumeTitle(card('abcdef123', { updatedAt: 0 }))).toBe('alto');
-  });
-
-  test('a name that is only its folder’s is no title: the start of its first prompt is', () => {
-    const prompt =
-      'Look into why the nightly export to the partner portal stops after the first page of results and fix it';
-    const named = card('a', {
-      updatedAt: 0,
-      name: 'recipebox-cc',
-      cwd: '/Users/me/Work/recipebox-cc',
-      activity: brief(3, prompt),
-    });
-    expect(resumeTitle(named)).toBe(
-      'Look into why the nightly export to the partner portal stops after the first…',
-    );
-    expect(resumeTitle({ ...named, activity: null })).toBe('recipebox-cc');
-    // Only its ticket's key, in its ticket's worktree: nothing to repeat beside the ticket.
-    const keyOnly = card('k', {
-      updatedAt: 0,
-      name: 'PRJ-1302',
-      ticket: 'PRJ-1302',
-      cwd: '/Users/me/Work/recipebox/.claude/worktrees/prj-1302',
-    });
-    expect(resumeTitle(keyOnly)).toBe('');
-    expect(resumeTitle({ ...keyOnly, activity: brief(1, 'Fix the export') })).toBe(
-      'Fix the export',
-    );
-    expect(ticketTitle('PRJ-1302', resumeTitle(keyOnly))).toBe('PRJ-1302');
-  });
-
-  test('a name that is its folder’s plus a short generated suffix is no title either', () => {
-    const prompt = 'Fix the coupon rounding on the checkout page';
-    const named = (name: string, cwd: string) =>
-      resumeTitle(card('a', { updatedAt: 0, name, cwd, activity: brief(2, prompt) }));
-    for (const name of [
-      'recipebox-cc',
-      'recipebox-20',
-      'recipebox-d4',
-      'Recipebox',
-      'recipebox_3',
-    ]) {
-      expect(named(name, '/Users/me/Work/recipebox')).toBe(prompt);
-    }
-    expect(named('work-6d', '/Users/me/Work')).toBe(prompt);
-    expect(named('notes-01', '/Users/me/Work/notes')).toBe(prompt);
-    expect(named('acme', '/Users/me/Work/acme')).toBe(prompt);
-    // Readable names stay, those that start with the folder's too.
-    expect(named('recipebox invoices export', '/Users/me/Work/recipebox')).toBe(
-      'recipebox invoices export',
-    );
-    expect(named('recipebox-api', '/Users/me/Work/recipebox')).toBe('recipebox-api');
-    expect(named('Receipts', '/Users/me/Work/recipebox')).toBe('Receipts');
   });
 });
 

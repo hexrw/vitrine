@@ -2043,6 +2043,8 @@ export interface BackupManifest {
 //   GET    /api/hosted-sessions/start/:project                   -> HostedStartResponse
 //   GET    /api/hosted-sessions/start/:project/tickets           -> HostedTicketsResponse
 //   POST   /api/hosted-sessions/worktrees    HostedWorktreeCreate -> HostedWorktreeResponse (201)
+//   GET    /api/hosted-sessions/resumable                        -> HostedResumableResponse
+//   GET    /api/hosted-sessions/resumable/search?q=Q&limit=N     -> HostedResumableSearchResponse
 //   GET    /api/hosted-sessions/folders?path=P                   -> HostedFoldersResponse
 //   GET    /api/hosted-sessions/place?path=P                     -> HostedPlaceResponse
 //   GET    /api/hosted-sessions/base?folder=F&base=B             -> HostedBaseResponse
@@ -2286,6 +2288,12 @@ export interface HostedWorktreeCreate {
   name: string;
   /** What it starts from (a branch, a remote branch or a commit); the folder's `base` when left out. */
   base?: string | null;
+  /**
+   * A branch the repository has already, to check out in the new worktree instead of making
+   * worktree-<name> (origin's, as a new local branch tracking it, when there is no local one).
+   * Refused when it is checked out elsewhere. `base` is not read then.
+   */
+  branch?: string | null;
 }
 
 export interface HostedWorktreeResponse {
@@ -2368,12 +2376,114 @@ export interface HostedTicket {
 }
 
 /**
- * The board's ended sessions that can be resumed on this machine (GET .../resumable): ended, not
- * archived, with a prompt a person typed (none known counts as none), in a folder that still
- * exists and is not a temporary one or a subagent's worktree.
+ * Why a session Claude Code could resume is not offered to resume here:
+ * hosted       a Vitrine terminal runs it already (open that one);
+ * running      its Claude runs in another terminal now;
+ * archived     archived on the board;
+ * temporary    it ran in a temporary folder;
+ * subagent     it ran in a worktree a subagent left;
+ * no-prompt    nobody typed in it;
+ * print        made by `claude -p`, the Agent SDK or a /loop, which Claude Code's own list
+ *              leaves out too;
+ * gone         its folder is gone, and no checkout of its repository is here to resume in.
+ */
+export type HostedResumableHeld =
+  | 'hosted'
+  | 'running'
+  | 'archived'
+  | 'temporary'
+  | 'subagent'
+  | 'no-prompt'
+  | 'print'
+  | 'gone';
+
+/** A session of this machine's Claude Code, as the Resume tab lists it (src/core/resumable.ts). */
+export interface HostedResumable {
+  /** Claude's session id. */
+  id: string;
+  /** Its names, the latest first: Claude Code's (set, generated), the board's, Vitrine's terminal's. */
+  names: string[];
+  summary: string | null;
+  /** The start of the first prompt typed in it (secrets masked). */
+  firstPrompt: string | null;
+  ticket: string | null;
+  projectId: string | null;
+  /** The project's name. */
+  project: string | null;
+  /** The folder it last worked in, as recorded; it may be gone. */
+  cwd: string | null;
+  /** The name of the worktree it worked in (under .claude/worktrees), still there or not. */
+  worktree: string | null;
+  /** A folder it worked in that is gone (a removed worktree); null while its folder is there. */
+  gone: string | null;
+  /** Where it resumes here: its folder, else (gone) its repository's checkout; null when nowhere. */
+  resumeIn: string | null;
+  branch: string | null;
+  /** When it was last worked in (its last message, else the transcript's last line). */
+  lastAt: number | null;
+  /** Prompts typed in it; null when not known. */
+  prompts: number | null;
+  /** Why it is not offered to resume; null when it is. */
+  held: HostedResumableHeld | null;
+  /** The Vitrine terminal running it (held hosted). */
+  hostedId: string | null;
+  /** Its folder is gone: the branch checked out where it resumes, what the person finds there. */
+  resumeBranch?: string | null;
+  /**
+   * Its worktree is gone, but the branch that worktree had is still in the repository (its own, or
+   * origin's only: `remote`) and checked out nowhere: a new worktree `name` on it, made in
+   * `folder`, is where it can resume instead (POST .../worktrees with `branch`).
+   */
+  reopen?: { branch: string; remote: boolean; folder: string; name: string } | null;
+}
+
+/**
+ * GET .../resumable. `ids`: the board's ended sessions that can be resumed in the folder the board
+ * knows for them (kept for pages loaded before `sessions`): ended, not archived, with a prompt a
+ * person typed, in a folder that still exists and is not a temporary one or a subagent's worktree.
+ * `sessions`: every session in Claude Code's transcripts on this machine, the latest first, each
+ * offered or held with the reason.
  */
 export interface HostedResumableResponse {
   ids: string[];
+  sessions?: HostedResumable[];
+}
+
+/**
+ * Where a search found a session: its id or ticket key exactly, a title (one of its names), its
+ * folder, worktree or branch, a report, its summary or recap, a pull request's title, a prompt.
+ */
+export type HostedResumableSource =
+  | 'id'
+  | 'ticket'
+  | 'title'
+  | 'place'
+  | 'report'
+  | 'summary'
+  | 'pull-request'
+  | 'prompt';
+
+export interface HostedResumableMatch {
+  /** The session (one of HostedResumableResponse.sessions). */
+  id: string;
+  /** 0 an exact ticket key or id, 1 a title, folder or branch, 2 a report, summary or pull request, 3 a prompt. */
+  rank: number;
+  source: HostedResumableSource;
+  /** The text around the words found (not for a title, id or ticket key), the words at `highlights`. */
+  snippet: string | null;
+  highlights: [number, number][];
+}
+
+/**
+ * GET .../resumable/search?q=Q&limit=N (50, at most 200): the sessions found, the best first (see
+ * src/core/resume-search.ts), held back or not; `total` counts them all.
+ */
+export interface HostedResumableSearchResponse {
+  query: string;
+  total: number;
+  matches: HostedResumableMatch[];
+  /** How long the search took on the server. */
+  ms: number;
 }
 
 export interface HostedTicketsResponse {

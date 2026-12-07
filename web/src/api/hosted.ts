@@ -8,6 +8,7 @@ import type {
   HostedPlaceResponse,
   HostedRecentFoldersResponse,
   HostedResumableResponse,
+  HostedResumableSearchResponse,
   HostedSession,
   HostedSessionCreate,
   HostedSessionResponse,
@@ -116,12 +117,24 @@ export const recentFoldersQuery = queryOptions({
   staleTime: 30_000,
 });
 
-/** The board's ended sessions that can be resumed here (their folders still there), by id. */
+/** Every session of this machine's Claude Code, each offered to resume or held back with why. */
 export const resumableQuery = queryOptions({
   queryKey: ['hosted-resumable'],
   queryFn: ({ signal }) => hostedApi<HostedResumableResponse>('/resumable', { signal }),
   staleTime: 30_000,
 });
+
+/** The Resume list's search over what the sessions said: the best first, `limit` of them. */
+export const resumableSearchQuery = (query: string, limit: number) =>
+  queryOptions({
+    queryKey: ['hosted-resumable', 'search', query, limit],
+    queryFn: ({ signal }) =>
+      hostedApi<HostedResumableSearchResponse>(
+        `/resumable/search?q=${encodeURIComponent(query)}&limit=${limit}`,
+        { signal },
+      ),
+    staleTime: 30_000,
+  });
 
 /** A project's tickets as the dialog offers them, most recently active first, each issue once. */
 export const projectTicketsQuery = (project: string) =>

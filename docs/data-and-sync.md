@@ -9,6 +9,7 @@ Most of what the board shows is read from somewhere else: Claude Code's own file
 | Live session files, `<claude dir>/sessions/*.json` (name, folder, status, pid) | `src/core/sessions.ts` | `sessions`. The server watches the folder, waits until it is quiet for 250 ms, and sweeps every 15 s for processes that died |
 | Transcripts, `<claude dir>/projects/<encoded folder>/<session>.jsonl`, with subagents' transcripts beside them | `src/core/indexer.ts`, `transcript.ts`, `extract.ts`, `activity.ts` | The `activity*` tables |
 | Claude Code's task folders, `<claude dir>/tasks/` | `src/core/plan.ts` | Nothing; a fallback for a running session whose transcript shows no task list |
+| Transcripts' heads and tails, and the prompt history `<claude dir>/history.jsonl` | `src/core/resumable.ts`, `resume-search.ts` | Nothing in the store; the New session dialog's Resume list, every session `claude --resume` finds, kept in memory per file until it changes, and its search documents in `search.db` (`docs/sessions.md`) |
 
 `<claude dir>` is `CLAUDE_CONFIG_DIR`, by default `~/.claude`. The transcript format is undocumented and changes between Claude Code versions. `transcript.ts` reads every field through tolerant accessors, drops what it does not expect, and its header records what the format looked like when it was written. `vitrine sync` reads the live files once; `vitrine import-history --days N` adds past sessions from their transcripts.
 
@@ -49,7 +50,7 @@ Work records (`goal`, `criterion`, `decision`, `verification`, `untracked`, `que
 |---|---|---|
 | Only in Vitrine | `items` and `files/` (with `objects`), `work_records` and their evidence, the owner's state on sessions (pin, last viewed, cover, task type), item order and trash, `settings`, `hosted_sessions`, an issue key prefix set by hand | Yes: back these up |
 | Mirrored, rebuilt from the sources | `sessions` (live files and transcripts), the `activity*` tables (transcripts), projects and their roots (git on disk), work items, pull requests and their links (what sessions name), provider fields (the providers), thumbnails and posters (`vitrine reindex`) | No, while the sources exist |
-| Cache | `search.db` | No: rebuilt on the next search |
+| Cache | `search.db`, with the Resume list's documents (kind `resume`) beside the board's | No: rebuilt on the next search |
 | Computed per request, never stored | Diffs (`diff.ts`, from git, read-only), the plan, decisions and what a session waits on, reports, usage roll-ups, the day view, the hosted sessions' board facts | Nothing to lose |
 
 `vitrine backup` writes one archive with a consistent copy of the database (`VACUUM INTO`, which never blocks writers) and every stored file; `vitrine restore` puts one back into an empty store, or with `--force` keeps what it replaces in `before-restore-<time>/`, and migrates an older archive.
