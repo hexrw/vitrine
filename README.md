@@ -291,6 +291,8 @@ The board's API also serves a read-only view of the database (`/api/data/*`: tab
 
 ## Development
 
+Working on Vitrine itself: start with [`CLAUDE.md`](CLAUDE.md) and [`docs/`](docs/).
+
 ```bash
 bun install && (cd web && bun install)
 bun src/cli/main.ts --help          # the command, from source

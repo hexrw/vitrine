@@ -12,6 +12,9 @@ package-lock.json
 *.vault-password
 vault-password.txt
 .vault-pass*
+# Claude Code: notes for one machine, and worktrees made inside the checkout
+CLAUDE.local.md
+.claude/worktrees/
 # Playwright: the end-to-end test's results and report
 /test-results/
 /playwright-report/

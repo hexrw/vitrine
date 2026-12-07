@@ -1,0 +1,98 @@
+# Vitrine
+
+Vitrine is a local app that shows what Claude Code sessions did: the videos, screenshots, diagrams, files and work records each session published, plus what its transcript, git and the pull request and ticket providers say about it. It also runs Claude Code sessions itself, each in a terminal owned by a session daemon, and shows those terminals in the browser. One Bun binary is the command, the web server and the daemon; the web app is React.
+
+User-facing behaviour, commands and settings are in `README.md`. How the parts work is in `docs/`. Notes for one machine, when present, are in `CLAUDE.local.md` (not tracked).
+
+## Map
+
+| Path | Owns |
+|---|---|
+| `src/cli/` | The `vitrine` command. `main.ts` lists every command; `session.ts` is `vitrine session ...`; `hook.ts` is what the Claude Code hooks run |
+| `src/core/` | What the command, server and daemon share: the store (`db.ts` migrations, `schema.ts`, `store.ts`), the mirror of Claude Code's sessions (`sessions.ts`), the transcript indexer (`indexer.ts`, `transcript.ts`, `extract.ts`), the work model (`work.ts`, `projects.ts`, `forge.ts`), the provider sync (`sync.ts`, `providers/`), hosted session records (`hosted.ts`, `hosted-rows.ts`), the New session dialog's server side (`start.ts`, `clone.ts`, `repositories.ts`), running a command (`run.ts`), which Bun built the binary (`bun-version.ts`) |
+| `src/server/` | The Hono app (`app.ts`), startup and change detection (`serve.ts`), the bridge to the session daemon (`terminals.ts`, `clone-routes.ts`) |
+| `src/daemon/` | The session daemon: socket protocol (`protocol.ts`), one terminal (`terminal.ts`), what a terminal runs (`launch.ts`), the folder trust dialog (`trust.ts`), the herdr import (`herdr.ts`) |
+| `src/hooks/` | Detection rules for changes outside version control, and what the hooks remember per session |
+| `src/shared/types.ts` | The contract between server and web app; the REST and WebSocket endpoints are documented in its comments |
+| `web/src/` | The web app: `router.tsx`, `routes/`, `features/<area>/`, pure logic and its tests in `lib/`, `api/`, stock shadcn in `components/ui/`, tokens in `styles/app.css` |
+| `capture/run.mjs` | Playwright under Node, for `vitrine shot` and `vitrine record` |
+| `skills/`, `instructions.md` | What Vitrine installs into its users' Claude Code. Development skills are in `.claude/skills/` |
+| `tests/` | Server, command and daemon tests (`bun test`). `tests/e2e/`: Playwright specs, the seeded store, the e2e server |
+| `scripts/` | `pinned-bun` runs the Bun `package.json` pins; `build-bin` builds `dist/vitrine` with it |
+| `install.sh`, `deploy`, `ansible/` | Install and deploy |
+
+## Commands
+
+From the repository root unless a `cd` says otherwise.
+
+```sh
+bun install && (cd web && bun install)           # packages and the pinned Bun; commit bun.lock and web/bun.lock with any change
+scripts/pinned-bun test tests/hosted.test.ts     # one server, command or daemon test file
+cd web && ../scripts/pinned-bun test src/lib/new-session.test.ts   # one web test file
+bun run build:web                                # web/dist: needed by the e2e test, the size check and the demo
+bunx playwright test tests/e2e/terminal.e2e.ts --project=chromium --workers=1   # one e2e spec
+bun run build                                    # web/dist and dist/vitrine
+scripts/pinned-bun src/cli/main.ts --help        # the command, from source
+bun run demo-seed /tmp/vitrine-demo              # a complete demo store; prints how to serve it
+```
+
+Plain `bun` is the machine's Bun. `scripts/pinned-bun` runs the one `package.json` pins, which CI uses, and the `build`, `build:web`, `serve` and `demo-seed` scripts go through it. Until the first `bun install` has fetched that Bun into `node_modules`, `scripts/pinned-bun` exits 1 and names the fix. The first install runs on the machine's Bun (1.3 or newer); `--ignore-scripts` would skip the step that links the pinned binary. Volta runs the checkout's own `bun` inside it and refuses before that install, so start it from outside: `(cd / && bun install --cwd "$OLDPWD")`.
+
+Lint and format check of the changed files only (`--write` fixes what it can):
+
+```sh
+files=$( { git diff --name-only --diff-filter=d origin/main; git ls-files -o --exclude-standard; } |
+  grep -E '\.(ts|tsx|css)$' )
+[ -z "$files" ] || bunx biome check $files
+```
+
+Size check after a web change, on a fresh `web/dist`: the board's first load, gzipped, stays under 200 kB.
+
+```sh
+cd web/dist && grep -oE '(src|href)="/assets/[^"]+\.js"' index.html | cut -d'"' -f2 |
+  while read -r f; do gzip -c ".$f" | wc -c; done | awk '{s+=$1} END {printf "%.1f kB\n", s/1000}'
+```
+
+## Rules
+
+Each of these has cost a failed pull request or a bug.
+
+- Migrations are append-only. Add an entry at the end of `MIGRATIONS` in `src/core/db.ts`, never edit one that has shipped, and mirror it in `src/core/schema.ts`; `tests/model.test.ts` fails when the two drift. A new column is nullable or has a default, so the previous build can still write rows.
+- `src/shared/types.ts` only grows. A field that an older server or a running daemon may not send is optional and read as absent (`field?: T | null`). Never rename or remove a field.
+- A deploy restarts the web server but leaves the session daemon running the build it started with, because restarting the daemon puts every running session to sleep. So a new server must work with the previous daemon: add optional fields and new methods to the protocol and handle an older daemon's `unknown method` answer; never change what an existing message means. Bumping `PROTOCOL` in `src/daemon/protocol.ts` makes the next install restart the daemon, so it needs the install owner's agreement. Migrations must not rebuild or rename what the daemon reads (`hosted_sessions`): it keeps the store open across deploys.
+- Anything that reads Claude Code's screen (the trust dialog, `read --conversation`, readiness) is checked against the real Claude Code, not only the fake `claude` in `tests/sessions-env.ts`. CI once stayed green while the fake showed an old dialog wording and the real feature was broken.
+- Tests never talk to real GitHub, GitLab or Jira and never read the real `~/.claude`. Use `tests/github-stub.ts`, the fakes in `tests/providers.test.ts` and temporary folders.
+- No synchronous child process. Code that waits for a command uses `runCommand` (`src/core/run.ts`), an awaited child with a deadline that stops it and its process group; tests use `child()` or `makeCli(...).run` (`tests/run-cli.ts`). `tests/no-blocking-spawn.test.ts` fails on `spawnSync`, `execSync` or `execFileSync` under `src/` or `tests/`. On Bun 1.3 a synchronous spawn can lose the child's exit and freeze the whole process, where no timeout can fire.
+- Bun is pinned in one place: `devDependencies.bun` in `package.json`, an exact version that CI, `install.sh`, the Ansible role and `scripts/` read. Move it with `bun add -d -E bun@<version>`, commit `bun.lock` with it, and run `scripts/pinned-bun test tests/bun-pin.test.ts`, which fails when the lockfile, CI or Ansible disagree with the pin or the pin is a release known to hang. Bun 1.3.8 hangs now and then as a process starts (2.7 per 1,000 CLI starts in CI), and tests that ran the command timed out with it.
+- CI is the only full typecheck. Web tests are typechecked by `web/tsconfig.node.json`, which has no DOM library, so the logic they test lives in `web/src/lib/` without DOM types. Before pushing, read the diff for the type errors CI has caught before (listed in the `vitrine-change` skill).
+- Every label a page shows comes from `web/src/lib/glossary.ts`, or `glossary-terminal.ts` for the hosted sessions' pages: one word per concept.
+- The UI uses stock shadcn components (`web/src/components/ui/`, left as the shadcn CLI writes them), themed through the tokens and `data-slot` selectors in `web/src/styles/app.css`. No native form controls.
+- The board's first load stays under 200 kB of gzipped JavaScript (command above). Pages and heavy parts load on demand: `lazyRouteComponent` in `web/src/router.tsx`, the loaders in `web/src/lazy.ts`.
+- `@xterm/xterm` and `@xterm/addon-webgl` are pinned and patched (`web/patches/`); the build stops when a patch is missing. Upgrading either means making its patch again.
+
+## How work flows
+
+- One change, one branch, one pull request, made from `origin/main` in its own worktree. Nothing is committed to `main` directly.
+- CI (`.github/workflows/ci.yml`) runs three jobs on every pull request: `server` (vault check, Biome on `src tests`, `tsc`, `bun test tests`, `scripts/build-bin`), `web` (typecheck, `bun test src/lib`, build) and `e2e` (typecheck of the specs, UI build, Playwright), each on the pinned Bun. Merge only when all three are green, as a squash merge.
+- A pull request description has four sections: What changes, Why, How to test, Rollback. It describes the change, never how the work went. It says whether the schema changes (and which migration) and whether the session daemon changes, since a daemon change takes effect only after a daemon restart.
+- Commit messages describe the change in the same way.
+
+## Further reading
+
+| Doc | Covers |
+|---|---|
+| `docs/architecture.md` | Processes and what talks to what, the data folder, the store and migrations |
+| `docs/sessions.md` | Hosted sessions: daemon, protocol, states, the browser bridge, the trust dialog, the Sessions page, New session, worktrees, cloning |
+| `docs/data-and-sync.md` | Transcripts and the indexer, projects, work items, pull requests, providers, what is stored and what is derived |
+| `docs/web.md` | Routes, features, design tokens, the glossary, lazy chunks and the budget, keys around the terminal |
+| `docs/testing.md` | The CI jobs, running one test, the fakes, the e2e server and seed, causes of flaky tests, proving a test red |
+| `docs/releasing.md` | `install.sh`, the Ansible deploy, what a deploy restarts, backups, checks afterwards |
+
+Skills in `.claude/skills/`:
+
+| Skill | When |
+|---|---|
+| `vitrine-change` | Any code change, from the first read to the merged pull request |
+| `vitrine-live-check` | Checking a deployed change on an install that hosts real sessions |
+| `vitrine-release` | Backing up, deploying, confirming the daemon kept its sessions, rolling back |
+| `vitrine-agent-brief` | Writing the prompt for a subagent that works in this repository |

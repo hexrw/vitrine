@@ -1,0 +1,84 @@
+# Releasing
+
+An install is a checkout of this repository with a built `dist/vitrine` and `web/dist`, two services and a data folder. Releasing means updating the checkout and running `install.sh`, directly or through Ansible. The step-by-step procedure is the `vitrine-release` skill.
+
+## install.sh
+
+`./install.sh` is safe to run again: it changes only what differs and prints one `changed:` line per change (`would change:` with `--dry-run`). `./install.sh --help` and the README's "Install on a machine" list its flags. In order, it:
+
+1. Builds when the sources changed since the last build: a SHA-256 of `package.json` (which holds the Bun pin), `bun.lock`, `tsconfig.json`, `scripts/`, `src/` and `web/` (without `node_modules` and `dist`), compared with `dist/.built-from`. A build runs the machine's Bun, started from `/`, for `bun install --frozen-lockfile` in the root and in `web/`; the root install fetches the pinned Bun. Then `scripts/pinned-bun run build` builds the UI, and `scripts/build-bin` compiles `dist/vitrine` with the pinned Bun and deletes it again unless `dist/vitrine --version` names that Bun. A missing or different pinned Bun fails the build; the machine's Bun never builds the binary.
+2. Writes `<data>/config.json` (host, port, URL, classifier model).
+3. Links `vitrine` into `~/.local/bin` and each folder of `skills/` into `~/.claude/skills`, and writes the marked block from `instructions.md` into `~/.claude/CLAUDE.md`.
+4. Adds Vitrine's three hooks to `~/.claude/settings.json`, keeping everything else in the file.
+5. Writes the services (launchd agents on macOS, systemd user units on Linux) and restarts what needs it (below).
+
+The skills are links into the checkout, so updating the checkout changes what every Claude Code session on the machine reads at once, before any build. The hooks call the installed binary, so a build changes what they do. Update the checkout and run the install together.
+
+## Ansible
+
+`./deploy` runs `ansible/site.yml` against inventory host `local` (this checkout, never cloned or updated) unless `-l` names another host; other options go to `ansible-playbook`. The `vitrine` role installs Bun when none is found, at the pinned version (`vitrine_bun_version` reads `devDependencies.bun`); that Bun only runs `install.sh`. It clones or updates the checkout on other hosts at `vitrine_version`, writes `<data>/secrets.env` from the encrypted vault (`no_log`), sets up `tailscale serve` when asked, and runs `install.sh` with flags taken from role variables. Each `changed:` line of `install.sh` makes the task changed, and `--check` runs it with `--dry-run`. A second run with nothing new reports `changed=0`. Variables and vault commands: `ansible/README.md`.
+
+| Want | Run |
+|---|---|
+| See what would change | `./deploy --check --diff` (it builds nothing, so it cannot show the daemon restart a `PROTOCOL` change brings) |
+| Deploy this machine | `./deploy` |
+| Deploy another host | `./deploy -l <host>` |
+| Restart the session daemon on this run | `./deploy -e vitrine_restart_sessions=true` (or `./install.sh --restart-sessions`) |
+
+## What a deploy restarts
+
+| What changed | Web server | Session daemon |
+|---|---|---|
+| Sources, so a build ran | Restarted | Keeps running the build it started with; `install.sh` prints a note |
+| `config.json` or the server's unit | Restarted | Untouched |
+| The daemon's unit | Untouched | Restarted |
+| `PROTOCOL` in `src/daemon/protocol.ts` | Restarted (it was rebuilt) | Restarted |
+| A service is not running | Started | Started |
+| `--restart-sessions`, `vitrine_restart_sessions=true` | Untouched | Restarted |
+
+A daemon restart ends every terminal; running sessions come back sleeping and resume (`claude --resume`) when opened or prompted. So a change in the daemon's code, including the parts of `src/core/` it runs, reaches users only when the install's owner chooses to restart it. `vitrine doctor` reports a daemon that runs older code than the installed binary, speaks another protocol, or was built with another Bun.
+
+The server restarts in well under a second. Pages show "The Vitrine server is not answering" meanwhile, and open terminals reconnect on their own.
+
+## Which Bun an install runs
+
+| Command | Says |
+|---|---|
+| `vitrine --version` | `vitrine <version>, built with Bun <bun>`; from source, `vitrine <version> from source, run by Bun <bun>` |
+| `scripts/pinned-bun --pin`, in the checkout | The Bun the build must use |
+| `vitrine session daemon --check` | `running: protocol N, Bun B, pid P, ...`; a daemon built before it reported its Bun leaves `Bun B` out |
+| `vitrine doctor`, `bun` line | Which Bun built this vitrine; a warning, with its fix, when that Bun is known to hang at startup (1.3.8) or differs from the pin; then the Bun on `PATH` |
+| `vitrine doctor`, under `daemon` | When the daemon was built with another Bun than `dist/vitrine`, or does not say which: `./install.sh --restart-sessions moves it on`. This line replaces the one saying the daemon started before the binary was built |
+
+The daemon keeps the build it was started from, its Bun included, until it is restarted. So the first deploy built with a new pin leaves the daemon on the old Bun, and doctor's daemon line stays until the owner agrees to a restart. The hang happens only while a process starts, which a running daemon is past, and the hooks in its sessions run the installed binary. The line alone is no reason to restart the daemon.
+
+## Backups
+
+The store holds what exists nowhere else (see [data-and-sync.md](data-and-sync.md)), and the new server migrates it on its first start. Before each deploy, copy the database outside the checkout:
+
+```sh
+sqlite3 data/vitrine.db ".backup '<backup folder>/vitrine-before-<what>-<date>.db'"
+```
+
+`.backup` uses SQLite's backup API and is safe while the server and the daemon run. `vitrine backup <file>` writes a full archive (database and every stored file) when the files matter too, such as before moving an install.
+
+## Checking afterwards
+
+| Check | Expect |
+|---|---|
+| `install.sh`'s output (under `./deploy`, the task "What install.sh changed") | A `changed:` line for each part that changed; no `session daemon restart` line unless one was intended |
+| `vitrine session daemon --check` | `running: protocol N, Bun B, pid P, ...` with the same pid as before the deploy |
+| `vitrine --version` | `built with Bun` the version `scripts/pinned-bun --pin` prints in the checkout |
+| `vitrine session list --json` | Every session that was running still runs with the same pid |
+| `vitrine doctor` | Server up, web UI built, daemon up; no `NOT` and no protocol mismatch; the `bun` line names the pinned Bun with no warning under it. After a deploy that built, one daemon line is expected until a restart: that the daemon started before the binary was built, or that it was built with another Bun (or does not say which) |
+| `curl -s <url>/api/sessions` | A JSON answer |
+| `curl -s <url>/` | The same `assets/index-*.js` as `web/dist/index.html` |
+| `data/server.log`, `data/sessions.log` (macOS), `journalctl --user -u vitrine.service -u vitrine-sessions.service` (Linux) | No new errors |
+
+Then check the change itself on the install, view-only (`vitrine-live-check` skill).
+
+## Rolling back
+
+- Code: revert the pull request on `main` and deploy. For an immediate rollback, check out the previous commit in the install's checkout and deploy, then go back to `main` once the revert is merged.
+- Schema: migrations only go forward. A previous build runs on a newer store, because new columns are nullable or have defaults and it ignores what it does not know, so rolling back code needs no database change.
+- Data: putting a backup back replaces everything written since. The server and the daemon both hold the store open, so both must stop first, which ends every hosted session; that is the install owner's decision. Stop them with `launchctl bootout gui/$(id -u)/com.vitrine.server` and `launchctl bootout gui/$(id -u)/com.vitrine.sessions` on macOS, or `systemctl --user stop vitrine.service vitrine-sessions.service` on Linux. With both stopped: remove `data/vitrine.db-wal` and `data/vitrine.db-shm`, copy the backup to `data/vitrine.db`, then run `./install.sh` (or `./deploy`), which starts the services that are not running. An archive from `vitrine backup` goes back with `vitrine restore <file> --force`, which keeps the current store in `data/before-restore-<time>/`.
