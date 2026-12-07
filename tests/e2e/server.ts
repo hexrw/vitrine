@@ -4,7 +4,7 @@
 // playwright.config.ts) with VITRINE_PORT set; it removes the folder on exit.
 //
 // It also runs a session daemon on that store, whose terminals run a fake
-// `claude` (tests/sessions-env.ts) through /bin/sh, so the Sessions page has
+// `claude` (tests/sessions-env.ts), with /bin/sh as the login shell, so the Sessions page has
 // real terminals; its notifications go to a file, never to the desktop.
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

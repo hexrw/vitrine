@@ -513,7 +513,14 @@ describe('vitrine session', () => {
     const listed = await listJson();
     expect(listed.daemon).toBe(false);
     expect(listed.sessions.length).toBeGreaterThan(0);
-    expect((await run('session', 'list')).out).toContain('the session daemon is not running');
+    const table = (await run('session', 'list')).out;
+    expect(table).toContain('the session daemon is not running');
+    // The daemon's stop put what ran to sleep: nobody stopped those sessions.
+    expect(listed.sessions.some((s) => s.state === 'sleeping' && s.exitReason === 'stopped')).toBe(
+      true,
+    );
+    expect(table).toMatch(/ sleeping /);
+    expect(table).not.toContain('sleeping (stopped)');
     const herdr = listed.sessions.find((x) => x.origin === 'herdr');
     if (!herdr) throw new Error('no imported session');
     expect((await run('session', 'rm', herdr.id)).code).toBe(0);

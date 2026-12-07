@@ -97,6 +97,8 @@ export const TERMINAL = {
   crashed: (code: number | null) => (code === null ? 'Ended by a signal' : `Crashed, code ${code}`),
   /** Claude Code's folder trust dialog shows and waits on the owner. */
   asksTrust: 'Asks to trust this folder',
+  /** The login shell shows something that waits on the owner (a start-up file's question). */
+  waitsInShell: 'Waiting in the shell before Claude starts',
   /** Claude Code ended at that dialog ("No, exit"). */
   untrusted: 'Folder not trusted',
   viewers: (n: number) => (n === 1 ? '1 viewer' : `${n} viewers`),

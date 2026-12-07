@@ -7,8 +7,10 @@ import {
   hostedFor,
   hostedLook,
   hostedTitle,
+  needsYouCount,
   noticesBetween,
   shortPath,
+  waitingWords,
 } from './hosted';
 
 const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
@@ -79,6 +81,30 @@ describe('hostedLook', () => {
     });
     // Claude's own status wins once it has one.
     expect(hostedLook(hosted({ dialog: 'trust', status: 'idle' })).label).toBe('Idle');
+  });
+
+  test('a login shell that waits before Claude starts waits on the owner, its line quoted', () => {
+    const shell = hosted({ dialog: 'shell', dialogText: 'Would you like to update? [Y/n]' });
+    expect(hostedLook(shell)).toEqual({
+      dot: 'waiting',
+      label: 'Waiting in the shell before Claude starts',
+      needsYou: true,
+    });
+    expect(waitingWords(shell)).toBe('“Would you like to update? [Y/n]”');
+    expect(waitingWords(hosted({ dialog: 'shell' }))).toBeNull();
+    expect(hostedLook(hosted({ dialog: 'shell', status: 'idle' })).label).toBe('Idle');
+    expect(waitingWords(hosted({ dialog: 'shell', dialogText: 'x', status: 'idle' }))).toBeNull();
+    expect(waitingWords(hosted({ status: 'waiting', waitingFor: 'permission prompt' }))).toBe(
+      'permission prompt',
+    );
+  });
+
+  test('a record from an older daemon, without dialog or its words, reads as before', () => {
+    const old = hosted();
+    expect('dialog' in old || 'dialogText' in old).toBe(false);
+    expect(hostedLook(old)).toEqual({ dot: 'busy', label: 'Starting', needsYou: false });
+    expect(waitingWords(old)).toBeNull();
+    expect(needsYouCount([old, hosted({ id: 'b', dialog: 'trust' })])).toBe(1);
   });
 
   test('after it ends, how it ended', () => {
@@ -153,6 +179,13 @@ describe('noticesBetween', () => {
       { id: 'f', kind: 'waiting', title: 'shop needs you', body: 'Asks to trust this folder' },
     ]);
     expect(noticesBetween([asking], [asking])).toEqual([]);
+  });
+
+  test('a login shell waiting is news, with its line', () => {
+    const waits = hosted({ id: 'g', dialog: 'shell', dialogText: 'Continue? [y/N]' });
+    expect(noticesBetween([hosted({ id: 'g' })], [waits])).toEqual([
+      { id: 'g', kind: 'waiting', title: 'shop needs you', body: '“Continue? [y/N]”' },
+    ]);
   });
 
   test('the first look and a session that stopped running say nothing', () => {

@@ -517,6 +517,13 @@ describe('titles and times', () => {
     expect(
       row({ state: 'running', status: 'waiting', waitingFor: 'permission to run Bash' }),
     ).toEqual({ text: 'Needs you · permission to run Bash', tone: 'needs' });
+    expect(
+      row({ state: 'running', status: null, dialog: 'shell', dialogText: 'Update? [Y/n]' }),
+    ).toEqual({
+      text: 'Waiting in the shell before Claude starts · “Update? [Y/n]”',
+      tone: 'needs',
+    });
+    expect(stateOf(hosted('s', { state: 'running', dialog: 'shell' }))).toBe('needs');
     expect(row({ liveElsewhere: true })).toEqual({
       text: 'Running elsewhere: close it there first',
       tone: 'elsewhere',

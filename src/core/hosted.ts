@@ -45,6 +45,7 @@ export function toHosted(
     waitingFor?: string | null;
     viewers?: number;
     dialog?: HostedDialog | null;
+    dialogText?: string | null;
   } = {},
 ): HostedSession {
   return {
@@ -72,6 +73,7 @@ export function toHosted(
     waitingFor: live.waitingFor ?? null,
     viewers: live.viewers ?? 0,
     dialog: live.dialog ?? null,
+    dialogText: live.dialogText ?? null,
   };
 }
 
@@ -358,6 +360,29 @@ export function conversationText(screen: string): string {
   if (end > 0 && SPINNER.test(lines[end - 1] ?? '')) end--;
   while (end > 0 && (lines[end - 1] ?? '').trim() === '') end--;
   return lines.slice(0, end).join('\n');
+}
+
+/** The last line a screen shows with text on it, trimmed and cut at 200 characters; null when none. */
+export function lastScreenLine(screen: string): string | null {
+  const lines = screen.split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = (lines[i] ?? '').trim();
+    if (line) return line.length > 200 ? `${line.slice(0, 199)}…` : line;
+  }
+  return null;
+}
+
+/**
+ * Whether a screen, read while Claude has no status, shows something other than Claude Code's own
+ * UI: text, but neither its input box nor its folder trust dialog. What shows there before Claude
+ * is up (a shell's question) may wait on the owner.
+ */
+export function showsBeforeClaude(screen: string): boolean {
+  return (
+    lastScreenLine(screen) !== null &&
+    conversationText(screen) === screen &&
+    readTrustDialog(screen) === null
+  );
 }
 
 /** The folder trust dialog's question, in older Claude Code versions' words and in 2.1's. */
