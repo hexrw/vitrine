@@ -1,6 +1,7 @@
 // Commands that publish to a session's page, and the ones to look at and tidy it.
 import { readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
+import { buildCard, type Card } from '../core/card.ts';
 import { open } from '../core/db.ts';
 import { baseUrl, sessionUrl } from '../core/paths.ts';
 import { runCommand } from '../core/run.ts';
@@ -15,6 +16,7 @@ import {
   setSession,
   trashItem,
 } from '../core/store.ts';
+import { claim } from '../hooks/state.ts';
 import { ITEM_KINDS, type ItemKind } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import {
@@ -29,6 +31,7 @@ import {
   missingLine,
   openSession,
   printAdded,
+  printHints,
   printView,
   SECTION,
   sessionId,
@@ -152,6 +155,25 @@ async function summary(input: Input): Promise<void> {
   setSession(db, sid, { summary: text.trim() });
   console.log('summary saved');
   printView(sid);
+  const reminder = summaryReminder(buildCard(db, sid));
+  if (reminder && claim(sid, 'told-summary')) warn(reminder);
+}
+
+/**
+ * Once a summary is set, the work is usually being reported done: one line, once per session,
+ * on how it was confirmed. Nothing for a session the hints do not apply to, or with no checks.
+ */
+export function summaryReminder(card: Card): string | null {
+  if (card.hints.length > 0) {
+    return (
+      `worth a look before reporting: ${card.hints.map((h) => h.text).join('; ')} ` +
+      '(vitrine card). End the reply with what vitrine verified prints.'
+    );
+  }
+  const checks = card.records.some((r) => r.kind === 'verification');
+  return checks && card.gated
+    ? 'end the reply that reports this done with what vitrine verified prints, in your own words.'
+    : null;
 }
 
 function set(input: Input): void {
@@ -187,6 +209,7 @@ function ls(input: Input): void {
     const section = item.section ? `  [${item.section}]` : '';
     console.log(`#${String(item.id).padEnd(4)} ${item.kind.padEnd(8)} ${label}${section}`);
   }
+  printHints(buildCard(db, sid));
   printView(sid);
   console.log(missingLine(db, sid));
 }

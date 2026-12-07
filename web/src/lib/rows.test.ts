@@ -143,8 +143,9 @@ describe('sessionRows: records and activity', () => {
       ['goal', 'Goal and acceptance criteria', 4, '1 of 2 criteria met', false],
       ['questions', 'Questions for you', 2, '1 open', true],
       ['actions', 'Action items', 1, '1 open', true],
-      ['verification', 'Verification', 2, '1 passed, 1 failed', true],
     ]);
+    // Checks are shown by the Verified block above the rows, not in a row.
+    expect(rows.some((r) => r.records.some((x) => x.kind === 'verification'))).toBe(false);
   });
 
   test('a kind the UI does not know yet still gets a row of its own', () => {

@@ -110,6 +110,8 @@ describe('toFilters', () => {
       evidenceOnly: true,
       showHidden: false,
       unreadOnly: false,
+      checkOnly: false,
     });
+    expect(toFilters(parseBoardSearch({ check: 'true' })).checkOnly).toBe(true);
   });
 });

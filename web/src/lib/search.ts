@@ -11,6 +11,8 @@ export interface BoardSearch {
   evidence?: boolean;
   hidden?: boolean;
   unread?: boolean;
+  /** Only sessions waiting for the owner's check. */
+  check?: boolean;
   /** Written only when it differs from the owner's default view. */
   layout?: BoardLayout;
   /** Written only when it differs from the owner's default view. */
@@ -24,6 +26,7 @@ export interface BoardSearchInput {
   evidence?: boolean | undefined;
   hidden?: boolean | undefined;
   unread?: boolean | undefined;
+  check?: boolean | undefined;
   layout?: BoardLayout | undefined;
   group?: BoardGroup | undefined;
 }
@@ -57,6 +60,7 @@ export function parseBoardSearch(raw: Record<string, unknown>): BoardSearch {
   if (flag(raw.evidence)) search.evidence = true;
   if (flag(raw.hidden)) search.hidden = true;
   if (flag(raw.unread)) search.unread = true;
+  if (flag(raw.check)) search.check = true;
   const layout = layoutOf(raw.layout);
   const group = groupOf(raw.group);
   if (layout) search.layout = layout;
@@ -75,6 +79,7 @@ export function cleanBoardSearch(
   if (input.evidence) search.evidence = true;
   if (input.hidden) search.hidden = true;
   if (input.unread) search.unread = true;
+  if (input.check) search.check = true;
   if (input.layout && input.layout !== view.layout) search.layout = input.layout;
   if (input.group && input.group !== view.group) search.group = input.group;
   return search;
@@ -92,6 +97,7 @@ export function toFilters(search: BoardSearch): BoardFilters {
     evidenceOnly: search.evidence ?? false,
     showHidden: search.hidden ?? false,
     unreadOnly: search.unread ?? false,
+    checkOnly: search.check ?? false,
   };
 }
 

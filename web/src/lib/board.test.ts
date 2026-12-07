@@ -277,7 +277,44 @@ describe('boardTally', () => {
       card('c', { status: 'busy', counts: { video: 1 } }),
       card('d', { status: 'ended', archived: true, counts: { image: 1 } }),
     ]);
-    expect(tally).toEqual({ waiting: 1, working: 2, withEvidence: 2, unread: 0 });
+    expect(tally).toEqual({ waiting: 1, working: 2, withEvidence: 2, unread: 0, toCheck: 0 });
+  });
+});
+
+describe('waiting for your check', () => {
+  const brief = (state: 'verified' | 'read' | 'checked' | 'wrong', waiting: boolean) => ({
+    state,
+    waiting,
+    ran: 1,
+    seen: 0,
+    read: 0,
+    notChecked: 0,
+    at: 1,
+  });
+  const sessions = [
+    card('a', { checks: brief('verified', true), updatedAt: 3 }),
+    card('b', { checks: brief('checked', false), updatedAt: 2 }),
+    card('c', { updatedAt: 1 }),
+    card('d', { checks: brief('read', true), archived: true }),
+  ];
+
+  test('the filter keeps the sessions reported done that the owner has not looked at', () => {
+    expect(ids(filterSessions(sessions, { ...none, checkOnly: true }))).toEqual(['a']);
+    expect(boardTally(sessions).toCheck).toBe(1);
+  });
+
+  test("an entry carries its session's state; a ticket takes the newest session's that has one", () => {
+    expect(toEntries(sessions.slice(0, 1), 'sessions')[0]?.checks).toMatchObject({
+      state: 'verified',
+    });
+    const [ticket] = toEntries(
+      [
+        card('x', { ticket: 'T-2', updatedAt: 5 }),
+        card('y', { ticket: 'T-2', updatedAt: 4, checks: brief('wrong', false) }),
+      ],
+      'tickets',
+    );
+    expect(ticket?.checks?.state).toBe('wrong');
   });
 });
 

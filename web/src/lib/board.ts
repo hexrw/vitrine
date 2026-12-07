@@ -1,6 +1,13 @@
 // The board: which sessions show, how they group into tickets, which section or column each
 // goes in, and the rows of the card grid.
-import type { Density, NeedsBrief, PlanProgress, SessionCard, SessionStatus } from '@shared/types';
+import type {
+  CheckBrief,
+  Density,
+  NeedsBrief,
+  PlanProgress,
+  SessionCard,
+  SessionStatus,
+} from '@shared/types';
 import { CARD_SIZE, cardHeight, type RowSize } from './app';
 import { NEEDS_YOU } from './glossary';
 import { type Counts, totalCount } from './kinds';
@@ -12,6 +19,8 @@ export interface BoardFilters {
   evidenceOnly: boolean;
   showHidden: boolean;
   unreadOnly: boolean;
+  /** Only sessions reported done that wait for the owner's look. */
+  checkOnly?: boolean;
   /** Projects (by id) the owner keeps off the board, unless the project filter names them. */
   hiddenProjects?: readonly string[];
 }
@@ -70,6 +79,7 @@ export function filterSessions(
           : !s.projectId || !hiddenProjects.has(s.projectId)) &&
         (!filters.evidenceOnly || totalCount(s.counts) > 0) &&
         (!filters.unreadOnly || s.unread === true) &&
+        (!filters.checkOnly || s.checks?.waiting === true) &&
         matches(s, words),
     )
     .sort((a, b) => activity(b) - activity(a));
@@ -99,17 +109,20 @@ export interface BoardTally {
   working: number;
   withEvidence: number;
   unread: number;
+  /** Reported done and not looked at by the owner yet. */
+  toCheck: number;
 }
 
 /** What the board's title line says: how many wait on you, work, have something to show or something new. */
 export function boardTally(sessions: readonly SessionCard[]): BoardTally {
-  const tally: BoardTally = { waiting: 0, working: 0, withEvidence: 0, unread: 0 };
+  const tally: BoardTally = { waiting: 0, working: 0, withEvidence: 0, unread: 0, toCheck: 0 };
   for (const s of sessions) {
     if (s.archived) continue;
     if (s.status === 'waiting') tally.waiting++;
     if (s.status === 'busy') tally.working++;
     if (totalCount(s.counts) > 0) tally.withEvidence++;
     if (s.unread) tally.unread++;
+    if (s.checks?.waiting) tally.toCheck++;
   }
   return tally;
 }
@@ -137,6 +150,8 @@ interface EntryBase {
   needs: NeedsBrief | null;
   /** Claude's own task list as done of all (the newest session's, for a ticket). */
   progress: PlanProgress | null;
+  /** How its work was confirmed (the newest session's that says, for a ticket). */
+  checks: CheckBrief | null;
 }
 
 export interface SessionEntry extends EntryBase {
@@ -182,6 +197,7 @@ function sessionEntry(s: SessionCard): SessionEntry {
     openActions: s.openActions ?? 0,
     needs: s.status === 'waiting' ? (s.needs ?? null) : null,
     progress: s.progress ?? null,
+    checks: s.checks ?? null,
   };
 }
 
@@ -229,6 +245,7 @@ function ticketEntry(ticket: string, sessions: SessionCard[]): TicketEntry {
     openActions: sorted.reduce((sum, s) => sum + (s.openActions ?? 0), 0),
     needs: sorted.find((s) => s.status === 'waiting' && s.needs)?.needs ?? null,
     progress: sorted.find((s) => s.progress)?.progress ?? null,
+    checks: sorted.find((s) => s.checks)?.checks ?? null,
   };
 }
 

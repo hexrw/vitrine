@@ -65,6 +65,20 @@ export const HUMAN_ACTION: Record<HumanActionCategory, string> = {
   instructed: 'Changed the plan',
   other: 'Did',
 };
+/**
+ * How a session's work was confirmed, as its card shows it: verified by the session (it ran or
+ * saw it), only read from the code, checked by the owner, or not right in the owner's view.
+ * The session page's own words for its checks are in glossary-checks.ts.
+ */
+export const CHECK_STATE = {
+  verified: 'Verified',
+  read: 'Read only',
+  checked: 'Checked by you',
+  wrong: 'Not right',
+} as const;
+/** Sessions reported done that the owner has not looked at: a board filter and a To do group. */
+export const WAITING_FOR_CHECK = 'Waiting for your check';
+
 /** Whether the session asked for it. */
 export const ASKED = 'asked by the session';
 export const UNASKED = 'on your own';

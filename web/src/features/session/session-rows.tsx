@@ -66,6 +66,7 @@ import { ItemViewer } from './item-viewer';
 import { KindFilter } from './kind-filter';
 import { Lightbox, type Shot } from './lightbox';
 import { RecordList } from './record-list';
+import { VerifiedBlock } from './verified-block';
 
 const MEMORY = 'vitrine.rows';
 
@@ -385,12 +386,22 @@ export function SessionRows({
   const everyRow = filter === 'all' ? rows : sessionRows(sources);
   const evidence = rows.filter((r): r is EvidenceRow => r.type === 'evidence');
   const work = rows.filter((r) => r.type !== 'evidence');
+  // The Verified block's anchor, unless a section of evidence already has it.
+  const verifiedKey = everyRow.some((r) => r.key === 'verified' || r.aliases.includes('verified'))
+    ? 'verified-checks'
+    : 'verified';
+  const isCheck = (anchor: string) => {
+    const id = /^record-(.+)$/.exec(anchor)?.[1];
+    return !!id && records.some((r) => r.id === id && r.kind === 'verification');
+  };
 
   const [state, setState] = useState<OpenState>(() => {
     const memory = readMemory(sessionId);
-    const named = rowForTarget(everyRow, hashOf())?.row;
-    return named && !memory.open.includes(named.key)
-      ? { ...memory, open: [...memory.open, named.key] }
+    const hash = hashOf();
+    const named =
+      hash === verifiedKey || isCheck(hash) ? verifiedKey : rowForTarget(everyRow, hash)?.row.key;
+    return named && !memory.open.includes(named)
+      ? { ...memory, open: [...memory.open, named] }
       : memory;
   });
   const [arranging, setArranging] = useState<string | null>(null);
@@ -437,7 +448,11 @@ export function SessionRows({
       arrived.current = true;
       return;
     }
-    const found = rowForTarget(everyRow, hash);
+    const check = isCheck(hash);
+    const found =
+      hash === verifiedKey || check
+        ? { row: { key: verifiedKey }, focus: check ? `[data-record="${hash.slice(7)}"]` : null }
+        : rowForTarget(everyRow, hash);
     if (!found) return;
     arrived.current = true;
     const { row, focus } = found;
@@ -620,6 +635,15 @@ export function SessionRows({
 
   return (
     <ExhibitContext value={context}>
+      <VerifiedBlock
+        id={verifiedKey}
+        sessionId={sessionId}
+        records={records}
+        items={byId}
+        runs={activity?.checks ?? []}
+        open={state.open.includes(verifiedKey)}
+        onOpenChange={(open) => setOpen(verifiedKey, open)}
+      />
       <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3">
         <h2 className="font-semibold text-[15px] tracking-[-0.01em]">
           {EVIDENCE}{' '}

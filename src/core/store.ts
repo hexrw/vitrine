@@ -47,6 +47,7 @@ import {
   type TrashedItem,
 } from '../shared/types.ts';
 import { activityBriefs } from './activity.ts';
+import { checkBriefs } from './checks.ts';
 import { atomic, type Db } from './db.ts';
 import { decisionCounts, needsBriefs } from './decisions.ts';
 import { deriveProject, deriveTicket } from './derive.ts';
@@ -903,6 +904,7 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
   const refs = sessionRefs(db, ids ?? null, true);
   const questions = openQuestionCounts(db);
   const actions = openCounts(db, 'action');
+  const checks = checkBriefs(db, ids ?? null);
   const progress = taskProgress(db, ids);
   const decided = decisionCounts(db, ids);
   const activity = (card: SessionCard) => Math.max(card.updatedAt ?? 0, card.lastItemAt);
@@ -935,6 +937,7 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
         progress: progress.get(row.id) ?? null,
         needs: needs.get(row.id) ?? null,
         decisions: decided.get(row.id) ?? { count: 0, lastAt: null },
+        checks: checks.get(row.id) ?? null,
       };
     })
     .sort((a, b) => activity(b) - activity(a));

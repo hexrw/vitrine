@@ -8,6 +8,7 @@ import { and, asc, desc, eq, inArray, isNull, max } from 'drizzle-orm';
 import {
   ACTION_KINDS,
   type ActionKind,
+  type CheckLabel,
   type HumanActionCategory,
   RECORD_KINDS,
   RECORD_STATES,
@@ -17,6 +18,7 @@ import {
   type RejectedOption,
   type UntrackedTarget,
   type VerificationMethod,
+  type VerificationRecord,
   type WorkRecord,
 } from '../shared/types.ts';
 import { atomic, type Db, newId } from './db.ts';
@@ -37,7 +39,16 @@ const LONG_MAX = 8000;
 const DRAFT_MAX = 20_000;
 /** An action item's handle: a short slug. */
 const KEY = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
-const METHODS: readonly VerificationMethod[] = ['browser', 'test', 'command', 'code', 'other'];
+const METHODS: readonly VerificationMethod[] = [
+  'browser',
+  'screen',
+  'test',
+  'command',
+  'code',
+  'other',
+];
+/** Steps to reproduce a check: at most this many. */
+const STEPS_MAX = 20;
 const TARGETS: readonly UntrackedTarget[] = ['server', 'database', 'service', 'file', 'other'];
 const AUTHORS: readonly RecordAuthor[] = ['owner', 'agent', 'classifier', 'system'];
 export const HUMAN_CATEGORIES: readonly HumanActionCategory[] = [
@@ -54,9 +65,21 @@ export const HUMAN_CATEGORIES: readonly HumanActionCategory[] = [
 /** Each kind's own fields, beyond text, state and evidence. */
 const FIELDS: Record<RecordKind, readonly string[]> = {
   goal: [],
-  criterion: [],
+  criterion: ['doneWhen', 'na'],
   decision: ['why', 'rejected'],
-  verification: ['method', 'notes'],
+  verification: [
+    'method',
+    'notes',
+    'command',
+    'at',
+    'steps',
+    'expect',
+    'checkYourself',
+    'notVerified',
+    'why',
+    'na',
+    'meets',
+  ],
   untracked: ['target', 'where', 'undo'],
   question: ['defaultAction', 'answer'],
   human: ['category', 'asked', 'relatesTo'],
@@ -117,6 +140,28 @@ function itemIds(value: unknown): number[] {
   return [...new Set(ids)];
 }
 
+/** Steps in order, each some text; an empty list clears them. */
+function stepList(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length > STEPS_MAX) {
+    throw new RecordError(`steps: expected a list of steps (at most ${STEPS_MAX})`);
+  }
+  return value.map((step, n) => text(step, `steps[${n}]`));
+}
+
+/** Record ids (criteria a check meets): checked against the session when stored. */
+function idList(value: unknown, name: string): string[] {
+  if (!Array.isArray(value) || value.length > 50) {
+    throw new RecordError(`${name}: expected a list of record ids (at most 50)`);
+  }
+  const ids = value.map((id) => {
+    if (typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) {
+      throw new RecordError(`${name}: expected record ids`);
+    }
+    return id;
+  });
+  return [...new Set(ids)];
+}
+
 function rejectedList(value: unknown): RejectedOption[] {
   if (!Array.isArray(value) || value.length > 20) {
     throw new RecordError('rejected: expected a list of { option, why } (at most 20)');
@@ -169,6 +214,22 @@ function check(kind: RecordKind, body: Record<string, unknown>, creating: boolea
   if (body.rejected !== undefined) d.rejected = rejectedList(body.rejected);
   if (body.method !== undefined) d.method = oneOf(body.method, METHODS, 'method');
   if (body.notes !== undefined) d.notes = optionalText(body.notes, 'notes');
+  if (body.command !== undefined) d.command = optionalText(body.command, 'command');
+  if (body.at !== undefined) d.at = optionalText(body.at, 'at');
+  if (body.steps !== undefined) d.steps = stepList(body.steps);
+  if (body.expect !== undefined) d.expect = optionalText(body.expect, 'expect');
+  if (body.checkYourself !== undefined) {
+    d.checkYourself = optionalText(body.checkYourself, 'checkYourself');
+  }
+  if (body.notVerified !== undefined) {
+    if (typeof body.notVerified !== 'boolean') {
+      throw new RecordError('notVerified: true when it was not verified, else false');
+    }
+    d.notVerified = body.notVerified;
+  }
+  if (body.na !== undefined) d.na = optionalText(body.na, 'na');
+  if (body.meets !== undefined) d.meets = idList(body.meets, 'meets');
+  if (body.doneWhen !== undefined) d.doneWhen = optionalText(body.doneWhen, 'doneWhen');
   if (body.target !== undefined) d.target = oneOf(body.target, TARGETS, 'target');
   if (body.where !== undefined) {
     d.where = kind === 'action' ? optionalText(body.where, 'where') : text(body.where, 'where');
@@ -203,6 +264,15 @@ function check(kind: RecordKind, body: Record<string, unknown>, creating: boolea
     d.relatesTo = id;
   }
   if (creating) {
+    // Not verified: blocked, so a build that does not know the field never shows it passed.
+    if (kind === 'verification' && d.notVerified === true) {
+      if (out.state !== undefined && out.state !== 'blocked') {
+        throw new RecordError('state: a check that was not verified has no result');
+      }
+      out.state = 'blocked';
+      d.method ??= 'other';
+      if (typeof d.why !== 'string') throw new RecordError('why: say why it was not verified');
+    }
     if (kind === 'verification' && out.state === undefined) {
       throw new RecordError(
         'state: a verification needs its result (passed, failed, partial, blocked)',
@@ -228,6 +298,26 @@ function check(kind: RecordKind, body: Record<string, unknown>, creating: boolea
 function checkState(state: string | undefined, by: RecordAuthor): void {
   if (state !== undefined && SYSTEM_STATES.has(state) && by !== 'system') {
     throw new RecordError(`state: ${state} is set by Vitrine itself, when nobody changed it`);
+  }
+}
+
+/** The criteria a check meets must be criteria of the same session. */
+function checkMeets(db: Db, sessionId: string, ids: unknown): void {
+  if (!Array.isArray(ids) || ids.length === 0) return;
+  const found = db
+    .select({ id: t.workRecords.id })
+    .from(t.workRecords)
+    .where(
+      and(
+        inArray(t.workRecords.id, ids as string[]),
+        eq(t.workRecords.sessionId, sessionId),
+        eq(t.workRecords.kind, 'criterion'),
+      ),
+    )
+    .all();
+  const missing = (ids as string[]).filter((id) => !found.some((f) => f.id === id));
+  if (missing.length > 0) {
+    throw new RecordError(`meets: no criterion ${missing.join(', ')} in this session`);
   }
 }
 
@@ -272,6 +362,23 @@ function stateOf<K extends RecordKind>(kind: K, state: string): StateOf<K> {
   return (all.includes(state) ? state : all[0]) as StateOf<K>;
 }
 
+/** How a check was confirmed, in one word: what it ran, saw, only read, or did not check. */
+export function labelOf(check: Pick<VerificationRecord, 'method' | 'notVerified'>): CheckLabel {
+  if (check.notVerified) return 'not-checked';
+  switch (check.method) {
+    case 'browser':
+    case 'screen':
+      return 'seen';
+    case 'code':
+      return 'read';
+    default:
+      return 'ran';
+  }
+}
+
+const strList = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+
 function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
   if (!isKind(row.kind)) return null;
   const d = parseData(row.data);
@@ -293,7 +400,13 @@ function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
     case 'goal':
       return { ...base, kind: 'goal', state: stateOf('goal', row.state) };
     case 'criterion':
-      return { ...base, kind: 'criterion', state: stateOf('criterion', row.state) };
+      return {
+        ...base,
+        kind: 'criterion',
+        state: stateOf('criterion', row.state),
+        doneWhen: strOrNull(d.doneWhen),
+        na: strOrNull(d.na),
+      };
     case 'decision':
       return {
         ...base,
@@ -309,14 +422,27 @@ function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
             })
           : [],
       };
-    case 'verification':
+    case 'verification': {
+      const method = METHODS.find((m) => m === d.method) ?? 'other';
+      const notVerified = d.notVerified === true;
       return {
         ...base,
         kind: 'verification',
         state: stateOf('verification', row.state),
-        method: METHODS.find((m) => m === d.method) ?? 'other',
+        method,
         notes: strOrNull(d.notes),
+        label: labelOf({ method, notVerified }),
+        command: strOrNull(d.command),
+        at: strOrNull(d.at),
+        steps: strList(d.steps),
+        expect: strOrNull(d.expect),
+        checkYourself: strOrNull(d.checkYourself),
+        notVerified,
+        why: strOrNull(d.why),
+        na: strOrNull(d.na),
+        meets: strList(d.meets),
       };
+    }
     case 'untracked':
       return {
         ...base,
@@ -477,6 +603,7 @@ export function createRecord(
       .get();
     if (!session) return null;
     checkRelated(db, sessionId, checked.data.relatesTo, null);
+    checkMeets(db, sessionId, checked.data.meets);
     const now = options.now ?? Date.now();
     const state = checked.state ?? statesOf(kind)[0] ?? 'open';
     const last = db
@@ -529,7 +656,16 @@ export function updateRecord(
     const checked = check(kind, body, false);
     if (checked.state !== row.state) checkState(checked.state, by);
     checkRelated(db, row.sessionId, checked.data.relatesTo, id);
+    checkMeets(db, row.sessionId, checked.data.meets);
     const now = options.now ?? Date.now();
+    // A check that was not verified stays blocked: nothing reads it as passed.
+    const notVerified = (checked.data.notVerified ?? parseData(row.data).notVerified) === true;
+    if (kind === 'verification' && notVerified) {
+      if (checked.state !== undefined && checked.state !== 'blocked') {
+        throw new RecordError('state: a check that was not verified has no result');
+      }
+      checked.state = 'blocked';
+    }
     const state = checked.state ?? row.state;
     const stillClosed = isClosing(kind, state) && isClosing(kind, row.state);
     const closedAt = isClosing(kind, state) ? (stillClosed ? row.closedAt : now) : null;

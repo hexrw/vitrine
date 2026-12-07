@@ -5,6 +5,15 @@ import { homedir } from 'node:os';
 import { and, eq, max, notLike } from 'drizzle-orm';
 import { type Noticed, readNoticed } from '../hooks/state.ts';
 import type { RecordKind, Session, WorkRecord } from '../shared/types.ts';
+import {
+  checkHints,
+  checksSince,
+  type Hint,
+  hasCaptures,
+  isGated,
+  reportedDone,
+  uiChanged,
+} from './checks.ts';
 import type { Db } from './db.ts';
 import { listRecords } from './records.ts';
 import * as t from './schema.ts';
@@ -49,6 +58,13 @@ export interface Card {
   /** Noticed targets that no untracked record mentions. */
   unrecorded: Noticed[];
   gaps: Gap[];
+  /**
+   * Suggestions on how the work was confirmed ("worth a look"), at most three; none for a
+   * session that started before checks said how.
+   */
+  hints: Hint[];
+  /** The session started once checks said how they were confirmed: hints and reminders apply. */
+  gated: boolean;
 }
 
 const refs = (list: WorkRecord[]) => list.map(refOf).join(' ');
@@ -99,7 +115,10 @@ export function cardGaps({ type, records, noticed, lastEditAt }: CardInput): Gap
   const expects = new Set(type?.expects ?? []);
   const goals = of('goal').filter((r) => r.state !== 'dropped');
   const criteria = of('criterion').filter((r) => r.state !== 'dropped');
-  const checks = of('verification').sort((a, b) => a.createdAt - b.createdAt);
+  // A check recorded as not verified reproduces nothing and proves nothing.
+  const checks = of('verification')
+    .filter((r) => !r.notVerified)
+    .sort((a, b) => a.createdAt - b.createdAt);
   const decisions = of('decision').filter((r) => r.state === 'made');
   const humans = of('human').filter((r) => r.state === 'done');
 
@@ -203,6 +222,16 @@ export function buildCard(db: Db, sessionId: string): Card {
   const noticed = readNoticed(sessionId);
   const untracked = records.filter((r) => r.kind === 'untracked');
   const gaps = cardGaps({ type, records, noticed, lastEditAt: lastEditAt(db, sessionId) });
+  const gated = isGated(session?.startedAt, checksSince(db));
+  const hints = gated
+    ? checkHints({
+        type,
+        records,
+        uiChanged: uiChanged(db, sessionId),
+        captures: hasCaptures(db, sessionId),
+        reportedDone: reportedDone(session?.summary, records),
+      })
+    : [];
   return {
     session,
     type,
@@ -210,6 +239,8 @@ export function buildCard(db: Db, sessionId: string): Card {
     noticed,
     unrecorded: noticed.filter((n) => !untracked.some((r) => mentions(r, n))),
     gaps,
+    hints,
+    gated,
   };
 }
 

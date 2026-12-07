@@ -83,7 +83,7 @@ Each item has exactly one of `file`, `url`, `diagram` (Mermaid source) or `note`
 
 ## Before reporting
 
-Run `vitrine ls`. Its last line lists what the page and the card still lack (`missing: summary, PR link, caption on #12, open criteria c2 ...`) with the commands that add it, or says `missing: nothing`. A session without a pull request can leave the PR link out. Then end the reply with the `view:` URL.
+Run `vitrine ls`. Its last line lists what the page and the card still lack (`missing: summary, PR link, caption on #12, open criteria c2 ...`) with the commands that add it, or says `missing: nothing`. A session without a pull request can leave the PR link out. Then end the reply with what `vitrine verified` prints (how the work was confirmed, ending with the `view:` URL; `vitrine-records` skill).
 
 ## Making the page worth opening
 

@@ -16,13 +16,38 @@ Claude Code already keeps the task list, the session's status, what it waits for
 | Goal | Once the work is clear: the outcome, not the steps | `vitrine goal "Removing a coupon updates the cart total"` |
 | Acceptance criteria | With the goal, each one checkable | `vitrine criterion "The total drops" "Checkout shows the new total"` |
 | Decision | A choice the user would ask about later, or a finding | `vitrine decision "Recompute on the server" --why "one source of truth" --rejected "In the browser: drifts"` |
-| Check | Each time you verify something: what, how, result | `vitrine verify "Removed a coupon in Chrome" --how browser --result passed -e 12` |
+| Check | Each time you verify something: what, how, result | `vitrine verify "Cart test" --how test --result passed --cmd "bun test tests/cart.test.ts"` |
 | Untracked change | The moment you change anything outside git or Ansible | `vitrine untracked "Raised the PHP memory limit" --where web-1:/etc/php/8.3/fpm/php.ini --undo "set it back to 256M"` |
 | Question | Only the user can answer it; say what you do meanwhile | `vitrine question "Keep the old coupon endpoint?" --default "keep it for one release"` |
 | Action item | You ask the user to do something outside this chat | `vitrine action "Post the review reply on PR 7" --kind comment --where URL --draft - < reply.md` |
 | Human action | The user tells you they did or decided something | `vitrine human "Approved dropping the old endpoint" --approved --asked --re q1` |
 
-`--how` is `browser` (a real browser), `test` (an automated test), `command` (ran something and read its output), `code` (read the code only) or `other`. Say `code` when you only read the code; never present reading as testing.
+## Saying how you confirmed it
+
+Before you say something is done, record how you confirmed it. The page shows one word per check, so be honest: **Ran** (`--how test` or `command`), **Seen** (`browser`, or `screen` for an app, a simulator, a terminal), **Read only** (`code`: you reasoned from the code, nothing ran), **Not checked** (`--not-verified --why "..."`). Never present reading as running.
+
+Add what fits the work and nothing more:
+
+- `--cmd` the exact command; `--at` where (a URL, a path, a host).
+- Anything a person can see or click: `--step` per step to reproduce, in order, `--expect` what should happen, a capture (`-e ID`), and `--check-yourself` what the owner can do in a minute to see it (a link that still works later, or the command that starts it, and what to look at).
+- What matters but you did not check: `--not-verified --why "..."`, with `--check-yourself` when the owner could.
+- A usual field that does not apply: say why in one line, `--na "no screen changed"`. It is shown, and not suggested again.
+- `vitrine mark v2 --step ... --check-yourself ...` adds fields later; `vitrine criterion ... --done-when "..."` says what will show a criterion met.
+
+`vitrine card` and `vitrine ls` may list up to three suggestions under "worth a look". Use judgment: add what fits, or answer with `--na`.
+
+```bash
+# A bugfix: the same check fails before the fix and passes after it
+vitrine verify "Cart test" --how test --result failed --cmd "bun test tests/cart.test.ts" --notes "expected 35.70, got 42.00"
+vitrine verify "Cart test" --how test --result passed --cmd "bun test tests/cart.test.ts" --meets c1
+# A UI change: seen, with steps, a capture and a way for the owner to check
+vitrine verify "Removed a coupon in Chrome" --how browser --result passed -e 12 --at http://localhost:3000/cart/42 \
+  --step "Open the cart with SAVE15" --step "Remove SAVE15" --expect "The total drops to 35.70" \
+  --check-yourself "Watch #12, or on staging open /cart/42 and remove SAVE15"
+vitrine verify "Receipt email shows 35.70" --not-verified --why "no mail provider here"
+# An investigation: read only by nature
+vitrine verify "The retry loop gives up after three tries" --how code --result passed --na "needs the production queue to run"
+```
 
 Change a record with `vitrine mark REF [STATE]`: `vitrine mark c1 met -e 12`, `vitrine mark u1 undone`, `vitrine mark q1 dropped`, `vitrine mark g1 met`, `vitrine mark u1 --undo "..."`. `-e` adds evidence to what the record already has.
 
@@ -81,16 +106,18 @@ vitrine criterion "The total drops when a coupon is removed" "Checkout shows the
 # reproduce before fixing: the failing test run is the evidence
 vitrine add cart-test-before.log -t "Cart test before the fix" -c "Line 14: total stays 42.00."
 #   added #10 text "Cart test before the fix"
-vitrine verify "Cart test reproduces the stale total" --how test --result failed -e 10
+vitrine verify "Cart test" --how test --result failed --cmd "bun test tests/cart.test.ts" -e 10
 
 vitrine decision "Recompute the total on the server after each coupon change" \
   --why "the invoice uses the server total" --rejected "Recompute in the browser: drifts"
 
 # ... the fix ...
 
+vitrine verify "Cart test" --how test --result passed --cmd "bun test tests/cart.test.ts"
 vitrine shot qa.mjs --url http://localhost:3000/cart/42 -t "Cart total after removing a coupon" \
   -c "The total row drops from 42.00 to 35.70." --for c1
-vitrine verify "Removed a coupon in Chrome; total dropped" --how browser --result passed -e 12 --meets c1
+vitrine verify "Removed a coupon in Chrome; total dropped" --how browser --result passed -e 12 --meets c1 \
+  --step "Remove SAVE15 from cart 42" --check-yourself "Watch #12"
 
 vitrine question "Keep the old /coupon/remove endpoint for the mobile app?" --default "keep it for one release"
 # the user answers in chat: "drop it, the app no longer calls it"
@@ -101,8 +128,11 @@ vitrine human "Checked checkout on their phone: shows 35.70" --checked --own --r
 vitrine mark c2 met
 vitrine mark g1 met
 vitrine card                     # nothing missing but the summary
+vitrine verified                 # the block to end the reply with
 ```
 
 ## Before reporting
 
 Run `vitrine ls` (or `vitrine card`). Its last line names what the page and the card still lack, with the commands that fix it. Close what is done (`mark g1 met`), drop what no longer applies, and leave open questions and action items open: they are how the user sees what waits for them.
+
+End a reply that reports work done with what `vitrine verified` prints, in your own words where that reads better: what was verified and how (Ran, Seen, Read only), what was not checked and why, how the user can check it themselves, and the view line. The user may answer on the page with "Looks right" or "Not right"; you hear it at the next prompt.

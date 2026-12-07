@@ -230,7 +230,9 @@ export function BoardPage({
           <NothingNew onShowAll={() => onSearchChange({ unread: false })} />
         ) : (
           <NoMatch
-            onClear={() => onSearchChange({ q: '', project: '', evidence: false, unread: false })}
+            onClear={() =>
+              onSearchChange({ q: '', project: '', evidence: false, unread: false, check: false })
+            }
           />
         )}
       </Later>
@@ -294,6 +296,7 @@ export function BoardPage({
           shown={countLabel(entries)}
           showHiddenToggle={hasHidden(sessions)}
           unread={tally.unread}
+          toCheck={tally.toCheck}
           sort={sort}
           density={density}
           onSort={setSort}

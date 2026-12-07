@@ -54,7 +54,7 @@ Logic that can be tested goes into `lib/` as a pure module and gets a test there
 
 ## The glossary
 
-One label per concept. `web/src/lib/glossary.ts` holds the labels of every page that loads with the board; `glossary-terminal.ts` holds the hosted sessions' labels and `glossary-todo.ts` those of action items and the To do page, each loaded only with the pages that use them. A new label goes into one of them and the page imports it; the same thing is never called two names. A module that loads with the board never imports `glossary-terminal.ts` or `glossary-todo.ts`.
+One label per concept. `web/src/lib/glossary.ts` holds the labels of every page that loads with the board; `glossary-terminal.ts` holds the hosted sessions' labels, `glossary-todo.ts` those of action items and the To do page, and `glossary-checks.ts` those of a session's Verified block, each loaded only with the pages that use them. A new label goes into one of them and the page imports it; the same thing is never called two names. A module that loads with the board never imports `glossary-terminal.ts`, `glossary-todo.ts` or `glossary-checks.ts`.
 
 ## Lazy chunks and the first-load budget
 
@@ -64,7 +64,7 @@ What keeps it there:
 
 - Routes load on demand (`lazyRouteComponent`), and links preload a session's page on hover or focus.
 - Chunks loaded from inside other lazy pages are declared in `web/src/lazy.ts` (markdown, the diff viewer, the arrange view, the usage chart, the New session dialog, the heavy slot's panel). Their `import()` calls sit in the first-load graph so the bundler keeps the modules they share with the first load in it, instead of splitting the first load into many small chunks.
-- Popovers (`components/lazy-popover.tsx`), the phone sheet, the toaster (`LateToaster` in `main.tsx`), the shortcut engine (`features/shortcuts/registry.ts`), the terminal labels, the sessions badge and the To do badge load after the first paint or when first wanted. The To do page's list query is in `api/queries.ts` (the route's loader prefetches it); its versions query and writes are in `api/todo.ts`, loaded with the page.
+- Popovers (`components/lazy-popover.tsx`), the phone sheet, the toaster (`LateToaster` in `main.tsx`), the shortcut engine (`features/shortcuts/registry.ts`), the terminal labels, the sessions badge and the To do badge load after the first paint or when first wanted. The To do page's list query is in `api/queries.ts` (the route's loader prefetches it); its versions query and writes are in `api/todo.ts`, loaded with the page. The session page's Verified block (`features/session/verified-block.tsx`, its logic in `lib/verified.ts`) loads with that page and writes the owner's "Looks right" or "Not right" through `api/checks.ts`; the board carries only the card's check mark and the "Waiting for your check" filter, read from each card's `checks`.
 - `api/page-queries.ts` and `api/item-mutations.ts` keep what later pages need out of `api/queries.ts`.
 - `web/vite.config.ts` gives Radix's focus code a chunk of its own and maps `lowlight` to the common grammars only (`web/vendor/lowlight-common.js`).
 - xterm and the terminal view are their own chunk; nothing of the terminal loads with the board.

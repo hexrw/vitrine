@@ -51,6 +51,8 @@ export const RECORD_FIELD = {
   defaultAction: 'If nobody answers',
   answer: 'Answer',
 } as const;
+/** Opens a session's checks, from the To do page's "Waiting for your check". */
+export const OPEN_CHECKS = 'Look at the checks';
 /** One question, as a To do item's kind. */
 export const QUESTION = 'Question';
 /** The To do list's two views: what is open, and what was closed or expired. */
