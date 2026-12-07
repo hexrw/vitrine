@@ -48,6 +48,7 @@ Logic that can be tested goes into `lib/` as a pure module and gets a test there
 - Text holds 4.5:1 against its background and state marks 3:1, in light and dark. Check with computed colours, not by eye.
 - Light and dark follow the owner's setting through the `dark` class on `<html>`, set before first paint by a script in `web/index.html`. Reduced motion, reduced transparency and more contrast are handled at the end of `app.css`.
 - No native form controls: selects, checkboxes, switches and the rest are the shadcn ones.
+- The mark is `MARK` in `lib/app.ts`, a V cut through a rounded square. `Mark` (`components/brand.tsx`) draws it inline in the `--primary` tokens; `node scripts/render-icons.mjs` writes `public/favicon.svg` and the app icons from it. The other candidates are in `design/logo/`.
 - The stock sidebar imports the sheet for the phone layout; a Vite plugin (`lazySidebarSheet` in `web/vite.config.ts`) swaps that one import for `components/lazy-sheet.tsx`, so the registry file stays stock and the sheet loads only on a phone.
 
 ## The glossary

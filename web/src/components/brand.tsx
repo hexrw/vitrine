@@ -3,42 +3,14 @@ import { faviconSvg, MARK } from '@/lib/app';
 import { cn } from '@/lib/utils';
 
 /**
- * Vitrine's mark: a glass display case seen from the front, an arched case on
- * its plinth with one exhibit inside and a glint across the glass. One colour
- * (currentColor), or the app's blue with `tone="blue"`.
+ * Vitrine's mark: a V cut through a rounded square from its top edge (`MARK`),
+ * the square in the accent and the V in the colour that sits on it.
  */
-export function Mark({ className, tone = 'mono' }: { className?: string; tone?: 'mono' | 'blue' }) {
+export function Mark({ className }: { className?: string }) {
   return (
-    <svg
-      viewBox={MARK.viewBox}
-      aria-hidden="true"
-      className={cn('size-5 shrink-0', tone === 'blue' && 'text-primary', className)}
-    >
-      <g transform={MARK.fit}>
-        <path
-          d={MARK.case}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={MARK.caseWidth}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <path d={MARK.plinth} fill="currentColor" />
-        <path
-          d={MARK.exhibit}
-          fill="currentColor"
-          stroke="currentColor"
-          strokeWidth={1}
-          strokeLinejoin="round"
-        />
-        <path
-          d={MARK.glint}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={MARK.glintWidth}
-          strokeLinecap="round"
-        />
-      </g>
+    <svg viewBox={MARK.viewBox} aria-hidden="true" className={cn('size-5 shrink-0', className)}>
+      <path d={MARK.tile} className="fill-primary" />
+      <path d={MARK.v} className="fill-primary-foreground" />
     </svg>
   );
 }
@@ -47,7 +19,7 @@ export function Mark({ className, tone = 'mono' }: { className?: string; tone?: 
 export function Wordmark({ className }: { className?: string }) {
   return (
     <span className={cn('inline-flex items-center gap-2', className)}>
-      <Mark tone="blue" className="size-6" />
+      <Mark className="size-6" />
       <span className="font-semibold text-[17px] leading-none tracking-[-0.022em]">Vitrine</span>
     </span>
   );

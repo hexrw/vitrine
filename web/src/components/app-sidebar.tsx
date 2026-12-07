@@ -152,7 +152,8 @@ export function AppSidebar() {
           <SidebarMenuItem>
             <SidebarMenuButton asChild size="lg" tooltip="Vitrine" className="hover:bg-transparent">
               <Link to="/" onClick={close} className="text-sidebar-foreground no-underline">
-                <Wordmark className="ml-0.5 group-data-[collapsible=icon]:-ml-0.5" />
+                {/* The mark on the menu icons' centre line, open or folded (the name then falls outside). */}
+                <Wordmark className="-ml-1 group-data-[collapsible=icon]:ml-1" />
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>

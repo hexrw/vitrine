@@ -22,24 +22,20 @@ export function badgeText(waiting: number): string | null {
 }
 
 /**
- * The mark: a glass display case seen from the front. An arched case on a
- * plinth, one exhibit standing inside, and the glint that says it is glass.
- * Drawn on a 32-unit grid so it lands on whole pixels at 16 and 32 px.
+ * The mark: a V cut through a rounded square from its top edge, so the piece
+ * left between the arms stands in the case like an exhibit. Drawn on a 32-unit
+ * grid: the V's foot lands on whole pixels at 16 and 32 px. The other
+ * candidates and how to switch to one are in `design/logo/`;
+ * `scripts/render-icons.mjs` makes `favicon.svg` and the app icons from this.
  */
 export const MARK = {
   viewBox: '0 0 32 32',
-  /** Fills the box with the drawing (whose own centre is at 16, 17.4). */
-  fit: 'translate(16 16) scale(1.2) translate(-16 -17.4)',
-  /** The case: two sides and the arch over them (stroked). */
-  case: 'M8.5 26V13.5a7.5 7.5 0 0 1 15 0V26',
-  caseWidth: 2.5,
-  /** The plinth it stands on (filled). */
-  plinth: 'M4.5 25.25h23a1.75 1.75 0 0 1 0 3.5h-23a1.75 1.75 0 0 1 0-3.5Z',
-  /** The exhibit: a cut stone on the case's floor (filled). */
-  exhibit: 'M16 17.4l3.6 3.6-3.6 3.6-3.6-3.6Z',
-  /** The glint across the glass (stroked). */
-  glint: 'M12.1 15.2l2.6-3.9',
-  glintWidth: 2,
+  /** The rounded square; its top edge is straight from x 7 to 25, where the V leaves it. */
+  tile: 'M25 0C29 0 32 3 32 7V25C32 29 29 32 25 32H7C3 32 0 29 0 25V7C0 3 3 0 7 0Z',
+  /** The V, open at the top edge. */
+  v: 'M7 0H12.4L16 13.4L19.6 0H25L18 26H14Z',
+  /** The piece between the arms, which the app icons tint lighter, like glass. */
+  exhibit: 'M12.4 0H19.6L16 13.4Z',
 } as const;
 
 const BLUE = '#0071e3';
@@ -49,17 +45,11 @@ const BADGE = '#ff9500';
 /** The mark as SVG markup, in the app's blue, with an orange count badge when something waits. */
 export function faviconSvg(waiting: number): string {
   const badge = badgeText(waiting);
-  const shapes = [
-    `<path d="${MARK.case}" fill="none" stroke="currentColor" stroke-width="${MARK.caseWidth}" stroke-linecap="round" stroke-linejoin="round"/>`,
-    `<path d="${MARK.plinth}" fill="currentColor"/>`,
-    `<path d="${MARK.exhibit}" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round"/>`,
-    `<path d="${MARK.glint}" fill="none" stroke="currentColor" stroke-width="${MARK.glintWidth}" stroke-linecap="round"/>`,
-  ];
-  const style = `<style>svg{color:${BLUE}}@media (prefers-color-scheme:dark){svg{color:${BLUE_DARK}}}</style>`;
+  const style = `<style>.t{fill:${BLUE}}@media (prefers-color-scheme:dark){.t{fill:${BLUE_DARK}}}</style>`;
   const dot = badge
     ? `<circle cx="24" cy="8" r="8" fill="${BADGE}" stroke="#fff" stroke-width="1.5"/><text x="24" y="11.6" text-anchor="middle" font-family="-apple-system,system-ui,sans-serif" font-size="${badge.length > 1 ? 8.5 : 11}" font-weight="700" fill="#fff">${badge}</text>`
     : '';
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${MARK.viewBox}">${style}<g transform="${MARK.fit}">${shapes.join('')}</g>${dot}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${MARK.viewBox}">${style}<path class="t" d="${MARK.tile}"/><path d="${MARK.v}" fill="#fff"/>${dot}</svg>`;
 }
 
 /**
