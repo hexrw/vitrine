@@ -3,7 +3,12 @@
 // the Skills page shows them, so the board's first load does not carry them. The same rule holds:
 // one label per concept, taken from here. "Skill" also covers the older commands/ files, which the
 // page calls commands where the two differ.
-import type { SkillFieldValue, SkillProblemKind, SkillSourceKind } from '@shared/types';
+import type {
+  SkillFieldValue,
+  SkillProblemKind,
+  SkillRefusal,
+  SkillSourceKind,
+} from '@shared/types';
 import { SKILLS_ABOUT, SKILLS_PAGE } from './glossary';
 
 export { SKILLS_ABOUT, SKILLS_PAGE };
@@ -42,6 +47,7 @@ export const SKILLS = {
   filtersCount: (n: number) => (n > 0 ? `Filters, ${n} on` : 'Filters'),
   sources: 'Sources',
   withHints: 'With hints only',
+  offOnly: 'Turned off only',
   removeFilter: (label: string) => `Remove the filter ${label}`,
   clearFilters: 'Clear filters',
   viewOptions: 'View',
@@ -75,7 +81,7 @@ export const SKILLS = {
   listing: (chars: number, skills: number) =>
     `${plural(chars, 'character', 'characters')} of descriptions from ${plural(skills, 'skill', 'skills')}, about ${plural(Math.round(chars / 4), 'token', 'tokens')}`,
   listingNote:
-    'Claude Code puts each skill’s description in every session’s context so Claude knows when to use it. Project skills add theirs only in their project.',
+    'Claude Code puts each skill’s description in every session’s context so Claude knows when to use it. Project skills add theirs only in their project; skills turned off add none.',
   hints: (n: number) => plural(n, 'hint', 'hints'),
   hintsShow: 'Show the skills with hints',
   hintsAll: 'Show every skill',
@@ -152,7 +158,131 @@ export const SKILLS = {
   usedTimes: (n: number) => plural(n, 'time', 'times'),
   hintsTitle: 'Worth a look',
   openOther: (name: string) => `Open ${name}`,
+
+  // Turning a skill off and on: a Claude Code setting.
+  offMark: 'Off',
+  switchOn: 'On',
+  switchOff: 'Off',
+  switchLabel: (name: string) => `${name} turned on`,
+  pluginSwitchLabel: (plugin: string) => `Plugin ${plugin} turned on`,
+  turnOff: (name: string) => `Turn ${name} off`,
+  turnOn: (name: string) => `Turn ${name} on`,
+  turnPluginOff: (plugin: string) => `Turn the plugin ${plugin} off`,
+  turnPluginOn: (plugin: string) => `Turn the plugin ${plugin} on`,
+  state: {
+    on: 'Claude sees it, and you start it with /.',
+    off: 'Turned off: Claude does not see it, and / does not offer it.',
+    pluginOff: 'Its plugin is turned off: none of the plugin’s skills load.',
+    nameOnly: 'Claude sees its name only, without the description.',
+    menuOnly: 'Claude does not see it; you can still start it with /.',
+  },
+  switchFact: 'Turned off and on in',
+  switchKey: (key: string, setting: 'skillOverrides' | 'enabledPlugins') => `${setting} → ${key}`,
+  switchPlugin: (plugin: string, n: number) =>
+    `With its plugin, ${plugin}: the switch turns all ${plural(n, 'skill', 'skills')} of it off or on.`,
+  switchWhenSkill:
+    'New sessions follow it at once; running sessions pick it up as Claude Code reloads its settings files when they change.',
+  switchWhenPlugin: 'New sessions follow it; a running session needs /reload-plugins.',
+  switchLocked: 'Your organisation’s managed settings decide this one.',
+  switchNotIgnored:
+    'None of the repository’s ignore files name this file, so git may list it as a new file.',
+  switchNone: {
+    managed: 'Your organisation’s managed settings put it here; they decide whether it loads.',
+    synced: 'Turned off and on for your claude.ai account, on claude.ai.',
+    other: 'Not turned off and on from here.',
+  },
+  turnedOff: (name: string) => `${name} turned off`,
+  turnedOn: (name: string) => `${name} turned on`,
+  pluginTurnedOff: (plugin: string) => `Plugin ${plugin} turned off`,
+  pluginTurnedOn: (plugin: string) => `Plugin ${plugin} turned on`,
+  writtenTo: (file: string) => `Written to ${file}.`,
+  switchFailed: 'Could not change the switch',
+  undo: 'Undo',
+
+  // Copy, move, delete.
+  actions: (name: string) => `Actions for ${name}`,
+  copyTo: 'Copy to…',
+  moveTo: 'Move to…',
+  deleteSkill: 'Delete…',
+  copyTitle: (name: string) => `Copy ${name}`,
+  moveTitle: (name: string) => `Move ${name}`,
+  copyAbout: 'A copy of its folder goes to the place you choose; this one stays.',
+  moveAbout:
+    'Its folder goes to the place you choose; sessions there load it, sessions here no longer do.',
+  destination: 'To',
+  checkout: 'Checkout',
+  mainCheckout: 'main checkout',
+  worktree: 'worktree',
+  fromPath: 'From',
+  toPath: 'To',
+  planning: 'Checking the destination…',
+  linkCopy: (target: string) => `It is a link to ${target}: the copy holds what that folder holds.`,
+  linkMove: (target: string) =>
+    `It is a link to ${target}: the link moves, and that folder stays where it is.`,
+  uncommitted: (repo: string) =>
+    `Shows in ${repo} as an uncommitted change; Vitrine runs no git command.`,
+  copiesStay: 'Other checkouts of the project keep their own copy:',
+  copyAction: 'Copy',
+  moveAction: 'Move',
+  cancel: 'Cancel',
+  copied: (name: string, where: string) => `Copied ${name} to ${where}`,
+  moved: (name: string, where: string) => `Moved ${name} to ${where}`,
+  copyFailed: 'Could not copy it',
+  moveFailed: 'Could not move it',
+  undoCopyNote: 'Undo moves the copy to the trash.',
+  deleteTitle: (name: string) => `Delete ${name}?`,
+  deleteBody: (path: string, days: number) =>
+    `${path} goes to Vitrine’s skills trash, where it can be restored for ${plural(days, 'day', 'days')}.`,
+  deleteLink: (target: string) => `It is a link: only the link goes, and ${target} stays.`,
+  deleteUncommitted: (repo: string) => `Shows in ${repo} as an uncommitted change.`,
+  deleteAction: 'Delete',
+  deleted: (name: string) => `${name} is in the trash`,
+  deleteFailed: 'Could not delete it',
+  refused: 'Not possible here',
+
+  // The trash.
+  trash: 'Trash',
+  trashCount: (n: number) => (n > 0 ? `Trash, ${n}` : 'Trash'),
+  trashTitle: 'Skills trash',
+  trashEmpty: 'Nothing deleted.',
+  trashNote: (days: number, folder: string) =>
+    `Deleted skills stay ${plural(days, 'day', 'days')} in ${folder}, then go for good.`,
+  trashFrom: 'Was in',
+  trashLink: (target: string) => `A link to ${target}`,
+  trashDeleted: (when: string) => `deleted ${when}`,
+  trashGoes: (days: number) =>
+    days > 0
+      ? `goes for good in ${plural(days, 'day', 'days')}`
+      : 'goes for good at the next sweep',
+  restore: 'Restore',
+  restoreNamed: (name: string) => `Restore ${name}`,
+  restored: (name: string) => `${name} is back`,
+  restoreFailed: 'Could not restore it',
+  emptyOne: 'Delete for good…',
+  emptyNamed: (name: string) => `Delete ${name} for good`,
+  emptyTitle: (name: string) => `Delete ${name} for good?`,
+  emptyBody: 'It leaves the trash and cannot be restored.',
+  emptyAction: 'Delete for good',
+  emptied: (name: string) => `${name} is gone for good`,
+  emptyFailed: 'Could not delete it',
+  open: 'Open',
 } as const;
+
+/** Why an action is refused, in words. */
+export const REFUSAL: Record<SkillRefusal, string> = {
+  vitrine: 'Vitrine installs this skill, and its next deploy would put it back.',
+  plugin: 'A plugin’s skill goes with its plugin: copy it out instead.',
+  managed: 'Your organisation’s managed settings put this skill here.',
+  synced: 'claude.ai keeps this skill in step with your account.',
+  command: 'An older command file: move it by hand.',
+  broken: 'The link leads nowhere: there is nothing to copy.',
+  outside: 'It is not inside a skills folder Vitrine knows.',
+  sameSource: 'It is already there.',
+  exists: 'The destination already holds a folder of that name.',
+  sameName: 'The destination already has a skill of that name.',
+  unknownDestination: 'Not one of the places a skill can go.',
+  gone: 'The place it came from is no longer a skills folder Vitrine knows.',
+};
 
 /** A frontmatter value in words: lists joined, flags as yes or no, maps as their keys. */
 export function fieldText(value: SkillFieldValue): string {

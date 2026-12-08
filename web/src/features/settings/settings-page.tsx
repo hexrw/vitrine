@@ -12,7 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useDocumentTitle } from '@/hooks/use-document-title';
-import { BOARD, GROUP_BY, GROUP_LABEL, LAYOUT_LABEL, TODO_PAGE } from '@/lib/glossary';
+import { BOARD, GROUP_BY, GROUP_LABEL, LAYOUT_LABEL, SKILLS_PAGE, TODO_PAGE } from '@/lib/glossary';
 import { type BoardView, defaultViewWord, parseDefaultView } from '@/lib/search';
 import { NotificationsSection } from './notifications-section';
 import { ProvidersSection } from './providers-section';
@@ -70,6 +70,20 @@ function ExpiryField({ value, onSave }: { value: number; onSave: (days: number) 
       title="Expire open items after"
       htmlFor={id}
       description={`An action item or question in ${TODO_PAGE} that nobody changes for this many days expires; then it goes for good with the trash's retention.`}
+    >
+      <DaysField id={id} value={value} onSave={onSave} />
+    </Row>
+  );
+}
+
+/** Days a deleted skill waits in the skills trash. */
+function SkillsTrashField({ value, onSave }: { value: number; onSave: (days: number) => void }) {
+  const id = useId();
+  return (
+    <Row
+      title="Keep deleted skills for"
+      htmlFor={id}
+      description={`A skill deleted on the ${SKILLS_PAGE} page waits in its trash this many days, then goes for good.`}
     >
       <DaysField id={id} value={value} onSave={onSave} />
     </Row>
@@ -244,6 +258,12 @@ export function SettingsPage() {
               value={settings.todoExpiryDays ?? 30}
               onSave={(todoExpiryDays) =>
                 save({ todoExpiryDays }, `Open items expire after ${todoExpiryDays} days`)
+              }
+            />
+            <SkillsTrashField
+              value={settings.skillsTrashDays ?? 30}
+              onSave={(skillsTrashDays) =>
+                save({ skillsTrashDays }, `Deleted skills are kept ${skillsTrashDays} days`)
               }
             />
           </Group>

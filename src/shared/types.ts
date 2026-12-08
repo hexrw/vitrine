@@ -1202,6 +1202,11 @@ export interface AppSettings {
    * retention. Default 30. Always sent; optional only so older fixtures compile.
    */
   todoExpiryDays?: number;
+  /**
+   * Days a deleted skill stays in Vitrine's skills trash, 1 to 3650; then the hourly sweep removes
+   * it for good. Default 30. Always sent; optional only so older fixtures compile.
+   */
+  skillsTrashDays?: number;
 }
 
 export type SettingsPatch = Partial<AppSettings>;
@@ -3078,14 +3083,28 @@ export interface SlotConfigPatch {
 //
 // The Claude Code skills this machine's sessions can load, read from every place Claude Code
 // reads them (src/core/skills.ts, docs/skills.md), with how often the sessions Vitrine has read
-// used each one. Read-only: nothing here writes to a skill.
+// used each one; and the few things the owner does with them: turn one off and on (a Claude Code
+// setting, src/core/skill-settings.ts), copy or move one between Personal and a project, and
+// delete one into Vitrine's skills trash, from which it is restored (src/core/skills-manage.ts).
 //
-//   GET /api/skills                  -> SkillsResponse
-//   GET /api/skills/search?q=        -> SkillSearchResponse: the skills whose words match
-//   GET /api/skills/:id              -> SkillResponse
-//   GET /api/skills/:id/file?path=   -> SkillFileResponse: one file of the skill's folder
+//   GET    /api/skills                     -> SkillsResponse
+//   GET    /api/skills/search?q=           -> SkillSearchResponse: the skills whose words match
+//   GET    /api/skills/trash               -> SkillTrashResponse
+//   POST   /api/skills/trash/:entry/restore -> SkillRestoreResponse (409: refused, with `refusal`)
+//   DELETE /api/skills/trash/:entry        -> { ok: true }: gone for good
+//   GET    /api/skills/:id                 -> SkillResponse
+//   GET    /api/skills/:id/file?path=      -> SkillFileResponse: one file of the skill's folder
+//   GET    /api/skills/:id/plan?action=move|copy&to=&checkout= -> SkillPlanResponse
+//   POST   /api/skills/:id/switch   SkillSwitchRequest -> SkillSwitchResponse
+//   POST   /api/skills/:id/move     SkillMoveRequest   -> SkillMoveResponse (409: refused)
+//   POST   /api/skills/:id/copy     SkillMoveRequest   -> SkillMoveResponse (409: refused)
+//   DELETE /api/skills/:id                             -> SkillDeleteResponse (409: refused)
 //
 // Every file read stays inside the skill's own folder as it really is on disk (links resolved).
+// Every POST and DELETE must come from this machine (a loopback peer, no proxy headers) and carry
+// the per-install terminal token in X-Vitrine-Token, as the hosted sessions' endpoints do. Paths
+// are never taken from a request: a destination is a key of SkillsResponse.destinations and the
+// index of one of its checkouts.
 
 /**
  * Where a skill comes from. managed: an organisation's managed settings; personal: the owner's
@@ -3190,6 +3209,12 @@ export interface SkillSummary {
   /** Sessions that used it. */
   sessions: number;
   problems: SkillProblem[];
+  /** Turned off: its skillOverrides entry is "off", or its plugin is off. Absent from older servers. */
+  off?: boolean;
+  /** Its skillOverrides value in effect; null when none (on). Plugin skills have none. */
+  override?: SkillOverride | null;
+  /** What its switch turns off and on here: the skill, or its whole plugin; null when Vitrine does not switch it. */
+  switchable?: 'skill' | 'plugin' | null;
 }
 
 export interface SkillsResponse {
@@ -3212,6 +3237,155 @@ export interface SkillsResponse {
     unusedChecked?: boolean;
   };
   now: number;
+  /** Where a skill can be copied or moved to: Personal, then every project Vitrine knows. */
+  destinations?: SkillDestination[];
+  /** Entries in Vitrine's skills trash. */
+  trash?: number;
+}
+
+/** A skillOverrides value: listed with its description, by its name only, only in the / menu, or off. */
+export type SkillOverride = 'on' | 'name-only' | 'user-invocable-only' | 'off';
+
+/** What a skill's switch changes in Claude Code's settings. */
+export interface SkillSwitch {
+  /** skill: skillOverrides[<name>]; plugin: enabledPlugins[<plugin id>], the whole plugin at once. */
+  kind: 'skill' | 'plugin';
+  /** The key written: the skill's name, or the plugin's id. */
+  key: string;
+  /** The settings file it is written to. */
+  file: string;
+  /** What that file holds for the key now; null when nothing. */
+  value: SkillOverride | boolean | null;
+  /** On in effect, all settings files taken together. */
+  on: boolean;
+  /** managed: the organisation's managed settings decide it, so it is not switched here. */
+  locked: 'managed' | null;
+  /** skill: the value in effect, all files together; null when none. */
+  override?: SkillOverride | null;
+  /** plugin: how many skills it turns off and on with it. */
+  skills?: number;
+  /** A project's settings.local.json: whether its ignore files keep it out of git (false: it shows as a new file). */
+  ignored?: boolean | null;
+}
+
+/** Why Vitrine will not copy, move, delete or restore a skill (each in words in glossary-skills.ts). */
+export type SkillRefusal =
+  | 'vitrine'
+  | 'plugin'
+  | 'managed'
+  | 'synced'
+  | 'command'
+  | 'broken'
+  | 'outside'
+  | 'sameSource'
+  | 'exists'
+  | 'sameName'
+  | 'unknownDestination'
+  | 'gone';
+
+/** Which of copy, move and delete a skill allows; each null when allowed, else why not. */
+export interface SkillActions {
+  copy: SkillRefusal | null;
+  move: SkillRefusal | null;
+  delete: SkillRefusal | null;
+  /** The folder Claude Code reads is itself a link to this folder: a delete removes only the link. */
+  link?: string | null;
+  /** The git repository a delete or a move shows in as uncommitted; null when none. */
+  repository?: string | null;
+}
+
+/** A place a skill can go: Personal, or a project, in one of its checkouts (the main one first). */
+export interface SkillDestination {
+  /** personal, or project:<project id>. */
+  key: string;
+  kind: 'personal' | 'project';
+  /** The project's name; null for Personal. */
+  name: string | null;
+  /** The checkouts on this machine, main checkout first; Personal: the Claude folder. */
+  checkouts: string[];
+}
+
+export interface SkillMoveRequest {
+  /** A SkillDestination key. */
+  to: string;
+  /** The index of one of its checkouts; 0 when not given. */
+  checkout?: number;
+}
+
+/** What a copy or a move would do, asked before anything happens. */
+export interface SkillPlanResponse {
+  action: 'copy' | 'move';
+  /** The folder Claude Code reads now. */
+  from: string;
+  /** Where it would go; null when the destination is unknown. */
+  to: string | null;
+  /** Why it would be refused; null when it would go ahead. */
+  refusal: SkillRefusal | null;
+  /** The source is a link to this folder: a copy copies what it holds, a move moves the link only. */
+  link: string | null;
+  /** The git repositories the change shows in as uncommitted, source's first. */
+  repositories: string[];
+  /** A project skill's other checkouts, which keep their own copy. */
+  copies: string[];
+}
+
+export interface SkillMoveResponse {
+  /** The skill's id where it went. */
+  id: string;
+  from: string;
+  to: string;
+}
+
+/** Turn on or off; or put back the value the file held (`value`, from a previous answer: undo). */
+export interface SkillSwitchRequest {
+  on?: boolean;
+  value?: SkillOverride | boolean | null;
+}
+
+export interface SkillSwitchResponse {
+  id: string;
+  /** The switch after the change. */
+  switch: SkillSwitch | null;
+  /** What the file held before, for an undo. */
+  previous: SkillOverride | boolean | null;
+}
+
+/** A skill in Vitrine's skills trash, as it was when deleted. */
+export interface SkillTrashEntry {
+  id: string;
+  name: string;
+  format: SkillFormat;
+  /** Where Claude Code read it: where a restore puts it back. */
+  from: string;
+  /** Its source then: personal, or project:<id>. */
+  source: string;
+  /** The project's name; null for Personal. */
+  sourceName: string | null;
+  /** When it was deleted. */
+  at: number;
+  /** It was a link to this folder: only the link was removed, the folder stays. */
+  link: string | null;
+  /** When the hourly sweep removes it for good. */
+  expiresAt: number;
+}
+
+export interface SkillTrashResponse {
+  entries: SkillTrashEntry[];
+  /** Days an entry is kept (the skillsTrashDays setting). */
+  days: number;
+  /** The trash's folder, in Vitrine's data folder. */
+  folder: string;
+  now: number;
+}
+
+export interface SkillDeleteResponse {
+  entry: SkillTrashEntry;
+}
+
+export interface SkillRestoreResponse {
+  /** The skill's id, back where it was. */
+  id: string;
+  path: string;
 }
 
 export interface SkillSearchResponse {
@@ -3279,6 +3453,10 @@ export interface SkillResponse {
   /** The sessions that used it, latest first, at most 50. */
   usedBy: SkillUse[];
   now: number;
+  /** Its switch; null when Vitrine does not switch it. Absent from older servers. */
+  switch?: SkillSwitch | null;
+  /** Which of copy, move and delete it allows. Absent from older servers. */
+  actions?: SkillActions | null;
 }
 
 export interface SkillFileResponse {

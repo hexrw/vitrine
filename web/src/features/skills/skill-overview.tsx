@@ -2,9 +2,9 @@
 // from where, what every session's skill listing carries, and how many hints (a button that shows
 // only the skills with one). The overview beside the list while no skill is open: the listing's
 // characters by source (what each place costs every session's context), the hints by kind, and how
-// much of the sessions' history the uses are counted from.
+// much of the sessions' history the uses are counted from. Both lead to the skills trash.
 import type { SkillProblemKind, SkillsResponse } from '@shared/types';
-import { Lightbulb } from 'lucide-react';
+import { Lightbulb, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { HINT_KIND, kindCount, SKILLS } from '@/lib/glossary-skills';
 import { hintTally, kindCounts, listingBySource } from '@/lib/skills-list';
@@ -43,16 +43,46 @@ function HintsButton({
   );
 }
 
+function TrashButton({
+  count,
+  open,
+  onTrash,
+}: {
+  count: number;
+  open?: boolean;
+  onTrash: () => void;
+}) {
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-current={open ? 'page' : undefined}
+      onClick={onTrash}
+      className={cn(
+        'h-7 gap-1.5 rounded-full px-3 text-muted-foreground tabular-nums pointer-coarse:h-11',
+        open && 'bg-fill text-foreground',
+      )}
+    >
+      <Trash2 aria-hidden="true" />
+      {SKILLS.trashCount(count)}
+    </Button>
+  );
+}
+
 /** One line (it wraps on a phone) over the list and the skill. */
 export function SkillSummaryLine({
   data,
   hintsOn,
   onHints,
+  onTrash,
+  trashOpen,
   className,
 }: {
   data: SkillsResponse;
   hintsOn: boolean;
   onHints: (on: boolean) => void;
+  onTrash: () => void;
+  trashOpen: boolean;
   className?: string;
 }) {
   const kinds = kindCounts(data.skills, data.sources);
@@ -74,7 +104,10 @@ export function SkillSummaryLine({
         <span className="font-medium text-foreground">{SKILLS.everySession}:</span>{' '}
         {SKILLS.listing(data.listing.chars, data.listing.skills)}
       </p>
-      <HintsButton count={hints.skills} on={hintsOn} onHints={onHints} className="ml-auto" />
+      <span className="ml-auto flex items-center gap-1.5">
+        <HintsButton count={hints.skills} on={hintsOn} onHints={onHints} />
+        <TrashButton count={data.trash ?? 0} open={trashOpen} onTrash={onTrash} />
+      </span>
     </section>
   );
 }
@@ -95,10 +128,12 @@ export function SkillOverview({
   data,
   hintsOn,
   onHints,
+  onTrash,
 }: {
   data: SkillsResponse;
   hintsOn: boolean;
   onHints: (on: boolean) => void;
+  onTrash: () => void;
 }) {
   const bySource = listingBySource(data.skills, data.sources);
   const largest = bySource[0]?.chars ?? 0;
@@ -166,6 +201,11 @@ export function SkillOverview({
             <p>{SKILLS.coverageWaiting(data.usage.recent.read, data.usage.recent.total)}</p>
           )}
         </div>
+        {(data.trash ?? 0) > 0 && (
+          <div>
+            <TrashButton count={data.trash ?? 0} onTrash={onTrash} />
+          </div>
+        )}
       </div>
     </div>
   );

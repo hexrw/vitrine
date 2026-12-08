@@ -162,6 +162,8 @@ export interface AppOptions {
   sync?: ProviderSync;
   /** Where the Skills page looks for skills (src/core/skills.ts); this machine's when not given. */
   skillPlaces?: () => SkillPlaces;
+  /** The token the Skills page's changes must carry; the per-install terminal token when not given. */
+  skillToken?: () => string;
 }
 
 const SESSION_ID = /^[\w.-]+$/;
@@ -377,6 +379,7 @@ export function createApp({
   indexer = new Indexer({ db, onChange: (ids) => hub.notify(ids) }),
   sync = new ProviderSync(db, { onChange: (ids) => hub.notify(ids) }),
   skillPlaces,
+  skillToken,
 }: AppOptions) {
   const app = new Hono();
 
@@ -1048,7 +1051,7 @@ export function createApp({
 
   // ------------------------------------------------------------------ skills
 
-  skillRoutes(app, db, skillPlaces);
+  skillRoutes(app, db, skillPlaces, { token: skillToken });
 
   app.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
 

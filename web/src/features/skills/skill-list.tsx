@@ -1,11 +1,13 @@
 // The skills as the list shows them: under their source's heading (Personal, each project, each
 // plugin), which folds; each row with its name (a plugin's prefix in grey), its description on a
 // second line, Vitrine's mark when Vitrine installed it, how many hints it has, and one fact at
-// its end that follows the order chosen: uses, when last used or when last changed. On a touch
-// screen every row and heading is 44px tall.
+// its end that follows the order chosen: uses, when last used or when last changed. A skill turned
+// off is dimmed and marked Off; each row's switch button (shown on hover or focus, always on a
+// touch screen) turns it, or its plugin, off and on. On a touch screen every row and heading is
+// 44px tall.
 import type { SkillSummary } from '@shared/types';
 import { Link } from '@tanstack/react-router';
-import { ChevronRight, Lightbulb } from 'lucide-react';
+import { ChevronRight, Lightbulb, Power, PowerOff } from 'lucide-react';
 import { Mark } from '@/components/brand';
 import { stamp } from '@/lib/format';
 import { SKILLS } from '@/lib/glossary-skills';
@@ -27,24 +29,37 @@ function shortAgo(ms: number, now: number): string {
   return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 }
 
+/** A row's quick switch: what it does, and the plugin's name when it turns a plugin. */
+export interface RowSwitch {
+  onSwitch: (skill: SkillSummary, on: boolean) => void;
+  pluginOf: (skill: SkillSummary) => string | null;
+}
+
 export function SkillList({
   groups,
   selected,
   byOrder,
   now,
   onToggleGroup,
+  quick,
 }: {
   groups: readonly SkillGroup[];
   selected: string | null;
   byOrder: SkillOrder;
   now: number;
   onToggleGroup: (key: string) => void;
+  quick?: RowSwitch;
 }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
       {groups.map((group) =>
         group.key === 'all' ? (
-          <Rows key={group.key} group={group} label={SKILLS.list} {...{ selected, byOrder, now }} />
+          <Rows
+            key={group.key}
+            group={group}
+            label={SKILLS.list}
+            {...{ selected, byOrder, now, quick }}
+          />
         ) : (
           <section key={group.key} aria-label={group.label} data-group={group.key}>
             <h2 className="sticky top-0 z-[2] bg-card pt-0.5">
@@ -74,7 +89,7 @@ export function SkillList({
               </button>
             </h2>
             {!group.collapsed && (
-              <Rows group={group} label={group.label} {...{ selected, byOrder, now }} />
+              <Rows group={group} label={group.label} {...{ selected, byOrder, now, quick }} />
             )}
           </section>
         ),
@@ -89,19 +104,57 @@ function Rows({
   selected,
   byOrder,
   now,
+  quick,
 }: {
   group: SkillGroup;
   label: string;
   selected: string | null;
   byOrder: SkillOrder;
   now: number;
+  quick?: RowSwitch;
 }) {
   return (
     <ul aria-label={label} className="grid grid-cols-[minmax(0,1fr)]">
       {group.skills.map((s) => (
-        <Row key={s.id} skill={s} active={s.id === selected} byOrder={byOrder} now={now} />
+        <Row
+          key={s.id}
+          skill={s}
+          active={s.id === selected}
+          byOrder={byOrder}
+          now={now}
+          quick={quick}
+        />
       ))}
     </ul>
+  );
+}
+
+/** Turns the row's skill (or its plugin) off or on; over the row's end, shown on hover or focus. */
+function QuickSwitch({ skill, quick }: { skill: SkillSummary; quick: RowSwitch }) {
+  const plugin = skill.switchable === 'plugin' ? quick.pluginOf(skill) : null;
+  const on = skill.off !== true;
+  const label = plugin
+    ? on
+      ? SKILLS.turnPluginOff(plugin)
+      : SKILLS.turnPluginOn(plugin)
+    : on
+      ? SKILLS.turnOff(skill.name)
+      : SKILLS.turnOn(skill.name);
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      data-skill-switch={skill.id}
+      onClick={() => quick.onSwitch(skill, !on)}
+      className="absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-lg bg-card text-muted-foreground opacity-0 shadow-xs outline-none transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 group-hover/row:opacity-100 pointer-coarse:size-11 pointer-coarse:bg-transparent pointer-coarse:opacity-100 pointer-coarse:shadow-none"
+    >
+      {on ? (
+        <Power aria-hidden="true" className="size-3.5 pointer-coarse:size-4" />
+      ) : (
+        <PowerOff aria-hidden="true" className="size-3.5 pointer-coarse:size-4" />
+      )}
+    </button>
   );
 }
 
@@ -153,35 +206,51 @@ function Row({
   active,
   byOrder,
   now,
+  quick,
 }: {
   skill: SkillSummary;
   active: boolean;
   byOrder: SkillOrder;
   now: number;
+  quick?: RowSwitch;
 }) {
+  const off = skill.off === true;
+  const switchable = quick !== undefined && Boolean(skill.switchable);
   const prefix = skill.invocation.endsWith(skill.name)
     ? skill.invocation.slice(0, skill.invocation.length - skill.name.length)
     : '';
   const said = skill.description ?? skill.fallback;
   const hints = skill.problems.length;
   return (
-    <li className="min-w-0">
+    <li className="group/row relative min-w-0">
       <Link
         to="/skills/{-$id}"
         params={{ id: skill.id }}
         data-skill-link={skill.id}
         data-active={active}
+        data-off={off}
         aria-current={active ? 'page' : undefined}
         className={cn(
           'flex min-w-0 flex-col rounded-xl px-3 py-1 no-underline outline-none transition-colors hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50 data-[active=true]:bg-fill pointer-coarse:py-2',
           'text-foreground',
+          switchable && 'pointer-coarse:pr-12',
         )}
       >
-        <span className="flex min-w-0 items-baseline gap-1.5 text-[14px] leading-5">
+        <span
+          className={cn(
+            'flex min-w-0 items-baseline gap-1.5 text-[14px] leading-5',
+            off && 'opacity-60',
+          )}
+        >
           <span className="min-w-0 flex-1 truncate font-medium">
             {prefix && <span className="font-normal text-muted-foreground">{prefix}</span>}
             {skill.name}
           </span>
+          {off && (
+            <span className="shrink-0 self-center rounded-md bg-fill px-1.5 font-medium text-[11px] text-muted-foreground leading-4">
+              {SKILLS.offMark}
+            </span>
+          )}
           {skill.vitrine && (
             <span title={SKILLS.vitrine} className="self-center">
               <Mark className="size-3.5" />
@@ -207,11 +276,13 @@ function Row({
           className={cn(
             'truncate text-xs leading-4',
             said ? 'text-muted-foreground' : 'text-muted-foreground/70 italic',
+            off && 'opacity-60',
           )}
         >
           {said ?? SKILLS.fallbackNote}
         </span>
       </Link>
+      {switchable && quick && <QuickSwitch skill={skill} quick={quick} />}
     </li>
   );
 }

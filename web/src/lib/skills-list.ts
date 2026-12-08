@@ -16,6 +16,8 @@ export interface SkillFilters {
   query: string;
   /** Only the skills with a hint. */
   hints: boolean;
+  /** Only the skills turned off (their own switch, or their plugin's). */
+  off: boolean;
 }
 
 export interface SkillView {
@@ -26,7 +28,7 @@ export interface SkillView {
   collapsed: string[];
 }
 
-export const NO_SKILL_FILTERS: SkillFilters = { sources: [], query: '', hints: false };
+export const NO_SKILL_FILTERS: SkillFilters = { sources: [], query: '', hints: false, off: false };
 export const DEFAULT_SKILL_VIEW: SkillView = {
   group: 'source',
   order: 'name',
@@ -107,7 +109,7 @@ export function kindCounts(
 // ------------------------------------------------------------------- filters
 
 export const hasSkillFilters = (f: SkillFilters): boolean =>
-  f.sources.length > 0 || f.query.trim() !== '' || f.hints;
+  f.sources.length > 0 || f.query.trim() !== '' || f.hints || f.off;
 
 /** The words typed, lower case. */
 export const queryWords = (query: string): string[] =>
@@ -137,6 +139,7 @@ export function filterSkills(
     (s) =>
       (sources.size === 0 || sources.has(s.source)) &&
       (!filters.hints || s.problems.length > 0) &&
+      (!filters.off || s.off === true) &&
       (words.length === 0 ||
         textHits?.has(s.id) === true ||
         words.every((w) => rowText(s).includes(w))),
@@ -298,6 +301,7 @@ export function parseSkillView(raw: string | null): SkillView {
       sources: strings(filters.sources),
       query: typeof filters.query === 'string' ? filters.query : '',
       hints: filters.hints === true,
+      off: filters.off === true,
     },
     collapsed: strings(data.collapsed),
   };
