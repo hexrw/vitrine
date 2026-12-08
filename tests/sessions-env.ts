@@ -21,6 +21,8 @@ export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
  *               (FAKE_QUOTE) with a bar on each line, wrapped at the terminal's width with a hanging
  *               bar, a code block and a sentence; its prompt and reply go to the session's
  *               transcript, as Claude Code writes them (FAKE_REPLY is the reply's Markdown)
+ *   keys        raw mode, as Claude Code reads keys: prints "keys: on", then each read as
+ *               "keys <n>: <bytes in hex>" (13 for Ctrl+S), until a lone "q" ("keys: off")
  *   other       busy 0.4 s, then "reply: <line>"
  * It prints its ready line (and the first prompt), and each turn its last line ("done",
  * "reply: ..."), before it reports idle, as Claude Code shows them before it goes idle: a read
@@ -131,6 +133,21 @@ reply_quote() {
   printf '{"type":"assistant","sessionId":"%s","timestamp":%s,"message":{"id":"msg_fake_%s","role":"assistant","model":"fake","content":[{"type":"text","text":"> %s\\\\n\\\\n\`\`\`sh\\\\necho \\\\"the lamp is lit\\\\"\\\\n\`\`\`\\\\n\\\\nThat is all."}]}}\\n' \\
     "$sid" "$now" "$now" '${FAKE_QUOTE}' >> "$tdir/$sid.jsonl"
 }
+# The keys as they arrive: raw mode (no echo, no signals, no flow control), one line per read.
+keys() {
+  saved=$(stty -g)
+  stty raw -echo
+  printf 'keys: on\\r\\n'
+  n=0
+  while :; do
+    hex=$(dd bs=64 count=1 2>/dev/null | od -An -tx1 | tr -s ' \\n' '  ' | sed 's/^ *//; s/ *$//')
+    [ -z "$hex" ] || [ "$hex" = 71 ] && break
+    n=$((n + 1))
+    printf 'keys %s: %s\\r\\n' "$n" "$hex"
+  done
+  stty "$saved"
+  echo "keys: off"
+}
 ask_line() {
   [ -f "$PWD/.box" ] && printf '\\n%s\\n❯ \\n%s\\n  ? for shortcuts\\n' "$rule" "$rule"
   printf '> '
@@ -147,6 +164,7 @@ while ask_line; IFS= read -r line; do
     crash) exit 3 ;;
     nested) status busy; "$0" -p hello; status idle ;;
     quote) status busy; reply_quote "$line"; status idle ;;
+    keys) keys ;;
     *) status busy; sleep 0.4; echo "reply: $line"; status idle ;;
   esac
 done

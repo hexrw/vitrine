@@ -328,6 +328,135 @@ test('copying what Claude wrote: a selection clean or as shown, the Copy panel, 
   expect(problems).toEqual([]);
 });
 
+// The page as a Mac shows it (⌘ for the app's keys), so the ⌘ keys the terminal sends are covered
+// on every machine; xterm itself follows navigator.platform, which the user agent does not change.
+test.describe('with a Mac browser', () => {
+  test.use({
+    userAgent:
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
+  });
+
+  test('keys reach the program as a terminal sends them; the page keeps its own', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const problems: string[] = [];
+    page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+    const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+      token: string;
+    };
+    const headers = { 'X-Vitrine-Token': token };
+    const { projects } = (await (
+      await page.request.get('/api/projects')
+    ).json()) as ProjectsResponse;
+    const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+    if (!shop) throw new Error('no folder for shop');
+    const res = await page.request.post('/api/hosted-sessions', {
+      headers,
+      data: { cwd: shop, title: 'Key bytes', cols: 100, rows: 30 },
+    });
+    expect(res.status()).toBe(201);
+    const { session } = (await res.json()) as HostedSessionResponse;
+    // Option types characters (∫, π) on a Mac as the keyboard layout says; elsewhere Alt is Meta.
+    const termMac = await page.evaluate(() => /Mac/.test(navigator.platform));
+    const textarea = page.locator('.xterm-helper-textarea');
+
+    // The fake's `keys` mode prints each read in hex as "keys <n>: ..". Every press is followed by
+    // "a" (61): what arrived from the press up to that "a" is what the key sent, nothing included.
+    let seen = 0;
+    const sent = async (keys: string[]): Promise<string> => {
+      for (const key of keys) await page.keyboard.press(key);
+      await page.waitForTimeout(100);
+      await page.keyboard.press('a');
+      let reads: [number, string][] = [];
+      await expect
+        .poll(async () => {
+          reads = [...(await screen(page)).matchAll(/keys (\d+): ([0-9a-f ]*)/g)]
+            .map((m): [number, string] => [Number(m[1]), (m[2] ?? '').trim()])
+            .filter(([n]) => n > seen);
+          return reads.map(([, hex]) => hex).join(' ');
+        })
+        .toMatch(/(^| )61$/);
+      seen = Math.max(...reads.map(([n]) => n));
+      return reads
+        .map(([, hex]) => hex)
+        .join(' ')
+        .replace(/ ?61$/, '');
+    };
+
+    // What a terminal sends for each key while Claude Code reads keys without the kitty keyboard
+    // protocol, as it does here: legacy bytes, and CSI u for what those cannot say (Ctrl+Enter
+    // sends queued messages now, Shift+Enter starts a new line). Ctrl+Z is not sent: Claude Code
+    // would suspend itself with no shell to bring it back.
+    const expected: Record<string, string> = {
+      'Control+x Control+s': '18 13',
+      Enter: '0d',
+      'Shift+Enter': '1b 5b 31 33 3b 32 75',
+      'Control+Enter': '1b 5b 31 33 3b 35 75',
+      'Control+Shift+Enter': '1b 5b 31 33 3b 36 75',
+      'Alt+Enter': '1b 0d',
+      Escape: '1b',
+      'Escape Escape': '1b 1b',
+      Tab: '09',
+      'Shift+Tab': '1b 5b 5a',
+      Backspace: '7f',
+      'Alt+Backspace': '1b 7f',
+      Delete: '1b 5b 33 7e',
+      'Control+Minus': '1f',
+      'Control+Shift+Minus': '1f',
+      'Control+BracketLeft': '1b',
+      'Control+Space': '00',
+      'Control+Shift+KeyB': '1b 5b 39 38 3b 36 75',
+      ArrowUp: '1b 5b 41',
+      'Shift+ArrowUp': '1b 5b 31 3b 32 41',
+      'Alt+ArrowLeft': '1b 5b 31 3b 33 44',
+      'Control+ArrowDown': '1b 5b 31 3b 35 42',
+      'Control+Home': '1b 5b 31 3b 35 48',
+      'Control+End': '1b 5b 31 3b 35 46',
+      PageUp: '1b 5b 35 7e',
+    };
+    for (const letter of 'abcdefghijklmnopqrstuvwxyz') {
+      const byte = (letter.charCodeAt(0) - 96).toString(16).padStart(2, '0');
+      expected[`Control+${letter}`] = letter === 'z' ? '' : byte;
+    }
+    // ⌘ with the arrows and Delete, as Mac terminals send them: line start, line end, delete line.
+    expected['Meta+ArrowLeft'] = '01';
+    expected['Meta+ArrowRight'] = '05';
+    expected['Meta+Backspace'] = '15';
+    if (!termMac) {
+      expected['Alt+b'] = '1b 62';
+      expected['Alt+p'] = '1b 70';
+    }
+
+    try {
+      await page.goto(`/sessions/${session.id}`);
+      await shows(page, /fake claude \S+ ready/);
+      await expect(textarea).toBeFocused();
+      await page.keyboard.type('keys');
+      await page.keyboard.press('Enter');
+      await shows(page, 'keys: on');
+
+      const got: Record<string, string> = {};
+      for (const keys of Object.keys(expected)) got[keys] = await sent(keys.split(' '));
+      expect(got).toEqual(expected);
+      // Ctrl+Z says why nothing was sent.
+      await expect(page.locator('[data-copy-note]')).toContainText('Ctrl+Z');
+
+      // The page's own keys stay the page's: Ctrl+\ hands the keys back and sends nothing.
+      await page.keyboard.press('Control+Backslash');
+      await expect(page.locator('[data-session-link][data-active="true"]')).toBeFocused();
+      await textarea.focus();
+      expect(await sent([])).toBe('');
+
+      await page.keyboard.press('q');
+      await shows(page, 'keys: off');
+    } finally {
+      await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+    }
+    expect(problems).toEqual([]);
+  });
+});
+
 test('the list narrows with the split and never scrolls sideways', async ({ page }) => {
   const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
     token: string;

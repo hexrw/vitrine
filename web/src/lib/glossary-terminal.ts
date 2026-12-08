@@ -208,6 +208,8 @@ export const TERMINAL = {
   failedTitle: 'The terminal could not be opened',
   offTitle: 'Sessions are off on this server',
   leaveKey: 'leaves the terminal',
+  /** Ctrl+Z pressed in the terminal: Claude Code would suspend itself for good there. */
+  suspendHeld: 'Ctrl+Z not sent: no shell here could bring a suspended Claude back',
   shownAt: (cols: number, rows: number) => `Shown at ${cols}×${rows}`,
   resizeList: 'Resize the list',
   resizeListHint: 'Drag, or use the arrow keys; double-click resets the width',

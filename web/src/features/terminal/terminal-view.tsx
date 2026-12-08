@@ -36,6 +36,7 @@ import {
   type Probe,
   TerminalConnection,
 } from '@/lib/terminal-connection';
+import { terminalKey } from '@/lib/terminal-keys';
 import { sameSize, type TerminalSize, terminalUrl } from '@/lib/terminal-protocol';
 import { cn } from '@/lib/utils';
 import { onMac } from '../shortcuts/keys-view';
@@ -359,6 +360,15 @@ export function TerminalView({
       }
       // Paste: ⌘V on a Mac, Ctrl+Shift+V elsewhere; the browser's paste reaches the terminal.
       if (key === 'v' && (mac ? event.metaKey : event.ctrlKey && event.shiftKey)) return false;
+      // Keys xterm would send as another key or not at all (Shift+Enter, Ctrl+Enter, Ctrl+-,
+      // ⌘⌫), and Ctrl+Z, which is held back (lib/terminal-keys.ts).
+      const instead = terminalKey(event, mac);
+      if (instead) {
+        event.preventDefault();
+        if ('send' in instead) term.input(instead.send);
+        else say(TERMINAL.suspendHeld, true);
+        return false;
+      }
       // Every other ⌘ key belongs to the browser and the app (⌘K the palette, ⌘B the sidebar).
       if (mac && event.metaKey) return false;
       return true;
