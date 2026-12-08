@@ -58,7 +58,7 @@ The endpoints and frames are documented in `src/shared/types.ts` under "hosted s
 
 A new hosted-sessions endpoint is added to the bridge's own Hono app (as `clone-routes.ts` is), so it gets the checks.
 
-The WebSocket carries JSON text messages and binary frames: type 2 is terminal output (or keyboard input from the browser), type 3 a snapshot (reset the terminal, resize it to the last `size`, write it). Close code 1012 means the daemon closed the terminal and the page connects again; 1001 means the server is stopping. A browser more than 1 MB behind gets no output until it drains, then a fresh snapshot. The browser side is `web/src/lib/terminal-protocol.ts` and `terminal-connection.ts`, both free of the DOM and tested.
+The WebSocket carries JSON text messages and binary frames: type 2 is terminal output (or keyboard input from the browser, relayed unchanged: which bytes a key makes is decided in the page, see "Keys around the terminal" in [web.md](web.md)), type 3 a snapshot (reset the terminal, resize it to the last `size`, write it). Close code 1012 means the daemon closed the terminal and the page connects again; 1001 means the server is stopping. A browser more than 1 MB behind gets no output until it drains, then a fresh snapshot. The browser side is `web/src/lib/terminal-protocol.ts` and `terminal-connection.ts`, both free of the DOM and tested.
 
 A terminal has one size: that of the viewer that most recently attached, resized or typed. Opening someone's running session in another browser resizes it for them; live checks never attach to a session they did not create (see the `vitrine-live-check` skill).
 
