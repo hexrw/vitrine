@@ -16,6 +16,8 @@ import { Indexer } from '../core/indexer.ts';
 import { claudeDir, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { GitHubAccess, type GitHubAccessOptions } from '../core/repositories.ts';
 import { liveSignature, syncLive } from '../core/sessions.ts';
+import { getSettings } from '../core/settings.ts';
+import { sweepSkillsTrash } from '../core/skills-manage.ts';
 import { applyVideoRetention } from '../core/storage.ts';
 import { purgeExpiredTrash } from '../core/store.ts';
 import { ProviderSync } from '../core/sync.ts';
@@ -175,7 +177,8 @@ export function serve({
       if (terminals.handles(path)) return terminals.fetch(req, srv);
       if (path === '/api/events') srv.timeout(req, 0);
       else if (path === '/api/providers/sync') srv.timeout(req, 600);
-      return app.fetch(req);
+      // The server goes along as the app's env: the Skills page's changes check the peer's address.
+      return app.fetch(req, srv);
     },
   });
   // VITRINE_PROVIDER_SYNC=off: no background refresh (tests, demos); a manual sync still runs.
@@ -201,6 +204,12 @@ export function serve({
     try {
       const swept = sweepTodo(db);
       if (swept.sessions.length > 0) hub.notify(swept.sessions);
+    } catch (error) {
+      console.error(error);
+    }
+    // Deleted skills past skillsTrashDays leave Vitrine's skills trash for good.
+    try {
+      sweepSkillsTrash(getSettings(db).skillsTrashDays ?? 30);
     } catch (error) {
       console.error(error);
     }

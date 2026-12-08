@@ -34,6 +34,7 @@ import type {
   SkillFileEntry,
   SkillFileResponse,
   SkillFormat,
+  SkillOverride,
   SkillPluginInstall,
   SkillProblem,
   SkillResponse,
@@ -46,6 +47,13 @@ import type {
 import { PARSER_VERSION } from './activity.ts';
 import type { Db } from './db.ts';
 import { claudeDir, HOST, rootDir } from './paths.ts';
+import {
+  managedSettingsFile,
+  overrideOf,
+  readSkillSettings,
+  switchableOf,
+  unlisted,
+} from './skill-settings.ts';
 
 /** The documented cap on description and when_to_use together in the skill listing. */
 export const DESCRIPTION_LIMIT = 1536;
@@ -106,6 +114,8 @@ export interface SkillPlaces {
   /** Vitrine's own skills folders, as they really are: links into them are Vitrine's. */
   vitrine: string[];
   projects: SkillProject[];
+  /** The managed settings file, whose skillOverrides and enabledPlugins win; none when absent. */
+  managedSettings?: string | null;
 }
 
 /** The managed settings' skills folder on this system (docs: managed-settings). */
@@ -116,7 +126,7 @@ function managedSkills(): string | null {
   return null;
 }
 
-const realOrNull = (path: string): string | null => {
+export const realOrNull = (path: string): string | null => {
   try {
     return realpathSync(path);
   } catch {
@@ -145,6 +155,7 @@ export function skillPlaces(db: Db): SkillPlaces {
     managed: managedSkills(),
     vitrine: own ? [own] : [],
     projects: [...projects.values()],
+    managedSettings: managedSettingsFile(),
   };
 }
 
@@ -179,7 +190,7 @@ const isFile = (path: string) => {
   }
 };
 
-const isLink = (path: string) => {
+export const isLink = (path: string) => {
   try {
     return lstatSync(path).isSymbolicLink();
   } catch {
@@ -208,7 +219,7 @@ function readJson(path: string): unknown {
   }
 }
 
-const within = (root: string, path: string) => path === root || path.startsWith(root + sep);
+export const within = (root: string, path: string) => path === root || path.startsWith(root + sep);
 
 // ------------------------------------------------------------- frontmatter
 
@@ -364,15 +375,17 @@ export interface Found {
   changedAt: number | null;
   /** The project, for a project's skill. */
   projectId: string | null;
-  /** Its plugin is turned off. */
+  /** Turned off: its plugin is, or its skillOverrides entry is "off" (set by skillIndex). */
   off: boolean;
+  /** Its skillOverrides value in effect, all settings files together (set by skillIndex). */
+  override: SkillOverride | null;
   /** Loads in every session (not only in one project's). */
   everywhere: boolean;
   /** Other checkouts holding the same skill. */
   copies: string[];
 }
 
-const idOf = (source: string, path: string) =>
+export const idOf = (source: string, path: string) =>
   createHash('sha256').update(`${source}\0${path}`).digest('hex').slice(0, 16);
 
 /** Whether a real folder is one of Vitrine's own skills: in its skills folder, of any checkout. */
@@ -444,6 +457,7 @@ function found(spot: Spot, places: SkillPlaces): Found {
     changedAt: read ? Math.round(read.mtime) : null,
     projectId: spot.projectId,
     off: spot.off,
+    override: null,
     everywhere: spot.everywhere,
     copies: [],
   };
@@ -897,6 +911,13 @@ export interface SkillIndex {
 /** Every skill, checked and counted. */
 export function skillIndex(db: Db, places: SkillPlaces, now = Date.now()): SkillIndex {
   const { skills, sources } = findSkills(places);
+  // Turned off in Claude Code's settings (skillOverrides): left out of the listing like a plugin
+  // turned off; listed by name only, or only in the / menu, it adds no description either.
+  const settings = readSkillSettings(places);
+  for (const s of skills) {
+    s.override = overrideOf(s, settings).value;
+    if (s.override === 'off') s.off = true;
+  }
   const coverage = usageCoverage(db, now);
   const uses = attribute(skills, useRows(db));
   const byName = new Map<string, Found[]>();
@@ -936,7 +957,8 @@ export function skillIndex(db: Db, places: SkillPlaces, now = Date.now()): Skill
     const { description: d, whenToUse: w } = description(s);
     const fields = s.parsed.fields;
     const model = flag(fields?.['disable-model-invocation']) !== true;
-    const loads = s.broken === null && !s.off && !shadowed.has(s.id) && model;
+    const loads =
+      s.broken === null && !s.off && !shadowed.has(s.id) && model && !unlisted(s.override);
     summaries.set(s.id, {
       id: s.id,
       name: s.name,
@@ -958,6 +980,9 @@ export function skillIndex(db: Db, places: SkillPlaces, now = Date.now()): Skill
       lastUsedAt,
       sessions: new Set(rows.map((r) => r.sessionId)).size,
       problems,
+      off: s.off,
+      override: s.override,
+      switchable: switchableOf(s, settings),
     });
   }
   return { found: skills, sources, summaries, uses, coverage };
@@ -998,7 +1023,7 @@ export function searchSkills(index: SkillIndex, query: string): string[] {
 }
 
 /** The git repository a folder is in: the nearest folder above it that holds .git. */
-function repositoryOf(dir: string | null): string | null {
+export function repositoryOf(dir: string | null): string | null {
   for (let d = dir; d; ) {
     if (existsSync(join(d, '.git'))) return d;
     const up = dirname(d);

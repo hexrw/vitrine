@@ -3,7 +3,10 @@
 // listing costs, how many hints), and the chosen skill beside the list: what it says, where it
 // lives, its files, and the sessions that used it. As on the Sessions page, the list and the
 // skill sit side by side on a wide screen (the split is the owner's to drag) and one at a time on
-// a phone; j and k move through the list, / filters it, o folds a group. Read-only.
+// a phone; j and k move through the list, / filters it, o folds a group. A skill is turned off and
+// on from its row or its page, and copied, moved or deleted from its page; deleted skills wait in
+// the Trash (`/skills/trash`), which takes the skill's place beside the list.
+import type { SkillSummary } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Library, SearchX } from 'lucide-react';
@@ -33,10 +36,15 @@ import {
   visibleSkillIds,
 } from '@/lib/skills-list';
 import { cn } from '@/lib/utils';
+import { pluginOf, useSkillSwitch } from './skill-actions';
 import { SkillControls } from './skill-controls';
 import { SkillDetail } from './skill-detail';
 import { SkillList, skillLink } from './skill-list';
 import { SkillOverview, SkillSummaryLine } from './skill-overview';
+import { SkillTrash } from './skill-trash';
+
+/** The Trash's place in the route: `/skills/trash`, beside the list like a skill. */
+const TRASH = 'trash';
 
 /** Where the list and the skill sit side by side (Tailwind's md). */
 const WIDE = '(min-width: 48rem)';
@@ -72,14 +80,20 @@ function useSettled(value: string, ms = 250): string {
   return settled;
 }
 
-export function SkillsPage({ id }: { id: string | null }) {
+export function SkillsPage({ id: param }: { id: string | null }) {
   useDocumentTitle(SKILLS.page);
   const navigate = useNavigate();
   const now = useNow();
   const list = useQuery(skillsQuery);
   const skills = list.data?.skills ?? [];
   const sources = list.data?.sources ?? [];
+  const trashOpen = param === TRASH;
+  /** The open skill's id; null while nothing, or the Trash, is open. */
+  const id = trashOpen ? null : param;
+  const paneOpen = param !== null;
   const current = id ? skills.find((s) => s.id === id) : undefined;
+  const turn = useSkillSwitch(list.data);
+  const quick = { onSwitch: turn, pluginOf: (s: SkillSummary) => pluginOf(list.data, s) };
 
   const [view, setView] = useStored('vitrine.skills.view', parseSkillView, skillViewWord);
   const query = useDeferredValue(view.filters.query);
@@ -155,7 +169,7 @@ export function SkillsPage({ id }: { id: string | null }) {
       aria-label={SKILLS.list}
       className={cn(
         'flex h-full min-h-0 w-full flex-col rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]',
-        id && 'max-md:hidden',
+        paneOpen && 'max-md:hidden',
       )}
     >
       <h1 tabIndex={-1} className="sr-only">
@@ -212,6 +226,7 @@ export function SkillsPage({ id }: { id: string | null }) {
             byOrder={view.order}
             now={now}
             onToggleGroup={toggleGroup}
+            quick={quick}
           />
         )}
       </div>
@@ -220,19 +235,24 @@ export function SkillsPage({ id }: { id: string | null }) {
 
   const pane = (
     <section
-      aria-label={current ? SKILLS.pane(current.name) : SKILLS.overview}
+      aria-label={
+        trashOpen ? SKILLS.trashTitle : current ? SKILLS.pane(current.name) : SKILLS.overview
+      }
       className={cn(
         'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]',
-        !id && 'max-md:hidden',
+        !paneOpen && 'max-md:hidden',
       )}
     >
-      {id && current && list.data ? (
+      {trashOpen ? (
+        <SkillTrash now={now} onBack={() => go(null)} onOpen={(to) => go(to)} />
+      ) : id && current && list.data ? (
         <SkillDetail
           key={current.id}
           summary={current}
           data={list.data}
           now={now}
           onBack={() => go(null)}
+          onOpen={(to) => go(to)}
         />
       ) : id && list.data ? (
         <EmptyState
@@ -248,7 +268,12 @@ export function SkillsPage({ id }: { id: string | null }) {
           <p>{SKILLS.goneBody}</p>
         </EmptyState>
       ) : list.data && skills.length > 0 ? (
-        <SkillOverview data={list.data} hintsOn={view.filters.hints} onHints={showHints} />
+        <SkillOverview
+          data={list.data}
+          hintsOn={view.filters.hints}
+          onHints={showHints}
+          onTrash={() => go(TRASH)}
+        />
       ) : list.data ? (
         <EmptyState
           icon={Library}
@@ -276,7 +301,9 @@ export function SkillsPage({ id }: { id: string | null }) {
           data={list.data}
           hintsOn={view.filters.hints}
           onHints={showHints}
-          className={cn('px-4 pt-3 sm:px-5', id && 'max-md:hidden')}
+          onTrash={() => go(TRASH)}
+          trashOpen={trashOpen}
+          className={cn('px-4 pt-3 sm:px-5', paneOpen && 'max-md:hidden')}
         />
       )}
       <div

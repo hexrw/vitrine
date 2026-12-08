@@ -19,7 +19,7 @@ Defined in `web/src/router.tsx`; search params are parsed by `validateSearch` fu
 | `/usage` | Tokens and time | `features/usage/` |
 | `/settings` | Settings | `features/settings/` |
 | `/todo` | To do: open action items and questions of every session, and the closed view (`?view=closed`, `kind`, `group`) | `routes/todo-route.tsx`, `features/todo/` |
-| `/skills/{-$id}` | Skills: every Claude Code skill the sessions load, one open beside the list (see [skills.md](skills.md)) | `routes/skills-route.tsx`, `features/skills/` |
+| `/skills/{-$id}` | Skills: every Claude Code skill the sessions load, one open beside the list, or the skills trash (`/skills/trash`) there (see [skills.md](skills.md)) | `routes/skills-route.tsx`, `features/skills/` |
 | `/trash` | Trash | `features/trash/` |
 | `/data` | The database browser | `features/database/` |
 | `/storage` | Disk use | `features/storage/` |
@@ -79,7 +79,7 @@ xterm takes its keys through a hidden textarea, so while a terminal has focus th
 - Ctrl+\ hands the keys back to the page, as `vitrine session attach` detaches: it focuses the session's row in the list when the list shows, else the terminal bar's first visible button.
 - On a Mac, ⌘ keys stay with the browser, but for ⌘←, ⌘→ and ⌘⌫ (below). ⌘C copies a selection clean and ⌘⇧C as shown (Ctrl+C and Ctrl+Shift+C elsewhere, only while something is selected; otherwise they are ^C for Claude), and ⌘V or Ctrl+Shift+V pastes. ⌘⇧L copies Claude's last reply and ⌘⇧X opens the Copy panel (Ctrl+Shift+L and X elsewhere); the page answers the same keys when the terminal does not have the keys. See "Copying what Claude wrote" in [sessions.md](sessions.md).
 - On the Sessions page `j`/`k` move, `w` jumps to the next session that needs the owner, `/` filters, `o` folds a group, `Enter` or `i` focus the terminal, `n` opens New session, `f` toggles full window, `y` copies the last reply and `c` opens the Copy panel.
-- On the Skills page (`g k`) `j`/`k` move from the row in focus (else the skill open), `/` filters and `o` folds a group. Its reads (`api/skills.ts`) go stale after 15 s and refresh when the window gets focus, since skill folders change with no event to say so.
+- On the Skills page (`g k`) `j`/`k` move from the row in focus (else the skill open), `/` filters and `o` folds a group. Its reads (`api/skills.ts`) go stale after 15 s and refresh when the window gets focus, since skill folders change with no event to say so. After a change it reads the list first and leaves out the pages of skills that moved or went, which would answer 404.
 
 ### What each key sends
 

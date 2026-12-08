@@ -2,7 +2,8 @@
 // since that is what makes Claude pick it; its hints; where it lives (the real folder of a link,
 // the git repository, the project's other checkouts, Vitrine's own mark); its fields as facts;
 // who used it, each session linking to its page; its instructions as Markdown; its files; and
-// the file as written. Room is kept in the bar for the actions a later change adds.
+// the file as written. The bar holds its switch (a plugin's skill: its plugin's) and the menu of
+// what can be done with it: copy, move, delete (skill-actions.tsx).
 import type {
   SkillField,
   SkillProblem,
@@ -13,7 +14,7 @@ import type {
 } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ChevronDown, ChevronLeft, Lightbulb } from 'lucide-react';
+import { ChevronDown, ChevronLeft, Lightbulb, PowerOff } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useState } from 'react';
 import { skillQuery } from '@/api/skills';
 import { Mark } from '@/components/brand';
@@ -33,7 +34,15 @@ import {
 } from '@/lib/glossary-skills';
 import { displayTitle } from '@/lib/names';
 import { sourceLabel } from '@/lib/skills-list';
+import { switchState } from '@/lib/skills-manage';
 import { cn } from '@/lib/utils';
+import {
+  pluginOf,
+  SkillActionsMenu,
+  SkillSwitchControl,
+  SwitchFact,
+  useSkillSwitch,
+} from './skill-actions';
 import { SkillFiles } from './skill-files';
 
 const Markdown = lazy(loadMarkdown);
@@ -227,6 +236,19 @@ function Facts({
       </Fact>
       <Fact label={SKILLS.inMenu}>{skill.user ? SKILLS.fieldYes : SKILLS.inMenuNo}</Fact>
       <Fact label={SKILLS.listingChars}>{SKILLS.listingCharsValue(skill.listingChars)}</Fact>
+      <Fact label={SKILLS.switchFact}>
+        {detail?.switch ? (
+          <SwitchFact sw={detail.switch} plugin={source.kind === 'plugin' ? source.name : null} />
+        ) : (
+          <span className="text-muted-foreground">
+            {source.kind === 'managed'
+              ? SKILLS.switchNone.managed
+              : source.kind === 'synced'
+                ? SKILLS.switchNone.synced
+                : SKILLS.switchNone.other}
+          </span>
+        )}
+      </Fact>
       {detail?.fields
         .filter((f) => !SHOWN_APART.has(f.key))
         .map((f) => (
@@ -303,11 +325,14 @@ export function SkillDetail({
   data,
   now,
   onBack,
+  onOpen,
 }: {
   summary: SkillSummary;
   data: SkillsResponse;
   now: number;
   onBack: () => void;
+  /** Opens a skill by id (where a move or a restore put it), or the list (null). */
+  onOpen: (id: string | null) => void;
 }) {
   const detail = useQuery(skillQuery(summary.id));
   const skill = detail.data?.skill ?? summary;
@@ -322,6 +347,16 @@ export function SkillDetail({
     ? skill.invocation.slice(0, skill.invocation.length - skill.name.length)
     : '';
   const [rawOpen, setRawOpen] = useState(false);
+  const turn = useSkillSwitch(data);
+  // The list's summary changes with a switch at once; the detail follows when read again.
+  const live = {
+    ...skill,
+    off: summary.off,
+    override: summary.override,
+    switchable: summary.switchable,
+  };
+  const state = switchState(live, detail.data?.switch);
+  const plugin = pluginOf(data, live);
 
   return (
     <>
@@ -342,9 +377,11 @@ export function SkillDetail({
           {prefix && <span className="font-normal text-muted-foreground">{prefix}</span>}
           {skill.name}
         </p>
-        <span className="shrink-0 truncate text-muted-foreground text-xs">
+        <span className="shrink-0 truncate text-muted-foreground text-xs max-sm:hidden">
           {sourceLabel(source)}
         </span>
+        <SkillSwitchControl skill={live} plugin={plugin} onSwitch={(on) => turn(live, on)} />
+        <SkillActionsMenu skill={live} detail={detail.data} data={data} onOpen={onOpen} />
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
@@ -361,6 +398,18 @@ export function SkillDetail({
                 </code>
               </p>
             </div>
+            {state !== 'on' && (
+              <p
+                data-skill-state={state}
+                className="flex items-start gap-2 rounded-xl bg-fill px-3 py-2 text-sm"
+              >
+                <PowerOff
+                  aria-hidden="true"
+                  className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                />
+                <span>{SKILLS.state[state]}</span>
+              </p>
+            )}
             {skill.vitrine && (
               <p className="flex items-start gap-2 rounded-xl bg-tint px-3 py-2 text-sm text-tint-ink">
                 <Mark className="mt-0.5 size-4" />

@@ -4,6 +4,7 @@ import {
   DEFAULT_SKILL_VIEW,
   filterSkills,
   groupSkills,
+  hasSkillFilters,
   hintTally,
   kindCounts,
   listingBySource,
@@ -66,6 +67,7 @@ const SKILLS: SkillSummary[] = [
   skill('explain', {
     invocation: 'helper:explain',
     source: 'plugin:helper@market',
+    off: true,
     listingChars: 50,
     uses: 1,
     lastUsedAt: NOW - 2 * DAY,
@@ -78,6 +80,7 @@ const SKILLS: SkillSummary[] = [
   skill('Water', { source: 'project:p1', description: null, fallback: 'Keeps the beds wet' }),
   skill('policy', {
     source: 'managed',
+    off: true,
     listingChars: 0,
     problems: [{ kind: 'noDescription' }, { kind: 'missingFile', path: 'gone.md' }],
   }),
@@ -135,6 +138,17 @@ describe('filtering and searching', () => {
       'ship',
       'policy',
     ]);
+  });
+
+  test('only those turned off, by their own switch or their plugin’s', () => {
+    expect(ids(filterSkills(SKILLS, { ...NO_SKILL_FILTERS, off: true }))).toEqual([
+      'explain',
+      'policy',
+    ]);
+    expect(
+      ids(filterSkills(SKILLS, { ...NO_SKILL_FILTERS, off: true, sources: ['managed'] })),
+    ).toEqual(['policy']);
+    expect(hasSkillFilters({ ...NO_SKILL_FILTERS, off: true })).toBe(true);
   });
 
   test('every word is found in the name, the start command or the description', () => {
@@ -220,7 +234,7 @@ describe('remembering the view', () => {
     const view: SkillView = {
       group: 'none',
       order: 'uses',
-      filters: { sources: ['personal'], query: 'deploy', hints: true },
+      filters: { sources: ['personal'], query: 'deploy', hints: true, off: true },
       collapsed: ['managed'],
     };
     expect(parseSkillView(skillViewWord(view))).toEqual(view);

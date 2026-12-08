@@ -161,7 +161,7 @@ function nodeAt(text: string, path: JSONPath): Node | undefined {
  * with it, and nothing else: the exact reverse of insertAt. The rest of the
  * file keeps its formatting.
  */
-function removeAt(text: string, path: JSONPath): string {
+export function removeAt(text: string, path: JSONPath): string {
   const value = nodeAt(text, path);
   if (!value) return text;
   const node = value.parent?.type === 'property' ? value.parent : value;
@@ -185,7 +185,7 @@ function removeAt(text: string, path: JSONPath): string {
  * on one line, jsonc-parser places it: formatted in an empty container, inline
  * otherwise.
  */
-function insertAt(
+export function insertAt(
   text: string,
   path: JSONPath,
   key: string | null,

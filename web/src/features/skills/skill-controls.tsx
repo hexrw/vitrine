@@ -1,8 +1,8 @@
 // The Skills list's controls, as the Sessions list has them: the text filter (how many it shows,
 // inside it; the skills' text is searched on the server as typing pauses), the Filters menu
-// (sources, several at once, with their counts, and "with hints only"), the View menu (group and
-// order), and a chip for each filter on, each removable, all cleared in one go. What is chosen is
-// remembered in this browser. On a touch screen every control is 44px tall.
+// (sources, several at once, with their counts, "with hints only" and "turned off only"), the View
+// menu (group and order), and a chip for each filter on, each removable, all cleared in one go.
+// What is chosen is remembered in this browser. On a touch screen every control is 44px tall.
 import type { SkillSource, SkillSummary } from '@shared/types';
 import { ListFilter, Search, SlidersHorizontal, X } from 'lucide-react';
 import type { RefObject } from 'react';
@@ -72,13 +72,16 @@ export function SkillControls({
   const setFilters = (patch: Partial<SkillFilters>) =>
     onView({ ...view, filters: { ...filters, ...patch } });
   const choices = sourceChoices(skills, sources);
-  const on = filters.sources.length + (filters.hints ? 1 : 0);
+  const on = filters.sources.length + (filters.hints ? 1 : 0) + (filters.off ? 1 : 0);
   const folded = groupKeys.length > 0 && groupKeys.every((k) => view.collapsed.includes(k));
   const filtering = hasSkillFilters(filters);
 
   const chips: { key: string; label: string; remove: () => void }[] = [
     ...(filters.hints
       ? [{ key: 'hints', label: SKILLS.withHints, remove: () => setFilters({ hints: false }) }]
+      : []),
+    ...(filters.off
+      ? [{ key: 'off', label: SKILLS.offOnly, remove: () => setFilters({ off: false }) }]
       : []),
     ...filters.sources.map((key) => ({
       key,
@@ -165,6 +168,15 @@ export function SkillControls({
             >
               <span className="min-w-0 flex-1 truncate">{SKILLS.withHints}</span>
               <Count n={skills.filter((s) => s.problems.length > 0).length} />
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem
+              className={TOUCH_ITEM}
+              checked={filters.off}
+              onSelect={keepOpen}
+              onCheckedChange={(checked) => setFilters({ off: checked === true })}
+            >
+              <span className="min-w-0 flex-1 truncate">{SKILLS.offOnly}</span>
+              <Count n={skills.filter((s) => s.off === true).length} />
             </DropdownMenuCheckboxItem>
             <DropdownMenuSeparator />
             <DropdownMenuLabel className="text-muted-foreground text-xs">
