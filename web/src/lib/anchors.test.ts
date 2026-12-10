@@ -3,7 +3,7 @@ import { currentSection, sectionAnchors, slugify } from './anchors';
 
 describe('slugify', () => {
   test('lowercases and joins words with dashes', () => {
-    expect(slugify('Assignments tab (1440 px)')).toBe('assignments-tab-1440-px');
+    expect(slugify('Settings tab (1440 px)')).toBe('settings-tab-1440-px');
   });
 
   test('drops accents, ampersands and punctuation', () => {

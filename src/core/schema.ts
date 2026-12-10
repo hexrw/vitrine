@@ -355,7 +355,7 @@ export const projects = sqliteTable(
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
     /**
-     * The ticket key prefix of the repository's own issues: PRJ when PRJ-142
+     * The ticket key prefix of the repository's own issues: WEB when WEB-142
      * is issue #142 (forge.ts, issueKeys.ts). Null: none, or not known yet.
      */
     issueKeyPrefix: text('issue_key_prefix'),

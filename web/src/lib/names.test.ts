@@ -14,8 +14,8 @@ describe('sessionName', () => {
   });
 
   test('drops the ticket from the start of the name', () => {
-    const s = { ...base, ticket: 'PRJ-1090', name: 'PRJ-1090 [Deal] Checkout QA Fixes' };
-    expect(sessionName(s)).toBe('[Deal] Checkout QA Fixes');
+    const s = { ...base, ticket: 'PRJ-1090', name: 'PRJ-1090 [Sale] Cart Checkout QA Fixes' };
+    expect(sessionName(s)).toBe('[Sale] Cart Checkout QA Fixes');
     expect(sessionName({ ...s, name: 'prj-1090: fix the footer' })).toBe('fix the footer');
     expect(sessionName({ ...s, name: 'PRJ-1090 – fix the footer' })).toBe('fix the footer');
   });
@@ -35,17 +35,17 @@ describe('sessionName', () => {
   });
 
   test('ends a title Claude Code cut at its length limit with an ellipsis', () => {
-    const cut = 'PRJ-1436 [Deals] Orders tab: buyer and seller profiles, fees, s';
+    const cut = 'PRJ-1436 [Sales] Customers tab: billing and shipping addresses, notes, st';
     expect(cut).toHaveLength(73);
     expect(sessionName({ ...base, name: cut })).toBe(`${cut}…`);
     expect(sessionName({ ...base, ticket: 'PRJ-1436', name: cut })).toBe(
-      '[Deals] Orders tab: buyer and seller profiles, fees, s…',
+      '[Sales] Customers tab: billing and shipping addresses, notes, st…',
     );
     // At the limit but ending a sentence, shorter, or longer (given by hand): as written.
     const whole = `${cut.slice(0, 72)}.`;
     expect(sessionName({ ...base, name: whole })).toBe(whole);
     expect(sessionName({ ...base, name: 'Board polish' })).toBe('Board polish');
-    const long = "PRJ-1517 feat(account): redesign the account app's layout, navigation and pages";
+    const long = "WEB-1517 feat(account): redesign the account app's layout, navigation and pages";
     expect(sessionName({ ...base, name: long })).toBe(long);
   });
 });

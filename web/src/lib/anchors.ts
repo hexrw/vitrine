@@ -10,7 +10,7 @@ export { UNSECTIONED } from './glossary';
 
 const MAX = 60;
 
-/** A section name as a URL fragment: "Assignments tab (1440 px)" → "assignments-tab-1440-px". */
+/** A section name as a URL fragment: "Settings tab (1440 px)" → "settings-tab-1440-px". */
 export function slugify(name: string): string {
   const slug = name
     .normalize('NFKD')

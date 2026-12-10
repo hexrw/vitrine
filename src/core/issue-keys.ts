@@ -1,4 +1,4 @@
-// Ticket keys that name a repository's own issues: in some projects PRJ-142
+// Ticket keys that name a repository's own issues: in some projects WEB-142
 // is issue #142 of the project's GitHub or GitLab repository, not a Jira
 // ticket. Such a key never comes with a URL, so on its own its tracker stays
 // unknown and nothing syncs it.
@@ -47,7 +47,7 @@ function issueUrl(p: ForgeProject, n: number): string {
   return `https://${p.forgeHost}/${p.repoPath}/${p.forge === 'gitlab' ? '-/' : ''}issues/${n}`;
 }
 
-/** A key's number: 142 for PRJ-142. */
+/** A key's number: 142 for WEB-142. */
 const numberOf = (key: string) => Number(key.slice(key.lastIndexOf('-') + 1));
 
 /** The project whose repository's issues this key names, as an address; null when none does. */

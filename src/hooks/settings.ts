@@ -290,32 +290,6 @@ export function installedHooks(text: string): string[] {
     .map((spec) => spec.event);
 }
 
-/**
- * Hooks of another tool that also coordinate heavy commands (a PreToolUse or SessionEnd command
- * that names a heavy slot): two coordinators would refuse each other's holders. Never removed.
- */
-export function foreignSlotHooks(text: string): string[] {
-  if (text.trim() === '') return [];
-  const root = read(text);
-  const found: string[] = [];
-  for (const event of ['PreToolUse', 'SessionEnd']) {
-    for (const group of eventGroups(root, event) ?? []) {
-      if (!isObject(group) || !Array.isArray(group.hooks)) continue;
-      for (const handler of group.hooks) {
-        const command = isObject(handler) ? handler.command : undefined;
-        if (
-          typeof command === 'string' &&
-          !isVitrineCommand(command) &&
-          /heavy[\s_-]?slot/i.test(command)
-        ) {
-          found.push(`${event}: ${command}`);
-        }
-      }
-    }
-  }
-  return found;
-}
-
 export interface WriteResult {
   changed: boolean;
   /** The copy made before the first change, when this call made it. */
@@ -352,25 +326,12 @@ export function editSettingsFile(
   return { changed: true, backup };
 }
 
-/** What the heavy slot needs to know of a settings file: its hook in it, another one in it. */
-export function slotHookStatus(path: string): {
-  settings: string;
-  installed: boolean;
-  foreign: string | null;
-} {
-  let text = '';
+/** What the heavy slot needs to know of a settings file: whether its hook is in it. */
+export function slotHookStatus(path: string): { settings: string; installed: boolean } {
   try {
-    text = existsSync(path) ? readFileSync(path, 'utf8') : '';
+    const text = existsSync(path) ? readFileSync(path, 'utf8') : '';
+    return { settings: path, installed: installedHooks(text).includes('PreToolUse') };
   } catch {
-    return { settings: path, installed: false, foreign: null };
-  }
-  try {
-    return {
-      settings: path,
-      installed: installedHooks(text).includes('PreToolUse'),
-      foreign: foreignSlotHooks(text)[0] ?? null,
-    };
-  } catch {
-    return { settings: path, installed: false, foreign: null };
+    return { settings: path, installed: false };
   }
 }

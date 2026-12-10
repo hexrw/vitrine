@@ -607,8 +607,6 @@ export const SLOT = {
   hookInstalled: 'Its hook is in Claude Code’s settings.',
   hookMissing: 'Its hook is not in Claude Code’s settings yet: run vitrine hooks install.',
   hookLeft: 'Its hook is still in Claude Code’s settings: vitrine hooks install takes it out.',
-  foreign: (command: string) =>
-    `Another tool’s heavy-slot hook is installed (${command}). Two would refuse each other’s sessions: keep one.`,
   kinds: {
     server: 'Dev servers',
     e2e: 'End-to-end runs',

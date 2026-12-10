@@ -35,7 +35,7 @@ interface Known {
   base: string | null;
 }
 
-/** Where keys of each prefix live (PRJ: Jira at acme.atlassian.net), from work items with a URL. */
+/** Where keys of each prefix live (PRJ: Jira at example.atlassian.net), from work items with a URL. */
 function knownPrefixes(db: Db): Map<string, Known> {
   const known = new Map<string, Known>();
   const rows = db
@@ -79,7 +79,7 @@ export function workItemAddress(
   if (fromUrl) return fromUrl;
   const key = ticketKey(trimmed);
   if (key) {
-    // A project's own issue keys (PRJ-142 for issue #142), when its setting says so.
+    // A project's own issue keys (WEB-142 for issue #142), when its setting says so.
     const issue = issueKeyAddress(db, key);
     if (issue) return issue;
     const known = knownPrefixes(db).get(keyPrefix(key));

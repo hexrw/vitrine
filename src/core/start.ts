@@ -824,8 +824,8 @@ function keyAt(text: string, key: string): number {
 const FRAGMENT = /^(?:(?:and|or|plus|with|vs\.?)(?:\s|$)|[,/&+]|[A-Z][A-Z0-9]{0,15}-\d|#\d)/i;
 
 /**
- * A ticket's title from a session's: all that follows its key (the owner titles sessions "PRJ-1215
- * [Deals] Gift Wrap > Print a Gift Card", the subject after " > " included). The whole title
+ * A ticket's title from a session's: all that follows its key (sessions are often titled "PRJ-1215
+ * [Sales] Invoice Settings > Send a Reminder", the subject after " > " included). The whole title
  * when it names the key further on, or when what follows the key is no title of its own ("PRJ-828
  * and PRJ-1289 ticket summaries"). Null when it does not name the key, or nothing else.
  */
@@ -888,7 +888,7 @@ export function ticketTitleFrom(
 
 /**
  * The project's tickets for the dialog, most recently active first: each issue once, in its key
- * form (PRJ-1614, not #1614 too, which it keeps as an alias), and a title from its linked sessions
+ * form (WEB-1614, not #1614 too, which it keeps as an alias), and a title from its linked sessions
  * when the tracker gave none (see ticketTitleFrom). Null when there is no such project.
  */
 export function startTickets(db: Db, projectId: string): HostedTicketsResponse | null {

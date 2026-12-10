@@ -493,12 +493,12 @@ describe('titles and times', () => {
   });
 
   test("a title herdr cut gives way to Claude's full title; one given in Vitrine never does", () => {
-    const full = 'PRJ-1215 [Deals] Gift Wrap > Print a Gift Card for signature';
+    const full = 'PRJ-1215 [Sales] Invoice Settings > Send a Reminder to the client';
     const cut = full.slice(0, 50);
     const imported = hosted('a', { origin: 'herdr', title: cut, claudeTitle: `  ${full} ` });
     expect(hostedTitle(imported)).toBe(full);
     expect(rowTitle({ ...imported, tickets: ['PRJ-1215'] }).name).toBe(
-      '[Deals] Gift Wrap > Print a Gift Card for signature',
+      '[Sales] Invoice Settings > Send a Reminder to the client',
     );
     // Typed in Vitrine (a new session's title, or a rename of one): kept as typed.
     expect(hostedTitle({ ...imported, origin: 'new' })).toBe(cut);
@@ -510,13 +510,13 @@ describe('titles and times', () => {
 
   test('a title cut at herdr’s or Claude Code’s fixed length ends with an ellipsis', () => {
     // Cut in both places: herdr's label at 50 characters, Claude's own title at 73.
-    const claude = 'PRJ-1215 [Deals] Gift Wrap > Print a Gift Card - Complete blank fiel';
+    const claude = 'PRJ-1215 [Sales] Invoice Settings > Send a Reminder - Fill in the due dat';
     const label = claude.slice(0, 50);
     expect([claude.length, label.length]).toEqual([73, 50]);
     const both = hosted('a', { origin: 'herdr', title: label, claudeTitle: claude });
     expect(hostedTitle(both)).toBe(`${claude}…`);
     expect(rowTitle({ ...both, tickets: ['PRJ-1215'] }).name).toBe(
-      '[Deals] Gift Wrap > Print a Gift Card - Complete blank fiel…',
+      '[Sales] Invoice Settings > Send a Reminder - Fill in the due dat…',
     );
     // Only herdr's label known: it is the cut one.
     expect(hostedTitle({ ...both, claudeTitle: null })).toBe(`${label}…`);

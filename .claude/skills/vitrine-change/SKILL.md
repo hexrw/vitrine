@@ -57,6 +57,7 @@ One test file per command, one after another, with `scripts/pinned-bun test <fil
    - e2e specs run in Node and their page callbacks in the browser (`tests/e2e/tsconfig.json`).
 3. After a web change: build and measure the first load (`CLAUDE.md`); it stays under 200 kB.
 4. Labels come from the glossary; no native form controls; nothing from a real data folder in the diff.
+5. Only what someone else could reuse (`CLAUDE.md`): no notice, branch or default for one machine's setup, and invented names in examples and test data, never a real person, host, project or ticket.
 
 ## 6. Pull request
 

@@ -387,7 +387,7 @@ describe('the endpoints', () => {
 describe('more than one Jira site', () => {
   test('each site syncs with its own login, and every site with one is listed', async () => {
     store.ensureSession(db, 'team');
-    store.setSession(db, 'team', { ticket: 'https://team.atlassian.net/browse/PRJ-3' });
+    store.setSession(db, 'team', { ticket: 'https://team.atlassian.net/browse/OPS-3' });
     const sites = new Map([
       ['acme.atlassian.net', 'https://acme.atlassian.net'],
       ['team.atlassian.net', 'https://team.atlassian.net'],
@@ -408,7 +408,7 @@ describe('more than one Jira site', () => {
         const u = new URL(url);
         if (u.host !== 'team.atlassian.net') return fetch(url, init);
         auth.push(new Headers(init.headers).get('Authorization') ?? '');
-        const issues = [...(u.searchParams.get('jql') ?? '').matchAll(/DVP-\d+/g)].map((m) => ({
+        const issues = [...(u.searchParams.get('jql') ?? '').matchAll(/OPS-\d+/g)].map((m) => ({
           key: m[0],
           fields: {
             summary: `Summary of ${m[0]}`,
@@ -422,8 +422,8 @@ describe('more than one Jira site', () => {
       log: () => {},
     });
     await twoSites.run({ all: true });
-    const item = db.select().from(t.workItems).where(eq(t.workItems.ref, 'PRJ-3')).get();
-    expect(item).toMatchObject({ host: 'team.atlassian.net', title: 'Summary of PRJ-3' });
+    const item = db.select().from(t.workItems).where(eq(t.workItems.ref, 'OPS-3')).get();
+    expect(item).toMatchObject({ host: 'team.atlassian.net', title: 'Summary of OPS-3' });
     expect(auth[0]).toBe(`Basic ${btoa('me@example.com:t-team.atlassian.net')}`);
     const jira = (await twoSites.status()).hosts.filter((h) => h.provider === 'jira');
     expect(jira.map((h) => [h.host, h.configured, h.workItems])).toEqual([

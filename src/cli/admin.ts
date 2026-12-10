@@ -29,7 +29,7 @@ import { hostLine, ProviderSync } from '../core/sync.ts';
 import { hello } from '../daemon/client.ts';
 import { socketPath } from '../daemon/paths.ts';
 import { PROTOCOL } from '../daemon/protocol.ts';
-import { foreignSlotHooks, installedHooks } from '../hooks/settings.ts';
+import { installedHooks } from '../hooks/settings.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { isFile, missingLine, warn } from './common.ts';
 
@@ -275,7 +275,7 @@ function hooksLine(): string {
   }
 }
 
-/** The heavy slot: on or off, its hooks in Claude Code's settings, and a second coordinator. */
+/** The heavy slot: on or off, and its hooks in Claude Code's settings. */
 function slotLines(): string[] {
   const file = join(claudeDir(), 'settings.json');
   const on = readConfig().enabled;
@@ -286,26 +286,17 @@ function slotLines(): string[] {
     text = '';
   }
   let events: string[] = [];
-  let foreign: string[] = [];
   try {
     events = installedHooks(text);
-    foreign = foreignSlotHooks(text);
   } catch {
     // hooksLine says the file cannot be read
   }
   const hooked = events.includes('PreToolUse') && events.includes('SessionEnd');
-  const lines = [
+  return [
     on
       ? `on; its hooks ${hooked ? 'installed' : 'NOT installed (vitrine hooks install)'}`
       : `off${events.includes('PreToolUse') ? '; its hooks still installed (vitrine hooks install takes them out)' : ''}`,
   ];
-  for (const command of foreign) {
-    lines.push(
-      `another heavy-slot hook is installed, ${command}: two coordinators would refuse each ` +
-        "other's holders; keep one (Vitrine leaves it alone)",
-    );
-  }
-  return lines;
 }
 
 function issueKeysCommand(input: Input): void {
@@ -327,7 +318,7 @@ function issueKeysCommand(input: Input): void {
   if (!project) {
     die(`issue-keys: no project named ${name} with a GitHub or GitLab repository`);
   }
-  if (value === undefined) die('issue-keys: give a prefix such as PRJ, none, or auto');
+  if (value === undefined) die('issue-keys: give a prefix such as WEB, none, or auto');
   else if (value === 'auto') {
     setIssueKeyPrefix(db, project.id, null, null);
     inferIssueKeys(db);
@@ -587,10 +578,10 @@ export const ADMIN: CommandSpec[] = [
   {
     name: 'issue-keys',
     group: 'look',
-    summary: "Show or set the ticket keys a project's own issues go by (PRJ-142 for issue #142)",
+    summary: "Show or set the ticket keys a project's own issues go by (WEB-142 for issue #142)",
     details: [
-      'Some projects name their GitHub or GitLab issues with a key, such as PRJ-142 for issue ' +
-        "#142. Vitrine infers a project's prefix once, when its sessions name both PRJ-N and " +
+      'Some projects name their GitHub or GitLab issues with a key, such as WEB-142 for issue ' +
+        "#142. Vitrine infers a project's prefix once, when its sessions name both WEB-N and " +
         'issue #N of its repository for at least two keys; those keys then sync as the issues. ' +
         'Without arguments it lists every project with a repository. With a project and a prefix ' +
         'it sets it; none turns it off and auto lets Vitrine infer it again. Inference never ' +
@@ -598,9 +589,9 @@ export const ADMIN: CommandSpec[] = [
     ],
     args: [
       { name: 'project', count: '?', help: "the project's name, as the board shows it" },
-      { name: 'prefix', count: '?', help: 'a prefix such as PRJ, none, or auto' },
+      { name: 'prefix', count: '?', help: 'a prefix such as WEB, none, or auto' },
     ],
-    examples: ['vitrine issue-keys', 'vitrine issue-keys alto PRJ', 'vitrine issue-keys shop none'],
+    examples: ['vitrine issue-keys', 'vitrine issue-keys alto WEB', 'vitrine issue-keys shop none'],
     run: issueKeysCommand,
   },
   {

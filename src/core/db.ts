@@ -213,7 +213,7 @@ export const MIGRATIONS: readonly Migration[] = [
     }
   },
   // Agent time (the session's and its subagents' working time together), and
-  // the ticket keys a project's own issues go by (PRJ-142 for issue #142):
+  // the ticket keys a project's own issues go by (WEB-142 for issue #142):
   // LATER_COLUMNS, added only where missing.
   (db) => addLaterColumns(db.sqlite),
   // Sessions the session daemon runs or can run (src/core/hosted.ts).

@@ -116,7 +116,7 @@ describe('secretsFileMode', () => {
 
 describe('more Jira sites and GitLab hosts', () => {
   const file = [
-    'VITRINE_JIRA_URL="https://acme.atlassian.net"',
+    'VITRINE_JIRA_URL="https://example.atlassian.net"',
     'VITRINE_JIRA_EMAIL="me@example.com"',
     'VITRINE_JIRA_TOKEN="jira_one"',
     'VITRINE_JIRA_TEAM_URL="https://team.atlassian.net/"',
@@ -155,8 +155,8 @@ describe('more Jira sites and GitLab hosts', () => {
   test("each Jira site's own login answers for its host; the single-site variables still work", () => {
     secretsEnv(file);
     const credentials = machineCredentials();
-    expect(credentials.jira('acme.atlassian.net')).toMatchObject({
-      base: 'https://acme.atlassian.net',
+    expect(credentials.jira('example.atlassian.net')).toMatchObject({
+      base: 'https://example.atlassian.net',
       email: 'me@example.com',
       token: 'jira_one',
       source: 'file',
@@ -168,10 +168,7 @@ describe('more Jira sites and GitLab hosts', () => {
       token: 'jira_two',
     });
     expect(credentials.jira('half.atlassian.net')).toBeNull();
-    expect(credentials.jiraHosts?.()).toEqual([
-      'acme.atlassian.net',
-      'team.atlassian.net',
-    ]);
+    expect(credentials.jiraHosts?.()).toEqual(['example.atlassian.net', 'team.atlassian.net']);
   });
 
   test("a GitLab host's own login, next to gitlab.com's", async () => {

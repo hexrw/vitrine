@@ -110,27 +110,27 @@ const prj = project(
   100,
 );
 const alto = project('p-alto', 'alto', [{ path: '/Users/me/Work/alto' }], 300);
-const app3 = project('p-app3', 'app3', [{ path: '/Users/me/Work/app3' }], 200);
+const atom = project('p-atom', 'atom', [{ path: '/Users/me/Work/atom' }], 200);
 const away = project('p-away', 'away', [{ path: '/home/other/away', host: 'linux' }], 900);
 
 describe('the projects offered', () => {
   test('those with a folder on this machine, the most recently used first', () => {
     // recipebox's sessions here ran last, though the board saw alto later.
     const order = startableProjects(
-      [prj, alto, app3, away],
+      [prj, alto, atom, away],
       [hosted('h1', '/Users/me/Work/recipebox', 'p-prj', 500)],
       HOST,
     );
-    expect(order.map((p) => p.id)).toEqual(['p-prj', 'p-alto', 'p-app3']);
+    expect(order.map((p) => p.id)).toEqual(['p-prj', 'p-alto', 'p-atom']);
   });
 });
 
 describe('the project it opens on', () => {
-  const projects = [alto, app3, prj];
+  const projects = [alto, atom, prj];
   const base = { current: null, filterKeys: [], projects, host: HOST };
 
   test('the one it was opened for, when it can start here', () => {
-    expect(defaultProject({ ...base, seed: { project: 'p-app3' } })).toBe('p-app3');
+    expect(defaultProject({ ...base, seed: { project: 'p-atom' } })).toBe('p-atom');
     expect(defaultProject({ ...base, seed: { project: 'p-away' } })).toBeNull();
   });
 
@@ -141,9 +141,9 @@ describe('the project it opens on', () => {
   });
 
   test('a ticket whose project is not known: none, never a guess', () => {
-    const current = hosted('h1', '/Users/me/Work/app3', 'p-app3', 0);
-    expect(defaultProject({ ...base, seed: { ticket: 'PRJ-1638' }, current })).toBeNull();
-    expect(defaultProject({ ...base, seed: { ticket: 'PRJ-1638', project: 'p-alto' } })).toBe(
+    const current = hosted('h1', '/Users/me/Work/atom', 'p-atom', 0);
+    expect(defaultProject({ ...base, seed: { ticket: 'WEB-1638' }, current })).toBeNull();
+    expect(defaultProject({ ...base, seed: { ticket: 'WEB-1638', project: 'p-alto' } })).toBe(
       'p-alto',
     );
   });
@@ -163,14 +163,14 @@ describe('the project it opens on', () => {
     // The sessions working on it decide, mentions only when there are none.
     expect(projectOfTicket(null, ['p-alto'], ['p-prj'])).toBe('p-alto');
     expect(projectOfTicket(null, ['p-alto', 'p-work'], ['p-prj'])).toBeNull();
-    expect(projectOfTicket('p-app3', [], ['p-prj'])).toBe('p-app3');
+    expect(projectOfTicket('p-atom', [], ['p-prj'])).toBe('p-atom');
   });
 
   test('else the open session’s, else the one project filtered to, else the latest', () => {
-    const current = hosted('h1', '/Users/me/Work/app3', 'p-app3', 0);
-    expect(defaultProject({ ...base, seed: {}, current })).toBe('p-app3');
+    const current = hosted('h1', '/Users/me/Work/atom', 'p-atom', 0);
+    expect(defaultProject({ ...base, seed: {}, current })).toBe('p-atom');
     expect(defaultProject({ ...base, seed: {}, filterKeys: ['p:p-prj'] })).toBe('p-prj');
-    expect(defaultProject({ ...base, seed: {}, filterKeys: ['p:p-prj', 'p:p-app3'] })).toBe(
+    expect(defaultProject({ ...base, seed: {}, filterKeys: ['p:p-prj', 'p:p-atom'] })).toBe(
       'p-alto',
     );
     expect(defaultProject({ ...base, seed: {}, filterKeys: ['f:notes'] })).toBe('p-alto');
@@ -384,8 +384,8 @@ describe('the existing worktrees listed', () => {
 
 describe('what a ticket gives', () => {
   test('the title "KEY Title", or the key alone', () => {
-    expect(ticketTitle('PRJ-1215', '[Deals] Gift Wrap')).toBe(
-      'PRJ-1215 [Deals] Gift Wrap',
+    expect(ticketTitle('PRJ-1215', '[Sales] Invoice Settings')).toBe(
+      'PRJ-1215 [Sales] Invoice Settings',
     );
     expect(ticketTitle('PRJ-1215', '  ')).toBe('PRJ-1215');
     expect(ticketTitle('PRJ-1215', null)).toBe('PRJ-1215');
@@ -406,9 +406,9 @@ describe('what a ticket gives', () => {
       key,
       aliases,
     });
-    const list = [entry('PRJ-1614', ['#1614']), entry('#1526', []), entry('PRJ-1501', [])];
+    const list = [entry('WEB-1614', ['#1614']), entry('#1526', []), entry('PRJ-1501', [])];
     expect(findTicket(list, '#1526')?.key).toBe('#1526');
-    expect(findTicket(list, '#1614')?.key).toBe('PRJ-1614');
+    expect(findTicket(list, '#1614')?.key).toBe('WEB-1614');
     expect(findTicket(list, 'prj-1501')?.key).toBe('PRJ-1501');
     expect(findTicket(list, '#9')).toBeUndefined();
     expect(findTicket(list, null)).toBeUndefined();

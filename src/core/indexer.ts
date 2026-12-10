@@ -58,7 +58,7 @@ export interface Limits {
  * 4 MB or 40 ms per step, whichever comes first: a step never holds the
  * server's event loop for long. Most bytes are skipped unparsed (internal
  * records, tool output nobody waits for), so reading runs at roughly
- * 400-500 MB/s on this Mac and 4 MB usually takes under 10 ms; the time box
+ * 400-500 MB/s on a laptop and 4 MB usually takes under 10 ms; the time box
  * covers stretches that are all replies. A line over 16 MB is a pasted image
  * or a huge tool output, never something the activity needs.
  */

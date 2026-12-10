@@ -25,7 +25,7 @@ function Tip({ label, children }: { label: string; children: ReactElement }) {
   );
 }
 
-/** Where a shot is: "3 of 7 in Assignments tab", or "3 of 29" on a page without sections. */
+/** Where a shot is: "3 of 7 in Settings tab", or "3 of 29" on a page without sections. */
 function position(shots: readonly Shot[], index: number): string {
   const here = shots[index];
   if (!here) return '';

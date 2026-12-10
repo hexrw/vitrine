@@ -432,7 +432,7 @@ export function startOf(text: string, max: number): string {
 
 /**
  * A name made up from a folder's: the folder's own, or it with a short generated suffix
- * (recipebox-cc, work-6d, fyzioplan-01), in any case. It says nothing of the session.
+ * (recipebox-cc, work-6d, notes-01), in any case. It says nothing of the session.
  */
 export function folderSlug(name: string, folder: string | null): boolean {
   if (!folder) return false;

@@ -14,7 +14,6 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import {
-  foreignSlotHooks,
   HOOKS,
   hookCommand,
   installedHooks,
@@ -164,7 +163,7 @@ describe('the heavy slot’s hooks', () => {
   const MINE = `{
   "hooks": {
     "PreToolUse": [
-      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "/home/me/bin/heavy-slot guard" }] }
+      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "/home/me/bin/check-command" }] }
     ]
   }
 }
@@ -182,22 +181,17 @@ describe('the heavy slot’s hooks', () => {
     const pre = (JSON.parse(on) as { hooks: { PreToolUse: { hooks: { command: string }[] }[] } })
       .hooks.PreToolUse;
     expect(pre.map((g) => g.hooks[0]?.command)).toEqual([
-      '/home/me/bin/heavy-slot guard',
+      '/home/me/bin/check-command',
       `${BIN} hook pre-tool || true`,
     ]);
     expect(installHooks(on, BIN, { slot: true })).toBe(on);
+    expect(isVitrineCommand(`${BIN} hook pre-tool || true`)).toBe(true);
+    expect(isVitrineCommand('/home/me/bin/check-command')).toBe(false);
     // Off again: an install takes the slot's two out and leaves the user's.
     const off = installHooks(on, BIN);
     expect(installedHooks(off)).toEqual(['SessionStart', 'UserPromptSubmit', 'PostToolUse']);
-    expect(off).toContain('/home/me/bin/heavy-slot guard');
+    expect(off).toContain('/home/me/bin/check-command');
     expect(uninstallHooks(on)).toBe(MINE);
-  });
-
-  test('another coordinator’s hook is found, never ours', () => {
-    expect(foreignSlotHooks(MINE)).toEqual(['PreToolUse: /home/me/bin/heavy-slot guard']);
-    expect(foreignSlotHooks(installHooks('', BIN, { slot: true }))).toEqual([]);
-    expect(isVitrineCommand(`${BIN} hook pre-tool || true`)).toBe(true);
-    expect(isVitrineCommand('/home/me/bin/heavy-slot guard')).toBe(false);
   });
 });
 

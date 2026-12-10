@@ -643,7 +643,7 @@ function NewTab({
   );
   const ticketList = mode === 'project' ? (tickets ?? []) : [];
   // The project's own entry for it, by its key or by another of the same issue's (#1614 for
-  // PRJ-1614): the session takes the entry's key.
+  // WEB-1614): the session takes the entry's key.
   const ticketKnown = ticketChosen ? findTicket(ticketList, ticketChosen.key) : undefined;
   const ticket = ticketChosen
     ? {
