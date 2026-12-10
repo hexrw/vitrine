@@ -8,9 +8,11 @@ import { ExhibitFigure } from './frame';
 
 export function knownRatio(item: Item): number | null {
   const { crop, viewport } = item.meta;
-  if (crop && crop.w > 0 && crop.h > 0) return crop.w / crop.h;
+  // A recording's subtitle band sits above the page: the video is that much taller.
+  const band = item.meta.band ?? 0;
+  if (crop && crop.w > 0 && crop.h > 0) return crop.w / (crop.h + band);
   if (viewport && viewport.width > 0 && viewport.height > 0)
-    return viewport.width / viewport.height;
+    return viewport.width / (viewport.height + band);
   if (item.width && item.height) return item.width / item.height;
   return null;
 }

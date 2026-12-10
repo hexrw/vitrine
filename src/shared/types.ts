@@ -26,6 +26,8 @@ export interface ItemMeta {
   chapters?: Chapter[];
   crop?: { x: number; y: number; w: number; h: number } | null;
   viewport?: { width: number; height: number } | null;
+  /** A recording's subtitle band: its height in pixels, above the page (the video is that much taller). */
+  band?: number | null;
   url?: string | null;
   browser?: string | null;
   source?: string | null;

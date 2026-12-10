@@ -227,6 +227,12 @@ test('rows load their tiles; the lightbox opens and steps; a video plays', async
   await expect
     .poll(() => video.evaluate((el: HTMLVideoElement) => (el.error ? -1 : el.currentTime)))
     .toBeGreaterThan(0);
+  // The player has the video's own shape, the recording's subtitle band included.
+  const shape = await video.evaluate((el: HTMLVideoElement) => {
+    const box = el.parentElement?.getBoundingClientRect();
+    return box ? { box: box.width / box.height, video: el.videoWidth / el.videoHeight } : null;
+  });
+  expect(Math.abs((shape?.box ?? 0) - (shape?.video ?? 1))).toBeLessThan(0.02);
   await player.getByRole('button', { name: 'Close' }).click();
   await expect(player).toBeHidden();
 

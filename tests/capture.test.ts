@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { convertArgs } from '../src/cli/capture.ts';
 import { type Db, open } from '../src/core/db.ts';
 import * as store from '../src/core/store.ts';
 import { child } from './run-cli.ts';
@@ -53,7 +54,8 @@ const shot = path.join(opts.outDir, 'shot-1.png');
 fs.writeFileSync(shot, png);
 const record = opts.mode === 'record';
 const video = record ? path.join(opts.outDir, 'page.webm') : null;
-if (video) fs.writeFileSync(video, 'not really a video');
+if (video && process.env.FAKE_VIDEO) fs.copyFileSync(process.env.FAKE_VIDEO, video);
+else if (video) fs.writeFileSync(video, 'not really a video');
 fs.writeFileSync(path.join(opts.outDir, 'result.json'), JSON.stringify({
   ok: true,
   shots: [record
@@ -65,9 +67,29 @@ fs.writeFileSync(path.join(opts.outDir, 'result.json'), JSON.stringify({
   seconds: record ? 8.5 : 1,
   viewport: { width: opts.width, height: opts.height },
   browser: 'fake',
+  band: record && opts.band && process.env.FAKE_BAND ? {
+    width: opts.width,
+    height: 20,
+    segments: [
+      { start: 1.5, end: 3, image: process.env.FAKE_BAND },
+      { start: 3, end: null, image: process.env.FAKE_BAND },
+    ],
+    cut: ['A subtitle far too long for the band'],
+  } : null,
 }));
 `,
 );
+
+// A real (tiny) video for the runner to hand over, so a dry run can convert it as a real run
+// does, and a band image to lay over it.
+const VIDEO = join(HOME, 'tiny.webm');
+const BAND = join(HOME, 'band.png');
+if (HAVE_FFMPEG) {
+  const color = ['-f', 'lavfi', '-i', 'color=c=white:s=64x48:d=9'];
+  await child(['ffmpeg', '-v', 'error', '-y', ...color, '-c:v', 'libvpx', '-b:v', '50k', VIDEO]);
+  const strip = ['-f', 'lavfi', '-i', 'color=c=0x1c1c1e:s=64x20'];
+  await child(['ffmpeg', '-v', 'error', '-y', ...strip, '-frames:v', '1', BAND]);
+}
 
 let db: Db | null = null;
 const store$ = () => {
@@ -101,6 +123,8 @@ async function cli(args: string[], sid: string): Promise<Run> {
     CLAUDE_CODE_SESSION_ID: sid,
     FAKE_OPTS: OPTS,
   });
+  if (existsSync(VIDEO)) env.FAKE_VIDEO = VIDEO;
+  if (existsSync(BAND)) env.FAKE_BAND = BAND;
   rmSync(OPTS, { force: true });
   const proc = await child([process.execPath, MAIN, ...args], { cwd: IN, env });
   return { code: proc.code ?? -1, out: proc.out, err: proc.err };
@@ -110,6 +134,47 @@ const given = (): Record<string, unknown> => JSON.parse(readFileSync(OPTS, 'utf8
 const added = (out: string) => [...out.matchAll(/^added #(\d+) /gm)].map((m) => Number(m[1]));
 const keptIn = (out: string) =>
   /^dry run: nothing published; the captures are in (.+)$/m.exec(out)?.[1];
+
+test('the conversion pads the band above the page and lays each subtitle over it in turn', () => {
+  const band = {
+    width: 800,
+    height: 64,
+    segments: [
+      { start: 0.5, end: 1, image: '/b/1.png' },
+      { start: 1, end: 4, image: '/b/2.png' },
+      { start: 4, end: null, image: '/b/1.png' },
+    ],
+    cut: [],
+  };
+  const crop = { x: 10, y: 20, w: 301, h: 201 };
+  const how = { lead: 1.5, crop: null, band, viewport: { width: 800, height: 500 } };
+  expect(convertArgs('in.webm', 'out.mp4', how).slice(0, 10)).toEqual([
+    '-ss',
+    '1.50',
+    '-i',
+    'in.webm',
+    '-i',
+    '/b/1.png',
+    '-i',
+    '/b/2.png',
+    '-filter_complex',
+    // the first subtitle ended in the cut lead-in; the others keep their time on the cut video
+    "[0:v]pad=800:564:0:64:color=0x1c1c1e[v0];[v0][2:v]overlay=0:0:enable='between(t,0.000,2.500)'[v1];" +
+      "[v1][1:v]overlay=0:0:enable='gte(t,2.500)'[v2]",
+  ]);
+  // the video ends where the run ended, not when the browser stopped recording
+  expect(convertArgs('in.webm', 'out.mp4', { ...how, seconds: 9.25 })).toContain('7.75');
+  const cropped = convertArgs('in.webm', 'out.mp4', {
+    ...how,
+    crop,
+    band: { ...band, width: 300 },
+  });
+  expect(cropped[9]).toStartWith('[0:v]crop=300:200:10:20,pad=300:264:0:64:color=0x1c1c1e[v0]');
+  expect(convertArgs('in.webm', 'out.mp4', { ...how, crop, band: null }).slice(4, 6)).toEqual([
+    '-vf',
+    'crop=300:200:10:20',
+  ]);
+});
 
 describe.skipIf(!HAVE_NODE)('shot and record', () => {
   test('hand the runner default timeouts and no profile', async () => {
@@ -217,9 +282,13 @@ describe.skipIf(!HAVE_NODE)('shot and record', () => {
     );
     expect(given()).toMatchObject({ mode: 'record', script: join(CWD, 'flow.mjs') });
     if (HAVE_FFMPEG) {
+      // converted as a real run converts it, and kept as the MP4 it would publish
       const cut = await cli([...args, '--dry-run'], 'cap-rec');
-      expect(cut.out).toContain('(about 7.3 s once the 1.2 s lead-in is cut, 2 chapters)');
-      rmSync(keptIn(cut.out)!, { recursive: true, force: true });
+      const kept = keptIn(cut.out);
+      expect(cut.out).toContain(
+        `(about 7.3 s once the 1.2 s lead-in is cut, 2 chapters): ${kept}/video.mp4`,
+      );
+      rmSync(kept!, { recursive: true, force: true });
     }
     expect(store.getSession(store$(), 'cap-rec')).toBeNull();
     rmSync(dir!, { recursive: true, force: true });
@@ -234,11 +303,61 @@ describe.skipIf(!HAVE_NODE)('shot and record', () => {
     const [video, image] = added(run.out);
     expect(run.out).toBe(
       'measured: header is 64px tall\n' +
-        `added #${video} video "Removing a coupon" (length unknown, 2 chapters)\n` +
+        `added #${video} video "Removing a coupon" (${HAVE_FFMPEG ? '9 s' : 'length unknown'}, 2 chapters)\n` +
         `added #${image} image "Cart after the change" (1280x800 window)\n` +
         `view: ${BASE}/s/cap-pub\n`,
     );
     const [stored] = store.sessionItems(store$(), 'cap-pub');
     expect(stored?.meta.chapters).toHaveLength(2);
   });
+
+  test('the pointer, marks and band switches reach the runner', async () => {
+    const args = ['record', 'flow.mjs', '--url', 'http://app.test', '-t', 'T', '--dry-run'];
+    const defaults = await cli([...args, '--raw'], 'cap-opts');
+    expect(given()).toMatchObject({
+      pointer: true,
+      marks: true,
+      band: false,
+      pace: 450,
+      crop: null,
+    });
+    rmSync(keptIn(defaults.out)!, { recursive: true, force: true });
+    const off = await cli(
+      [...args, '--no-pointer', '--no-marks', '--no-band', '--pace', '0', '--crop', '0,0,40,30'],
+      'cap-opts',
+    );
+    expect(given()).toMatchObject({
+      pointer: false,
+      marks: false,
+      band: false,
+      pace: 0,
+      crop: { x: 0, y: 0, w: 40, h: 30 },
+    });
+    rmSync(keptIn(off.out)!, { recursive: true, force: true });
+    const older = await cli([...args, '--raw', '--no-cursor'], 'cap-opts');
+    expect(given()).toMatchObject({ pointer: false });
+    rmSync(keptIn(older.out)!, { recursive: true, force: true });
+  });
+
+  test.skipIf(!HAVE_FFMPEG)(
+    'record lays the band over the video and stores its height',
+    async () => {
+      const run = await cli(
+        ['record', 'flow.mjs', '--url', 'http://app.test', '-t', 'Banded', '--viewport', '64x48'],
+        'cap-band',
+      );
+      expect(run.code).toBe(0);
+      expect(given()).toMatchObject({ band: true });
+      expect(run.err).toContain(
+        'subtitle cut to fit the band (keep subtitles under about 90 characters): ' +
+          'A subtitle far too long for the band',
+      );
+      const [stored] = store.sessionItems(store$(), 'cap-band');
+      expect(stored?.meta.band).toBe(20);
+      expect(stored?.meta.chapters).toEqual([
+        { t: 0.3, label: 'Open the cart' },
+        { t: 1.8, label: 'Remove the coupon' },
+      ]);
+    },
+  );
 });

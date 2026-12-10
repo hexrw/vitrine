@@ -35,6 +35,10 @@ jobs:
         id: install
         run: bun install --frozen-lockfile
 
+      # tests/capture-video.test.ts records videos with the real capture runner.
+      - name: Install Chromium
+        run: bunx playwright install --with-deps --only-shell chromium ffmpeg
+
       # Each check runs even when an earlier one failed, so one run reports every failure.
       - name: Lint
         if: ${{ !cancelled() && steps.install.conclusion == 'success' }}
