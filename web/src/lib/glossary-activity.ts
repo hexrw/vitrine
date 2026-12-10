@@ -65,6 +65,15 @@ export const VERB = {
   ExitPlanMode: 'Proposed a plan',
   ToolSearch: 'Loaded tools',
   SendMessage: 'Sent a message',
+  Monitor: 'Watched',
+  Workflow: 'Ran the workflow',
+  TaskStop: 'Stopped',
+  CronCreate: 'Scheduled',
+  CronDelete: 'Cancelled a schedule',
+  ScheduleWakeup: 'Scheduled a wakeup:',
+  EnterPlanMode: 'Entered plan mode',
+  EnterWorktree: 'Entered a worktree',
+  ExitWorktree: 'Left the worktree',
 } as const satisfies Record<string, string>;
 
 /** A browser step in words: what it did, then on what. */
@@ -81,3 +90,147 @@ export const STEP: Record<BrowserAction, string> = {
   command: 'Ran',
   other: 'Used the browser',
 };
+
+// ------------------------------------------------------------------ state
+// What Claude Code keeps for a session (the State section at the top of the panel, and the marks
+// on a session's row and terminal bar), in Claude Code's own words where it has them.
+
+export const STATE = {
+  title: 'State',
+  section: 'What Claude Code keeps for this session',
+  groups: {
+    waiting: 'Waiting',
+    goal: 'Goal',
+    plan: 'Plan',
+    tasks: 'Tasks',
+    background: 'Background',
+    scheduled: 'Scheduled',
+    modes: 'Mode',
+    context: 'Context',
+    environment: 'Environment',
+  },
+  // Goal
+  condition: 'Condition',
+  setAt: 'Set',
+  endedAt: 'Ended',
+  reason: 'Latest verdict',
+  turns: (n: number) => (n === 1 ? '1 turn' : `${n} turns`),
+  tokens: (n: string) => `${n} tokens`,
+  spent: 'Spent',
+  runningFor: (d: string) => `for ${d}`,
+  // Plan
+  planMode: 'Plan mode on',
+  planFile: 'Plan file',
+  noPlanText: 'The plan is not written yet.',
+  // Tasks
+  tasksDone: (done: number, total: number) => `${done} of ${total} done`,
+  // Mode
+  permission: 'Permission mode',
+  model: 'Model',
+  effort: 'Effort',
+  fast: 'Fast mode',
+  fastOn: 'On',
+  outputStyle: 'Output style',
+  // Context
+  inContext: 'In context',
+  ofWindow: (pct: number, window: string) => `${pct}% of ${window}`,
+  compactions: (n: number, cut: boolean) =>
+    `${cut ? 'at least ' : ''}${n === 1 ? '1 compaction' : `${n} compactions`}`,
+  lastCompaction: 'Last compaction',
+  compacted: (trigger: string | null, before: string | null, after: string | null) =>
+    [
+      trigger === 'auto' ? 'Automatic' : trigger === 'manual' ? '/compact' : null,
+      before && after ? `${before} → ${after}` : null,
+    ]
+      .filter(Boolean)
+      .join(' · '),
+  checkpoints: 'Rewind points',
+  cost: 'Cost',
+  lines: (added: number, removed: number) => `+${added} −${removed} lines`,
+  // Background
+  backgroundCount: (parts: string[]) => `${parts.join(', ')} running`,
+  backgroundEnded: 'Ended',
+  // Scheduled
+  next: (when: string) => `next ${when}`,
+  lastFired: (when: string) => `last ran ${when}`,
+  recurring: 'Recurring',
+  once: 'Once',
+  scheduledCount: (n: number) => (n === 1 ? '1 scheduled' : `${n} scheduled`),
+  // Waiting
+  queued: 'Queued',
+  queuedCount: (n: number) => (n === 1 ? '1 prompt queued' : `${n} prompts queued`),
+  // Environment
+  cwd: 'Folder',
+  worktree: 'Worktree',
+  addedDirs: 'Added folders',
+  name: 'Name',
+  mcpUsed: 'MCP servers used',
+  mcpFailed: 'Failed to connect',
+  mcpNeedsAuth: 'Needs a login',
+  mcpCount: (n: number, failed: number) =>
+    `${n === 1 ? '1 MCP server' : `${n} MCP servers`}${failed > 0 ? `, ${failed} failed` : ''}`,
+  skills: 'Skills used',
+  memory: 'Memory files',
+  team: 'Team',
+  version: 'Claude Code',
+} as const;
+
+/** Permission modes as Claude Code names them; any other value is shown as written. */
+export const PERMISSION_MODE: Record<string, string> = {
+  default: 'Manual',
+  acceptEdits: 'Accept edits',
+  plan: 'Plan mode',
+  auto: 'Auto',
+  dontAsk: 'Don’t ask',
+  bypassPermissions: 'Bypass permissions',
+};
+
+export const GOAL_STATE = {
+  active: 'Active',
+  met: 'Achieved',
+  cleared: 'Cleared',
+  failed: 'Failed',
+} as const;
+
+export const PLAN_STATE = {
+  drafting: 'Planning',
+  proposed: 'Waiting for approval',
+  approved: 'Approved',
+  rejected: 'Not approved',
+} as const;
+
+export const BACKGROUND_KIND = {
+  command: { one: 'command', many: 'commands' },
+  monitor: { one: 'monitor', many: 'monitors' },
+  workflow: { one: 'workflow', many: 'workflows' },
+  subagent: { one: 'subagent', many: 'subagents' },
+  teammate: { one: 'teammate', many: 'teammates' },
+} as const;
+
+export const BACKGROUND_STATE = {
+  running: 'Running',
+  done: 'Done',
+  failed: 'Failed',
+  stopped: 'Stopped',
+} as const;
+
+export const SCHEDULE_KIND = { cron: 'Scheduled prompt', wakeup: 'Wakeup' } as const;
+
+/** What Claude Code waits on, from its live session file. */
+export const WAITING_FOR: Record<string, string> = {
+  'permission prompt': 'Waiting for permission',
+  'dialog open': 'A Claude Code dialog is open',
+  'input needed': 'Claude Code is waiting for your input',
+  'sandbox request': 'A sandboxed command needs network access',
+};
+
+/** The marks on a session's row and terminal bar. */
+export const STATE_MARK = {
+  goal: (condition: string) => `Goal: ${condition}`,
+  plan: 'Plan mode on',
+  mode: (mode: string) => PERMISSION_MODE[mode] ?? mode,
+  scheduled: (n: number, next: string | null) =>
+    `${STATE.scheduledCount(n)}${next ? `, next at ${next}` : ''}`,
+  background: (n: number) =>
+    n === 1 ? '1 task in the background' : `${n} tasks in the background`,
+} as const;

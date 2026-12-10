@@ -3779,6 +3779,12 @@ export interface SessionCallsResponse {
   agents: CallAgent[];
   /** No transcript of this session on this machine. */
   missing: boolean;
+  /**
+   * What Claude Code keeps for the session (goal, plan, modes, context, background work,
+   * schedules, queue, environment), read from the same lines. Sent when it changed after
+   * `after`, and with every reset; absent otherwise (keep what was held) and from older servers.
+   */
+  state?: SessionState | null;
 }
 
 /** What a live session does now, as its newest calls say. */
@@ -3796,6 +3802,8 @@ export interface SessionNow {
   browserAt: number | null;
   /** A browser call of it or a subagent is running now. */
   browserRunning: boolean;
+  /** The few parts of its state that a row shows as marks; absent from older servers. */
+  marks?: StateMarks | null;
 }
 
 export interface SessionsNowResponse {
@@ -4024,4 +4032,161 @@ export interface PluginActionResponse {
   to?: string | null;
   /** The plugin after the change; null when it is no longer listed. */
   plugin?: PluginSummary | null;
+}
+
+// ------------------------------------------------------------- session state
+//
+// What Claude Code itself keeps track of for a session, read from its transcript by the same
+// cursor-based reader as the calls (src/core/session-state.ts), and sent with the calls when it
+// changed. Times are epoch milliseconds. Texts are the owner's private words: redacted, clipped
+// and shown as text or sanitised Markdown only. See docs/sessions.md, "State".
+
+/** active: set and evaluated after each turn; met: the evaluator said it holds; cleared: `/goal clear` or a new conversation; failed: judged impossible or ended by an error. */
+export type SessionGoalState = 'active' | 'met' | 'cleared' | 'failed';
+
+/** The goal set with `/goal`: Claude keeps working until a model judges the condition met. */
+export interface SessionGoal {
+  condition: string;
+  state: SessionGoalState;
+  setAt: number | null;
+  /** When it was met, cleared or failed. */
+  endedAt: number | null;
+  /** The evaluator's newest reason. */
+  reason: string | null;
+  /** Turns evaluated, tokens spent and time taken, as Claude Code says once the goal is met. */
+  turns: number | null;
+  tokens: number | null;
+  durationMs: number | null;
+}
+
+/** drafting: plan mode on, no plan proposed yet; proposed: waiting for approval. */
+export type PlanState = 'drafting' | 'proposed' | 'approved' | 'rejected';
+
+export interface SessionPlan {
+  state: PlanState;
+  /** The plan's Markdown (from the proposal, or from its plan file while drafting); null when unknown. */
+  text: string | null;
+  /** The plan file's name, as Claude Code named it. */
+  file: string | null;
+  at: number | null;
+}
+
+/** default (shown as Manual), acceptEdits, plan, auto, dontAsk, bypassPermissions; any other value as written. */
+export type PermissionMode = string;
+
+export interface SessionModes {
+  /** As of the newest prompt or turn end; Claude Code writes no line when it only changes. */
+  permission: PermissionMode | null;
+  /** The model of the newest reply, its id. */
+  model: string | null;
+  /** Its name as Claude Code says it ("Opus 5.5"). */
+  modelName: string | null;
+  /** low, medium, high, xhigh or max, as the newest reply ran. */
+  effort: string | null;
+  /** The newest reply ran in fast mode. */
+  fast: boolean;
+  /** The output style named in the newest reminder; null for the default. */
+  outputStyle: string | null;
+}
+
+export interface SessionContext {
+  /** Tokens in the context window after the newest reply (input, cache writes and reads). */
+  tokens: number | null;
+  /** The model's context window, from Claude Code's model list; null when unknown. */
+  window: number | null;
+  /** Compactions in the part of the transcript read (see `cut` on the answer). */
+  compactions: number;
+  lastCompaction: {
+    at: number | null;
+    /** manual (`/compact`) or auto. */
+    trigger: string | null;
+    before: number | null;
+    after: number | null;
+  } | null;
+  /** Rewind points (file checkpoints) in the part read. */
+  checkpoints: number;
+  /** Claude Code's own cost figures, as it last saved them. */
+  cost: { usd: number; linesAdded: number | null; linesRemoved: number | null } | null;
+}
+
+export type BackgroundKind = 'command' | 'monitor' | 'workflow' | 'subagent' | 'teammate';
+
+export interface SessionBackgroundTask {
+  /** Claude Code's task id (or the Agent call's id for a subagent). */
+  id: string;
+  kind: BackgroundKind;
+  /** Its description, else its command or name; redacted, clipped. */
+  label: string;
+  state: 'running' | 'done' | 'failed' | 'stopped';
+  startedAt: number | null;
+  endedAt: number | null;
+}
+
+/** cron: scheduled with CronCreate or a fixed-interval `/loop`; wakeup: the next turn a self-paced loop asked for. */
+export type ScheduleKind = 'cron' | 'wakeup';
+
+export interface SessionSchedule {
+  id: string;
+  kind: ScheduleKind;
+  /** The schedule in Claude Code's words or as a cron expression. */
+  schedule: string | null;
+  /** The prompt it runs (or the wakeup's reason); redacted, clipped. */
+  prompt: string | null;
+  recurring: boolean;
+  /** When it fires next, when known. */
+  nextAt: number | null;
+  /** When it last fired. */
+  firedAt: number | null;
+}
+
+export interface SessionEnvironment {
+  cwd: string | null;
+  worktree: { name: string | null; path: string | null; branch: string | null } | null;
+  /** Folders added with `/add-dir` or `--add-dir`. */
+  addedDirs: string[];
+  /** The name set with `/rename` or `--name`, else Claude's own title. */
+  name: string | null;
+  /** MCP servers whose tools the session called, and those that failed to connect or need a login. */
+  mcpUsed: string[];
+  mcpFailed: string[];
+  mcpNeedsAuth: string[];
+  /** Skills the session used. */
+  skills: string[];
+  /** Instruction and memory files Claude Code loaded (CLAUDE.md, rules, auto memory), with their kind. */
+  memory: { path: string; kind: string | null }[];
+  /** The agent team it leads or belongs to. */
+  team: string | null;
+  /** Claude Code's version, as the newest line says. */
+  version: string | null;
+}
+
+export interface SessionState {
+  goal: SessionGoal | null;
+  plan: SessionPlan | null;
+  modes: SessionModes;
+  context: SessionContext;
+  /** Background commands, monitors, workflows, subagents and teammates: running ones, and ones ended in the last 10 minutes. */
+  background: SessionBackgroundTask[];
+  /** Scheduled prompts and wakeups that have yet to fire (only while the session runs, unless kept on disk). */
+  scheduled: SessionSchedule[];
+  /** Prompts typed while Claude worked, not sent yet; oldest first. */
+  queued: string[];
+  /** What Claude Code waits on (its live session file): `permission prompt`, `dialog open`, `input needed`, `sandbox request`. */
+  waitingFor: string | null;
+  environment: SessionEnvironment;
+}
+
+/** The parts a session's row shows as marks (GET /api/calls/now). */
+export interface StateMarks {
+  /** The active goal's condition, clipped. */
+  goal: string | null;
+  /** Plan mode is on. */
+  plan: boolean;
+  /** A permission mode worth a mark (bypassPermissions); null for the everyday ones. */
+  mode: PermissionMode | null;
+  /** Scheduled prompts and wakeups, and the soonest next time. */
+  scheduled: number;
+  nextAt: number | null;
+  /** Background work running: commands, monitors, workflows, subagents, teammates. */
+  background: number;
 }

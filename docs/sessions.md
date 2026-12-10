@@ -111,8 +111,9 @@ Each row, the terminal's bar, the board's cards and the session page show the se
 | `web/src/lib/terminal-list.ts`, `new-session.ts`, `hosted.ts` | The list's logic and the dialog's defaults, as plain data with tests |
 | `tests/e2e/cache.e2e.ts` | The cache marks, their order and filter, on a moved clock |
 | `web/src/lib/clean-copy.ts`, `reply-pieces.ts` | A selection copied clean or as shown; a reply split into its pieces, and as plain text |
-| `activity-dock.tsx`, `features/activity/activity-panel.tsx` | The Activity panel beside the terminal or in a sheet (see "Activity") |
-| `web/src/lib/activity.ts`, `now.ts` | Tool calls as lines, a subagent's under its Agent call, the browser's part; the now line and when the browser mark shows |
+| `activity-dock.tsx`, `features/activity/activity-panel.tsx`, `features/activity/state-section.tsx` | The Activity panel beside the terminal or in a sheet, with the State section on top (see "Activity" and "State") |
+| `state-marks.tsx` | The marks of a running session's state on its row and the terminal bar |
+| `web/src/lib/activity.ts`, `now.ts`, `session-state.ts` | Tool calls as lines, a subagent's under its Agent call, the browser's part; the now line and when the browser mark shows; the state as groups and marks |
 
 The New session dialog has the Project part on top (a known project, another folder with the server's folder completion, a GitHub repository cloned first, or on the Resume tab all projects) and two tabs under it that both follow it. New has Where (the folder, one of its repository's worktrees, or a new worktree) and What (an optional ticket, title, first prompt and trust); Resume lists sessions to resume. Switching tabs keeps the project. The dialog opens from the list, a project heading, a row, the command palette, a ticket's page and `?new` on `/sessions`. When the chosen worktree already has a session, opening that one is the primary action. Its server side is `src/core/start.ts` and `src/core/resumable.ts`: `GET .../start/:project`, `.../start/:project/tickets`, `.../place`, `.../base`, `.../folders`, `.../recent-folders`, `.../resumable` and `POST .../worktrees`. Tests: `tests/hosted-start.test.ts`, `tests/resumable.test.ts`, `web/src/lib/resume-list.test.ts` and `tests/e2e/new-session.e2e.ts`.
 
@@ -149,6 +150,53 @@ The Activity panel shows a session's tool calls as they happen, for any session 
 - The mark shows while a browser call runs and for 60 s after the newest one ended (`BROWSER_QUIET_MS`), so the pauses between steps keep it. A step's words: opened (the address), clicked or typed into (the element's name from the call, or from the newest page snapshot for an id like chrome-devtools' `uid`), pressed (the key), took a screenshot, read the page, ran a script; never the text typed. Captures are the images browser calls brought back and the image files the session read.
 
 **A live picture of the browser** is not built. Attaching to the browser a session drives needs a DevTools endpoint, and the usual setups have none: chrome-devtools-mcp (1.11) and Playwright (its MCP server and `vitrine shot`/`record`) launch Chrome over a pipe, with no debugging port and no `DevToolsActivePort` file; claude-in-chrome is the owner's own Chrome. Where a port exists (Puppeteer's default launch, or an MCP server pointed at a Chrome started with `--remote-debugging-port`), a second client could find it through the session's process tree and the profile's `DevToolsActivePort` and stream `Page.startScreencast` frames, but a DevTools client can do anything to that browser, screencasting keeps a background page rendering, and the agent's own client would share its pages: it cannot be made view-only or kept from disturbing the session. What would be sound: `vitrine record` streaming frames of the browser Vitrine itself runs, and the captures above, which show each screenshot within about 1.5 s.
+
+### State: what Claude Code keeps for a session
+
+The State section opens the Activity panel and a session page's Activity row: what Claude Code itself keeps track of for the session, one line per group that opens onto its details, groups the session lacks left out. Order: Waiting, Goal, Plan, Tasks, Background, Scheduled, Mode, Context, Environment. Labels are `STATE` and its neighbours in `glossary-activity.ts`, in Claude Code's words where it has them (Manual, Accept edits, Plan mode, Auto, Bypass permissions; Goal achieved, cleared).
+
+- **Reading.** `src/core/session-state.ts`, fed by the calls reader (`calls.ts`) from the same lines of the session's own transcript, never a subagent's: lines whose first key names a kind it wants (`permission-mode`, titles, `worktree-state`, `cost-state`, `queue-operation`), attachments and system lines picked by their kind in the first kilobyte before parsing, reply lines read without parsing (model, usage, effort, version from the end of the line), and the tool calls the reader already parses. Nothing is stored. The view is made again only when a line read may have changed it, a call changed, the live session file says something else (running, what it waits on, its folder) or 10 s passed; the cursor moves only when the view says something new, and `GET /api/sessions/:id/calls` carries `state` only then (and with every reset). Like the calls, it starts from the transcript's last 4 MB: counts (compactions, rewind points) are of the part read, and the page says "at least" when earlier lines were left out. Claude Code writes most state again at every turn's end (permission mode, titles, worktree) or with every turn (a goal's verdict, the model), so a cut transcript still says them.
+- **Marks.** `GET /api/calls/now` adds `marks` to each live session: an active goal's condition, plan mode on, bypass permissions, how many things are scheduled and the soonest next time, how much runs in the background. Rows and the terminal bar on the Sessions page show them as small icons with their words on hover and for screen readers (`features/terminal/state-marks.tsx`, `lib/session-state.ts`). The everyday modes (manual, accept edits, auto), the model, effort and context stay in the section: on most rows they would always show.
+- **Files.** Two of Claude Code's own files are read, each confined: the plan file while plan mode drafts (its name comes from the transcript's `plan_mode` attachment; its real path must sit under `<claude dir>/plans`, 256 KB at most), and the context windows from its cached model list (`<claude dir>/cache/model-catalog/*.json`, `runtime.max_input_tokens` by model id, read at most once a minute; a `[1m]` model id is 1M). Goals, plans, prompts and labels are redacted and clipped (condition 4,000 characters, plan 20,000, prompts 300 to 500) and shown as text; a plan as sanitised Markdown.
+- **Tasks** come from the board's own reader (`GET /api/sessions/:id/plan`, `src/core/plan.ts`), not from these lines.
+
+What Claude Code keeps, where Vitrine reads it (shapes as Claude Code 2.1.341 writes them), and what is built:
+
+| Feature | What Claude Code shows | Where Vitrine reads it | Fresh | Built |
+|---|---|---|---|---|
+| Goal (`/goal`) | `◎ /goal active`, `Goal achieved (7s · 1 turn · 876 tokens)`, `Goal cleared:` | `goal_status` attachment: `sentinel` and not `met` = set; neither = a verdict with `reason`; `met` = achieved with `iterations`, `durationMs`, `tokens`; `met` and `sentinel` = cleared. An error that clears it is a system line starting `Goal cleared after an unrecoverable error`. An impossible verdict's entry was not seen; `impossible` or `failed` on it is read as failed | each turn | yes |
+| Plan mode | `⏸ plan mode on`; the plan and "Would you like to proceed?" | `plan_mode` attachment (with the plan file's path) at the prompt, a prompt line's `permissionMode`, `ExitPlanMode` input `{plan, planFilePath}`, its result "User has approved…" or a refusal, `plan_mode_exit` | at once | yes |
+| Permission mode | `⏸ manual mode on`, `⏵⏵ accept edits on`, `⏵⏵ auto mode on`… | `permission-mode` line at each turn's end, a prompt's `permissionMode`; hooks get `permission_mode` too | prompt or turn end (cycling with Shift+Tab alone writes nothing) | yes |
+| Task list (Ctrl+T) | the checklist | the board's reader: TaskCreate/TaskUpdate/TodoWrite calls, `<claude dir>/tasks/` | as the board | reused |
+| Background commands, monitors (`/tasks`) | `N background tasks`, a notice when one ends | Bash `run_in_background` with `toolUseResult.backgroundTaskId`, Monitor's `taskId`, `task_status` attachments; the end from a `<task-notification>` with a `<status>` (a monitor's events come without one), TaskStop, or a monitor's `timeoutMs` passing, which often goes unsaid | at once | yes |
+| Workflows | the workflow view | Workflow's `toolUseResult.taskId`; ends like a background command | at once | yes |
+| Subagents, agent teams | `/tasks`, teammates' panes | the calls reader's Agent calls (`async_launched`, `teammate_spawned`) and subagent meta files; `team_context` attachment for the team | at once | yes |
+| Scheduled prompts, `/loop` | `Scheduled 713d1e7b (…, next run 2:27 PM)` | CronCreate's `toolUseResult` `{id, humanSchedule, recurring, durable, nextFireAt}`, CronDelete, `scheduled_task_fire`, `session_cron_carry` after a resume | at once; a recurring task's next time is unknown after it fires | yes |
+| Wakeups (self-paced loop) | the delay and its reason | ScheduleWakeup's `scheduledFor`; `stop`; a prompt with `wakeupSource` fires it | at once | yes |
+| Queued prompts | gray entries under the prompt | `queue-operation` enqueue, dequeue (oldest), remove, popAll; Claude Code's own notifications left out | at once | yes |
+| Waiting for the owner | the permission prompt, a dialog | the live session file's `waitingFor` while `status` is `waiting` | at once | yes |
+| Model, effort | the model and `◐ medium · /effort` | each reply's `message.model` and `effort`; `model` attachment for its name | each reply | yes |
+| Fast mode | the fast mode mark | each reply's `usage.speed` (`fast`); only `standard` was seen | each reply | yes |
+| Output style | `/output-style` | `output_style` attachment | each turn | yes |
+| Context | `/context`, the status line's percentage | the newest reply's input, cache-write and cache-read tokens; the window from Claude Code's model list | each reply | yes |
+| Compaction | `Conversation compacted` | `compact_boundary` with `trigger`, `preTokens`, `postTokens` | at once | yes |
+| Checkpoints (`/rewind`) | the rewind menu | `file-history-snapshot` lines that are not updates | at once | yes (a count) |
+| Cost | `/usage` | `cost-state` (total cost, lines added and removed), written when Claude Code saves it, mostly as the session stops | when saved | yes |
+| Working folder, added folders | the folder; `/add-dir` | `environment` attachment, the live file's `cwd` | at changes | yes |
+| Worktree | the worktree's name | `worktree-state` | each turn | yes |
+| Session name | the prompt bar's name | `custom-title`, else `ai-title` | each turn | yes |
+| MCP servers | `/mcp`, "failed to connect" | tool names `mcp__<server>__…` of the calls; `deferred_tools_delta` `failedMcpServers`, `needsAuthMcpServers` | at changes | yes |
+| Skills, memory files | `/skills`, `/memory` | Skill calls, `invoked_skills`; `instructions` and `nested_memory` attachments | at changes | yes |
+| Version | `/status` | each reply's `version` | each reply | yes |
+| Thinking | the status line's `thinking.enabled` | not in the transcript as a setting (thinking blocks only) | | no |
+| Usage limits | `/usage`, the status line's `rate_limits` | only the status line's input, which Vitrine does not receive; replies carry `quotaLimits`, empty when seen | | not readable |
+| Remote Control | the `/remote-control` notice | nothing written for it was found in transcripts or live session files | | not readable |
+| Background sessions (`claude --bg`), agent view | `claude agents` | the live file's `kind`, not read yet | | no |
+| Vim mode, focus view, side questions (`/btw`) | the prompt | not in the transcript (a `mode` line always said `normal`) | | not readable |
+| Recap, pull request | the recap; the PR badge | `away_summary`, `pr-link` | | already on the board |
+| Hook inputs | | Vitrine's own hooks get `permission_mode` and `effort`; the transcript says the same, so they are not kept | | not needed |
+
+Tests: `tests/session-state.test.ts` (invented transcripts and files), `web/src/lib/session-state.test.ts`, and the State journey in `tests/e2e/tool-calls.e2e.ts`.
 
 ### What Resume lists
 

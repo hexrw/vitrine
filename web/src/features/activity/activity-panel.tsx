@@ -2,6 +2,7 @@
 // with its state and how long it took (or has run), opening onto its input, the start of its
 // result and the images it brought back; a subagent's calls under the Agent call that started it.
 // The Browser tab lists the pages the session opened, its steps in words and its captures.
+// Above them, the State section: what Claude Code keeps for the session (state-section.tsx).
 // Beside the terminal on the Sessions page (and in a sheet where there is no room), and in a
 // session page's Activity row. Loads on demand (lazy.ts). Inputs and results are the owner's
 // private text and are shown as text only, never as HTML.
@@ -26,6 +27,7 @@ import {
 import { isHttpUrl } from '@/lib/files';
 import { CALL_STATE, PANEL } from '@/lib/glossary-activity';
 import { cn } from '@/lib/utils';
+import { StateSection } from './state-section';
 
 /** A clock for elapsed times, ticking each second while something runs. */
 function useTick(on: boolean): number {
@@ -476,6 +478,9 @@ export default function ActivityPanel({
       <Browser view={browser} sessionId={sessionId} onCapture={setLarge} />
     ) : null;
   const browserCount = browser.steps.length;
+  const stateSection = sessionId && held?.state && (
+    <StateSection sessionId={sessionId} state={held.state} cut={held.cut} now={now} />
+  );
 
   const viewer = sessionId && (
     <Dialog open={large !== null} onOpenChange={(o) => !o && setLarge(null)}>
@@ -496,6 +501,7 @@ export default function ActivityPanel({
   if (layout === 'page') {
     return (
       <div data-activity-panel="" className={cn('grid min-w-0 gap-4', className)}>
+        {stateSection}
         <section aria-label={PANEL.calls} className="grid min-w-0 gap-1">
           <h3 className="font-medium text-sm">{PANEL.calls}</h3>
           <div className="max-h-[28rem] min-w-0 overflow-y-auto overflow-x-hidden">{calls}</div>
@@ -518,6 +524,11 @@ export default function ActivityPanel({
       data-activity-panel=""
       className={cn('flex min-h-0 min-w-0 flex-1 flex-col gap-0', className)}
     >
+      {stateSection && (
+        <div className="max-h-[45%] shrink-0 overflow-y-auto overflow-x-hidden border-border/70 border-b px-1 pt-2 pb-1">
+          {stateSection}
+        </div>
+      )}
       <TabsList className="mx-2 mt-2 mb-1 h-8 w-auto shrink-0 justify-start bg-fill">
         <TabsTrigger value="calls" className="gap-1.5 px-3 text-xs">
           {PANEL.calls}

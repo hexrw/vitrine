@@ -1,7 +1,13 @@
 // A session's tool calls as the Activity panel shows them: merged as the answers come, turned
 // into one readable line each, subagents' calls under the Agent call that started them, and the
 // browser's part (pages, steps, captures). Plain data in, plain data out.
-import type { BrowserStep, CallAgent, SessionCallsResponse, ToolCall } from '@shared/types';
+import type {
+  BrowserStep,
+  CallAgent,
+  SessionCallsResponse,
+  SessionState,
+  ToolCall,
+} from '@shared/types';
 import { STEP, VERB } from './glossary-activity';
 
 /** Calls held per session in the page; the server keeps about as many. */
@@ -18,6 +24,8 @@ export interface HeldCalls {
   /** The server's clock at the answer, and the page's when it came: elapsed times use both. */
   serverNow: number;
   receivedAt: number;
+  /** What Claude Code keeps for the session; an answer without it keeps what was held. */
+  state: SessionState | null;
 }
 
 /** What was held, with an answer of `GET /api/sessions/:id/calls?after=<held.seq>` folded in. */
@@ -47,6 +55,7 @@ export function mergeCalls(
     agents: [...agents.values()],
     serverNow: answer.now,
     receivedAt,
+    state: answer.state ?? (answer.reset ? null : (held?.state ?? null)),
   };
 }
 
@@ -66,6 +75,10 @@ export function shortUrl(url: string): string {
 }
 
 const PATH_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Read', 'LS']);
+/** Tools whose line says only what they did. */
+const QUIET_TOOLS = new Set(['TodoWrite', 'TaskList', 'ToolSearch', 'ExitWorktree']);
+/** Tools whose target is set as code: a command, a pattern, a schedule. */
+const CODE_TOOLS = new Set(['Bash', 'Grep', 'Glob', 'Monitor', 'CronCreate']);
 
 /** The server and tool of an MCP tool's name, as words: "chrome-devtools: take screenshot". */
 export function mcpWords(name: string): string | null {
@@ -119,13 +132,11 @@ export function callLine(call: ToolCall, cwd?: string | null): CallLine {
   const verb = (VERB as Record<string, string>)[call.name];
   const target = call.target;
   if (verb) {
-    if (call.name === 'TodoWrite' || call.name === 'TaskList' || call.name === 'ToolSearch') {
-      return { verb, what: null, code: false };
-    }
+    if (QUIET_TOOLS.has(call.name)) return { verb, what: null, code: false };
     if (target && PATH_TOOLS.has(call.name))
       return { verb, what: tidyPath(target, cwd), code: true };
     if (call.name === 'WebFetch' && target) return { verb, what: shortUrl(target), code: false };
-    const code = call.name === 'Bash' || call.name === 'Grep' || call.name === 'Glob';
+    const code = CODE_TOOLS.has(call.name);
     return { verb, what: target, code };
   }
   const mcp = mcpWords(call.name);

@@ -112,6 +112,7 @@ import { RenameField } from './rename-field';
 import { rowLink, SessionList, type SessionListActions } from './session-list';
 import { SlotIndicator } from './slot-indicator';
 import { StateMark } from './state-mark';
+import { StateMarks } from './state-marks';
 import { TerminalView, type TerminalViewHandle } from './terminal-view';
 import { TOUCH_ITEM } from './touch';
 import { useSeen } from './use-seen';
@@ -655,6 +656,7 @@ export function TerminalsPage({
               </div>
             )}
             {doing?.browser && <BrowserBadge compact={!wide} />}
+            <StateMarks sessionId={current.state === 'running' ? current.claudeSessionId : null} />
             <CacheMark cache={current.cache} minutes="alive" focusable className="px-1" />
             {focused && !screenless && (
               <span className="hidden items-center gap-1.5 text-muted-foreground text-xs lg:flex [&_kbd]:bg-fill">

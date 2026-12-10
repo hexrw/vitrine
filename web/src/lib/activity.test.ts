@@ -107,6 +107,16 @@ describe('one readable line per call', () => {
     expect(
       callLine(call('7', { name: 'mcp__plugin_linear_linear__get_issue', target: 'x' })).verb,
     ).toBe('linear: get issue');
+    // Scheduling and background tools say what they did in words.
+    expect(callLine(call('9', { name: 'Monitor', target: 'tail -f app.log' }))).toEqual({
+      verb: 'Watched',
+      what: 'tail -f app.log',
+      code: true,
+    });
+    expect(callLine(call('10', { name: 'ScheduleWakeup', target: 'CI still runs' })).verb).toBe(
+      'Scheduled a wakeup:',
+    );
+    expect(callLine(call('11', { name: 'ExitWorktree', target: 'keep' })).what).toBeNull();
     expect(callLine(call('8', { name: 'NewTool', target: 'thing' }))).toEqual({
       verb: 'NewTool',
       what: 'thing',
