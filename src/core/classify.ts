@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
+import { claudeChildEnv } from './claude-env.ts';
 import type { Db } from './db.ts';
 import { homeDir } from './paths.ts';
 import * as t from './schema.ts';
@@ -104,27 +105,14 @@ export interface Classified {
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
-/** The environment of the call: the user's own, without this session's markers. */
+/** The environment of the call: the user's own, without this session's markers (claude-env.ts). */
 function callEnv(): Record<string, string> {
-  const env: Record<string, string> = {};
-  const drop = new Set([
-    'CLAUDECODE',
-    'CLAUDE_CODE_ENTRYPOINT',
-    'CLAUDE_CODE_SESSION_ID',
-    'CLAUDE_CODE_SSE_PORT',
-    'CLAUDE_PROJECT_DIR',
-    'VITRINE_SESSION',
-  ]);
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !drop.has(key)) env[key] = value;
-  }
-  Object.assign(env, {
+  return claudeChildEnv(process.env, {
     [CLASSIFIER_ENV]: '1',
     CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
     MAX_THINKING_TOKENS: '0',
   });
-  return env;
 }
 
 /** Runs the model on a prompt. Never throws: failures come back in `error`. */

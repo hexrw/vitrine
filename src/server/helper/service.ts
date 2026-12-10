@@ -12,7 +12,7 @@
 // reports it. Answers a restart cut off are marked so; the next message resumes as usual.
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { type ClaudeCheck, checkClaude } from '../../core/agent/claude.ts';
+import { type ClaudeCheck, checkClaude, loginTrouble } from '../../core/agent/claude.ts';
 import {
   type AgentSdk,
   agentEnv,
@@ -24,7 +24,7 @@ import {
 import type { Db } from '../../core/db.ts';
 import { encodeCwd } from '../../core/indexer.ts';
 import { claudeDir, homeDir } from '../../core/paths.ts';
-import { secret } from '../../core/secrets.ts';
+import { secret, secretsFile } from '../../core/secrets.ts';
 import { HELPER_FOLDER } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
 import type {
@@ -417,6 +417,7 @@ export class Helper {
       this.#halt(running);
     }, this.#limits.deadlineMs);
     let ended = false;
+    const env = agentEnv(process.env, secret('anthropicApiKey') ?? null);
     try {
       const claude = await (this.#o.claude ?? checkClaude)();
       if (!claude.ok) throw new Error(claude.why);
@@ -437,7 +438,7 @@ export class Helper {
         tools,
         maxTurns: this.#limits.turns,
         maxBudgetUsd: Math.max(0.01, Math.min(this.#limits.messageUsd, s.cap - spent)),
-        env: agentEnv(process.env, secret('anthropicApiKey') ?? null),
+        env,
         stderr: this.#o.log,
       });
       running.turn = turn;
@@ -478,8 +479,8 @@ export class Helper {
             updateConversation(db, running.conversationId, { costUsd: total });
             message.inputTokens = event.inputTokens;
             message.outputTokens = event.outputTokens;
-            if (!message.text.trim() && event.text) message.text = event.text;
             if (event.ok) {
+              if (!message.text.trim() && event.text) message.text = event.text;
               message.state = 'done';
             } else {
               const said = [event.text, ...event.errors].join(' ');
@@ -487,7 +488,11 @@ export class Helper {
                 this.#limitAt = this.#now();
                 this.#limit = { status: 'reached', resetsAt: this.#limit?.resetsAt ?? null };
               }
-              this.#endEarly(message, running.why, event.subtype, said);
+              const login = running.why ? null : loginTrouble(said, env, secretsFile());
+              if (login) {
+                message.state = 'failed';
+                message.error = login;
+              } else this.#endEarly(message, running.why, event.subtype, said);
             }
             break;
           }
@@ -501,7 +506,7 @@ export class Helper {
         if (running.why) this.#endEarly(message, running.why, 'aborted', said);
         else {
           message.state = 'failed';
-          message.error = said;
+          message.error = loginTrouble(said, env, secretsFile()) ?? said;
         }
       }
     } finally {

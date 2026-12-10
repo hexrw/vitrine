@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { compareVersions } from '../src/core/agent/claude.ts';
+import { compareVersions, loginTrouble } from '../src/core/agent/claude.ts';
 import type { AgentSdk } from '../src/core/agent/driver.ts';
 import { agentEnv, turnEvent } from '../src/core/agent/driver.ts';
 import { open } from '../src/core/db.ts';
@@ -791,6 +791,28 @@ describe('the conversation', () => {
     expect((await ask(helper, 'two')).conversation?.id).toBe(first.conversation?.id);
   });
 
+  test('a claude that cannot log in: the answer says what to do, for the Claude folder it was given', async () => {
+    const helper = helperWith();
+    script = async function* () {
+      yield result({
+        is_error: true,
+        result: 'Failed to authenticate: OAuth session expired and could not be refreshed',
+      });
+    };
+    const failed = lastAnswer(await ask(helper, 'which sessions need me'));
+    expect(failed?.state).toBe('failed');
+    // Said once, as the error: not again as the answer's text.
+    expect(failed?.text).toBe('');
+    // This file's Claude folder is not the default one: claude got it, and the words name it.
+    const env = runs.at(-1)?.options.env as Record<string, string> | undefined;
+    expect(env?.CLAUDE_CONFIG_DIR).toBe(process.env.CLAUDE_CONFIG_DIR);
+    expect(failed?.error).toContain(
+      `"CLAUDE_CONFIG_DIR=${process.env.CLAUDE_CONFIG_DIR} claude auth login"`,
+    );
+    expect(failed?.error).toContain(join(process.env.VITRINE_HOME ?? '', 'secrets.env'));
+    expect(failed?.error).toMatch(/claude said: Failed to authenticate/);
+  });
+
   test('a restart cuts the answer being written; the next message resumes the same session', async () => {
     const helper = helperWith();
     script = async function* (run) {
@@ -1189,6 +1211,42 @@ describe('the driver', () => {
       ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
       ANTHROPIC_API_KEY: 'sk-test',
     });
+  });
+
+  test("Claude Code's folder: named only when it is not the default one, whose login claude finds unnamed", () => {
+    const folder = (dir: string) =>
+      agentEnv({ HOME: '/Users/me', CLAUDE_CONFIG_DIR: dir }).CLAUDE_CONFIG_DIR;
+    // The service env install.sh writes names the default folder; claude then finds no login.
+    expect(folder('/Users/me/.claude')).toBeUndefined();
+    expect(folder('/Users/me/.claude/')).toBeUndefined();
+    expect(folder('/Users/me/./.claude')).toBeUndefined();
+    // Another folder is another Claude Code set-up, with a login of its own: it stays.
+    expect(folder('/Users/me/.claude-work')).toBe('/Users/me/.claude-work');
+    expect(folder('/srv/claude')).toBe('/srv/claude');
+  });
+
+  test("claude's words about its login become what to do; other words are left as they are", () => {
+    const said = 'Failed to authenticate: OAuth session expired and could not be refreshed';
+    expect(loginTrouble(said, { HOME: '/Users/me' }, '/data/secrets.env')).toBe(
+      `The helper's claude has no login it can use. Log in as the user the server runs as with "claude auth login", or put an Anthropic API key in /data/secrets.env as ANTHROPIC_API_KEY. claude said: ${said}`,
+    );
+    expect(
+      loginTrouble(
+        'Not logged in · Please run /login',
+        { CLAUDE_CONFIG_DIR: '/srv/claude' },
+        '/d/s.env',
+      ),
+    ).toContain(
+      'no login it can use for the Claude folder the server names, /srv/claude. Log in as the user the server runs as with "CLAUDE_CONFIG_DIR=/srv/claude claude auth login"',
+    );
+    const key = loginTrouble(
+      'Invalid API key · Fix external API key',
+      { ANTHROPIC_API_KEY: 'sk-test' },
+      '/d/s.env',
+    );
+    expect(key).toMatch(/^claude refused the Anthropic API key it was given/);
+    expect(key).not.toContain('sk-test');
+    expect(loginTrouble('It took too long and was stopped.', {}, '/d/s.env')).toBeNull();
   });
 
   test("the SDK's messages it reads, and those it leaves", () => {

@@ -2,7 +2,7 @@
 // reads the answer, and what it sets.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   classifierModel,
@@ -98,6 +98,27 @@ describe('the call', () => {
     const env = readFileSync(join(STUB, 'claude.env'), 'utf8');
     expect(env).toContain('CLAUDE_CODE_DISABLE_CLAUDE_MDS=1');
     expect(env).not.toContain('CLAUDE_CODE_SESSION_ID=');
+  });
+
+  test("Claude Code's folder reaches claude only when it is not the default one", async () => {
+    const given = process.env.CLAUDE_CONFIG_DIR;
+    // Only that line of claude's environment, so a failure prints nothing else of it.
+    const folder = () =>
+      readFileSync(join(STUB, 'claude.env'), 'utf8')
+        .split('\n')
+        .find((line) => line.startsWith('CLAUDE_CONFIG_DIR='));
+    try {
+      // Named, even as the default folder, claude looks for another login: it is left out. The
+      // default folder is the one under the HOME claude gets (other files move HOME in a full run).
+      process.env.CLAUDE_CONFIG_DIR = join(process.env.HOME || homedir(), '.claude');
+      await runClassifier('Fix the cart total', { claude: stubClaude(STUB, 'bugfix') });
+      expect(folder()).toBeUndefined();
+      process.env.CLAUDE_CONFIG_DIR = given;
+      await runClassifier('Fix the cart total', { claude: stubClaude(STUB, 'bugfix') });
+      expect(folder()).toBe(`CLAUDE_CONFIG_DIR=${given}`);
+    } finally {
+      process.env.CLAUDE_CONFIG_DIR = given;
+    }
   });
 
   test('a failed call, an unreadable answer, no claude: an error and no verdict, never a throw', async () => {

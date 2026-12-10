@@ -12,6 +12,7 @@
 // parse it.
 import type { ZodRawShape, z } from 'zod';
 import { HELPER_ENV } from '../classify.ts';
+import { claudeChildEnv } from '../claude-env.ts';
 
 type SdkModule = typeof import('@anthropic-ai/claude-agent-sdk');
 
@@ -85,38 +86,22 @@ export interface Turn extends AsyncIterable<TurnEvent> {
   close(): void;
 }
 
-const DROP_ENV = new Set([
-  'CLAUDECODE',
-  'CLAUDE_CODE_ENTRYPOINT',
-  'CLAUDE_CODE_SESSION_ID',
-  'CLAUDE_CODE_SSE_PORT',
-  'CLAUDE_PROJECT_DIR',
-  'CLAUDE_PID',
-  'VITRINE_SESSION',
-  'VITRINE_TERMINAL',
-]);
-
 /**
- * The claude process's environment: this one's (the SDK replaces, never merges) without what
- * marks a Claude Code or a Vitrine terminal that started the server, plus the helper's own
- * switches. An API key given here is used; otherwise claude uses the machine's login.
+ * The claude process's environment (the SDK replaces, never merges): this one's, as claude-env.ts
+ * builds it for every claude Vitrine starts, plus the helper's own switches. An API key given here
+ * is used; otherwise claude uses the machine's login.
  */
 export function agentEnv(
   base: Record<string, string | undefined> = process.env,
   apiKey?: string | null,
 ): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(base)) {
-    if (value !== undefined && !DROP_ENV.has(key)) env[key] = value;
-  }
-  Object.assign(env, {
+  return claudeChildEnv(base, {
     [HELPER_ENV]: '1',
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
     CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
     ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
+    ...(apiKey ? { ANTHROPIC_API_KEY: apiKey } : {}),
   });
-  if (apiKey) env.ANTHROPIC_API_KEY = apiKey;
-  return env;
 }
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
