@@ -22,7 +22,7 @@ const GROUP: Record<ShortcutScope, { title: string; note?: string }> = {
   session: { title: 'Session page', note: 'Inside a strip, ← and → move between its exhibits.' },
   terminals: {
     title: 'Sessions',
-    note: 'While a terminal has focus every key goes to Claude Code, until Ctrl+\\ hands the keys back to the page. The exceptions: on a Mac the ⌘ keys; elsewhere Ctrl+C with a selection and Ctrl+Shift+C, L, X and V.',
+    note: 'While a terminal has focus every key goes to Claude Code, until Ctrl+\\ hands the keys back to the page. The exceptions: on a Mac the ⌘ keys but ⌘←, ⌘→ and ⌘⌫; elsewhere Ctrl+C with a selection and Ctrl+Shift+C, L, X and V. When Claude Code takes the mouse (its fullscreen view), hold Shift, or ⌥ on a Mac, while dragging to select in the terminal.',
   },
   skills: { title: 'Skills' },
   player: {

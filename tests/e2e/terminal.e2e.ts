@@ -455,6 +455,129 @@ test.describe('with a Mac browser', () => {
     }
     expect(problems).toEqual([]);
   });
+
+  test('a program that takes the mouse gets plain drags; ⌥ or Shift selects in the terminal', async ({
+    page,
+  }) => {
+    const problems: string[] = [];
+    page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+    const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+      token: string;
+    };
+    const headers = { 'X-Vitrine-Token': token };
+    const { projects } = (await (
+      await page.request.get('/api/projects')
+    ).json()) as ProjectsResponse;
+    const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+    if (!shop) throw new Error('no folder for shop');
+    const res = await page.request.post('/api/hosted-sessions', {
+      headers,
+      data: { cwd: shop, title: 'Mouse', cols: 100, rows: 30 },
+    });
+    expect(res.status()).toBe(201);
+    const { session } = (await res.json()) as HostedSessionResponse;
+    // xterm's own rule for what forces a selection follows navigator.platform: ⌥ on a Mac.
+    const termMac = await page.evaluate(() => /Mac/.test(navigator.platform));
+    const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+    const note = page.locator('[data-copy-note]');
+
+    // What the program read since the last call, up to the "a" pressed to close it.
+    let seen = 0;
+    const received = async (): Promise<string> => {
+      await page.keyboard.press('a');
+      let reads: [number, string][] = [];
+      await expect
+        .poll(async () => {
+          reads = [...(await screen(page)).matchAll(/keys (\d+): ([0-9a-f ]*)/g)]
+            .map((m): [number, string] => [Number(m[1]), (m[2] ?? '').trim()])
+            .filter(([n]) => n > seen);
+          return reads.map(([, hex]) => hex).join(' ');
+        })
+        .toMatch(/(^| )61$/);
+      seen = Math.max(...reads.map(([n]) => n));
+      const hex = reads.map(([, h]) => h).join(' ');
+      return String.fromCharCode(...hex.split(' ').map((h) => Number.parseInt(h, 16)));
+    };
+    // Mouse reports of a press or a release (SGR: a button code without the motion bit 32).
+    const clicks = (bytes: string) =>
+      bytes
+        .split('\x1b[<')
+        .slice(1)
+        .map((report) => /^(\d+);\d+;\d+[Mm]/.exec(report)?.[1])
+        .filter((code) => code !== undefined && (Number(code) & 32) === 0);
+    const words = page.locator('.xterm-rows span', { hasText: 'keys: on' }).last();
+    const drag = async (modifier: 'Shift' | 'Alt' | null) => {
+      const box = await words.boundingBox();
+      if (!box) throw new Error('"keys: on" is not on the screen');
+      const y = box.y + box.height / 2;
+      if (modifier) await page.keyboard.down(modifier);
+      await page.mouse.move(box.x + 2, y);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width - 2, y, { steps: 6 });
+      await page.mouse.up();
+      if (modifier) await page.keyboard.up(modifier);
+    };
+
+    try {
+      await page.goto(`/sessions/${session.id}`);
+      await shows(page, /fake claude \S+ ready/);
+      await page.evaluate(() => localStorage.removeItem('vitrine.terminal.dragHint'));
+      await page.keyboard.type('keys mouse');
+      await page.keyboard.press('Enter');
+      await shows(page, 'keys: on');
+      await received();
+
+      // A plain drag is the program's: it gets the press and the release, the terminal selects
+      // nothing, and a note says once which key selects here.
+      await drag(null);
+      await expect(note).toContainText('Shift');
+      expect(clicks(await received()).length).toBeGreaterThanOrEqual(2);
+      expect(await page.evaluate(() => localStorage.getItem('vitrine.terminal.dragHint'))).toBe(
+        '1',
+      );
+
+      // Shift+drag selects in the terminal, and the program hears no click; ⌘⇧C copies it.
+      await page.evaluate(() => navigator.clipboard.writeText(''));
+      await drag('Shift');
+      await page.keyboard.press('Meta+Shift+c');
+      await expect.poll(clipboard).toBe('keys: on');
+      expect(clicks(await received())).toEqual([]);
+
+      // A double-click with Shift selects a word.
+      await page.evaluate(() => navigator.clipboard.writeText(''));
+      const box = await words.boundingBox();
+      if (!box) throw new Error('"keys: on" is not on the screen');
+      // The row's text may run on in spaces: the cell of "on" comes from the span's width per letter.
+      const cell = box.width / ((await words.textContent())?.length ?? 1);
+      await page.keyboard.down('Shift');
+      await page.mouse.dblclick(box.x + cell * 6.5, box.y + box.height / 2);
+      await page.keyboard.up('Shift');
+      await page.keyboard.press('Meta+Shift+c');
+      await expect.poll(clipboard).toBe('on');
+      expect(clicks(await received())).toEqual([]);
+
+      if (termMac) {
+        // ⌥-drag selects too; a ⌥-click sends no arrow keys to move a shell's cursor.
+        await page.evaluate(() => navigator.clipboard.writeText(''));
+        await drag('Alt');
+        await page.keyboard.press('Meta+Shift+c');
+        await expect.poll(clipboard).toBe('keys: on');
+        await page.keyboard.down('Alt');
+        await page.mouse.click(box.x + 2, box.y + box.height / 2);
+        await page.keyboard.up('Alt');
+        const bytes = await received();
+        expect(clicks(bytes)).toEqual([]);
+        const arrows = ['A', 'B', 'C', 'D'].flatMap((k) => [`\x1b[${k}`, `\x1bO${k}`]);
+        expect(arrows.filter((arrow) => bytes.includes(arrow))).toEqual([]);
+      }
+
+      await page.keyboard.press('q');
+      await shows(page, 'keys: off');
+    } finally {
+      await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+    }
+    expect(problems).toEqual([]);
+  });
 });
 
 test('the list narrows with the split and never scrolls sideways', async ({ page }) => {
