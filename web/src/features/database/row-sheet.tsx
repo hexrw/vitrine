@@ -93,7 +93,7 @@ function FullValue({ column, value, now }: { column: DataColumn; value: DataValu
   const view = cellView(column, value);
   if (view.kind === 'json') {
     return (
-      <pre className="max-h-72 overflow-auto rounded-lg bg-muted px-3 py-2 font-mono text-[12px] leading-5">
+      <pre className="max-h-72 overflow-auto rounded-lg bg-muted px-3 py-2 font-mono text-[0.75rem] leading-5">
         {cellFull(value)}
       </pre>
     );
@@ -261,7 +261,7 @@ function SheetBody({
         </dl>
         {data.related.length > 0 && (
           <section aria-labelledby="row-related" className="grid gap-1">
-            <h3 id="row-related" className="font-semibold text-[15px]">
+            <h3 id="row-related" className="font-semibold text-[0.9375rem]">
               Related rows
             </h3>
             <Accordion type="multiple" className="rounded-xl border border-border px-3">
@@ -334,7 +334,7 @@ export function RowSheet({
                 <ArrowLeft aria-hidden="true" />
               </Button>
             )}
-            <SheetTitle className="min-w-0 truncate text-[17px]">
+            <SheetTitle className="min-w-0 truncate text-[1.0625rem]">
               {target?.table ?? 'Row'}
             </SheetTitle>
           </div>

@@ -366,7 +366,9 @@ export function UsagePage() {
               ].map((f) => (
                 <div key={f.label} className="flex flex-col-reverse">
                   <dt className="text-muted-foreground text-xs">{f.label}</dt>
-                  <dd className="font-semibold text-[22px] tabular-nums leading-7">{f.value}</dd>
+                  <dd className="font-semibold text-[1.375rem] tabular-nums leading-7">
+                    {f.value}
+                  </dd>
                 </div>
               ))}
             </dl>
@@ -397,7 +399,7 @@ export function UsagePage() {
             className="mt-6 rounded-2xl border border-black/[0.06] bg-card px-4 pt-4 pb-3 sm:px-5 dark:border-white/[0.08]"
           >
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-              <h2 id="usage-chart" className="font-semibold text-[15px] tracking-[-0.01em]">
+              <h2 id="usage-chart" className="font-semibold text-[0.9375rem] tracking-[-0.01em]">
                 {MEASURES[measure].title ?? MEASURES[measure].label}{' '}
                 {by === 'day' ? 'per day' : by === 'project' ? 'by project' : 'by ticket'}
               </h2>

@@ -149,7 +149,7 @@ export function SkillControls({
                   {on > 0 && (
                     <span
                       aria-hidden="true"
-                      className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 font-semibold text-[10px] text-primary-foreground tabular-nums"
+                      className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 font-semibold text-[0.625rem] text-primary-foreground tabular-nums"
                     >
                       {on}
                     </span>

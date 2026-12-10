@@ -325,6 +325,32 @@ Some projects name their own GitHub or GitLab issues with a key: `PRJ-142` is is
 
 The board's API also serves a read-only view of the database (`/api/data/*`: tables, rows, one row with its related rows, and SELECT queries run by `vitrine sql` with a 5 s limit), disk use by session, project and kind (`/api/storage`), and a backup download (`/api/backup`); `src/shared/types.ts` documents them. The `videoRetentionDays` setting (off by default) moves videos older than that to the trash in the hourly purge, except those of pinned sessions; the trash's own retention deletes them later.
 
+## App settings
+
+The Settings page holds the owner's choices for every browser: kept in the store, so a change shows at once in every open tab and survives reloads; each browser keeps a copy of the look to paint before the settings arrive. A search finds a setting by its name or description; a setting that differs from its default shows a way back to it, and each group a Reset all.
+
+```bash
+vitrine settings                       # every setting, its value, and the default when changed
+vitrine settings --json                # every setting with its type, default, allowed values and description
+vitrine settings get accent
+vitrine settings set terminalFontSize 15
+vitrine settings set sidebarHidden days,usage
+vitrine settings reset accent          # or every setting, without a key
+```
+
+A value a setting does not take is refused, naming what it takes. The same through the API: `GET /api/settings`, `PATCH /api/settings` (one or several), `POST /api/settings/reset` (`{ "keys": [...] }`, or every setting), `GET /api/settings/registry`. Writes must come from this server's own pages on this machine (or carry the board access token). The registry, `src/shared/settings-registry.ts`, is the one list of them:
+
+| Group | Key: default |
+|---|---|
+| Appearance | `theme`: system (light, dark), `accent`: blue (teal, pink, graphite), `glass`: full (reduced, solid), `uiDensity`: comfortable (compact), `textSize`: default (small, large, larger, largest), `reduceMotion`: system (on, off) |
+| Terminal | `terminalFont`: system (SF Mono, Menlo, JetBrains Mono, Fira Code, Cascadia Code, Source Code Pro, IBM Plex Mono, custom), `terminalFontName`: none, `terminalFontSize`: 13 px, `terminalLineHeight`: 1.15, `terminalCursor`: block (bar, underline), `terminalCursorBlink`: on, `terminalScrollback`: 10,000 lines, `terminalTheme`: app (paper, graphite, midnight) |
+| Layout | `startPage`: board (sessions, todo), `sidebarOrder`: the usual order, `sidebarHidden`: none (Settings always shows) |
+| Board | `defaultView`: board by ticket, `boardSort`: last active, `density`: comfortable cards, `hiddenProjects`: none |
+| Sessions | `sessionsGroup`: project, `sessionsOrder`: needs you first, `sessionNotifications`: on, `sessionEagerResume`: 0 |
+| Retention | `trashRetentionDays`: 30, `videoRetentionDays`: keep for good, `todoExpiryDays`: 30, `skillsTrashDays`: 30 |
+
+The board's order and the Sessions list's grouping and order are the defaults for a browser that has not picked its own. Terminal changes reach open terminals without a reload.
+
 ## Settings
 
 | Variable | Default | Meaning |

@@ -564,4 +564,19 @@ describe('remembering the view', () => {
     );
     expect(parseView('[1,2]')).toEqual(DEFAULT_VIEW);
   });
+
+  test('a grouping and order this browser has not chosen follow the owner’s defaults', () => {
+    const defaults = { group: 'state', order: 'name' } as const;
+    expect(parseView(null, defaults)).toMatchObject(defaults);
+    // Picking the default stores nothing, so a later change of the default reaches this browser.
+    const word = viewWord({ ...DEFAULT_VIEW, ...defaults }, defaults);
+    expect(JSON.parse(word)).not.toHaveProperty('group');
+    expect(parseView(word, { group: 'none', order: 'active' })).toMatchObject({
+      group: 'none',
+      order: 'active',
+    });
+    // Its own choice stays.
+    const own = viewWord({ ...DEFAULT_VIEW, group: 'project', order: 'manual' }, defaults);
+    expect(parseView(own, defaults)).toMatchObject({ group: 'project', order: 'manual' });
+  });
 });

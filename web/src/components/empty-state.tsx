@@ -35,7 +35,7 @@ export function EmptyState({
             <Icon aria-hidden="true" />
           </EmptyMedia>
         )}
-        <EmptyTitle className="font-semibold text-[17px] text-foreground">
+        <EmptyTitle className="font-semibold text-[1.0625rem] text-foreground">
           {page ? (
             <h1 tabIndex={-1} className="outline-none">
               {title}

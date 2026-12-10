@@ -108,7 +108,7 @@ function ViewerBody({ item }: { item: Item }) {
     case 'note':
       return (
         <div className={sheet}>
-          <div className="mx-auto max-w-[76ch] whitespace-pre-wrap break-words rounded-xl bg-card px-5 py-4 text-[15px] text-foreground leading-6">
+          <div className="mx-auto max-w-[76ch] whitespace-pre-wrap break-words rounded-xl bg-card px-5 py-4 text-[0.9375rem] text-foreground leading-6">
             {item.body ?? ''}
           </div>
         </div>

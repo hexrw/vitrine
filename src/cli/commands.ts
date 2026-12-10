@@ -9,6 +9,7 @@ import { HOOK } from './hook.ts';
 import { PUBLISH } from './publish.ts';
 import { RECORDS } from './records.ts';
 import { SESSION } from './session.ts';
+import { SETTINGS_COMMANDS } from './settings.ts';
 import { SLOT } from './slot.ts';
 
 // biome-ignore format: a list
@@ -18,6 +19,7 @@ const ORDER = [
   'action sweep', 'human', 'mark', 'type', 'verified', 'card',
   'ls', 'edit', 'rm', 'url', 'open', 'sql', 'issue-keys',
   'serve', 'sync', 'import-history', 'reindex', 'backup', 'restore', 'setup-browser', 'doctor',
+  'settings', 'settings get', 'settings set', 'settings reset',
   'hooks', 'hook',
   'slot status', 'slot queue', 'slot acquire', 'slot release', 'slot keep', 'slot unkeep',
   'slot on', 'slot off',
@@ -29,7 +31,7 @@ const ORDER = [
 // biome-ignore format: a list
 const COMMANDS = [
   ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...ADMIN, ...HOOK, ...SLOT,
-  ...SESSION,
+  ...SESSION, ...SETTINGS_COMMANDS,
 ].sort(
   (a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name),
 );

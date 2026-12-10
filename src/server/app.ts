@@ -34,7 +34,7 @@ import {
 import { allProjectRefs } from '../core/refs.ts';
 import { sessionReport } from '../core/reports.ts';
 import { searchEngine } from '../core/search.ts';
-import { getSettings, parseSettingsPatch, SettingsError, setSettings } from '../core/settings.ts';
+import { getSettings } from '../core/settings.ts';
 import type { SkillPlaces } from '../core/skills.ts';
 import { patchConfig, readConfig, SlotConfigError, writeConfig } from '../core/slot-config.ts';
 import { configView } from '../core/slot-view.ts';
@@ -76,7 +76,6 @@ import type {
   SessionResponse,
   SessionUsageResponse,
   SessionWorkResponse,
-  SettingsResponse,
   SlotConfigResponse,
   StorageResponse,
   TodoCloseResponse,
@@ -89,6 +88,7 @@ import type {
   WorkItemsResponse,
 } from '../shared/types.ts';
 import { callRoutes } from './call-routes.ts';
+import { settingsRoutes } from './settings-routes.ts';
 import { skillRoutes } from './skill-routes.ts';
 
 /** `sessions`: the sessions that changed, or null when it may be anything. */
@@ -606,20 +606,7 @@ export function createApp({
 
   // ---------------------------------------------------------------- settings
 
-  app.get('/api/settings', (c) => c.json({ settings: getSettings(db) } satisfies SettingsResponse));
-
-  app.patch('/api/settings', async (c) => {
-    let patch: ReturnType<typeof parseSettingsPatch>;
-    try {
-      patch = parseSettingsPatch(await readBody(c));
-    } catch (error) {
-      if (error instanceof SettingsError) return c.json({ error: error.message }, 400);
-      throw error;
-    }
-    const settings = setSettings(db, patch);
-    hub.notify();
-    return c.json({ settings } satisfies SettingsResponse);
-  });
+  settingsRoutes(app, db, { notify: () => hub.notify() });
 
   // -------------------------------------------------- heavy slot: what is heavy
 

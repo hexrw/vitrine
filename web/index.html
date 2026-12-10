@@ -18,8 +18,11 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <script>
-      // The theme before first paint, so a dark page never flashes white (use-theme.ts keeps it current).
+      // The theme and the appearance before first paint, so a page never flashes the wrong theme,
+      // accent or size (use-theme.ts and use-appearance.ts keep them current; lib/appearance.ts
+      // reads the same copy). Only known attributes, with plain words as values.
       (function () {
+        var root = document.documentElement;
         var theme = 'system';
         try {
           theme = localStorage.getItem('vitrine.theme') || 'system';
@@ -27,7 +30,15 @@
         var dark =
           theme === 'dark' ||
           (theme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-        document.documentElement.classList.toggle('dark', dark);
+        root.classList.toggle('dark', dark);
+        try {
+          var look = JSON.parse(localStorage.getItem('vitrine.appearance') || '{}') || {};
+          var names = ['data-accent', 'data-glass', 'data-density', 'data-text-size', 'data-motion', 'data-term-theme'];
+          for (var i = 0; i < names.length; i++) {
+            var value = look[names[i]];
+            if (typeof value === 'string' && /^[a-z][a-z-]{0,23}$/.test(value)) root.setAttribute(names[i], value);
+          }
+        } catch (e) {}
       })();
     </script>
   </head>

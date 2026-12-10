@@ -128,7 +128,7 @@ export function NeedsBadge({
   const waited = waitedFor(since, now);
   const title = kind ? NEEDS_TITLE[kind] : needsLine(null, waitingFor);
   return (
-    <Badge variant="waiting" className="gap-1.5 whitespace-normal text-left text-[13px]">
+    <Badge variant="waiting" className="gap-1.5 whitespace-normal text-left text-[0.8125rem]">
       <StatusDot status="waiting" className="size-2" />
       {title}
       {waited && (

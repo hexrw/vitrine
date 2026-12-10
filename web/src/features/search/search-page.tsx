@@ -227,7 +227,7 @@ export function SearchPage() {
             onChange={(event) => setText(event.target.value)}
             placeholder="Sessions, prompts, reports, tickets, notes, files…"
             autoComplete="off"
-            className="h-11 pl-10 text-[15px]"
+            className="h-11 pl-10 text-[0.9375rem]"
           />
         </div>
       </form>
@@ -283,7 +283,7 @@ export function SearchPage() {
               <section key={group.kind} aria-labelledby={`${id}-${group.kind}`}>
                 <h2
                   id={`${id}-${group.kind}`}
-                  className="mb-2 font-semibold text-[15px] tracking-[-0.01em]"
+                  className="mb-2 font-semibold text-[0.9375rem] tracking-[-0.01em]"
                 >
                   {group.title}{' '}
                   <span className="font-normal text-muted-foreground">{group.hits.length}</span>

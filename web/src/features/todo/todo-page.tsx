@@ -171,7 +171,8 @@ function TodoRow({
       ) : (
         <span className="w-0" />
       )}
-      <div className="grid min-w-0 gap-2">
+      {/* One column that may shrink below its words' widest line, so large text wraps. */}
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
         <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
           <div className="grid min-w-0 flex-[1_1_18rem] gap-1">
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
@@ -190,7 +191,7 @@ function TodoRow({
                 </span>
               )}
             </p>
-            <h3 id={titleId} className="break-words font-medium text-[15px] leading-6">
+            <h3 id={titleId} className="break-words font-medium text-[0.9375rem] leading-6">
               {r.text}
             </h3>
           </div>
@@ -317,7 +318,7 @@ function WaitingForCheck({ sessions, now }: { sessions: readonly SessionCard[]; 
                   </Badge>
                   <span>{checkCounts(s)}</span>
                 </p>
-                <h3 className="break-words font-medium text-[15px] leading-6">
+                <h3 className="break-words font-medium text-[0.9375rem] leading-6">
                   <Link
                     to="/s/$id"
                     params={{ id: s.id }}

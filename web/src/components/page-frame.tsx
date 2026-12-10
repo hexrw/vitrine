@@ -104,7 +104,7 @@ export function PageTitle({
     <h1
       tabIndex={-1}
       className={cn(
-        'break-words font-semibold text-[19px] leading-6 tracking-[-0.015em] outline-none sm:text-[22px] sm:leading-7',
+        'break-words font-semibold text-[1.1875rem] leading-6 tracking-[-0.015em] outline-none sm:text-[1.375rem] sm:leading-7',
         className,
       )}
     >

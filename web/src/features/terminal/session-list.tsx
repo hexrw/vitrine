@@ -178,7 +178,7 @@ function GroupHeading({
             !group.collapsed && 'rotate-90',
           )}
         />
-        <span className="min-w-0 truncate font-semibold text-[13px]">{group.label}</span>
+        <span className="min-w-0 truncate font-semibold text-[0.8125rem]">{group.label}</span>
         <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
           <span className="sr-only">, </span>
           {group.sessions.length}
@@ -188,7 +188,7 @@ function GroupHeading({
           <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
         )}
         {group.needs > 0 && (
-          <span className="ml-auto inline-flex h-5 shrink-0 items-center rounded-full bg-waiting-wash px-1.5 font-semibold text-[11px] text-waiting-ink tabular-nums">
+          <span className="ml-auto inline-flex h-5 shrink-0 items-center rounded-full bg-waiting-wash px-1.5 font-semibold text-[0.6875rem] text-waiting-ink tabular-nums">
             <span className="sr-only">, </span>
             {TERMINAL.needCount(group.needs)}
           </span>
@@ -422,7 +422,7 @@ function Row({
           >
             <StateMark state={state} label={look.label} className="mt-[5.5px]" />
             <span className="grid min-w-0 flex-1">
-              <span className="flex min-w-0 items-baseline gap-1.5 text-[14px] leading-5">
+              <span className="flex min-w-0 items-baseline gap-1.5 text-[0.875rem] leading-5">
                 {ticket && (
                   <span className="shrink-0 font-semibold tabular-nums tracking-[-0.01em]">
                     {ticket}
@@ -569,7 +569,7 @@ function QuietPullRequest({ pr }: { pr: PullRequestRef }) {
     <span
       data-pull-request=""
       data-failed={failed}
-      className="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-muted-foreground tabular-nums"
+      className="inline-flex shrink-0 items-center gap-0.5 text-[0.6875rem] text-muted-foreground tabular-nums"
       title={pr.title ? `${sentence}. ${pr.title}` : sentence}
     >
       <Icon aria-hidden="true" className="size-3" />

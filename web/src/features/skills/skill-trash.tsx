@@ -127,7 +127,7 @@ function TrashRow({
           <span className="truncate font-medium">{entry.name}</span>
           <span className="shrink-0 text-muted-foreground text-xs">{source}</span>
         </p>
-        <p className="break-all font-mono text-[12px] text-muted-foreground leading-5">
+        <p className="break-all font-mono text-[0.75rem] text-muted-foreground leading-5">
           <span className="sr-only">{SKILLS.trashFrom} </span>
           {entry.from}
         </p>

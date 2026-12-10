@@ -138,7 +138,7 @@ export function SkillSwitchControl({
 export function SwitchFact({ sw, plugin }: { sw: SkillSwitch; plugin: string | null }) {
   return (
     <span className="grid grid-cols-[minmax(0,1fr)] gap-0.5">
-      <code className="min-w-0 break-all font-mono text-[12.5px] leading-6">{sw.file}</code>
+      <code className="min-w-0 break-all font-mono text-[0.78125rem] leading-6">{sw.file}</code>
       <span className="text-muted-foreground">
         {SKILLS.switchKey(sw.key, sw.kind === 'plugin' ? 'enabledPlugins' : 'skillOverrides')}
       </span>
@@ -237,7 +237,7 @@ function PathLine({ label, path }: { label: string; path: string }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-0.5 sm:grid-cols-[3rem_minmax(0,1fr)] sm:gap-3">
       <dt className="text-muted-foreground text-sm">{label}</dt>
-      <dd className="min-w-0 break-all font-mono text-[12.5px] leading-5">{path}</dd>
+      <dd className="min-w-0 break-all font-mono text-[0.78125rem] leading-5">{path}</dd>
     </div>
   );
 }

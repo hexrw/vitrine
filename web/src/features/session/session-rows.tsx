@@ -196,7 +196,7 @@ function RowHeader({
             aria-hidden="true"
             className="size-4 shrink-0 text-muted-foreground transition-transform duration-[var(--duration-ui)] ease-spring group-aria-expanded/row:rotate-90"
           />
-          <span className="min-w-0 truncate font-semibold text-[15px] tracking-[-0.01em]">
+          <span className="min-w-0 truncate font-semibold text-[0.9375rem] tracking-[-0.01em]">
             {row.label}
           </span>
           {count !== null && (
@@ -316,7 +316,7 @@ function InsightBody({
   switch (row.kind) {
     case 'prompt':
       return (
-        <p className="max-w-[80ch] whitespace-pre-line break-words text-[15px] leading-6">
+        <p className="max-w-[80ch] whitespace-pre-line break-words text-[0.9375rem] leading-6">
           {activity?.facts?.firstPrompt ?? ''}
         </p>
       );
@@ -655,7 +655,7 @@ export function SessionRows({
         onOpenChange={(open) => setOpen(verifiedKey, open)}
       />
       <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3">
-        <h2 className="font-semibold text-[15px] tracking-[-0.01em]">
+        <h2 className="font-semibold text-[0.9375rem] tracking-[-0.01em]">
           {EVIDENCE}{' '}
           <span className="font-normal text-muted-foreground tabular-nums">{items.length}</span>
         </h2>
@@ -699,7 +699,7 @@ export function SessionRows({
       </div>
       {work.length > 0 && (
         <>
-          <h2 className="mt-5 font-semibold text-[15px] tracking-[-0.01em]">Work</h2>
+          <h2 className="mt-5 font-semibold text-[0.9375rem] tracking-[-0.01em]">Work</h2>
           <div className={cn(list, 'mt-3')}>{work.map(renderRow)}</div>
         </>
       )}

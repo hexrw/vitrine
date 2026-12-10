@@ -77,7 +77,7 @@ function TextBlock({ label, text }: { label: string; text: string }) {
   return (
     <div className="grid min-w-0 gap-1">
       <p className="text-muted-foreground text-xs">{label}</p>
-      <pre className="max-h-48 min-w-0 overflow-auto whitespace-pre-wrap rounded-lg bg-fill px-2.5 py-2 font-mono text-[11.5px] leading-[1.45] [overflow-wrap:anywhere]">
+      <pre className="max-h-48 min-w-0 overflow-auto whitespace-pre-wrap rounded-lg bg-fill px-2.5 py-2 font-mono text-[0.71875rem] leading-[1.45] [overflow-wrap:anywhere]">
         {text}
       </pre>
     </div>
@@ -164,7 +164,7 @@ function CallRow({
         aria-expanded={open}
         onClick={onToggle}
         title={`${full}${call.at ? ` · ${clock(call.at)}` : ''}`}
-        className="flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] leading-5 outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:bg-fill/60"
+        className="flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[0.8125rem] leading-5 outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:bg-fill/60"
       >
         <StateMark call={call} />
         <span className="min-w-0 flex-1 truncate">
@@ -173,7 +173,7 @@ function CallRow({
             <>
               {' '}
               {line.code ? (
-                <code className="font-mono text-[12px] text-muted-foreground">{what}</code>
+                <code className="font-mono text-[0.75rem] text-muted-foreground">{what}</code>
               ) : (
                 <span className="text-muted-foreground">{what}</span>
               )}
@@ -309,7 +309,7 @@ function CallList({
         }
         return (
           <li key={key} className="min-w-0">
-            <p className="truncate px-2 py-1.5 text-[13px] text-muted-foreground">
+            <p className="truncate px-2 py-1.5 text-[0.8125rem] text-muted-foreground">
               {PANEL.subagent}: {node.agent.description ?? node.agent.id}
             </p>
             {sub}
@@ -358,7 +358,7 @@ function Browser({
             {view.pages.map((page) => (
               <li
                 key={page.url}
-                className="flex min-w-0 items-baseline gap-2 px-1 py-1 text-[13px]"
+                className="flex min-w-0 items-baseline gap-2 px-1 py-1 text-[0.8125rem]"
               >
                 {isHttpUrl(page.url) ? (
                   <a
@@ -388,7 +388,10 @@ function Browser({
           <h3 className="px-1 font-medium text-muted-foreground text-xs">{PANEL.steps}</h3>
           <ol className="grid min-w-0">
             {view.steps.slice(0, 200).map((step) => (
-              <li key={step.id} className="flex min-w-0 items-center gap-2 px-1 py-1 text-[13px]">
+              <li
+                key={step.id}
+                className="flex min-w-0 items-center gap-2 px-1 py-1 text-[0.8125rem]"
+              >
                 <StateMark call={step.call} />
                 <span title={step.words} className="min-w-0 flex-1 truncate">
                   {step.words}

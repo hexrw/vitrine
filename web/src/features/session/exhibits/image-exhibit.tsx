@@ -52,7 +52,7 @@ export function ImageExhibit({ item, hidden }: { item: Item; hidden: boolean }) 
         {view.fullPage && (
           <span
             aria-hidden="true"
-            className="glass-media absolute right-2 bottom-2 rounded-full px-2 py-0.5 font-medium text-[11px]"
+            className="glass-media absolute right-2 bottom-2 rounded-full px-2 py-0.5 font-medium text-[0.6875rem]"
           >
             Full page
           </span>

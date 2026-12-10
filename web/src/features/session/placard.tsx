@@ -63,7 +63,7 @@ export function PlacardWords({
         <p
           className={cn(
             'mt-0.5 max-w-[76ch] whitespace-pre-line break-words text-muted-foreground leading-5',
-            compact && 'line-clamp-2 text-[13px]',
+            compact && 'line-clamp-2 text-[0.8125rem]',
           )}
         >
           {item.caption}
@@ -72,7 +72,7 @@ export function PlacardWords({
       <div
         className={cn(
           'flex flex-wrap items-center gap-x-3 gap-y-0.5 text-muted-foreground [&_a]:no-underline [&_a:hover]:underline',
-          compact ? 'mt-0.5 text-[11px]' : 'mt-1 text-xs',
+          compact ? 'mt-0.5 text-[0.6875rem]' : 'mt-1 text-xs',
         )}
       >
         {fine}

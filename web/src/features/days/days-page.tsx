@@ -64,7 +64,7 @@ function Lanes({ day }: { day: Day }) {
       <div className="grid grid-cols-[minmax(9rem,14rem)_minmax(0,1fr)] gap-x-4">
         <div />
         <div
-          className="relative h-5 text-muted-foreground text-[11px] tabular-nums"
+          className="relative h-5 text-muted-foreground text-[0.6875rem] tabular-nums"
           aria-hidden="true"
         >
           {layout.ticks
@@ -399,7 +399,7 @@ function DaySection({ day, today }: { day: Day; today: string }) {
         <h2
           id={`day-${day.day}`}
           tabIndex={-1}
-          className="scroll-mt-20 font-semibold text-[17px] tracking-[-0.015em] outline-none"
+          className="scroll-mt-20 font-semibold text-[1.0625rem] tracking-[-0.015em] outline-none"
         >
           {title}
         </h2>

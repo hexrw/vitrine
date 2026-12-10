@@ -366,8 +366,11 @@ const pick = <T extends string>(allowed: readonly T[], v: unknown): T | undefine
 const strings = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
 
+/** The grouping and order a browser that has not chosen its own uses (the owner's settings). */
+export type ListDefaults = Pick<TerminalView, 'group' | 'order'>;
+
 /** The view as stored ("vitrine.terminals.view"); anything unknown falls back to the default. */
-export function parseView(raw: string | null): TerminalView {
+export function parseView(raw: string | null, defaults: ListDefaults = DEFAULT_VIEW): TerminalView {
   let data: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse(raw ?? '{}');
@@ -382,8 +385,8 @@ export function parseView(raw: string | null): TerminalView {
       ? (data.filters as Record<string, unknown>)
       : {};
   return {
-    group: pick(GROUPINGS, data.group) ?? DEFAULT_VIEW.group,
-    order: pick(ORDERINGS, data.order) ?? DEFAULT_VIEW.order,
+    group: pick(GROUPINGS, data.group) ?? defaults.group,
+    order: pick(ORDERINGS, data.order) ?? defaults.order,
     filters: {
       projects: strings(filters.projects),
       states: strings(filters.states).flatMap((s) => pick(STATE_KEYS, s) ?? []),
@@ -394,7 +397,19 @@ export function parseView(raw: string | null): TerminalView {
   };
 }
 
-export const viewWord = (view: TerminalView): string => JSON.stringify(view);
+/**
+ * The view to store. A grouping or order the same as the defaults is left out, so this browser
+ * keeps following the owner's defaults until it picks something else.
+ */
+export function viewWord(view: TerminalView, defaults?: ListDefaults): string {
+  if (!defaults) return JSON.stringify(view);
+  const { group, order, ...rest } = view;
+  return JSON.stringify({
+    ...(group === defaults.group ? {} : { group }),
+    ...(order === defaults.order ? {} : { order }),
+    ...rest,
+  });
+}
 
 /** This browser's marks of when the owner last looked at each session ("vitrine.terminals.seen"). */
 export function parseSeen(raw: string | null): Record<string, number> {

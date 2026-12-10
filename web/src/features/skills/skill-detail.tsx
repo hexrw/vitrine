@@ -54,7 +54,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   const id = `skill-${title.toLowerCase().replace(/[^a-z]+/g, '-')}`;
   return (
     <section aria-labelledby={id} className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
-      <h3 id={id} className="font-semibold text-[15px]">
+      <h3 id={id} className="font-semibold text-[0.9375rem]">
         {title}
       </h3>
       {children}
@@ -66,7 +66,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function PathValue({ path }: { path: string }) {
   return (
     <span className="flex min-w-0 items-start gap-1">
-      <code className="min-w-0 break-all font-mono text-[12.5px] leading-6">{path}</code>
+      <code className="min-w-0 break-all font-mono text-[0.78125rem] leading-6">{path}</code>
       <CopyButton
         text={path}
         what="the path"
@@ -150,7 +150,7 @@ function FieldValue({ field }: { field: SkillField }) {
   const value = field.value;
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
     return (
-      <pre className="overflow-x-auto rounded-lg bg-muted px-3 py-2 font-mono text-[12.5px]">
+      <pre className="overflow-x-auto rounded-lg bg-muted px-3 py-2 font-mono text-[0.78125rem]">
         {fieldText(value)}
       </pre>
     );
@@ -159,7 +159,7 @@ function FieldValue({ field }: { field: SkillField }) {
     return (
       <span className="flex flex-wrap gap-1">
         {value.map((v) => (
-          <code key={v} className="rounded-md bg-fill px-1.5 font-mono text-[12.5px]">
+          <code key={v} className="rounded-md bg-fill px-1.5 font-mono text-[0.78125rem]">
             {v}
           </code>
         ))}
@@ -192,7 +192,7 @@ function Facts({
       </Fact>
       {plugin && (
         <Fact label={SKILLS.plugin}>
-          <code className="font-mono text-[12.5px]">{plugin.id}</code>,{' '}
+          <code className="font-mono text-[0.78125rem]">{plugin.id}</code>,{' '}
           {SKILLS.pluginVersion(plugin.version)}
           {plugin.installs.length > 1 && `, ${SKILLS.installs(plugin.installs.length)}`}
           {plugin.enabled === false && (
@@ -388,12 +388,12 @@ export function SkillDetail({
         <article className="grid grid-cols-[minmax(0,1fr)] max-w-[80ch] gap-8 px-4 py-5 sm:px-6">
           <header className="grid grid-cols-[minmax(0,1fr)] gap-3">
             <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
-              <h2 className="break-words font-semibold text-[22px] leading-tight tracking-[-0.015em]">
+              <h2 className="break-words font-semibold text-[1.375rem] leading-tight tracking-[-0.015em]">
                 {skill.name}
               </h2>
               <p className="text-muted-foreground text-sm">
                 {SKILLS.invokedAs}{' '}
-                <code className="rounded-md bg-fill px-1.5 font-mono text-[12.5px] text-foreground">
+                <code className="rounded-md bg-fill px-1.5 font-mono text-[0.78125rem] text-foreground">
                   /{skill.invocation}
                 </code>
               </p>
@@ -422,19 +422,19 @@ export function SkillDetail({
             <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
               <h3 className="sr-only">{SKILLS.description}</h3>
               {skill.description ? (
-                <p className="whitespace-pre-line break-words text-[17px] leading-relaxed">
+                <p className="whitespace-pre-line break-words text-[1.0625rem] leading-relaxed">
                   {skill.description}
                 </p>
               ) : (
                 <>
                   <p className="text-muted-foreground text-sm">{SKILLS.fallbackNote}</p>
                   {skill.fallback && (
-                    <p className="break-words text-[17px] leading-relaxed">{skill.fallback}</p>
+                    <p className="break-words text-[1.0625rem] leading-relaxed">{skill.fallback}</p>
                   )}
                 </>
               )}
               {skill.whenToUse && (
-                <p className="break-words text-[15px] leading-relaxed">
+                <p className="break-words text-[0.9375rem] leading-relaxed">
                   <span className="font-medium">{SKILLS.whenToUse}:</span> {skill.whenToUse}
                 </p>
               )}
@@ -509,7 +509,7 @@ export function SkillDetail({
               <CollapsibleContent>
                 <div className="mt-2 grid gap-1">
                   <PathValue path={detail.data.file} />
-                  <pre className="max-h-[70dvh] overflow-auto rounded-xl bg-muted px-3 py-2.5 font-mono text-[12.5px] leading-relaxed">
+                  <pre className="max-h-[70dvh] overflow-auto rounded-xl bg-muted px-3 py-2.5 font-mono text-[0.78125rem] leading-relaxed">
                     {detail.data.raw}
                   </pre>
                 </div>

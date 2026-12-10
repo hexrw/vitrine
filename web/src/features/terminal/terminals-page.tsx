@@ -41,6 +41,7 @@ import {
   useReorderHosted,
 } from '@/api/hosted';
 import { doingFrom, useNowData, useNowPoller } from '@/api/now';
+import { settingsQuery } from '@/api/queries';
 import { slotQuery } from '@/api/slot';
 import { AppHeader, ConnectionBanner } from '@/components/app-header';
 import { BrowserBadge } from '@/components/browser-badge';
@@ -81,10 +82,12 @@ import { type CopyFormat, plainText } from '@/lib/reply-pieces';
 import { takeFocus } from '@/lib/return-focus';
 import { slotRole } from '@/lib/slot';
 import {
+  DEFAULT_VIEW,
   filterSessions,
   groupKeyOf,
   groupSessions,
   hasFilters,
+  type ListDefaults,
   type TerminalView as ListView,
   NO_FILTERS,
   nextNeedingYou,
@@ -131,8 +134,14 @@ function useWide(): boolean {
 const LIST_WIDTH_KEY = 'vitrine.sessions.listWidth';
 const LIST_MIN = 280;
 
-/** The list's own width for this window: a quarter of it, from 288 to 416 px. */
-const listDefault = () => Math.round(Math.min(416, Math.max(288, window.innerWidth / 4)));
+/**
+ * The list's own width for this window: a quarter of it, from 288 to 416 px, all grown with the
+ * root font size (Text size) so its rows keep their words.
+ */
+const listDefault = () => {
+  const scale = (Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16;
+  return Math.round(scale * Math.min(416, Math.max(288, window.innerWidth / 4)));
+};
 
 function storedListWidth(): number | null {
   const n = Number(readStored(LIST_WIDTH_KEY));
@@ -291,7 +300,15 @@ export function TerminalsPage({
   useDocumentTitle(current ? `${hostedTitle(current)} – ${SESSIONS_PAGE}` : SESSIONS_PAGE);
 
   // The list as the owner set it up: filtered, ordered, grouped; folded groups stay folded.
-  const [view, setView] = useStored('vitrine.terminals.view', parseView, viewWord);
+  // A grouping and order this browser has not chosen follow the owner's settings.
+  const settings = useQuery(settingsQuery).data?.settings;
+  const listDefaults: ListDefaults = {
+    group: settings?.sessionsGroup ?? DEFAULT_VIEW.group,
+    order: settings?.sessionsOrder ?? DEFAULT_VIEW.order,
+  };
+  const [storedView, setStoredView] = useStored('vitrine.terminals.view', (raw) => raw);
+  const view = parseView(storedView, listDefaults);
+  const setView = (next: ListView) => setStoredView(viewWord(next, listDefaults));
   const query = useDeferredValue(view.filters.query);
   const filtered = filterSessions(sessions, { ...view.filters, query });
   const sorted = sortSessions(filtered, view.order);

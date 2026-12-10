@@ -4,6 +4,7 @@ import type { Density, SessionStatus } from '@shared/types';
 import { ChevronDown, Pin } from 'lucide-react';
 import { type CSSProperties, type ReactNode, useRef } from 'react';
 import { StatusDot } from '@/components/status-dot';
+import { useRootScale } from '@/hooks/use-root-scale';
 import { useWidth } from '@/hooks/use-scroll-margin';
 import { CARD_SIZE } from '@/lib/app';
 import {
@@ -45,7 +46,8 @@ export function BoardColumns({
   const columns = byStatus(rest);
   const modes = columnModes(columns, opened);
   // Side by side once measured and wide enough; stacked on a phone and while measuring.
-  const side = width > 0 && columnsFit(modes, width, CARD_SIZE[density].min);
+  const scale = useRootScale();
+  const side = width > 0 && columnsFit(modes, width, CARD_SIZE[density].min * scale);
   const setOpen = (status: SessionStatus, open: boolean) =>
     onOpenedChange(open ? [...new Set([...opened, status])] : opened.filter((s) => s !== status));
 

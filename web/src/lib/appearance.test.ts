@@ -1,0 +1,191 @@
+import { describe, expect, test } from 'bun:test';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { SETTINGS } from '@shared/settings-registry';
+import {
+  parseAppearance,
+  parseStartPage,
+  ROOT_ATTRIBUTES,
+  rootAttributes,
+  startRedirect,
+} from './appearance';
+
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+const APP_CSS = read('../styles/app.css');
+const TERMINAL_CSS = read('../features/terminal/terminal.css');
+const INDEX = read('../../index.html');
+
+describe('settings to attributes on <html>', () => {
+  test('each appearance setting is one attribute; an older server’s missing fields are defaults', () => {
+    expect(rootAttributes(undefined)).toEqual({
+      'data-accent': 'blue',
+      'data-glass': 'full',
+      'data-density': 'comfortable',
+      'data-text-size': 'default',
+      'data-motion': 'system',
+      'data-term-theme': 'app',
+    });
+    expect(
+      rootAttributes({
+        accent: 'teal',
+        glass: 'solid',
+        uiDensity: 'compact',
+        textSize: 'largest',
+        reduceMotion: 'on',
+        terminalTheme: 'midnight',
+      }),
+    ).toEqual({
+      'data-accent': 'teal',
+      'data-glass': 'solid',
+      'data-density': 'compact',
+      'data-text-size': 'largest',
+      'data-motion': 'on',
+      'data-term-theme': 'midnight',
+    });
+  });
+
+  test('every choice but the default has its rule in the stylesheets', () => {
+    const keyOf: Record<string, string> = {
+      accent: 'data-accent',
+      glass: 'data-glass',
+      uiDensity: 'data-density',
+      textSize: 'data-text-size',
+      reduceMotion: 'data-motion',
+      terminalTheme: 'data-term-theme',
+    };
+    for (const setting of SETTINGS) {
+      const attribute = keyOf[setting.key];
+      if (!attribute || setting.type !== 'choice') continue;
+      for (const option of setting.options) {
+        if (option.value === setting.default || option.value === 'system') continue;
+        const rule = `[${attribute}="${option.value}"]`;
+        expect(`${APP_CSS}\n${TERMINAL_CSS}`).toContain(rule);
+      }
+    }
+  });
+
+  test('the cache keeps known attributes with plain words; anything else is dropped', () => {
+    const word = JSON.stringify(rootAttributes({ accent: 'pink' }));
+    expect(parseAppearance(word)['data-accent']).toBe('pink');
+    expect(
+      parseAppearance(
+        JSON.stringify({
+          'data-accent': 'pink;color:red',
+          'data-glass': 'solid',
+          onclick: 'x',
+          'data-density': 7,
+        }),
+      ),
+    ).toEqual({ 'data-glass': 'solid' });
+    expect(parseAppearance('not json')).toEqual({});
+    expect(parseAppearance(null)).toEqual({});
+  });
+
+  test('index.html paints the same attributes, with the same check, before first paint', () => {
+    for (const name of ROOT_ATTRIBUTES) expect(INDEX).toContain(`'${name}'`);
+    expect(INDEX).toContain('/^[a-z][a-z-]{0,23}$/');
+    expect(INDEX).toContain("'vitrine.appearance'");
+  });
+
+  test('a new tab opens on the start page; the board stays put', () => {
+    expect(startRedirect(parseStartPage('sessions'))).toBe('/sessions');
+    expect(startRedirect(parseStartPage('todo'))).toBe('/todo');
+    expect(startRedirect(parseStartPage('board'))).toBe(null);
+    expect(parseStartPage('settings')).toBe(null);
+    expect(parseStartPage(null)).toBe(null);
+  });
+});
+
+// ---------------------------------------------------------------- the accents' contrast
+
+const hex = (value: string): [number, number, number] => {
+  const h = value.replace('#', '');
+  return [0, 2, 4].map((i) => Number.parseInt(h.slice(i, i + 2), 16) / 255) as [
+    number,
+    number,
+    number,
+  ];
+};
+const rgba = (value: string, under: [number, number, number]): [number, number, number] => {
+  const m = /rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)/.exec(value);
+  if (!m) return hex(value);
+  const a = Number(m[4]);
+  return [1, 2, 3].map((i, k) => (Number(m[i]) / 255) * a + (under[k] ?? 0) * (1 - a)) as [
+    number,
+    number,
+    number,
+  ];
+};
+const luminance = (c: [number, number, number]) => {
+  const [r, g, b] = c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)) as [
+    number,
+    number,
+    number,
+  ];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a: [number, number, number], b: [number, number, number]) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+/** The tokens one rule of app.css sets. */
+function tokens(selector: string): Record<string, string> {
+  const start = APP_CSS.indexOf(`${selector} {`);
+  if (start < 0) throw new Error(`no rule ${selector}`);
+  const body = APP_CSS.slice(start, APP_CSS.indexOf('}', start));
+  return Object.fromEntries(
+    [...body.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1] ?? '', (m[2] ?? '').trim()]),
+  );
+}
+
+describe('every accent holds its contrast in light and dark', () => {
+  const light = { ...tokens(':root'), page: '#f2f2f7', card: '#ffffff' };
+  const dark = { ...tokens(':root.dark'), page: '#000000', card: '#1c1c1e' };
+  const accents = SETTINGS.find((s) => s.key === 'accent');
+  const values = accents?.type === 'choice' ? accents.options.map((o) => o.value) : [];
+
+  test.each(values)('%s', (accent) => {
+    for (const [scheme, base] of [
+      ['', light],
+      ['.dark', dark],
+    ] as const) {
+      const own = accent === 'blue' ? {} : tokens(`:root${scheme}[data-accent="${accent}"]`);
+      // Spreading the scheme's page and card colours drops the index signature: keep it typed.
+      const t: Record<string, string> = { ...base, ...own };
+      const at = (name: string) => t[name] ?? '';
+      const white = hex('#ffffff');
+      const page = hex(base.page);
+      const card = hex(base.card);
+      // White text on a filled button.
+      expect(contrast(white, hex(at('--primary')))).toBeGreaterThanOrEqual(4.5);
+      // The chosen row's label on its tint, over a card.
+      expect(contrast(hex(at('--tint-ink')), rgba(at('--tint'), card))).toBeGreaterThanOrEqual(4.5);
+      // Links on the page and on a card.
+      expect(contrast(hex(at('--link')), page)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(hex(at('--link')), card)).toBeGreaterThanOrEqual(4.5);
+      // The focus ring against the page.
+      expect(contrast(hex(at('--ring')), page)).toBeGreaterThanOrEqual(3);
+    }
+  });
+});
+
+describe('text sizes follow the root font size', () => {
+  /** Every .tsx under a folder, but the stock components. */
+  const sources = (dir: string): string[] =>
+    readdirSync(dir).flatMap((name) => {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) return name === 'ui' ? [] : sources(path);
+      return path.endsWith('.tsx') ? [path] : [];
+    });
+
+  test('no component sets its text in px (Text size would leave it behind)', () => {
+    const root = new URL('..', import.meta.url).pathname;
+    const found = sources(root).flatMap((path) =>
+      [...readFileSync(path, 'utf8').matchAll(/\b(text|leading)-\[\d+(\.\d+)?px\]/g)].map(
+        (m) => `${path.slice(root.length)}: ${m[0]}`,
+      ),
+    );
+    expect(found).toEqual([]);
+  });
+});

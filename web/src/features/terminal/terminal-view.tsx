@@ -42,9 +42,7 @@ import { sameSize, type TerminalSize, terminalUrl } from '@/lib/terminal-protoco
 import { cn } from '@/lib/utils';
 import { onMac } from '../shortcuts/keys-view';
 import { putOnClipboard } from './clipboard';
-
-const FONT =
-  'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace';
+import { contrastNow, useTerminalLook } from './terminal-look';
 
 const PALETTE: [keyof ITheme, string][] = [
   ['background', '--term-bg'],
@@ -72,8 +70,6 @@ const PALETTE: [keyof ITheme, string][] = [
   ['brightCyan', '--term-bright-cyan'],
   ['brightWhite', '--term-bright-white'],
 ];
-
-const isDark = () => document.documentElement.classList.contains('dark');
 
 /** Set once the note about a drag the program took has been shown in this browser. */
 const DRAG_HINT = 'vitrine.terminal.dragHint';
@@ -284,6 +280,11 @@ export function TerminalView({
     setFits(asked || !want || !have || sameSize(want, have));
   };
 
+  // A change of font or size measures the box again, as a resize does.
+  const look = useTerminalLook(termRef, () =>
+    requestAnimationFrame(() => checkSize(focusedRef.current)),
+  );
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: checkSize reads refs only
   useImperativeHandle(
     ref,
@@ -305,13 +306,10 @@ export function TerminalView({
     const mac = onMac();
     const term = new Terminal({
       allowProposedApi: true,
-      scrollback: 10_000,
-      fontFamily: FONT,
-      fontSize: window.matchMedia('(max-width: 40rem)').matches ? 12 : 13,
-      lineHeight: 1.15,
-      cursorBlink: true,
+      // The owner's font, size, cursor and scrollback (Settings, Terminal; terminal-look.ts).
+      ...look.current,
       // Claude Code's own colours stay readable on either background.
-      minimumContrastRatio: isDark() ? 3 : 4.5,
+      minimumContrastRatio: contrastNow(),
       theme: themeNow(),
       rescaleOverlappingGlyphs: true,
       // Claude Code's fullscreen renderer takes the mouse: Option-drag still selects here (and
@@ -465,12 +463,15 @@ export function TerminalView({
     });
     observer.observe(screen);
 
-    // The app's theme switched: so do the terminal's colours.
+    // The app's theme, the accent or the terminal's colours (Settings) switched: so do its colours.
     const themes = new MutationObserver(() => {
       term.options.theme = themeNow();
-      term.options.minimumContrastRatio = isDark() ? 3 : 4.5;
+      term.options.minimumContrastRatio = contrastNow();
     });
-    themes.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    themes.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'data-term-theme', 'data-accent'],
+    });
 
     return () => {
       window.clearTimeout(timer);
@@ -772,7 +773,7 @@ function StateCard({
       className="glass grid max-w-md justify-items-start gap-2 rounded-2xl p-5 text-sm"
     >
       <Icon aria-hidden="true" className="size-5 text-muted-foreground" />
-      <p className="font-semibold text-[15px]">{title}</p>
+      <p className="font-semibold text-[0.9375rem]">{title}</p>
       <div className="text-muted-foreground">{children}</div>
       {action && <div className="pt-1">{action}</div>}
     </div>

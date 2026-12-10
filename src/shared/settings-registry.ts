@@ -1,0 +1,433 @@
+// Every setting the owner can change: its key, type, default, allowed values, label and one-line
+// description, in the group the Settings page shows it in. The server checks every write against
+// it (src/core/settings.ts), `vitrine settings --json` prints it, and the Settings page draws its
+// rows from it, so a new setting is added here once. The labels and descriptions are the
+// settings' words on every screen (the glossary rule): the page takes them from here.
+import { SIDEBAR_ITEMS } from './sidebar-items.ts';
+import type { AppSettings, SettingDefinition, SettingGroup, SettingOption } from './types.ts';
+
+export const SETTING_GROUPS: SettingGroup[] = [
+  {
+    id: 'appearance',
+    label: 'Appearance',
+    description: 'How Vitrine looks in every browser.',
+  },
+  {
+    id: 'terminal',
+    label: 'Terminal',
+    description: 'The terminals of the Sessions page. Changes reach open terminals at once.',
+  },
+  {
+    id: 'layout',
+    label: 'Layout',
+    description: 'Where Vitrine opens and what the sidebar lists.',
+  },
+  {
+    id: 'board',
+    label: 'Board',
+    description: 'What the board shows when it opens.',
+  },
+  {
+    id: 'sessions',
+    label: 'Sessions',
+    description: 'The Sessions list and the sessions Vitrine runs.',
+  },
+  {
+    id: 'retention',
+    label: 'Retention',
+    description: 'How long removed items and open action items wait before they go.',
+  },
+];
+
+const SIDEBAR_OPTIONS: SettingOption[] = [
+  { value: 'board', label: 'Board' },
+  { value: 'unread', label: 'Unread' },
+  { value: 'todo', label: 'To do' },
+  { value: 'sessions', label: 'Sessions' },
+  { value: 'skills', label: 'Skills' },
+  { value: 'days', label: 'Day by day' },
+  { value: 'projects', label: 'Projects' },
+  { value: 'usage', label: 'Usage' },
+  { value: 'data', label: 'Data' },
+  { value: 'storage', label: 'Storage and backup' },
+  { value: 'trash', label: 'Trash' },
+  { value: 'settings', label: 'Settings' },
+];
+
+/** A definition without its key: the key is its name in DEFINITIONS. */
+type Definition = SettingDefinition extends infer D
+  ? D extends SettingDefinition
+    ? Omit<D, 'key'>
+    : never
+  : never;
+
+/** A whole number of days, 1 to 3650. */
+const days = (
+  group: SettingDefinition['group'],
+  label: string,
+  description: string,
+  fallback: number,
+): Definition => ({
+  group,
+  type: 'number',
+  label,
+  description,
+  default: fallback,
+  min: 1,
+  max: 3650,
+  step: 1,
+  unit: 'days',
+});
+
+/** Every key of AppSettings has one, in the order the Settings page shows them. */
+const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
+  // ------------------------------------------------------------------ appearance
+  theme: {
+    group: 'appearance',
+    type: 'choice',
+    label: 'Theme',
+    description: 'Light, dark, or whatever the system uses.',
+    default: 'system',
+    options: [
+      { value: 'light', label: 'Light' },
+      { value: 'system', label: 'System' },
+      { value: 'dark', label: 'Dark' },
+    ],
+  },
+  accent: {
+    group: 'appearance',
+    type: 'choice',
+    label: 'Accent',
+    description: 'The colour of buttons, links, the focus ring and the chosen row.',
+    default: 'blue',
+    options: [
+      { value: 'blue', label: 'Blue' },
+      { value: 'teal', label: 'Teal' },
+      { value: 'pink', label: 'Pink' },
+      { value: 'graphite', label: 'Graphite' },
+    ],
+  },
+  glass: {
+    group: 'appearance',
+    type: 'choice',
+    label: 'Glass',
+    description:
+      'How much the sidebar, menus and dialogs let through: see-through and blurred, denser, or solid.',
+    default: 'full',
+    options: [
+      { value: 'full', label: 'Full' },
+      { value: 'reduced', label: 'Reduced' },
+      { value: 'solid', label: 'Solid' },
+    ],
+  },
+  uiDensity: {
+    group: 'appearance',
+    type: 'choice',
+    label: 'Density',
+    description: 'Row heights and paddings in lists, tables, cards and menus.',
+    default: 'comfortable',
+    options: [
+      { value: 'comfortable', label: 'Comfortable' },
+      { value: 'compact', label: 'Compact' },
+    ],
+  },
+  textSize: {
+    group: 'appearance',
+    type: 'choice',
+    label: 'Text size',
+    description: 'The size of text across Vitrine; spacing grows with it.',
+    default: 'default',
+    options: [
+      { value: 'small', label: 'Small' },
+      { value: 'default', label: 'Default' },
+      { value: 'large', label: 'Large' },
+      { value: 'larger', label: 'Larger' },
+      { value: 'largest', label: 'Largest' },
+    ],
+  },
+  reduceMotion: {
+    group: 'appearance',
+    type: 'choice',
+    label: 'Reduce motion',
+    description: 'Animations as the system asks, always reduced, or always on.',
+    default: 'system',
+    options: [
+      { value: 'system', label: 'System' },
+      { value: 'on', label: 'On' },
+      { value: 'off', label: 'Off' },
+    ],
+  },
+
+  // -------------------------------------------------------------------- terminal
+  terminalFont: {
+    group: 'terminal',
+    type: 'choice',
+    label: 'Font',
+    description:
+      'A font missing on this computer falls back to the system’s monospace font. Custom uses the name below.',
+    default: 'system',
+    options: [
+      { value: 'system', label: 'System monospace' },
+      { value: 'sf-mono', label: 'SF Mono' },
+      { value: 'menlo', label: 'Menlo' },
+      { value: 'jetbrains-mono', label: 'JetBrains Mono' },
+      { value: 'fira-code', label: 'Fira Code' },
+      { value: 'cascadia-code', label: 'Cascadia Code' },
+      { value: 'source-code-pro', label: 'Source Code Pro' },
+      { value: 'ibm-plex-mono', label: 'IBM Plex Mono' },
+      { value: 'custom', label: 'Custom' },
+    ],
+  },
+  terminalFontName: {
+    group: 'terminal',
+    type: 'text',
+    label: 'Custom font',
+    description:
+      'The name of a monospace font installed on this computer, used when Font is Custom.',
+    default: '',
+    pattern: '^[A-Za-z0-9][A-Za-z0-9 -]*$',
+    maxLength: 64,
+    hint: 'a font name: letters, digits, spaces and hyphens, at most 64 characters',
+  },
+  terminalFontSize: {
+    group: 'terminal',
+    type: 'number',
+    label: 'Font size',
+    description: 'In pixels; a phone shows it one pixel smaller.',
+    default: 13,
+    min: 9,
+    max: 24,
+    step: 1,
+    unit: 'px',
+  },
+  terminalLineHeight: {
+    group: 'terminal',
+    type: 'number',
+    label: 'Line height',
+    description: 'The height of a line, as a multiple of the font size.',
+    default: 1.15,
+    min: 1,
+    max: 2,
+    step: 0.05,
+  },
+  terminalCursor: {
+    group: 'terminal',
+    type: 'choice',
+    label: 'Cursor',
+    description: 'The shape of the cursor where you type.',
+    default: 'block',
+    options: [
+      { value: 'block', label: 'Block' },
+      { value: 'bar', label: 'Bar' },
+      { value: 'underline', label: 'Underline' },
+    ],
+  },
+  terminalCursorBlink: {
+    group: 'terminal',
+    type: 'boolean',
+    label: 'Blinking cursor',
+    description: 'The cursor blinks while the terminal has the keys.',
+    default: true,
+  },
+  terminalScrollback: {
+    group: 'terminal',
+    type: 'number',
+    label: 'Scrollback',
+    description: 'Lines a terminal keeps above its screen to scroll back to.',
+    default: 10_000,
+    min: 1000,
+    max: 100_000,
+    step: 1000,
+    unit: 'lines',
+  },
+  terminalTheme: {
+    group: 'terminal',
+    type: 'choice',
+    label: 'Colours',
+    description: 'The app’s own light or dark, or a theme of its own that stays the same in both.',
+    default: 'app',
+    options: [
+      { value: 'app', label: 'Same as the app' },
+      { value: 'paper', label: 'Paper' },
+      { value: 'graphite', label: 'Graphite' },
+      { value: 'midnight', label: 'Midnight' },
+    ],
+  },
+
+  // ---------------------------------------------------------------------- layout
+  startPage: {
+    group: 'layout',
+    type: 'choice',
+    label: 'Opens on',
+    description: 'The page a new tab shows when it opens Vitrine’s address.',
+    default: 'board',
+    options: [
+      { value: 'board', label: 'Board' },
+      { value: 'sessions', label: 'Sessions' },
+      { value: 'todo', label: 'To do' },
+    ],
+  },
+  sidebarOrder: {
+    group: 'layout',
+    type: 'list',
+    label: 'Sidebar order',
+    description: 'The order of the sidebar’s pages; the system pages stay at its foot.',
+    default: [...SIDEBAR_ITEMS],
+    ordered: true,
+    options: SIDEBAR_OPTIONS,
+    maxItems: SIDEBAR_OPTIONS.length,
+  },
+  sidebarHidden: {
+    group: 'layout',
+    type: 'list',
+    label: 'Hidden from the sidebar',
+    description: 'Pages the sidebar leaves out; their keys and links still open them.',
+    default: [],
+    ordered: false,
+    options: SIDEBAR_OPTIONS,
+    never: ['settings'],
+    maxItems: SIDEBAR_OPTIONS.length - 1,
+  },
+
+  // ----------------------------------------------------------------------- board
+  defaultView: {
+    group: 'board',
+    type: 'choice',
+    label: 'Opens as',
+    description:
+      'The layout and grouping the board shows until you switch them: its sections, a column per status or a list; a card per ticket or per session.',
+    default: 'board',
+    options: [
+      { value: 'board', label: 'Board, by ticket' },
+      { value: 'board-sessions', label: 'Board, by session' },
+      { value: 'columns', label: 'Columns, by ticket' },
+      { value: 'columns-sessions', label: 'Columns, by session' },
+      { value: 'list', label: 'List, by ticket' },
+      { value: 'list-sessions', label: 'List, by session' },
+    ],
+  },
+  boardSort: {
+    group: 'board',
+    type: 'choice',
+    label: 'Order cards by',
+    description: 'The board’s order in a browser that has not chosen its own.',
+    default: 'active',
+    options: [
+      { value: 'active', label: 'Last active' },
+      { value: 'evidence', label: 'Most evidence' },
+      { value: 'started', label: 'Started' },
+    ],
+  },
+  density: {
+    group: 'board',
+    type: 'choice',
+    label: 'Board density',
+    description:
+      'Comfortable cards show a picture; compact ones are a single line, three times as many on a screen.',
+    default: 'comfortable',
+    options: [
+      { value: 'comfortable', label: 'Comfortable' },
+      { value: 'compact', label: 'Compact' },
+    ],
+  },
+  hiddenProjects: {
+    group: 'board',
+    type: 'list',
+    label: 'Projects on the board',
+    description: 'Projects the board leaves out (their ids); their sessions stay in Vitrine.',
+    default: [],
+    ordered: false,
+    pattern: '^.{1,64}$',
+    maxItems: 1000,
+  },
+
+  // -------------------------------------------------------------------- sessions
+  sessionsGroup: {
+    group: 'sessions',
+    type: 'choice',
+    label: 'Group by',
+    description: 'The Sessions list’s grouping in a browser that has not chosen its own.',
+    default: 'project',
+    options: [
+      { value: 'project', label: 'Project' },
+      { value: 'state', label: 'State' },
+      { value: 'none', label: 'None' },
+    ],
+  },
+  sessionsOrder: {
+    group: 'sessions',
+    type: 'choice',
+    label: 'Order',
+    description: 'The Sessions list’s order in a browser that has not chosen its own.',
+    default: 'attention',
+    options: [
+      { value: 'attention', label: 'Needs you first' },
+      { value: 'active', label: 'Latest activity' },
+      { value: 'name', label: 'Name' },
+      { value: 'created', label: 'Created' },
+      { value: 'manual', label: 'By hand' },
+    ],
+  },
+  sessionNotifications: {
+    group: 'sessions',
+    type: 'boolean',
+    label: 'System notifications',
+    description:
+      'A notification from this computer when a session Vitrine runs needs you, or finishes a turn after working a while.',
+    default: true,
+  },
+  sessionEagerResume: {
+    group: 'sessions',
+    type: 'number',
+    label: 'Resume at start',
+    description:
+      'How many of the sessions that were running resume when the session daemon starts again, newest first; the rest sleep until opened.',
+    default: 0,
+    min: 0,
+    max: 10,
+    step: 1,
+    unit: 'sessions',
+  },
+
+  // ------------------------------------------------------------------- retention
+  trashRetentionDays: days(
+    'retention',
+    'Keep trashed items for',
+    'Removed items and their files are deleted for good after this many days, unless restored.',
+    30,
+  ),
+  videoRetentionDays: {
+    group: 'retention',
+    type: 'number',
+    label: 'Move old videos to the trash',
+    description:
+      'Videos older than this many days move to the trash, except those of pinned sessions.',
+    default: null,
+    min: 1,
+    max: 3650,
+    step: 1,
+    unit: 'days',
+    nullable: 'keep videos for good',
+  },
+  todoExpiryDays: days(
+    'retention',
+    'Expire open items after',
+    'An action item or question in To do that nobody changes for this many days expires; then it goes for good with the trash’s retention.',
+    30,
+  ),
+  skillsTrashDays: days(
+    'retention',
+    'Keep deleted skills for',
+    'A skill deleted on the Skills page waits in its trash this many days, then goes for good.',
+    30,
+  ),
+};
+
+export const SETTINGS: SettingDefinition[] = Object.entries(DEFINITIONS).map(
+  ([key, definition]) => ({ ...definition, key }) as SettingDefinition,
+);
+
+/** One setting's definition, or undefined for a key that is not a setting. */
+export function settingOf(key: string): SettingDefinition | undefined {
+  return SETTINGS.find((s) => s.key === key);
+}

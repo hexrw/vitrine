@@ -1119,6 +1119,8 @@ export interface ItemPatch {
 //   DELETE /api/trash                   empties the trash             -> { ok: true, purged }
 //   GET    /api/settings                                              -> SettingsResponse
 //   PATCH  /api/settings                SettingsPatch                 -> SettingsResponse
+//   POST   /api/settings/reset          SettingsReset                 -> SettingsResponse
+//   GET    /api/settings/registry                                     -> SettingsRegistryResponse
 //   POST   /api/sessions/:id/records    WorkRecordInput               -> RecordResponse (201)
 //   PATCH  /api/records/:id             WorkRecordPatch               -> RecordResponse
 //   POST   /api/records/:id/close       RecordClose                   -> RecordResponse
@@ -1207,12 +1209,188 @@ export interface AppSettings {
    * it for good. Default 30. Always sent; optional only so older fixtures compile.
    */
   skillsTrashDays?: number;
+
+  // The fields below are always sent; optional only so older fixtures compile. Their defaults,
+  // allowed values and descriptions are in src/shared/settings-registry.ts.
+
+  /** The colour of buttons, links, the focus ring and the chosen row. Default 'blue'. */
+  accent?: Accent;
+  /** How see-through and blurred the floating chrome is. Default 'full'. */
+  glass?: Glass;
+  /** Row heights and paddings across the interface. Default 'comfortable'. */
+  uiDensity?: Density;
+  /** The interface's text size, and the spacing that grows with it. Default 'default'. */
+  textSize?: TextSize;
+  /** Animations: as the system asks, always reduced, or always on. Default 'system'. */
+  reduceMotion?: ReduceMotion;
+  /** The browser terminal's font: a stack from the list, or 'custom' for terminalFontName. Default 'system'. */
+  terminalFont?: TerminalFont;
+  /** The font a 'custom' terminalFont names: letters, digits, spaces and hyphens. Default ''. */
+  terminalFontName?: string;
+  /** Pixels, 9 to 24. Default 13. */
+  terminalFontSize?: number;
+  /** Times the font size, 1 to 2. Default 1.15. */
+  terminalLineHeight?: number;
+  /** Default 'block'. */
+  terminalCursor?: TerminalCursor;
+  /** Default true. */
+  terminalCursorBlink?: boolean;
+  /** Lines a terminal keeps above its screen, 1000 to 100000. Default 10000. */
+  terminalScrollback?: number;
+  /** The terminal's colours: the app's own, or a named theme. Default 'app'. */
+  terminalTheme?: TerminalTheme;
+  /** The page the app opens on. Default 'board'. */
+  startPage?: StartPage;
+  /** The sidebar's pages in order (SidebarItem ids); a page this build has and the list lacks takes its usual place. */
+  sidebarOrder?: string[];
+  /** Sidebar pages left out (SidebarItem ids; never 'settings'). Default []. */
+  sidebarHidden?: string[];
+  /** The board's order for a browser that has not chosen one. Default 'active'. */
+  boardSort?: BoardSortSetting;
+  /** The Sessions list's grouping for a browser that has not chosen one. Default 'project'. */
+  sessionsGroup?: SessionsGroupSetting;
+  /** The Sessions list's order for a browser that has not chosen one. Default 'attention'. */
+  sessionsOrder?: SessionsOrderSetting;
 }
+
+export type Accent = 'blue' | 'teal' | 'pink' | 'graphite';
+export type Glass = 'full' | 'reduced' | 'solid';
+export type TextSize = 'small' | 'default' | 'large' | 'larger' | 'largest';
+export type ReduceMotion = 'system' | 'on' | 'off';
+export type TerminalFont =
+  | 'system'
+  | 'menlo'
+  | 'sf-mono'
+  | 'jetbrains-mono'
+  | 'fira-code'
+  | 'cascadia-code'
+  | 'source-code-pro'
+  | 'ibm-plex-mono'
+  | 'custom';
+export type TerminalCursor = 'block' | 'bar' | 'underline';
+export type TerminalTheme = 'app' | 'paper' | 'graphite' | 'midnight';
+export type StartPage = 'board' | 'sessions' | 'todo';
+export type SidebarItem =
+  | 'board'
+  | 'unread'
+  | 'todo'
+  | 'sessions'
+  | 'skills'
+  | 'days'
+  | 'projects'
+  | 'usage'
+  | 'data'
+  | 'storage'
+  | 'trash'
+  | 'settings';
+export type BoardSortSetting = 'active' | 'evidence' | 'started';
+export type SessionsGroupSetting = 'project' | 'state' | 'none';
+export type SessionsOrderSetting = 'attention' | 'active' | 'name' | 'created' | 'manual';
 
 export type SettingsPatch = Partial<AppSettings>;
 
 export interface SettingsResponse {
   settings: AppSettings;
+}
+
+/** Settings back to their defaults: the keys named, or every setting when `keys` is absent. */
+export interface SettingsReset {
+  keys?: string[];
+}
+
+// ------------------------------------------------------ the settings registry
+//
+// Every setting described, for the Settings page, `vitrine settings --json` and anything that
+// changes settings by key. Values are checked against these on every write: a refusal (400)
+// names the setting and what it takes.
+
+export type SettingGroupId =
+  | 'appearance'
+  | 'terminal'
+  | 'layout'
+  | 'board'
+  | 'sessions'
+  | 'retention';
+
+export interface SettingGroup {
+  id: SettingGroupId;
+  label: string;
+  description: string;
+}
+
+/** One allowed value of a choice or of a list's items. */
+export interface SettingOption {
+  value: string;
+  label: string;
+}
+
+interface SettingBase {
+  key: keyof AppSettings;
+  group: SettingGroupId;
+  label: string;
+  /** One line: what it changes. */
+  description: string;
+}
+
+export interface ChoiceSettingDefinition extends SettingBase {
+  type: 'choice';
+  default: string;
+  options: SettingOption[];
+}
+
+export interface NumberSettingDefinition extends SettingBase {
+  type: 'number';
+  /** null only where `nullable` says what null means. */
+  default: number | null;
+  min: number;
+  max: number;
+  /** 1 for whole numbers; a value is rounded to it. */
+  step: number;
+  /** The unit after the number ('days', 'pt', 'lines'), absent for a plain factor. */
+  unit?: string;
+  /** What null means ("keep them for good"); absent when null is refused. */
+  nullable?: string;
+}
+
+export interface BooleanSettingDefinition extends SettingBase {
+  type: 'boolean';
+  default: boolean;
+}
+
+export interface TextSettingDefinition extends SettingBase {
+  type: 'text';
+  default: string;
+  /** A regular expression the whole value matches (the empty string is always allowed). */
+  pattern: string;
+  maxLength: number;
+  /** What it takes, in words. */
+  hint: string;
+}
+
+export interface ListSettingDefinition extends SettingBase {
+  type: 'list';
+  default: string[];
+  /** Whether the order is the setting (true) or only which items (false). */
+  ordered: boolean;
+  /** The items it may hold; absent when it holds ids of the owner's data (`pattern` then). */
+  options?: SettingOption[];
+  /** For free ids: a regular expression each item matches. */
+  pattern?: string;
+  /** Items it may never hold (never hidden, for instance). */
+  never?: string[];
+  maxItems: number;
+}
+
+export type SettingDefinition =
+  | ChoiceSettingDefinition
+  | NumberSettingDefinition
+  | BooleanSettingDefinition
+  | TextSettingDefinition
+  | ListSettingDefinition;
+
+export interface SettingsRegistryResponse {
+  groups: SettingGroup[];
+  settings: SettingDefinition[];
 }
 
 // --------------------------------------------------------------- work model

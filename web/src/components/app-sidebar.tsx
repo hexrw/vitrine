@@ -1,4 +1,4 @@
-import type { SessionCard, Theme } from '@shared/types';
+import type { SessionCard, SidebarItem, Theme } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from '@tanstack/react-router';
 import {
@@ -23,7 +23,7 @@ import {
   Sun,
   Trash2,
 } from 'lucide-react';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useEffect, useState } from 'react';
 import { usePatchSettings } from '@/api/mutations';
 import { boardQuery, projectsQuery, settingsQuery } from '@/api/queries';
 import { Wordmark } from '@/components/brand';
@@ -62,6 +62,7 @@ import {
 } from '@/lib/glossary';
 import { displayTitle, lastActive } from '@/lib/names';
 import { needsLine, waitedFor } from '@/lib/needs';
+import { sidebarLayout } from '@/lib/sidebar';
 import { cn } from '@/lib/utils';
 
 const PROJECTS_SHOWN = 6;
@@ -143,6 +144,186 @@ export function AppSidebar() {
   const theme = settings?.theme ?? 'system';
   const collapsed = state === 'collapsed' && !isMobile;
 
+  // Every page's row, shown in the owner's order without the hidden ones (lib/sidebar.ts).
+  const nav: Record<SidebarItem, ReactNode> = {
+    board: (
+      <SidebarMenuItem key="board">
+        <SidebarMenuButton
+          asChild
+          isActive={onBoard && !search.unread}
+          tooltip={tally.waiting > 0 ? `${BOARD}, ${NEEDS_YOU}: ${tally.waiting}` : BOARD}
+        >
+          <Link
+            to="/"
+            // The unread view is the board too: only one of the two is the current page.
+            search={{ unread: undefined }}
+            activeOptions={{ explicitUndefined: true }}
+            onClick={close}
+            className="no-underline"
+          >
+            <LayoutGrid aria-hidden="true" />
+            <span>{BOARD}</span>
+          </Link>
+        </SidebarMenuButton>
+        {tally.waiting > 0 && (
+          <SidebarMenuBadge className="bg-waiting-wash font-semibold text-waiting-ink">
+            <span className="sr-only">{NEEDS_YOU}: </span>
+            {tally.waiting}
+          </SidebarMenuBadge>
+        )}
+      </SidebarMenuItem>
+    ),
+    unread: (
+      <SidebarMenuItem key="unread">
+        <SidebarMenuButton asChild isActive={onBoard && search.unread === true} tooltip="Unread">
+          <Link to="/" search={{ unread: true }} onClick={close} className="no-underline">
+            <CircleDot aria-hidden="true" />
+            <span>Unread</span>
+          </Link>
+        </SidebarMenuButton>
+        {tally.unread > 0 && (
+          <SidebarMenuBadge>
+            <span className="sr-only">Sessions with something new: </span>
+            {tally.unread}
+          </SidebarMenuBadge>
+        )}
+      </SidebarMenuItem>
+    ),
+    todo: (
+      <SidebarMenuItem key="todo">
+        <SidebarMenuButton
+          asChild
+          isActive={here('/todo')}
+          tooltip={`${TODO_PAGE}: ${TODO_ABOUT} (G I)`}
+        >
+          <Link to="/todo" onClick={close} className="no-underline">
+            <ListChecks aria-hidden="true" />
+            <span>{TODO_PAGE}</span>
+          </Link>
+        </SidebarMenuButton>
+        <Suspense fallback={null}>
+          <TodoBadge />
+        </Suspense>
+      </SidebarMenuItem>
+    ),
+    sessions: (
+      <SidebarMenuItem key="sessions">
+        <SidebarMenuButton
+          asChild
+          isActive={location.pathname.startsWith('/sessions')}
+          tooltip={`${SESSIONS_PAGE}: ${SESSIONS_ABOUT} (G C)`}
+        >
+          <Link
+            to="/sessions/{-$id}"
+            params={{ id: undefined }}
+            onClick={close}
+            className="no-underline"
+          >
+            <SquareTerminal aria-hidden="true" />
+            <span>{SESSIONS_PAGE}</span>
+          </Link>
+        </SidebarMenuButton>
+        <Suspense fallback={null}>
+          <TerminalsBadge />
+        </Suspense>
+      </SidebarMenuItem>
+    ),
+    skills: (
+      <SidebarMenuItem key="skills">
+        <SidebarMenuButton
+          asChild
+          isActive={location.pathname.startsWith('/skills')}
+          tooltip={`${SKILLS_PAGE}: ${SKILLS_ABOUT} (G K)`}
+        >
+          <Link
+            to="/skills/{-$id}"
+            params={{ id: undefined }}
+            onClick={close}
+            className="no-underline"
+          >
+            <Library aria-hidden="true" />
+            <span>{SKILLS_PAGE}</span>
+          </Link>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    ),
+    days: (
+      <SidebarMenuItem key="days">
+        <SidebarMenuButton asChild isActive={here('/days')} tooltip="Day by day (G D)">
+          <Link to="/days" onClick={close} className="no-underline">
+            <CalendarDays aria-hidden="true" />
+            <span>Day by day</span>
+          </Link>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    ),
+    projects: (
+      <SidebarMenuItem key="projects">
+        <SidebarMenuButton
+          asChild
+          isActive={here('/projects') || location.pathname.startsWith('/p/')}
+          tooltip="Projects (G P)"
+        >
+          <Link to="/projects" onClick={close} className="no-underline">
+            <FolderKanban aria-hidden="true" />
+            <span>Projects</span>
+          </Link>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    ),
+    usage: (
+      <SidebarMenuItem key="usage">
+        <SidebarMenuButton asChild isActive={here('/usage')} tooltip="Usage (G Y)">
+          <Link to="/usage" onClick={close} className="no-underline">
+            <ChartColumn aria-hidden="true" />
+            <span>Usage</span>
+          </Link>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    ),
+    data: (
+      <SidebarMenuItem key="data">
+        <SidebarMenuButton asChild isActive={here('/data')} tooltip="Data (G A)">
+          <Link to="/data" onClick={close} className="no-underline">
+            <Database aria-hidden="true" />
+            <span>Data</span>
+          </Link>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    ),
+    storage: (
+      <SidebarMenuItem key="storage">
+        <SidebarMenuButton asChild isActive={here('/storage')} tooltip="Storage and backup (G O)">
+          <Link to="/storage" onClick={close} className="no-underline">
+            <HardDrive aria-hidden="true" />
+            <span>Storage and backup</span>
+          </Link>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    ),
+    trash: (
+      <SidebarMenuItem key="trash">
+        <SidebarMenuButton asChild isActive={here('/trash')} tooltip="Trash">
+          <Link to="/trash" onClick={close} className="no-underline">
+            <Trash2 aria-hidden="true" />
+            <span>Trash</span>
+          </Link>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    ),
+    settings: (
+      <SidebarMenuItem key="settings">
+        <SidebarMenuButton asChild isActive={here('/settings')} tooltip="Settings">
+          <Link to="/settings" onClick={close} className="no-underline">
+            <Settings aria-hidden="true" />
+            <span>Settings</span>
+          </Link>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    ),
+  };
+  const layout = sidebarLayout(settings?.sidebarOrder, settings?.sidebarHidden);
+
   // The phone's sheet opens on the page you are on (the dialog would pick its first button).
   useEffect(() => {
     if (!isMobile || !openMobile) return;
@@ -181,7 +362,7 @@ export function AppSidebar() {
               <Link to="/search" onClick={close} className="no-underline">
                 <Search aria-hidden="true" />
                 <span className="flex-1">Search</span>
-                <kbd className="ml-auto rounded-md bg-glass-ink/10 px-1.5 font-sans text-[11px] leading-5">
+                <kbd className="ml-auto rounded-md bg-glass-ink/10 px-1.5 font-sans text-[0.6875rem] leading-5">
                   /
                 </kbd>
               </Link>
@@ -191,135 +372,13 @@ export function AppSidebar() {
       </SidebarHeader>
 
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  asChild
-                  isActive={onBoard && !search.unread}
-                  tooltip={tally.waiting > 0 ? `${BOARD}, ${NEEDS_YOU}: ${tally.waiting}` : BOARD}
-                >
-                  <Link
-                    to="/"
-                    // The unread view is the board too: only one of the two is the current page.
-                    search={{ unread: undefined }}
-                    activeOptions={{ explicitUndefined: true }}
-                    onClick={close}
-                    className="no-underline"
-                  >
-                    <LayoutGrid aria-hidden="true" />
-                    <span>{BOARD}</span>
-                  </Link>
-                </SidebarMenuButton>
-                {tally.waiting > 0 && (
-                  <SidebarMenuBadge className="bg-waiting-wash font-semibold text-waiting-ink">
-                    <span className="sr-only">{NEEDS_YOU}: </span>
-                    {tally.waiting}
-                  </SidebarMenuBadge>
-                )}
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  asChild
-                  isActive={onBoard && search.unread === true}
-                  tooltip="Unread"
-                >
-                  <Link to="/" search={{ unread: true }} onClick={close} className="no-underline">
-                    <CircleDot aria-hidden="true" />
-                    <span>Unread</span>
-                  </Link>
-                </SidebarMenuButton>
-                {tally.unread > 0 && (
-                  <SidebarMenuBadge>
-                    <span className="sr-only">Sessions with something new: </span>
-                    {tally.unread}
-                  </SidebarMenuBadge>
-                )}
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  asChild
-                  isActive={here('/todo')}
-                  tooltip={`${TODO_PAGE}: ${TODO_ABOUT} (G I)`}
-                >
-                  <Link to="/todo" onClick={close} className="no-underline">
-                    <ListChecks aria-hidden="true" />
-                    <span>{TODO_PAGE}</span>
-                  </Link>
-                </SidebarMenuButton>
-                <Suspense fallback={null}>
-                  <TodoBadge />
-                </Suspense>
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  asChild
-                  isActive={location.pathname.startsWith('/sessions')}
-                  tooltip={`${SESSIONS_PAGE}: ${SESSIONS_ABOUT} (G C)`}
-                >
-                  <Link
-                    to="/sessions/{-$id}"
-                    params={{ id: undefined }}
-                    onClick={close}
-                    className="no-underline"
-                  >
-                    <SquareTerminal aria-hidden="true" />
-                    <span>{SESSIONS_PAGE}</span>
-                  </Link>
-                </SidebarMenuButton>
-                <Suspense fallback={null}>
-                  <TerminalsBadge />
-                </Suspense>
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  asChild
-                  isActive={location.pathname.startsWith('/skills')}
-                  tooltip={`${SKILLS_PAGE}: ${SKILLS_ABOUT} (G K)`}
-                >
-                  <Link
-                    to="/skills/{-$id}"
-                    params={{ id: undefined }}
-                    onClick={close}
-                    className="no-underline"
-                  >
-                    <Library aria-hidden="true" />
-                    <span>{SKILLS_PAGE}</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={here('/days')} tooltip="Day by day (G D)">
-                  <Link to="/days" onClick={close} className="no-underline">
-                    <CalendarDays aria-hidden="true" />
-                    <span>Day by day</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  asChild
-                  isActive={here('/projects') || location.pathname.startsWith('/p/')}
-                  tooltip="Projects (G P)"
-                >
-                  <Link to="/projects" onClick={close} className="no-underline">
-                    <FolderKanban aria-hidden="true" />
-                    <span>Projects</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={here('/usage')} tooltip="Usage (G Y)">
-                  <Link to="/usage" onClick={close} className="no-underline">
-                    <ChartColumn aria-hidden="true" />
-                    <span>Usage</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        {layout.main.length > 0 && (
+          <SidebarGroup>
+            <SidebarGroupContent>
+              <SidebarMenu>{layout.main.map((id) => nav[id])}</SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
 
         {pinned.length > 0 && (
           <SidebarGroup>
@@ -474,44 +533,7 @@ export function AppSidebar() {
         <SidebarGroup className="mt-auto">
           <SidebarGroupLabel>System</SidebarGroupLabel>
           <SidebarGroupContent>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={here('/data')} tooltip="Data (G A)">
-                  <Link to="/data" onClick={close} className="no-underline">
-                    <Database aria-hidden="true" />
-                    <span>Data</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  asChild
-                  isActive={here('/storage')}
-                  tooltip="Storage and backup (G O)"
-                >
-                  <Link to="/storage" onClick={close} className="no-underline">
-                    <HardDrive aria-hidden="true" />
-                    <span>Storage and backup</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={here('/trash')} tooltip="Trash">
-                  <Link to="/trash" onClick={close} className="no-underline">
-                    <Trash2 aria-hidden="true" />
-                    <span>Trash</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={here('/settings')} tooltip="Settings">
-                  <Link to="/settings" onClick={close} className="no-underline">
-                    <Settings aria-hidden="true" />
-                    <span>Settings</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
+            <SidebarMenu>{layout.system.map((id) => nav[id])}</SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
@@ -529,7 +551,7 @@ export function AppSidebar() {
             >
               <Keyboard aria-hidden="true" />
               <span className="flex-1">Keyboard shortcuts</span>
-              <kbd className="rounded-md bg-glass-ink/10 px-1.5 font-sans text-[11px] leading-5">
+              <kbd className="rounded-md bg-glass-ink/10 px-1.5 font-sans text-[0.6875rem] leading-5">
                 ?
               </kbd>
             </SidebarMenuButton>

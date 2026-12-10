@@ -1,13 +1,15 @@
 /*
  * The browser terminal: its colours come from the app's tokens (the card it sits on, its ink,
  * the accent as the cursor and the selection) plus a sixteen-colour palette in the system's
- * hues, one for light and one for dark. Loaded with the terminal's own chunk.
+ * hues, one for light and one for dark. A named theme (Settings, Terminal, Colours: the
+ * data-term-theme attribute on <html>) replaces them all and stays the same in light and dark.
+ * Loaded with the terminal's own chunk.
  */
 :root {
   --term-bg: var(--card);
   --term-fg: var(--card-foreground);
   --term-cursor: var(--primary);
-  --term-selection: #0071e333;
+  --term-selection: var(--accent-selection);
   --term-scrollbar: #7676802e;
   --term-scrollbar-hover: #76768052;
   --term-scrollbar-active: #76768070;
@@ -30,7 +32,6 @@
 }
 
 :root.dark {
-  --term-selection: #0a84ff4d;
   --term-scrollbar: #7676804d;
   --term-scrollbar-hover: #76768073;
   --term-scrollbar-active: #76768099;
@@ -49,6 +50,87 @@
   --term-bright-blue: #6eb6ff;
   --term-bright-magenta: #e5a8ff;
   --term-bright-cyan: #9ae5ff;
+  --term-bright-white: #ffffff;
+}
+
+/* Paper: dark ink on a warm white, for reading long output in daylight. */
+:root[data-term-theme="paper"] {
+  --term-bg: #fbf9f4;
+  --term-fg: #2b2925;
+  --term-cursor: #2b2925;
+  --term-selection: #2b292529;
+  --term-scrollbar: #0000002e;
+  --term-scrollbar-hover: #00000047;
+  --term-scrollbar-active: #00000061;
+  --term-black: #2b2925;
+  --term-red: #b3261e;
+  --term-green: #2f6f22;
+  --term-yellow: #855c00;
+  --term-blue: #2a5bb0;
+  --term-magenta: #8e3c99;
+  --term-cyan: #1d6f7a;
+  --term-white: #6b665c;
+  --term-bright-black: #8a8478;
+  --term-bright-red: #c8372d;
+  --term-bright-green: #3f8530;
+  --term-bright-yellow: #996c00;
+  --term-bright-blue: #3a6cc4;
+  --term-bright-magenta: #a04dab;
+  --term-bright-cyan: #26828f;
+  --term-bright-white: #4a463f;
+}
+
+/* Graphite: a neutral dark grey with soft hues. */
+:root[data-term-theme="graphite"] {
+  --term-bg: #1e1f22;
+  --term-fg: #dcdce0;
+  --term-cursor: #dcdce0;
+  --term-selection: #ffffff2e;
+  --term-scrollbar: #ffffff26;
+  --term-scrollbar-hover: #ffffff40;
+  --term-scrollbar-active: #ffffff59;
+  --term-black: #36373c;
+  --term-red: #f2777a;
+  --term-green: #8fcf8a;
+  --term-yellow: #e6c07b;
+  --term-blue: #7aa7e8;
+  --term-magenta: #c99bea;
+  --term-cyan: #7fcfd8;
+  --term-white: #c8c8cc;
+  --term-bright-black: #7c7d84;
+  --term-bright-red: #ff8f91;
+  --term-bright-green: #a6e3a1;
+  --term-bright-yellow: #f2d58e;
+  --term-bright-blue: #95bdf5;
+  --term-bright-magenta: #d7b0f2;
+  --term-bright-cyan: #99e0e6;
+  --term-bright-white: #f4f4f6;
+}
+
+/* Midnight: pale ink on a deep blue-black. */
+:root[data-term-theme="midnight"] {
+  --term-bg: #0e1424;
+  --term-fg: #d6deeb;
+  --term-cursor: #82aaff;
+  --term-selection: #82aaff40;
+  --term-scrollbar: #ffffff24;
+  --term-scrollbar-hover: #ffffff3d;
+  --term-scrollbar-active: #ffffff57;
+  --term-black: #222c42;
+  --term-red: #ef6b73;
+  --term-green: #7fd99a;
+  --term-yellow: #ecc48d;
+  --term-blue: #82aaff;
+  --term-magenta: #c792ea;
+  --term-cyan: #7fdbca;
+  --term-white: #c5cfdf;
+  --term-bright-black: #6b7894;
+  --term-bright-red: #ff8a91;
+  --term-bright-green: #a1efb5;
+  --term-bright-yellow: #f6d9a8;
+  --term-bright-blue: #a3c1ff;
+  --term-bright-magenta: #ddb3f5;
+  --term-bright-cyan: #a0efe0;
   --term-bright-white: #ffffff;
 }
 
@@ -88,4 +170,75 @@
   .terminal-screen > .xterm {
     padding: 6px 6px;
   }
+}
+
+/*
+ * The Settings page's terminal preview and the colour themes' swatches: the same colours as a
+ * terminal, drawn as text so the page needs no terminal of its own.
+ */
+.terminal-sample {
+  background: var(--term-bg);
+  color: var(--term-fg);
+  white-space: pre;
+  overflow: hidden;
+}
+.terminal-sample [data-ink="green"] {
+  color: var(--term-green);
+}
+.terminal-sample [data-ink="red"] {
+  color: var(--term-red);
+}
+.terminal-sample [data-ink="cyan"] {
+  color: var(--term-cyan);
+}
+.terminal-sample [data-ink="blue"] {
+  color: var(--term-blue);
+}
+.terminal-sample [data-ink="yellow"] {
+  color: var(--term-yellow);
+}
+.terminal-sample [data-ink="dim"] {
+  color: var(--term-bright-black);
+}
+.terminal-sample [data-cursor] {
+  display: inline-block;
+  width: 1ch;
+  height: 1.15em;
+  vertical-align: text-bottom;
+  background: var(--term-cursor);
+}
+.terminal-sample [data-cursor="bar"] {
+  width: 2px;
+}
+.terminal-sample [data-cursor="underline"] {
+  height: 2px;
+  vertical-align: baseline;
+}
+.terminal-sample [data-cursor][data-blink="true"] {
+  animation: term-blink 1.2s steps(1) infinite;
+}
+@keyframes term-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.term-swatch {
+  box-shadow: inset 0 0 0 1px rgb(127 127 127 / 0.3);
+}
+.term-swatch[data-swatch="app"] {
+  background: var(--card);
+  color: var(--card-foreground);
+}
+.term-swatch[data-swatch="paper"] {
+  background: #fbf9f4;
+  color: #2b2925;
+}
+.term-swatch[data-swatch="graphite"] {
+  background: #1e1f22;
+  color: #dcdce0;
+}
+.term-swatch[data-swatch="midnight"] {
+  background: #0e1424;
+  color: #82aaff;
 }

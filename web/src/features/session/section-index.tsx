@@ -211,7 +211,7 @@ export function SectionIndex({
           <div aria-hidden="true" className="mx-auto mt-2 h-1.5 w-10 rounded-full bg-fill" />
           <SheetHeader className="flex-row items-center justify-between gap-3 px-5 pt-1 pb-0">
             <div className="grid gap-0.5">
-              <SheetTitle className="text-[17px]">Sections</SheetTitle>
+              <SheetTitle className="text-[1.0625rem]">Sections</SheetTitle>
               <SheetDescription>{shown.length} in this session</SheetDescription>
             </div>
             <SheetClose asChild>
@@ -231,7 +231,7 @@ export function SectionIndex({
                       pending.current = anchor;
                       setSheet(false);
                     }}
-                    className="press flex min-h-11 items-center justify-between gap-3 rounded-2xl px-3.5 py-2 text-[15px] text-foreground no-underline outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-[current=location]:bg-accent aria-[current=location]:font-semibold"
+                    className="press flex min-h-11 items-center justify-between gap-3 rounded-2xl px-3.5 py-2 text-[0.9375rem] text-foreground no-underline outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-[current=location]:bg-accent aria-[current=location]:font-semibold"
                   />
                 </li>
               ))}

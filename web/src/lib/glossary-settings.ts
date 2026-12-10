@@ -1,0 +1,64 @@
+// The glossary's part for the Settings page: its own words around the settings. Each setting's
+// name, description and choices come from the registry (src/shared/settings-registry.ts), so
+// the command, the API and this page call a setting the same thing. Loaded only with the page.
+
+export const SETTINGS_PAGE = 'Settings';
+
+export const SETTINGS = {
+  lead: 'Saved for every browser that opens this Vitrine; a change shows in every open tab.',
+  loading: 'Loading the settings',
+  search: 'Search settings',
+  searchLabel: 'Search the settings by name or description',
+  clearSearch: 'Clear the search',
+  noMatch: (query: string) => `No setting matches “${query}”.`,
+  reset: 'Reset',
+  resetTo: (value: string) => `Reset to ${value}`,
+  resetLabel: (setting: string, value: string) => `Reset ${setting} to ${value}`,
+  resetAll: 'Reset all',
+  resetAllLabel: (group: string) => `Reset all ${group} settings`,
+  resetAllTitle: (group: string) => `Reset the ${group} settings?`,
+  resetAllBody: 'These go back to their defaults, in every browser:',
+  keep: 'Keep them',
+  resetDone: (setting: string) => `${setting}: back to the default`,
+  resetAllDone: (group: string) => `${group}: every setting back to its default`,
+  saved: (setting: string, value: string) => `${setting}: ${value}`,
+  notSaved: 'Could not save the setting',
+  notValid: (takes: string) => `Not saved: enter ${takes}.`,
+  on: 'On',
+  off: 'Off',
+  preview: 'Preview',
+  previewRows: ['Board', 'Sessions', 'To do'] as const,
+  previewButton: 'New session',
+  previewLink: 'Open the pull request',
+  previewText: 'What a session showed, at the size you read it.',
+  terminalPreview: 'How the terminal looks',
+  sidebar: 'Sidebar',
+  sidebarAbout:
+    'Drag a page to a new place, or pick up its handle with Space and move it with the arrow keys. Settings always shows.',
+  sidebarMain: 'Pages',
+  sidebarSystem: 'System',
+  sidebarMove: (page: string) => `Move ${page}`,
+  sidebarShow: (page: string) => `Show ${page} in the sidebar`,
+  sidebarAlways: 'Always shown',
+  sidebarMoved: (page: string, place: number, of: number) => `${page}: place ${place} of ${of}`,
+  sidebarUsual: 'the usual pages',
+  groupByAbout:
+    'Tickets puts every session of a ticket on one card; Sessions gives each session its own.',
+  projectsAbout: 'A hidden project’s sessions stay in Vitrine; the board leaves them out.',
+  projectsNone: 'No project yet.',
+  showProject: (name: string) => `Show ${name} on the board`,
+  projectShown: (name: string) => `${name} is on the board`,
+  projectHidden: (name: string) => `${name} is hidden from the board`,
+  everyProject: 'every project shown',
+  sessionsCount: (n: number) => (n === 1 ? '1 session' : `${n} sessions`),
+} as const;
+
+/** The sample a terminal preview shows: a prompt, a command and what it printed. */
+export const TERMINAL_SAMPLE = {
+  prompt: '~/shop',
+  command: 'bun test cart',
+  pass: '✓ 12 pass',
+  fail: '✗ 1 fail',
+  file: 'src/cart.test.ts:48',
+  waiting: 'Waiting for your answer',
+} as const;
