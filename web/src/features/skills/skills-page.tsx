@@ -5,24 +5,24 @@
 // skill sit side by side on a wide screen (the split is the owner's to drag) and one at a time on
 // a phone; j and k move through the list, / filters it, o folds a group. A skill is turned off and
 // on from its row or its page, and copied, moved or deleted from its page; deleted skills wait in
-// the Trash (`/skills/trash`), which takes the skill's place beside the list.
+// the Trash (`/skills/trash`), which takes the skill's place beside the list. The header's tabs
+// lead to the Plugins view (plugins-page.tsx), which shares the split (split-view.tsx).
 import type { SkillSummary } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Library, SearchX } from 'lucide-react';
-import { useDeferredValue, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { usePanelRef } from 'react-resizable-panels';
-import { skillSearchQuery, skillsQuery } from '@/api/skills';
+import { useDeferredValue, useEffect, useRef, useState } from 'react';
+import { pluginsQuery, skillSearchQuery, skillsQuery } from '@/api/skills';
 import { AppHeader, ConnectionBanner } from '@/components/app-header';
 import { EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
-import { readStored, useStored, writeStored } from '@/hooks/use-stored';
+import { useStored } from '@/hooks/use-stored';
 import { SKILLS } from '@/lib/glossary-skills';
+import { updateCount } from '@/lib/plugins-list';
 import {
   filterSkills,
   groupSkills,
@@ -42,33 +42,10 @@ import { SkillDetail } from './skill-detail';
 import { SkillList, skillLink } from './skill-list';
 import { SkillOverview, SkillSummaryLine } from './skill-overview';
 import { SkillTrash } from './skill-trash';
+import { SkillsTabs, SplitView } from './split-view';
 
 /** The Trash's place in the route: `/skills/trash`, beside the list like a skill. */
 const TRASH = 'trash';
-
-/** Where the list and the skill sit side by side (Tailwind's md). */
-const WIDE = '(min-width: 48rem)';
-
-function useWide(): boolean {
-  return useSyncExternalStore(
-    (change) => {
-      const query = window.matchMedia(WIDE);
-      query.addEventListener('change', change);
-      return () => query.removeEventListener('change', change);
-    },
-    () => window.matchMedia(WIDE).matches,
-  );
-}
-
-/** The list's width the owner dragged it to, in px (this browser). */
-const LIST_WIDTH_KEY = 'vitrine.skills.listWidth';
-const LIST_MIN = 280;
-const listDefault = () => Math.round(Math.min(440, Math.max(300, window.innerWidth / 4)));
-
-function storedListWidth(): number | null {
-  const n = Number(readStored(LIST_WIDTH_KEY));
-  return Number.isFinite(n) && n >= LIST_MIN && n <= 4000 ? Math.round(n) : null;
-}
 
 /** The query once typing has paused, for the search of the skills' text. */
 function useSettled(value: string, ms = 250): string {
@@ -85,6 +62,7 @@ export function SkillsPage({ id: param }: { id: string | null }) {
   const navigate = useNavigate();
   const now = useNow();
   const list = useQuery(skillsQuery);
+  const plugins = useQuery(pluginsQuery);
   const skills = list.data?.skills ?? [];
   const sources = list.data?.sources ?? [];
   const trashOpen = param === TRASH;
@@ -159,9 +137,6 @@ export function SkillsPage({ id: param }: { id: string | null }) {
     'skills.toggleGroup': foldGroup,
   });
 
-  const wide = useWide();
-  const listPanel = usePanelRef();
-  const [listWidth] = useState(() => storedListWidth() ?? listDefault());
   const showHints = (on: boolean) => setFilters({ ...view.filters, hints: on });
 
   const nav = (
@@ -293,7 +268,7 @@ export function SkillsPage({ id: param }: { id: string | null }) {
   return (
     <div className="flex h-dvh min-h-0 flex-col">
       <AppHeader>
-        <p className="truncate font-medium">{SKILLS.page}</p>
+        <SkillsTabs current="skills" updates={updateCount(plugins.data?.plugins ?? [])} />
       </AppHeader>
       <ConnectionBanner />
       {list.data && skills.length > 0 && (
@@ -311,45 +286,7 @@ export function SkillsPage({ id: param }: { id: string | null }) {
         tabIndex={-1}
         className="flex min-h-0 flex-1 gap-3 px-2 pt-3 pb-2 outline-none sm:px-3 sm:pb-3 md:gap-0"
       >
-        {wide ? (
-          <ResizablePanelGroup
-            orientation="horizontal"
-            className="min-h-0"
-            onLayoutChanged={(_, meta) => {
-              const px = listPanel.current?.getSize().inPixels;
-              if (meta.isUserInteraction && px) writeStored(LIST_WIDTH_KEY, String(Math.round(px)));
-            }}
-          >
-            <ResizablePanel
-              id="list"
-              panelRef={listPanel}
-              defaultSize={`${listWidth}px`}
-              minSize={`${LIST_MIN}px`}
-              maxSize="50%"
-              groupResizeBehavior="preserve-pixel-size"
-            >
-              {nav}
-            </ResizablePanel>
-            <ResizableHandle
-              aria-label={SKILLS.resizeList}
-              title={SKILLS.resizeListHint}
-              disableDoubleClick
-              onDoubleClick={() => {
-                writeStored(LIST_WIDTH_KEY, '');
-                listPanel.current?.resize(`${listDefault()}px`);
-              }}
-              className="w-3 bg-transparent before:absolute before:top-1/2 before:left-1/2 before:h-10 before:w-1 before:-translate-x-1/2 before:-translate-y-1/2 before:rounded-full before:bg-foreground/20 before:opacity-0 before:transition-[opacity,background-color] after:w-3 focus-visible:ring-0 focus-visible:ring-offset-0 data-[separator=active]:before:bg-primary data-[separator=active]:before:opacity-100 data-[separator=focus]:before:bg-ring data-[separator=focus]:before:opacity-100 data-[separator=hover]:before:opacity-100"
-            />
-            <ResizablePanel id="skill" minSize="360px" className="flex h-full min-h-0">
-              {pane}
-            </ResizablePanel>
-          </ResizablePanelGroup>
-        ) : (
-          <>
-            {nav}
-            {pane}
-          </>
-        )}
+        <SplitView nav={nav} pane={pane} />
       </div>
     </div>
   );

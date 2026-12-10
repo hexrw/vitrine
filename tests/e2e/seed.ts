@@ -55,6 +55,7 @@ import {
   INVOICE_ITEM,
   NOTE_BODY,
   OPEN_QUESTION,
+  PLUGINS_SEED,
   PULL_REQUESTS,
   SESSIONS,
   SKILLS_SEED,
@@ -710,6 +711,86 @@ function writeSkills(root: string, claude: string): void {
             lastUpdated: '2026-11-20T10:00:00Z',
           },
         ],
+      },
+    }),
+  );
+  // Turned on, as Claude Code's install writes it: a plugin no settings file names is off.
+  put(
+    claude,
+    'settings.json',
+    JSON.stringify({ enabledPlugins: { [`${plugin.name}@demo-market`]: true } }, null, 2),
+  );
+  writeMarketplace(root, claude);
+}
+
+/** The marketplace Claude Code knows: a local folder with its catalogue and two plugins. */
+function writeMarketplace(root: string, claude: string): void {
+  const { market, marketDescription, installed, offer } = PLUGINS_SEED;
+  const { plugin } = SKILLS_SEED;
+  const folder = join(root, 'marketplaces', market);
+  put(
+    folder,
+    '.claude-plugin/marketplace.json',
+    JSON.stringify(
+      {
+        name: market,
+        description: marketDescription,
+        owner: { name: 'Vitrine tests' },
+        plugins: [
+          {
+            name: installed.name,
+            source: `./plugins/${installed.name}`,
+            description: plugin.description,
+          },
+          {
+            name: offer.name,
+            source: `./plugins/${offer.name}`,
+            description: offer.description,
+            author: { name: offer.author },
+            category: 'monitoring',
+          },
+        ],
+      },
+      null,
+      2,
+    ),
+  );
+  const lint = join(folder, 'plugins', installed.name);
+  put(
+    lint,
+    '.claude-plugin/plugin.json',
+    JSON.stringify({ name: installed.name, version: installed.offered }),
+  );
+  put(
+    lint,
+    `skills/${plugin.skill}/SKILL.md`,
+    `---\ndescription: ${plugin.description}\n---\nRun the linter, then fix.\n`,
+  );
+  const tide = join(folder, 'plugins', offer.name);
+  put(tide, '.claude-plugin/plugin.json', JSON.stringify({ name: offer.name, version: '0.4.0' }));
+  put(
+    tide,
+    `skills/${offer.skill}/SKILL.md`,
+    `---\nname: ${offer.skill}\ndescription: ${offer.skillDescription}\n---\nRead the table.\n`,
+  );
+  put(
+    tide,
+    'hooks/hooks.json',
+    JSON.stringify({
+      hooks: { [offer.hookEvent]: [{ hooks: [{ type: 'command', command: offer.hookCommand }] }] },
+    }),
+  );
+  const [command = '', ...args] = offer.serverCommand.split(' ');
+  put(tide, '.mcp.json', JSON.stringify({ mcpServers: { [offer.server]: { command, args } } }));
+  put(tide, 'README.md', `# ${offer.name}\n\nKeeps an eye on the tide.\n`);
+  put(
+    join(claude, 'plugins'),
+    'known_marketplaces.json',
+    JSON.stringify({
+      [market]: {
+        source: { source: 'directory', path: folder },
+        installLocation: folder,
+        lastUpdated: '2026-12-01T09:00:00.000Z',
       },
     }),
   );

@@ -245,6 +245,17 @@ const skillsRoute = createRoute({
   component: lazyRouteComponent(() => import('@/routes/skills-route'), 'SkillsRoute'),
 });
 
+/**
+ * The Skills page's Plugins view: the marketplaces Claude Code knows and what they offer,
+ * `/skills/plugins`, and one plugin open beside the list at `/skills/plugins/<plugin>@<marketplace>`.
+ * Its static `plugins` segment ranks above the skills route's optional id.
+ */
+const pluginsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/skills/plugins/{-$plugin}',
+  component: lazyRouteComponent(() => import('@/routes/plugins-route'), 'PluginsRoute'),
+});
+
 /** The page's address before it was named Sessions: old links and open tabs land there. */
 const oldTerminalsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -277,6 +288,7 @@ const routeTree = rootRoute.addChildren([
   terminalsRoute,
   oldTerminalsRoute,
   skillsRoute,
+  pluginsRoute,
 ]);
 
 /**

@@ -191,3 +191,25 @@ export const SKILLS_SEED = {
   },
   plugin: { name: 'lint-kit', skill: 'fix-lint', description: 'Fixes what the linter reports.' },
 } as const;
+
+/**
+ * The plugin marketplace Claude Code knows in the seeded Claude folder (a local folder): it offers
+ * lint-kit at a newer version than the one installed, and tide-watch, not installed, which brings a
+ * skill, a hook and an MCP server.
+ */
+export const PLUGINS_SEED = {
+  market: 'demo-market',
+  marketDescription: 'Invented plugins for the end-to-end test',
+  installed: { name: 'lint-kit', version: '1.2.0', offered: '1.3.0' },
+  offer: {
+    name: 'tide-watch',
+    description: 'Warns when a session runs past high tide, from the harbour’s tide tables.',
+    author: 'Harbour Office',
+    skill: 'tide-table',
+    skillDescription: 'Reads the day’s tide table for the harbour.',
+    hookEvent: 'SessionStart',
+    hookCommand: 'tide-watch check --quiet',
+    server: 'tides',
+    serverCommand: 'tide-server --port 0',
+  },
+} as const;

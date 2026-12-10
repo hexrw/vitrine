@@ -557,10 +557,33 @@ function enabledIn(file: string): Record<string, boolean> {
   return out;
 }
 
+/**
+ * Whether an install of plugin `id` is on: the first settings file that names it, highest first
+ * (managed, then for a project or local install its project's settings.local.json and
+ * settings.json, then the user's). Null when none names it, and a marketplace plugin no file names
+ * stays off (docs: settings-reference, enabledPlugins; checked with Claude Code 2.1.341, whose
+ * `claude plugin list --json` says `"enabled": false` once the entry is taken out).
+ */
+export function pluginEnabled(
+  places: Pick<SkillPlaces, 'claude' | 'managedSettings'>,
+  id: string,
+  install: Pick<SkillPluginInstall, 'scope' | 'projectPath'>,
+): boolean | null {
+  const managed = places.managedSettings ? enabledIn(places.managedSettings)[id] : undefined;
+  if (managed !== undefined) return managed;
+  if (install.scope !== 'user' && install.projectPath) {
+    const project = join(install.projectPath, '.claude');
+    const named =
+      enabledIn(join(project, 'settings.local.json'))[id] ??
+      enabledIn(join(project, 'settings.json'))[id];
+    if (named !== undefined) return named;
+  }
+  return enabledIn(join(places.claude, 'settings.json'))[id] ?? null;
+}
+
 function pluginSpots(places: SkillPlaces): Spot[] {
   const record = obj(readJson(join(places.claude, 'plugins', 'installed_plugins.json')));
   const plugins = obj(record?.plugins) ?? {};
-  const user = enabledIn(join(places.claude, 'settings.json'));
   const out: Spot[] = [];
   for (const [id, value] of Object.entries(plugins)) {
     const installs = installsOf(value);
@@ -572,14 +595,7 @@ function pluginSpots(places: SkillPlaces): Spot[] {
     const root = chosen.path;
     const manifest = obj(readJson(join(root, '.claude-plugin', 'plugin.json')));
     const name = str(manifest?.name) ?? id.split('@')[0] ?? id;
-    let enabled: boolean | null = user[id] ?? null;
-    if (chosen.scope !== 'user' && chosen.projectPath) {
-      const project = join(chosen.projectPath, '.claude');
-      enabled =
-        enabledIn(join(project, 'settings.local.json'))[id] ??
-        enabledIn(join(project, 'settings.json'))[id] ??
-        enabled;
-    }
+    const enabled = pluginEnabled(places, id, chosen);
     const source: SkillSource = {
       key: `plugin:${id}`,
       kind: 'plugin',
@@ -596,7 +612,7 @@ function pluginSpots(places: SkillPlaces): Spot[] {
       source,
       prefix: `${name}:`,
       projectId: null,
-      off: enabled === false,
+      off: enabled !== true,
       everywhere: chosen.scope === 'user',
     };
     const seen = new Set<string>();
@@ -785,6 +801,19 @@ function winner(group: readonly Found[]): Found | null {
 function description(s: Found): { description: string | null; whenToUse: string | null } {
   const f = s.parsed.fields;
   return { description: text(f?.description), whenToUse: text(f?.when_to_use) };
+}
+
+/**
+ * What a skill or command file puts in every session's skill listing: its description (else its
+ * body's first line), and its characters; none when Claude may not start it.
+ */
+export function listingOf(parsed: Parsed): { description: string | null; chars: number } {
+  const f = parsed.fields;
+  const d = text(f?.description);
+  const w = text(f?.when_to_use);
+  if (flag(f?.['disable-model-invocation']) === true) return { description: d, chars: 0 };
+  const said = [d ?? firstLine(parsed.body) ?? '', w ?? ''].filter(Boolean).join(' ');
+  return { description: d, chars: Math.min(DESCRIPTION_LIMIT, said.length) };
 }
 
 /** What the listing carries for it, in characters. */

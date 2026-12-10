@@ -3,6 +3,11 @@
 // as the hosted sessions' endpoints do (src/shared/types.ts, skills). Loaded with the page. Skill folders change outside Vitrine with no event to say so,
 // so these answers go stale after a short while and are read again when the window gets focus.
 import type {
+  PluginActionResponse,
+  PluginInstallChoice,
+  PluginInstallRequest,
+  PluginResponse,
+  PluginsResponse,
   SkillDeleteResponse,
   SkillFileResponse,
   SkillMoveRequest,
@@ -124,5 +129,48 @@ export async function refreshSkills(
   await client.invalidateQueries({
     predicate: ({ queryKey: [key, id] }) =>
       typeof key === 'string' && keys.has(key) && !(typeof id === 'string' && gone.includes(id)),
+  });
+}
+
+// ------------------------------------------------------------------ plugins
+
+const pluginPath = (id: string) => `/api/skills/plugins/${encodeURIComponent(id)}`;
+
+export const pluginsQuery = queryOptions({
+  queryKey: ['plugins'],
+  queryFn: ({ signal }) => api<PluginsResponse>('/api/skills/plugins', { signal }),
+  staleTime: FRESH_MS,
+  refetchOnWindowFocus: true,
+});
+
+export const pluginQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['plugin', id],
+    queryFn: ({ signal }) => api<PluginResponse>(pluginPath(id), { signal }),
+    staleTime: FRESH_MS,
+    refetchOnWindowFocus: true,
+  });
+
+export const installPlugin = (id: string, request: PluginInstallRequest) =>
+  change<PluginActionResponse>(`${pluginPath(id)}/install`, 'POST', request);
+
+export const updatePlugin = (id: string, choice: PluginInstallChoice) =>
+  change<PluginActionResponse>(`${pluginPath(id)}/update`, 'POST', choice);
+
+export const uninstallPlugin = (id: string, choice: PluginInstallChoice) =>
+  change<PluginActionResponse>(`${pluginPath(id)}/uninstall`, 'POST', choice);
+
+export const refreshMarketplace = (name: string) =>
+  change<PluginActionResponse>(
+    `/api/skills/marketplaces/${encodeURIComponent(name)}/refresh`,
+    'POST',
+  );
+
+/** After a plugin change: the plugins, then every plugin's page and the skills, read again. */
+export async function refreshPlugins(client: QueryClient): Promise<void> {
+  await client.refetchQueries({ queryKey: ['plugins'], exact: true });
+  await client.invalidateQueries({
+    predicate: ({ queryKey: [key] }) =>
+      key === 'plugin' || key === 'skills' || key === 'skill' || key === 'skill-search',
   });
 }
