@@ -24,15 +24,21 @@ import { syncSession } from './work.ts';
 type SessionRow = typeof t.sessions.$inferSelect;
 
 /**
- * The folder Vitrine's task-type classifier runs `claude -p` in. Claude Code
- * writes a live session file for those calls too; they are not the owner's
- * sessions, so a session whose folder is named this is never mirrored.
+ * The folders Vitrine's own `claude` runs work in: the task-type classifier's
+ * (src/core/classify.ts) and the helper's (src/server/helper/). Claude Code
+ * writes a live session file and, for the helper, a transcript for those runs
+ * too; they are not the owner's sessions, so a session whose folder is named
+ * one of these is never mirrored, listed to resume or made a project.
  */
 export const CLASSIFIER_FOLDER = 'vitrine-classifier';
+export const HELPER_FOLDER = 'vitrine-helper';
 
-/** Whether a session folder is the classifier's own. */
-export const isClassifierFolder = (cwd: string | null): boolean =>
-  cwd !== null && basename(cwd.replace(/\/+$/, '')) === CLASSIFIER_FOLDER;
+/** Whether a session folder is one of Vitrine's own (the classifier's or the helper's). */
+export const isVitrineFolder = (cwd: string | null): boolean => {
+  if (cwd === null) return false;
+  const name = basename(cwd.replace(/\/+$/, ''));
+  return name === CLASSIFIER_FOLDER || name === HELPER_FOLDER;
+};
 
 interface LiveRecord {
   sessionId: string;
@@ -98,7 +104,7 @@ export function readLive(): Map<string, LiveRecord> {
   }
   for (const name of names) {
     const rec = readRecord(join(dir, name));
-    if (!rec || isClassifierFolder(rec.cwd) || !pidAlive(rec.pid)) continue;
+    if (!rec || isVitrineFolder(rec.cwd) || !pidAlive(rec.pid)) continue;
     const seen = live.get(rec.sessionId);
     if (!seen || (rec.updatedAt ?? 0) > (seen.updatedAt ?? 0)) live.set(rec.sessionId, rec);
   }
@@ -164,22 +170,23 @@ function changes(row: SessionRow, next: Partial<SessionRow>): Partial<SessionRow
 }
 
 /**
- * Removes the classifier's own sessions that an older version stored, the
- * folder roots they left and the projects nothing else uses any more.
+ * Removes the sessions of Vitrine's own folders that an older version stored
+ * (or one that did not know the folder yet), the folder roots they left and
+ * the projects nothing else uses any more.
  * Returns whether anything was removed.
  */
-function forgetClassifierSessions(db: Db, known: Map<string, SessionRow>): boolean {
+function forgetOwnFolders(db: Db, known: Map<string, SessionRow>): boolean {
   const projects = new Set<string>();
   let removed = false;
   for (const [id, row] of known) {
-    if (!isClassifierFolder(row.cwd)) continue;
+    if (!isVitrineFolder(row.cwd)) continue;
     if (row.projectId) projects.add(row.projectId);
     db.delete(t.sessions).where(eq(t.sessions.id, id)).run();
     known.delete(id);
     removed = true;
   }
   for (const root of db.select().from(t.projectRoots).all()) {
-    if (!isClassifierFolder(root.path)) continue;
+    if (!isVitrineFolder(root.path)) continue;
     projects.add(root.projectId);
     db.delete(t.projectRoots)
       .where(and(eq(t.projectRoots.host, root.host), eq(t.projectRoots.path, root.path)))
@@ -225,7 +232,7 @@ export function syncLive(db: Db): boolean {
   const ts = nowMs();
   let changed = false;
   db.sqlite.transaction(() => {
-    changed = forgetClassifierSessions(db, known);
+    changed = forgetOwnFolders(db, known);
     for (const [id, rec] of live) {
       const status = liveStatus(rec.status);
       const project = deriveProject(rec.cwd);
@@ -407,7 +414,7 @@ export function importHistory(
         .values(record)
         .onConflictDoUpdate({ target: t.historyFiles.path, set: record })
         .run();
-      if (!info.cwd || info.cwd.includes('/scratchpad') || isClassifierFolder(info.cwd)) continue;
+      if (!info.cwd || info.cwd.includes('/scratchpad') || isVitrineFolder(info.cwd)) continue;
       const mtimeMs = Math.trunc(mtime * 1000);
       const row = db.select().from(t.sessions).where(eq(t.sessions.id, id)).get();
       if (row) {

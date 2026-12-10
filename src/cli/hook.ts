@@ -32,6 +32,7 @@ import {
   classifierModel,
   classifySession,
   claudeBinary,
+  HELPER_ENV,
   isRealPrompt,
 } from '../core/classify.ts';
 import { type Db, open } from '../core/db.ts';
@@ -410,8 +411,8 @@ const EVENTS: Record<string, { name: string; run: (data: Data) => Promise<string
 
 async function hook(input: Input): Promise<void> {
   const event = input.str('event') ?? '';
-  // The classifier's own claude run, or anything it starts: never.
-  if (process.env[CLASSIFIER_ENV]) return;
+  // The classifier's or the helper's own claude run, or anything it starts: never.
+  if (process.env[CLASSIFIER_ENV] || process.env[HELPER_ENV]) return;
   if (event === 'pre-tool' || event === 'session-end') return runSlotHook(event);
   const handler = EVENTS[event];
   if (!handler) return;

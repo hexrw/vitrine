@@ -1,0 +1,283 @@
+// One turn of a Claude conversation through the Agent SDK, pointed at the machine's own claude
+// (claude.ts), with tools that run in this process. The helper (src/server/helper/) is its user:
+// one turn per owner message, resumed by session id, the claude process closed when the answer
+// ends. Everything that differs between uses is in TurnOptions, so a full chat view could drive a
+// session the same way with other options.
+//
+// The lean set-up keeps the context small and the owner's own set-up out: no setting sources (no
+// CLAUDE.md, hooks, plugins, skills or permission rules of the user or a project), a system prompt
+// of its own instead of Claude Code's, no built-in tools, only the given ones, MCP servers only
+// from here (strictMcpConfig), auto memory and claude.ai connectors off, and permissions that deny
+// anything not allowed (dontAsk). The SDK loads on first use, so the command and the hooks never
+// parse it.
+import type { ZodRawShape, z } from 'zod';
+import { HELPER_ENV } from '../classify.ts';
+
+type SdkModule = typeof import('@anthropic-ai/claude-agent-sdk');
+
+/** What the driver uses of the SDK: the real module, or a fake in tests. */
+export interface AgentSdk {
+  query: SdkModule['query'];
+  tool: SdkModule['tool'];
+  createSdkMcpServer: SdkModule['createSdkMcpServer'];
+}
+
+export const loadSdk = (): Promise<AgentSdk> => import('@anthropic-ai/claude-agent-sdk');
+
+/** A tool the model may call; `run` answers with a small JSON value, or throws ToolRefusal. */
+export interface AgentTool<S extends ZodRawShape = ZodRawShape> {
+  name: string;
+  description: string;
+  input: S;
+  /** Reads only: Claude may call it alongside others. */
+  readOnly: boolean;
+  run(args: z.infer<z.ZodObject<S>>): Promise<unknown>;
+}
+
+/** A tool declines (bad input, not allowed): the model reads the message and tells the owner. */
+export class ToolRefusal extends Error {}
+
+export type TurnEvent =
+  | { t: 'session'; id: string }
+  | { t: 'text'; text: string }
+  | { t: 'tool'; name: string; input: unknown }
+  | { t: 'limit'; status: 'allowed' | 'allowed_warning' | 'rejected'; resetsAt: number | null }
+  | {
+      t: 'result';
+      ok: boolean;
+      /** success, or why it stopped early (error_max_turns, error_during_execution...). */
+      subtype: string;
+      text: string;
+      errors: string[];
+      /** The session's running total, list price; a resumed session's includes earlier turns. */
+      totalCostUsd: number | null;
+      inputTokens: number | null;
+      outputTokens: number | null;
+      turns: number | null;
+    };
+
+export interface TurnOptions {
+  sdk: AgentSdk;
+  /** The claude to run. */
+  claude: string;
+  cwd: string;
+  prompt: string;
+  /** The Claude session to continue; null starts one. */
+  resume: string | null;
+  systemPrompt: string;
+  /** A Claude Code model alias or name. */
+  model: string;
+  effort?: 'low' | 'medium' | 'high';
+  /** The MCP server's name: tools are mcp__<name>__<tool> to Claude. */
+  server: string;
+  tools: AgentTool[];
+  maxTurns: number;
+  maxBudgetUsd: number;
+  env: Record<string, string>;
+  /** Claude Code's standard error, for the log. */
+  stderr?: (text: string) => void;
+}
+
+export interface Turn extends AsyncIterable<TurnEvent> {
+  /** Stops the answer; a `result` (not ok) still follows. */
+  interrupt(): Promise<void>;
+  /** Ends the claude process. */
+  close(): void;
+}
+
+const DROP_ENV = new Set([
+  'CLAUDECODE',
+  'CLAUDE_CODE_ENTRYPOINT',
+  'CLAUDE_CODE_SESSION_ID',
+  'CLAUDE_CODE_SSE_PORT',
+  'CLAUDE_PROJECT_DIR',
+  'CLAUDE_PID',
+  'VITRINE_SESSION',
+  'VITRINE_TERMINAL',
+]);
+
+/**
+ * The claude process's environment: this one's (the SDK replaces, never merges) without what
+ * marks a Claude Code or a Vitrine terminal that started the server, plus the helper's own
+ * switches. An API key given here is used; otherwise claude uses the machine's login.
+ */
+export function agentEnv(
+  base: Record<string, string | undefined> = process.env,
+  apiKey?: string | null,
+): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(base)) {
+    if (value !== undefined && !DROP_ENV.has(key)) env[key] = value;
+  }
+  Object.assign(env, {
+    [HELPER_ENV]: '1',
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+    CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
+    ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
+  });
+  if (apiKey) env.ANTHROPIC_API_KEY = apiKey;
+  return env;
+}
+
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/** The tool's own name from Claude's (mcp__vitrine__find_sessions). */
+const toolName = (name: string, server: string) =>
+  name.startsWith(`mcp__${server}__`) ? name.slice(`mcp__${server}__`.length) : name;
+
+/** What an SDK message means for the caller; null for the many it does not need. */
+export function turnEvent(message: unknown, server: string): TurnEvent[] {
+  if (!message || typeof message !== 'object') return [];
+  const m = message as Record<string, unknown>;
+  switch (m.type) {
+    case 'system':
+      return m.subtype === 'init' && typeof m.session_id === 'string'
+        ? [{ t: 'session', id: m.session_id }]
+        : [];
+    case 'stream_event': {
+      if (m.parent_tool_use_id) return [];
+      const e = m.event as { type?: string; delta?: { type?: string; text?: string } } | undefined;
+      if (e?.type === 'content_block_delta' && e.delta?.type === 'text_delta' && e.delta.text) {
+        return [{ t: 'text', text: e.delta.text }];
+      }
+      return [];
+    }
+    case 'assistant': {
+      const content = (m.message as { content?: unknown } | undefined)?.content;
+      if (!Array.isArray(content)) return [];
+      return content
+        .filter(
+          (b): b is { type: 'tool_use'; name: string; input: unknown } =>
+            !!b && typeof b === 'object' && b.type === 'tool_use' && typeof b.name === 'string',
+        )
+        .map((b) => ({ t: 'tool', name: toolName(b.name, server), input: b.input }));
+    }
+    case 'rate_limit_event': {
+      const info = m.rate_limit_info as { status?: string; resetsAt?: unknown } | undefined;
+      const status = info?.status;
+      if (status !== 'allowed' && status !== 'allowed_warning' && status !== 'rejected') return [];
+      const at = num(info?.resetsAt);
+      // Seconds since the epoch, as Claude Code sends it; milliseconds pass as they are.
+      return [{ t: 'limit', status, resetsAt: at === null ? null : at < 1e12 ? at * 1000 : at }];
+    }
+    case 'result': {
+      const usage = (m.usage ?? {}) as Record<string, unknown>;
+      const input =
+        (num(usage.input_tokens) ?? 0) +
+        (num(usage.cache_creation_input_tokens) ?? 0) +
+        (num(usage.cache_read_input_tokens) ?? 0);
+      return [
+        {
+          t: 'result',
+          ok: m.subtype === 'success' && m.is_error !== true,
+          subtype: String(m.subtype ?? 'unknown'),
+          text: typeof m.result === 'string' ? m.result : '',
+          errors: Array.isArray(m.errors)
+            ? m.errors.filter((e): e is string => typeof e === 'string')
+            : [],
+          totalCostUsd: num(m.total_cost_usd),
+          inputTokens: m.usage ? input : null,
+          outputTokens: num(usage.output_tokens),
+          turns: num(m.num_turns),
+        },
+      ];
+    }
+    default:
+      return [];
+  }
+}
+
+/** Starts one turn: the prompt goes in, events come out until the result. */
+export function startTurn(o: TurnOptions): Turn {
+  const server = o.sdk.createSdkMcpServer({
+    name: o.server,
+    version: '1',
+    alwaysLoad: true,
+    tools: o.tools.map((t) =>
+      o.sdk.tool(
+        t.name,
+        t.description,
+        t.input,
+        async (args) => {
+          try {
+            const value = await t.run(args as never);
+            return { content: [{ type: 'text', text: JSON.stringify(value) }] };
+          } catch (error) {
+            const text =
+              error instanceof ToolRefusal
+                ? error.message
+                : `failed: ${error instanceof Error ? error.message : String(error)}`;
+            return { content: [{ type: 'text', text }], isError: true };
+          }
+        },
+        { annotations: { readOnlyHint: t.readOnly } },
+      ),
+    ),
+  });
+
+  // Streaming input, so interrupt() works: the message, then the input stays open until the
+  // result arrives; its end lets claude exit.
+  let finish = () => {};
+  const finished = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  async function* input() {
+    yield {
+      type: 'user' as const,
+      message: { role: 'user' as const, content: o.prompt },
+      parent_tool_use_id: null,
+    };
+    await finished;
+  }
+
+  const q = o.sdk.query({
+    prompt: input(),
+    options: {
+      pathToClaudeCodeExecutable: o.claude,
+      cwd: o.cwd,
+      env: o.env,
+      model: o.model,
+      effort: o.effort ?? 'low',
+      systemPrompt: o.systemPrompt,
+      settingSources: [],
+      tools: [],
+      skills: [],
+      mcpServers: { [o.server]: server },
+      strictMcpConfig: true,
+      allowedTools: o.tools.map((t) => `mcp__${o.server}__${t.name}`),
+      permissionMode: 'dontAsk',
+      includePartialMessages: true,
+      maxTurns: o.maxTurns,
+      maxBudgetUsd: o.maxBudgetUsd,
+      ...(o.resume ? { resume: o.resume } : {}),
+      ...(o.stderr ? { stderr: o.stderr } : {}),
+    },
+  });
+
+  return {
+    async *[Symbol.asyncIterator]() {
+      try {
+        for await (const message of q) {
+          for (const event of turnEvent(message, o.server)) {
+            yield event;
+            if (event.t === 'result') finish();
+          }
+        }
+      } finally {
+        finish();
+        q.close();
+      }
+    },
+    async interrupt() {
+      try {
+        await q.interrupt();
+      } catch {
+        // already ended
+      }
+    },
+    close() {
+      finish();
+      q.close();
+    },
+  };
+}

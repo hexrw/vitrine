@@ -1291,6 +1291,18 @@ export interface AppSettings {
   sessionsGroup?: SessionsGroupSetting;
   /** The Sessions list's order for a browser that has not chosen one. Default 'attention'. */
   sessionsOrder?: SessionsOrderSetting;
+  /** The helper (HelperState): its button, key and endpoints. Default true. */
+  helper?: boolean;
+  /** The helper's model, a Claude Code alias. Default 'haiku'. */
+  helperModel?: HelperModel;
+  /** Minutes without a message from the owner after which the next one starts a new conversation; 0 never. Default 15. */
+  helperQuietMinutes?: number;
+  /** What the new conversation after the quiet time starts with. Default 'new'. */
+  helperAfterQuiet?: HelperAfterQuiet;
+  /** What the helper may spend in a day, in US dollars at list price, 0.25 to 20. Default 1. */
+  helperDailyBudgetUsd?: number;
+  /** Days the helper's conversations and transcripts are kept, 1 to 90. Default 7. */
+  helperKeepDays?: number;
 }
 
 export type Accent = 'blue' | 'teal' | 'pink' | 'graphite';
@@ -1326,6 +1338,9 @@ export type SidebarItem =
 export type BoardSortSetting = 'active' | 'evidence' | 'started';
 export type SessionsGroupSetting = 'project' | 'state' | 'none';
 export type SessionsOrderSetting = 'attention' | 'active' | 'cache' | 'name' | 'created' | 'manual';
+export type HelperModel = 'haiku' | 'sonnet' | 'opus';
+/** new: an empty conversation; summary: one that starts with a few lines about the earlier one. */
+export type HelperAfterQuiet = 'new' | 'summary';
 
 export type SettingsPatch = Partial<AppSettings>;
 
@@ -1350,7 +1365,8 @@ export type SettingGroupId =
   | 'layout'
   | 'board'
   | 'sessions'
-  | 'retention';
+  | 'retention'
+  | 'helper';
 
 export interface SettingGroup {
   id: SettingGroupId;
@@ -1370,6 +1386,11 @@ interface SettingBase {
   label: string;
   /** One line: what it changes. */
   description: string;
+  /**
+   * never: the helper may not change it (retention, its own spending, waking sessions); absent:
+   * it may, and says so with Undo. Optional: older servers do not send it.
+   */
+  helper?: 'never';
 }
 
 export interface ChoiceSettingDefinition extends SettingBase {
@@ -4191,4 +4212,184 @@ export interface StateMarks {
   nextAt: number | null;
   /** Background work running: commands, monitors, workflows, subagents, teammates. */
   background: number;
+}
+
+// ------------------------------------------------------------------- helper
+//
+// The helper: a small Claude conversation inside the app that finds sessions, opens pages,
+// changes the owner's preferences (with Undo) and proposes sessions as cards the owner presses
+// (src/server/helper/, docs/helper.md). Its endpoints pass the hosted sessions' checks: this
+// server's name in Host, the app's own pages (Origin, Sec-Fetch-Site), this machine or the board
+// access token, and the terminal token in X-Vitrine-Token. While the `helper` setting is off they
+// answer 403 and do nothing.
+//
+//   GET    /api/helper                 -> HelperState
+//   GET    /api/helper/stream          NDJSON, one HelperEvent a line, while the box is open; a
+//                                      `state` first, a `ping` every 25 s; no idle timeout
+//   POST   /api/helper/messages        HelperSend      -> HelperState (the answer streams)
+//                                      409 while it answers, 429 past the daily cap or the
+//                                      owner's usage limit, 503 without a usable claude
+//   POST   /api/helper/stop            stops the answer -> HelperState
+//   POST   /api/helper/new             a new, empty conversation -> HelperState
+//   POST   /api/helper/continue        HelperContinue: an earlier one becomes current -> HelperState
+//   POST   /api/helper/undo            HelperUndo: puts a message's changes back -> HelperState
+
+/** answering: being written; cut: a server restart ended it; stopped: the owner stopped it. */
+export type HelperMessageState = 'done' | 'answering' | 'cut' | 'stopped' | 'failed';
+
+/** A session's state in the helper's words. */
+export type HelperSessionState = 'running' | 'needs-you' | 'sleeping' | 'ended';
+
+/** One tool the helper used, as a quiet line ("Looked through 38 sessions"). */
+export interface HelperStep {
+  /** The tool's name (find_sessions, change_settings...). */
+  tool: string;
+  /** How many things it went through or found, when it says. */
+  count?: number | null;
+  /** What it looked for or opened, a few words. */
+  subject?: string | null;
+  failed?: boolean;
+}
+
+/** Something to open: a session, an action item, a page. `path` is an app path. */
+export interface HelperRow {
+  id: string;
+  title: string;
+  /** A second line: the project, the session an item belongs to. */
+  detail?: string | null;
+  state?: HelperSessionState | null;
+  /** When it was last active. */
+  at?: number | null;
+  ticket?: string | null;
+  path: string;
+  /** The words that matched, for a session found by what it said. */
+  match?: string | null;
+}
+
+/** A setting the helper changed, with what it was: Undo puts `before` back. */
+export interface HelperChange {
+  key: string;
+  label: string;
+  before: unknown;
+  after: unknown;
+  beforeText: string;
+  afterText: string;
+  /** Put back since. */
+  undone?: boolean;
+  /** This line is itself an undo (no Undo of its own). */
+  revert?: boolean;
+}
+
+/** A proposal the owner decides on with a button; nothing has happened yet. */
+export type HelperCard =
+  | {
+      kind: 'new-session';
+      project: string | null;
+      projectName: string | null;
+      folder: string | null;
+      ticket: string | null;
+      title: string | null;
+      prompt: string | null;
+    }
+  | {
+      kind: 'resume';
+      /** Claude's session id. */
+      session: string;
+      title: string;
+      project: string | null;
+    }
+  | {
+      kind: 'wake' | 'stop';
+      /** The hosted session's id. */
+      hosted: string;
+      title: string;
+      project: string | null;
+    };
+
+export interface HelperMessage {
+  id: string;
+  role: 'owner' | 'helper';
+  text: string;
+  state: HelperMessageState;
+  at: number;
+  steps: HelperStep[];
+  rows: HelperRow[];
+  cards: HelperCard[];
+  changes: HelperChange[];
+  /** Pages it offered to open. */
+  links: HelperRow[];
+  /** A page it opened at once ("take me to..."). */
+  navigate?: string | null;
+  /** Why it failed or stopped, in words. */
+  error?: string | null;
+  model?: string | null;
+  costUsd?: number | null;
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  /** From the message's arrival to the first word of the answer. */
+  firstWordMs?: number | null;
+}
+
+/** first: the first ever; new: the owner asked; quiet: after the quiet time; summary: after it, with a summary; continued: an earlier one made current again. */
+export type HelperStart = 'first' | 'new' | 'quiet' | 'summary' | 'continued';
+
+export interface HelperConversation {
+  id: string;
+  startedAt: number;
+  /** The owner's last message, or when it was made current. */
+  lastAt: number;
+  start: HelperStart;
+  /** The conversation before it, for the divider's link. */
+  previous?: HelperEarlier | null;
+  messages: HelperMessage[];
+}
+
+export interface HelperEarlier {
+  id: string;
+  startedAt: number;
+  lastAt: number;
+  /** Its first message, cut. */
+  title: string;
+  messages: number;
+}
+
+export interface HelperState {
+  enabled: boolean;
+  conversation: HelperConversation | null;
+  /** Earlier conversations, newest first (the last ten of the kept days). */
+  earlier: HelperEarlier[];
+  /** The helper message being written, or null. */
+  answering: string | null;
+  /** The quiet time has passed: the next message starts a new conversation. */
+  freshNext: boolean;
+  quietMinutes: number;
+  afterQuiet: HelperAfterQuiet;
+  model: HelperModel;
+  today: { costUsd: number; capUsd: number; messages: number };
+  /** The owner's Claude usage limit, as the last answer reported it. */
+  limit: { status: 'warning' | 'reached'; resetsAt: number | null } | null;
+  /** Why it cannot answer now (no claude command, too old), in words; null when it can. */
+  problem: string | null;
+}
+
+export type HelperEvent =
+  | { t: 'state'; state: HelperState }
+  | { t: 'message'; message: HelperMessage }
+  | { t: 'text'; message: string; text: string }
+  | { t: 'navigate'; message: string; path: string }
+  | { t: 'ping' };
+
+export interface HelperSend {
+  text: string;
+  /** The page the owner is on (path and search), told to the helper. */
+  page?: string | null;
+}
+
+export interface HelperContinue {
+  id: string;
+}
+
+export interface HelperUndo {
+  /** The helper message whose changes to put back. */
+  message: string;
 }

@@ -215,9 +215,13 @@ describe('post-tool', () => {
     ).toBe('');
   });
 
-  test("the classifier's own run, and bad input, get nothing and fail nothing", async () => {
+  test("the classifier's and the helper's own runs, and bad input, get nothing and fail nothing", async () => {
     const write = bash('guarded', "ssh web-9 'sudo reboot'");
     expect(await hook('post-tool', write, { VITRINE_CLASSIFIER: '1' })).toMatchObject({
+      code: 0,
+      out: '',
+    });
+    expect(await hook('post-tool', write, { VITRINE_HELPER: '1' })).toMatchObject({
       code: 0,
       out: '',
     });

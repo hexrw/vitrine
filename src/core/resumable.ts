@@ -31,7 +31,7 @@ import { isHousekeeping, SUBSTANTIAL } from './extract.ts';
 import { claudeDir, HOST } from './paths.ts';
 import { throwawayFolder } from './projects.ts';
 import { excerpt } from './redact.ts';
-import { isClassifierFolder, readLive } from './sessions.ts';
+import { isVitrineFolder, readLive } from './sessions.ts';
 import {
   AGENT_FOLDER,
   type Refs,
@@ -510,6 +510,8 @@ async function catalogue(db: Db): Promise<CatalogueEntry[]> {
     const terminal = hosted.get(file.id);
 
     const cwd = facts.place ?? row?.cwd ?? row?.activityCwd ?? null;
+    // The helper's own conversations (Vitrine's folder) are nobody's session to resume.
+    if (isVitrineFolder(cwd)) continue;
     const trees = [...facts.worktrees];
     for (const path of [row?.cwd ?? null, row?.activityCwd ?? null]) {
       const tree = worktreeOf(path);
@@ -564,7 +566,7 @@ async function catalogue(db: Db): Promise<CatalogueEntry[]> {
     else if (terminal) held = 'hosted';
     else if (facts.entrypoint?.startsWith('sdk') || facts.firstCommand === 'loop') held = 'print';
     else if (row?.archived) held = 'archived';
-    else if (folder && (throwawayFolder(folder) || isClassifierFolder(folder))) held = 'temporary';
+    else if (folder && throwawayFolder(folder)) held = 'temporary';
     else if (folder && AGENT_FOLDER.test(folder)) held = 'subagent';
     else if (!facts.prompted && !prompts) held = 'no-prompt';
     else if (!resumeIn) held = 'gone';

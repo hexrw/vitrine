@@ -156,3 +156,11 @@ export const DOING = {
 } as const;
 /** The mark on a session while it drives a browser: the same words as DOING.browser. */
 export const USING_BROWSER = DOING.browser;
+
+/**
+ * The helper: a small Claude conversation of the app's own that finds sessions, opens pages and
+ * changes settings. Its button and key are on every page; the rest of its words are in
+ * glossary-helper.ts, which loads with its panel.
+ */
+export const HELPER = 'Helper';
+export const ASK_HELPER = 'Ask the helper';

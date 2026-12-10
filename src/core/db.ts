@@ -282,6 +282,24 @@ export const MIGRATIONS: readonly Migration[] = [
   // Each session's prompt cache as its transcript records it (src/core/cache.ts): LATER_COLUMNS,
   // added only where missing. Filled as transcripts are read on; nothing is read again for it.
   (db) => addLaterColumns(db.sqlite),
+  // The helper's conversations and their messages (src/server/helper/): what the box shows. The
+  // Claude session each one resumes is in its transcript; these rows go with it after
+  // helperKeepDays.
+  `CREATE TABLE IF NOT EXISTS helper_conversations (
+     id TEXT PRIMARY KEY, claude_session_id TEXT, start TEXT NOT NULL, previous_id TEXT,
+     carried TEXT, started_at INTEGER NOT NULL, last_owner_at INTEGER, active_at INTEGER NOT NULL,
+     cost_usd REAL NOT NULL DEFAULT 0);
+   CREATE INDEX IF NOT EXISTS helper_conversations_active ON helper_conversations (active_at);
+   CREATE TABLE IF NOT EXISTS helper_messages (
+     id TEXT PRIMARY KEY,
+     conversation_id TEXT NOT NULL REFERENCES helper_conversations(id) ON DELETE CASCADE,
+     role TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, page TEXT,
+     parts TEXT, error TEXT, model TEXT, cost_usd REAL, input_tokens INTEGER,
+     output_tokens INTEGER, first_word_ms INTEGER, created_at INTEGER NOT NULL,
+     ended_at INTEGER);
+   CREATE INDEX IF NOT EXISTS helper_messages_conversation
+     ON helper_messages (conversation_id, created_at);
+   CREATE INDEX IF NOT EXISTS helper_messages_created ON helper_messages (created_at);`,
 ];
 
 /**

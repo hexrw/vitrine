@@ -37,6 +37,12 @@ export const SETTING_GROUPS: SettingGroup[] = [
     label: 'Retention',
     description: 'How long removed items and open action items wait before they go.',
   },
+  {
+    id: 'helper',
+    label: 'Helper',
+    description:
+      'The small Claude conversation that finds sessions, opens pages and changes these settings for you.',
+  },
 ];
 
 const SIDEBAR_OPTIONS: SettingOption[] = [
@@ -77,6 +83,7 @@ const days = (
   max: 3650,
   step: 1,
   unit: 'days',
+  helper: 'never',
 });
 
 /** Every key of AppSettings has one, in the order the Settings page shows them. */
@@ -388,6 +395,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     max: 10,
     step: 1,
     unit: 'sessions',
+    helper: 'never',
   },
 
   // ------------------------------------------------------------------- retention
@@ -409,6 +417,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     step: 1,
     unit: 'days',
     nullable: 'keep videos for good',
+    helper: 'never',
   },
   todoExpiryDays: days(
     'retention',
@@ -422,6 +431,81 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     'A skill deleted on the Skills page waits in its trash this many days, then goes for good.',
     30,
   ),
+
+  // ---------------------------------------------------------------------- helper
+  helper: {
+    group: 'helper',
+    type: 'boolean',
+    label: 'Helper',
+    description:
+      'The helper’s button, its key (⌘J or Ctrl+J) and its answers. Off, nothing of it runs.',
+    default: true,
+    helper: 'never',
+  },
+  helperModel: {
+    group: 'helper',
+    type: 'choice',
+    label: 'Helper model',
+    description:
+      'The Claude model that answers. Haiku is quick and costs least; the others think more.',
+    default: 'haiku',
+    helper: 'never',
+    options: [
+      { value: 'haiku', label: 'Haiku' },
+      { value: 'sonnet', label: 'Sonnet' },
+      { value: 'opus', label: 'Opus' },
+    ],
+  },
+  helperQuietMinutes: {
+    group: 'helper',
+    type: 'number',
+    label: 'Start afresh after',
+    description:
+      'Minutes without a message from you after which the next one starts a new conversation; the earlier one stays a click away. 0 keeps one conversation.',
+    default: 15,
+    min: 0,
+    max: 240,
+    step: 1,
+    unit: 'minutes',
+  },
+  helperAfterQuiet: {
+    group: 'helper',
+    type: 'choice',
+    label: 'New conversation starts',
+    description:
+      'Empty, or with a short summary of the earlier conversation, so a follow-up still makes sense.',
+    default: 'new',
+    options: [
+      { value: 'new', label: 'Empty' },
+      { value: 'summary', label: 'With a summary' },
+    ],
+  },
+  helperDailyBudgetUsd: {
+    group: 'helper',
+    type: 'number',
+    label: 'Daily limit',
+    description:
+      'What the helper may spend in a day, in US dollars at list price; past it, it waits for tomorrow. On a Claude plan it counts against the plan’s limits instead.',
+    default: 1,
+    min: 0.25,
+    max: 20,
+    step: 0.25,
+    unit: 'USD',
+    helper: 'never',
+  },
+  helperKeepDays: {
+    group: 'helper',
+    type: 'number',
+    label: 'Keep conversations for',
+    description:
+      'The helper’s conversations and their transcripts go for good after this many days.',
+    default: 7,
+    min: 1,
+    max: 90,
+    step: 1,
+    unit: 'days',
+    helper: 'never',
+  },
 };
 
 export const SETTINGS: SettingDefinition[] = Object.entries(DEFINITIONS).map(

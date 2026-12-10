@@ -9,6 +9,7 @@ import { PageFrame } from '@/components/page-frame';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { HelperHost } from '@/features/helper/helper-host';
 import { PaletteHost } from '@/features/palette/palette-host';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
 import { useShortcuts } from '@/features/shortcuts/registry';
@@ -36,8 +37,9 @@ function useFocusOnNavigate() {
       const main = document.getElementById('main');
       const active = document.activeElement;
       if (main && active && active !== document.body && main.contains(active)) return;
-      // A dialog the new page opened (New session, from another page's link) keeps the focus.
-      if (active?.closest('[role="dialog"][data-state="open"]')) return;
+      // A dialog the new page opened (New session, from another page's link) keeps the focus, and
+      // so does a panel that led here and stays open (the helper's).
+      if (active?.closest('[role="dialog"][data-state="open"], [data-keeps-focus]')) return;
       const heading = main?.querySelector<HTMLElement>('h1');
       if (heading) heading.focus({ preventScroll: true });
       else if (++tries < 30) frame = requestAnimationFrame(settle);
@@ -102,6 +104,7 @@ export function RootLayout(): ReactNode {
       </TooltipProvider>
       <ShortcutsHost />
       <PaletteHost />
+      <HelperHost />
       <NotifyHost />
     </SidebarProvider>
   );

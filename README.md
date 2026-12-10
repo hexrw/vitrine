@@ -18,6 +18,7 @@ A local board of Claude Code sessions and what each one produced: videos, screen
 | Capture | `capture/run.mjs` | Headless Chromium through Playwright under Node, for `record` and `shot` |
 | Agent instructions | `instructions.md`, `skills/` | Installed into `~/.claude` by `install.sh` |
 | Hooks | `src/hooks/`, run by `vitrine hook` | Claude Code hooks `install.sh` adds to `~/.claude/settings.json`: the card after compaction, the task-type classifier, reminders to record changes outside version control and how the work was confirmed, what the owner did with the session's action items and said of its checks |
+| Helper | `src/server/helper/`, `src/core/agent/` | A small Claude conversation in the web server that finds sessions, opens pages, changes settings and proposes sessions. See [The helper](#the-helper) |
 | Ansible | `ansible/`, run by `./deploy` | Installs on this or other machines, with secrets from an encrypted vault |
 
 ## Install on a machine
@@ -309,6 +310,12 @@ VITRINE_SLOT=light npm run build    # one call counted as light (a false match);
 
 A release stops only the process groups recorded for the hold (the shell Claude Code started for each heavy command and what it started), never anything found by name, so start a dev server with `run_in_background: true`. A hold that is not kept ends after 3 hours, when its session ends, when its dev server used no CPU for 15 minutes, or when nothing heavy ran for 5 minutes; the server checks every 30 s, and the hook and the command check too, so no server is needed. The Sessions page shows the slot in its bar and on the rows of the sessions that hold it or wait, with a panel to release it or keep it. `vitrine doctor` says whether it is on and whether its hooks are installed. How it works: [docs/slot.md](docs/slot.md).
 
+## The helper
+
+A small Claude conversation on every page: ⌘J (Ctrl+J), Ask the helper at the sidebar's foot, or the command palette. It finds sessions (by words, project, ticket, state, time or a live prompt cache), tells what one did last and what it waits on, opens pages ("take me to settings"), changes the settings above with an Undo under each change ("make the text bigger", "undo that"), lists projects, To do, skills and plugins, and proposes new sessions, resumes, wakes and stops as cards: nothing starts until you press the card's button, which opens New session filled in. It never changes retention periods, its own model, limits or switch (those are yours, on the Settings page or with `vitrine settings`), the classifier's model, the heavy slot or Claude Code's own settings.
+
+It runs in the web server through the Agent SDK with the machine's own `claude` and login (or `ANTHROPIC_API_KEY`), Haiku by default, with no tools but Vitrine's and none of the machine's Claude Code set-up, so a message costs a few hundredths of a cent. One `claude` process per message, closed when the answer ends. After `helperQuietMinutes` without a message from you the next one starts a new conversation (empty, or with a short summary); earlier ones stay in the panel's menu and conversations go after `helperKeepDays`. Its endpoints take the same checks as the hosted sessions'; past `helperDailyBudgetUsd` or your Claude usage limit it says so and waits. Its runs in `data/vitrine-helper` never show on the board. How it works: [docs/helper.md](docs/helper.md).
+
 ## Pull requests and tickets
 
 The provider sync fills in what the work model only knows by address: a pull request's title, state, CI, review and branches; a work item's title, state and type. GitHub (and Enterprise) through GraphQL, 25 records a query; GitLab (gitlab.com and self-hosted, nested groups too) through REST v4; Jira Cloud through one JQL search per 50 keys. Requests are reads only: Vitrine never writes to a provider. It also links the issues a pull request closes, and the tickets whose keys its title or branch names.
@@ -352,6 +359,7 @@ A value a setting does not take is refused, naming what it takes. The same throu
 | Board | `defaultView`: board by ticket, `boardSort`: last active, `density`: comfortable cards, `hiddenProjects`: none |
 | Sessions | `sessionsGroup`: project, `sessionsOrder`: needs you first, `sessionNotifications`: on, `sessionEagerResume`: 0 |
 | Retention | `trashRetentionDays`: 30, `videoRetentionDays`: keep for good, `todoExpiryDays`: 30, `skillsTrashDays`: 30 |
+| Helper | `helper`: on, `helperModel`: haiku (sonnet, opus), `helperQuietMinutes`: 15, `helperAfterQuiet`: empty (with a summary), `helperDailyBudgetUsd`: 1.00, `helperKeepDays`: 7 |
 
 The board's order and the Sessions list's grouping and order are the defaults for a browser that has not picked its own. Terminal changes reach open terminals without a reload.
 
@@ -368,7 +376,9 @@ The board's order and the Sessions list's grouping and order are the defaults fo
 | `VITRINE_PLAYWRIGHT_FROM` | none | A project whose Playwright to use instead of Vitrine's own |
 | `VITRINE_CHANNEL` | none | Browser channel to try first, such as `chrome` |
 | `VITRINE_CLASSIFIER_MODEL` | `haiku` | Model that picks a session's task type; `off` turns the classifier off. `install.sh` saves it in `data/config.json` |
-| `VITRINE_CLAUDE_BIN` | `claude` on `PATH` | The `claude` command the classifier calls |
+| `VITRINE_CLAUDE_BIN` | `claude` on `PATH` | The `claude` command the classifier and the helper call (the helper also looks in `~/.local/bin`, `~/.claude/local`, `/opt/homebrew/bin` and `/usr/local/bin`) |
+| `ANTHROPIC_API_KEY` | the machine's Claude Code login | An API key the helper's `claude` uses instead; read from the environment or `data/secrets.env` |
+| `VITRINE_HELPER_DEBUG` | off | `1`: Claude Code's standard error from the helper's runs goes to the server's log |
 | `VITRINE_PROVIDER_SYNC` | on | `off`: the server never refreshes pull requests and tickets on its own; a manual sync still runs |
 | `VITRINE_TOKEN_HELPERS` | on | `off`: no logins from `gh` or `glab`, only Vitrine's own secrets |
 | `VITRINE_SESSION_SHELL` | your login shell | The shell whose startup files give a hosted terminal its environment (sh, bash, zsh, dash or ksh; anything else falls back to `/bin/sh`) |

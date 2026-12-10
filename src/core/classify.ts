@@ -25,6 +25,9 @@ import { TASK_TYPE_DEFS, TASK_TYPE_NAMES } from './task-types.ts';
 /** Set in the classifier's environment; Vitrine's hooks return at once when they see it. */
 export const CLASSIFIER_ENV = 'VITRINE_CLASSIFIER';
 
+/** Set in the helper's environment (src/core/agent/): the hooks return at once on it too. */
+export const HELPER_ENV = 'VITRINE_HELPER';
+
 const DEFAULT_MODEL = 'haiku';
 const PROMPT_MAX = 2000;
 const TIMEOUT_MS = 90_000;

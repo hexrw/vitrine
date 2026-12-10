@@ -3,6 +3,7 @@ import {
   index,
   integer,
   primaryKey,
+  real,
   sqliteTable,
   text,
   uniqueIndex,
@@ -653,4 +654,58 @@ export const hostedSessions = sqliteTable(
     exitReason: text('exit_reason'),
   },
   (table) => [index('hosted_sessions_claude').on(table.claudeSessionId)],
+);
+
+/**
+ * A conversation of the helper (src/server/helper/). `claude_session_id` is the Claude session it
+ * resumes; `start` says how it began (first, new, quiet, summary, continued) and `carried` holds
+ * the summary of the one before when it began with one. The current conversation is the one most
+ * recently made active.
+ */
+export const helperConversations = sqliteTable(
+  'helper_conversations',
+  {
+    id: text('id').primaryKey(),
+    claudeSessionId: text('claude_session_id'),
+    start: text('start').notNull(),
+    previousId: text('previous_id'),
+    carried: text('carried'),
+    startedAt: integer('started_at').notNull(),
+    lastOwnerAt: integer('last_owner_at'),
+    activeAt: integer('active_at').notNull(),
+    /** The running total Claude Code reports for the session, list price. */
+    costUsd: real('cost_usd').notNull().default(0),
+  },
+  (table) => [index('helper_conversations_active').on(table.activeAt)],
+);
+
+/** One message of a helper conversation: the owner's, or the helper's answer and what it did (`parts`, JSON). */
+export const helperMessages = sqliteTable(
+  'helper_messages',
+  {
+    id: text('id').primaryKey(),
+    conversationId: text('conversation_id')
+      .notNull()
+      .references(() => helperConversations.id, { onDelete: 'cascade' }),
+    /** owner or helper. */
+    role: text('role').notNull(),
+    text: text('text').notNull().default(''),
+    /** done, answering, cut, stopped or failed. */
+    state: text('state').notNull(),
+    page: text('page'),
+    /** Steps, rows, cards, changes, links and a page opened at once, as JSON. */
+    parts: text('parts'),
+    error: text('error'),
+    model: text('model'),
+    costUsd: real('cost_usd'),
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens'),
+    firstWordMs: integer('first_word_ms'),
+    createdAt: integer('created_at').notNull(),
+    endedAt: integer('ended_at'),
+  },
+  (table) => [
+    index('helper_messages_conversation').on(table.conversationId, table.createdAt),
+    index('helper_messages_created').on(table.createdAt),
+  ],
 );

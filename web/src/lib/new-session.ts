@@ -29,6 +29,11 @@ export interface NewSessionSeed {
   resume?: string | null;
   /** github: the dialog opens on a repository to clone from GitHub. */
   from?: 'github' | null;
+  /**
+   * The first prompt, written for the new session (the helper's proposal). Passed in place, never
+   * in the address.
+   */
+  prompt?: string | null;
 }
 
 /** Where the session runs: the project's folder, one of its worktrees, or a new worktree. */

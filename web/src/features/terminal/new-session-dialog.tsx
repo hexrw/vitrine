@@ -678,7 +678,7 @@ function NewTab({
   const name = nameTyped ?? (ticket ? worktreeNameOf(ticket.key) : '');
   const [baseTyped, setBase] = useState<string | null>(null);
   const base = baseTyped ?? whereFolder?.base ?? '';
-  const [prompt, setPrompt] = useState('');
+  const [prompt, setPrompt] = useState(seed.prompt ?? '');
   const [trustChosen, setTrust] = useState<boolean | null>(null);
   // The worktree made for this session already, when starting it failed after.
   const [made, setMade] = useState<string | null>(null);

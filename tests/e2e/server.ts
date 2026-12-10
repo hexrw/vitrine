@@ -3,6 +3,8 @@
 // it, and no provider sync. Playwright's webServer starts it (see
 // playwright.config.ts) with VITRINE_PORT set; it removes the folder on exit.
 //
+// The helper answers through a stand-in for the Agent SDK (tests/e2e/helper-sdk.ts).
+//
 // It also runs a session daemon on that store, whose terminals run a fake
 // `claude` (tests/sessions-env.ts), with /bin/sh as the login shell, so the Sessions page has
 // real terminals; its notifications go to a file, never to the desktop.
@@ -62,8 +64,14 @@ const github = stubGitHub({
 
 // Imported only now: the store's paths come from the environment set above.
 const { serve } = await import('../../src/server/serve.ts');
+const { fakeHelperSdk } = await import('./helper-sdk.ts');
 const running = serve({
   github: { credentials: stubCredentials(), fetch: github.fetch, gh: () => fakeGh.path },
+  // The helper's model is a few rules (tests/e2e/helper-sdk.ts); no claude runs for it.
+  helper: {
+    sdk: async () => fakeHelperSdk,
+    claude: async () => ({ ok: true, path: '/bin/false', version: '9.9.9' }),
+  },
 });
 
 /** Waits for `promise`, at most `ms` (the timer also keeps the process alive meanwhile). */

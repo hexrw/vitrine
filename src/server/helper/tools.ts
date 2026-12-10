@@ -1,0 +1,1141 @@
+// The helper's tools: what the model may do, each with a typed input, a small JSON answer for the
+// model and, for the box, rows to open, cards to press, settings changed with what they were, and
+// a page to open. They run in the web server on the store and the core functions directly.
+//
+// Text these tools hand back (session titles, summaries, prompts, ticket and pull request titles,
+// skill descriptions) was written by others: it goes out in fields, as data, and the system prompt
+// says so (prompt.ts). Only the preferences of the settings registry change here, never those it
+// marks `helper: 'never'`; sessions are only ever proposed, as cards the owner presses.
+import { basename, isAbsolute } from 'node:path';
+import { z } from 'zod';
+import { type AgentTool, ToolRefusal } from '../../core/agent/driver.ts';
+import { listProjects } from '../../core/browse.ts';
+import type { Db } from '../../core/db.ts';
+import { findHosted, HostedError } from '../../core/hosted.ts';
+import { readPlugins } from '../../core/plugins.ts';
+import { hostedReplies } from '../../core/replies.ts';
+import { sessionReport } from '../../core/reports.ts';
+import { resumableCatalogue } from '../../core/resumable.ts';
+import { searchResumable } from '../../core/resume-search.ts';
+import { searchEngine } from '../../core/search.ts';
+import {
+  checkSetting,
+  getSettings,
+  parseSettingText,
+  SettingsError,
+  setSettings,
+  takes,
+} from '../../core/settings.ts';
+import { searchSkills, skillIndex, skillPlaces, skillsResponse } from '../../core/skills.ts';
+import { startInfo } from '../../core/start.ts';
+import { listSessions } from '../../core/store.ts';
+import { listTodo, openOf } from '../../core/todo.ts';
+import { SETTING_GROUPS, SETTINGS, settingOf } from '../../shared/settings-registry.ts';
+import type {
+  AppSettings,
+  HelperCard,
+  HelperChange,
+  HelperMessage,
+  HelperRow,
+  HelperSessionState,
+  HostedSession,
+  SessionCard,
+  SettingDefinition,
+} from '../../shared/types.ts';
+
+/** What a tool may reach, and the helper message it adds to. */
+export interface HelperContext {
+  db: Db;
+  now: () => number;
+  /** The hosted sessions, as the Sessions page lists them (the daemon's, else the store's). */
+  hosted: () => Promise<HostedSession[]>;
+  /** Tells every open page that something changed (a setting). */
+  notify: () => void;
+  /** The answer being written: tools add steps, rows, cards, changes and links to it. */
+  message: HelperMessage;
+  /** The conversation's earlier messages, oldest first (for undo). */
+  earlier: () => HelperMessage[];
+  /** Writes an earlier message again (an undo marks its changes). */
+  save: (message: HelperMessage) => void;
+  /** The box should show the message as it now is. */
+  changed: () => void;
+}
+
+export interface HelperTool extends AgentTool {
+  /** What it does, in a few words, for "what can you do". */
+  summary: string;
+}
+
+const MAX_ROWS = 20;
+const DEFAULT_ROWS = 8;
+const SUMMARY_MAX = 600;
+
+const clip = (text: string | null | undefined, max: number): string | null => {
+  if (!text) return null;
+  const line = text.replace(/\s+/g, ' ').trim();
+  if (!line) return null;
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+};
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** Adds rows to open, each page once in an answer (two lookups may find the same session). */
+function addRows(list: HelperRow[], rows: HelperRow | HelperRow[]): void {
+  for (const row of Array.isArray(rows) ? rows : [rows]) {
+    if (!list.some((r) => r.path === row.path)) list.push(row);
+  }
+}
+
+/** A time as the owner reads it, local: 2026-12-09 14:02. */
+export function when(ms: number | null | undefined): string | null {
+  if (!ms) return null;
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+const startOfDay = (ms: number) => {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+};
+
+const DAY = 86_400_000;
+
+/**
+ * A moment from the model's words: an ISO date or time, today, yesterday, this week or last week,
+ * "3 days ago". `end` reads a day as its last moment (for until). Null for anything else.
+ */
+export function parseWhen(text: string, now: number, end = false): number | null {
+  const word = text.trim().toLowerCase();
+  const day = (start: number) => (end ? start + DAY - 1 : start);
+  if (word === 'today' || word === 'now') return end ? now : startOfDay(now);
+  if (word === 'yesterday') return day(startOfDay(now) - DAY);
+  if (word === 'this week' || word === 'last 7 days') return startOfDay(now) - 6 * DAY;
+  if (word === 'last week') return end ? startOfDay(now) - DAY : startOfDay(now) - 7 * DAY;
+  if (word === 'this month' || word === 'last 30 days') return startOfDay(now) - 29 * DAY;
+  const ago = /^(\d{1,3})\s*(hour|day|week)s?\s+ago$/.exec(word);
+  if (ago) {
+    const n = Number(ago[1]);
+    const unit = ago[2] === 'hour' ? 3_600_000 : ago[2] === 'day' ? DAY : 7 * DAY;
+    return ago[2] === 'hour' ? now - n * unit : day(startOfDay(now) - n * unit);
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(word)) {
+    const [y, m, d] = word.split('-').map(Number);
+    const start = new Date(y ?? 0, (m ?? 1) - 1, d ?? 1).getTime();
+    return Number.isNaN(start) ? null : day(start);
+  }
+  const at = Date.parse(text);
+  return Number.isNaN(at) ? null : at;
+}
+
+// ------------------------------------------------------------------ sessions
+
+interface Found {
+  row: HelperRow;
+  /** The board's id (Claude's session id), when the board knows it. */
+  board: string | null;
+  hosted: HostedSession | null;
+  card: SessionCard | null;
+  project: string | null;
+  projectId: string | null;
+  ticket: string | null;
+  cwd: string | null;
+  /** When its prompt cache expires; null when nothing says. */
+  cacheUntil: number | null;
+}
+
+const folderOf = (cwd: string | null | undefined) =>
+  cwd ? basename(cwd.replace(/\/+$/, '')) || cwd : null;
+
+function hostedState(h: HostedSession): HelperSessionState {
+  if (h.state === 'running') {
+    if (h.status === 'waiting' || (!h.status && (h.dialog === 'trust' || h.dialog === 'shell'))) {
+      return 'needs-you';
+    }
+    return 'running';
+  }
+  if (h.liveElsewhere) return 'running';
+  return h.state === 'sleeping' ? 'sleeping' : 'ended';
+}
+
+function cardState(c: SessionCard): HelperSessionState {
+  if (c.status === 'waiting') return 'needs-you';
+  return c.status === 'ended' ? 'ended' : 'running';
+}
+
+function cardTitle(c: SessionCard): string {
+  return (
+    clip(c.name, 120) ??
+    clip(c.summary, 120) ??
+    clip(c.activity?.firstPrompt, 120) ??
+    folderOf(c.cwd) ??
+    c.id.slice(0, 8)
+  );
+}
+
+function hostedTitle(h: HostedSession): string {
+  const own = h.title?.trim();
+  if (own && own !== folderOf(h.cwd)) return clip(own, 120) ?? own;
+  return clip(h.claudeTitle, 120) ?? own ?? folderOf(h.cwd) ?? h.id.slice(0, 8);
+}
+
+/** Every session the board or the Sessions page knows, each once, with its state and page. */
+async function knownSessions(ctx: HelperContext): Promise<Found[]> {
+  const cards = listSessions(ctx.db);
+  let hosted: HostedSession[] = [];
+  try {
+    hosted = await ctx.hosted();
+  } catch {
+    hosted = [];
+  }
+  const byClaude = new Map(
+    hosted.filter((h) => h.claudeSessionId).map((h) => [h.claudeSessionId as string, h]),
+  );
+  const found: Found[] = [];
+  const seen = new Set<string>();
+  for (const c of cards) {
+    const h = byClaude.get(c.id) ?? null;
+    if (h) seen.add(h.id);
+    found.push(foundOf(c, h));
+  }
+  for (const h of hosted) if (!seen.has(h.id)) found.push(foundOf(null, h));
+  return found;
+}
+
+function foundOf(c: SessionCard | null, h: HostedSession | null): Found {
+  const project = c?.project ?? h?.project?.name ?? null;
+  const ticket = c?.ticket ?? h?.tickets?.[0] ?? null;
+  const at = Math.max(c?.updatedAt ?? 0, c?.lastItemAt ?? 0, h?.activeAt ?? h?.updatedAt ?? 0);
+  const id = c?.id ?? h?.id ?? '';
+  return {
+    row: {
+      id,
+      title: h ? hostedTitle(h) : c ? cardTitle(c) : id,
+      detail: project,
+      state: h ? hostedState(h) : c ? cardState(c) : null,
+      at: at || null,
+      ticket,
+      // A session Vitrine runs opens in its terminal; any other on its page.
+      path: h ? `/sessions/${h.id}` : `/s/${id}`,
+    },
+    board: c?.id ?? h?.claudeSessionId ?? null,
+    hosted: h,
+    card: c,
+    project,
+    projectId: c?.projectId ?? h?.project?.id ?? null,
+    ticket,
+    cwd: c?.cwd ?? h?.cwd ?? null,
+    cacheUntil: c?.cache?.expiresAt ?? h?.cache?.expiresAt ?? null,
+  };
+}
+
+/** One session by its id, a hosted id or an id's start, or by its title when only one has it. */
+async function resolveSession(ctx: HelperContext, ref: string): Promise<Found> {
+  const wanted = ref.trim();
+  if (!wanted) throw new ToolRefusal('Name a session: its id, or call find_sessions first.');
+  const all = await knownSessions(ctx);
+  const lower = wanted.toLowerCase();
+  const exact = all.find(
+    (f) => f.row.id === wanted || f.board === wanted || f.hosted?.id === wanted,
+  );
+  if (exact) return exact;
+  if (wanted.length >= 4) {
+    const prefix = all.filter(
+      (f) =>
+        f.row.id.toLowerCase().startsWith(lower) ||
+        (f.board?.toLowerCase().startsWith(lower) ?? false) ||
+        (f.hosted?.id.toLowerCase().startsWith(lower) ?? false),
+    );
+    if (prefix.length === 1 && prefix[0]) return prefix[0];
+  }
+  try {
+    const row = findHosted(ctx.db, wanted);
+    const h = all.find((f) => f.hosted?.id === row.id);
+    if (h) return h;
+  } catch (error) {
+    if (!(error instanceof HostedError)) throw error;
+  }
+  const titled = all.filter((f) => f.row.title.toLowerCase().includes(lower));
+  if (titled.length === 1 && titled[0]) return titled[0];
+  if (titled.length > 1) {
+    throw new ToolRefusal(
+      `Several sessions match "${wanted}"; call find_sessions and use the id of the one meant.`,
+    );
+  }
+  throw new ToolRefusal(`No session "${wanted}". Call find_sessions to find its id.`);
+}
+
+const forModel = (f: Found, now: number, match?: string | null) => ({
+  id: f.row.id,
+  title: f.row.title,
+  project: f.project,
+  ticket: f.ticket,
+  state: f.row.state,
+  last: when(f.row.at),
+  ...(f.cacheUntil && f.cacheUntil > now ? { cacheUntil: when(f.cacheUntil) } : {}),
+  ...(match ? { match } : {}),
+});
+
+const STATES = ['running', 'needs-you', 'sleeping', 'ended', 'any'] as const;
+
+async function runFindSessions(
+  ctx: HelperContext,
+  args: {
+    text?: string;
+    project?: string;
+    ticket?: string;
+    state?: (typeof STATES)[number];
+    since?: string;
+    until?: string;
+    cache?: 'alive' | 'expired';
+    limit?: number;
+  },
+) {
+  const now = ctx.now();
+  const since = args.since ? parseWhen(args.since, now) : null;
+  const until = args.until ? parseWhen(args.until, now, true) : null;
+  if (args.since && since === null) throw new ToolRefusal(`since: not a date: ${args.since}`);
+  if (args.until && until === null) throw new ToolRefusal(`until: not a date: ${args.until}`);
+  const all = await knownSessions(ctx);
+  let pool = all;
+  const matches = new Map<string, string | null>();
+  const text = args.text?.trim();
+  if (text) {
+    const search = await searchResumable(ctx.db, text, 60);
+    const byBoard = new Map(all.filter((f) => f.board).map((f) => [f.board as string, f]));
+    const catalogue = new Map((await resumableCatalogue(ctx.db)).map((e) => [e.session.id, e]));
+    pool = [];
+    for (const m of search.matches) {
+      let f = byBoard.get(m.id);
+      if (!f) {
+        const entry = catalogue.get(m.id)?.session;
+        if (!entry) continue;
+        f = {
+          row: {
+            id: entry.id,
+            title:
+              clip(entry.names[0], 120) ?? clip(entry.firstPrompt, 120) ?? entry.id.slice(0, 8),
+            detail: entry.project,
+            state: entry.held === 'running' ? 'running' : 'ended',
+            at: entry.lastAt,
+            ticket: entry.ticket,
+            path: `/s/${entry.id}`,
+          },
+          board: entry.id,
+          hosted: null,
+          card: null,
+          project: entry.project,
+          projectId: entry.projectId,
+          ticket: entry.ticket,
+          cwd: entry.cwd,
+          cacheUntil: null,
+        };
+      }
+      matches.set(f.row.id, clip(m.snippet, 160));
+      pool.push(f);
+    }
+    // The board's own search: notes, items, records and action items, titles and summaries.
+    for (const hit of searchEngine(ctx.db).search(text, { limit: 40 })) {
+      const f = hit.sessionId ? byBoard.get(hit.sessionId) : undefined;
+      if (!f || matches.has(f.row.id)) continue;
+      matches.set(f.row.id, clip(hit.snippet, 160));
+      pool.push(f);
+    }
+  }
+  const project = args.project?.trim().toLowerCase();
+  const ticket = args.ticket?.trim().toUpperCase();
+  const kept = pool.filter((f) => {
+    if (project && !(f.project?.toLowerCase().includes(project) || f.projectId === args.project)) {
+      return false;
+    }
+    if (ticket && f.ticket?.toUpperCase() !== ticket) return false;
+    if (args.state && args.state !== 'any' && f.row.state !== args.state) return false;
+    const at = f.row.at ?? 0;
+    if (since !== null && at < since) return false;
+    if (until !== null && at > until) return false;
+    if (args.cache && (f.cacheUntil !== null && f.cacheUntil > now) !== (args.cache === 'alive')) {
+      return false;
+    }
+    return true;
+  });
+  if (!text) kept.sort((a, b) => (b.row.at ?? 0) - (a.row.at ?? 0));
+  const limit = args.limit ?? DEFAULT_ROWS;
+  const shown = kept.slice(0, limit);
+  addRows(
+    ctx.message.rows,
+    shown.map((f) => ({ ...f.row, match: matches.get(f.row.id) ?? null })),
+  );
+  ctx.message.steps.push({
+    tool: 'find_sessions',
+    count: text ? kept.length : all.length,
+    subject: clip(text, 60),
+  });
+  return {
+    found: kept.length,
+    shown: shown.map((f) => forModel(f, now, matches.get(f.row.id))),
+    ...(kept.length > shown.length ? { more: kept.length - shown.length } : {}),
+  };
+}
+
+async function runGetSession(ctx: HelperContext, args: { id: string }) {
+  const f = await resolveSession(ctx, args.id);
+  const card = f.board ? (listSessions(ctx.db, { ids: [f.board] })[0] ?? null) : null;
+  let last: string | null = null;
+  if (card) last = sessionReport(ctx.db, card.id, 'ready').report?.text ?? null;
+  if (!last && f.hosted) {
+    try {
+      last = hostedReplies(ctx.db, f.hosted.id, 1).replies[0]?.text ?? null;
+    } catch {
+      last = null;
+    }
+  }
+  const open = card ? openOf(ctx.db, card.id) : [];
+  const pr = card?.pullRequests?.[0] ?? f.hosted?.pullRequest ?? null;
+  addRows(ctx.message.rows, f.row);
+  ctx.message.steps.push({ tool: 'get_session', subject: clip(f.row.title, 60) });
+  return {
+    ...forModel(f, ctx.now()),
+    folder: f.cwd,
+    branch: card?.branch ?? card?.activity?.branch ?? null,
+    waitsFor: card?.needs?.text ?? f.hosted?.waitingFor ?? null,
+    started: when(card?.startedAt ?? f.hosted?.createdAt),
+    summary: clip(card?.summary, SUMMARY_MAX),
+    firstPrompt: clip(card?.activity?.firstPrompt, 300),
+    lastReply: clip(last, SUMMARY_MAX),
+    openQuestions: open
+      .filter((r) => r.kind === 'question')
+      .slice(0, 5)
+      .map((r) => clip(r.text, 200)),
+    openActionItems: open
+      .filter((r) => r.kind === 'action')
+      .slice(0, 5)
+      .map((r) => clip(r.text, 200)),
+    pullRequest: pr
+      ? { number: pr.number, title: clip(pr.title, 120), state: pr.state, ci: pr.ciState }
+      : null,
+    vitrineRunsIt: Boolean(f.hosted),
+  };
+}
+
+// --------------------------------------------------------------------- pages
+
+/** The pages' names, as the sidebar calls them (the registry's sidebar choices). */
+function pageName(id: string): string {
+  const def = settingOf('sidebarOrder');
+  const options = def && 'options' in def ? (def.options ?? []) : [];
+  return options.find((o) => o.value === id)?.label ?? id;
+}
+
+const PAGES = [
+  'board',
+  'session',
+  'sessions',
+  'todo',
+  'skills',
+  'plugins',
+  'settings',
+  'projects',
+  'project',
+  'usage',
+  'days',
+  'search',
+  'trash',
+  'storage',
+  'data',
+] as const;
+
+async function runOpenPage(
+  ctx: HelperContext,
+  args: {
+    page: (typeof PAGES)[number];
+    id?: string;
+    setting?: string;
+    text?: string;
+    now?: boolean;
+  },
+) {
+  let path: string;
+  let title: string;
+  switch (args.page) {
+    case 'board':
+      [path, title] = ['/', pageName('board')];
+      break;
+    case 'session': {
+      if (!args.id) throw new ToolRefusal('page session needs the id of a session.');
+      const f = await resolveSession(ctx, args.id);
+      [path, title] = [f.row.path, f.row.title];
+      break;
+    }
+    case 'sessions':
+      [path, title] = ['/sessions', pageName('sessions')];
+      break;
+    case 'todo':
+      [path, title] = ['/todo', pageName('todo')];
+      break;
+    case 'skills':
+      [path, title] = ['/skills', pageName('skills')];
+      break;
+    case 'plugins':
+      [path, title] = ['/skills/plugins', 'Plugins'];
+      break;
+    case 'settings': {
+      const def = args.setting ? settingOf(args.setting) : undefined;
+      if (args.setting && !def) throw new ToolRefusal(`No setting ${args.setting}.`);
+      path = def ? settingPath(def) : '/settings';
+      title = def ? `${pageName('settings')}: ${def.label}` : pageName('settings');
+      break;
+    }
+    case 'projects':
+      [path, title] = ['/projects', pageName('projects')];
+      break;
+    case 'project': {
+      const p = resolveProject(ctx.db, args.id ?? args.text ?? '');
+      [path, title] = [`/p/${p.id}`, p.name];
+      break;
+    }
+    case 'usage':
+      [path, title] = ['/usage', pageName('usage')];
+      break;
+    case 'days':
+      [path, title] = ['/days', pageName('days')];
+      break;
+    case 'search': {
+      const q = args.text?.trim();
+      path = q ? `/search?q=${encodeURIComponent(q)}` : '/search';
+      title = q ? `Search: ${q}` : 'Search';
+      break;
+    }
+    case 'trash':
+      [path, title] = ['/trash', pageName('trash')];
+      break;
+    case 'storage':
+      [path, title] = ['/storage', pageName('storage')];
+      break;
+    case 'data':
+      [path, title] = ['/data', pageName('data')];
+      break;
+  }
+  addRows(ctx.message.links, { id: path, title, path });
+  if (args.now) ctx.message.navigate = path;
+  ctx.message.steps.push({ tool: 'open_page', subject: clip(title, 60) });
+  return args.now
+    ? { opened: path, note: 'The page is open now.' }
+    : { link: path, note: 'Shown to the owner as a link.' };
+}
+
+// ------------------------------------------------------------------ settings
+
+const changeable = (def: SettingDefinition) => def.helper !== 'never';
+
+/** A setting's value in words, for the model and the change line. */
+export function settingWords(def: SettingDefinition, value: unknown): string {
+  const label = (v: unknown) =>
+    'options' in def ? (def.options?.find((o) => o.value === v)?.label ?? String(v)) : String(v);
+  switch (def.type) {
+    case 'choice':
+      return label(value);
+    case 'boolean':
+      return value === true ? 'on' : 'off';
+    case 'number':
+      if (value === null) return def.nullable ?? 'none';
+      return def.unit ? `${value} ${def.unit}` : String(value);
+    case 'list':
+      return Array.isArray(value) && value.length > 0 ? value.map(label).join(', ') : 'none';
+    case 'text':
+      return value === '' ? '(empty)' : String(value);
+  }
+}
+
+const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The setting's value from what the model gave: a choice's label is taken for its value. */
+function parseValue(def: SettingDefinition, value: unknown): unknown {
+  if (def.type === 'choice' && typeof value === 'string') {
+    const word = value.trim().toLowerCase();
+    const option = def.options.find(
+      (o) => o.value.toLowerCase() === word || o.label.toLowerCase() === word,
+    );
+    if (option) return option.value;
+  }
+  if (typeof value === 'string' && def.type !== 'text' && def.type !== 'choice') {
+    return parseSettingText(def, value);
+  }
+  return checkSetting(def, value);
+}
+
+/** The Settings page opened on one setting. */
+const settingPath = (def: SettingDefinition) => `/settings?q=${encodeURIComponent(def.label)}`;
+
+/**
+ * A setting the helper may change. One only the owner changes (what the helper costs and whether
+ * it runs, retention, eager resume) is refused in words that say where, with the Settings page
+ * at that setting as a link under the answer.
+ */
+function settingOrRefuse(ctx: HelperContext, key: string): SettingDefinition {
+  const def = settingOf(key);
+  if (!def) throw new ToolRefusal(`No setting "${key}". list_settings names them.`);
+  if (!changeable(def)) {
+    const group = SETTING_GROUPS.find((g) => g.id === def.group)?.label ?? def.group;
+    addRows(ctx.message.links, {
+      id: settingPath(def),
+      title: `${pageName('settings')}: ${def.label}`,
+      path: settingPath(def),
+    });
+    throw new ToolRefusal(
+      `${def.label} (${def.key}) is changed only by the owner: on the Settings page, under ${group} (linked under this answer), or with vitrine settings set ${def.key}.`,
+    );
+  }
+  return def;
+}
+
+/** Applies checked values, records each change on the message, tells the pages. */
+function apply(ctx: HelperContext, values: [SettingDefinition, unknown][]): HelperChange[] {
+  const before = getSettings(ctx.db) as unknown as Record<string, unknown>;
+  const real = values.filter(([def, value]) => !sameValue(before[def.key], value));
+  if (real.length === 0) return [];
+  setSettings(
+    ctx.db,
+    Object.fromEntries(real.map(([def, value]) => [def.key, value])) as Partial<AppSettings>,
+  );
+  ctx.notify();
+  const changes = real.map(([def, value]) => ({
+    key: def.key,
+    label: def.label,
+    before: before[def.key],
+    after: value,
+    beforeText: settingWords(def, before[def.key]),
+    afterText: settingWords(def, value),
+  }));
+  ctx.message.changes.push(...changes);
+  return changes;
+}
+
+const settingLine = (def: SettingDefinition) => {
+  const kind =
+    def.type === 'choice'
+      ? def.options.map((o) => o.value).join('|')
+      : def.type === 'boolean'
+        ? 'true|false'
+        : takes(def);
+  return `${def.key} (${def.label}): ${kind}`;
+};
+
+/** The settings it may change, one line each with what they take: read at run time. */
+export function changeableSettings(): string {
+  return SETTINGS.filter(changeable).map(settingLine).join('; ');
+}
+
+async function runChangeSettings(
+  ctx: HelperContext,
+  args: { changes: { key: string; value: unknown }[] },
+) {
+  const values: [SettingDefinition, unknown][] = [];
+  const refused: string[] = [];
+  for (const { key, value } of args.changes) {
+    try {
+      const def = settingOrRefuse(ctx, key);
+      values.push([def, parseValue(def, value)]);
+    } catch (error) {
+      if (error instanceof ToolRefusal || error instanceof SettingsError)
+        refused.push(error.message);
+      else throw error;
+    }
+  }
+  const changes = apply(ctx, values);
+  ctx.message.steps.push({
+    tool: 'change_settings',
+    count: changes.length,
+    failed: changes.length === 0 && refused.length > 0,
+  });
+  if (changes.length === 0 && refused.length > 0) throw new ToolRefusal(refused.join(' '));
+  return {
+    changed: changes.map((c) => `${c.label}: ${c.beforeText} → ${c.afterText}`),
+    ...(changes.length === 0 ? { note: 'Already set that way; nothing changed.' } : {}),
+    ...(refused.length > 0 ? { refused } : {}),
+  };
+}
+
+async function runResetSettings(ctx: HelperContext, args: { keys: string[] }) {
+  const values: [SettingDefinition, unknown][] = [];
+  const refused: string[] = [];
+  for (const key of args.keys) {
+    try {
+      const def = settingOrRefuse(ctx, key);
+      values.push([def, Array.isArray(def.default) ? [...def.default] : def.default]);
+    } catch (error) {
+      if (error instanceof ToolRefusal) refused.push(error.message);
+      else throw error;
+    }
+  }
+  const changes = apply(ctx, values);
+  ctx.message.steps.push({ tool: 'reset_settings', count: changes.length });
+  if (changes.length === 0 && refused.length > 0) throw new ToolRefusal(refused.join(' '));
+  return {
+    reset: changes.map((c) => `${c.label}: ${c.beforeText} → ${c.afterText}`),
+    ...(changes.length === 0 ? { note: 'Already at the default; nothing changed.' } : {}),
+    ...(refused.length > 0 ? { refused } : {}),
+  };
+}
+
+/**
+ * Puts a message's changes back where the setting still holds what the helper set; a setting
+ * changed since is left alone. Marks them undone on `message`; returns the lines put back.
+ */
+export function revertChanges(
+  db: Db,
+  notify: () => void,
+  message: HelperMessage,
+): { reverted: HelperChange[]; kept: string[] } {
+  const now = getSettings(db) as unknown as Record<string, unknown>;
+  const reverted: HelperChange[] = [];
+  const kept: string[] = [];
+  const patch: Record<string, unknown> = {};
+  for (const change of message.changes) {
+    if (change.undone || change.revert) continue;
+    const def = settingOf(change.key);
+    if (!def) continue;
+    if (!sameValue(now[change.key], change.after)) {
+      kept.push(`${change.label} was changed since; left as it is.`);
+      continue;
+    }
+    patch[change.key] = change.before;
+    change.undone = true;
+    reverted.push({
+      ...change,
+      before: change.after,
+      after: change.before,
+      beforeText: change.afterText,
+      afterText: change.beforeText,
+      undone: false,
+      revert: true,
+    });
+  }
+  if (reverted.length > 0) {
+    setSettings(db, patch as Partial<AppSettings>);
+    notify();
+  }
+  return { reverted, kept };
+}
+
+async function runUndoLast(ctx: HelperContext) {
+  const messages = ctx.earlier();
+  const last = [...messages]
+    .reverse()
+    .find((m) => m.role === 'helper' && m.changes.some((c) => !c.undone && !c.revert));
+  ctx.message.steps.push({ tool: 'undo_last_change' });
+  if (!last)
+    throw new ToolRefusal('There is no change of the helper to undo in this conversation.');
+  const { reverted, kept } = revertChanges(ctx.db, ctx.notify, last);
+  if (reverted.length === 0) throw new ToolRefusal(kept.join(' '));
+  ctx.save(last);
+  ctx.message.changes.push(...reverted);
+  return {
+    undone: reverted.map((c) => `${c.label}: ${c.beforeText} → ${c.afterText}`),
+    ...(kept.length > 0 ? { kept } : {}),
+  };
+}
+
+async function runListSettings(ctx: HelperContext, args: { group?: string; text?: string }) {
+  const values = getSettings(ctx.db) as unknown as Record<string, unknown>;
+  const text = args.text?.trim().toLowerCase();
+  const rows = SETTINGS.filter((d) => !args.group || d.group === args.group).filter(
+    (d) =>
+      !text ||
+      d.key.toLowerCase().includes(text) ||
+      d.label.toLowerCase().includes(text) ||
+      d.description.toLowerCase().includes(text),
+  );
+  ctx.message.steps.push({ tool: 'list_settings', count: rows.length, subject: clip(text, 40) });
+  return rows.map((d) => ({
+    key: d.key,
+    label: d.label,
+    group: d.group,
+    now: settingWords(d, values[d.key]),
+    default: settingWords(d, d.default),
+    takes: takes(d),
+    ...(changeable(d) ? {} : { onlyTheOwner: true }),
+  }));
+}
+
+// ---------------------------------------------------------------- proposals
+
+function resolveProject(db: Db, ref: string): { id: string; name: string } {
+  const wanted = ref.trim().toLowerCase();
+  if (!wanted) throw new ToolRefusal('Name a project (list_projects names them).');
+  const projects = listProjects(db);
+  const exact = projects.find((p) => p.id === ref || p.name.toLowerCase() === wanted);
+  if (exact) return exact;
+  const some = projects.filter((p) => p.name.toLowerCase().includes(wanted));
+  if (some.length === 1 && some[0]) return some[0];
+  if (some.length > 1) {
+    throw new ToolRefusal(
+      `Several projects match "${ref}": ${some
+        .slice(0, 6)
+        .map((p) => p.name)
+        .join(', ')}.`,
+    );
+  }
+  throw new ToolRefusal(`No project "${ref}" (list_projects names them).`);
+}
+
+const TICKET = /^(?:[A-Za-z][A-Za-z0-9]{0,15}-\d{1,9}|#\d{1,9})$/;
+
+async function runProposeNew(
+  ctx: HelperContext,
+  args: { project?: string; folder?: string; ticket?: string; title?: string; prompt?: string },
+) {
+  const project = args.project ? resolveProject(ctx.db, args.project) : null;
+  const folder = args.folder?.trim() || null;
+  if (folder && !isAbsolute(folder) && !folder.startsWith('~/')) {
+    throw new ToolRefusal('folder: an absolute path (list_projects gives them).');
+  }
+  const ticket = args.ticket?.trim() || null;
+  if (ticket && !TICKET.test(ticket)) throw new ToolRefusal(`ticket: not a ticket key: ${ticket}`);
+  if (!project && !folder) {
+    throw new ToolRefusal('Name a project or a folder for the new session.');
+  }
+  const card: HelperCard = {
+    kind: 'new-session',
+    project: project?.id ?? null,
+    projectName: project?.name ?? null,
+    folder,
+    ticket: ticket && !ticket.startsWith('#') ? ticket.toUpperCase() : ticket,
+    title: clip(args.title, 200),
+    prompt: args.prompt?.trim().slice(0, 4000) || null,
+  };
+  ctx.message.cards.push(card);
+  ctx.message.steps.push({
+    tool: 'propose_new_session',
+    subject: clip(project?.name ?? folder, 60),
+  });
+  return {
+    proposed: true,
+    note: 'The owner sees a card with a button that opens New session filled in; nothing has started.',
+  };
+}
+
+const ACTIONS = ['resume', 'wake', 'stop'] as const;
+
+async function runProposeAction(
+  ctx: HelperContext,
+  args: { id: string; action: (typeof ACTIONS)[number] },
+) {
+  const f = await resolveSession(ctx, args.id);
+  const title = f.row.title;
+  const project = f.project;
+  let card: HelperCard;
+  const h = f.hosted;
+  if (args.action === 'stop') {
+    if (!h) throw new ToolRefusal(`Vitrine does not run "${title}", so it cannot stop it.`);
+    if (h.state !== 'running') throw new ToolRefusal(`"${title}" is not running.`);
+    card = { kind: 'stop', hosted: h.id, title, project };
+  } else if (h) {
+    // A session Vitrine runs comes back by waking its terminal.
+    if (h.state === 'running') throw new ToolRefusal(`"${title}" is already running.`);
+    card = { kind: 'wake', hosted: h.id, title, project };
+  } else {
+    if (!f.board) throw new ToolRefusal(`"${title}" has no Claude session to resume.`);
+    if (f.row.state === 'running' || f.row.state === 'needs-you') {
+      throw new ToolRefusal(`"${title}" is running in another terminal.`);
+    }
+    card = { kind: 'resume', session: f.board, title, project };
+  }
+  ctx.message.cards.push(card);
+  addRows(ctx.message.rows, f.row);
+  ctx.message.steps.push({ tool: 'propose_session_action', subject: clip(title, 60) });
+  return {
+    proposed: card.kind,
+    note: 'The owner sees a card with a button; nothing has happened yet.',
+  };
+}
+
+// ---------------------------------------------------------------- read-only lists
+
+async function runListProjects(ctx: HelperContext, args: { text?: string }) {
+  const text = args.text?.trim().toLowerCase();
+  const projects = listProjects(ctx.db)
+    .filter((p) => !text || p.name.toLowerCase().includes(text) || p.id === args.text)
+    .sort((a, b) => (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0));
+  ctx.message.steps.push({
+    tool: 'list_projects',
+    count: projects.length,
+    subject: clip(text, 40),
+  });
+  const one = projects.length === 1 ? projects[0] : undefined;
+  let folders: {
+    path: string;
+    worktrees: { name: string; path: string; branch: string | null }[];
+  }[] = [];
+  if (one) {
+    const info = await startInfo(ctx.db, one.id).catch(() => null);
+    folders = (info?.folders ?? []).slice(0, 5).map((f) => ({
+      path: f.path,
+      worktrees: f.worktrees
+        .slice(0, 10)
+        .map((w) => ({ name: w.name, path: w.path, branch: w.branch })),
+    }));
+    addRows(ctx.message.links, { id: `/p/${one.id}`, title: one.name, path: `/p/${one.id}` });
+  }
+  return {
+    projects: projects.slice(0, 15).map((p) => ({
+      id: p.id,
+      name: p.name,
+      sessions: p.sessions,
+      running: p.liveSessions,
+      last: when(p.lastActiveAt),
+    })),
+    ...(projects.length > 15 ? { more: projects.length - 15 } : {}),
+    ...(one ? { folders } : {}),
+  };
+}
+
+async function runListTodo(
+  ctx: HelperContext,
+  args: { kind?: 'action' | 'question'; text?: string },
+) {
+  const text = args.text?.trim().toLowerCase();
+  const items = listTodo(ctx.db, 'open', ctx.now()).items.filter(
+    (i) =>
+      (!args.kind || i.record.kind === args.kind) &&
+      (!text ||
+        i.record.text.toLowerCase().includes(text) ||
+        (i.session.name ?? '').toLowerCase().includes(text) ||
+        (i.session.project ?? '').toLowerCase().includes(text)),
+  );
+  const shown = items.slice(0, 12);
+  addRows(
+    ctx.message.rows,
+    shown.map((i) => ({
+      id: i.record.id,
+      title: clip(i.record.text, 160) ?? '',
+      detail: [i.session.project, clip(i.session.name, 60)].filter(Boolean).join(' · ') || null,
+      at: i.record.updatedAt,
+      ticket: i.session.ticket,
+      path: i.session.hostedId ? `/sessions/${i.session.hostedId}` : `/s/${i.session.id}`,
+    })),
+  );
+  addRows(ctx.message.links, { id: '/todo', title: pageName('todo'), path: '/todo' });
+  ctx.message.steps.push({ tool: 'list_todo', count: items.length });
+  return {
+    open: items.length,
+    shown: shown.map((i) => ({
+      kind: i.record.kind === 'question' ? 'question' : 'action item',
+      text: clip(i.record.text, 200),
+      session: clip(i.session.name, 80),
+      project: i.session.project,
+      expires: when(i.expiresAt),
+    })),
+  };
+}
+
+async function runListSkills(ctx: HelperContext, args: { text?: string }) {
+  const index = skillIndex(ctx.db, skillPlaces(ctx.db));
+  const all = skillsResponse(index).skills;
+  const text = args.text?.trim();
+  const ids = text ? new Set(searchSkills(index, text)) : null;
+  const skills = ids ? all.filter((s) => ids.has(s.id)) : all;
+  const shown = skills.slice(0, 15);
+  addRows(
+    ctx.message.rows,
+    shown.map((s) => ({
+      id: s.id,
+      title: s.name,
+      detail: clip(s.description, 100),
+      path: `/skills/${encodeURIComponent(s.id)}`,
+    })),
+  );
+  ctx.message.steps.push({ tool: 'list_skills', count: skills.length, subject: clip(text, 40) });
+  return {
+    skills: skills.length,
+    shown: shown.map((s) => ({
+      name: s.name,
+      description: clip(s.description, 120),
+      source: s.source,
+      ...(s.off ? { off: true } : {}),
+    })),
+  };
+}
+
+async function runListPlugins(ctx: HelperContext, args: { text?: string }) {
+  const text = args.text?.trim().toLowerCase();
+  const plugins = readPlugins(skillPlaces(ctx.db)).plugins.filter(
+    (p) =>
+      !text ||
+      p.name.toLowerCase().includes(text) ||
+      (p.description ?? '').toLowerCase().includes(text) ||
+      p.marketplace.toLowerCase().includes(text),
+  );
+  const shown = plugins.slice(0, 15);
+  addRows(
+    ctx.message.rows,
+    shown.map((p) => ({
+      id: p.id,
+      title: p.displayName ?? p.name,
+      detail: clip(p.description, 100),
+      path: `/skills/plugins/${encodeURIComponent(p.id)}`,
+    })),
+  );
+  ctx.message.steps.push({ tool: 'list_plugins', count: plugins.length, subject: clip(text, 40) });
+  return {
+    plugins: plugins.length,
+    shown: shown.map((p) => ({
+      id: p.id,
+      name: p.displayName ?? p.name,
+      description: clip(p.description, 120),
+      state: p.state,
+    })),
+  };
+}
+
+// --------------------------------------------------------------- the list
+
+const VALUE = z.union([z.string(), z.number(), z.boolean(), z.array(z.string()), z.null()]);
+
+/** The helper's tools, bound to one answer. Descriptions carry what the registry allows now. */
+export function helperTools(ctx: HelperContext): HelperTool[] {
+  const groups = SETTING_GROUPS.map((g) => g.id).join(', ');
+  return [
+    {
+      name: 'find_sessions',
+      summary: 'find sessions by words, project, ticket, state or time',
+      description:
+        'Find Claude Code sessions. Every filter is optional and they combine. text: words the session said or was asked, its title, notes, folder, branch or ticket; use one or two telling words. project: a project name. ticket: a ticket key like ABC-123. state: running (working or idle), needs-you (waits on the owner), sleeping (Vitrine stopped running it; it can be woken), ended, any. since/until: a date (2026-12-09), today, yesterday, this week, last week, or "3 days ago". cache: alive (its prompt cache still holds, so the next prompt is cheap) or expired. The owner sees the results as rows to open; answer with how many and the best one or two by title.',
+      readOnly: true,
+      input: {
+        text: z.string().max(200).optional(),
+        project: z.string().max(100).optional(),
+        ticket: z.string().max(40).optional(),
+        state: z.enum(STATES).optional(),
+        since: z.string().max(40).optional(),
+        until: z.string().max(40).optional(),
+        cache: z.enum(['alive', 'expired']).optional(),
+        limit: z.number().int().min(1).max(MAX_ROWS).optional(),
+      },
+      run: (args) => runFindSessions(ctx, args as never),
+    },
+    {
+      name: 'get_session',
+      summary: 'tell about one session: what it did last, what it waits on, its pull request',
+      description:
+        'One session in detail: state, project, folder, branch, what it waits on, its summary, the last reply it wrote, open questions and action items for the owner, its pull request. id: from find_sessions (a title works when only one session has it).',
+      readOnly: true,
+      input: { id: z.string().min(1).max(200) },
+      run: (args) => runGetSession(ctx, args as never),
+    },
+    {
+      name: 'open_page',
+      summary: 'open a page of Vitrine',
+      description:
+        'A page of Vitrine for the owner. page: board, session (id), sessions (the sessions Vitrine runs, with terminals), todo, skills, plugins, settings (setting: a key, to show that one), projects, project (id or name), usage, days, search (text), trash, storage, data. now: true when the owner asked to go there ("take me to", "open", "show me"); otherwise the page is offered as a link.',
+      readOnly: true,
+      input: {
+        page: z.enum(PAGES),
+        id: z.string().max(200).optional(),
+        setting: z.string().max(60).optional(),
+        text: z.string().max(200).optional(),
+        now: z.boolean().optional(),
+      },
+      run: (args) => runOpenPage(ctx, args as never),
+    },
+    {
+      name: 'list_settings',
+      summary: 'list Vitrine’s settings and their values',
+      description: `Vitrine's settings with their value now, default and what they take. group: one of ${groups}. text: words of a setting's name.`,
+      readOnly: true,
+      input: { group: z.string().max(40).optional(), text: z.string().max(60).optional() },
+      run: (args) => runListSettings(ctx, args as never),
+    },
+    {
+      name: 'change_settings',
+      summary: 'change Vitrine’s settings (each with Undo)',
+      description: `Change one or more of Vitrine's settings at once; they apply in every open page and the owner gets Undo. changes: [{key, value}]. Keys and values: ${changeableSettings()}. Only the owner changes the others (retention, eager resume, and the helper's model, daily limit, kept days and on or off): say so and give the link the refusal adds.`,
+      readOnly: false,
+      input: {
+        changes: z
+          .array(z.object({ key: z.string().max(60), value: VALUE }))
+          .min(1)
+          .max(10),
+      },
+      run: (args) => runChangeSettings(ctx, args as never),
+    },
+    {
+      name: 'reset_settings',
+      summary: 'put settings back to their defaults',
+      description: 'Put settings back to their defaults (with Undo). keys: setting keys.',
+      readOnly: false,
+      input: { keys: z.array(z.string().max(60)).min(1).max(20) },
+      run: (args) => runResetSettings(ctx, args as never),
+    },
+    {
+      name: 'undo_last_change',
+      summary: 'undo the last change',
+      description:
+        'Undo the latest settings change made in this conversation ("undo that", "put it back").',
+      readOnly: false,
+      input: {},
+      run: () => runUndoLast(ctx),
+    },
+    {
+      name: 'propose_new_session',
+      summary: 'propose a new session for you to start',
+      description:
+        'Propose a new Claude Code session; the owner starts it with a button (New session opens filled in). project: a project name or id; folder: an absolute path, a project folder or worktree from list_projects; ticket: a key like ABC-123 (a new worktree is made for it); title; prompt: the first message to the new session, written for it.',
+      readOnly: true,
+      input: {
+        project: z.string().max(100).optional(),
+        folder: z.string().max(1000).optional(),
+        ticket: z.string().max(40).optional(),
+        title: z.string().max(200).optional(),
+        prompt: z.string().max(4000).optional(),
+      },
+      run: (args) => runProposeNew(ctx, args as never),
+    },
+    {
+      name: 'propose_session_action',
+      summary: 'propose to resume, wake or stop a session',
+      description:
+        'Propose to resume an ended session, wake a sleeping one Vitrine runs, or stop a running one; the owner presses the button. id: from find_sessions.',
+      readOnly: true,
+      input: { id: z.string().min(1).max(200), action: z.enum(ACTIONS) },
+      run: (args) => runProposeAction(ctx, args as never),
+    },
+    {
+      name: 'list_projects',
+      summary: 'list projects, and one project’s folders and worktrees',
+      description:
+        "Projects with their session counts. text: part of a name; when one project matches, its folders and worktrees (paths for propose_new_session's folder) come too.",
+      readOnly: true,
+      input: { text: z.string().max(100).optional() },
+      run: (args) => runListProjects(ctx, args as never),
+    },
+    {
+      name: 'list_todo',
+      summary: 'list what is on your To do',
+      description:
+        "The owner's To do: open action items sessions left for them and open questions sessions asked. kind: action or question. text: words to look for.",
+      readOnly: true,
+      input: {
+        kind: z.enum(['action', 'question']).optional(),
+        text: z.string().max(100).optional(),
+      },
+      run: (args) => runListTodo(ctx, args as never),
+    },
+    {
+      name: 'list_skills',
+      summary: 'list Claude Code skills',
+      description: 'The Claude Code skills on this machine. text: words to look for.',
+      readOnly: true,
+      input: { text: z.string().max(100).optional() },
+      run: (args) => runListSkills(ctx, args as never),
+    },
+    {
+      name: 'list_plugins',
+      summary: 'list Claude Code plugins',
+      description:
+        'The Claude Code plugins the marketplaces offer, and whether each is on. text: words to look for.',
+      readOnly: true,
+      input: { text: z.string().max(100).optional() },
+      run: (args) => runListPlugins(ctx, args as never),
+    },
+  ];
+}

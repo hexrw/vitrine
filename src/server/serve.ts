@@ -12,6 +12,8 @@
 import { existsSync, type FSWatcher, watch } from 'node:fs';
 import { join } from 'node:path';
 import { type Db, dataVersion, open } from '../core/db.ts';
+import { listHosted, toHosted } from '../core/hosted.ts';
+import { withBoardFacts } from '../core/hosted-rows.ts';
 import { Indexer } from '../core/indexer.ts';
 import { claudeDir, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { GitHubAccess, type GitHubAccessOptions } from '../core/repositories.ts';
@@ -22,7 +24,9 @@ import { applyVideoRetention } from '../core/storage.ts';
 import { purgeExpiredTrash } from '../core/store.ts';
 import { ProviderSync } from '../core/sync.ts';
 import { sweepTodo } from '../core/todo.ts';
+import { call, DaemonUnavailable } from '../daemon/client.ts';
 import { ChangeHub, createApp } from './app.ts';
+import { Helper, type HelperOptions, helperFolder } from './helper/service.ts';
 import { ServerSlot } from './slot-routes.ts';
 import { TerminalBridge } from './terminals.ts';
 
@@ -136,6 +140,8 @@ export interface ServeOptions {
   port?: number;
   /** How the New session dialog reaches GitHub (tests hand it their own answers). */
   github?: GitHubAccessOptions;
+  /** The helper's Agent SDK and claude (tests hand it a fake). */
+  helper?: Pick<HelperOptions, 'sdk' | 'claude'>;
 }
 
 export interface Running {
@@ -148,6 +154,7 @@ export function serve({
   host = listenHost(),
   port = listenPort(),
   github,
+  helper: helperOptions,
 }: ServeOptions = {}): Running {
   const db = open();
   const hub = new ChangeHub();
@@ -159,12 +166,35 @@ export function serve({
   // The heavy slot: its routes on the bridge, its reaper on a timer (src/server/slot-routes.ts).
   const slot = new ServerSlot();
   slot.start(() => hub.notify());
+  // The helper: a small Claude conversation of the app's own, behind the bridge's checks
+  // (src/server/helper/). It sees the hosted sessions as the Sessions page does.
+  const helper = new Helper({
+    db,
+    notify: () => hub.notify(),
+    hosted: async () => {
+      try {
+        return withBoardFacts(db, await call('list', {}, { timeoutMs: 5000 }));
+      } catch (error) {
+        if (!(error instanceof DaemonUnavailable)) throw error;
+        return withBoardFacts(
+          db,
+          listHosted(db).map((row) => toHosted(row)),
+        );
+      }
+    },
+    folder: helperFolder(),
+    ...helperOptions,
+    log: (line) => {
+      if (process.env.VITRINE_HELPER_DEBUG) console.error(`helper: ${line.trimEnd()}`);
+    },
+  });
   const terminals = new TerminalBridge({
     db,
     host,
     hub,
     github: new GitHubAccess(github),
     slot,
+    helper,
   });
   const server = Bun.serve({
     hostname: host,
@@ -213,6 +243,12 @@ export function serve({
     } catch (error) {
       console.error(error);
     }
+    // The helper's conversations and transcripts past helperKeepDays go.
+    try {
+      helper.sweep();
+    } catch (error) {
+      console.error(error);
+    }
   };
   purge();
   const purging = setInterval(purge, 3_600_000);
@@ -223,6 +259,7 @@ export function serve({
     url,
     async stop() {
       clearInterval(purging);
+      await helper.close();
       slot.close();
       terminals.close();
       stopWatching();
