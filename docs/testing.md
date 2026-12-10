@@ -7,7 +7,7 @@
 | Job | Runs |
 |---|---|
 | `server` | `ansible/check-vault.sh` (the vault is encrypted), Playwright's Chromium and ffmpeg (for `tests/capture-video.test.ts`), `bunx biome check src tests`, `bunx tsc --noEmit -p .`, `bun test tests`, `scripts/build-bin "$RUNNER_TEMP/vitrine"` (fails unless the binary says the pinned Bun built it) |
-| `web` | `bun run typecheck` (`tsconfig.app.json`, then `tsconfig.node.json`), `bun test src/lib`, `bun run build` |
+| `web` | `bun run typecheck` (`tsconfig.app.json`, then `tsconfig.node.json`), `bun test src/lib`, `bun run build`, then the board's first load measured as `CLAUDE.md` does (fails above 200 kB) |
 | `e2e` | `bunx tsc --noEmit -p tests/e2e`, the UI build, `bunx playwright test --project=chromium --workers=1`. On failure the Playwright report and traces are kept as the `playwright-report` artifact for 14 days |
 
 CI is the only place the full typecheck and the full suites run. Locally, run the files that cover the change. One check in `tests/bun-pin.test.ts` runs only in CI: the Bun running the tests and `scripts/pinned-bun --version` both report the pin.

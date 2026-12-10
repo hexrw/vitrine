@@ -92,8 +92,20 @@ jobs:
         run: bun test src/lib
 
       - name: Build
+        id: build
         if: ${{ !cancelled() && steps.install.conclusion == 'success' }}
         run: bun run build
+
+      # The board's first load, measured as CLAUDE.md does: the entry script and every
+      # modulepreload in index.html, each gzipped. It stays under 200 kB.
+      - name: First load
+        if: ${{ !cancelled() && steps.build.conclusion == 'success' }}
+        working-directory: web/dist
+        run: |
+          bytes=$(grep -oE '(src|href)="/assets/[^"]+\.js"' index.html | cut -d'"' -f2 |
+            while read -r f; do gzip -c ".$f" | wc -c; done | awk '{s+=$1} END {print s+0}')
+          awk -v b="$bytes" 'BEGIN {printf "First load: %.1f kB of gzipped JavaScript (limit 200 kB)\n", b/1000}'
+          [ "$bytes" -gt 0 ] && [ "$bytes" -le 200000 ]
 
   e2e:
     runs-on: ubuntu-latest

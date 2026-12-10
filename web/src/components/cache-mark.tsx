@@ -101,12 +101,27 @@ export function CacheMark({
     !words && state !== 'expired' && (minutes === 'alive' || state !== 'alive')
       ? cacheShort(cache, now)
       : null;
+  const ring = <Ring state={state} share={cacheShare(cache, now)} />;
+  // The sentence wraps where the line ends, the ring beside its first line.
+  if (words) {
+    return (
+      <span
+        data-cache-mark={state}
+        className={cn('inline-flex gap-1 text-pretty text-sm tabular-nums', INK[state], className)}
+      >
+        <span className="flex h-lh shrink-0 items-center">{ring}</span>
+        <span>{sentence}</span>
+      </span>
+    );
+  }
+  // As tall as a line of the text around it, so a wrapped line it starts keeps its height; the
+  // bar's pill stays as tight as its focus ring.
   const look = cn(
-    'inline-flex shrink-0 items-center gap-1 rounded-full font-medium text-[0.6875rem] tabular-nums leading-none outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+    'inline-flex min-h-lh shrink-0 items-center gap-1 rounded-full font-medium text-[0.6875rem] tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+    focusable && 'leading-none',
     INK[state],
     className,
   );
-  const ring = <Ring state={state} share={cacheShare(cache, now)} />;
   const left = short && <span aria-hidden="true">{short}</span>;
   if (focusable) {
     return (
@@ -129,16 +144,10 @@ export function CacheMark({
     );
   }
   return (
-    <span data-cache-mark={state} title={words ? undefined : sentence} className={look}>
+    <span data-cache-mark={state} title={sentence} className={look}>
       {ring}
-      {words ? (
-        <span className="font-normal text-sm">{sentence}</span>
-      ) : (
-        <>
-          {left}
-          <span className="sr-only">{sentence}</span>
-        </>
-      )}
+      {left}
+      <span className="sr-only">{sentence}</span>
     </span>
   );
 }
