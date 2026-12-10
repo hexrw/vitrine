@@ -142,8 +142,8 @@ describe('the project it opens on', () => {
 
   test('a ticket whose project is not known: none, never a guess', () => {
     const current = hosted('h1', '/Users/me/Work/atom', 'p-atom', 0);
-    expect(defaultProject({ ...base, seed: { ticket: 'PRJ-1638' }, current })).toBeNull();
-    expect(defaultProject({ ...base, seed: { ticket: 'PRJ-1638', project: 'p-alto' } })).toBe(
+    expect(defaultProject({ ...base, seed: { ticket: 'WEB-1638' }, current })).toBeNull();
+    expect(defaultProject({ ...base, seed: { ticket: 'WEB-1638', project: 'p-alto' } })).toBe(
       'p-alto',
     );
   });
@@ -406,9 +406,9 @@ describe('what a ticket gives', () => {
       key,
       aliases,
     });
-    const list = [entry('PRJ-1614', ['#1614']), entry('#1526', []), entry('PRJ-1501', [])];
+    const list = [entry('WEB-1614', ['#1614']), entry('#1526', []), entry('PRJ-1501', [])];
     expect(findTicket(list, '#1526')?.key).toBe('#1526');
-    expect(findTicket(list, '#1614')?.key).toBe('PRJ-1614');
+    expect(findTicket(list, '#1614')?.key).toBe('WEB-1614');
     expect(findTicket(list, 'prj-1501')?.key).toBe('PRJ-1501');
     expect(findTicket(list, '#9')).toBeUndefined();
     expect(findTicket(list, null)).toBeUndefined();

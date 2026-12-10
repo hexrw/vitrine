@@ -378,7 +378,8 @@ describe('the rule for browser use', () => {
       'cd /srv/shop && bunx playwright test tests/e2e/cart.e2e.ts --project=chromium',
       'npx -y @playwright/test test',
       'CI=1 timeout 120 npx playwright@1.48 test',
-      '/tmp/scratch/one-at-a-time bunx playwright test x.e2e.ts --workers=1',
+      '/tmp/scratch/run-locked bunx playwright test x.e2e.ts --workers=1',
+      'scripts/with-lock npx playwright test',
       'node capture/run.mjs shot.json',
       'node scripts/qa-playwright.mjs',
       'python3 take_screenshot.py',
@@ -411,6 +412,8 @@ describe('the rule for browser use', () => {
       'node scripts/render-icons.mjs',
       'which chromium',
       'bun run build:web',
+      '/usr/bin/grep playwright notes.md',
+      './scripts/check.sh --fast',
     ]) {
       expect([command, isBrowserCommand(command)]).toEqual([command, false]);
     }

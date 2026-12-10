@@ -7,12 +7,12 @@
 //     the tool's own name does not count, so a GitHub or Datadog tool that mentions a browser
 //     does not;
 //   - a shell command whose program, past wrappers (env assignments, timeout, nice, npx, bunx,
-//     pnpm exec, a lock script given by path...), is `vitrine shot` or `vitrine record`, Playwright
-//     (not `playwright install`), Puppeteer, Chrome or Chromium, chrome-headless-shell,
-//     agent-browser, shot-scraper or Lighthouse; or a node, bun, deno, tsx or python run whose
-//     script is named for a browser (playwright, puppeteer, chromium, headless, browser,
-//     screenshot), is Vitrine's capture/run.mjs, or whose inline code (-e, -c, a heredoc)
-//     launches or connects to a browser.
+//     pnpm exec, a script given by a path outside the system's bin folders...), is `vitrine shot`
+//     or `vitrine record`, Playwright (not `playwright install`), Puppeteer, Chrome or Chromium,
+//     chrome-headless-shell, agent-browser, shot-scraper or Lighthouse; or a node, bun, deno, tsx
+//     or python run whose script is named for a browser (playwright, puppeteer, chromium,
+//     headless, browser, screenshot), is Vitrine's capture/run.mjs, or whose inline code (-e, -c,
+//     a heredoc) launches or connects to a browser.
 // Commands that only mention one (grep, cat, git commit -m, echo, an install) do not count.
 
 import type { BrowserAction, BrowserStep } from '../shared/types.ts';
@@ -81,6 +81,14 @@ function words(segment: string): string[] {
 
 const base = (word: string) => word.replace(/\/+$/, '').split('/').pop() ?? word;
 
+/** A program given by path (./x, ~/x, /x, scripts/x), not a scoped package (@playwright/test). */
+const BY_PATH = /^(?:[.~]{0,2}\/|[\w.-]+\/)/;
+/** The system's own programs (grep, cat...): never a wrapper, even given by path. */
+const SYSTEM_BIN = /^\/(?:usr\/(?:local\/)?)?s?bin\/|^\/opt\/homebrew\/bin\//;
+/** A program the rules below know by name: never taken for a wrapper. */
+const known = (name: string) =>
+  name === 'vitrine' || BROWSER_PROGRAM.test(name) || SCRIPT_RUNNERS.test(name);
+
 /** The program a simple command runs and the words after it, past wrappers and runners. */
 function programOf(segment: string): { program: string; rest: string[] } | null {
   const w = words(segment);
@@ -103,12 +111,8 @@ function programOf(segment: string): { program: string; rest: string[] } | null 
     } else if (TWO_WORD_RUNNERS[name]?.has(w[i + 1] ?? '')) {
       i += 2;
       while (i < w.length && (w[i] ?? '').startsWith('-')) i++;
-    } else if (
-      word.includes('/') &&
-      i + 1 < w.length &&
-      /^(?:one-at-a-time|run-heavy|with-lock|pinned-bun)$/.test(name)
-    ) {
-      // A lock or wrapper script given by path, then the real command.
+    } else if (BY_PATH.test(word) && i + 1 < w.length && !SYSTEM_BIN.test(word) && !known(name)) {
+      // A wrapper script given by path (a lock, a pinned runtime), then the real command.
       i++;
     } else break;
   }

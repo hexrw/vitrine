@@ -29,9 +29,9 @@ are links to the main checkout's. <How package installs are done here, if an age
 
 ## Rules that bind this work
 <The machine's limits, copied word for word from CLAUDE.local.md and the owner's own instructions.>
-<The CLAUDE.md rules this work touches, copied: migrations, types.ts, daemon compatibility,
-screen reading, providers in tests, no synchronous child process, the pinned Bun, the typecheck,
-glossary, shadcn, the budget, the patched xterm packages.>
+<The CLAUDE.md rules this work touches, copied: reusable only (always), migrations, types.ts,
+daemon compatibility, screen reading, providers in tests, no synchronous child process, the pinned
+Bun, the typecheck, glossary, shadcn, the budget, the patched xterm packages.>
 
 ## Do not touch
 - The live install: its data folder, its session daemon, its running sessions.

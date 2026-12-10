@@ -341,15 +341,15 @@ describe('installing the hooks', () => {
     expect(readFileSync(settings, 'utf8').includes('vitrine')).toBe(false);
   });
 
-  test('doctor: on or off, its hooks, and another coordinator’s hook (left alone)', async () => {
+  test('doctor: on and its hooks installed; a hook of the user’s own is left alone', async () => {
     const cli = fresh();
     const settings = join(cli.claude, 'settings.json');
-    const foreign = '/usr/bin/python3 /home/me/bin/heavy-slot guard';
+    const own = '/home/me/bin/check-command';
     writeFileSync(
       settings,
       JSON.stringify({
         hooks: {
-          PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: foreign }] }],
+          PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: own }] }],
         },
       }),
     );
@@ -358,7 +358,7 @@ describe('installing the hooks', () => {
     });
     const doctor = await cli.run(['doctor'], { env: QUIET });
     expect(doctor.out).toContain('heavy slot on; its hooks installed');
-    expect(doctor.out).toContain(`another heavy-slot hook is installed, PreToolUse: ${foreign}`);
-    expect(readFileSync(settings, 'utf8')).toContain(foreign);
+    expect(doctor.out).not.toContain(own);
+    expect(readFileSync(settings, 'utf8')).toContain(own);
   });
 });

@@ -161,7 +161,6 @@ describe('the configuration routes', () => {
     expect(body.hooks).toEqual({
       settings: join(home, 'claude', 'settings.json'),
       installed: false,
-      foreign: null,
     });
   });
 

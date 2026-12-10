@@ -479,7 +479,7 @@ describe('the tickets offered', () => {
         forge: 'github',
         forgeHost: 'github.com',
         repoPath: 'acme/alto',
-        issueKeyPrefix: 'PRJ',
+        issueKeyPrefix: 'WEB',
         createdAt: now,
         updatedAt: now,
       })
@@ -560,14 +560,14 @@ describe('the tickets offered', () => {
     session('r8', 'p-prj', 'PRJ-828 and PRJ-1289 ticket summaries', now - 500);
     linkSessionWorkItem(db, 'r8', 'w-828', 'session', true);
     linkSessionWorkItem(db, 'r8', 'w-1289', 'transcript');
-    // alto: PRJ-1614 is #1614 of its repository, known both ways; #1600 is done.
+    // alto: WEB-1614 is #1614 of its repository, known both ways; #1600 is done.
     const issue = {
       tracker: 'github',
       host: 'github.com',
       scope: 'acme/alto',
       projectId: 'p-alto',
     };
-    item('w-prj', 'PRJ-1614', { ...issue, number: 1614 });
+    item('w-prj', 'WEB-1614', { ...issue, number: 1614 });
     item('w-1614', '#1614', {
       ...issue,
       ref: 'github.com/acme/alto#1614',
@@ -584,7 +584,7 @@ describe('the tickets offered', () => {
       state: 'closed',
       stateCategory: 'done',
     });
-    session('a1', 'p-alto', 'PRJ-1614 Crash on start', now - 20);
+    session('a1', 'p-alto', 'WEB-1614 Crash on start', now - 20);
     linkSessionWorkItem(db, 'a1', 'w-prj', 'session', true);
 
     const tickets = async (project: string) =>
@@ -636,7 +636,7 @@ describe('the tickets offered', () => {
       ]),
     ).toEqual([
       // Known as #1614 too, as its work item's page may name it.
-      ['w-prj', 'PRJ-1614', 'Crash on start', 'tracker', 'todo', ['#1614']],
+      ['w-prj', 'WEB-1614', 'Crash on start', 'tracker', 'todo', ['#1614']],
       ['w-1600', '#1600', 'Old export', 'tracker', 'done', []],
     ]);
     expect(await error(await api('/start/nope/tickets'), 404)).toMatch(/No such project/);

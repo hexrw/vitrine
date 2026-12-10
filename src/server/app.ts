@@ -611,7 +611,7 @@ export function createApp({
 
   // -------------------------------------------------- heavy slot: what is heavy
 
-  /** The configuration, and whether Claude Code's settings hold the slot's hook (and another). */
+  /** The configuration, and whether Claude Code's settings hold the slot's hook. */
   const slotConfig = () =>
     configView(
       readConfig(),

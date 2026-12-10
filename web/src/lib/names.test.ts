@@ -45,7 +45,7 @@ describe('sessionName', () => {
     const whole = `${cut.slice(0, 72)}.`;
     expect(sessionName({ ...base, name: whole })).toBe(whole);
     expect(sessionName({ ...base, name: 'Board polish' })).toBe('Board polish');
-    const long = "PRJ-1517 feat(account): redesign the account app's layout, navigation and pages";
+    const long = "WEB-1517 feat(account): redesign the account app's layout, navigation and pages";
     expect(sessionName({ ...base, name: long })).toBe(long);
   });
 });

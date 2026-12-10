@@ -1,6 +1,6 @@
 // Settings: the heavy slot. "Coordinate heavy commands" on or off, whether Claude Code's settings
-// hold its hook (and another tool's, which would fight it), and what counts as heavy: each kind
-// on or off, its patterns shown and edited in place, or put back to the defaults.
+// hold its hook, and what counts as heavy: each kind on or off, its patterns shown and edited in
+// place, or put back to the defaults.
 import type { SlotConfigPatch, SlotKindSetting } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
@@ -60,11 +60,6 @@ export function SlotSection() {
                       ? SLOT.hookLeft
                       : null}
                 </span>
-                {config.hooks.foreign && (
-                  <span className="block font-medium text-waiting-ink">
-                    {SLOT.foreign(config.hooks.foreign)}
-                  </span>
-                )}
               </>
             }
           >

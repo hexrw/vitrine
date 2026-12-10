@@ -2869,7 +2869,7 @@ export interface HostedTicket {
   /** The newest activity of a session linked to it. */
   lastActiveAt: number | null;
   /**
-   * The other keys the same issue is known by (#1614 for PRJ-1614), as a work item's page may name
+   * The other keys the same issue is known by (#1614 for WEB-1614), as a work item's page may name
    * it. Always sent; optional only so older fixtures compile.
    */
   aliases?: string[];
@@ -3004,7 +3004,7 @@ export interface HostedResumableCount {
 export interface HostedTicketsResponse {
   /**
    * Most recently active first. An issue known both by a key of its project's prefix and by its
-   * number (PRJ-1614 and #1614) is one entry, in the key form.
+   * number (WEB-1614 and #1614) is one entry, in the key form.
    */
   tickets: HostedTicket[];
 }
@@ -3285,8 +3285,8 @@ export interface SlotConfigResponse {
   hooks: {
     settings: string;
     installed: boolean;
-    /** Another PreToolUse hook that coordinates heavy commands (two would fight); null when none. */
-    foreign: string | null;
+    /** No longer sent; read as absent. */
+    foreign?: string | null;
   };
 }
 

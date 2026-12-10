@@ -310,7 +310,7 @@ describe('commands', () => {
       kinds: ['test'],
       label: 'bun test src/a.test.ts',
     });
-    expect(classifyCommand('/tmp/x/one-at-a-time bun test tests/store.test.ts').label).toBe(
+    expect(classifyCommand('/tmp/x/run-locked bun test tests/store.test.ts').label).toBe(
       'bun test tests/store.test.ts',
     );
     expect(classifyCommand('CI=1 nice -n 10 npx playwright test e2e/cart.spec.ts').kinds).toEqual([
