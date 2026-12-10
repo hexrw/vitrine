@@ -2,9 +2,10 @@
 // request used the cache at chosen times (alive, nearly out, alive a little longer, expired) and a
 // new one with nothing to go on. Each row shows the right mark and words, the terminal's bar says
 // it on focus, the order "Cache: soonest to expire" puts them as specified, the mark turns to
-// running out as the page's clock passes ten minutes left, the filter keeps the live ones, and at
-// 390 px the list does not scroll sideways. The transcripts are invented, shaped as Claude Code
-// 2.1.33x writes them.
+// running out as the page's clock passes ten minutes left, the filter keeps the live ones, a line
+// of a card's facts that the mark starts keeps its height, and at 390 px the list, the terminal's
+// bar, the board and a session's page do not scroll sideways. The transcripts are invented,
+// shaped as Claude Code 2.1.33x writes them.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
@@ -65,6 +66,21 @@ function transcript(id: string, cwd: string, sentAt: number, cached: number): st
   ];
   return lines.map((l) => `${JSON.stringify(l)}\n`).join('');
 }
+
+/** How far the page scrolls sideways at each text size setting. */
+const sideways = (page: Page) =>
+  page.evaluate(() => {
+    const root = document.documentElement;
+    const was = root.dataset.textSize;
+    const out: Record<string, number> = {};
+    for (const size of ['small', 'default', 'large', 'larger', 'largest']) {
+      root.dataset.textSize = size;
+      out[size] = root.scrollWidth - window.innerWidth;
+    }
+    if (was === undefined) delete root.dataset.textSize;
+    else root.dataset.textSize = was;
+    return out;
+  });
 
 const mark = (page: Page, title: string) =>
   page
@@ -185,18 +201,60 @@ test("each session's cache: its mark and words, the order soonest to expire, the
     await expect(page.getByRole('button', { name: 'Remove the filter Cache alive' })).toBeVisible();
     await expect.poll(order).toEqual(['Cart rounding', 'Search ranking', 'Coupon totals']);
 
-    // A phone: the list fits its width, marks and all.
+    // A card's line of facts wraps; a line the mark starts is as tall as the others, at each
+    // density and text size, so the line below it is not cut into a sliver. The line is made as
+    // narrow as the mark, which puts the next fact on a line of its own.
+    await page.goto('/');
+    const onCard = page.locator('main a[href^="/s/"] [data-cache-mark]').first();
+    await expect(onCard).toBeVisible({ timeout: 30_000 });
+    const lines = await onCard.evaluate((mark) => {
+      const line = mark.parentElement;
+      const next = mark.nextElementSibling;
+      if (!line || !next) return [];
+      const root = document.documentElement;
+      const kept = { density: root.dataset.density, textSize: root.dataset.textSize };
+      line.style.flex = 'none';
+      const out: { at: string; height: number; line: number }[] = [];
+      for (const density of ['comfortable', 'compact']) {
+        for (const textSize of ['default', 'largest']) {
+          Object.assign(root.dataset, { density, textSize });
+          line.style.width = `${mark.getBoundingClientRect().width}px`;
+          out.push({
+            at: `${density}, ${textSize}`,
+            height: next.getBoundingClientRect().top - line.getBoundingClientRect().top,
+            line: Number.parseFloat(getComputedStyle(line).lineHeight),
+          });
+        }
+      }
+      line.style.cssText = '';
+      for (const [key, value] of Object.entries(kept)) {
+        if (value === undefined) delete root.dataset[key];
+        else root.dataset[key] = value;
+      }
+      return out;
+    });
+    expect(lines).toHaveLength(4);
+    for (const l of lines) expect(l.height, l.at).toBeCloseTo(l.line, 1);
+    const sessionPage = await onCard.evaluate((m) => m.closest('a')?.getAttribute('href') ?? '');
+
+    // A phone: the list, the terminal's bar, the board's cards and a session's page with the
+    // mark's words fit its width, marks and all, at every text size.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/sessions');
     await expect(mark(page, 'Coupon totals')).toBeVisible();
-    const overflow = await page.evaluate(() => {
+    const list = await page.evaluate(() => {
       const nav = document.querySelector<HTMLElement>('[aria-label="Sessions running in Vitrine"]');
-      return {
-        page: document.documentElement.scrollWidth - window.innerWidth,
-        list: nav ? nav.scrollWidth - nav.clientWidth : 0,
-      };
+      return nav ? nav.scrollWidth - nav.clientWidth : 0;
     });
-    expect(overflow).toEqual({ page: 0, list: 0 });
+    expect(list).toBe(0);
+    const fits = { small: 0, default: 0, large: 0, larger: 0, largest: 0 };
+    expect(await sideways(page), '/sessions').toEqual(fits);
+    for (const path of [`/sessions/${alive.id}`, '/', sessionPage]) {
+      await page.goto(path);
+      const shown = page.locator('[data-cache-mark]').filter({ visible: true });
+      await expect(shown.first()).toBeVisible({ timeout: 30_000 });
+      expect(await sideways(page), path).toEqual(fits);
+    }
     expect(problems).toEqual([]);
   } finally {
     for (const s of made) {

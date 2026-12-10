@@ -27,6 +27,27 @@ function lazySidebarSheet(): Plugin {
 }
 
 /**
+ * Every import of the stock tooltip, the stock sidebar's included, gets
+ * components/lazy-tooltip.tsx instead, which loads the stock tooltip once the page has painted:
+ * Radix's tooltip and its positioning stay out of the first load. Only lazy-tooltip.tsx itself
+ * reaches the stock file.
+ */
+function lazyTooltip(): Plugin {
+  const stock = resolve(here, 'src/components/ui/tooltip.tsx');
+  const late = resolve(here, 'src/components/lazy-tooltip.tsx');
+  return {
+    name: 'vitrine:lazy-tooltip',
+    enforce: 'pre',
+    async resolveId(source, importer, options) {
+      if (!importer || importer === late || !/(^|\/)tooltip(\.tsx)?$/.test(source)) return null;
+      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+      if (resolved?.id !== stock) return null;
+      return this.resolve(late, importer, { skipSelf: true });
+    },
+  };
+}
+
+/**
  * xterm's two renderers are patched (patches/, patchedDependencies in package.json): a dim cell's
  * minimum contrast is checked on the colour as drawn, after dimming. A build whose xterm lacks
  * the patch (it did not apply, or xterm changed under it) stops here instead of shipping dim
@@ -60,6 +81,7 @@ export default defineConfig({
   plugins: [
     xtermPatched(),
     lazySidebarSheet(),
+    lazyTooltip(),
     react(),
     babel({ presets: [reactCompilerPreset()] }),
     tailwindcss(),
@@ -92,14 +114,9 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         codeSplitting: {
-          groups: [
-            // Dialogs, sheets, menus and popovers trap focus; the first paint has none of them, so
-            // their focus code gets a chunk of its own instead of riding along with the tooltip's.
-            {
-              name: 'focus-scope',
-              test: /[\\/]node_modules[\\/]@radix-ui[\\/]react-focus-(scope|guards)[\\/]/,
-            },
-          ],
+          // Everything the entry imports statically goes into one chunk: the first load stays two
+          // files whatever later pages share with it, and gzips as one.
+          groups: [{ name: 'first-load', tags: ['$initial'] }],
         },
       },
     },
