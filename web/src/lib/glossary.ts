@@ -87,6 +87,26 @@ export const UNASKED = 'on your own';
 export const MENTIONS = 'Also mentioned in';
 
 /**
+ * A session's prompt cache: while it is alive, the next prompt reads the session's context
+ * cheaply; once it has expired, the next prompt pays for all of it again. Running out: its last
+ * ten minutes.
+ */
+export const CACHE = {
+  word: 'Cache',
+  alive: (left: string) => `Cache alive for ${left}`,
+  ending: (left: string) => `Cache running out: ${left} left`,
+  expired: (when: string) => `Cache expired ${when}`,
+  compacted: (when: string) => `Cache expired with the compaction ${when}`,
+  cached: (n: string) => `${n} tokens cached`,
+  reread: (n: string) => `next prompt re-reads ${n} tokens`,
+  underMinute: 'under a minute',
+  /** The order that puts the caches closest to expiring first. */
+  order: 'Cache: soonest to expire',
+  /** The filter that keeps the sessions whose cache is alive. */
+  aliveFilter: 'Cache alive',
+} as const;
+
+/**
  * The page of the Claude Code sessions Vitrine runs itself (hosted sessions), each shown in its
  * terminal (a chat view may join it). The board shows every Claude session's work; this page is
  * where the ones running here are worked with: SESSIONS_ABOUT says so wherever both could be

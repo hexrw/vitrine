@@ -5,7 +5,7 @@
 // the settings), so the board's first load does not carry them. The same rule holds: one label
 // per concept, taken from here.
 import type { HostedResumableHeld, HostedResumableSource, HostedState } from '@shared/types';
-import { NEEDS_YOU, NEW_SESSION, SESSIONS_ABOUT, SESSIONS_PAGE } from './glossary';
+import { CACHE, NEEDS_YOU, NEW_SESSION, SESSIONS_ABOUT, SESSIONS_PAGE } from './glossary';
 import type { NewAction } from './new-session';
 
 /** Not running here, while its Claude session runs in herdr or another terminal. */
@@ -118,6 +118,8 @@ export const TERMINAL = {
   filtersCount: (n: number) => (n === 0 ? 'Filters' : `Filters, ${n} on`),
   projects: 'Projects',
   states: 'States',
+  cache: CACHE.word,
+  cacheAlive: CACHE.aliveFilter,
   clearFilters: 'Clear filters',
   removeFilter: (label: string) => `Remove the filter ${label}`,
   noMatch: 'No session matches the filters.',
@@ -130,6 +132,7 @@ export const TERMINAL = {
   order: {
     attention: 'Needs you first',
     active: 'Latest activity',
+    cache: CACHE.order,
     name: 'Name',
     created: 'Created',
     manual: 'By hand',

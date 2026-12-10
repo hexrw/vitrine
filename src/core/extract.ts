@@ -5,6 +5,7 @@
 // pass leaves for the next, so a transcript is read once, in pieces.
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
+import { type CacheCarry, type CacheMark, CacheTracker, loadCarry, newCarry } from './cache.ts';
 import { dayOf, nextDay, startOfDay } from './calendar.ts';
 import { clip, excerpt } from './redact.ts';
 import {
@@ -260,6 +261,8 @@ export interface Delta {
   decisions: Map<string, DecisionDelta>;
   /** Skills and slash commands used, keyed `${via}\0${name}`. */
   skills: Map<string, SkillUseDelta>;
+  /** The main conversation's prompt cache, when this pass moved it (the session's own transcript only). */
+  cache: CacheMark | null;
 }
 
 type CommandKind = 'commit' | 'pr' | 'test' | 'build' | 'check';
@@ -321,6 +324,8 @@ export interface CarryState {
   interrupt: { key: string; at: number } | null;
   /** Recent slash commands (name, time, queued), to count one recorded twice once. */
   commands: [string, number, boolean][];
+  /** The main conversation's prompt cache (src/core/cache.ts). */
+  cache: CacheCarry;
 }
 
 export function newState(): CarryState {
@@ -341,6 +346,7 @@ export function newState(): CarryState {
     turn: { at: null, report: null },
     interrupt: null,
     commands: [],
+    cache: newCarry(),
   };
 }
 
@@ -721,6 +727,7 @@ function emptyDelta(): Delta {
     tasks: [],
     decisions: new Map(),
     skills: new Map(),
+    cache: null,
   };
 }
 
@@ -777,6 +784,8 @@ export class Extractor {
   readonly #home: string;
   /** The line being read holds the result of a call the person had to answer first. */
   #waited = false;
+  /** The main conversation's prompt cache; a subagent's transcript has none to follow. */
+  readonly #cache: CacheTracker | null;
 
   constructor(
     readonly state: CarryState,
@@ -785,6 +794,13 @@ export class Extractor {
     this.#main = options.agentId === null;
     this.#home = options.home ?? homedir();
     this.state.cwd ??= options.cwd ?? null;
+    this.state.cache = loadCarry(this.state.cache);
+    this.#cache = this.#main ? new CacheTracker(this.state.cache) : null;
+  }
+
+  /** An api-request line, seen without parsing it: a request was sent at `at`. */
+  request(id: string, at: number | null): void {
+    this.#cache?.request(id, at);
   }
 
   /** Which tool results this file still waits for. */
@@ -828,6 +844,7 @@ export class Extractor {
     if (line.at !== null && this.#main && line.type !== 'pr-link') this.#clock(line.at);
     const at = line.at ?? this.state.lastAt ?? 0;
     this.#waited = false;
+    this.#cache?.line(line);
     for (const record of line.records) this.#record(record, at);
     if (line.type === 'assistant') {
       const real = line.records.some((r) => r.kind === 'assistant' && !r.model?.startsWith('<'));
@@ -866,6 +883,7 @@ export class Extractor {
   /** Ends the pass: the reply being read so far counts as the latest one. */
   finish(): Delta {
     this.#flushMessage();
+    if (this.#cache?.changed) this.delta.cache = this.#cache.mark;
     return this.delta;
   }
 
@@ -959,6 +977,9 @@ export class Extractor {
         return;
       case 'command':
         if (this.#main) this.#command(record.name, record.queued, at);
+        return;
+      case 'compact':
+        // Followed by the cache tracker (see line()).
         return;
     }
   }

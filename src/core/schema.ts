@@ -159,6 +159,15 @@ export const activity = sqliteTable('activity', {
   reportTurnAt: integer('report_turn_at'),
   /** Working time of the session and its subagents together. */
   agentMs: integer('agent_ms').notNull().default(0),
+  /**
+   * The main conversation's prompt cache as of the last line read (src/core/cache.ts): when its
+   * last request was sent (or a compaction after it), the lifetime in ms and how it was found
+   * (CacheLifetimeFrom), and the tokens it holds. Null until a request that used the cache is read.
+   */
+  cacheAt: integer('cache_at'),
+  cacheLifetime: integer('cache_lifetime'),
+  cacheFrom: text('cache_from'),
+  cacheTokens: integer('cache_tokens'),
 });
 
 /** Reports of turns that ended, the last few per session. */

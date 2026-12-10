@@ -62,6 +62,16 @@ export function bytes(n: number | null | undefined): string {
   return `${(n / GB).toFixed(1)} GB`;
 }
 
+const three = (n: number) => (n >= 100 ? n.toFixed(0) : n >= 10 ? n.toFixed(1) : n.toFixed(2));
+
+/** A token count: in full under 10,000, otherwise to three figures with k, M or B. */
+export function tokens(n: number): string {
+  if (n < 10_000) return n.toLocaleString('en-US');
+  if (n < 1_000_000) return `${three(n / 1000)} k`;
+  if (n < 1_000_000_000) return `${three(n / 1_000_000)} M`;
+  return `${three(n / 1_000_000_000)} B`;
+}
+
 /** Pixel dimensions, "1440 × 900". */
 export function dimensions(width: number | null, height: number | null): string {
   return width && height ? `${width} × ${height}` : '';

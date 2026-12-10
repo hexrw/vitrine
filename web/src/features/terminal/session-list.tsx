@@ -45,6 +45,7 @@ import {
 import { useEffect, useRef } from 'react';
 import type { Doing } from '@/api/now';
 import { BrowserBadge } from '@/components/browser-badge';
+import { CacheMark } from '@/components/cache-mark';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -344,6 +345,7 @@ function Row({
     <>
       <SlotRowMark role={slot} />
       {session.pullRequest && <QuietPullRequest pr={session.pullRequest} />}
+      <CacheMark cache={session.cache} />
       <time
         dateTime={new Date(activeAt).toISOString()}
         title={TERMINAL.activeAgo(stamp(activeAt, now))}

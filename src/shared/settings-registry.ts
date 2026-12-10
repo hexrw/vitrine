@@ -363,6 +363,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     options: [
       { value: 'attention', label: 'Needs you first' },
       { value: 'active', label: 'Latest activity' },
+      { value: 'cache', label: 'Cache: soonest to expire' },
       { value: 'name', label: 'Name' },
       { value: 'created', label: 'Created' },
       { value: 'manual', label: 'By hand' },

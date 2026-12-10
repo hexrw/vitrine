@@ -1,6 +1,7 @@
 // The Sessions list's controls: the quick filter over the top (All, Running, Needs you, with their
-// counts), the text filter (how many it shows, inside it), the Filters menu (states and projects,
-// several of each at once, with their counts), the View menu (group and order), and a chip for
+// counts), the text filter (how many it shows, inside it), the Filters menu (states, sessions whose
+// cache is alive, and projects, several of each at once, with their counts), the View menu (group
+// and order), and a chip for
 // each filter on, each removable, all of them cleared in one go. One notice and one Clear filters
 // at a time: beside the chips, or with the notice that the open session is hidden, or (nothing
 // matching) in the list itself. What is chosen is remembered (the page keeps it in this browser,
@@ -25,6 +26,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import {
+  aliveCount,
   GROUPINGS,
   hasFilters,
   NO_FILTERS,
@@ -81,7 +83,8 @@ export function ListControls({
     onView({ ...view, filters: { ...filters, ...patch } });
   const projects = projectChoices(sessions);
   const states = stateChoices(sessions, TERMINAL.state);
-  const on = filters.projects.length + filters.states.length;
+  const on = filters.projects.length + filters.states.length + (filters.cache ? 1 : 0);
+  const alive = aliveCount(sessions);
   const folded = groupKeys.length > 0 && groupKeys.every((k) => view.collapsed.includes(k));
   const counts = quickCounts(sessions);
   const filtering = hasFilters(filters);
@@ -99,6 +102,9 @@ export function ListControls({
         label: c.label,
         remove: () => setFilters({ states: filters.states.filter((k) => k !== c.key) }),
       })),
+    ...(filters.cache
+      ? [{ key: 'cache', label: TERMINAL.cacheAlive, remove: () => setFilters({ cache: false }) }]
+      : []),
     ...filters.projects.map((key) => ({
       key,
       label: projects.find((p) => p.key === key)?.label ?? key.replace(/^[pf]:/, ''),
@@ -234,6 +240,20 @@ export function ListControls({
                 <Count n={c.count} needs={c.key === 'needs' && c.count > 0} />
               </DropdownMenuCheckboxItem>
             ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="text-muted-foreground text-xs">
+              {TERMINAL.cache}
+            </DropdownMenuLabel>
+            <DropdownMenuCheckboxItem
+              className={TOUCH_ITEM}
+              checked={filters.cache === true}
+              disabled={alive === 0 && !filters.cache}
+              onSelect={keepOpen}
+              onCheckedChange={(checked) => setFilters({ cache: checked === true })}
+            >
+              <span className="min-w-0 flex-1 truncate">{TERMINAL.cacheAlive}</span>
+              <Count n={alive} needs={false} />
+            </DropdownMenuCheckboxItem>
             <DropdownMenuSeparator />
             <DropdownMenuLabel className="text-muted-foreground text-xs">
               {TERMINAL.projects}

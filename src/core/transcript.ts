@@ -39,6 +39,19 @@
 //   interrupts  a user line whose text is "[Request interrupted by user]" or
 //               "... for tool use]": the person pressed Esc mid-turn.
 //
+// The prompt cache (Claude Code 2.1.2xx-2.1.33x; see src/core/cache.ts):
+//   usage.cache_creation {ephemeral_5m_input_tokens, ephemeral_1h_input_tokens}: the reply's
+//               cache writes by lifetime (since 2.1.2xx; they add up to cache_creation_input_tokens).
+//   requestRef  on assistant lines (since 2.1.3xx): the id of the api-request line of the request
+//               that made the reply. That line comes first and holds when the request was sent:
+//               {"type":"api-request","sessionId":...,"id":...,"timestamp":...,"querySource":...}.
+//   promptCacheRequested  on assistant lines (since 2.1.33x): "5m" or "1h", the lifetime Claude
+//               Code asked for: "1h" for the main conversation on a subscription within its plan,
+//               "5m" for subagents and otherwise.
+//   system      subtype "compact_boundary": the conversation was compacted, compactMetadata
+//               {trigger, preTokens, postTokens}; an isCompactSummary user line follows.
+//   /clear starts a new session id and transcript, whose first lines are the /clear command.
+//
 // Skills (Claude Code 2.1.32x-2.1.337):
 //   Skill tool  an assistant tool_use named "Skill", input {skill: "name"} or
 //               {skill: "plugin:name"}; its result says "Launching skill: <name>". No
@@ -66,7 +79,13 @@ export interface Usage {
   output: number;
   cacheRead: number;
   cacheWrite: number;
+  /** Of cacheWrite, written with a 5-minute and a 1-hour lifetime; absent when the line does not say. */
+  cacheWrite5m?: number;
+  cacheWrite1h?: number;
 }
+
+/** A prompt cache lifetime Claude Code asks for. */
+export type CacheLifetime = '5m' | '1h';
 
 /** What a tool result says beyond its text, for the tools that matter. */
 export interface ResultMeta {
@@ -88,8 +107,19 @@ export interface ResultMeta {
 export type TranscriptRecord =
   /** Something a person asked: typed, queued while busy, or a slash command with arguments. */
   | { kind: 'prompt'; text: string; queued: boolean; command: string | null }
-  /** One assistant line; lines of one reply share the message id. */
-  | { kind: 'assistant'; messageId: string | null; model: string | null; usage: Usage | null }
+  /**
+   * One assistant line; lines of one reply share the message id. `requestRef`: the id of the
+   * api-request line of its request; `cacheTtl`: the cache lifetime Claude Code asked for. Both
+   * only when the line says.
+   */
+  | {
+      kind: 'assistant';
+      messageId: string | null;
+      model: string | null;
+      usage: Usage | null;
+      requestRef?: string;
+      cacheTtl?: CacheLifetime;
+    }
   | { kind: 'text'; messageId: string | null; text: string }
   | {
       kind: 'tool';
@@ -117,7 +147,11 @@ export type TranscriptRecord =
    * a skill, a command or one of Claude Code's own. Comes besides the prompt record a command
    * with arguments also makes. `queued`: typed while the agent was busy.
    */
-  | { kind: 'command'; name: string; queued: boolean };
+  | { kind: 'command'; name: string; queued: boolean }
+  /** The conversation was compacted; `tokens`: its size afterwards, when said. */
+  | { kind: 'compact'; tokens: number | null };
+
+export type AssistantRecord = Extract<TranscriptRecord, { kind: 'assistant' }>;
 
 export interface Line {
   type: string | null;
@@ -206,13 +240,21 @@ const nonNegative = (v: unknown): number => {
 function usageOf(v: unknown): Usage | null {
   const u = obj(v);
   if (!u) return null;
-  return {
+  const usage: Usage = {
     input: nonNegative(u.input_tokens),
     output: nonNegative(u.output_tokens),
     cacheRead: nonNegative(u.cache_read_input_tokens),
     cacheWrite: nonNegative(u.cache_creation_input_tokens),
   };
+  const byLifetime = obj(u.cache_creation);
+  if (byLifetime) {
+    usage.cacheWrite5m = nonNegative(byLifetime.ephemeral_5m_input_tokens);
+    usage.cacheWrite1h = nonNegative(byLifetime.ephemeral_1h_input_tokens);
+  }
+  return usage;
 }
+
+const cacheLifetime = (v: unknown): CacheLifetime | null => (v === '5m' || v === '1h' ? v : null);
 
 function stringMap(v: unknown, pick: (value: unknown) => string | null): Record<string, string> {
   const out: Record<string, string> = {};
@@ -304,12 +346,17 @@ function userRecords(rec: Obj, out: TranscriptRecord[]): void {
 function assistantRecords(rec: Obj, out: TranscriptRecord[]): void {
   const message = obj(rec.message);
   const messageId = str(message?.id);
-  out.push({
+  const reply: AssistantRecord = {
     kind: 'assistant',
     messageId,
     model: str(message?.model),
     usage: usageOf(message?.usage),
-  });
+  };
+  const requestRef = str(rec.requestRef);
+  if (requestRef) reply.requestRef = requestRef;
+  const cacheTtl = cacheLifetime(rec.promptCacheRequested);
+  if (cacheTtl) reply.cacheTtl = cacheTtl;
+  out.push(reply);
   for (const block of arr(message?.content)) {
     const b = obj(block);
     if (!b) continue;
@@ -342,6 +389,9 @@ function systemRecords(rec: Obj, out: TranscriptRecord[]): void {
   } else if (rec.subtype === 'away_summary') {
     const text = str(rec.content)?.replace(RECAP_TAIL, '').trim();
     if (text) out.push({ kind: 'recap', text });
+  } else if (rec.subtype === 'compact_boundary') {
+    const tokens = num(obj(rec.compactMetadata)?.postTokens);
+    out.push({ kind: 'compact', tokens: tokens !== null && tokens >= 0 ? tokens : null });
   }
 }
 
@@ -449,7 +499,9 @@ export type Triage =
   | { action: 'skip' }
   | { action: 'parse' }
   /** A tool result only needs a glance: when it came, and did a Write create its file? */
-  | { action: 'peek'; toolUseId: string; created: boolean; at: number | null };
+  | { action: 'peek'; toolUseId: string; created: boolean; at: number | null }
+  /** A request sent to the model (an api-request line): its id and when it was sent. */
+  | { action: 'request'; id: string; at: number | null };
 
 /** Whether a tool result is needed in full, only glanced at, or not at all. */
 export type Want = (toolUseId: string) => 'full' | 'peek' | null;
@@ -477,12 +529,33 @@ function stampOf(line: Buffer): number | null {
   return time(line.toString('latin1', start, end));
 }
 
+const REQUEST_HEAD = '{"type":"api-request"';
+const REQUEST_BYTES = 512;
+const REQUEST_ID = /"id":"([^"\\]{1,100})"/;
+const REQUEST_AT = /"timestamp":"([^"\\]{1,40})"/;
+
+/**
+ * An api-request line's id and time, read from its first bytes without parsing the rest (the
+ * request's messages follow them). Null for any other line.
+ */
+export function requestHead(line: Buffer): { id: string; at: number | null } | null {
+  if (line.length < REQUEST_HEAD.length) return null;
+  if (line.toString('latin1', 0, REQUEST_HEAD.length) !== REQUEST_HEAD) return null;
+  const head = line.toString('latin1', 0, Math.min(line.length, REQUEST_BYTES));
+  const id = REQUEST_ID.exec(head)?.[1];
+  if (!id) return null;
+  return { id, at: time(REQUEST_AT.exec(head)?.[1]) };
+}
+
 /**
  * Most bytes in a transcript are internal records and tool output nobody
  * reads back (a 285 MB transcript is half api-request lines). This lets the
- * indexer skip them without decoding or parsing.
+ * indexer skip them without decoding or parsing; of an api-request line it
+ * reads only the head.
  */
 export function triage(line: Buffer, want: Want): Triage {
+  const request = requestHead(line);
+  if (request) return { action: 'request', ...request };
   const head = HEAD_TYPE.exec(line.toString('latin1', 0, Math.min(line.length, 64)));
   if (head?.[1] && !KEPT_HEAD_TYPES.has(head[1])) return SKIP;
   if (line.includes('"type":"tool_result"')) {

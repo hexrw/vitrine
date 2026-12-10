@@ -260,9 +260,21 @@ describe('triage', () => {
   const buf = (value: unknown) => Buffer.from(JSON.stringify(value));
   const none = () => null;
 
-  test('internal records are skipped unread', () => {
-    const request = { type: 'api-request', id: 'r', params: { messages: ['x'.repeat(1000)] } };
-    expect(triage(buf(request), none)).toEqual({ action: 'skip' });
+  test('internal records are skipped unread; of a request, only its id and time are read', () => {
+    const snapshot = { type: 'file-history-snapshot', messageId: 'm', snapshot: { files: {} } };
+    expect(triage(buf(snapshot), none)).toEqual({ action: 'skip' });
+    const request = {
+      type: 'api-request',
+      sessionId: 's-1',
+      id: 'r-7',
+      timestamp: at(3),
+      params: { messages: ['x'.repeat(100_000)] },
+    };
+    expect(triage(buf(request), none)).toEqual({
+      action: 'request',
+      id: 'r-7',
+      at: Date.parse(at(3)),
+    });
     expect(triage(buf({ type: 'pr-link', prUrl: 'u' }), none)).toEqual({ action: 'parse' });
   });
 

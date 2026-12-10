@@ -17,15 +17,7 @@ export function modelName(model: string): string {
   return version.length > 0 ? `${name} ${version.join('.')}` : name;
 }
 
-const three = (n: number) => (n >= 100 ? n.toFixed(0) : n >= 10 ? n.toFixed(1) : n.toFixed(2));
-
-/** A token count: in full under 10,000, otherwise to three figures with k, M or B. */
-export function tokens(n: number): string {
-  if (n < 10_000) return n.toLocaleString('en-US');
-  if (n < 1_000_000) return `${three(n / 1000)} k`;
-  if (n < 1_000_000_000) return `${three(n / 1_000_000)} M`;
-  return `${three(n / 1_000_000_000)} B`;
-}
+export { tokens } from './format';
 
 /** Every token sent to the model: fresh input, read from the cache and written to it. */
 export const inputTokens = (t: TokenCounts) => t.input + t.cacheRead + t.cacheWrite;

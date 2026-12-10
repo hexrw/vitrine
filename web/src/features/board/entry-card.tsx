@@ -5,6 +5,7 @@ import type * as React from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useDoing } from '@/api/now';
 import { BrowserBadge } from '@/components/browser-badge';
+import { CacheMark } from '@/components/cache-mark';
 import { KindCounts } from '@/components/kind-counts';
 import { SessionTitle } from '@/components/session-title';
 import { StatusDot } from '@/components/status-dot';
@@ -12,6 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { PullRequestMark, WorkItemStateChip } from '@/components/work-mark';
 import { CARD_SIZE, cardHeight, type RowSize, rem } from '@/lib/app';
 import { type BoardEntry, entryWords } from '@/lib/board';
+import { firstCache } from '@/lib/cache';
 import { ago } from '@/lib/format';
 import { CHECK_STATE, WAITING_FOR_CHECK } from '@/lib/glossary';
 import { displayTitle, lastActive } from '@/lib/names';
@@ -349,6 +351,13 @@ function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 
         )}
       >
         {doing.browser && <BrowserBadge />}
+        {/* A ticket's card: of its sessions' caches, the one closest to expiring. */}
+        <CacheMark
+          cache={firstCache(
+            sessionsOf(entry).map((s) => s.cache),
+            now,
+          )}
+        />
         {waited ? (
           <span className="font-medium text-waiting-ink">waiting {waited}</span>
         ) : doing.words ? (
