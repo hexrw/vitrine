@@ -1,8 +1,11 @@
 // A session's tool calls as they happen (the Activity panel): on the Sessions page beside a
 // hosted session's terminal, calls appended to its transcript show without a reload, running
 // then done; a browser call puts the browser mark on its bar and row, and its capture opens
-// large; at 390 px the panel is a sheet and nothing is wider than the screen. On a session's
-// page, the Activity row lists the calls with a subagent's browser steps under its Agent call.
+// large; what Claude Code keeps for the session (a goal, plan mode and its plan, a background
+// command) shows in the panel's State section and as marks on its bar and row, and follows the
+// transcript without a reload; at 390 px the panel is a sheet and nothing is wider than the
+// screen. On a session's page, the Activity row opens with the State section and lists the calls
+// with a subagent's browser steps under its Agent call.
 //
 // Runs after terminal.e2e.ts and todo.e2e.ts: the hosted session it starts leaves an ended
 // session on the board.
@@ -35,12 +38,29 @@ const use = (id: string, name: string, input: Record<string, unknown>) => ({
     content: [{ type: 'tool_use', id, name, input }],
   },
 });
-const result = (id: string, content: unknown) => ({
+const result = (id: string, content: unknown, toolUseResult?: unknown) => ({
   parentUuid: 'x',
   type: 'user',
   timestamp: new Date().toISOString(),
   message: { role: 'user', content: [{ tool_use_id: id, type: 'tool_result', content }] },
+  ...(toolUseResult ? { toolUseResult } : {}),
 });
+const attachment = (a: Record<string, unknown>) => ({
+  parentUuid: 'x',
+  isSidechain: false,
+  attachment: a,
+  type: 'attachment',
+  timestamp: new Date().toISOString(),
+});
+const prompt = (content: string, permissionMode: string) => ({
+  parentUuid: 'x',
+  isSidechain: false,
+  type: 'user',
+  message: { role: 'user', content },
+  timestamp: new Date().toISOString(),
+  permissionMode,
+});
+const GOAL = 'the cart total is right with a coupon';
 
 /**
  * Nothing makes the page or the panel scroll sideways, and every call's line ends inside the
@@ -50,7 +70,11 @@ const noOverflow = (page: Page) =>
   page.evaluate(() => {
     const root = document.scrollingElement;
     const dock = document.querySelector<HTMLElement>('[data-activity-dock]');
-    const lines = [...document.querySelectorAll<HTMLElement>('[data-call] > button')];
+    const lines = [
+      ...document.querySelectorAll<HTMLElement>(
+        '[data-call] > button, [data-state-group] > button',
+      ),
+    ];
     return {
       page: root ? root.scrollWidth <= root.clientWidth : true,
       panel: dock ? dock.scrollWidth <= dock.clientWidth : false,
@@ -149,6 +173,55 @@ test('the Activity panel follows a session as it works: calls, a browser, a capt
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
+    // What Claude Code keeps: a goal, plan mode with a plan waiting, a background command. The
+    // State section and the marks follow the transcript without a reload.
+    append(
+      attachment({ type: 'goal_status', met: false, sentinel: true, condition: GOAL }),
+      prompt('plan the coupon fix', 'plan'),
+      use('t4', 'ExitPlanMode', { plan: '# Coupon fix\n\n1. Round **after** the discount.' }),
+      use('t5', 'Bash', {
+        command: 'bun run dev',
+        description: 'Start the shop',
+        run_in_background: true,
+      }),
+      result('t5', 'Command running in background with ID: bg1.', { backgroundTaskId: 'bg1' }),
+    );
+    const state = panel.getByRole('region', { name: 'What Claude Code keeps for this session' });
+    const goal = state.locator('[data-state-group="goal"]');
+    await expect(goal).toContainText(GOAL);
+    await expect(goal).toContainText('Active');
+    await expect(state.locator('[data-state-group="plan"]')).toContainText(
+      'Waiting for approval · Plan mode on',
+    );
+    await expect(state.locator('[data-state-group="background"]')).toContainText(
+      '1 command running',
+    );
+    const bar = page.locator('[data-terminal-bar]');
+    await expect(bar.locator('[data-state-mark="goal"]')).toHaveAttribute('title', `Goal: ${GOAL}`);
+    await expect(bar.locator('[data-state-mark="plan"]')).toBeVisible();
+    await expect(bar.locator('[data-state-mark="background"]')).toBeVisible();
+    await expect(list.locator('[data-state-mark="goal"]')).toBeVisible();
+    // The plan opens as Markdown, by keyboard.
+    const planRow = state.locator('[data-state-group="plan"] > button');
+    await planRow.focus();
+    await page.keyboard.press('Enter');
+    await expect(planRow).toHaveAttribute('aria-expanded', 'true');
+    await expect(state.locator('[data-state-group="plan"] strong')).toHaveText('after');
+    // The goal is met: the section says so, and the row's mark goes.
+    append(
+      attachment({
+        type: 'goal_status',
+        met: true,
+        condition: GOAL,
+        reason: 'The cart test passes.',
+        iterations: 2,
+        durationMs: 60_000,
+        tokens: 4000,
+      }),
+    );
+    await expect(goal).toContainText('Achieved · 2 turns');
+    await expect(bar.locator('[data-state-mark="goal"]')).toHaveCount(0);
+
     // Open stays open across a reload (this browser remembers it).
     await page.reload();
     await expect(page.getByRole('complementary', { name: 'Activity' })).toBeVisible();
@@ -162,6 +235,7 @@ test('the Activity panel follows a session as it works: calls, a browser, a capt
     await page.locator('[data-activity-toggle]').click();
     const sheet = page.getByRole('dialog', { name: 'Activity' });
     await expect(sheet.locator('[data-call="t1"]')).toBeVisible();
+    await expect(sheet.locator('[data-state-group="goal"]')).toBeVisible();
     await expect.poll(() => noOverflow(page)).toEqual({ page: true, panel: true, lines: true });
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
@@ -180,6 +254,9 @@ test("a session page's Activity: the calls, a subagent's browser steps under its
   const region = page.getByRole('main').getByRole('region', { name: 'Activity', exact: true });
   const toggle = region.getByRole('button', { name: /^Activity/ }).first();
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  // What Claude Code keeps for it, read from the same transcript: the model it ran.
+  const state = region.getByRole('region', { name: 'What Claude Code keeps for this session' });
+  await expect(state.locator('[data-state-group="modes"]')).toContainText('claude-opus');
   const calls = region.getByRole('list', { name: 'Tool calls' }).first();
   await expect(calls.getByText('Ran')).not.toHaveCount(0);
   const agent = calls.locator('[data-call="ag1"]');

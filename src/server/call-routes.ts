@@ -1,5 +1,6 @@
 // The Activity panel's endpoints (src/shared/types.ts, "tool calls"): a session's tool calls as
-// they happen, an image a call's result holds, and what every live session does now. They read
+// they happen with what Claude Code keeps for it (its state), an image a call's result holds,
+// and what every live session does now with the marks its row shows. They read
 // Claude Code's transcripts on request (src/core/calls.ts) and change nothing. Tool inputs and
 // results are the owner's private text, so every request must name this server in its Host
 // header, come from this server's own pages when it says where it comes from (Origin), and not be
@@ -38,6 +39,8 @@ export function callRoutes(app: Hono, db: Db): void {
       sessionCalls(id, Number.isFinite(after) ? after : 0, {
         locate: locator(id, live?.cwd ?? null),
         live: live !== undefined,
+        waitingFor: live?.status === 'waiting' ? live.waitingFor : null,
+        cwd: live?.cwd ?? null,
       }),
     );
   });
@@ -70,7 +73,10 @@ export function callRoutes(app: Hono, db: Db): void {
     const sessions: Record<string, SessionNow> = {};
     for (const [id, live] of readLive()) {
       if (!SESSION_ID.test(id)) continue;
-      const found = sessionNow(id, locator(id, live.cwd));
+      const found = sessionNow(id, locator(id, live.cwd), {
+        waitingFor: live.status === 'waiting' ? live.waitingFor : null,
+        cwd: live.cwd,
+      });
       if (found) sessions[id] = found;
     }
     return c.json({ now, sessions } satisfies SessionsNowResponse);

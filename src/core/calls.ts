@@ -17,6 +17,8 @@
 //   subagents   <session>/subagents/agent-<id>.jsonl beside agent-<id>.meta.json {toolUseId (the
 //               Agent call), description, agentType, name, finished}
 //   api-request, api-request-blob and other internal lines repeat tool blocks: skipped by type.
+// The same lines of the session's own transcript also feed what Claude Code keeps for it (its
+// goal, plan, modes, background work, schedules...): src/core/session-state.ts.
 import {
   closeSync,
   fstatSync,
@@ -32,12 +34,22 @@ import type {
   CallAgent,
   SessionCallsResponse,
   SessionNow,
+  SessionState,
   ToolCall,
   ToolCallState,
 } from '../shared/types.ts';
 import { browserStep, snapshotLabels } from './browser-use.ts';
 import { claudeDir } from './paths.ts';
 import { clip, excerpt, redact } from './redact.ts';
+import {
+  type AgentWork,
+  marksOf,
+  replyMeta,
+  STATE_HEADS,
+  StateReader,
+  stateLineKind,
+  userLineMatters,
+} from './session-state.ts';
 import { toolAction } from './transcript.ts';
 
 /** Bytes read from the end of the session's own transcript the first time. */
@@ -97,6 +109,8 @@ interface Call extends ToolCall {
   imageLine: { path: string; offset: number; length: number } | null;
   /** An Agent call whose subagent goes on in the background after its result. */
   background: boolean;
+  /** That subagent is a teammate (an agent team's member). */
+  teammate: boolean;
 }
 
 interface AgentInfo extends CallAgent {
@@ -116,6 +130,17 @@ class SessionCalls {
   refreshedAt = 0;
   scannedAt = 0;
   live: boolean | null = null;
+  /** What Claude Code keeps for the session, and the newest view of it sent. */
+  readonly reader = new StateReader();
+  stateSeq = 0;
+  stateJson = '';
+  stateView: SessionState | null = null;
+  stateAt = 0;
+  /** What the view was made with: the live file's word, and the cursor then. */
+  viewLive: boolean | null = null;
+  viewSeq = 0;
+  waitingFor: string | null = null;
+  cwd: string | null = null;
 
   constructor(
     readonly sessionId: string,
@@ -244,9 +269,11 @@ function onAssistant(state: SessionCalls, cursor: FileCursor, rec: Obj): void {
       seq: 0,
       imageLine: null,
       background: false,
+      teammate: false,
     };
     state.calls.set(id, call);
     state.bump(call);
+    if (agent === null) state.reader.toolUse(id, name, input, at);
   }
 }
 
@@ -268,6 +295,9 @@ function onResult(
     const done = obj(rec.toolUseResult);
     const stopped = rec.toolDenialKind !== undefined || STOPPED.test(text.trimStart());
     call.state = stopped ? 'stopped' : b.is_error === true ? 'failed' : 'done';
+    if (call.agent === null) {
+      state.reader.toolResult(call.id, call.name, rec, { text, state: call.state });
+    }
     call.endAt = time(rec.timestamp);
     call.output = text.trim() ? excerpt(text, OUTPUT_CHARS, { keepLines: true }) : '';
     call.images = images;
@@ -277,6 +307,7 @@ function onResult(
       call.child = child;
       const status = str(done?.status);
       call.background = status === 'async_launched' || status === 'teammate_spawned';
+      call.teammate = status === 'teammate_spawned';
       const known = state.agents.get(child);
       if (known && !known.parent) known.parent = call.id;
     }
@@ -303,26 +334,61 @@ function onGiantLine(state: SessionCalls, peek: Buffer): void {
   }
 }
 
+const parse = (line: Buffer): Obj | null => {
+  try {
+    return obj(JSON.parse(line.toString('utf8')));
+  } catch {
+    return null;
+  }
+};
+
+/** A line of the session's own transcript whose type is its first key (permission-mode, ...). */
+function onStateHead(state: SessionCalls, head: string, line: Buffer): void {
+  if (head === 'file-history-snapshot') {
+    if (!line.includes('"isSnapshotUpdate":true')) state.reader.checkpoint();
+    return;
+  }
+  if (!STATE_HEADS.has(head) || line.length > STATE_LINE) return;
+  const rec = parse(line);
+  if (rec) state.reader.record(rec);
+}
+
+/** State lines longer than this are skipped (a queued paste of megabytes, say). */
+const STATE_LINE = 1 << 20;
+/** Line types read past their first key: calls, and the state's attachments and system lines. */
+const LINE_TYPES = new Set(['user', 'assistant', 'attachment', 'system']);
+
 function onLine(state: SessionCalls, cursor: FileCursor, line: Buffer, offset: number): void {
-  const head = HEAD_TYPE.exec(line.toString('latin1', 0, Math.min(line.length, 64)))?.[1];
-  if (head && head !== 'user' && head !== 'assistant') return;
+  const start = line.toString('latin1', 0, Math.min(line.length, 1024));
+  const head = HEAD_TYPE.exec(start)?.[1];
+  const main = cursor.agentId === null;
+  if (head && !LINE_TYPES.has(head)) {
+    if (main) onStateHead(state, head, line);
+    return;
+  }
   const at = /"timestamp":"([^"]{10,40})"/.exec(
     line.toString('latin1', 0, Math.min(line.length, 4096)),
   )?.[1];
   if (at) cursor.lastAt = time(at) ?? cursor.lastAt;
-  const use = line.includes('"type":"tool_use"');
-  const result = !use && line.includes('"type":"tool_result"');
-  if (!use && !result) return;
-  let rec: Obj | null;
-  try {
-    rec = obj(JSON.parse(line.toString('utf8')));
-  } catch {
+  const kind = main ? stateLineKind(start) : null;
+  if (kind === 'attachment' || kind === 'system') {
+    const rec = line.length <= STATE_LINE ? parse(line) : null;
+    if (rec) state.reader.record(rec);
     return;
   }
+  if (kind === 'reply') state.reader.reply(replyMeta(line, start));
+  const use = line.includes('"type":"tool_use"');
+  const result = !use && line.includes('"type":"tool_result"');
+  const forState = kind === 'user' && !result && userLineMatters(line);
+  if (!use && !result && !forState) return;
+  const rec = parse(line);
   if (!rec) return;
   cursor.lastAt = time(rec.timestamp) ?? cursor.lastAt;
   if (rec.type === 'assistant') onAssistant(state, cursor, rec);
-  else if (rec.type === 'user') onResult(state, cursor, rec, offset, line.length);
+  else if (rec.type === 'user') {
+    if (result) onResult(state, cursor, rec, offset, line.length);
+    if (main) state.reader.record(rec);
+  }
 }
 
 /** Reads what was written to a file since the last read. False when the file was replaced. */
@@ -592,14 +658,83 @@ export interface CallsOptions {
   locate: () => string | null;
   /** Claude Code runs the session now. */
   live: boolean;
+  /** What its live session file says it waits on, and its folder. */
+  waitingFor?: string | null;
+  cwd?: string | null;
   now?: number;
+}
+
+/** The view of the state is made again at least this often, for what changes with time alone. */
+const STATE_MS = 10_000;
+
+/** The session's subagents and teammates that went on in the background, as the state lists them. */
+function agentWork(state: SessionCalls, live: boolean): AgentWork[] {
+  const out: AgentWork[] = [];
+  for (const call of state.calls.values()) {
+    if (!call.background || call.agent !== null) continue;
+    const view = shown(state, call, live);
+    const info = call.child ? state.agents.get(call.child) : undefined;
+    out.push({
+      id: call.id,
+      kind: call.teammate ? 'teammate' : 'subagent',
+      label: info?.description ?? call.target ?? call.name,
+      running: view.state === 'running',
+      startedAt: call.at,
+      endedAt: view.endAt,
+    });
+  }
+  return out;
+}
+
+/**
+ * What Claude Code keeps for the session, made again only when a line read may have changed it,
+ * a call changed, the live file says something else, or a while passed; the cursor moves only
+ * when the view says something new.
+ */
+function stateView(
+  state: SessionCalls,
+  live: boolean,
+  waitingFor: string | null,
+  cwd: string | null,
+): SessionState {
+  const now = Date.now();
+  const same =
+    state.stateView !== null &&
+    !state.reader.dirty &&
+    state.viewLive === live &&
+    state.waitingFor === waitingFor &&
+    state.cwd === cwd &&
+    state.viewSeq === state.seq &&
+    now - state.stateAt < STATE_MS;
+  if (same && state.stateView) return state.stateView;
+  state.viewLive = live;
+  state.waitingFor = waitingFor;
+  state.cwd = cwd;
+  const view = state.reader.view({
+    live,
+    waitingFor,
+    cwd,
+    agents: agentWork(state, live),
+    toolNames: [...state.calls.values()].map((c) => c.name),
+    now,
+  });
+  state.stateAt = now;
+  const json = JSON.stringify(view);
+  if (json !== state.stateJson) {
+    state.stateJson = json;
+    state.stateSeq = next();
+    state.seq = state.stateSeq;
+  }
+  state.viewSeq = state.seq;
+  state.stateView = view;
+  return view;
 }
 
 /** The calls new or changed after `after`; every call kept when `after` is not this state's. */
 export function sessionCalls(
   sessionId: string,
   after: number,
-  { locate, live, now = Date.now() }: CallsOptions,
+  { locate, live, waitingFor = null, cwd = null, now = Date.now() }: CallsOptions,
 ): SessionCallsResponse {
   const state = stateOf(sessionId, locate, 0);
   if (!state) {
@@ -622,6 +757,7 @@ export function sessionCalls(
     }
   }
   state.live = live;
+  const view = stateView(state, live, waitingFor, cwd);
   const reset = !(after >= state.base && after <= state.seq);
   const calls = [...state.calls.values()]
     .filter((c) => reset || c.seq > after)
@@ -638,13 +774,19 @@ export function sessionCalls(
     calls,
     agents,
     missing: false,
+    ...(reset || state.stateSeq > after ? { state: view } : {}),
   };
 }
 
-/** What a live session does now (see SessionNow). */
-export function sessionNow(sessionId: string, locate: () => string | null): SessionNow | null {
+/** What a live session does now (see SessionNow), and the marks its row shows. */
+export function sessionNow(
+  sessionId: string,
+  locate: () => string | null,
+  live: { waitingFor?: string | null; cwd?: string | null } = {},
+): SessionNow | null {
   const state = stateOf(sessionId, locate, 700);
   if (!state) return null;
+  const marks = marksOf(stateView(state, true, live.waitingFor ?? null, live.cwd ?? null));
   let running: Call | null = null;
   let newest: Call | null = null;
   let browserAt: number | null = null;
@@ -677,6 +819,7 @@ export function sessionNow(sessionId: string, locate: () => string | null): Sess
         : null,
     browserAt,
     browserRunning,
+    marks,
   };
 }
 

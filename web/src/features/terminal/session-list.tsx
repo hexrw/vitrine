@@ -74,6 +74,7 @@ import { pullRequestChips, pullRequestLabel, pullRequestSentence } from '@/lib/w
 import { RenameField } from './rename-field';
 import { SlotRowMark } from './slot-indicator';
 import { StateMark } from './state-mark';
+import { StateMarks } from './state-marks';
 import { TOUCH_ITEM } from './touch';
 
 /** A row's link, by session id. */
@@ -344,6 +345,7 @@ function Row({
   const facts = (
     <>
       <SlotRowMark role={slot} />
+      <StateMarks sessionId={running ? session.claudeSessionId : null} />
       {session.pullRequest && <QuietPullRequest pr={session.pullRequest} />}
       <CacheMark cache={session.cache} />
       <time
