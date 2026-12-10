@@ -3,6 +3,7 @@ import { ChevronDown, Pin } from 'lucide-react';
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { StatusDot } from '@/components/status-dot';
+import { useRootScale } from '@/hooks/use-root-scale';
 import { useScrollMargin, useWidth } from '@/hooks/use-scroll-margin';
 import { CARD_SIZE, gridColumns } from '@/lib/app';
 import {
@@ -52,7 +53,13 @@ export function useFirstScreen(density: Density): {
     return () => window.removeEventListener('resize', resize);
   }, []);
   const size = CARD_SIZE[density];
-  return { ref, room: height - top, cols: gridColumns(width, size.min, size.gap) };
+  // Card sizes are px at the usual root size; the room is measured in those units too.
+  const scale = useRootScale();
+  return {
+    ref,
+    room: (height - top) / scale,
+    cols: gridColumns(width, size.min * scale, size.gap),
+  };
 }
 
 /** Whether an element has scrolled up under the sticky line, so its heading floats. */

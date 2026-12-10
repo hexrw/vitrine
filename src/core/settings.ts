@@ -1,105 +1,104 @@
-// The owner's app settings: one row per key, the value as JSON. Reading fills
-// in defaults and ignores stored values that no longer fit.
+// The owner's app settings: one row per key, the value as JSON. What each setting takes is in
+// the registry (src/shared/settings-registry.ts); every write is checked against it. Reading
+// fills in defaults and ignores stored values that no longer fit.
 import { inArray } from 'drizzle-orm';
-import type { AppSettings, Density, SettingsPatch, Theme } from '../shared/types.ts';
+import { SETTINGS, settingOf } from '../shared/settings-registry.ts';
+import type { AppSettings, SettingDefinition, SettingsPatch } from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
 import * as t from './schema.ts';
 
-export const DEFAULT_SETTINGS: AppSettings = {
-  theme: 'system',
-  density: 'comfortable',
-  defaultView: 'board',
-  hiddenProjects: [],
-  trashRetentionDays: 30,
-  videoRetentionDays: null,
-  sessionNotifications: true,
-  sessionEagerResume: 0,
-  todoExpiryDays: 30,
-  skillsTrashDays: 30,
-};
-
-/** Bad input: the message says what to fix. */
+/** Bad input: the message names the setting and what it takes. */
 export class SettingsError extends Error {}
 
-const THEMES: readonly Theme[] = ['system', 'light', 'dark'];
-const DENSITIES: readonly Density[] = ['comfortable', 'compact'];
+const KEYS = SETTINGS.map((s) => s.key);
 
-type Check<K extends keyof AppSettings> = (value: unknown) => AppSettings[K];
+const copy = (value: unknown): unknown => (Array.isArray(value) ? [...value] : value);
 
-const fail = (message: string): never => {
-  throw new SettingsError(message);
-};
+/** Every setting at its default. */
+export const DEFAULT_SETTINGS = Object.fromEntries(
+  SETTINGS.map((s) => [s.key, copy(s.default)]),
+) as unknown as AppSettings;
 
-const CHECKS: { [K in keyof AppSettings]-?: Check<K> } = {
-  theme: (v) => THEMES.find((x) => x === v) ?? fail(`theme: one of ${THEMES.join(', ')}`),
-  density: (v) => DENSITIES.find((x) => x === v) ?? fail(`density: one of ${DENSITIES.join(', ')}`),
-  defaultView: (v) =>
-    typeof v === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(v)
-      ? v
-      : fail('defaultView: a lowercase word, such as board'),
-  hiddenProjects: (v) => {
-    if (!Array.isArray(v) || v.length > 1000) return fail('hiddenProjects: a list of project ids');
-    const ids = v.map((id) =>
-      typeof id === 'string' && id.length > 0 && id.length <= 64
-        ? id
-        : fail('hiddenProjects: a list of project ids'),
-    );
-    return [...new Set(ids)];
-  },
-  trashRetentionDays: (v) =>
-    typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 3650
-      ? v
-      : fail('trashRetentionDays: a whole number of days from 1 to 3650'),
-  videoRetentionDays: (v) =>
-    v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 3650)
-      ? v
-      : fail('videoRetentionDays: null (keep videos) or a whole number of days from 1 to 3650'),
-  sessionNotifications: (v) =>
-    typeof v === 'boolean' ? v : fail('sessionNotifications: true or false'),
-  sessionEagerResume: (v) =>
-    typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 10
-      ? v
-      : fail('sessionEagerResume: a whole number of sessions from 0 to 10'),
-  todoExpiryDays: (v) =>
-    typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 3650
-      ? v
-      : fail('todoExpiryDays: a whole number of days from 1 to 3650'),
-  skillsTrashDays: (v) =>
-    typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 3650
-      ? v
-      : fail('skillsTrashDays: a whole number of days from 1 to 3650'),
-};
+const values = (def: { options?: { value: string }[] }) => (def.options ?? []).map((o) => o.value);
 
-const KEYS = Object.keys(DEFAULT_SETTINGS) as (keyof AppSettings)[];
-
-/** One setting checked, as a patch of that key alone; throws SettingsError. */
-function checked(key: keyof AppSettings, value: unknown): SettingsPatch {
-  switch (key) {
-    case 'theme':
-      return { theme: CHECKS.theme(value) };
-    case 'density':
-      return { density: CHECKS.density(value) };
-    case 'defaultView':
-      return { defaultView: CHECKS.defaultView(value) };
-    case 'hiddenProjects':
-      return { hiddenProjects: CHECKS.hiddenProjects(value) };
-    case 'trashRetentionDays':
-      return { trashRetentionDays: CHECKS.trashRetentionDays(value) };
-    case 'videoRetentionDays':
-      return { videoRetentionDays: CHECKS.videoRetentionDays(value) };
-    case 'sessionNotifications':
-      return { sessionNotifications: CHECKS.sessionNotifications(value) };
-    case 'sessionEagerResume':
-      return { sessionEagerResume: CHECKS.sessionEagerResume(value) };
-    case 'todoExpiryDays':
-      return { todoExpiryDays: CHECKS.todoExpiryDays(value) };
-    case 'skillsTrashDays':
-      return { skillsTrashDays: CHECKS.skillsTrashDays(value) };
+/** What a setting takes, in words, for a refusal. */
+export function takes(def: SettingDefinition): string {
+  switch (def.type) {
+    case 'choice':
+      return `one of ${values(def).join(', ')}`;
+    case 'boolean':
+      return 'true or false';
+    case 'text':
+      return def.hint;
+    case 'number': {
+      const whole = Number.isInteger(def.step);
+      const kind = whole ? 'a whole number' : 'a number';
+      const unit = def.unit ? ` (${def.unit})` : '';
+      const step = def.step === 1 ? '' : `, in steps of ${def.step}`;
+      const range = `${kind} from ${def.min} to ${def.max}${unit}${step}`;
+      return def.nullable === undefined ? range : `null (${def.nullable}) or ${range}`;
+    }
+    case 'list': {
+      const never = def.never?.length ? `, never ${def.never.join(', ')}` : '';
+      if (def.options) {
+        return `a list of ${values(def).join(', ')}, each at most once${never}`;
+      }
+      return `a list of at most ${def.maxItems} ids`;
+    }
   }
 }
 
-function assign(into: SettingsPatch, key: keyof AppSettings, value: unknown): void {
-  Object.assign(into, checked(key, value));
+const fail = (def: SettingDefinition): never => {
+  throw new SettingsError(`${def.key}: ${takes(def)}`);
+};
+
+/**
+ * One setting's value checked, or SettingsError naming it. `lenient` (stored values): a list
+ * drops items this build does not know, so one written by a newer build still reads.
+ */
+export function checkSetting(def: SettingDefinition, value: unknown, lenient = false): unknown {
+  switch (def.type) {
+    case 'choice':
+      return values(def).find((v) => v === value) ?? fail(def);
+    case 'boolean':
+      return typeof value === 'boolean' ? value : fail(def);
+    case 'text':
+      if (typeof value !== 'string' || value.length > def.maxLength) return fail(def);
+      return value === '' || new RegExp(def.pattern).test(value) ? value : fail(def);
+    case 'number': {
+      if (value === null) return def.nullable === undefined ? fail(def) : null;
+      if (typeof value !== 'number' || !Number.isFinite(value)) return fail(def);
+      if (Number.isInteger(def.step) && !Number.isInteger(value)) return fail(def);
+      if (value < def.min || value > def.max) return fail(def);
+      const rounded = Math.round(value / def.step) * def.step;
+      return Number(rounded.toFixed(6));
+    }
+    case 'list': {
+      if (!Array.isArray(value)) return fail(def);
+      const allowed = def.options ? values(def) : null;
+      const pattern = def.pattern ? new RegExp(def.pattern) : null;
+      const kept: string[] = [];
+      for (const item of value) {
+        if (typeof item !== 'string') return fail(def);
+        const known =
+          (allowed === null || allowed.includes(item)) && (pattern === null || pattern.test(item));
+        if (!known || def.never?.includes(item)) {
+          if (lenient && allowed !== null) continue;
+          return fail(def);
+        }
+        if (!kept.includes(item)) kept.push(item);
+        if (kept.length > def.maxItems) return fail(def);
+      }
+      return kept;
+    }
+  }
+}
+
+/** The definition of a key, or SettingsError naming it. */
+export function definitionOf(key: string): SettingDefinition {
+  const def = settingOf(key);
+  if (!def) throw new SettingsError(`unknown setting ${key} (vitrine settings lists them)`);
+  return def;
 }
 
 /** Checks a SettingsPatch from a request; throws SettingsError naming the first bad field. */
@@ -107,28 +106,90 @@ export function parseSettingsPatch(body: unknown): SettingsPatch {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new SettingsError('expected a JSON object of settings');
   }
-  const patch: SettingsPatch = {};
+  const patch: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(body)) {
-    const known = KEYS.find((k) => k === key);
-    if (!known) throw new SettingsError(`unknown setting ${key}`);
-    assign(patch, known, value);
+    patch[key] = checkSetting(definitionOf(key), value);
   }
-  return patch;
+  return patch as SettingsPatch;
+}
+
+/** The keys a reset names, checked; null for every setting. */
+export function parseResetKeys(body: unknown): string[] | null {
+  if (body === null || body === undefined) return null;
+  if (typeof body !== 'object' || Array.isArray(body)) {
+    throw new SettingsError('expected a JSON object: { "keys": [...] }, or none for every setting');
+  }
+  const keys = (body as { keys?: unknown }).keys;
+  if (keys === undefined) return null;
+  if (!Array.isArray(keys) || keys.some((k) => typeof k !== 'string')) {
+    throw new SettingsError('keys: a list of setting keys');
+  }
+  return keys.map((k: string) => definitionOf(k).key);
+}
+
+/**
+ * A value typed on the command line, as the setting's type: a number, true or false (also
+ * on, off, yes, no), null where a number may be null, a list as comma-separated items or a JSON
+ * array. Throws SettingsError naming what it takes.
+ */
+export function parseSettingText(def: SettingDefinition, text: string): unknown {
+  const raw = text.trim();
+  switch (def.type) {
+    case 'choice':
+    case 'text':
+      return checkSetting(def, def.type === 'text' ? text : raw);
+    case 'boolean': {
+      const word = raw.toLowerCase();
+      if (['true', 'on', 'yes', '1'].includes(word)) return true;
+      if (['false', 'off', 'no', '0'].includes(word)) return false;
+      return fail(def);
+    }
+    case 'number':
+      if (def.nullable !== undefined && ['null', 'none', 'off'].includes(raw.toLowerCase())) {
+        return null;
+      }
+      return raw === '' || Number.isNaN(Number(raw)) ? fail(def) : checkSetting(def, Number(raw));
+    case 'list': {
+      if (raw.startsWith('[')) {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(raw);
+        } catch {
+          return fail(def);
+        }
+        return checkSetting(def, parsed);
+      }
+      const items = raw
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s) => s !== '');
+      return checkSetting(def, items);
+    }
+  }
+}
+
+/** A value as the command line takes it back: a list comma-separated, null as null. */
+export function settingText(value: unknown): string {
+  if (Array.isArray(value)) return value.join(',');
+  if (value === null || value === undefined) return 'null';
+  return String(value);
 }
 
 export function getSettings(db: Db): AppSettings {
-  const settings: AppSettings = { ...DEFAULT_SETTINGS, hiddenProjects: [] };
+  const settings: Record<string, unknown> = Object.fromEntries(
+    SETTINGS.map((s) => [s.key, copy(s.default)]),
+  );
   const rows = db.select().from(t.settings).where(inArray(t.settings.key, KEYS)).all();
   for (const row of rows) {
-    const key = KEYS.find((k) => k === row.key);
-    if (!key) continue;
+    const def = settingOf(row.key);
+    if (!def) continue;
     try {
-      assign(settings, key, JSON.parse(row.value));
+      settings[def.key] = checkSetting(def, JSON.parse(row.value), true);
     } catch {
       // a stored value that no longer fits: the default stands
     }
   }
-  return settings;
+  return settings as unknown as AppSettings;
 }
 
 /** Stores the given settings (already checked) and returns all of them. */
@@ -136,13 +197,21 @@ export function setSettings(db: Db, patch: SettingsPatch): AppSettings {
   atomic(db, () => {
     const now = Date.now();
     for (const key of KEYS) {
-      if (patch[key] === undefined) continue;
-      const row = { key, value: JSON.stringify(patch[key]), updatedAt: now };
+      const value = patch[key];
+      if (value === undefined) continue;
+      const row = { key, value: JSON.stringify(value), updatedAt: now };
       db.insert(t.settings)
         .values(row)
         .onConflictDoUpdate({ target: t.settings.key, set: { value: row.value, updatedAt: now } })
         .run();
     }
   });
+  return getSettings(db);
+}
+
+/** Puts the named settings (null: every setting) back to their defaults; returns all of them. */
+export function resetSettings(db: Db, keys: readonly string[] | null): AppSettings {
+  const chosen = keys === null ? KEYS : KEYS.filter((k) => keys.includes(k));
+  if (chosen.length > 0) db.delete(t.settings).where(inArray(t.settings.key, chosen)).run();
   return getSettings(db);
 }

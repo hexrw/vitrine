@@ -55,7 +55,7 @@ function Holder({ holder, now }: { holder: SlotHolder; now: number }) {
         <p className="text-muted-foreground text-xs">{holderFacts(holder, now)}</p>
         {holder.command && (
           <code
-            className="mt-1 block truncate rounded-md bg-fill px-2 py-1 text-[12px]"
+            className="mt-1 block truncate rounded-md bg-fill px-2 py-1 text-[0.75rem]"
             title={holder.command}
           >
             {holder.command}
@@ -168,7 +168,7 @@ export function SlotPanel({ view, now }: { view: SlotResponse; now: number }) {
   return (
     <div className="grid text-sm" data-slot-panel="">
       <div className="px-4 pt-3.5 pb-3">
-        <h2 className="font-semibold text-[15px]">{SLOT.name}</h2>
+        <h2 className="font-semibold text-[0.9375rem]">{SLOT.name}</h2>
         <p className="mt-0.5 text-muted-foreground text-xs">
           {view.enabled ? SLOT.about : SLOT.off}
         </p>

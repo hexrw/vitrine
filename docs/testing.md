@@ -32,6 +32,7 @@ The e2e specs end in `.e2e.ts`, not `.spec.ts`, because `bun test tests` would p
 | Transcript reading | `tests/transcript.test.ts`, `activity.test.ts`, `work-time.test.ts`, with lines from `tests/transcript-lines.ts` |
 | Work model, providers | `tests/projects.test.ts`, `backfill.test.ts`, `providers.test.ts`, `sync.test.ts`, `issue-keys.test.ts` |
 | API | `tests/api.test.ts`, `server.test.ts`, `data.test.ts`, `backup.test.ts` |
+| App settings (the registry's checks, the API and who may write, `vitrine settings`) | `tests/settings.test.ts`; the web side in `web/src/lib/appearance.test.ts`, `sidebar.test.ts`, `terminal-settings.test.ts`, `settings-page.test.ts` |
 | Records, action items, To do (versions, keys, expiry on a set clock, the API) | `tests/records.test.ts`, `human-records.test.ts`, `todo.test.ts` |
 | Tool calls (`src/core/calls.ts`: a growing transcript, running, failed and stopped calls, subagents, the cursor, a tail read; the browser rule on browser calls and look-alikes; the endpoints and the confined image read) | `tests/calls.test.ts` |
 | Skills (finding them in a temporary Claude folder, projects and a plugin, the hints, the confined file read, uses from a transcript, the API's checks) | `tests/skills.test.ts` |
@@ -39,7 +40,7 @@ The e2e specs end in `.e2e.ts`, not `.spec.ts`, because `bun test tests` would p
 | Hooks | `tests/hook.test.ts`, `rules.test.ts`, `hook-settings.test.ts`, `classify.test.ts`, `card.test.ts` |
 | Hosted sessions | `tests/session-daemon.test.ts`, `session-launch.test.ts`, `session-cli.test.ts`, `terminal.test.ts`, `hosted.test.ts`, `hosted-rows.test.ts`, `hosted-start.test.ts`, `terminal-bridge.test.ts`, `clone.test.ts` |
 | Web logic | `web/src/lib/<module>.test.ts` |
-| A journey through the UI | `tests/e2e/app.e2e.ts` (board, session page, editing, search, day view, usage, projects, settings, data, storage, keys), `new-session.e2e.ts`, `slot.e2e.ts` (the heavy slot: the seeded holder released from the page), `terminal.e2e.ts`, `clone.e2e.ts`, `skills.e2e.ts` (the Skills page on the seeded skills, at 390 px too), `todo.e2e.ts` (closes a seeded action item), `tool-calls.e2e.ts` (the Activity panel on a hosted session whose transcript the spec writes as it goes, the browser mark, a capture, 390 px; the cart session's page with its subagent's browser steps; runs after `terminal.e2e.ts`, since the session it starts stays on the board) |
+| A journey through the UI | `tests/e2e/app.e2e.ts` (board, session page, editing, search, day view, usage, projects, settings, data, storage, keys), `new-session.e2e.ts`, `slot.e2e.ts` (the heavy slot: the seeded holder released from the page), `terminal.e2e.ts`, `clone.e2e.ts`, `settings.e2e.ts` (appearance at once, before first paint and in another tab, contrast on every accent, an open terminal's font, the sidebar, the start page, the search, reset, 390 px; it leaves every setting at its default), `skills.e2e.ts` (the Skills page on the seeded skills, at 390 px too), `todo.e2e.ts` (closes a seeded action item), `tool-calls.e2e.ts` (the Activity panel on a hosted session whose transcript the spec writes as it goes, the browser mark, a capture, 390 px; the cart session's page with its subagent's browser steps; runs after `terminal.e2e.ts`, since the session it starts stays on the board) |
 
 ## Helpers and fakes
 

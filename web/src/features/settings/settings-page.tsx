@@ -1,277 +1,701 @@
-import type { AppSettings, Density, Theme } from '@shared/types';
+// The Settings page: every setting of the registry (src/shared/settings-registry.ts) in its group,
+// each saved on change and shown at once on this page and in every open tab, a search over their
+// names and descriptions, a way back to the default per setting and per group, and the parts
+// that are not settings of the server (this browser's notifications, the heavy slot, the
+// providers).
+import { SETTINGS as REGISTRY, SETTING_GROUPS } from '@shared/settings-registry';
+import type {
+  AppSettings,
+  ChoiceSettingDefinition,
+  ProjectsResponse,
+  SettingDefinition,
+  SettingGroupId,
+  SidebarItem,
+} from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { Monitor, Moon, Sun } from 'lucide-react';
-import { useId } from 'react';
+import { Monitor, Moon, Search, Sun, X } from 'lucide-react';
+import { type ReactNode, useDeferredValue, useId, useState } from 'react';
 import { toast } from 'sonner';
 import { usePatchSettings } from '@/api/mutations';
 import { projectsQuery, settingsQuery } from '@/api/queries';
-import { DaysField } from '@/components/days-field';
+import { useResetSettings } from '@/api/settings';
 import { PageFrame, PageTitle } from '@/components/page-frame';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useDocumentTitle } from '@/hooks/use-document-title';
-import { BOARD, GROUP_BY, GROUP_LABEL, LAYOUT_LABEL, SKILLS_PAGE, TODO_PAGE } from '@/lib/glossary';
+import { GROUP_BY, GROUP_LABEL, LAYOUT_LABEL } from '@/lib/glossary';
+import { SETTINGS, SETTINGS_PAGE } from '@/lib/glossary-settings';
+import { SLOT } from '@/lib/glossary-terminal';
 import { type BoardView, defaultViewWord, parseDefaultView } from '@/lib/search';
-import { NotificationsSection } from './notifications-section';
-import { ProvidersSection } from './providers-section';
-import { Group, Row } from './settings-group';
+import {
+  changedOf,
+  isChanged,
+  matches,
+  matchesText,
+  settingValue,
+  valueText,
+} from '@/lib/settings-page';
+import { sidebarOrder } from '@/lib/sidebar';
+import { type Choice, ChoiceSelect, NumberField, Segmented, TextField } from './controls';
+import { BROWSER_NOTIFICATIONS_WORDS, BrowserNotificationsRow } from './notifications-section';
+import { AppearancePreview, TerminalPreview } from './previews';
+import { PROVIDERS_WORDS, ProvidersSection } from './providers-section';
+import { Group, Row, type RowReset } from './settings-group';
+import { SidebarEditor } from './sidebar-editor';
 import { SlotSection } from './slot-section';
 
-const SEGMENTED = 'segmented grid auto-cols-fr grid-flow-col';
+const WORDS = { on: SETTINGS.on, off: SETTINGS.off, none: '—' };
 
-const THEME_WORD: Record<Theme, string> = {
-  light: 'light',
-  system: 'same as the system',
-  dark: 'dark',
+/** A setting's definition by key; every key of AppSettings has one. */
+function defOf(key: keyof AppSettings): SettingDefinition {
+  const def = REGISTRY.find((s) => s.key === key);
+  if (!def) throw new Error(`no setting ${key}`);
+  return def;
+}
+
+const choiceOf = (key: keyof AppSettings) => defOf(key) as ChoiceSettingDefinition;
+const groupOf = (id: SettingGroupId) => SETTING_GROUPS.find((g) => g.id === id);
+const defsOf = (id: SettingGroupId) => REGISTRY.filter((s) => s.group === id);
+
+/** What every row needs: the settings, how to change and reset them, and the search. */
+interface Ctx {
+  settings: AppSettings;
+  save: (change: Partial<AppSettings>, done: string) => void;
+  reset: (keys: string[], done: string) => void;
+  query: string;
+}
+
+/** Decorations of a choice's options: an icon before the label, or in its place. */
+type Decor = Record<string, { icon: ReactNode; iconOnly?: boolean; iconOnPhone?: boolean }>;
+
+const THEME_ICONS: Decor = {
+  light: { icon: <Sun aria-hidden="true" /> },
+  system: { icon: <Monitor aria-hidden="true" /> },
+  dark: { icon: <Moon aria-hidden="true" /> },
 };
+const swatch = (value: string) => (
+  <span
+    aria-hidden="true"
+    data-swatch={value}
+    className="accent-swatch size-3 shrink-0 rounded-full"
+  />
+);
+const ACCENT_SWATCHES: Decor = Object.fromEntries(
+  choiceOf('accent').options.map((o) => [o.value, { icon: swatch(o.value), iconOnPhone: true }]),
+);
+/** Text size as a letter at each size (rem, so each grows with the setting itself). */
+const TEXT_GLYPHS: Decor = Object.fromEntries(
+  (['0.75rem', '0.875rem', '1rem', '1.125rem', '1.3125rem'] as const).map((size, i) => [
+    choiceOf('textSize').options[i]?.value ?? '',
+    {
+      icon: (
+        <span aria-hidden="true" className="font-semibold leading-none" style={{ fontSize: size }}>
+          A
+        </span>
+      ),
+      iconOnly: true,
+    },
+  ]),
+);
+const TERMINAL_SWATCHES: Decor = Object.fromEntries(
+  choiceOf('terminalTheme').options.map((o) => [
+    o.value,
+    {
+      icon: (
+        <span
+          aria-hidden="true"
+          data-swatch={o.value}
+          className="term-swatch grid h-4 w-6 shrink-0 place-items-center rounded font-mono text-[0.5625rem] leading-none"
+        >
+          A
+        </span>
+      ),
+    },
+  ]),
+);
 
-function Segmented<T extends string>({
-  label,
+/** How a choice shows: a segmented control for a few short options, else a select. */
+function ChoiceControl({
+  def,
   value,
-  options,
   onChange,
+  decor,
+  id,
 }: {
-  label: string;
-  value: T;
-  options: { value: T; label: string; icon?: typeof Sun }[];
-  onChange: (value: T) => void;
+  def: ChoiceSettingDefinition;
+  value: string;
+  onChange: (value: string) => void;
+  decor?: Decor;
+  id: string;
 }) {
-  return (
-    <ToggleGroup
-      type="single"
-      aria-label={label}
-      variant="default"
-      size="sm"
-      spacing={0.5}
-      value={value}
-      onValueChange={(next) => {
-        const option = options.find((o) => o.value === next);
-        if (option) onChange(option.value);
-      }}
-      className={SEGMENTED}
-    >
-      {options.map((o) => (
-        <ToggleGroupItem key={o.value} value={o.value} className="h-7.5 px-3.5">
-          {o.icon && <o.icon aria-hidden="true" />}
-          {o.label}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
+  const options: Choice<string>[] = def.options.map((o) => ({
+    value: o.value,
+    label: o.label,
+    icon: decor?.[o.value]?.icon,
+    iconOnly: decor?.[o.value]?.iconOnly,
+    iconOnPhone: decor?.[o.value]?.iconOnPhone,
+  }));
+  const short =
+    options.length <= 5 &&
+    (options.every((o) => o.iconOnly) ||
+      (options.length <= 4 && options.reduce((n, o) => n + o.label.length, 0) <= 32));
+  return short ? (
+    <Segmented label={def.label} value={value} options={options} onChange={onChange} />
+  ) : (
+    <ChoiceSelect id={id} label={def.label} value={value} options={options} onChange={onChange} />
   );
 }
 
-/** Days an open action item or question is kept without a change. */
-function ExpiryField({ value, onSave }: { value: number; onSave: (days: number) => void }) {
+/**
+ * One setting of the registry as a row: its control by type (or `children`), saved on change,
+ * with its way back to the default while it differs, left out when the search does not find it.
+ */
+function Setting({
+  ctx,
+  setting,
+  decor,
+  disabled,
+  title,
+  description,
+  children,
+}: {
+  ctx: Ctx;
+  setting: keyof AppSettings;
+  decor?: Decor;
+  disabled?: boolean;
+  title?: string;
+  description?: ReactNode;
+  children?: (id: string) => ReactNode;
+}) {
   const id = useId();
+  const def = defOf(setting);
+  const value = settingValue(ctx.settings, def);
+  const change = (next: unknown) =>
+    ctx.save(
+      { [def.key]: next } as Partial<AppSettings>,
+      SETTINGS.saved(def.label, valueText(def, next, WORDS)),
+    );
+  const reset: RowReset | null = isChanged(def, value)
+    ? {
+        setting: def.label,
+        to: valueText(def, def.default, WORDS),
+        onReset: () => ctx.reset([def.key], SETTINGS.resetDone(def.label)),
+      }
+    : null;
+
+  let control: ReactNode = children?.(id) ?? null;
+  if (!children) {
+    if (def.type === 'choice') {
+      control = (
+        <ChoiceControl id={id} def={def} value={String(value)} onChange={change} decor={decor} />
+      );
+    } else if (def.type === 'boolean') {
+      control = (
+        <Switch id={id} checked={value === true} disabled={disabled} onCheckedChange={change} />
+      );
+    } else if (def.type === 'number' && def.nullable !== undefined) {
+      const on = value !== null;
+      control = (
+        <div className="flex items-center gap-4">
+          <Switch
+            aria-label={def.label}
+            checked={on}
+            onCheckedChange={(next) => change(next ? 30 : null)}
+          />
+          <NumberField
+            id={id}
+            def={def}
+            label={def.label}
+            value={typeof value === 'number' ? value : 30}
+            disabled={!on}
+            onSave={change}
+          />
+        </div>
+      );
+    } else if (def.type === 'number') {
+      control = (
+        <NumberField
+          id={id}
+          def={def}
+          value={typeof value === 'number' ? value : Number(def.default)}
+          disabled={disabled}
+          onSave={change}
+        />
+      );
+    } else if (def.type === 'list') {
+      control = <span className="text-muted-foreground">{valueText(def, value, WORDS)}</span>;
+    } else if (def.type === 'text') {
+      control = (
+        <TextField
+          id={id}
+          def={def}
+          value={String(value ?? '')}
+          disabled={disabled}
+          onSave={change}
+        />
+      );
+    }
+  }
+  const labelled = def.type === 'number' || def.type === 'text' || def.type === 'boolean';
   return (
     <Row
-      title="Expire open items after"
-      htmlFor={id}
-      description={`An action item or question in ${TODO_PAGE} that nobody changes for this many days expires; then it goes for good with the trash's retention.`}
+      title={title ?? def.label}
+      description={description ?? def.description}
+      htmlFor={labelled ? id : undefined}
+      reset={reset}
+      hidden={!matches(def, ctx.query)}
     >
-      <DaysField id={id} value={value} onSave={onSave} />
+      {control}
     </Row>
   );
 }
 
-/** Days a deleted skill waits in the skills trash. */
-function SkillsTrashField({ value, onSave }: { value: number; onSave: (days: number) => void }) {
-  const id = useId();
+/** Every setting of a group back to its default, after a confirmation that lists them. */
+function GroupReset({
+  ctx,
+  group,
+  defs,
+}: {
+  ctx: Ctx;
+  group: string;
+  defs: readonly SettingDefinition[];
+}) {
+  const changed = changedOf(defs, ctx.settings);
+  if (changed.length === 0) return null;
   return (
-    <Row
-      title="Keep deleted skills for"
-      htmlFor={id}
-      description={`A skill deleted on the ${SKILLS_PAGE} page waits in its trash this many days, then goes for good.`}
-    >
-      <DaysField id={id} value={value} onSave={onSave} />
-    </Row>
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-fit"
+          aria-label={SETTINGS.resetAllLabel(group)}
+        >
+          {SETTINGS.resetAll}
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{SETTINGS.resetAllTitle(group)}</AlertDialogTitle>
+          <AlertDialogDescription>{SETTINGS.resetAllBody}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <ul className="grid gap-1 text-sm">
+          {changed.map((def) => (
+            <li key={def.key} className="flex flex-wrap justify-between gap-x-4">
+              <span className="font-medium">{def.label}</span>
+              <span className="text-muted-foreground">{valueText(def, def.default, WORDS)}</span>
+            </li>
+          ))}
+        </ul>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{SETTINGS.keep}</AlertDialogCancel>
+          <AlertDialogAction
+            onClick={() =>
+              ctx.reset(
+                changed.map((d) => d.key),
+                SETTINGS.resetAllDone(group),
+              )
+            }
+          >
+            {SETTINGS.resetAll}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 
-/** Days a trashed item is kept. */
-function RetentionField({ value, onSave }: { value: number; onSave: (days: number) => void }) {
-  const id = useId();
+/**
+ * The settings this page places by hand, with their own decorations or controls. Any other
+ * setting of a group (one added to the registry later) follows them, drawn by its type.
+ */
+const PLACED = new Set<string>([
+  'theme',
+  'accent',
+  'glass',
+  'uiDensity',
+  'textSize',
+  'reduceMotion',
+  'terminalFont',
+  'terminalFontName',
+  'terminalFontSize',
+  'terminalLineHeight',
+  'terminalCursor',
+  'terminalCursorBlink',
+  'terminalScrollback',
+  'terminalTheme',
+  'startPage',
+  'sidebarOrder',
+  'sidebarHidden',
+  'defaultView',
+  'boardSort',
+  'density',
+  'hiddenProjects',
+  'sessionsGroup',
+  'sessionsOrder',
+  'sessionNotifications',
+  'sessionEagerResume',
+  'trashRetentionDays',
+  'videoRetentionDays',
+  'todoExpiryDays',
+  'skillsTrashDays',
+]);
+
+/** A group of the registry: its title, description, aside and Reset all; hidden when nothing in it matches. */
+function RegistryGroup({
+  ctx,
+  id,
+  aside,
+  extra = '',
+  children,
+}: {
+  ctx: Ctx;
+  id: SettingGroupId;
+  aside?: ReactNode;
+  /** Words of the rows in it that are not settings, for the search. */
+  extra?: string;
+  children: ReactNode;
+}) {
+  const group = groupOf(id);
+  const defs = defsOf(id);
+  if (!group) return null;
+  const found = defs.some((d) => matches(d, ctx.query)) || matchesText(extra, ctx.query);
   return (
-    <Row
-      title="Keep trashed items for"
-      htmlFor={id}
-      description="Removed items and their files are deleted for good after this many days, unless restored."
+    <Group
+      title={group.label}
+      description={group.description}
+      hidden={!found}
+      aside={
+        <>
+          {aside}
+          <GroupReset ctx={ctx} group={group.label} defs={defs} />
+        </>
+      }
     >
-      <DaysField id={id} value={value} onSave={onSave} />
-    </Row>
+      {children}
+      {defs
+        .filter((d) => !PLACED.has(d.key))
+        .map((d) => (
+          <Setting key={d.key} ctx={ctx} setting={d.key} />
+        ))}
+    </Group>
   );
 }
 
 export function SettingsPage() {
-  useDocumentTitle('Settings');
+  useDocumentTitle(SETTINGS_PAGE);
   const settings = useQuery(settingsQuery).data?.settings;
   const projects = useQuery(projectsQuery).data?.projects;
   const patch = usePatchSettings();
+  const resetting = useResetSettings();
+  const [search, setSearch] = useState('');
+  const query = useDeferredValue(search.trim());
+  const searchId = useId();
 
   // Every change saves at once and says so; one toast at a time (the newest replaces it).
   const save = (change: Partial<AppSettings>, done: string) =>
     patch.mutate(change, {
       onSuccess: () => toast.success(done, { id: 'settings-saved' }),
       onError: (error) =>
-        toast.error('Could not save the setting', {
-          id: 'settings-saved',
-          description: error.message,
-        }),
+        toast.error(SETTINGS.notSaved, { id: 'settings-saved', description: error.message }),
     });
+  const reset = (keys: string[], done: string) =>
+    resetting.mutate(
+      { keys },
+      {
+        onSuccess: () => toast.success(done, { id: 'settings-saved' }),
+        onError: (error) =>
+          toast.error(SETTINGS.notSaved, { id: 'settings-saved', description: error.message }),
+      },
+    );
 
-  const view = parseDefaultView(settings?.defaultView);
-  const setView = (next: Partial<BoardView>, done: string) =>
-    save({ defaultView: defaultViewWord({ ...view, ...next }) }, done);
-  const hidden = new Set(settings?.hiddenProjects ?? []);
+  const anything =
+    !query ||
+    REGISTRY.some((d) => matches(d, query)) ||
+    [BROWSER_NOTIFICATIONS_WORDS, SLOT_WORDS, PROVIDERS_WORDS].some((w) => matchesText(w, query));
 
   return (
-    <PageFrame crumb="Settings" underBoard={false}>
-      <PageTitle>Settings</PageTitle>
-      <p className="mt-1 text-muted-foreground">Saved for every browser that opens this Vitrine.</p>
+    <PageFrame crumb={SETTINGS_PAGE} underBoard={false}>
+      <PageTitle>{SETTINGS_PAGE}</PageTitle>
+      <p className="mt-1 text-muted-foreground">{SETTINGS.lead}</p>
+      <div className="relative mt-5 max-w-md">
+        <Label htmlFor={searchId} className="sr-only">
+          {SETTINGS.searchLabel}
+        </Label>
+        <Search
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+        <Input
+          id={searchId}
+          type="search"
+          value={search}
+          placeholder={SETTINGS.search}
+          autoComplete="off"
+          onChange={(event) => setSearch(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && search) {
+              event.stopPropagation();
+              setSearch('');
+            }
+          }}
+          className="h-9 bg-card pr-9 pl-9"
+        />
+        {search && (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={SETTINGS.clearSearch}
+            onClick={() => setSearch('')}
+            className="absolute top-1/2 right-1 size-7 -translate-y-1/2"
+          >
+            <X aria-hidden="true" />
+          </Button>
+        )}
+      </div>
       {!settings ? (
-        <div role="status" aria-label="Loading the settings" className="mt-6 grid max-w-6xl gap-3">
+        <div role="status" aria-label={SETTINGS.loading} className="mt-6 grid max-w-6xl gap-3">
           <Skeleton className="h-32 rounded-2xl" />
           <Skeleton className="h-40 rounded-2xl" />
         </div>
       ) : (
         <div className="mt-6 max-w-6xl">
-          <Group title="Appearance" description="How Vitrine looks in every browser.">
-            <Row title="Theme" description="Light, dark, or whatever the system uses.">
-              <Segmented<Theme>
-                label="Theme"
-                value={settings.theme}
-                onChange={(theme) => save({ theme }, `Theme: ${THEME_WORD[theme]}`)}
-                options={[
-                  { value: 'light', label: 'Light', icon: Sun },
-                  { value: 'system', label: 'System', icon: Monitor },
-                  { value: 'dark', label: 'Dark', icon: Moon },
-                ]}
-              />
-            </Row>
-            <Row
-              title="Board density"
-              description="Comfortable cards show a picture; compact ones are a single line, three times as many on a screen."
-            >
-              <Segmented<Density>
-                label="Board density"
-                value={settings.density}
-                onChange={(density) =>
-                  save(
-                    { density },
-                    density === 'compact' ? 'Board cards: compact' : 'Board cards: comfortable',
-                  )
-                }
-                options={[
-                  { value: 'comfortable', label: 'Comfortable' },
-                  { value: 'compact', label: 'Compact' },
-                ]}
-              />
-            </Row>
-          </Group>
-
-          <Group title={BOARD} description="What the board shows when it opens.">
-            <Row
-              title="Opens as"
-              description="The layout the board shows until you switch it: its sections top to bottom, a column per status, or a list."
-            >
-              <Segmented
-                label="Board layout"
-                value={view.layout}
-                onChange={(layout) =>
-                  setView({ layout }, `Board opens as: ${LAYOUT_LABEL[layout]}`)
-                }
-                options={(['board', 'columns', 'list'] as const).map((value) => ({
-                  value,
-                  label: LAYOUT_LABEL[value],
-                }))}
-              />
-            </Row>
-            <Row
-              title={GROUP_BY}
-              description="Tickets puts every session of a ticket on one card; Sessions gives each session its own."
-            >
-              <Segmented
-                label={GROUP_BY}
-                value={view.group}
-                onChange={(group) => setView({ group }, `${GROUP_BY}: ${GROUP_LABEL[group]}`)}
-                options={(['tickets', 'sessions'] as const).map((value) => ({
-                  value,
-                  label: GROUP_LABEL[value],
-                }))}
-              />
-            </Row>
-          </Group>
-
-          <Group
-            title="Projects on the board"
-            description="A hidden project's sessions stay in Vitrine; the board leaves them out."
-          >
-            {!projects ? (
-              <div className="p-5">
-                <Skeleton className="h-5 w-48" />
-              </div>
-            ) : projects.length === 0 ? (
-              <p className="px-5 py-4 text-muted-foreground">No project yet.</p>
-            ) : (
-              // Two columns on a wide screen; the lines between are the gaps over the border colour.
-              <div className="grid gap-px bg-border xl:grid-cols-2 xl:[&>*:last-child:nth-child(odd)]:col-span-2">
-                {projects.map((p) => (
-                  <ProjectRow
-                    key={p.id}
-                    name={p.name}
-                    detail={`${p.sessions} ${p.sessions === 1 ? 'session' : 'sessions'}${p.repoPath ? ` · ${p.repoPath}` : ''}`}
-                    shown={!hidden.has(p.id)}
-                    onChange={(shown) => {
-                      const next = new Set(hidden);
-                      if (shown) next.delete(p.id);
-                      else next.add(p.id);
-                      save(
-                        { hiddenProjects: [...next] },
-                        shown ? `${p.name} is on the board` : `${p.name} is hidden from the board`,
-                      );
-                    }}
-                  />
-                ))}
-              </div>
-            )}
-          </Group>
-
-          <NotificationsSection settings={settings} save={save} />
-
-          <SlotSection />
-
-          <ProvidersSection />
-
-          <Group
-            title="Retention"
-            description="How long removed items and open action items wait before they go."
-          >
-            <RetentionField
-              value={settings.trashRetentionDays}
-              onSave={(trashRetentionDays) =>
-                save({ trashRetentionDays }, `Trashed items are kept ${trashRetentionDays} days`)
-              }
-            />
-            <ExpiryField
-              value={settings.todoExpiryDays ?? 30}
-              onSave={(todoExpiryDays) =>
-                save({ todoExpiryDays }, `Open items expire after ${todoExpiryDays} days`)
-              }
-            />
-            <SkillsTrashField
-              value={settings.skillsTrashDays ?? 30}
-              onSave={(skillsTrashDays) =>
-                save({ skillsTrashDays }, `Deleted skills are kept ${skillsTrashDays} days`)
-              }
-            />
-          </Group>
+          {!anything && (
+            <p role="status" className="px-1 py-6 text-muted-foreground">
+              {SETTINGS.noMatch(query)}
+            </p>
+          )}
+          <Groups ctx={{ settings, save, reset, query }} projects={projects} />
         </div>
       )}
     </PageFrame>
   );
 }
+
+const SLOT_WORDS = `${SLOT.settingsTitle} ${SLOT.settingsAbout}`;
+
+function Groups({
+  ctx,
+  projects,
+}: {
+  ctx: Ctx;
+  projects: ProjectsResponse['projects'] | undefined;
+}) {
+  const { settings, query } = ctx;
+  const sidebarLabel = (item: SidebarItem) => choiceLabel(defOf('sidebarOrder'), item) ?? item;
+  const order = sidebarOrder(settings.sidebarOrder);
+  const hidden = settings.sidebarHidden ?? [];
+  const orderDef = defOf('sidebarOrder');
+  const hiddenDef = defOf('sidebarHidden');
+  const sidebarChanged =
+    isChanged(orderDef, settingValue(settings, orderDef)) ||
+    isChanged(hiddenDef, settingValue(settings, hiddenDef));
+
+  const view = parseDefaultView(settings.defaultView);
+  const setView = (next: Partial<BoardView>) => {
+    const word = defaultViewWord({ ...view, ...next });
+    ctx.save(
+      { defaultView: word },
+      SETTINGS.saved(defOf('defaultView').label, valueText(defOf('defaultView'), word, WORDS)),
+    );
+  };
+  const viewDef = defOf('defaultView');
+  const shownProjects = new Set(settings.hiddenProjects);
+  const projectsDef = defOf('hiddenProjects');
+
+  return (
+    <>
+      <RegistryGroup ctx={ctx} id="appearance" aside={<AppearancePreview />}>
+        <Setting ctx={ctx} setting="theme" decor={THEME_ICONS} />
+        <Setting ctx={ctx} setting="accent" decor={ACCENT_SWATCHES} />
+        <Setting ctx={ctx} setting="glass" />
+        <Setting ctx={ctx} setting="uiDensity" />
+        <Setting ctx={ctx} setting="textSize" decor={TEXT_GLYPHS} />
+        <Setting ctx={ctx} setting="reduceMotion" />
+      </RegistryGroup>
+
+      <RegistryGroup ctx={ctx} id="terminal" aside={<TerminalPreview settings={settings} />}>
+        <Setting ctx={ctx} setting="terminalFont" />
+        <Setting
+          ctx={ctx}
+          setting="terminalFontName"
+          disabled={(settings.terminalFont ?? 'system') !== 'custom'}
+        />
+        <Setting ctx={ctx} setting="terminalFontSize" />
+        <Setting ctx={ctx} setting="terminalLineHeight" />
+        <Setting ctx={ctx} setting="terminalCursor" />
+        <Setting ctx={ctx} setting="terminalCursorBlink" />
+        <Setting ctx={ctx} setting="terminalScrollback" />
+        <Setting ctx={ctx} setting="terminalTheme" decor={TERMINAL_SWATCHES} />
+      </RegistryGroup>
+
+      <RegistryGroup ctx={ctx} id="layout" extra={`${SETTINGS.sidebar} ${SETTINGS.sidebarAbout}`}>
+        <Setting ctx={ctx} setting="startPage" />
+        <Row
+          title={SETTINGS.sidebar}
+          description={
+            <>
+              {orderDef.description} {SETTINGS.sidebarAbout}
+            </>
+          }
+          wide
+          hidden={
+            !(
+              matches(orderDef, query) ||
+              matches(hiddenDef, query) ||
+              matchesText(SETTINGS.sidebar, query)
+            )
+          }
+          reset={
+            sidebarChanged
+              ? {
+                  setting: SETTINGS.sidebar,
+                  to: SETTINGS.sidebarUsual,
+                  onReset: () =>
+                    ctx.reset([orderDef.key, hiddenDef.key], SETTINGS.resetDone(SETTINGS.sidebar)),
+                }
+              : null
+          }
+        >
+          <SidebarEditor
+            order={order}
+            hidden={hidden}
+            labelOf={sidebarLabel}
+            onOrder={(next, moved, place, of) =>
+              ctx.save(
+                { sidebarOrder: next },
+                SETTINGS.sidebarMoved(sidebarLabel(moved), place, of),
+              )
+            }
+            onHidden={(item, shown) => {
+              const next = shown ? hidden.filter((h) => h !== item) : [...hidden, item];
+              ctx.save(
+                { sidebarHidden: next },
+                SETTINGS.saved(sidebarLabel(item), shown ? SETTINGS.on : SETTINGS.off),
+              );
+            }}
+          />
+        </Row>
+      </RegistryGroup>
+
+      <RegistryGroup ctx={ctx} id="board" extra={`${GROUP_BY} ${projectsDef.label}`}>
+        <Setting ctx={ctx} setting="defaultView">
+          {() => (
+            <Segmented
+              label={viewDef.label}
+              value={view.layout}
+              onChange={(layout) => setView({ layout })}
+              options={(['board', 'columns', 'list'] as const).map((value) => ({
+                value,
+                label: LAYOUT_LABEL[value],
+              }))}
+            />
+          )}
+        </Setting>
+        <Row
+          title={GROUP_BY}
+          description={SETTINGS.groupByAbout}
+          hidden={!(matches(viewDef, query) || matchesText(GROUP_BY, query))}
+        >
+          <Segmented
+            label={GROUP_BY}
+            value={view.group}
+            onChange={(group) => setView({ group })}
+            options={(['tickets', 'sessions'] as const).map((value) => ({
+              value,
+              label: GROUP_LABEL[value],
+            }))}
+          />
+        </Row>
+        <Setting ctx={ctx} setting="boardSort" />
+        <Setting ctx={ctx} setting="density" />
+        <Row
+          title={projectsDef.label}
+          description={SETTINGS.projectsAbout}
+          wide
+          hidden={!(matches(projectsDef, query) || matchesText(SETTINGS.projectsAbout, query))}
+          reset={
+            shownProjects.size > 0
+              ? {
+                  setting: projectsDef.label,
+                  to: SETTINGS.everyProject,
+                  onReset: () =>
+                    ctx.reset([projectsDef.key], SETTINGS.resetDone(projectsDef.label)),
+                }
+              : null
+          }
+        >
+          {!projects ? (
+            <Skeleton className="h-5 w-48" />
+          ) : projects.length === 0 ? (
+            <p className="text-muted-foreground">{SETTINGS.projectsNone}</p>
+          ) : (
+            // Two columns on a wide screen; the lines between are the gaps over the border colour.
+            <div className="grid gap-px overflow-hidden rounded-xl border bg-border xl:grid-cols-2 xl:[&>*:last-child:nth-child(odd)]:col-span-2">
+              {projects.map((p) => (
+                <ProjectRow
+                  key={p.id}
+                  name={p.name}
+                  detail={`${SETTINGS.sessionsCount(p.sessions)}${p.repoPath ? ` · ${p.repoPath}` : ''}`}
+                  shown={!shownProjects.has(p.id)}
+                  onChange={(shown) => {
+                    const next = new Set(shownProjects);
+                    if (shown) next.delete(p.id);
+                    else next.add(p.id);
+                    ctx.save(
+                      { hiddenProjects: [...next] },
+                      shown ? SETTINGS.projectShown(p.name) : SETTINGS.projectHidden(p.name),
+                    );
+                  }}
+                />
+              ))}
+            </div>
+          )}
+        </Row>
+      </RegistryGroup>
+
+      <RegistryGroup ctx={ctx} id="sessions" extra={BROWSER_NOTIFICATIONS_WORDS}>
+        <Setting ctx={ctx} setting="sessionsGroup" />
+        <Setting ctx={ctx} setting="sessionsOrder" />
+        <Setting ctx={ctx} setting="sessionNotifications" />
+        <BrowserNotificationsRow hidden={!matchesText(BROWSER_NOTIFICATIONS_WORDS, query)} />
+        <Setting ctx={ctx} setting="sessionEagerResume" />
+      </RegistryGroup>
+
+      <div hidden={!matchesText(SLOT_WORDS, query)}>
+        <SlotSection />
+      </div>
+
+      <div hidden={!matchesText(PROVIDERS_WORDS, query)}>
+        <ProvidersSection />
+      </div>
+
+      <RegistryGroup ctx={ctx} id="retention">
+        <Setting ctx={ctx} setting="trashRetentionDays" />
+        <Setting ctx={ctx} setting="videoRetentionDays" />
+        <Setting ctx={ctx} setting="todoExpiryDays" />
+        <Setting ctx={ctx} setting="skillsTrashDays" />
+      </RegistryGroup>
+    </>
+  );
+}
+
+const choiceLabel = (def: SettingDefinition, value: string): string | undefined =>
+  'options' in def ? def.options?.find((o) => o.value === value)?.label : undefined;
 
 function ProjectRow({
   name,
@@ -286,7 +710,7 @@ function ProjectRow({
 }) {
   const id = useId();
   return (
-    <div className="flex items-center justify-between gap-4 bg-card px-5 py-3">
+    <div className="flex items-center justify-between gap-4 bg-card px-4 py-3">
       <div className="min-w-0">
         <Label htmlFor={id} className="font-medium">
           {name}
@@ -297,7 +721,7 @@ function ProjectRow({
         id={id}
         checked={shown}
         onCheckedChange={onChange}
-        aria-label={`Show ${name} on the board`}
+        aria-label={SETTINGS.showProject(name)}
       />
     </div>
   );

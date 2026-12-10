@@ -144,7 +144,7 @@ function KindRow({
           spellCheck={false}
           aria-invalid={problems.length > 0}
           onChange={(event) => setText(event.target.value)}
-          className="mt-2 max-h-72 font-mono text-[12.5px] leading-5"
+          className="mt-2 max-h-72 font-mono text-[0.78125rem] leading-5"
         />
         {problems.map(([line, problem]) => (
           <p key={line} className="mt-1 text-destructive text-xs">

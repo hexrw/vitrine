@@ -1006,7 +1006,7 @@ function NewTab({
                             aria-label={TERMINAL.takePrompt(text)}
                             aria-pressed={prompt === text}
                             onClick={() => setPrompt(text)}
-                            className="flex h-7 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left text-[13px] text-muted-foreground outline-none transition-colors hover:bg-fill hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:bg-tint aria-pressed:text-tint-ink pointer-coarse:h-11"
+                            className="flex h-7 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left text-[0.8125rem] text-muted-foreground outline-none transition-colors hover:bg-fill hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:bg-tint aria-pressed:text-tint-ink pointer-coarse:h-11"
                           >
                             <History aria-hidden="true" className="size-3.5 shrink-0 opacity-70" />
                             <span className="min-w-0 truncate">{text.replace(/\s+/g, ' ')}</span>
@@ -1196,7 +1196,7 @@ function WherePicker({
                     : TERMINAL.noWorktrees
                   : undefined
               }
-              className="h-8 px-2 text-[13px] pointer-coarse:h-11"
+              className="h-8 px-2 text-[0.8125rem] pointer-coarse:h-11"
             >
               {TERMINAL.whereKind[kind]}
             </ToggleGroupItem>
@@ -1597,7 +1597,7 @@ function ResumeTab({
     >
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
         {/* Shown as a label; cmdk names its search field itself, from `label`. */}
-        <p aria-hidden="true" className="font-medium text-[13px] leading-none">
+        <p aria-hidden="true" className="font-medium text-[0.8125rem] leading-none">
           {TERMINAL.resumeLabel}
         </p>
         <Command
@@ -1755,13 +1755,13 @@ function ResumeTab({
                 aria-label={option.label}
                 title={option.label}
                 onFocus={() => setInNewWorktree(option.value === 'worktree')}
-                className="h-auto min-h-8 min-w-0 px-3 py-1 text-[13px] pointer-coarse:min-h-11"
+                className="h-auto min-h-8 min-w-0 px-3 py-1 text-[0.8125rem] pointer-coarse:min-h-11"
               >
                 {/* Where, then on which branch: a branch name too long is cut, never wrapped. */}
                 <span className="grid min-w-0 text-center leading-tight">
                   <span className="truncate">{option.place}</span>
                   {option.branch && (
-                    <span className="truncate text-[11px] opacity-70">
+                    <span className="truncate text-[0.6875rem] opacity-70">
                       {TERMINAL.onBranch(option.branch)}
                     </span>
                   )}
@@ -1833,11 +1833,11 @@ function Part({
       role={as === 'group' ? 'group' : undefined}
     >
       {as === 'label' && htmlFor ? (
-        <Label id={id} htmlFor={htmlFor} className="font-semibold text-[15px]">
+        <Label id={id} htmlFor={htmlFor} className="font-semibold text-[0.9375rem]">
           {label}
         </Label>
       ) : (
-        <h3 id={id} className="font-semibold text-[15px] leading-none">
+        <h3 id={id} className="font-semibold text-[0.9375rem] leading-none">
           {label}
         </h3>
       )}
@@ -2140,7 +2140,7 @@ function WorktreeCombo({
         )}
       </span>
       {runningIn(tree) ? (
-        <span className="shrink-0 rounded-full bg-tint px-1.5 font-medium text-[11px] text-tint-ink">
+        <span className="shrink-0 rounded-full bg-tint px-1.5 font-medium text-[0.6875rem] text-tint-ink">
           {TERMINAL.inUse}
         </span>
       ) : listed && tree.usedAt ? (

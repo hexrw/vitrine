@@ -24,7 +24,7 @@ Defined in `web/src/router.tsx`; search params are parsed by `validateSearch` fu
 | `/data` | The database browser | `features/database/` |
 | `/storage` | Disk use | `features/storage/` |
 
-Every route but the board is a `lazyRouteComponent`. The root route's loader prefetches the board and the settings, because the sidebar shows what waits on the owner on every page.
+Every route but the board is a `lazyRouteComponent`. The root route's loader prefetches the board and the settings, because the sidebar shows what waits on the owner on every page. Its `beforeLoad` sends a new tab opened at `/` (no search params) to the owner's start page (`startPage`, from this browser's copy or else the settings); going to the board from inside the app stays on it.
 
 ## Where code goes
 
@@ -48,14 +48,39 @@ Logic that can be tested goes into `lib/` as a pure module and gets a test there
 - Content sits on solid surfaces; only what floats over it (the top bar, menus, popovers, dialogs, sheets, toasts, the lightbox bars) is glass.
 - Colour has one meaning each: orange is "waiting on you" and nothing else, green is working, blue is the accent and links. A state also has a shape or a word, never colour alone.
 - Text holds 4.5:1 against its background and state marks 3:1, in light and dark. Check with computed colours, not by eye.
-- Light and dark follow the owner's setting through the `dark` class on `<html>`, set before first paint by a script in `web/index.html`. Reduced motion, reduced transparency and more contrast are handled at the end of `app.css`.
+- Light and dark follow the owner's setting through the `dark` class on `<html>`, set before first paint by a script in `web/index.html`. Reduced motion, reduced transparency and more contrast are handled at the end of `app.css`; the owner's own appearance settings are the next section.
 - No native form controls: selects, checkboxes, switches and the rest are the shadcn ones.
 - The mark is `MARK` in `lib/app.ts`, a V cut through a rounded square. `Mark` (`components/brand.tsx`) draws it inline in the `--primary` tokens; `node scripts/render-icons.mjs` writes `public/favicon.svg` and the app icons from it. The other candidates are in `design/logo/`.
 - The stock sidebar imports the sheet for the phone layout; a Vite plugin (`lazySidebarSheet` in `web/vite.config.ts`) swaps that one import for `components/lazy-sheet.tsx`, so the registry file stays stock and the sheet loads only on a phone.
 
+## Appearance settings
+
+The owner's settings (Settings; every one is described in `src/shared/settings-registry.ts`) reach the look only through attributes on `<html>` and the tokens in `app.css`, never through a component of their own:
+
+| Setting | On `<html>` | What `app.css` (and `terminal.css`) change |
+|---|---|---|
+| `theme` | class `dark` | every colour token |
+| `accent` | `data-accent` | `--primary`, `--ring`, `--tint`, `--tint-ink`, `--link`, `--accent-wash`, `--accent-selection` |
+| `glass` | `data-glass` | `--glass`, `--glass-thick`, `--glass-sheet`, `--glass-blur*` |
+| `uiDensity` | `data-density` | Tailwind's `--spacing` (4 px, 3.5 px when compact); icons keep 4 px |
+| `textSize` | `data-text-size` | the root font size, a share of the browser's own |
+| `reduceMotion` | `data-motion` | the reduced-motion rules, on or off whatever the system says |
+| `terminalTheme` | `data-term-theme` | the `--term-*` colours |
+
+`hooks/use-appearance.ts` sets them from the settings query (so a change in any tab reaches every tab through the change event) and keeps a copy in `localStorage` (`vitrine.appearance`, `lib/appearance.ts`), which the script in `web/index.html` applies before first paint; the theme keeps its own copy (`vitrine.theme`). The terminal's font, size, line height, cursor and scrollback are xterm options, not tokens: `lib/terminal-settings.ts` makes them from the settings and `features/terminal/terminal-look.ts` applies a change to open terminals. A setting's value is never put into a style: the attributes hold words from the registry's lists, and the only free text, a custom terminal font name, is checked against the registry's pattern before xterm sees it.
+
+A new component follows them with nothing extra when it:
+
+- takes its colour of action from the tokens (`bg-primary`, `text-link`, `ring`, `bg-tint text-tint-ink` for a chosen row), never a literal blue;
+- sizes paddings, gaps and fixed heights with Tailwind's spacing utilities (`p-4`, `h-8`, `gap-2`), which multiply `--spacing`, so compact tightens them; a px value (`h-[44px]`) stays as it is in both;
+- sets text in rem (`text-sm`, `text-[0.9375rem]`), never px, so Text size reaches it (`lib/appearance.test.ts` fails on a `text-[Npx]`);
+- when it computes sizes in JavaScript, gives them in rem (`rem()` in `lib/app.ts`) or multiplies px by `useRootScale()` (`hooks/use-root-scale.ts`), as the board's cards and the Sessions list's width do.
+
+The Settings page draws its rows from the registry. The settings it places by hand (`PLACED` in `features/settings/settings-page.tsx`, for their swatches, previews or custom controls) come first in each group; a setting added to the registry later follows them in its group with the control its type calls for (a list shows its value until it gets a control of its own), found by the search and with its way back to the default.
+
 ## The glossary
 
-One label per concept. `web/src/lib/glossary.ts` holds the labels of every page that loads with the board; `glossary-terminal.ts` holds the hosted sessions' labels, `glossary-todo.ts` those of action items and the To do page, `glossary-checks.ts` those of a session's Verified block, `glossary-skills.ts` those of the Skills page and `glossary-activity.ts` those of the Activity panel, each loaded only with the pages that use them. The now line's words and "Using a browser" show on the board, so they are in `glossary.ts` (`DOING`). A new label goes into one of them and the page imports it; the same thing is never called two names. A module that loads with the board never imports `glossary-terminal.ts`, `glossary-todo.ts`, `glossary-checks.ts` or `glossary-skills.ts`.
+One label per concept. `web/src/lib/glossary.ts` holds the labels of every page that loads with the board; `glossary-terminal.ts` holds the hosted sessions' labels, `glossary-todo.ts` those of action items and the To do page, `glossary-checks.ts` those of a session's Verified block, `glossary-skills.ts` those of the Skills page, `glossary-activity.ts` those of the Activity panel and `glossary-settings.ts` the Settings page's own words, each loaded only with the pages that use them. A setting's name, description and choices are the registry's (`src/shared/settings-registry.ts`), so the page, the command and the API call it the same thing. The now line's words and "Using a browser" show on the board, so they are in `glossary.ts` (`DOING`). A new label goes into one of them and the page imports it; the same thing is never called two names. A module that loads with the board never imports `glossary-terminal.ts`, `glossary-todo.ts`, `glossary-checks.ts`, `glossary-skills.ts`, `glossary-settings.ts` or the settings registry (the sidebar takes only `src/shared/sidebar-items.ts`).
 
 ## Lazy chunks and the first-load budget
 

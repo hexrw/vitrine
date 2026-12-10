@@ -16,6 +16,7 @@
     "app.e2e.ts",
     "new-session.e2e.ts",
     "clone.e2e.ts",
+    "settings.e2e.ts",
     "slot.e2e.ts",
     "terminal.e2e.ts",
     "todo.e2e.ts",

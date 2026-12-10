@@ -511,7 +511,7 @@ export default function CommandPalette({
             placeholder="Go to a session or a page, or search everything"
             value={query}
             onValueChange={setQuery}
-            className="text-[15px]"
+            className="text-[0.9375rem]"
           />
           <CommandList className="max-h-[min(26rem,60dvh)] overscroll-contain p-1.5">
             {!data ? (

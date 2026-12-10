@@ -131,14 +131,14 @@ function FileRow({
         <span
           title={status.word}
           className={cn(
-            'grid size-5 shrink-0 place-items-center rounded-md font-semibold text-[11px]',
+            'grid size-5 shrink-0 place-items-center rounded-md font-semibold text-[0.6875rem]',
             STATUS_CLASS[status.letter] ?? 'bg-fill text-muted-foreground',
           )}
         >
           {status.letter}
           <span className="sr-only"> {status.word}</span>
         </span>
-        <span className="min-w-0 flex-1 truncate font-mono text-[13px]" title={file.path}>
+        <span className="min-w-0 flex-1 truncate font-mono text-[0.8125rem]" title={file.path}>
           {file.oldPath && file.oldPath !== file.path && (
             <span className="text-muted-foreground">{file.oldPath} → </span>
           )}

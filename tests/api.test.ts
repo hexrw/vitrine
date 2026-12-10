@@ -90,11 +90,16 @@ async function send<T = Record<string, unknown>>(
   body?: unknown,
   headers: Record<string, string> = {},
 ): Promise<{ status: number; body: T }> {
-  const res = await app.request(path, {
-    method,
-    headers: { 'Content-Type': 'application/json', ...headers },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  // From this machine, as the settings' writes require (a loopback peer).
+  const res = await app.request(
+    path,
+    {
+      method,
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    },
+    { requestIP: () => ({ address: '127.0.0.1' }) },
+  );
   return { status: res.status, body: (await res.json()) as T };
 }
 

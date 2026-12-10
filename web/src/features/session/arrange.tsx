@@ -72,7 +72,7 @@ function Card({ item }: { item: Item }) {
       </div>
       <div className="flex min-w-0 items-center gap-1">
         <span
-          className="min-w-0 flex-1 truncate px-1 font-medium text-[13px]"
+          className="min-w-0 flex-1 truncate px-1 font-medium text-[0.8125rem]"
           title={item.title ?? undefined}
         >
           {nameOf(item)}

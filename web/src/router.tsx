@@ -20,6 +20,8 @@ import {
   usageRollupQuery,
   workItemQuery,
 } from '@/api/queries';
+import { readStored } from '@/hooks/use-stored';
+import { parseStartPage, START_KEY, startRedirect } from '@/lib/appearance';
 import { sessionsOfTicket } from '@/lib/board';
 import { parseDataSearch } from '@/lib/data-search';
 import { addDays, isoDay } from '@/lib/days';
@@ -43,7 +45,27 @@ export interface RouterContext {
   queryClient: QueryClient;
 }
 
+/** Whether the next navigation is the page's first: a new tab, or a reload. */
+let opening = true;
+
 const rootRoute = createRootRouteWithContext<RouterContext>()({
+  // A new tab at `/` (no filters) opens on the owner's start page; going to the board later stays.
+  beforeLoad: async ({ context, location, preload }) => {
+    if (preload || !opening) return;
+    opening = false;
+    if (location.pathname !== '/' || Object.keys(location.search).length > 0) return;
+    const start =
+      parseStartPage(readStored(START_KEY)) ??
+      (await context.queryClient
+        .ensureQueryData(settingsQuery)
+        .then((r) => r.settings.startPage ?? null)
+        .catch(() => null));
+    const to = startRedirect(start);
+    if (to === '/sessions') {
+      throw redirect({ to: '/sessions/{-$id}', params: { id: undefined }, replace: true });
+    }
+    if (to === '/todo') throw redirect({ to: '/todo', replace: true });
+  },
   // The sidebar shows what waits on the owner on every page: its data comes with the first paint.
   loader: ({ context }) =>
     Promise.all([

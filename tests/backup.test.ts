@@ -151,11 +151,16 @@ describe('storage', () => {
 
   test('the setting is checked: null or 1 to 3650 days', async () => {
     const patch = (body: unknown) =>
-      app.request('/api/settings', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
+      app.request(
+        '/api/settings',
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        },
+        // From this machine, as the settings' writes require.
+        { requestIP: () => ({ address: '127.0.0.1' }) },
+      );
     for (const bad of [0, 4000, 'week', 1.5]) {
       expect((await patch({ videoRetentionDays: bad })).status).toBe(400);
     }

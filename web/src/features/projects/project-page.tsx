@@ -28,7 +28,7 @@ import { projectPlace } from './projects-page';
 
 const LIST =
   'divide-y overflow-hidden rounded-2xl bg-card border border-black/[0.06] dark:border-white/[0.08]';
-const HEADING = 'mb-3 font-semibold text-[15px] tracking-[-0.01em]';
+const HEADING = 'mb-3 font-semibold text-[0.9375rem] tracking-[-0.01em]';
 const SESSIONS_SHOWN = 10;
 const ROWS_SHOWN = 8;
 
@@ -71,7 +71,7 @@ function NewestEvidence({ project }: { project: ProjectResponse }) {
                   className="size-full object-cover object-top"
                 />
               </span>
-              <span className="truncate text-[13px]">{sessionName(session)}</span>
+              <span className="truncate text-[0.8125rem]">{sessionName(session)}</span>
             </Link>
           </li>
         ))}

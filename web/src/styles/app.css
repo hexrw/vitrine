@@ -86,8 +86,11 @@
   --glass-blur: blur(24px) saturate(180%);
   --glass-blur-thick: blur(40px) saturate(190%);
   --scrim: rgb(0 0 0 / 0.24);
+  /* The accent's faint glow at the top left of every page, and a selection in its hue. */
+  --accent-wash: rgb(0 113 227 / 0.09);
+  --accent-selection: #0071e333;
   --wash:
-    radial-gradient(80rem 40rem at 0% -10%, rgb(0 113 227 / 0.09), transparent 65%),
+    radial-gradient(80rem 40rem at 0% -10%, var(--accent-wash), transparent 65%),
     radial-gradient(60rem 36rem at 100% 0%, rgb(52 199 89 / 0.06), transparent 60%);
 
   --raised: #ffffff;
@@ -169,8 +172,10 @@
   --glass-ink: #f5f5f7;
   --glass-ink-soft: #dadade;
   --scrim: rgb(0 0 0 / 0.5);
+  --accent-wash: rgb(10 132 255 / 0.14);
+  --accent-selection: #0a84ff4d;
   --wash:
-    radial-gradient(80rem 40rem at 0% -10%, rgb(10 132 255 / 0.14), transparent 65%),
+    radial-gradient(80rem 40rem at 0% -10%, var(--accent-wash), transparent 65%),
     radial-gradient(60rem 36rem at 100% 0%, rgb(48 209 88 / 0.07), transparent 60%);
 
   --raised: #1c1c1e;
@@ -191,6 +196,128 @@
   --chart-3: #ff9f0a;
 
   color-scheme: dark;
+}
+
+/*
+ * The owner's appearance settings (Settings, Appearance), as attributes on <html> that
+ * index.html sets before first paint and use-appearance.ts keeps current. Every component
+ * follows them through the tokens alone: the accent through --primary, --ring, --tint,
+ * --tint-ink and --link; the glass through --glass*; density through Tailwind's --spacing,
+ * which every p-*, gap-* and h-* utility multiplies; text size through the root font size,
+ * which every rem follows.
+ */
+
+/*
+ * Accents. Blue is the tokens above. Each other one keeps white text at 4.5:1 on --primary,
+ * --tint-ink at 4.5:1 on --tint over a card or glass, --link at 4.5:1 on the page and a card,
+ * and --ring at 3:1 on the page, in light and in dark. None is orange (waiting on you), green
+ * (working), red (deleting) or violet. Graphite keeps the blue links: a grey link would read
+ * as text.
+ */
+:root[data-accent="teal"] {
+  --primary: #00788c;
+  --ring: #0096ad;
+  --tint: rgb(0 150 173 / 0.13);
+  --tint-ink: #005e6e;
+  --link: #00718a;
+  --accent-wash: rgb(0 150 173 / 0.08);
+  --accent-selection: #0096ad33;
+}
+:root.dark[data-accent="teal"] {
+  --primary: #007d91;
+  --ring: #40c8e0;
+  --tint: rgb(64 200 224 / 0.2);
+  --tint-ink: #9ae6f2;
+  --link: #5ed0e6;
+  --accent-wash: rgb(64 200 224 / 0.11);
+  --accent-selection: #40c8e04d;
+}
+:root[data-accent="pink"] {
+  --primary: #c9245f;
+  --ring: #e0306f;
+  --tint: rgb(224 48 111 / 0.12);
+  --tint-ink: #a8174d;
+  --link: #c01f5a;
+  --accent-wash: rgb(224 48 111 / 0.07);
+  --accent-selection: #e0306f33;
+}
+:root.dark[data-accent="pink"] {
+  --primary: #d12a65;
+  --ring: #ff4f7d;
+  --tint: rgb(255 55 95 / 0.22);
+  --tint-ink: #ffb0c8;
+  --link: #ff7aa2;
+  --accent-wash: rgb(255 55 95 / 0.11);
+  --accent-selection: #ff375f4d;
+}
+:root[data-accent="graphite"] {
+  --primary: #48484a;
+  --ring: #636366;
+  --tint: rgb(99 99 102 / 0.14);
+  --tint-ink: #2c2c2e;
+  --accent-wash: rgb(99 99 102 / 0.07);
+  --accent-selection: #63636633;
+}
+:root.dark[data-accent="graphite"] {
+  --primary: #636366;
+  --ring: #aeaeb2;
+  --tint: rgb(174 174 178 / 0.22);
+  --tint-ink: #e5e5ea;
+  --accent-wash: rgb(174 174 178 / 0.08);
+  --accent-selection: #aeaeb24d;
+}
+
+/* Glass, reduced: the same panes, denser and less blurred, so what passes behind barely shows. */
+:root[data-glass="reduced"] {
+  --glass: rgb(250 250 252 / 0.92);
+  --glass-thick: rgb(252 252 254 / 0.96);
+  --glass-sheet: rgb(252 252 254 / 0.98);
+  --glass-blur: blur(12px) saturate(140%);
+  --glass-blur-thick: blur(20px) saturate(150%);
+}
+:root.dark[data-glass="reduced"] {
+  --glass: rgb(28 28 30 / 0.93);
+  --glass-thick: rgb(36 36 38 / 0.96);
+  --glass-sheet: rgb(36 36 38 / 0.98);
+}
+/* Glass, solid: opaque panes, no blur; menus and dialogs a step above the cards in dark. */
+:root[data-glass="solid"] {
+  --glass: #ffffff;
+  --glass-thick: #ffffff;
+  --glass-sheet: #ffffff;
+  --glass-blur: none;
+  --glass-blur-thick: none;
+}
+:root.dark[data-glass="solid"] {
+  --glass: #1c1c1e;
+  --glass-thick: #2c2c2e;
+  --glass-sheet: #2c2c2e;
+}
+
+/*
+ * Compact: the spacing unit goes from 4 px to 3.5 px, so every padding, gap and fixed height
+ * built from it (rows, buttons, fields, cards, menus) tightens by an eighth together. Icons keep
+ * their size: their own size-* reads the comfortable unit.
+ */
+:root[data-density="compact"] {
+  --spacing: 0.21875rem;
+}
+:root[data-density="compact"] :is(.lucide, [data-slot="spinner"]) {
+  --spacing: 0.25rem;
+}
+
+/* Text size: the root font size, as a share of the browser's own, so its setting still counts. */
+:root[data-text-size="small"] {
+  font-size: 93.75%;
+}
+:root[data-text-size="large"] {
+  font-size: 106.25%;
+}
+:root[data-text-size="larger"] {
+  font-size: 112.5%;
+}
+:root[data-text-size="largest"] {
+  font-size: 125%;
 }
 
 @theme inline {
@@ -623,6 +750,45 @@
   .segmented:has(> [aria-checked="true"]:nth-child(4)) {
     --i: 3;
   }
+  .segmented:has(> :nth-child(5):last-child) {
+    --n: 5;
+  }
+  .segmented:has(> [aria-checked="true"]:nth-child(5)) {
+    --i: 4;
+  }
+
+  /* The accents as the Settings page shows them: each one's --primary, in the theme on. */
+  .accent-swatch {
+    background: var(--swatch);
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08);
+  }
+  .accent-swatch[data-swatch="blue"] {
+    --swatch: #0071e3;
+  }
+  .accent-swatch[data-swatch="teal"] {
+    --swatch: #00788c;
+  }
+  .accent-swatch[data-swatch="pink"] {
+    --swatch: #c9245f;
+  }
+  .accent-swatch[data-swatch="graphite"] {
+    --swatch: #48484a;
+  }
+  .dark .accent-swatch {
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.14);
+  }
+  .dark .accent-swatch[data-swatch="blue"] {
+    --swatch: #0a84ff;
+  }
+  .dark .accent-swatch[data-swatch="teal"] {
+    --swatch: #40c8e0;
+  }
+  .dark .accent-swatch[data-swatch="pink"] {
+    --swatch: #ff4f7d;
+  }
+  .dark .accent-swatch[data-swatch="graphite"] {
+    --swatch: #aeaeb2;
+  }
 
   /*
    * Chips: toggles that filter. At rest a grey fill, chosen a blue tint with a
@@ -887,10 +1053,14 @@
   contain-intrinsic-size: auto 40rem;
 }
 
+/*
+ * Reduced motion: as the system asks (Reduce motion: System), always (On) or never (Off).
+ * Transitions and animations end at once and pressed controls stay still.
+ */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  ::before,
-  ::after {
+  :root:not([data-motion="off"]) *,
+  :root:not([data-motion="off"]) ::before,
+  :root:not([data-motion="off"]) ::after {
     /* biome-ignore lint/complexity/noImportantStyles: reduced motion must win over every transition */
     animation-duration: 1ms !important;
     /* biome-ignore lint/complexity/noImportantStyles: reduced motion must win over every transition */
@@ -898,18 +1068,37 @@
     /* biome-ignore lint/complexity/noImportantStyles: reduced motion must win over every transition */
     transition-duration: 1ms !important;
   }
-  .press:active,
-  [data-variant][data-size]:active,
-  [data-slot="toggle"]:active {
+  :root:not([data-motion="off"])
+    :is(.press, [data-variant][data-size], [data-slot="toggle"]):active {
     /* biome-ignore lint/complexity/noImportantStyles: reduced motion must win over every transition */
     transform: none !important;
   }
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
+  :root:not([data-motion="off"])::view-transition-group(*),
+  :root:not([data-motion="off"])::view-transition-old(*),
+  :root:not([data-motion="off"])::view-transition-new(*) {
     /* biome-ignore lint/complexity/noImportantStyles: reduced motion must win over every transition */
     animation: none !important;
   }
+}
+:root[data-motion="on"] *,
+:root[data-motion="on"] ::before,
+:root[data-motion="on"] ::after {
+  /* biome-ignore lint/complexity/noImportantStyles: reduced motion must win over every transition */
+  animation-duration: 1ms !important;
+  /* biome-ignore lint/complexity/noImportantStyles: reduced motion must win over every transition */
+  animation-iteration-count: 1 !important;
+  /* biome-ignore lint/complexity/noImportantStyles: reduced motion must win over every transition */
+  transition-duration: 1ms !important;
+}
+:root[data-motion="on"] :is(.press, [data-variant][data-size], [data-slot="toggle"]):active {
+  /* biome-ignore lint/complexity/noImportantStyles: reduced motion must win over every transition */
+  transform: none !important;
+}
+:root[data-motion="on"]::view-transition-group(*),
+:root[data-motion="on"]::view-transition-old(*),
+:root[data-motion="on"]::view-transition-new(*) {
+  /* biome-ignore lint/complexity/noImportantStyles: reduced motion must win over every transition */
+  animation: none !important;
 }
 
 /* Reduced transparency and more contrast: every glass turns solid. */
@@ -931,6 +1120,15 @@
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
+}
+:root[data-glass="solid"] :is(.glass-dark, .glass-media) {
+  background: #2c2c2e;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-glass="solid"] .scroll-edge::before {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 @media (prefers-contrast: more) {

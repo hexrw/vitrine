@@ -77,7 +77,9 @@ export function SkillList({
                     !group.collapsed && 'rotate-90',
                   )}
                 />
-                <span className="min-w-0 truncate font-semibold text-[13px]">{group.label}</span>
+                <span className="min-w-0 truncate font-semibold text-[0.8125rem]">
+                  {group.label}
+                </span>
                 <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
                   <span className="sr-only">, </span>
                   {group.skills.length}
@@ -238,7 +240,7 @@ function Row({
       >
         <span
           className={cn(
-            'flex min-w-0 items-baseline gap-1.5 text-[14px] leading-5',
+            'flex min-w-0 items-baseline gap-1.5 text-[0.875rem] leading-5',
             off && 'opacity-60',
           )}
         >
@@ -247,7 +249,7 @@ function Row({
             {skill.name}
           </span>
           {off && (
-            <span className="shrink-0 self-center rounded-md bg-fill px-1.5 font-medium text-[11px] text-muted-foreground leading-4">
+            <span className="shrink-0 self-center rounded-md bg-fill px-1.5 font-medium text-[0.6875rem] text-muted-foreground leading-4">
               {SKILLS.offMark}
             </span>
           )}
@@ -258,12 +260,14 @@ function Row({
             </span>
           )}
           {skill.format === 'command' && (
-            <span className="shrink-0 text-[11px] text-muted-foreground">{SKILLS.command}</span>
+            <span className="shrink-0 text-[0.6875rem] text-muted-foreground">
+              {SKILLS.command}
+            </span>
           )}
           {hints > 0 && (
             <span
               title={SKILLS.hintCount(hints)}
-              className="inline-flex shrink-0 items-center gap-0.5 self-center text-[11px] text-muted-foreground tabular-nums"
+              className="inline-flex shrink-0 items-center gap-0.5 self-center text-[0.6875rem] text-muted-foreground tabular-nums"
             >
               <Lightbulb aria-hidden="true" className="size-3" />
               <span aria-hidden="true">{hints}</span>

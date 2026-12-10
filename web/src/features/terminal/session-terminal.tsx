@@ -54,7 +54,7 @@ export function SessionTerminal({ session }: { session: Session }) {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
         <SquareTerminal aria-hidden="true" className="size-5 text-muted-foreground" />
         <div className="grid min-w-0 flex-1 gap-0.5">
-          <h2 id="session-terminal" className="font-semibold text-[15px] tracking-[-0.01em]">
+          <h2 id="session-terminal" className="font-semibold text-[0.9375rem] tracking-[-0.01em]">
             {TERMINAL.one}
           </h2>
           {record && look ? (

@@ -85,7 +85,7 @@ function Summary({ summary }: { summary: OverviewSummary }) {
       <p
         ref={ref}
         className={cn(
-          'max-w-[80ch] whitespace-pre-line break-words text-[15px] leading-6',
+          'max-w-[80ch] whitespace-pre-line break-words text-[0.9375rem] leading-6',
           !all && 'line-clamp-4',
         )}
       >

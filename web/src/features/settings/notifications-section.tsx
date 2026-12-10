@@ -1,30 +1,26 @@
-import type { AppSettings } from '@shared/types';
 import { useId, useState } from 'react';
 import { Switch } from '@/components/ui/switch';
 import { setBrowserNotifications, useBrowserNotifications } from '@/features/terminal/notify-store';
 import { TERMINAL } from '@/lib/glossary-terminal';
-import { Group, Row } from './settings-group';
+import { Row } from './settings-group';
 
 const supported = () => typeof Notification !== 'undefined';
 
+/** Words the search finds this row by. */
+export const BROWSER_NOTIFICATIONS_WORDS = `${TERMINAL.notifications} ${TERMINAL.browserNotifications} ${TERMINAL.browserNotificationsHint}`;
+
 /**
- * When a session in Vitrine's terminals needs the owner or finishes a turn: the session daemon's
- * system notifications (for every browser), and this browser's own (asked for on the click).
+ * This browser's own notifications when a session in Vitrine's terminals needs the owner or
+ * finishes a turn (asked for on the click). Kept in this browser, not a setting of the server;
+ * the session daemon's system notifications are the registry's sessionNotifications.
  */
-export function NotificationsSection({
-  settings,
-  save,
-}: {
-  settings: AppSettings;
-  save: (change: Partial<AppSettings>, done: string) => void;
-}) {
-  const browserId = useId();
-  const systemId = useId();
+export function BrowserNotificationsRow({ hidden }: { hidden?: boolean }) {
+  const id = useId();
   const on = useBrowserNotifications();
   const [blocked, setBlocked] = useState(supported() && Notification.permission === 'denied');
   const allowed = on && supported() && Notification.permission === 'granted';
 
-  const toggleBrowser = async (next: boolean) => {
+  const toggle = async (next: boolean) => {
     if (!next) {
       setBrowserNotifications(false);
       return;
@@ -40,43 +36,26 @@ export function NotificationsSection({
   };
 
   return (
-    <Group title={TERMINAL.notifications}>
-      <Row
-        title={TERMINAL.browserNotifications}
-        htmlFor={browserId}
-        description={
-          <>
-            {TERMINAL.browserNotificationsHint}
-            {!supported() && <span className="block">{TERMINAL.browserUnsupported}</span>}
-            {supported() && blocked && (
-              <span className="block text-waiting-ink">{TERMINAL.browserBlocked}</span>
-            )}
-          </>
-        }
-      >
-        <Switch
-          id={browserId}
-          checked={allowed}
-          disabled={!supported()}
-          onCheckedChange={(next) => void toggleBrowser(next)}
-        />
-      </Row>
-      <Row
-        title={TERMINAL.systemNotifications}
-        htmlFor={systemId}
-        description={TERMINAL.systemNotificationsHint}
-      >
-        <Switch
-          id={systemId}
-          checked={settings.sessionNotifications !== false}
-          onCheckedChange={(next) =>
-            save(
-              { sessionNotifications: next },
-              `${TERMINAL.systemNotifications}: ${next ? 'on' : 'off'}`,
-            )
-          }
-        />
-      </Row>
-    </Group>
+    <Row
+      title={TERMINAL.browserNotifications}
+      htmlFor={id}
+      hidden={hidden}
+      description={
+        <>
+          {TERMINAL.browserNotificationsHint}
+          {!supported() && <span className="block">{TERMINAL.browserUnsupported}</span>}
+          {supported() && blocked && (
+            <span className="block text-waiting-ink">{TERMINAL.browserBlocked}</span>
+          )}
+        </>
+      }
+    >
+      <Switch
+        id={id}
+        checked={allowed}
+        disabled={!supported()}
+        onCheckedChange={(next) => void toggle(next)}
+      />
+    </Row>
   );
 }

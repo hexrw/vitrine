@@ -93,7 +93,7 @@ export function SqlPanel() {
             }
           }}
           aria-describedby={`${id}-note`}
-          className="min-h-36 resize-y bg-card font-mono text-[13px] leading-5"
+          className="min-h-36 resize-y bg-card font-mono text-[0.8125rem] leading-5"
         />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <Button size="sm" onClick={submit} disabled={run.isPending || !sql.trim()}>
@@ -144,7 +144,7 @@ export function SqlPanel() {
                 ? 'The query ran past its time limit and was stopped'
                 : 'The query did not run'}
             </p>
-            <p className="mt-1 whitespace-pre-wrap font-mono text-[13px]">{error.message}</p>
+            <p className="mt-1 whitespace-pre-wrap font-mono text-[0.8125rem]">{error.message}</p>
           </div>
         ) : result && run.data ? (
           <>

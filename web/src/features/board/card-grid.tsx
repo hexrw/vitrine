@@ -1,6 +1,7 @@
 import type { Density } from '@shared/types';
 import { lazy, Suspense, useEffect, useRef } from 'react';
 import type { GridHandle } from '@/components/virtual-grid';
+import { useRootScale } from '@/hooks/use-root-scale';
 import { useWidth } from '@/hooks/use-scroll-margin';
 import { CARD_SIZE, cardHeight, gridColumns } from '@/lib/app';
 import { type BoardEntry, cardRows } from '@/lib/board';
@@ -49,7 +50,9 @@ export function CardGrid({
   const ref = useRef<HTMLDivElement>(null);
   const width = useWidth(ref);
   const size = CARD_SIZE[density];
-  const cols = gridColumns(width, size.min, size.gap);
+  // Cards are sized in rem (entry-card.tsx): their px grow with Text size.
+  const scale = useRootScale();
+  const cols = gridColumns(width, size.min * scale, size.gap);
   const rows = cardRows(entries, cols, density);
   const virtual = entries.length > PLAIN_MAX;
 
@@ -102,7 +105,7 @@ export function CardGrid({
             cols={cols}
             getKey={keyOf}
             gap={size.gap}
-            rowHeight={(row) => cardHeight(density, rows[row]?.size ?? 'bare')}
+            rowHeight={(row) => cardHeight(density, rows[row]?.size ?? 'bare') * scale}
             renderItem={(entry, row) => (
               <EntryCard
                 entry={entry}

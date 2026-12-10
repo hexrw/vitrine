@@ -153,7 +153,7 @@ export function Scrubber({
           style={{ left: `clamp(${half}, ${(hover ?? 0) * 100}%, calc(100% - ${half}))` }}
         >
           {previewing && src && <PreviewFrame src={src} time={hoverTime ?? 0} ratio={ratio} />}
-          <p className="px-2 py-1 text-[11px] leading-4">
+          <p className="px-2 py-1 text-[0.6875rem] leading-4">
             <span className="font-semibold tabular-nums">
               {hoverTime !== null ? playerClock(hoverTime, length) : ''}
             </span>

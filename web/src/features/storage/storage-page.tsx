@@ -35,7 +35,7 @@ import { RESTORE_COMMAND, share, topGroups } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 
 const CARD = 'rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]';
-const HEADING = 'font-semibold text-[15px] tracking-[-0.01em]';
+const HEADING = 'font-semibold text-[0.9375rem] tracking-[-0.01em]';
 const plural = (n: number, one: string, many: string) =>
   `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
@@ -164,7 +164,7 @@ function Largest({ items, now }: { items: readonly StorageItem[]; now: number })
                     </Link>
                   )}
                   {item.trashed && (
-                    <span className="shrink-0 rounded-full bg-fill px-2 text-[11px] text-muted-foreground leading-5">
+                    <span className="shrink-0 rounded-full bg-fill px-2 text-[0.6875rem] text-muted-foreground leading-5">
                       In the trash
                     </span>
                   )}
@@ -207,7 +207,7 @@ function Retention({ settings }: { settings: AppSettings }) {
     <div className={cn(CARD, 'divide-y')}>
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-4">
         <div className="min-w-0 flex-[1_1_18rem]">
-          <Label htmlFor={trashId} className="font-medium text-[15px]">
+          <Label htmlFor={trashId} className="font-medium text-[0.9375rem]">
             Keep trashed items for
           </Label>
           <p className="mt-0.5 text-muted-foreground text-sm">
@@ -224,7 +224,7 @@ function Retention({ settings }: { settings: AppSettings }) {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-4">
         <div className="min-w-0 flex-[1_1_18rem]">
-          <Label htmlFor={`${videoId}-on`} className="font-medium text-[15px]">
+          <Label htmlFor={`${videoId}-on`} className="font-medium text-[0.9375rem]">
             Move old videos to the trash
           </Label>
           <p className="mt-0.5 text-muted-foreground text-sm">
@@ -375,7 +375,7 @@ function StorageBody({
         ].map((f) => (
           <div key={f.label} className="flex flex-col-reverse">
             <dt className="text-muted-foreground text-xs">{f.label}</dt>
-            <dd className="font-semibold text-[22px] tabular-nums leading-7">{f.value}</dd>
+            <dd className="font-semibold text-[1.375rem] tabular-nums leading-7">{f.value}</dd>
           </div>
         ))}
       </dl>
@@ -482,7 +482,7 @@ function StorageBody({
                 aside.
               </p>
               <div className="flex items-center gap-2 rounded-xl bg-muted py-1 pr-1 pl-3">
-                <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[12px]">
+                <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[0.75rem]">
                   {RESTORE_COMMAND}
                 </code>
                 <CopyButton text={RESTORE_COMMAND} what="the restore command" />

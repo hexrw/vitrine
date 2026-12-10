@@ -31,7 +31,7 @@ export function Field({
 }) {
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-1.5">
-      <Label htmlFor={id} className={cn('font-medium', small ? 'text-xs' : 'text-[13px]')}>
+      <Label htmlFor={id} className={cn('font-medium', small ? 'text-xs' : 'text-[0.8125rem]')}>
         {label}
       </Label>
       {children}

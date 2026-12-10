@@ -232,7 +232,7 @@ function Section({
       {titled ? (
         <Collapsible open={open} onOpenChange={onOpenChange}>
           <Heading id={headingId} tabIndex={-1} className="mb-4 outline-none">
-            <CollapsibleTrigger className="press group -ml-2 inline-flex max-w-full items-baseline gap-2 rounded-full px-2 py-1 text-left font-semibold text-[17px] tracking-[-0.015em] outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50">
+            <CollapsibleTrigger className="press group -ml-2 inline-flex max-w-full items-baseline gap-2 rounded-full px-2 py-1 text-left font-semibold text-[1.0625rem] tracking-[-0.015em] outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50">
               <ChevronRight
                 aria-hidden="true"
                 className="size-4 shrink-0 self-center text-muted-foreground transition-transform duration-[var(--duration-ui)] ease-spring group-aria-expanded:rotate-90"

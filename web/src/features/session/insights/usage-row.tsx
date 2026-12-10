@@ -12,7 +12,7 @@ function Totals({ usage }: { usage: SessionUsageResponse }) {
   const figure = (value: string, label: string) => (
     <div className="flex min-w-0 flex-col-reverse">
       <dt className="text-muted-foreground text-xs">{label}</dt>
-      <dd className="font-semibold text-[17px] tabular-nums leading-6">{value}</dd>
+      <dd className="font-semibold text-[1.0625rem] tabular-nums leading-6">{value}</dd>
     </div>
   );
   return (

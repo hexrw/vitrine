@@ -126,7 +126,7 @@ export function ListControls({
             key={q}
             value={q}
             data-quick={q}
-            className="h-7 gap-1.5 px-2 text-[13px] pointer-coarse:h-11"
+            className="h-7 gap-1.5 px-2 text-[0.8125rem] pointer-coarse:h-11"
           >
             {q === 'running' && (
               <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-mark-busy" />
@@ -205,7 +205,7 @@ export function ListControls({
                   {on > 0 && (
                     <span
                       aria-hidden="true"
-                      className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 font-semibold text-[10px] text-primary-foreground tabular-nums"
+                      className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 font-semibold text-[0.625rem] text-primary-foreground tabular-nums"
                     >
                       {on}
                     </span>

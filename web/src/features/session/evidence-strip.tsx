@@ -41,7 +41,7 @@ function TextPreview({ item }: { item: Item }) {
   const key = item.objectKey;
   const head = useQuery({ ...textHeadQuery(key ?? ''), enabled: key !== null });
   return (
-    <span className="block size-full overflow-hidden whitespace-pre px-3 py-2.5 text-left font-mono text-[10px] text-muted-foreground leading-[14px] [mask-image:linear-gradient(to_bottom,#000_70%,transparent)]">
+    <span className="block size-full overflow-hidden whitespace-pre px-3 py-2.5 text-left font-mono text-[0.625rem] text-muted-foreground leading-[0.875rem] [mask-image:linear-gradient(to_bottom,#000_70%,transparent)]">
       {head.data?.slice(0, 900) ?? ''}
     </span>
   );
@@ -68,7 +68,7 @@ function TileFace({ item }: { item: Item }) {
         {view.fullPage && (
           <span
             aria-hidden="true"
-            className="glass-media absolute right-1.5 bottom-1.5 rounded-full px-1.5 py-px font-medium text-[10px]"
+            className="glass-media absolute right-1.5 bottom-1.5 rounded-full px-1.5 py-px font-medium text-[0.625rem]"
           >
             Full page
           </span>
@@ -101,7 +101,7 @@ function TileFace({ item }: { item: Item }) {
         {item.meta.duration ? (
           <span
             aria-hidden="true"
-            className="glass-media absolute right-1.5 bottom-1.5 rounded-full px-1.5 py-px font-medium text-[10px] tabular-nums"
+            className="glass-media absolute right-1.5 bottom-1.5 rounded-full px-1.5 py-px font-medium text-[0.625rem] tabular-nums"
           >
             {clock(item.meta.duration)}
           </span>
@@ -111,7 +111,7 @@ function TileFace({ item }: { item: Item }) {
   }
   if (item.kind === 'note') {
     return (
-      <span className="block size-full overflow-hidden whitespace-pre-line bg-card px-3 py-2.5 text-left text-[12px] leading-4 [mask-image:linear-gradient(to_bottom,#000_70%,transparent)]">
+      <span className="block size-full overflow-hidden whitespace-pre-line bg-card px-3 py-2.5 text-left text-[0.75rem] leading-4 [mask-image:linear-gradient(to_bottom,#000_70%,transparent)]">
         {item.body ?? ''}
       </span>
     );
@@ -189,7 +189,7 @@ export function Tile({ item }: { item: Item }) {
       {frame}
       <figcaption className="flex items-center gap-1 pt-1.5">
         <span
-          className="min-w-0 flex-1 truncate font-medium text-[13px] leading-5"
+          className="min-w-0 flex-1 truncate font-medium text-[0.8125rem] leading-5"
           title={item.title ?? undefined}
         >
           {name}

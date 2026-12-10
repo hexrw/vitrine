@@ -55,7 +55,7 @@ function StateChip({ record }: { record: WorkRecord }) {
   return (
     <span
       className={cn(
-        'inline-flex h-5 shrink-0 items-center rounded-full px-2 font-medium text-[11px] capitalize',
+        'inline-flex h-5 shrink-0 items-center rounded-full px-2 font-medium text-[0.6875rem] capitalize',
         TONE_CLASS[toneOf(record)],
       )}
     >
@@ -193,7 +193,7 @@ export function RecordList({
             <p
               className={cn(
                 'min-w-0 flex-1 break-words font-medium leading-5',
-                record.kind === 'goal' && 'text-[15px]',
+                record.kind === 'goal' && 'text-[0.9375rem]',
               )}
             >
               {record.kind === 'criterion' && <span className="sr-only">Criterion: </span>}

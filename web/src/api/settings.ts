@@ -1,0 +1,39 @@
+// Settings back to their defaults: loaded with the Settings page only.
+import { SETTINGS } from '@shared/settings-registry';
+import type { AppSettings, SettingsReset, SettingsResponse } from '@shared/types';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { api, jsonBody } from './client';
+import { settingsQuery } from './queries';
+
+/** The named settings (or every one) at their defaults, as the server will answer. */
+function withDefaults(settings: AppSettings, keys: readonly string[] | undefined): AppSettings {
+  const next: Record<string, unknown> = { ...settings };
+  for (const def of SETTINGS) {
+    if (keys && !keys.includes(def.key)) continue;
+    next[def.key] = Array.isArray(def.default) ? [...def.default] : def.default;
+  }
+  return next as unknown as AppSettings;
+}
+
+/** Puts settings back to their defaults; the page shows it at once, the server confirms it. */
+export function useResetSettings() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (reset: SettingsReset) =>
+      api<SettingsResponse>('/api/settings/reset', { method: 'POST', body: jsonBody(reset) }),
+    onMutate: async (reset) => {
+      await queryClient.cancelQueries({ queryKey: settingsQuery.queryKey });
+      const before = queryClient.getQueryData(settingsQuery.queryKey);
+      if (before) {
+        queryClient.setQueryData(settingsQuery.queryKey, {
+          settings: withDefaults(before.settings, reset.keys),
+        });
+      }
+      return { before };
+    },
+    onError: (_error, _reset, context) => {
+      if (context?.before) queryClient.setQueryData(settingsQuery.queryKey, context.before);
+    },
+    onSuccess: (data) => queryClient.setQueryData(settingsQuery.queryKey, data),
+  });
+}

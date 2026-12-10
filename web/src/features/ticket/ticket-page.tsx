@@ -137,7 +137,7 @@ export function TicketSession({
           <CardTitle>
             <h2
               id={headingId}
-              className="break-words font-semibold text-[20px] leading-7 tracking-[-0.015em]"
+              className="break-words font-semibold text-[1.25rem] leading-7 tracking-[-0.015em]"
             >
               <Link
                 to="/s/$id"
@@ -155,7 +155,7 @@ export function TicketSession({
         </CardHeader>
         <CardContent className="px-5 sm:px-6">
           {card.summary && (
-            <p className="mt-3 max-w-[72ch] whitespace-pre-wrap text-[15px] leading-6">
+            <p className="mt-3 max-w-[72ch] whitespace-pre-wrap text-[0.9375rem] leading-6">
               {card.summary}
             </p>
           )}

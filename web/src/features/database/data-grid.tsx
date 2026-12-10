@@ -83,7 +83,7 @@ export function CellValue({ column, value }: { column: DataColumn; value: DataVa
     case 'number':
       return <span title={view.hint}>{view.text}</span>;
     case 'json':
-      return <span className="font-mono text-[12px] text-muted-foreground">{view.text}</span>;
+      return <span className="font-mono text-[0.75rem] text-muted-foreground">{view.text}</span>;
     default:
       return <span>{view.text}</span>;
   }
@@ -154,7 +154,7 @@ export function DataGrid({
 
   return (
     <div className="max-h-[calc(100dvh-15rem)] min-h-40 overflow-auto rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08] [&_[data-slot=table-container]]:overflow-visible">
-      <Table className="text-[13px]">
+      <Table className="text-[0.8125rem]">
         <caption className="sr-only">{caption}</caption>
         <TableHeader className="sticky top-0 z-10 bg-card shadow-[inset_0_-1px_0_var(--border)]">
           <TableRow className="hover:bg-transparent">
@@ -193,7 +193,9 @@ export function DataGrid({
                     >
                       {gc.name}
                       {gc.column.primaryKey > 0 && (
-                        <span className="font-normal text-[11px] text-muted-foreground">key</span>
+                        <span className="font-normal text-[0.6875rem] text-muted-foreground">
+                          key
+                        </span>
                       )}
                       <SortGlyph sorted={sorted} />
                     </button>

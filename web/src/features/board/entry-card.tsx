@@ -10,7 +10,7 @@ import { SessionTitle } from '@/components/session-title';
 import { StatusDot } from '@/components/status-dot';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { PullRequestMark, WorkItemStateChip } from '@/components/work-mark';
-import { CARD_SIZE, cardHeight, type RowSize } from '@/lib/app';
+import { CARD_SIZE, cardHeight, type RowSize, rem } from '@/lib/app';
 import { type BoardEntry, entryWords } from '@/lib/board';
 import { ago } from '@/lib/format';
 import { CHECK_STATE, WAITING_FOR_CHECK } from '@/lib/glossary';
@@ -91,7 +91,7 @@ function Face({ entry, tall }: { entry: BoardEntry; tall: boolean }) {
       {text && (
         <p
           className={cn(
-            'break-words text-[13px] text-muted-foreground leading-[1.15rem]',
+            'break-words text-[0.8125rem] text-muted-foreground leading-[1.15rem]',
             tall ? 'line-clamp-4' : 'line-clamp-2',
           )}
         >
@@ -99,10 +99,10 @@ function Face({ entry, tall }: { entry: BoardEntry; tall: boolean }) {
         </p>
       )}
       {!text && done.length === 0 && branch && (
-        <p className="truncate text-[13px] text-muted-foreground">{branch}</p>
+        <p className="truncate text-[0.8125rem] text-muted-foreground">{branch}</p>
       )}
       {done.length > 0 && (
-        <p className="flex items-center gap-3 text-[11px] text-muted-foreground">
+        <p className="flex items-center gap-3 text-[0.6875rem] text-muted-foreground">
           {done.map((part) => (
             <span key={part}>{part}</span>
           ))}
@@ -124,10 +124,10 @@ function Ask({ entry, tall }: { entry: BoardEntry; tall: boolean }) {
         tall ? 'py-2.5' : 'justify-center py-2',
       )}
     >
-      {tall && heading && <p className="text-[11px] leading-4">{heading}</p>}
+      {tall && heading && <p className="text-[0.6875rem] leading-4">{heading}</p>}
       <p
         className={cn(
-          'break-words font-medium text-[13px] leading-[1.15rem]',
+          'break-words font-medium text-[0.8125rem] leading-[1.15rem]',
           tall ? (heading ? 'line-clamp-4' : 'line-clamp-5') : 'line-clamp-2',
         )}
       >
@@ -201,7 +201,7 @@ function Stack({
         tall ? 'auto-rows-[26px] py-1.5' : 'grid-cols-2 auto-rows-6 gap-x-1 py-1 pr-9',
         narrow ? 'right-[40%]' : 'right-0',
       )}
-      style={{ height }}
+      style={{ height: rem(height) }}
     >
       {shown.map((s, i) => (
         <li key={s.id} className={cn('min-w-0', tall && !narrow && i === 0 && 'pr-8')}>
@@ -344,8 +344,8 @@ function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 
       <p
         ref={line}
         className={cn(
-          'flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 overflow-hidden whitespace-nowrap leading-[18px]',
-          rows === 2 ? 'h-9' : 'h-[18px]',
+          'flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 overflow-hidden whitespace-nowrap leading-[1.125rem]',
+          rows === 2 ? 'h-9' : 'h-[1.125rem]',
         )}
       >
         {doing.browser && <BrowserBadge />}
@@ -374,7 +374,9 @@ function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 
           <span className="font-medium text-tint-ink">{entry.newItems} new</span>
         )}
         {pr && <PullRequestMark pr={pr} />}
-        {item && <WorkItemStateChip item={item} className="[&>span]:h-[18px] [&>span]:px-1.5" />}
+        {item && (
+          <WorkItemStateChip item={item} className="[&>span]:h-[1.125rem] [&>span]:px-1.5" />
+        )}
         <Progress entry={entry} />
         {decided.count > 0 && (
           <span
@@ -399,7 +401,7 @@ function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 
       <KindCounts
         counts={entry.counts}
         limit={2}
-        className="h-[18px] shrink-0 flex-nowrap gap-x-2 text-xs"
+        className="h-[1.125rem] shrink-0 flex-nowrap gap-x-2 text-xs"
       />
     </div>
   );
@@ -492,7 +494,7 @@ export function EntryCard({
 
   if (density === 'compact') {
     return (
-      <div className={frame} style={{ height: cardHeight('compact', row) }}>
+      <div className={frame} style={{ height: rem(cardHeight('compact', row)) }}>
         <EntryLink entry={entry} className={cn(LINK, 'flex h-full items-center gap-3 pr-3 pl-2.5')}>
           <div className="grid h-10 w-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted">
             {cover ? (
@@ -536,12 +538,12 @@ export function EntryCard({
   else face = <Face entry={entry} tall={tall} />;
 
   return (
-    <div className={frame} style={{ height: cardHeight('comfortable', row) }}>
+    <div className={frame} style={{ height: rem(cardHeight('comfortable', row)) }}>
       <EntryLink entry={entry} className={cn(LINK, 'flex h-full flex-col')}>
         {row !== 'bare' && (
           <div
             className="relative flex shrink-0 overflow-hidden"
-            style={{ height: tall ? size.media : size.short }}
+            style={{ height: rem(tall ? size.media : size.short) }}
           >
             {face}
             {split && cover && <CoverImage src={cover} className="w-2/5 shrink-0" />}

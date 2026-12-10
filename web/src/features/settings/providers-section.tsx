@@ -45,7 +45,7 @@ function Names({ names }: { names: readonly string[] }) {
 function Guidance({ providers }: { providers: readonly ProviderName[] }) {
   return (
     <div className="grid gap-1.5 px-5 py-4 text-muted-foreground text-sm">
-      <p className="font-medium text-[15px] text-foreground">Connect a host</p>
+      <p className="font-medium text-[0.9375rem] text-foreground">Connect a host</p>
       <p>
         Set its secrets in <Phrase>data/secrets.env</Phrase> or the server&apos;s environment, then
         restart the server. Until then its records stay as they are.
@@ -87,7 +87,7 @@ function HostRow({ host, now }: { host: ProviderHost; now: number }) {
     <div className="px-5 py-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <p className="min-w-0">
-          <span className="font-medium text-[15px]">{PROVIDER_LABEL[host.provider]}</span>{' '}
+          <span className="font-medium text-[0.9375rem]">{PROVIDER_LABEL[host.provider]}</span>{' '}
           <span className="break-all text-muted-foreground">{host.host}</span>
         </p>
         <p className="text-muted-foreground text-sm tabular-nums">
@@ -137,7 +137,7 @@ function GitHubCliRow() {
     <div className="px-5 py-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <p className="min-w-0">
-          <span className="font-medium text-[15px]">{TERMINAL.ghTitle}</span>{' '}
+          <span className="font-medium text-[0.9375rem]">{TERMINAL.ghTitle}</span>{' '}
           <span className="text-muted-foreground">{TERMINAL.ghAbout}</span>
         </p>
         {state && <p className="text-muted-foreground text-sm">{state}</p>}
@@ -185,6 +185,12 @@ function GitHubCliRow() {
  * host, the login it is read with (or what to set when there is none), its
  * records, the last run, and "Sync now".
  */
+const TITLE = 'Pull requests and tickets';
+const ABOUT =
+  'Titles, states, CI and reviews, read from GitHub, GitLab and Jira. Vitrine never writes to them.';
+/** Words the Settings page's search finds this section by. */
+export const PROVIDERS_WORDS = `${TITLE} ${ABOUT} providers sync tokens`;
+
 export function ProvidersSection() {
   const now = useNow();
   const queryClient = useQueryClient();
@@ -216,10 +222,7 @@ export function ProvidersSection() {
   const last = data?.lastRun ?? null;
 
   return (
-    <Group
-      title="Pull requests and tickets"
-      description="Titles, states, CI and reviews, read from GitHub, GitLab and Jira. Vitrine never writes to them."
-    >
+    <Group title={TITLE} description={ABOUT}>
       {error ? (
         <p className="px-5 py-4 text-muted-foreground">
           The sync status could not be read: {error.message}
@@ -233,7 +236,7 @@ export function ProvidersSection() {
         <>
           <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-4">
             <div className="min-w-0 flex-[1_1_18rem]">
-              <p className="font-medium text-[15px]">Provider sync</p>
+              <p className="font-medium text-[0.9375rem]">Provider sync</p>
               <p className="mt-0.5 text-muted-foreground text-sm" aria-live="polite">
                 {running
                   ? 'Syncing: reading titles, states, CI and reviews.'

@@ -14,6 +14,7 @@ import { setShortcutsOpen } from '@/features/shortcuts/help-store';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { ShortcutsHost } from '@/features/shortcuts/shortcuts-host';
 import { NotifyHost } from '@/features/terminal/notify-host';
+import { useAppearance } from '@/hooks/use-appearance';
 import { useWindowTitle } from '@/hooks/use-document-title';
 import { useTheme } from '@/hooks/use-theme';
 import { sidebarOpenFromCookie } from '@/lib/app';
@@ -54,7 +55,7 @@ function useFocusOnNavigate() {
 }
 
 /**
- * The app: the sidebar beside the page, live updates, the theme, the window's
+ * The app: the sidebar beside the page, live updates, the theme and the appearance, the window's
  * title and icon, the palette and the shortcuts overlay.
  */
 export function RootLayout(): ReactNode {
@@ -62,6 +63,7 @@ export function RootLayout(): ReactNode {
   const navigate = useNavigate();
   const settings = useQuery(settingsQuery).data?.settings;
   useTheme(settings?.theme);
+  useAppearance(settings);
   const sessions = useQuery(boardQuery).data?.sessions ?? [];
   const waiting = useWindowTitle(boardTally(sessions).waiting);
   useFaviconBadge(waiting);

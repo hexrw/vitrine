@@ -391,7 +391,7 @@ export function DataPage() {
               <TableList tables={tables} current={tableName} onPick={pick} />
               <div className="grid min-w-0 gap-3">
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
-                  <h2 id={`${id}-table`} className="font-semibold text-[17px] max-lg:hidden">
+                  <h2 id={`${id}-table`} className="font-semibold text-[1.0625rem] max-lg:hidden">
                     {tableName}
                   </h2>
                   <Select value={tableName} onValueChange={pick}>

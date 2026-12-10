@@ -57,7 +57,7 @@ const LOOPBACK_NAMES = new Set(['localhost', '127.0.0.1', '::1']);
 const SKILL_ID = /^[0-9a-f]{16}$/;
 const ENTRY_ID = /^\d{13}-[0-9a-f]{8}$/;
 /** Headers a proxy adds: a request carrying one did not come from this machine directly. */
-const PROXY_HEADERS = ['forwarded', 'x-forwarded-for', 'x-real-ip', 'tailscale-user-login'];
+export const PROXY_HEADERS = ['forwarded', 'x-forwarded-for', 'x-real-ip', 'tailscale-user-login'];
 
 /** The host name of a Host header, without the port or an IPv6 address's brackets. */
 function hostName(header: string): string {
@@ -99,11 +99,11 @@ export function refused(req: Request): string | null {
   return null;
 }
 
-const isLoopback = (address: string): boolean =>
+export const isLoopback = (address: string): boolean =>
   address === '::1' || address.startsWith('127.') || address.startsWith('::ffff:127.');
 
 /** The peer's address, from the Bun server the app is fetched with (`app.fetch(req, server)`). */
-function peerOf(c: Context): string | null {
+export function peerOf(c: Context): string | null {
   const env = c.env as { requestIP?: (req: Request) => { address: string } | null } | undefined;
   try {
     return env?.requestIP?.(c.req.raw)?.address ?? null;

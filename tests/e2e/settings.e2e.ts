@@ -1,0 +1,334 @@
+// The owner's settings against the e2e server: appearance (theme, accent, density, text size)
+// applied at once, before first paint after a reload and in another tab without one; the
+// contrast of text on every accent in both themes, by computed colours; a terminal's font size
+// changing while it is open; the sidebar's pages reordered from the keyboard and hidden; the
+// start page; the search; a setting and a group reset; the page at 390 px. Every test starts and
+// ends with every setting at its default, so the specs after this one see the seeded store.
+import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
+import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
+
+test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
+
+const baseURL = () => String(test.info().project.use.baseURL);
+
+const resetAll = async (request: APIRequestContext) => {
+  const res = await request.post('/api/settings/reset', { data: {} });
+  expect(res.ok()).toBe(true);
+};
+
+const patch = async (request: APIRequestContext, data: Record<string, unknown>) => {
+  const res = await request.patch('/api/settings', { data });
+  expect(res.ok()).toBe(true);
+};
+
+/** Picks a choice on the Settings page and waits for the server to keep it. */
+async function choose(page: Page, setting: string, option: string) {
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH' && r.ok(),
+  );
+  await page
+    .getByRole('main')
+    .getByRole('radiogroup', { name: setting, exact: true })
+    .getByRole('radio', { name: option, exact: true })
+    .click();
+  await saved;
+}
+
+/** What the root says of the look now. */
+const look = (page: Page) =>
+  page.evaluate(() => {
+    const root = document.documentElement;
+    const style = getComputedStyle(root);
+    return {
+      dark: root.classList.contains('dark'),
+      accent: root.getAttribute('data-accent'),
+      primary: style.getPropertyValue('--primary').trim(),
+      rootFont: style.fontSize,
+      bodyFont: getComputedStyle(document.body).fontSize,
+      background: getComputedStyle(document.body).backgroundColor,
+    };
+  });
+
+/** The height of the sidebar's first page row, in px. */
+const rowHeight = (page: Page) =>
+  page.evaluate(
+    () =>
+      document
+        .querySelector('[data-slot="sidebar-content"] [data-sidebar="menu-button"]')
+        ?.getBoundingClientRect().height ?? 0,
+  );
+
+let problems: string[] = [];
+test.beforeEach(async ({ page, request }) => {
+  problems = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error') problems.push(`console error: ${m.text()}`);
+  });
+  await resetAll(request);
+});
+test.afterEach(async ({ request }) => {
+  await resetAll(request);
+  expect(problems).toEqual([]);
+});
+
+test('appearance: at once, after a reload before first paint, and in another tab', async ({
+  page,
+  browser,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings');
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+  const before = await look(page);
+  const comfortable = await rowHeight(page);
+  expect(before).toMatchObject({ accent: 'blue', rootFont: '16px', bodyFont: '14px' });
+
+  // Another browser, open on the board: it hears of each change without a reload.
+  const other = await browser.newContext({ baseURL: baseURL() });
+  const tab = await other.newPage();
+  await tab.goto('/');
+  await expect(tab.locator('[data-slot="sidebar-content"]')).toBeVisible();
+
+  await choose(page, 'Theme', 'Dark');
+  await choose(page, 'Accent', 'Pink');
+  await choose(page, 'Density', 'Compact');
+  await choose(page, 'Text size', 'Largest');
+  const after = await look(page);
+  expect(after).toMatchObject({
+    dark: true,
+    accent: 'pink',
+    primary: '#d12a65',
+    rootFont: '20px',
+    bodyFont: '17.5px',
+    background: 'rgb(0, 0, 0)',
+  });
+  // Compact tightens the rows; the larger text grows them back past a plain compact row.
+  expect(comfortable).toBe(32);
+  // (The rows ease to their new height.)
+  await expect.poll(() => rowHeight(page)).toBeCloseTo(28 * 1.25, 0);
+
+  await expect
+    .poll(() => look(tab), { timeout: 10_000 })
+    .toMatchObject({
+      dark: true,
+      accent: 'pink',
+      rootFont: '20px',
+    });
+  await other.close();
+
+  // A reload paints the kept look before the app's script runs: held here, it never does.
+  const fresh = await page.context().newPage();
+  let held = 0;
+  await fresh.route(/\/assets\/index-[^/]+\.js$/, () => {
+    held += 1; // never answered: the page stays as the HTML and the stylesheet paint it
+  });
+  await fresh.goto('/settings', { waitUntil: 'commit' });
+  await expect.poll(() => held).toBe(1);
+  await expect
+    .poll(() => look(fresh))
+    .toMatchObject({ dark: true, accent: 'pink', rootFont: '20px', background: 'rgb(0, 0, 0)' });
+  await fresh.close();
+
+  // And the app keeps it after a full reload.
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+  expect(await look(page)).toMatchObject({ dark: true, accent: 'pink', rootFont: '20px' });
+
+  // A setting back to its default; then the whole group, after a confirmation.
+  await page.getByRole('button', { name: 'Reset Text size to Default' }).click();
+  await expect.poll(() => look(page)).toMatchObject({ rootFont: '16px' });
+  await page.getByRole('button', { name: 'Reset all Appearance settings' }).click();
+  const confirm = page.getByRole('alertdialog');
+  await expect(confirm.getByText('Accent')).toBeVisible();
+  await confirm.getByRole('button', { name: 'Reset all' }).click();
+  await expect.poll(() => look(page)).toMatchObject({ dark: false, accent: 'blue' });
+  await expect(page.getByRole('button', { name: 'Reset all Appearance settings' })).toHaveCount(0);
+});
+
+test('text on every accent holds its contrast in light and dark, by computed colours', async ({
+  page,
+}) => {
+  await page.goto('/settings');
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+  const ratios = await page.evaluate(() => {
+    const parse = (css: string): [number, number, number, number] => {
+      const m = css.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0];
+      return [m[0] ?? 0, m[1] ?? 0, m[2] ?? 0, m[3] ?? 1];
+    };
+    const over = (top: string, under: [number, number, number]): [number, number, number] => {
+      const [r, g, b, a] = parse(top);
+      return [r * a + under[0] * (1 - a), g * a + under[1] * (1 - a), b * a + under[2] * (1 - a)];
+    };
+    const lum = ([r, g, b]: [number, number, number]) => {
+      const f = (v: number) => {
+        const c = v / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    };
+    const ratio = (a: [number, number, number], b: [number, number, number]) => {
+      const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x) as [number, number];
+      return (hi + 0.05) / (lo + 0.05);
+    };
+    const probe = document.createElement('div');
+    probe.className = 'bg-card';
+    probe.innerHTML =
+      '<span data-p="button" class="bg-primary text-primary-foreground">A</span>' +
+      '<span data-p="tint" class="bg-tint text-tint-ink">A</span>' +
+      '<span data-p="link" class="text-link">A</span>';
+    document.body.append(probe);
+    const root = document.documentElement;
+    const out: Record<string, number> = {};
+    for (const dark of [false, true]) {
+      root.classList.toggle('dark', dark);
+      for (const accent of ['blue', 'teal', 'pink', 'graphite']) {
+        root.setAttribute('data-accent', accent);
+        const s = (p: string) =>
+          getComputedStyle(probe.querySelector(`[data-p="${p}"]`) as Element);
+        const card = parse(getComputedStyle(probe).backgroundColor).slice(0, 3) as [
+          number,
+          number,
+          number,
+        ];
+        const page = parse(getComputedStyle(document.body).backgroundColor).slice(0, 3) as [
+          number,
+          number,
+          number,
+        ];
+        const name = `${dark ? 'dark' : 'light'} ${accent}`;
+        out[`${name} button`] = ratio(
+          parse(s('button').color).slice(0, 3) as [number, number, number],
+          over(s('button').backgroundColor, card),
+        );
+        out[`${name} chosen`] = ratio(
+          parse(s('tint').color).slice(0, 3) as [number, number, number],
+          over(s('tint').backgroundColor, card),
+        );
+        out[`${name} link on card`] = ratio(
+          parse(s('link').color).slice(0, 3) as [number, number, number],
+          card,
+        );
+        out[`${name} link on page`] = ratio(
+          parse(s('link').color).slice(0, 3) as [number, number, number],
+          page,
+        );
+      }
+    }
+    probe.remove();
+    return out;
+  });
+  expect(Object.keys(ratios)).toHaveLength(32);
+  for (const [what, value] of Object.entries(ratios)) {
+    expect(value, what).toBeGreaterThanOrEqual(4.5);
+  }
+});
+
+test('the terminal takes a new font size while open, keeping what it shows', async ({ page }) => {
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const cwd = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!cwd) throw new Error('no shop folder');
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd, title: 'Font check', cols: 100, rows: 30 },
+  });
+  expect(res.status()).toBe(201);
+  const { session } = (await res.json()) as HostedSessionResponse;
+  try {
+    await page.goto(`/sessions/${session.id}`);
+    const rows = page.locator('.xterm-rows');
+    await expect(rows).toContainText(/fake claude \S+ ready/, { timeout: 15_000 });
+    const fontSize = () => rows.evaluate((el) => getComputedStyle(el).fontSize);
+    expect(await fontSize()).toBe('13px');
+    // Changed elsewhere (the command, another tab): this terminal follows, its screen kept.
+    await patch(page.request, { terminalFontSize: 17, terminalCursor: 'bar' });
+    await expect.poll(fontSize, { timeout: 10_000 }).toBe('17px');
+    await expect(rows).toContainText(/fake claude \S+ ready/);
+  } finally {
+    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+  }
+});
+
+test('the sidebar: a page moved from the keyboard and one hidden; the start page', async ({
+  page,
+  browser,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings');
+  const pages = () =>
+    page
+      .locator('[data-slot="sidebar-content"] [data-sidebar="group"]')
+      .first()
+      .locator('[data-sidebar="menu-button"]')
+      .allInnerTexts();
+  const firstThree = async () => (await pages()).slice(0, 3).map((t) => t.split('\n')[0]);
+  await expect.poll(firstThree).toEqual(['Board', 'Unread', 'To do']);
+
+  // To do one place up, from the keyboard, on its handle.
+  const handle = page.getByRole('button', { name: 'Move To do' });
+  await handle.focus();
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH' && r.ok(),
+  );
+  const frames = () =>
+    page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+  // dnd-kit says each step in its live region; the drop waits until it has taken the move.
+  const said = page.locator('[id^="DndLiveRegion"]').filter({ hasText: 'To do:' });
+  await page.keyboard.press('Space');
+  await expect(said).toContainText('place 3');
+  await frames();
+  await page.keyboard.press('ArrowUp');
+  await expect(said).toContainText('To do: over place 2');
+  await frames();
+  await page.keyboard.press('Space');
+  await saved;
+  await expect.poll(firstThree).toEqual(['Board', 'To do', 'Unread']);
+
+  // Day by day hidden; Settings cannot be.
+  await page.getByRole('switch', { name: 'Show Day by day in the sidebar' }).click();
+  await expect(
+    page.locator('[data-slot="sidebar-content"]').getByRole('link', { name: 'Day by day' }),
+  ).toHaveCount(0);
+  await expect(page.getByRole('switch', { name: 'Show Settings in the sidebar' })).toBeDisabled();
+
+  // A new tab opens on the start page; the board is still a click away.
+  await choose(page, 'Opens on', 'To do');
+  const context = await browser.newContext({ baseURL: baseURL() });
+  const fresh = await context.newPage();
+  await fresh.goto('/');
+  await expect(fresh).toHaveURL(/\/todo$/);
+  await context.close();
+});
+
+test('the search finds settings by name and description; the page fits 390 px', async ({
+  page,
+}) => {
+  await page.goto('/settings');
+  const search = page.getByRole('searchbox', {
+    name: 'Search the settings by name or description',
+  });
+  await search.fill('cursor');
+  const main = page.getByRole('main');
+  await expect(main.getByRole('radiogroup', { name: 'Cursor', exact: true })).toBeVisible();
+  await expect(main.getByText('Blinking cursor', { exact: true })).toBeVisible();
+  await expect(main.getByRole('heading', { name: 'Appearance' })).toBeHidden();
+  await search.fill('focus ring');
+  await expect(main.getByRole('radiogroup', { name: 'Accent', exact: true })).toBeVisible();
+  await search.fill('zzz nothing');
+  await expect(main.getByText('No setting matches “zzz nothing”.')).toBeVisible();
+  await search.fill('');
+
+  // A phone, at the largest text and compact: nothing wider than the screen.
+  await patch(page.request, { textSize: 'largest', uiDensity: 'compact' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+  expect(await look(page)).toMatchObject({ rootFont: '20px' });
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(wide).toBeLessThanOrEqual(390);
+});

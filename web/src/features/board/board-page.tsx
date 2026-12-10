@@ -77,7 +77,7 @@ const entryName = (entry: BoardEntry) => {
 const sessionIds = (entry: BoardEntry) =>
   entry.kind === 'ticket' ? entry.sessions.map((s) => s.id) : [entry.session.id];
 
-const parseSort = (raw: string | null): BoardSort => (isBoardSort(raw) ? raw : 'active');
+const parseSort = (raw: string | null): BoardSort | null => (isBoardSort(raw) ? raw : null);
 const parseOpened = (raw: string | null): SessionStatus[] =>
   (raw ?? '')
     .split(',')
@@ -96,7 +96,11 @@ export function BoardPage({
   const settings = useQuery(settingsQuery).data?.settings;
   const patchSettings = usePatchSettings();
   const now = useNow();
-  const [sort, setSort] = useStored('vitrine.board.sort', parseSort);
+  // The order this browser chose, else the owner's default; choosing the default stores nothing.
+  const [chosenSort, setChosenSort] = useStored('vitrine.board.sort', parseSort, (v) => v ?? '');
+  const defaultSort: BoardSort = settings?.boardSort ?? 'active';
+  const sort = chosenSort ?? defaultSort;
+  const setSort = (next: BoardSort) => setChosenSort(next === defaultSort ? null : next);
   const [opened, setOpened] = useStored('vitrine.board.columns', parseOpened, (v) => v.join(','));
   const [choices, setChoices] = useStored('vitrine.board.sections', parseChoices, choicesWord);
   const density: Density = settings?.density ?? 'comfortable';

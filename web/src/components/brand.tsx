@@ -20,7 +20,9 @@ export function Wordmark({ className }: { className?: string }) {
   return (
     <span className={cn('inline-flex items-center gap-2', className)}>
       <Mark className="size-6" />
-      <span className="font-semibold text-[17px] leading-none tracking-[-0.022em]">Vitrine</span>
+      <span className="font-semibold text-[1.0625rem] leading-none tracking-[-0.022em]">
+        Vitrine
+      </span>
     </span>
   );
 }

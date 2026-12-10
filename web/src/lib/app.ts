@@ -90,6 +90,9 @@ export const CARD_SIZE: Record<
 /** How tall a row of cards is: with pictures in it, with words, or with neither. */
 export type RowSize = 'tall' | 'short' | 'bare';
 
+/** A size given in px at the usual 16 px root, as rem: it grows with Text size. */
+export const rem = (px: number): string => `${px / 16}rem`;
+
 /** A card's height with its 1px border, by its row. */
 export function cardHeight(density: Density, row: RowSize): number {
   const size = CARD_SIZE[density];
