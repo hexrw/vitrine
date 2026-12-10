@@ -32,6 +32,7 @@ import {
   DEFAULT_USAGE_DAYS,
   parseDaysSearch,
   parseFindSearch,
+  parseSettingsSearch,
   parseTerminalsSearch,
   parseTodoSearch,
   parseUsageSearch,
@@ -118,6 +119,7 @@ const ticketRoute = createRoute({
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
+  validateSearch: parseSettingsSearch,
   loader: ({ context }) => context.queryClient.prefetchQuery(settingsQuery),
   component: lazyRouteComponent(() => import('@/routes/settings-route'), 'SettingsRoute'),
 });

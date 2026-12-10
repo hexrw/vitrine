@@ -34,6 +34,17 @@ export function parseFindSearch(raw: Record<string, unknown>): FindSearch {
   return search;
 }
 
+export interface SettingsSearch {
+  /** Words for the Settings page's search: a link to one setting (the helper's). */
+  q?: string;
+}
+
+/** The Settings page's address: the search it opens with; anything else is dropped. */
+export function parseSettingsSearch(raw: Record<string, unknown>): SettingsSearch {
+  const q = typeof raw.q === 'string' ? raw.q.slice(0, 100) : '';
+  return q.trim() ? { q } : {};
+}
+
 export type UsageSort =
   | 'name'
   | 'sessions'

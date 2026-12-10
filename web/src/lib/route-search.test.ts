@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { parseSearchWith } from '@tanstack/react-router';
-import { parseTerminalsSearch, parseTodoSearch } from './route-search';
+import { parseSettingsSearch, parseTerminalsSearch, parseTodoSearch } from './route-search';
 
 // The router's own reading of an address's search, as the app's router uses it (the default).
 const read = parseSearchWith(JSON.parse);
@@ -57,5 +57,14 @@ describe('the To do page’s address', () => {
       group: 'ticket',
     });
     expect(parseTodoSearch({ view: 'all', kind: 'phone', group: 'person', x: 1 })).toEqual({});
+  });
+});
+
+describe('the Settings page’s address', () => {
+  test('the words its search opens with, and nothing else', () => {
+    expect(parseSettingsSearch({ q: 'Text size' })).toEqual({ q: 'Text size' });
+    expect(parseSettingsSearch({ q: '  ' })).toEqual({});
+    expect(parseSettingsSearch({ q: 3, other: 'x' })).toEqual({});
+    expect(parseSettingsSearch({ q: 'x'.repeat(300) }).q?.length).toBe(100);
   });
 });

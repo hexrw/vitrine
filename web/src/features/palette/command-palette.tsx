@@ -19,6 +19,7 @@ import {
   List,
   ListChecks,
   type LucideIcon,
+  MessageCircle,
   Monitor,
   Moon,
   PanelLeft,
@@ -34,7 +35,7 @@ import { useEffect, useRef, useState } from 'react';
 import { hostedSessionsQuery } from '@/api/hosted';
 import { usePatchSettings } from '@/api/mutations';
 import { searchQuery } from '@/api/page-queries';
-import { boardQuery, projectsQuery } from '@/api/queries';
+import { boardQuery, projectsQuery, settingsQuery } from '@/api/queries';
 import { StatusDot } from '@/components/status-dot';
 import {
   Command,
@@ -56,6 +57,7 @@ import { useNow } from '@/hooks/use-now';
 import { type BoardEntry, filterSessions, toEntries } from '@/lib/board';
 import { ago } from '@/lib/format';
 import {
+  ASK_HELPER,
   BOARD,
   GROUP_BY,
   GROUP_LABEL,
@@ -74,6 +76,7 @@ import type { BoardSearch } from '@/lib/search';
 import { findShortcuts } from '@/lib/shortcuts';
 import { entryTitle } from '../board/entry-title';
 import { lastBoardSearch } from '../board/last-search';
+import { helperOnMac, setHelperOpen } from '../helper/helper-store';
 import { HitSnippet } from '../search/hit-snippet';
 import { setShortcutsOpen } from '../shortcuts/help-store';
 import { Keys, onMac } from '../shortcuts/keys-view';
@@ -133,6 +136,7 @@ export default function CommandPalette({
   const projects = useQuery(projectsQuery).data?.projects ?? [];
   const sidebar = useSidebar();
   const settings = usePatchSettings();
+  const helperOn = useQuery(settingsQuery).data?.settings.helper !== false;
   // Sessions may be off on this server: the palette then simply has none.
   const hostedList = useQuery({ ...hostedSessionsQuery, retry: false }).data?.sessions ?? [];
 
@@ -340,6 +344,18 @@ export default function CommandPalette({
       hint: 'G S',
       run: then(() => void navigate({ to: '/settings' })),
     },
+    ...(!helperOn
+      ? []
+      : [
+          {
+            id: 'helper',
+            label: ASK_HELPER,
+            words: 'assistant chat claude ask question find change settings help',
+            icon: MessageCircle,
+            hint: helperOnMac() ? '⌘J' : 'Ctrl J',
+            run: then(() => setHelperOpen(true)),
+          },
+        ]),
     {
       id: 'todo',
       label: TODO_PAGE,

@@ -12,6 +12,8 @@
 //     access token;
 //   - carry the per-install terminal token (<data>/terminals/token), which only this server's
 //     own pages can read, from GET /api/hosted-sessions/token.
+// The helper's endpoints (/api/helper, src/server/helper/) live here too, for the same checks: a
+// message spends the owner's usage and can change their settings.
 import { isAbsolute, resolve } from 'node:path';
 import { Hono } from 'hono';
 import { CloneError } from '../core/clone.ts';
@@ -56,6 +58,8 @@ import type {
   HostedWorktreeResponse,
 } from '../shared/types.ts';
 import { CLONES_PATH, cloneRoutes } from './clone-routes.ts';
+import { HELPER_PREFIX, HELPER_STREAM, helperRoutes } from './helper/routes.ts';
+import type { Helper } from './helper/service.ts';
 import { type ServerSlot, slotRoutes } from './slot-routes.ts';
 
 export const HOSTED_PREFIX = '/api/hosted-sessions';
@@ -95,6 +99,8 @@ export interface TerminalBridgeOptions {
   github?: GitHubAccess;
   /** The heavy slot (src/server/slot-routes.ts); its routes are left out when not given. */
   slot?: ServerSlot;
+  /** The helper (src/server/helper/); its routes, under /api/helper, are left out when not given. */
+  helper?: Helper;
 }
 
 /** What the bridge needs of the server's ChangeHub. */
@@ -221,7 +227,11 @@ export class TerminalBridge {
   }
 
   handles(path: string): boolean {
-    return path === HOSTED_PREFIX || path.startsWith(`${HOSTED_PREFIX}/`);
+    if (path === HOSTED_PREFIX || path.startsWith(`${HOSTED_PREFIX}/`)) return true;
+    return (
+      this.#options.helper !== undefined &&
+      (path === HELPER_PREFIX || path.startsWith(`${HELPER_PREFIX}/`))
+    );
   }
 
   /** Why the feature is off, or null when it is on. */
@@ -241,6 +251,8 @@ export class TerminalBridge {
     if (refused) return Response.json({ error: refused }, { status: 403, headers: NO_STORE });
     // A clone's stream is quiet while git works out a large repository: its own timeouts stop it.
     if (req.method === 'POST' && url.pathname === CLONES_PATH) server.timeout(req, 0);
+    // The helper's stream is quiet between answers, and an answer's tools may take a while.
+    if (url.pathname === HELPER_STREAM) server.timeout(req, 0);
     const terminal = /^\/api\/hosted-sessions\/([^/]+)\/terminal$/.exec(url.pathname);
     if (terminal?.[1]) {
       if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
@@ -496,6 +508,8 @@ export class TerminalBridge {
     if (this.#options.slot) {
       slotRoutes(app, db, this.#options.slot, jsonBody, () => this.#options.hub?.notify());
     }
+    // The helper: its conversation, answers streamed, its changes undone (src/server/helper/).
+    if (this.#options.helper) helperRoutes(app, this.#options.helper, jsonBody);
 
     app.put(`${HOSTED_PREFIX}/order`, async (c) => {
       const body = await jsonBody(c.req.raw);

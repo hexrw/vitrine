@@ -396,13 +396,19 @@ function RegistryGroup({
   );
 }
 
-export function SettingsPage() {
+/** `query`: the search it opens with (a link to one setting); a new one replaces what was typed. */
+export function SettingsPage({ query: given = '' }: { query?: string }) {
   useDocumentTitle(SETTINGS_PAGE);
   const settings = useQuery(settingsQuery).data?.settings;
   const projects = useQuery(projectsQuery).data?.projects;
   const patch = usePatchSettings();
   const resetting = useResetSettings();
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(given);
+  const [givenSeen, setGivenSeen] = useState(given);
+  if (givenSeen !== given) {
+    setGivenSeen(given);
+    setSearch(given);
+  }
   const query = useDeferredValue(search.trim());
   const searchId = useId();
 

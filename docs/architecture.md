@@ -11,6 +11,7 @@ Vitrine is one Bun program (`src/cli/main.ts`, compiled to `dist/vitrine` by `sc
 | Command | `vitrine <command>`, run by agents and people | `src/cli/` | Publishes items and records straight into the store, runs captures, talks to the daemon for `vitrine session ...` |
 | Hooks | Claude Code, through `vitrine hook session-start`, `prompt`, `post-tool`; `pre-tool` and `session-end` while the heavy slot is on | `src/cli/hook.ts`, `src/cli/slot-hook.ts`, `src/hooks/` | Short-lived. Inject a session's card, start the classifier, remind about changes outside version control, tell a hosted session's record its Claude session id; grant or refuse the heavy slot ([slot.md](slot.md)). Never fail a command, always exit 0; failures go to `<data>/hooks/errors.log` |
 | Classifier | the `prompt` hook, detached | `src/core/classify.ts` | One `claude -p` call that picks a session's task type |
+| Helper | the web server, one per owner message | `src/server/helper/`, `src/core/agent/` | One `claude` process through the Agent SDK per message, resumed by session id, closed when the answer ends; Vitrine's tools run in the server ([helper.md](helper.md)) |
 | Capture | `vitrine shot`, `vitrine record` | `src/cli/capture.ts`, `capture/` (`run.mjs`, `layer.mjs`, `band.mjs`) | Node and Playwright drive a headless Chromium; the command converts and publishes what it made ([Recordings](#recordings)) |
 
 ```mermaid
@@ -58,6 +59,7 @@ What talks to what:
 | `terminals/` | The daemon's socket, pid file, terminal token, SSH agent link and saved screens (see [sessions.md](sessions.md)) |
 | `hooks/<session-id>/` | What the hooks remember per session; `hooks/errors.log` |
 | `slot/` | The heavy slot: `config.json` (on or off, what counts as heavy) and `slot.db`, its state, a SQLite file of its own ([slot.md](slot.md)) |
+| `vitrine-helper/` | Where the helper's `claude` runs; its runs are never board rows, projects or sessions to resume ([helper.md](helper.md)) |
 | `clones/` | Clones in progress, so the next server start cleans up after one that stopped mid-way |
 | `server.log`, `sessions.log` | The server's and the daemon's output under launchd (macOS) |
 | `before-restore-<time>/` | What `vitrine restore --force` replaced |

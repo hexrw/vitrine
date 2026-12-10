@@ -13,6 +13,7 @@ export type ShortcutScope =
 export type ShortcutId =
   | 'help'
   | 'palette'
+  | 'helper'
   | 'sidebar'
   | 'goBoard'
   | 'goUnread'
@@ -118,6 +119,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
   everywhere: [
     { id: 'help', keys: ['?'] },
     { id: 'palette', keys: ['Mod+k'], listed: true },
+    { id: 'helper', keys: ['Mod+j'], listed: true },
     { id: 'sidebar', keys: ['Mod+b'], listed: true },
     { id: 'goBoard', keys: ['g b'] },
     { id: 'goUnread', keys: ['g u'] },

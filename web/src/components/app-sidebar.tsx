@@ -14,6 +14,7 @@ import {
   LayoutGrid,
   Library,
   ListChecks,
+  MessageCircle,
   Monitor,
   Moon,
   Pin,
@@ -47,10 +48,12 @@ import {
 } from '@/components/ui/sidebar';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { PullRequestMark } from '@/components/work-mark';
+import { helperOnMac, setHelperOpen } from '@/features/helper/helper-store';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
 import { useNow } from '@/hooks/use-now';
 import { boardTally } from '@/lib/board';
 import {
+  ASK_HELPER,
   BOARD,
   NEEDS_YOU,
   SESSIONS_ABOUT,
@@ -540,6 +543,25 @@ export function AppSidebar() {
 
       <SidebarFooter className="pb-3">
         <SidebarMenu>
+          {settings?.helper !== false && (
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                tooltip={`${ASK_HELPER} (${helperOnMac() ? '⌘J' : 'Ctrl+J'})`}
+                aria-keyshortcuts={helperOnMac() ? 'Meta+J' : 'Control+J'}
+                aria-haspopup="true"
+                onClick={() => {
+                  close();
+                  setHelperOpen(true);
+                }}
+              >
+                <MessageCircle aria-hidden="true" />
+                <span className="flex-1">{ASK_HELPER}</span>
+                <kbd className="rounded-md bg-glass-ink/10 px-1.5 font-sans text-[0.6875rem] leading-5">
+                  {helperOnMac() ? '⌘J' : 'Ctrl J'}
+                </kbd>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          )}
           <SidebarMenuItem>
             <SidebarMenuButton
               tooltip="Keyboard shortcuts (?)"

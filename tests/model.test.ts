@@ -497,6 +497,38 @@ describe('upgrading to cache status', () => {
   });
 });
 
+describe('upgrading to the helper', () => {
+  test('a store gains the helper’s two tables, empty, keeps its sessions, and a second run changes nothing', () => {
+    const path = join(HOME, 'before-helper.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE helper_messages;
+       DROP TABLE helper_conversations;
+       INSERT INTO sessions (id, started_at, updated_at) VALUES ('s1', 1, 1);
+       PRAGMA user_version = ${VERSIONS_STEP + 4};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(up.sqlite.query('SELECT count(*) AS n FROM helper_conversations').get()).toEqual({
+      n: 0,
+    });
+    expect(up.sqlite.query('SELECT id FROM sessions').all()).toEqual([{ id: 's1' }]);
+    up.sqlite.exec(
+      `INSERT INTO helper_conversations (id, start, started_at, active_at) VALUES ('c1', 'first', 1, 1);
+       INSERT INTO helper_messages (id, conversation_id, role, state, created_at)
+         VALUES ('m1', 'c1', 'owner', 'done', 1);
+       PRAGMA user_version = ${VERSIONS_STEP + 4};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, conversation_id FROM helper_messages').all()).toEqual([
+      { id: 'm1', conversation_id: 'c1' },
+    ]);
+    again.sqlite.close();
+  });
+});
+
 // ------------------------------------------------------------- foreign keys
 
 describe('foreign keys', () => {

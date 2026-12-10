@@ -1,6 +1,6 @@
-// Secrets Vitrine is about to need: GitHub, GitLab and Jira logins, and the board's own access
-// token. A non-empty environment variable wins; otherwise the value comes from
-// <data>/secrets.env, which the Ansible role writes from its vault with mode 0600.
+// Secrets Vitrine is about to need: GitHub, GitLab and Jira logins, the board's own access
+// token, and an API key for the helper. A non-empty environment variable wins; otherwise the
+// value comes from <data>/secrets.env, which the Ansible role writes from its vault with mode 0600.
 //
 // One Jira site and one GitLab host have the variables in SECRETS. More of
 // each are groups under a label of capital letters and digits:
@@ -20,6 +20,8 @@ export const SECRETS = {
   jiraEmail: 'VITRINE_JIRA_EMAIL',
   jiraToken: 'VITRINE_JIRA_TOKEN',
   boardToken: 'VITRINE_BOARD_TOKEN',
+  /** An Anthropic API key for the helper's claude, when the machine's login should not be used. */
+  anthropicApiKey: 'ANTHROPIC_API_KEY',
 } as const;
 
 export type SecretName = keyof typeof SECRETS;

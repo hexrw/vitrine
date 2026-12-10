@@ -1,0 +1,121 @@
+// The helper's panel: its words, loaded with the panel. Its name and the button that opens it
+// are in glossary.ts (HELPER, ASK_HELPER), since they show on every page.
+import type { HelperSessionState } from '@shared/types';
+
+export const HELPER_TEXT = {
+  title: 'Helper',
+  label: 'Message the helper',
+  placeholder: 'Find a session, open a page, change a setting…',
+  send: 'Send',
+  stop: 'Stop',
+  close: 'Close the helper',
+  newConversation: 'New conversation',
+  earlier: 'Earlier conversations',
+  noEarlier: 'No earlier conversations yet.',
+  earlierItem: (title: string, when: string) => `${title || 'Untitled'} · ${when}`,
+  continue: 'Continue it',
+  keepThis: 'Keep this one',
+  thinking: 'Thinking…',
+  undo: 'Undo',
+  undone: 'Undone',
+  keys: 'Enter sends, Shift+Enter adds a line',
+  keysAnswering: 'Enter keeps it to send when this answer ends; Esc stops the answer',
+  /** A message written while an answer is being written: it goes when the answer ends. */
+  waiting: 'Sends when this answer ends:',
+  editWaiting: 'Edit',
+  editWaitingLabel: 'Edit the waiting message',
+  withdrawWaiting: 'Withdraw',
+  withdrawWaitingLabel: 'Withdraw the waiting message',
+  oneWaiting: 'One message is already waiting; edit or withdraw it first.',
+  /** The quiet line at the head of a conversation: how it began. */
+  startedFresh: (minutes: number) => `New conversation after ${minutes} quiet minutes`,
+  startedSummary: (minutes: number) =>
+    `New conversation after ${minutes} quiet minutes, with a summary of the earlier one`,
+  startedNew: 'New conversation',
+  startedContinued: 'An earlier conversation, continued',
+  earlierLink: (when: string) => `Earlier conversation, ${when}`,
+  /** Under the last message once the quiet time has passed. */
+  freshNext: (minutes: number) =>
+    `Quiet for over ${minutes} minutes: your next message starts a new conversation.`,
+  freshNextSummary: (minutes: number) =>
+    `Quiet for over ${minutes} minutes: your next message starts a new conversation, with a summary of this one.`,
+  empty: 'Ask about your sessions, or tell it what to change.',
+  suggestions: [
+    'Which sessions need me?',
+    'What is running right now?',
+    "What's on my To do?",
+    'What can you do?',
+  ],
+  cut: 'Cut off when the server restarted. Ask again.',
+  stopped: 'Stopped.',
+  failed: 'No answer',
+  today: (cost: string, cap: string) => `${cost} of ${cap} today`,
+  model: (name: string) => name.charAt(0).toUpperCase() + name.slice(1),
+  limitWarning: 'Close to your Claude usage limit.',
+  limitReached: (at: string | null) =>
+    at
+      ? `Your Claude usage limit is reached; it resets at ${at}.`
+      : 'Your Claude usage limit is reached.',
+  capReached: (cap: string) =>
+    `Today's limit of ${cap} is used up; the helper answers again tomorrow.`,
+  offline: 'The helper cannot be reached. It tries again by itself.',
+  /** A setting it changed, for the line under the answer. */
+  changed: (label: string, before: string, after: string) => `${label}: ${before} → ${after}`,
+  /** What a card proposes and its button. */
+  card: {
+    newSession: 'New session',
+    newSessionButton: 'Open New session',
+    resume: 'Resume',
+    resumeButton: 'Resume…',
+    wake: 'Wake',
+    wakeButton: 'Wake it',
+    stop: 'Stop',
+    stopButton: 'Stop it',
+    done: { wake: 'Woken', stop: 'Stopped' },
+    failed: 'Did not work',
+    project: 'Project',
+    folder: 'Folder',
+    ticket: 'Ticket',
+    titleField: 'Title',
+    prompt: 'First message',
+    nothingYet: 'Nothing has started; you decide.',
+  },
+  openRow: (title: string) => `Open ${title}`,
+} as const;
+
+/** A session's state, as the rows show it. */
+export const HELPER_STATE: Record<HelperSessionState, string> = {
+  running: 'Running',
+  'needs-you': 'Needs you',
+  sleeping: 'Sleeping',
+  ended: 'Ended',
+};
+
+/** What a tool did, as one quiet line ("Looked through 38 sessions"). */
+export const HELPER_STEP = {
+  find_sessions: (count: number | null, subject: string | null) =>
+    subject
+      ? `Searched sessions for “${subject}”${count === null ? '' : `: ${plural(count, 'match', 'matches')}`}`
+      : `Looked through ${plural(count ?? 0, 'session', 'sessions')}`,
+  get_session: (subject: string | null) => `Read up on ${subject ? `“${subject}”` : 'a session'}`,
+  open_page: (subject: string | null) => `Opened ${subject ?? 'a page'}`,
+  list_settings: (count: number | null) => `Read ${plural(count ?? 0, 'setting', 'settings')}`,
+  change_settings: (count: number | null) => `Changed ${plural(count ?? 0, 'setting', 'settings')}`,
+  reset_settings: (count: number | null) => `Reset ${plural(count ?? 0, 'setting', 'settings')}`,
+  undo_last_change: 'Undid the last change',
+  propose_new_session: 'Proposed a new session',
+  propose_session_action: (subject: string | null) =>
+    `Proposed an action on ${subject ? `“${subject}”` : 'a session'}`,
+  list_projects: (count: number | null) =>
+    `Looked through ${plural(count ?? 0, 'project', 'projects')}`,
+  list_todo: (count: number | null) => `Read To do: ${count ?? 0} open`,
+  list_skills: (count: number | null) => `Looked through ${plural(count ?? 0, 'skill', 'skills')}`,
+  list_plugins: (count: number | null) =>
+    `Looked through ${plural(count ?? 0, 'plugin', 'plugins')}`,
+  other: (tool: string) => `Used ${tool}`,
+  failed: (line: string) => `${line} (refused)`,
+} as const;
+
+function plural(n: number, one: string, many: string): string {
+  return `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
+}
