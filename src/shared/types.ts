@@ -127,6 +127,44 @@ export interface Session {
    * seen running). Always sent; optional only so older fixtures compile.
    */
   processStartedAt?: number | null;
+  /**
+   * The main conversation's prompt cache, as its transcript records it; null when nothing says
+   * (no request yet, caching off, a transcript not read since this was added). Sent on the board's
+   * cards and the session page; absent from older servers.
+   */
+  cache?: CacheStatus | null;
+}
+
+/**
+ * How a cache's lifetime was found, most certain first. written: the last request's cache writes
+ * say which lifetime they used; requested: the lifetime Claude Code asked for (its
+ * promptCacheRequested), for a request whose writes do not say; carried: a request that only read
+ * the cache keeps the lifetime its entry was written with, the last write's; default: the
+ * transcript says nothing, so five minutes, the API's default; compacted: a compaction replaced
+ * the conversation after the last request, so nothing cached is used again (`lifetimeMs` 0).
+ */
+export type CacheLifetimeFrom = 'written' | 'requested' | 'carried' | 'default' | 'compacted';
+
+/**
+ * A session's prompt cache (src/core/cache.ts). While it lives, the next prompt reads the cached
+ * context cheaply; once it has expired, the next prompt pays for all of it again. Only the main
+ * conversation's requests count: a subagent's requests keep a cache of their own. Times are
+ * absolute (ms), so a page counts down without asking again. What the provider does is not
+ * recorded: a cache it evicted early, or a lifetime changed since the last request, is not seen.
+ */
+export interface CacheStatus {
+  /** When the cache was last refreshed: the start of the last request that read or wrote it. */
+  refreshedAt: number;
+  /** When it expires: refreshedAt plus its lifetime (the compaction's time once compacted). */
+  expiresAt: number;
+  /** 300000 (five minutes) or 3600000 (one hour); 0 when compacted. */
+  lifetimeMs: number;
+  lifetimeFrom: CacheLifetimeFrom;
+  /**
+   * The context it holds, in tokens: the last request's cache reads and writes (after a
+   * compaction, the context's new size). What the next prompt pays for again once it has expired.
+   */
+  tokens: number;
 }
 
 /** Usual task types; any short lowercase word is accepted. */
@@ -1285,7 +1323,7 @@ export type SidebarItem =
   | 'settings';
 export type BoardSortSetting = 'active' | 'evidence' | 'started';
 export type SessionsGroupSetting = 'project' | 'state' | 'none';
-export type SessionsOrderSetting = 'attention' | 'active' | 'name' | 'created' | 'manual';
+export type SessionsOrderSetting = 'attention' | 'active' | 'cache' | 'name' | 'created' | 'manual';
 
 export type SettingsPatch = Partial<AppSettings>;
 
@@ -2593,6 +2631,8 @@ export interface HostedSession {
    * Waking it is refused until that one is closed. False otherwise.
    */
   liveElsewhere?: boolean;
+  /** Its Claude session's prompt cache (see CacheStatus); null when nothing says. */
+  cache?: CacheStatus | null;
 }
 
 export interface HostedSessionsResponse {

@@ -11,6 +11,7 @@ import type {
 import { Link } from '@tanstack/react-router';
 import { GitBranch, GitPullRequest } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
+import { CacheMark } from '@/components/cache-mark';
 import { DraftBlock } from '@/components/draft-block';
 import { PageTitle } from '@/components/page-frame';
 import { StatusDot } from '@/components/status-dot';
@@ -275,6 +276,7 @@ export function Overview({
         {session.project && <span>{session.project}</span>}
         {started ? <span>Started {stamp(started, now)}</span> : null}
         <span>Active {ago(lastActive(session), now)}</span>
+        <CacheMark cache={session.cache} words />
         {session.archived && <Badge variant="secondary">Hidden from the board</Badge>}
         {branch && (
           <span className="inline-flex min-w-0 items-center gap-1 break-all">

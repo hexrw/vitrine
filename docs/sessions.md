@@ -96,16 +96,20 @@ The fake `claude` in `tests/sessions-env.ts` draws both wordings (a folder holdi
 
 `/sessions` (`/terminals` redirects there) lists the hosted sessions on the left, grouped, filtered and ordered as the owner chose, and shows the chosen one's terminal. Only the terminal on screen holds a connection.
 
+Each row, the terminal's bar, the board's cards and the session page show the session's prompt cache (`components/cache-mark.tsx`, its logic in `web/src/lib/cache.ts`; how it is derived: `docs/data-and-sync.md`): a ring that drains with the time left, blue while alive, the warning colour with the minutes left in its last ten minutes, red in its last three, a dashed grey ring once expired, nothing when nothing is known. Its words show on hover, to screen readers, in a tooltip that focus opens in the bar, and in full on the session page. It follows the page's clock (`useNow`), so it moves on without asking the server. The order "Cache: soonest to expire" puts live caches first by time left, then expired ones most recent first, then the rest, within each group; the Filters menu's Cache: Alive keeps the live ones.
+
 | File | Does |
 |---|---|
 | `terminals-page.tsx` | The page, the resizable split, the phone layout |
 | `session-list.tsx`, `list-controls.tsx`, `state-mark.tsx` | Rows, filters, grouping, order, drag order, state marks |
+| `web/src/components/cache-mark.tsx`, `web/src/lib/cache.ts` | The cache mark (also on the board's cards and the session page), its state, words and order |
 | `terminal-view.tsx`, `terminal.css` | xterm.js on the WebSocket, the terminal bar, full window, copy and paste |
 | `copy-panel.tsx`, `clipboard.ts` | The Copy panel; putting text on the clipboard from a key or a click |
 | `new-session-dialog.tsx`, `dialog-parts.tsx`, `github-source.tsx`, `new-session-button.tsx` | The New session dialog and the buttons that open it in place |
 | `herdr-dialog.tsx` | The herdr import |
 | `notifier.tsx`, `notify-host.tsx`, `notify-store.ts` | Browser notifications |
 | `web/src/lib/terminal-list.ts`, `new-session.ts`, `hosted.ts` | The list's logic and the dialog's defaults, as plain data with tests |
+| `tests/e2e/cache.e2e.ts` | The cache marks, their order and filter, on a moved clock |
 | `web/src/lib/clean-copy.ts`, `reply-pieces.ts` | A selection copied clean or as shown; a reply split into its pieces, and as plain text |
 | `activity-dock.tsx`, `features/activity/activity-panel.tsx` | The Activity panel beside the terminal or in a sheet (see "Activity") |
 | `web/src/lib/activity.ts`, `now.ts` | Tool calls as lines, a subagent's under its Agent call, the browser's part; the now line and when the browser mark shows |

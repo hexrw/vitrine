@@ -47,6 +47,7 @@ import {
   type TrashedItem,
 } from '../shared/types.ts';
 import { activityBriefs } from './activity.ts';
+import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
 import { checkBriefs } from './checks.ts';
 import { atomic, type Db } from './db.ts';
 import { decisionCounts, needsBriefs } from './decisions.ts';
@@ -917,6 +918,13 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
     db,
     rows.filter((r) => r.status === 'waiting'),
   );
+  // Caches: brought up to date from the transcript for sessions that run or ran lately.
+  const since = Date.now() - FRESH_WINDOW_MS;
+  const caches = sessionCaches(
+    db,
+    ids ?? null,
+    rows.filter((r) => r.status !== 'ended' || (r.updatedAt ?? 0) > since).map((r) => r.id),
+  );
   return rows
     .map((row): SessionCard => {
       const brief = briefs.get(row.id) ?? null;
@@ -938,6 +946,7 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
         needs: needs.get(row.id) ?? null,
         decisions: decided.get(row.id) ?? { count: 0, lastAt: null },
         checks: checks.get(row.id) ?? null,
+        cache: caches.get(row.id) ?? null,
       };
     })
     .sort((a, b) => activity(b) - activity(a));

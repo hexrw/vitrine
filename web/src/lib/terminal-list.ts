@@ -2,6 +2,7 @@
 // heading, which are new since the owner last looked, where the keys go next, and how the view is
 // remembered. Plain data in, plain data out; loaded with the Sessions page only.
 import type { HostedSession } from '@shared/types';
+import { cacheAlive, compareCache } from './cache';
 import { TERMINAL } from './glossary-terminal';
 import { folderName, hostedLook, hostedTitle, waitingWords } from './hosted';
 
@@ -31,11 +32,18 @@ export type Grouping = 'project' | 'state' | 'none';
 export const GROUPINGS: readonly Grouping[] = ['project', 'state', 'none'];
 
 /**
- * attention: what needs you first, then what runs here, then the latest activity. manual: the
- * owner's own order.
+ * attention: what needs you first, then what runs here, then the latest activity. cache: the
+ * caches closest to expiring first (see compareCache). manual: the owner's own order.
  */
-export type Ordering = 'attention' | 'active' | 'name' | 'created' | 'manual';
-export const ORDERINGS: readonly Ordering[] = ['attention', 'active', 'name', 'created', 'manual'];
+export type Ordering = 'attention' | 'active' | 'cache' | 'name' | 'created' | 'manual';
+export const ORDERINGS: readonly Ordering[] = [
+  'attention',
+  'active',
+  'cache',
+  'name',
+  'created',
+  'manual',
+];
 
 /**
  * The quick filter over the list's top, on top of the others: every session, those that run
@@ -51,6 +59,8 @@ export interface TerminalFilters {
   states: StateKey[];
   query: string;
   quick: QuickFilter;
+  /** Only the sessions whose cache is alive. Optional: views stored before it have none. */
+  cache?: boolean;
 }
 
 export interface TerminalView {
@@ -61,7 +71,13 @@ export interface TerminalView {
   collapsed: string[];
 }
 
-export const NO_FILTERS: TerminalFilters = { projects: [], states: [], query: '', quick: 'all' };
+export const NO_FILTERS: TerminalFilters = {
+  projects: [],
+  states: [],
+  query: '',
+  quick: 'all',
+  cache: false,
+};
 export const DEFAULT_VIEW: TerminalView = {
   group: 'project',
   order: 'attention',
@@ -118,7 +134,15 @@ export function stateChoices(
 // ------------------------------------------------------------------- filters
 
 export const hasFilters = (f: TerminalFilters): boolean =>
-  f.projects.length > 0 || f.states.length > 0 || f.query.trim() !== '' || f.quick !== 'all';
+  f.projects.length > 0 ||
+  f.states.length > 0 ||
+  f.query.trim() !== '' ||
+  f.quick !== 'all' ||
+  f.cache === true;
+
+/** How many sessions' caches are alive at `now`. */
+export const aliveCount = (sessions: readonly HostedSession[], now = Date.now()): number =>
+  sessions.filter((s) => cacheAlive(s.cache, now)).length;
 
 /** Whether a session passes the quick filter. */
 export function inQuick(s: HostedSession, quick: QuickFilter): boolean {
@@ -142,10 +166,14 @@ function rowText(s: HostedSession): string {
     .toLowerCase();
 }
 
-/** The sessions the filters let through, in their order: every word typed must be found. */
+/**
+ * The sessions the filters let through, in their order: every word typed must be found. Whether a
+ * cache is alive is judged at `now`.
+ */
 export function filterSessions(
   sessions: readonly HostedSession[],
   filters: TerminalFilters,
+  now = Date.now(),
 ): HostedSession[] {
   const words = filters.query.toLowerCase().split(/\s+/).filter(Boolean);
   const projects = new Set(filters.projects);
@@ -155,6 +183,7 @@ export function filterSessions(
       inQuick(s, filters.quick) &&
       (projects.size === 0 || projects.has(projectKey(s))) &&
       (states.size === 0 || states.has(stateOf(s))) &&
+      (!filters.cache || cacheAlive(s.cache, now)) &&
       (words.length === 0 || words.every((w) => rowText(s).includes(w))),
   );
 }
@@ -175,11 +204,17 @@ const needsFirst = (a: HostedSession, b: HostedSession) =>
 const runningFirst = (a: HostedSession, b: HostedSession) =>
   Number(b.state === 'running') - Number(a.state === 'running');
 
-export function sortSessions(sessions: readonly HostedSession[], order: Ordering): HostedSession[] {
+/** The sessions in `order`; the cache order judges what is alive at `now`. */
+export function sortSessions(
+  sessions: readonly HostedSession[],
+  order: Ordering,
+  now = Date.now(),
+): HostedSession[] {
   const compare: Record<Ordering, (a: HostedSession, b: HostedSession) => number> = {
     attention: (a, b) =>
       needsFirst(a, b) || runningFirst(a, b) || byActivity(a, b) || byPosition(a, b),
     active: (a, b) => byActivity(a, b) || byPosition(a, b),
+    cache: (a, b) => compareCache(a.cache, b.cache, now) || byActivity(a, b) || byPosition(a, b),
     name: (a, b) => byName(a, b) || byPosition(a, b),
     created: (a, b) => b.createdAt - a.createdAt || byPosition(a, b),
     manual: byPosition,
@@ -392,6 +427,7 @@ export function parseView(raw: string | null, defaults: ListDefaults = DEFAULT_V
       states: strings(filters.states).flatMap((s) => pick(STATE_KEYS, s) ?? []),
       query: typeof filters.query === 'string' ? filters.query : '',
       quick: pick(QUICK_FILTERS, filters.quick) ?? 'all',
+      cache: filters.cache === true,
     },
     collapsed: strings(data.collapsed),
   };

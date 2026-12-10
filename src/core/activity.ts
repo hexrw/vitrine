@@ -111,7 +111,8 @@ function visible(delta: Delta): boolean {
     delta.days.size > 0 ||
     delta.tasks.length > 0 ||
     delta.decisions.size > 0 ||
-    delta.skills.size > 0
+    delta.skills.size > 0 ||
+    delta.cache !== null
   );
 }
 
@@ -127,6 +128,8 @@ function mergeRow(
   addCounts(models, delta.models);
   const tools = parseCounts(row?.tools ?? null);
   const calls = addCounts(tools, delta.tools);
+  // The main conversation's cache: the newest mark wins (only the session's own transcript has one).
+  const cache = delta.cache && delta.cache.at >= (row?.cacheAt ?? -1) ? delta.cache : null;
   let lastMessage = row?.lastMessage ?? null;
   let lastMessageAt = row?.lastMessageAt ?? null;
   if (delta.message) {
@@ -164,6 +167,10 @@ function mergeRow(
     report: delta.report?.text ?? row?.report ?? null,
     reportAt: delta.report ? delta.report.at : (row?.reportAt ?? null),
     reportTurnAt: delta.report ? delta.report.turnAt : (row?.reportTurnAt ?? null),
+    cacheAt: cache ? cache.at : (row?.cacheAt ?? null),
+    cacheLifetime: cache ? cache.lifetimeMs : (row?.cacheLifetime ?? null),
+    cacheFrom: cache ? cache.from : (row?.cacheFrom ?? null),
+    cacheTokens: cache ? cache.tokens : (row?.cacheTokens ?? null),
   };
 }
 

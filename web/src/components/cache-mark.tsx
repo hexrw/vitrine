@@ -1,0 +1,144 @@
+// A session's prompt cache at a glance: a small ring that drains with the time it has left. Blue
+// while it is alive; the warning colour in its last ten minutes and red in its last three, with
+// the minutes left beside it; once it has expired, a thin dashed grey ring and nothing else (the
+// cost is already paid, nothing to hurry for). Nothing at all when nothing is known. Shape and
+// words say it as well as colour: the arc's length, the minutes, the dashes, and the sentence on
+// hover (title) and for screen readers. It follows the page's one clock (useNow), so it moves on
+// by itself, and it never animates when motion is reduced.
+import type { CacheStatus } from '@shared/types';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useNow } from '@/hooks/use-now';
+import { type CacheState, cacheShare, cacheShort, cacheState, cacheWords } from '@/lib/cache';
+import { cn } from '@/lib/utils';
+
+const R = 5.5;
+const C = 2 * Math.PI * R;
+
+/** The ring's colour; each meets 3:1 against rows and cards in both themes. */
+const RING: Record<CacheState, string> = {
+  alive: 'text-tint-ink',
+  ending: 'text-mark-waiting',
+  urgent: 'text-destructive',
+  expired: 'text-mark-quiet',
+};
+/** The minutes beside it, as text: 4.5:1. */
+const INK: Record<CacheState, string> = {
+  alive: 'text-muted-foreground',
+  ending: 'text-waiting-ink',
+  urgent: 'text-destructive',
+  expired: 'text-muted-foreground',
+};
+
+function Ring({ state, share }: { state: CacheState; share: number }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 14 14"
+      className={cn('size-3.5 shrink-0 -rotate-90', RING[state])}
+    >
+      {state === 'expired' ? (
+        <circle
+          cx="7"
+          cy="7"
+          r={R}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.25"
+          strokeDasharray="1.6 2.2"
+        />
+      ) : (
+        <>
+          <circle
+            cx="7"
+            cy="7"
+            r={R}
+            fill="none"
+            stroke="currentColor"
+            strokeOpacity="0.2"
+            strokeWidth="2"
+          />
+          <circle
+            cx="7"
+            cy="7"
+            r={R}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeDasharray={`${(C * share).toFixed(2)} ${C.toFixed(2)}`}
+            className="motion-safe:transition-[stroke-dasharray] motion-safe:duration-700"
+          />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/**
+ * The mark. `minutes`: when the minutes left show beside the ring: once it runs out (rows and
+ * cards), whenever it is alive (the terminal's bar). `words`: the sentence beside it instead (the
+ * session page). `focusable`: the sentence in a tooltip that keyboard focus opens too, for a place
+ * outside a link.
+ */
+export function CacheMark({
+  cache,
+  minutes = 'ending',
+  words = false,
+  focusable = false,
+  className,
+}: {
+  cache: CacheStatus | null | undefined;
+  minutes?: 'ending' | 'alive';
+  words?: boolean;
+  focusable?: boolean;
+  className?: string;
+}) {
+  const now = useNow();
+  const state = cacheState(cache, now);
+  if (!cache || !state) return null;
+  const sentence = cacheWords(cache, now);
+  const short =
+    !words && state !== 'expired' && (minutes === 'alive' || state !== 'alive')
+      ? cacheShort(cache, now)
+      : null;
+  const look = cn(
+    'inline-flex shrink-0 items-center gap-1 rounded-full font-medium text-[0.6875rem] tabular-nums leading-none outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+    INK[state],
+    className,
+  );
+  const ring = <Ring state={state} share={cacheShare(cache, now)} />;
+  const left = short && <span aria-hidden="true">{short}</span>;
+  if (focusable) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span
+            role="img"
+            aria-label={sentence}
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: focus opens the tooltip with its words
+            tabIndex={0}
+            data-cache-mark={state}
+            className={look}
+          >
+            {ring}
+            {left}
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>{sentence}</TooltipContent>
+      </Tooltip>
+    );
+  }
+  return (
+    <span data-cache-mark={state} title={words ? undefined : sentence} className={look}>
+      {ring}
+      {words ? (
+        <span className="font-normal text-sm">{sentence}</span>
+      ) : (
+        <>
+          {left}
+          <span className="sr-only">{sentence}</span>
+        </>
+      )}
+    </span>
+  );
+}

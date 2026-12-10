@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import type { HostedSession, ProjectRef } from '@shared/types';
+import type { CacheStatus, HostedSession, ProjectRef } from '@shared/types';
 import { hostedTitle, needsYouCount, rowTitle } from './hosted';
 import {
+  aliveCount,
   DEFAULT_VIEW,
   filterSessions,
   groupSessions,
@@ -288,6 +289,56 @@ describe('order', () => {
   });
 });
 
+describe('the cache', () => {
+  const NOW = Date.UTC(2026, 11, 7, 12, 0);
+  const MIN = 60_000;
+  /** A cache refreshed `ago` minutes before NOW, living an hour. */
+  const cache = (ago: number): CacheStatus => ({
+    refreshedAt: NOW - ago * MIN,
+    expiresAt: NOW - ago * MIN + 60 * MIN,
+    lifetimeMs: 60 * MIN,
+    lifetimeFrom: 'written',
+    tokens: 100_000,
+  });
+  const list = [
+    hosted('gone-long', { position: 0, activeAt: 10, cache: cache(300) }),
+    hosted('unknown', { position: 1, activeAt: 90, cache: null }),
+    hosted('fresh', { position: 2, activeAt: 80, cache: cache(1) }),
+    hosted('older-server', { position: 3, activeAt: 70 }),
+    hosted('gone-now', { position: 4, activeAt: 20, cache: cache(61) }),
+    hosted('nearly', { position: 5, activeAt: 30, cache: cache(55) }),
+  ];
+
+  test('soonest to expire: alive by time left, then expired most recent first, then unknown', () => {
+    expect(ids(sortSessions(list, 'cache', NOW))).toEqual([
+      'nearly',
+      'fresh',
+      'gone-now',
+      'gone-long',
+      'unknown',
+      'older-server',
+    ]);
+    // Ten minutes on, the nearly expired one has expired and goes first among the expired.
+    expect(ids(sortSessions(list, 'cache', NOW + 10 * MIN)).slice(0, 3)).toEqual([
+      'fresh',
+      'nearly',
+      'gone-now',
+    ]);
+  });
+
+  test('the filter keeps the sessions whose cache is alive, and is remembered', () => {
+    const filters = { ...NO_FILTERS, cache: true };
+    expect(hasFilters(filters)).toBe(true);
+    expect(ids(filterSessions(list, filters, NOW))).toEqual(['fresh', 'nearly']);
+    expect(ids(filterSessions(list, filters, NOW + 10 * MIN))).toEqual(['fresh']);
+    expect(aliveCount(list, NOW)).toBe(2);
+    const view: TerminalView = { ...DEFAULT_VIEW, order: 'cache', filters };
+    expect(parseView(viewWord(view))).toEqual(view);
+    // A view stored before the filter existed has it off.
+    expect(parseView('{"filters":{"quick":"all"}}').filters.cache).toBe(false);
+  });
+});
+
 describe('groups', () => {
   const list = [
     hosted('notes', { state: 'running', status: 'waiting', activeAt: 10 }),
@@ -554,6 +605,7 @@ describe('remembering the view', () => {
         states: ['needs'],
         query: 'coupon',
         quick: 'running',
+        cache: true,
       },
       collapsed: ['p:p-catalog'],
     };

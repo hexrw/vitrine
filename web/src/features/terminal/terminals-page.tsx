@@ -45,6 +45,7 @@ import { settingsQuery } from '@/api/queries';
 import { slotQuery } from '@/api/slot';
 import { AppHeader, ConnectionBanner } from '@/components/app-header';
 import { BrowserBadge } from '@/components/browser-badge';
+import { CacheMark } from '@/components/cache-mark';
 import { EmptyState, Phrase } from '@/components/empty-state';
 import {
   AlertDialog,
@@ -654,6 +655,7 @@ export function TerminalsPage({
               </div>
             )}
             {doing?.browser && <BrowserBadge compact={!wide} />}
+            <CacheMark cache={current.cache} minutes="alive" focusable className="px-1" />
             {focused && !screenless && (
               <span className="hidden items-center gap-1.5 text-muted-foreground text-xs lg:flex [&_kbd]:bg-fill">
                 <Keys keys={['Control+\\']} mac={mac} /> {TERMINAL.leaveKey}

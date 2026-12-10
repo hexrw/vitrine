@@ -5,6 +5,7 @@
 // answered as often as it is asked for.
 import { and, eq, inArray } from 'drizzle-orm';
 import type { HostedSession, ProjectRef, PullRequestRef } from '../shared/types.ts';
+import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
 import type { Db } from './db.ts';
 import { deriveTicket } from './derive.ts';
 import { HOST } from './paths.ts';
@@ -124,6 +125,21 @@ export function withBoardFacts(
     : new Map<string, unknown>();
   const refs: Map<string, SessionRefs> =
     claudeIds.length === 0 ? new Map() : sessionRefs(db, claudeIds, true);
+  // Caches: brought up to date from the transcript of what runs, here or elsewhere, or ran lately.
+  const caches = sessionCaches(
+    db,
+    claudeIds,
+    sessions.flatMap((s) =>
+      s.claudeSessionId &&
+      (s.state === 'running' ||
+        elsewhere.has(s.claudeSessionId) ||
+        (transcriptAt.get(s.claudeSessionId) ?? 0) > now - FRESH_WINDOW_MS ||
+        (boardRow.get(s.claudeSessionId)?.updatedAt ?? 0) > now - FRESH_WINDOW_MS)
+        ? [s.claudeSessionId]
+        : [],
+    ),
+    now,
+  );
   const projectIds = [...new Set(rows.map((r) => r.projectId).filter((id): id is string => !!id))];
   const projects = new Map<string, ProjectRef>(
     (projectIds.length === 0
@@ -186,6 +202,7 @@ export function withBoardFacts(
       activeAt,
       statusAt,
       liveElsewhere,
+      cache: s.claudeSessionId ? (caches.get(s.claudeSessionId) ?? null) : null,
     };
   });
 }

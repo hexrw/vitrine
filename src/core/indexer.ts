@@ -253,6 +253,10 @@ function readPiece(
     if (line.length === 0) return;
     const verdict = triage(line, extractor.want);
     if (verdict.action === 'skip') return;
+    if (verdict.action === 'request') {
+      extractor.request(verdict.id, verdict.at);
+      return;
+    }
     if (verdict.action === 'peek') {
       extractor.peek(verdict.toolUseId, verdict.created, verdict.at);
       return;

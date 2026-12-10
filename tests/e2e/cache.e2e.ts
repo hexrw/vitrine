@@ -1,0 +1,208 @@
+// Each session's prompt cache on the Sessions page: sessions resumed from transcripts whose last
+// request used the cache at chosen times (alive, nearly out, alive a little longer, expired) and a
+// new one with nothing to go on. Each row shows the right mark and words, the terminal's bar says
+// it on focus, the order "Cache: soonest to expire" puts them as specified, the mark turns to
+// running out as the page's clock passes ten minutes left, the filter keeps the live ones, and at
+// 390 px the list does not scroll sideways. The transcripts are invented, shaped as Claude Code
+// 2.1.33x writes them.
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { expect, type Page, test } from '@playwright/test';
+import type {
+  HostedSession,
+  HostedSessionResponse,
+  ProjectsResponse,
+} from '../../src/shared/types.ts';
+
+const MIN = 60_000;
+const encode = (cwd: string) => cwd.replace(/[^A-Za-z0-9-]/g, '-');
+
+/** A transcript whose one request was sent at `sentAt`, reading and writing the cache for an hour. */
+function transcript(id: string, cwd: string, sentAt: number, cached: number): string {
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const lines = [
+    {
+      type: 'user',
+      sessionId: id,
+      cwd,
+      isSidechain: false,
+      timestamp: iso(sentAt - 1000),
+      promptSource: 'typed',
+      origin: { kind: 'human' },
+      message: { role: 'user', content: 'Tidy the cart totals' },
+    },
+    {
+      type: 'api-request',
+      sessionId: id,
+      id: `req-${id}`,
+      timestamp: iso(sentAt),
+      querySource: 'repl_main_thread',
+    },
+    {
+      parentUuid: 'p',
+      isSidechain: false,
+      message: {
+        model: 'claude-opus-5-5',
+        id: `msg-${id}`,
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'text', text: 'Done: the totals are rounded once.' }],
+        usage: {
+          input_tokens: 2,
+          output_tokens: 30,
+          cache_read_input_tokens: cached - 1000,
+          cache_creation_input_tokens: 1000,
+          cache_creation: { ephemeral_1h_input_tokens: 1000, ephemeral_5m_input_tokens: 0 },
+        },
+      },
+      requestRef: `req-${id}`,
+      promptCacheRequested: '1h',
+      type: 'assistant',
+      timestamp: iso(sentAt + 20_000),
+      sessionId: id,
+      cwd,
+    },
+  ];
+  return lines.map((l) => `${JSON.stringify(l)}\n`).join('');
+}
+
+const mark = (page: Page, title: string) =>
+  page
+    .getByRole('navigation', { name: 'Sessions running in Vitrine' })
+    .locator('[data-session-link]', { hasText: title })
+    .locator('[data-cache-mark]');
+
+test("each session's cache: its mark and words, the order soonest to expire, the clock, the filter", async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const now = Date.now();
+
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  // The e2e server's Claude Code folder sits beside the work folder (tests/e2e/seed.ts).
+  const transcripts = join(dirname(dirname(shop)), 'claude', 'projects', encode(shop));
+  mkdirSync(transcripts, { recursive: true });
+
+  const sessions = [
+    { title: 'Coupon totals', id: 'e2ecac4e-0000-4000-8000-000000000001', sent: now - 5 * MIN },
+    { title: 'Cart rounding', id: 'e2ecac4e-0000-4000-8000-000000000002', sent: now - 54 * MIN },
+    { title: 'Search ranking', id: 'e2ecac4e-0000-4000-8000-000000000003', sent: now - 48.5 * MIN },
+    { title: 'Tax report', id: 'e2ecac4e-0000-4000-8000-000000000004', sent: now - 180 * MIN },
+  ];
+  for (const s of sessions) {
+    writeFileSync(join(transcripts, `${s.id}.jsonl`), transcript(s.id, shop, s.sent, 412_000));
+  }
+  const made: HostedSession[] = [];
+  const start = async (title: string, resume: string | null) => {
+    const res = await page.request.post('/api/hosted-sessions', {
+      headers,
+      data: { cwd: shop, title, resume, cols: 100, rows: 30 },
+    });
+    expect(res.status()).toBe(201);
+    const { session } = (await res.json()) as HostedSessionResponse;
+    made.push(session);
+    return session;
+  };
+  try {
+    const alive = await start('Coupon totals', sessions[0]?.id ?? null);
+    for (const s of sessions.slice(1)) await start(s.title, s.id);
+    await start('Fresh start', null);
+
+    // The page's clock starts where the transcripts were written; it runs on from there.
+    await page.clock.install({ time: now });
+    await page.goto(`/sessions/${alive.id}`);
+
+    // Each row's mark, once the transcripts have been read: alive, running out with its minutes,
+    // expired and quiet, or nothing at all; the words on hover and for screen readers.
+    await expect(mark(page, 'Coupon totals')).toHaveAttribute('data-cache-mark', 'alive', {
+      timeout: 30_000,
+    });
+    await expect(mark(page, 'Tax report')).toHaveAttribute('data-cache-mark', 'expired', {
+      timeout: 30_000,
+    });
+    await expect(mark(page, 'Coupon totals')).toHaveAttribute(
+      'title',
+      /^Cache alive for 5\d min · 412 k tokens cached$/,
+    );
+    await expect(mark(page, 'Coupon totals')).toContainText(/Cache alive for 5\d min/);
+    await expect(mark(page, 'Cart rounding')).toHaveAttribute('data-cache-mark', 'ending');
+    await expect(mark(page, 'Cart rounding')).toHaveAttribute(
+      'title',
+      /^Cache running out: [56] min left · 412 k tokens cached$/,
+    );
+    await expect(mark(page, 'Cart rounding').locator('span[aria-hidden="true"]')).toHaveText(
+      /^[56]m$/,
+    );
+    await expect(mark(page, 'Search ranking')).toHaveAttribute('data-cache-mark', 'alive');
+    await expect(mark(page, 'Tax report')).toHaveAttribute(
+      'title',
+      /^Cache expired 2 h ago · next prompt re-reads 412 k tokens$/,
+    );
+    await expect(mark(page, 'Fresh start')).toHaveCount(0);
+
+    // The terminal's bar: the minutes left, and the words in a tooltip that focus opens.
+    const bar = page.locator('[data-terminal-bar] [data-cache-mark]');
+    await expect(bar).toHaveText(/^5\dm$/);
+    await bar.focus();
+    await expect(page.getByRole('tooltip')).toContainText(/Cache alive for 5\d min/);
+
+    // Ordered by cache: alive by time left, then expired, then nothing known.
+    await page.getByRole('button', { name: /^Group and order/ }).click();
+    await page.getByRole('menuitemradio', { name: 'Cache: soonest to expire' }).click();
+    await page.keyboard.press('Escape');
+    const titles = sessions.map((s) => s.title).concat('Fresh start');
+    const order = async () =>
+      (
+        await page
+          .getByRole('navigation', { name: 'Sessions running in Vitrine' })
+          .locator('[data-session-link]')
+          .allInnerTexts()
+      )
+        .map((text) => titles.find((t) => text.includes(t)))
+        .filter(Boolean);
+    await expect
+      .poll(order)
+      .toEqual(['Cart rounding', 'Search ranking', 'Coupon totals', 'Tax report', 'Fresh start']);
+
+    // Two minutes on, the next one is in its last ten minutes too: the mark turns by itself.
+    await page.clock.fastForward('02:00');
+    await expect(mark(page, 'Search ranking')).toHaveAttribute('data-cache-mark', 'ending');
+    await expect(mark(page, 'Search ranking').locator('span[aria-hidden="true"]')).toHaveText(
+      /^\dm$/,
+    );
+
+    // The filter keeps the sessions whose cache is alive, and says so in a chip.
+    await page.getByRole('button', { name: /^Filters/ }).click();
+    await page.getByRole('menuitemcheckbox', { name: /^Cache alive/ }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Remove the filter Cache alive' })).toBeVisible();
+    await expect.poll(order).toEqual(['Cart rounding', 'Search ranking', 'Coupon totals']);
+
+    // A phone: the list fits its width, marks and all.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/sessions');
+    await expect(mark(page, 'Coupon totals')).toBeVisible();
+    const overflow = await page.evaluate(() => {
+      const nav = document.querySelector<HTMLElement>('[aria-label="Sessions running in Vitrine"]');
+      return {
+        page: document.documentElement.scrollWidth - window.innerWidth,
+        list: nav ? nav.scrollWidth - nav.clientWidth : 0,
+      };
+    });
+    expect(overflow).toEqual({ page: 0, list: 0 });
+    expect(problems).toEqual([]);
+  } finally {
+    for (const s of made) {
+      await page.request.delete(`/api/hosted-sessions/${s.id}`, { headers });
+    }
+    // Later specs list the folder's sessions to resume: these were only for this one.
+    for (const s of sessions) rmSync(join(transcripts, `${s.id}.jsonl`), { force: true });
+  }
+});

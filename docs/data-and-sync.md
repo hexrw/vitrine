@@ -12,6 +12,7 @@ Most of what the board shows is read from somewhere else: Claude Code's own file
 | Skills: `<claude dir>/skills/`, `commands/`, `plugins/installed_plugins.json` and the installs it names, each project checkout's `.claude/skills/` and `.claude/commands/`, the managed settings' folder | `src/core/skills.ts` | Nothing; read on each request of the Skills page ([skills.md](skills.md)) |
 | Transcripts' tails | `src/core/replies.ts` | Nothing; a hosted session's latest replies, read as asked, for copying (`docs/sessions.md`) |
 | Transcripts' tails and the subagents' beside them, with their `agent-<id>.meta.json` | `src/core/calls.ts` | Nothing; a session's tool calls as they happen, read as a page asks, for the Activity panel, the now line and the browser mark (`docs/sessions.md`, "Activity") |
+| Transcripts' unread ends | `src/core/cache.ts` | Nothing; a working session's prompt cache brought up to date between the indexer's reads (below) |
 | Transcripts' heads and tails, and the prompt history `<claude dir>/history.jsonl` | `src/core/resumable.ts`, `resume-search.ts` | Nothing in the store; the New session dialog's Resume list, every session `claude --resume` finds, kept in memory per file until it changes, and its search documents in `search.db` (`docs/sessions.md`) |
 
 `<claude dir>` is `CLAUDE_CONFIG_DIR`, by default `~/.claude`. The transcript format is undocumented and changes between Claude Code versions. `transcript.ts` reads every field through tolerant accessors, drops what it does not expect, and its header records what the format looked like when it was written. `vitrine sync` reads the live files once; `vitrine import-history --days N` adds past sessions from their transcripts.
@@ -23,6 +24,24 @@ Most of what the board shows is read from somewhere else: Claude Code's own file
 - `extract.ts` is pure: it turns transcript lines into a delta (prompts, last message, files changed, commits, pull requests, test runs, a timeline, reports, the task list, decisions, usage, working time, the skills and slash commands used). `activity.ts` stores the delta.
 - `PARSER_VERSION` in `src/core/activity.ts` is bumped whenever extraction changes; activity stored by an older version is read again.
 - What it stored is reported by session, so open pages reload only the sessions that changed.
+
+## A session's prompt cache
+
+While a session's prompt cache lives, its next prompt reads the context cheaply; once it has expired, the next prompt pays for all of it again. `src/core/cache.ts` works out, per session, when the cache expires and how much it holds, so the pages can say which sessions to get back to first (`Session.cache` and `HostedSession.cache`, a `CacheStatus` with absolute times; the pages count down on their own clock).
+
+What the API and Claude Code document: an entry lives five minutes, or an hour when written with the one-hour lifetime; every request that reads it refreshes it at no cost with the lifetime it was written with, counted from the start of the request. Claude Code asks for an hour for the main conversation on a subscription within its plan, five minutes once it draws on usage credits, with an API key or a cloud provider, and for subagents, compaction and other side requests everywhere, unless settings (`promptCacheTtl`, `FORCE_PROMPT_CACHING_5M`, ...) say otherwise. A subagent's requests build a cache of their own. Compaction replaces the conversation; `/clear` starts a new session with nothing cached.
+
+How it is derived from a transcript (`CacheTracker`):
+
+- **Which requests count.** The replies of the main conversation: assistant lines of the session's own transcript that are not a subagent's (`isSidechain`), from a real model (not `<synthetic>`), whose usage read or wrote the cache. A reply's lines share its message id and are counted once. Subagents' transcripts are never followed.
+- **When it was refreshed.** The start of the last such request: the time of the `api-request` line its reply names (`requestRef`), else the reply's first line. The indexer reads only the head of an `api-request` line for this (`requestHead` in `transcript.ts`).
+- **The lifetime, and how it was found** (`lifetimeFrom`): `written` when the reply's `usage.cache_creation` says which lifetime its writes used (five minutes when both, since that entry comes last); `requested` from `promptCacheRequested` when the writes do not say; `carried` for a request that only read, which refreshes the entry with the lifetime of the last write; `default`, five minutes, when nothing says.
+- **What it holds.** The last request's cache reads plus writes: what the next prompt pays for again once it has expired.
+- **Compaction.** A `compact_boundary` after the last request ends the cache there (`compacted`, `lifetimeMs` 0), holding the context's new size (`compactMetadata.postTokens`); the next request starts a new one.
+
+The indexer stores the newest mark in `activity` (`cache_at`, `cache_lifetime`, `cache_from`, `cache_tokens`; migration step 15, user_version 16) and carries what the next read needs in the transcript's state. `sessionCaches(db, ids, fresh)` answers for a list in one query; for the sessions in `fresh` (those that run, here or elsewhere, or ran in the last two hours) it stats the transcript and, when it grew past what the indexer read, reads only the bytes written since its last call, at most the last 4 MB. A transcript the indexer read before caches were followed has no mark: while it changed in the last two hours its end is read once. Nothing re-reads a whole transcript on a list request.
+
+What Vitrine cannot know: a cache the provider evicted before its time; a lifetime changed since the last request (a plan running into usage credits, a setting changed); requests the transcript does not record (the compaction's own summary request, helpers); the clock difference between this machine and the provider. A transcript not read since the change and untouched for two hours shows no mark until the session runs again.
 
 ## The work model
 
@@ -69,7 +88,7 @@ Work records (`goal`, `criterion`, `decision`, `verification`, `untracked`, `que
 | Kind | Where | Lost when deleted? |
 |---|---|---|
 | Only in Vitrine | `items` and `files/` (with `objects`), `work_records` with their evidence and versions, the owner's state on sessions (pin, last viewed, cover, task type), item order and trash, `settings`, `hosted_sessions`, an issue key prefix set by hand | Yes: back these up |
-| Mirrored, rebuilt from the sources | `sessions` (live files and transcripts), the `activity*` tables (transcripts; `activity_skills` holds the skills each session used), projects and their roots (git on disk), work items, pull requests and their links (what sessions name), provider fields (the providers), thumbnails and posters (`vitrine reindex`) | No, while the sources exist |
+| Mirrored, rebuilt from the sources | `sessions` (live files and transcripts), the `activity*` tables (transcripts; `activity_skills` holds the skills each session used, `activity`'s `cache_*` columns its prompt cache), projects and their roots (git on disk), work items, pull requests and their links (what sessions name), provider fields (the providers), thumbnails and posters (`vitrine reindex`) | No, while the sources exist |
 | Cache | `search.db`, with the Resume list's documents (kind `resume`) beside the board's | No: rebuilt on the next search |
 | Computed per request, never stored | Diffs (`diff.ts`, from git, read-only), the plan, decisions and what a session waits on, reports, usage roll-ups, the day view, the hosted sessions' board facts, the Skills page (`skills.ts`, read from the skill folders) | Nothing to lose |
 

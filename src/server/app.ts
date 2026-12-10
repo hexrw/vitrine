@@ -5,6 +5,7 @@ import { type Context, Hono } from 'hono';
 import { getActivity, type IndexStatus } from '../core/activity.ts';
 import { backupName, backupStream } from '../core/backup.ts';
 import * as browse from '../core/browse.ts';
+import { sessionCaches } from '../core/cache.ts';
 import { dayOf, daysBetween } from '../core/calendar.ts';
 import {
   checkStatement,
@@ -419,7 +420,7 @@ export function createApp({
     const session = SESSION_ID.test(id) ? store.getSession(db, id) : null;
     if (!session) return c.json({ error: 'no such session' }, 404);
     return c.json({
-      session,
+      session: { ...session, cache: sessionCaches(db, [id]).get(id) ?? null },
       items: store.sessionItems(db, id),
       now: Date.now(),
       work: browse.sessionWork(db, id),

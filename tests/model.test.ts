@@ -457,6 +457,46 @@ describe('upgrading to skill uses', () => {
   });
 });
 
+describe('upgrading to cache status', () => {
+  test('activity gains the cache columns, empty, keeps its rows, and a second run changes nothing', () => {
+    const path = join(HOME, 'before-cache.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `ALTER TABLE activity DROP COLUMN cache_at;
+       ALTER TABLE activity DROP COLUMN cache_lifetime;
+       ALTER TABLE activity DROP COLUMN cache_from;
+       ALTER TABLE activity DROP COLUMN cache_tokens;
+       INSERT INTO activity (session_id, version, prompts) VALUES ('s1', 4, 3);
+       PRAGMA user_version = ${VERSIONS_STEP + 3};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    const row = 'SELECT prompts, cache_at, cache_lifetime, cache_from, cache_tokens FROM activity';
+    expect(up.sqlite.query(row).get()).toEqual({
+      prompts: 3,
+      cache_at: null,
+      cache_lifetime: null,
+      cache_from: null,
+      cache_tokens: null,
+    });
+    up.sqlite.exec(
+      `UPDATE activity SET cache_at = 7, cache_lifetime = 300000, cache_from = 'written', cache_tokens = 9;
+       PRAGMA user_version = ${VERSIONS_STEP + 3};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query(row).get()).toEqual({
+      prompts: 3,
+      cache_at: 7,
+      cache_lifetime: 300000,
+      cache_from: 'written',
+      cache_tokens: 9,
+    });
+    again.sqlite.close();
+  });
+});
+
 // ------------------------------------------------------------- foreign keys
 
 describe('foreign keys', () => {

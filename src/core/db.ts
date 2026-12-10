@@ -279,6 +279,9 @@ export const MIGRATIONS: readonly Migration[] = [
      uses INTEGER NOT NULL DEFAULT 0, first_at INTEGER, last_at INTEGER,
      PRIMARY KEY (session_id, skill, via));
    CREATE INDEX IF NOT EXISTS activity_skills_skill ON activity_skills (skill);`,
+  // Each session's prompt cache as its transcript records it (src/core/cache.ts): LATER_COLUMNS,
+  // added only where missing. Filled as transcripts are read on; nothing is read again for it.
+  (db) => addLaterColumns(db.sqlite),
 ];
 
 /**
@@ -307,6 +310,10 @@ const LATER_COLUMNS: readonly (readonly [table: string, column: string, type: st
   ['hosted_sessions', 'exit_reason', 'TEXT'],
   ['work_records', 'key', 'TEXT'],
   ['work_records', 'closed_by', 'TEXT'],
+  ['activity', 'cache_at', 'INTEGER'],
+  ['activity', 'cache_lifetime', 'INTEGER'],
+  ['activity', 'cache_from', 'TEXT'],
+  ['activity', 'cache_tokens', 'INTEGER'],
 ];
 const LATER_COLUMNS_STEP = 6;
 
