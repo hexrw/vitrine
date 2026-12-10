@@ -23,6 +23,8 @@ export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
  *               transcript, as Claude Code writes them (FAKE_REPLY is the reply's Markdown)
  *   keys        raw mode, as Claude Code reads keys: prints "keys: on", then each read as
  *               "keys <n>: <bytes in hex>" (13 for Ctrl+S), until a lone "q" ("keys: off")
+ *   keys mouse  the same with the mouse asked for as Claude Code's fullscreen view asks
+ *               (modes 1000, 1002, 1003 and 1006: clicks, drags and moves, SGR reports)
  *   other       busy 0.4 s, then "reply: <line>"
  * It prints its ready line (and the first prompt), and each turn its last line ("done",
  * "reply: ..."), before it reports idle, as Claude Code shows them before it goes idle: a read
@@ -137,6 +139,7 @@ reply_quote() {
 keys() {
   saved=$(stty -g)
   stty raw -echo
+  [ "\${1:-}" = mouse ] && printf '\\033[?1000h\\033[?1002h\\033[?1003h\\033[?1006h'
   printf 'keys: on\\r\\n'
   n=0
   while :; do
@@ -145,6 +148,7 @@ keys() {
     n=$((n + 1))
     printf 'keys %s: %s\\r\\n' "$n" "$hex"
   done
+  [ "\${1:-}" = mouse ] && printf '\\033[?1006l\\033[?1003l\\033[?1002l\\033[?1000l'
   stty "$saved"
   echo "keys: off"
 }
@@ -165,6 +169,7 @@ while ask_line; IFS= read -r line; do
     nested) status busy; "$0" -p hello; status idle ;;
     quote) status busy; reply_quote "$line"; status idle ;;
     keys) keys ;;
+    'keys mouse') keys mouse ;;
     *) status busy; sleep 0.4; echo "reply: $line"; status idle ;;
   esac
 done

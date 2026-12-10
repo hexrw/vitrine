@@ -26,6 +26,7 @@ import { hostedApi, terminalToken, useHostedAction } from '@/api/hosted';
 import { Phrase } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { readStored, writeStored } from '@/hooks/use-stored';
 import { cleanSelection, type ScreenRow, shownText } from '@/lib/clean-copy';
 import { COPY, TERMINAL } from '@/lib/glossary-terminal';
 import { endedLabel } from '@/lib/hosted';
@@ -73,6 +74,9 @@ const PALETTE: [keyof ITheme, string][] = [
 ];
 
 const isDark = () => document.documentElement.classList.contains('dark');
+
+/** Set once the note about a drag the program took has been shown in this browser. */
+const DRAG_HINT = 'vitrine.terminal.dragHint';
 
 /** The terminal's colours, read from the app's tokens (terminal.css) for the theme now on. */
 function themeNow(): ITheme {
@@ -310,8 +314,12 @@ export function TerminalView({
       minimumContrastRatio: isDark() ? 3 : 4.5,
       theme: themeNow(),
       rescaleOverlappingGlyphs: true,
-      // Claude Code's fullscreen renderer takes the mouse: Option-drag still selects here.
+      // Claude Code's fullscreen renderer takes the mouse: Option-drag still selects here (and
+      // Shift-drag, below).
       macOptionClickForcesSelection: true,
+      // An Option-click would type arrow keys to move a shell's cursor; Claude Code reads them
+      // as its own keys (Up goes back in its history).
+      altClickMovesCursor: false,
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -379,6 +387,48 @@ export function TerminalView({
       event.stopPropagation();
     };
     screen.addEventListener('keydown', keepKeys);
+    // A program that takes the mouse (Claude Code's fullscreen view) gets every plain click and
+    // drag. A modifier keeps a drag for the terminal's own selection: Shift, and on a Mac xterm
+    // takes only Option, so a Shift press goes on as one with Option too. The first plain drag the
+    // program takes, a note says so, once per browser.
+    const xtermMac = ['Macintosh', 'MacIntel', 'MacPPC', 'Mac68K'].includes(navigator.platform);
+    const forced = new WeakSet<Event>();
+    const onMouseDown = (event: MouseEvent) => {
+      if (forced.has(event) || event.button !== 0) return;
+      if (term.modes.mouseTrackingMode === 'none') return;
+      if (xtermMac && event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
+        event.stopPropagation();
+        event.preventDefault();
+        const withOption = new MouseEvent('mousedown', {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          view: window,
+          detail: event.detail,
+          screenX: event.screenX,
+          screenY: event.screenY,
+          clientX: event.clientX,
+          clientY: event.clientY,
+          button: event.button,
+          buttons: event.buttons,
+          shiftKey: true,
+          altKey: true,
+        });
+        forced.add(withOption);
+        event.target?.dispatchEvent(withOption);
+        return;
+      }
+      if (event.shiftKey || (xtermMac && event.altKey) || readStored(DRAG_HINT) === '1') return;
+      const from = { x: event.clientX, y: event.clientY };
+      const onUp = (up: MouseEvent) => {
+        window.removeEventListener('mouseup', onUp, true);
+        if (Math.hypot(up.clientX - from.x, up.clientY - from.y) < 4) return;
+        writeStored(DRAG_HINT, '1');
+        say(TERMINAL.dragTaken(xtermMac));
+      };
+      window.addEventListener('mouseup', onUp, true);
+    };
+    screen.addEventListener('mousedown', onMouseDown, true);
     // The browser's own Copy (its menu, the context menu): the selection as the owner chose.
     const onCopy = (event: ClipboardEvent) => {
       if (!term.hasSelection() || !event.clipboardData) return;
@@ -431,6 +481,7 @@ export function TerminalView({
       textarea?.removeEventListener('focus', onFocus);
       textarea?.removeEventListener('blur', onBlur);
       screen.removeEventListener('keydown', keepKeys);
+      screen.removeEventListener('mousedown', onMouseDown, true);
       screen.removeEventListener('copy', onCopy, true);
       termRef.current = null;
       fitRef.current = null;
