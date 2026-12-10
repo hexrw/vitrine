@@ -8,6 +8,7 @@ import type { HostedSession } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
+  Activity as ActivityIcon,
   ArrowDownToLine,
   ChevronLeft,
   ClipboardCopy,
@@ -39,8 +40,10 @@ import {
   useRenameHosted,
   useReorderHosted,
 } from '@/api/hosted';
+import { doingFrom, useNowData, useNowPoller } from '@/api/now';
 import { slotQuery } from '@/api/slot';
 import { AppHeader, ConnectionBanner } from '@/components/app-header';
+import { BrowserBadge } from '@/components/browser-badge';
 import { EmptyState, Phrase } from '@/components/empty-state';
 import {
   AlertDialog,
@@ -70,6 +73,7 @@ import { useDocumentTitle, usePageWaiting } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { readStored, useStored, writeStored } from '@/hooks/use-stored';
 import { SESSIONS_PAGE } from '@/lib/glossary';
+import { PANEL } from '@/lib/glossary-activity';
 import { COPY, TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook, hostedTitle, needsYouCount, shortPath, waitingWords } from '@/lib/hosted';
 import type { NewSessionSeed } from '@/lib/new-session';
@@ -94,6 +98,7 @@ import {
 } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
 import { Keys, onMac } from '../shortcuts/keys-view';
+import { ACTIVITY_KEY, ActivityDock, DOCK_WIDTH, TERMINAL_MIN, useWidth } from './activity-dock';
 import { putOnClipboard } from './clipboard';
 import { CopyPanel } from './copy-panel';
 import { HerdrDialog } from './herdr-dialog';
@@ -189,6 +194,15 @@ export function TerminalsPage({
   const [focusOnAttach, setFocusOnAttach] = useState(true);
   const terminal = useRef<TerminalViewHandle>(null);
   const mac = onMac();
+  // The Activity panel: beside the terminal, open or closed as the owner left it (this browser);
+  // as a sheet where there is no room, closed until asked for, so it never covers a terminal
+  // just opened.
+  const [activityOpen, setActivityOpen] = useStored(
+    ACTIVITY_KEY,
+    (raw) => raw === '1',
+    (on) => (on ? '1' : '0'),
+  );
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   // Copying what Claude wrote: its latest replies, kept fresh while the session shows (every
   // change event marks them stale; Claude's status changing reads them again at once, and once
@@ -433,6 +447,7 @@ export function TerminalsPage({
     'terminals.full': () => (id ? setFull((f) => !f) : false),
     'terminals.copyReply': () => copyReply(),
     'terminals.copyPieces': openCopy,
+    'terminals.activity': () => (id ? setPanelOpen(!panelOpen) : false),
   });
 
   const refused = list.error instanceof ApiError && list.error.status === 403;
@@ -448,6 +463,17 @@ export function TerminalsPage({
   const wide = useWide();
   const listPanel = usePanelRef();
   const [listWidth] = useState(() => storedListWidth() ?? listDefault());
+  // The Activity panel sits beside the terminal while the terminal keeps a usable width.
+  const [boxRef, boxWidth] = useWidth<HTMLElement>();
+  const docked = wide && boxWidth >= DOCK_WIDTH + TERMINAL_MIN;
+  const panelOpen = docked ? activityOpen : sheetOpen;
+  const setPanelOpen = (on: boolean) => (docked ? setActivityOpen(on) : setSheetOpen(on));
+  // What each running session does now (its newest calls), for its row and the bar.
+  useNowPoller(sessions.some((s) => s.state === 'running'));
+  const nowData = useNowData();
+  const doingOf = (s: HostedSession) =>
+    s.state === 'running' ? doingFrom(nowData, s.claudeSessionId) : null;
+  const doing = current ? doingOf(current) : null;
 
   const nav = (
     <nav
@@ -549,6 +575,7 @@ export function TerminalsPage({
             isUnseen={isUnseen}
             onToggleGroup={toggleGroup}
             slotRoleOf={(s) => slotRole(slot.data, s)}
+            doingOf={doingOf}
           />
         )}
       </div>
@@ -557,6 +584,7 @@ export function TerminalsPage({
 
   const box = (
     <section
+      ref={boxRef}
       aria-label={current ? hostedTitle(current) : TERMINAL.noneOpen}
       className={cn(
         'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]',
@@ -604,10 +632,11 @@ export function TerminalsPage({
                     look.needsYou ? 'text-waiting-ink' : 'text-muted-foreground',
                   )}
                 >
-                  {`${look.label} · ${(look.needsYou && waitingWords(current)) || shortPath(current.cwd)}`}
+                  {`${look.label} · ${(look.needsYou && waitingWords(current)) || doing?.words || shortPath(current.cwd)}`}
                 </p>
               </div>
             )}
+            {doing?.browser && <BrowserBadge compact={!wide} />}
             {focused && !screenless && (
               <span className="hidden items-center gap-1.5 text-muted-foreground text-xs lg:flex [&_kbd]:bg-fill">
                 <Keys keys={['Control+\\']} mac={mac} /> {TERMINAL.leaveKey}
@@ -666,6 +695,23 @@ export function TerminalsPage({
                 </Tooltip>
               </>
             )}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  data-activity-toggle=""
+                  aria-pressed={panelOpen}
+                  aria-keyshortcuts="a"
+                  className="pointer-coarse:size-11"
+                  aria-label={PANEL.title}
+                  onClick={() => setPanelOpen(!panelOpen)}
+                >
+                  <ActivityIcon aria-hidden="true" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{PANEL.toggle} (A)</TooltipContent>
+            </Tooltip>
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -777,18 +823,30 @@ export function TerminalsPage({
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
-          <TerminalView
-            ref={terminal}
-            sessionId={id}
-            autoFocus={focusOnAttach}
-            onSession={hear}
-            onLeave={leave}
-            onFocusChange={setFocused}
-            elsewhere={current.liveElsewhere === true}
-            replies={() => replies.data?.replies.map((r) => r.text) ?? []}
-            copyPrefs={() => ({ mode: asShown ? 'shown' : 'clean', format: copyFormat })}
-            onCopyKey={copyKey}
-          />
+          <div className="flex min-h-0 min-w-0 flex-1">
+            <TerminalView
+              ref={terminal}
+              sessionId={id}
+              className="min-w-0"
+              autoFocus={focusOnAttach}
+              onSession={hear}
+              onLeave={leave}
+              onFocusChange={setFocused}
+              elsewhere={current.liveElsewhere === true}
+              replies={() => replies.data?.replies.map((r) => r.text) ?? []}
+              copyPrefs={() => ({ mode: asShown ? 'shown' : 'clean', format: copyFormat })}
+              onCopyKey={copyKey}
+            />
+            <ActivityDock
+              open={panelOpen}
+              onOpenChange={setPanelOpen}
+              docked={docked}
+              bottom={!wide}
+              sessionId={current.claudeSessionId}
+              cwd={current.cwd}
+              title={hostedTitle(current)}
+            />
+          </div>
         </>
       ) : id && list.data && !known ? (
         <EmptyState

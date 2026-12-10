@@ -88,6 +88,7 @@ import type {
   WorkItemResponse,
   WorkItemsResponse,
 } from '../shared/types.ts';
+import { callRoutes } from './call-routes.ts';
 import { skillRoutes } from './skill-routes.ts';
 
 /** `sessions`: the sessions that changed, or null when it may be anything. */
@@ -1048,6 +1049,10 @@ export function createApp({
       now: Date.now(),
     } satisfies SearchResponse);
   });
+
+  // ------------------------------------------------------------ tool calls
+
+  callRoutes(app, db);
 
   // ------------------------------------------------------------------ skills
 

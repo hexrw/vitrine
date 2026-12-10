@@ -1,0 +1,78 @@
+// The Activity panel's endpoints (src/shared/types.ts, "tool calls"): a session's tool calls as
+// they happen, an image a call's result holds, and what every live session does now. They read
+// Claude Code's transcripts on request (src/core/calls.ts) and change nothing. Tool inputs and
+// results are the owner's private text, so every request must name this server in its Host
+// header, come from this server's own pages when it says where it comes from (Origin), and not be
+// cross-site, as the Skills page's reads must (`refused` in skill-routes.ts).
+import type { Hono } from 'hono';
+import { CallImageError, callImage, sessionCalls, sessionNow } from '../core/calls.ts';
+import type { Db } from '../core/db.ts';
+import { locateTranscript } from '../core/indexer.ts';
+import { readLive } from '../core/sessions.ts';
+import * as store from '../core/store.ts';
+import type { SessionNow, SessionsNowResponse } from '../shared/types.ts';
+import { refused } from './skill-routes.ts';
+
+const SESSION_ID = /^[\w.-]{1,100}$/;
+const CALL_ID = /^[\w-]{1,100}$/;
+
+export function callRoutes(app: Hono, db: Db): void {
+  for (const path of ['/api/sessions/:id/calls', '/api/sessions/:id/calls/*', '/api/calls/*']) {
+    app.use(path, async (c, next) => {
+      const why = refused(c.req.raw);
+      if (why) return c.json({ error: why }, 403);
+      await next();
+    });
+  }
+
+  /** The session's transcript: its folder from Claude's live file, else the board's, else any. */
+  const locator = (id: string, cwd: string | null) => () =>
+    locateTranscript(id, cwd ?? store.getSession(db, id)?.cwd ?? null);
+
+  app.get('/api/sessions/:id/calls', (c) => {
+    const id = c.req.param('id');
+    if (!SESSION_ID.test(id)) return c.json({ error: 'no such session' }, 404);
+    const after = Number(c.req.query('after') ?? 0);
+    const live = readLive().get(id);
+    return c.json(
+      sessionCalls(id, Number.isFinite(after) ? after : 0, {
+        locate: locator(id, live?.cwd ?? null),
+        live: live !== undefined,
+      }),
+    );
+  });
+
+  app.get('/api/sessions/:id/calls/:call/images/:n', (c) => {
+    const id = c.req.param('id');
+    const call = c.req.param('call');
+    const n = Number(c.req.param('n'));
+    if (!SESSION_ID.test(id) || !CALL_ID.test(call) || !Number.isInteger(n) || n < 0 || n > 99) {
+      return c.json({ error: 'no such image' }, 404);
+    }
+    try {
+      const image = callImage(id, call, n, locator(id, readLive().get(id)?.cwd ?? null));
+      return new Response(new Uint8Array(image.bytes), {
+        headers: {
+          'Content-Type': image.type,
+          'Content-Length': String(image.bytes.length),
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'none'; sandbox",
+        },
+      });
+    } catch (error) {
+      if (error instanceof CallImageError) return c.json({ error: error.message }, 404);
+      throw error;
+    }
+  });
+
+  app.get('/api/calls/now', (c) => {
+    const now = Date.now();
+    const sessions: Record<string, SessionNow> = {};
+    for (const [id, live] of readLive()) {
+      if (!SESSION_ID.test(id)) continue;
+      const found = sessionNow(id, locator(id, live.cwd));
+      if (found) sessions[id] = found;
+    }
+    return c.json({ now, sessions } satisfies SessionsNowResponse);
+  });
+}

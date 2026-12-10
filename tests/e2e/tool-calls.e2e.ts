@@ -1,0 +1,197 @@
+// A session's tool calls as they happen (the Activity panel): on the Sessions page beside a
+// hosted session's terminal, calls appended to its transcript show without a reload, running
+// then done; a browser call puts the browser mark on its bar and row, and its capture opens
+// large; at 390 px the panel is a sheet and nothing is wider than the screen. On a session's
+// page, the Activity row lists the calls with a subagent's browser steps under its Agent call.
+//
+// Runs after terminal.e2e.ts and todo.e2e.ts: the hosted session it starts leaves an ended
+// session on the board.
+import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { expect, type Locator, type Page, test } from '@playwright/test';
+import type {
+  HostedSessionResponse,
+  HostedSessionsResponse,
+  ProjectsResponse,
+} from '../../src/shared/types.ts';
+import { CART_AGENT, SESSIONS } from './fixture.ts';
+
+/** An 8×6 PNG, as a browser tool's screenshot comes back in a tool result. */
+const PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAEUlEQVR4nGPQqDiBFTEMpAQAqjNDgTaJcJIAAAAASUVORK5CYII=';
+const devtools = (tool: string) => `mcp__plugin_chrome-devtools-mcp_chrome-devtools__${tool}`;
+const LONG = `bun test tests/cart.test.ts --timeout 20000 ${'--reporter=dots '.repeat(12)}`.trim();
+
+/** Transcript lines as Claude Code 2.1.33x writes them, stamped now. */
+const use = (id: string, name: string, input: Record<string, unknown>) => ({
+  parentUuid: 'x',
+  isSidechain: false,
+  type: 'assistant',
+  timestamp: new Date().toISOString(),
+  message: {
+    id: `msg_${id}`,
+    role: 'assistant',
+    model: 'claude-opus-4-5',
+    content: [{ type: 'tool_use', id, name, input }],
+  },
+});
+const result = (id: string, content: unknown) => ({
+  parentUuid: 'x',
+  type: 'user',
+  timestamp: new Date().toISOString(),
+  message: { role: 'user', content: [{ tool_use_id: id, type: 'tool_result', content }] },
+});
+
+/**
+ * Nothing makes the page or the panel scroll sideways, and every call's line ends inside the
+ * screen (a long command is cut with an ellipsis inside its line).
+ */
+const noOverflow = (page: Page) =>
+  page.evaluate(() => {
+    const root = document.scrollingElement;
+    const dock = document.querySelector<HTMLElement>('[data-activity-dock]');
+    const lines = [...document.querySelectorAll<HTMLElement>('[data-call] > button')];
+    return {
+      page: root ? root.scrollWidth <= root.clientWidth : true,
+      panel: dock ? dock.scrollWidth <= dock.clientWidth : false,
+      lines:
+        lines.length > 0 &&
+        lines.every((el) => el.getBoundingClientRect().right <= window.innerWidth),
+    };
+  });
+
+const loaded = (img: Locator) =>
+  img.evaluate(
+    (el) => (el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth > 0,
+  );
+
+test('the Activity panel follows a session as it works: calls, a browser, a capture, a phone', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') problems.push(`console error: ${m.text()}`);
+  });
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd: shop, title: 'Coupon check with a browser', cols: 100, rows: 30 },
+  });
+  expect(res.status()).toBe(201);
+  const { session } = (await res.json()) as HostedSessionResponse;
+
+  try {
+    // The fake claude tells its Claude session id; its transcript sits in the seeded Claude folder.
+    let claudeId: string | null = null;
+    await expect
+      .poll(async () => {
+        const { sessions } = (await (
+          await page.request.get('/api/hosted-sessions', { headers })
+        ).json()) as HostedSessionsResponse;
+        claudeId = sessions.find((s) => s.id === session.id)?.claudeSessionId ?? null;
+        return claudeId;
+      })
+      .not.toBe(null);
+    const claude = join(dirname(dirname(shop)), 'claude');
+    expect(existsSync(join(claude, 'sessions'))).toBe(true);
+    const file = join(claude, 'projects', shop.replace(/[^A-Za-z0-9-]/g, '-'), `${claudeId}.jsonl`);
+    mkdirSync(dirname(file), { recursive: true });
+    const append = (...lines: unknown[]) =>
+      appendFileSync(file, lines.map((l) => `${JSON.stringify(l)}\n`).join(''));
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${session.id}`);
+    await expect(page.locator('[data-terminal-bar]')).toBeVisible();
+    await page.locator('[data-activity-toggle]').click();
+    const panel = page.getByRole('complementary', { name: 'Activity' });
+    await expect(panel.getByText('No tool calls yet.')).toBeVisible();
+
+    // A call appended to the transcript shows without a reload: running, then done.
+    append(use('t1', 'Bash', { command: LONG, description: 'Run the cart test' }));
+    const call = panel.locator('[data-call="t1"]');
+    await expect(call).toContainText('Ran bun test tests/cart.test.ts');
+    await expect(call.locator('[data-call-state]')).toHaveAttribute('data-call-state', 'running');
+    append(result('t1', '(pass) a removed coupon drops out of the total\n 1 pass'));
+    await expect(call.locator('[data-call-state]')).toHaveAttribute('data-call-state', 'done');
+    // Its input and the start of its result open under it, as text.
+    await call.getByRole('button').first().click();
+    await expect(call.getByText('1 pass', { exact: false })).toBeVisible();
+    await expect(call.getByText('Run the cart test', { exact: true })).toBeVisible();
+
+    // The session drives a browser: the mark on its bar and its row, the steps, the capture.
+    append(
+      use('t2', devtools('navigate_page'), { type: 'url', url: 'http://localhost:4000/cart' }),
+      result('t2', 'Successfully navigated to http://localhost:4000/cart.'),
+      use('t3', devtools('take_screenshot'), {}),
+      result('t3', [
+        { type: 'text', text: 'Took a screenshot of the current page.' },
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } },
+      ]),
+    );
+    await expect(panel.locator('[data-call="t2"]')).toContainText('Opened localhost:4000/cart');
+    await expect(page.locator('[data-terminal-bar] [data-browser-badge]')).toBeVisible();
+    const list = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    await expect(list.locator('[data-browser-badge]')).toBeVisible();
+    await panel.getByRole('tab', { name: /^Browser/ }).click();
+    await expect(panel.getByRole('link', { name: 'localhost:4000/cart' })).toBeVisible();
+    await expect(panel.getByText('Took a screenshot').first()).toBeVisible();
+    await panel.locator('[data-capture]').first().click();
+    const large = page.getByRole('dialog').getByRole('img');
+    await expect(large).toBeVisible();
+    await expect.poll(() => loaded(large)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // Open stays open across a reload (this browser remembers it).
+    await page.reload();
+    await expect(page.getByRole('complementary', { name: 'Activity' })).toBeVisible();
+    await expect(
+      page.getByRole('complementary', { name: 'Activity' }).locator('[data-call="t3"]'),
+    ).toBeVisible();
+
+    // A phone: the panel is a sheet from the bottom; long commands never widen anything.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole('complementary', { name: 'Activity' })).toHaveCount(0);
+    await page.locator('[data-activity-toggle]').click();
+    const sheet = page.getByRole('dialog', { name: 'Activity' });
+    await expect(sheet.locator('[data-call="t1"]')).toBeVisible();
+    await expect.poll(() => noOverflow(page)).toEqual({ page: true, panel: true, lines: true });
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    expect(problems).toEqual([]);
+  } finally {
+    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+  }
+});
+
+test("a session page's Activity: the calls, a subagent's browser steps under its Agent call", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/s/${SESSIONS.cart.id}`);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  const region = page.getByRole('main').getByRole('region', { name: 'Activity', exact: true });
+  const toggle = region.getByRole('button', { name: /^Activity/ }).first();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  const calls = region.getByRole('list', { name: 'Tool calls' }).first();
+  await expect(calls.getByText('Ran')).not.toHaveCount(0);
+  const agent = calls.locator('[data-call="ag1"]');
+  await expect(agent).toContainText(`Started a subagent: ${CART_AGENT.description}`);
+  // Its subagent finished: its calls are folded under it until asked for.
+  await agent.getByRole('button', { name: /4 calls/ }).click();
+  await expect(agent.getByText('Clicked “Apply coupon”')).toBeVisible();
+  await expect(agent.getByText('Opened localhost:4000/checkout')).toBeVisible();
+  // The browser's part: the page it opened and its capture.
+  const browser = region.getByRole('region', { name: 'Browser' });
+  await expect(browser.getByRole('link', { name: 'localhost:4000/checkout' })).toBeVisible();
+  await browser.locator('[data-capture]').first().click();
+  const large = page.getByRole('dialog').getByRole('img');
+  await expect.poll(() => loaded(large)).toBe(true);
+});

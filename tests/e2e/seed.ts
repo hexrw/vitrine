@@ -43,6 +43,7 @@ import { child } from '../run-cli.ts';
 import {
   ACTIONS,
   BRANCH,
+  CART_AGENT,
   CART_GOAL,
   CART_ITEMS,
   CART_REPORT_START,
@@ -513,6 +514,83 @@ function cartConversation(c: Conversation, repo: string, sha: string): void {
     usage(800, 60, 70_000),
     'claude-sonnet-4-5',
   );
+  // A subagent drives the browser (cartBrowserAgent writes its transcript).
+  c.tool(41, 'ag1', 'Agent', {
+    description: CART_AGENT.description,
+    subagent_type: 'general-purpose',
+    prompt: 'Open checkout with a coupon applied, apply it and take a screenshot.',
+  });
+  c.answer(41, 'ag1', 'Checkout shows the coupon and the new total.', {
+    toolUseResult: { status: 'completed', agentId: CART_AGENT.id, totalToolUseCount: 4 },
+  });
+}
+
+/**
+ * The cart session's subagent: a browser check through chrome-devtools (open, snapshot, click,
+ * screenshot), its transcript and meta beside the session's, as Claude Code 2.1.33x writes them.
+ */
+function cartBrowserAgent(claude: string, s: SessionSeed): void {
+  const dir = join(claude, 'projects', encodeCwd(s.cwd), s.id, 'subagents');
+  mkdirSync(dir, { recursive: true });
+  const at = (second: number) => new Date(s.start + 41 * MINUTE + second * 1000).toISOString();
+  const devtools = (tool: string) => `mcp__plugin_chrome-devtools-mcp_chrome-devtools__${tool}`;
+  const common = (second: number) => ({
+    parentUuid: 'x',
+    isSidechain: true,
+    agentId: CART_AGENT.id,
+    cwd: s.cwd,
+    sessionId: s.id,
+    timestamp: at(second),
+  });
+  const use = (second: number, id: string, name: string, input: Record<string, unknown>) => ({
+    ...common(second),
+    type: 'assistant',
+    message: {
+      id: `msg_${id}`,
+      role: 'assistant',
+      model: 'claude-opus-4-5',
+      content: [{ type: 'tool_use', id, name, input }],
+      usage: { input_tokens: 10, output_tokens: 10 },
+    },
+  });
+  const result = (second: number, id: string, content: unknown) => ({
+    ...common(second),
+    type: 'user',
+    message: { role: 'user', content: [{ tool_use_id: id, type: 'tool_result', content }] },
+  });
+  const lines = [
+    use(2, 'cb1', devtools('navigate_page'), { type: 'url', url: CART_AGENT.page }),
+    result(4, 'cb1', `Successfully navigated to ${CART_AGENT.page}.`),
+    use(5, 'cb2', devtools('take_snapshot'), {}),
+    result(6, 'cb2', 'uid=1_0 RootWebArea "Checkout"\n  uid=1_7 button "Apply coupon"'),
+    use(8, 'cb3', devtools('click'), { uid: '1_7' }),
+    result(9, 'cb3', 'Successfully clicked on the element.'),
+    use(11, 'cb4', devtools('take_screenshot'), {}),
+    result(13, 'cb4', [
+      { type: 'text', text: 'Took a screenshot of the current page.' },
+      {
+        type: 'image',
+        source: {
+          type: 'base64',
+          media_type: 'image/png',
+          data: shopScreen([46, 160, 67]).toString('base64'),
+        },
+      },
+    ]),
+  ];
+  writeFileSync(
+    join(dir, `agent-${CART_AGENT.id}.jsonl`),
+    lines.map((l) => `${JSON.stringify(l)}\n`).join(''),
+  );
+  writeFileSync(
+    join(dir, `agent-${CART_AGENT.id}.meta.json`),
+    JSON.stringify({
+      agentType: 'general-purpose',
+      description: CART_AGENT.description,
+      toolUseId: 'ag1',
+      finished: true,
+    }),
+  );
 }
 
 function checkoutConversation(c: Conversation): void {
@@ -802,6 +880,7 @@ export async function seed(
     const conversations = { cart, checkout, search, invoices, shipping };
     for (const key of Object.keys(sessions) as (keyof typeof sessions)[]) {
       writeTranscript(claude, sessions[key], conversations[key]);
+      if (key === 'cart') cartBrowserAgent(claude, sessions[key]);
       if (sessions[key].status !== 'ended') writeLive(claude, sessions[key], pid);
     }
 

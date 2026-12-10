@@ -47,6 +47,13 @@ export const CART_ITEMS = {
 /** Sections of the cart session's items. */
 export const CART_SECTIONS = { before: 'Before', after: 'After', flow: 'Flow' } as const;
 
+/** The cart session's subagent, which checks checkout in a browser (its calls show in Activity). */
+export const CART_AGENT = {
+  id: 'e2eqa0000000001',
+  description: 'Check checkout in the browser',
+  page: 'http://localhost:4000/checkout',
+} as const;
+
 export const CHECKOUT_ITEM = 'Gift message field';
 export const INVOICE_ITEM = 'Invoice export sample';
 /** The invoices session's item that is already in the trash. */

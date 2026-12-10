@@ -43,6 +43,8 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import type { Doing } from '@/api/now';
+import { BrowserBadge } from '@/components/browser-badge';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -111,6 +113,8 @@ export interface SessionListProps {
   onToggleGroup: (key: string) => void;
   /** Whether a session holds the heavy slot or waits for it. */
   slotRoleOf?: (session: HostedSession) => SlotRole;
+  /** What a running session does now and whether it uses a browser (api/now.ts). */
+  doingOf?: (session: HostedSession) => Doing | null;
 }
 
 export function SessionList({ groups, ...props }: SessionListProps) {
@@ -235,6 +239,7 @@ function GroupRows({
   now,
   isUnseen,
   slotRoleOf,
+  doingOf,
 }: Omit<SessionListProps, 'groups' | 'onToggleGroup'> & { group: TerminalGroup; label: string }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -268,6 +273,7 @@ function GroupRows({
               now={now}
               unseen={s.id !== selected && isUnseen(s)}
               slot={slotRoleOf?.(s) ?? null}
+              doing={doingOf?.(s) ?? null}
             />
           ))}
         </ul>
@@ -288,6 +294,7 @@ function Row({
   now,
   unseen,
   slot,
+  doing,
 }: {
   session: HostedSession;
   active: boolean;
@@ -300,6 +307,7 @@ function Row({
   now: number;
   unseen: boolean;
   slot: SlotRole;
+  doing: Doing | null;
 }) {
   const sortable = useSortable({ id: session.id, disabled: dragOff !== null });
   // Saved or put back from the keyboard: the keys come back to this row once it shows again.
@@ -322,8 +330,13 @@ function Row({
     transform: CSS.Translate.toString(sortable.transform),
     transition: sortable.transition,
   };
-  const detail = rowDetail(session, byProject);
-  const single = oneLine(detail);
+  const place = rowDetail(session, byProject);
+  // While it works, the second line says what it does now, before where it runs.
+  const busy = look.needsYou ? null : doing;
+  const detail = busy?.words
+    ? { ...place, text: [busy.words, place.text].filter(Boolean).join(' · ') }
+    : place;
+  const single = oneLine(detail) && !busy?.browser;
   // The second line leaves these to the mark: a screen reader hears them with the title.
   const unsaid = state === 'working' || state === 'idle' || state === 'sleeping';
   // Its pull request and when it was last active: at the end of its one line, else of its second.
@@ -439,6 +452,7 @@ function Row({
               </span>
               {!single && (
                 <span className="flex min-w-0 items-center gap-2 text-xs leading-4">
+                  {busy?.browser && <BrowserBadge compact={detail.text !== ''} />}
                   <span
                     title={detail.tone === 'elsewhere' ? TERMINAL.elsewhereNote : undefined}
                     className={cn(

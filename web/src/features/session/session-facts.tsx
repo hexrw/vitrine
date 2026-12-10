@@ -1,5 +1,7 @@
 import type { Session } from '@shared/types';
 import { GitBranch, GitPullRequest } from 'lucide-react';
+import { useDoing, useNowPoller } from '@/api/now';
+import { BrowserBadge } from '@/components/browser-badge';
 import { StatusDot } from '@/components/status-dot';
 import { Badge } from '@/components/ui/badge';
 import { useNow } from '@/hooks/use-now';
@@ -22,6 +24,10 @@ export function SessionFacts({
 }) {
   const now = useNow();
   const waiting = session.status === 'waiting';
+  // While it works: what it does now, and the browser mark while it drives one (api/now.ts).
+  const busy = session.status === 'busy';
+  useNowPoller(busy);
+  const doing = useDoing(busy ? session.id : null);
   return (
     <div
       className={cn(
@@ -38,8 +44,14 @@ export function SessionFacts({
         <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
           <StatusDot status={session.status} />
           {STATUS_LABEL[session.status]}
+          {doing.words && (
+            <span data-doing="" className="font-normal text-muted-foreground">
+              · {doing.words}
+            </span>
+          )}
         </span>
       )}
+      {doing.browser && <BrowserBadge />}
       {session.project && <span>{session.project}</span>}
       {session.branch && session.branch !== 'HEAD' && (
         <span className="inline-flex min-w-0 items-center gap-1 break-all">
