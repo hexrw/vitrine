@@ -90,3 +90,28 @@ export async function checkClaude(): Promise<ClaudeCheck> {
   }
   return { ok: true, path, version };
 }
+
+/** What claude says when it has no login it can use, or its API key is refused. */
+const NO_LOGIN =
+  /failed to authenticate|not logged in|invalid api key|please run \/login|authentication_error|oauth (token|session)/i;
+
+/**
+ * What to do when the helper's claude could not log in, in words the box shows; null when what
+ * it said is not about its login. `env` is the environment claude ran with (claude-env.ts): a
+ * Claude folder still named there is not the default one and needs a login of its own.
+ */
+export function loginTrouble(
+  said: string,
+  env: Record<string, string>,
+  secretsFile: string,
+): string | null {
+  if (!NO_LOGIN.test(said)) return null;
+  const quoted = said.trim().replace(/\s+/g, ' ').slice(0, 200);
+  if (env.ANTHROPIC_API_KEY) {
+    return `claude refused the Anthropic API key it was given (ANTHROPIC_API_KEY, from the server's environment or ${secretsFile}); check that key. claude said: ${quoted}`;
+  }
+  const folder = env.CLAUDE_CONFIG_DIR;
+  const login = folder ? `CLAUDE_CONFIG_DIR=${folder} claude auth login` : 'claude auth login';
+  const where = folder ? ` for the Claude folder the server names, ${folder}` : '';
+  return `The helper's claude has no login it can use${where}. Log in as the user the server runs as with "${login}", or put an Anthropic API key in ${secretsFile} as ANTHROPIC_API_KEY. claude said: ${quoted}`;
+}
