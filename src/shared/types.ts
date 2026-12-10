@@ -3466,3 +3466,119 @@ export interface SkillFileResponse {
   text: string | null;
   reason: 'binary' | 'tooLarge' | null;
 }
+
+// --------------------------------------------------------------- tool calls
+//
+// A session's tool calls as they happen, read from the end of its transcript and its subagents'
+// transcripts on request (src/core/calls.ts), for any session whose transcript this machine has,
+// hosted or not. The ids are Claude session ids. Read-only; the reads carry the same Host, Origin
+// and Sec-Fetch-Site checks as the Skills page's reads (src/server/call-routes.ts).
+//
+//   GET /api/sessions/:id/calls?after=<seq>        -> SessionCallsResponse
+//   GET /api/sessions/:id/calls/:call/images/:n    -> the n-th image (from 0) a call's result holds
+//   GET /api/calls/now                             -> SessionsNowResponse (every live session)
+
+/** running: no result yet while the session runs; stopped: none came (interrupted, refused, the session ended). */
+export type ToolCallState = 'running' | 'done' | 'failed' | 'stopped';
+
+/** What a browser call did, in a word; `command` is a shell command that drives a browser. */
+export type BrowserAction =
+  | 'open'
+  | 'click'
+  | 'type'
+  | 'key'
+  | 'screenshot'
+  | 'read'
+  | 'script'
+  | 'wait'
+  | 'close'
+  | 'command'
+  | 'other';
+
+export interface BrowserStep {
+  action: BrowserAction;
+  /** The page it opened (or the address a command names). */
+  url: string | null;
+  /** What it clicked or typed into, the key it pressed, the command it ran; never the text typed. */
+  label: string | null;
+}
+
+export interface ToolCall {
+  /** The tool_use id. */
+  id: string;
+  /** The tool's name as Claude Code writes it (Bash, Edit, mcp__<server>__<tool>...). */
+  name: string;
+  at: number | null;
+  /** When its result came; null while it runs or when none came. */
+  endAt: number | null;
+  state: ToolCallState;
+  /** What it acts on, in its own words: the command, the file, the URL, the search, the subagent's task. Redacted, clipped. */
+  target: string | null;
+  /** A second word on it: Bash's description, the subagent's type. */
+  note: string | null;
+  /** Its input as indented JSON, redacted, clipped. */
+  input: string;
+  /** The start of its result's text, redacted, clipped; null when none came. */
+  output: string | null;
+  /** Images its result holds, served one by one from .../calls/:call/images/:n. */
+  images: number;
+  /** The subagent that made it (its agent id); null for the session's own calls. */
+  agent: string | null;
+  /** For an Agent call, the agent id of the subagent it started, when known. */
+  child: string | null;
+  /** Set when the call counts as browser use (see docs/sessions.md, "Activity"). */
+  browser: BrowserStep | null;
+  /** Read when it last changed; the cursor of the answer that carried it. */
+  seq: number;
+}
+
+export interface CallAgent {
+  id: string;
+  /** The Agent call that started it, when known. */
+  parent: string | null;
+  /** Its task as the Agent call described it, else its name. */
+  description: string | null;
+  /** Its type (general-purpose, Explore...). */
+  type: string | null;
+}
+
+export interface SessionCallsResponse {
+  sessionId: string;
+  /** The cursor: pass it back as `after` to get only the calls new or changed since. */
+  seq: number;
+  now: number;
+  /** Claude Code runs the session now (its live session file names a running process). */
+  live: boolean;
+  /** The answer holds every call kept, not what changed after `after`: replace what was held. */
+  reset: boolean;
+  /** Earlier calls are left out: only the transcripts' last part was read, or older calls were let go. */
+  cut: boolean;
+  /** Oldest first. */
+  calls: ToolCall[];
+  agents: CallAgent[];
+  /** No transcript of this session on this machine. */
+  missing: boolean;
+}
+
+/** What a live session does now, as its newest calls say. */
+export interface SessionNow {
+  /** The session's own newest call still running, else its newest call; null before any. */
+  call: {
+    name: string;
+    target: string | null;
+    state: ToolCallState;
+    at: number | null;
+    endAt: number | null;
+    browser: boolean;
+  } | null;
+  /** When it (or a subagent) last called a browser: the newest browser call's end, else its start. */
+  browserAt: number | null;
+  /** A browser call of it or a subagent is running now. */
+  browserRunning: boolean;
+}
+
+export interface SessionsNowResponse {
+  now: number;
+  /** By Claude session id, for every session Claude Code runs now. */
+  sessions: Record<string, SessionNow>;
+}

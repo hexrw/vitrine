@@ -10,6 +10,7 @@ import {
   useState,
 } from 'react';
 import { usePatchSettings, useSetHidden, useSetPinned } from '@/api/mutations';
+import { useNowPoller } from '@/api/now';
 import { boardQuery, settingsQuery } from '@/api/queries';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -103,6 +104,8 @@ export function BoardPage({
   const filters = { ...toFilters(search), hiddenProjects: settings?.hiddenProjects ?? [] };
   const query = useDeferredValue(filters.query);
   const sessions = data?.sessions ?? [];
+  // What working sessions do now, for their cards (api/now.ts).
+  useNowPoller(sessions.some((s) => s.status === 'busy'));
   const visible = filterSessions(sessions, { ...filters, query });
   const grouping = view.group;
   const entries = sortEntries(toEntries(visible, grouping), sort);

@@ -7,3 +7,4 @@ export const loadArrange = () => import('@/features/session/arrange');
 export const loadUsageChart = () => import('@/features/usage/usage-chart');
 export const loadNewSessionDialog = () => import('@/features/terminal/new-session-dialog');
 export const loadSlotPanel = () => import('@/features/terminal/slot-panel');
+export const loadActivityPanel = () => import('@/features/activity/activity-panel');

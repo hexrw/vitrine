@@ -114,3 +114,25 @@ export const TODO_ABOUT = 'what sessions need you to do outside the chat, and th
  */
 export const SKILLS_PAGE = 'Skills';
 export const SKILLS_ABOUT = 'the skills Claude Code loads in your sessions';
+
+/**
+ * What a running session is doing now, in two or three words, from its newest tool call (its row
+ * on the Sessions page, its terminal's bar, its board card and page). The panel that lists the
+ * calls is ACTIVITY; the rest of its words are in glossary-activity.ts, which loads with it.
+ */
+export const DOING = {
+  command: 'Running a command',
+  editing: 'Editing files',
+  reading: 'Reading files',
+  searching: 'Searching the code',
+  web: 'Searching the web',
+  fetching: 'Reading a web page',
+  subagent: 'Waiting for a subagent',
+  browser: 'Using a browser',
+  planning: 'Planning',
+  asking: 'Asking you',
+  skill: 'Using a skill',
+  tool: 'Using a tool',
+} as const;
+/** The mark on a session while it drives a browser: the same words as DOING.browser. */
+export const USING_BROWSER = DOING.browser;

@@ -113,6 +113,7 @@ export function SessionPage({ id }: { id: string }) {
       <SessionTerminal session={session} />
       <SessionRows
         sessionId={session.id}
+        cwd={session.cwd}
         items={items}
         records={work?.records ?? []}
         workItems={work?.workItems ?? []}

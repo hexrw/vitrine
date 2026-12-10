@@ -3,6 +3,8 @@ import { Link } from '@tanstack/react-router';
 import { CircleCheck, CircleX, Pin, UserCheck } from 'lucide-react';
 import type * as React from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useDoing } from '@/api/now';
+import { BrowserBadge } from '@/components/browser-badge';
 import { KindCounts } from '@/components/kind-counts';
 import { SessionTitle } from '@/components/session-title';
 import { StatusDot } from '@/components/status-dot';
@@ -333,6 +335,10 @@ function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 
   const item = mainWorkItem(entry);
   const decided = decisionsOf(entry);
   const waited = entry.status === 'waiting' ? waitedFor(entry.needs?.since, now) : null;
+  // A working session says what it does now, and wears the browser mark while it drives one.
+  const doing = useDoing(
+    entry.kind === 'session' && entry.status === 'busy' ? entry.session.id : null,
+  );
   return (
     <div className="flex min-w-0 items-start gap-2.5 text-muted-foreground text-xs">
       <p
@@ -342,8 +348,13 @@ function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 
           rows === 2 ? 'h-9' : 'h-[18px]',
         )}
       >
+        {doing.browser && <BrowserBadge />}
         {waited ? (
           <span className="font-medium text-waiting-ink">waiting {waited}</span>
+        ) : doing.words ? (
+          <span data-doing="" className="font-medium text-foreground">
+            {doing.words}
+          </span>
         ) : (
           <span>{ago(entry.lastActive, now)}</span>
         )}

@@ -33,7 +33,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useNow } from '@/hooks/use-now';
 import { readStored, writeStored } from '@/hooks/use-stored';
-import { loadArrange, loadMarkdown } from '@/lazy';
+import { loadActivityPanel, loadArrange, loadMarkdown } from '@/lazy';
 import { ago } from '@/lib/format';
 import { EVIDENCE } from '@/lib/glossary';
 import { countItems, groupCounts } from '@/lib/kinds';
@@ -71,6 +71,7 @@ import { VerifiedBlock } from './verified-block';
 const MEMORY = 'vitrine.rows';
 
 const Arrange = lazy(loadArrange);
+const LiveActivity = lazy(loadActivityPanel);
 
 interface OpenState {
   open: string[];
@@ -344,6 +345,7 @@ function InsightBody({
  */
 export function SessionRows({
   sessionId,
+  cwd = null,
   items,
   records,
   workItems,
@@ -354,6 +356,8 @@ export function SessionRows({
   coverId,
 }: {
   sessionId: string;
+  /** The session's folder: the tool calls show paths inside it from there. */
+  cwd?: string | null;
   items: readonly Item[];
   records: readonly WorkRecord[];
   /** The session's tickets and pull requests: the one list every count on the page comes from. */
@@ -622,7 +626,13 @@ export function SessionRows({
                 pullRequests={pullRequests}
               />
             ) : activity ? (
-              <ActivityPanel activity={activity} pullRequests={pullRequests} />
+              <div className="grid gap-6">
+                {/* The tool calls as they happen, and the browser's part (loads on demand). */}
+                <Suspense fallback={null}>
+                  <LiveActivity sessionId={sessionId} cwd={cwd} layout="page" />
+                </Suspense>
+                <ActivityPanel activity={activity} pullRequests={pullRequests} />
+              </div>
             ) : null}
           </CollapsibleContent>
         </section>

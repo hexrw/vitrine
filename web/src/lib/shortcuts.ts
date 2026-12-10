@@ -90,6 +90,7 @@ const LABEL: Record<ShortcutId, string> = {
   'terminals.copyShown': 'Copy the selection as the screen shows it',
   'terminals.copyReply': "Copy Claude's last reply, as Markdown",
   'terminals.copyPieces': 'Copy a quote, code block, table or list from a reply',
+  'terminals.activity': "Show or hide the session's activity: its tool calls and its browser",
   'skills.next': 'Next skill in the list, on into the next group',
   'skills.prev': 'Previous skill in the list',
   'skills.search': 'Filter the skills',

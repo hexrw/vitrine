@@ -77,8 +77,11 @@ function ownName(name: string): boolean {
   }
 }
 
-/** Why a request is refused, or null. */
-function refused(req: Request): string | null {
+/**
+ * Why a read of private text is refused, or null: not this server's name in Host, another
+ * Origin, or a cross-site request. The Activity panel's reads use it too (call-routes.ts).
+ */
+export function refused(req: Request): string | null {
   const url = new URL(req.url);
   const host = req.headers.get('Host') ?? url.host;
   if (!ownName(hostName(host))) return `not this server's name: ${hostName(host)}`;
