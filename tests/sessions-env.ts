@@ -37,7 +37,7 @@ export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
  * first waits as many seconds as the file says, as a Claude Code that is slow to start (its dialog
  * then shows after the record's last write). In a folder holding .box it draws
  * an input box and status line under each reply, as Claude Code does; in one holding .deaf it
- * ignores every line. Times are in ms.
+ * ignores every line. Times are in ms. `claude plugin ...` goes to tests/fake-claude-plugin.ts.
  */
 export const FAKE_QUOTE =
   'Lighthouses have guided sailors along dangerous coastlines for centuries, warning them away ' +
@@ -47,7 +47,11 @@ export const FAKE_QUOTE =
 /** The Markdown of the fake's `quote` reply. */
 export const FAKE_REPLY = `> ${FAKE_QUOTE}\n\n\`\`\`sh\necho "the lamp is lit"\n\`\`\`\n\nThat is all.`;
 
+/** What the fake claude hands `claude plugin ...` to (tests/fake-claude-plugin.ts). */
+const FAKE_PLUGIN_CLI = resolve(import.meta.dir, 'fake-claude-plugin.ts');
+
 const FAKE_CLAUDE = `#!/bin/sh
+if [ "\${1:-}" = "plugin" ]; then exec "$FAKE_BUN" "${FAKE_PLUGIN_CLI}" "$@"; fi
 dir="$CLAUDE_CONFIG_DIR/sessions"
 mkdir -p "$dir"
 ms() { perl -MTime::HiRes=time -e 'printf("%d", time() * 1000)' 2>/dev/null || echo "$(date +%s)000"; }

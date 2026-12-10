@@ -1,7 +1,7 @@
 // The Skills page's endpoints (src/shared/types.ts, skills): every Claude Code skill on this
 // machine, one skill, one file of its folder, a search of their text; and the few changes the
 // owner makes: a skill's switch, a copy or a move, a delete into Vitrine's skills trash and a
-// restore from it. Skill text is the owner's own and may be private, so every request must also
+// restore from it. The Plugins view's endpoints (plugin-routes.ts) are mounted here too. Skill text is the owner's own and may be private, so every request must also
 // name this server in its Host header (a page that rebinds its own name to 127.0.0.1 cannot) and
 // come from this server's own pages (Origin, when sent, is this server; a browser's
 // Sec-Fetch-Site is not cross-site).
@@ -52,6 +52,7 @@ import type {
   SkillsResponse,
   SkillTrashResponse,
 } from '../shared/types.ts';
+import { pluginRoutes } from './plugin-routes.ts';
 
 const LOOPBACK_NAMES = new Set(['localhost', '127.0.0.1', '::1']);
 const SKILL_ID = /^[0-9a-f]{16}$/;
@@ -162,6 +163,9 @@ export function skillRoutes(
       await next();
     });
   }
+
+  // Before /api/skills/:id, which would take `plugins` for a skill's id.
+  pluginRoutes(app, places);
 
   const index = (where = places()) => skillIndex(db, where);
   const id = (c: Context): string | null => {

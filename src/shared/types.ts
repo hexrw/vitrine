@@ -3314,7 +3314,10 @@ export interface SkillSource {
     /** name@marketplace */
     id: string;
     version: string | null;
-    /** Turned on or off in Claude Code's settings; null when they do not say. */
+    /**
+     * Turned on or off in Claude Code's settings; null when they do not say, which leaves a
+     * marketplace plugin off.
+     */
     enabled: boolean | null;
     /** Every install of it; the one read is `path`. */
     installs: SkillPluginInstall[];
@@ -3759,4 +3762,226 @@ export interface SessionsNowResponse {
   now: number;
   /** By Claude session id, for every session Claude Code runs now. */
   sessions: Record<string, SessionNow>;
+}
+
+// ------------------------------------------------------------------ plugins
+//
+// The plugin marketplaces Claude Code knows on this machine and what each offers, read from its
+// own records and the marketplaces' local catalogues (src/core/plugins.ts, docs/skills.md); and
+// installing, updating and removing a plugin, and refreshing a marketplace, each through Claude
+// Code's own command (`claude plugin install|update|uninstall`, `claude plugin marketplace
+// update`), never by writing its records.
+//
+//   GET    /api/skills/plugins                        -> PluginsResponse
+//   GET    /api/skills/plugins/:id                    -> PluginResponse (404: not in the listing)
+//   POST   /api/skills/plugins/:id/install   PluginInstallRequest -> PluginActionResponse
+//   POST   /api/skills/plugins/:id/update    PluginInstallChoice  -> PluginActionResponse
+//   POST   /api/skills/plugins/:id/uninstall PluginInstallChoice  -> PluginActionResponse
+//   POST   /api/skills/marketplaces/:name/refresh                 -> PluginActionResponse
+//
+// `:id` is `<plugin>@<marketplace>`, looked up in the server's own listing; a scope is one of
+// user, project and local, a project is a SkillDestination key and a checkout's index, an install
+// is its index in PluginSummary.installs. No path, URL or argument comes from a request. The
+// changes have the same checks as the skills' (the token, this machine, this server's page); a
+// command that fails answers 200 with `ok: false` and what it printed. One runs at a time (409).
+
+/** Where a marketplace's catalogue says a plugin is fetched from. */
+export type PluginOriginKind =
+  | 'path'
+  | 'github'
+  | 'url'
+  | 'git-subdir'
+  | 'npm'
+  | 'archive'
+  | 'command'
+  | 'other';
+
+export interface PluginOrigin {
+  kind: PluginOriginKind;
+  /** github: owner/repo. */
+  repo?: string | null;
+  /** url, git-subdir, archive: the address. */
+  url?: string | null;
+  /** path: inside the marketplace; git-subdir: inside the repository. */
+  path?: string | null;
+  ref?: string | null;
+  sha?: string | null;
+  /** npm: the package. */
+  package?: string | null;
+}
+
+export interface PluginMarketplace {
+  name: string;
+  /** How it was added, as Claude Code recorded it: github, git, url, directory, file, ... */
+  source: string | null;
+  /** owner/repo, the URL or the path it was added from. */
+  from: string | null;
+  /** Where Claude Code keeps its catalogue on this machine. */
+  location: string | null;
+  description: string | null;
+  owner: string | null;
+  /** When Claude Code last fetched it. */
+  updatedAt: number | null;
+  /** Refreshed and its plugins updated in the background; null when its record does not say. */
+  autoUpdate: boolean | null;
+  /** Plugins its catalogue lists. */
+  plugins: number;
+  /** Why its catalogue could not be read: none on disk, not JSON, no plugin list. Null when read. */
+  problem: 'missing' | 'unreadable' | 'invalid' | null;
+  /** In Claude Code's known_marketplaces.json; false for one only an install still names. */
+  known: boolean;
+}
+
+/** on: installed and turned on; off: installed and off everywhere; available: not installed. */
+export type PluginState = 'on' | 'off' | 'available';
+
+export interface PluginInstallInfo extends SkillPluginInstall {
+  /** On for this install, in the settings files that decide it. */
+  enabled: boolean;
+  /** The project a project or local install belongs to, by name, when Vitrine knows it. */
+  project: string | null;
+  updatedAt: number | null;
+  /** The catalogue offers another version (or another commit) than this install has. */
+  update: boolean;
+}
+
+export interface PluginSummary {
+  /** <plugin>@<marketplace>: the install id and the enabledPlugins key. */
+  id: string;
+  name: string;
+  marketplace: string;
+  displayName: string | null;
+  description: string | null;
+  author: string | null;
+  category: string | null;
+  tags: string[];
+  /** The version the catalogue offers; null when it does not say. */
+  version: string | null;
+  homepage: string | null;
+  repository: string | null;
+  origin: PluginOrigin;
+  state: PluginState;
+  installs: PluginInstallInfo[];
+  /** Some install is behind the catalogue. */
+  update: boolean;
+  /** In its marketplace's catalogue; false for an install the catalogue no longer lists. */
+  listed: boolean;
+}
+
+export interface PluginsResponse {
+  marketplaces: PluginMarketplace[];
+  plugins: PluginSummary[];
+  /** Where a plugin can be installed for one project: the projects Vitrine knows, their checkouts. */
+  projects: SkillDestination[];
+  /** The claude command the changes run; null when none was found (they are then refused). */
+  command: string | null;
+  now: number;
+}
+
+/** A skill or an older command a plugin brings. */
+export interface PluginSkillPart {
+  name: string;
+  /** How it is started: `<plugin>:<name>`. */
+  invocation: string;
+  kind: 'skill' | 'command';
+  description: string | null;
+  /** Characters it adds to every session's skill listing (0: none). */
+  listingChars: number;
+  /** Its page on the Skills page, when it is installed and listed there. */
+  skillId: string | null;
+}
+
+export interface PluginAgentPart {
+  name: string;
+  description: string | null;
+}
+
+/** One hook: the event it runs on, and what it runs. */
+export interface PluginHookPart {
+  event: string;
+  matcher: string | null;
+  /** command, http, prompt, agent, ... */
+  type: string;
+  /** The command, the URL or the prompt, as written (cut at 500 characters). */
+  run: string | null;
+}
+
+/** An MCP server, a language server or a background monitor the plugin starts. */
+export interface PluginServerPart {
+  name: string;
+  /** stdio, http, sse, bundle; a monitor's `when`. */
+  transport: string;
+  command: string | null;
+  args: string[];
+  url: string | null;
+  /** Names of the environment variables and headers it is given (never their values). */
+  env: string[];
+  description?: string | null;
+}
+
+export interface PluginContents {
+  /** Read from the marketplace's copy (catalogue) or from the installed copy (install). */
+  from: 'catalogue' | 'install';
+  /** The plugin's folder they were read from. */
+  path: string;
+  /** Its manifest's name: what its skills are started with, before the colon. */
+  name: string;
+  skills: PluginSkillPart[];
+  agents: PluginAgentPart[];
+  hooks: PluginHookPart[];
+  mcpServers: PluginServerPart[];
+  lspServers: PluginServerPart[];
+  monitors: PluginServerPart[];
+  /** Files in bin/, put on the Bash tool's PATH while the plugin is on. */
+  executables: string[];
+  /** Characters its skills' descriptions add to every session's skill listing. */
+  listingChars: number;
+  /** What could not be read, in words: a path that leaves the plugin, a file that does not parse. */
+  problems: string[];
+}
+
+export interface PluginResponse {
+  plugin: PluginSummary;
+  marketplace: PluginMarketplace | null;
+  /**
+   * What it brings into every session; null when the catalogue only says where to fetch it from
+   * (a repository, a package) and it is not installed: Claude Code knows its parts only then.
+   */
+  contents: PluginContents | null;
+  /** Its README as written (cut at 64 kB); null when it has none here. */
+  readme: string | null;
+  now: number;
+}
+
+export interface PluginInstallRequest {
+  scope: 'user' | 'project' | 'local';
+  /** project and local: a SkillDestination key of kind project. */
+  project?: string | null;
+  /** The index of one of its checkouts; 0 when not given. */
+  checkout?: number;
+}
+
+export interface PluginInstallChoice {
+  /** The index of the install in PluginSummary.installs. */
+  install: number;
+}
+
+export interface PluginActionResponse {
+  ok: boolean;
+  action: 'install' | 'update' | 'uninstall' | 'refresh';
+  /** Claude Code's own message. */
+  message: string;
+  /** The command as it ran, in words. */
+  command: string;
+  /** What it printed, standard output then standard error (cut at 64 kB). */
+  output: string;
+  /** Claude Code's code for a failure (not_found, not_installed_at_scope, ...); null when none. */
+  failureCode?: string | null;
+  /** The marketplace wants a command run to fetch the plugin: shown, never accepted from here. */
+  shownCommand?: string | null;
+  /** update: the versions before and after. */
+  from?: string | null;
+  to?: string | null;
+  /** The plugin after the change; null when it is no longer listed. */
+  plugin?: PluginSummary | null;
 }

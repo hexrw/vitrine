@@ -195,8 +195,10 @@ function Facts({
           <code className="font-mono text-[0.78125rem]">{plugin.id}</code>,{' '}
           {SKILLS.pluginVersion(plugin.version)}
           {plugin.installs.length > 1 && `, ${SKILLS.installs(plugin.installs.length)}`}
-          {plugin.enabled === false && (
-            <span className="block font-medium">{SKILLS.pluginOff}</span>
+          {plugin.enabled !== true && (
+            <span className="block font-medium">
+              {plugin.enabled === false ? SKILLS.pluginOff : SKILLS.pluginUnset}
+            </span>
           )}
         </Fact>
       )}

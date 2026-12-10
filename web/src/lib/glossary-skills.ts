@@ -4,6 +4,7 @@
 // one label per concept, taken from here. "Skill" also covers the older commands/ files, which the
 // page calls commands where the two differ.
 import type {
+  PluginOrigin,
   SkillFieldValue,
   SkillProblemKind,
   SkillRefusal,
@@ -131,6 +132,8 @@ export const SKILLS = {
   plugin: 'Plugin',
   pluginVersion: (v: string | null) => (v ? `version ${v}` : 'no version'),
   pluginOff: 'Turned off in Claude Code’s settings: its skills do not load.',
+  pluginUnset:
+    'No settings file turns it on, and Claude Code leaves such a plugin off: its skills do not load.',
   installs: (n: number) => plural(n, 'install', 'installs'),
   fields: 'Fields',
   fieldUnknown: 'Claude Code does not read this field',
@@ -363,4 +366,205 @@ export const HINT = {
     when
       ? `Not used in the last 30 days (last ${when}).`
       : 'Never used in the sessions Vitrine has read.',
+} as const;
+
+// ------------------------------------------------------------------ plugins
+
+/** Where a catalogue says a plugin is fetched from, in words. */
+export function originText(origin: PluginOrigin): string {
+  switch (origin.kind) {
+    case 'path':
+      return `Kept in the marketplace itself${origin.path ? `, ${origin.path}` : ''}`;
+    case 'github':
+      return `GitHub repository ${origin.repo ?? ''}`.trim();
+    case 'url':
+      return `Git repository ${origin.url ?? ''}`.trim();
+    case 'git-subdir':
+      return `${origin.path ?? 'A folder'} in ${origin.url ?? 'a git repository'}`;
+    case 'npm':
+      return `npm package ${origin.package ?? ''}`.trim();
+    case 'archive':
+      return `Zip archive ${origin.url ?? ''}`.trim();
+    case 'command':
+      return 'A command the marketplace names, run on this machine at install';
+    default:
+      return 'A source this page does not read';
+  }
+}
+
+/** Where an install is, in words. */
+export function scopeText(scope: string, project: string | null): string {
+  const name = project ?? 'a project';
+  if (scope === 'user') return 'Every project';
+  if (scope === 'project') return `${name}, for everyone in the repository`;
+  if (scope === 'local') return `${name}, only for you`;
+  if (scope === 'managed') return 'Set up by your organisation';
+  return scope;
+}
+
+export const PLUGINS = {
+  page: 'Plugins',
+  views: 'Skills and plugins',
+  skillsTab: SKILLS_PAGE,
+  pluginsTab: 'Plugins',
+  tabUpdates: (n: number) => `, ${plural(n, 'update', 'updates')} available`,
+  list: 'Plugins offered',
+  pane: (name: string) => `Plugin ${name}`,
+  overview: 'All marketplaces at a glance',
+
+  // The summary over the list.
+  summary: 'Plugins on this machine',
+  counts: (plugins: number, markets: number) =>
+    `${plural(plugins, 'plugin', 'plugins')} in ${plural(markets, 'marketplace', 'marketplaces')}`,
+  installed: (n: number) => `${n.toLocaleString('en')} installed`,
+  updates: (n: number) => plural(n, 'update', 'updates'),
+  updatesShow: 'Show the plugins with an update',
+  updatesAll: 'Show every plugin',
+  upToDate: 'Up to date',
+
+  // The list's controls.
+  filterLabel: 'Filter the plugins',
+  filterPlaceholder: 'Name, description or author',
+  states: 'State',
+  state: {
+    update: 'With an update',
+    on: 'Installed and on',
+    off: 'Installed and off',
+    available: 'Not installed',
+  },
+  marketplaces: 'Marketplaces',
+  noMatch: 'No plugin matches these filters.',
+
+  // A marketplace's heading.
+  refresh: (name: string) => `Refresh ${name}`,
+  refreshWord: 'Refresh',
+  refreshHint: 'Fetch its catalogue again with claude plugin marketplace update',
+  refreshing: (name: string) => `Refreshing ${name}…`,
+  refreshed: (name: string) => `${name} refreshed`,
+  refreshFailed: (name: string) => `Could not refresh ${name}`,
+  problem: {
+    missing: 'Its catalogue is not on this machine.',
+    unreadable: 'Its catalogue could not be read.',
+    invalid: 'Its catalogue lists no plugins.',
+  },
+  unknown: 'Not among the marketplaces Claude Code knows any more; its installs remain.',
+
+  // A row.
+  onMark: 'Installed',
+  offMark: 'Off',
+  updateMark: 'Update',
+  unlisted: 'No longer in the catalogue',
+
+  // Nothing at all.
+  noneTitle: 'No marketplaces yet',
+  noneBody:
+    'Claude Code knows no plugin marketplace on this machine. Add one in a terminal with claude plugin marketplace add, then come back to browse it here.',
+  pickOne: 'Choose a plugin to see what it brings into your sessions before you install it.',
+  goneTitle: 'This plugin is not offered here any more',
+  goneBody: 'Its marketplace no longer lists it, and it is not installed.',
+  back: 'Back to the plugins',
+
+  // The overview of marketplaces.
+  marketplaceFrom: (source: string | null, from: string | null) =>
+    [source, from].filter(Boolean).join(' ') || 'Source not recorded',
+  marketplaceCounts: (plugins: number, installed: number) =>
+    `${plural(plugins, 'plugin', 'plugins')}, ${installed.toLocaleString('en')} installed`,
+  refreshedAt: (when: string) => `fetched ${when}`,
+  autoUpdate: 'Updates itself in the background',
+
+  // One plugin.
+  by: (author: string) => `by ${author}`,
+  marketplace: 'Marketplace',
+  origin: 'Fetched from',
+  originRef: (ref: string) => `at ${ref}`,
+  originSha: (sha: string) => `commit ${sha.slice(0, 12)}`,
+  version: 'Version',
+  versionNone: 'The catalogue names none',
+  category: 'Category',
+  links: 'Links',
+  homepage: 'Homepage',
+  repository: 'Repository',
+  installs: 'Installed',
+  notInstalled: 'Not installed.',
+  installOn: 'On',
+  installOff: 'Off',
+  updateTo: (version: string | null) =>
+    version ? `Version ${version} is available` : 'The catalogue points at a newer commit',
+  runs: 'Runs code in every session',
+  runsNote:
+    'Hooks run their command whenever the event happens; servers and monitors start with each session. They run as you, with your files, your keys and your network.',
+  runsNone: 'No hooks, servers, monitors or executables.',
+  hooks: 'Hooks',
+  hookOn: (event: string, matcher: string | null) => (matcher ? `${event}, ${matcher}` : event),
+  mcpServers: 'MCP servers',
+  lspServers: 'Language servers',
+  monitors: 'Background monitors',
+  executables: 'Executables on the Bash tool’s PATH',
+  given: (names: string[]) => `Given ${names.join(', ')}`,
+  brings: 'What it brings',
+  skills: 'Skills',
+  agents: 'Agents',
+  noSkills: 'No skills or commands.',
+  openSkill: (name: string) => `Open ${name} on the Skills page`,
+  context: 'In every session’s context',
+  listing: (chars: number) =>
+    chars > 0
+      ? `${plural(chars, 'character', 'characters')} of skill descriptions, about ${plural(Math.round(chars / 4), 'token', 'tokens')}, while it is on`
+      : 'No skill descriptions',
+  readFrom: {
+    catalogue: 'Read from the marketplace’s copy.',
+    install: 'Read from the installed copy.',
+  },
+  unknownContents:
+    'The catalogue only says where to fetch it from. What it brings, hooks and servers included, is known once Claude Code has fetched it at install.',
+  problems: 'Not read',
+  readme: 'Read me',
+  readmeShow: 'Show the read me',
+  readmeHide: 'Hide the read me',
+  when: 'Running sessions keep what they loaded: /reload-plugins in a session applies the change, and new sessions load it.',
+  noCommand:
+    'Claude Code’s command was not found on this server’s PATH, so plugins are not installed from here.',
+
+  // Install, update, uninstall.
+  install: 'Install…',
+  update: 'Update…',
+  uninstall: 'Uninstall…',
+  actionsFor: (name: string) => `Actions for ${name}`,
+  installTitle: (name: string) => `Install ${name}?`,
+  installAbout: 'Claude Code fetches it and turns it on where you choose.',
+  where: 'Where',
+  scope: {
+    user: 'Every project (user)',
+    project: 'One project, shared with the repository (project)',
+    local: 'One project, only for you (local)',
+  },
+  scopeNote: {
+    user: 'Turned on in your user settings.',
+    project:
+      'Turned on in the project’s .claude/settings.json, which is committed: everyone who clones the repository is asked to install it.',
+    local: 'Turned on in the project’s .claude/settings.local.json.',
+  },
+  project: 'Project',
+  alreadyThere: 'It is already installed there.',
+  runsCommand: 'Runs',
+  installAction: 'Install',
+  updateAction: 'Update',
+  uninstallAction: 'Uninstall',
+  updateTitle: (name: string) => `Update ${name}?`,
+  updateAbout: (from: string | null, to: string | null, where: string) =>
+    `${where}: from ${from ?? 'its version'} to ${to ?? 'the catalogue’s latest'}.`,
+  updateNew: 'What the new version brings',
+  uninstallTitle: (name: string) => `Uninstall ${name}?`,
+  uninstallAbout: (where: string) =>
+    `Claude Code removes it from ${where}: its skills, hooks and servers stop loading there. Its saved data is deleted when this is its last install.`,
+  running: 'Running…',
+  output: 'What Claude Code said',
+  shownCommand:
+    'Its marketplace runs a command on this machine to fetch it, and only a terminal can accept that:',
+  installedName: (name: string) => `Installed ${name}`,
+  updated: (name: string) => `Updated ${name}`,
+  uninstalled: (name: string) => `Uninstalled ${name}`,
+  installFailed: 'Could not install it',
+  updateFailed: 'Could not update it',
+  uninstallFailed: 'Could not uninstall it',
 } as const;
