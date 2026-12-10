@@ -40,6 +40,16 @@ interface Shot {
   what: string | null;
 }
 
+/** The subtitle band capture/band.mjs drew: one image per text, laid over the strip in turn. */
+interface Band {
+  width: number;
+  height: number;
+  /** Seconds from the start of the recording; the last one runs to the end (end null). */
+  segments: { start: number; end: number | null; image: string }[];
+  /** Texts too long for the band, shown cut. */
+  cut: string[];
+}
+
 interface CaptureResult {
   ok: boolean;
   error: string | null;
@@ -56,6 +66,7 @@ interface CaptureResult {
   browser: string | null;
   /** Seconds from the page opening to the end of the run. */
   seconds: number | null;
+  band: Band | null;
 }
 
 const TRANSCODE_MS = 15 * 60_000;
@@ -70,6 +81,21 @@ function toRect(v: unknown): Rect | null {
   const r = obj(v);
   const [x, y, w, h] = [num(r.x), num(r.y), num(r.w), num(r.h)];
   return x !== null && y !== null && w !== null && h !== null ? { x, y, w, h } : null;
+}
+
+function toBand(v: unknown): Band | null {
+  const band = obj(v);
+  const width = num(band.width);
+  const height = num(band.height);
+  if (width === null || height === null || width <= 0 || height <= 0) return null;
+  const segments = list(band.segments).flatMap((s) => {
+    const segment = obj(s);
+    const start = num(segment.start);
+    const image = text(segment.image);
+    return start !== null && image ? [{ start, end: num(segment.end), image }] : [];
+  });
+  if (segments.length === 0) return null;
+  return { width, height, segments, cut: list(band.cut).flatMap((t) => text(t) ?? []) };
 }
 
 function readResult(dir: string, exitCode: number): CaptureResult {
@@ -112,6 +138,7 @@ function readResult(dir: string, exitCode: number): CaptureResult {
     viewport: width !== null && height !== null ? { width, height } : null,
     browser: text(raw.browser),
     seconds: num(raw.seconds),
+    band: toBand(raw.band),
   };
 }
 
@@ -181,10 +208,16 @@ async function capture(
     wait: input.num('wait'),
   };
   if (mode === 'record') {
+    const crop = input.str('crop');
     Object.assign(opts, {
       slowmo: input.num('slowmo'),
-      cursor: !input.flag('no-cursor'),
+      pointer: !input.flag('no-pointer') && !input.flag('no-cursor'),
+      marks: !input.flag('no-marks'),
+      // the band is laid over the video by ffmpeg; without it the subtitles go on the page
+      band: !input.flag('no-band') && converts(input),
+      pace: input.num('pace'),
       seconds: input.num('seconds'),
+      crop: crop ? parseRect(crop) : null,
       cropSelector: input.str('crop-selector') ?? null,
     });
   } else {
@@ -288,12 +321,97 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const chaptersText = (n: number) => `${n} chapter${n === 1 ? '' : 's'}`;
 
-/** --dry-run of record: what the video would be once converted, without converting it. */
-function dryRunRecord(input: Input, result: CaptureResult, video: string, dir: string): void {
-  const converts = Bun.which('ffmpeg') !== null && !input.flag('raw');
-  const lead = converts && !input.flag('keep-lead') ? result.lead : 0;
+/** ffmpeg turns the raw recording into the stored video: cut, cropped, the band added. */
+const converts = (input: Input) => Bun.which('ffmpeg') !== null && !input.flag('raw');
+
+/** The band's colour, the strip capture/band.mjs draws on (BAND_COLOR there). */
+const BAND_COLOR = '0x1c1c1e';
+const even = (n: number) => n - (n % 2);
+
+/**
+ * ffmpeg's arguments for the stored video: the lead-in cut, the crop, then the
+ * band, a strip as tall as the band's images padded above the page, each image
+ * laid over it for its own stretch of time. One pass, as the plain conversion.
+ */
+export function convertArgs(
+  video: string,
+  out: string,
+  how: {
+    lead: number;
+    crop: Rect | null;
+    band: Band | null;
+    viewport: { width: number; height: number } | null;
+    /** Seconds the run lasted: the browser goes on recording while it draws the band. */
+    seconds?: number | null;
+  },
+): string[] {
+  const { lead, crop, band, viewport, seconds } = how;
+  const args = ['-ss', lead.toFixed(2), '-i', video];
+  const page: string[] = [];
+  if (crop) page.push(`crop=${even(crop.w)}:${even(crop.h)}:${crop.x}:${crop.y}`);
+  const pageHeight = crop ? even(crop.h) : viewport ? even(viewport.height) : null;
+  if (band && pageHeight !== null) {
+    page.push(`pad=${band.width}:${pageHeight + band.height}:0:${band.height}:color=${BAND_COLOR}`);
+    const images = [...new Set(band.segments.map((s) => s.image))];
+    for (const image of images) args.push('-i', image);
+    const graph = [`[0:v]${page.join(',')}[v0]`];
+    let n = 0;
+    for (const segment of band.segments) {
+      const from = Math.max(0, segment.start - lead).toFixed(3);
+      const to = segment.end === null ? null : segment.end - lead;
+      if (to !== null && to <= 0) continue;
+      const when = to === null ? `gte(t,${from})` : `between(t,${from},${to.toFixed(3)})`;
+      const input = images.indexOf(segment.image) + 1;
+      graph.push(`[v${n}][${input}:v]overlay=0:0:enable='${when}'[v${n + 1}]`);
+      n++;
+    }
+    args.push('-filter_complex', graph.join(';'), '-map', `[v${n}]`);
+  } else if (page.length > 0) {
+    args.push('-vf', page.join(','));
+  }
+  if (seconds && seconds > lead) args.push('-t', (seconds - lead).toFixed(2));
+  args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p');
+  args.push('-movflags', '+faststart', '-an', out);
+  return args;
+}
+
+interface Finished {
+  path: string;
+  lead: number;
+  crop: Rect | null;
+  band: Band | null;
+}
+
+/** The video to publish: converted by ffmpeg when it can be, else the raw webm as it is. */
+async function finishVideo(
+  input: Input,
+  result: CaptureResult,
+  video: string,
+  dir: string,
+): Promise<Finished> {
   const cropArg = input.str('crop');
-  const crop = converts ? (cropArg ? parseRect(cropArg) : result.crop) : null;
+  const crop = cropArg ? parseRect(cropArg) : result.crop;
+  if (!converts(input)) {
+    if (crop || input.str('crop-selector')) warn('cropping needs ffmpeg; publishing uncropped');
+    return { path: video, lead: 0, crop: null, band: null };
+  }
+  const lead = input.flag('keep-lead') ? 0 : result.lead;
+  const out = join(dir, 'video.mp4');
+  const band = result.band;
+  const how = { lead, crop, band, viewport: result.viewport, seconds: result.seconds };
+  if ((await ffmpeg(convertArgs(video, out, how), TRANSCODE_MS)) && nonEmpty(out)) {
+    for (const cut of band?.cut ?? []) {
+      warn(`subtitle cut to fit the band (keep subtitles under about 90 characters): ${cut}`);
+    }
+    return { path: out, lead, crop, band };
+  }
+  warn('ffmpeg could not convert the video; keeping the raw webm');
+  return { path: video, lead: 0, crop: null, band: null };
+}
+
+/** --dry-run of record: the video as it would be published, kept with the other captures. */
+function dryRunRecord(input: Input, result: CaptureResult, made: Finished, dir: string): void {
+  const { lead, crop } = made;
   const parts: string[] = [];
   if (result.seconds === null) parts.push('length unknown');
   else if (lead > 0) {
@@ -304,7 +422,7 @@ function dryRunRecord(input: Input, result: CaptureResult, video: string, dir: s
   if (crop) parts.push(`cropped to ${crop.w}x${crop.h}`);
   if (result.chapters.length > 0) parts.push(chaptersText(result.chapters.length));
   const section = input.str('section') ?? null;
-  wouldAdd('video', input.str('title') ?? '', section, parts.join(', '), video);
+  wouldAdd('video', input.str('title') ?? '', section, parts.join(', '), made.path);
   dryRunShots(result, section);
   console.log(keptLine(dir));
 }
@@ -329,36 +447,14 @@ async function record(input: Input): Promise<void> {
     }
     const video = result.video;
     if (!video || !isFile(video)) die('recording produced no video', 1);
+    const made = await finishVideo(input, result, video, dir);
     if (!session) {
-      dryRunRecord(input, result, video, dir);
+      dryRunRecord(input, result, made, dir);
       return;
     }
     const { db, sid } = session;
-    const cropArg = input.str('crop');
-    let lead = input.flag('keep-lead') ? 0 : result.lead;
-    let crop = cropArg ? parseRect(cropArg) : result.crop;
-    let final = video;
-    if (Bun.which('ffmpeg') && !input.flag('raw')) {
-      const out = join(dir, 'video.mp4');
-      const args = ['-ss', lead.toFixed(2), '-i', video];
-      if (crop) {
-        const { x, y, w, h } = crop;
-        args.push('-vf', `crop=${w - (w % 2)}:${h - (h % 2)}:${x}:${y}`);
-      }
-      args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p');
-      args.push('-movflags', '+faststart', '-an', out);
-      if ((await ffmpeg(args, TRANSCODE_MS)) && nonEmpty(out)) {
-        final = out;
-      } else {
-        lead = 0;
-        crop = null;
-        warn('ffmpeg could not convert the video; keeping the raw webm');
-      }
-    } else {
-      if (crop || input.str('crop-selector')) warn('cropping needs ffmpeg; publishing uncropped');
-      lead = 0;
-      crop = null;
-    }
+    const { lead, crop } = made;
+    const final = made.path;
     const chapters = result.chapters.map((c) => ({
       t: round2(Math.max(0, c.t - lead)),
       label: c.label,
@@ -368,6 +464,7 @@ async function record(input: Input): Promise<void> {
       chapters,
       crop,
       viewport: result.viewport,
+      band: made.band?.height ?? null,
       url: input.str('url') ?? null,
       browser: result.browser,
     };
@@ -464,8 +561,8 @@ const BROWSER: OptionSpec[] = [
 ];
 
 const SCRIPT_HELP =
-  'module exporting default async ({ page, context, browser, step, shot, pause }) => {}, and ' +
-  'optionally setup({ page, context }), run before --url opens';
+  'module exporting default async ({ page, context, browser, step, shot, pause, callout }) => {}, ' +
+  'and optionally setup({ page, context }), run before --url opens';
 
 /** How a QA script becomes the capture script; shown by both commands. */
 const QA_SCRIPT =
@@ -524,14 +621,22 @@ export const CAPTURE: CommandSpec[] = [
     summary: 'Record a video in a headless browser and attach it',
     details: [
       'Opens --url, then runs the script; without a script the page is recorded for --seconds. ' +
-        'In the script, step(text) shows a caption and marks a chapter, shot(title, { selector, ' +
-        'fullPage, caption }) publishes a screenshot taken at that moment, and pause(ms) holds ' +
-        'the frame. The video shows a pointer, click pulses and the caption bar.',
+        'In the script, step(text) puts a subtitle in the band above the page and marks a ' +
+        'chapter, callout(target, text, { title, around, zoom, tone, placement, hold }) dims the ' +
+        'page around one element or a list of them and shows a card about them (a small spot ' +
+        'magnified in a close-up, its targets outlined), shot(title, { selector, fullPage, ' +
+        'caption }) publishes a screenshot taken at that moment, and pause(ms) holds the frame.',
+      'The recorder shows what the script does by itself: a pointer that glides to each ' +
+        'click, hover and drag (every action waits --pace for it), a ripple where a press lands (a ' +
+        'double ring for a double-click, amber for a right-click), the target outlined, a ring ' +
+        'around a field being typed into, and key caps for Enter, Escape, Tab, arrows and ' +
+        'shortcuts. None of it can take a click, and screenshots leave it out.',
       QA_SCRIPT,
-      'With ffmpeg the blank lead-in is cut, --crop/--crop-selector are applied and the video ' +
-        'is stored as MP4 (not in a dry run, which keeps the raw webm). Success prints the ' +
-        'length, crop and chapter count. A script error publishes nothing and keeps the video ' +
-        'up to the failure in the temp folder.',
+      'With ffmpeg the blank lead-in is cut, --crop/--crop-selector are applied, the band is ' +
+        'added and the video is stored as MP4, in a dry run too. Without ffmpeg, or with --raw ' +
+        'or --no-band, the subtitles are drawn over the bottom of the page instead. Success ' +
+        'prints the length, crop and chapter count. A script error publishes nothing and keeps ' +
+        'the video up to the failure in the temp folder.',
     ],
     session: true,
     args: [{ name: 'script', count: '?', help: SCRIPT_HELP }],
@@ -568,7 +673,27 @@ export const CAPTURE: CommandSpec[] = [
         metavar: 'CSS',
         help: 'crop the video to this element (first match, measured when the script ends)',
       },
-      { name: 'no-cursor', type: 'boolean', help: 'do not draw the pointer' },
+      {
+        name: 'pace',
+        type: 'int',
+        metavar: 'MS',
+        default: 450,
+        help:
+          'how long the pointer takes to reach each target and stays on it before the action ' +
+          '(default 450); 0 moves it at once and adds no wait',
+      },
+      { name: 'no-pointer', type: 'boolean', help: 'draw no pointer, and add no wait for it' },
+      { name: 'no-cursor', type: 'boolean', help: 'the older name of --no-pointer' },
+      {
+        name: 'no-marks',
+        type: 'boolean',
+        help: 'no press ripples, target outlines, typing rings or key caps',
+      },
+      {
+        name: 'no-band',
+        type: 'boolean',
+        help: 'no band above the page: the video is the page size, subtitles over its bottom',
+      },
       { name: 'keep-lead', type: 'boolean', help: 'keep the blank page-load lead-in' },
       { name: 'raw', type: 'boolean', help: "keep Playwright's webm, skip ffmpeg" },
     ],

@@ -6,7 +6,7 @@
 
 | Job | Runs |
 |---|---|
-| `server` | `ansible/check-vault.sh` (the vault is encrypted), `bunx biome check src tests`, `bunx tsc --noEmit -p .`, `bun test tests`, `scripts/build-bin "$RUNNER_TEMP/vitrine"` (fails unless the binary says the pinned Bun built it) |
+| `server` | `ansible/check-vault.sh` (the vault is encrypted), Playwright's Chromium and ffmpeg (for `tests/capture-video.test.ts`), `bunx biome check src tests`, `bunx tsc --noEmit -p .`, `bun test tests`, `scripts/build-bin "$RUNNER_TEMP/vitrine"` (fails unless the binary says the pinned Bun built it) |
 | `web` | `bun run typecheck` (`tsconfig.app.json`, then `tsconfig.node.json`), `bun test src/lib`, `bun run build` |
 | `e2e` | `bunx tsc --noEmit -p tests/e2e`, the UI build, `bunx playwright test --project=chromium --workers=1`. On failure the Playwright report and traces are kept as the `playwright-report` artifact for 14 days |
 
@@ -37,7 +37,8 @@ The e2e specs end in `.e2e.ts`, not `.spec.ts`, because `bun test tests` would p
 | Tool calls (`src/core/calls.ts`: a growing transcript, running, failed and stopped calls, subagents, the cursor, a tail read; the browser rule on browser calls and look-alikes; the endpoints and the confined image read) | `tests/calls.test.ts` |
 | Session state (`src/core/session-state.ts` through the calls reader: a goal set, judged, met, cleared and failed; plan mode, a plan proposed, approved and refused; modes, context, a compaction, checkpoints and cost; background commands started, finished and stopped; scheduled prompts and wakeups fired; the queue; the environment; the cursor without a re-read; unknown kinds; the confined plan file read; the marks and the endpoints) | `tests/session-state.test.ts`; the groups and marks in words: `web/src/lib/session-state.test.ts` |
 | Skills (finding them in a temporary Claude folder, projects and a plugin, the hints, the confined file read, uses from a transcript, the API's checks) | `tests/skills.test.ts` |
-| Command | `tests/cli.test.ts`, `records-cli.test.ts`, `actions-cli.test.ts`, `batch.test.ts`, `capture.test.ts` |
+| Command | `tests/cli.test.ts`, `records-cli.test.ts`, `actions-cli.test.ts`, `batch.test.ts`, `capture.test.ts` (against a fake runner) |
+| What a recording shows (the band, the marks, callouts, the off switches; the real runner and Chromium on pages the test serves, frames read back with ffmpeg) | `tests/capture-video.test.ts`, skipped without node, ffmpeg or Playwright's Chromium |
 | Hooks | `tests/hook.test.ts`, `rules.test.ts`, `hook-settings.test.ts`, `classify.test.ts`, `card.test.ts` |
 | Hosted sessions | `tests/session-daemon.test.ts`, `session-launch.test.ts`, `session-cli.test.ts`, `terminal.test.ts`, `hosted.test.ts`, `hosted-rows.test.ts`, `hosted-start.test.ts`, `terminal-bridge.test.ts`, `clone.test.ts` |
 | Web logic | `web/src/lib/<module>.test.ts` |
@@ -75,6 +76,7 @@ All specs share the one server and run one file after another on one worker, the
 | A read right after `wait --until idle` misses the last line | The fake `claude` reported idle before printing its reply | The fake prints first and reports idle after, as Claude Code does |
 | Timeouts on CI only | CI machines are slower | Deadlines with headroom; `until()` says how far the session got when it times out |
 | The e2e job hangs at the end | The server's stop does not settle after a terminal WebSocket | The e2e server caps each wait at 3 s |
+| A test that starts Playwright passes alone and fails in `bun test tests` with `Executable doesn't exist at /tmp/.../home/.cache/ms-playwright/...` | Other test files set `process.env.HOME` for the rest of the run; a child given a copy of `process.env` gets that folder, and Playwright looks for its browsers under HOME. `Bun.spawn` without `env` keeps the original HOME, so a probe run that way still passes | Children that start a browser get the user's HOME back (`childEnv()` in `tests/capture-video.test.ts`) |
 | CI green, feature broken with the real Claude Code | The fake showed an older trust dialog wording | The fake draws both wordings; screen reading is also checked with the real Claude Code |
 
 A new cause goes into this table with its fix.

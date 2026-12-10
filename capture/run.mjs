@@ -6,10 +6,12 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { renderBand } from './band.mjs';
+import { pageLayer } from './layer.mjs';
 
 const opts = JSON.parse(process.argv[2] || '{}');
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const result = { ok: false, shots: [], chapters: [] };
+const result = { ok: false, shots: [], chapters: [], events: [], band: null };
 
 // Every Playwright install worth trying, best first: the one named in the
 // environment, Vitrine's own, then the project the command was run from.
@@ -40,48 +42,6 @@ function playwrightCandidates() {
     }
   }
   return found;
-}
-
-// Runs inside the page: a visible cursor, click ripples and a caption bar,
-// because a headless recording shows neither the pointer nor what a step is for.
-function overlay(config) {
-  if (window.top !== window) return;
-  const install = () => {
-    if (!document.documentElement || document.getElementById('__vitrine')) return;
-    const root = document.createElement('div');
-    root.id = '__vitrine';
-    root.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647;';
-    const dot = document.createElement('div');
-    dot.style.cssText =
-      'position:absolute;left:-40px;top:-40px;width:18px;height:18px;margin:-9px 0 0 -9px;' +
-      'border-radius:50%;background:rgba(255,80,60,.55);border:2px solid #fff;' +
-      'box-shadow:0 0 0 1px rgba(0,0,0,.35);transition:transform .12s ease-out;';
-    const caption = document.createElement('div');
-    caption.style.cssText =
-      'position:absolute;left:50%;bottom:18px;transform:translateX(-50%);max-width:80%;' +
-      'padding:8px 16px;border-radius:8px;background:rgba(17,17,20,.88);color:#fff;' +
-      'font:600 15px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;' +
-      'text-align:center;display:none;box-shadow:0 4px 18px rgba(0,0,0,.3);';
-    if (config.cursor) root.appendChild(dot);
-    root.appendChild(caption);
-    document.documentElement.appendChild(root);
-    document.addEventListener('mousemove', (e) => {
-      dot.style.left = e.clientX + 'px';
-      dot.style.top = e.clientY + 'px';
-    }, true);
-    document.addEventListener('mousedown', () => { dot.style.transform = 'scale(1.9)'; }, true);
-    document.addEventListener('mouseup', () => { dot.style.transform = 'scale(1)'; }, true);
-    window.__vitrineSetCaption = (text) => {
-      caption.textContent = text || '';
-      caption.style.display = text ? 'block' : 'none';
-    };
-    window.__vitrineHide = (hidden) => { root.style.display = hidden ? 'none' : 'block'; };
-    if (window.__vitrineCaption) {
-      window.__vitrineCaption().then(window.__vitrineSetCaption).catch(() => {});
-    }
-  };
-  install();
-  document.addEventListener('DOMContentLoaded', install);
 }
 
 // Chromium's own words when another browser holds a profile folder.
@@ -140,7 +100,7 @@ function claimProfile(dir) {
 // can still fail when the page is created; the next combination is tried then.
 // With a profile the context is persistent: what the script stores (a login,
 // cookies, local storage) is still there on the next run.
-async function openPage(candidates, recording, viewport, getCaption) {
+async function openPage(candidates, recording, viewport) {
   const channels = [{}, { channel: 'chrome' }, { channel: 'chromium' }, { channel: 'msedge' }];
   if (process.env.VITRINE_CHANNEL) channels.unshift({ channel: process.env.VITRINE_CHANNEL });
   const contextOptions = {
@@ -170,10 +130,6 @@ async function openPage(candidates, recording, viewport, getCaption) {
         }
         context.setDefaultTimeout(opts.actionTimeout || 15000);
         context.setDefaultNavigationTimeout(opts.navTimeout || 45000);
-        if (recording) {
-          await context.exposeFunction('__vitrineCaption', getCaption);
-          await context.addInitScript(overlay, { cursor: opts.cursor !== false });
-        }
         const startedAt = Date.now();
         const page = await context.newPage();
         // a persistent profile opens with a blank page of its own: only the new one is used
@@ -202,6 +158,135 @@ async function openPage(candidates, recording, viewport, getCaption) {
     errors.join('\n  '));
 }
 
+// The box Playwright draws over an element as the pointer moves to it, held until
+// the press (the layer's own mark takes over then and fades).
+const TARGET_BOX =
+  'outline: 2px solid #0a84ff; outline-offset: 2px; border-radius: 6px; ' +
+  'background: rgb(10 132 255 / .08); animation: none';
+
+// A recording's own layer: the pointer Playwright draws and paces, the marks and
+// callouts of layer.mjs in every page and frame, the step texts for the band, and
+// a log of every mark with its time and place in the window.
+async function prepareRecording(context, page, clock) {
+  const pointer = opts.pointer !== false;
+  const marks = opts.marks !== false;
+  const band = opts.band !== false;
+  const state = { caption: '', steps: [], drawnBy: null, renderingBand: false };
+  // Playwright's screencast draws its own pointer, gliding to each action's point and
+  // waiting for it there; a Playwright without it gets the layer's dot that follows the mouse.
+  const native = typeof page.screencast?.showActions === 'function';
+  const actions = {
+    duration: Math.max(0, opts.pace ?? 450),
+    cursor: 'pointer',
+    style: { title: 'display: none', highlight: marks ? TARGET_BOX : undefined },
+  };
+  const show = (p) =>
+    pointer && native && !state.renderingBand ? p.screencast.showActions(actions).catch(() => {}) : null;
+  state.drawnBy = pointer ? (native ? 'playwright' : 'layer') : null;
+  await context.exposeBinding('__vitrineMark', async (source, event) => {
+    if (result.events.length >= 2000 || !event || typeof event !== 'object') return;
+    const entry = { t: Number(((Date.now() - clock.startedAt) / 1000).toFixed(3)), ...event };
+    if (source.page !== page) entry.page = context.pages().indexOf(source.page);
+    if (source.frame && source.page && source.frame !== source.page.mainFrame()) {
+      entry.frame = true;
+      const offset = await frameOffset(source.frame).catch(() => null);
+      if (offset) shiftEvent(entry, offset);
+    }
+    result.events.push(entry);
+  });
+  await context.exposeFunction('__vitrineCaption', () => (band ? '' : state.caption));
+  await context.addInitScript(pageLayer, { marks, caption: !band, pointer: pointer && !native });
+  context.on('page', (p) => show(p));
+  await show(page);
+  // Screenshots taken during the recording show the page only.
+  state.hide = async (p, hidden) => {
+    await Promise.all(p.frames().map((f) =>
+      f.evaluate((h) => window.__vitrineLayer && window.__vitrineLayer.hide(h), hidden).catch(() => {})));
+    if (pointer && native) await (hidden ? p.screencast.hideActions().catch(() => {}) : show(p));
+  };
+  return state;
+}
+
+// Where a frame's content starts in the window, for marks made inside iframes.
+async function frameOffset(frame) {
+  const element = await frame.frameElement();
+  const box = await element.boundingBox();
+  if (!box) return null;
+  const inset = await element.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { x: parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft),
+      y: parseFloat(s.borderTopWidth) + parseFloat(s.paddingTop) };
+  });
+  return { x: box.x + inset.x, y: box.y + inset.y };
+}
+
+function shiftEvent(entry, offset) {
+  if (typeof entry.x === 'number') entry.x += offset.x;
+  if (typeof entry.y === 'number') entry.y += offset.y;
+  if (entry.box && typeof entry.box === 'object') {
+    entry.box = { ...entry.box, x: entry.box.x + offset.x, y: entry.box.y + offset.y };
+  }
+}
+
+const round2 = (n) => Number(n.toFixed(2));
+
+const isBox = (v) => !!v && typeof v === 'object' && typeof v.x === 'number' && typeof v.width === 'number';
+
+// A callout target's box in the window: a box as given, or a locator's or a selector's
+// first match, scrolled into view first when asked.
+async function boxIn(page, target, scroll) {
+  if (isBox(target)) return { x: target.x, y: target.y, width: target.width, height: target.height };
+  const locator = (typeof target === 'string' ? page.locator(target) : target).first();
+  if (scroll) await locator.scrollIntoViewIfNeeded();
+  const box = await locator.boundingBox();
+  if (!box) throw new Error(`callout: ${target} has no box on the page (hidden or detached)`);
+  return box;
+}
+
+function union(boxes) {
+  const x = Math.min(...boxes.map((b) => b.x));
+  const y = Math.min(...boxes.map((b) => b.y));
+  const width = Math.max(...boxes.map((b) => b.x + b.width)) - x;
+  const height = Math.max(...boxes.map((b) => b.y + b.height)) - y;
+  return { x, y, width, height };
+}
+
+// The spot a callout is about: its targets with some of the page around them, at least
+// big enough to read in a close-up, inside the window.
+function spotAround(boxes, size) {
+  let x0 = Math.min(...boxes.map((b) => b.x)) - 24;
+  let y0 = Math.min(...boxes.map((b) => b.y)) - 24;
+  let x1 = Math.max(...boxes.map((b) => b.x + b.width)) + 24;
+  let y1 = Math.max(...boxes.map((b) => b.y + b.height)) + 24;
+  const widen = Math.max(0, 240 - (x1 - x0)) / 2;
+  const heighten = Math.max(0, 64 - (y1 - y0)) / 2;
+  x0 = Math.max(0, x0 - widen);
+  x1 = Math.min(size.width, x1 + widen);
+  y0 = Math.max(0, y0 - heighten);
+  y1 = Math.min(size.height, y1 + heighten);
+  return { x: Math.round(x0), y: Math.round(y0), width: Math.round(x1 - x0), height: Math.round(y1 - y0) };
+}
+
+// The spot drawn again at `zoom` times its size, sharp (Chromium renders it at that
+// scale), as base64 PNG; null where the browser cannot.
+async function closeUp(page, region, zoom) {
+  try {
+    const scroll = await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      const { data } = await cdp.send('Page.captureScreenshot', {
+        format: 'png',
+        clip: { x: region.x + scroll.x, y: region.y + scroll.y, width: region.width, height: region.height, scale: zoom },
+      });
+      return data;
+    } finally {
+      await cdp.detach().catch(() => {});
+    }
+  } catch {
+    return null;
+  }
+}
+
 async function main() {
   const candidates = playwrightCandidates();
   if (!candidates.length) {
@@ -212,22 +297,21 @@ async function main() {
   const recording = opts.mode === 'record';
   const viewport = { width: opts.width || 1280, height: opts.height || 800 };
   result.viewport = viewport;
-  let caption = '';
-  const opened = await openPage(candidates, recording, viewport, () => caption);
+  const opened = await openPage(candidates, recording, viewport);
   const { browser, page, startedAt } = opened;
   let context = opened.context;
   let failure;
   try {
     const elapsed = () => (Date.now() - startedAt) / 1000;
+    const layer = recording ? await prepareRecording(context, page, { startedAt }) : null;
+    result.pointer = layer ? layer.drawnBy : null;
     result.pageErrors = [];
     page.on('pageerror', (error) => result.pageErrors.push(String(error.message || error).slice(0, 300)));
-    const hideOverlay = (hidden) =>
-      page.evaluate((h) => window.__vitrineHide && window.__vitrineHide(h), hidden).catch(() => {});
 
     let shotCount = 0;
     const takeShot = async (title, options = {}) => {
       const file = path.join(opts.outDir, `shot-${++shotCount}.png`);
-      await hideOverlay(true);
+      if (layer) await layer.hide(page, true);
       try {
         if (options.selector) {
           await page.locator(options.selector).first().screenshot({ path: file });
@@ -235,7 +319,7 @@ async function main() {
           await page.screenshot({ path: file, fullPage: !!options.fullPage, clip: options.clip || undefined });
         }
       } finally {
-        await hideOverlay(false);
+        if (layer) await layer.hide(page, false);
       }
       const size = page.viewportSize();
       result.shots.push({
@@ -246,22 +330,78 @@ async function main() {
       return file;
     };
     const step = async (label) => {
-      caption = label || '';
-      result.chapters.push({ t: Number(elapsed().toFixed(2)), label: caption });
-      await page.evaluate((l) => window.__vitrineSetCaption && window.__vitrineSetCaption(l), caption)
-        .catch(() => {});
+      const text = typeof label === 'string' ? label.trim() : '';
+      const t = round2(elapsed());
+      result.chapters.push({ t, label: text });
+      if (layer) {
+        layer.caption = text;
+        layer.steps.push({ t, label: text });
+        if (opts.band === false) {
+          await page.evaluate((l) => window.__vitrineLayer && window.__vitrineLayer.caption(l), text)
+            .catch(() => {});
+        }
+      }
       await page.waitForTimeout(recording ? (opts.stepHold ?? 900) : 0);
     };
     const pause = (ms) => page.waitForTimeout(ms);
+    // A popup about one or more elements, the rest of the page dimmed and their spot
+    // cut out; a spot small enough to enlarge is shown as a magnified close-up with the
+    // targets outlined and the card under it. Held long enough to read, then taken away.
+    const callout = async (target, text, options = {}) => {
+      if (!layer) return;
+      const targets = Array.isArray(target) ? target : [target];
+      if (targets.length === 0 || targets.some((t) => !t)) {
+        throw new Error('callout(target, text): give a locator, a CSS selector or { x, y, width, height }, or a list of them');
+      }
+      const first = options.around ?? targets[0];
+      const on = isBox(first) ? page : (typeof first === 'string' ? page.locator(first) : first).first().page();
+      await boxIn(on, first, true);
+      const boxes = [];
+      for (const t of targets) boxes.push(await boxIn(on, t, false));
+      const size = on.viewportSize() || viewport;
+      const around = options.around ? await boxIn(on, options.around, false) : null;
+      // a close-up shows some of the page around its targets; in place, the cut fits them
+      const spot = around ?? spotAround(boxes, size);
+      const most = options.zoom === false ? 1 : Number(options.zoom) || 2;
+      const fit = Math.min(most, (size.width * 0.9) / spot.width, (size.height * 0.56) / spot.height);
+      const zoom = fit >= 1.25 ? Number(fit.toFixed(2)) : 0;
+      const region = zoom ? spot : (around ?? union(boxes));
+      let image = null;
+      if (zoom) {
+        await layer.hide(on, true);
+        try {
+          image = await closeUp(on, region, zoom);
+        } finally {
+          await layer.hide(on, false);
+        }
+      }
+      const words = typeof text === 'string' ? text : text == null ? '' : String(text);
+      const title = options.title ? String(options.title) : '';
+      const spec = {
+        region, targets: boxes, title, text: words, image, zoom: image ? zoom : 0,
+        tone: options.tone === 'issue' ? 'issue' : 'note', placement: options.placement || null,
+      };
+      const shown = await on.evaluate((s) => window.__vitrineLayer ? window.__vitrineLayer.callout(s) : null, spec)
+        .catch(() => null);
+      result.events.push({
+        t: round2(elapsed()), type: 'callout', region, targets: boxes, zoom: spec.zoom, text: words,
+        shown: !!shown, mode: shown ? shown.mode : null, popup: shown ? shown.popup : null, lens: shown ? shown.lens : null,
+      });
+      // long enough to read: about 25 characters a second, 2 to 6 seconds, a bit more for a close-up
+      const reading = 1200 + (title.length + words.length) * 40 + (spec.zoom ? 800 : 0);
+      await on.waitForTimeout(options.hold ?? Math.min(6000, Math.max(2000, reading)));
+      await on.evaluate(() => window.__vitrineLayer && window.__vitrineLayer.callout(null)).catch(() => {});
+      await on.waitForTimeout(150);
+    };
 
     try {
-      const helpers = { page, context, browser: context.browser(), step, shot: takeShot, pause };
+      const helpers = { page, context, browser: context.browser(), step, shot: takeShot, pause, callout };
       let run = null;
       if (opts.script) {
         const mod = await import(pathToFileURL(opts.script).href);
         run = mod.default || mod.run;
         if (typeof run !== 'function') {
-          throw new Error(`${opts.script} must export a default async function ({ page, step, shot, pause })`);
+          throw new Error(`${opts.script} must export a default async function ({ page, step, shot, pause, callout })`);
         }
         // routes and cookies that must be in place before the first page load
         if (typeof mod.setup === 'function') await mod.setup(helpers);
@@ -281,7 +421,9 @@ async function main() {
       if (opts.mode === 'shot') {
         await takeShot(opts.title, { selector: opts.selector, fullPage: opts.full, clip: opts.clip });
       }
-      if (recording && opts.cropSelector) {
+      if (recording && opts.crop) {
+        result.crop = opts.crop;
+      } else if (recording && opts.cropSelector) {
         const box = await page.locator(opts.cropSelector).first().boundingBox();
         if (box) {
           const pad = 8;
@@ -296,6 +438,12 @@ async function main() {
       }
       if (recording) await page.waitForTimeout(900);
       result.seconds = Number(elapsed().toFixed(2));
+      if (layer && opts.band !== false) {
+        // the video's width once converted: ffmpeg's crop and libx264 want even sizes
+        const width = result.crop ? result.crop.w - (result.crop.w % 2) : viewport.width - (viewport.width % 2);
+        layer.renderingBand = true;
+        result.band = await renderBand(context, { width, steps: layer.steps, dir: opts.outDir });
+      }
     } catch (error) {
       failure = error;
       result.url = page.url();

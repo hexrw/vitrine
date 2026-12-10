@@ -196,6 +196,8 @@ The classifier is one `claude -p` call with the model from `VITRINE_CLASSIFIER_M
 
 `record` and `shot` run a Playwright script, so a QA script can be the capture: its `console.log` output prints in the command's output, `--profile DIR` keeps a login between runs, `--nav-timeout` and `--action-timeout` give a slow dev server time, and `--dry-run` runs everything, publishes nothing and keeps the captures in a temp folder. Iterate with `--dry-run`, then run the same command without it.
 
+A recording shows what the script does without help from it. The script's `step()` texts are subtitles in a band above the page, so the video is the viewport plus the band and no subtitle covers the page. A pointer glides to each click, hover and drag; every action waits `--pace` (450 ms) for it. Each press leaves a ripple where it lands (a double ring for a double-click, amber for a right-click) and outlines its target. A field being typed into gets a ring, and Enter, Escape, Tab, arrows and shortcuts show as key caps. `callout(target, text, { title })` dims the page around one element or several and shows a card about them; a small spot comes as a magnified close-up with its targets outlined. All of it works in frames and under a strict Content-Security-Policy, never takes a click, and is left out of `shot()` stills. `--no-pointer`, `--no-marks` and `--no-band` turn each part off; without ffmpeg (or with `--raw`) the subtitles are drawn over the page's bottom instead. How it is made: [docs/architecture.md](docs/architecture.md#recordings).
+
 | Upkeep | Does |
 |---|---|
 | `vitrine doctor` | Checks folders, store, server, built UI, Bun, Node, ffmpeg and Playwright, and what this session's page lacks |

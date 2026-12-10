@@ -15,7 +15,7 @@ User-facing behaviour, commands and settings are in `README.md`. How the parts w
 | `src/hooks/` | Detection rules for changes outside version control, what the hooks remember per session, and the hooks in Claude Code's `settings.json` (`settings.ts`) |
 | `src/shared/types.ts` | The contract between server and web app; the REST and WebSocket endpoints are documented in its comments. `settings-registry.ts` beside it describes every app setting (key, type, default, allowed values, label, description, group) for the server, the command and the Settings page |
 | `web/src/` | The web app: `router.tsx`, `routes/`, `features/<area>/`, pure logic and its tests in `lib/`, `api/`, stock shadcn in `components/ui/`, tokens in `styles/app.css` |
-| `capture/run.mjs` | Playwright under Node, for `vitrine shot` and `vitrine record` |
+| `capture/` | Playwright under Node, for `vitrine shot` and `vitrine record` (`run.mjs`); what a recording draws in the page (`layer.mjs`) and its subtitle band (`band.mjs`) |
 | `skills/`, `instructions.md` | What Vitrine installs into its users' Claude Code. Development skills are in `.claude/skills/` |
 | `tests/` | Server, command and daemon tests (`bun test`). `tests/e2e/`: Playwright specs, the seeded store, the e2e server |
 | `scripts/` | `pinned-bun` runs the Bun `package.json` pins; `build-bin` builds `dist/vitrine` with it; `render-icons.mjs` writes the favicon and app icons from the mark |

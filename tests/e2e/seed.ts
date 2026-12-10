@@ -1063,7 +1063,8 @@ export async function seed(
         '-f',
         'lavfi',
         '-i',
-        'testsrc2=size=320x180:rate=15:duration=3',
+        // a recording's look: the page, and the subtitle band above it
+        'testsrc2=size=320x180:rate=15:duration=3,pad=320:204:0:24:color=0x1c1c1e',
         '-c:v',
         'libvpx',
         '-b:v',
@@ -1087,6 +1088,8 @@ export async function seed(
           { t: 1, label: 'Coupon removed' },
         ],
         viewport: { width: 320, height: 180 },
+        // the fallback clip has no band
+        band: videoMade ? 24 : null,
         browser: 'chromium',
       },
     });

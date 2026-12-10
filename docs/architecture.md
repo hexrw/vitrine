@@ -11,7 +11,7 @@ Vitrine is one Bun program (`src/cli/main.ts`, compiled to `dist/vitrine` by `sc
 | Command | `vitrine <command>`, run by agents and people | `src/cli/` | Publishes items and records straight into the store, runs captures, talks to the daemon for `vitrine session ...` |
 | Hooks | Claude Code, through `vitrine hook session-start`, `prompt`, `post-tool`; `pre-tool` and `session-end` while the heavy slot is on | `src/cli/hook.ts`, `src/cli/slot-hook.ts`, `src/hooks/` | Short-lived. Inject a session's card, start the classifier, remind about changes outside version control, tell a hosted session's record its Claude session id; grant or refuse the heavy slot ([slot.md](slot.md)). Never fail a command, always exit 0; failures go to `<data>/hooks/errors.log` |
 | Classifier | the `prompt` hook, detached | `src/core/classify.ts` | One `claude -p` call that picks a session's task type |
-| Capture | `vitrine shot`, `vitrine record` | `src/cli/capture.ts`, `capture/run.mjs` | Node and Playwright drive a headless Chromium; the command publishes what it made |
+| Capture | `vitrine shot`, `vitrine record` | `src/cli/capture.ts`, `capture/` (`run.mjs`, `layer.mjs`, `band.mjs`) | Node and Playwright drive a headless Chromium; the command converts and publishes what it made ([Recordings](#recordings)) |
 
 ```mermaid
 flowchart LR
@@ -75,3 +75,16 @@ What talks to what:
 - Ids are UUIDv7 (`newId()`), so they sort by creation time.
 
 What is stored and what is derived from Claude Code's files, git and the providers: [data-and-sync.md](data-and-sync.md).
+
+## Recordings
+
+`vitrine record` hands its options to `capture/run.mjs`, which runs the script in a Chromium whose context records every page. What the video shows on top of the page comes from three places:
+
+| Part | Made by | How |
+|---|---|---|
+| The pointer | Playwright's `page.screencast.showActions` (Vitrine's own Playwright has it), on every page | Before each input action Playwright draws its cursor gliding from the last action's point to this one, outlines the target, and waits `--pace` ms. It knows each action's point in the window, frames included, and draws in its own isolated world, so a page's Content-Security-Policy does not stop it, and it puts the cursor back after a navigation. A Playwright without it (a project's older one) gets the layer's dot that follows the mouse instead |
+| Marks and callouts | `capture/layer.mjs`, an init script in every page and frame; for a close-up, `run.mjs` | Listens (capture phase, trusted events only) for `pointerdown`, `dblclick`, `keydown`, `input` and `focusout`, and draws the ripples, outlines, typing ring and key caps; `callout()` and the no-band caption call it too. A callout measures its targets; when their spot (with some page around it, or `around`) can be enlarged at least 1.25 times within the window, the runner has Chromium draw that spot again at the larger scale (`Page.captureScreenshot` with a clip scale, the layer and pointer hidden for that moment), and the layer paints it on a canvas from the PNG's bytes, so it is sharp and a CSP that forbids `data:` images does not matter. Otherwise the card points at the spot in place. It lives in a closed shadow root on one `<vitrine-layer>` under `<html>`, shown in the top layer with pointer events off, made on first use with DOM and CSSOM calls only (no inline markup or style attributes), so page selectors, locators, hit-target checks and a strict CSP or Trusted Types leave it alone. Each mark is reported through a binding with its place in the window (a frame's offset added) and lands in `result.json`'s `events` |
+| The subtitle band | `capture/band.mjs`, then ffmpeg in `src/cli/capture.ts` | When the script ends, a page of the same browser draws each distinct `step()` text into a PNG as wide as the video (two lines at a size from the width, shrunk to 72% before it is cut). The conversion that cuts the lead-in and crops also pads the band's height above the page and lays each PNG over it for its stretch of time, in one pass; the video ends where the run did. A dry run converts too. Without ffmpeg, with `--raw` or `--no-band`, the runner draws the text over the page instead |
+
+The band and the marks are outside the page's layout: the viewport, `innerHeight` and the page's own elements are those the script asked for. `shot()` hides the layer and Playwright's cursor for the moment of the screenshot, so stills show the page only (and the video loses its marks for that moment). A recorded item stores the band's height in `meta.band`; the board's player adds it to the viewport's (or crop's) height for the video's shape. Clicks wait `--pace` each; the band and marks add almost nothing to the conversion or the file, a callout's dim costs two frames that change every pixel.
+

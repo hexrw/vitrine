@@ -91,7 +91,7 @@ With several files, give one `-t` per file, matched in order, and one `-c` per f
 ## Making them useful
 
 - Prefer `--selector` over a full window when one component is the point.
-- When several steps matter, record a video with the `vitrine-record` skill and call `shot()` at the moments worth a still.
+- When several steps matter, record a video with the `vitrine-record` skill and call `shot()` at the moments worth a still. Those stills show the page only, without the recording's pointer, marks or callouts.
 - `--url` waits for the page to load and its first requests to settle (five seconds at most). After that the script waits for the element that proves the screen is ready.
 - Success prints what was captured (`element …`, `full page`, or the window size). A selector that matches nothing fails and publishes nothing.
 - The app must already be running. Browser setup is described in the `vitrine-record` skill.
