@@ -72,3 +72,40 @@ export function isStale(queryKey: readonly unknown[], sessions: readonly string[
   if (sessions === null || !SESSION_KEYS.includes(kind)) return true;
   return typeof id === 'string' && sessions.includes(id);
 }
+
+/**
+ * Answers large enough to be asked again at most every LARGE_MS when the server names the sessions
+ * that changed: the board, a session with its items and records, its activity and spend, the usage
+ * pages, To do. A busy session's transcript changes every second or two. The small answers (a
+ * session's status among them) and a change that names no session are asked at once; an unchanged
+ * answer costs a 304 with no body.
+ */
+const LARGE_KEYS: readonly string[] = [
+  'board',
+  'session',
+  'activity',
+  'spend',
+  'usage',
+  'usage-rollup',
+  'usage-history',
+  'days',
+  'todo',
+];
+export const LARGE_MS = 10_000;
+
+/**
+ * How long a stale answer waits before it is asked again: a large one, until LARGE_MS have passed
+ * since it came (at once when they have, when it was never read, or after a change that named no
+ * session); a small one, not at all. Null while the page is hidden, which asks again as it shows.
+ */
+export function refetchIn(
+  queryKey: readonly unknown[],
+  dataUpdatedAt: number,
+  now: number,
+  { hidden, urgent = false }: { hidden: boolean; urgent?: boolean },
+): number | null {
+  if (hidden) return null;
+  const kind = queryKey[0];
+  if (urgent || typeof kind !== 'string' || !LARGE_KEYS.includes(kind)) return 0;
+  return Math.max(0, dataUpdatedAt + LARGE_MS - now);
+}

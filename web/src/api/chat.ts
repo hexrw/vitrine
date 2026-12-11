@@ -30,6 +30,19 @@ export const conversationKey = (id: string, call?: string) =>
 
 const conversationPath = (id: string) => `/api/sessions/${enc(id)}/conversation`;
 
+/** One read of the conversation: what changed after the cursor held, merged into what is held. */
+const readConversation =
+  (client: QueryClient, id: string, call?: string) =>
+  async ({ signal }: { signal: AbortSignal }) => {
+    const key = conversationKey(id, call);
+    const held = client.getQueryData<HeldConversation>(key);
+    const query = `after=${held?.seq ?? 0}${call ? `&call=${enc(call)}` : ''}`;
+    const answer = await api<ConversationResponse>(`${conversationPath(id)}?${query}`, { signal });
+    return mergeConversation(client.getQueryData<HeldConversation>(key), answer);
+  };
+
+const KEEP = { staleTime: 0, gcTime: 120_000, retry: 1 } as const;
+
 /** A session's conversation (or, with `call`, a subagent's), kept up to date while shown. */
 export function useConversation(
   id: string | null,
@@ -39,21 +52,22 @@ export function useConversation(
   return useQuery({
     queryKey: conversationKey(id ?? '', call),
     enabled: id !== null && enabled,
-    queryFn: async ({ signal }) => {
-      const key = conversationKey(id ?? '', call);
-      const held = client.getQueryData<HeldConversation>(key);
-      const query = `after=${held?.seq ?? 0}${call ? `&call=${enc(call)}` : ''}`;
-      const answer = await api<ConversationResponse>(`${conversationPath(id ?? '')}?${query}`, {
-        signal,
-      });
-      return mergeConversation(client.getQueryData<HeldConversation>(key), answer);
-    },
+    queryFn: readConversation(client, id ?? '', call),
     refetchInterval: busy ? BUSY_MS : QUIET_MS,
-    staleTime: 0,
-    gcTime: 120_000,
-    retry: 1,
+    ...KEEP,
   });
 }
+
+/**
+ * Asks for a session's conversation now, while its view's code is still on its way (the session
+ * page's Show): the view finds the answer, or the request under way, when it is drawn.
+ */
+export const askConversation = (client: QueryClient, id: string) =>
+  client.prefetchQuery({
+    queryKey: conversationKey(id),
+    queryFn: readConversation(client, id),
+    ...KEEP,
+  });
 
 /** Reads the page of items before those held, and adds it. */
 export async function readOlder(client: QueryClient, id: string): Promise<void> {

@@ -143,18 +143,30 @@ export const WINDOW_MAX = 400;
 
 /**
  * The first row drawn. It holds still as rows come at the end, unless the view follows the end
- * and too many are drawn; `grow` draws WINDOW_STEP more at the top.
+ * and too many are drawn; `grow` draws WINDOW_STEP more at the top. Rows `owed` by a grow that
+ * reached the top of what was held are drawn as soon as an older page brings them in front.
  */
 export function windowStart(
   start: number | null,
   count: number,
-  { atEnd, grow = false }: { atEnd: boolean; grow?: boolean },
+  { atEnd, grow = false, owed = 0 }: { atEnd: boolean; grow?: boolean; owed?: number },
 ): number {
   if (start === null) return Math.max(0, count - WINDOW);
   let next = Math.min(start, count);
   if (grow) next = Math.max(0, next - WINDOW_STEP);
-  else if (atEnd && count - next > WINDOW_MAX) next = count - WINDOW;
+  else if (atEnd) {
+    if (count - next > WINDOW_MAX) next = count - WINDOW;
+  } else if (owed > 0) next = Math.max(0, next - owed);
   return Math.max(0, next);
+}
+
+/**
+ * The window grown at the top: its new first row, and how many of the WINDOW_STEP rows it could
+ * not draw because they are not held yet. Those are owed: the older page read now brings them.
+ */
+export function growWindow(start: number): { start: number; owed: number } {
+  const next = Math.max(0, start - WINDOW_STEP);
+  return { start: next, owed: WINDOW_STEP - (start - next) };
 }
 
 /** The window reaches the rows held at the top: older ones must be read first. */

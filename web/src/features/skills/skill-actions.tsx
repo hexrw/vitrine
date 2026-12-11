@@ -242,7 +242,7 @@ function PathLine({ label, path }: { label: string; path: string }) {
 }
 
 /** Where a copy or a move goes: the destination, its checkout, both paths, what else to know. */
-function SkillMoveDialog({
+export function SkillMoveDialog({
   action,
   skill,
   data,
@@ -451,7 +451,7 @@ function PlanBox({
 }
 
 /** Confirms a delete: where the folder goes, how long it is kept, a link's folder staying. */
-function SkillDeleteDialog({
+export function SkillDeleteDialog({
   skill,
   actions,
   onClose,

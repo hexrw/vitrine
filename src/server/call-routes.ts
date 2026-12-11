@@ -14,7 +14,7 @@ import {
   sessionCompactions,
   sessionNow,
 } from '../core/calls.ts';
-import { cachedPoint } from '../core/compact.ts';
+import { sessionWindow } from '../core/compact.ts';
 import { selfCompactOf } from '../core/compact-store.ts';
 import type { Db } from '../core/db.ts';
 import { locateTranscript } from '../core/indexer.ts';
@@ -66,7 +66,7 @@ export function callRoutes(app: Hono, db: Db): void {
     let state = answer.state;
     if (state) {
       const where = state.environment.cwd ?? cwd ?? store.getSession(db, answer.sessionId)?.cwd;
-      const point = cachedPoint(state.modes.model, where ?? null);
+      const point = sessionWindow(answer.sessionId, state.modes.model, where ?? null);
       state = {
         ...state,
         context: { ...state.context, autoWindow: point.window, autoAt: point.autoAt },

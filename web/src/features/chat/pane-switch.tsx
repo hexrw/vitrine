@@ -1,12 +1,15 @@
 // Chat | Terminal in a session's pane (docs/chat.md): two views of one session. Switching never
 // touches the session: the terminal keeps running under the chat with its screen and scroll. The
 // choice is remembered in this browser; one this browser has not made follows the setting
-// sessionDefaultView. On a phone only the other view's button shows, to leave the bar room.
+// sessionDefaultView. On a phone only the other view's button shows, to leave the bar room (the
+// chosen one, which carries the thumb, is hidden). The two segments are equal (`auto-cols-fr`).
 import type { SessionDefaultView } from '@shared/types';
 import { MessageSquare, SquareTerminal } from 'lucide-react';
+import type { KeyboardEvent } from 'react';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useStored } from '@/hooks/use-stored';
 import { CHAT } from '@/lib/glossary-chat';
+import { rovingStep } from '@/lib/keys';
 
 export type PaneView = SessionDefaultView;
 
@@ -22,6 +25,24 @@ export function usePaneView(fallback: PaneView | undefined): [PaneView, (view: P
   return [stored ?? fallback ?? 'chat', setStored];
 }
 
+/**
+ * An arrow key moves the focus to the next view now. Radix's roving focus moves it in a timeout,
+ * so a Space pressed right after acted on the view already shown, which turned nothing on.
+ */
+function moveFocusNow(event: KeyboardEvent<HTMLButtonElement>) {
+  if (event.nativeEvent.isComposing) return;
+  const items = [
+    ...(event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="toggle-group-item"]',
+    ) ?? []),
+  ].filter((item) => !item.disabled && item.getClientRects().length > 0);
+  const next = rovingStep(event, items.indexOf(event.currentTarget), items.length);
+  const target = next === null ? undefined : items[next];
+  if (!target) return;
+  event.preventDefault();
+  target.focus();
+}
+
 export function PaneSwitch({ view, onView }: { view: PaneView; onView: (view: PaneView) => void }) {
   return (
     <ToggleGroup
@@ -34,11 +55,12 @@ export function PaneSwitch({ view, onView }: { view: PaneView; onView: (view: Pa
       onValueChange={(value) => {
         if (isView(value)) onView(value);
       }}
-      className="segmented grid shrink-0 grid-flow-col"
+      className="segmented grid shrink-0 auto-cols-fr grid-flow-col"
       data-pane-switch=""
     >
       <ToggleGroupItem
         value="chat"
+        onKeyDown={moveFocusNow}
         aria-keyshortcuts="t"
         title={`${CHAT.chat} (${CHAT.switchKey})`}
         className="h-7.5 gap-1.5 px-2.5 pointer-coarse:h-11 max-sm:data-[state=on]:hidden"
@@ -48,6 +70,7 @@ export function PaneSwitch({ view, onView }: { view: PaneView; onView: (view: Pa
       </ToggleGroupItem>
       <ToggleGroupItem
         value="terminal"
+        onKeyDown={moveFocusNow}
         aria-keyshortcuts="t"
         title={`${CHAT.terminal} (${CHAT.switchKey})`}
         className="h-7.5 gap-1.5 px-2.5 pointer-coarse:h-11 max-sm:data-[state=on]:hidden"

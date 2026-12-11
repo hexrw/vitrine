@@ -342,6 +342,30 @@ function sendUi(c: Context, webRoot: string): Response {
   });
 }
 
+/** Answers whose clock (`now`) a page reads (the Activity panel, the now line): always whole. */
+const READS_NOW = /^\/api\/(calls\/now|sessions\/[^/]+\/calls)(\/|$)/;
+const NOW_FIELD = /"now":\d+/g;
+
+/**
+ * A GET's JSON answer carries its version (an ETag over the answer without its clock fields), and
+ * a page that already holds that version gets 304 and no body: a look at a busy session's page asks
+ * again on every change event, and most answers have not changed. The page keeps what it read in
+ * memory (web/src/api/client.ts); `no-store` keeps it out of the browser's cache.
+ */
+async function versioned(c: Context): Promise<void> {
+  if (c.req.method !== 'GET' || c.res.status !== 200 || READS_NOW.test(c.req.path)) return;
+  if (!(c.res.headers.get('Content-Type') ?? '').startsWith('application/json')) return;
+  const text = await c.res.text();
+  const etag = `"${Bun.hash(text.replace(NOW_FIELD, '')).toString(36)}"`;
+  const headers = new Headers(c.res.headers);
+  headers.set('ETag', etag);
+  headers.delete('Content-Length');
+  c.res =
+    c.req.header('If-None-Match') === etag
+      ? new Response(null, { status: 304, headers })
+      : new Response(text, { status: 200, headers });
+}
+
 /** Server-Sent Events: `change` when the board should reload, a comment now and then. */
 function events(c: Context, hub: ChangeHub, heartbeatMs: number): Response {
   const encoder = new TextEncoder();
@@ -418,6 +442,7 @@ export function createApp({
   app.use('/api/*', async (c, next) => {
     await next();
     c.res.headers.set('Cache-Control', 'no-store');
+    await versioned(c);
   });
 
   app.get('/api/sessions', (c) =>

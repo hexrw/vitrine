@@ -146,6 +146,33 @@ describe('the board and the session page', () => {
     expect(work.body).toMatchObject({ sessionId: SID, project: { name: 'shop' } });
     expect((await get(`/api/sessions/nobody/work`)).status).toBe(404);
   });
+
+  test('asked again with the version it has, an unchanged answer is "nothing new": 304, no body', async () => {
+    const ask = (path: string, etag?: string) =>
+      app.request(path, etag ? { headers: { 'If-None-Match': etag } } : {});
+    for (const path of [`/api/sessions/${SID}`, '/api/sessions', `/api/sessions/${SID}/activity`]) {
+      const first = await ask(path);
+      expect(first.status).toBe(200);
+      const etag = first.headers.get('ETag') ?? '';
+      expect(etag).toMatch(/^"[\w-]+"$/);
+      // Later (its `now` differs), nothing else changed.
+      await Bun.sleep(2);
+      const again = await ask(path, etag);
+      expect(again.status).toBe(304);
+      expect(await again.text()).toBe('');
+      expect(again.headers.get('ETag')).toBe(etag);
+    }
+    // A change: the whole answer again, with a new version.
+    const before = (await ask(`/api/sessions/${SID}`)).headers.get('ETag') ?? '';
+    const added = await store.addItem(db, SID, { kind: 'note', title: 'four', body: '4' });
+    const after = await ask(`/api/sessions/${SID}`, before);
+    store.deleteItem(db, added);
+    expect(after.status).toBe(200);
+    expect(after.headers.get('ETag')).not.toBe(before);
+    expect(((await after.json()) as SessionResponse).items.some((i) => i.id === added)).toBe(true);
+    // Answers whose clock a page reads carry no version.
+    expect((await ask('/api/calls/now')).headers.get('ETag')).toBeNull();
+  });
 });
 
 describe('owner writes', () => {

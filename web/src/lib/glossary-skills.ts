@@ -207,6 +207,8 @@ export const SKILLS = {
   copyTo: 'Copy to…',
   moveTo: 'Move to…',
   deleteSkill: 'Delete…',
+  /** A row's menu, while what the skill allows is read. */
+  checkingActions: 'Checking what this skill allows…',
   copyTitle: (name: string) => `Copy ${name}`,
   moveTitle: (name: string) => `Move ${name}`,
   copyAbout: 'A copy of its folder goes to the place you choose; this one stays.',

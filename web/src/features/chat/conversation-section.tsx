@@ -1,10 +1,16 @@
 // The Conversation section of a session's page (docs/chat.md): its conversation as a chat, from
 // its transcript, shown on request. For a session Vitrine runs, the prompt box types into it;
 // for any other the view reads and answers what Claude asks, but cannot type.
+//
+// Show asks for the conversation at once and loads the view's code beside it. The view is
+// imported by hand and drawn once its code is in, rather than through lazy() and Suspense: React
+// holds a Suspense boundary's content back until 300 ms after its fallback showed, and the
+// conversation was asked for only once the view was drawn.
 import type { Session } from '@shared/types';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, MessageSquare } from 'lucide-react';
-import { lazy, Suspense, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { askConversation } from '@/api/chat';
 import { hostedSessionsQuery } from '@/api/hosted';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -13,11 +19,39 @@ import { CHAT } from '@/lib/glossary-chat';
 import { hostedFor } from '@/lib/hosted';
 import { cn } from '@/lib/utils';
 
-const ChatView = lazy(loadChatView);
+type ChatModule = Awaited<ReturnType<typeof loadChatView>>;
+let loaded: ChatModule | null = null;
+const load = () =>
+  loadChatView().then((m) => {
+    loaded = m;
+    return m;
+  });
 
 export function ConversationSection({ session }: { session: Session }) {
+  const client = useQueryClient();
   const [shown, setShown] = useState(false);
+  const [chat, setChat] = useState(loaded);
   const list = useQuery({ ...hostedSessionsQuery, retry: false, enabled: shown });
+  useEffect(() => {
+    if (!shown || chat) return;
+    let current = true;
+    load().then(
+      (m) => {
+        if (current) setChat(m);
+      },
+      () => {
+        if (current) setShown(false); // tried again on the next Show
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [shown, chat]);
+  const toggle = () => {
+    if (!shown) void askConversation(client, session.id);
+    setShown((s) => !s);
+  };
+  const ChatView = chat?.default ?? null;
   const record = list.data ? hostedFor(list.data.sessions, session.id) : null;
   const status = session.status === 'ended' ? null : session.status;
   return (
@@ -41,7 +75,7 @@ export function ConversationSection({ session }: { session: Session }) {
           size="sm"
           aria-expanded={shown}
           aria-controls="session-conversation-body"
-          onClick={() => setShown((s) => !s)}
+          onClick={toggle}
         >
           <ChevronDown
             aria-hidden="true"
@@ -52,13 +86,7 @@ export function ConversationSection({ session }: { session: Session }) {
       </div>
       {shown && (
         <div id="session-conversation-body" className="flex h-[min(44rem,78dvh)] border-t">
-          <Suspense
-            fallback={
-              <p className="m-auto flex items-center gap-2 text-muted-foreground text-sm">
-                <Spinner className="size-3.5" aria-hidden="true" /> {CHAT.reading}
-              </p>
-            }
-          >
+          {ChatView ? (
             <ChatView
               sessionId={session.id}
               hosted={record ?? null}
@@ -69,7 +97,11 @@ export function ConversationSection({ session }: { session: Session }) {
               cwd={session.cwd}
               labelled={false}
             />
-          </Suspense>
+          ) : (
+            <p className="m-auto flex items-center gap-2 text-muted-foreground text-sm">
+              <Spinner className="size-3.5" aria-hidden="true" /> {CHAT.reading}
+            </p>
+          )}
         </div>
       )}
     </section>

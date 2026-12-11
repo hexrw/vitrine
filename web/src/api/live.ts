@@ -1,7 +1,10 @@
-// Live updates: the server's event stream marks cached data stale; nothing polls.
+// Live updates: the server's event stream marks cached data stale; nothing polls. What is on screen
+// is asked again, the large answers at most every 10 s and the rest every 2 s however often a busy
+// session changes (lib/live.ts, refetchIn), nothing while the page is hidden; an unchanged answer
+// comes back as 304 with no body (api/client.ts).
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
-import { isStale, parseChange } from '@/lib/live';
+import { isStale, LIVE_KEYS, parseChange, refetchIn } from '@/lib/live';
 import { ApiError } from './client';
 
 type Connection = 'connecting' | 'live' | 'lost';
@@ -31,15 +34,45 @@ export function useConnection(): Connection {
 export const serverAnswers = (): boolean => connection !== 'lost';
 
 /**
- * Marks what the change made stale; only what is on screen fetches again. An answer of 4xx
- * (no such session) stays as it is: the next visit to the page asks again.
+ * Marks what the change made stale, and has what is on screen asked again when its interval
+ * allows. An answer of 4xx (no such session) stays as it is: the next visit to the page asks again.
  */
 function refreshLive(queryClient: QueryClient, sessions: readonly string[] | null = null) {
-  return queryClient.invalidateQueries({
+  void queryClient.invalidateQueries({
     predicate: ({ queryKey, state }) =>
       !(state.error instanceof ApiError && state.error.status >= 400 && state.error.status < 500) &&
       isStale(queryKey, sessions),
+    refetchType: 'none',
   });
+  askAgain(queryClient, sessions === null);
+}
+
+const waiting = new Map<string, ReturnType<typeof setTimeout>>();
+const isLive = (key: readonly unknown[]) =>
+  typeof key[0] === 'string' && (LIVE_KEYS as readonly string[]).includes(key[0]);
+
+/**
+ * Asks again every stale answer on screen, each once its interval allows (at once when `urgent`:
+ * the change named no session); none while hidden.
+ */
+function askAgain(queryClient: QueryClient, urgent = false) {
+  for (const query of queryClient.getQueryCache().findAll({ type: 'active', stale: true })) {
+    if (!isLive(query.queryKey)) continue;
+    const wait = refetchIn(query.queryKey, query.state.dataUpdatedAt, Date.now(), {
+      hidden: document.hidden,
+      urgent,
+    });
+    if (wait === null || (wait > 0 && waiting.has(query.queryHash))) continue;
+    clearTimeout(waiting.get(query.queryHash));
+    waiting.delete(query.queryHash);
+    const ask = () => {
+      waiting.delete(query.queryHash);
+      if (document.hidden || !query.isStale()) return;
+      void queryClient.refetchQueries({ queryKey: query.queryKey, exact: true, type: 'active' });
+    };
+    if (wait === 0) ask();
+    else waiting.set(query.queryHash, setTimeout(ask, wait));
+  }
 }
 
 /** Opens the event stream for as long as the app is mounted. */
@@ -53,6 +86,11 @@ export function useLiveUpdates(): void {
       void refreshLive(queryClient, parseChange(String(event.data)).sessions);
     };
     source.addEventListener('change', onChange);
+    // Hidden, nothing was asked again: what went stale meanwhile is asked as the page shows.
+    const onShow = () => {
+      if (!document.hidden) askAgain(queryClient);
+    };
+    document.addEventListener('visibilitychange', onShow);
     source.onopen = () => {
       // After a gap, whatever happened in between is unknown: refresh.
       if (opened) void refreshLive(queryClient);
@@ -63,6 +101,7 @@ export function useLiveUpdates(): void {
     source.onerror = () => setConnection('lost');
     return () => {
       source.removeEventListener('change', onChange);
+      document.removeEventListener('visibilitychange', onShow);
       source.close();
     };
   }, [queryClient]);

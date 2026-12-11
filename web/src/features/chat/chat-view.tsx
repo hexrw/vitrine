@@ -30,6 +30,7 @@ import {
   boxState,
   type ChatRow,
   chatRows,
+  growWindow,
   needsOlder,
   promptHistory,
   restoredPrompts,
@@ -66,12 +67,50 @@ export interface ChatViewProps {
   className?: string;
 }
 
+interface Reading {
+  row: Element;
+  /** How far below the view's top the row starts. */
+  top: number;
+  /** The view's scroll position then. */
+  scrollTop: number;
+}
+
+/**
+ * The row being read: the first that starts inside the view, or the one cut by its top when that
+ * one fills the view. Not a row cut by the top that ends inside it: such a row may never have been
+ * drawn (rows just drawn above), and drawing it changes its height.
+ */
+function rowAtTop(box: HTMLElement): Reading | null {
+  const rows = box.querySelector('[data-chat-rows]')?.children;
+  if (!rows || rows.length === 0) return null;
+  const view = box.getBoundingClientRect();
+  let low = 0;
+  let high = rows.length - 1;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if ((rows[mid]?.getBoundingClientRect().bottom ?? 0) > view.top) high = mid;
+    else low = mid + 1;
+  }
+  const cut = rows[low];
+  const next = rows[low + 1];
+  const row =
+    cut && cut.getBoundingClientRect().top < view.top && next
+      ? next.getBoundingClientRect().top < view.bottom
+        ? next
+        : cut
+      : cut;
+  return row
+    ? { row, top: row.getBoundingClientRect().top - view.top, scrollTop: box.scrollTop }
+    : null;
+}
+
 let sentCounter = 0;
 const AT_END_PX = 48;
 /** After an interrupt, how long Claude Code takes to put the prompt back in its box, about. */
 const RESTORE_MS = 700;
 const LOG_MAX = 10;
 const LOG_MS = 15 * 60_000;
+const NO_ANCHOR = { key: null, owed: 0 };
 
 export default function ChatView({
   sessionId,
@@ -143,34 +182,42 @@ export default function ChatView({
   const top = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const [showJump, setShowJump] = useState(false);
-  const [firstKey, setFirstKey] = useState<string | null>(null);
+  // The window's first row, by key, and the rows a grow at the top could not draw yet (owed):
+  // they are drawn the moment the older page being read brings them.
+  const [anchor, setAnchor] = useState<{ key: string | null; owed: number }>(NO_ANCHOR);
   const [older, setOlder] = useState<'idle' | 'reading' | 'failed'>('idle');
-  const fromBottom = useRef<number | null>(null);
-  const found = firstKey === null ? -1 : rows.findIndex((r) => r.key === firstKey);
-  const start = windowStart(found < 0 ? null : found, rows.length, { atEnd: atEnd.current });
+  // The row being read while the view does not follow the end, and how far below the top it is.
+  const reading = useRef<Reading | null>(null);
+  const found = anchor.key === null ? -1 : rows.findIndex((r) => r.key === anchor.key);
+  const start = windowStart(found < 0 ? null : found, rows.length, {
+    atEnd: atEnd.current,
+    owed: anchor.owed,
+  });
   const shown = rows.slice(start);
   const startKey = rows[start]?.key ?? null;
-  if (startKey !== firstKey && rows.length > 0 && (found < 0 || start !== found)) {
-    setFirstKey(startKey);
+  if (rows.length > 0 && (found < 0 || start !== found)) {
+    const paid = found > start ? found - start : 0;
+    const owed = atEnd.current ? 0 : Math.max(0, anchor.owed - paid);
+    if (startKey !== anchor.key || owed !== anchor.owed) setAnchor({ key: startKey, owed });
   }
 
   // A new session: start again at its end.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the session changes
   useEffect(() => {
-    setFirstKey(null);
+    setAnchor(NO_ANCHOR);
     setSent([]);
     sentLog.current = [];
     atEnd.current = true;
+    reading.current = null;
     setOlder('idle');
   }, [sessionId]);
 
   const grow = () => {
     const box = scroller.current;
     if (!box || rows.length === 0) return;
-    const next = windowStart(start, rows.length, { atEnd: false, grow: true });
-    if (next !== start) {
-      fromBottom.current = box.scrollHeight - box.scrollTop;
-      setFirstKey(rows[next]?.key ?? null);
+    const { start: next, owed } = growWindow(start);
+    if (next !== start || owed !== anchor.owed) {
+      setAnchor({ key: rows[next]?.key ?? null, owed });
     }
     if (sessionId && older === 'idle' && needsOlder(next, held)) {
       setOlder('reading');
@@ -198,26 +245,39 @@ export default function ChatView({
     return () => observer.disconnect();
   }, []);
 
-  // Rows drawn above keep what is on screen where it was; at the end, the end stays in view.
-  useLayoutEffect(() => {
+  // At the end, the end stays in view. Elsewhere the row being read stays where it is, whatever
+  // changes above it: rows drawn above (a grow, an older page), a row drawn for the first time at
+  // its real height in place of `contain-intrinsic-size`'s guess, a status line. The page does this
+  // itself because the browser's scroll anchoring is off here (`overflow-anchor: none`), and off
+  // at the very top anyway.
+  const hold = () => {
     const box = scroller.current;
     if (!box) return;
-    if (fromBottom.current !== null) {
-      box.scrollTop = box.scrollHeight - fromBottom.current;
-      fromBottom.current = null;
-    } else if (atEnd.current) {
+    if (atEnd.current) {
       box.scrollTop = box.scrollHeight;
+      return;
     }
-  });
+    const at = reading.current;
+    // Scrolled since (its event not handled yet): what is read now is another row.
+    if (!at?.row.isConnected || Math.abs(box.scrollTop - at.scrollTop) >= 1) {
+      reading.current = rowAtTop(box);
+      return;
+    }
+    const moved = at.row.getBoundingClientRect().top - box.getBoundingClientRect().top - at.top;
+    if (Math.abs(moved) < 1) return;
+    box.scrollTop += moved;
+    reading.current = { ...at, scrollTop: box.scrollTop };
+  };
+  const holdRef = useRef(hold);
+  holdRef.current = hold;
+  useLayoutEffect(() => hold());
 
-  // Content that grows after drawing (Markdown, images, a diff) keeps the end in view.
+  // Content that grows or shrinks after drawing (Markdown, images, a diff, rows drawn at last).
   useEffect(() => {
     const box = scroller.current;
     const list = box?.firstElementChild;
     if (!box || !list) return;
-    const observer = new ResizeObserver(() => {
-      if (atEnd.current) box.scrollTop = box.scrollHeight;
-    });
+    const observer = new ResizeObserver(() => holdRef.current());
     observer.observe(list);
     return () => observer.disconnect();
   }, []);
@@ -228,13 +288,14 @@ export default function ChatView({
     const end = box.scrollHeight - box.scrollTop - box.clientHeight < AT_END_PX;
     atEnd.current = end;
     setShowJump(!end);
+    reading.current = end ? null : rowAtTop(box);
   };
 
   const jump = () => {
     const box = scroller.current;
     atEnd.current = true;
     setShowJump(false);
-    setFirstKey(null);
+    setAnchor(NO_ANCHOR);
     if (box) box.scrollTop = box.scrollHeight;
   };
 
