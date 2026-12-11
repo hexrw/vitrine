@@ -7,9 +7,11 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { switchesOf } from '../src/core/auto-accept.ts';
 import { open } from '../src/core/db.ts';
 import { createHosted } from '../src/core/hosted.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
+import { setSettings } from '../src/core/settings.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
 import { HOOK_HEADER, hookSecret } from '../src/hooks/chat-hooks.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
@@ -305,15 +307,112 @@ describe('the reads', () => {
         body: JSON.stringify({ on: true }),
       });
     expect((await put({})).status).toBe(403);
+    // While the setting accepts nothing, on would be kept and do nothing: refused, saying where.
+    const moot = await put({ 'X-Vitrine-Token': terminalToken() });
+    expect(moot.status).toBe(409);
+    expect(await moot.json()).toEqual({
+      error: 'Nothing is accepted yet: choose what in Settings, Permission prompts.',
+    });
+    setSettings(db, { autoAccept: 'edits', autoAcceptSessions: 'switched' });
     const res = await put({ 'X-Vitrine-Token': terminalToken() });
     expect(await res.json()).toEqual({
-      autoAccept: { switch: true, on: false, kinds: 'nothing', scope: 'hosted', count: 0 },
+      autoAccept: { switch: true, on: true, kinds: 'edits', scope: 'switched', count: 0 },
     });
+    setSettings(db, { autoAccept: 'nothing', autoAcceptSessions: 'hosted' });
     const keep = await fetch(`${base}/api/hosted-sessions/chat/requests/rnone1/keep`, {
       method: 'POST',
       headers: { 'X-Vitrine-Token': terminalToken() },
     });
     expect(await keep.json()).toEqual({ kept: false });
+  });
+
+  test('the switch acts on the session its address names, exactly, and on no other', async () => {
+    const one = createHosted(db, { cwd: CWD, state: 'running', origin: 'new' });
+    const two = createHosted(db, {
+      cwd: CWD,
+      state: 'running',
+      origin: 'new',
+      claudeSessionId: 'c0ffee00-0000-4000-8000-0000000000e2',
+    });
+    const put = (ref: string, on: boolean) =>
+      fetch(`${base}/api/hosted-sessions/${ref}/auto-accept`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-Vitrine-Token': terminalToken() },
+        body: JSON.stringify({ on }),
+      });
+    const switched = () =>
+      db.sqlite
+        .query('SELECT hosted_id AS id FROM auto_accept_switches WHERE hosted_id IN (?, ?)')
+        .all(one.id, two.id)
+        .map((r) => (r as { id: string }).id);
+    setSettings(db, { autoAccept: 'edits' });
+    expect((await put(one.id, true)).status).toBe(200);
+    expect(switched()).toEqual([one.id]);
+    // A prefix, or the Claude session's id, could name another session: refused, nothing changes.
+    expect((await put(two.id.slice(0, 8), true)).status).toBe(404);
+    expect((await put('c0ffee00-0000-4000-8000-0000000000e2', true)).status).toBe(404);
+    expect(switched()).toEqual([one.id]);
+    expect((await put(one.id, false)).status).toBe(200);
+    expect(switched()).toEqual([]);
+    setSettings(db, { autoAccept: 'nothing' });
+  });
+
+  test('each switch is kept with who asked, for the Activity, and said in the log', async () => {
+    const row = createHosted(db, {
+      cwd: CWD,
+      title: 'Ship the parser',
+      state: 'running',
+      origin: 'new',
+      claudeSessionId: 'c0ffee00-0000-4000-8000-0000000000e3',
+    });
+    setSettings(db, { autoAccept: 'edits' });
+    const said: string[] = [];
+    const log = console.log;
+    console.log = (...args: unknown[]) => said.push(args.join(' '));
+    try {
+      const put = (on: boolean, headers: Record<string, string>) =>
+        fetch(`${base}/api/hosted-sessions/${row.id}/auto-accept`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Vitrine-Token': terminalToken(),
+            ...headers,
+          },
+          body: JSON.stringify({ on }),
+        });
+      // From the page: its own origin, the menu it came from, a browser a program drives.
+      expect(
+        (
+          await put(true, {
+            Origin: base,
+            'Sec-Fetch-Site': 'same-origin',
+            'X-Vitrine-Via': 'row',
+            'X-Vitrine-Automated': '1',
+            'User-Agent':
+              'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36',
+          })
+        ).status,
+      ).toBe(200);
+      // A request without a page: a script with the token.
+      expect((await put(false, { 'User-Agent': 'curl/8.7.1' })).status).toBe(200);
+    } finally {
+      console.log = log;
+      setSettings(db, { autoAccept: 'nothing' });
+    }
+    expect(switchesOf(db, 'c0ffee00-0000-4000-8000-0000000000e3')).toEqual([
+      { at: expect.any(Number), on: false, who: 'request', via: null, client: 'curl/8.7.1' },
+      {
+        at: expect.any(Number),
+        on: true,
+        who: 'page',
+        via: 'row',
+        client: 'HeadlessChrome 131, automated',
+      },
+    ]);
+    expect(said).toEqual([
+      `vitrine: Accept prompts by itself on for “Ship the parser” (${row.id}), asked by a page, its row’s menu (HeadlessChrome 131, automated)`,
+      `vitrine: Accept prompts by itself off for “Ship the parser” (${row.id}), asked by a request without a page (curl/8.7.1)`,
+    ]);
   });
 
   test('the bridge’s writes refuse a request without the terminal token', async () => {

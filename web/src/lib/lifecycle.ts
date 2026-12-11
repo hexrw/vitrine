@@ -19,6 +19,18 @@ export interface LifecycleLimits {
 
 export const DEFAULT_LIMITS: LifecycleLimits = { sleepAfterHours: 6, archiveAfterDays: 30 };
 
+/**
+ * The mark of a session kept awake, on its row and the terminal bar: what it means, with the idle
+ * limit it escapes and where to undo it; null when it is not kept awake, or is archived.
+ */
+export function keepAwakeMark(
+  s: Pick<HostedSession, 'keepAwake' | 'archivedAt'>,
+  limits: LifecycleLimits = DEFAULT_LIMITS,
+): string | null {
+  if (s.keepAwake !== true || isArchived(s)) return null;
+  return LIFECYCLE.keptAwakeMark(limits.sleepAfterHours);
+}
+
 /** Why it was archived, in words; null when it is not. */
 export function archivedWords(
   s: Pick<HostedSession, 'archivedAt' | 'archivedWhy'>,

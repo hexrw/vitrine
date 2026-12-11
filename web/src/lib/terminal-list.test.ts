@@ -10,6 +10,7 @@ import {
   markSeen,
   NO_FILTERS,
   nextNeedingYou,
+  noneShown,
   oneLine,
   parseSeen,
   parseView,
@@ -677,5 +678,21 @@ describe('remembering the view', () => {
     // Its own choice stays.
     const own = viewWord({ ...DEFAULT_VIEW, group: 'project', order: 'manual' }, defaults);
     expect(parseView(own, defaults)).toMatchObject({ group: 'project', order: 'manual' });
+  });
+});
+
+describe('when the filters let nothing through', () => {
+  test('the quick filter alone offers Show all; the empty Archived view says what Done does', () => {
+    const archived = noneShown({ ...NO_FILTERS, quick: 'archived' });
+    expect(archived.quickOnly).toBe('archived');
+    expect(archived.text).toBe(
+      'Nothing is archived. Done, in a session’s menu or with E, archives it: it leaves the list, the board and the counts, sleeps, and waits here until Bring back. Nothing is deleted.',
+    );
+    expect(noneShown({ ...NO_FILTERS, quick: 'needs' })).toEqual({
+      text: 'Nothing needs you now.',
+      quickOnly: 'needs',
+    });
+    // Other filters too: one Clear filters for all of them.
+    expect(noneShown({ ...NO_FILTERS, quick: 'archived', query: 'cart' }).quickOnly).toBeNull();
   });
 });

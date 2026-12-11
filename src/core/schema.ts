@@ -958,3 +958,23 @@ export const autoAcceptSwitches = sqliteTable('auto_accept_switches', {
   hostedId: text('hosted_id').primaryKey(),
   since: integer('since').notNull(),
 });
+
+/** Each time a hosted session's "Accept prompts by itself" was switched, by whom and from where. */
+export const autoAcceptChanges = sqliteTable(
+  'auto_accept_changes',
+  {
+    id: text('id').primaryKey(),
+    hostedId: text('hosted_id').notNull(),
+    /** Its Claude session then, when it had one. */
+    sessionId: text('session_id'),
+    at: integer('at').notNull(),
+    turnedOn: integer('turned_on').notNull(),
+    /** page: this server's own page; request: a request without one (a script, a command). */
+    who: text('who').notNull(),
+    /** Where in the page: row, bar, palette, key. */
+    via: text('via'),
+    /** The browser or program, from its user agent; ", automated" when the page said so. */
+    client: text('client'),
+  },
+  (table) => [index('auto_accept_changes_hosted').on(table.hostedId, table.at)],
+);

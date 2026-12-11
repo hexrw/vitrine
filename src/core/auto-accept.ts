@@ -13,6 +13,8 @@ import type {
   AutoAcceptRecord,
   AutoAcceptRule,
   AutoAcceptScope,
+  AutoAcceptSwitchRecord,
+  AutoAcceptVia,
   HostedAutoAccept,
 } from '../shared/types.ts';
 import { hostedFor } from './answers.ts';
@@ -244,6 +246,114 @@ export function setAutoAcceptSwitch(db: Db, hostedId: string, on: boolean, now =
   if (on) {
     db.insert(t.autoAcceptSwitches).values({ hostedId, since: now }).onConflictDoNothing().run();
   } else db.delete(t.autoAcceptSwitches).where(eq(t.autoAcceptSwitches.hostedId, hostedId)).run();
+}
+
+// ------------------------------------------------------------- who switched it
+
+const VIAS: readonly AutoAcceptVia[] = ['row', 'bar', 'palette', 'key'];
+
+/** The browser or program behind a user agent, short: "Chrome 131", "HeadlessChrome 131", "curl/8.7.1". */
+export function clientOf(userAgent: string | null, automated = false): string | null {
+  const ua = userAgent?.trim() ?? '';
+  const known: [RegExp, string][] = [
+    [/HeadlessChrome\/(\d+)/, 'HeadlessChrome'],
+    [/Edg\/(\d+)/, 'Edge'],
+    [/Firefox\/(\d+)/, 'Firefox'],
+    [/Chrome\/(\d+)/, 'Chrome'],
+    [/Version\/(\d+)[\d.]* (?:Mobile\/\S+ )?Safari\//, 'Safari'],
+  ];
+  const found = known.map(([re, name]) => [ua.match(re), name] as const).find(([m]) => m);
+  const name = found
+    ? `${found[1]} ${found[0]?.[1] ?? ''}`.trim()
+    : ua
+      ? clip(ua.split(/\s/)[0] ?? ua, 40)
+      : null;
+  if (!name) return automated ? 'automated' : null;
+  return automated ? `${name}, automated` : name;
+}
+
+/**
+ * Who asked for a switch, from the request: this server's own page (a browser sends Origin or
+ * Sec-Fetch-Site with it; the bridge refuses another site's), with where in the page and the
+ * browser, or a request without a page (a script or a command holding the terminal token).
+ */
+export function switchAsker(
+  headers: Headers,
+): Pick<AutoAcceptSwitchRecord, 'who' | 'via' | 'client'> {
+  const page = headers.get('origin') !== null || headers.get('sec-fetch-site') === 'same-origin';
+  const via = headers.get('x-vitrine-via');
+  return {
+    who: page ? 'page' : 'request',
+    via: page ? (VIAS.find((v) => v === via) ?? null) : null,
+    client: clientOf(headers.get('user-agent'), headers.get('x-vitrine-automated') === '1'),
+  };
+}
+
+/** Keeps a switch of "Accept prompts by itself": on or off, for which session, who asked. */
+export function recordSwitch(
+  db: Db,
+  input: Omit<AutoAcceptSwitchRecord, 'at'> & {
+    hostedId: string;
+    sessionId: string | null;
+    at?: number;
+  },
+): void {
+  db.insert(t.autoAcceptChanges)
+    .values({
+      id: newId(),
+      hostedId: input.hostedId,
+      sessionId: input.sessionId,
+      at: input.at ?? Date.now(),
+      turnedOn: input.on ? 1 : 0,
+      who: input.who,
+      via: input.via,
+      client: input.client ? clip(input.client, 80) : null,
+    })
+    .run();
+}
+
+/** The switches of a Claude session's hosted records (and those kept under its id), newest first. */
+export function switchesOf(db: Db, sessionId: string, limit = 50): AutoAcceptSwitchRecord[] {
+  const hosted = hostedFor(db, sessionId);
+  const where = hosted
+    ? sql`${t.autoAcceptChanges.hostedId} = ${hosted.id} OR ${t.autoAcceptChanges.sessionId} = ${sessionId}`
+    : eq(t.autoAcceptChanges.sessionId, sessionId);
+  return db
+    .select()
+    .from(t.autoAcceptChanges)
+    .where(where)
+    .orderBy(desc(t.autoAcceptChanges.at))
+    .limit(limit)
+    .all()
+    .map(
+      (r): AutoAcceptSwitchRecord => ({
+        at: r.at,
+        on: r.turnedOn === 1,
+        who: r.who === 'page' ? 'page' : 'request',
+        via: VIAS.find((v) => v === r.via) ?? null,
+        client: r.client,
+      }),
+    );
+}
+
+const VIA_WORDS: Record<AutoAcceptVia, string> = {
+  row: 'its row’s menu',
+  bar: 'the terminal bar’s menu',
+  palette: 'the palette',
+  key: 'a key',
+};
+
+/** The server log's line for a switch: what, for which session, who asked. */
+export function switchLine(
+  session: { id: string; title: string | null; cwd: string },
+  change: Pick<AutoAcceptSwitchRecord, 'on' | 'who' | 'via' | 'client'>,
+): string {
+  const name = session.title?.trim() || basename(session.cwd);
+  const from =
+    change.who === 'page'
+      ? `a page${change.via ? `, ${VIA_WORDS[change.via]}` : ''}`
+      : 'a request without a page';
+  return `Accept prompts by itself ${change.on ? 'on' : 'off'} for “${name}” (${session.id}), asked by ${from}${change.client ? ` (${change.client})` : ''}`;
 }
 
 export function switchedOn(db: Db, hostedIds: readonly string[]): Set<string> {

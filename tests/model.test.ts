@@ -764,6 +764,38 @@ describe('upgrading to accepting prompts by itself', () => {
   });
 });
 
+describe('upgrading to keeping who switched accepting prompts by itself', () => {
+  test('a store gains the switches’ record, empty, keeps its switches, and a second run changes nothing', () => {
+    const path = join(HOME, 'before-auto-accept-changes.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE auto_accept_changes;
+       INSERT INTO auto_accept_switches (hosted_id, since) VALUES ('h1', 1);
+       PRAGMA user_version = ${VERSIONS_STEP + 10};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(up.sqlite.query('SELECT count(*) AS n FROM auto_accept_changes').get()).toEqual({
+      n: 0,
+    });
+    expect(up.sqlite.query('SELECT hosted_id FROM auto_accept_switches').all()).toEqual([
+      { hosted_id: 'h1' },
+    ]);
+    up.sqlite.exec(
+      `INSERT INTO auto_accept_changes (id, hosted_id, session_id, at, turned_on, who, via, client)
+         VALUES ('c1', 'h1', 's1', 1, 1, 'page', 'row', 'Chrome 131');
+       PRAGMA user_version = ${VERSIONS_STEP + 10};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, who, via FROM auto_accept_changes').all()).toEqual([
+      { id: 'c1', who: 'page', via: 'row' },
+    ]);
+    again.sqlite.close();
+  });
+});
+
 // ------------------------------------------------------------- foreign keys
 
 describe('foreign keys', () => {

@@ -16,7 +16,14 @@
 import { realpathSync } from 'node:fs';
 import { basename, dirname, resolve, sep } from 'node:path';
 import type { Context, Hono } from 'hono';
-import { hostedAutoAccept, setAutoAcceptSwitch } from '../core/auto-accept.ts';
+import {
+  hostedAutoAccept,
+  policyOf,
+  recordSwitch,
+  setAutoAcceptSwitch,
+  switchAsker,
+  switchLine,
+} from '../core/auto-accept.ts';
 import {
   ConversationImageError,
   conversation,
@@ -24,7 +31,7 @@ import {
   olderConversation,
 } from '../core/conversation.ts';
 import type { Db } from '../core/db.ts';
-import { findHosted, liveRecordOf } from '../core/hosted.ts';
+import { findHosted, getHosted, liveRecordOf } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import { unarchive } from '../core/lifecycle.ts';
 import { claudeDir } from '../core/paths.ts';
@@ -369,12 +376,26 @@ export function chatBridgeRoutes(
     return c.json({ kept: live.keep(id) });
   });
 
-  // A hosted session's own switch, "Accept prompts by itself" (src/core/auto-accept.ts).
+  // A hosted session's own switch, "Accept prompts by itself" (src/core/auto-accept.ts). It lets
+  // a session act without being asked, so it takes the session's exact id, as the page sends it:
+  // never a prefix or a Claude session id that could name another one.
   app.put('/api/hosted-sessions/:id/auto-accept', async (c) => {
     const input = await body(c.req.raw);
     if (typeof input.on !== 'boolean') return c.json({ error: 'expected { on: boolean }' }, 400);
-    const row = findHosted(db, c.req.param('id'));
+    const row = getHosted(db, c.req.param('id'));
+    if (!row) return c.json({ error: `no session ${c.req.param('id')}` }, 404);
+    // On while the setting accepts nothing would be kept and do nothing: refused, saying where.
+    if (input.on && policyOf(db).kinds === 'nothing') {
+      return c.json(
+        { error: 'Nothing is accepted yet: choose what in Settings, Permission prompts.' },
+        409,
+      );
+    }
     setAutoAcceptSwitch(db, row.id, input.on);
+    // Who asked, kept for the session's Activity and said in the server's log.
+    const change = { on: input.on, ...switchAsker(c.req.raw.headers) };
+    recordSwitch(db, { hostedId: row.id, sessionId: row.claudeSessionId, ...change });
+    console.log(`vitrine: ${switchLine(row, change)}`);
     notify(row.claudeSessionId ? [row.claudeSessionId] : []);
     const autoAccept = hostedAutoAccept(db, [row]).get(row.id) ?? null;
     return c.json({ autoAccept } satisfies { autoAccept: HostedAutoAccept | null });

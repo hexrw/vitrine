@@ -1,0 +1,131 @@
+// Keyboard reach (docs/web.md, "Where an action lives"): from a page just loaded, Tab alone reaches
+// the first session row, the open session's terminal or chat box, and the board's first card in a
+// few presses: "Skip to the list" and "Skip to content" links show on focus, the main sidebar and
+// each list are one Tab stop, the arrows move inside a list, and a row's "more" button is reached
+// from the row with the right arrow. Fails above the bounds below.
+import { expect, type Locator, type Page, test } from '@playwright/test';
+import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
+
+test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
+
+/**
+ * Tab presses from the start of a page just loaded until `target` has the focus; null past `max`.
+ * The start: nothing focused, as after a load (a session's terminal takes the focus by itself).
+ */
+async function tabsTo(page: Page, target: Locator, max = 80): Promise<number | null> {
+  await page.evaluate(() => {
+    const body = document.body;
+    body.tabIndex = -1;
+    body.focus();
+    body.removeAttribute('tabindex');
+  });
+  for (let n = 1; n <= max; n++) {
+    await page.keyboard.press('Tab');
+    if (
+      await target
+        .evaluate((el) => el === document.activeElement || el.contains(document.activeElement))
+        .catch(() => false)
+    ) {
+      return n;
+    }
+  }
+  return null;
+}
+
+test('Tab reaches a session row, the terminal and a board card in a few presses', async ({
+  page,
+}) => {
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  const made: string[] = [];
+  for (const title of ['Reach one', 'Reach two']) {
+    const res = await page.request.post('/api/hosted-sessions', {
+      headers,
+      data: { cwd: shop, title, cols: 100, rows: 30 },
+    });
+    made.push(((await res.json()) as HostedSessionResponse).session.id);
+  }
+  const [one, two] = made;
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const counts: Record<string, number | null> = {};
+
+    await page.goto('/sessions');
+    const firstRow = page.locator('[data-session-link]').first();
+    await expect(firstRow).toBeVisible();
+    counts.row = await tabsTo(page, firstRow);
+
+    await page.goto(`/sessions/${one}`);
+    await expect(page.locator('[data-terminal-title]')).toHaveText('Reach one');
+    const input = page.locator('[data-terminal] .xterm-helper-textarea, textarea[data-chat-input]');
+    counts.terminal = await tabsTo(page, input.first());
+
+    await page.goto('/?group=sessions');
+    const card = page.locator('main a[data-entry]').first();
+    await expect(card).toBeVisible();
+    counts.card = await tabsTo(page, card);
+
+    console.log(`Tab presses: ${JSON.stringify(counts)}`);
+    // Before the list and the sidebar were one stop each: 35, 47 and 33 presses.
+    expect(counts.row ?? 99).toBeLessThanOrEqual(14);
+    expect(counts.terminal ?? 99).toBeLessThanOrEqual(25);
+    expect(counts.card ?? 99).toBeLessThanOrEqual(15);
+
+    // Skip to the list, second on the page, lands on the open session's row.
+    await page.goto(`/sessions/${two}`);
+    await expect(page.locator('[data-terminal-title]')).toHaveText('Reach two');
+    const skip = page.getByRole('button', { name: 'Skip to the list' });
+    expect(await tabsTo(page, skip)).toBe(2);
+    await expect(skip).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(page.locator(`[data-session-link][href$="/${two}"]`)).toBeFocused();
+
+    // Inside the list: the arrows move between rows, → reaches the row's "more" button, and Tab
+    // leaves the list rather than walking every row.
+    await page.goto(`/sessions/${one}`);
+    const rows = page.locator('[data-session-link]');
+    await expect(rows).toHaveCount(2);
+    const first = rows.nth(0);
+    const name = (
+      await first
+        .locator('xpath=ancestor::li[1]')
+        .getByRole('button')
+        .last()
+        .getAttribute('aria-label')
+    )?.replace(/: more$/, '');
+    await first.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(rows.nth(1)).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(first).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    const more = page.getByRole('button', { name: `${name}: more` });
+    await expect(more).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('menu')).toHaveAccessibleName(`Actions for ${name}`);
+    await page.keyboard.press('Escape');
+    await expect(more).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    await expect(first).toBeFocused();
+    // Tab walks the row's own "more" button, then leaves the list for what follows it.
+    await page.keyboard.press('Tab');
+    await expect(more).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('[data-session-link]:focus, [data-row-more]:focus')).toHaveCount(0);
+    // j and k still move the open session (from the open one), the focus with them.
+    await first.click();
+    await expect(first).toHaveAttribute('aria-current', 'page');
+    // Opened by a click, its terminal takes the keys once attached; then back to the row.
+    await expect(page.locator('[data-terminal] .xterm-helper-textarea')).toBeFocused();
+    await first.focus();
+    await page.keyboard.press('j');
+    await expect(rows.nth(1)).toBeFocused();
+    await expect(rows.nth(1)).toHaveAttribute('aria-current', 'page');
+  } finally {
+    for (const id of made) await page.request.delete(`/api/hosted-sessions/${id}`, { headers });
+  }
+});

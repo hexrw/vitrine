@@ -20,6 +20,7 @@ import {
   isInboxPage,
   SENT_KINDS,
 } from '../shared/inbox-kinds.ts';
+import { sessionTitle } from '../shared/session-title.ts';
 import { settingOf } from '../shared/settings-registry.ts';
 import type {
   InboxAbout,
@@ -33,6 +34,7 @@ import type {
   SessionInboxMark,
 } from '../shared/types.ts';
 import { atomic, type Db, newId } from './db.ts';
+import { givenTitleOf } from './given-titles.ts';
 import { findRecord, getRecord } from './records.ts';
 import * as t from './schema.ts';
 import { getSettings } from './settings.ts';
@@ -184,16 +186,15 @@ function place(db: Db, about: AboutRef | null | undefined): Placed {
   }
 }
 
-const lastFolder = (cwd: string | null) => cwd?.split('/').filter(Boolean).pop() ?? '';
-
-/** A session's title as the pages show it: its ticket and name, else its folder. */
-function sessionLabel(s: {
-  id: string;
-  name: string | null;
-  cwd: string | null;
-  ticket: string | null;
-}) {
-  const name = s.name?.trim() || lastFolder(s.cwd) || s.id.slice(0, 8);
+/**
+ * A session's title as the pages show it (src/shared/session-title.ts): its ticket and the title
+ * given to it, else Claude's, else its folder.
+ */
+function sessionLabel(
+  db: Db,
+  s: { id: string; name: string | null; cwd: string | null; ticket: string | null },
+) {
+  const name = sessionTitle({ ...s, givenTitle: givenTitleOf(db, s.id) });
   const ticket = s.ticket?.trim();
   const titled =
     ticket && !name.toUpperCase().startsWith(ticket.toUpperCase()) ? `${ticket} ${name}` : name;
@@ -206,7 +207,12 @@ function aboutOf(db: Db, type: string | null, id: string | null): InboxAbout | n
   switch (type) {
     case 'session': {
       const s = sessionRow(db, id);
-      return { type, id, label: s ? sessionLabel(s) : id.slice(0, 8), path: s ? `/s/${id}` : null };
+      return {
+        type,
+        id,
+        label: s ? sessionLabel(db, s) : id.slice(0, 8),
+        path: s ? `/s/${id}` : null,
+      };
     }
     case 'project': {
       const p = db
@@ -516,7 +522,7 @@ function toNotification(db: Db, row: Row): InboxNotification {
     about: aboutOf(db, row.aboutType, row.aboutId),
     sessionId: row.sessionId,
     from,
-    fromSession: sender ? { id: sender.id, label: sessionLabel(sender) } : null,
+    fromSession: sender ? { id: sender.id, label: sessionLabel(db, sender) } : null,
     count: row.count,
     createdAt: row.createdAt,
     latestAt: row.latestAt,

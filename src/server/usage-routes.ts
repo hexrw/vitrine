@@ -60,6 +60,7 @@ export function usageRoutes(app: Hono, db: Db, options: { indexer: Pick<Indexer,
       sessionId: id,
       session: {
         name: session.name,
+        givenTitle: session.givenTitle ?? null,
         cwd: session.cwd,
         ticket: session.ticket,
         project: session.project ?? null,

@@ -22,8 +22,10 @@ import { boardQuery, settingsQuery, todoQuery } from '@/api/queries';
 import { useCloseOlder, useCloseTodo, useReopen } from '@/api/todo';
 import { DraftBlock } from '@/components/draft-block';
 import { EmptyState } from '@/components/empty-state';
+import { oneTabStop } from '@/components/one-tab-stop';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { MenuEntries, MoreButton, RowMenu, useRowMenu } from '@/components/row-menu';
+import { SkipTarget } from '@/components/skip-links';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -93,6 +95,7 @@ const DAY = 86_400_000;
 const sessionLabel = (session: TodoSession) =>
   displayTitle({
     id: session.id,
+    givenTitle: session.givenTitle,
     name: session.name ?? session.summary,
     cwd: null,
     ticket: session.ticket,
@@ -600,6 +603,12 @@ function CloseOlder({ items, now }: { items: readonly TodoItem[]; now: number })
   );
 }
 
+/** The items are one Tab stop: ↑ ↓ move between them, Tab walks the one in focus, then out. */
+const TODO_KEYS = oneTabStop({
+  items: '[data-todo]',
+  keepTab: '[data-todo]',
+});
+
 /**
  * What every session needs the owner to do outside the chat (post a comment, send a message,
  * do something by hand), and the questions they asked: newest change first, grouped by project
@@ -854,7 +863,8 @@ export function TodoPage() {
           </p>
         </EmptyState>
       ) : (
-        <div className="mt-3 grid gap-6">
+        <div className="mt-3 grid gap-6" data-page-list="" {...TODO_KEYS}>
+          <SkipTarget />
           {groups.map((group) => (
             <section key={group.key} aria-label={group.label ?? TODO_PAGE} className="grid gap-2">
               {group.label && (

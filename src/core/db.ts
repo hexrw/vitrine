@@ -399,6 +399,12 @@ export const MIGRATIONS: readonly Migration[] = [
    CREATE INDEX IF NOT EXISTS auto_accepts_session ON auto_accepts (session_id, at);
    CREATE TABLE IF NOT EXISTS auto_accept_switches (
      hosted_id TEXT PRIMARY KEY, since INTEGER NOT NULL);`,
+  // Who switched a hosted session's "Accept prompts by itself" on or off, and from where
+  // (src/core/auto-accept.ts): a page (which of its menus, which browser) or a request without one.
+  `CREATE TABLE IF NOT EXISTS auto_accept_changes (
+     id TEXT PRIMARY KEY, hosted_id TEXT NOT NULL, session_id TEXT, at INTEGER NOT NULL,
+     turned_on INTEGER NOT NULL, who TEXT NOT NULL, via TEXT, client TEXT);
+   CREATE INDEX IF NOT EXISTS auto_accept_changes_hosted ON auto_accept_changes (hosted_id, at);`,
 ];
 
 /**

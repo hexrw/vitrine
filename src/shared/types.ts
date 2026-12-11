@@ -77,7 +77,13 @@ export interface ChangeEvent {
 
 export interface Session {
   id: string;
+  /** Claude Code's title for the session. */
   name: string | null;
+  /**
+   * The title given to it where Vitrine runs it (Rename, New session's title), which every page
+   * names it by before `name` (src/shared/session-title.ts). Absent from older servers.
+   */
+  givenTitle?: string | null;
   cwd: string | null;
   project: string | null;
   ticket: string | null;
@@ -937,6 +943,8 @@ export interface HeavyMark {
 export interface TopSession {
   id: string;
   name: string | null;
+  /** The title given where Vitrine runs it, named before `name` (src/shared/session-title.ts). */
+  givenTitle?: string | null;
   cwd: string | null;
   ticket: string | null;
   projectId: string | null;
@@ -958,7 +966,13 @@ export interface TopAgent {
   /** What it was asked to do (its description) or its team name. */
   label: string | null;
   /** Its session's name, folder and ticket, to name it. */
-  session: { name: string | null; cwd: string | null; ticket: string | null };
+  session: {
+    name: string | null;
+    /** The title given where Vitrine runs it, named before `name`. */
+    givenTitle?: string | null;
+    cwd: string | null;
+    ticket: string | null;
+  };
   total: SpendTotals;
 }
 
@@ -1042,6 +1056,8 @@ export interface SessionSpendResponse {
   /** To name it: its name, folder, ticket and project. */
   session: {
     name: string | null;
+    /** The title given where Vitrine runs it, named before `name`. */
+    givenTitle?: string | null;
     cwd: string | null;
     ticket: string | null;
     project: string | null;
@@ -1238,6 +1254,8 @@ export interface MilestoneThumb {
 export interface DaySession {
   sessionId: string;
   name: string | null;
+  /** The title given where Vitrine runs it, named before `name` (src/shared/session-title.ts). */
+  givenTitle?: string | null;
   projectId: string | null;
   project: string | null;
   status: SessionStatus;
@@ -2465,6 +2483,8 @@ export type TodoView = 'open' | 'closed';
 export interface TodoSession {
   id: string;
   name: string | null;
+  /** The title given where Vitrine runs it, named before `name` (src/shared/session-title.ts). */
+  givenTitle?: string | null;
   summary: string | null;
   status: SessionStatus;
   project: string | null;
@@ -4463,6 +4483,8 @@ export interface SessionCallsResponse {
   selfCompact?: SessionSelfCompact | null;
   /** Its permission prompts accepted by themselves, newest first (docs/chat.md). Absent from older servers. */
   autoAccepts?: AutoAcceptRecord[];
+  /** Who switched its "Accept prompts by itself" on or off, newest first. Absent from older servers. */
+  autoAcceptSwitches?: AutoAcceptSwitchRecord[];
 }
 
 /** What a live session does now, as its newest calls say. */
@@ -5579,7 +5601,10 @@ export interface ChatDraftTakeResponse {
 // ---------------------------------------------- accepting prompts by itself
 //
 // The server may answer a held PermissionRequest "allow" for the owner after a wait (docs/chat.md):
-//   PUT  /api/hosted-sessions/:id/auto-accept {on}             a session's own switch
+//   PUT  /api/hosted-sessions/:id/auto-accept {on}             a session's own switch, by its exact
+//        id; 409 when turning it on while the setting accepts nothing. The page sends where it was
+//        asked for (X-Vitrine-Via: row, bar, palette, key) and X-Vitrine-Automated: 1 when a
+//        program drives it; each change is kept with who asked and written to the server's log
 //   POST /api/hosted-sessions/chat/requests/:request/keep     not this prompt: it waits for a person
 
 /** Which prompts: none, file edits and writes, those and commands, everything Claude Code asks. */
@@ -5595,6 +5620,23 @@ export interface AutoAcceptRecord {
   /** The command, the file, the address; clipped. */
   target: string | null;
   rule: AutoAcceptRule;
+}
+
+/** Where in the page a session's switch was asked for: its row's menu, the bar's, the palette, a key. */
+export type AutoAcceptVia = 'row' | 'bar' | 'palette' | 'key';
+
+/**
+ * A session's "Accept prompts by itself" switched on or off, and who asked (docs/chat.md): a page
+ * of this server (where in it, which browser), or a request without one (a script or a command
+ * with the terminal token).
+ */
+export interface AutoAcceptSwitchRecord {
+  at: number;
+  on: boolean;
+  who: 'page' | 'request';
+  via: AutoAcceptVia | null;
+  /** The browser or program, from its user agent ("Chrome 131", "curl/8.7.1"); ", automated" when the page said a program drove it. */
+  client: string | null;
 }
 
 export interface HostedAutoAccept {

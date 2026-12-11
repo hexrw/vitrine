@@ -26,7 +26,7 @@ import {
   shortUrl,
   took,
 } from '@/lib/activity';
-import { acceptedEntries } from '@/lib/auto-accept';
+import { acceptedEntries, switchEntries } from '@/lib/auto-accept';
 import { isHttpUrl } from '@/lib/files';
 import { CALL_STATE, COMPACT, PANEL } from '@/lib/glossary-activity';
 import { type CompactEntry, compactEntries, interleave } from '@/lib/self-compact';
@@ -243,8 +243,13 @@ function CompactRow({ entry }: { entry: CompactEntry }) {
         )}
       >
         <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center">
-          {entry.kind === 'accepted' ? (
-            <ShieldCheck className="size-3.5 text-waiting-ink" />
+          {entry.kind === 'accepted' || entry.kind === 'switch' ? (
+            <ShieldCheck
+              className={cn(
+                'size-3.5',
+                entry.kind === 'accepted' ? 'text-waiting-ink' : 'text-muted-foreground',
+              )}
+            />
           ) : (
             <FoldVertical
               className={cn(
@@ -509,6 +514,7 @@ export default function ActivityPanel({
         ? [
             ...compactEntries(sessionId, held?.selfCompact),
             ...acceptedEntries(held?.autoAccepts),
+            ...switchEntries(held?.autoAcceptSwitches),
           ].sort((a, b) => b.at - a.at)
         : [],
     [sessionId, held],

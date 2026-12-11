@@ -16,6 +16,7 @@ import type {
 } from '../shared/types.ts';
 import { dayOf, startOfDay } from './calendar.ts';
 import type { Db } from './db.ts';
+import { givenTitles } from './given-titles.ts';
 import { ALL_SUBAGENTS, MAIN, sessionCutoff, UNKNOWN_KIND } from './history.ts';
 import { costOf, modelLabel, PRICES_CHECKED, PRICES_SOURCE } from './prices.ts';
 import * as t from './schema.ts';
@@ -401,6 +402,7 @@ export function usageHistory(
   const previous = rangeTotal(db, prevFrom, prevTo, cutoff);
 
   const marks = heavyMarks(db, ids);
+  const given = givenTitles(db, ids);
   const topSessions: TopSession[] = [...perSession]
     .sort((a, b) => byCost(a[1], b[1]))
     .slice(0, TOP)
@@ -409,6 +411,7 @@ export function usageHistory(
       return {
         id,
         name: i?.name ?? null,
+        givenTitle: given.get(id) ?? null,
         cwd: i?.cwd ?? null,
         ticket: i?.ticket ?? null,
         projectId: i?.projectId ?? null,
@@ -432,7 +435,12 @@ export function usageHistory(
         agentId,
         kind: a?.kind ?? UNKNOWN_KIND,
         label: a?.label ?? null,
-        session: { name: i?.name ?? null, cwd: i?.cwd ?? null, ticket: i?.ticket ?? null },
+        session: {
+          name: i?.name ?? null,
+          givenTitle: given.get(sessionId) ?? null,
+          cwd: i?.cwd ?? null,
+          ticket: i?.ticket ?? null,
+        },
         total: totals,
       };
     });

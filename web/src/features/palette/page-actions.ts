@@ -13,6 +13,8 @@ export interface PageAction {
   disabled: string | null;
   /** A switch: on or off now. */
   checked?: boolean;
+  /** One line on what it does, as its menu says it under its name (Done archives; Remove deletes). */
+  note?: string | null;
   run: () => void;
 }
 

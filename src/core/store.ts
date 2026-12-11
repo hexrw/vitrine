@@ -54,6 +54,7 @@ import { checkBriefs } from './checks.ts';
 import { atomic, type Db } from './db.ts';
 import { decisionCounts, needsBriefs } from './decisions.ts';
 import { deriveProject, deriveTicket } from './derive.ts';
+import { givenTitleOf, givenTitles } from './given-titles.ts';
 import { sessionInboxMarks } from './inbox.ts';
 import { imageSize, imageThumbnail, videoDuration, videoPoster } from './media.ts';
 import { filesDir, HOST } from './paths.ts';
@@ -135,7 +136,7 @@ export function toSession(row: SessionRow): Session {
 
 export function getSession(db: Db, sessionId: string): Session | null {
   const row = db.select().from(t.sessions).where(eq(t.sessions.id, sessionId)).get();
-  return row ? toSession(row) : null;
+  return row ? { ...toSession(row), givenTitle: givenTitleOf(db, sessionId) } : null;
 }
 
 /** Makes sure a row exists for a session that is posting to the store. */
@@ -942,12 +943,14 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
     ids ?? null,
     rows.filter((r) => r.status !== 'ended' || (r.updatedAt ?? 0) > since).map((r) => r.id),
   );
+  const given = givenTitles(db, ids);
   return rows
     .map((row): SessionCard => {
       const brief = briefs.get(row.id) ?? null;
       const newItems = fresh.get(row.id) ?? 0;
       return {
         ...toSession(row),
+        givenTitle: given.get(row.id) ?? null,
         counts: stats.get(row.id)?.counts ?? {},
         lastItemAt: stats.get(row.id)?.lastItemAt ?? 0,
         covers: covers.get(row.id) ?? [],

@@ -5,6 +5,7 @@
 // shows. Prompts, Esc, the input box's draft and the answers to held requests go through the
 // terminal bridge with the terminal token (hostedApi).
 import type {
+  AutoAcceptVia,
   ChatAnswer,
   ChatAnswerResponse,
   ChatDraftResponse,
@@ -149,9 +150,17 @@ export const answerRequest = (requestId: string, answer: ChatAnswer) =>
 export const keepRequest = (requestId: string) =>
   hostedApi<{ kept: boolean }>(`/chat/requests/${enc(requestId)}/keep`, { method: 'POST' });
 
-/** A hosted session's own switch, "Accept prompts by itself". */
-export const setAutoAccept = (hostedId: string, on: boolean) =>
-  hostedApi<{ autoAccept: HostedAutoAccept | null }>(`/${enc(hostedId)}/auto-accept`, {
+/**
+ * A hosted session's own switch, "Accept prompts by itself", saying where in the page it was asked
+ * for and whether a program drives the browser: the server keeps who switched it.
+ */
+export function setAutoAccept(hostedId: string, on: boolean, via: AutoAcceptVia | null = null) {
+  const headers: Record<string, string> = {};
+  if (via) headers['X-Vitrine-Via'] = via;
+  if (navigator.webdriver) headers['X-Vitrine-Automated'] = '1';
+  return hostedApi<{ autoAccept: HostedAutoAccept | null }>(`/${enc(hostedId)}/auto-accept`, {
     method: 'PUT',
     body: jsonBody({ on }),
+    headers,
   });
+}

@@ -13,6 +13,7 @@ import { usePatchSettings, useSetHidden, useSetPinned } from '@/api/mutations';
 import { useNowPoller } from '@/api/now';
 import { boardQuery, settingsQuery } from '@/api/queries';
 import { PageFrame, PageTitle } from '@/components/page-frame';
+import { SkipTarget } from '@/components/skip-links';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
@@ -319,7 +320,11 @@ export function BoardPage({
           onChange={onSearchChange}
         />
       )}
-      {body}
+      {/* The cards: Skip to the list lands on the first; the arrows and j, k move between them. */}
+      <div data-page-list="">
+        {data && sessions.length > 0 && <SkipTarget />}
+        {body}
+      </div>
     </PageFrame>
   );
 }

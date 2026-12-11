@@ -19,6 +19,7 @@ import { undeliveredAnswers, waitingCounts } from './answers.ts';
 import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
 import { refOf } from './card.ts';
 import { atomic, type Db } from './db.ts';
+import { givenTitles } from './given-titles.ts';
 import {
   createRecord,
   findByKey,
@@ -117,6 +118,7 @@ export function sessionsOf(db: Db, ids: string[], now = Date.now()): Map<string,
       .all()
       .map((p) => [p.id, p.name]),
   );
+  const given = givenTitles(db, ids);
   // The newest hosted session that runs it (the Sessions page), read only.
   const hosted = new Map<string, { id: string; state: string; archivedAt: number | null }>();
   for (const h of db
@@ -149,6 +151,7 @@ export function sessionsOf(db: Db, ids: string[], now = Date.now()): Map<string,
     out.set(r.id, {
       id: r.id,
       name: r.name,
+      givenTitle: given.get(r.id) ?? null,
       summary: r.summary,
       status: STATUSES.find((s) => s === r.status) ?? 'ended',
       project: (r.projectId && projectNames.get(r.projectId)) ?? r.project,

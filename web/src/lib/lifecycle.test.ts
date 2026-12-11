@@ -4,7 +4,9 @@ import {
   archivedWords,
   chooseRows,
   chosenShown,
+  DEFAULT_LIMITS,
   isArchived,
+  keepAwakeMark,
   leftoverLines,
   restartWords,
   STEP_DWELL_MS,
@@ -185,5 +187,21 @@ describe('choosing several rows', () => {
 
   test('the chosen rows still listed, in the list order', () => {
     expect(chosenShown(['d', 'gone', 'a'], ordered)).toEqual(['a', 'd']);
+  });
+});
+
+describe('the kept awake mark', () => {
+  test('says what it means and how to undo it; none when not kept awake or archived', () => {
+    expect(
+      keepAwakeMark(
+        { keepAwake: true, archivedAt: null },
+        { ...DEFAULT_LIMITS, sleepAfterHours: 4 },
+      ),
+    ).toBe(
+      'Kept awake: not put to sleep after 4 h idle, as others are. Keep awake in its menu turns it off.',
+    );
+    expect(keepAwakeMark({ keepAwake: false, archivedAt: null })).toBeNull();
+    expect(keepAwakeMark({ keepAwake: undefined, archivedAt: null })).toBeNull();
+    expect(keepAwakeMark({ keepAwake: true, archivedAt: 5 })).toBeNull();
   });
 });

@@ -25,7 +25,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import type { HostedSession, PullRequestRef } from '@shared/types';
+import type { AutoAcceptVia, HostedSession, PullRequestRef } from '@shared/types';
 import { Link } from '@tanstack/react-router';
 import {
   Check,
@@ -43,7 +43,9 @@ import type { Doing } from '@/api/now';
 import { BrowserBadge } from '@/components/browser-badge';
 import { CacheMark } from '@/components/cache-mark';
 import { HeavyMark } from '@/components/heavy-mark';
+import { oneTabStop } from '@/components/one-tab-stop';
 import { MoreButton, type RowMenuControl, useRowMenu } from '@/components/row-menu';
+import { useSkipTarget } from '@/components/skip-links';
 import { Button } from '@/components/ui/button';
 import { AnswersMark } from '@/features/answers/waiting-answers';
 import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
@@ -52,7 +54,7 @@ import { SessionInboxMark } from '@/features/inbox/inbox-mark';
 import { stamp } from '@/lib/format';
 import { LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
-import type { LifecycleLimits } from '@/lib/lifecycle';
+import { keepAwakeMark, type LifecycleLimits } from '@/lib/lifecycle';
 import type { NewSessionSeed } from '@/lib/new-session';
 import { moveId } from '@/lib/reorder';
 import type { CopyFormat } from '@/lib/reply-pieces';
@@ -69,6 +71,7 @@ import {
 import { cn } from '@/lib/utils';
 import { elsewhereNote } from '@/lib/where-running';
 import { pullRequestChips, pullRequestLabel, pullRequestSentence } from '@/lib/work-status';
+import { KeepAwakeMark } from './keep-awake-mark';
 import { RenameField } from './rename-field';
 import { SessionRowMenu } from './session-menu';
 import { SlotRowMark } from './slot-indicator';
@@ -88,8 +91,11 @@ export interface SessionListActions {
   /** Out of the archive, still asleep. */
   bringBack(session: HostedSession): void;
   keepAwake(session: HostedSession, on: boolean): void;
-  /** The session's own switch: its permission prompts accepted by themselves. */
-  autoAccept(session: HostedSession, on: boolean): void;
+  /**
+   * The session's own switch: its permission prompts accepted by themselves. On asks first;
+   * `via` says where it was asked for (the record of who switched it).
+   */
+  autoAccept(session: HostedSession, on: boolean, via: AutoAcceptVia): void;
   /** Opens the session on its chat or its terminal (the bar's Chat | Terminal). */
   view(session: HostedSession, view: PaneView): void;
   /** Esc, as the prompt box's Interrupt: stops what Claude is doing. */
@@ -162,11 +168,28 @@ export interface SessionListProps {
   paneView?: PaneView;
 }
 
+/** The list is one Tab stop: Tab enters at the open session's row, ↑ ↓ move, → its menu button. */
+const LIST_KEYS = oneTabStop({
+  items: '[data-session-link], [data-group-heading]',
+  current: ['[data-session-link][data-active="true"]', '[data-session-link]'],
+  across: {
+    row: '[data-session-row], [data-group-row]',
+    right: '[data-row-more], [data-group-new]',
+    left: '[data-reorder-handle]',
+  },
+  keepTab: '[data-session-row], [data-group-row]',
+});
+
 export function SessionList({ groups, ...props }: SessionListProps) {
   const menu = useRowMenu<HostedSession>((a, b) => a.id === b.id);
   const rows = { ...props, menu };
+  useSkipTarget();
   return (
-    <div className="grid gap-1">
+    <div
+      className="grid gap-1"
+      data-page-list='[data-session-link][data-active="true"]'
+      {...LIST_KEYS}
+    >
       <SessionRowMenu
         menu={menu}
         shown={groups.flatMap((g) => g.sessions)}
@@ -222,7 +245,10 @@ function GroupHeading({
   onNew: ((from: HTMLElement) => void) | null;
 }) {
   return (
-    <h2 className="group/heading sticky top-0 z-[2] flex items-center gap-0.5 bg-card pt-0.5">
+    <h2
+      data-group-row=""
+      className="group/heading sticky top-0 z-[2] flex items-center gap-0.5 bg-card pt-0.5"
+    >
       <button
         type="button"
         aria-expanded={!group.collapsed}
@@ -418,6 +444,7 @@ function Row({
       <CacheMark cache={session.cache} />
       <HeavyMark heavy={session.heavy} />
       <AutoAcceptMark auto={session.autoAccept} />
+      <KeepAwakeMark label={keepAwakeMark(session, limits)} />
       <SessionInboxMark sessionId={session.claudeSessionId} />
       <time
         dateTime={new Date(activeAt).toISOString()}
@@ -440,6 +467,7 @@ function Row({
         data-needs={look.needsYou}
         data-chosen={chosen}
         data-lines={single ? 1 : 2}
+        data-session-row={session.id}
         {...(renaming ? {} : menu.triggers(session))}
         className={cn(
           'group/row relative flex items-center rounded-xl transition-colors',
@@ -453,6 +481,7 @@ function Row({
           <button
             type="button"
             ref={sortable.setActivatorNodeRef}
+            data-reorder-handle=""
             {...sortable.attributes}
             {...sortable.listeners}
             aria-label={`${TERMINAL.reorder}: ${title}`}

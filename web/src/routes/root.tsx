@@ -6,6 +6,7 @@ import { boardQuery, settingsQuery } from '@/api/queries';
 import { AppSidebar } from '@/components/app-sidebar';
 import { useFaviconBadge } from '@/components/brand';
 import { PageFrame } from '@/components/page-frame';
+import { SkipLinks } from '@/components/skip-links';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -117,12 +118,7 @@ export function RootLayout(): ReactNode {
 function Shell({ hosts, children }: { hosts?: ReactNode; children: ReactNode }): ReactNode {
   return (
     <SidebarProvider defaultOpen={sidebarOpenFromCookie(document.cookie, window.innerWidth)}>
-      <a
-        href="#main"
-        className="sr-only z-50 rounded-md border bg-background px-3 py-1.5 text-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
-      >
-        Skip to content
-      </a>
+      <SkipLinks />
       <AppSidebar />
       {/* The stock provider sets tooltips to open at once; the page keeps the app's gentler delay. */}
       <TooltipProvider delayDuration={500} skipDelayDuration={200}>

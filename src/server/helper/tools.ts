@@ -51,6 +51,7 @@ import { listTodo, openOf } from '../../core/todo.ts';
 import { freshSpend } from '../../core/usage-tail.ts';
 import { whereLine } from '../../core/where-running.ts';
 import { inboxKind } from '../../shared/inbox-kinds.ts';
+import { givenTitle, sessionTitle } from '../../shared/session-title.ts';
 import { SETTING_GROUPS, SETTINGS, settingOf } from '../../shared/settings-registry.ts';
 import { defaultWhere } from '../../shared/start-where.ts';
 import type {
@@ -188,8 +189,10 @@ function cardState(c: SessionCard): HelperSessionState {
   return c.status === 'ended' ? 'ended' : 'running';
 }
 
+/** A session's title as every page names it (src/shared/session-title.ts), then what it was about. */
 function cardTitle(c: SessionCard): string {
   return (
+    clip(c.givenTitle, 120) ??
     clip(c.name, 120) ??
     clip(c.summary, 120) ??
     clip(c.activity?.firstPrompt, 120) ??
@@ -198,10 +201,15 @@ function cardTitle(c: SessionCard): string {
   );
 }
 
+/** A hosted session's title, the Sessions list's rule (src/shared/session-title.ts). */
 function hostedTitle(h: HostedSession): string {
-  const own = h.title?.trim();
-  if (own && own !== folderOf(h.cwd)) return clip(own, 120) ?? own;
-  return clip(h.claudeTitle, 120) ?? own ?? folderOf(h.cwd) ?? h.id.slice(0, 8);
+  const title = sessionTitle({
+    id: h.id,
+    givenTitle: givenTitle(h, h.claudeTitle),
+    name: h.claudeTitle,
+    cwd: h.cwd,
+  });
+  return clip(title, 120) ?? title;
 }
 
 /** Every session the board or the Sessions page knows, each once, with its state and page. */
@@ -1155,10 +1163,14 @@ function periodDays(period: UsagePeriod, now: number): { from: string; to: strin
   }
 }
 
-/** A session's name for the model and the box: its own, else its folder, else its id. */
-function sessionTitle(db: Db, id: string): string {
+/**
+ * A session's name for the model and the box, as every page names it
+ * (src/shared/session-title.ts): the title given, else Claude's, else its folder, else its id.
+ */
+function titleOf(db: Db, id: string): string {
   const s = getSession(db, id);
-  return clip(s?.name, 120) ?? folderOf(s?.cwd) ?? id.slice(0, 8);
+  const title = s ? sessionTitle(s) : id.slice(0, 8);
+  return clip(title, 120) ?? title;
 }
 
 /** What was used in a period (or from-to): totals, the period before, the dearest sessions. */
@@ -1189,7 +1201,7 @@ async function runUsageSummary(
     ctx.message.rows,
     u.topSessions.slice(0, limit).map((s) => ({
       id: s.id,
-      title: clip(s.name, 160) ?? folderOf(s.cwd) ?? s.id.slice(0, 8),
+      title: clip(sessionTitle(s), 160) ?? s.id.slice(0, 8),
       detail: [`$${usd(s.total.cost).toFixed(2)} at list price`, s.project]
         .filter(Boolean)
         .join(' · '),
@@ -1276,7 +1288,7 @@ async function runUsageNow(ctx: HelperContext) {
       const spend = readSessionSpend(ctx.db, w.id, freshSpend(ctx.db, [w.id], now));
       return {
         id: w.id,
-        title: sessionTitle(ctx.db, w.id),
+        title: titleOf(ctx.db, w.id),
         cost_usd: usd(w.total.cost),
         usual_usd: a ? usd(a.usual.cost) : null,
         times_usual: a ? Math.round(a.factor * 10) / 10 : null,
@@ -1287,7 +1299,7 @@ async function runUsageNow(ctx: HelperContext) {
   const subagents = assessed
     .filter((a) => a.agentId !== '' && a.step > 0)
     .map((a) => ({
-      session: sessionTitle(ctx.db, a.sessionId),
+      session: titleOf(ctx.db, a.sessionId),
       kind: a.kind,
       label: clip(a.label, 100),
       cost_usd: usd(a.cost),

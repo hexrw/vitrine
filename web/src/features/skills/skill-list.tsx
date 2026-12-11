@@ -25,6 +25,7 @@ import {
 import { useState } from 'react';
 import { skillQuery, skillsQuery } from '@/api/skills';
 import { Mark } from '@/components/brand';
+import { oneTabStop } from '@/components/one-tab-stop';
 import {
   MenuEntries,
   MoreButton,
@@ -32,6 +33,7 @@ import {
   type RowMenuControl,
   useRowMenu,
 } from '@/components/row-menu';
+import { SkipTarget } from '@/components/skip-links';
 import { stamp } from '@/lib/format';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { SKILLS } from '@/lib/glossary-skills';
@@ -63,6 +65,13 @@ export interface RowSwitch {
   pluginOf: (skill: SkillSummary) => string | null;
 }
 
+/** The list is one Tab stop: Tab enters at the skill open, ↑ ↓ move, Tab walks a row, then out. */
+const SKILL_KEYS = oneTabStop({
+  items: '[data-skill-link], [data-group-heading]',
+  current: ['[data-skill-link][data-active="true"]', '[data-skill-link]'],
+  keepTab: 'li',
+});
+
 export function SkillList({
   groups,
   selected,
@@ -81,7 +90,12 @@ export function SkillList({
   const menu = useRowMenu<SkillSummary>((a, b) => a.id === b.id);
   const order = groups.flatMap((g) => (g.collapsed ? [] : g.skills.map((s) => s.id)));
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
+    <div
+      className="grid grid-cols-[minmax(0,1fr)] gap-1"
+      data-page-list='[data-skill-link][data-active="true"]'
+      {...SKILL_KEYS}
+    >
+      <SkipTarget />
       <SkillRowMenu menu={menu} quick={quick} selected={selected} order={order} />
       {groups.map((group) =>
         group.key === 'all' ? (

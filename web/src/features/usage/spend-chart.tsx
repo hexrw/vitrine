@@ -43,7 +43,11 @@ export default function SpendChart({
     subagents: { label: names.subagents, theme: { light: '#c2690a', dark: '#e76624' } },
   } satisfies ChartConfig;
   return (
-    <ChartContainer config={config} className="aspect-auto h-60 w-full">
+    // The chart takes the keys (the arrows move along the days): its focus shows, as everywhere.
+    <ChartContainer
+      config={config}
+      className="aspect-auto h-60 w-full [&_.recharts-surface:focus-visible]:rounded-md [&_.recharts-surface:focus-visible]:outline-2 [&_.recharts-surface:focus-visible]:outline-ring [&_.recharts-surface:focus-visible]:outline-solid"
+    >
       <BarChart
         data={[...bars]}
         margin={{ top: 8, right: 4, bottom: 0, left: 4 }}
