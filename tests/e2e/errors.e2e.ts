@@ -1,0 +1,216 @@
+// Where Vitrine says something failed: a page whose code breaks shows the error page (the app's
+// name, a title for what failed, the details with the message and the stack, Copy details, and
+// each way out working); a failed request names the server's error id; a part that breaks stays
+// in its part; the server going away and coming back shows a calm note that clears by itself,
+// and says Reload when it came back with a newer build; a page an update left behind offers
+// Reload; 390 px. Requests are changed in the browser only: the e2e server and its data stay as
+// they are for the specs after this one.
+import { expect, type Page, type Route, test } from '@playwright/test';
+import { SESSIONS } from './fixture.ts';
+
+test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
+
+const BROKEN = `/s/${SESSIONS.search.id}`;
+
+/** The session's answer, shaped so its page throws as it draws. */
+const breakSession = (page: Page) =>
+  page.route(`**/api/sessions/${SESSIONS.search.id}`, (route) =>
+    route.fulfill({ json: { session: null, items: [], work: null } }),
+  );
+
+test('a page that breaks: the error page, its details, Copy details and every way out', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: 'Storage and backup' })).toBeVisible();
+  await breakSession(page);
+  await page.goto(BROKEN);
+
+  const title = page.getByRole('heading', { level: 1, name: 'This page could not be shown' });
+  await expect(title).toBeVisible();
+  // The app's name above it, its title in the window's, the alert a screen reader hears first.
+  await expect(page.getByRole('main').getByText('Vitrine', { exact: true }).first()).toBeVisible();
+  await expect(page).toHaveTitle(/This page could not be shown/);
+  await expect(page.getByRole('alert').filter({ has: title })).toBeVisible();
+  await expect(page.getByText('Something in its code failed.')).toBeVisible();
+
+  // The details, open: the error, where (the route and its id), when, the build, the stack.
+  const details = page.locator('details').first();
+  await expect(details).toHaveAttribute('open', '');
+  await expect(details).toContainText('TypeError');
+  await expect(details).toContainText(`route /s/$id; id ${SESSIONS.search.id}`);
+  await expect(details).toContainText('Vitrine ');
+  await expect(details).toContainText('Stack trace');
+  await page.getByRole('button', { name: 'Copy details' }).click();
+  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toContain('Vitrine error report\nThis page could not be shown\n');
+  expect(copied).toContain(`Where: ${BROKEN} (route /s/$id; id ${SESSIONS.search.id})`);
+  expect(copied).toMatch(/\nStack trace:\nTypeError: /);
+
+  // Try again runs it again without a reload: with the answer whole, the page shows.
+  await page.unroute(`**/api/sessions/${SESSIONS.search.id}`);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: SESSIONS.search.name })).toBeVisible();
+
+  // Go to the board, then Back to the broken page, then Reload.
+  await breakSession(page);
+  await page.goto(BROKEN);
+  await expect(title).toBeVisible();
+  await page.getByRole('button', { name: 'Go to the board' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.goBack();
+  await expect(title).toBeVisible();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.goto(BROKEN);
+  await expect(title).toBeVisible();
+  await page.unroute(`**/api/sessions/${SESSIONS.search.id}`);
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: SESSIONS.search.name })).toBeVisible();
+});
+
+test('a failed request says what failed and the id the server logged; not found says what', async ({
+  page,
+}) => {
+  await page.route(`**/api/sessions/${SESSIONS.search.id}`, (route) =>
+    route.fulfill({ status: 500, json: { error: 'internal error', id: '0a1b2c3d' } }),
+  );
+  await page.goto(BROKEN);
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Vitrine’s server ran into a problem' }),
+  ).toBeVisible({ timeout: 15_000 });
+  await page.getByText('Details', { exact: true }).click();
+  const details = page.locator('details').first();
+  await expect(details).toContainText(
+    `GET /api/sessions/${SESSIONS.search.id} → 500, the server said: internal error`,
+  );
+  await expect(details).toContainText('Server error id');
+  await expect(details).toContainText('0a1b2c3d');
+
+  await page.goto('/s/e2e00000-0000-4000-8000-00000000dead');
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'This session no longer exists' }),
+  ).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Search Vitrine' })).toBeVisible();
+  await page.goto('/no/such/page');
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'There is no page at this address' }),
+  ).toBeVisible();
+});
+
+test('a part that breaks stays in its part; a part an update replaced offers Reload', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // The Activity panel's own file is gone, as after a deploy.
+  await page.route('**/assets/activity-panel-*.js', (route) => route.fulfill({ status: 404 }));
+  await page.goto(`/s/${SESSIONS.cart.id}`);
+  const name = page.getByRole('heading', { level: 1 });
+  await expect(name).toBeVisible();
+  const region = page.getByRole('main').getByRole('region', { name: 'Activity', exact: true });
+  const toggle = region.getByRole('button', { name: /^Activity/ }).first();
+  // It reloads once by itself (nothing typed is at stake); missing again, it says so and waits.
+  const box = region.getByRole('alert').filter({ hasText: 'The Activity panel was updated' });
+  await expect
+    .poll(
+      async () => {
+        const open = await toggle.getAttribute('aria-expanded').catch(() => null);
+        if (open === 'false') await toggle.click().catch(() => {});
+        return box.isVisible();
+      },
+      { timeout: 20_000 },
+    )
+    .toBe(true);
+  await expect(region.getByRole('button', { name: 'Reload' })).toBeVisible();
+  // The rest of the page still works.
+  await expect(name).toBeVisible();
+  await expect(page.getByRole('button', { name: /Pin/ }).first()).toBeEnabled();
+});
+
+test('a page an update left behind offers Reload', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: 'Storage and backup' })).toBeVisible();
+  await page.route('**/assets/storage-route-*.js', (route) => route.fulfill({ status: 404 }));
+  await page.getByRole('link', { name: 'Storage and backup' }).click();
+  // The router reloads once, the page once more; the file still missing, it asks.
+  await expect(page.getByRole('heading', { level: 1, name: 'This page was updated' })).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+});
+
+test('the server away: a calm note that clears by itself, then Reload for a newer build', async ({
+  page,
+}) => {
+  // The event stream as short answers the browser asks again for each half second, so a test
+  // can stop and start "the server" by refusing requests.
+  let away = false;
+  let newer = false;
+  await page.route('**/*', async (route: Route) => {
+    if (away) return route.abort('connectionrefused');
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/events') {
+      return route.fulfill({
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' },
+        body: 'retry: 500\n: connected\n\n',
+      });
+    }
+    if (newer && url.pathname === '/' && route.request().resourceType() === 'fetch') {
+      const res = await route.fetch();
+      const html = (await res.text()).replace(
+        /\/assets\/index-[\w-]+\.js/,
+        '/assets/index-next.js',
+      );
+      return route.fulfill({ response: res, body: html });
+    }
+    return route.fallback();
+  });
+  await page.goto('/settings');
+  const search = page.getByRole('searchbox', {
+    name: 'Search the settings by name or description',
+  });
+  await search.fill('cursor');
+  const note = page.locator('[data-away]');
+  await expect(note).toHaveAttribute('data-away', 'none', { timeout: 10_000 });
+
+  away = true;
+  await expect(note).toHaveAttribute('data-away', 'away', { timeout: 10_000 });
+  await expect(note).toContainText('Reconnecting to Vitrine’s server');
+  await expect(note).toHaveAttribute('role', 'status');
+  away = false;
+  await expect(note).toHaveAttribute('data-away', 'back', { timeout: 10_000 });
+  await expect(note).toContainText('Back in touch with the server');
+  await expect(note).toHaveAttribute('data-away', 'none', { timeout: 10_000 });
+  // What was typed is still there.
+  await expect(search).toHaveValue('cursor');
+
+  // Back with a newer build: this page's files are gone, so the note stays with Reload.
+  newer = true;
+  away = true;
+  await expect(note).toHaveAttribute('data-away', 'away', { timeout: 10_000 });
+  away = false;
+  await expect(note).toHaveAttribute('data-away', 'updated', { timeout: 10_000 });
+  await expect(note).toContainText('Vitrine was updated');
+  await expect(note.getByRole('button', { name: 'Reload' })).toBeVisible();
+  await note.getByRole('button', { name: 'Close the note' }).click();
+  await expect(note).toHaveAttribute('data-away', 'none');
+});
+
+test('the error page at 390 px: nothing wider than the screen, every way out in reach', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await breakSession(page);
+  await page.goto(BROKEN);
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'This page could not be shown' }),
+  ).toBeVisible();
+  for (const way of ['Try again', 'Reload', 'Go to the board']) {
+    await expect(page.getByRole('button', { name: way })).toBeInViewport();
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

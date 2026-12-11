@@ -9,6 +9,7 @@ import { Phrase } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
 import { TERMINAL } from '@/lib/glossary-terminal';
@@ -185,13 +186,14 @@ function GitHubCliRow() {
  * host, the login it is read with (or what to set when there is none), its
  * records, the last run, and "Sync now".
  */
-const TITLE = 'Pull requests and tickets';
+export const PROVIDERS_TITLE = 'Pull requests and tickets';
+const TITLE = PROVIDERS_TITLE;
 const ABOUT =
   'Titles, states, CI and reviews, read from GitHub, GitLab and Jira. Vitrine never writes to them.';
 /** Words the Settings page's search finds this section by. */
 export const PROVIDERS_WORDS = `${TITLE} ${ABOUT} providers sync tokens`;
 
-export function ProvidersSection() {
+export function ProvidersSection({ anchor }: { anchor?: string }) {
   const now = useNow();
   const queryClient = useQueryClient();
   const { data, error } = useQuery({
@@ -211,7 +213,7 @@ export function ProvidersSection() {
         toast('A sync is already running', { description: 'This page shows it when it is done.' });
         void queryClient.invalidateQueries({ queryKey: providersQuery.queryKey });
       } else {
-        toast.error('The sync did not run', { description: failure.message });
+        toastFailure('The sync did not run', failure);
       }
     },
   });
@@ -222,7 +224,7 @@ export function ProvidersSection() {
   const last = data?.lastRun ?? null;
 
   return (
-    <Group title={TITLE} description={ABOUT}>
+    <Group title={TITLE} description={ABOUT} anchor={anchor}>
       {error ? (
         <p className="px-5 py-4 text-muted-foreground">
           The sync status could not be read: {error.message}

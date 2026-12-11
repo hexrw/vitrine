@@ -1,7 +1,8 @@
 import { CircleDot, Inbox, SearchX } from 'lucide-react';
-import { ApiError } from '@/api/client';
 import { EmptyState, Phrase } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
+import { InlineErrorHost } from '@/features/errors/error-host';
+import { BOARD_FAILED } from '@/lib/glossary';
 
 export function NoSessions() {
   return (
@@ -46,6 +47,7 @@ export function NoMatch({ onClear }: { onClear: () => void }) {
   );
 }
 
+/** The board's first answer failed: what failed, Try again and the details, in its place. */
 export function Unreachable({
   error,
   retrying,
@@ -55,24 +57,13 @@ export function Unreachable({
   retrying: boolean;
   onRetry: () => void;
 }) {
-  const unreachable = error instanceof ApiError && error.unreachable;
   return (
-    <EmptyState
-      title={unreachable ? 'The Vitrine server did not answer' : 'The board could not be loaded'}
-      action={
-        <Button variant="outline" size="sm" onClick={onRetry} disabled={retrying}>
-          {retrying ? 'Trying again' : 'Try again'}
-        </Button>
-      }
-    >
-      {unreachable ? (
-        <p>
-          Start it with <Phrase>vitrine serve</Phrase>. This page reconnects by itself once it is
-          back.
-        </p>
-      ) : (
-        <p>The server said: {error.message}</p>
-      )}
-    </EmptyState>
+    <InlineErrorHost
+      error={error}
+      title={BOARD_FAILED}
+      onTryAgain={onRetry}
+      retrying={retrying}
+      className="mx-auto mt-6 max-w-xl"
+    />
   );
 }

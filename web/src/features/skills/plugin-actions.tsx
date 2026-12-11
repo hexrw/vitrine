@@ -38,6 +38,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { PLUGINS, SKILLS, scopeText } from '@/lib/glossary-skills';
 import {
   type InstallScope,
@@ -71,9 +72,7 @@ export function useMarketplaceRefresh() {
             description: answer.output || answer.message,
           });
       })
-      .catch((error: Error) =>
-        toast.error(PLUGINS.refreshFailed(name), { id: pending, description: error.message }),
-      )
+      .catch((error: Error) => toastFailure(PLUGINS.refreshFailed(name), error, { id: pending }))
       .finally(() => setBusy(null));
   };
   return { busy, run };

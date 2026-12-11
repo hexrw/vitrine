@@ -1,10 +1,44 @@
-import { resolve } from 'node:path';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 
 const here = import.meta.dirname;
+
+/**
+ * The commit the build is made from, read from the checkout's `.git` (a worktree's too); null
+ * outside a checkout. Read from files: a build runs no git.
+ */
+function gitCommit(root: string): string | null {
+  try {
+    let dir = join(root, '.git');
+    if (statSync(dir).isFile()) {
+      dir = resolve(root, readFileSync(dir, 'utf8').replace(/^gitdir:\s*/, '').trim());
+    }
+    const head = readFileSync(join(dir, 'HEAD'), 'utf8').trim();
+    if (!head.startsWith('ref: ')) return head.slice(0, 7);
+    const ref = head.slice('ref: '.length);
+    const common = existsSync(join(dir, 'commondir'))
+      ? resolve(dir, readFileSync(join(dir, 'commondir'), 'utf8').trim())
+      : dir;
+    for (const base of [dir, common]) {
+      if (existsSync(join(base, ref))) return readFileSync(join(base, ref), 'utf8').trim().slice(0, 7);
+    }
+    const packed = readFileSync(join(common, 'packed-refs'), 'utf8').split('\n');
+    return packed.find((line) => line.endsWith(` ${ref}`))?.slice(0, 7) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** What build the page is, for an error's details: the version `vitrine --version` names, the commit. */
+const BUILD = {
+  version: (JSON.parse(readFileSync(resolve(here, '../package.json'), 'utf8')) as { version: string })
+    .version,
+  commit: gitCommit(resolve(here, '..')),
+};
 
 /**
  * The stock sidebar imports the sheet (and with it the dialog code) for the
@@ -78,6 +112,7 @@ function xtermPatched(): Plugin {
 }
 
 export default defineConfig({
+  define: { __VITRINE_BUILD__: JSON.stringify(BUILD) },
   plugins: [
     xtermPatched(),
     lazySidebarSheet(),

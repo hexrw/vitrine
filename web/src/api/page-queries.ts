@@ -153,10 +153,12 @@ export const textHeadQuery = (key: string) =>
           signal,
         });
       } catch {
-        throw new ApiError(0, 'The Vitrine server did not answer.');
+        throw new ApiError(0, 'The Vitrine server did not answer.', { path: fileUrl(key) });
       }
       if (res.status === 416) return ''; // an empty file has no first byte
-      if (!res.ok) throw new ApiError(res.status, 'This file could not be loaded.');
+      if (!res.ok) {
+        throw new ApiError(res.status, 'This file could not be loaded.', { path: fileUrl(key) });
+      }
       return res.text();
     },
   });

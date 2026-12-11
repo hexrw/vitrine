@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
 import { CHECK_STATE, HUMAN_ACTION } from '@/lib/glossary';
@@ -216,7 +217,7 @@ function OwnerBar({ sessionId, view }: { sessionId: string; view: VerifiedView }
           setNoting(false);
           setNote('');
         },
-        onError: (error) => toast.error('Could not save it', { description: error.message }),
+        onError: (error) => toastFailure('Could not save it', error),
       },
     );
   return (

@@ -8,6 +8,7 @@ export type ShortcutScope =
   | 'terminals'
   | 'skills'
   | 'inbox'
+  | 'settings'
   | 'player'
   | 'lightbox';
 
@@ -87,6 +88,8 @@ export type ShortcutId =
   | 'inbox.dismissRead'
   | 'inbox.mute'
   | 'inbox.unread'
+  | 'settings.nextGroup'
+  | 'settings.prevGroup'
   | 'player.toggle'
   | 'player.back5'
   | 'player.forward5'
@@ -127,6 +130,7 @@ export const SCOPES: readonly ShortcutScope[] = [
   'terminals',
   'skills',
   'inbox',
+  'settings',
   'player',
   'lightbox',
 ];
@@ -219,6 +223,10 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'inbox.dismissRead', keys: ['c'] },
     { id: 'inbox.mute', keys: ['m'] },
     { id: 'inbox.unread', keys: ['u'] },
+  ],
+  settings: [
+    { id: 'settings.nextGroup', keys: [']'] },
+    { id: 'settings.prevGroup', keys: ['['] },
   ],
   player: [
     { id: 'player.toggle', keys: ['Space', 'k', 'Enter'] },

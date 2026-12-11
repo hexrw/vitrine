@@ -69,6 +69,7 @@ import { answerRoutes } from './answer-routes.ts';
 import type { ChatLive } from './chat-live.ts';
 import { chatBridgeRoutes } from './chat-routes.ts';
 import { CLONES_PATH, cloneRoutes } from './clone-routes.ts';
+import { internalError } from './errors.ts';
 import { HELPER_PREFIX, HELPER_STREAM, helperRoutes } from './helper/routes.ts';
 import type { Helper } from './helper/service.ts';
 import { lifecycleRoutes } from './lifecycle.ts';
@@ -380,7 +381,15 @@ export class TerminalBridge {
       await next();
       c.res.headers.set('Cache-Control', 'no-store');
     });
-    app.onError((error, c) => c.json({ error: message(error) }, statusOf(error)));
+    // What the daemon and the records refuse says why in words; anything else is unexpected and
+    // answers with an id the log carries, never its message (errors.ts).
+    app.onError((error, c) => {
+      const status = statusOf(error);
+      const known =
+        error instanceof DaemonError || error instanceof HostedError || error instanceof CloneError;
+      if (status === 500 && !known) return internalError(c, error);
+      return c.json({ error: message(error) }, status);
+    });
 
     app.get(`${HOSTED_PREFIX}/token`, (c) =>
       c.json({ token: this.#token() } satisfies HostedTokenResponse),

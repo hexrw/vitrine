@@ -1374,6 +1374,17 @@ export interface ItemPatch {
   section?: string | null;
 }
 
+/**
+ * What an endpoint answers when it fails: `error` in words. An unexpected failure answers 500 with
+ * `id` too, eight hex digits the server writes to its log with the stack ("vitrine: error 3f9a1c2b
+ * on GET /api/sessions"), so the details a page shows can be matched to a log line. No stack or
+ * file path is ever sent. Older servers send no id.
+ */
+export interface ErrorResponse {
+  error: string;
+  id?: string | null;
+}
+
 // ------------------------------------------------------------ owner writes
 //
 // Every write answers JSON, is refused (403) from another site, and sends a

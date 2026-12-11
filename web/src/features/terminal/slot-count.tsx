@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { SLOT } from '@/lib/glossary-terminal';
 import { countChoices, countSetting, countValue } from '@/lib/slot';
 
@@ -29,8 +30,7 @@ export function SlotCountSelect({ id, count }: { id: string; count: SlotCount | 
           { count: setting },
           {
             onSuccess: () => toast.success(SLOT.countSaved(words), { id: 'slot-count' }),
-            onError: (error) =>
-              toast.error(SLOT.countFailed, { id: 'slot-count', description: error.message }),
+            onError: (error) => toastFailure(SLOT.countFailed, error, { id: 'slot-count' }),
           },
         );
       }}

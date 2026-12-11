@@ -27,6 +27,9 @@ export function useConnection(): Connection {
   return useSyncExternalStore(subscribe, () => connection);
 }
 
+/** The same, read once: false while the server cannot be reached. */
+export const serverAnswers = (): boolean => connection !== 'lost';
+
 /**
  * Marks what the change made stale; only what is on screen fetches again. An answer of 4xx
  * (no such session) stays as it is: the next visit to the page asks again.

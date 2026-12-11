@@ -12,13 +12,14 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { SlotCountSelect } from '@/features/terminal/slot-count';
 import { SLOT } from '@/lib/glossary-terminal';
 import { countReason, patternLines, patternProblem } from '@/lib/slot';
 import { cn } from '@/lib/utils';
 import { Group, Row } from './settings-group';
 
-export function SlotSection() {
+export function SlotSection({ anchor }: { anchor?: string }) {
   const config = useQuery(slotConfigQuery).data;
   const patch = usePatchSlotConfig();
   const id = useId();
@@ -27,14 +28,11 @@ export function SlotSection() {
     patch.mutate(change, {
       onSuccess: () => toast.success(done, { id: 'settings-saved' }),
       onError: (error) =>
-        toast.error('Could not save the setting', {
-          id: 'settings-saved',
-          description: error.message,
-        }),
+        toastFailure('Could not save the setting', error, { id: 'settings-saved' }),
     });
 
   return (
-    <Group title={SLOT.settingsTitle} description={SLOT.settingsAbout}>
+    <Group title={SLOT.settingsTitle} description={SLOT.settingsAbout} anchor={anchor}>
       {!config ? (
         <div className="p-5">
           <Skeleton className="h-5 w-48" />

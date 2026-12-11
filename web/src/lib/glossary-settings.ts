@@ -23,6 +23,12 @@ export const SETTINGS = {
   search: 'Search settings',
   searchLabel: 'Search the settings by name or description',
   clearSearch: 'Clear the search',
+  /** The group index: the groups beside the page (a chooser at its top on a narrow screen). */
+  groups: 'Groups',
+  groupsLabel: 'Groups of settings',
+  goToGroup: (group: string) => `Go to ${group}`,
+  nextGroup: 'Next group',
+  prevGroup: 'Previous group',
   noMatch: (query: string) => `No setting matches “${query}”.`,
   reset: 'Reset',
   resetTo: (value: string) => `Reset to ${value}`,
@@ -47,12 +53,11 @@ export const SETTINGS = {
   terminalPreview: 'How the terminal looks',
   sidebar: 'Sidebar',
   sidebarAbout:
-    'Drag a page to a new place, or pick up its handle with Space and move it with the arrow keys. Settings always shows.',
+    'Drag a page to a new place, or pick up its handle with Space and move it with the arrow keys. Settings always shows, at the sidebar’s foot.',
   sidebarMain: 'Pages',
   sidebarSystem: 'System',
   sidebarMove: (page: string) => `Move ${page}`,
   sidebarShow: (page: string) => `Show ${page} in the sidebar`,
-  sidebarAlways: 'Always shown',
   sidebarMoved: (page: string, place: number, of: number) => `${page}: place ${place} of ${of}`,
   sidebarUsual: 'the usual pages',
   groupByAbout:

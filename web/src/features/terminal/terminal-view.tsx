@@ -26,8 +26,11 @@ import { hostedApi, terminalToken, useHostedAction } from '@/api/hosted';
 import { Phrase } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { ErrorDetails } from '@/features/errors/error-details';
+import { errorView } from '@/features/errors/view';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { cleanSelection, type ScreenRow, shownText } from '@/lib/clean-copy';
+import { ERRORS } from '@/lib/glossary-errors';
 import { COPY, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
 import { endedLabel } from '@/lib/hosted';
 import type { CopyFormat } from '@/lib/reply-pieces';
@@ -657,6 +660,13 @@ export function TerminalView({
               }
             >
               <p>{link.detail}</p>
+              <ErrorDetails
+                view={errorView(link.detail ?? TERMINAL.failedTitle, {
+                  surface: 'part',
+                  name: ERRORS.parts.terminal,
+                })}
+                className="mt-3"
+              />
             </StateCard>
           </Overlay>
         )}

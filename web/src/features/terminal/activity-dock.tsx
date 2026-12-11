@@ -12,8 +12,10 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
+import { PartBoundary } from '@/features/errors/error-host';
 import { loadActivityPanel } from '@/lazy';
 import { PANEL } from '@/lib/glossary-activity';
+import { ERRORS } from '@/lib/glossary-errors';
 import { cn } from '@/lib/utils';
 
 const ActivityPanel = lazy(loadActivityPanel);
@@ -74,9 +76,11 @@ export function ActivityDock({
   title: string;
 }) {
   const body = (
-    <Suspense fallback={fallback}>
-      <ActivityPanel key={sessionId ?? ''} sessionId={sessionId} cwd={cwd} layout="side" />
-    </Suspense>
+    <PartBoundary name={ERRORS.parts.activity} resetKey={sessionId} className="m-2">
+      <Suspense fallback={fallback}>
+        <ActivityPanel key={sessionId ?? ''} sessionId={sessionId} cwd={cwd} layout="side" />
+      </Suspense>
+    </PartBoundary>
   );
   if (docked) {
     if (!open) return null;

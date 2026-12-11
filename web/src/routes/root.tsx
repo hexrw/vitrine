@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { type ErrorComponentProps, Outlet, useLocation, useNavigate } from '@tanstack/react-router';
-import { lazy, type ReactNode, Suspense, useEffect, useRef } from 'react';
+import { Outlet, useLocation, useNavigate } from '@tanstack/react-router';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { useLiveUpdates } from '@/api/live';
 import { boardQuery, settingsQuery } from '@/api/queries';
 import { AppSidebar } from '@/components/app-sidebar';
@@ -9,6 +9,7 @@ import { PageFrame } from '@/components/page-frame';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { ErrorHosts } from '@/features/errors/error-host';
 import { HelperHost } from '@/features/helper/helper-host';
 import { InboxHost } from '@/features/inbox/inbox-host';
 import { PaletteHost } from '@/features/palette/palette-host';
@@ -98,6 +99,7 @@ export function RootLayout(): ReactNode {
           <HelperHost />
           <NotifyHost />
           <InboxHost />
+          <ErrorHosts />
         </>
       }
     >
@@ -109,19 +111,10 @@ export function RootLayout(): ReactNode {
 /**
  * The frame every page sits in: the sidebar's provider, the sidebar and the inset beside it. The
  * page frame's sidebar button and the palette read the provider and throw outside it, so what the
- * root route shows in RootLayout's place (its pending page while the first board loads, its error
- * page) comes in this frame too. `sidebar` false leaves the sidebar out, for the error page, in
- * case the sidebar is what broke; `hosts` go inside the provider after the page.
+ * root route shows in RootLayout's place while the first board loads comes in this frame too. Its
+ * error page needs none of it. `hosts` go inside the provider after the page.
  */
-function Shell({
-  sidebar = true,
-  hosts,
-  children,
-}: {
-  sidebar?: boolean;
-  hosts?: ReactNode;
-  children: ReactNode;
-}): ReactNode {
+function Shell({ hosts, children }: { hosts?: ReactNode; children: ReactNode }): ReactNode {
   return (
     <SidebarProvider defaultOpen={sidebarOpenFromCookie(document.cookie, window.innerWidth)}>
       <a
@@ -130,7 +123,7 @@ function Shell({
       >
         Skip to content
       </a>
-      {sidebar && <AppSidebar />}
+      <AppSidebar />
       {/* The stock provider sets tooltips to open at once; the page keeps the app's gentler delay. */}
       <TooltipProvider delayDuration={500} skipDelayDuration={200}>
         <SidebarInset className="min-w-0 bg-transparent">{children}</SidebarInset>
@@ -146,37 +139,6 @@ export function RootPending(): ReactNode {
     <Shell>
       <PendingPage />
     </Shell>
-  );
-}
-
-/** The root route's error page: RootLayout or its loader broke. */
-export function RootError(props: ErrorComponentProps): ReactNode {
-  return (
-    <Shell sidebar={false}>
-      <RouteError {...props} />
-    </Shell>
-  );
-}
-
-// The not-found page and the error page are rarely seen: they load when they are.
-const LazyNotFound = lazy(() => import('./fallbacks').then((m) => ({ default: m.NotFound })));
-const LazyRouteError = lazy(() =>
-  import('./fallbacks').then((m) => ({ default: m.RouteErrorPage })),
-);
-
-export function NotFoundPage(): ReactNode {
-  return (
-    <Suspense fallback={<PendingPage />}>
-      <LazyNotFound />
-    </Suspense>
-  );
-}
-
-export function RouteError(props: ErrorComponentProps): ReactNode {
-  return (
-    <Suspense fallback={<PendingPage />}>
-      <LazyRouteError {...props} />
-    </Suspense>
   );
 }
 

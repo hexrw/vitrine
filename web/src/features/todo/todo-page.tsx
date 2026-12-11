@@ -46,6 +46,7 @@ import { QuestionAnswerBox } from '@/features/answers/answer-box';
 import { DialogAnswerBox, OpenSession, SessionDialogBox } from '@/features/answers/dialog-box';
 import { WaitingAnswers } from '@/features/answers/waiting-answers';
 import { HeldRequest } from '@/features/chat/held-request';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { Chips } from '@/features/session/insights/parts';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
@@ -587,8 +588,7 @@ function CloseOlder({ items, now }: { items: readonly TodoItem[]; now: number })
               closeOlder.mutate(n, {
                 onSuccess: ({ closed }) =>
                   toast.success(`Dropped ${closed} ${closed === 1 ? 'item' : 'items'}`),
-                onError: (error) =>
-                  toast.error('Could not drop them', { description: error.message }),
+                onError: (error) => toastFailure('Could not drop them', error),
               })
             }
           >
@@ -678,7 +678,7 @@ export function TodoPage() {
           toast.success(`${state === 'done' ? 'Done' : 'Dropped'}: ${what}`);
           focusNext(ids);
         },
-        onError: (error) => toast.error('Could not change it', { description: error.message }),
+        onError: (error) => toastFailure('Could not change it', error),
         onSettled: () => setBusy(null),
       },
     );
@@ -693,7 +693,7 @@ export function TodoPage() {
         toast.success(`Reopened: ${item.record.text}`);
         focusNext([item.record.id]);
       },
-      onError: (error) => toast.error('Could not reopen it', { description: error.message }),
+      onError: (error) => toastFailure('Could not reopen it', error),
       onSettled: () => setBusy(null),
     });
   };

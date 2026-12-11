@@ -1,13 +1,33 @@
 // Talking to the Vitrine server.
+import type { ErrorResponse } from '@shared/types';
+
+/** The request that failed, for an error's details (lib/errors.ts reads these fields). */
+export interface RequestFacts {
+  method?: string;
+  /** The path, without its query (which may carry a token). */
+  path?: string;
+  /** The server's own error text, when it sent one. */
+  said?: string | null;
+  /** The server's error id for an unexpected failure, which its log carries with the stack. */
+  errorId?: string | null;
+}
 
 export class ApiError extends Error {
   /** HTTP status; 0 when the server did not answer at all. */
   readonly status: number;
+  readonly method: string;
+  readonly path: string;
+  readonly said: string | null;
+  readonly errorId: string | null;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, request: RequestFacts = {}) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.method = request.method ?? 'GET';
+    this.path = request.path ?? '';
+    this.said = request.said ?? null;
+    this.errorId = request.errorId ?? null;
   }
 
   get unreachable(): boolean {
@@ -19,27 +39,39 @@ export class ApiError extends Error {
   }
 }
 
-function errorText(body: unknown): string | null {
+function errorBody(body: unknown): ErrorResponse | null {
   if (body && typeof body === 'object' && 'error' in body && typeof body.error === 'string') {
-    return body.error;
+    const id = 'id' in body && typeof body.id === 'string' ? body.id : null;
+    return { error: body.error, id };
   }
   return null;
 }
+
+/** A request's method and path, without the query. */
+export const requestFacts = (path: string, init: RequestInit = {}): RequestFacts => ({
+  method: (init.method ?? 'GET').toUpperCase(),
+  path: path.split('?')[0] ?? path,
+});
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
   if (init.body !== undefined) headers.set('Content-Type', 'application/json');
+  const request = requestFacts(path, init);
   let res: Response;
   try {
     res = await fetch(path, { ...init, headers });
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    throw new ApiError(0, 'The Vitrine server did not answer.');
+    throw new ApiError(0, 'The Vitrine server did not answer.', request);
   }
   if (!res.ok) {
-    const body: unknown = await res.json().catch(() => null);
-    throw new ApiError(res.status, errorText(body) ?? (res.statusText || `HTTP ${res.status}`));
+    const body = errorBody(await res.json().catch(() => null));
+    throw new ApiError(res.status, body?.error ?? (res.statusText || `HTTP ${res.status}`), {
+      ...request,
+      said: body?.error ?? null,
+      errorId: body?.id ?? null,
+    });
   }
   return (await res.json()) as T;
 }

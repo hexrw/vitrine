@@ -1,10 +1,9 @@
 import type { PullRequest } from '@shared/types';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ExternalLink, GitPullRequest, SearchX } from 'lucide-react';
+import { ExternalLink, GitPullRequest } from 'lucide-react';
 import { ApiError } from '@/api/client';
 import { projectsQuery, sessionQuery, workItemQuery } from '@/api/queries';
-import { EmptyState } from '@/components/empty-state';
 import { KindCounts } from '@/components/kind-counts';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { SessionLine } from '@/components/session-line';
@@ -18,11 +17,14 @@ import {
   WorkItemChips,
 } from '@/components/work-chips';
 import { PullRequestHover } from '@/components/work-hover';
+import { PageError } from '@/features/errors/error-page';
+import { GoneWays } from '@/features/errors/gone-ways';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { isHttpUrl } from '@/lib/files';
 import { ago } from '@/lib/format';
 import { MENTIONS, PROJECTS } from '@/lib/glossary';
+import { ERRORS } from '@/lib/glossary-errors';
 import { type Counts, totalCount } from '@/lib/kinds';
 import { lastActive } from '@/lib/names';
 import { projectOfTicket, ticketSeed } from '@/lib/new-session';
@@ -73,7 +75,7 @@ export function WorkItemPage({ id }: { id: string }) {
   const { data, error, refetch, isFetching } = useQuery(workItemQuery(id));
   const projects = useQuery(projectsQuery).data?.projects ?? [];
   const missing = error instanceof ApiError && error.notFound;
-  useDocumentTitle(data ? data.workItem.key : missing ? 'No such ticket' : null);
+  useDocumentTitle(data ? data.workItem.key : missing ? ERRORS.gone.work.title : null);
   const all = data?.sessions ?? [];
   // The sessions that work on it (their own ticket, or linked by more than a mention) and their
   // evidence; those whose transcript only names it are listed apart, without their evidence.
@@ -83,29 +85,16 @@ export function WorkItemPage({ id }: { id: string }) {
   const details = useQueries({ queries: withEvidence.map((s) => sessionQuery(s.id)) });
 
   if (!data) {
-    const gone = error instanceof ApiError && error.notFound;
     return (
       <PageFrame crumb="Ticket">
-        {gone ? (
-          <EmptyState page icon={SearchX} title="There is no such ticket">
-            <p>Vitrine knows no work item under this address. The link may be cut short.</p>
-          </EmptyState>
-        ) : error ? (
-          <EmptyState
-            title="This ticket could not be opened"
-            action={
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={isFetching}
-                onClick={() => void refetch()}
-              >
-                Try again
-              </Button>
-            }
-          >
-            <p>The server said: {error.message}</p>
-          </EmptyState>
+        {error ? (
+          <PageError
+            error={error}
+            thing="work"
+            retrying={isFetching}
+            onTryAgain={() => void refetch()}
+            goneActions={<GoneWays />}
+          />
         ) : (
           <PageSkeleton />
         )}

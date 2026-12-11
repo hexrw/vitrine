@@ -99,6 +99,7 @@ import type {
 import { callRoutes } from './call-routes.ts';
 import { ChatLive } from './chat-live.ts';
 import { chatRoutes } from './chat-routes.ts';
+import { internalError } from './errors.ts';
 import { inboxRoutes } from './inbox-routes.ts';
 import { settingsRoutes } from './settings-routes.ts';
 import { skillRoutes } from './skill-routes.ts';
@@ -1091,10 +1092,7 @@ export function createApp({
   app.get('*', (c) => sendUi(c, webRoot));
 
   app.notFound((c) => c.json({ error: 'not found' }, 404));
-  app.onError((error, c) => {
-    console.error(error);
-    return c.json({ error: 'internal error' }, 500);
-  });
+  app.onError((error, c) => internalError(c, error));
 
   return app;
 }

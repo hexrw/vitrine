@@ -299,12 +299,15 @@ test('the sidebar: a page moved from the keyboard and one hidden; the start page
   await saved;
   await expect.poll(firstThree).toEqual(['Board', 'To do', 'Inbox']);
 
-  // Day by day hidden; Settings cannot be.
+  // Day by day hidden; Settings cannot be: it is not in the lists, it stays at the sidebar's foot.
   await page.getByRole('switch', { name: 'Show Day by day in the sidebar' }).click();
   await expect(
     page.locator('[data-slot="sidebar-content"]').getByRole('link', { name: 'Day by day' }),
   ).toHaveCount(0);
-  await expect(page.getByRole('switch', { name: 'Show Settings in the sidebar' })).toBeDisabled();
+  await expect(page.getByRole('switch', { name: 'Show Settings in the sidebar' })).toHaveCount(0);
+  await expect(
+    page.locator('[data-slot="sidebar-footer"]').getByRole('link', { name: 'Settings' }),
+  ).toBeInViewport();
 
   // A new tab opens on the start page; the board is still a click away.
   await choose(page, 'Opens on', 'To do');
@@ -362,4 +365,105 @@ test('every group of the registry shows; the helper’s settings change here', a
   await main.getByRole('switch', { name: 'Helper', exact: true }).click();
   await saved;
   expect((await read()).helper).toBe(false);
+});
+
+test('the group index: every group, a jump by mouse and by key lands in the group', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings');
+  const index = page.getByRole('navigation', { name: 'Groups of settings' });
+  const links = index.getByRole('link');
+  await expect(links.first()).toBeVisible();
+  // Every group of the registry is in it by itself, in the page's order.
+  const headings = await page
+    .getByRole('main')
+    .locator('section[data-group] h2')
+    .evaluateAll((h) =>
+      h.filter((x) => x.closest('[hidden]') === null).map((x) => x.textContent ?? ''),
+    );
+  await expect(links).toHaveText(headings);
+  for (const group of SETTING_GROUPS)
+    await expect(links.getByText(group.label, { exact: true })).toHaveCount(1);
+
+  // First in the page's tab order (where the skip link leads): the index.
+  await page.locator('#main').focus();
+  await page.keyboard.press('Tab');
+  await expect(links.first()).toBeFocused();
+
+  // A click jumps there and the group's heading takes the focus; the index follows.
+  const lastGroup = headings.at(-1) ?? '';
+  await links.getByText(lastGroup, { exact: true }).click();
+  const heading = (name: string) =>
+    page.getByRole('main').getByRole('heading', { level: 2, name, exact: true });
+  await expect(heading(lastGroup)).toBeFocused();
+  await expect(heading(lastGroup)).toBeInViewport();
+  await expect(index.locator('[aria-current]')).toHaveText(lastGroup);
+  // [ and ] step through the groups; the overlay lists them.
+  await page.keyboard.press('[');
+  const before = headings.at(-2) ?? '';
+  await expect(heading(before)).toBeFocused();
+  await expect(index.locator('[aria-current]')).toHaveText(before);
+  await page.keyboard.press(']');
+  await expect(heading(lastGroup)).toBeFocused();
+  await page.keyboard.press('?');
+  await expect(page.getByRole('dialog').getByText('Next group of settings')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // A phone: the chooser at the top, the same jump.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  const chooser = page.getByRole('combobox', { name: 'Groups of settings' });
+  await chooser.click();
+  await page.getByRole('option', { name: before, exact: true }).click();
+  await expect(heading(before)).toBeFocused();
+  await expect(chooser).toHaveText(before);
+});
+
+test('the search shows a matching group whole, its matches marked; one clear button', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings');
+  const search = page.getByRole('searchbox', {
+    name: 'Search the settings by name or description',
+  });
+  await search.fill('permission');
+  const main = page.getByRole('main');
+  const group = main.getByRole('region', { name: 'Permission prompts' });
+  // The whole group, together: every setting of it, not only the ones whose words match.
+  for (const label of [
+    'Accept by themselves',
+    'Wait first',
+    'For which sessions',
+    'Never accept',
+  ]) {
+    await expect(group.getByText(label, { exact: true })).toBeVisible();
+  }
+  await expect(group.locator('mark').first()).toBeVisible();
+  await expect(group.locator('[data-match]').first()).toBeVisible();
+  // Groups the search does not find are left out, in the page and in its index.
+  await expect(main.getByRole('heading', { level: 2, name: 'Appearance' })).toBeHidden();
+  const index = page.getByRole('navigation', { name: 'Groups of settings' });
+  await expect(index.getByRole('link', { name: 'Permission prompts' })).toBeVisible();
+  await expect(index.getByRole('link', { name: 'Appearance' })).toHaveCount(0);
+  // One clear button: the page's own. A search-type field would get the browser's too.
+  expect(await search.evaluate((input) => (input as HTMLInputElement).type)).toBe('text');
+  await expect(page.getByRole('button', { name: 'Clear the search' })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Clear the search' }).click();
+  await expect(search).toHaveValue('');
+  await expect(main.getByRole('heading', { level: 2, name: 'Appearance' })).toBeVisible();
+});
+
+test('Settings stays in view at the sidebar’s foot at 1440 by 900', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const foot = page.locator('[data-slot="sidebar-footer"]');
+  await expect(foot.getByRole('link', { name: 'Settings' })).toBeInViewport();
+  await expect(foot.getByRole('button', { name: /Ask the helper/ })).toBeInViewport();
+  await expect(
+    page.locator('[data-slot="sidebar-content"]').getByRole('link', { name: 'Settings' }),
+  ).toHaveCount(0);
+  await foot.getByRole('link', { name: 'Settings' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
 });

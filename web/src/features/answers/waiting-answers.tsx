@@ -12,6 +12,7 @@ import { answersQuery, useEditAnswer, useSendAnswer, useWithdrawAnswer } from '@
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Textarea } from '@/components/ui/textarea';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { useNow } from '@/hooks/use-now';
 import { canChange, deliveryWord, enterMeans, sendNowPlan } from '@/lib/answers';
 import { ANSWER } from '@/lib/glossary-todo';
@@ -29,7 +30,7 @@ function AnswerLine({ item }: { item: TodoItem }) {
     if (!text.trim() || edit.isPending) return;
     edit.mutateAsync({ question: r.id, text: text.trim() }).then(
       () => setEditing(false),
-      (error: Error) => toast.error(ANSWER.sendFailed, { description: error.message }),
+      (error: Error) => toastFailure(ANSWER.sendFailed, error),
     );
   };
   return (
@@ -84,8 +85,7 @@ function AnswerLine({ item }: { item: TodoItem }) {
                 onClick={() =>
                   withdraw.mutateAsync(r.id).then(
                     () => toast.success(ANSWER.withdrawnToast, { description: r.text }),
-                    (error: Error) =>
-                      toast.error(ANSWER.sendFailed, { description: error.message }),
+                    (error: Error) => toastFailure(ANSWER.sendFailed, error),
                   )
                 }
               >
@@ -113,9 +113,7 @@ export function sendWaitingNow(
   send: (question: string) => Promise<unknown>,
 ): void {
   for (const item of items) {
-    send(item.record.id).catch((error: Error) =>
-      toast.error(ANSWER.sendFailed, { description: error.message }),
-    );
+    send(item.record.id).catch((error: Error) => toastFailure(ANSWER.sendFailed, error));
   }
   toast.success(ANSWER.sentToast);
 }

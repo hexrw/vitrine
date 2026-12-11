@@ -55,7 +55,9 @@ export async function followHelper(
   });
   if (!res.ok || !res.body) {
     if (res.status === 403) await terminalToken(true);
-    throw new ApiError(res.status, res.statusText || `HTTP ${res.status}`);
+    throw new ApiError(res.status, res.statusText || `HTTP ${res.status}`, {
+      path: '/api/helper/stream',
+    });
   }
   const reader = res.body.getReader();
   const decoder = new TextDecoder();

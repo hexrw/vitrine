@@ -13,7 +13,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { Library, SearchX } from 'lucide-react';
 import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { pluginsQuery, skillSearchQuery, skillsQuery } from '@/api/skills';
-import { AppHeader, ConnectionBanner } from '@/components/app-header';
+import { AppHeader } from '@/components/app-header';
 import { EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -270,7 +270,6 @@ export function SkillsPage({ id: param }: { id: string | null }) {
       <AppHeader>
         <SkillsTabs current="skills" updates={updateCount(plugins.data?.plugins ?? [])} />
       </AppHeader>
-      <ConnectionBanner />
       {list.data && skills.length > 0 && (
         <SkillSummaryLine
           data={list.data}

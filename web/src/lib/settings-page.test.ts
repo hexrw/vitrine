@@ -1,12 +1,16 @@
 import { describe, expect, test } from 'bun:test';
-import { SETTINGS } from '@shared/settings-registry';
+import { SETTING_GROUPS, SETTINGS } from '@shared/settings-registry';
 import type { AppSettings, SettingDefinition } from '@shared/types';
 import {
   changedOf,
+  currentGroup,
   isChanged,
+  markWords,
   matches,
   matchesText,
+  pageGroups,
   settingValue,
+  stepGroup,
   valueText,
 } from './settings-page';
 
@@ -68,5 +72,99 @@ describe('a value in words', () => {
     expect(valueText(def('sidebarHidden'), [], WORDS)).toBe('None');
     expect(valueText(def('videoRetentionDays'), null, WORDS)).toBe('keep videos for good');
     expect(valueText(def('terminalFontName'), '', WORDS)).toBe('None');
+  });
+});
+
+describe('the group index', () => {
+  const LAID_OUT = ['appearance', 'terminal', 'slot', 'retention'];
+  const OWN = { slot: 'Heavy commands' };
+
+  test('every group of the registry, the laid-out ones first in the page’s order', () => {
+    const groups = pageGroups(SETTING_GROUPS, LAID_OUT, OWN);
+    expect(groups.slice(0, 4)).toEqual([
+      { id: 'appearance', label: 'Appearance' },
+      { id: 'terminal', label: 'Terminal' },
+      { id: 'slot', label: 'Heavy commands' },
+      { id: 'retention', label: 'Retention' },
+    ]);
+    const ids = groups.map((g) => g.id);
+    for (const g of SETTING_GROUPS) expect(ids).toContain(g.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  test('a group added to the registry shows in the index by itself, after the laid-out ones', () => {
+    const later = [
+      ...SETTING_GROUPS,
+      { id: 'prompts', label: 'Permission prompts', description: '' },
+    ];
+    const groups = pageGroups(later, LAID_OUT, OWN);
+    expect(groups.at(-1)).toEqual({ id: 'prompts', label: 'Permission prompts' });
+    expect(pageGroups([], ['slot', 'gone'], OWN)).toEqual([
+      { id: 'slot', label: 'Heavy commands' },
+    ]);
+  });
+
+  test('the group the page is at follows the scroll', () => {
+    const tops = [
+      { id: 'a', top: 120 },
+      { id: 'b', top: 700 },
+      { id: 'c', top: 1400 },
+    ];
+    expect(currentGroup(tops, 160)).toBe('a');
+    expect(
+      currentGroup(
+        tops.map((t) => ({ ...t, top: t.top - 600 })),
+        160,
+      ),
+    ).toBe('b');
+    expect(
+      currentGroup(
+        tops.map((t) => ({ ...t, top: t.top - 2000 })),
+        160,
+      ),
+    ).toBe('c');
+    expect(
+      currentGroup(
+        tops.map((t) => ({ ...t, top: t.top + 500 })),
+        160,
+      ),
+    ).toBe('a');
+    expect(currentGroup(tops, 160, true)).toBe('c');
+    expect(currentGroup([], 160)).toBeNull();
+    // At the end, a group just jumped to that cannot reach the line stays the current one.
+    const end = tops.map((t) => ({ ...t, top: t.top - 400 }));
+    expect(currentGroup(end, 160, true, 'b')).toBe('b');
+    expect(currentGroup(end, 160, true, 'a')).toBe('c');
+  });
+
+  test('the next and previous group stay at the ends', () => {
+    const ids = ['a', 'b', 'c'];
+    expect(stepGroup(ids, 'a', 1)).toBe('b');
+    expect(stepGroup(ids, 'c', 1)).toBe('c');
+    expect(stepGroup(ids, 'a', -1)).toBe('a');
+    expect(stepGroup(ids, null, 1)).toBe('a');
+    expect(stepGroup(ids, null, -1)).toBe('c');
+    expect(stepGroup([], 'a', 1)).toBeNull();
+  });
+});
+
+describe('a search’s words marked in a setting', () => {
+  test('every word, case ignored; overlapping words make one mark', () => {
+    expect(markWords('Accept by themselves', 'accept')).toEqual([
+      { text: 'Accept', hit: true },
+      { text: ' by themselves', hit: false },
+    ]);
+    expect(markWords('Permission prompts', 'prompt PERM')).toEqual([
+      { text: 'Perm', hit: true },
+      { text: 'ission ', hit: false },
+      { text: 'prompt', hit: true },
+      { text: 's', hit: false },
+    ]);
+    expect(markWords('cursor', 'curs urso')).toEqual([
+      { text: 'curso', hit: true },
+      { text: 'r', hit: false },
+    ]);
+    expect(markWords('Wait first', 'permission')).toEqual([{ text: 'Wait first', hit: false }]);
+    expect(markWords('Theme', '')).toEqual([{ text: 'Theme', hit: false }]);
   });
 });

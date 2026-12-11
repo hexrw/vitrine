@@ -16,6 +16,7 @@ import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { toastFailure } from '@/features/errors/toast-failure';
 import Markdown from '@/features/session/insights/markdown';
 import {
   type AnswerDraft,
@@ -41,7 +42,7 @@ function useAnswer(request: ChatRequest) {
       const result = await answerRequest(request.id, answer);
       if (result.outcome === 'gone') toast(CARD.gone);
     } catch (error) {
-      toast.error(CARD.failed, { description: (error as Error).message });
+      toastFailure(CARD.failed, error);
     } finally {
       setPending(false);
       void client.invalidateQueries({ queryKey: chatRequestsQuery.queryKey });
@@ -170,7 +171,7 @@ function AutoLine({
   const keep = () =>
     keepRequest(request.id).then(
       () => setKept(true),
-      (error: Error) => toast.error(CARD.failed, { description: error.message }),
+      (error: Error) => toastFailure(CARD.failed, error),
     );
   return (
     <div

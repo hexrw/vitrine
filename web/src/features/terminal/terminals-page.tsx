@@ -60,7 +60,7 @@ import {
 import { doingFrom, useNowData, useNowPoller } from '@/api/now';
 import { settingsQuery } from '@/api/queries';
 import { slotQuery } from '@/api/slot';
-import { AppHeader, ConnectionBanner } from '@/components/app-header';
+import { AppHeader } from '@/components/app-header';
 import { BrowserBadge } from '@/components/browser-badge';
 import { CacheMark } from '@/components/cache-mark';
 import { EmptyState, Phrase } from '@/components/empty-state';
@@ -88,6 +88,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { AnswersMark, sendWaitingNow } from '@/features/answers/waiting-answers';
 import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
 import { PaneSwitch, usePaneView } from '@/features/chat/pane-switch';
+import { PartBoundary } from '@/features/errors/error-host';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { NoticeStrip } from '@/features/inbox/notice-strip';
 import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
@@ -99,6 +101,7 @@ import { canChange } from '@/lib/answers';
 import { SESSIONS_PAGE } from '@/lib/glossary';
 import { PANEL } from '@/lib/glossary-activity';
 import { BOX } from '@/lib/glossary-chat';
+import { ERRORS } from '@/lib/glossary-errors';
 import { AUTO, COMPACT_NOW, COPY, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
 import { ANSWER } from '@/lib/glossary-todo';
 import { hostedLook, hostedTitle, needsYouCount, shortPath, waitingWords } from '@/lib/hosted';
@@ -419,8 +422,7 @@ export function TerminalsPage({
     void navigate({ to: '/sessions/{-$id}', params: { id: to ?? undefined } });
   };
 
-  const fail = (what: string) => (error: Error) =>
-    toast.error(what, { description: error.message });
+  const fail = (what: string) => (error: Error) => toastFailure(what, error);
 
   // Rows chosen for Done on several at once (Cmd or Ctrl click, Shift click, x), and the last
   // one chosen, where a Shift click's run starts. Only rows still listed count.
@@ -1091,36 +1093,44 @@ export function TerminalsPage({
             {/* The terminal stays under the chat with its size, screen and scroll (no resize). */}
             <div className="relative flex min-h-0 min-w-0 flex-1">
               <div className={cn('flex min-h-0 min-w-0 flex-1', chat && 'invisible')} inert={chat}>
-                <TerminalView
-                  ref={terminal}
-                  sessionId={id}
-                  className="min-w-0"
-                  autoFocus={focusOnAttach && !chat}
-                  onSession={hear}
-                  onLeave={leave}
-                  onFocusChange={setFocused}
-                  elsewhere={current.liveElsewhere === true}
-                  where={current.liveWhere}
-                  replies={() => replies.data?.replies.map((r) => r.text) ?? []}
-                  copyPrefs={() => ({ mode: asShown ? 'shown' : 'clean', format: copyFormat })}
-                  onCopyKey={copyKey}
-                  asleep={current.state === 'running' ? null : sleepFacts(current, now, limits)}
-                />
+                <PartBoundary name={ERRORS.parts.terminal} resetKey={id} className="m-2 flex-1">
+                  <TerminalView
+                    ref={terminal}
+                    sessionId={id}
+                    className="min-w-0"
+                    autoFocus={focusOnAttach && !chat}
+                    onSession={hear}
+                    onLeave={leave}
+                    onFocusChange={setFocused}
+                    elsewhere={current.liveElsewhere === true}
+                    where={current.liveWhere}
+                    replies={() => replies.data?.replies.map((r) => r.text) ?? []}
+                    copyPrefs={() => ({ mode: asShown ? 'shown' : 'clean', format: copyFormat })}
+                    onCopyKey={copyKey}
+                    asleep={current.state === 'running' ? null : sleepFacts(current, now, limits)}
+                  />
+                </PartBoundary>
               </div>
               {chat && (
-                <Suspense fallback={null}>
-                  <ChatView
-                    className="absolute inset-0"
-                    sessionId={current.claudeSessionId}
-                    hosted={current}
-                    daemon={daemon}
-                    status={current.state === 'running' ? (current.status ?? null) : null}
-                    cwd={current.cwd}
-                    doing={doing?.words ?? null}
-                    inputRef={chatInput}
-                    onTerminal={() => setPaneView('terminal')}
-                  />
-                </Suspense>
+                <PartBoundary
+                  name={ERRORS.parts.chat}
+                  resetKey={current.claudeSessionId}
+                  className="absolute inset-2"
+                >
+                  <Suspense fallback={null}>
+                    <ChatView
+                      className="absolute inset-0"
+                      sessionId={current.claudeSessionId}
+                      hosted={current}
+                      daemon={daemon}
+                      status={current.state === 'running' ? (current.status ?? null) : null}
+                      cwd={current.cwd}
+                      doing={doing?.words ?? null}
+                      inputRef={chatInput}
+                      onTerminal={() => setPaneView('terminal')}
+                    />
+                  </Suspense>
+                </PartBoundary>
               )}
             </div>
             <ActivityDock
@@ -1221,9 +1231,7 @@ export function TerminalsPage({
       {/* Over the page, not above it: the terminal's box keeps its size while the server
           restarts, so the session is not resized by a banner. */}
       <div className="relative z-30 h-0 shrink-0">
-        <div className="pointer-events-none absolute inset-x-0 top-0 [&_p]:shadow-lg">
-          <ConnectionBanner />
-        </div>
+        <div className="pointer-events-none absolute inset-x-0 top-0 [&_p]:shadow-lg"></div>
       </div>
 
       <div

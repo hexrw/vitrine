@@ -13,12 +13,13 @@ const MAIN: SidebarItem[] = [
   'projects',
   'usage',
 ];
-const SYSTEM: SidebarItem[] = ['data', 'storage', 'trash', 'settings'];
+const SYSTEM: SidebarItem[] = ['data', 'storage', 'trash'];
+const FOOT: SidebarItem[] = ['settings'];
 
 describe('the sidebar order', () => {
   test('nothing stored: every page in its usual place', () => {
     expect(sidebarOrder(undefined)).toEqual([...SIDEBAR_ITEMS]);
-    expect(sidebarLayout(undefined, undefined)).toEqual({ main: MAIN, system: SYSTEM });
+    expect(sidebarLayout(undefined, undefined)).toEqual({ main: MAIN, system: SYSTEM, foot: FOOT });
   });
 
   test('an order from a newer build: its unknown page is dropped', () => {
@@ -30,7 +31,17 @@ describe('the sidebar order', () => {
 
   test('an order from an older build: a page it lacks takes its usual place', () => {
     // Saved before Skills existed, with To do moved first.
-    const stored = ['todo', 'board', 'inbox', 'sessions', 'days', 'projects', 'usage', ...SYSTEM];
+    const stored = [
+      'todo',
+      'board',
+      'inbox',
+      'sessions',
+      'days',
+      'projects',
+      'usage',
+      ...SYSTEM,
+      ...FOOT,
+    ];
     expect(sidebarOrder(stored)).toEqual([
       'todo',
       'board',
@@ -41,6 +52,7 @@ describe('the sidebar order', () => {
       'projects',
       'usage',
       ...SYSTEM,
+      ...FOOT,
     ]);
     // Nothing that usually comes before it: it goes first.
     expect(sidebarOrder(['inbox'])[0]).toBe('board');
@@ -57,14 +69,16 @@ describe('the sidebar order', () => {
       'skills',
       'projects',
     ]);
-    expect(layout.system).toEqual(['data', 'storage', 'settings']);
+    expect(layout.system).toEqual(['data', 'storage']);
+    expect(layout.foot).toEqual(['settings']);
     expect(sidebarLayout(null, MAIN).main).toEqual([]);
   });
 
-  test('a system page in the stored order stays in the system list', () => {
+  test('a system page stays in the system list; Settings stays at the foot wherever it is stored', () => {
     const layout = sidebarLayout(['settings', 'board', 'data'], []);
     expect(layout.main[0]).toBe('board');
-    expect(layout.system).toEqual(['settings', 'data', 'storage', 'trash']);
+    expect(layout.system).toEqual(['data', 'storage', 'trash']);
+    expect(layout.foot).toEqual(['settings']);
   });
 });
 
@@ -75,12 +89,11 @@ describe('moving a page', () => {
     expect(moveBy(order, 'todo', -1).slice(0, 3)).toEqual(['board', 'todo', 'inbox']);
     expect(moveBy(order, 'board', -1)).toEqual(order);
     expect(sidebarSections(moveBy(order, 'usage', 1)).main.at(-1)).toBe('usage');
-    expect(sidebarSections(moveBy(order, 'data', 1)).system).toEqual([
-      'storage',
-      'data',
-      'trash',
-      'settings',
-    ]);
+    expect(sidebarSections(moveBy(order, 'data', 1)).system).toEqual(['storage', 'data', 'trash']);
+    // Settings does not move; a move keeps it in the stored order, at its end.
+    expect(moveBy(order, 'trash', 1)).toEqual(order);
+    expect(moveBy(order, 'settings', -1)).toEqual(order);
+    expect(moveBy(order, 'data', 1).at(-1)).toBe('settings');
   });
 
   test('by dragging: onto another page of the same list; across lists nothing moves', () => {

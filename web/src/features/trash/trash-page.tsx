@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { fileUrl } from '@/lib/files';
@@ -124,7 +125,7 @@ export function TrashPage() {
       { itemId: item.id, sessionId: item.sessionId },
       {
         onSuccess: () => toast.success(`Restored ${nameOf(item)}`),
-        onError: (error) => toast.error('Could not restore it', { description: error.message }),
+        onError: (error) => toastFailure('Could not restore it', error),
         onSettled: () => setBusy(null),
       },
     );
@@ -134,7 +135,7 @@ export function TrashPage() {
     purge.mutate(item ? item.id : null, {
       onSuccess: () =>
         toast.success(item ? `Deleted ${nameOf(item)} for good` : 'Emptied the trash'),
-      onError: (error) => toast.error('Could not delete', { description: error.message }),
+      onError: (error) => toastFailure('Could not delete', error),
     });
   };
 

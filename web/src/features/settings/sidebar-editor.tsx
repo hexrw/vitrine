@@ -1,7 +1,7 @@
 // The sidebar's pages as the Settings page edits them: two lists (the main pages and the system
 // pages at the sidebar's foot), each page with a handle that drags it to a new place in its own
 // list (Space on the handle, then the arrow keys, from the keyboard) and a switch that shows or
-// hides it. Settings always shows.
+// hides it. Settings is neither: it always shows, at the sidebar's foot.
 import {
   type Announcements,
   closestCenter,
@@ -20,7 +20,6 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { SIDEBAR_KEPT } from '@shared/sidebar-items';
 import type { SidebarItem } from '@shared/types';
 import {
   CalendarDays,
@@ -198,7 +197,6 @@ function PageRow({
   const switchId = useId();
   const sortable = useSortable({ id: item });
   const Icon = ICON[item];
-  const kept = item === SIDEBAR_KEPT;
   return (
     <li
       ref={sortable.setNodeRef}
@@ -227,11 +225,9 @@ function PageRow({
       >
         {label}
       </Label>
-      {kept && <span className="text-muted-foreground text-xs">{SETTINGS.sidebarAlways}</span>}
       <Switch
         id={switchId}
         checked={shown}
-        disabled={kept}
         aria-label={SETTINGS.sidebarShow(label)}
         onCheckedChange={(next) => onHidden(item, next)}
       />

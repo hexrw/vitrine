@@ -1,17 +1,17 @@
 import { useQuery } from '@tanstack/react-query';
-import { SearchX, ServerOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { useMarkViewed } from '@/api/item-mutations';
 import { activityQuery } from '@/api/page-queries';
 import { boardQuery, sessionQuery } from '@/api/queries';
-import { EmptyState, Phrase } from '@/components/empty-state';
 import { PageFrame } from '@/components/page-frame';
-import { Button } from '@/components/ui/button';
 import { ConversationSection } from '@/features/chat/conversation-section';
+import { PageError } from '@/features/errors/error-page';
+import { GoneWays } from '@/features/errors/gone-ways';
 import { NoticeStrip } from '@/features/inbox/notice-strip';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
 import { useDocumentTitle } from '@/hooks/use-document-title';
+import { ERRORS } from '@/lib/glossary-errors';
 import { displayTitle, titleText } from '@/lib/names';
 import { PageSkeleton } from '@/routes/root';
 import { rememberVisit } from '../board/last-search';
@@ -38,7 +38,7 @@ export function SessionPage({ id }: { id: string }) {
   const insights = useInsights(id, activity.data, card, data?.work);
   const markViewed = useMarkViewed(id);
   const gone = error instanceof ApiError && error.notFound;
-  useDocumentTitle(data ? titleText(data.session) : gone ? 'No such session' : null);
+  useDocumentTitle(data ? titleText(data.session) : gone ? ERRORS.gone.session.title : null);
   useExhibitKeys();
   useEffect(() => rememberVisit(id), [id]);
 
@@ -55,43 +55,14 @@ export function SessionPage({ id }: { id: string }) {
   if (!data || gone) {
     return (
       <PageFrame crumb={gone || error ? 'Session' : null}>
-        {gone ? (
-          <EmptyState page icon={SearchX} title="There is no such session">
-            <p>
-              Vitrine has no session at this address. The link may be cut short, or the session was
-              removed. Search finds a session by its name.
-            </p>
-          </EmptyState>
-        ) : error ? (
-          <EmptyState
-            icon={ServerOff}
-            title={
-              error instanceof ApiError && error.unreachable
-                ? 'The Vitrine server did not answer'
-                : 'This session could not be opened'
-            }
-            action={
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={isFetching}
-                onClick={() => void refetch()}
-              >
-                {isFetching ? 'Trying again' : 'Try again'}
-              </Button>
-            }
-          >
-            <p>
-              {error instanceof ApiError && error.unreachable ? (
-                <>
-                  Start it with <Phrase>vitrine serve</Phrase>. This page reconnects by itself once
-                  it is back.
-                </>
-              ) : (
-                `The server said: ${error.message}`
-              )}
-            </p>
-          </EmptyState>
+        {error ? (
+          <PageError
+            error={error}
+            thing="session"
+            retrying={isFetching}
+            onTryAgain={() => void refetch()}
+            goneActions={<GoneWays />}
+          />
         ) : (
           <PageSkeleton />
         )}

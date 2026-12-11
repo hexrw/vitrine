@@ -70,3 +70,89 @@ export function matchesText(text: string, query: string): boolean {
   const haystack = text.toLowerCase();
   return words.every((w) => haystack.includes(w));
 }
+
+/** A group as the Settings page shows it and lists it in its index. */
+export interface PageGroup {
+  /** A group of the registry, or one of the page's own sections ("slot", "providers"). */
+  id: string;
+  label: string;
+}
+
+/**
+ * The page's groups in order: those it lays out itself (`laidOut`: registry ids and its own
+ * sections, whose labels are in `own`), then every other group of the registry in the registry's
+ * order, so a group added there shows on the page and in its index with no change to either.
+ */
+export function pageGroups(
+  registry: readonly { id: string; label: string }[],
+  laidOut: readonly string[],
+  own: Readonly<Record<string, string>>,
+): PageGroup[] {
+  const labels = new Map(registry.map((g) => [g.id, g.label]));
+  const first = laidOut.flatMap((id) => {
+    const label = own[id] ?? labels.get(id);
+    return label ? [{ id, label }] : [];
+  });
+  const rest = registry.filter((g) => !laidOut.includes(g.id));
+  return [...first, ...rest.map((g) => ({ id: g.id, label: g.label }))];
+}
+
+/**
+ * The group the page is at: the last one whose top has passed `line` (px from the top of the
+ * window), the first while none has. Scrolled to its end, the page is at the last group, or at
+ * `chosen` (the group just jumped to) while its top is still on screen, since a group near the end
+ * cannot be scrolled up to the line.
+ */
+export function currentGroup(
+  tops: readonly { id: string; top: number }[],
+  line: number,
+  atEnd = false,
+  chosen: string | null = null,
+): string | null {
+  if (tops.length === 0) return null;
+  if (atEnd) {
+    const picked = chosen ? tops.find((t) => t.id === chosen) : undefined;
+    if (picked && picked.top >= 0) return picked.id;
+    return tops[tops.length - 1]?.id ?? null;
+  }
+  let at = tops[0]?.id ?? null;
+  for (const { id, top } of tops) if (top <= line) at = id;
+  return at;
+}
+
+/** The group `step` places after `id` (before, when negative), staying at the ends. */
+export function stepGroup(ids: readonly string[], id: string | null, step: number): string | null {
+  if (ids.length === 0) return null;
+  const at = id === null ? -1 : ids.indexOf(id);
+  const next = at === -1 ? (step > 0 ? 0 : ids.length - 1) : at + step;
+  return ids[Math.min(ids.length - 1, Math.max(0, next))] ?? null;
+}
+
+/** Text cut where a search's words are in it (case ignored), for marking them on the page. */
+export function markWords(text: string, query: string): { text: string; hit: boolean }[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const lower = text.toLowerCase();
+  const hits: [number, number][] = [];
+  for (const word of words) {
+    for (let at = lower.indexOf(word); at >= 0; at = lower.indexOf(word, at + word.length)) {
+      hits.push([at, at + word.length]);
+    }
+  }
+  if (hits.length === 0) return text ? [{ text, hit: false }] : [];
+  hits.sort((a, b) => a[0] - b[0]);
+  const parts: { text: string; hit: boolean }[] = [];
+  let end = 0;
+  for (const [from, to] of hits) {
+    if (from > end) parts.push({ text: text.slice(end, from), hit: false });
+    if (to > end) parts.push({ text: text.slice(Math.max(from, end), to), hit: true });
+    end = Math.max(end, to);
+  }
+  if (end < text.length) parts.push({ text: text.slice(end), hit: false });
+  // Neighbouring marked pieces (overlapping words) read as one mark.
+  return parts.reduce<{ text: string; hit: boolean }[]>((out, part) => {
+    const last = out.at(-1);
+    if (last && last.hit === part.hit) last.text += part.text;
+    else out.push({ ...part });
+    return out;
+  }, []);
+}
