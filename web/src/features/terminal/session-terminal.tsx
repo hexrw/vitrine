@@ -1,8 +1,9 @@
 // The Terminal section of a session's page: when Vitrine hosts the session, its terminal (shown
 // here on request, or opened on the Sessions page); when the session has ended and nothing
 // hosts it, a way to resume it in Vitrine (the Sessions page's new session dialog, on Resume,
-// with this session chosen); when it runs somewhere else, why it cannot be.
-import type { Session } from '@shared/types';
+// with this session chosen); when it runs somewhere else, where (when its process shows it) and
+// why it cannot be.
+import type { LiveWhere, Session } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { ChevronDown, History, SquareTerminal } from 'lucide-react';
@@ -17,10 +18,18 @@ import { TERMINAL } from '@/lib/glossary-terminal';
 import { hostedFor, hostedLook, shortPath } from '@/lib/hosted';
 import { titleText } from '@/lib/names';
 import { cn } from '@/lib/utils';
+import { whereFull } from '@/lib/where-running';
 
 const TerminalView = lazy(() => import('./terminal-view'));
 
-export function SessionTerminal({ session }: { session: Session }) {
+export function SessionTerminal({
+  session,
+  liveWhere,
+}: {
+  session: Session;
+  /** Where its Claude session runs, when it runs on this machine (SessionResponse.liveWhere). */
+  liveWhere?: LiveWhere | null;
+}) {
   const navigate = useNavigate();
   const list = useQuery({ ...hostedSessionsQuery, retry: false });
   const host = useQuery({ ...boardQuery, select: (b) => b.host }).data;
@@ -46,6 +55,8 @@ export function SessionTerminal({ session }: { session: Session }) {
     });
 
   const look = record ? hostedLook(record) : null;
+  // Vitrine has a record but does not run it: its Claude session runs in another process.
+  const away = record && record.state !== 'running' && record.liveElsewhere;
   return (
     <section
       aria-labelledby="session-terminal"
@@ -61,13 +72,16 @@ export function SessionTerminal({ session }: { session: Session }) {
             <p className="flex min-w-0 items-center gap-2 text-muted-foreground text-sm">
               <StatusDot status={look.dot} />
               <span className="truncate">
-                {TERMINAL.hostedHere}: {look.label} · {shortPath(record.cwd)}
+                {away ? whereFull(record.liveWhere) : `${TERMINAL.hostedHere}: ${look.label}`} ·{' '}
+                {shortPath(record.cwd)}
               </span>
             </p>
           ) : session.status === 'ended' ? (
             <p className="text-muted-foreground text-sm">{TERMINAL.resumeInVitrineNote}</p>
           ) : (
-            <p className="text-muted-foreground text-sm">{TERMINAL.liveElsewhere}</p>
+            <p className="text-muted-foreground text-sm">
+              {TERMINAL.liveElsewhere(whereFull(liveWhere))}
+            </p>
           )}
           {!list.data.daemon && (
             <p className="text-sm text-waiting-ink">
@@ -113,7 +127,12 @@ export function SessionTerminal({ session }: { session: Session }) {
               </div>
             }
           >
-            <TerminalView sessionId={record.id} autoFocus />
+            <TerminalView
+              sessionId={record.id}
+              autoFocus
+              elsewhere={!!away}
+              where={record.liveWhere}
+            />
           </Suspense>
         </div>
       )}

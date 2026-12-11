@@ -14,10 +14,11 @@ import {
   sleepWhy,
   wakeWords,
 } from './lifecycle';
+import { whereShort } from './where-running';
 
 /**
  * What a row's state is, as the filters and the state groups name it, most urgent first.
- * elsewhere: it does not run here while its Claude session runs in herdr or another terminal.
+ * elsewhere: it does not run here while its Claude session runs in another process (where-running.ts).
  * sleeping: it does not run, however it came to stop (a rule, the owner, a restart, Claude
  * exiting); opening it resumes it. Archived sessions are a filter of their own (QuickFilter).
  */
@@ -396,7 +397,7 @@ export function rowDetail(
   if (look.needsYou) return { text: join([look.label, waitingWords(s)]), tone: 'needs' };
   const waking = wakeWords(s);
   if (waking) return { text: waking, tone: 'plain' };
-  if (stateOf(s) === 'elsewhere') return { text: TERMINAL.elsewhereRow, tone: 'elsewhere' };
+  if (stateOf(s) === 'elsewhere') return { text: whereShort(s.liveWhere), tone: 'elsewhere' };
   const place = rowPlace(s, byProject);
   const restart = restartWords(s);
   if (restart)

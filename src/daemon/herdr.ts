@@ -8,6 +8,7 @@ import { createHosted, listHosted } from '../core/hosted.ts';
 import { claudeDir } from '../core/paths.ts';
 import { runCommand } from '../core/run.ts';
 import { readLive } from '../core/sessions.ts';
+import { type LiveProcess, whereOf } from '../core/where-running.ts';
 import type { HerdrImportRow } from '../shared/types.ts';
 
 export interface HerdrPane {
@@ -28,8 +29,13 @@ export interface ImportRow {
   title: string;
   /** What happens to it. */
   action: 'add' | 'hosted already' | 'no Claude session' | 'no folder';
-  /** The Claude session still runs (in herdr): it can be woken only once that one is closed. */
+  /**
+   * The Claude session still runs, in herdr or elsewhere (Claude Code's live file names a process
+   * that runs): it can be woken only once that one is closed.
+   */
   live: boolean;
+  /** That process, to say where it runs (src/core/where-running.ts). */
+  process: LiveProcess | null;
   /** The record made (not in a dry run). */
   id: string | null;
 }
@@ -144,6 +150,7 @@ export function importHerdr(
       title,
       action: 'add',
       live: Boolean(liveRecord),
+      process: liveRecord ? { pid: liveRecord.pid, startedAt: liveRecord.startedAt } : null,
       id: null,
     };
     if (!sid) row.action = 'no Claude session';
@@ -176,6 +183,7 @@ export function importRowView(row: ImportRow): HerdrImportRow {
     agentStatus: row.pane.agentStatus,
     action: row.action,
     live: row.live,
+    liveWhere: whereOf(row.process),
     id: row.id,
   };
 }

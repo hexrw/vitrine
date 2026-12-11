@@ -622,7 +622,7 @@ test('resuming: keys typed right after choosing Resume go to its search; a sessi
     // Held back, as running in another terminal: counted, listed on request, and once chosen the
     // note says to close it there; Resume stays off.
     await expect(
-      dialog.getByText(/^Also found, not offered: 1 running in another terminal\.$/),
+      dialog.getByText(/^Also found, not offered: 1 running elsewhere\.$/),
     ).toBeVisible();
     await dialog.getByRole('button', { name: 'Show them' }).click();
     const list = dialog.getByRole('listbox', { name: 'Sessions', exact: true });
@@ -631,7 +631,7 @@ test('resuming: keys typed right after choosing Resume go to its search; a sessi
     await row.click();
     await expect(
       dialog.getByText(
-        'Its Claude runs in another terminal now. Close it there to resume it here: two processes on one session would corrupt it.',
+        'Running elsewhere. Close it there to resume it here: two processes on one session would corrupt it.',
       ),
     ).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Resume', exact: true })).toBeDisabled();

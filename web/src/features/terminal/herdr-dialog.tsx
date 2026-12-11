@@ -21,6 +21,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { shortPath } from '@/lib/hosted';
 import { cn } from '@/lib/utils';
+import { whereFull } from '@/lib/where-running';
 
 export function HerdrDialog({
   open,
@@ -185,7 +186,9 @@ function PaneRow({
           )}
         </p>
         {reason && <p className="text-muted-foreground text-xs">{reason}</p>}
-        {can && row.live && <p className="text-waiting-ink text-xs">{TERMINAL.herdrLive}</p>}
+        {can && row.live && (
+          <p className="text-waiting-ink text-xs">{TERMINAL.herdrLive(whereFull(row.liveWhere))}</p>
+        )}
       </div>
       <span className="shrink-0 text-muted-foreground text-xs">{row.paneId}</span>
     </li>

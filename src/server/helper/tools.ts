@@ -49,6 +49,7 @@ import { homeRelative, startInfo } from '../../core/start.ts';
 import { getSession, listSessions } from '../../core/store.ts';
 import { listTodo, openOf } from '../../core/todo.ts';
 import { freshSpend } from '../../core/usage-tail.ts';
+import { whereLine } from '../../core/where-running.ts';
 import { inboxKind } from '../../shared/inbox-kinds.ts';
 import { SETTING_GROUPS, SETTINGS, settingOf } from '../../shared/settings-registry.ts';
 import { defaultWhere } from '../../shared/start-where.ts';
@@ -295,6 +296,10 @@ const forModel = (f: Found, now: number, match?: string | null) => ({
   project: f.project,
   ticket: f.ticket,
   state: f.row.state,
+  // Running, but not in Vitrine: where, as far as its process shows (src/core/where-running.ts).
+  ...(f.hosted?.liveElsewhere && f.hosted.state !== 'running'
+    ? { runsElsewhere: whereLine(f.hosted.liveWhere, now) }
+    : {}),
   last: when(f.row.at),
   ...(f.cacheUntil && f.cacheUntil > now ? { cacheUntil: when(f.cacheUntil) } : {}),
   ...(match ? { match } : {}),
@@ -437,7 +442,7 @@ async function runGetSession(ctx: HelperContext, args: { id: string }) {
     pullRequest: pr
       ? { number: pr.number, title: clip(pr.title, 120), state: pr.state, ci: pr.ciState }
       : null,
-    vitrineRunsIt: Boolean(f.hosted),
+    vitrineRunsIt: Boolean(f.hosted) && !(f.hosted?.liveElsewhere && f.hosted.state !== 'running'),
   };
 }
 

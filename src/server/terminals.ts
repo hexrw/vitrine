@@ -36,6 +36,7 @@ import {
   startInfo,
   startTickets,
 } from '../core/start.ts';
+import { whereNow } from '../core/where-running.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import {
   call,
@@ -713,6 +714,8 @@ async function herdrPlan(db: Db, only: ReadonlySet<string> | null): Promise<Herd
     return { available: false, error: message(error), rows: [] };
   }
   const rows = only ? importHerdr(db, panes, { only }) : importHerdr(db, panes, { dryRun: true });
+  // Where a pane's Claude session runs now, which may no longer be herdr (src/core/where-running.ts).
+  await whereNow(rows.flatMap((r) => (r.process ? [r.process] : [])));
   return { available: true, error: null, rows: rows.map(importRowView) };
 }
 

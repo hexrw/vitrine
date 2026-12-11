@@ -959,7 +959,7 @@ export class SessionDaemon {
     if (live.pid === ownPid) return;
     throw new HostedError(
       `Claude session ${claudeSessionId} is still running (pid ${live.pid}${live.cwd ? ` in ${live.cwd}` : ''}): ` +
-        'close it there first (in herdr: close the pane), then wake it here',
+        'close it where it runs first, then wake it here',
       409,
     );
   }

@@ -3,7 +3,7 @@
 // their own chunk: nothing here loads with the board.
 import '@xterm/xterm/css/xterm.css';
 import './terminal.css';
-import type { HostedSession } from '@shared/types';
+import type { HostedSession, LiveWhere } from '@shared/types';
 import { Link } from '@tanstack/react-router';
 import { FitAddon } from '@xterm/addon-fit';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
@@ -40,6 +40,7 @@ import {
 import { terminalKey } from '@/lib/terminal-keys';
 import { sameSize, type TerminalSize, terminalUrl } from '@/lib/terminal-protocol';
 import { cn } from '@/lib/utils';
+import { elsewhereNote } from '@/lib/where-running';
 import { onMac } from '../shortcuts/keys-view';
 import { putOnClipboard } from './clipboard';
 import { contrastNow, useTerminalLook } from './terminal-look';
@@ -164,6 +165,8 @@ export interface TerminalViewProps {
    * knows): the notice of a session that does not run here says to close that one first.
    */
   elsewhere?: boolean;
+  /** With elsewhere: where that one runs (HostedSession.liveWhere, also only the list's). */
+  where?: LiveWhere | null;
   /** The latest replies' Markdown, newest first: a clean copy finds a selection's words in them. */
   replies?: () => readonly string[];
   /** How a selection copies (CopyPrefs); clean as Markdown when not given. */
@@ -193,6 +196,7 @@ export function TerminalView({
   onLeave,
   onFocusChange,
   elsewhere = false,
+  where = null,
   replies,
   copyPrefs,
   onCopyKey,
@@ -662,7 +666,10 @@ export function TerminalView({
             {elsewhere ? (
               // What to do first, once: the bar below has nothing to add.
               <StateCard icon={AppWindow} title={TERMINAL.elsewhereTitle}>
-                <p>{TERMINAL.elsewhereNeverRan}</p>
+                <p>{elsewhereNote(ended, where)}</p>
+                {ended.origin === 'herdr' && (
+                  <p className="text-muted-foreground text-xs">{TERMINAL.importedFromHerdr}</p>
+                )}
               </StateCard>
             ) : (
               <StateCard icon={Moon} title={TERMINAL.neverRanTitle}>
@@ -718,7 +725,7 @@ export function TerminalView({
               data-ended-note=""
               className={cn('min-w-0 flex-1 text-sm', elsewhere && 'font-medium')}
             >
-              {waking ?? endedNote(ended, exit, elsewhere, neverRan, asleep)}
+              {waking ?? endedNote(ended, exit, elsewhere, neverRan, asleep, where)}
             </p>
             {(action.error || ended.wakeError) && (
               <p className="basis-full text-destructive text-sm sm:order-last">
@@ -751,8 +758,9 @@ function endedNote(
   elsewhere: boolean,
   neverRan: boolean,
   asleep: { words: string; when: string | null } | null,
+  where: LiveWhere | null,
 ): string {
-  if (elsewhere) return TERMINAL.elsewhereNote;
+  if (elsewhere) return elsewhereNote(session, where);
   // Never run here: the empty screen above says why; the bar only names the state.
   if (neverRan) return TERMINAL.sleeping;
   // Why it sleeps (a rule, archiving, the owner, a restart, Claude exiting) and since when.

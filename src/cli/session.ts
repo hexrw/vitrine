@@ -19,6 +19,7 @@ import {
   updateHosted,
 } from '../core/hosted.ts';
 import { readLive } from '../core/sessions.ts';
+import { whereLine, whereNow, whereOf, wherePhrase } from '../core/where-running.ts';
 import { archiveSessions, withLifecycle } from '../daemon/archive.ts';
 import { call, DaemonConnection, DaemonError, DaemonUnavailable, hello } from '../daemon/client.ts';
 import { SessionDaemon } from '../daemon/daemon.ts';
@@ -155,6 +156,10 @@ function endedLine(s: HostedSession): string {
 }
 
 function statusLine(s: HostedSession): string {
+  // Not running here while its Claude session runs in another process: where, as far as known.
+  if (s.state !== 'running' && s.liveElsewhere) {
+    return whereLine(s.liveWhere).replace(/^R/, 'r');
+  }
   if (s.state !== 'running') return endedLine(s);
   if (!s.status && s.dialog === 'trust') return 'asks to trust the folder';
   if (!s.status && s.dialog === 'shell') {
@@ -174,6 +179,15 @@ async function listCommand(input: Input): Promise<void> {
     up = false;
     sessions = listHosted(db).map((row) => toHosted(row));
   }
+  // A record not running here whose Claude session runs in another process: where it runs.
+  const live = readLive();
+  const elsewhere = (s: HostedSession) =>
+    s.state !== 'running' && s.claudeSessionId ? live.get(s.claudeSessionId) : undefined;
+  await whereNow(sessions.flatMap((s) => elsewhere(s) ?? []));
+  sessions = sessions.map((s) => {
+    const rec = elsewhere(s);
+    return { ...s, liveElsewhere: !!rec, liveWhere: rec ? whereOf(rec) : null };
+  });
   // Archived sessions are out of the list unless asked for.
   const archived = sessions.filter((s) => s.archivedAt != null).length;
   if (input.flag('archived')) sessions = sessions.filter((s) => s.archivedAt != null);
@@ -690,6 +704,7 @@ async function importCommand(input: Input): Promise<void> {
   }
   const dryRun = input.flag('dry-run');
   const rows = importHerdr(db, panes, { dryRun });
+  await whereNow(rows.flatMap((r) => (r.process ? [r.process] : [])));
   if (input.flag('json')) {
     console.log(JSON.stringify(rows, null, 2));
     return;
@@ -697,7 +712,11 @@ async function importCommand(input: Input): Promise<void> {
   for (const r of rows) {
     const what =
       r.action === 'add' ? (dryRun ? 'would add' : `added ${short(r.id)}`) : `skipped: ${r.action}`;
-    const live = r.live ? '  (still running in herdr: close it there before opening it here)' : '';
+    // It runs somewhere: in herdr only when its process is there now (src/core/where-running.ts).
+    const where = wherePhrase(whereOf(r.process));
+    const live = r.live
+      ? `  (running elsewhere${where ? `, ${where}` : ''}: close it there before opening it here)`
+      : '';
     console.log(
       `${r.pane.paneId.padEnd(8)} ${short(r.pane.claudeSessionId)}  ${what}  "${r.title}"  ${r.cwd ?? '?'}${live}`,
     );

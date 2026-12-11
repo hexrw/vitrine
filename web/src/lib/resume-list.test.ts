@@ -379,7 +379,23 @@ describe('what the note under the list says of the one chosen', () => {
     const s = session({ held: 'running', hostedId: 'h2' });
     const note = resumeNote(s, resumeAction(s));
     expect(resumeAction(s)).toEqual({ kind: 'none', why: 'running' });
-    expect(note).toContain('runs in another terminal now. Close it there');
+    expect(note).toStartWith('Running elsewhere. Close it there to resume it here');
+    // Where it runs, when its process was read.
+    const placed = session({
+      held: 'running',
+      liveWhere: {
+        kind: 'terminal',
+        program: 'WezTerm',
+        name: 'WezTerm',
+        inside: null,
+        tty: 'ttys003',
+        pid: 4711,
+        since: null,
+      },
+    });
+    expect(resumeNote(placed, resumeAction(placed))).toStartWith(
+      'Running elsewhere: in WezTerm (pid 4711, ttys003). Close it there',
+    );
     expect(note).toContain('does not wake it');
     expect(note).not.toContain('Enter opens it');
   });

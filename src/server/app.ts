@@ -37,6 +37,7 @@ import {
 import { allProjectRefs } from '../core/refs.ts';
 import { sessionReport } from '../core/reports.ts';
 import { searchEngine } from '../core/search.ts';
+import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import type { SkillPlaces } from '../core/skills.ts';
 import { patchConfig, readConfig, SlotConfigError, writeConfig } from '../core/slot-config.ts';
@@ -47,6 +48,7 @@ import * as store from '../core/store.ts';
 import { ProviderSync } from '../core/sync.ts';
 import { closeOlder, closeTodo, listTodo } from '../core/todo.ts';
 import { sessionUsage, USAGE_ROWS_MAX, usageRollup } from '../core/usage.ts';
+import { whereSoon } from '../core/where-running.ts';
 import { archiveSessions } from '../daemon/archive.ts';
 import { slotHookStatus } from '../hooks/settings.ts';
 import type {
@@ -435,6 +437,7 @@ export function createApp({
       items: store.sessionItems(db, id),
       now: Date.now(),
       work: browse.sessionWork(db, id),
+      liveWhere: session.status === 'ended' ? null : whereSoon(readLive().get(id)),
     } satisfies SessionResponse);
   });
 
