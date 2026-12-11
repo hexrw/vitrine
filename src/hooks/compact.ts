@@ -15,7 +15,8 @@
 // Neither the reminders nor the nudge say anything while a compaction of the session is scheduled
 // or under way.
 // What it remembers per session is in <home>/hooks/<session>/ (state.ts): compact.json (the
-// reminder levels, the last reading and when a reminder last went out in this count),
+// reminder levels, the last reading, the point found in the session's environment with its model,
+// which the server counts the session's context in, and when a reminder last went out in this count),
 // compact-<epoch>-<level> (a reminder claimed once), compact-stop-<epoch>-<level> (the same at
 // the end of a turn),
 // handoff-restored (the handoff version given back last).
@@ -62,6 +63,9 @@ export async function compactNote(event: string, data: Data): Promise<string | n
 type Saved = Partial<ReminderState> & {
   window?: number;
   autoAt?: number | null;
+  /** What decided the point, and the model it is for (sessionWindow reads them in the server). */
+  from?: CompactPoint['from'];
+  model?: string | null;
   remindedAt?: number;
 };
 
@@ -119,6 +123,8 @@ async function reminder(data: Data): Promise<string | null> {
         ...state,
         window: point.window,
         autoAt: point.autoAt,
+        from: point.from,
+        model: now.model,
         at: Date.now(),
         ...(remindedAt ? { remindedAt } : {}),
       }),

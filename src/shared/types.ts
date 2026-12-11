@@ -4784,9 +4784,11 @@ export interface SessionContext {
   /** The newest compactions in the part read, oldest first, at most 20. Absent from older servers. */
   history?: SessionCompactionMark[];
   /**
-   * The session's auto-compact window and about where in it Claude Code compacts by itself (null
-   * when its automatic compaction is off), as its model, settings files and Vitrine's environment
-   * say (src/core/compact.ts). Absent from older servers.
+   * The session's auto-compact window (the one its context is counted in, as its reminders and
+   * Claude Code's status line count) and about where in it Claude Code compacts by itself (null
+   * when its automatic compaction is off), as the session's hooks found it in its own environment,
+   * else as its model, settings files and Vitrine's environment say (sessionWindow in
+   * src/core/compact.ts). Absent from older servers.
    */
   autoWindow?: number | null;
   autoAt?: number | null;

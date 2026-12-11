@@ -53,11 +53,22 @@ export const requestFacts = (path: string, init: RequestInit = {}): RequestFacts
   path: path.split('?')[0] ?? path,
 });
 
+/**
+ * The last answer read for each address asked with GET, with its version (the server's ETag):
+ * asked again, the page sends the version and an unchanged answer comes back as 304 with no body,
+ * so a look at a busy session's page does not read the same answers again on every change.
+ */
+const known = new Map<string, { etag: string; body: unknown }>();
+const KNOWN_MAX = 200;
+
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
   if (init.body !== undefined) headers.set('Content-Type', 'application/json');
   const request = requestFacts(path, init);
+  const get = request.method === 'GET';
+  const held = get ? known.get(path) : undefined;
+  if (held) headers.set('If-None-Match', held.etag);
   let res: Response;
   try {
     res = await fetch(path, { ...init, headers });
@@ -65,6 +76,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     throw new ApiError(0, 'The Vitrine server did not answer.', request);
   }
+  if (res.status === 304 && held) return held.body as T;
   if (!res.ok) {
     const body = errorBody(await res.json().catch(() => null));
     throw new ApiError(res.status, body?.error ?? (res.statusText || `HTTP ${res.status}`), {
@@ -73,7 +85,14 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       errorId: body?.id ?? null,
     });
   }
-  return (await res.json()) as T;
+  const body = (await res.json()) as T;
+  const etag = get ? res.headers.get('ETag') : null;
+  known.delete(path);
+  if (etag) {
+    known.set(path, { etag, body });
+    if (known.size > KNOWN_MAX) known.delete(known.keys().next().value ?? '');
+  }
+  return body;
 }
 
 export const jsonBody = (value: unknown): string => JSON.stringify(value);

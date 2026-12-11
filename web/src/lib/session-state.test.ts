@@ -260,6 +260,30 @@ describe('the groups', () => {
     expect(by.environment?.items.find((i) => i.label === 'Folder')?.value).toBe('~/bakery');
   });
 
+  test('the context’s share is of the session’s own window, as its reminders count it', () => {
+    const s = base();
+    s.modes = { ...s.modes, model: 'claude-opus-5-5' };
+    // A 200k session on a model whose list says 1M.
+    s.context = {
+      ...s.context,
+      tokens: 132_000,
+      window: 1_000_000,
+      autoWindow: 200_000,
+      autoAt: 167_000,
+    };
+    let context = stateGroups(s, { now: NOW, cut: false }).find((g) => g.key === 'context');
+    expect(context?.summary).toBe('66% of 200k');
+    expect(context?.items[0]?.value).toBe('132k · 66% of 200k');
+    // A 1M session.
+    s.context = { ...s.context, tokens: 250_000, autoWindow: 1_000_000, autoAt: 967_000 };
+    context = stateGroups(s, { now: NOW, cut: false }).find((g) => g.key === 'context');
+    expect(context?.items[0]?.value).toBe('250k · 25% of 1M');
+    // An older server says nothing of the session's window: the model's.
+    s.context = { ...s.context, autoWindow: undefined, autoAt: undefined };
+    context = stateGroups(s, { now: NOW, cut: false }).find((g) => g.key === 'context');
+    expect(context?.items[0]?.value).toBe('250k · 25% of 1M');
+  });
+
   test('the context with self-compaction: who compacted, the handoff, the point, the reminders', () => {
     const s = base();
     s.context = {
@@ -307,9 +331,9 @@ describe('the groups', () => {
         (g) => g.key === 'context',
       );
     const done = context(selfCompact);
-    expect(done?.summary).toBe('30% of 1M · 1 compaction');
+    expect(done?.summary).toBe('75% of 400k · 1 compaction');
     expect(done?.items.map((i) => [i.label, i.value])).toEqual([
-      ['In context', '300k · 30% of 1M'],
+      ['In context', '300k · 75% of 400k'],
       [
         'Last compaction',
         `${stamp(NOW - 60_000, NOW)} · by Claude, through vitrine compact · 250k → 22k · coupon form`,
@@ -331,7 +355,7 @@ describe('the groups', () => {
         { ...request, id: 'r2', state: 'waiting', focus: 'tests next', compactedAt: null },
       ],
     });
-    expect(waiting?.summary).toBe('30% of 1M · 1 compaction · Compaction scheduled');
+    expect(waiting?.summary).toBe('75% of 400k · 1 compaction · Compaction scheduled');
     expect(waiting?.tone).toBe('active');
     expect(waiting?.items.find((i) => i.label === 'Compaction')?.value).toBe(
       'scheduled, once the turn ends · tests next',

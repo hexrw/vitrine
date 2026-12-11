@@ -29,6 +29,7 @@ import {
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { parse } from 'jsonc-parser';
+import { readState } from '../hooks/state.ts';
 import { type HostedRow, lifecycleOf } from './hosted.ts';
 import { claudeDir } from './paths.ts';
 import { locate } from './projects.ts';
@@ -201,6 +202,50 @@ export function cachedPoint(
   if (points.size > 200) points.clear();
   points.set(key, { at: now, point });
   return point;
+}
+
+/**
+ * The window a session's context is counted in, wherever a share of it shows (the State section,
+ * the reminders), as Claude Code's status line counts `used_percentage`: the auto-compact window
+ * of the session's model (its newest reply's, as the transcript records it) in the session's own
+ * environment. The hooks run in that environment and keep the point they found with the model
+ * (compact.json); the server, which does not, takes that one for the same model, and otherwise
+ * works it out from the folder's settings files in its own environment.
+ */
+export function sessionWindow(
+  sessionId: string,
+  model: string | null,
+  cwd: string | null,
+  now = Date.now(),
+): CompactPoint {
+  const kept = hookPoint(sessionId, model);
+  return kept ?? cachedPoint(model, cwd, now);
+}
+
+const FROM: readonly CompactPoint['from'][] = ['env', 'settings', 'default', 'off'];
+
+/** The point the session's hooks found last, when it is for this model. */
+function hookPoint(sessionId: string, model: string | null): CompactPoint | null {
+  if (!model) return null;
+  try {
+    const saved = obj(JSON.parse(readState(sessionId, 'compact.json') ?? 'null'));
+    const size = saved?.window;
+    const autoAt = saved?.autoAt;
+    if (saved?.model !== model || typeof size !== 'number' || !(size > 0)) return null;
+    const from = FROM.find((f) => f === saved?.from) ?? (autoAt === null ? 'off' : 'default');
+    return {
+      window: size,
+      autoAt: typeof autoAt === 'number' && autoAt >= 0 ? autoAt : null,
+      from,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Forgets the points kept (tests). */
+export function forgetPoints(): void {
+  points.clear();
 }
 
 // ------------------------------------------------------------ how full the context is

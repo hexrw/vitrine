@@ -3,8 +3,10 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { forgetPoints, sessionWindow } from '../src/core/compact.ts';
 import { createRequest, listReminders } from '../src/core/compact-store.ts';
 import { type Db, open } from '../src/core/db.ts';
+import { forgetWindows } from '../src/core/session-state.ts';
 import { setSettings } from '../src/core/settings.ts';
 import { makeCli } from './run-cli.ts';
 
@@ -67,10 +69,14 @@ const input = (sid: string, event: string, more: Record<string, unknown> = {}) =
   ...more,
 });
 
-async function hook(event: string, data: Record<string, unknown>) {
+async function hook(
+  event: string,
+  data: Record<string, unknown>,
+  env: Record<string, string> = {},
+) {
   const r = await cli.run(['hook', event], {
     stdin: JSON.stringify(data),
-    env: { CLAUDE_CODE_SESSION_ID: '' },
+    env: { CLAUDE_CODE_SESSION_ID: '', ...env },
     cwd: project,
   });
   expect(r.code).toBe(0);
@@ -131,6 +137,35 @@ describe('reminders', () => {
     context('s4', 300_000);
     expect(await prompt('s4')).toBeNull();
     setSettings(store(), { compactReminders: true });
+  });
+
+  test('the window found in the session’s own environment is the one the server counts in', async () => {
+    // A session run with CLAUDE_CODE_DISABLE_1M_CONTEXT, which this process lacks: 200k.
+    context('s5', 132_000);
+    const said = await hook('prompt', input('s5', 'UserPromptSubmit', { prompt: 'go on' }), {
+      CLAUDE_CODE_DISABLE_1M_CONTEXT: '1',
+    });
+    expect(said).toContain('132k tokens, 66% of the 200k at which Claude Code compacts by itself');
+    // `bun test tests` runs every file in one process: another file's Claude folder may have filled
+    // the model list's and the points' caches (as tests/session-state.test.ts does) just before.
+    const elsewhere = join(cli.home, 'other-claude');
+    mkdirSync(elsewhere, { recursive: true });
+    process.env.CLAUDE_CONFIG_DIR = elsewhere;
+    sessionWindow('primed', 'claude-big-1', project);
+    process.env.CLAUDE_CONFIG_DIR = cli.claude;
+    forgetWindows();
+    forgetPoints();
+    expect(sessionWindow('s5', 'claude-big-1', project)).toMatchObject({
+      window: 200_000,
+      autoAt: 167_000,
+    });
+    // Another model, or no reading yet: the server's own (200k for a model it does not know,
+    // 400k for this one).
+    expect(sessionWindow('s5', 'claude-other', project).window).toBe(200_000);
+    expect(sessionWindow('s6', 'claude-big-1', project)).toMatchObject({
+      window: 400_000,
+      autoAt: 367_000,
+    });
   });
 
   test('a missing, unreadable or huge transcript never fails the hook', async () => {

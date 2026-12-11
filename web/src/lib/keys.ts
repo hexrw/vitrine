@@ -101,3 +101,29 @@ export function feedKey(
     attempt([key]) ?? { state: EMPTY_SEQUENCE, match: null, pending: false }
   );
 }
+
+const ROVING_STEPS: Record<string, -1 | 1 | 'first' | 'last'> = {
+  ArrowLeft: -1,
+  ArrowUp: -1,
+  ArrowRight: 1,
+  ArrowDown: 1,
+  Home: 'first',
+  PageUp: 'first',
+  End: 'last',
+  PageDown: 'last',
+};
+
+/**
+ * The item a key moves the focus to in a row of `count` toggles from item `at`, looping as Radix's
+ * roving focus does; null for any other key, a key with a modifier, or nowhere to go.
+ */
+export function rovingStep(press: KeyPress, at: number, count: number): number | null {
+  const step = ROVING_STEPS[press.key];
+  if (step === undefined || press.metaKey || press.ctrlKey || press.altKey || press.shiftKey) {
+    return null;
+  }
+  if (count < 2 || at < 0 || at >= count) return null;
+  if (step === 'first') return 0;
+  if (step === 'last') return count - 1;
+  return (at + step + count) % count;
+}

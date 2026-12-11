@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { SkillSummary, TodoItem } from '@shared/types';
 import type { BoardEntry } from './board';
 import { cardMenu } from './board-menu';
+import { REFUSAL, SKILLS } from './glossary-skills';
 import { inboxMenu } from './inbox-menu';
 import { focusAfter, grouped, keyHint, type MenuEntry } from './row-menu';
 import { skillMenu } from './skill-menu';
@@ -161,6 +162,58 @@ describe('a skill row’s menu', () => {
       find(skillMenu(skill({ off: true }), { plugin: 'kit', switchable: true }), 'switch')?.label,
     ).toBe('Turn the plugin kit on');
     expect(ids(skillMenu(skill(), { plugin: null, switchable: false }))).not.toContain('switch');
+  });
+
+  test('Copy to, Move to and Delete, as its page allows them, with the page’s reason when not', () => {
+    const allowed = { copy: null, move: null, delete: null };
+    const menu = skillMenu(skill(), { plugin: null, switchable: true, actions: allowed });
+    expect(ids(menu)).toEqual([
+      'open',
+      'openTab',
+      'switch',
+      'copyTo',
+      'moveTo',
+      'copyName',
+      'copyPath',
+      'delete',
+    ]);
+    expect(grouped(menu).map((g) => g.map((e) => e.label))).toEqual([
+      ['Open', 'Open in a new tab'],
+      ['Turn review off'],
+      ['Copy to…', 'Move to…'],
+      ['Copy the name', 'Copy the path'],
+      ['Delete…'],
+    ]);
+    expect(menu.filter((e) => e.disabled)).toEqual([]);
+    // A plugin's skill is copied out, never moved or deleted; one Vitrine installs, none of them.
+    const plugin = skillMenu(skill(), {
+      plugin: 'kit',
+      switchable: true,
+      actions: { copy: null, move: 'plugin', delete: 'plugin' },
+    });
+    expect(find(plugin, 'copyTo')?.disabled).toBeFalsy();
+    expect(find(plugin, 'moveTo')?.disabled).toBe(REFUSAL.plugin);
+    expect(find(plugin, 'delete')?.disabled).toBe(REFUSAL.plugin);
+    const vitrine = skillMenu(skill({ vitrine: true }), {
+      plugin: null,
+      switchable: true,
+      actions: { copy: 'vitrine', move: 'vitrine', delete: 'vitrine' },
+    });
+    expect(['copyTo', 'moveTo', 'delete'].map((id) => find(vitrine, id)?.disabled)).toEqual([
+      REFUSAL.vitrine,
+      REFUSAL.vitrine,
+      REFUSAL.vitrine,
+    ]);
+    // Until the page's answer is read, they show and wait; one that failed says why.
+    const reading = skillMenu(skill(), { plugin: null, switchable: true, actions: null });
+    expect(find(reading, 'moveTo')?.disabled).toBe(SKILLS.checkingActions);
+    const failed = skillMenu(skill(), {
+      plugin: null,
+      switchable: true,
+      actions: null,
+      actionsError: 'no such skill',
+    });
+    expect(find(failed, 'delete')?.disabled).toBe('no such skill');
   });
 });
 

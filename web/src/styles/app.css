@@ -716,61 +716,38 @@
 
   /*
    * A segmented control: a ToggleGroup whose chosen segment is marked by a
-   * thumb that slides. The segments are equal; the thumb is the group's
-   * ::before, placed by the position of the checked item.
+   * thumb. The thumb is the chosen segment's own ::before, so it lies on that
+   * segment whatever the segments' widths (equal with auto-cols-fr, or each as
+   * wide as its words), through any resize or font load, and no caller can
+   * leave out what makes it right. It fades in on the newly chosen segment.
    */
   .segmented {
     --accent: transparent;
     --muted: transparent;
     --accent-foreground: var(--foreground);
     --muted-foreground: var(--foreground);
-    /* The registry's ToggleGroup sets its own --gap inline; this one is the thumb's. */
-    --n: 2;
-    --i: 0;
-    --seg-gap: 0.125rem;
     position: relative;
     isolation: isolate;
     padding: 3px;
     background: var(--segment);
   }
-  .segmented::before {
+  .segmented > [aria-checked="true"] {
+    position: relative;
+  }
+  .segmented > [aria-checked="true"]::before {
     content: "";
     position: absolute;
     z-index: -1;
-    top: 3px;
-    bottom: 3px;
-    left: 3px;
-    width: calc((100% - 6px - (var(--n) - 1) * var(--seg-gap)) / var(--n));
+    inset: 0;
     border-radius: 9999px;
     background: var(--segment-thumb);
     box-shadow: var(--segment-shadow);
-    translate: calc(var(--i) * (100% + var(--seg-gap))) 0;
-    transition: translate var(--duration-ui) var(--ease-spring);
+    transition: opacity var(--duration-ui) var(--ease-out-soft);
   }
-  /* No segment chosen (the Sessions list's Archived sits beside its quick filter): no thumb. */
-  .segmented:not(:has(> [aria-checked="true"]))::before {
-    opacity: 0;
-  }
-  .segmented:has(> :nth-child(3):last-child) {
-    --n: 3;
-  }
-  .segmented:has(> :nth-child(4):last-child) {
-    --n: 4;
-  }
-  .segmented:has(> [aria-checked="true"]:nth-child(2)) {
-    --i: 1;
-  }
-  .segmented:has(> [aria-checked="true"]:nth-child(3)) {
-    --i: 2;
-  }
-  .segmented:has(> [aria-checked="true"]:nth-child(4)) {
-    --i: 3;
-  }
-  .segmented:has(> :nth-child(5):last-child) {
-    --n: 5;
-  }
-  .segmented:has(> [aria-checked="true"]:nth-child(5)) {
-    --i: 4;
+  @starting-style {
+    .segmented > [aria-checked="true"]::before {
+      opacity: 0;
+    }
   }
 
   /* The accents as the Settings page shows them: each one's --primary, in the theme on. */

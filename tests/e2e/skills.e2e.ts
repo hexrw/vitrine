@@ -253,6 +253,37 @@ test('skills: turned off and on, moved and back, copied, deleted and restored fr
   await expect(
     group(page, 'Personal').getByRole('link', { name: new RegExp(scratch.name) }),
   ).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // From a row's menu: a plugin's skill is copied out, never moved or deleted, and says why.
+  await row(page, `${plugin.name}:${plugin.skill}`).click({ button: 'right' });
+  const menu = page.getByRole('menu');
+  await expect(menu.getByRole('menuitem', { name: /Copy to/ })).toBeEnabled();
+  await expect(menu.getByRole('menuitem', { name: /Move to/ })).toBeDisabled();
+  await expect(menu.getByRole('menuitem', { name: /Move to/ })).toContainText(
+    'goes with its plugin',
+  );
+  await expect(menu.getByRole('menuitem', { name: /Delete/ })).toBeDisabled();
+  await menu.getByRole('menuitem', { name: /Copy to/ }).click();
+  const copyOut = page.getByRole('alertdialog', { name: `Copy ${plugin.skill}` });
+  await expect(copyOut).toBeVisible();
+  await copyOut.getByRole('button', { name: 'Cancel' }).click();
+  // A personal skill deleted from its row: confirmed, the focus on another row, Undo restores it.
+  await row(page, scratch.name).click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: /Delete/ }).click();
+  await page
+    .getByRole('alertdialog', { name: `Delete ${scratch.name}?` })
+    .getByRole('button', { name: 'Delete', exact: true })
+    .click();
+  await expect(row(page, scratch.name)).toHaveCount(0);
+  await expect(list(page).locator('[data-skill-link]:focus')).toHaveCount(1);
+  // The newest toast: the delete from its page earlier said the same.
+  await page
+    .locator('[data-sonner-toast][data-front="true"]')
+    .filter({ hasText: `${scratch.name} is in the trash` })
+    .getByRole('button', { name: 'Undo' })
+    .click();
+  await expect(row(page, scratch.name)).toBeVisible();
 
   expect(errors, 'console errors').toEqual([]);
 });

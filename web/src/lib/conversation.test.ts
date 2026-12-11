@@ -11,6 +11,7 @@ import {
   boxState,
   canSend,
   chatRows,
+  growWindow,
   hardBreaks,
   historyStep,
   isCommand,
@@ -204,6 +205,22 @@ describe('the window', () => {
     expect(windowStart(100, 300, { atEnd: true })).toBe(100);
     expect(windowStart(0, WINDOW_MAX + 1, { atEnd: true })).toBe(WINDOW_MAX + 1 - WINDOW);
     expect(windowStart(0, WINDOW_MAX + 1, { atEnd: false })).toBe(0);
+  });
+
+  test('a grow that reaches the top draws the page it reads as soon as it comes', () => {
+    // 40 rows held and drawn; the top is reached, an older page of 60 comes in front.
+    expect(windowStart(60, 100, { atEnd: false, owed: growWindow(0).owed })).toBe(0);
+    expect(growWindow(0)).toEqual({ start: 0, owed: WINDOW_STEP });
+    // Part of the step drawn from what was held, the rest from the page.
+    expect(growWindow(25)).toEqual({ start: 0, owed: WINDOW_STEP - 25 });
+    expect(windowStart(60, 100, { atEnd: false, owed: WINDOW_STEP - 25 })).toBe(25);
+    // A short page: all of it, and the rest stays owed for the next one.
+    expect(windowStart(10, 50, { atEnd: false, owed: WINDOW_STEP })).toBe(0);
+    expect(growWindow(200)).toEqual({ start: 200 - WINDOW_STEP, owed: 0 });
+    // Nothing owed (read ahead of the top): rows in front wait for the next grow.
+    expect(windowStart(60, 100, { atEnd: false })).toBe(60);
+    // Back at the end, nothing owed is drawn.
+    expect(windowStart(60, 100, { atEnd: true, owed: 30 })).toBe(60);
   });
 
   test('older items are read once the window reaches the top of what is held', () => {

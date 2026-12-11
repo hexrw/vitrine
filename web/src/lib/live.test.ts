@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { isStale, LIVE_KEYS, parseChange } from './live';
+import { isStale, LARGE_MS, LIVE_KEYS, parseChange, refetchIn } from './live';
 
 describe('parseChange', () => {
   test('reads the sessions a change names', () => {
@@ -41,5 +41,28 @@ describe('isStale', () => {
   test('an empty list touches no session but still the lists', () => {
     expect(isStale(['session', 'a'], [])).toBe(false);
     expect(isStale(['board'], [])).toBe(true);
+  });
+});
+
+describe('refetchIn', () => {
+  const NOW = 1_000_000;
+  test('a large stale answer waits out its interval since it came; a small one does not', () => {
+    // The small ones (settings, a session's status in the hosted list): at once.
+    expect(refetchIn(['settings'], NOW - 500, NOW, { hidden: false })).toBe(0);
+    expect(refetchIn(['hosted-sessions'], NOW - 500, NOW, { hidden: false })).toBe(0);
+    // The large ones: the board, a session with its items and records, its activity.
+    for (const key of [['board'], ['session', 's1'], ['activity', 's1'], ['spend', 's1']]) {
+      expect(refetchIn(key, NOW - 1000, NOW, { hidden: false })).toBe(LARGE_MS - 1000);
+      expect(refetchIn(key, NOW - LARGE_MS, NOW, { hidden: false })).toBe(0);
+    }
+    // Never read yet, or a change that named no session (a status): at once.
+    expect(refetchIn(['board'], 0, NOW, { hidden: false })).toBe(0);
+    expect(refetchIn(['board'], NOW - 1000, NOW, { hidden: false, urgent: true })).toBe(0);
+  });
+
+  test('nothing while the page is hidden; it catches up when the page shows', () => {
+    expect(refetchIn(['board'], NOW - 60_000, NOW, { hidden: true })).toBeNull();
+    expect(refetchIn(['session', 's1'], NOW - 60_000, NOW, { hidden: true })).toBeNull();
+    expect(refetchIn(['board'], NOW, NOW, { hidden: true, urgent: true })).toBeNull();
   });
 });

@@ -4,20 +4,26 @@
 // its end that follows the order chosen: uses, when last used or when last changed. A skill turned
 // off is dimmed and marked Off; each row's switch button (shown on hover or focus, always on a
 // touch screen) turns it, or its plugin, off and on. Its menu (a right-click, the menu key,
-// Shift+F10, a long press or its "more" button) holds the same and the copies. On a touch screen
-// every row and heading is 44px tall.
-import type { SkillSummary } from '@shared/types';
+// Shift+F10, a long press or its "more" button) holds the same, the copies, and Copy to, Move to
+// and Delete through the skill page's own dialogs. On a touch screen every row and heading is
+// 44px tall.
+import type { SkillActions, SkillSummary } from '@shared/types';
+import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
   ChevronRight,
   Copy,
+  FolderInput,
   FolderOpen,
   Lightbulb,
   PanelTop,
   Power,
   PowerOff,
   SquareArrowOutUpRight,
+  Trash2,
 } from 'lucide-react';
+import { useState } from 'react';
+import { skillQuery, skillsQuery } from '@/api/skills';
 import { Mark } from '@/components/brand';
 import {
   MenuEntries,
@@ -29,10 +35,12 @@ import {
 import { stamp } from '@/lib/format';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { SKILLS } from '@/lib/glossary-skills';
+import { focusAfter } from '@/lib/row-menu';
 import { type SkillAction, skillMenu } from '@/lib/skill-menu';
 import type { SkillGroup, SkillOrder } from '@/lib/skills-list';
 import { cn } from '@/lib/utils';
 import { copyText } from '../terminal/clipboard';
+import { SkillDeleteDialog, SkillMoveDialog } from './skill-actions';
 
 /** A row's link, by skill id. */
 export const skillLink = (id: string) =>
@@ -71,9 +79,10 @@ export function SkillList({
   quick?: RowSwitch;
 }) {
   const menu = useRowMenu<SkillSummary>((a, b) => a.id === b.id);
+  const order = groups.flatMap((g) => (g.collapsed ? [] : g.skills.map((s) => s.id)));
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
-      <SkillRowMenu menu={menu} quick={quick} />
+      <SkillRowMenu menu={menu} quick={quick} selected={selected} order={order} />
       {groups.map((group) =>
         group.key === 'all' ? (
           <Rows
@@ -126,11 +135,47 @@ export function SkillList({
   );
 }
 
-/** The list's menu, for the row it opened on. */
-function SkillRowMenu({ menu, quick }: { menu: RowMenuControl<SkillSummary>; quick?: RowSwitch }) {
+type Managing = { kind: 'copy' | 'move' | 'delete'; skill: SkillSummary; actions: SkillActions };
+
+/** The list's menu, for the row it opened on, and the dialogs its Copy to, Move to and Delete open. */
+function SkillRowMenu({
+  menu,
+  quick,
+  selected,
+  order,
+}: {
+  menu: RowMenuControl<SkillSummary>;
+  quick?: RowSwitch;
+  selected: string | null;
+  /** The rows shown, in order: the focus moves to the next when one is deleted. */
+  order: readonly string[];
+}) {
   const navigate = useNavigate();
-  const run = (skill: SkillSummary, id: SkillAction) => {
+  const data = useQuery(skillsQuery).data;
+  const [managing, setManaging] = useState<Managing | null>(null);
+  const go = (id: string | null) =>
+    void navigate({ to: '/skills/{-$id}', params: { id: id ?? undefined } });
+  /**
+   * Where the dialogs send the owner afterwards: a skill moved opens where it went; a skill deleted
+   * leaves the page on the list when it was open, and the focus on the next row. A copy stays.
+   */
+  const after = (skill: SkillSummary) => (to: string | null) => {
+    if (to === null) {
+      if (selected === skill.id) go(null);
+      const next = focusAfter(order, [skill.id]);
+      if (next) requestAnimationFrame(() => skillLink(next)?.focus());
+    } else if (to !== skill.id) go(to);
+  };
+  const run = (skill: SkillSummary, id: SkillAction, actions: SkillActions | null) => {
     switch (id) {
+      case 'copyTo':
+      case 'moveTo':
+      case 'delete':
+        if (actions) {
+          const kind = id === 'copyTo' ? 'copy' : id === 'moveTo' ? 'move' : 'delete';
+          setManaging({ kind, skill, actions });
+        }
+        return;
       case 'open':
         void navigate({ to: '/skills/{-$id}', params: { id: skill.id } });
         return;
@@ -149,24 +194,75 @@ function SkillRowMenu({ menu, quick }: { menu: RowMenuControl<SkillSummary>; qui
     }
   };
   return (
-    <RowMenu menu={menu} label={(skill) => ROW_MENU.menuFor(skill.invocation)}>
-      {(skill) => (
-        <MenuEntries<SkillAction>
-          entries={skillMenu(skill, {
-            plugin: skill.switchable === 'plugin' ? (quick?.pluginOf(skill) ?? null) : null,
-            switchable: quick !== undefined,
-          })}
-          run={(id) => run(skill, id)}
-          icons={{
-            open: PanelTop,
-            openTab: SquareArrowOutUpRight,
-            switch: skill.off === true ? Power : PowerOff,
-            copyName: Copy,
-            copyPath: FolderOpen,
-          }}
+    <>
+      <RowMenu menu={menu} label={(skill) => ROW_MENU.menuFor(skill.invocation)}>
+        {(skill) => (
+          <SkillEntries
+            skill={skill}
+            plugin={skill.switchable === 'plugin' ? (quick?.pluginOf(skill) ?? null) : null}
+            switchable={quick !== undefined}
+            manage={data !== undefined}
+            run={run}
+          />
+        )}
+      </RowMenu>
+      {managing && data && managing.kind !== 'delete' && (
+        <SkillMoveDialog
+          action={managing.kind}
+          skill={managing.skill}
+          data={data}
+          onClose={() => setManaging(null)}
+          onOpen={after(managing.skill)}
         />
       )}
-    </RowMenu>
+      {managing?.kind === 'delete' && (
+        <SkillDeleteDialog
+          skill={managing.skill}
+          actions={managing.actions}
+          onClose={() => setManaging(null)}
+          onOpen={after(managing.skill)}
+        />
+      )}
+    </>
+  );
+}
+
+/** A row's entries, with what the skill's page allows read as the menu opens. */
+function SkillEntries({
+  skill,
+  plugin,
+  switchable,
+  manage,
+  run,
+}: {
+  skill: SkillSummary;
+  plugin: string | null;
+  switchable: boolean;
+  /** Copy to, Move to and Delete are offered (the list's answer, which their dialogs need, is in). */
+  manage: boolean;
+  run: (skill: SkillSummary, id: SkillAction, actions: SkillActions | null) => void;
+}) {
+  const detail = useQuery({ ...skillQuery(skill.id), enabled: manage });
+  const actions = detail.data?.actions ?? null;
+  return (
+    <MenuEntries<SkillAction>
+      entries={skillMenu(skill, {
+        plugin,
+        switchable,
+        ...(manage ? { actions, actionsError: detail.error?.message ?? null } : {}),
+      })}
+      run={(id) => run(skill, id, actions)}
+      icons={{
+        open: PanelTop,
+        openTab: SquareArrowOutUpRight,
+        switch: skill.off === true ? Power : PowerOff,
+        copyTo: Copy,
+        moveTo: FolderInput,
+        copyName: Copy,
+        copyPath: FolderOpen,
+        delete: Trash2,
+      }}
+    />
   );
 }
 

@@ -16,6 +16,7 @@ import type {
   HostedSessionResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { pillOnChosen } from './segmented.ts';
 
 test.use({
   launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] },
@@ -803,6 +804,12 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await expect(nav.locator('[data-session-link]')).toHaveCount(4);
     await quick('All').click();
     await expect(nav.locator('[data-session-link]')).toHaveCount(4);
+    // Its pill lies on the chosen segment, each as wide as its words and count.
+    const filter = nav.getByRole('radiogroup', { name: 'Show' });
+    for (const name of ['All', 'Running', 'Needs you', 'All']) {
+      await quick(name).click();
+      await expect.poll(() => pillOnChosen(filter)).toBe('ok');
+    }
 
     // A project filter, shown as a chip that takes it off again.
     await nav.getByRole('button', { name: 'Filters', exact: true }).click();

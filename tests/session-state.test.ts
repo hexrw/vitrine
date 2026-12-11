@@ -21,10 +21,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { forgetCalls, sessionCalls, sessionNow } from '../src/core/calls.ts';
+import { forgetPoints } from '../src/core/compact.ts';
 import { addReminder, createRequest, updateRequest } from '../src/core/compact-store.ts';
 import { open } from '../src/core/db.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
 import { forgetWindows } from '../src/core/session-state.ts';
+import { writeState } from '../src/hooks/state.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import type {
   SessionCallsResponse,
@@ -866,5 +868,39 @@ describe('the endpoints', () => {
     ).json()) as SessionCallsResponse;
     expect(again.state).toBeUndefined();
     expect(again.selfCompact?.compactions).toHaveLength(1);
+  });
+
+  test('the context is counted in the session’s own window, as its reminders count: 200k and 1M', async () => {
+    live();
+    forgetPoints();
+    const window = async () => {
+      forgetCalls();
+      const body = (await (await get(`/api/sessions/${SID}/calls`)).json()) as SessionCallsResponse;
+      return body.state?.context;
+    };
+    write(reply(1, [{ type: 'text', text: 'Long work' }], { tokens: 132_000 }));
+    // A 200k session: run with CLAUDE_CODE_DISABLE_1M_CONTEXT, which the server's environment
+    // lacks; its hook found the window in the session's own and kept it with the model.
+    writeState(
+      SID,
+      'compact.json',
+      JSON.stringify({ level: 2, window: 200_000, autoAt: 167_000, model: 'claude-opus-5-5' }),
+    );
+    expect(await window()).toMatchObject({ tokens: 132_000, autoWindow: 200_000, autoAt: 167_000 });
+    // Kept for another model (the session changed models since): the server works it out.
+    writeState(
+      SID,
+      'compact.json',
+      JSON.stringify({ window: 200_000, autoAt: 167_000, model: 'claude-haiku-4-5' }),
+    );
+    expect(await window()).toMatchObject({ autoWindow: 400_000, autoAt: 367_000 });
+    // A 1M session: the window set for the model in the settings, which the server reads too.
+    rmSync(join(process.env.VITRINE_HOME ?? '', 'hooks', SID), { recursive: true, force: true });
+    writeFileSync(
+      join(claude, 'settings.json'),
+      JSON.stringify({ modelSettings: { 'claude-opus-5-5': { autoCompactWindow: 1_000_000 } } }),
+    );
+    forgetPoints();
+    expect(await window()).toMatchObject({ autoWindow: 1_000_000, autoAt: 967_000 });
   });
 });

@@ -337,20 +337,19 @@ function contextGroup(state: SessionState, o: StateOptions): StateGroup | null {
   ) {
     return null;
   }
+  // The session's own window, as its reminders count (an older server: the model's).
+  const window = c.autoWindow || c.window;
   const fill =
     c.tokens !== null
-      ? c.window
-        ? STATE.ofWindow(
-            Math.min(100, Math.round((c.tokens / c.window) * 100)),
-            tokensWords(c.window),
-          )
+      ? window
+        ? STATE.ofWindow(Math.min(100, Math.round((c.tokens / window) * 100)), tokensWords(window))
         : tokensWords(c.tokens)
       : null;
   const items: StateItem[] = [];
   if (c.tokens !== null) {
     items.push({
       label: STATE.inContext,
-      value: c.window ? `${tokensWords(c.tokens)} · ${fill}` : tokensWords(c.tokens),
+      value: window ? `${tokensWords(c.tokens)} · ${fill}` : tokensWords(c.tokens),
     });
   }
   const pending = openRequest(sc);

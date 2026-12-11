@@ -6,6 +6,7 @@ import {
   isTyping,
   type KeyPress,
   keyName,
+  rovingStep,
   SEQUENCE_MS,
 } from './keys';
 
@@ -102,5 +103,21 @@ describe('feedKey', () => {
     const result = feedKey(EMPTY_SEQUENCE, 'x', 0, bindings);
     expect(result.match).toBeNull();
     expect(result.pending).toBe(false);
+  });
+});
+
+describe('a row of toggles', () => {
+  test('the arrows step through it and loop, Home and End go to its ends', () => {
+    expect(rovingStep(press('ArrowRight'), 0, 2)).toBe(1);
+    expect(rovingStep(press('ArrowDown'), 1, 2)).toBe(0);
+    expect(rovingStep(press('ArrowLeft'), 0, 2)).toBe(1);
+    expect(rovingStep(press('ArrowUp'), 2, 3)).toBe(1);
+    expect(rovingStep(press('Home'), 2, 3)).toBe(0);
+    expect(rovingStep(press('End'), 0, 3)).toBe(2);
+    // Other keys, a modifier, or nowhere to go: left to the toggle and the page.
+    expect(rovingStep(press(' '), 0, 2)).toBeNull();
+    expect(rovingStep(press('ArrowRight', { shiftKey: true }), 0, 2)).toBeNull();
+    expect(rovingStep(press('ArrowRight'), 0, 1)).toBeNull();
+    expect(rovingStep(press('ArrowRight'), -1, 2)).toBeNull();
   });
 });
