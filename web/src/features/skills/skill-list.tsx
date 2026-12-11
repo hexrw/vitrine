@@ -3,16 +3,36 @@
 // second line, Vitrine's mark when Vitrine installed it, how many hints it has, and one fact at
 // its end that follows the order chosen: uses, when last used or when last changed. A skill turned
 // off is dimmed and marked Off; each row's switch button (shown on hover or focus, always on a
-// touch screen) turns it, or its plugin, off and on. On a touch screen every row and heading is
-// 44px tall.
+// touch screen) turns it, or its plugin, off and on. Its menu (a right-click, the menu key,
+// Shift+F10, a long press or its "more" button) holds the same and the copies. On a touch screen
+// every row and heading is 44px tall.
 import type { SkillSummary } from '@shared/types';
-import { Link } from '@tanstack/react-router';
-import { ChevronRight, Lightbulb, Power, PowerOff } from 'lucide-react';
+import { Link, useNavigate } from '@tanstack/react-router';
+import {
+  ChevronRight,
+  Copy,
+  FolderOpen,
+  Lightbulb,
+  PanelTop,
+  Power,
+  PowerOff,
+  SquareArrowOutUpRight,
+} from 'lucide-react';
 import { Mark } from '@/components/brand';
+import {
+  MenuEntries,
+  MoreButton,
+  RowMenu,
+  type RowMenuControl,
+  useRowMenu,
+} from '@/components/row-menu';
 import { stamp } from '@/lib/format';
+import { ROW_MENU } from '@/lib/glossary-menus';
 import { SKILLS } from '@/lib/glossary-skills';
+import { type SkillAction, skillMenu } from '@/lib/skill-menu';
 import type { SkillGroup, SkillOrder } from '@/lib/skills-list';
 import { cn } from '@/lib/utils';
+import { copyText } from '../terminal/clipboard';
 
 /** A row's link, by skill id. */
 export const skillLink = (id: string) =>
@@ -50,15 +70,17 @@ export function SkillList({
   onToggleGroup: (key: string) => void;
   quick?: RowSwitch;
 }) {
+  const menu = useRowMenu<SkillSummary>((a, b) => a.id === b.id);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
+      <SkillRowMenu menu={menu} quick={quick} />
       {groups.map((group) =>
         group.key === 'all' ? (
           <Rows
             key={group.key}
             group={group}
             label={SKILLS.list}
-            {...{ selected, byOrder, now, quick }}
+            {...{ selected, byOrder, now, quick, menu }}
           />
         ) : (
           <section key={group.key} aria-label={group.label} data-group={group.key}>
@@ -91,12 +113,60 @@ export function SkillList({
               </button>
             </h2>
             {!group.collapsed && (
-              <Rows group={group} label={group.label} {...{ selected, byOrder, now, quick }} />
+              <Rows
+                group={group}
+                label={group.label}
+                {...{ selected, byOrder, now, quick, menu }}
+              />
             )}
           </section>
         ),
       )}
     </div>
+  );
+}
+
+/** The list's menu, for the row it opened on. */
+function SkillRowMenu({ menu, quick }: { menu: RowMenuControl<SkillSummary>; quick?: RowSwitch }) {
+  const navigate = useNavigate();
+  const run = (skill: SkillSummary, id: SkillAction) => {
+    switch (id) {
+      case 'open':
+        void navigate({ to: '/skills/{-$id}', params: { id: skill.id } });
+        return;
+      case 'openTab':
+        window.open(`/skills/${encodeURIComponent(skill.id)}`, '_blank', 'noopener');
+        return;
+      case 'switch':
+        quick?.onSwitch(skill, skill.off === true);
+        return;
+      case 'copyName':
+        copyText(skill.invocation, ROW_MENU.what.name);
+        return;
+      case 'copyPath':
+        copyText(skill.path, ROW_MENU.what.path);
+        return;
+    }
+  };
+  return (
+    <RowMenu menu={menu} label={(skill) => ROW_MENU.menuFor(skill.invocation)}>
+      {(skill) => (
+        <MenuEntries<SkillAction>
+          entries={skillMenu(skill, {
+            plugin: skill.switchable === 'plugin' ? (quick?.pluginOf(skill) ?? null) : null,
+            switchable: quick !== undefined,
+          })}
+          run={(id) => run(skill, id)}
+          icons={{
+            open: PanelTop,
+            openTab: SquareArrowOutUpRight,
+            switch: skill.off === true ? Power : PowerOff,
+            copyName: Copy,
+            copyPath: FolderOpen,
+          }}
+        />
+      )}
+    </RowMenu>
   );
 }
 
@@ -107,6 +177,7 @@ function Rows({
   byOrder,
   now,
   quick,
+  menu,
 }: {
   group: SkillGroup;
   label: string;
@@ -114,6 +185,7 @@ function Rows({
   byOrder: SkillOrder;
   now: number;
   quick?: RowSwitch;
+  menu: RowMenuControl<SkillSummary>;
 }) {
   return (
     <ul aria-label={label} className="grid grid-cols-[minmax(0,1fr)]">
@@ -125,6 +197,7 @@ function Rows({
           byOrder={byOrder}
           now={now}
           quick={quick}
+          menu={menu}
         />
       ))}
     </ul>
@@ -209,12 +282,14 @@ function Row({
   byOrder,
   now,
   quick,
+  menu,
 }: {
   skill: SkillSummary;
   active: boolean;
   byOrder: SkillOrder;
   now: number;
   quick?: RowSwitch;
+  menu: RowMenuControl<SkillSummary>;
 }) {
   const off = skill.off === true;
   const switchable = quick !== undefined && Boolean(skill.switchable);
@@ -224,18 +299,19 @@ function Row({
   const said = skill.description ?? skill.fallback;
   const hints = skill.problems.length;
   return (
-    <li className="group/row relative min-w-0">
+    <li className="group/row relative min-w-0" {...menu.triggers(skill)}>
       <Link
         to="/skills/{-$id}"
         params={{ id: skill.id }}
         data-skill-link={skill.id}
+        data-row-focus=""
         data-active={active}
         data-off={off}
         aria-current={active ? 'page' : undefined}
         className={cn(
           'flex min-w-0 flex-col rounded-xl px-3 py-1 no-underline outline-none transition-colors hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50 data-[active=true]:bg-fill pointer-coarse:py-2',
-          'text-foreground',
-          switchable && 'pointer-coarse:pr-12',
+          'text-foreground [-webkit-touch-callout:none]',
+          switchable ? 'pointer-coarse:pr-24' : 'pointer-coarse:pr-12',
         )}
       >
         <span
@@ -287,6 +363,16 @@ function Row({
         </span>
       </Link>
       {switchable && quick && <QuickSwitch skill={skill} quick={quick} />}
+      {/* After the switch, so Tab meets the row's own switch first. */}
+      <MoreButton
+        name={skill.invocation}
+        expanded={menu.isOpenFor(skill)}
+        onOpen={(button) => menu.openAt(skill, button, 'button')}
+        className={cn(
+          'absolute top-1/2 size-7 -translate-y-1/2 bg-card opacity-0 shadow-xs focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100 pointer-coarse:size-11 pointer-coarse:bg-transparent pointer-coarse:opacity-100 pointer-coarse:shadow-none',
+          switchable ? 'right-9.5 pointer-coarse:right-12' : 'right-1.5',
+        )}
+      />
     </li>
   );
 }

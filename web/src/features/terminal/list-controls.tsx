@@ -1,5 +1,7 @@
 // The Sessions list's controls: the quick filter over the top (All, Running, Needs you, with their
-// counts, and Archived, an icon with its count, the only way to list archived sessions), the text filter (how many it shows, inside it), the Filters menu (states, sessions whose
+// counts, each segment as wide as its words), the text filter (how many it shows, inside it) with
+// Archived beside it (an icon with its count, the only way to list archived sessions), the
+// Filters menu (states, sessions whose
 // cache is alive, and projects, several of each at once, with their counts), the View menu (group
 // and order), and a chip for
 // each filter on, each removable, all of them cleared in one go. One notice and one Clear filters
@@ -127,14 +129,15 @@ export function ListControls({
             const quick = QUICK_FILTERS.find((q) => q === next);
             if (quick) setFilters({ quick });
           }}
-          className="segmented grid min-w-0 flex-1 auto-cols-fr grid-flow-col"
+          // Each segment as wide as its words and count, so none is cut at the list's narrowest.
+          className="segmented grid min-w-0 flex-1 grid-flow-col auto-cols-[minmax(0,auto)]"
         >
           {QUICK_FILTERS.filter((q) => q !== 'archived').map((q) => (
             <ToggleGroupItem
               key={q}
               value={q}
               data-quick={q}
-              className="h-7 gap-1.5 px-2 text-[0.8125rem] pointer-coarse:h-11"
+              className="h-7 gap-1 px-2 text-[0.8125rem] pointer-coarse:h-11"
             >
               {q === 'running' && (
                 <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-mark-busy" />
@@ -154,25 +157,6 @@ export function ListControls({
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        {/* Archived: what left the list, the one way to list it; quiet, beside the others. */}
-        {(counts.archived > 0 || filters.quick === 'archived') && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Toggle
-                size="sm"
-                data-quick="archived"
-                aria-label={`${TERMINAL.quick.archived}, ${counts.archived}`}
-                pressed={filters.quick === 'archived'}
-                onPressedChange={(on) => setFilters({ quick: on ? 'archived' : 'all' })}
-                className="h-8 shrink-0 gap-1 rounded-full bg-fill px-2.5 text-muted-foreground text-xs tabular-nums data-[state=on]:bg-foreground data-[state=on]:text-background pointer-coarse:h-11"
-              >
-                <Archive aria-hidden="true" className="size-3.5" />
-                {counts.archived}
-              </Toggle>
-            </TooltipTrigger>
-            <TooltipContent>{TERMINAL.quick.archived}</TooltipContent>
-          </Tooltip>
-        )}
       </div>
 
       <div className="flex items-center gap-1.5">
@@ -215,6 +199,25 @@ export function ListControls({
             {filtering ? TERMINAL.shown(shown, sessions.length) : ''}
           </span>
         </div>
+        {/* Archived: what left the list, the one way to list it; quiet, beside the filter. */}
+        {(counts.archived > 0 || filters.quick === 'archived') && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Toggle
+                size="sm"
+                data-quick="archived"
+                aria-label={`${TERMINAL.quick.archived}, ${counts.archived}`}
+                pressed={filters.quick === 'archived'}
+                onPressedChange={(on) => setFilters({ quick: on ? 'archived' : 'all' })}
+                className="h-8 shrink-0 gap-1 rounded-full bg-fill px-2.5 text-muted-foreground text-xs tabular-nums data-[state=on]:bg-foreground data-[state=on]:text-background pointer-coarse:h-11"
+              >
+                <Archive aria-hidden="true" className="size-3.5" />
+                {counts.archived}
+              </Toggle>
+            </TooltipTrigger>
+            <TooltipContent>{TERMINAL.quick.archived}</TooltipContent>
+          </Tooltip>
+        )}
 
         <DropdownMenu>
           <Tooltip>

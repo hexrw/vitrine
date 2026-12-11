@@ -82,7 +82,13 @@ test('the Inbox: the count, open to read, dismiss, dismiss every read one, mute 
   await expect(row(page, 'CI is red on main')).toContainText('The cart test fails.');
   await expect(badge(page)).toHaveText('Unread in Inbox: 3');
 
-  // Dismissed, it leaves.
+  // Dismissed, it leaves; Undo in the toast brings it back as it was, then it goes again.
+  await page.getByRole('button', { name: 'Dismiss: Nightly backup finished' }).click();
+  await expect(row(page, 'Nightly backup finished')).toHaveCount(0);
+  await expect(badge(page)).toHaveText('Unread in Inbox: 2');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(row(page, 'Nightly backup finished')).toHaveCount(1);
+  await expect(badge(page)).toHaveText('Unread in Inbox: 3');
   await page.getByRole('button', { name: 'Dismiss: Nightly backup finished' }).click();
   await expect(row(page, 'Nightly backup finished')).toHaveCount(0);
   await expect(badge(page)).toHaveText('Unread in Inbox: 2');
@@ -93,7 +99,7 @@ test('the Inbox: the count, open to read, dismiss, dismiss every read one, mute 
   await expect(badge(page)).toHaveText('Unread in Inbox: 2');
 
   // A kind muted: a note sent now is not kept.
-  await page.getByRole('button', { name: 'More actions: A note about the search' }).click();
+  await page.getByRole('button', { name: 'A note about the search: more' }).click();
   await page.getByRole('menuitem', { name: 'Mute “Note”' }).click();
   await expect(page.getByText('Muted “Note”')).toBeVisible();
   const muted = await send(request, { title: 'Not kept', session: SESSIONS.search.id });

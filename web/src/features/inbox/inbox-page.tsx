@@ -9,28 +9,29 @@ import {
   BellOff,
   CheckCheck,
   CircleDot,
-  Ellipsis,
+  Copy,
   Inbox,
   Mail,
   MailOpen,
+  PanelTopOpen,
   SquareArrowOutUpRight,
   X,
 } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
-import { useDismiss, useMarkRead } from '@/api/inbox';
+import { useDismiss, useMarkRead, useRestoreInbox } from '@/api/inbox';
 import { usePatchSettings } from '@/api/mutations';
 import { boardQuery, inboxQuery, settingsQuery } from '@/api/queries';
 import { EmptyState } from '@/components/empty-state';
 import { PageFrame, PageTitle } from '@/components/page-frame';
-import { Button } from '@/components/ui/button';
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+  MenuEntries,
+  MoreButton,
+  RowMenu,
+  type RowMenuControl,
+  useRowMenu,
+} from '@/components/row-menu';
+import { Button } from '@/components/ui/button';
 import {
   Select,
   SelectContent,
@@ -41,19 +42,22 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Chips } from '@/features/session/insights/parts';
 import { useShortcuts } from '@/features/shortcuts/registry';
+import { copyText } from '@/features/terminal/clipboard';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { clockTime, stamp } from '@/lib/format';
 import { INBOX, INBOX_PAGE, kindLabel } from '@/lib/glossary-inbox';
+import { ROW_MENU } from '@/lib/glossary-menus';
 import {
   appPath,
   filterInbox,
   groupByDay,
   type InboxSearch,
   inboxCounts,
-  nextAfterRemoval,
   stepTo,
 } from '@/lib/inbox';
+import { type InboxAction, inboxMenu } from '@/lib/inbox-menu';
+import { focusAfter } from '@/lib/row-menu';
 import { cn } from '@/lib/utils';
 import { kindIcon } from './kind-icon';
 
@@ -81,16 +85,79 @@ interface RowActions {
   mute: (n: InboxNotification) => void;
 }
 
+/**
+ * The Inbox's menu, for the row it opened on (a right-click, the menu key, Shift+F10, a long
+ * press or the row's "more" button): what its keys and buttons do, by the same names.
+ */
+function InboxRowMenu({
+  menu,
+  isOpen,
+  actions,
+}: {
+  menu: RowMenuControl<InboxNotification>;
+  isOpen: (n: InboxNotification) => boolean;
+  actions: RowActions;
+}) {
+  const run = (n: InboxNotification, id: InboxAction) => {
+    switch (id) {
+      case 'open':
+        actions.toggle(n);
+        return;
+      case 'go':
+        actions.go(n);
+        return;
+      case 'read':
+        actions.read(n, n.readAt === null);
+        return;
+      case 'dismiss':
+        // As e on the row: its button holds the focus, which moves on to the next row.
+        document.querySelector<HTMLElement>(`[data-inbox-row="${CSS.escape(n.id)}"]`)?.focus();
+        actions.dismiss(n);
+        return;
+      case 'copy':
+        copyText([n.title, n.body].filter(Boolean).join('\n\n'), ROW_MENU.what.text);
+        return;
+      case 'mute':
+        actions.mute(n);
+        return;
+    }
+  };
+  return (
+    <RowMenu menu={menu} label={(n) => ROW_MENU.menuFor(n.title)}>
+      {(n) => (
+        <MenuEntries<InboxAction>
+          entries={inboxMenu(n, {
+            open: isOpen(n),
+            path: appPath(n.about?.path),
+            kind: kindLabel(n.kind),
+          })}
+          run={(id) => run(n, id)}
+          icons={{
+            open: PanelTopOpen,
+            go: SquareArrowOutUpRight,
+            read: n.readAt ? Mail : MailOpen,
+            dismiss: X,
+            copy: Copy,
+            mute: BellOff,
+          }}
+        />
+      )}
+    </RowMenu>
+  );
+}
+
 function Row({
   n,
   open,
   now,
   actions,
+  menu,
 }: {
   n: InboxNotification;
   open: boolean;
   now: number;
   actions: RowActions;
+  menu: RowMenuControl<InboxNotification>;
 }) {
   const bodyId = useId();
   const titleId = useId();
@@ -104,7 +171,8 @@ function Row({
       data-notification={n.id}
       data-unread={unread ? '' : undefined}
       aria-labelledby={titleId}
-      className={cn('relative', unread && 'bg-tint/30')}
+      className={cn('group/row relative', unread && 'bg-tint/30')}
+      {...menu.triggers(n)}
     >
       <div className="flex items-start gap-3 px-3 py-3 sm:px-4">
         <span
@@ -125,6 +193,7 @@ function Row({
           <button
             type="button"
             data-inbox-row={n.id}
+            data-row-focus=""
             aria-expanded={open}
             aria-controls={bodyId}
             onClick={() => actions.toggle(n)}
@@ -236,40 +305,12 @@ function Row({
           >
             <X aria-hidden="true" />
           </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="pointer-coarse:size-11"
-                aria-label={`${INBOX.more}: ${n.title}`}
-                title={INBOX.more}
-              >
-                <Ellipsis aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {path && n.about && (
-                <DropdownMenuItem onSelect={() => actions.go(n)}>
-                  <SquareArrowOutUpRight aria-hidden="true" />
-                  <span className="max-w-[16rem] truncate">{INBOX.goTo(n.about.label)}</span>
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuItem onSelect={() => actions.read(n, n.readAt === null)}>
-                {n.readAt ? <Mail aria-hidden="true" /> : <MailOpen aria-hidden="true" />}
-                {n.readAt ? INBOX.markUnread : INBOX.markRead}
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => actions.dismiss(n)}>
-                <X aria-hidden="true" />
-                {INBOX.dismiss}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => actions.mute(n)}>
-                <BellOff aria-hidden="true" />
-                {INBOX.mute(kind)}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <MoreButton
+            name={n.title}
+            expanded={menu.isOpenFor(n)}
+            onOpen={(button) => menu.openAt(n, button, 'button')}
+            className="pointer-coarse:size-11"
+          />
         </div>
       </div>
     </li>
@@ -293,6 +334,7 @@ export function InboxPage() {
   const dismiss = useDismiss();
   const patchSettings = usePatchSettings();
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const menu = useRowMenu<InboxNotification>((a, b) => a.id === b.id);
 
   const all = data?.notifications ?? [];
   const counts = inboxCounts(all);
@@ -324,6 +366,13 @@ export function InboxPage() {
   });
 
   const failed = (error: Error) => toast.error(INBOX.failed, { description: error.message });
+  // Undo after Dismiss: back as they were, read or not.
+  const restore = useRestoreInbox();
+  const undo = (gone: readonly InboxNotification[]) =>
+    restore.mutate(
+      gone.map((n) => ({ id: n.id, readAt: n.readAt, dismissedAt: null })),
+      { onError: (error) => toast.error(INBOX.restoreFailed, { description: error.message }) },
+    );
   const read = (n: InboxNotification, makeRead: boolean) =>
     markRead.mutate({ ids: [n.id], read: makeRead }, { onError: failed });
   const actions: RowActions = {
@@ -345,11 +394,16 @@ export function InboxPage() {
     },
     read,
     dismiss: (n) => {
-      const after = nextAfterRemoval(ids, n.id);
+      const after = focusAfter(ids, [n.id]);
       const hadFocus = focusedRow() === n.id;
       dismiss.mutate([n.id], {
         onError: failed,
-        onSuccess: () => toast.success(INBOX.dismissed, { description: n.title, id: 'inbox' }),
+        onSuccess: () =>
+          toast.success(INBOX.dismissed, {
+            description: n.title,
+            id: 'inbox',
+            action: { label: INBOX.undo, onClick: () => undo([n]) },
+          }),
       });
       if (hadFocus) focusRow(after);
     },
@@ -379,9 +433,14 @@ export function InboxPage() {
       toast(INBOX.nothingRead, { id: 'inbox' });
       return;
     }
+    const gone = all.filter((n) => n.readAt !== null);
     dismiss.mutate(null, {
       onError: failed,
-      onSuccess: ({ changed }) => toast.success(INBOX.dismissedMany(changed), { id: 'inbox' }),
+      onSuccess: ({ changed }) =>
+        toast.success(INBOX.dismissedMany(changed), {
+          id: 'inbox',
+          action: { label: INBOX.undo, onClick: () => undo(gone) },
+        }),
     });
   };
 
@@ -424,6 +483,7 @@ export function InboxPage() {
         </Button>
       }
     >
+      <InboxRowMenu menu={menu} isOpen={(n) => open.has(n.id)} actions={actions} />
       <PageTitle>
         {INBOX_PAGE}
         {counts.unread > 0 && (
@@ -545,7 +605,14 @@ export function InboxPage() {
               </h2>
               <ul className="divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
                 {day.items.map((n) => (
-                  <Row key={n.id} n={n} open={open.has(n.id)} now={now} actions={actions} />
+                  <Row
+                    key={n.id}
+                    n={n}
+                    open={open.has(n.id)}
+                    now={now}
+                    actions={actions}
+                    menu={menu}
+                  />
                 ))}
               </ul>
             </section>

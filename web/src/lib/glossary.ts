@@ -63,7 +63,17 @@ export const ARCHIVED = {
   },
   /** Why, then when: "Archived by you, 3 Dec, 1:20 PM". */
   when: (why: string, at: string) => `${why}, ${at}`,
+  /** What h and a card's menu do. */
+  archive: 'Archive',
+  bringBack: 'Bring back',
 };
+/** A card's Answer: what the session asks, answered in a box over the card. */
+export const ANSWER_HERE = {
+  button: 'Answer',
+  label: (name: string) => `Answer: ${name}`,
+};
+/** A card pinned to the top of the board (p, its pin and its menu). */
+export const PIN = { pin: 'Pin to the top', unpin: 'Unpin' };
 /** What the owner decided in Claude Code and what the session recorded they did. */
 export const YOUR_DECISIONS = 'Your decisions';
 /** The decisions the session itself recorded making. */

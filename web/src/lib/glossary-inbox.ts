@@ -38,6 +38,9 @@ export const INBOX = {
   fromOutside: 'Sent from outside a session',
   about: 'About',
   goTo: (what: string) => `Open ${what}`,
+  /** The row's own text, opened in place (Enter), or closed again. */
+  readHere: 'Read it here',
+  closeIt: 'Close it',
   gone: 'no longer there',
   markRead: 'Mark read',
   markUnread: 'Mark unread',
@@ -45,14 +48,17 @@ export const INBOX = {
   dismissAllRead: 'Dismiss read',
   dismissAllReadLong: 'Dismiss every read notification',
   mute: (kind: string) => `Mute “${kind}”`,
+  muteName: 'Mute',
   muteHint: 'Notifications of this kind stop coming in. Settings, Inbox turns them back on.',
-  more: 'More actions',
   // toasts after an action
   dismissed: 'Dismissed',
   dismissedMany: (n: number) => `Dismissed ${n} read ${n === 1 ? 'notification' : 'notifications'}`,
   nothingRead: 'Nothing read to dismiss',
   muted: (kind: string) => `Muted “${kind}”`,
   unmute: 'Undo',
+  /** The toast's way back after a dismiss. */
+  undo: 'Undo',
+  restoreFailed: 'Could not bring it back',
   failed: 'Could not change it',
   // empty and loading
   loading: 'Loading the Inbox',

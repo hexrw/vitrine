@@ -18,11 +18,17 @@ function firstVisit(): number {
   return now;
 }
 
-/** Whether a row has news since the owner last looked; `current` is the session on screen. */
+/**
+ * Whether a row has news since the owner last looked (`current` is the session on screen), and a
+ * way to mark one looked at without opening it (Mark as read in its menu).
+ */
 export function useSeen(
   sessions: readonly HostedSession[] | undefined,
   current: HostedSession | undefined,
-): (session: HostedSession) => boolean {
+): {
+  isUnseen: (session: HostedSession) => boolean;
+  markRead: (session: HostedSession) => void;
+} {
   const [seen, setSeen] = useState(() => parseSeen(readStored(KEY)));
   const [since] = useState(firstVisit);
   const known = useRef<readonly string[]>([]);
@@ -57,5 +63,8 @@ export function useSeen(
     return () => document.removeEventListener('visibilitychange', onShow);
   }, [id, mark]);
 
-  return (session) => unseen(session, seen[session.id], since);
+  return {
+    isUnseen: (session) => unseen(session, seen[session.id], since),
+    markRead: (session) => mark(session.id),
+  };
 }

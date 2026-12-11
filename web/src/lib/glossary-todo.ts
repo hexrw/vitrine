@@ -21,6 +21,9 @@ export const MARK_ANSWERED = 'Mark answered';
 export const DROP = 'Drop';
 export const REOPEN = 'Reopen';
 export const HISTORY = 'History';
+/** An open item chosen for closing several at once, or left out again. */
+export const SELECT = 'Select';
+export const DESELECT = 'Deselect';
 /** An open item nobody changed for the owner's expiry setting. */
 export const EXPIRED = 'Expired';
 export const EVERYTHING = 'Everything';

@@ -5,8 +5,11 @@ import {
   Check,
   ChevronDown,
   CircleCheck,
+  ClipboardCopy,
+  Copy,
   ExternalLink,
   History,
+  LayoutGrid,
   ListChecks,
   MessageCircleQuestion,
   RotateCcw,
@@ -20,6 +23,7 @@ import { useCloseOlder, useCloseTodo, useReopen } from '@/api/todo';
 import { DraftBlock } from '@/components/draft-block';
 import { EmptyState } from '@/components/empty-state';
 import { PageFrame, PageTitle } from '@/components/page-frame';
+import { MenuEntries, MoreButton, RowMenu, useRowMenu } from '@/components/row-menu';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -48,6 +52,7 @@ import { useNow } from '@/hooks/use-now';
 import { deliveryWord, waitingBySession } from '@/lib/answers';
 import { ago } from '@/lib/format';
 import { CHECK_STATE, SESSIONS_PAGE, TODO_PAGE, WAITING_FOR_CHECK } from '@/lib/glossary';
+import { ROW_MENU } from '@/lib/glossary-menus';
 import {
   ACTION_KIND,
   ANSWER,
@@ -62,6 +67,7 @@ import {
   TODO_VIEW,
 } from '@/lib/glossary-todo';
 import { displayTitle } from '@/lib/names';
+import { focusAfter } from '@/lib/row-menu';
 import {
   AUTHOR,
   expiryText,
@@ -76,7 +82,9 @@ import {
   purgeText,
   type TodoGroupBy,
 } from '@/lib/todo';
+import { type TodoAction, todoMenu } from '@/lib/todo-menu';
 import { cn } from '@/lib/utils';
+import { copyText } from '../terminal/clipboard';
 import { TodoHistory } from './todo-history';
 
 const DAY = 86_400_000;
@@ -156,135 +164,204 @@ function TodoRow({
 }) {
   const [history, setHistory] = useState(false);
   const r = item.record;
+  const navigate = useNavigate();
+  // Its menu: a right-click, the menu key, Shift+F10, a long press or its "more" button.
+  const menu = useRowMenu<TodoItem>((a, b) => a.record.id === b.record.id);
+  const run = (id: TodoAction) => {
+    switch (id) {
+      case 'session':
+        void navigate({ to: '/s/$id', params: { id: item.session.id } });
+        return;
+      case 'terminal':
+        if (item.session.hostedId) {
+          void navigate({ to: '/sessions/{-$id}', params: { id: item.session.hostedId } });
+        }
+        return;
+      case 'close':
+        onClose(item, 'done');
+        return;
+      case 'drop':
+        onClose(item, 'dropped');
+        return;
+      case 'reopen':
+        onReopen(item);
+        return;
+      case 'select':
+        onSelect(!selected);
+        return;
+      case 'history':
+        setHistory((on) => !on);
+        return;
+      case 'copyText':
+        copyText(r.text, ROW_MENU.what.text);
+        return;
+      case 'copyDraft':
+        if (r.kind === 'action' && r.draft) copyText(r.draft, ROW_MENU.what.draft);
+        return;
+    }
+  };
   const titleId = useId();
   const historyId = useId();
   const kindLabel = r.kind === 'action' ? ACTION_KIND[r.actionKind] : QUESTION;
   const closedWord = TODO_STATE[r.state];
   const purge = purgeText(item.purgeAt, now);
   return (
-    <li
-      data-todo={r.id}
-      aria-labelledby={titleId}
-      className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-4 py-3.5 sm:px-5"
-    >
-      {view === 'open' ? (
-        <Checkbox
-          checked={selected}
-          onCheckedChange={(on) => onSelect(on === true)}
-          aria-label={`Select “${r.text}”`}
-          className="mt-1"
-        />
-      ) : (
-        <span className="w-0" />
-      )}
-      {/* One column that may shrink below its words' widest line, so large text wraps. */}
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
-        <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-          <div className="grid min-w-0 flex-[1_1_18rem] gap-1">
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
-              <Badge variant="secondary" className="gap-1">
-                {r.kind === 'question' && (
-                  <MessageCircleQuestion aria-hidden="true" className="size-3" />
+    <>
+      <li
+        data-todo={r.id}
+        aria-labelledby={titleId}
+        className="group/row grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-4 py-3.5 sm:px-5"
+        {...menu.triggers(item)}
+      >
+        {view === 'open' ? (
+          <Checkbox
+            checked={selected}
+            onCheckedChange={(on) => onSelect(on === true)}
+            aria-label={`Select “${r.text}”`}
+            className="mt-1"
+          />
+        ) : (
+          <span className="w-0" />
+        )}
+        {/* One column that may shrink below its words' widest line, so large text wraps. */}
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+          <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+            <div className="grid min-w-0 flex-[1_1_18rem] gap-1">
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
+                <Badge variant="secondary" className="gap-1">
+                  {r.kind === 'question' && (
+                    <MessageCircleQuestion aria-hidden="true" className="size-3" />
+                  )}
+                  {kindLabel}
+                </Badge>
+                {r.kind === 'action' && r.to && <span>to {r.to}</span>}
+                {closedWord && (
+                  <span className="font-medium text-foreground">
+                    {closedWord}
+                    {r.closedAt !== null &&
+                      ` ${ago(r.closedAt, now)}${r.closedBy && r.closedBy !== 'system' ? ` by ${AUTHOR[r.closedBy].toLowerCase()}` : ''}`}
+                  </span>
                 )}
-                {kindLabel}
-              </Badge>
-              {r.kind === 'action' && r.to && <span>to {r.to}</span>}
-              {closedWord && (
-                <span className="font-medium text-foreground">
-                  {closedWord}
-                  {r.closedAt !== null &&
-                    ` ${ago(r.closedAt, now)}${r.closedBy && r.closedBy !== 'system' ? ` by ${AUTHOR[r.closedBy].toLowerCase()}` : ''}`}
-                </span>
-              )}
-            </p>
-            <h3 id={titleId} className="break-words font-medium text-[0.9375rem] leading-6">
-              {r.text}
-            </h3>
-          </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:ml-auto">
-            {view === 'open' ? (
-              <>
+              </p>
+              <h3 id={titleId} className="break-words font-medium text-[0.9375rem] leading-6">
+                {r.text}
+              </h3>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:ml-auto">
+              {view === 'open' ? (
+                <>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => onClose(item, 'done')}
+                  >
+                    <Check aria-hidden="true" />
+                    {r.kind === 'question' ? MARK_ANSWERED : MARK_DONE}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => onClose(item, 'dropped')}
+                  >
+                    <X aria-hidden="true" />
+                    {DROP}
+                  </Button>
+                </>
+              ) : (
                 <Button
                   size="sm"
                   variant="secondary"
                   disabled={busy}
-                  onClick={() => onClose(item, 'done')}
+                  onClick={() => onReopen(item)}
                 >
-                  <Check aria-hidden="true" />
-                  {r.kind === 'question' ? MARK_ANSWERED : MARK_DONE}
+                  <RotateCcw aria-hidden="true" />
+                  {REOPEN}
                 </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => onClose(item, 'dropped')}
-                >
-                  <X aria-hidden="true" />
-                  {DROP}
-                </Button>
-              </>
-            ) : (
-              <Button size="sm" variant="secondary" disabled={busy} onClick={() => onReopen(item)}>
-                <RotateCcw aria-hidden="true" />
-                {REOPEN}
-              </Button>
+              )}
+              <MoreButton
+                name={r.text}
+                expanded={menu.isOpenFor(item)}
+                onOpen={(button) => menu.openAt(item, button, 'button')}
+                className="pointer-coarse:size-11"
+              />
+            </div>
+          </div>
+          {r.kind === 'action' && r.where && (
+            <p className="flex min-w-0 text-sm">
+              <Where where={r.where} />
+            </p>
+          )}
+          {r.kind === 'action' && r.why && <p className="text-muted-foreground text-sm">{r.why}</p>}
+          {r.kind === 'action' && r.draft && <DraftBlock text={r.draft} className="max-w-3xl" />}
+          {r.kind === 'question' && r.answer && (
+            <p className="text-sm">
+              <span className="text-muted-foreground">Answer: </span>
+              {r.answer}
+            </p>
+          )}
+          {r.kind === 'question' && r.defaultAction && (
+            <p className="text-muted-foreground text-sm">If nobody answers: {r.defaultAction}</p>
+          )}
+          {r.kind === 'question' && r.state === 'open' && view === 'open' && (
+            <QuestionAnswerBox question={r} target={item.session} className="max-w-3xl" />
+          )}
+          {r.kind === 'question' && r.state === 'answered' && r.delivery && (
+            <p className="text-muted-foreground text-xs">{deliveryWord(r.delivery)}</p>
+          )}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
+            <Source session={item.session} />
+            <span>
+              {AUTHOR[r.updatedBy]}, {ago(r.updatedAt, now)}
+            </span>
+            {item.expiresAt !== null && (
+              <span className={cn(item.expiresAt - now < 3 * DAY && 'text-waiting-ink')}>
+                {expiryText(item.expiresAt, now)}
+              </span>
             )}
+            {purge && <span>{purge}</span>}
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-expanded={history}
+              aria-controls={historyId}
+              onClick={() => setHistory((on) => !on)}
+              className="-ml-2 h-7 px-2 text-muted-foreground text-xs"
+            >
+              <History aria-hidden="true" />
+              {HISTORY}, {item.versions} {item.versions === 1 ? 'version' : 'versions'}
+              <ChevronDown
+                aria-hidden="true"
+                className={cn('transition-transform', history && 'rotate-180')}
+              />
+            </Button>
+          </div>
+          <div id={historyId} hidden={!history}>
+            {history && <TodoHistory recordId={r.id} />}
           </div>
         </div>
-        {r.kind === 'action' && r.where && (
-          <p className="flex min-w-0 text-sm">
-            <Where where={r.where} />
-          </p>
+      </li>
+      {/* Beside the row, not in it: the menu's own clicks and keys are not the row's. */}
+      <RowMenu menu={menu} label={() => ROW_MENU.menuFor(r.text)}>
+        {() => (
+          <MenuEntries<TodoAction>
+            entries={todoMenu(item, { view, selected, history, busy })}
+            run={run}
+            icons={{
+              session: LayoutGrid,
+              terminal: SquareTerminal,
+              close: Check,
+              drop: X,
+              reopen: RotateCcw,
+              select: CircleCheck,
+              copyText: Copy,
+              copyDraft: ClipboardCopy,
+            }}
+          />
         )}
-        {r.kind === 'action' && r.why && <p className="text-muted-foreground text-sm">{r.why}</p>}
-        {r.kind === 'action' && r.draft && <DraftBlock text={r.draft} className="max-w-3xl" />}
-        {r.kind === 'question' && r.answer && (
-          <p className="text-sm">
-            <span className="text-muted-foreground">Answer: </span>
-            {r.answer}
-          </p>
-        )}
-        {r.kind === 'question' && r.defaultAction && (
-          <p className="text-muted-foreground text-sm">If nobody answers: {r.defaultAction}</p>
-        )}
-        {r.kind === 'question' && r.state === 'open' && view === 'open' && (
-          <QuestionAnswerBox question={r} target={item.session} className="max-w-3xl" />
-        )}
-        {r.kind === 'question' && r.state === 'answered' && r.delivery && (
-          <p className="text-muted-foreground text-xs">{deliveryWord(r.delivery)}</p>
-        )}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
-          <Source session={item.session} />
-          <span>
-            {AUTHOR[r.updatedBy]}, {ago(r.updatedAt, now)}
-          </span>
-          {item.expiresAt !== null && (
-            <span className={cn(item.expiresAt - now < 3 * DAY && 'text-waiting-ink')}>
-              {expiryText(item.expiresAt, now)}
-            </span>
-          )}
-          {purge && <span>{purge}</span>}
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-expanded={history}
-            aria-controls={historyId}
-            onClick={() => setHistory((on) => !on)}
-            className="-ml-2 h-7 px-2 text-muted-foreground text-xs"
-          >
-            <History aria-hidden="true" />
-            {HISTORY}, {item.versions} {item.versions === 1 ? 'version' : 'versions'}
-            <ChevronDown
-              aria-hidden="true"
-              className={cn('transition-transform', history && 'rotate-180')}
-            />
-          </Button>
-        </div>
-        <div id={historyId} hidden={!history}>
-          {history && <TodoHistory recordId={r.id} />}
-        </div>
-      </div>
-    </li>
+      </RowMenu>
+    </>
   );
 }
 
@@ -579,11 +656,28 @@ export function TodoPage() {
       viewTransition: false,
     });
 
+  /** Rows left the list: the next one takes the focus (the one before when they were last). */
+  const focusNext = (gone: readonly string[]) => {
+    const next = focusAfter(
+      items.map((i) => i.record.id),
+      gone,
+    );
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>(
+          `[data-todo="${CSS.escape(next ?? '')}"] :is(button, a[href], [role="checkbox"])`,
+        )
+        ?.focus(),
+    );
+  };
   const close = (ids: string[], state: 'done' | 'dropped', what: string) =>
     closeTodo.mutate(
       { ids, state },
       {
-        onSuccess: () => toast.success(`${state === 'done' ? 'Done' : 'Dropped'}: ${what}`),
+        onSuccess: () => {
+          toast.success(`${state === 'done' ? 'Done' : 'Dropped'}: ${what}`);
+          focusNext(ids);
+        },
         onError: (error) => toast.error('Could not change it', { description: error.message }),
         onSettled: () => setBusy(null),
       },
@@ -595,7 +689,10 @@ export function TodoPage() {
   const onReopen = (item: TodoItem) => {
     setBusy(item.record.id);
     reopen.mutate(item.record.id, {
-      onSuccess: () => toast.success(`Reopened: ${item.record.text}`),
+      onSuccess: () => {
+        toast.success(`Reopened: ${item.record.text}`);
+        focusNext([item.record.id]);
+      },
       onError: (error) => toast.error('Could not reopen it', { description: error.message }),
       onSettled: () => setBusy(null),
     });

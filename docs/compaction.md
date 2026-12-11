@@ -88,6 +88,10 @@ The here-document is matched as part of the one command (Claude Code's separator
 
 When a prompt cannot be avoided (a person removed the rule, an `ask` or `deny` rule matches, an over-long handoff in Manual mode), the session waits at that one prompt for the Bash call; the turn has not ended, so the end-of-turn nudge does not fire, and each reminder and nudge is claimed once per step, so none repeats behind it.
 
+## From a session's menu
+
+The owner compacts a session Vitrine runs from its row's menu, the terminal bar's or the palette: Compact asks for an optional one-line focus, then `POST /api/hosted-sessions/:id/compact` types `/compact <focus>` (or `/compact` alone) through the daemon's `prompt` call at once, as the command's run does once the turn has ended. So it is offered only while Claude is idle: while it works or waits on a question the line would be taken as typed input, and while it does not run it would wake it. The menu says why it is disabled, and the endpoint answers 409 with the same reason; both read `compactBlock` in `src/shared/compact-now.ts`. A compaction already scheduled by `vitrine compact` refuses it too. No request is recorded: the transcript's compaction shows as typed with `/compact`. Tests: `tests/lifecycle.test.ts`, `web/src/lib/session-menu.test.ts`, `tests/e2e/menus.e2e.ts`.
+
 ## Handoffs
 
 The folder: `$VITRINE_HANDOFF_DIR` (a project's Claude Code settings can set it in their `env`), else the `compactHandoffDir` setting, else `.claude/handoffs`; a relative path counts from the project's main checkout, so a worktree's handoffs outlive it, and `~` is the home folder. The default folder gets a `.gitignore` of `*`. The name is `<YYYY-MM-DD>-<HHMM>-<first 8 of the session id>.md` in local time. The default stays in `.claude/handoffs` although Claude Code guards `.claude` folders and asks before its file tools write outside the working folder (a worktree's handoffs go to the main checkout): `vitrine compact` writes the file itself, so neither applies. A file named like a handoff anywhere else, such as a skill's folder, is never read: only this folder and the path a request names are.

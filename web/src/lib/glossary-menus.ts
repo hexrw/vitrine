@@ -1,0 +1,62 @@
+// The words of the rows' menus (docs/web.md, "Where an action lives"): what a right-click, the
+// menu key, Shift+F10, a long press or a row's "more" button offers, in the same words as the
+// buttons, keys and palette entries that do the same. Loaded with the menus, never with the
+// board's first paint. A word that names a page's own concept (Done, Keep awake, Dismiss) stays in
+// that page's glossary and the menu imports it from there.
+
+export const ROW_MENU = {
+  /** The visible button that opens a row's menu, after the row's name. */
+  more: 'more',
+  moreFor: (name: string) => `${name}: more`,
+  /** The menu's own name, for a screen reader. */
+  menuFor: (name: string) => `Actions for ${name}`,
+  menuForMany: (n: number) => `Actions for ${n} chosen`,
+  open: 'Open',
+  typeHere: 'Type in the session',
+  openTab: 'Open in a new tab',
+  openProject: 'Open the project',
+  openSessionPage: 'Open the session page',
+  openInSessions: 'Open in Sessions',
+  openTicket: 'Open the ticket',
+  answer: 'Answer',
+  answerNote: 'Opens it with its Activity panel, where what it waits on is answered',
+  answerOnPage: 'Opens its page, where its question is answered',
+  sendAnswers: 'Send answers now',
+  markRead: 'Mark as read',
+  copyId: 'Copy the id',
+  copyPath: 'Copy the path',
+  copyName: 'Copy the name',
+  copyResume: 'Copy resume command',
+  copyText: 'Copy the text',
+  copyKey: 'Copy the ticket key',
+  copied: (what: string) => `Copied ${what}`,
+  refused: 'The browser refused the clipboard',
+  /** What was copied, for the confirmation. */
+  what: {
+    id: 'the id',
+    path: 'the path',
+    resume: 'the resume command',
+    text: 'the text',
+    name: 'the name',
+    key: 'the ticket key',
+    draft: 'the draft',
+  },
+  // why an entry cannot run now
+  noDaemon: 'The session daemon is not running',
+  neverRan: 'It never ran here: nothing to copy yet',
+  noClaudeSession: 'Its Claude session is not known yet',
+  noSelection: 'Select text in the terminal first',
+  saving: 'Saving a change to it',
+  notHere: 'Vitrine does not run it, so answers go with your next prompt',
+  // several rows chosen at once
+  wakeMany: (n: number) => `Wake ${n}`,
+  stopMany: (n: number) => `Stop ${n}`,
+  bringBackMany: (n: number) => `Bring back ${n}`,
+  keepAwakeMany: (n: number) => `Keep ${n} awake`,
+} as const;
+
+/** The palette's list of what the page offers for what it shows. */
+export const PAGE_ACTION = {
+  on: 'on',
+  off: 'off',
+} as const;

@@ -20,11 +20,12 @@ import { archivedNote } from '@/lib/archived';
 import { type BoardEntry, entryWords } from '@/lib/board';
 import { firstCache } from '@/lib/cache';
 import { ago } from '@/lib/format';
-import { ANSWERS_WAITING, ARCHIVED, CHECK_STATE, WAITING_FOR_CHECK } from '@/lib/glossary';
+import { ANSWERS_WAITING, ARCHIVED, CHECK_STATE, PIN, WAITING_FOR_CHECK } from '@/lib/glossary';
 import { topHeavy } from '@/lib/heavy-mark';
 import { displayTitle, lastActive } from '@/lib/names';
 import { NEEDS_TITLE, needsLine, waitedFor } from '@/lib/needs';
 import { cn } from '@/lib/utils';
+import { CardAnswerButton, CardMoreButton } from './card-menu-host';
 import { CoverImage, Covers } from './covers';
 import { EntryLink } from './entry-link';
 import { entryTitle, sessionsLabel } from './entry-title';
@@ -251,7 +252,7 @@ function PinButton({
   className?: string;
 }) {
   'use no memo';
-  const label = entry.pinned ? 'Unpin' : 'Pin to the top';
+  const label = entry.pinned ? PIN.unpin : PIN.pin;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -580,6 +581,11 @@ export function EntryCard({
             )}
           </div>
         </EntryLink>
+        <CardAnswerButton entry={entry} className="top-1/2 right-[4.5rem] -translate-y-1/2" />
+        <CardMoreButton
+          entry={entry}
+          className="top-1/2 right-10 -translate-y-1/2 bg-card text-muted-foreground shadow-sm hover:bg-accent pointer-coarse:right-14"
+        />
         <PinButton
           entry={entry}
           onPin={onPin}
@@ -621,6 +627,11 @@ export function EntryCard({
       {ticket && !waiting && row !== 'bare' && (
         <Stack sessions={ticket.sessions} now={now} tall={tall} narrow={split} />
       )}
+      <CardAnswerButton entry={entry} className="right-2 bottom-2" />
+      <CardMoreButton
+        entry={entry}
+        className="glass-media top-2 right-10 pointer-coarse:right-14"
+      />
       <PinButton entry={entry} onPin={onPin} className="glass-media top-2 right-2" />
     </div>
   );

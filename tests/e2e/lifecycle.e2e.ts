@@ -167,7 +167,7 @@ test('open wakes; j and k pass sleeping rows by; Keep awake; Done, Undo, Archive
     await archivedToggle.click();
     await expect(rowOf(second)).toHaveCount(1);
 
-    // 390 px: the list alone, its quick filter and Archived beside it, nothing sideways.
+    // 390 px: the list alone, its quick filter, Archived beside its filter field, nothing sideways.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/sessions');
     await expect(nav.getByRole('radio', { name: /^All/ })).toBeVisible();

@@ -4,6 +4,7 @@
 // the Done dialog only, never with the board's first load.
 import type {
   HostedArchiveResponse,
+  HostedCompactRequest,
   HostedSession,
   HostedSessionResponse,
   SessionLeftoversResponse,
@@ -59,6 +60,20 @@ export function useContinueHosted() {
   return useMutation({
     mutationFn: (id: string) =>
       hostedApi<HostedSessionResponse>(path(id, 'continue'), post()).then((r) => r.session),
+    onSuccess: (session) => patchList(client, session),
+    onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
+  });
+}
+
+/** Compact: `/compact <focus>` typed into an idle session now (POST .../:id/compact). */
+export function useCompactHosted() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, focus }: { id: string; focus: string }) =>
+      hostedApi<HostedSessionResponse>(
+        path(id, 'compact'),
+        post({ focus } satisfies HostedCompactRequest),
+      ).then((r) => r.session),
     onSuccess: (session) => patchList(client, session),
     onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
   });

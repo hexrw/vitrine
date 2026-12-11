@@ -83,13 +83,6 @@ export function stepTo(ids: readonly string[], current: string | null, by: numbe
   return ids[Math.max(0, Math.min(ids.length - 1, at + by))] ?? null;
 }
 
-/** Where the focus goes once a row leaves the list: the next one, else the one before, else none. */
-export function nextAfterRemoval(ids: readonly string[], removed: string): string | null {
-  const at = ids.indexOf(removed);
-  if (at < 0) return null;
-  return ids[at + 1] ?? ids[at - 1] ?? null;
-}
-
 /** What the notice strip on a session's page shows: its unread warnings, newest first. */
 export function stripNotices(
   list: readonly InboxNotification[],

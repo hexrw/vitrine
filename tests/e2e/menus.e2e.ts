@@ -1,0 +1,247 @@
+// The rows' menus (docs/web.md, "Where an action lives") against the e2e server's session daemon
+// and its fake claude: on the Sessions page a right-click on a running row offers Done, whose
+// dialog archives it; the Archived view's menu brings it back; Keep awake from the menu; the same
+// menu from Shift+F10 and from the row's "more" button, the focus back on the row after Esc; two
+// rows chosen, one menu for both; and at 390 px the "more" button, always shown, opens it. On the
+// board, a card's menu, and the Answer of a card that asks.
+import { expect, type Page, test } from '@playwright/test';
+import type {
+  HostedSession,
+  HostedSessionResponse,
+  HostedSessionsResponse,
+  ProjectsResponse,
+} from '../../src/shared/types.ts';
+import { OPEN_QUESTION } from './fixture.ts';
+
+test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
+
+async function api(page: Page) {
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  return {
+    start: async (title: string) => {
+      const res = await page.request.post('/api/hosted-sessions', {
+        headers,
+        data: { cwd: shop, title, cols: 100, rows: 30 },
+      });
+      expect(res.status()).toBe(201);
+      return ((await res.json()) as HostedSessionResponse).session;
+    },
+    remove: (id: string) => page.request.delete(`/api/hosted-sessions/${id}`, { headers }),
+    list: async () =>
+      (
+        (await (
+          await page.request.get('/api/hosted-sessions', { headers })
+        ).json()) as HostedSessionsResponse
+      ).sessions,
+  };
+}
+
+test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, two rows, 390 px', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const s = await api(page);
+  const made: HostedSession[] = [];
+  for (const title of ['Menu one', 'Menu two']) made.push(await s.start(title));
+  const [one, two] = made;
+  if (!one || !two) throw new Error('not started');
+  const field = async (id: string) => (await s.list()).find((x) => x.id === id);
+
+  try {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.goto('/sessions');
+    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    const rowOf = (id: string) => nav.locator(`[data-session-link][href$="/${id}"]`);
+    await expect(rowOf(one.id)).toBeVisible();
+    const menu = page.getByRole('menu');
+
+    // A right-click on a running row: Done, with its key, opens the dialog; Archive archives.
+    await rowOf(one.id).click({ button: 'right' });
+    await expect(menu).toHaveAccessibleName('Actions for Menu one');
+    // A right-click opens the stock context menu; the "more" button, below, the dropdown menu.
+    await expect(menu).toHaveAttribute('data-slot', 'context-menu-content');
+    const done = menu.getByRole('menuitem', { name: 'Done' });
+    await expect(done).toHaveAttribute('aria-keyshortcuts', 'e');
+    await done.click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog.getByRole('heading', { name: 'Done with “Menu one”?' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Archive', exact: true }).click();
+    await expect(rowOf(one.id)).toHaveCount(0);
+    // The row left the list: the focus is on the next one (or the one before), not lost.
+    await expect(nav.locator('[data-session-link]:focus')).toHaveCount(1);
+    await expect.poll(async () => (await field(one.id))?.archivedAt ?? null).not.toBeNull();
+
+    // The Archived view lists it; its menu brings it back, asleep.
+    const archived = nav.getByRole('button', { name: /^Archived, \d+$/ });
+    await archived.click();
+    await rowOf(one.id).click({ button: 'right' });
+    await expect(menu.getByRole('menuitem', { name: 'Done' })).toHaveCount(0);
+    await menu.getByRole('menuitem', { name: 'Bring back' }).click();
+    await expect.poll(async () => (await field(one.id))?.archivedAt ?? null).toBeNull();
+    await archived.click();
+    await expect(rowOf(one.id)).toBeVisible();
+
+    // Keep awake from the menu.
+    await rowOf(two.id).click({ button: 'right' });
+    await menu.getByRole('menuitemcheckbox', { name: 'Keep awake' }).click();
+    await expect.poll(async () => (await field(two.id))?.keepAwake).toBe(true);
+
+    // Compact from the menu: a focus, then /compact typed into the idle session.
+    await rowOf(two.id).click({ button: 'right' });
+    await menu.getByRole('menuitem', { name: 'Compact' }).click();
+    const compact = page.getByRole('dialog', { name: 'Compact “Menu two”?' });
+    await compact.getByRole('textbox', { name: 'Focus' }).fill('the menus');
+    await compact.getByRole('button', { name: 'Compact' }).click();
+    await expect(page.getByText('Compacting: Menu two')).toBeVisible();
+    await expect(compact).toHaveCount(0);
+
+    // From the keyboard: Shift+F10 on the row opens the same menu; Esc gives the row the focus.
+    await rowOf(two.id).focus();
+    await page.keyboard.press('Shift+F10');
+    await expect(menu).toHaveAccessibleName('Actions for Menu two');
+    await expect(menu.getByRole('menuitemcheckbox', { name: 'Keep awake' })).toBeChecked();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(rowOf(two.id)).toBeFocused();
+
+    // The row's visible "more" button opens it too.
+    const rowItem = nav.locator('li', {
+      has: page.locator(`[data-session-link][href$="/${two.id}"]`),
+    });
+    await rowItem.hover();
+    const more = rowItem.getByRole('button', { name: 'Menu two: more' });
+    await more.click();
+    await expect(menu).toHaveAccessibleName('Actions for Menu two');
+    await expect(menu).toHaveAttribute('data-slot', 'dropdown-menu-content');
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Escape');
+    await expect(more).toBeFocused();
+
+    // Two rows chosen: the menu on one of them acts on both, and says so.
+    const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+    await rowOf(one.id).click({ modifiers: [mod] });
+    await rowOf(two.id).click({ modifiers: [mod] });
+    await rowOf(two.id).click({ button: 'right' });
+    await expect(menu).toHaveAccessibleName('Actions for 2 chosen');
+    await expect(menu.getByText('2 chosen')).toBeVisible();
+    await menu.getByRole('menuitem', { name: 'Done with 2' }).click();
+    await expect(dialog.getByRole('heading', { name: 'Done with 2 sessions?' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await nav.getByRole('button', { name: 'Clear the choice' }).click();
+
+    // 390 px: the "more" button shows without a hover and opens the menu.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/sessions');
+    const phoneMore = nav.getByRole('button', { name: 'Menu one: more' });
+    await expect(phoneMore).toBeVisible();
+    expect(await phoneMore.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+    await phoneMore.click();
+    await expect(menu).toHaveAccessibleName('Actions for Menu one');
+    const box = await menu.boundingBox();
+    expect(box && box.x >= 0 && box.x + box.width <= 390).toBe(true);
+    await page.keyboard.press('Escape');
+    expect(problems).toEqual([]);
+  } finally {
+    for (const m of made) await s.remove(m.id);
+  }
+});
+
+test('a card’s menu on the board: right-click, Shift+F10 and its "more" button; Pin and Archive with their keys', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/?group=sessions');
+  const card = page.locator('main a[data-entry^="s:"]').first();
+  await expect(card).toBeVisible();
+  const menu = page.getByRole('menu');
+
+  await card.click({ button: 'right' });
+  await expect(menu).toHaveAccessibleName(/^Actions for /);
+  await expect(menu).toHaveAttribute('data-slot', 'context-menu-content');
+  const pin = menu.getByRole('menuitem', { name: /^(Pin to the top|Unpin)/ });
+  await expect(pin).toHaveAttribute('aria-keyshortcuts', 'p');
+  await expect(menu.getByRole('menuitem', { name: /^(Archive|Bring back)/ })).toHaveAttribute(
+    'aria-keyshortcuts',
+    'h',
+  );
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+
+  await card.focus();
+  await page.keyboard.press('Shift+F10');
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(card).toBeFocused();
+
+  // Pin from the "more" button, then unpin from the menu again: the card's pin says so.
+  const frame = card.locator('xpath=..');
+  await frame.hover();
+  await frame.locator('[data-card-more]').click();
+  await menu.getByRole('menuitem', { name: 'Pin to the top' }).click();
+  const pinned = frame.getByRole('button', { name: 'Unpin' });
+  await expect(pinned).toHaveAttribute('aria-pressed', 'true');
+  await card.click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Unpin' }).click();
+  await expect(frame.getByRole('button', { name: 'Pin to the top' })).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('a card that asks: Answer opens the answer box over the card, from its button and its menu', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/?group=sessions');
+  const answer = page.getByRole('button', { name: /^Answer: / }).first();
+  await expect(answer).toBeVisible();
+  await answer.click();
+  const box = page.getByRole('dialog');
+  await expect(box.getByText(OPEN_QUESTION)).toBeVisible();
+  await expect(box.getByRole('textbox')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(box).toHaveCount(0);
+  await expect(answer).toBeFocused();
+  // Answer in the card's menu opens the same box.
+  const card = page.locator('main a[data-entry^="s:"]').first();
+  await card.click({ button: 'right' });
+  await page.getByRole('menu').getByRole('menuitem', { name: 'Answer' }).click();
+  await expect(box.getByText(OPEN_QUESTION)).toBeVisible();
+  await page.keyboard.press('Escape');
+  expect(problems).toEqual([]);
+});
+
+test('the quick filters keep their words and counts at the list’s narrowest width', async ({
+  page,
+}) => {
+  const s = await api(page);
+  const made = await s.start('Narrow list');
+  try {
+    // The split dragged to its narrowest: the list's own minimum.
+    await page.addInitScript(() => localStorage.setItem('vitrine.sessions.listWidth', '280'));
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/sessions');
+    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    await expect(nav.getByRole('radio', { name: /^Needs you/ })).toBeVisible();
+    const cut = await nav.locator('[data-quick]').evaluateAll((items) =>
+      items
+        .flatMap((item) => [...item.querySelectorAll<HTMLElement>('span:not(.sr-only)')])
+        .filter((span) => span.scrollWidth > span.clientWidth + 1)
+        .map((span) => span.textContent),
+    );
+    expect(cut).toEqual([]);
+    const sideways = await nav.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(sideways).toBeLessThanOrEqual(0);
+  } finally {
+    await s.remove(made.id);
+  }
+});

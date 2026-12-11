@@ -1,0 +1,59 @@
+// What the Inbox offers for a notification (docs/inbox.md, "The page"), as plain data: the same
+// entries in its row's context menu and its "more" button, each with its key.
+import type { InboxNotification } from '@shared/types';
+import { INBOX } from './glossary-inbox';
+import { ROW_MENU } from './glossary-menus';
+import type { MenuEntry } from './row-menu';
+
+export type InboxAction = 'open' | 'go' | 'read' | 'dismiss' | 'copy' | 'mute';
+
+export interface InboxMenuContext {
+  /** Its text shows. */
+  open: boolean;
+  /** Where what it is about is in the app; null when it is no longer there. */
+  path: string | null;
+  /** Its kind's name. */
+  kind: string;
+}
+
+export function inboxMenu(
+  n: Pick<InboxNotification, 'readAt' | 'about'>,
+  ctx: InboxMenuContext,
+): MenuEntry<InboxAction>[] {
+  const entries: (MenuEntry<InboxAction> | null)[] = [
+    {
+      id: 'open',
+      label: ctx.open ? INBOX.closeIt : INBOX.readHere,
+      name: INBOX.readHere,
+      group: 'open',
+      shortcut: 'inbox.open',
+    },
+    ctx.path && n.about
+      ? {
+          id: 'go',
+          label: INBOX.goTo(n.about.label),
+          name: INBOX.goTo('').trim(),
+          group: 'open',
+          shortcut: 'inbox.go',
+        }
+      : null,
+    {
+      id: 'read',
+      label: n.readAt === null ? INBOX.markRead : INBOX.markUnread,
+      name: INBOX.markRead,
+      group: 'organise',
+      shortcut: 'inbox.read',
+    },
+    { id: 'dismiss', label: INBOX.dismiss, group: 'organise', shortcut: 'inbox.dismiss' },
+    { id: 'copy', label: ROW_MENU.copyText, group: 'copy' },
+    {
+      id: 'mute',
+      label: INBOX.mute(ctx.kind),
+      name: INBOX.muteName,
+      note: INBOX.muteHint,
+      group: 'other',
+      shortcut: 'inbox.mute',
+    },
+  ];
+  return entries.filter((e): e is MenuEntry<InboxAction> => e !== null);
+}

@@ -733,3 +733,27 @@ export const LIFECYCLE = {
   unchooseRow: 'Leave out of the choice',
   choiceLabel: 'Chosen sessions',
 } as const;
+
+/**
+ * Compact from a session's menu (docs/compaction.md, "From a session's menu"): `/compact <focus>`
+ * typed now into a session whose Claude is idle.
+ */
+export const COMPACT_NOW = {
+  action: 'Compact',
+  title: (name: string) => `Compact “${name}”?`,
+  body: 'Claude Code replaces the conversation so far with a summary, so the next turns read less. The terminal shows it as it goes.',
+  focus: 'Focus',
+  focusPlaceholder: 'What the summary keeps in view (optional)',
+  focusHint: 'One line; Claude Code’s own summary when left empty.',
+  start: 'Compact',
+  cancel: 'Cancel',
+  sent: (name: string) => `Compacting: ${name}`,
+  failed: 'Could not compact',
+  /** Why not now (src/shared/compact-now.ts). */
+  blocked: {
+    asleep: 'It does not run: wake it first',
+    working: 'It is working: compact it once it is idle',
+    waits: 'It waits on you: answer it first',
+    scheduled: 'A compaction of it is already scheduled',
+  },
+} as const;

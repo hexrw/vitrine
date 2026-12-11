@@ -121,15 +121,15 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 
 ## The page
 
-`/inbox` (`G N`, the sidebar's Inbox with its unread count, the palette): newest first, by day; an unread row has a dot and a bolder title. Each row shows its kind's icon (a warning in the warning colour), its title, its kind, what it is about as a link, a count when folded, its time, Dismiss and a menu (go there, read or unread, dismiss, mute this kind). Opening a row shows its body, when it first and last came, who sent it, and its actions; opening it, or going to what it is about, marks it read. Filters in the address: `show=unread`, `kind`, `severity=notice|warning`. The header's **Dismiss read** dismisses every read one.
+`/inbox` (`G N`, the sidebar's Inbox with its unread count, the palette): newest first, by day; an unread row has a dot and a bolder title. Each row shows its kind's icon (a warning in the warning colour), its title, its kind, what it is about as a link, a count when folded, its time, Dismiss and its "more" button. Its menu (that button, a right-click, the menu key, Shift+F10 or a long press; `lib/inbox-menu.ts`) holds read it here, open what it is about, mark read or unread, dismiss, copy the text and mute this kind, each with its key. Opening a row shows its body, when it first and last came, who sent it, and its actions; opening it, or going to what it is about, marks it read. Filters in the address: `show=unread`, `kind`, `severity=notice|warning`. The header's **Dismiss read** dismisses every read one. A dismiss's toast, of one row or of every read one, has Undo: `POST /api/inbox/restore` puts each one's read and dismissed marks back as the page had them (`restoreMarks` in `src/core/inbox.ts`, as the helper's Undo does).
 
 | Key | |
 |---|---|
 | `j`, `k` | Next, previous row |
 | `Enter` | Open the row: its text shows and it is read |
-| `o` | Go to what it is about, marking it read |
+| `o` | Open what it is about, marking it read |
 | `r` | Read or unread |
-| `e` | Dismiss (the focus moves to the next row) |
+| `e` | Dismiss (the focus moves to the next row; the toast has Undo) |
 | `c` | Dismiss every read one |
 | `m` | Mute its kind (the toast has Undo) |
 | `u` | Only unread, or everything |

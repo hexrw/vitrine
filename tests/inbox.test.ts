@@ -584,6 +584,23 @@ describe('the API', () => {
     ).toBe(403);
     expect((await send<InboxResponse>('GET', '/api/inbox')).body.notifications).toEqual([]);
   });
+
+  test('Undo after Dismiss puts a notification back as it was, read or not', async () => {
+    clear();
+    const a = raiseNotification(db, { kind: 'note', title: 'a' });
+    expect(
+      (await send<InboxChangeResponse>('POST', '/api/inbox/dismiss', { ids: [a.id] })).body,
+    ).toEqual({ changed: 1 });
+    expect((await send<InboxResponse>('GET', '/api/inbox')).body.notifications).toEqual([]);
+    const back = await send<InboxChangeResponse>('POST', '/api/inbox/restore', {
+      marks: [{ id: a.id, readAt: null, dismissedAt: null }],
+    });
+    expect(back.body).toEqual({ changed: 1 });
+    const [again] = (await send<InboxResponse>('GET', '/api/inbox')).body.notifications;
+    expect(again).toMatchObject({ id: a.id, readAt: null });
+    expect((await send('POST', '/api/inbox/restore', { marks: [{ id: a.id }] })).status).toBe(400);
+    expect((await send('POST', '/api/inbox/restore', { ids: [a.id] })).status).toBe(400);
+  });
 });
 
 describe('vitrine notify', () => {
