@@ -125,6 +125,12 @@ export function stepLabel(step: HelperStep): string {
     case 'list_plugins':
       line = HELPER_STEP.list_plugins(count);
       break;
+    case 'usage_summary':
+      line = HELPER_STEP.usage_summary(count);
+      break;
+    case 'usage_now':
+      line = HELPER_STEP.usage_now(count);
+      break;
     default:
       line = HELPER_STEP.other(step.tool);
   }

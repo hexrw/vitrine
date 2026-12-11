@@ -28,6 +28,7 @@ import {
   type TaskOp,
 } from './extract.ts';
 import { parsePullRequestUrl } from './forge.ts';
+import { readAgentMeta, resetHistory, rollupDays, storeAgent, storeSpend } from './history.ts';
 import { clip } from './redact.ts';
 import { pullRequestCounts } from './refs.ts';
 import * as t from './schema.ts';
@@ -37,8 +38,10 @@ import { linkRefs } from './work.ts';
  * Bump when extraction changes: stored activity of an older version is read
  * again. 3: working time from the transcript's timeline, agent time, the
  * folder each commit was made in. 4: the skills and slash commands used.
+ * 5: the usage history (history.ts): spending per subagent, cache writes by
+ * lifetime, web searches, rates, tool calls and working time per model.
  */
-export const PARSER_VERSION = 4;
+export const PARSER_VERSION = 5;
 
 /** Reports of ended turns kept per session (the newest report is kept on its own). */
 export const KEPT_REPORTS = 6;
@@ -108,6 +111,7 @@ function visible(delta: Delta): boolean {
     delta.report !== null ||
     delta.reports.length > 0 ||
     delta.usage.size > 0 ||
+    delta.spend.size > 0 ||
     delta.days.size > 0 ||
     delta.tasks.length > 0 ||
     delta.decisions.size > 0 ||
@@ -444,6 +448,12 @@ export function storeDelta(db: Db, cursor: Cursor, state: CarryState, delta: Del
       storeRefs(db, sessionId, delta);
       storeReports(db, sessionId, delta);
       storeUsage(db, sessionId, delta);
+      const days = storeSpend(db, sessionId, cursor.agentId, delta.spend, now);
+      if (cursor.agentId !== null && days.length > 0) {
+        const agentId = cursor.agentId;
+        storeAgent(db, sessionId, agentId, () => readAgentMeta(cursor.path), delta.firstAt);
+      }
+      rollupDays(db, days, now);
       storeTasks(db, sessionId, delta.tasks);
       storeDecisions(db, sessionId, delta.decisions.values());
       storeSkills(db, sessionId, delta);
@@ -601,9 +611,13 @@ function storeRefs(db: Db, sessionId: string, delta: Delta): void {
   }
 }
 
-/** Forgets everything read from a session's transcripts, so they are read again from the start. */
-export function resetActivity(db: Db, sessionId: string): void {
+/**
+ * Forgets everything read from a session's transcripts, so they are read again from the start.
+ * `history`: its usage history too; leave it when there is no transcript left to read it from.
+ */
+export function resetActivity(db: Db, sessionId: string, { history = true } = {}): void {
   atomic(db, () => {
+    if (history) resetHistory(db, sessionId);
     db.delete(t.activity).where(eq(t.activity.sessionId, sessionId)).run();
     db.delete(t.activityEvents).where(eq(t.activityEvents.sessionId, sessionId)).run();
     db.delete(t.activityFiles).where(eq(t.activityFiles.sessionId, sessionId)).run();

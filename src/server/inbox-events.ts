@@ -10,6 +10,8 @@
 //   plugin-update at start and hourly: an installed plugin is behind its marketplace
 //   cache         every minute while a page is open: a session waiting on the owner has less than
 //                 ten minutes of prompt cache left (off by default; one a day per session)
+//   heavy-use     every minute while a page is open: a session working now, or one of its
+//                 subagents, costs far more than usual (src/core/heavy.ts; once per step)
 //
 // The answer kind is raised where an answer fails (src/core/answers.ts), the helper's limit in
 // the helper (src/server/helper/service.ts).
@@ -17,8 +19,10 @@ import { basename } from 'node:path';
 import { and, eq, gte, inArray, isNotNull } from 'drizzle-orm';
 import { sessionCaches } from '../core/cache.ts';
 import type { Db } from '../core/db.ts';
+import { Baselines, checkHeavy, DEFAULT_FLOOR_USD } from '../core/heavy.ts';
 import { dayKey, type RaiseResult, raiseNotification } from '../core/inbox.ts';
 import * as t from '../core/schema.ts';
+import { getSettings } from '../core/settings.ts';
 import type { ArchivedWhy, PluginSummary } from '../shared/types.ts';
 
 const DAY_MS = 86_400_000;
@@ -355,6 +359,7 @@ export interface InboxEventsOptions {
 /** The checks the server runs for the Inbox: at start, hourly, after each life cycle sweep. */
 export class InboxEvents {
   readonly #cache = new CacheWatch();
+  #baselines: Baselines | null = null;
   #timer: ReturnType<typeof setInterval> | null = null;
   readonly #stopWatching: () => void;
 
@@ -364,13 +369,14 @@ export class InboxEvents {
   ) {
     this.#guard(() => noteSchema(db, options.schema));
     void this.sessions();
-    // The cache only matters while someone looks: the check runs only while a page is open.
+    // The cache and heavy use only matter while someone looks: the checks run only while a page
+    // is open, when the indexer also keeps working sessions read.
     const onClients = (clients: number) => {
       if (clients > 0 && !this.#timer) {
-        this.#timer = setInterval(
-          () => this.#guard(() => this.#cache.check(db).length > 0),
-          options.cacheMs ?? 60_000,
-        );
+        this.#timer = setInterval(() => {
+          this.#guard(() => this.#cache.check(db).length > 0);
+          this.#guard(() => this.heavy() > 0);
+        }, options.cacheMs ?? 60_000);
       } else if (clients === 0 && this.#timer) {
         clearInterval(this.#timer);
         this.#timer = null;
@@ -386,6 +392,18 @@ export class InboxEvents {
     } catch (error) {
       console.error('vitrine: inbox check failed:', error);
     }
+  }
+
+  /**
+   * Sessions working now that cost far more than usual (src/core/heavy.ts), their transcripts'
+   * unread ends included; returns how many were flagged at a new step.
+   */
+  heavy(now = Date.now()): number {
+    const floor = getSettings(this.db).usageFlagFloorUsd ?? DEFAULT_FLOOR_USD;
+    const known = this.#baselines;
+    const baselines = known && known.floor === floor ? known : new Baselines(this.db, floor);
+    this.#baselines = baselines;
+    return checkHeavy(this.db, baselines, { now, tail: true }).length;
   }
 
   /** Plugins behind their marketplace: with the hourly sweep, which also runs at start. */

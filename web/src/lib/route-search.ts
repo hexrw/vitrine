@@ -114,8 +114,21 @@ export function usageRange(days: number, today: string): { from: string; to: str
 export const USAGE_DAYS = [7, 14, 30] as const;
 export const DEFAULT_USAGE_DAYS = 30;
 
+/** The usage page's range: today, the last 7 or 30 days, or from-to. */
+export type UsageRangeKey = 'today' | '7d' | '30d' | 'custom';
+/** What its split shows the range by. */
+export type UsageSplit = 'project' | 'model' | 'kind';
+
 export interface UsageSearch {
+  range?: UsageRangeKey;
+  /** A custom range's days, YYYY-MM-DD. */
+  from?: string;
+  to?: string;
+  split?: UsageSplit;
+  /** A session whose part of the page shows first (the heavy-use notice links here). */
+  session?: string;
   by?: Exclude<UsageGroupBy, 'day'>;
+  /** Kept for older links: 7 or 14 days. */
   days?: 7 | 14;
   sort?: UsageSort;
   dir?: SortDir;
@@ -123,9 +136,19 @@ export interface UsageSearch {
   page?: number;
 }
 
-/** The usage page's controls from the URL; defaults (by day, 30 days, the page's own order) are left out. */
+const DAY_TEXT = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The usage page's controls from the URL; defaults (7 days, by project, by day, the page's own order) are left out. */
 export function parseUsageSearch(raw: Record<string, unknown>): UsageSearch {
   const search: UsageSearch = {};
+  if (raw.range === 'today' || raw.range === '30d' || raw.range === 'custom')
+    search.range = raw.range;
+  if (typeof raw.from === 'string' && DAY_TEXT.test(raw.from)) search.from = raw.from;
+  if (typeof raw.to === 'string' && DAY_TEXT.test(raw.to)) search.to = raw.to;
+  if (raw.split === 'model' || raw.split === 'kind') search.split = raw.split;
+  if (typeof raw.session === 'string' && /^[\w.-]{1,128}$/.test(raw.session)) {
+    search.session = raw.session;
+  }
   const by = usageGroup(raw.by);
   if (by !== 'day') search.by = by;
   const days = Number(raw.days);

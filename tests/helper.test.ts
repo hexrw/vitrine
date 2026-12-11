@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { compareVersions, loginTrouble } from '../src/core/agent/claude.ts';
 import type { AgentSdk } from '../src/core/agent/driver.ts';
 import { agentEnv, turnEvent } from '../src/core/agent/driver.ts';
+import { dayOf } from '../src/core/calendar.ts';
 import { open } from '../src/core/db.ts';
 import { listInbox, raiseNotification, sendNotification } from '../src/core/inbox.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
@@ -192,6 +193,8 @@ describe('the tools', () => {
       'list_skills',
       'list_plugins',
       'list_inbox',
+      'usage_summary',
+      'usage_now',
       'mark_inbox',
     ]);
     const shape = (name: string) => z.object(tools.find((x) => x.name === name)?.input ?? {});
@@ -399,6 +402,67 @@ describe('the tools', () => {
     expect(done.changes.find((c) => c.key === 'theme')?.undone).toBe(true);
     await expect(use('undo_last_change', {}, blank(), [done])).rejects.toThrow(/changed since/);
     await expect(use('undo_last_change', {}, blank(), [])).rejects.toThrow(/no change/);
+  });
+
+  test('usage_summary: a period at list price, the one before, the dearest sessions as rows; usage_now: what works now', async () => {
+    db.delete(t.usageHistory).run();
+    const today = dayOf(NOW);
+    const yesterday = dayOf(NOW - 24 * HOUR);
+    // Opus 5.5 output at $20 a million: 100,000 tokens is $2.
+    const spent = (sessionId: string, day: string, output: number, agentId = '') =>
+      db
+        .insert(t.usageHistory)
+        .values({
+          sessionId,
+          agentId,
+          day,
+          model: 'claude-opus-5-5',
+          replies: 3,
+          output,
+          workMs: HOUR,
+        })
+        .run();
+    spent(S.cart, today, 100_000);
+    spent(S.cart, today, 50_000, 'a1');
+    spent(S.sly, today, 25_000);
+    spent(S.waiting, yesterday, 75_000);
+    const summary = await use('usage_summary', { period: 'today' });
+    expect(summary.result).toMatchObject({
+      from: today,
+      to: today,
+      cost_usd: 3.5,
+      sessions: 2,
+      before: { cost_usd: 1.5, change: '+133%' },
+      went_on: { output: '100%', subagents: '29%' },
+    });
+    expect(summary.result.note).toMatch(/list price/);
+    const top = summary.result.top_sessions as { id: string; title: string; cost_usd: number }[];
+    expect(top.map((x) => [x.id, x.cost_usd])).toEqual([
+      [S.cart, 3],
+      [S.sly, 0.5],
+    ]);
+    // A title someone else wrote goes out as data.
+    expect(top[1]?.title).toBe(INJECTION);
+    expect(summary.message.rows[0]).toMatchObject({ id: S.cart, path: `/s/${S.cart}` });
+    expect(summary.message.steps).toEqual([{ tool: 'usage_summary', count: 2, subject: 'today' }]);
+    await expect(use('usage_summary', { from: today, to: '2001-01-01' })).rejects.toThrow(
+      /from and to/,
+    );
+    expect((await use('usage_summary', { period: 'last7' })).result.cost_usd).toBe(5);
+
+    const now = await use('usage_now', {});
+    const working = now.result.sessions as {
+      id: string;
+      cost_usd: number;
+      times_usual: number | null;
+    }[];
+    // Waiting and idle sessions are working sessions; too few earlier ones to say what is usual.
+    expect(working.map((x) => [x.id, x.cost_usd, x.times_usual])).toEqual([
+      [S.waiting, 1.5, null],
+      [S.sly, 0.5, null],
+    ]);
+    expect(now.result.flag).toBe('normal');
+    expect(now.message.steps).toEqual([{ tool: 'usage_now', count: working.length }]);
   });
 
   test('list_inbox sums it up with sent text as data; mark_inbox reads and dismisses, with Undo', async () => {
@@ -742,7 +806,7 @@ describe('the conversation', () => {
       permissionMode: 'dontAsk',
       maxTurns: 8,
     });
-    expect((run?.options.allowedTools as string[] | undefined)?.length).toBe(15);
+    expect((run?.options.allowedTools as string[] | undefined)?.length).toBe(17);
     expect((run?.options.env as Record<string, string> | undefined)?.VITRINE_HELPER).toBe('1');
     expect(run?.closed).toBe(true);
     expect(state.today.costUsd).toBeCloseTo(0.0003, 6);

@@ -117,6 +117,10 @@ export const HELPER_STEP = {
   list_skills: (count: number | null) => `Looked through ${plural(count ?? 0, 'skill', 'skills')}`,
   list_plugins: (count: number | null) =>
     `Looked through ${plural(count ?? 0, 'plugin', 'plugins')}`,
+  usage_summary: (count: number | null) =>
+    `Read the usage: ${plural(count ?? 0, 'session', 'sessions')} used the most`,
+  usage_now: (count: number | null) =>
+    `Looked at what ${plural(count ?? 0, 'working session', 'working sessions')} use`,
   other: (tool: string) => `Used ${tool}`,
   failed: (line: string) => `${line} (refused)`,
 } as const;

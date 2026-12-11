@@ -340,6 +340,57 @@ export const MIGRATIONS: readonly Migration[] = [
      tokens INTEGER, sent_at INTEGER, compacted_at INTEGER, updated_at INTEGER NOT NULL);
    CREATE INDEX IF NOT EXISTS compact_requests_session
      ON compact_requests (session_id, created_at);`,
+  // The usage history (src/core/history.ts): what each session and subagent spent per day, model
+  // and rate, kept apart from the activity tables so it outlives the transcripts; its subagents;
+  // the same added up per day, kept for good; and the heavy-use flags. Seeded from what the
+  // activity tables hold (subagents together as '*', cache writes as five-minute ones, working
+  // time in a row of no model), so a session whose transcript is gone keeps its usage when
+  // PARSER_VERSION 5 reads the others again. INSERT OR IGNORE: running it again changes nothing.
+  `CREATE TABLE IF NOT EXISTS usage_history (
+     session_id TEXT NOT NULL, agent_id TEXT NOT NULL DEFAULT '', day TEXT NOT NULL,
+     model TEXT NOT NULL, rate TEXT NOT NULL DEFAULT '', replies INTEGER NOT NULL DEFAULT 0,
+     input INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL DEFAULT 0,
+     cache_read INTEGER NOT NULL DEFAULT 0, cache_write_5m INTEGER NOT NULL DEFAULT 0,
+     cache_write_1h INTEGER NOT NULL DEFAULT 0, cache_rewrite INTEGER NOT NULL DEFAULT 0,
+     web_search INTEGER NOT NULL DEFAULT 0, tool_calls INTEGER NOT NULL DEFAULT 0,
+     work_ms INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (session_id, agent_id, day, model, rate));
+   CREATE INDEX IF NOT EXISTS usage_history_day ON usage_history (day);
+   CREATE TABLE IF NOT EXISTS usage_agents (
+     session_id TEXT NOT NULL, agent_id TEXT NOT NULL, kind TEXT, label TEXT, call_id TEXT,
+     started_at INTEGER, PRIMARY KEY (session_id, agent_id));
+   CREATE TABLE IF NOT EXISTS usage_daily (
+     day TEXT NOT NULL, project_id TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT '',
+     model TEXT NOT NULL, rate TEXT NOT NULL DEFAULT '', sessions INTEGER NOT NULL DEFAULT 0,
+     replies INTEGER NOT NULL DEFAULT 0, input INTEGER NOT NULL DEFAULT 0,
+     output INTEGER NOT NULL DEFAULT 0, cache_read INTEGER NOT NULL DEFAULT 0,
+     cache_write_5m INTEGER NOT NULL DEFAULT 0, cache_write_1h INTEGER NOT NULL DEFAULT 0,
+     cache_rewrite INTEGER NOT NULL DEFAULT 0, web_search INTEGER NOT NULL DEFAULT 0,
+     tool_calls INTEGER NOT NULL DEFAULT 0, work_ms INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (day, project_id, kind, model, rate));
+   CREATE TABLE IF NOT EXISTS usage_flags (
+     session_id TEXT NOT NULL, agent_id TEXT NOT NULL DEFAULT '', step INTEGER NOT NULL,
+     factor REAL NOT NULL, cost REAL NOT NULL, usual REAL NOT NULL, at INTEGER NOT NULL,
+     checked_at INTEGER NOT NULL, PRIMARY KEY (session_id, agent_id));
+   INSERT OR IGNORE INTO usage_history
+     (session_id, agent_id, day, model, rate, replies, input, output, cache_read, cache_write_5m)
+     SELECT session_id, CASE WHEN subagent = 1 THEN '*' ELSE '' END, day, model, '', replies,
+       input, output, cache_read, cache_write
+     FROM activity_usage;
+   INSERT OR IGNORE INTO usage_history (session_id, agent_id, day, model, rate, work_ms)
+     SELECT session_id, '', day, '', '', work_ms FROM activity_days WHERE work_ms > 0;
+   INSERT OR IGNORE INTO usage_history (session_id, agent_id, day, model, rate, work_ms)
+     SELECT session_id, '*', day, '', '', agent_ms - work_ms FROM activity_days
+     WHERE agent_ms > work_ms;
+   INSERT OR IGNORE INTO usage_daily
+     (day, project_id, kind, model, rate, sessions, replies, input, output, cache_read,
+      cache_write_5m, cache_write_1h, cache_rewrite, web_search, tool_calls, work_ms)
+     SELECT h.day, coalesce(s.project_id, ''), CASE WHEN h.agent_id = '' THEN '' ELSE 'subagent' END,
+       h.model, h.rate, count(DISTINCT h.session_id), sum(h.replies), sum(h.input), sum(h.output),
+       sum(h.cache_read), sum(h.cache_write_5m), sum(h.cache_write_1h), sum(h.cache_rewrite),
+       sum(h.web_search), sum(h.tool_calls), sum(h.work_ms)
+     FROM usage_history h LEFT JOIN sessions s ON s.id = h.session_id
+     GROUP BY 1, 2, 3, 4, 5;`,
 ];
 
 /**

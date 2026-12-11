@@ -651,6 +651,83 @@ describe('upgrading to self-compaction', () => {
   });
 });
 
+describe('upgrading to the usage history', () => {
+  test('a store gains the history tables, seeded from the activity it holds, and a second run changes nothing', () => {
+    const path = join(HOME, 'before-history.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE usage_history;
+       DROP TABLE usage_agents;
+       DROP TABLE usage_daily;
+       DROP TABLE usage_flags;
+       INSERT INTO projects (id, name, created_at, updated_at) VALUES ('p1', 'shop', 1, 1);
+       INSERT INTO sessions (id, started_at, updated_at, project_id) VALUES ('s1', 1, 1, 'p1');
+       INSERT INTO activity_usage
+         (session_id, day, model, subagent, replies, input, output, cache_read, cache_write)
+         VALUES ('s1', '2026-11-30', 'claude-opus-5-5', 0, 3, 10, 100, 1000, 50),
+                ('s1', '2026-11-30', 'claude-haiku-5-5', 1, 2, 5, 20, 0, 7);
+       INSERT INTO activity_days (session_id, day, work_ms, agent_ms)
+         VALUES ('s1', '2026-11-30', 60000, 90000);
+       PRAGMA user_version = ${VERSIONS_STEP + 8};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    const history = () =>
+      up.sqlite
+        .query(
+          `SELECT agent_id, model, replies, output, cache_write_5m, work_ms FROM usage_history
+           ORDER BY agent_id, model`,
+        )
+        .all();
+    expect(history()).toEqual([
+      { agent_id: '', model: '', replies: 0, output: 0, cache_write_5m: 0, work_ms: 60000 },
+      {
+        agent_id: '',
+        model: 'claude-opus-5-5',
+        replies: 3,
+        output: 100,
+        cache_write_5m: 50,
+        work_ms: 0,
+      },
+      { agent_id: '*', model: '', replies: 0, output: 0, cache_write_5m: 0, work_ms: 30000 },
+      {
+        agent_id: '*',
+        model: 'claude-haiku-5-5',
+        replies: 2,
+        output: 20,
+        cache_write_5m: 7,
+        work_ms: 0,
+      },
+    ]);
+    expect(
+      up.sqlite
+        .query(
+          'SELECT project_id, kind, model, sessions, output FROM usage_daily ORDER BY kind, model',
+        )
+        .all(),
+    ).toEqual([
+      { project_id: 'p1', kind: '', model: '', sessions: 1, output: 0 },
+      { project_id: 'p1', kind: '', model: 'claude-opus-5-5', sessions: 1, output: 100 },
+      { project_id: 'p1', kind: 'subagent', model: '', sessions: 1, output: 0 },
+      { project_id: 'p1', kind: 'subagent', model: 'claude-haiku-5-5', sessions: 1, output: 20 },
+    ]);
+    const seeded = history();
+    up.sqlite.exec(`PRAGMA user_version = ${VERSIONS_STEP + 8};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(
+      again.sqlite
+        .query(
+          `SELECT agent_id, model, replies, output, cache_write_5m, work_ms FROM usage_history
+           ORDER BY agent_id, model`,
+        )
+        .all(),
+    ).toEqual(seeded);
+    again.sqlite.close();
+  });
+});
+
 // ------------------------------------------------------------- foreign keys
 
 describe('foreign keys', () => {

@@ -6,6 +6,7 @@ import {
   CircleAlert,
   CircleCheck,
   Database,
+  Flame,
   Gauge,
   Hourglass,
   type LucideIcon,
@@ -30,6 +31,7 @@ const ICONS: Record<string, LucideIcon> = {
   cache: Hourglass,
   store: Database,
   daemon: ServerCog,
+  'heavy-use': Flame,
 };
 
 export const kindIcon = (kind: string): LucideIcon => ICONS[kind] ?? Bell;

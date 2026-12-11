@@ -14,6 +14,7 @@ import { type Location, locate, throwawayFolder } from './projects.ts';
 import { type SessionRefs, sessionRefs, toProjectRef } from './refs.ts';
 import * as t from './schema.ts';
 import { readLive } from './sessions.ts';
+import { heavyMarks } from './spend.ts';
 
 /** The Claude sessions whose process runs now, from Claude Code's live session files. */
 export type LiveSessions = () => ReadonlyMap<string, unknown>;
@@ -126,6 +127,7 @@ export function withBoardFacts(
     : new Map<string, unknown>();
   const refs: Map<string, SessionRefs> =
     claudeIds.length === 0 ? new Map() : sessionRefs(db, claudeIds, true);
+  const heavy = heavyMarks(db, claudeIds);
   // Caches: brought up to date from the transcript of what runs, here or elsewhere, or ran lately.
   const caches = sessionCaches(
     db,
@@ -205,6 +207,7 @@ export function withBoardFacts(
       statusAt,
       liveElsewhere,
       cache: s.claudeSessionId ? (caches.get(s.claudeSessionId) ?? null) : null,
+      heavy: s.claudeSessionId ? (heavy.get(s.claudeSessionId) ?? null) : null,
       answersWaiting: s.claudeSessionId ? (waiting.get(s.claudeSessionId) ?? 0) : 0,
     };
   });

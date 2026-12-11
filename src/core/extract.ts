@@ -7,6 +7,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { type CacheCarry, type CacheMark, CacheTracker, loadCarry, newCarry } from './cache.ts';
 import { dayOf, nextDay, startOfDay } from './calendar.ts';
+import { type Rate, rateOf } from './prices.ts';
 import { clip, excerpt } from './redact.ts';
 import {
   editedPath,
@@ -138,6 +139,38 @@ export interface UsageDelta extends Usage {
   replies: number;
 }
 
+/**
+ * What one transcript (the session's own or one subagent's) spent on one day with one model at
+ * one rate (prices.ts): its replies' tokens by kind, its tool calls and its working time. The
+ * usage history (src/core/history.ts) keeps these per session and subagent.
+ */
+export interface SpendDelta {
+  replies: number;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite5m: number;
+  cacheWrite1h: number;
+  /** Of the cache writes, those of a reply that came after the cache had expired. */
+  cacheRewrite: number;
+  webSearch: number;
+  toolCalls: number;
+  workMs: number;
+}
+
+export const noSpend = (): SpendDelta => ({
+  replies: 0,
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite5m: 0,
+  cacheWrite1h: 0,
+  cacheRewrite: 0,
+  webSearch: 0,
+  toolCalls: 0,
+  workMs: 0,
+});
+
 /** Uses of one skill or slash command, by how it was started. */
 export interface SkillUseDelta {
   /** tool: Claude called the Skill tool (a subagent too); command: `/name` was run. */
@@ -256,6 +289,10 @@ export interface Delta {
   report: TurnReport | null;
   /** Tokens per `${day}\0${model}\0${0|1 subagent}`. */
   usage: Map<string, UsageDelta>;
+  /** This transcript's spending per `${day}\0${model}\0${rate}`. */
+  spend: Map<string, SpendDelta>;
+  /** The time of the earliest line of this pass, whichever transcript it is. */
+  firstAt: number | null;
   days: Map<string, DayDelta>;
   tasks: TaskOp[];
   decisions: Map<string, DecisionDelta>;
@@ -316,8 +353,16 @@ export interface CarryState {
   lastEvent: { id: number; key: string | null } | null;
   /** Tool calls without a result yet, oldest first: what a waiting session waits on. */
   calls: OpenCall[];
-  /** The reply whose tokens were counted last, and the figures counted for it. */
-  usage: { id: string | null; counted: [number, number, number, number] } | null;
+  /**
+   * The reply whose tokens were counted last, and the figures counted for it: input, output,
+   * cache reads, cache writes, then (since parser 5) five-minute and one-hour writes and web
+   * searches; `rewrite` when its cache writes came after the cache had expired.
+   */
+  usage: { id: string | null; counted: number[]; rewrite?: boolean } | null;
+  /** The model and rate of this transcript's latest reply: its tool calls and working time go there. */
+  spendKey?: { model: string; rate: Rate } | null;
+  /** When this transcript's latest reply came, and the lifetime its cache was last written with. */
+  lastReply?: { at: number; lifetimeMs: number } | null;
   /** The agent turn being read: when it began, and its report so far. */
   turn: { at: number | null; report: Said | null };
   /** The last interrupt, until the prompt typed after it is seen. */
@@ -723,6 +768,8 @@ function emptyDelta(): Delta {
     reports: [],
     report: null,
     usage: new Map(),
+    spend: new Map(),
+    firstAt: null,
     days: new Map(),
     tasks: [],
     decisions: new Map(),
@@ -842,6 +889,9 @@ export class Extractor {
       this.state.branch = this.delta.branch = line.branch;
     }
     if (line.at !== null && this.#main && line.type !== 'pr-link') this.#clock(line.at);
+    if (line.at !== null && (this.delta.firstAt === null || line.at < this.delta.firstAt)) {
+      this.delta.firstAt = line.at;
+    }
     const at = line.at ?? this.state.lastAt ?? 0;
     this.#waited = false;
     this.#cache?.line(line);
@@ -872,6 +922,7 @@ export class Extractor {
       const day = this.#day(start);
       this.delta.agentMs += ms;
       day.agentMs += ms;
+      this.#spend(start).workMs += ms;
       if (this.#main) {
         this.delta.workMs += ms;
         day.workMs += ms;
@@ -1021,13 +1072,22 @@ export class Extractor {
     if (!usage || !model || model.startsWith('<')) return;
     const prior = this.state.usage;
     const same = prior !== null && messageId !== null && prior.id === messageId;
-    const counted = same ? prior.counted : ([0, 0, 0, 0] as [number, number, number, number]);
-    const now: [number, number, number, number] = [
-      Math.max(counted[0], usage.input),
-      Math.max(counted[1], usage.output),
-      Math.max(counted[2], usage.cacheRead),
-      Math.max(counted[3], usage.cacheWrite),
+    const counted = same ? prior.counted : [];
+    const was = (i: number) => counted[i] ?? 0;
+    // Writes the line does not split by lifetime count as five-minute ones.
+    const w1h = usage.cacheWrite1h ?? 0;
+    const w5m = usage.cacheWrite5m ?? Math.max(0, usage.cacheWrite - w1h);
+    const fields = [
+      usage.input,
+      usage.output,
+      usage.cacheRead,
+      usage.cacheWrite,
+      w5m,
+      w1h,
+      usage.webSearch ?? 0,
     ];
+    const now = fields.map((n, i) => Math.max(was(i), n));
+    const add = now.map((n, i) => n - was(i));
     const key = `${dayOf(at)}\0${model}\0${this.#main ? 0 : 1}`;
     const row = this.delta.usage.get(key) ?? {
       replies: 0,
@@ -1037,12 +1097,44 @@ export class Extractor {
       cacheWrite: 0,
     };
     if (!same) row.replies++;
-    row.input += now[0] - counted[0];
-    row.output += now[1] - counted[1];
-    row.cacheRead += now[2] - counted[2];
-    row.cacheWrite += now[3] - counted[3];
+    row.input += add[0] ?? 0;
+    row.output += add[1] ?? 0;
+    row.cacheRead += add[2] ?? 0;
+    row.cacheWrite += add[3] ?? 0;
     this.delta.usage.set(key, row);
-    this.state.usage = { id: messageId, counted: now };
+
+    const rate = rateOf(model, usage);
+    this.state.spendKey = { model, rate };
+    // The cache had expired when this reply came longer after the last one than the lifetime that
+    // one's writes had (an hour, else five minutes): what it writes is the context written again.
+    const last = this.state.lastReply ?? null;
+    const rewrite = same
+      ? (prior?.rewrite ?? false)
+      : last !== null && at - last.at > last.lifetimeMs;
+    const lifetimeMs = w1h > 0 ? 3_600_000 : w5m > 0 ? 300_000 : (last?.lifetimeMs ?? 300_000);
+    if (!same || at > (last?.at ?? 0)) this.state.lastReply = { at, lifetimeMs };
+    const spend = this.#spend(at);
+    if (!same) spend.replies++;
+    spend.input += add[0] ?? 0;
+    spend.output += add[1] ?? 0;
+    spend.cacheRead += add[2] ?? 0;
+    spend.cacheWrite5m += add[4] ?? 0;
+    spend.cacheWrite1h += add[5] ?? 0;
+    if (rewrite) spend.cacheRewrite += (add[4] ?? 0) + (add[5] ?? 0);
+    spend.webSearch += add[6] ?? 0;
+    this.state.usage = { id: messageId, counted: now, ...(rewrite ? { rewrite } : {}) };
+  }
+
+  /** This transcript's spending on the day of `at`, with the model and rate of its latest reply. */
+  #spend(at: number): SpendDelta {
+    const { model, rate } = this.state.spendKey ?? { model: '', rate: '' };
+    const key = `${dayOf(at)}\0${model}\0${rate}`;
+    let row = this.delta.spend.get(key);
+    if (!row) {
+      row = noSpend();
+      this.delta.spend.set(key, row);
+    }
+    return row;
   }
 
   /** The agent's turn is over: its last substantial reply becomes a report. */
@@ -1181,6 +1273,7 @@ export class Extractor {
   #tool(id: string, name: string, input: Record<string, unknown>, at: number): void {
     const d = this.delta;
     d.tools[name] = (d.tools[name] ?? 0) + 1;
+    this.#spend(at).toolCalls++;
     const action = toolAction(name, input);
     this.state.calls.push([id, name, at, action ? excerpt(action, MAX.action) : null]);
     if (this.state.calls.length > MAX_CALLS) this.state.calls.shift();

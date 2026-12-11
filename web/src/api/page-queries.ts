@@ -12,6 +12,7 @@ import type {
   ReportResponse,
   SearchKind,
   SearchResponse,
+  SessionSpendResponse,
   SessionUsageResponse,
   WorkItemsResponse,
 } from '@shared/types';
@@ -57,6 +58,13 @@ export const sessionUsageQuery = (id: string) =>
   queryOptions({
     queryKey: ['usage', id],
     queryFn: ({ signal }) => api<SessionUsageResponse>(`${sessionPath(id)}/usage`, { signal }),
+  });
+
+/** What the session and its subagents spent, why, and its heavy-use flag (docs/usage.md). */
+export const sessionSpendQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['spend', id],
+    queryFn: ({ signal }) => api<SessionSpendResponse>(`${sessionPath(id)}/spend`, { signal }),
   });
 
 /** The session's code changes; `commits` (how many the transcript shows) keys it, so a new commit asks git again. */

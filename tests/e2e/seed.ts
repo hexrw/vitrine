@@ -28,6 +28,7 @@ import { deflateSync } from 'node:zlib';
 import { eq } from 'drizzle-orm';
 import { type Db, open } from '../../src/core/db.ts';
 import { parsePullRequestUrl, parseWorkItemUrl } from '../../src/core/forge.ts';
+import { recordFlag } from '../../src/core/heavy.ts';
 import { encodeCwd, indexSession } from '../../src/core/indexer.ts';
 import { ffmpeg } from '../../src/core/media.ts';
 import { HOST } from '../../src/core/paths.ts';
@@ -1284,6 +1285,26 @@ export async function seed(
 
     // What the transcripts say: activity, plan, decisions, report, usage.
     for (const s of Object.values(sessions)) indexSession(db, s.id, s.cwd);
+
+    // A session that used far more than usual: its heavy-use flag and Inbox notification as the
+    // rule records them (src/core/heavy.ts). The seed holds too few sessions for the rule itself
+    // to compare, so its figures are given.
+    recordFlag(
+      db,
+      {
+        sessionId: SESSIONS.shipping.id,
+        agentId: '',
+        kind: null,
+        label: null,
+        cost: 4.2,
+        workMs: 3 * MINUTE,
+        usual: { quartile: 1, cost: 1, perHour: null, sessions: 12, of: 'project' },
+        step: 1,
+        factor: 4.2,
+      },
+      null,
+      now,
+    );
 
     // Times as the transcripts have them (adding items moved them to now), and
     // the sessions the owner has already seen: all but the cart and checkout.

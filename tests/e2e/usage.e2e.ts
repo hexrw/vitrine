@@ -1,0 +1,112 @@
+// The Usage page on the seeded store (docs/usage.md): cost at list price against the period before,
+// the ranges (today, 30 days, custom, by keyboard too), the split by model, the most expensive
+// sessions and one session's part; a flagged session's mark on its card and its notice with the
+// link to its part of the page; nothing scrolls sideways at 390 px. Its Inbox notification is
+// checked by inbox.e2e.ts, which runs earlier and empties the Inbox.
+import { expect, type Page, test } from '@playwright/test';
+import { SESSIONS } from './fixture.ts';
+
+function guard(page: Page): string[] {
+  const problems: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') problems.push(m.text());
+  });
+  page.on('pageerror', (e) => problems.push(e.message));
+  return problems;
+}
+
+const wide = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+test('the Usage page: ranges, the split, the most expensive sessions and one session', async ({
+  page,
+}) => {
+  const problems = guard(page);
+  await page.goto('/usage');
+  await expect(page.getByRole('heading', { level: 1, name: 'Usage' })).toBeVisible();
+  const main = page.getByRole('main');
+  await expect(main.getByText('Cost at list price', { exact: true })).toBeVisible();
+  await expect(
+    main.getByText(/^List price is what the Claude API charges per token/),
+  ).toBeVisible();
+  await expect(
+    main.getByRole('heading', { name: /per day, own conversations and subagents/ }),
+  ).toBeVisible();
+
+  // Ranges: 30 days and today by pointer, back to 7 days by keyboard, then a custom one.
+  await page.getByRole('radio', { name: '30 days' }).click();
+  await expect(page).toHaveURL(/range=30d/);
+  await page.getByRole('radio', { name: 'Today' }).click();
+  await expect(page).toHaveURL(/range=today/);
+  await page.getByRole('radio', { name: 'Today' }).focus();
+  await page.keyboard.press('ArrowRight');
+  // The toggle group moves the focus in a timer, which Chromium may run after the next key.
+  await expect(page.getByRole('radio', { name: '7 days' })).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(page).not.toHaveURL(/range=/);
+  await page.getByRole('radio', { name: 'Custom' }).click();
+  await expect(page).toHaveURL(/range=custom&from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}/);
+  await expect(main.getByLabel('From')).toBeVisible();
+  await page.getByRole('radio', { name: '7 days' }).click();
+
+  // The split by model names the models the seeded sessions used.
+  await page.getByRole('radio', { name: 'Model' }).click();
+  await expect(page).toHaveURL(/split=model/);
+  await expect(
+    main.getByRole('region', { name: 'Split by' }).getByText('Sonnet 4.5', { exact: true }),
+  ).toBeVisible();
+
+  // The most expensive sessions link to their part of the page.
+  const top = main.getByRole('region', { name: 'Most expensive sessions' });
+  await expect(top.getByRole('link', { name: SESSIONS.cart.name })).toBeVisible();
+  await top.getByRole('link', { name: SESSIONS.cart.name }).click();
+  await expect(page).toHaveURL(new RegExp(`session=${SESSIONS.cart.id}`));
+  const part = main.locator(`[data-usage-session="${SESSIONS.cart.id}"]`);
+  await expect(part.getByRole('link', { name: SESSIONS.cart.name })).toBeVisible();
+  await expect(part.getByText('Its own conversation')).toBeVisible();
+  await part.getByRole('button', { name: 'All sessions' }).click();
+  await expect(page).not.toHaveURL(/session=/);
+
+  // Working time and turns stay below, grouped by project.
+  await page.getByRole('radio', { name: 'By project' }).click();
+  await expect(page).toHaveURL(/by=project/);
+  await expect(main.getByRole('table').getByText('shop', { exact: true })).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('a flagged session: its mark and its notice linking to its usage, at 390 px', async ({
+  page,
+}) => {
+  const problems = guard(page);
+  const mark = 'Heavy use: 4.2x usual for your sessions';
+
+  await page.goto('/');
+  // Its card, in the Ended group.
+  const ended = page.getByRole('region', { name: /^Ended/ });
+  const toggle = ended.getByRole('button', { name: /^Ended/ }).first();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(ended.getByRole('img', { name: mark }).first()).toBeVisible();
+
+  await page.goto(`/s/${SESSIONS.shipping.id}`);
+  const notice = page.getByRole('region', { name: 'Heavy use' });
+  await expect(notice.getByText('This session uses 4.2x usual')).toBeVisible();
+  await expect(notice.getByText(/at list price so far/)).toBeVisible();
+  await notice.getByRole('link', { name: 'See its usage' }).click();
+  await expect(page).toHaveURL(new RegExp(`/usage\\?session=${SESSIONS.shipping.id}`));
+  await expect(
+    page.locator(`[data-usage-session="${SESSIONS.shipping.id}"]`).getByRole('img', { name: mark }),
+  ).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of ['/usage', `/s/${SESSIONS.shipping.id}`, '/']) {
+    await page.goto(path);
+    await expect(page.getByRole('main')).toBeVisible();
+    if (path === '/usage') {
+      await expect(page.getByText('Cost at list price', { exact: true })).toBeVisible();
+    } else if (path !== '/') {
+      await expect(page.getByRole('region', { name: 'Heavy use' })).toBeVisible();
+    }
+    expect(await wide(page), path).toBeLessThanOrEqual(0);
+  }
+  expect(problems).toEqual([]);
+});

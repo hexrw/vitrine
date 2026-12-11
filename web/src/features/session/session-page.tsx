@@ -9,6 +9,7 @@ import { EmptyState, Phrase } from '@/components/empty-state';
 import { PageFrame } from '@/components/page-frame';
 import { Button } from '@/components/ui/button';
 import { NoticeStrip } from '@/features/inbox/notice-strip';
+import { HeavyNotice } from '@/features/usage/heavy-notice';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { displayTitle, titleText } from '@/lib/names';
 import { PageSkeleton } from '@/routes/root';
@@ -112,6 +113,7 @@ export function SessionPage({ id }: { id: string }) {
     >
       <BringBackOnOpen session={session} />
       <NoticeStrip sessionId={session.id} className="mb-3" />
+      <HeavyNotice sessionId={session.id} heavy={session.heavy} className="mb-3" />
       <Overview session={session} card={card} work={work} activity={activity.data} />
       <SessionTerminal session={session} />
       <SessionRows

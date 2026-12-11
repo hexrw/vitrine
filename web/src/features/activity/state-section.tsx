@@ -9,13 +9,15 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
 import { lazy, Suspense, useId, useMemo, useState } from 'react';
-import { planQuery } from '@/api/page-queries';
+import { planQuery, sessionSpendQuery } from '@/api/page-queries';
+import { settingsQuery } from '@/api/queries';
 import { SessionDialogBox } from '@/features/answers/dialog-box';
 import { PlanBody } from '@/features/session/insights/plan-row';
 import { useStored } from '@/hooks/use-stored';
 import { loadMarkdown } from '@/lazy';
 import { STATE } from '@/lib/glossary-activity';
 import { type StateGroup, stateGroups, type TasksBrief } from '@/lib/session-state';
+import { usageBrief } from '@/lib/usage-history';
 import { cn } from '@/lib/utils';
 
 const Markdown = lazy(loadMarkdown);
@@ -197,12 +199,22 @@ export function StateSection({
     (v) => (v ? 'open' : 'closed'),
   );
   const plan = useQuery({ ...planQuery(sessionId), retry: false }).data;
+  const spend = useQuery({ ...sessionSpendQuery(sessionId), retry: false }).data;
+  const cost =
+    useQuery({ ...settingsQuery, select: (r) => r.settings.usageShowCost ?? true }).data ?? true;
   const groups = useMemo(
     () =>
       state
-        ? stateGroups(state, { now, cut, tasks: tasksBrief(plan), selfCompact, sessionId })
+        ? stateGroups(state, {
+            now,
+            cut,
+            tasks: tasksBrief(plan),
+            selfCompact,
+            sessionId,
+            usage: spend ? usageBrief(spend, cost) : null,
+          })
         : [],
-    [state, now, cut, plan, selfCompact, sessionId],
+    [state, now, cut, plan, selfCompact, sessionId, spend, cost],
   );
   const listId = useId();
   if (groups.length === 0) return null;

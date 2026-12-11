@@ -4,7 +4,7 @@
 export const loadMarkdown = () => import('@/features/session/insights/markdown');
 export const loadDiffViewer = () => import('@/features/session/insights/diff-viewer');
 export const loadArrange = () => import('@/features/session/arrange');
-export const loadUsageChart = () => import('@/features/usage/usage-chart');
+export const loadSpendChart = () => import('@/features/usage/spend-chart');
 export const loadNewSessionDialog = () => import('@/features/terminal/new-session-dialog');
 export const loadSlotPanel = () => import('@/features/terminal/slot-panel');
 export const loadActivityPanel = () => import('@/features/activity/activity-panel');

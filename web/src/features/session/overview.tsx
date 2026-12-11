@@ -16,6 +16,7 @@ import { answersQuery } from '@/api/answers';
 import { settingsQuery } from '@/api/queries';
 import { CacheMark } from '@/components/cache-mark';
 import { DraftBlock } from '@/components/draft-block';
+import { HeavyMark } from '@/components/heavy-mark';
 import { PageTitle } from '@/components/page-frame';
 import { StatusDot } from '@/components/status-dot';
 import { Badge } from '@/components/ui/badge';
@@ -298,6 +299,7 @@ export function Overview({
         {started ? <span>Started {stamp(started, now)}</span> : null}
         <span>Active {ago(lastActive(session), now)}</span>
         <CacheMark cache={session.cache} words />
+        <HeavyMark heavy={session.heavy} />
         {session.archived && <Badge variant="secondary">{ARCHIVED.mark}</Badge>}
         {branch && (
           <span className="inline-flex min-w-0 items-center gap-1 break-all">

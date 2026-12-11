@@ -217,7 +217,10 @@ export function indexStep(
 ): StepResult {
   const version = storedVersion(db, sessionId);
   if (version !== null && version !== PARSER_VERSION) {
-    resetActivity(db, sessionId);
+    // The usage history goes too only when there is a transcript to read it again from.
+    const known = rowsOf(db, sessionId).find((r) => r.agentId === null)?.path;
+    const readable = (known && existsSync(known)) || locateTranscript(sessionId, cwd) !== null;
+    resetActivity(db, sessionId, { history: readable });
     return { stored: true, done: false, bytes: 0 };
   }
   let rows = rowsOf(db, sessionId);

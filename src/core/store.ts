@@ -62,6 +62,7 @@ import { openCounts, openQuestionCounts } from './records.ts';
 import { sessionRefs } from './refs.ts';
 import * as t from './schema.ts';
 import { getSettings } from './settings.ts';
+import { heavyMarks } from './spend.ts';
 import { linkUrl, syncSession } from './work.ts';
 
 export { deriveProject, deriveTicket };
@@ -934,6 +935,7 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
   );
   // Caches: brought up to date from the transcript for sessions that run or ran lately.
   const inbox = sessionInboxMarks(db, ids);
+  const heavy = heavyMarks(db, ids ?? null);
   const since = Date.now() - FRESH_WINDOW_MS;
   const caches = sessionCaches(
     db,
@@ -964,6 +966,7 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
         checks: checks.get(row.id) ?? null,
         cache: caches.get(row.id) ?? null,
         inbox: inbox.get(row.id) ?? null,
+        heavy: heavy.get(row.id) ?? null,
       };
     })
     .sort((a, b) => activity(b) - activity(a));

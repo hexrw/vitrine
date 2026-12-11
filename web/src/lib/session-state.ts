@@ -72,6 +72,15 @@ export interface StateOptions {
   /** Self-compaction's reminders, requests and compactions (the calls' answer), and the session. */
   selfCompact?: SessionSelfCompact | null;
   sessionId?: string | null;
+  /** What the session has used so far, in words (lib/usage-history.ts, usageBrief). */
+  usage?: UsageBrief | null;
+}
+
+/** The usage line of the Context group: label and value pairs, and its heavy-use factor. */
+export interface UsageBrief {
+  items: StateItem[];
+  /** "4x usual" when it is flagged. */
+  heavy: string | null;
 }
 
 /** A count of tokens as people say it: 950, 12k, 1.2M. */
@@ -318,7 +327,14 @@ function contextGroup(state: SessionState, o: StateOptions): StateGroup | null {
   const { now, cut } = o;
   const c = state.context;
   const sc = o.selfCompact ?? null;
-  if (c.tokens === null && c.compactions === 0 && c.cost === null && c.checkpoints === 0) {
+  const usage = o.usage ?? null;
+  if (
+    c.tokens === null &&
+    c.compactions === 0 &&
+    c.cost === null &&
+    c.checkpoints === 0 &&
+    !usage
+  ) {
     return null;
   }
   const fill =
@@ -415,6 +431,7 @@ function contextGroup(state: SessionState, o: StateOptions): StateGroup | null {
         .join(' · '),
     });
   }
+  if (usage) items.push(...usage.items);
   return {
     key: 'context',
     title: STATE.groups.context,
@@ -423,6 +440,7 @@ function contextGroup(state: SessionState, o: StateOptions): StateGroup | null {
       c.compactions > 0 ? STATE.compactions(c.compactions, cut) : null,
       pending ? COMPACT.request.waiting : null,
     ]),
+    ...(usage?.heavy ? { aside: usage.heavy } : {}),
     tone: pending ? 'active' : 'plain',
     items,
   };

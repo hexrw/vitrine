@@ -823,3 +823,114 @@ export const compactRequests = sqliteTable(
   },
   (table) => [index('compact_requests_session').on(table.sessionId, table.createdAt)],
 );
+
+// ------------------------------------------------------------ usage history
+
+// What sessions spent, kept apart from the activity tables so it outlives the transcripts it was
+// read from (src/core/history.ts). Tokens are stored, never dollars: src/core/prices.ts prices
+// them when read.
+
+/**
+ * Per session, subagent (agent_id '' for the session's own conversation, '*' for its subagents
+ * together as an older build counted them), local day, model and rate (prices.ts: '', or `fast`,
+ * `long`, `us` joined by '+'): tokens by kind, replies, tool calls and working time. Kept
+ * `usageSessionKeepDays`.
+ */
+export const usageHistory = sqliteTable(
+  'usage_history',
+  {
+    sessionId: text('session_id').notNull(),
+    agentId: text('agent_id').notNull().default(''),
+    day: text('day').notNull(),
+    model: text('model').notNull(),
+    rate: text('rate').notNull().default(''),
+    replies: integer('replies').notNull().default(0),
+    input: integer('input').notNull().default(0),
+    output: integer('output').notNull().default(0),
+    cacheRead: integer('cache_read').notNull().default(0),
+    cacheWrite5m: integer('cache_write_5m').notNull().default(0),
+    cacheWrite1h: integer('cache_write_1h').notNull().default(0),
+    /** Of the cache writes, those made after the cache had expired. */
+    cacheRewrite: integer('cache_rewrite').notNull().default(0),
+    webSearch: integer('web_search').notNull().default(0),
+    toolCalls: integer('tool_calls').notNull().default(0),
+    workMs: integer('work_ms').notNull().default(0),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.sessionId, table.agentId, table.day, table.model, table.rate],
+    }),
+    index('usage_history_day').on(table.day),
+  ],
+);
+
+/** Each subagent of the usage history: its kind, what it was asked to do and the call that started it. */
+export const usageAgents = sqliteTable(
+  'usage_agents',
+  {
+    sessionId: text('session_id').notNull(),
+    agentId: text('agent_id').notNull(),
+    /** Its subagent type (general-purpose, Explore, a custom agent's name); null when unknown. */
+    kind: text('kind'),
+    /** Its description, or a team member's name. */
+    label: text('label'),
+    /** The id of the Agent tool call that started it. */
+    callId: text('call_id'),
+    startedAt: integer('started_at'),
+  },
+  (table) => [primaryKey({ columns: [table.sessionId, table.agentId] })],
+);
+
+/**
+ * The usage history added up per local day, project ('' for none), kind ('' for sessions' own
+ * conversations, else the subagent kind), model and rate, with the sessions counted in it. Kept
+ * `usageDayKeepDays` (by default for good), after the per-session rows are gone.
+ */
+export const usageDaily = sqliteTable(
+  'usage_daily',
+  {
+    day: text('day').notNull(),
+    projectId: text('project_id').notNull().default(''),
+    kind: text('kind').notNull().default(''),
+    model: text('model').notNull(),
+    rate: text('rate').notNull().default(''),
+    sessions: integer('sessions').notNull().default(0),
+    replies: integer('replies').notNull().default(0),
+    input: integer('input').notNull().default(0),
+    output: integer('output').notNull().default(0),
+    cacheRead: integer('cache_read').notNull().default(0),
+    cacheWrite5m: integer('cache_write_5m').notNull().default(0),
+    cacheWrite1h: integer('cache_write_1h').notNull().default(0),
+    cacheRewrite: integer('cache_rewrite').notNull().default(0),
+    webSearch: integer('web_search').notNull().default(0),
+    toolCalls: integer('tool_calls').notNull().default(0),
+    workMs: integer('work_ms').notNull().default(0),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.day, table.projectId, table.kind, table.model, table.rate],
+    }),
+  ],
+);
+
+/**
+ * Sessions, or one subagent of a session (agent_id), flagged as using far more than usual
+ * (src/core/heavy.ts): the highest step raised, so each step is told once, and the factor and
+ * figures of the last check.
+ */
+export const usageFlags = sqliteTable(
+  'usage_flags',
+  {
+    sessionId: text('session_id').notNull(),
+    agentId: text('agent_id').notNull().default(''),
+    step: integer('step').notNull(),
+    factor: real('factor').notNull(),
+    /** Its cost so far and the usual cost it was compared with, USD at list price. */
+    cost: real('cost').notNull(),
+    usual: real('usual').notNull(),
+    /** When it reached its step, and when it was last checked. */
+    at: integer('at').notNull(),
+    checkedAt: integer('checked_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.sessionId, table.agentId] })],
+);

@@ -8,6 +8,7 @@ import { useDoing } from '@/api/now';
 import { settingsQuery } from '@/api/queries';
 import { BrowserBadge } from '@/components/browser-badge';
 import { CacheMark } from '@/components/cache-mark';
+import { HeavyMark } from '@/components/heavy-mark';
 import { KindCounts } from '@/components/kind-counts';
 import { SessionTitle } from '@/components/session-title';
 import { StatusDot } from '@/components/status-dot';
@@ -20,6 +21,7 @@ import { type BoardEntry, entryWords } from '@/lib/board';
 import { firstCache } from '@/lib/cache';
 import { ago } from '@/lib/format';
 import { ANSWERS_WAITING, ARCHIVED, CHECK_STATE, WAITING_FOR_CHECK } from '@/lib/glossary';
+import { topHeavy } from '@/lib/heavy-mark';
 import { displayTitle, lastActive } from '@/lib/names';
 import { NEEDS_TITLE, needsLine, waitedFor } from '@/lib/needs';
 import { cn } from '@/lib/utils';
@@ -406,6 +408,7 @@ function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 
             now,
           )}
         />
+        <HeavyMark heavy={topHeavy(sessionsOf(entry).map((s) => s.heavy))} />
         {waited ? (
           <span className="font-medium text-waiting-ink">waiting {waited}</span>
         ) : doing.words ? (

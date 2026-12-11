@@ -1,5 +1,5 @@
-// The Inbox against the e2e server: notifications sent through its API (from this machine, as a
-// script in a session would), the sidebar's count after each action, a row opened (read), one
+// The Inbox against the e2e server: the seed's heavy-use notification, then notifications sent
+// through its API (from this machine, as a script in a session would), the sidebar's count after each action, a row opened (read), one
 // dismissed, every read one dismissed, a kind muted, the keyboard alone down to an empty Inbox; a
 // new warning raised while a page is open shows once as a toast, on its session's card and as the
 // strip on its page, and an info never toasts; 390 px. It leaves the Inbox empty and every
@@ -43,6 +43,10 @@ test('the Inbox: the count, open to read, dismiss, dismiss every read one, mute 
     if (m.type() === 'error') errors.push(m.text());
   });
   page.on('pageerror', (e) => errors.push(e.message));
+  // The seed's flagged session raised a heavy-use notification (usage.e2e.ts checks its mark and
+  // notice); it is in the Inbox until this spec empties it.
+  await page.goto('/inbox');
+  await expect(row(page, 'Used 4x what your sessions usually do')).toBeVisible();
   await empty(request);
   await send(request, {
     title: 'Deployed the shop to staging',

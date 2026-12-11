@@ -229,7 +229,7 @@ A recording shows what the script does without help from it. The script's `step(
 
 ## The Inbox
 
-What happened and is worth knowing, read and dismissed: an answer that could not be sent, a session resumed after a restart (a warning when the restart cut off its turn), sessions archived (or put to sleep) by the life cycle, the helper's daily limit used up, a plugin update, a waiting session's prompt cache about to run out, a store moved to a new schema, the session daemon restarted, and what sessions or scripts send. Nothing in it waits on you: that is To do. The **Inbox** page (`/inbox`, `G N`, with its unread count in the sidebar, where Unread was; Unread stays the board's filter, linked from the Inbox) lists them newest first by day; a row opens to its text and is read; it links to what it is about; Dismiss, Dismiss read, Mute this kind, and filters for unread, kind and severity. Keys: `j`/`k`, `Enter`, `o` (go there), `r` (read or unread), `e` (dismiss), `c` (dismiss read), `m` (mute), `u` (only unread). A session's card and row show a bell with its unread count, its page and terminal a strip of its unread warnings, and a new warning shows once as a toast. A repeated event folds into one notification (its count grows); each kind can be muted in Settings; notifications go `inboxKeepDays` after they last came in.
+What happened and is worth knowing, read and dismissed: an answer that could not be sent, a session resumed after a restart (a warning when the restart cut off its turn), sessions archived (or put to sleep) by the life cycle, the helper's daily limit used up, a plugin update, a waiting session's prompt cache about to run out, a store moved to a new schema, the session daemon restarted, a session using far more than usual, and what sessions or scripts send. Nothing in it waits on you: that is To do. The **Inbox** page (`/inbox`, `G N`, with its unread count in the sidebar, where Unread was; Unread stays the board's filter, linked from the Inbox) lists them newest first by day; a row opens to its text and is read; it links to what it is about; Dismiss, Dismiss read, Mute this kind, and filters for unread, kind and severity. Keys: `j`/`k`, `Enter`, `o` (go there), `r` (read or unread), `e` (dismiss), `c` (dismiss read), `m` (mute), `u` (only unread). A session's card and row show a bell with its unread count, its page and terminal a strip of its unread warnings, and a new warning shows once as a toast. A repeated event folds into one notification (its count grows); each kind can be muted in Settings; notifications go `inboxKeepDays` after they last came in.
 
 ```bash
 vitrine notify "Deployed the shop to staging" --kind done --key deploy-staging   # in a session: about it
@@ -239,6 +239,12 @@ curl -s localhost:4747/api/inbox -H 'Content-Type: application/json' -d '{"title
 ```
 
 Text is kept as capped plain text; a session sends at most 10 in 10 minutes; the API takes requests from this machine (or with the board access token). How it works, and how to raise one from code: [docs/inbox.md](docs/inbox.md).
+
+## Usage
+
+What your sessions and their subagents used, kept even after Claude Code cleans up their transcripts: tokens by kind (cache writes by lifetime, and those made after the cache had expired), tool calls, working time, per session, subagent, day and model, priced **at list price** (what the Claude API charges per token; on a Claude plan a measure of use, not what you pay) from one price table. The **Usage** page (`/usage`) shows today, 7 or 30 days or a range you pick against the period before: cost, tokens, sessions and working time, a chart per day or week with the subagents' part, what the cost went on, a split by project, model or kind of subagent, and the most expensive sessions and subagents; below, working time and turns per day, project or ticket.
+
+A session that costs far more than yours usually do, or a subagent far above others of its kind, is flagged as it works: its card and row show the factor ("4x usual"), its page and terminal a notice with the figures and why (a subagent, cache writes after the cache expired, a long run, a huge context) linking to its part of the Usage page, the Activity panel its usage so far, and the Inbox one notification per step (3, 6 and 12 times usual by default). Settings, group Usage: `usageFlag` (off, low, normal, high), `usageFlagFloorUsd` (usual never counts as less), `usageShowCost`, `usageSessionKeepDays` (365) and `usageDayKeepDays` (for good). The helper answers "what did I use this week", "which session used the most" and "is anything using a lot right now". Your plan's five-hour and weekly limits are not in transcripts, so Vitrine does not show them. How it works: [docs/usage.md](docs/usage.md).
 
 ## Sessions in terminals
 
@@ -395,6 +401,7 @@ A value a setting does not take is refused, naming what it takes. The same throu
 | Helper | `helper`: on, `helperModel`: haiku (sonnet, opus), `helperQuietMinutes`: 15, `helperAfterQuiet`: empty (with a summary), `helperDailyBudgetUsd`: 1.00, `helperKeepDays`: 7 |
 | Inbox | `inboxMuted`: slept, cache (the kinds not kept), `inboxToasts`: on, `inboxKeepDays`: 30 |
 | Compaction | `compactReminders`: on, `compactRemindAt`: 60 (% of the auto-compact window), `compactRemindEvery`: 10 (%), `compactContinue`: on, `compactHandoffDir`: empty (`.claude/handoffs` in the project's main checkout) |
+| Usage | `usageFlag`: normal (off, low, high), `usageFlagFloorUsd`: 5.00, `usageShowCost`: on, `usageSessionKeepDays`: 365, `usageDayKeepDays`: keep for good |
 
 The board's order and the Sessions list's grouping and order are the defaults for a browser that has not picked its own. Terminal changes reach open terminals without a reload.
 

@@ -14,6 +14,7 @@ import type {
   TodoView,
   TrashResponse,
   UsageGroupBy,
+  UsageHistoryResponse,
   UsageRollupResponse,
   WorkItemResponse,
 } from '@shared/types';
@@ -37,6 +38,14 @@ export const daysQuery = (from: string, to: string) =>
   queryOptions({
     queryKey: ['days', from, to],
     queryFn: ({ signal }) => api<DaysResponse>(`/api/days?from=${from}&to=${to}`, { signal }),
+  });
+
+/** The usage history of a range of days, priced at list price (docs/usage.md). */
+export const usageHistoryQuery = (from: string, to: string) =>
+  queryOptions({
+    queryKey: ['usage-history', from, to],
+    queryFn: ({ signal }) =>
+      api<UsageHistoryResponse>(`/api/usage/history?from=${from}&to=${to}`, { signal }),
   });
 
 /** Usage rolled up by day, project or work item. */

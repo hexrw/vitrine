@@ -50,6 +50,7 @@ import { useEffect, useRef } from 'react';
 import type { Doing } from '@/api/now';
 import { BrowserBadge } from '@/components/browser-badge';
 import { CacheMark } from '@/components/cache-mark';
+import { HeavyMark } from '@/components/heavy-mark';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -377,6 +378,7 @@ function Row({
       {session.pullRequest && <QuietPullRequest pr={session.pullRequest} />}
       <AnswersMark count={session.answersWaiting} />
       <CacheMark cache={session.cache} />
+      <HeavyMark heavy={session.heavy} />
       <SessionInboxMark sessionId={session.claudeSessionId} />
       <time
         dateTime={new Date(activeAt).toISOString()}
