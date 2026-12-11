@@ -60,6 +60,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { AnswersMark } from '@/features/answers/waiting-answers';
+import { SessionInboxMark } from '@/features/inbox/inbox-mark';
 import { stamp } from '@/lib/format';
 import { LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
@@ -376,6 +377,7 @@ function Row({
       {session.pullRequest && <QuietPullRequest pr={session.pullRequest} />}
       <AnswersMark count={session.answersWaiting} />
       <CacheMark cache={session.cache} />
+      <SessionInboxMark sessionId={session.claudeSessionId} />
       <time
         dateTime={new Date(activeAt).toISOString()}
         title={TERMINAL.activeAgo(stamp(activeAt, now))}

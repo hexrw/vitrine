@@ -1,0 +1,422 @@
+// What the web server notices for the Inbox (docs/inbox.md, "Kinds"): events it already sees,
+// raised through raiseNotification. Each takes plain facts and the store, so a test hands it
+// what the server would have read.
+//
+//   store         at start: the store's schema moved on since this server last ran
+//   daemon        at start and every life cycle sweep: the session daemon started anew
+//   resumed       the same times: the daemon resumed a session after a forced restart
+//   slept         the life cycle sweep put idle sessions to sleep (off by default)
+//   archived      the life cycle sweep archived sessions nobody touched, or whose folder is gone
+//   plugin-update at start and hourly: an installed plugin is behind its marketplace
+//   cache         every minute while a page is open: a session waiting on the owner has less than
+//                 ten minutes of prompt cache left (off by default; one a day per session)
+//
+// The answer kind is raised where an answer fails (src/core/answers.ts), the helper's limit in
+// the helper (src/server/helper/service.ts).
+import { basename } from 'node:path';
+import { and, eq, gte, inArray, isNotNull } from 'drizzle-orm';
+import { sessionCaches } from '../core/cache.ts';
+import type { Db } from '../core/db.ts';
+import { dayKey, type RaiseResult, raiseNotification } from '../core/inbox.ts';
+import * as t from '../core/schema.ts';
+import type { ArchivedWhy, PluginSummary } from '../shared/types.ts';
+
+const DAY_MS = 86_400_000;
+/** A cache with less than this left, on a session waiting on the owner, is about to expire. */
+export const CACHE_SOON_MS = 10 * 60_000;
+/** Sessions named in a body at most; the rest are counted. */
+const NAMED = 8;
+
+/** Rows of `settings` that are not settings: what this server saw last. */
+const SEEN = { schema: 'inboxSchemaSeen', daemon: 'inboxDaemonSeen' } as const;
+
+function seen(db: Db, key: string): number | null {
+  const row = db
+    .select({ value: t.settings.value })
+    .from(t.settings)
+    .where(eq(t.settings.key, key))
+    .get();
+  const value = row ? Number(row.value) : Number.NaN;
+  return Number.isFinite(value) ? value : null;
+}
+
+function see(db: Db, key: string, value: number, now: number): void {
+  db.insert(t.settings)
+    .values({ key, value: String(value), updatedAt: now })
+    .onConflictDoUpdate({ target: t.settings.key, set: { value: String(value), updatedAt: now } })
+    .run();
+}
+
+const raised = (r: RaiseResult | null) =>
+  r !== null && (r.outcome === 'added' || r.outcome === 'folded');
+
+/** Raises one; a failure is logged and the server goes on. */
+function raise(...args: Parameters<typeof raiseNotification>): RaiseResult | null {
+  try {
+    return raiseNotification(...args);
+  } catch (error) {
+    console.error('vitrine: a notification could not be raised:', error);
+    return null;
+  }
+}
+
+/** The store's schema since this server last ran; the first run only remembers it. */
+export function noteSchema(db: Db, version: number, now = Date.now()): boolean {
+  const before = seen(db, SEEN.schema);
+  see(db, SEEN.schema, version, now);
+  if (before === null || before >= version) return false;
+  return raised(
+    raise(
+      db,
+      {
+        kind: 'store',
+        title: `The store moved to schema ${version}`,
+        body: `An update changed the store from schema ${before} to ${version}. A backup taken before it still opens with the earlier build.`,
+        about: { type: 'page', id: 'storage' },
+        key: `store:${version}`,
+      },
+      { now, once: true },
+    ),
+  );
+}
+
+/** The session daemon started anew since this server last saw it (its start time). */
+export function noteDaemon(db: Db, startedAt: number | null, now = Date.now()): boolean {
+  if (startedAt === null) return false;
+  const before = seen(db, SEEN.daemon);
+  if (before === startedAt) return false;
+  see(db, SEEN.daemon, startedAt, now);
+  if (before === null) return false;
+  return raised(
+    raise(
+      db,
+      {
+        kind: 'daemon',
+        title: 'The session daemon restarted',
+        body: 'The sessions it ran stopped with it: they sleep until opened, except those it resumed after a forced restart.',
+        about: { type: 'page', id: 'sessions' },
+        key: `daemon:${startedAt}`,
+      },
+      { now, once: true },
+    ),
+  );
+}
+
+/** A hosted session's name: its title, else its folder. */
+function hostedName(row: { title: string | null; cwd: string }): string {
+  return row.title?.trim() || basename(row.cwd) || 'A session';
+}
+
+/**
+ * Sessions the daemon resumed by itself after a forced restart (`restart_resumed_at`) in the last
+ * day, each once; a warning when the restart cut off a turn.
+ */
+export function noteResumed(db: Db, now = Date.now()): string[] {
+  const rows = db
+    .select({
+      id: t.hostedSessions.id,
+      title: t.hostedSessions.title,
+      cwd: t.hostedSessions.cwd,
+      claudeSessionId: t.hostedSessions.claudeSessionId,
+      startedAt: t.hostedSessions.startedAt,
+      resumedAt: t.hostedSessions.restartResumedAt,
+      cutBusy: t.hostedSessions.cutBusy,
+    })
+    .from(t.hostedSessions)
+    .where(
+      and(
+        isNotNull(t.hostedSessions.restartResumedAt),
+        gte(t.hostedSessions.restartResumedAt, now - DAY_MS),
+      ),
+    )
+    .all();
+  const board = new Set(
+    db
+      .select({ id: t.sessions.id })
+      .from(t.sessions)
+      .where(
+        inArray(
+          t.sessions.id,
+          rows.flatMap((r) => (r.claudeSessionId ? [r.claudeSessionId] : [])),
+        ),
+      )
+      .all()
+      .map((r) => r.id),
+  );
+  const out: string[] = [];
+  for (const r of rows) {
+    if (r.resumedAt === null || (r.startedAt !== null && r.resumedAt < r.startedAt)) continue;
+    const cut = r.cutBusy === 1;
+    const name = hostedName(r);
+    const sid = r.claudeSessionId && board.has(r.claudeSessionId) ? r.claudeSessionId : null;
+    const result = raise(
+      db,
+      {
+        kind: 'resumed',
+        title: cut ? `Interrupted while working: ${name}` : `Resumed after a restart: ${name}`,
+        body: cut
+          ? 'A restart of the computer or of Vitrine cut off its last turn. Continue on its row asks Claude to go on where it stopped.'
+          : 'A restart of the computer or of Vitrine stopped it, and Vitrine resumed it.',
+        severity: cut ? 'warning' : 'notice',
+        about: sid ? { type: 'session', id: sid } : { type: 'page', id: 'sessions' },
+        key: `resumed:${r.id}:${r.resumedAt}`,
+      },
+      { now, once: true },
+    );
+    if (raised(result) && result?.outcome === 'added') out.push(sid ?? r.id);
+  }
+  return out;
+}
+
+/** Names of sessions by hosted or Claude session id, as the lists show them. */
+function namesOf(db: Db, ids: readonly string[]): string[] {
+  if (ids.length === 0) return [];
+  const hosted = new Map(
+    db
+      .select({ id: t.hostedSessions.id, title: t.hostedSessions.title, cwd: t.hostedSessions.cwd })
+      .from(t.hostedSessions)
+      .where(inArray(t.hostedSessions.id, [...ids]))
+      .all()
+      .map((r) => [r.id, hostedName(r)]),
+  );
+  const board = new Map(
+    db
+      .select({ id: t.sessions.id, name: t.sessions.name, cwd: t.sessions.cwd })
+      .from(t.sessions)
+      .where(inArray(t.sessions.id, [...ids]))
+      .all()
+      .map((r) => [r.id, r.name?.trim() || (r.cwd ? basename(r.cwd) : '') || r.id.slice(0, 8)]),
+  );
+  return ids.map((id) => hosted.get(id) ?? board.get(id) ?? id.slice(0, 8));
+}
+
+function listed(names: readonly string[]): string {
+  const shown = names.slice(0, NAMED).join(', ');
+  return names.length > NAMED ? `${shown} and ${names.length - NAMED} more` : shown;
+}
+
+const sessions = (n: number) => `${n} ${n === 1 ? 'session' : 'sessions'}`;
+
+/** What one life cycle sweep did: one notification for those slept, one for those archived. */
+export function noteLifecycle(
+  db: Db,
+  swept: { slept: readonly string[]; archived: readonly { id: string; why: ArchivedWhy }[] },
+  limits: { sleepHours: number; archiveDays: number },
+  now = Date.now(),
+): number {
+  let n = 0;
+  if (swept.slept.length > 0) {
+    const names = namesOf(db, swept.slept);
+    if (
+      raised(
+        raise(
+          db,
+          {
+            kind: 'slept',
+            title: `Put ${sessions(names.length)} to sleep after ${limits.sleepHours} h idle`,
+            body: `${listed(names)}. Opening one wakes it.`,
+            about: { type: 'page', id: 'sessions' },
+          },
+          { now },
+        ),
+      )
+    ) {
+      n++;
+    }
+  }
+  const untouched = swept.archived.filter((a) => a.why === 'untouched').map((a) => a.id);
+  const gone = swept.archived.filter((a) => a.why === 'gone').map((a) => a.id);
+  if (untouched.length + gone.length > 0) {
+    const parts = [
+      untouched.length > 0
+        ? `${sessions(untouched.length)} nobody touched for ${limits.archiveDays} days`
+        : '',
+      gone.length > 0 ? `${sessions(gone.length)} whose temporary folder is gone` : '',
+    ].filter(Boolean);
+    const body = [
+      untouched.length > 0 ? `Untouched: ${listed(namesOf(db, untouched))}.` : '',
+      gone.length > 0 ? `Folder gone: ${listed(namesOf(db, gone))}.` : '',
+      'Nothing is deleted: opening one brings it back.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    if (
+      raised(
+        raise(
+          db,
+          {
+            kind: 'archived',
+            title: `Archived ${parts.join(' and ')}`,
+            body,
+            about: { type: 'page', id: 'sessions' },
+          },
+          { now },
+        ),
+      )
+    ) {
+      n++;
+    }
+  }
+  return n;
+}
+
+/** Installed plugins behind their marketplace: one notification per plugin and version offered. */
+export function notePluginUpdates(
+  db: Db,
+  plugins: readonly Pick<
+    PluginSummary,
+    'id' | 'name' | 'displayName' | 'version' | 'update' | 'installs'
+  >[],
+  now = Date.now(),
+): number {
+  let n = 0;
+  for (const p of plugins) {
+    if (!p.update) continue;
+    const installed = [
+      ...new Set(p.installs.filter((i) => i.update).map((i) => i.version ?? 'unknown')),
+    ];
+    const name = p.displayName?.trim() || p.name;
+    const result = raise(
+      db,
+      {
+        kind: 'plugin-update',
+        title: p.version ? `${name} ${p.version} is available` : `${name} has an update`,
+        body: `Installed: ${installed.join(', ')}. The Plugins page updates it.`,
+        about: { type: 'plugin', id: p.id },
+        key: `plugin-update:${p.id}:${p.version ?? 'newer'}`,
+      },
+      { now, once: true },
+    );
+    if (result?.outcome === 'added') n++;
+  }
+  return n;
+}
+
+/**
+ * Sessions waiting on the owner whose prompt cache runs out within CACHE_SOON_MS: one
+ * notification a day per session, folded, and each expiry noted once (the server remembers
+ * which it raised since it started).
+ */
+export class CacheWatch {
+  readonly #noted = new Set<string>();
+
+  check(db: Db, now = Date.now()): string[] {
+    const waiting = db
+      .select({ id: t.sessions.id })
+      .from(t.sessions)
+      .where(and(eq(t.sessions.status, 'waiting'), eq(t.sessions.archived, 0)))
+      .all()
+      .map((r) => r.id);
+    if (waiting.length === 0) return [];
+    const out: string[] = [];
+    for (const [id, cache] of sessionCaches(db, waiting, [], now)) {
+      const left = cache.expiresAt - now;
+      if (left <= 0 || left > CACHE_SOON_MS) continue;
+      const once = `${id}:${cache.expiresAt}`;
+      if (this.#noted.has(once)) continue;
+      this.#noted.add(once);
+      const minutes = Math.max(1, Math.round(left / 60_000));
+      const result = raise(
+        db,
+        {
+          kind: 'cache',
+          title: `Its prompt cache runs out in ${minutes} min`,
+          body: 'It waits on you. Answering before then keeps its context cached; after, the next prompt reads it all again.',
+          about: { type: 'session', id },
+          key: `cache:${id}:${dayKey(now)}`,
+        },
+        { now },
+      );
+      if (raised(result)) out.push(id);
+    }
+    if (this.#noted.size > 1000) this.#noted.clear();
+    return out;
+  }
+}
+
+// ------------------------------------------------------------------ in the server
+
+export interface InboxEventsOptions {
+  /** The plugins Claude Code knows, read when the hourly check runs. */
+  plugins: () => readonly PluginSummary[];
+  /** When the session daemon started; null when it does not answer. */
+  daemonStart: () => Promise<number | null>;
+  /** The store's schema version this build migrates to. */
+  schema: number;
+  /** Tells the pages that something changed. */
+  notify: () => void;
+  /** Called with the number of pages listening whenever it changes; returns how to stop. */
+  onClients: (fn: (clients: number) => void) => () => void;
+  clients: () => number;
+  /** How often the cache is looked at while a page is open. */
+  cacheMs?: number;
+}
+
+/** The checks the server runs for the Inbox: at start, hourly, after each life cycle sweep. */
+export class InboxEvents {
+  readonly #cache = new CacheWatch();
+  #timer: ReturnType<typeof setInterval> | null = null;
+  readonly #stopWatching: () => void;
+
+  constructor(
+    readonly db: Db,
+    readonly options: InboxEventsOptions,
+  ) {
+    this.#guard(() => noteSchema(db, options.schema));
+    void this.sessions();
+    // The cache only matters while someone looks: the check runs only while a page is open.
+    const onClients = (clients: number) => {
+      if (clients > 0 && !this.#timer) {
+        this.#timer = setInterval(
+          () => this.#guard(() => this.#cache.check(db).length > 0),
+          options.cacheMs ?? 60_000,
+        );
+      } else if (clients === 0 && this.#timer) {
+        clearInterval(this.#timer);
+        this.#timer = null;
+      }
+    };
+    this.#stopWatching = options.onClients(onClients);
+    onClients(options.clients());
+  }
+
+  #guard(fn: () => boolean | number): void {
+    try {
+      if (fn()) this.options.notify();
+    } catch (error) {
+      console.error('vitrine: inbox check failed:', error);
+    }
+  }
+
+  /** Plugins behind their marketplace: with the hourly sweep, which also runs at start. */
+  hourly(): void {
+    this.#guard(() => notePluginUpdates(this.db, this.options.plugins()));
+  }
+
+  /** The daemon started anew, and the sessions it resumed by itself. */
+  async sessions(): Promise<void> {
+    let started: number | null = null;
+    try {
+      started = await this.options.daemonStart();
+    } catch {
+      started = null;
+    }
+    this.#guard(() => noteDaemon(this.db, started));
+    this.#guard(() => noteResumed(this.db).length);
+  }
+
+  /** What a life cycle sweep did, then the daemon and its resumed sessions. */
+  async lifecycle(
+    swept: { slept: readonly string[]; archived: readonly { id: string; why: ArchivedWhy }[] },
+    limits: { sleepHours: number; archiveDays: number },
+  ): Promise<void> {
+    this.#guard(() => noteLifecycle(this.db, swept, limits));
+    await this.sessions();
+  }
+
+  stop(): void {
+    if (this.#timer) clearInterval(this.#timer);
+    this.#timer = null;
+    this.#stopWatching();
+  }
+}

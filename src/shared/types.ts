@@ -238,6 +238,11 @@ export interface SessionCard extends Session {
    * before checks said how they were confirmed). Optional: older servers do not send it.
    */
   checks?: CheckBrief | null;
+  /**
+   * What the Inbox holds about the session and the owner has not read (InboxNotification): how
+   * many, and whether one is a warning; null when nothing. Optional: older servers do not send it.
+   */
+  inbox?: SessionInboxMark | null;
 }
 
 /**
@@ -1113,6 +1118,8 @@ export interface BoardResponse {
   sessions: SessionCard[];
   /** Every project, to name and group cards by `projectId`. Always sent; optional for old fixtures. */
   projects?: ProjectRef[];
+  /** The Inbox's unread count and its newest warnings, for the sidebar and the toasts. Optional. */
+  inbox?: InboxSummary | null;
 }
 
 export interface SessionResponse {
@@ -1318,6 +1325,12 @@ export interface AppSettings {
   helperDailyBudgetUsd?: number;
   /** Days the helper's conversations and transcripts are kept, 1 to 90. Default 7. */
   helperKeepDays?: number;
+  /** Kinds of notification (src/shared/inbox-kinds.ts) not raised at all. Default: the kinds off by default. */
+  inboxMuted?: string[];
+  /** Days a notification is kept after it was last raised, 1 to 365. Default 30. */
+  inboxKeepDays?: number;
+  /** A new warning shows once as a toast on an open page. Default true. */
+  inboxToasts?: boolean;
 }
 
 export type Accent = 'blue' | 'teal' | 'pink' | 'graphite';
@@ -1339,7 +1352,9 @@ export type TerminalTheme = 'app' | 'paper' | 'graphite' | 'midnight';
 export type StartPage = 'board' | 'sessions' | 'todo';
 export type SidebarItem =
   | 'board'
+  /** Read as 'inbox' since the Inbox took its place in the sidebar; kept for stored orders. */
   | 'unread'
+  | 'inbox'
   | 'todo'
   | 'sessions'
   | 'skills'
@@ -1381,7 +1396,8 @@ export type SettingGroupId =
   | 'board'
   | 'sessions'
   | 'retention'
-  | 'helper';
+  | 'helper'
+  | 'inbox';
 
 export interface SettingGroup {
   id: SettingGroupId;
@@ -4640,4 +4656,133 @@ export interface HelperContinue {
 export interface HelperUndo {
   /** The helper message whose changes to put back. */
   message: string;
+}
+
+// ------------------------------------------------------------------- the inbox
+//
+// What happened and is worth knowing (docs/inbox.md): a notification can be read, dismissed and
+// forgotten; nothing waits on it (what waits on the owner is To do). Raised by Vitrine itself
+// (src/core/inbox.ts), by a session with `vitrine notify`, or from outside through the API. A
+// second raise with the same key folds into the first: its count grows, its time moves on and it
+// is unread again. Titles and bodies sent by sessions are untrusted text, shown as text only; the
+// link of what a notification is about is built by the server from ids it looked up.
+//
+//   GET  /api/inbox[?session=ID]   -> InboxResponse (not dismissed, newest first)
+//   POST /api/inbox                InboxSend -> InboxSendResponse (from this machine, or with the
+//                                  board access token; rate-limited per session)
+//   POST /api/inbox/read           { ids, read } -> InboxChangeResponse
+//   POST /api/inbox/dismiss        { ids } or { read: true } (every read one) -> InboxChangeResponse
+
+/** info never toasts; a warning toasts once and shows on its session's page. */
+export type InboxSeverity = 'info' | 'notice' | 'warning';
+
+/** What a notification may be about. */
+export type InboxAboutType = 'session' | 'project' | 'setting' | 'plugin' | 'todo' | 'page';
+
+/** A page a notification may point at by name (src/shared/inbox-kinds.ts has their paths). */
+export type InboxPage =
+  | 'board'
+  | 'unread'
+  | 'inbox'
+  | 'todo'
+  | 'sessions'
+  | 'skills'
+  | 'plugins'
+  | 'projects'
+  | 'days'
+  | 'usage'
+  | 'storage'
+  | 'trash'
+  | 'settings';
+
+/** What a notification is about, as the server found it. */
+export interface InboxAbout {
+  type: InboxAboutType;
+  /** Session, project or record id, setting key, plugin id or page name. */
+  id: string;
+  /** Its name now (a session's title, a setting's label); untrusted when a session wrote it. */
+  label: string;
+  /** Where it opens, inside the app; null when it is gone. */
+  path: string | null;
+}
+
+export interface InboxNotification {
+  id: string;
+  /** One of INBOX_KINDS; a kind this build does not know shows as a note. */
+  kind: string;
+  /** One line. */
+  title: string;
+  body: string | null;
+  severity: InboxSeverity;
+  about: InboxAbout | null;
+  /** The session it is about, directly or through its To do item: its marks show there. */
+  sessionId: string | null;
+  /** Who raised it. */
+  from: 'vitrine' | 'session' | 'outside';
+  /** The session that sent it (`from` session), with its title. */
+  fromSession: { id: string; label: string } | null;
+  /** How many raises folded into it. */
+  count: number;
+  createdAt: number;
+  /** The latest raise. */
+  latestAt: number;
+  readAt: number | null;
+}
+
+export interface InboxResponse {
+  notifications: InboxNotification[];
+  /** Unread among them. */
+  unread: number;
+  now: number;
+}
+
+/** A new warning, for the toast a page shows once. */
+export interface InboxToast {
+  id: string;
+  kind: string;
+  title: string;
+  latestAt: number;
+  sessionId: string | null;
+  path: string | null;
+}
+
+export interface InboxSummary {
+  unread: number;
+  /** Unread warnings raised in the last few minutes, newest first, at most five. */
+  recent: InboxToast[];
+}
+
+export interface SessionInboxMark {
+  unread: number;
+  /** One of them is a warning. */
+  warning: boolean;
+}
+
+/** A notification sent by a session or from outside (POST /api/inbox, `vitrine notify`). */
+export interface InboxSend {
+  title: string;
+  body?: string | null;
+  /** note (the default), done or problem. */
+  kind?: string;
+  /** Default: the kind's. */
+  severity?: InboxSeverity;
+  /** A raise with a key already sent from the same session folds into that one. */
+  key?: string | null;
+  /**
+   * What it is about: session (the default with a session), project (the session's), none,
+   * todo:REF (a1, q1 or a record id), setting:KEY, plugin:NAME@MARKETPLACE or page:NAME.
+   */
+  about?: string | null;
+  /** The session sending it; absent from outside a session. */
+  session?: string | null;
+}
+
+export interface InboxSendResponse {
+  /** added, folded into an earlier one, or not stored because the owner muted its kind. */
+  outcome: 'added' | 'folded' | 'muted';
+  notification: InboxNotification | null;
+}
+
+export interface InboxChangeResponse {
+  changed: number;
 }

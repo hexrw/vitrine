@@ -23,6 +23,7 @@ import { atomic, type Db } from '../core/db.ts';
 import { needsYou, sessionDecisions } from '../core/decisions.ts';
 import { waitingDialogs } from '../core/dialogs.ts';
 import { sessionDiff, sessionFileDiff } from '../core/diff.ts';
+import { inboxSummary } from '../core/inbox.ts';
 import { Indexer } from '../core/indexer.ts';
 import { claudeDir, HOST, homeDir, webDir } from '../core/paths.ts';
 import { sessionPlan } from '../core/plan.ts';
@@ -91,7 +92,7 @@ import type {
   WorkItemsResponse,
 } from '../shared/types.ts';
 import { callRoutes } from './call-routes.ts';
-
+import { inboxRoutes } from './inbox-routes.ts';
 import { settingsRoutes } from './settings-routes.ts';
 import { skillRoutes } from './skill-routes.ts';
 
@@ -413,6 +414,7 @@ export function createApp({
       now: Date.now(),
       sessions: store.listSessions(db),
       projects: allProjectRefs(db),
+      inbox: inboxSummary(db),
     } satisfies BoardResponse),
   );
 
@@ -613,6 +615,7 @@ export function createApp({
   // ---------------------------------------------------------------- settings
 
   settingsRoutes(app, db, { notify: () => hub.notify() });
+  inboxRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
 
   // -------------------------------------------------- heavy slot: what is heavy
 

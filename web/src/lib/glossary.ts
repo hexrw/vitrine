@@ -134,6 +134,17 @@ export const TODO_PAGE = 'To do';
 export const TODO_ABOUT = 'what sessions need you to do outside the chat, and their questions';
 
 /**
+ * What happened that is worth knowing, as notifications read and dismissed: the sidebar's entry,
+ * its count and the mark on a session's card and row. The rest of its words are in
+ * glossary-inbox.ts, which loads with the Inbox's page.
+ */
+export const INBOX_PAGE = 'Inbox';
+export const INBOX_ABOUT = 'what happened that is worth knowing';
+/** The mark on a session: unread notifications about it, a warning among them. */
+export const inboxMarkLabel = (n: number, warning: boolean) =>
+  `${n} unread in ${INBOX_PAGE}${warning ? ', a warning among them' : ''}`;
+
+/**
  * The Claude Code skills this machine's sessions load: personal, each project's, each plugin's.
  * The rest of their words are in glossary-skills.ts, which loads with the Skills page.
  */

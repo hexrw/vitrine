@@ -4,6 +4,7 @@ import type {
   BoardResponse,
   DataTablesResponse,
   DaysResponse,
+  InboxResponse,
   ProjectResponse,
   ProjectsResponse,
   SessionResponse,
@@ -80,6 +81,17 @@ export const todoQuery = (view: TodoView) =>
   queryOptions({
     queryKey: ['todo', view],
     queryFn: ({ signal }) => api<TodoResponse>(`/api/todo?view=${view}`, { signal }),
+  });
+
+/** The Inbox: every notification not dismissed, or (`session`) those about one session. */
+export const inboxQuery = (session?: string | null) =>
+  queryOptions({
+    queryKey: ['inbox', session ?? null],
+    queryFn: ({ signal }) =>
+      api<InboxResponse>(
+        session ? `/api/inbox?session=${encodeURIComponent(session)}` : '/api/inbox',
+        { signal },
+      ),
   });
 
 /** Disk use by project, session and kind, the trash and what a cleanup frees. */

@@ -1,0 +1,734 @@
+// The Inbox (docs/inbox.md): what happened and is worth knowing, kept as notifications that can be
+// read, dismissed and forgotten; nothing waits on them (what waits on the owner is To do).
+//
+// Vitrine raises its own with raiseNotification; a session's `vitrine notify` and the API's POST
+// /api/inbox go through sendNotification, which keeps a sender to the kinds sessions may send,
+// scopes its keys to itself and holds it to a rate limit. A raise with a key that is already
+// stored folds into that notification (count, latest time, unread again, back from dismissed),
+// so a repeated event never floods the Inbox. A muted kind is not stored at all. The hourly sweep
+// removes what was last raised longer ago than `inboxKeepDays`.
+//
+// Text from a session or from outside is untrusted: it is stored as plain text, one line for the
+// title, capped, without control characters, and never rendered as HTML or Markdown. What a
+// notification is about is stored as a type and an id the server looked up; its link is built
+// here when it is read, never taken from the request.
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
+import {
+  INBOX_PAGES,
+  INBOX_SEVERITIES,
+  inboxKind,
+  isInboxPage,
+  SENT_KINDS,
+} from '../shared/inbox-kinds.ts';
+import { settingOf } from '../shared/settings-registry.ts';
+import type {
+  InboxAbout,
+  InboxAboutType,
+  InboxNotification,
+  InboxResponse,
+  InboxSend,
+  InboxSendResponse,
+  InboxSeverity,
+  InboxSummary,
+  SessionInboxMark,
+} from '../shared/types.ts';
+import { atomic, type Db, newId } from './db.ts';
+import { findRecord, getRecord } from './records.ts';
+import * as t from './schema.ts';
+import { getSettings } from './settings.ts';
+
+export const DAY_MS = 86_400_000;
+/** A title is one line of at most this many characters. */
+export const TITLE_MAX = 120;
+/** A body is at most this many characters. */
+export const BODY_MAX = 1000;
+/** A key a sender gives: letters, digits and . _ : - only, at most this long. */
+export const KEY_MAX = 80;
+/** Raises one session (or everything from outside together) may make in RATE_WINDOW_MS. */
+export const RATE_MAX = 10;
+export const RATE_WINDOW_MS = 10 * 60_000;
+/** Warnings raised this recently are toasts for the pages open now. */
+export const TOAST_WINDOW_MS = 5 * 60_000;
+/** At most this many notifications are listed; the oldest beyond them wait for the sweep. */
+export const LIST_MAX = 500;
+
+const KEY = /^[\w.:-]+$/;
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** The local day of a time, 2026-12-10, for keys that fold by day. */
+export function dayKey(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+/** A plugin or marketplace name as plugins.ts checks it (kept here so the store loads no more). */
+const PLUGIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
+/** `<plugin>@<marketplace>`, both valid names; null otherwise (parsePluginId in plugins.ts). */
+function parsePluginId(id: string): { name: string; marketplace: string } | null {
+  const [name, marketplace, extra] = id.split('@');
+  const ok = (n: string | undefined): n is string =>
+    n !== undefined && PLUGIN_NAME.test(n) && !n.includes('..');
+  return extra === undefined && ok(name) && ok(marketplace) ? { name, marketplace } : null;
+}
+
+export class InboxError extends Error {
+  constructor(
+    message: string,
+    /** 400 bad input, 404 nothing such, 429 too many. */
+    readonly status: 400 | 404 | 429 = 400,
+  ) {
+    super(message);
+  }
+}
+
+// ------------------------------------------------------------------- the text
+
+// Control characters, and the marks that turn text around or hide it (bidirectional overrides
+// and isolates, zero-width characters), which a sender could use to make a title read otherwise.
+const HIDDEN =
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: removing them is the point
+  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
+
+const clipTo = (text: string, max: number) =>
+  text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+
+/** One line of plain text, at most `max` characters; '' when nothing is left. */
+export function oneLine(text: string, max = TITLE_MAX): string {
+  return clipTo(text.replace(HIDDEN, ' ').replace(/\s+/g, ' ').trim(), max);
+}
+
+/** Short plain text: lines kept (at most one empty line in a row), at most BODY_MAX characters. */
+export function bodyText(text: string | null | undefined, max = BODY_MAX): string | null {
+  if (!text) return null;
+  const clean = text
+    .replace(/\r\n?/g, '\n')
+    .replace(HIDDEN, (c) => (c === '\t' ? ' ' : ''))
+    .split('\n')
+    .map((line) => line.replace(/\s+$/, ''))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return clean ? clipTo(clean, max) : null;
+}
+
+// -------------------------------------------------------------------- about
+
+/** What a raise says it is about, before the server found it. */
+export interface AboutRef {
+  type: InboxAboutType;
+  id: string;
+}
+
+interface Placed {
+  aboutType: InboxAboutType | null;
+  aboutId: string | null;
+  /** The session whose marks it shows on. */
+  sessionId: string | null;
+}
+
+const sessionRow = (db: Db, id: string) =>
+  db
+    .select({
+      id: t.sessions.id,
+      name: t.sessions.name,
+      cwd: t.sessions.cwd,
+      ticket: t.sessions.ticket,
+      projectId: t.sessions.projectId,
+    })
+    .from(t.sessions)
+    .where(eq(t.sessions.id, id))
+    .get();
+
+/** Checks what a raise is about against the store; InboxError when it is not there. */
+function place(db: Db, about: AboutRef | null | undefined): Placed {
+  if (!about) return { aboutType: null, aboutId: null, sessionId: null };
+  const { type, id } = about;
+  const found = (sessionId: string | null = null): Placed => ({
+    aboutType: type,
+    aboutId: id,
+    sessionId,
+  });
+  switch (type) {
+    case 'session':
+      if (!sessionRow(db, id)) throw new InboxError(`no session ${id}`, 404);
+      return found(id);
+    case 'project': {
+      const p = db
+        .select({ id: t.projects.id })
+        .from(t.projects)
+        .where(eq(t.projects.id, id))
+        .get();
+      if (!p) throw new InboxError(`no project ${id}`, 404);
+      return found();
+    }
+    case 'setting':
+      if (!settingOf(id))
+        throw new InboxError(`no setting ${id} (vitrine settings lists them)`, 404);
+      return found();
+    case 'plugin':
+      if (!parsePluginId(id)) throw new InboxError(`not a plugin id: ${id} (NAME@MARKETPLACE)`);
+      return found();
+    case 'todo': {
+      const r = getRecord(db, id);
+      if (!r || (r.kind !== 'action' && r.kind !== 'question')) {
+        throw new InboxError(`no action item or question ${id}`, 404);
+      }
+      return found(r.sessionId);
+    }
+    case 'page':
+      if (!isInboxPage(id)) {
+        throw new InboxError(`no page ${id} (${Object.keys(INBOX_PAGES).join(', ')})`);
+      }
+      return found();
+  }
+}
+
+const lastFolder = (cwd: string | null) => cwd?.split('/').filter(Boolean).pop() ?? '';
+
+/** A session's title as the pages show it: its ticket and name, else its folder. */
+function sessionLabel(s: {
+  id: string;
+  name: string | null;
+  cwd: string | null;
+  ticket: string | null;
+}) {
+  const name = s.name?.trim() || lastFolder(s.cwd) || s.id.slice(0, 8);
+  const ticket = s.ticket?.trim();
+  const titled =
+    ticket && !name.toUpperCase().startsWith(ticket.toUpperCase()) ? `${ticket} ${name}` : name;
+  return oneLine(titled, 80);
+}
+
+/** What a stored notification is about, with its name and link now. */
+function aboutOf(db: Db, type: string | null, id: string | null): InboxAbout | null {
+  if (!type || !id) return null;
+  switch (type) {
+    case 'session': {
+      const s = sessionRow(db, id);
+      return { type, id, label: s ? sessionLabel(s) : id.slice(0, 8), path: s ? `/s/${id}` : null };
+    }
+    case 'project': {
+      const p = db
+        .select({ name: t.projects.name })
+        .from(t.projects)
+        .where(eq(t.projects.id, id))
+        .get();
+      return { type, id, label: p?.name ?? 'A project', path: p ? `/p/${id}` : null };
+    }
+    case 'setting': {
+      const def = settingOf(id);
+      return {
+        type,
+        id,
+        label: def?.label ?? id,
+        path: def ? `/settings?q=${encodeURIComponent(def.label)}` : '/settings',
+      };
+    }
+    case 'plugin': {
+      const parsed = parsePluginId(id);
+      return {
+        type,
+        id,
+        label: parsed?.name ?? id,
+        path: parsed ? `/skills/plugins/${encodeURIComponent(id)}` : null,
+      };
+    }
+    case 'todo': {
+      const r = getRecord(db, id);
+      if (!r) return { type, id, label: 'A To do item', path: null };
+      return {
+        type,
+        id,
+        label: oneLine(r.text, 80),
+        path: r.closedAt === null ? '/todo' : '/todo?view=closed',
+      };
+    }
+    case 'page':
+      return isInboxPage(id) ? { type, id, ...INBOX_PAGES[id] } : null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * What a sender's `about` says (InboxSend), read for the session `sessionId` that sends it:
+ * session, project, none, todo:REF, setting:KEY, plugin:ID or page:NAME. Absent: the sending
+ * session, or nothing from outside a session.
+ */
+export function parseAbout(
+  db: Db,
+  text: string | null | undefined,
+  sessionId: string | null,
+): AboutRef | null {
+  const word = text?.trim() ?? '';
+  const needsSession = (what: string) => {
+    if (!sessionId) throw new InboxError(`about ${what}: only from inside a session`);
+    return sessionId;
+  };
+  if (word === '' || word === 'session') {
+    return sessionId ? { type: 'session', id: sessionId } : null;
+  }
+  if (word === 'none') return null;
+  if (word === 'project') {
+    const s = sessionRow(db, needsSession('project'));
+    if (!s?.projectId) throw new InboxError('about project: this session has no project yet');
+    return { type: 'project', id: s.projectId };
+  }
+  const at = word.indexOf(':');
+  const type = at > 0 ? word.slice(0, at) : '';
+  const rest = at > 0 ? word.slice(at + 1).trim() : '';
+  if (!rest || rest.length > 200) throw new InboxError(ABOUT_HELP);
+  switch (type) {
+    case 'todo': {
+      // a1, q1: the session's action items and questions by their short names (card.ts).
+      const short = /^([aq])(\d{1,6})$/.exec(rest.toLowerCase());
+      if (short) {
+        const kind = short[1] === 'a' ? 'action' : 'question';
+        const r = findRecord(db, needsSession('todo:REF'), kind, Number(short[2]));
+        if (!r) throw new InboxError(`no ${rest} in this session`, 404);
+        return { type: 'todo', id: r.id };
+      }
+      if (!/^[\w-]{8,64}$/.test(rest)) throw new InboxError(`about todo: a1, q1 or a record id`);
+      return { type: 'todo', id: rest };
+    }
+    case 'setting':
+    case 'plugin':
+    case 'page':
+      return { type, id: rest };
+    default:
+      throw new InboxError(ABOUT_HELP);
+  }
+}
+
+const ABOUT_HELP =
+  'about: session, project, none, todo:REF, setting:KEY, plugin:NAME@MARKETPLACE or page:NAME';
+
+// -------------------------------------------------------------------- raise
+
+/** A notification as Vitrine raises it. */
+export interface NotificationInput {
+  kind: string;
+  title: string;
+  body?: string | null;
+  /** Default: the kind's. */
+  severity?: InboxSeverity;
+  about?: AboutRef | null;
+  /** Folds repeats: one notification per key. Vitrine's own keys start with their kind. */
+  key?: string | null;
+}
+
+export interface RaiseOptions {
+  now?: number;
+  /** When a notification with this key is stored (even dismissed), change nothing. */
+  once?: boolean;
+  /** Who raises it; Vitrine when absent. */
+  from?: { by: 'session'; sessionId: string } | { by: 'outside' };
+}
+
+export interface RaiseResult {
+  /** kept: `once`, and one with the key was there already. */
+  outcome: 'added' | 'folded' | 'muted' | 'kept';
+  /** The notification's id; null when muted. */
+  id: string | null;
+  /** The session it is about, to tell its pages. */
+  sessionId: string | null;
+}
+
+/** Whether the owner muted the kind. */
+export function isMuted(db: Db, kind: string): boolean {
+  return (getSettings(db).inboxMuted ?? []).includes(kind);
+}
+
+/**
+ * Raises a notification: the one function every part of Vitrine uses. A muted kind stores
+ * nothing; a key already stored folds into that notification. Throws InboxError when what it is
+ * about is not in the store or the title is empty.
+ */
+export function raiseNotification(
+  db: Db,
+  input: NotificationInput,
+  options: RaiseOptions = {},
+): RaiseResult {
+  const now = options.now ?? Date.now();
+  const title = oneLine(input.title);
+  if (!title) throw new InboxError('title: some text, one line');
+  const info = inboxKind(input.kind);
+  const severity = input.severity ?? info?.severity ?? 'info';
+  if (!INBOX_SEVERITIES.includes(severity)) {
+    throw new InboxError(`severity: ${INBOX_SEVERITIES.join(', ')}`);
+  }
+  const placed = place(db, input.about);
+  if (isMuted(db, input.kind)) return { outcome: 'muted', id: null, sessionId: placed.sessionId };
+  const from = options.from ?? null;
+  const fields = {
+    kind: input.kind,
+    title,
+    body: bodyText(input.body),
+    severity,
+    ...placed,
+    raisedBy: from?.by ?? 'vitrine',
+    fromSessionId: from?.by === 'session' ? from.sessionId : null,
+  };
+  return atomic(db, (): RaiseResult => {
+    const key = input.key ?? null;
+    const old = key
+      ? db
+          .select({ id: t.notifications.id, sessionId: t.notifications.sessionId })
+          .from(t.notifications)
+          .where(eq(t.notifications.key, key))
+          .get()
+      : undefined;
+    if (old && options.once) return { outcome: 'kept', id: old.id, sessionId: old.sessionId };
+    if (old) {
+      db.update(t.notifications)
+        .set({
+          ...fields,
+          count: sql`${t.notifications.count} + 1`,
+          latestAt: now,
+          readAt: null,
+          dismissedAt: null,
+        })
+        .where(eq(t.notifications.id, old.id))
+        .run();
+      return { outcome: 'folded', id: old.id, sessionId: placed.sessionId };
+    }
+    const id = newId();
+    db.insert(t.notifications)
+      .values({ id, ...fields, key, count: 1, createdAt: now, latestAt: now })
+      .run();
+    return { outcome: 'added', id, sessionId: placed.sessionId };
+  });
+}
+
+/** Raises one, and tells the pages of its session; errors are logged, never thrown. */
+export function raiseQuietly(
+  db: Db,
+  input: NotificationInput,
+  options: RaiseOptions = {},
+  notify?: (sessions?: readonly string[]) => void,
+): RaiseResult | null {
+  try {
+    const result = raiseNotification(db, input, options);
+    if (result.outcome === 'added' || result.outcome === 'folded') {
+      notify?.(result.sessionId ? [result.sessionId] : undefined);
+    }
+    return result;
+  } catch (error) {
+    console.error('vitrine: a notification could not be raised:', error);
+    return null;
+  }
+}
+
+// ---------------------------------------------------- sent by a session or from outside
+
+/** Raises this source may still make now (the limit less those of the last window). */
+function rateLeft(db: Db, source: string, now: number): number {
+  const row = db
+    .select({ n: sql<number>`count(*)` })
+    .from(t.notificationRaises)
+    .where(
+      and(
+        eq(t.notificationRaises.source, source),
+        gte(t.notificationRaises.at, now - RATE_WINDOW_MS),
+      ),
+    )
+    .get();
+  return RATE_MAX - (row?.n ?? 0);
+}
+
+/**
+ * A notification a session (`sessionId`) or something outside one (null) sends: the command
+ * `vitrine notify` and POST /api/inbox. Only the kinds sessions send; keys scoped to the sender,
+ * so it can fold only into its own; RATE_MAX raises per sender in RATE_WINDOW_MS (folds count).
+ */
+export function sendNotification(
+  db: Db,
+  sent: InboxSend,
+  sessionId: string | null,
+  now = Date.now(),
+): InboxSendResponse {
+  if (typeof sent.title !== 'string' || !oneLine(sent.title)) {
+    throw new InboxError('title: some text, one line');
+  }
+  if (sent.body !== undefined && sent.body !== null && typeof sent.body !== 'string') {
+    throw new InboxError('body: text');
+  }
+  const kind = sent.kind ?? 'note';
+  if (!SENT_KINDS.includes(kind)) throw new InboxError(`kind: ${SENT_KINDS.join(', ')}`);
+  const severity = sent.severity;
+  if (severity !== undefined && !INBOX_SEVERITIES.includes(severity)) {
+    throw new InboxError(`severity: ${INBOX_SEVERITIES.join(', ')}`);
+  }
+  const key = sent.key ?? null;
+  if (key !== null && (typeof key !== 'string' || key.length > KEY_MAX || !KEY.test(key))) {
+    throw new InboxError(`key: letters, digits and . _ : - only, at most ${KEY_MAX}`);
+  }
+  if (sessionId !== null && !sessionRow(db, sessionId)) {
+    throw new InboxError(`no session ${sessionId}`, 404);
+  }
+  const about = parseAbout(db, sent.about, sessionId);
+  const source = sessionId ?? 'outside';
+  return atomic(db, (): InboxSendResponse => {
+    if (rateLeft(db, source, now) <= 0) {
+      throw new InboxError(
+        `too many notifications: at most ${RATE_MAX} in ${RATE_WINDOW_MS / 60_000} minutes from ${sessionId ? 'one session' : 'outside a session'}`,
+        429,
+      );
+    }
+    db.insert(t.notificationRaises).values({ source, at: now }).run();
+    const result = raiseNotification(
+      db,
+      {
+        kind,
+        title: sent.title,
+        body: sent.body ?? null,
+        severity,
+        about,
+        key: key === null ? null : sessionId ? `s:${sessionId}:${key}` : `o:${key}`,
+      },
+      {
+        now,
+        from: sessionId ? { by: 'session', sessionId } : { by: 'outside' },
+      },
+    );
+    const notification = result.id ? getNotification(db, result.id) : null;
+    return {
+      outcome: result.outcome === 'kept' ? 'folded' : result.outcome,
+      notification,
+    };
+  });
+}
+
+// --------------------------------------------------------------------- read
+
+type Row = typeof t.notifications.$inferSelect;
+
+function toNotification(db: Db, row: Row): InboxNotification {
+  const from = row.raisedBy === 'session' || row.raisedBy === 'outside' ? row.raisedBy : 'vitrine';
+  const sender = row.fromSessionId ? sessionRow(db, row.fromSessionId) : undefined;
+  return {
+    id: row.id,
+    kind: row.kind,
+    title: row.title,
+    body: row.body,
+    severity: INBOX_SEVERITIES.find((s) => s === row.severity) ?? 'info',
+    about: aboutOf(db, row.aboutType, row.aboutId),
+    sessionId: row.sessionId,
+    from,
+    fromSession: sender ? { id: sender.id, label: sessionLabel(sender) } : null,
+    count: row.count,
+    createdAt: row.createdAt,
+    latestAt: row.latestAt,
+    readAt: row.readAt,
+  };
+}
+
+export function getNotification(db: Db, id: string): InboxNotification | null {
+  const row = db.select().from(t.notifications).where(eq(t.notifications.id, id)).get();
+  return row ? toNotification(db, row) : null;
+}
+
+/** What the Inbox lists: every notification not dismissed (one session's: `sessionId`), newest first. */
+export function listInbox(db: Db, sessionId?: string | null, now = Date.now()): InboxResponse {
+  const rows = db
+    .select()
+    .from(t.notifications)
+    .where(
+      and(
+        isNull(t.notifications.dismissedAt),
+        sessionId ? eq(t.notifications.sessionId, sessionId) : undefined,
+      ),
+    )
+    .orderBy(desc(t.notifications.latestAt))
+    .limit(LIST_MAX)
+    .all();
+  const notifications = rows.map((row) => toNotification(db, row));
+  return { notifications, unread: notifications.filter((n) => n.readAt === null).length, now };
+}
+
+const unreadShown = and(isNull(t.notifications.readAt), isNull(t.notifications.dismissedAt));
+
+/** The sidebar's count and the new warnings to toast, for the board's answer. */
+export function inboxSummary(db: Db, now = Date.now()): InboxSummary {
+  const unread =
+    db.select({ n: sql<number>`count(*)` }).from(t.notifications).where(unreadShown).get()?.n ?? 0;
+  const recent = db
+    .select()
+    .from(t.notifications)
+    .where(
+      and(
+        unreadShown,
+        eq(t.notifications.severity, 'warning'),
+        gte(t.notifications.latestAt, now - TOAST_WINDOW_MS),
+      ),
+    )
+    .orderBy(desc(t.notifications.latestAt))
+    .limit(5)
+    .all()
+    .map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      title: row.title,
+      latestAt: row.latestAt,
+      sessionId: row.sessionId,
+      path: aboutOf(db, row.aboutType, row.aboutId)?.path ?? null,
+    }));
+  return { unread, recent };
+}
+
+/** Each session's unread notifications (the dot on its row and card), for these sessions or all. */
+export function sessionInboxMarks(
+  db: Db,
+  ids?: readonly string[] | null,
+): Map<string, SessionInboxMark> {
+  const rows = db
+    .select({
+      sessionId: t.notifications.sessionId,
+      n: sql<number>`count(*)`,
+      warnings: sql<number>`sum(${t.notifications.severity} = 'warning')`,
+    })
+    .from(t.notifications)
+    .where(
+      and(
+        unreadShown,
+        isNotNull(t.notifications.sessionId),
+        ids ? inArray(t.notifications.sessionId, [...ids]) : undefined,
+      ),
+    )
+    .groupBy(t.notifications.sessionId)
+    .all();
+  const out = new Map<string, SessionInboxMark>();
+  for (const r of rows) {
+    if (r.sessionId) out.set(r.sessionId, { unread: r.n, warning: (r.warnings ?? 0) > 0 });
+  }
+  return out;
+}
+
+// ------------------------------------------------------------- the owner's changes
+
+const sessionsOf = (db: Db, ids: readonly string[]): string[] =>
+  ids.length === 0
+    ? []
+    : [
+        ...new Set(
+          db
+            .select({ sessionId: t.notifications.sessionId })
+            .from(t.notifications)
+            .where(inArray(t.notifications.id, [...ids]))
+            .all()
+            .flatMap((r) => (r.sessionId ? [r.sessionId] : [])),
+        ),
+      ];
+
+export interface InboxChange {
+  changed: number;
+  /** The sessions they were about, to tell their pages. */
+  sessions: string[];
+}
+
+/** Marks these read (or unread again). */
+export function markRead(
+  db: Db,
+  ids: readonly string[],
+  read: boolean,
+  now = Date.now(),
+): InboxChange {
+  if (ids.length === 0) return { changed: 0, sessions: [] };
+  return atomic(db, () => {
+    const changed = db
+      .update(t.notifications)
+      .set({ readAt: read ? now : null })
+      .where(
+        and(
+          inArray(t.notifications.id, [...ids]),
+          read ? isNull(t.notifications.readAt) : isNotNull(t.notifications.readAt),
+        ),
+      )
+      .returning({ id: t.notifications.id })
+      .all().length;
+    return { changed, sessions: sessionsOf(db, ids) };
+  });
+}
+
+/** Dismisses these, or (`ids` null) every read one; a dismissed one is read too. */
+export function dismiss(db: Db, ids: readonly string[] | null, now = Date.now()): InboxChange {
+  return atomic(db, () => {
+    const which =
+      ids === null
+        ? and(isNotNull(t.notifications.readAt), isNull(t.notifications.dismissedAt))
+        : and(inArray(t.notifications.id, [...ids]), isNull(t.notifications.dismissedAt));
+    const chosen = db
+      .select({ id: t.notifications.id })
+      .from(t.notifications)
+      .where(which)
+      .all()
+      .map((r) => r.id);
+    if (chosen.length === 0) return { changed: 0, sessions: [] };
+    const sessions = sessionsOf(db, chosen);
+    db.update(t.notifications)
+      .set({ dismissedAt: now, readAt: sql`coalesce(${t.notifications.readAt}, ${now})` })
+      .where(inArray(t.notifications.id, chosen))
+      .run();
+    return { changed: chosen.length, sessions };
+  });
+}
+
+// --------------------------------------------------------------------- sweep
+
+/** Removes what was last raised longer ago than `inboxKeepDays`, and raises past the rate window. */
+export function sweepInbox(db: Db, now = Date.now()): number {
+  const days = getSettings(db).inboxKeepDays ?? 30;
+  return atomic(db, () => {
+    db.delete(t.notificationRaises)
+      .where(lt(t.notificationRaises.at, now - RATE_WINDOW_MS))
+      .run();
+    return db
+      .delete(t.notifications)
+      .where(lt(t.notifications.latestAt, now - days * DAY_MS))
+      .returning({ id: t.notifications.id })
+      .all().length;
+  });
+}
+
+/** A notification's marks, as the helper records them for its Undo. */
+export interface InboxMarks {
+  id: string;
+  readAt: number | null;
+  dismissedAt: number | null;
+}
+
+export function marksOf(db: Db, ids: readonly string[]): InboxMarks[] {
+  if (ids.length === 0) return [];
+  return db
+    .select({
+      id: t.notifications.id,
+      readAt: t.notifications.readAt,
+      dismissedAt: t.notifications.dismissedAt,
+    })
+    .from(t.notifications)
+    .where(inArray(t.notifications.id, [...ids]))
+    .all();
+}
+
+/** Puts marks back as they were (the helper's Undo); those of notifications gone stay gone. */
+export function restoreMarks(db: Db, marks: readonly InboxMarks[]): InboxChange {
+  return atomic(db, () => {
+    let changed = 0;
+    for (const m of marks) {
+      changed += db
+        .update(t.notifications)
+        .set({ readAt: m.readAt, dismissedAt: m.dismissedAt })
+        .where(eq(t.notifications.id, m.id))
+        .returning({ id: t.notifications.id })
+        .all().length;
+    }
+    return {
+      changed,
+      sessions: sessionsOf(
+        db,
+        marks.map((m) => m.id),
+      ),
+    };
+  });
+}

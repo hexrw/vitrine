@@ -724,3 +724,50 @@ export const helperMessages = sqliteTable(
     index('helper_messages_created').on(table.createdAt),
   ],
 );
+
+/**
+ * A notification of the Inbox (src/core/inbox.ts): what happened and is worth knowing. `key` folds
+ * repeats into one row (`count`, `latest_at`, unread again); `session_id` is the session it is
+ * about (its marks), `from_session_id` the one that sent it with `vitrine notify`.
+ */
+export const notifications = sqliteTable(
+  'notifications',
+  {
+    id: text('id').primaryKey(),
+    kind: text('kind').notNull(),
+    title: text('title').notNull(),
+    body: text('body'),
+    /** info, notice or warning. */
+    severity: text('severity').notNull().default('info'),
+    /** session, project, setting, plugin, todo or page; null when about nothing. */
+    aboutType: text('about_type'),
+    aboutId: text('about_id'),
+    sessionId: text('session_id').references(() => sessions.id, { onDelete: 'cascade' }),
+    /** vitrine, session or outside. */
+    raisedBy: text('raised_by').notNull().default('vitrine'),
+    fromSessionId: text('from_session_id').references(() => sessions.id, {
+      onDelete: 'set null',
+    }),
+    key: text('key'),
+    count: integer('count').notNull().default(1),
+    createdAt: integer('created_at').notNull(),
+    latestAt: integer('latest_at').notNull(),
+    readAt: integer('read_at'),
+    dismissedAt: integer('dismissed_at'),
+  },
+  (table) => [
+    uniqueIndex('notifications_key').on(table.key),
+    index('notifications_latest').on(table.latestAt),
+    index('notifications_session').on(table.sessionId),
+  ],
+);
+
+/** A raise by a session (its id) or from outside ('outside'), kept a while for the rate limit. */
+export const notificationRaises = sqliteTable(
+  'notification_raises',
+  {
+    source: text('source').notNull(),
+    at: integer('at').notNull(),
+  },
+  (table) => [index('notification_raises_source').on(table.source, table.at)],
+);

@@ -197,6 +197,10 @@ describe('what the panel shows', () => {
       'Searched sessions for “cart rounding”: 1 match',
     );
     expect(stepLabel({ tool: 'change_settings', count: 2 })).toBe('Changed 2 settings');
+    expect(stepLabel({ tool: 'list_inbox', count: 3 })).toBe('Read the Inbox: 3 notifications');
+    expect(stepLabel({ tool: 'mark_inbox', count: 1, subject: 'dismiss' })).toBe(
+      'Dismissed 1 notification',
+    );
     expect(stepLabel({ tool: 'change_settings', count: 0, failed: true })).toBe(
       'Changed 0 settings (refused)',
     );

@@ -305,6 +305,24 @@ export const MIGRATIONS: readonly Migration[] = [
   // session's archive time and reason. LATER_COLUMNS, added only where missing; hosted_sessions
   // is only added to, never rebuilt (the session daemon keeps it open).
   (db) => addLaterColumns(db.sqlite),
+  // The Inbox (src/core/inbox.ts): notifications, one row per key however often it is raised,
+  // and the raises sessions and the API made lately, for their rate limit. The Inbox takes the
+  // Unread page's place in the sidebar, so a stored sidebar order or hidden list says inbox there.
+  `CREATE TABLE IF NOT EXISTS notifications (
+     id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT,
+     severity TEXT NOT NULL DEFAULT 'info', about_type TEXT, about_id TEXT,
+     session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE,
+     raised_by TEXT NOT NULL DEFAULT 'vitrine',
+     from_session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+     key TEXT, count INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL,
+     latest_at INTEGER NOT NULL, read_at INTEGER, dismissed_at INTEGER);
+   CREATE UNIQUE INDEX IF NOT EXISTS notifications_key ON notifications (key);
+   CREATE INDEX IF NOT EXISTS notifications_latest ON notifications (latest_at);
+   CREATE INDEX IF NOT EXISTS notifications_session ON notifications (session_id);
+   CREATE TABLE IF NOT EXISTS notification_raises (source TEXT NOT NULL, at INTEGER NOT NULL);
+   CREATE INDEX IF NOT EXISTS notification_raises_source ON notification_raises (source, at);
+   UPDATE settings SET value = replace(value, '"unread"', '"inbox"')
+     WHERE key IN ('sidebarOrder', 'sidebarHidden');`,
 ];
 
 /**

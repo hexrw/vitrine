@@ -32,13 +32,15 @@ A small Claude conversation of the app's own, on every page: it finds sessions, 
 |---|---|---|
 | `find_sessions` | By words (the Resume search over transcripts, then the board's own search over notes, items, records, titles and summaries), project, ticket, state (running, needs you, sleeping, ended), time ("yesterday", "last week", a date), prompt cache alive or not. Rows to open | read |
 | `get_session` | One session: state, project, folder, branch, what it waits on, summary, last reply, open questions and action items, pull request | read |
-| `open_page` | A page of the app by name (board, a session, Sessions, To do, Skills, Plugins, Settings at one setting, Projects, a project, Usage, Days, Search, Trash, Storage, Data): a link, or opened at once for "take me to" | page |
+| `open_page` | A page of the app by name (board, a session, Sessions, To do, Inbox, Skills, Plugins, Settings at one setting, Projects, a project, Usage, Days, Search, Trash, Storage, Data): a link, or opened at once for "take me to" | page |
 | `list_settings` | The registry's settings with their values now, defaults and what they take | read |
 | `change_settings`, `reset_settings` | Several at once, checked by the registry, applied in every open page; each change is a line with Undo | change |
 | `undo_last_change` | "Undo that": the latest change in this conversation | change |
 | `propose_new_session` | A card: project or folder, ticket, title, first prompt. Its button opens New session filled in (the prompt passed in place, never in the address) | proposal |
 | `propose_session_action` | A card to resume an ended session (New session's Resume tab), or to wake or stop one Vitrine runs | proposal |
 | `list_projects`, `list_todo`, `list_skills`, `list_plugins` | Projects (one project's folders and worktrees), open action items and questions, skills and plugins | read |
+| `list_inbox` | The Inbox, newest first, with counts by kind: only unread, one kind, at least a severity. Text sessions sent goes back as data | read |
+| `mark_inbox` | Marks the notifications the owner means read, or dismisses them (or every read one); recorded so `undo_last_change` puts the marks back | change |
 
 Settings are read from `src/shared/settings-registry.ts` at run time: a new setting needs no change here, and the descriptions name every key and the values it takes. A setting marked `helper: 'never'` is refused in the tool itself, not only by the prompt: retention periods, eager resume, and the four that decide what the helper costs and whether it runs (its model, daily limit, kept days and on or off), since a planted instruction in a tool's text must not reach them. The refusal says where the owner changes it (the Settings page, under its group, or `vitrine settings set <key>`) and puts the Settings page at that setting under the answer as a link. The helper may change its own quiet time and what happens after it. Outside the registry nothing changes: not the classifier's model, the heavy slot's configuration, Claude Code's own settings (skills and plugins on or off), tokens or anything to delete.
 
@@ -79,7 +81,7 @@ Settings are read from `src/shared/settings-registry.ts` at run time: a new sett
 
 1. Write `run<Name>(ctx, args)` in `src/server/helper/tools.ts`: read through the core functions (never HTTP), return a small JSON value for the model (ids, titles, states, short clipped snippets), and add to `ctx.message` what the box shows: a step (`{ tool, count?, subject? }`), rows or links to open (app paths only), a card, changes.
 2. Add it to `helperTools`: a name, a few words for "what can you do" (`summary`), a description written for a small model in the app's own words, a zod input with limits on every string and number, and `readOnly`.
-3. Refuse with `ToolRefusal` in words the model can repeat. A tool that changes something changes only the owner's preferences and records the change for Undo; anything else is a proposal card.
+3. Refuse with `ToolRefusal` in words the model can repeat. A tool that changes something changes only the owner's preferences (settings, the Inbox's read and dismissed marks) and records the change for Undo; anything else is a proposal card.
 4. Its quiet line: `HELPER_STEP` in `web/src/lib/glossary-helper.ts` and `stepLabel` in `web/src/lib/helper.ts`.
 5. A test in `tests/helper.test.ts` on the temporary store: its input refused where it should be, its answer small and typed, and text others wrote passed through as data.
 

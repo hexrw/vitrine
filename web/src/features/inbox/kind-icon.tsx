@@ -1,0 +1,35 @@
+// Each kind of notification's icon (the kinds: src/shared/inbox-kinds.ts); a kind this build does
+// not know shows a bell.
+import {
+  Archive,
+  Bell,
+  CircleAlert,
+  CircleCheck,
+  Database,
+  Gauge,
+  Hourglass,
+  type LucideIcon,
+  MessageSquareText,
+  MessageSquareX,
+  Moon,
+  Puzzle,
+  RotateCw,
+  ServerCog,
+} from 'lucide-react';
+
+const ICONS: Record<string, LucideIcon> = {
+  note: MessageSquareText,
+  done: CircleCheck,
+  problem: CircleAlert,
+  answer: MessageSquareX,
+  resumed: RotateCw,
+  slept: Moon,
+  archived: Archive,
+  'helper-limit': Gauge,
+  'plugin-update': Puzzle,
+  cache: Hourglass,
+  store: Database,
+  daemon: ServerCog,
+};
+
+export const kindIcon = (kind: string): LucideIcon => ICONS[kind] ?? Bell;

@@ -148,8 +148,8 @@ describe('each type is checked, and a refusal names what it takes', () => {
 
   test('a list: known items once each; a hidden list never holds Settings', () => {
     expect(checkSetting(def('sidebarOrder'), ['todo', 'board', 'todo'])).toEqual(['todo', 'board']);
-    expect(refusal('sidebarOrder', ['board', 'inbox'])).toContain(
-      'sidebarOrder: a list of board, unread, todo',
+    expect(refusal('sidebarOrder', ['board', 'atlas'])).toContain(
+      'sidebarOrder: a list of board, inbox, todo',
     );
     expect(refusal('sidebarHidden', ['days', 'settings'])).toContain('never settings');
     expect(refusal('sidebarHidden', 'days')).toContain('sidebarHidden: a list of');
@@ -161,7 +161,7 @@ describe('each type is checked, and a refusal names what it takes', () => {
     setSettings(db, { sidebarOrder: ['todo', 'board'] });
     db.sqlite
       .query(
-        'UPDATE settings SET value = \'["inbox","todo","board"]\' WHERE key = \'sidebarOrder\'',
+        'UPDATE settings SET value = \'["atlas","todo","board"]\' WHERE key = \'sidebarOrder\'',
       )
       .run();
     expect(getSettings(db).sidebarOrder).toEqual(['todo', 'board']);

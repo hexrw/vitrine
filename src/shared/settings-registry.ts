@@ -3,6 +3,7 @@
 // it (src/core/settings.ts), `vitrine settings --json` prints it, and the Settings page draws its
 // rows from it, so a new setting is added here once. The labels and descriptions are the
 // settings' words on every screen (the glossary rule): the page takes them from here.
+import { INBOX_KINDS, MUTED_BY_DEFAULT } from './inbox-kinds.ts';
 import { SIDEBAR_ITEMS } from './sidebar-items.ts';
 import type { AppSettings, SettingDefinition, SettingGroup, SettingOption } from './types.ts';
 
@@ -43,11 +44,16 @@ export const SETTING_GROUPS: SettingGroup[] = [
     description:
       'The small Claude conversation that finds sessions, opens pages and changes these settings for you.',
   },
+  {
+    id: 'inbox',
+    label: 'Inbox',
+    description: 'What happened and is worth knowing: which kinds come in, how long they stay.',
+  },
 ];
 
 const SIDEBAR_OPTIONS: SettingOption[] = [
   { value: 'board', label: 'Board' },
-  { value: 'unread', label: 'Unread' },
+  { value: 'inbox', label: 'Inbox' },
   { value: 'todo', label: 'To do' },
   { value: 'sessions', label: 'Sessions' },
   { value: 'skills', label: 'Skills' },
@@ -546,6 +552,40 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     default: 7,
     min: 1,
     max: 90,
+    step: 1,
+    unit: 'days',
+    helper: 'never',
+  },
+
+  // ----------------------------------------------------------------------- inbox
+  inboxMuted: {
+    group: 'inbox',
+    type: 'list',
+    label: 'Muted kinds',
+    description:
+      'Each kind is on while it comes into the Inbox; one turned off is muted and not kept at all.',
+    default: [...MUTED_BY_DEFAULT],
+    ordered: false,
+    options: INBOX_KINDS.map((k) => ({ value: k.kind, label: k.label })),
+    maxItems: INBOX_KINDS.length,
+    // What the owner hears about: a planted instruction must not reach it.
+    helper: 'never',
+  },
+  inboxToasts: {
+    group: 'inbox',
+    type: 'boolean',
+    label: 'Show new warnings',
+    description: 'A new warning shows once in the corner of the page you are on.',
+    default: true,
+  },
+  inboxKeepDays: {
+    group: 'inbox',
+    type: 'number',
+    label: 'Keep notifications for',
+    description: 'A notification goes for good this many days after it last came in.',
+    default: 30,
+    min: 1,
+    max: 365,
     step: 1,
     unit: 'days',
     helper: 'never',

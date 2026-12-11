@@ -88,7 +88,7 @@ Work records (`goal`, `criterion`, `decision`, `verification`, `untracked`, `que
 
 | Kind | Where | Lost when deleted? |
 |---|---|---|
-| Only in Vitrine | `items` and `files/` (with `objects`), `work_records` with their evidence and versions, the owner's state on sessions (pin, last viewed, cover, task type), item order and trash, `settings`, `hosted_sessions`, an issue key prefix set by hand | Yes: back these up |
+| Only in Vitrine | `items` and `files/` (with `objects`), `work_records` with their evidence and versions, the owner's state on sessions (pin, last viewed, cover, task type), item order and trash, `settings`, `hosted_sessions`, the Inbox's `notifications` ([inbox.md](inbox.md)), an issue key prefix set by hand | Yes: back these up |
 | Mirrored, rebuilt from the sources | `sessions` (live files and transcripts), the `activity*` tables (transcripts; `activity_skills` holds the skills each session used, `activity`'s `cache_*` columns its prompt cache), projects and their roots (git on disk), work items, pull requests and their links (what sessions name), provider fields (the providers), thumbnails and posters (`vitrine reindex`) | No, while the sources exist |
 | Cache | `search.db`, with the Resume list's documents (kind `resume`) beside the board's | No: rebuilt on the next search |
 | Computed per request, never stored | Diffs (`diff.ts`, from git, read-only), the plan, decisions and what a session waits on, reports, usage roll-ups, the day view, the hosted sessions' board facts, the Skills page (`skills.ts`, read from the skill folders) | Nothing to lose |

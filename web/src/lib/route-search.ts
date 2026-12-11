@@ -34,6 +34,26 @@ export function parseFindSearch(raw: Record<string, unknown>): FindSearch {
   return search;
 }
 
+/** The Inbox's address (lib/inbox.ts filters by it): only unread, one kind, at least a severity. */
+export interface InboxSearch {
+  show?: 'unread';
+  kind?: string;
+  severity?: 'notice' | 'warning';
+}
+
+const INBOX_KIND = /^[a-z][a-z-]{0,31}$/;
+
+/** The Inbox route's validateSearch: what it does not know is left out. */
+export function parseInboxSearch(search: Record<string, unknown>): InboxSearch {
+  const out: InboxSearch = {};
+  if (search.show === 'unread') out.show = 'unread';
+  if (typeof search.kind === 'string' && INBOX_KIND.test(search.kind)) out.kind = search.kind;
+  if (search.severity === 'notice' || search.severity === 'warning') {
+    out.severity = search.severity;
+  }
+  return out;
+}
+
 export interface SettingsSearch {
   /** Words for the Settings page's search: a link to one setting (the helper's). */
   q?: string;

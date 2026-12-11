@@ -5,11 +5,11 @@ import {
   CalendarDays,
   ChartColumn,
   ChevronDown,
-  CircleDot,
   Database,
   Folder,
   FolderKanban,
   HardDrive,
+  Inbox,
   Keyboard,
   LayoutGrid,
   Library,
@@ -55,6 +55,8 @@ import { boardTally } from '@/lib/board';
 import {
   ASK_HELPER,
   BOARD,
+  INBOX_ABOUT,
+  INBOX_PAGE,
   NEEDS_YOU,
   SESSIONS_ABOUT,
   SESSIONS_PAGE,
@@ -74,6 +76,8 @@ const PROJECTS_SHOWN = 6;
 const TerminalsBadge = lazy(() => import('@/features/terminal/terminals-badge'));
 // How many action items and questions wait on the owner: its own chunk too.
 const TodoBadge = lazy(() => import('@/features/todo/todo-badge'));
+// How many notifications are unread in the Inbox: its own chunk too.
+const InboxBadge = lazy(() => import('@/features/inbox/inbox-badge'));
 
 const THEMES: { value: Theme; label: string; icon: typeof Sun }[] = [
   { value: 'light', label: 'Light', icon: Sun },
@@ -108,8 +112,8 @@ function SessionLabel({ session }: { session: SessionCard }) {
 }
 
 /**
- * The app's sidebar: the mark and a way to search, the board and what is
- * unread, the pinned sessions and those waiting on the owner, the projects,
+ * The app's sidebar: the mark and a way to search, the board and the
+ * Inbox, the pinned sessions and those waiting on the owner, the projects,
  * and at the foot the system pages (data, storage, trash, settings), the
  * shortcuts and the theme. It
  * folds to an icon rail (⌘B) and becomes a sheet on a phone.
@@ -176,20 +180,23 @@ export function AppSidebar() {
         )}
       </SidebarMenuItem>
     ),
-    unread: (
-      <SidebarMenuItem key="unread">
-        <SidebarMenuButton asChild isActive={onBoard && search.unread === true} tooltip="Unread">
-          <Link to="/" search={{ unread: true }} onClick={close} className="no-underline">
-            <CircleDot aria-hidden="true" />
-            <span>Unread</span>
+    // The Inbox took Unread's place; the board's Unread filter stays (G U, its chip).
+    unread: null,
+    inbox: (
+      <SidebarMenuItem key="inbox">
+        <SidebarMenuButton
+          asChild
+          isActive={here('/inbox')}
+          tooltip={`${INBOX_PAGE}: ${INBOX_ABOUT} (G N)`}
+        >
+          <Link to="/inbox" onClick={close} className="no-underline">
+            <Inbox aria-hidden="true" />
+            <span>{INBOX_PAGE}</span>
           </Link>
         </SidebarMenuButton>
-        {tally.unread > 0 && (
-          <SidebarMenuBadge>
-            <span className="sr-only">Sessions with something new: </span>
-            {tally.unread}
-          </SidebarMenuBadge>
-        )}
+        <Suspense fallback={null}>
+          <InboxBadge />
+        </Suspense>
       </SidebarMenuItem>
     ),
     todo: (
