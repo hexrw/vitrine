@@ -8,3 +8,4 @@ export const loadSpendChart = () => import('@/features/usage/spend-chart');
 export const loadNewSessionDialog = () => import('@/features/terminal/new-session-dialog');
 export const loadSlotPanel = () => import('@/features/terminal/slot-panel');
 export const loadActivityPanel = () => import('@/features/activity/activity-panel');
+export const loadChatView = () => import('@/features/chat/chat-view');

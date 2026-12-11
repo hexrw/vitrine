@@ -70,6 +70,7 @@ export type ShortcutId =
   | 'terminals.copyReply'
   | 'terminals.copyPieces'
   | 'terminals.activity'
+  | 'terminals.view'
   | 'terminals.choose'
   | 'terminals.done'
   | 'skills.next'
@@ -195,6 +196,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'terminals.copyReply', keys: ['y', 'Mod+Shift+l'] },
     { id: 'terminals.copyPieces', keys: ['c', 'Mod+Shift+x'] },
     { id: 'terminals.activity', keys: ['a'] },
+    { id: 'terminals.view', keys: ['t'] },
     { id: 'terminals.choose', keys: ['x'] },
     { id: 'terminals.done', keys: ['e'] },
   ],

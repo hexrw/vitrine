@@ -25,8 +25,11 @@ async function ask(page: Page, words: string) {
   await expect(input(page)).toHaveValue('');
 }
 
+// Only what it changes: the seed's own settings (SEEDED_SETTINGS) stay for the specs after it.
 test.afterAll(async ({ request }) => {
-  expect((await request.post('/api/settings/reset', { data: {} })).ok()).toBe(true);
+  expect((await request.post('/api/settings/reset', { data: { keys: ['theme'] } })).ok()).toBe(
+    true,
+  );
 });
 
 test('the helper: ask, open what it found, change and undo, a proposal, a reload, a phone', async ({

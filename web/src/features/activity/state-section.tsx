@@ -12,6 +12,7 @@ import { lazy, Suspense, useId, useMemo, useState } from 'react';
 import { planQuery, sessionSpendQuery } from '@/api/page-queries';
 import { settingsQuery } from '@/api/queries';
 import { SessionDialogBox } from '@/features/answers/dialog-box';
+import { HeldRequest } from '@/features/chat/held-request';
 import { PlanBody } from '@/features/session/insights/plan-row';
 import { useStored } from '@/hooks/use-stored';
 import { loadMarkdown } from '@/lazy';
@@ -62,8 +63,14 @@ function Details({
 }) {
   return (
     <div className="grid min-w-0 gap-2 pt-1 pr-1 pb-3 pl-[1.375rem]">
-      {group.key === 'waiting' && asking && (
-        <SessionDialogBox sessionId={sessionId} className="text-[0.8125rem]" />
+      {group.key === 'waiting' && (
+        <HeldRequest
+          sessionId={sessionId}
+          className="text-[0.8125rem]"
+          fallback={
+            asking ? <SessionDialogBox sessionId={sessionId} className="text-[0.8125rem]" /> : null
+          }
+        />
       )}
       {group.text && (
         <p className="whitespace-pre-wrap text-[0.8125rem] leading-5 [overflow-wrap:anywhere]">

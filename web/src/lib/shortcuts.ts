@@ -83,7 +83,7 @@ const LABEL: Record<ShortcutId, string> = {
   'terminals.needsYou': 'Next session that needs you (waits on a question or the trust dialog)',
   'terminals.search': 'Filter the sessions',
   'terminals.toggleGroup': 'Collapse or expand the group of the chosen session',
-  'terminals.focus': 'Type in the terminal',
+  'terminals.focus': 'Type in the session: the chat’s box, or the terminal',
   'terminals.new': 'Start a new session',
   'terminals.full': 'Full window: the terminal alone, or the page again',
   'terminals.leave': 'Leave the terminal: the keys go back to the page',
@@ -94,6 +94,7 @@ const LABEL: Record<ShortcutId, string> = {
   'terminals.copyReply': "Copy Claude's last reply, as Markdown",
   'terminals.copyPieces': 'Copy a quote, code block, table or list from a reply',
   'terminals.activity': "Show or hide the session's activity: its tool calls and its browser",
+  'terminals.view': 'Chat or terminal: switch the view of the session (the same session)',
   'terminals.choose':
     'Choose the open session too, or leave it out (Cmd or Ctrl and Shift click choose rows)',
   'terminals.done':

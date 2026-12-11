@@ -50,6 +50,7 @@ import { closeOlder, closeTodo, listTodo } from '../core/todo.ts';
 import { sessionUsage, USAGE_ROWS_MAX, usageRollup } from '../core/usage.ts';
 import { whereSoon } from '../core/where-running.ts';
 import { archiveSessions } from '../daemon/archive.ts';
+import { hookSecret } from '../hooks/chat-hooks.ts';
 import { slotHookStatus } from '../hooks/settings.ts';
 import type {
   ActivityResponse,
@@ -95,6 +96,8 @@ import type {
   WorkItemsResponse,
 } from '../shared/types.ts';
 import { callRoutes } from './call-routes.ts';
+import { ChatLive } from './chat-live.ts';
+import { chatRoutes } from './chat-routes.ts';
 import { inboxRoutes } from './inbox-routes.ts';
 import { settingsRoutes } from './settings-routes.ts';
 import { skillRoutes } from './skill-routes.ts';
@@ -174,6 +177,8 @@ export interface AppOptions {
   skillPlaces?: () => SkillPlaces;
   /** The token the Skills page's changes must carry; the per-install terminal token when not given. */
   skillToken?: () => string;
+  /** What sessions do now, from their hooks (src/server/chat-live.ts); one is made when not given. */
+  chat?: ChatLive;
 }
 
 const SESSION_ID = /^[\w.-]+$/;
@@ -390,6 +395,7 @@ export function createApp({
   sync = new ProviderSync(db, { onChange: (ids) => hub.notify(ids) }),
   skillPlaces,
   skillToken,
+  chat = new ChatLive(),
 }: AppOptions) {
   const app = new Hono();
 
@@ -1062,6 +1068,7 @@ export function createApp({
   // ------------------------------------------------------------ tool calls
 
   callRoutes(app, db);
+  chatRoutes(app, db, chat, { secret: hookSecret }); // the chat view and its hooks (chat-routes.ts)
 
   // ------------------------------------------------------------------ skills
 

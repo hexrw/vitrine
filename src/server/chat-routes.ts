@@ -1,0 +1,332 @@
+// The chat view's endpoints (docs/chat.md; the contract in src/shared/types.ts, "chat view").
+//
+// Reads (a session's conversation from its transcript, an image a line holds, what it does now
+// as server-sent events, the requests held for the owner) are the owner's private text: behind
+// the Activity panel's checks (Host, Origin, Sec-Fetch-Site; `refused` in skill-routes.ts).
+//
+// The hooks' intake, POST /api/hooks/:event, takes Claude Code's `http` hooks only: from this
+// machine (a loopback peer, no proxy headers, a loopback name in Host), never from a page (no
+// Origin, no Sec-Fetch-* headers, which browsers always send), with the per-install hook secret
+// in X-Vitrine-Hook (src/hooks/chat-hooks.ts), for a session whose transcript would be in Claude
+// Code's projects folder. It answers at once, except a PermissionRequest (src/server/chat-live.ts).
+//
+// Writes (a prompt typed, Esc, the input box's draft read, a held request answered) are on the
+// terminal bridge (chatBridgeRoutes): its checks, the terminal token; they take only ids the
+// server looks up and the answer itself.
+import { realpathSync } from 'node:fs';
+import { basename, dirname, resolve, sep } from 'node:path';
+import type { Context, Hono } from 'hono';
+import {
+  ConversationImageError,
+  conversation,
+  conversationImage,
+  olderConversation,
+} from '../core/conversation.ts';
+import type { Db } from '../core/db.ts';
+import { findHosted, liveRecordOf } from '../core/hosted.ts';
+import { locateTranscript } from '../core/indexer.ts';
+import { unarchive } from '../core/lifecycle.ts';
+import { claudeDir } from '../core/paths.ts';
+import { isVitrineFolder, readLive } from '../core/sessions.ts';
+import * as store from '../core/store.ts';
+import { call } from '../daemon/client.ts';
+import { sameToken } from '../daemon/paths.ts';
+import { HOOK_HEADER } from '../hooks/chat-hooks.ts';
+import type {
+  ChatAnswer,
+  ChatAnswerResponse,
+  ChatDraftResponse,
+  ChatPromptResponse,
+  ChatRequest,
+  HostedSession,
+} from '../shared/types.ts';
+import { ChatAnswerError, type ChatLive } from './chat-live.ts';
+import { isLoopback, PROXY_HEADERS, peerOf, refused } from './skill-routes.ts';
+
+export const HOOKS_PREFIX = '/api/hooks/';
+const SESSION_ID = /^[\w.-]{1,100}$/;
+const CALL_ID = /^[\w-]{1,100}$/;
+const EVENT = /^[A-Za-z]{1,40}$/;
+/** A hook's body at most (a PermissionRequest for a Write carries the file's text). */
+export const HOOK_BODY_MAX = 4 << 20;
+const PROMPT_MAX = 100_000;
+const HEARTBEAT_MS = 25_000;
+const LOOPBACK_NAMES = new Set(['localhost', '127.0.0.1', '::1']);
+
+/** Requests that stay open: the server must not time them out (serve.ts). */
+export const longRequest = (path: string): boolean =>
+  path === `${HOOKS_PREFIX}PermissionRequest` ||
+  /^\/api\/sessions\/[^/]+\/chat\/events$/.test(path);
+
+/** The session's transcript: its folder from Claude's live file, else the board's, else any. */
+const locator = (db: Db, id: string) => () =>
+  locateTranscript(id, readLive().get(id)?.cwd ?? store.getSession(db, id)?.cwd ?? null);
+
+function hostOf(header: string): string {
+  const v6 = /^\[([^\]]+)\]/.exec(header);
+  if (v6?.[1]) return v6[1].toLowerCase();
+  return header.replace(/:\d+$/, '').toLowerCase();
+}
+
+/** Why a hook's request is refused, or null. */
+export function hookRefused(c: Context, secret: () => string): string | null {
+  const req = c.req.raw;
+  const peer = peerOf(c);
+  if (peer === null || !isLoopback(peer) || PROXY_HEADERS.some((h) => req.headers.has(h))) {
+    return 'hooks come from this machine only';
+  }
+  if (!LOOPBACK_NAMES.has(hostOf(req.headers.get('host') ?? ''))) {
+    return 'hooks name this machine in Host';
+  }
+  for (const header of req.headers.keys()) {
+    if (header === 'origin' || header.startsWith('sec-fetch-'))
+      return 'hooks never come from a page';
+  }
+  if (!sameToken(req.headers.get(HOOK_HEADER), secret())) return 'missing or wrong hook secret';
+  return null;
+}
+
+/** A session id whose transcript would be in Claude Code's projects folder (the hook says where). */
+function knownSession(input: Record<string, unknown>): boolean {
+  const id = input.session_id;
+  const path = input.transcript_path;
+  if (typeof id !== 'string' || !SESSION_ID.test(id) || typeof path !== 'string') return false;
+  if (basename(path) !== `${id}.jsonl`) return false;
+  if (typeof input.cwd === 'string' && isVitrineFolder(input.cwd)) return false;
+  const roots = [resolve(claudeDir(), 'projects')];
+  try {
+    roots.push(realpathSync(roots[0] ?? ''));
+  } catch {}
+  let folder = resolve(dirname(path));
+  try {
+    folder = realpathSync(folder);
+  } catch {}
+  return roots.some((root) => folder.startsWith(root + sep) && dirname(folder) === root);
+}
+
+/** The hook's JSON body; null when it is not an object or longer than HOOK_BODY_MAX (left unread). */
+async function hookBody(req: Request): Promise<Record<string, unknown> | null> {
+  const reader = req.body?.getReader();
+  if (!reader) return null;
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > HOOK_BODY_MAX) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    parts.push(value);
+  }
+  try {
+    const data: unknown = JSON.parse(Buffer.concat(parts).toString('utf8'));
+    return data && typeof data === 'object' && !Array.isArray(data)
+      ? (data as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function chatRoutes(
+  app: Hono,
+  db: Db,
+  live: ChatLive,
+  { secret }: { secret: () => string },
+): void {
+  for (const path of [
+    '/api/sessions/:id/conversation',
+    '/api/sessions/:id/conversation/*',
+    '/api/sessions/:id/chat/*',
+    '/api/chat/*',
+  ]) {
+    app.use(path, async (c, next) => {
+      const why = refused(c.req.raw);
+      if (why) return c.json({ error: why }, 403);
+      await next();
+    });
+  }
+
+  app.get('/api/sessions/:id/conversation', (c) => {
+    const id = c.req.param('id');
+    if (!SESSION_ID.test(id)) return c.json({ error: 'no such session' }, 404);
+    const locate = locator(db, id);
+    const before = c.req.query('before');
+    if (before !== undefined) return c.json(olderConversation(id, Number(before), { locate }));
+    const after = Number(c.req.query('after') ?? 0);
+    return c.json(
+      conversation(id, Number.isFinite(after) ? after : 0, {
+        locate,
+        call: c.req.query('call') ?? null,
+      }),
+    );
+  });
+
+  app.get('/api/sessions/:id/conversation/image', (c) => {
+    const id = c.req.param('id');
+    const at = Number(c.req.query('at'));
+    const n = Number(c.req.query('n'));
+    const callId = c.req.query('call') ?? null;
+    if (!Number.isInteger(n) || n < 0 || n > 99 || (callId !== null && !CALL_ID.test(callId))) {
+      return c.json({ error: 'no such image' }, 404);
+    }
+    try {
+      const image = conversationImage(id, at, n, callId, locator(db, id));
+      return new Response(new Uint8Array(image.bytes), {
+        headers: {
+          'Content-Type': image.type,
+          'Content-Length': String(image.bytes.length),
+          'Cache-Control': 'private, max-age=3600',
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'none'; sandbox",
+        },
+      });
+    } catch (error) {
+      if (error instanceof ConversationImageError) return c.json({ error: error.message }, 404);
+      throw error;
+    }
+  });
+
+  // What the session does now, pushed as it changes: `live` events of ChatLiveState.
+  app.get('/api/sessions/:id/chat/events', (c) => {
+    const id = c.req.param('id');
+    if (!SESSION_ID.test(id)) return c.json({ error: 'no such session' }, 404);
+    const encoder = new TextEncoder();
+    let stop = () => {};
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        let open = true;
+        const send = (text: string) => {
+          if (!open) return;
+          try {
+            controller.enqueue(encoder.encode(text));
+          } catch {
+            stop();
+          }
+        };
+        const push = (state: unknown) => send(`event: live\ndata: ${JSON.stringify(state)}\n\n`);
+        const unsubscribe = live.subscribe(id, push);
+        const beat = setInterval(() => send(': ping\n\n'), HEARTBEAT_MS);
+        stop = () => {
+          if (!open) return;
+          open = false;
+          clearInterval(beat);
+          unsubscribe();
+        };
+        c.req.raw.signal.addEventListener('abort', () => {
+          stop();
+          try {
+            controller.close();
+          } catch {}
+        });
+        send('retry: 2000\n\n');
+        push(live.state(id));
+      },
+      cancel() {
+        stop();
+      },
+    });
+    return new Response(body, {
+      headers: {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Accel-Buffering': 'no',
+      },
+    });
+  });
+
+  // Every request held for the owner now (To do, the Activity panel's Waiting group, the rows).
+  app.get('/api/chat/requests', (c) =>
+    c.json({ requests: live.requests() } satisfies { requests: ChatRequest[] }),
+  );
+
+  app.post(`${HOOKS_PREFIX}:event`, async (c) => {
+    const why = hookRefused(c, secret);
+    if (why) return c.json({ error: why }, 403);
+    const event = c.req.param('event');
+    const input = EVENT.test(event) ? await hookBody(c.req.raw) : null;
+    // Anything else answers at once with nothing: Claude Code goes on as without the hook.
+    if (!input || input.hook_event_name !== event || !knownSession(input)) {
+      return c.body(null, 200);
+    }
+    const reply = await live.hook(event, input, c.req.raw.signal);
+    return reply
+      ? new Response(JSON.stringify(reply), { headers: { 'Content-Type': 'application/json' } })
+      : c.body(null, 200);
+  });
+}
+
+export interface ChatBridgeOptions {
+  /** The session daemon's socket. */
+  socket: string;
+  /** Tells the pages that a session's records changed. */
+  notify: (sessions: string[]) => void;
+}
+
+/** The chat view's writes, mounted on the terminal bridge (src/server/terminals.ts). */
+export function chatBridgeRoutes(
+  app: Hono,
+  db: Db,
+  live: ChatLive,
+  { socket, notify }: ChatBridgeOptions,
+  body: (req: Request) => Promise<Record<string, unknown>>,
+): void {
+  const opts = { socket };
+
+  // A prompt, typed into the session and submitted (the daemon's prompt call): a sleeping session
+  // wakes first, one that works queues it as typing would. Slash commands go as typed.
+  app.post('/api/hosted-sessions/:id/chat/prompt', async (c) => {
+    const input = await body(c.req.raw);
+    const text = typeof input.text === 'string' ? input.text : '';
+    if (!text.trim() || text.length > PROMPT_MAX) {
+      return c.json({ error: `expected { text } (at most ${PROMPT_MAX} characters)` }, 400);
+    }
+    const row = findHosted(db, c.req.param('id'));
+    // Running in another terminal (not this daemon's): typing here would start a second one.
+    if (row.state !== 'running' && row.claudeSessionId && readLive().has(row.claudeSessionId)) {
+      return c.json({ error: 'This session runs in another terminal.' }, 409);
+    }
+    unarchive(db, [row.id]);
+    const session: HostedSession = await call('prompt', { id: row.id, text }, opts);
+    notify(row.claudeSessionId ? [row.claudeSessionId] : []);
+    return c.json({ session } satisfies ChatPromptResponse);
+  });
+
+  // Stop: Esc, as in the terminal.
+  app.post('/api/hosted-sessions/:id/chat/stop', async (c) => {
+    const row = findHosted(db, c.req.param('id'));
+    if (row.state !== 'running') return c.json({ error: 'The session is not running.' }, 409);
+    await call('send', { id: row.id, data: '\x1b' }, opts);
+    return c.json({ ok: true });
+  });
+
+  // What is typed in Claude Code's own input box and not sent (the daemon reads its screen).
+  app.get('/api/hosted-sessions/:id/chat/draft', async (c) => {
+    const row = findHosted(db, c.req.param('id'));
+    if (row.state !== 'running' || !liveRecordOf(row, readLive())) {
+      return c.json({ draft: null } satisfies ChatDraftResponse);
+    }
+    const read = await call('read', { id: row.id }, opts);
+    const draft = read.draft?.trim() ? read.draft : null;
+    return c.json({ draft } satisfies ChatDraftResponse);
+  });
+
+  // The owner's answer to a held request (src/server/chat-live.ts), by the id the server gave it.
+  app.post('/api/hosted-sessions/chat/requests/:request', async (c) => {
+    const id = c.req.param('request');
+    const input = await body(c.req.raw);
+    const answer = input.answer;
+    if (!/^r[0-9a-z]{1,40}$/.test(id) || !answer || typeof answer !== 'object') {
+      return c.json({ error: 'expected { answer }' }, 400);
+    }
+    try {
+      const result = live.answer(id, answer as ChatAnswer);
+      return c.json(result satisfies ChatAnswerResponse);
+    } catch (error) {
+      if (error instanceof ChatAnswerError) return c.json({ error: error.message }, error.status);
+      throw error;
+    }
+  });
+}

@@ -1,0 +1,114 @@
+# The chat view
+
+A session's conversation as a chat, beside its terminal. One process runs the session, as it always did: Claude Code in a terminal the session daemon owns (`docs/sessions.md`), or a terminal Vitrine does not run at all. The chat is a second view of it, built from what the transcript holds and what Claude Code's hooks say while it works; what the owner writes in it is typed into the terminal. Nothing is stored and the daemon is not involved beyond its existing calls.
+
+| Part | Comes from |
+|---|---|
+| The conversation: prompts, Claude's text, tool calls and their results, compactions, `/clear`, mode and model changes, stops | The transcript, read as the page asks (`src/core/conversation.ts`) |
+| The reply's lines while Claude writes | The `MessageDisplay` hook, posted to the server (`src/server/chat-live.ts`) |
+| Whether Claude works or waits | Claude's status in its live session file, as everywhere in Vitrine |
+| Permission prompts, questions, plan approval as cards | A held `PermissionRequest` hook |
+| Sending a prompt, a slash command, Esc | The daemon's `prompt` and `send` calls (hosted sessions only) |
+
+## Where it shows
+
+- The Sessions page: Chat | Terminal in the session's bar (`T` switches). The terminal keeps running under the chat with its size, screen and scroll, hidden (`visibility: hidden`, `inert`), so switching never resizes the session's terminal. The choice is kept per browser (`vitrine.sessions.pane`); a browser that has not chosen follows the setting `sessionDefaultView` (Open a session on; default `chat`). The e2e seed sets it to `terminal`, where the Sessions page's specs work. On a phone only the other view's button shows.
+- A session's page: a Conversation section, for any session whose transcript Vitrine can read, hosted or not.
+- To do and the Activity panel's Waiting group: the same card when a request is held (`features/chat/held-request.tsx`), the dialog read from the screen otherwise (`docs/sessions.md`, "Answering questions from the board").
+- The Inbox gets nothing: it holds what happened, never what waits (`docs/inbox.md`); To do already lists the dialogs sessions wait on.
+
+## The conversation from the transcript
+
+`src/core/conversation.ts` turns transcript lines into items through `transcript.ts`'s `lineOf` (the board's own reading) and draws each tool by kind: a command with its output (folded after 12 lines), an edit as a unified diff from the result's `structuredPatch` (the old and new strings until the result comes), a write's text, a read's lines, a search, a fetch, a subagent (its own steps read from `<session>/subagents/agent-<id>.jsonl` when opened, found by its Agent call's id in the meta file), a task list, a plan, questions and their answers. Images a prompt or a result holds are served from the session's own transcript by the line's byte position, checked to be a line start in a file under Claude Code's projects folder.
+
+It reads from near the end, far enough back for about 40 items (within 16 MB), and follows the file with a cursor; older items come a page at a time from a byte position, read back and not kept, with the results of their calls looked for up to 2 MB after the page. A result whose call lies before what the server holds comes as a `result` item the page puts on the call once an older page brings it. Per session at most 600 items (about 6 MB) are held, eight sessions, let go after 5 minutes unasked. Lines over 8 MB are glanced at (their first 64 kB), never parsed. Measured on a 285 MB transcript: the first open 15 ms, a cursor read under 1 ms, five older pages 44 ms.
+
+The page (`web/src/features/chat/`) draws a window of rows anchored on a row's key: 80 at first, 60 more each time the top is reached (reading older pages as needed), the oldest let go past 400 while it follows the end. Rows use `content-visibility: auto`. Claude's text is Markdown through the app's sanitising renderer (`features/session/insights/markdown.tsx`), with a single line break kept as a break, as Claude Code's screen shows it (`hardBreaks` in `web/src/lib/conversation.ts`); everything else is text. Diffs open in the app's diff viewer, loaded on demand.
+
+## The hooks
+
+`vitrine hooks install` writes two `http` hooks beside Vitrine's command hooks (`src/hooks/chat-hooks.ts`), each in a group of its own, posting to the server on this machine:
+
+```json
+"MessageDisplay": [{ "hooks": [{ "type": "http", "url": "http://127.0.0.1:4747/api/hooks/MessageDisplay", "headers": { "X-Vitrine-Hook": "<secret>" }, "timeout": 2 }] }],
+"PermissionRequest": [{ "hooks": [{ "type": "http", "url": "http://127.0.0.1:4747/api/hooks/PermissionRequest", "headers": { "X-Vitrine-Hook": "<secret>" }, "timeout": 600 }] }]
+```
+
+The port is the server's (`VITRINE_PORT`, `config.json`); a server that listens only beyond this machine gets none (they would never reach it). The header is the marker: installing again changes nothing but a new port or secret, `vitrine hooks uninstall` removes exactly these entries. `vitrine hooks` lists them as `MessageDisplay (chat), PermissionRequest (chat)`.
+
+What the hooks reference (https://code.claude.com/docs/en/hooks) says and this relies on:
+
+- `MessageDisplay` "Runs while an assistant message streams to the screen [...] each time a batch of newly completed lines is ready to render, the hook runs once with those lines"; input `turn_id`, `message_id` ("not the API `msg_…` id, so it can't be correlated with transcript message ids"), `index`, `final`, `delta` ("The newly completed lines since the prior batch [...] Always whole lines, except the final batch"). "Claude Code holds each batch until your hook returns", so the server answers at once with an empty body, which leaves the text as it is. "If the hook fails or times out, Claude Code displays the original text [...] and notes the failure only in debug output, not in the session."
+- `PermissionRequest` "Runs when Claude Code is about to ask you for permission to use a tool"; input `tool_name`, `tool_input`, `permission_suggestions`; the decision `{ behavior, updatedInput, updatedPermissions, message, interrupt }`, where "`AskUserQuestion` and `ExitPlanMode` need [`updatedInput`]" and "A hook can echo one of the `permission_suggestions` it received as its own `updatedPermissions` output."
+- `http` hooks: `headers` "Additional HTTP headers as key-value pairs"; "2xx with an empty body: success, equivalent to exit code 0 with no output"; a connection failure is a non-blocking error; "a `command`, `http`, or `mcp_tool` hook can run for 600 seconds [...] When [it] reaches its timeout, Claude Code cancels it and discards its output."
+
+Only these two are installed. Measured with Claude Code 2.1.345 and the server stopped: a turn takes as long as with it running, and `MessageDisplay` and `PermissionRequest` failing show nothing anywhere, while `UserPromptSubmit`, `PostToolUse` and `Stop` `http` hooks print "hook failed: connect ECONNREFUSED" in the terminal and write `hook_non_blocking_error` lines into the transcript. So whether a turn runs comes from Claude's status, not from hooks, and a server that is down (a deploy, a stopped install) changes nothing in any session.
+
+### The intake
+
+`POST /api/hooks/:event` (`src/server/chat-routes.ts`) takes a request only from this machine (a loopback peer, no proxy headers, a loopback name in Host), never from a page (no `Origin`, no `Sec-Fetch-*` header, which browsers always send), with the per-install hook secret in `X-Vitrine-Hook` (`<data>/hooks/token`, 0600, made on first use), for a session whose `transcript_path` is `<session_id>.jsonl` in a folder of Claude Code's projects folder, not one of Vitrine's own (the helper's, the classifier's). Anything else that passes the checks is answered at once with nothing. A body over 4 MB is left unread.
+
+An `http` hook cannot read a file, and an environment variable in its header would have to be in every `claude`'s environment, which sessions Vitrine does not start lack; so the secret is written into `settings.json` as the header's value. That file is readable by the owner's processes (and, at its usual 0644, by other accounts on the machine). The secret keeps out what can make a request but not read the owner's files: another site in the browser, a proxy or service that forwards requests to localhost. What gets through can only draw lines into the chat and hold a card the owner answers; it never runs anything, and a card answered goes back to whoever asked.
+
+### Lines and the transcript
+
+The server keeps, per session, the newest six messages as drawn (64 k characters each, the end kept; a batch seen again is dropped, a batch missed marks the message cut and where the whole part starts), at most 64 sessions. The page gets them as `live` events (`GET /api/sessions/:id/chat/events`). The hook's message id is not the transcript's, so the page matches by text (`src/shared/chat.ts`): a drawn message has landed once a text block of the transcript written since it began holds its text, white space aside (a cut one by its whole end). It goes in the same render the block appears, so nothing shows twice; one the transcript never gets (a reply cut by Esc) goes once Claude has been idle 15 s. Measured: the five-paragraph reply's lines reach the chat in the same 25 ms sample as the browser terminal's, or one sample earlier, and its final text equals the transcript's character for character. In `-p` runs and the Agent SDK, `MessageDisplay` "runs once per assistant message", so their text comes whole.
+
+## The held request
+
+One per session (`src/server/chat-live.ts`). The server keeps the hook's request open and shows a card; the terminal shows its own dialog at the same time, and the first answer counts. It ends:
+
+| How | When |
+|---|---|
+| answered | The owner answers a card: the hook gets the decision |
+| elsewhere | Claude Code cancels the hook (the dialog answered in the terminal: the request aborts at once), Claude's status leaves `waiting` after it said so (read every 2 s), or another request comes for the session |
+| expired | 585 s pass (the hook's timeout is 600 s): the hook gets nothing and the dialog stays |
+| lost | The server stops: every held hook gets nothing; Claude Code's dialog stays. The page that showed the card says "Vitrine restarted: answer in the terminal", with the screen answering of question dialogs where it applies |
+
+Lines drawn after a request do not end it: the text of the very message that made the call can be drawn after its `PermissionRequest` (a one-line text shows only when its message ends; seen with a plan), and a background subagent asks while the main conversation goes on.
+
+The decision for each answer (`ChatAnswer`, `POST /api/hosted-sessions/chat/requests/:request` with the terminal token):
+
+| Answer | Decision |
+|---|---|
+| Allow once | `{ behavior: "allow" }` |
+| Always | `{ behavior: "allow", updatedPermissions: [<suggestion n>] }`: exactly the suggestion Claude Code sent, chosen by index, never a rule built from the request. The card says what it does and where it is saved (`localSettings` is `.claude/settings.local.json`) |
+| Deny | `{ behavior: "deny", message? }`: the reason is what Claude reads |
+| Questions | `{ behavior: "allow", updatedInput: { ...tool_input, answers } }`, keyed by each question as asked; a multi-select's labels joined by ", " |
+| Approve a plan | `{ behavior: "allow", updatedInput: tool_input, updatedPermissions: [{ type: "setMode", mode, destination: "session" }] }`, mode `auto`, `acceptEdits` or `default` |
+| Keep planning | `{ behavior: "deny", message }`: Claude reads what to change |
+
+Checked with the real Claude Code: allow once ran the command ("Allowed by PermissionRequest hook"); always wrote `Bash(python3 -c 'print\(8*8\)')` to `.claude/settings.local.json` and the same call next was not asked; a denial's reason was quoted back by Claude; two questions, one multi-select, gave the dialog's own result (`toolUseResult` `questions`, `answers`); a plan approved into accept edits switched the mode and its edit ran unasked; a plan sent back with what to change got it as the tool's result.
+
+In `auto` mode most calls never reach `PermissionRequest`: the classifier decides (a harmless command and `rm -rf` of a project folder both ran unasked; its refusals are `PermissionDenied` events, not installed). Questions and plan approval still come as cards.
+
+## Sending
+
+Hosted sessions only (`chatBridgeRoutes`, on the terminal bridge with its checks and the terminal token):
+
+- `POST /api/hosted-sessions/:id/chat/prompt {text}` types the text and Enter through the daemon's `prompt` call: a sleeping session wakes first (its life cycle's queue), one that works queues it as typing would ("Waits its turn" until the transcript shows it), one waiting on a dialog is refused. Slash commands go as typed.
+- `POST .../chat/stop` sends Esc (the box's Interrupt; "Stop" stays the session's own).
+- `GET .../chat/draft` reads what is typed in Claude Code's own input box from the screen (the daemon's `draft`), so the box can say that its text would be added to it.
+
+The box: Enter sends, Shift+Enter adds a line, the up arrow at the start steps through earlier prompts (sent here, then the transcript's), Esc interrupts while Claude works.
+
+## What this route cannot do
+
+- Token by token text: lines come as Claude Code draws them, often a paragraph at a time. Thinking is not shown while it runs.
+- Start a turn in a session Vitrine does not run: its chat reads, streams and answers cards, but cannot type. Run it in Vitrine (New session, Resume) to write to it.
+- Attachments and `@` completion (slice 3): a typed `@path` works, as in the terminal.
+- After `/clear` the view follows the session's new transcript; what came before is in the previous one.
+
+## Files and tests
+
+| File | Does |
+|---|---|
+| `src/core/conversation.ts` | The transcript as items, the cursor, older pages, a subagent's items, images |
+| `src/server/chat-live.ts` | Lines as drawn, the held requests and their decisions |
+| `src/server/chat-routes.ts` | The reads, the hooks' intake, the bridge's writes |
+| `src/hooks/chat-hooks.ts` | The `http` hooks in `settings.json`, the hook secret |
+| `src/shared/chat.ts` | Which drawn messages the transcript does not hold yet |
+| `web/src/features/chat/` | The view, its rows, the prompt box, the cards, the switch, the session page's section |
+| `web/src/lib/conversation.ts`, `chat-cards.ts`, `glossary-chat.ts`, `web/src/api/chat.ts` | The page's logic, words and calls |
+
+Tests: `tests/conversation.test.ts`, `tests/chat-live.test.ts`, `tests/chat-routes.test.ts`, `tests/chat-hooks.test.ts`, `tests/chat-reconcile.test.ts`, `web/src/lib/conversation.test.ts`, `web/src/lib/chat-cards.test.ts`, `tests/e2e/chat.e2e.ts` (the switch, a streamed reply, send, queue, interrupt; the fake `claude`'s `work N` turn takes Esc) and `tests/e2e/chat-cards.e2e.ts` (each card, one resolved from the terminal's side, To do, a session Vitrine does not run), with the hooks posted by the test.

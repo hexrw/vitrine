@@ -1,0 +1,377 @@
+// The card for what Claude Code asks the owner (docs/chat.md): a permission (allow once, one of
+// Claude Code's own "always" choices with where it is saved, deny with a reason), questions (one
+// to four, single or multi-select, with the owner's own words), or a plan to approve into a mode
+// or send back with what to change. It answers the PermissionRequest hook the server holds; the
+// terminal shows the same dialog meanwhile and the first answer counts. One card for the chat,
+// To do and the Activity panel.
+import type { ChatAnswer, ChatRequest, ChatRequestEnd } from '@shared/types';
+import { useQueryClient } from '@tanstack/react-query';
+import { Check } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
+import { toast } from 'sonner';
+import { answerRequest, chatRequestsQuery } from '@/api/chat';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Spinner } from '@/components/ui/spinner';
+import { Textarea } from '@/components/ui/textarea';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import Markdown from '@/features/session/insights/markdown';
+import { type AnswerDraft, answersOf, endWords, suggestionWords } from '@/lib/chat-cards';
+import { CARD } from '@/lib/glossary-chat';
+import { cn } from '@/lib/utils';
+
+const PLAN_MODES = ['auto', 'acceptEdits', 'default'] as const;
+/** A choice on a card: the one taken stands out as the action does. */
+const CHOICE =
+  'h-auto min-h-8 whitespace-normal bg-card px-2.5 py-1 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground';
+
+function useAnswer(request: ChatRequest) {
+  const client = useQueryClient();
+  const [pending, setPending] = useState(false);
+  const send = async (answer: ChatAnswer) => {
+    setPending(true);
+    try {
+      const result = await answerRequest(request.id, answer);
+      if (result.outcome === 'gone') toast(CARD.gone);
+    } catch (error) {
+      toast.error(CARD.failed, { description: (error as Error).message });
+    } finally {
+      setPending(false);
+      void client.invalidateQueries({ queryKey: chatRequestsQuery.queryKey });
+    }
+  };
+  return { pending, send };
+}
+
+function Frame({
+  title,
+  children,
+  request,
+  className,
+}: {
+  title: string;
+  children: ReactNode;
+  request: ChatRequest;
+  className?: string;
+}) {
+  return (
+    <section
+      aria-label={title}
+      data-request-card={request.kind}
+      data-request={request.id}
+      className={cn(
+        'grid max-h-[min(34rem,60dvh)] min-w-0 gap-3 overflow-y-auto rounded-xl bg-waiting-wash px-3.5 py-3 text-[0.875rem] text-foreground',
+        className,
+      )}
+    >
+      <p className="font-semibold text-waiting-ink">{title}</p>
+      {children}
+      <p className="text-muted-foreground text-xs">{CARD.terminalToo}</p>
+    </section>
+  );
+}
+
+function DenyBox({
+  pending,
+  onDeny,
+  label = CARD.denyWith,
+  required = false,
+  placeholder = CARD.reason,
+  confirm = CARD.deny,
+}: {
+  pending: boolean;
+  onDeny: (message: string) => void;
+  label?: string;
+  required?: boolean;
+  placeholder?: string;
+  confirm?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+  if (!open) {
+    return (
+      <Button variant="outline" size="sm" disabled={pending} onClick={() => setOpen(true)}>
+        {label}
+      </Button>
+    );
+  }
+  return (
+    <div className="grid w-full gap-2">
+      <Textarea
+        autoFocus
+        rows={2}
+        value={text}
+        aria-label={required ? CARD.change : CARD.reasonLabel}
+        placeholder={placeholder}
+        onChange={(event) => setText(event.target.value)}
+        className="min-h-16 bg-card"
+      />
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          variant={required ? 'default' : 'destructive'}
+          disabled={pending || (required && !text.trim())}
+          onClick={() => onDeny(text.trim())}
+        >
+          {confirm}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+          {CARD.cancel}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function PermissionCard({ request }: { request: ChatRequest }) {
+  const { pending, send } = useAnswer(request);
+  return (
+    <Frame title={CARD.asks(request.tool)} request={request}>
+      {request.target && (
+        <pre className="max-h-40 min-w-0 overflow-auto whitespace-pre-wrap rounded-lg bg-card px-2.5 py-2 font-mono text-[0.75rem] leading-[1.45] [overflow-wrap:anywhere]">
+          {request.target}
+        </pre>
+      )}
+      {request.detail && (
+        <p className="whitespace-pre-wrap text-muted-foreground text-xs [overflow-wrap:anywhere]">
+          {request.detail}
+        </p>
+      )}
+      <div className="flex flex-wrap items-start gap-2">
+        <Button size="sm" disabled={pending} onClick={() => void send({ kind: 'allow' })}>
+          {pending && <Spinner className="size-3" aria-hidden="true" />}
+          {CARD.allowOnce}
+        </Button>
+        <DenyBox
+          pending={pending}
+          onDeny={(message) => void send({ kind: 'deny', message: message || null })}
+        />
+      </div>
+      {request.suggestions.length > 0 && (
+        <ul className="grid gap-1.5">
+          {request.suggestions.map((s) => {
+            const words = suggestionWords(s);
+            return (
+              <li key={s.index}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={pending}
+                  className="h-auto min-h-8 max-w-full justify-start whitespace-normal py-1.5 text-left"
+                  onClick={() => void send({ kind: 'always', suggestion: s.index })}
+                >
+                  <span className="grid min-w-0 text-left">
+                    <span className="[overflow-wrap:anywhere]">{words.label}</span>
+                    {words.where && (
+                      <span className="font-normal text-muted-foreground text-xs">
+                        {words.where}
+                      </span>
+                    )}
+                  </span>
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Frame>
+  );
+}
+
+/** An option's description, when it says more than its label. */
+const described = (o: { label: string; description: string | null }) =>
+  Boolean(o.description && o.description.trim().toLowerCase() !== o.label.trim().toLowerCase());
+
+function QuestionCard({ request }: { request: ChatRequest }) {
+  const { pending, send } = useAnswer(request);
+  const questions = request.questions ?? [];
+  const [drafts, setDrafts] = useState<AnswerDraft[]>(() =>
+    questions.map(() => ({ chosen: [], own: '' })),
+  );
+  const answers = answersOf(questions, drafts);
+  const set = (i: number, next: Partial<AnswerDraft>) =>
+    setDrafts((all) => all.map((d, j) => (j === i ? { ...d, ...next } : d)));
+  return (
+    <Frame title={CARD.questions(questions.length)} request={request}>
+      {questions.map((q, i) => {
+        const draft = drafts[i] ?? { chosen: [], own: '' };
+        const labels = q.options.map((o) => o.label);
+        return (
+          <fieldset key={q.question} className="grid min-w-0 gap-1.5">
+            <legend className="mb-1.5 font-medium">
+              {q.header && <span className="mr-2 text-muted-foreground text-xs">{q.header}</span>}
+              {q.question}
+              {q.multiSelect && (
+                <span className="ml-2 font-normal text-muted-foreground text-xs">{CARD.multi}</span>
+              )}
+            </legend>
+            {q.multiSelect ? (
+              <ToggleGroup
+                type="multiple"
+                variant="outline"
+                size="sm"
+                spacing={1}
+                aria-label={q.question}
+                value={draft.chosen}
+                onValueChange={(value) =>
+                  set(i, { chosen: value.filter((v) => labels.includes(v)) })
+                }
+                className="flex flex-wrap justify-start"
+              >
+                {q.options.map((o) => (
+                  <ToggleGroupItem
+                    key={o.label}
+                    value={o.label}
+                    title={o.description ?? undefined}
+                    className={CHOICE}
+                  >
+                    {o.label}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            ) : (
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                size="sm"
+                spacing={1}
+                aria-label={q.question}
+                value={draft.chosen[0] ?? ''}
+                onValueChange={(value) => set(i, { chosen: value ? [value] : [], own: '' })}
+                className="flex flex-wrap justify-start"
+              >
+                {q.options.map((o) => (
+                  <ToggleGroupItem
+                    key={o.label}
+                    value={o.label}
+                    title={o.description ?? undefined}
+                    className={CHOICE}
+                  >
+                    {o.label}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            )}
+            {q.options.some((o) => described(o)) && (
+              <ul className="grid gap-0.5 text-muted-foreground text-xs">
+                {q.options
+                  .filter((o) => described(o))
+                  .map((o) => (
+                    <li key={o.label}>
+                      {o.label}: {o.description}
+                    </li>
+                  ))}
+              </ul>
+            )}
+            <Input
+              value={draft.own}
+              aria-label={CARD.otherLabel(q.question)}
+              placeholder={CARD.otherPlaceholder}
+              onChange={(event) =>
+                set(i, {
+                  own: event.target.value,
+                  ...(q.multiSelect ? {} : { chosen: [] }),
+                })
+              }
+              className="h-8 bg-card"
+            />
+          </fieldset>
+        );
+      })}
+      <div className="flex flex-wrap items-start gap-2">
+        <Button
+          size="sm"
+          disabled={pending || answers === null}
+          onClick={() => answers && void send({ kind: 'answers', answers })}
+        >
+          {pending && <Spinner className="size-3" aria-hidden="true" />}
+          {CARD.send}
+        </Button>
+        <DenyBox
+          pending={pending}
+          onDeny={(message) => void send({ kind: 'deny', message: message || null })}
+        />
+      </div>
+    </Frame>
+  );
+}
+
+function PlanCard({ request }: { request: ChatRequest }) {
+  const { pending, send } = useAnswer(request);
+  const [mode, setMode] = useState<(typeof PLAN_MODES)[number]>('auto');
+  return (
+    <Frame title={CARD.plan} request={request}>
+      {request.plan && (
+        <div className="max-h-72 min-w-0 overflow-auto rounded-lg bg-card px-3 py-2">
+          <Markdown text={request.plan} />
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-muted-foreground text-xs">{CARD.thenMode}</span>
+        <ToggleGroup
+          type="single"
+          variant="outline"
+          size="sm"
+          spacing={1}
+          aria-label={CARD.thenMode}
+          value={mode}
+          onValueChange={(value) => {
+            const next = PLAN_MODES.find((m) => m === value);
+            if (next) setMode(next);
+          }}
+          className="flex flex-wrap justify-start"
+        >
+          {PLAN_MODES.map((m) => (
+            <ToggleGroupItem key={m} value={m} className={cn(CHOICE, 'h-8')}>
+              {CARD.approveInto(m).replace(/^Approve, then /, '')}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      </div>
+      <div className="flex flex-wrap items-start gap-2">
+        <Button size="sm" disabled={pending} onClick={() => void send({ kind: 'approve', mode })}>
+          {pending ? (
+            <Spinner className="size-3" aria-hidden="true" />
+          ) : (
+            <Check aria-hidden="true" />
+          )}
+          {CARD.approve}
+        </Button>
+        <DenyBox
+          pending={pending}
+          label={CARD.keepPlanning}
+          required
+          placeholder={CARD.change}
+          confirm={CARD.sendBack}
+          onDeny={(message) => void send({ kind: 'keep-planning', message })}
+        />
+      </div>
+    </Frame>
+  );
+}
+
+export function RequestCard({ request, className }: { request: ChatRequest; className?: string }) {
+  const card =
+    request.kind === 'question' ? (
+      <QuestionCard key={request.id} request={request} />
+    ) : request.kind === 'plan' ? (
+      <PlanCard key={request.id} request={request} />
+    ) : (
+      <PermissionCard key={request.id} request={request} />
+    );
+  return className ? <div className={className}>{card}</div> : card;
+}
+
+/** What became of the last request, for a while after it ended. */
+export function EndedNote({ ended }: { ended: ChatRequestEnd }) {
+  return (
+    <p
+      role="status"
+      data-request-ended={ended.how}
+      className="flex min-w-0 items-center gap-1.5 px-1 text-muted-foreground text-xs"
+    >
+      <Check aria-hidden="true" className="size-3.5 shrink-0" />
+      <span className="min-w-0 truncate">{endWords(ended)}</span>
+    </p>
+  );
+}

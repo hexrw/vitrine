@@ -8,6 +8,7 @@ import { boardQuery, sessionQuery } from '@/api/queries';
 import { EmptyState, Phrase } from '@/components/empty-state';
 import { PageFrame } from '@/components/page-frame';
 import { Button } from '@/components/ui/button';
+import { ConversationSection } from '@/features/chat/conversation-section';
 import { NoticeStrip } from '@/features/inbox/notice-strip';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
 import { useDocumentTitle } from '@/hooks/use-document-title';
@@ -116,6 +117,7 @@ export function SessionPage({ id }: { id: string }) {
       <HeavyNotice sessionId={session.id} heavy={session.heavy} className="mb-3" />
       <Overview session={session} card={card} work={work} activity={activity.data} />
       <SessionTerminal session={session} liveWhere={data.liveWhere} />
+      <ConversationSection session={session} />
       <SessionRows
         sessionId={session.id}
         cwd={session.cwd}

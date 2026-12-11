@@ -893,6 +893,10 @@
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
+/* A subagent's step in the chat view: the same reading, smaller. */
+.prose-report.chat-prose-small {
+  font-size: 13px;
+}
 .prose-report > :first-child {
   margin-top: 0;
 }

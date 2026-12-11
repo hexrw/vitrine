@@ -66,6 +66,8 @@ import type {
   HostedWorktreeResponse,
 } from '../shared/types.ts';
 import { answerRoutes } from './answer-routes.ts';
+import type { ChatLive } from './chat-live.ts';
+import { chatBridgeRoutes } from './chat-routes.ts';
 import { CLONES_PATH, cloneRoutes } from './clone-routes.ts';
 import { HELPER_PREFIX, HELPER_STREAM, helperRoutes } from './helper/routes.ts';
 import type { Helper } from './helper/service.ts';
@@ -111,6 +113,8 @@ export interface TerminalBridgeOptions {
   slot?: ServerSlot;
   /** The helper (src/server/helper/); its routes, under /api/helper, are left out when not given. */
   helper?: Helper;
+  /** The chat view's live state (src/server/chat-live.ts); its writes are left out when not given. */
+  chat?: ChatLive;
 }
 
 /** What the bridge needs of the server's ChangeHub. */
@@ -526,6 +530,15 @@ export class TerminalBridge {
       },
       jsonBody,
     );
+    const chat = this.#options.chat; // the chat view: prompt, Esc, draft, held requests answered
+    if (chat)
+      chatBridgeRoutes(
+        app,
+        db,
+        chat,
+        { socket, notify: (ids) => this.#options.hub?.notify(ids) },
+        jsonBody,
+      );
     if (this.#options.slot) {
       slotRoutes(app, db, this.#options.slot, jsonBody, () => this.#options.hub?.notify());
     }

@@ -1,0 +1,545 @@
+// What sessions do now, from Claude Code's hooks (docs/chat.md): the reply's lines as Claude Code
+// draws them (MessageDisplay), and the held PermissionRequest: one per session, answered from a
+// page, or let go when the call goes on without it (answered in the terminal: Claude Code cancels
+// the hook's request; or Claude's status leaves "waiting", or another request comes), when its
+// time is up, or when the server stops. Whether a turn runs is Claude's status
+// in its live session file, as everywhere else in Vitrine. Nothing is stored; a restart forgets it all, and the
+// terminal's own dialog is still there to answer.
+//
+// Bounded: at most MAX_SESSIONS sessions (the longest quiet first, never one holding a request),
+// MESSAGES messages per session, MESSAGE_CHARS characters per message (its end kept).
+
+import { clip, redact } from '../core/redact.ts';
+import { questionsOf, toolAction } from '../core/transcript.ts';
+import { HOLD_MS } from '../hooks/chat-hooks.ts';
+import type {
+  AskedQuestion,
+  ChatAnswer,
+  ChatAnswerResponse,
+  ChatLiveMessage,
+  ChatLiveState,
+  ChatRequest,
+  ChatRequestEnd,
+  ChatSuggestion,
+} from '../shared/types.ts';
+
+const MESSAGES = 6;
+export const MESSAGE_CHARS = 64_000;
+export const MAX_SESSIONS = 64;
+/** An ended request shows on its card this long. */
+const ENDED_MS = 60_000;
+const TARGET_CHARS = 2000;
+const DETAIL_CHARS = 3000;
+const PLAN_CHARS = 20_000;
+const ANSWER_CHARS = 4000;
+const REASON_CHARS = 2000;
+/** Modes a plan may be approved into (setMode with destination session). */
+export const PLAN_MODES = ['auto', 'acceptEdits', 'default'] as const;
+
+type Obj = Record<string, unknown>;
+const obj = (v: unknown): Obj | null =>
+  v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : null;
+const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+/** What a hook gets back: a JSON body, or nothing (an empty 200: no decision). */
+export type HookReply = Obj | null;
+
+export class ChatAnswerError extends Error {
+  constructor(
+    message: string,
+    readonly status: 400 | 404 | 409 = 400,
+  ) {
+    super(message);
+  }
+}
+
+interface Held {
+  request: ChatRequest;
+  input: Obj;
+  suggestions: unknown[];
+  settle: (reply: HookReply) => void;
+  timer: ReturnType<typeof setTimeout>;
+  /** Claude's status said "waiting" since the request came. */
+  sawWaiting: boolean;
+  /** Polls in a row since then that it did not. */
+  notWaiting: number;
+}
+
+interface Live {
+  id: string;
+  working: boolean;
+  since: number | null;
+  messages: ChatLiveMessage[];
+  /** The index of the last batch taken, per message. */
+  batches: Map<string, number>;
+  held: Held | null;
+  ended: ChatRequestEnd | null;
+  endedTimer: ReturnType<typeof setTimeout> | null;
+  heardAt: number | null;
+  version: number;
+}
+
+export interface ChatLiveOptions {
+  /** How long a PermissionRequest is held (a little less than its hook's timeout). */
+  holdMs?: number;
+  /** Claude's status for a session from its live file (waiting, busy, idle), or null. */
+  status?: (sessionId: string) => string | null;
+  /** How often a held request's session status is read. */
+  pollMs?: number;
+  /** Tells the pages that what waits on the owner changed for these sessions. */
+  notify?: (sessions: string[]) => void;
+  now?: () => number;
+}
+
+let requestCounter = 0;
+
+/** A permission update entry as a suggestion the page can word; null when it is not one. */
+function suggestionOf(raw: unknown, index: number): ChatSuggestion | null {
+  const s = obj(raw);
+  const type = str(s?.type);
+  if (!s || !type) return null;
+  const rules = arr(s.rules).flatMap((r) => {
+    const rule = obj(r);
+    const tool = str(rule?.toolName);
+    if (!tool) return [];
+    const content = str(rule?.ruleContent);
+    return [content ? `${tool}(${content})` : tool];
+  });
+  return {
+    index,
+    type,
+    behavior: str(s.behavior),
+    rules: rules.slice(0, 20).map((r) => clip(r, 400)),
+    directories: arr(s.directories)
+      .filter((d): d is string => typeof d === 'string')
+      .slice(0, 20),
+    mode: str(s.mode),
+    destination: str(s.destination),
+  };
+}
+
+function askedOf(input: Obj): AskedQuestion[] {
+  return questionsOf(input).map((q) => ({
+    question: clip(q.question, 500),
+    header: q.header ? clip(q.header, 120) : null,
+    multiSelect: q.multiSelect,
+    options: q.options.slice(0, 8).map((o) => ({
+      label: clip(o.label, 120),
+      description: o.description ? clip(o.description, 300) : null,
+    })),
+    answer: null,
+    notes: null,
+  }));
+}
+
+function detailOf(tool: string, input: Obj): string | null {
+  if (tool === 'Bash') return str(input.description);
+  const rest = { ...input };
+  for (const key of ['command', 'file_path', 'url', 'query', 'pattern', 'plan', 'questions']) {
+    delete rest[key];
+  }
+  if (Object.keys(rest).length === 0) return null;
+  let json: string;
+  try {
+    json = JSON.stringify(rest, null, 2) ?? '';
+  } catch {
+    return null;
+  }
+  return clip(redact(json.slice(0, DETAIL_CHARS * 2)), DETAIL_CHARS);
+}
+
+const output = (decision: Obj): Obj => ({
+  hookSpecificOutput: { hookEventName: 'PermissionRequest', decision },
+});
+
+export class ChatLive {
+  readonly #sessions = new Map<string, Live>();
+  readonly #listeners = new Map<string, Set<(state: ChatLiveState) => void>>();
+  readonly #pending = new Set<string>();
+  readonly #options: Required<Omit<ChatLiveOptions, 'notify' | 'status'>> &
+    Pick<ChatLiveOptions, 'notify' | 'status'>;
+  #poll: ReturnType<typeof setInterval> | null = null;
+  #closed = false;
+
+  constructor(options: ChatLiveOptions = {}) {
+    this.#options = {
+      holdMs: options.holdMs ?? HOLD_MS,
+      pollMs: options.pollMs ?? 2000,
+      now: options.now ?? Date.now,
+      notify: options.notify,
+      status: options.status,
+    };
+  }
+
+  // ------------------------------------------------------------ the hooks
+
+  /**
+   * One hook call, already checked (src/server/chat-routes.ts). Answers at once with nothing,
+   * except a PermissionRequest: its answer waits for the owner, the call going on, or the time.
+   */
+  hook(event: string, input: Obj, signal?: AbortSignal): HookReply | Promise<HookReply> {
+    const id = str(input.session_id);
+    if (!id || this.#closed) return null;
+    const live = this.#live(id);
+    live.heardAt = this.#options.now();
+    switch (event) {
+      case 'MessageDisplay':
+        this.#display(live, input);
+        break;
+      case 'PermissionRequest':
+        return this.#hold(live, input, signal);
+    }
+    return null;
+  }
+
+  #display(live: Live, input: Obj): void {
+    const messageId = str(input.message_id);
+    if (!messageId) return;
+    const index = typeof input.index === 'number' ? input.index : 0;
+    const delta = str(input.delta) ?? '';
+    const last = live.batches.get(messageId);
+    if (last !== undefined && index <= last) return; // a batch already taken
+    // A held request stays: the text of the message that made the call can end after it (a
+    // one-line text is drawn when its message ends), and a background subagent asks meanwhile.
+    let message = live.messages.find((m) => m.id === messageId);
+    if (!message) {
+      message = {
+        id: messageId,
+        turnId: str(input.turn_id),
+        text: '',
+        final: false,
+        at: this.#options.now(),
+      };
+      live.messages.push(message);
+      while (live.messages.length > MESSAGES) {
+        const gone = live.messages.shift();
+        if (gone) live.batches.delete(gone.id);
+      }
+    }
+    // A batch missed in between: the text has a gap; what follows it is whole.
+    if (last !== undefined ? index > last + 1 : index > 0) {
+      message.cut = true;
+      message.tail = message.text.length;
+    }
+    live.batches.set(messageId, index);
+    message.text += delta;
+    if (message.text.length > MESSAGE_CHARS) {
+      const removed = message.text.length - MESSAGE_CHARS;
+      message.text = message.text.slice(removed);
+      message.cut = true;
+      message.tail = Math.max(0, (message.tail ?? 0) - removed);
+    }
+    message.final = input.final === true;
+    message.at = this.#options.now();
+    live.working = !message.final;
+    live.since = live.working ? (live.since ?? message.at) : null;
+    this.#changed(live);
+  }
+
+  #hold(live: Live, input: Obj, signal?: AbortSignal): Promise<HookReply> | HookReply {
+    const tool = str(input.tool_name);
+    if (!tool) return null;
+    // A new request: the one held before went on (Claude Code shows one dialog at a time).
+    this.#over(live, 'elsewhere');
+    const toolInput = obj(input.tool_input) ?? {};
+    const kind: ChatRequest['kind'] =
+      tool === 'AskUserQuestion' ? 'question' : tool === 'ExitPlanMode' ? 'plan' : 'permission';
+    const suggestions = arr(input.permission_suggestions).slice(0, 20);
+    const at = this.#options.now();
+    const action = toolAction(tool, toolInput);
+    const request: ChatRequest = {
+      id: `r${at.toString(36)}${(++requestCounter).toString(36)}`,
+      sessionId: live.id,
+      kind,
+      tool,
+      target: kind === 'permission' && action ? clip(redact(action), TARGET_CHARS) : null,
+      detail: kind === 'permission' ? detailOf(tool, toolInput) : null,
+      suggestions:
+        kind === 'permission'
+          ? suggestions.flatMap((s, i) => {
+              const made = suggestionOf(s, i);
+              return made ? [made] : [];
+            })
+          : [],
+      questions: kind === 'question' ? askedOf(toolInput) : null,
+      plan: kind === 'plan' ? clip(str(toolInput.plan) ?? '', PLAN_CHARS) : null,
+      mode: str(input.permission_mode),
+      at,
+      until: at + this.#options.holdMs,
+    };
+    if (kind === 'question' && (request.questions?.length ?? 0) === 0) return null;
+    return new Promise<HookReply>((resolve) => {
+      let settled = false;
+      const held: Held = {
+        request,
+        input: toolInput,
+        suggestions,
+        settle: (reply) => {
+          if (settled) return;
+          settled = true;
+          resolve(reply);
+        },
+        timer: setTimeout(() => {
+          if (live.held === held) this.#end(live, 'expired', null);
+        }, this.#options.holdMs),
+        sawWaiting: false,
+        notWaiting: 0,
+      };
+      live.held = held;
+      this.#pending.add(live.id);
+      // Claude Code gave up on the hook: the dialog was answered in the terminal, or it ended.
+      signal?.addEventListener('abort', () => {
+        if (live.held === held) this.#end(live, 'elsewhere', null);
+      });
+      if (signal?.aborted && live.held === held) this.#end(live, 'elsewhere', null);
+      this.#startPoll();
+      this.#changed(live);
+      this.#options.notify?.([live.id]);
+    });
+  }
+
+  /** A held request ends because the session moved on without the owner's answer here. */
+  #over(live: Live, how: ChatRequestEnd['how']): void {
+    if (live.held) this.#end(live, how, null);
+  }
+
+  #end(live: Live, how: ChatRequestEnd['how'], answer: ChatAnswer | null, reply: HookReply = null) {
+    const held = live.held;
+    if (!held) return null;
+    live.held = null;
+    this.#pending.delete(live.id);
+    clearTimeout(held.timer);
+    held.settle(reply);
+    const { request } = held;
+    const ended: ChatRequestEnd = {
+      id: request.id,
+      kind: request.kind,
+      tool: request.tool,
+      target: request.target,
+      how,
+      answer,
+      at: this.#options.now(),
+    };
+    live.ended = ended;
+    if (live.endedTimer) clearTimeout(live.endedTimer);
+    live.endedTimer = setTimeout(() => {
+      if (live.ended === ended) {
+        live.ended = null;
+        this.#changed(live);
+      }
+    }, ENDED_MS);
+    this.#changed(live);
+    this.#options.notify?.([live.id]);
+    if (this.#pending.size === 0) this.#stopPoll();
+    return ended;
+  }
+
+  // ----------------------------------------------------------- the answers
+
+  /**
+   * The owner's answer to a held request, as the hook's decision. The "always" choice is one of
+   * Claude Code's own suggestions, by index, echoed as it came; answers go to the questions asked.
+   */
+  answer(requestId: string, given: ChatAnswer): ChatAnswerResponse {
+    const live = [...this.#sessions.values()].find((l) => l.held?.request.id === requestId);
+    const held = live?.held;
+    if (!live || !held) return { outcome: 'gone', ended: this.#endedFor(requestId) };
+    const decision = this.#decision(held, given);
+    const ended = this.#end(live, 'answered', given, output(decision));
+    return { outcome: 'answered', ended };
+  }
+
+  #endedFor(requestId: string): ChatRequestEnd | null {
+    for (const live of this.#sessions.values()) {
+      if (live.ended?.id === requestId) return live.ended;
+    }
+    return null;
+  }
+
+  #decision(held: Held, given: ChatAnswer): Obj {
+    const { kind } = held.request;
+    const refuse = (why: string): never => {
+      throw new ChatAnswerError(why);
+    };
+    switch (given.kind) {
+      case 'deny': {
+        const message = typeof given.message === 'string' ? given.message.trim() : '';
+        return message
+          ? { behavior: 'deny', message: clip(message, REASON_CHARS) }
+          : { behavior: 'deny' };
+      }
+      case 'allow':
+        if (kind !== 'permission') refuse('this request needs an answer, not allow');
+        return { behavior: 'allow' };
+      case 'always': {
+        if (kind !== 'permission') refuse('this request offers no "always" choice');
+        const index = given.suggestion;
+        const known = held.request.suggestions.some((s) => s.index === index);
+        const chosen = Number.isInteger(index) && known ? held.suggestions[index] : undefined;
+        if (chosen === undefined) return refuse('no such suggestion');
+        return { behavior: 'allow', updatedPermissions: [chosen] };
+      }
+      case 'answers': {
+        if (kind !== 'question') refuse('this request asks no questions');
+        const asked = held.request.questions ?? [];
+        const raw = obj(given.answers) ?? {};
+        const answers: Record<string, string> = {};
+        // Keyed by the question's text as Claude asked it (not clipped), as the dialog answers.
+        const texts = questionsOf(held.input).map((q) => q.question);
+        asked.forEach((q, i) => {
+          const value = raw[q.question];
+          const text = texts[i];
+          if (typeof value === 'string' && value.trim() && text) {
+            answers[text] = clip(value.trim(), ANSWER_CHARS);
+          }
+        });
+        if (Object.keys(answers).length !== asked.length) refuse('answer every question');
+        return { behavior: 'allow', updatedInput: { ...held.input, answers } };
+      }
+      case 'approve': {
+        if (kind !== 'plan') refuse('this request is not a plan');
+        const mode = PLAN_MODES.find((m) => m === given.mode);
+        if (!mode) return refuse('no such mode');
+        return {
+          behavior: 'allow',
+          updatedInput: held.input,
+          updatedPermissions: [{ type: 'setMode', mode, destination: 'session' }],
+        };
+      }
+      case 'keep-planning': {
+        if (kind !== 'plan') refuse('this request is not a plan');
+        const message = typeof given.message === 'string' ? given.message.trim() : '';
+        if (!message) refuse('say what to change');
+        return { behavior: 'deny', message: clip(message, REASON_CHARS) };
+      }
+      default:
+        return refuse('unknown answer');
+    }
+  }
+
+  // ------------------------------------------------------------ the pages
+
+  state(sessionId: string): ChatLiveState {
+    const live = this.#sessions.get(sessionId);
+    return {
+      sessionId,
+      working: live?.working ?? false,
+      since: live?.since ?? null,
+      messages: live ? live.messages.map((m) => ({ ...m })) : [],
+      request: live?.held?.request ?? null,
+      ended: live?.ended ?? null,
+      heardAt: live?.heardAt ?? null,
+      version: live?.version ?? 0,
+    };
+  }
+
+  /** Every request held now, oldest first. */
+  requests(): ChatRequest[] {
+    return [...this.#pending]
+      .flatMap((id) => {
+        const request = this.#sessions.get(id)?.held?.request;
+        return request ? [request] : [];
+      })
+      .sort((a, b) => a.at - b.at);
+  }
+
+  subscribe(sessionId: string, fn: (state: ChatLiveState) => void): () => void {
+    let set = this.#listeners.get(sessionId);
+    if (!set) {
+      set = new Set();
+      this.#listeners.set(sessionId, set);
+    }
+    set.add(fn);
+    return () => {
+      set.delete(fn);
+      if (set.size === 0) this.#listeners.delete(sessionId);
+    };
+  }
+
+  /** Lets go of every held request (the server stops): Claude Code shows its own dialog. */
+  close(): void {
+    this.#closed = true;
+    this.#stopPoll();
+    for (const live of this.#sessions.values()) {
+      if (live.held) this.#end(live, 'lost', null);
+      if (live.endedTimer) clearTimeout(live.endedTimer);
+    }
+    this.#listeners.clear();
+  }
+
+  // ----------------------------------------------------------- internals
+
+  #live(id: string): Live {
+    let live = this.#sessions.get(id);
+    if (live) {
+      // Most recently heard last, so the longest quiet is let go first.
+      this.#sessions.delete(id);
+      this.#sessions.set(id, live);
+      return live;
+    }
+    live = {
+      id,
+      working: false,
+      since: null,
+      messages: [],
+      batches: new Map(),
+      held: null,
+      ended: null,
+      endedTimer: null,
+      heardAt: null,
+      version: 0,
+    };
+    this.#sessions.set(id, live);
+    if (this.#sessions.size > MAX_SESSIONS) {
+      for (const [key, other] of this.#sessions) {
+        if (this.#sessions.size <= MAX_SESSIONS) break;
+        if (other.held || this.#listeners.has(key) || key === id) continue;
+        if (other.endedTimer) clearTimeout(other.endedTimer);
+        this.#sessions.delete(key);
+      }
+    }
+    return live;
+  }
+
+  #changed(live: Live): void {
+    live.version++;
+    const listeners = this.#listeners.get(live.id);
+    if (!listeners || listeners.size === 0) return;
+    const state = this.state(live.id);
+    for (const fn of listeners) fn(state);
+  }
+
+  #startPoll(): void {
+    if (this.#poll || !this.#options.status) return;
+    this.#poll = setInterval(() => this.#check(), this.#options.pollMs);
+  }
+
+  #stopPoll(): void {
+    if (this.#poll) clearInterval(this.#poll);
+    this.#poll = null;
+  }
+
+  /** A dialog answered in the terminal leaves "waiting": once it said so and then twice not. */
+  #check(): void {
+    const status = this.#options.status;
+    if (!status) return;
+    for (const id of [...this.#pending]) {
+      const live = this.#sessions.get(id);
+      const held = live?.held;
+      if (!live || !held) continue;
+      let now: string | null = null;
+      try {
+        now = status(id);
+      } catch {
+        continue;
+      }
+      if (now === 'waiting') {
+        held.sawWaiting = true;
+        held.notWaiting = 0;
+      } else if (held.sawWaiting && ++held.notWaiting >= 2) {
+        this.#end(live, 'elsewhere', null);
+      }
+    }
+  }
+}

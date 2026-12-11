@@ -233,7 +233,7 @@ describe('vitrine hooks', () => {
     expect(readFileSync(`${settings}.vitrine-backup`, 'utf8')).toBe(USERS);
     expect(statSync(settings).mode & 0o777).toBe(0o600);
     expect((await cli.run(['hooks', 'show'])).out).toBe(
-      `installed in ${settings}: SessionStart, UserPromptSubmit, PostToolUse, Stop\n`,
+      `installed in ${settings}: SessionStart, UserPromptSubmit, PostToolUse, Stop, MessageDisplay (chat), PermissionRequest (chat)\n`,
     );
     expect((await hooks('install')).out).toBe(`unchanged: ${settings}\n`);
     expect((await hooks('uninstall')).out).toBe(`changed: ${settings}\n`);

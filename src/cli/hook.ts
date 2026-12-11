@@ -40,7 +40,7 @@ import {
 } from '../core/classify.ts';
 import { type Db, open } from '../core/db.ts';
 import { nestedSession, reportHostedSession, TERMINAL_ENV } from '../core/hosted.ts';
-import { claudeDir, homeDir } from '../core/paths.ts';
+import { claudeDir, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { listRecords } from '../core/records.ts';
 import { getSettings } from '../core/settings.ts';
 import { readConfig } from '../core/slot-config.ts';
@@ -57,6 +57,7 @@ import {
   type TodoRecord,
   todoTimes,
 } from '../core/todo.ts';
+import { chatHooksEdit, installedChatHooks } from '../hooks/chat-hooks.ts';
 import { compactNote } from '../hooks/compact.ts';
 import { type Notice, notices, ruleContext } from '../hooks/rules.ts';
 import {
@@ -520,7 +521,11 @@ function hooksCommand(input: Input): void {
   const file = input.str('settings') ?? join(claudeDir(), 'settings.json');
   try {
     if (action === 'show') {
-      const events = existsSync(file) ? installedHooks(readFileSync(file, 'utf8')) : [];
+      const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+      const events = [
+        ...installedHooks(text),
+        ...installedChatHooks(text).map((e) => `${e} (chat)`),
+      ];
       console.log(
         events.length > 0
           ? `installed in ${file}: ${events.join(', ')}`
@@ -531,8 +536,12 @@ function hooksCommand(input: Input): void {
     const bin = input.str('bin') ?? Bun.which('vitrine') ?? process.execPath;
     // The heavy slot's hooks follow "Coordinate heavy commands": in while it is on, out when not.
     const slot = readConfig().enabled;
+    // The chat view's http hooks post to this install's server (src/hooks/chat-hooks.ts).
+    const chat = chatHooksEdit(action === 'install', listenHost(), listenPort());
     const edit =
-      action === 'install' ? (t: string) => installHooks(t, bin, { slot }) : uninstallHooks;
+      action === 'install'
+        ? (t: string) => chat(installHooks(t, bin, { slot }))
+        : (t: string) => chat(uninstallHooks(t));
     const result = editSettingsFile(file, edit, { dryRun: input.flag('dry-run') });
     const backup = result.backup ? ` (copy of the old one: ${result.backup})` : '';
     console.log(`${result.changed ? 'changed' : 'unchanged'}: ${file}${backup}`);
@@ -561,7 +570,10 @@ export const HOOK: CommandSpec[] = [
         'SessionEnd, for the heavy slot; installing with it off takes them out. The marker is ' +
         'the command text itself: installing again changes nothing, uninstall (or remove) ' +
         'removes only these. Formatting and every other setting stay; the first change keeps ' +
-        'settings.json.vitrine-backup.',
+        "settings.json.vitrine-backup. It also writes the chat view's two http hooks, " +
+        "MessageDisplay and PermissionRequest, posting to this install's server with the secret " +
+        'in <data>/hooks/token (none when the server listens only beyond this machine); their ' +
+        'marker is the X-Vitrine-Hook header.',
     ],
     args: [
       {

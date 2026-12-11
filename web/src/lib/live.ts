@@ -32,6 +32,7 @@ export const LIVE_KEYS = [
   'todo',
   'record-versions',
   'inbox',
+  'chat-requests',
 ] as const;
 
 /** Keys of one session's answers: [key, sessionId]. */

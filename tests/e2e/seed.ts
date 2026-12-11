@@ -34,6 +34,7 @@ import { ffmpeg } from '../../src/core/media.ts';
 import { HOST } from '../../src/core/paths.ts';
 import { createRecord, updateRecord } from '../../src/core/records.ts';
 import * as t from '../../src/core/schema.ts';
+import { setSettings } from '../../src/core/settings.ts';
 import { Slot } from '../../src/core/slot.ts';
 import { DEFAULT_LIMITS, defaultConfig, writeConfig } from '../../src/core/slot-config.ts';
 import * as store from '../../src/core/store.ts';
@@ -58,6 +59,7 @@ import {
   OPEN_QUESTION,
   PLUGINS_SEED,
   PULL_REQUESTS,
+  SEEDED_SETTINGS,
   SESSIONS,
   SKILLS_SEED,
   TRASHED_ITEM,
@@ -1218,6 +1220,7 @@ export async function seed(
       command: 'bun run export -- --month 2026-03',
       checkYourself: CHECKS.invoicesYourself,
     });
+    setSettings(db, SEEDED_SETTINGS);
     // Every seeded session started once checks said how, so their cards show it.
     db.update(t.settings)
       .set({ value: String(now - 30 * DAY_MS) })
