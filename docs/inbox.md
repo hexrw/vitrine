@@ -1,0 +1,164 @@
+# The Inbox
+
+What happened and is worth knowing, as notifications the owner reads, dismisses and forgets. Nothing in it waits on anybody.
+
+| Path | Owns |
+|---|---|
+| `src/core/inbox.ts` | The notification: raising (`raiseNotification`, `raiseQuietly`), what sessions and the API send (`sendNotification`), the list, the counts, the marks, the hourly expiry |
+| `src/shared/inbox-kinds.ts` | Every kind: its label, default severity, on or off by default, who raises it; the pages a notification may point at |
+| `src/server/inbox-routes.ts` | `/api/inbox`: the list, sending from outside, read and dismiss |
+| `src/server/inbox-events.ts` | What the web server notices itself (a new schema, the daemon started anew, a session resumed, the life cycle sweep, plugins behind, caches running out) |
+| `src/cli/notify.ts` | `vitrine notify` |
+| `web/src/features/inbox/`, `web/src/lib/inbox.ts`, `web/src/lib/glossary-inbox.ts`, `web/src/api/inbox.ts` | The page, the mark on sessions, the notice strip, the toasts, the kinds in Settings; the list as plain data; their words; the owner's marks |
+
+## Inbox, To do and Unread
+
+| Place | Holds | Ends when |
+|---|---|---|
+| To do | What needs the owner to act: action items, questions, checks waiting for a look | The owner (or the session) closes it, or it expires |
+| Inbox | What happened and is worth knowing: an answer not sent, a session resumed after a restart, a plugin update, a note a session sent | The owner dismisses it, or it expires; reading it is enough |
+| Unread (the board's filter) | Sessions with something new since the owner last looked at them | The owner opens the session |
+
+A notification may point at a To do item or a session; it never copies one. The Inbox took Unread's place in the sidebar (migration 19 turns a stored `unread` in `sidebarOrder` and `sidebarHidden` into `inbox`), because two entries at the top meant nearly the same "what is new". Unread stays what it was, a filter of the board: its chip, `G U`, the palette's "Unread sessions" and `/?unread=true`; the Inbox's head says how many sessions have something new and links to it. Unread is not raised as notifications: it is a state of each session, derived from what the owner viewed, and a notification per session per change would flood the Inbox.
+
+## A notification
+
+Stored in `notifications` (migration 19):
+
+| Field | |
+|---|---|
+| `kind` | One of `INBOX_KINDS`; a kind this build does not know shows as a note |
+| `title`, `body` | One line of at most 120 characters; short plain text of at most 1,000 |
+| `severity` | `info`, `notice` or `warning`: a warning toasts once on an open page and shows in the strip on its session's page; info and notices never toast |
+| `about_type`, `about_id` | What it is about: `session`, `project`, `setting`, `plugin`, `todo` (an action item or question) or `page` (a page by name, `INBOX_PAGES`); checked against the store when raised |
+| `session_id` | The session it is about, directly or through its To do item: the mark on that session's card and row |
+| `raised_by`, `from_session_id` | `vitrine`, `session` or `outside`; the session that sent it |
+| `key` | Folds repeats (below) |
+| `count`, `created_at`, `latest_at` | How many raises folded into it, the first and the latest |
+| `read_at`, `dismissed_at` | The owner's marks; dismissing also reads |
+
+**Folding.** A raise with a key that is stored already updates that row: the count grows, `latest_at` moves on, the title, body, severity and what it is about become the new raise's, and it is unread and not dismissed again. So a repeated event is one row however often it happens. `once: true` instead leaves a row with the key as it is (an event that stays true, such as a plugin behind its marketplace, is raised once per version, not every hour). A session's keys are stored as `s:<session>:<key>` and those sent from outside as `o:<key>`, so a sender folds only into its own notifications and never into Vitrine's.
+
+**Expiry.** The hourly sweep (`sweepInbox`, at start and every hour) removes notifications last raised longer ago than `inboxKeepDays` (default 30), dismissed or not, and the rate limit's old raises.
+
+**Muted kinds** (`inboxMuted`) are not stored at all: a raise returns `muted`. The setting lists the muted kinds, so a kind a later build adds comes in until the owner mutes it; its default is the kinds marked off.
+
+**Untrusted text.** What a session or a script sends is kept as plain text: control characters and the marks that turn or hide text (bidirectional overrides, zero-width characters) removed, the title on one line, both capped. The page renders it as text, never as HTML or Markdown. Links are built by the server from the type and id it stored (`/s/<id>`, `/p/<id>`, `/settings?q=<label>`, `/skills/plugins/<id>`, `/todo`), never taken from a request, and the page follows only paths inside the app.
+
+## Raising one
+
+### From Vitrine's own code
+
+```ts
+import { raiseNotification, raiseQuietly } from '../core/inbox.ts';
+
+raiseNotification(db, {
+  kind: 'heavy-use',                       // one of INBOX_KINDS
+  title: 'Fix the cart used 4 times the usual tokens today',
+  body: '1.2 M tokens against 300 k on a usual day.',   // optional
+  severity: 'warning',                     // optional: the kind's
+  about: { type: 'session', id: sessionId }, // optional; checked against the store
+  key: `heavy-use:${sessionId}:${dayKey(now)}`, // optional: folds repeats
+}, { now, once: false });
+// -> { outcome: 'added' | 'folded' | 'muted' | 'kept', id, sessionId }
+```
+
+`raiseNotification` throws `InboxError` when what it is about is not in the store or the title is empty. `raiseQuietly(db, input, options, notify)` logs instead of throwing and tells the pages of the session (`hub.notify`), for code where a notification must never break the work around it. `dayKey(ms)` gives the local day for keys that fold by day. A command or hook that writes the store is seen by open pages through the server's `data_version` poll; the server's own code passes `notify`.
+
+### From a session: `vitrine notify`
+
+```sh
+vitrine notify "Deployed the shop to staging" --kind done --key deploy-staging
+vitrine notify "CI is red on main" --kind problem --body "The cart test fails since 9:40."
+vitrine notify "Waiting for the review on the pull request" --about todo:a1
+vitrine notify "Backup finished" --kind done        # outside a session: from outside
+```
+
+| Flag | |
+|---|---|
+| `--kind` | `note` (default), `done` or `problem`: the kinds sessions send |
+| `--severity` | `info`, `notice` or `warning`; default the kind's |
+| `--body TEXT` | A few lines; `-` reads standard input |
+| `--key KEY` | Letters, digits and `. _ : -`, at most 80: a later send with it from this session folds into the same one |
+| `--about WHAT` | `session` (default in a session), `project` (the session's), `none`, `todo:a1` (an action item or question of this session), `setting:KEY`, `plugin:NAME@MARKETPLACE`, `page:NAME` |
+| `--session ID` | As every command: default `$VITRINE_SESSION`, then `$CLAUDE_CODE_SESSION_ID`; without one it is sent from outside |
+
+A session sends at most 10 in 10 minutes (folds count); everything from outside shares one such allowance. Past it the command exits 1 and says so; bad input exits 2; a muted kind prints `muted` and exits 0. The command writes the store directly, as `vitrine action` does.
+
+Sessions are not told about the command yet (nothing in `instructions.md` or the installed skills): when a session should notify rather than ask a question or record an action item is still to be decided.
+
+### From outside: `POST /api/inbox`
+
+```sh
+curl -s localhost:4747/api/inbox -H 'Content-Type: application/json' \
+  -d '{"title":"Nightly backup failed","kind":"problem","session":"<session id>"}'
+```
+
+The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`, `session`), checked and capped as the command's; the same rate limit. The route takes the settings' check: `Host` names this server, `Origin` and `Sec-Fetch-Site` are this server's own pages or absent, and the request comes from this machine without proxy headers, or carries the board access token. It answers 201 for a new notification, 200 for a fold or a muted kind, 400, 403, 404 (no such session or record) or 429.
+
+## Kinds
+
+| Kind | Label | Severity | On | Raised by |
+|---|---|---|---|---|
+| `note`, `done`, `problem` | Note, Done, Problem | info, info, warning | yes | `vitrine notify`, `POST /api/inbox` |
+| `answer` | Answer not sent | warning | yes | `sendFailed` in `src/core/answers.ts`: an answer sent now could not be typed into its session; folded per question |
+| `resumed` | Resumed after a restart | notice; warning when a turn was cut off | yes | `noteResumed`: hosted sessions the daemon resumed by itself in the last day (`restart_resumed_at`), once each; at server start and after every life cycle sweep |
+| `slept` | Slept when idle | info | no | `noteLifecycle`: one per sweep that put sessions to sleep |
+| `archived` | Archived | info | yes | `noteLifecycle`: one per sweep that archived sessions, untouched or with their folder gone |
+| `helper-limit` | Helper limit | notice | yes | The helper (`#noteCap`): the day's `helperDailyBudgetUsd` used up, once a day |
+| `plugin-update` | Plugin update | info | yes | `notePluginUpdates`: an installed plugin behind its marketplace, once per plugin and version; at start and hourly |
+| `cache` | Cache expiring | notice | no | `CacheWatch`: a session waiting on the owner with under ten minutes of prompt cache, each expiry once, folded by day per session; only while a page is open, every minute |
+| `store` | Store updated | info | yes | `noteSchema`: the store's schema moved on since this server last ran (`inboxSchemaSeen` in `settings`) |
+| `daemon` | Daemon restarted | notice | yes | `noteDaemon`: the daemon's start time differs from the one this server last saw (`inboxDaemonSeen`) |
+
+### Adding a kind
+
+1. An entry in `INBOX_KINDS` (`src/shared/inbox-kinds.ts`): kind, label, a one-line description for Settings, severity, on or off, `from: 'vitrine'`. Settings lists it and `inboxMuted` takes it.
+2. Its icon in `web/src/features/inbox/kind-icon.tsx`.
+3. One call where the event happens: `raiseNotification` (or `raiseQuietly`) with a key that folds what should be one notification, and `once` for a state that stays true.
+4. A test in `tests/inbox.test.ts` that the event raises it once.
+
+## The page
+
+`/inbox` (`G N`, the sidebar's Inbox with its unread count, the palette): newest first, by day; an unread row has a dot and a bolder title. Each row shows its kind's icon (a warning in the warning colour), its title, its kind, what it is about as a link, a count when folded, its time, Dismiss and a menu (go there, read or unread, dismiss, mute this kind). Opening a row shows its body, when it first and last came, who sent it, and its actions; opening it, or going to what it is about, marks it read. Filters in the address: `show=unread`, `kind`, `severity=notice|warning`. The header's **Dismiss read** dismisses every read one.
+
+| Key | |
+|---|---|
+| `j`, `k` | Next, previous row |
+| `Enter` | Open the row: its text shows and it is read |
+| `o` | Go to what it is about, marking it read |
+| `r` | Read or unread |
+| `e` | Dismiss (the focus moves to the next row) |
+| `c` | Dismiss every read one |
+| `m` | Mute its kind (the toast has Undo) |
+| `u` | Only unread, or everything |
+
+The page and its code load on demand. The first load carries only the sidebar's count and new warnings, which come with the board's answer (`BoardResponse.inbox`: the unread count and the unread warnings of the last five minutes), the bell on a session's card and row (`SessionCard.inbox`), and a small host that loads the toasts' code only when a warning is there.
+
+## Elsewhere
+
+- **A session's card and its Sessions row**: a bell with the count of unread notifications about it, in the warning colour with a ringing bell when one is a warning.
+- **The notice strip** at the top of a session's page and under its terminal's bar: its unread warnings, two at most with a link to the rest, each with Dismiss. It asks for them only when the card says a warning is there.
+- **Toasts**: a warning raised while a page is open shows once, with Open; each raise once across the browser's tabs (`vitrine.inbox.toasted` in `localStorage`), and only those raised since the tab opened. `inboxToasts` turns them off.
+
+A system notification through the browser's Notification permission is worth offering later for warnings only, on the opt-in the Sessions page already has (`vitrine.browserNotifications`, `features/terminal/notifier.tsx`) when the tab is in the background; it is not built.
+
+## Settings
+
+| Key | Default | The helper may change it |
+|---|---|---|
+| `inboxMuted` | `slept`, `cache` | no: it decides what the owner hears about |
+| `inboxToasts` | on | yes |
+| `inboxKeepDays` | 30 (1 to 365) | no: a retention period |
+
+## The helper
+
+`list_inbox` lists and sums up the Inbox (unread, kind, severity, a limit), its text passed back as data; `mark_inbox` marks the ids the owner means read or dismisses them (or every read one), and records the marks so `undo_last_change` puts them back. `open_page` knows the Inbox.
+
+## Tests
+
+- `tests/inbox.test.ts`: raising, folding (count, latest time, unread and back from dismissed), `once`, muted kinds, what it is about looked up and its link, expiry on a set clock; what sessions and the outside send (kinds, scoped keys, untrusted text capped, `about`, the rate limit); the marks and the counts on the board; each first kind raised once by its event; the API's checks; `vitrine notify` inside a session and outside.
+- `tests/helper.test.ts`: `list_inbox`, `mark_inbox` and its Undo; the helper's daily limit raised once.
+- `tests/model.test.ts`: migration 19 on an older store.
+- `web/src/lib/inbox.test.ts`: filters, counts, days, keys, the strip's rule, which warnings toast, app paths only.
+- `tests/e2e/inbox.e2e.ts`: the count after each action, open, dismiss, dismiss read, mute, the keys to an empty Inbox, a new warning as a toast, on its card and its page, info never toasting, 390 px.

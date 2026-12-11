@@ -54,6 +54,7 @@ import { checkBriefs } from './checks.ts';
 import { atomic, type Db } from './db.ts';
 import { decisionCounts, needsBriefs } from './decisions.ts';
 import { deriveProject, deriveTicket } from './derive.ts';
+import { sessionInboxMarks } from './inbox.ts';
 import { imageSize, imageThumbnail, videoDuration, videoPoster } from './media.ts';
 import { filesDir, HOST } from './paths.ts';
 import { taskProgress } from './plan.ts';
@@ -932,6 +933,7 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
     rows.filter((r) => r.status === 'waiting'),
   );
   // Caches: brought up to date from the transcript for sessions that run or ran lately.
+  const inbox = sessionInboxMarks(db, ids);
   const since = Date.now() - FRESH_WINDOW_MS;
   const caches = sessionCaches(
     db,
@@ -961,6 +963,7 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
         decisions: decided.get(row.id) ?? { count: 0, lastAt: null },
         checks: checks.get(row.id) ?? null,
         cache: caches.get(row.id) ?? null,
+        inbox: inbox.get(row.id) ?? null,
       };
     })
     .sort((a, b) => activity(b) - activity(a));

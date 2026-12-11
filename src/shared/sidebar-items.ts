@@ -5,7 +5,7 @@ import type { SidebarItem } from './types.ts';
 /** The sidebar's pages, in their usual order: the main list, then the system pages. */
 export const SIDEBAR_ITEMS: readonly SidebarItem[] = [
   'board',
-  'unread',
+  'inbox',
   'todo',
   'sessions',
   'skills',

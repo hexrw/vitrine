@@ -75,6 +75,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/componen
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AnswersMark } from '@/features/answers/waiting-answers';
+import { NoticeStrip } from '@/features/inbox/notice-strip';
 import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
 import { useDocumentTitle, usePageWaiting } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
@@ -1030,6 +1031,7 @@ export function TerminalsPage({
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
+          <NoticeStrip sessionId={current.claudeSessionId} className="mx-2 mt-2" />
           <div className="flex min-h-0 min-w-0 flex-1">
             <TerminalView
               ref={terminal}

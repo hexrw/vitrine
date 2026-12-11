@@ -265,7 +265,7 @@ test('the sidebar: a page moved from the keyboard and one hidden; the start page
       .locator('[data-sidebar="menu-button"]')
       .allInnerTexts();
   const firstThree = async () => (await pages()).slice(0, 3).map((t) => t.split('\n')[0]);
-  await expect.poll(firstThree).toEqual(['Board', 'Unread', 'To do']);
+  await expect.poll(firstThree).toEqual(['Board', 'Inbox', 'To do']);
 
   // To do one place up, from the keyboard, on its handle.
   const handle = page.getByRole('button', { name: 'Move To do' });
@@ -287,7 +287,7 @@ test('the sidebar: a page moved from the keyboard and one hidden; the start page
   await frames();
   await page.keyboard.press('Space');
   await saved;
-  await expect.poll(firstThree).toEqual(['Board', 'To do', 'Unread']);
+  await expect.poll(firstThree).toEqual(['Board', 'To do', 'Inbox']);
 
   // Day by day hidden; Settings cannot be.
   await page.getByRole('switch', { name: 'Show Day by day in the sidebar' }).click();

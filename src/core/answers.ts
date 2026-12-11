@@ -14,6 +14,7 @@ import { claim } from '../hooks/state.ts';
 import type { AnswerDelivery, AnswerVia, QuestionRecord } from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
 import type { HostedRow } from './hosted.ts';
+import { raiseQuietly } from './inbox.ts';
 import { unarchive } from './lifecycle.ts';
 import { getRecord, RecordError, updateRecord, versionCounts } from './records.ts';
 import * as t from './schema.ts';
@@ -172,7 +173,7 @@ export function sendFailed(
   reason: string,
   now = Date.now(),
 ): QuestionRecord | null {
-  return atomic(db, () => {
+  const failed = atomic(db, () => {
     const q = question(db, id);
     if (q.delivery?.state !== 'sending') return null;
     return written(
@@ -185,6 +186,21 @@ export function sendFailed(
       id,
     );
   });
+  // The owner thinks it answered: the Inbox says it did not reach the session yet.
+  if (failed) {
+    raiseQuietly(
+      db,
+      {
+        kind: 'answer',
+        title: `Could not send the answer to “${failed.text}”`,
+        body: `${clip(reason, 300)}. It waits for the session’s next prompt.`,
+        about: { type: 'todo', id },
+        key: `answer:${id}`,
+      },
+      { now },
+    );
+  }
+  return failed;
 }
 
 // ------------------------------------------------------------------- reading

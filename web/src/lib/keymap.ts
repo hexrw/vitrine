@@ -7,6 +7,7 @@ export type ShortcutScope =
   | 'session'
   | 'terminals'
   | 'skills'
+  | 'inbox'
   | 'player'
   | 'lightbox';
 
@@ -27,6 +28,7 @@ export type ShortcutId =
   | 'goTerminals'
   | 'goTodo'
   | 'goSkills'
+  | 'goInbox'
   | 'search'
   | 'board.next'
   | 'board.prev'
@@ -74,6 +76,15 @@ export type ShortcutId =
   | 'skills.prev'
   | 'skills.search'
   | 'skills.toggleGroup'
+  | 'inbox.next'
+  | 'inbox.prev'
+  | 'inbox.open'
+  | 'inbox.go'
+  | 'inbox.read'
+  | 'inbox.dismiss'
+  | 'inbox.dismissRead'
+  | 'inbox.mute'
+  | 'inbox.unread'
   | 'player.toggle'
   | 'player.back5'
   | 'player.forward5'
@@ -113,6 +124,7 @@ export const SCOPES: readonly ShortcutScope[] = [
   'session',
   'terminals',
   'skills',
+  'inbox',
   'player',
   'lightbox',
 ];
@@ -135,6 +147,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'goTerminals', keys: ['g c'] },
     { id: 'goTodo', keys: ['g i'] },
     { id: 'goSkills', keys: ['g k'] },
+    { id: 'goInbox', keys: ['g n'] },
     { id: 'search', keys: ['/'] },
   ],
   board: [
@@ -190,6 +203,17 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'skills.prev', keys: ['k'] },
     { id: 'skills.search', keys: ['/'] },
     { id: 'skills.toggleGroup', keys: ['o'] },
+  ],
+  inbox: [
+    { id: 'inbox.next', keys: ['j'] },
+    { id: 'inbox.prev', keys: ['k'] },
+    { id: 'inbox.open', keys: ['Enter'], listed: true },
+    { id: 'inbox.go', keys: ['o'] },
+    { id: 'inbox.read', keys: ['r'] },
+    { id: 'inbox.dismiss', keys: ['e'] },
+    { id: 'inbox.dismissRead', keys: ['c'] },
+    { id: 'inbox.mute', keys: ['m'] },
+    { id: 'inbox.unread', keys: ['u'] },
   ],
   player: [
     { id: 'player.toggle', keys: ['Space', 'k', 'Enter'] },

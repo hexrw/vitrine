@@ -28,8 +28,15 @@ export interface SettingsRouteOptions {
   boardToken?: () => string | undefined;
 }
 
-/** Why a change is refused, or null. */
-function writeRefused(c: Context, boardToken: () => string | undefined): string | null {
+/**
+ * Why a change is refused, or null: this server's name, its own pages or no browser, and this
+ * machine or the board access token. The Inbox's raise route takes the same check.
+ */
+export function writeRefused(
+  c: Context,
+  boardToken: () => string | undefined,
+  what = 'settings change',
+): string | null {
   const req = c.req.raw;
   const why = refused(req);
   if (why) return why;
@@ -43,7 +50,7 @@ function writeRefused(c: Context, boardToken: () => string | undefined): string 
     req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ??
     null;
   if (board && sameToken(given, board)) return null;
-  return 'settings change only from this machine, or with the board access token';
+  return `${what} only from this machine, or with the board access token`;
 }
 
 async function body(c: Context): Promise<unknown> {

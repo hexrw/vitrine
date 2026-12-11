@@ -1,0 +1,638 @@
+// The Inbox: raising a notification, folding by key, once, muted kinds, expiry on a set clock,
+// what a session or the outside may send (kinds, keys scoped to the sender, the rate limit,
+// untrusted text capped and kept as text, what it is about looked up), the owner's marks, the
+// counts the board carries, the API's checks, and `vitrine notify` inside a session and outside.
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { giveAnswer, sendFailed } from '../src/core/answers.ts';
+import { type Db, open } from '../src/core/db.ts';
+import {
+  BODY_MAX,
+  DAY_MS,
+  dismiss,
+  getNotification,
+  InboxError,
+  inboxSummary,
+  listInbox,
+  markRead,
+  RATE_MAX,
+  RATE_WINDOW_MS,
+  raiseNotification,
+  sendNotification,
+  sessionInboxMarks,
+  sweepInbox,
+  TITLE_MAX,
+} from '../src/core/inbox.ts';
+import { createRecord } from '../src/core/records.ts';
+import * as t from '../src/core/schema.ts';
+import { resetSettings, setSettings } from '../src/core/settings.ts';
+import * as store from '../src/core/store.ts';
+import { ChangeHub, createApp } from '../src/server/app.ts';
+import {
+  CacheWatch,
+  noteDaemon,
+  noteLifecycle,
+  notePluginUpdates,
+  noteResumed,
+  noteSchema,
+} from '../src/server/inbox-events.ts';
+import type {
+  BoardResponse,
+  InboxChangeResponse,
+  InboxResponse,
+  InboxSendResponse,
+} from '../src/shared/types.ts';
+import { makeCli } from './run-cli.ts';
+
+const HOME = mkdtempSync(join(tmpdir(), 'vitrine-inbox-'));
+process.env.VITRINE_HOME = HOME;
+process.env.CLAUDE_CONFIG_DIR = join(HOME, 'no-claude');
+
+let db: Db;
+let app: ReturnType<typeof createApp>;
+const hub = new ChangeHub(1);
+const told: (string[] | null)[] = [];
+/** The test's clock. */
+const T0 = Date.UTC(2026, 0, 1, 9);
+const PROJECT = '01900000-0000-7000-8000-000000000001';
+
+beforeAll(() => {
+  db = open();
+  for (const id of ['cart', 'docs', 'sender', 'api', 'quiet']) store.ensureSession(db, id);
+  db.insert(t.projects).values({ id: PROJECT, name: 'shop', createdAt: 1, updatedAt: 1 }).run();
+  store.setSession(db, 'cart', { name: 'Fix the cart total', ticket: 'SHOP-7' });
+  db.update(t.sessions).set({ projectId: PROJECT }).run();
+  app = createApp({ db, hub, webRoot: join(HOME, 'web') });
+  hub.subscribe((_at, sessions) => {
+    told.push(sessions);
+  });
+});
+
+afterAll(() => {
+  hub.close();
+  db.sqlite.close();
+  rmSync(HOME, { recursive: true, force: true });
+});
+
+const clear = () => {
+  db.delete(t.notifications).run();
+  db.delete(t.notificationRaises).run();
+};
+
+describe('raising', () => {
+  test('stores a notification with its kind, severity, about and times, unread', () => {
+    clear();
+    const r = raiseNotification(
+      db,
+      {
+        kind: 'plugin-update',
+        title: 'shop-tools 1.3 is out',
+        body: 'From 1.2.',
+        about: { type: 'plugin', id: 'shop-tools@acme' },
+      },
+      { now: T0 },
+    );
+    expect(r.outcome).toBe('added');
+    const n = getNotification(db, r.id ?? '');
+    expect(n).toMatchObject({
+      kind: 'plugin-update',
+      title: 'shop-tools 1.3 is out',
+      body: 'From 1.2.',
+      severity: 'info',
+      from: 'vitrine',
+      count: 1,
+      createdAt: T0,
+      latestAt: T0,
+      readAt: null,
+      about: { type: 'plugin', label: 'shop-tools', path: '/skills/plugins/shop-tools%40acme' },
+    });
+  });
+
+  test('a second raise with the key folds: count, latest time, unread and back from dismissed', () => {
+    clear();
+    const input = { kind: 'store', title: 'Store at schema 18', key: 'store:18' };
+    const first = raiseNotification(db, input, { now: T0 });
+    markRead(db, [first.id ?? ''], true, T0 + 1);
+    dismiss(db, [first.id ?? ''], T0 + 2);
+    const again = raiseNotification(
+      db,
+      { ...input, title: 'Store at schema 18, again' },
+      { now: T0 + 60_000 },
+    );
+    expect(again).toMatchObject({ outcome: 'folded', id: first.id });
+    expect(listInbox(db).notifications).toHaveLength(1);
+    expect(getNotification(db, first.id ?? '')).toMatchObject({
+      count: 2,
+      createdAt: T0,
+      latestAt: T0 + 60_000,
+      readAt: null,
+      title: 'Store at schema 18, again',
+    });
+    // once: a raise for a state that still holds changes nothing.
+    expect(raiseNotification(db, input, { now: T0 + 120_000, once: true }).outcome).toBe('kept');
+    expect(getNotification(db, first.id ?? '')?.count).toBe(2);
+  });
+
+  test('a muted kind keeps nothing; unmuted it comes in again', () => {
+    clear();
+    setSettings(db, { inboxMuted: ['store'] });
+    expect(raiseNotification(db, { kind: 'store', title: 'Muted' }).outcome).toBe('muted');
+    expect(listInbox(db).notifications).toHaveLength(0);
+    resetSettings(db, ['inboxMuted']);
+    // The cache kind is off by default.
+    expect(raiseNotification(db, { kind: 'cache', title: 'Off by default' }).outcome).toBe('muted');
+    expect(raiseNotification(db, { kind: 'store', title: 'On' }).outcome).toBe('added');
+  });
+
+  test('what it is about must be there; its link is built from what was found', () => {
+    clear();
+    expect(() =>
+      raiseNotification(db, { kind: 'note', title: 'x', about: { type: 'session', id: 'nobody' } }),
+    ).toThrow(InboxError);
+    expect(() =>
+      raiseNotification(db, { kind: 'note', title: 'x', about: { type: 'page', id: 'evil' } }),
+    ).toThrow(/no page evil/);
+    expect(() =>
+      raiseNotification(db, {
+        kind: 'note',
+        title: 'x',
+        about: { type: 'plugin', id: '../../x@y' },
+      }),
+    ).toThrow(InboxError);
+    const ids = [
+      raiseNotification(db, { kind: 'note', title: 's', about: { type: 'session', id: 'cart' } }),
+      raiseNotification(db, { kind: 'note', title: 'p', about: { type: 'project', id: PROJECT } }),
+      raiseNotification(db, {
+        kind: 'note',
+        title: 'k',
+        about: { type: 'setting', id: 'helperDailyBudgetUsd' },
+      }),
+      raiseNotification(db, { kind: 'note', title: 'g', about: { type: 'page', id: 'usage' } }),
+    ].map((r) => r.id ?? '');
+    expect(ids.map((id) => getNotification(db, id)?.about)).toEqual([
+      { type: 'session', id: 'cart', label: 'SHOP-7 Fix the cart total', path: '/s/cart' },
+      { type: 'project', id: PROJECT, label: 'shop', path: `/p/${PROJECT}` },
+      {
+        type: 'setting',
+        id: 'helperDailyBudgetUsd',
+        label: 'Daily limit',
+        path: '/settings?q=Daily%20limit',
+      },
+      { type: 'page', id: 'usage', label: 'Usage', path: '/usage' },
+    ]);
+    expect(getNotification(db, ids[0] ?? '')?.sessionId).toBe('cart');
+  });
+
+  test('the sweep removes what was last raised longer ago than the days kept', () => {
+    clear();
+    setSettings(db, { inboxKeepDays: 7 });
+    raiseNotification(db, { kind: 'note', title: 'old' }, { now: T0 });
+    raiseNotification(db, { kind: 'note', title: 'kept', key: 'k' }, { now: T0 });
+    raiseNotification(db, { kind: 'note', title: 'kept', key: 'k' }, { now: T0 + 5 * DAY_MS });
+    expect(sweepInbox(db, T0 + 8 * DAY_MS)).toBe(1);
+    expect(listInbox(db).notifications.map((n) => n.title)).toEqual(['kept']);
+    resetSettings(db, ['inboxKeepDays']);
+  });
+});
+
+describe('sent by a session or from outside', () => {
+  test('only the kinds sessions send, with the kind’s severity unless it says', () => {
+    clear();
+    expect(() => sendNotification(db, { title: 'x', kind: 'store' }, 'sender', T0)).toThrow(
+      /kind: note, done, problem/,
+    );
+    expect(() => sendNotification(db, { title: '  ' }, 'sender', T0)).toThrow(/title/);
+    const problem = sendNotification(db, { title: 'CI is red', kind: 'problem' }, 'sender', T0);
+    expect(problem.notification).toMatchObject({
+      kind: 'problem',
+      severity: 'warning',
+      from: 'session',
+      fromSession: { id: 'sender' },
+      about: { type: 'session', id: 'sender' },
+      sessionId: 'sender',
+    });
+    const outside = sendNotification(db, { title: 'Backup done', kind: 'done' }, null, T0);
+    expect(outside.notification).toMatchObject({ from: 'outside', about: null, sessionId: null });
+  });
+
+  test('untrusted text: one line, capped, hidden marks gone, kept as text', () => {
+    clear();
+    const title = `<img src=x onerror=alert(1)>\n[click](https://evil.example)\u202e${'x'.repeat(300)}`;
+    const body = `line one\u0000\u200b\n\n\n\nline two ${'y'.repeat(2000)}`;
+    const n = sendNotification(db, { title, body }, 'sender', T0).notification;
+    expect(
+      n?.title.startsWith('<img src=x onerror=alert(1)> [click](https://evil.example) x'),
+    ).toBe(true);
+    expect(n?.title.length).toBe(TITLE_MAX);
+    expect(n?.title).not.toContain('\u202e');
+    expect(n?.body?.startsWith('line one\n\nline two')).toBe(true);
+    expect(n?.body?.length).toBe(BODY_MAX);
+  });
+
+  test('a key folds only into the sender’s own notification', () => {
+    clear();
+    const a = sendNotification(db, { title: 'Deploying', key: 'deploy' }, 'sender', T0);
+    const b = sendNotification(db, { title: 'Deployed', key: 'deploy' }, 'sender', T0 + 1);
+    const other = sendNotification(db, { title: 'Mine', key: 'deploy' }, 'docs', T0 + 2);
+    expect(b.outcome).toBe('folded');
+    expect(b.notification?.id).toBe(a.notification?.id ?? '');
+    expect(b.notification).toMatchObject({ title: 'Deployed', count: 2 });
+    expect(other.outcome).toBe('added');
+    // A session cannot reach Vitrine's own keys.
+    raiseNotification(db, { kind: 'store', title: 'Vitrine', key: 'store:18' }, { now: T0 });
+    sendNotification(db, { title: 'Spoof', key: 'store:18' }, 'docs', T0 + 3);
+    expect(listInbox(db).notifications.find((n) => n.kind === 'store')?.title).toBe('Vitrine');
+    expect(() => sendNotification(db, { title: 'x', key: 'a b' }, 'docs', T0)).toThrow(/key/);
+  });
+
+  test('about: the session, its project, its a1, a setting, a page; a REF of another session is not found', () => {
+    clear();
+    const a1 = createRecord(db, 'sender', { kind: 'action', text: 'Post the reply' }, 'agent');
+    const about = (text: string, sid: string | null = 'sender') =>
+      sendNotification(db, { title: text, about: text }, sid, T0).notification?.about;
+    expect(about('project')).toMatchObject({ type: 'project', id: PROJECT });
+    expect(about('todo:a1')).toMatchObject({ type: 'todo', id: a1?.id, label: 'Post the reply' });
+    expect(about('setting:inboxToasts')).toMatchObject({ label: 'Show new warnings' });
+    expect(about('page:todo')).toMatchObject({ path: '/todo' });
+    expect(about('none')).toBeNull();
+    expect(() => about('todo:a1', 'docs')).toThrow(/no a1 in this session/);
+    expect(() => about('project', null)).toThrow(/only from inside a session/);
+    expect(() => about('https://evil.example')).toThrow(/about:/);
+    expect(() => about('setting:nope')).toThrow(/no setting nope/);
+  });
+
+  test(`at most ${RATE_MAX} in the window per sender, folds counted; the next window opens again`, () => {
+    clear();
+    for (let i = 0; i < RATE_MAX; i++) {
+      sendNotification(db, { title: `n${i}`, key: 'same' }, 'quiet', T0 + i);
+    }
+    let refused: unknown = null;
+    try {
+      sendNotification(db, { title: 'one more' }, 'quiet', T0 + 100);
+    } catch (error) {
+      refused = error;
+    }
+    expect(refused).toBeInstanceOf(InboxError);
+    expect((refused as InboxError).status).toBe(429);
+    // Another session has its own allowance.
+    expect(sendNotification(db, { title: 'other' }, 'docs', T0 + 100).outcome).toBe('added');
+    expect(
+      sendNotification(db, { title: 'later' }, 'quiet', T0 + RATE_WINDOW_MS + 100).outcome,
+    ).toBe('added');
+    expect(listInbox(db).notifications.find((n) => n.title === 'n9')?.count).toBe(RATE_MAX);
+  });
+});
+
+describe('the owner’s marks and the counts', () => {
+  test('read, unread, dismiss, dismiss every read one; the sidebar count and the session marks follow', () => {
+    clear();
+    const now = Date.now();
+    const w = raiseNotification(db, {
+      kind: 'problem',
+      title: 'Cart broke',
+      about: { type: 'session', id: 'cart' },
+    });
+    const i = raiseNotification(db, {
+      kind: 'note',
+      title: 'Cart note',
+      about: { type: 'session', id: 'cart' },
+    });
+    raiseNotification(db, { kind: 'note', title: 'Docs', about: { type: 'session', id: 'docs' } });
+    raiseNotification(db, { kind: 'problem', title: 'Old warning' }, { now: now - DAY_MS });
+    expect(inboxSummary(db).unread).toBe(4);
+    expect(inboxSummary(db).recent.map((r) => r.title)).toEqual(['Cart broke']);
+    expect(inboxSummary(db).recent[0]?.path).toBe('/s/cart');
+    expect(sessionInboxMarks(db).get('cart')).toEqual({ unread: 2, warning: true });
+
+    expect(markRead(db, [w.id ?? ''], true).changed).toBe(1);
+    expect(sessionInboxMarks(db).get('cart')).toEqual({ unread: 1, warning: false });
+    expect(inboxSummary(db).recent).toEqual([]);
+    markRead(db, [w.id ?? ''], false);
+    expect(inboxSummary(db).unread).toBe(4);
+    markRead(db, [w.id ?? '', i.id ?? ''], true);
+    const all = dismiss(db, null);
+    expect(all).toEqual({ changed: 2, sessions: ['cart'] });
+    expect(sessionInboxMarks(db).has('cart')).toBe(false);
+    expect(
+      listInbox(db)
+        .notifications.map((n) => n.title)
+        .sort(),
+    ).toEqual(['Docs', 'Old warning']);
+    expect(listInbox(db, 'docs').notifications.map((n) => n.title)).toEqual(['Docs']);
+    // The board's cards carry their marks.
+    const docs = store.listSessions(db).find((s) => s.id === 'docs');
+    expect(docs?.inbox).toEqual({ unread: 1, warning: false });
+  });
+});
+
+describe('the first kinds, each raised once by its event', () => {
+  const kinds = (kind: string) => listInbox(db).notifications.filter((n) => n.kind === kind);
+
+  test('store: a newer schema than this server last saw; the first run only remembers', () => {
+    clear();
+    expect(noteSchema(db, 19, T0)).toBe(false);
+    expect(noteSchema(db, 19, T0)).toBe(false);
+    expect(noteSchema(db, 20, T0)).toBe(true);
+    expect(noteSchema(db, 20, T0)).toBe(false);
+    expect(kinds('store').map((n) => n.title)).toEqual(['The store moved to schema 20']);
+  });
+
+  test('daemon: a new start time; the same one again is nothing', () => {
+    clear();
+    expect(noteDaemon(db, null, T0)).toBe(false);
+    expect(noteDaemon(db, 1000, T0)).toBe(false);
+    expect(noteDaemon(db, 1000, T0)).toBe(false);
+    expect(noteDaemon(db, 2000, T0)).toBe(true);
+    expect(noteDaemon(db, 2000, T0)).toBe(false);
+    expect(kinds('daemon')).toHaveLength(1);
+    expect(kinds('daemon')[0]?.about?.path).toBe('/sessions');
+  });
+
+  test('resumed: each session the daemon resumed in the last day, a warning when it was cut off', () => {
+    clear();
+    const now = T0 + DAY_MS;
+    const hosted = (id: string, claude: string | null, resumedAt: number, cut: number) =>
+      db
+        .insert(t.hostedSessions)
+        .values({
+          id,
+          cwd: `/work/${id}`,
+          title: `Session ${id}`,
+          claudeSessionId: claude,
+          state: 'running',
+          origin: 'new',
+          startedAt: resumedAt,
+          restartResumedAt: resumedAt,
+          cutBusy: cut,
+          createdAt: 1,
+          updatedAt: 1,
+        })
+        .run();
+    hosted('h-cut', 'cart', now - 60_000, 1);
+    hosted('h-calm', null, now - 60_000, 0);
+    hosted('h-old', null, now - 2 * DAY_MS, 0);
+    expect(noteResumed(db, now).sort()).toEqual(['cart', 'h-calm']);
+    expect(noteResumed(db, now)).toEqual([]);
+    const resumed = kinds('resumed');
+    const rows = resumed.map((n) => [n.title, n.severity, n.about?.path]);
+    expect(rows.sort((a, b) => String(a[0]).localeCompare(String(b[0])))).toEqual([
+      ['Interrupted while working: Session h-cut', 'warning', '/s/cart'],
+      ['Resumed after a restart: Session h-calm', 'notice', '/sessions'],
+    ]);
+    db.delete(t.hostedSessions).run();
+  });
+
+  test('slept and archived: one notification per sweep each; slept is off by default', () => {
+    clear();
+    const swept = {
+      slept: ['cart'],
+      archived: [
+        { id: 'docs', why: 'untouched' as const },
+        { id: 'quiet', why: 'gone' as const },
+      ],
+    };
+    expect(noteLifecycle(db, swept, { sleepHours: 6, archiveDays: 30 }, T0)).toBe(1);
+    expect(kinds('archived')[0]).toMatchObject({
+      title:
+        'Archived 1 session nobody touched for 30 days and 1 session whose temporary folder is gone',
+      body: 'Untouched: docs.\nFolder gone: quiet.\nNothing is deleted: opening one brings it back.',
+    });
+    setSettings(db, { inboxMuted: [] });
+    expect(
+      noteLifecycle(db, { slept: ['cart'], archived: [] }, { sleepHours: 6, archiveDays: 30 }, T0),
+    ).toBe(1);
+    expect(kinds('slept')[0]?.title).toBe('Put 1 session to sleep after 6 h idle');
+    expect(
+      noteLifecycle(db, { slept: [], archived: [] }, { sleepHours: 6, archiveDays: 30 }, T0),
+    ).toBe(0);
+    resetSettings(db, ['inboxMuted']);
+  });
+
+  test('plugin-update: once per plugin and version offered', () => {
+    clear();
+    const plugin = (version: string, update: boolean) => ({
+      id: 'lamp-kit@lantern-market',
+      name: 'lamp-kit',
+      displayName: null,
+      version,
+      update,
+      installs: [
+        {
+          scope: 'user' as const,
+          projectPath: null,
+          version: '1.0.0',
+          path: '/x',
+          enabled: true,
+          project: null,
+          updatedAt: null,
+          update,
+        },
+      ],
+    });
+    expect(notePluginUpdates(db, [plugin('1.0.0', false)], T0)).toBe(0);
+    expect(notePluginUpdates(db, [plugin('1.1.0', true)], T0)).toBe(1);
+    expect(notePluginUpdates(db, [plugin('1.1.0', true)], T0 + DAY_MS)).toBe(0);
+    expect(notePluginUpdates(db, [plugin('1.2.0', true)], T0 + DAY_MS)).toBe(1);
+    expect(kinds('plugin-update').map((n) => n.title)).toEqual([
+      'lamp-kit 1.2.0 is available',
+      'lamp-kit 1.1.0 is available',
+    ]);
+    expect(kinds('plugin-update')[0]?.body).toBe('Installed: 1.0.0. The Plugins page updates it.');
+  });
+
+  test('cache: a waiting session with less than ten minutes left, once per expiry, folded by day', () => {
+    clear();
+    setSettings(db, { inboxMuted: [] });
+    const now = Date.UTC(2026, 0, 2, 12);
+    db.update(t.sessions).set({ status: 'waiting' }).where(eq(t.sessions.id, 'docs')).run();
+    const cache = (at: number) =>
+      db
+        .insert(t.activity)
+        .values({
+          sessionId: 'docs',
+          version: 1,
+          cacheAt: at,
+          cacheLifetime: 300_000,
+          cacheTokens: 9,
+        })
+        .onConflictDoUpdate({ target: t.activity.sessionId, set: { cacheAt: at } })
+        .run();
+    cache(now - 60_000);
+    const watch = new CacheWatch();
+    expect(watch.check(db, now)).toEqual(['docs']);
+    expect(watch.check(db, now + 60_000)).toEqual([]);
+    cache(now + 600_000);
+    expect(watch.check(db, now + 660_000)).toEqual(['docs']);
+    expect(kinds('cache')).toHaveLength(1);
+    expect(kinds('cache')[0]).toMatchObject({ count: 2, about: { path: '/s/docs' } });
+    db.update(t.sessions).set({ status: 'idle' }).where(eq(t.sessions.id, 'docs')).run();
+    expect(watch.check(db, now + 700_000)).toEqual([]);
+    resetSettings(db, ['inboxMuted']);
+  });
+
+  test('answer: an answer that could not be sent, about its question, folded per question', () => {
+    clear();
+    const q = createRecord(db, 'docs', { kind: 'question', text: 'Which coupon wins?' }, 'agent');
+    giveAnswer(db, q?.id ?? '', 'The bigger one', 'now');
+    sendFailed(db, q?.id ?? '', 'the session is not hosted by Vitrine');
+    // Only a failure of an answer being sent counts.
+    sendFailed(db, q?.id ?? '', 'again');
+    const [n, ...rest] = kinds('answer');
+    expect(rest).toEqual([]);
+    expect(n).toMatchObject({
+      title: 'Could not send the answer to “Which coupon wins?”',
+      body: 'the session is not hosted by Vitrine. It waits for the session’s next prompt.',
+      severity: 'warning',
+      sessionId: 'docs',
+      count: 1,
+      about: { type: 'todo', path: '/todo?view=closed' },
+    });
+  });
+});
+
+describe('the API', () => {
+  const LOCAL = { requestIP: () => ({ address: '127.0.0.1' }) };
+  const send = async <T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    headers: Record<string, string> = {},
+    env: object = LOCAL,
+  ): Promise<{ status: number; body: T }> => {
+    const res = await app.request(
+      path,
+      {
+        method,
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      },
+      env,
+    );
+    return { status: res.status, body: (await res.json()) as T };
+  };
+
+  test('sending from this machine adds one, tells the pages, and the board counts it', async () => {
+    clear();
+    told.length = 0;
+    const sent = await send<InboxSendResponse>('POST', '/api/inbox', {
+      title: 'Nightly backup failed',
+      kind: 'problem',
+      session: 'api',
+    });
+    expect(sent.status).toBe(201);
+    expect(sent.body.notification).toMatchObject({ from: 'session', sessionId: 'api' });
+    await Bun.sleep(10);
+    expect(told).toContainEqual(['api']);
+    const board = await send<BoardResponse>('GET', '/api/sessions');
+    expect(board.body.inbox?.unread).toBe(1);
+    expect(board.body.inbox?.recent[0]?.title).toBe('Nightly backup failed');
+    expect(board.body.sessions.find((s) => s.id === 'api')?.inbox).toEqual({
+      unread: 1,
+      warning: true,
+    });
+    const list = await send<InboxResponse>('GET', '/api/inbox');
+    expect(list.body.unread).toBe(1);
+  });
+
+  test('another site, another name, another machine or a proxy is refused; bad input is 400', async () => {
+    clear();
+    const write = (
+      headers: Record<string, string>,
+      env: object = LOCAL,
+      body: unknown = { title: 'x' },
+    ) => send<{ error: string }>('POST', '/api/inbox', body, headers, env);
+    expect((await write({ Origin: 'http://evil.example', Host: 'localhost:4747' })).status).toBe(
+      403,
+    );
+    expect((await write({ Host: 'evil.example:4747' })).status).toBe(403);
+    expect((await write({ 'Sec-Fetch-Site': 'cross-site' })).status).toBe(403);
+    expect((await write({}, { requestIP: () => ({ address: '192.168.1.20' }) })).status).toBe(403);
+    expect((await write({ 'X-Forwarded-For': '10.0.0.2' })).status).toBe(403);
+    expect(listInbox(db).notifications).toHaveLength(0);
+    expect((await write({}, LOCAL, { title: 'x', html: '<b>' })).status).toBe(400);
+    expect((await write({}, LOCAL, { title: 3 })).status).toBe(400);
+    expect((await write({}, LOCAL, { title: 'x', session: 'nobody' })).status).toBe(404);
+    expect((await write({}, LOCAL, { title: 'x', about: 'page:evil' })).status).toBe(400);
+  });
+
+  test('the owner’s read and dismiss, with their checks', async () => {
+    clear();
+    const a = raiseNotification(db, {
+      kind: 'note',
+      title: 'a',
+      about: { type: 'session', id: 'docs' },
+    });
+    const b = raiseNotification(db, { kind: 'note', title: 'b' });
+    const read = await send<InboxChangeResponse>('POST', '/api/inbox/read', {
+      ids: [a.id, b.id],
+      read: true,
+    });
+    expect(read.body).toEqual({ changed: 2 });
+    expect((await send('POST', '/api/inbox/read', { ids: [a.id] })).status).toBe(400);
+    expect((await send('POST', '/api/inbox/read', { ids: ['../x'], read: true })).status).toBe(400);
+    const one = await send<InboxChangeResponse>('POST', '/api/inbox/dismiss', { ids: [a.id] });
+    expect(one.body).toEqual({ changed: 1 });
+    const rest = await send<InboxChangeResponse>('POST', '/api/inbox/dismiss', { read: true });
+    expect(rest.body).toEqual({ changed: 1 });
+    expect((await send('POST', '/api/inbox/dismiss', { read: false })).status).toBe(400);
+    expect(
+      (await send('POST', '/api/inbox/dismiss', { read: true }, { Origin: 'http://evil.example' }))
+        .status,
+    ).toBe(403);
+    expect((await send<InboxResponse>('GET', '/api/inbox')).body.notifications).toEqual([]);
+  });
+});
+
+describe('vitrine notify', () => {
+  const cli = makeCli('vitrine-notify-cli-', 'notify-session');
+  afterAll(() => rmSync(cli.home, { recursive: true, force: true }));
+
+  test('inside a session: about it, folded by key, muted kinds kept out', async () => {
+    const first = await cli.run([
+      'notify',
+      'Deployed to staging',
+      '--kind',
+      'done',
+      '--key',
+      'deploy',
+    ]);
+    expect(first.code).toBe(0);
+    expect(first.out).toContain('added "Deployed to staging" (done, info, about session');
+    expect(first.out).toMatch(/^inbox: .*\/inbox$/m);
+    const again = await cli.run(['notify', 'Deployed to staging again', '--key', 'deploy']);
+    expect(again.out).toContain('folded into "Deployed to staging again" (2 times');
+    const local = open(join(cli.home, 'vitrine.db'));
+    try {
+      const rows = listInbox(local).notifications;
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ sessionId: 'notify-session', from: 'session', count: 2 });
+      setSettings(local, { inboxMuted: ['note'] });
+    } finally {
+      local.sqlite.close();
+    }
+    const muted = await cli.run(['notify', 'Quiet please']);
+    expect(muted.code).toBe(0);
+    expect(muted.out).toContain('muted');
+  });
+
+  test('outside a session: from outside, about nothing; bad input and too many fail', async () => {
+    const env = { CLAUDE_CODE_SESSION_ID: '' };
+    const out = await cli.run(['notify', 'Backup done', '--kind', 'done', '--body', '-'], {
+      env,
+      stdin: 'All 3 stores.\n',
+    });
+    expect(out.code).toBe(0);
+    expect(out.out).toContain('added "Backup done" (done, info)');
+    const bad = await cli.run(['notify', 'x', '--about', 'project'], { env });
+    expect(bad.code).toBe(2);
+    expect(bad.err).toContain('only from inside a session');
+    for (let i = 1; i < RATE_MAX; i++)
+      await cli.run(['notify', `n${i}`, '--kind', 'done'], { env });
+    const over = await cli.run(['notify', 'too many', '--kind', 'done'], { env });
+    expect(over.code).toBe(1);
+    expect(over.err).toContain('too many notifications');
+  }, 60_000);
+});

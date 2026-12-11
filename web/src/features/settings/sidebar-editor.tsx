@@ -30,6 +30,7 @@ import {
   FolderKanban,
   GripVertical,
   HardDrive,
+  Inbox,
   LayoutGrid,
   Library,
   ListChecks,
@@ -49,6 +50,7 @@ import { cn } from '@/lib/utils';
 const ICON: Record<SidebarItem, LucideIcon> = {
   board: LayoutGrid,
   unread: CircleDot,
+  inbox: Inbox,
   todo: ListChecks,
   sessions: SquareTerminal,
   skills: Library,

@@ -1,0 +1,74 @@
+// The Inbox's words (docs/inbox.md): its page, its rows, the notice strip and the toasts. Loaded
+// only with them; the page's name and the mark on a session's card are in glossary.ts, since they
+// show with the board. A kind's name is its label in src/shared/inbox-kinds.ts.
+import { inboxKind } from '@shared/inbox-kinds';
+import type { InboxSeverity } from '@shared/types';
+import { INBOX_PAGE, TODO_PAGE } from './glossary';
+
+export { INBOX_ABOUT, INBOX_PAGE } from './glossary';
+
+export const INBOX = {
+  intro: `What happened that is worth knowing. Nothing here waits on you: that is ${TODO_PAGE}.`,
+  kept: (days: number) => `A notification goes ${days} days after it last came in.`,
+  keptLink: 'Change which kinds come in',
+  /** Unread sessions on the board: the other "new", one click away. */
+  unreadSessions: (n: number) =>
+    `${n} ${n === 1 ? 'session has' : 'sessions have'} something new since you last looked`,
+  unreadSessionsLink: 'See them on the board',
+  show: 'Show',
+  all: 'All',
+  unread: 'Unread',
+  kind: 'Kind',
+  anyKind: 'Every kind',
+  severity: 'Severity',
+  severityAny: 'Any',
+  severityNotice: 'Notices and warnings',
+  severityWarning: 'Warnings',
+  /** One word each, beside a row's icon (a warning also has its own icon). */
+  severityWord: { info: 'Info', notice: 'Notice', warning: 'Warning' } satisfies Record<
+    InboxSeverity,
+    string
+  >,
+  unreadMark: 'Unread',
+  times: (n: number) => `${n} times`,
+  timesShort: (n: number) => `×${n}`,
+  lastAt: (when: string) => `Last ${when}`,
+  firstAt: (when: string) => `first ${when}`,
+  from: (session: string) => `Sent by ${session}`,
+  fromOutside: 'Sent from outside a session',
+  about: 'About',
+  goTo: (what: string) => `Open ${what}`,
+  gone: 'no longer there',
+  markRead: 'Mark read',
+  markUnread: 'Mark unread',
+  dismiss: 'Dismiss',
+  dismissAllRead: 'Dismiss read',
+  dismissAllReadLong: 'Dismiss every read notification',
+  mute: (kind: string) => `Mute “${kind}”`,
+  muteHint: 'Notifications of this kind stop coming in. Settings, Inbox turns them back on.',
+  more: 'More actions',
+  // toasts after an action
+  dismissed: 'Dismissed',
+  dismissedMany: (n: number) => `Dismissed ${n} read ${n === 1 ? 'notification' : 'notifications'}`,
+  nothingRead: 'Nothing read to dismiss',
+  muted: (kind: string) => `Muted “${kind}”`,
+  unmute: 'Undo',
+  failed: 'Could not change it',
+  // empty and loading
+  loading: 'Loading the Inbox',
+  emptyTitle: 'Nothing new',
+  emptyBody:
+    'When an answer could not be sent, a session was resumed after a restart, a plugin has an update or a session sends a note, it shows here. Read it, dismiss it, and it is gone.',
+  emptyFiltered: 'Nothing matches these filters',
+  showAll: 'Show everything',
+  // the notice strip on a session's page and terminal bar
+  strip: 'Warnings about this session',
+  stripMore: (n: number) => `${n} more in ${INBOX_PAGE}`,
+  // toasts of new warnings
+  open: 'Open',
+  // the list's keys, for the shortcuts overlay's group
+  keysTitle: INBOX_PAGE,
+} as const;
+
+/** A kind's name; a kind this build does not know reads as a note. */
+export const kindLabel = (kind: string): string => inboxKind(kind)?.label ?? 'Note';

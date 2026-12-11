@@ -11,6 +11,7 @@ import { SessionTitle } from '@/components/session-title';
 import { StatusDot } from '@/components/status-dot';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { PullRequestMark, WorkItemStateChip } from '@/components/work-mark';
+import { InboxMark, mergeMarks } from '@/features/inbox/inbox-mark';
 import { CARD_SIZE, cardHeight, type RowSize, rem } from '@/lib/app';
 import { type BoardEntry, entryWords } from '@/lib/board';
 import { firstCache } from '@/lib/cache';
@@ -469,6 +470,7 @@ function Title({ entry }: { entry: BoardEntry }) {
           </span>
         )}
       </span>
+      <InboxMark mark={mergeMarks(entry.kind === 'ticket' ? entry.sessions : [entry.session])} />
     </h3>
   );
 }

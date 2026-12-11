@@ -22,6 +22,7 @@ import {
   type Turn,
 } from '../../core/agent/driver.ts';
 import type { Db } from '../../core/db.ts';
+import { dayKey, raiseQuietly } from '../../core/inbox.ts';
 import { encodeCwd } from '../../core/indexer.ts';
 import { claudeDir, homeDir } from '../../core/paths.ts';
 import { secret, secretsFile } from '../../core/secrets.ts';
@@ -289,6 +290,7 @@ export class Helper {
     const s = this.#settings();
     const spent = spentSince(db, startOfDay(now)).costUsd;
     if (spent >= s.cap) {
+      this.#noteCap(now);
       throw new HelperError(
         `Today's limit of $${s.cap.toFixed(2)} is used up; the helper answers again tomorrow (Settings, Helper, Daily limit).`,
         429,
@@ -517,7 +519,27 @@ export class Helper {
       this.#running = null;
       this.#emit({ t: 'message', message: { ...message } });
       this.#emitState();
+      this.#noteCap(this.#now());
     }
+  }
+
+  /** Once a day, when the day's limit is used up: a notification in the Inbox. */
+  #noteCap(now: number): void {
+    const { db } = this.#o;
+    const { cap } = this.#settings();
+    if (spentSince(db, startOfDay(now)).costUsd < cap) return;
+    raiseQuietly(
+      db,
+      {
+        kind: 'helper-limit',
+        title: `The helper used today’s limit of $${cap.toFixed(2)}`,
+        body: 'It answers again tomorrow. The limit is in Settings, Helper, Daily limit.',
+        about: { type: 'setting', id: 'helperDailyBudgetUsd' },
+        key: `helper-limit:${dayKey(now)}`,
+      },
+      { now, once: true },
+      () => this.#o.notify(),
+    );
   }
 
   #endEarly(message: HelperMessage, why: Running['why'], subtype: string, said: string): void {

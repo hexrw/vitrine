@@ -36,6 +36,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
+import { InboxKindsEditor } from '@/features/inbox/inbox-kinds-editor';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { GROUP_BY, GROUP_LABEL, LAYOUT_LABEL } from '@/lib/glossary';
 import { SETTINGS, SETTINGS_PAGE } from '@/lib/glossary-settings';
@@ -357,6 +358,9 @@ const PLACED = new Set<string>([
   'videoRetentionDays',
   'todoExpiryDays',
   'skillsTrashDays',
+  'inboxMuted',
+  'inboxToasts',
+  'inboxKeepDays',
 ]);
 
 /** A group of the registry: its title, description, aside and Reset all; hidden when nothing in it matches. */
@@ -526,6 +530,7 @@ function Groups({
   const viewDef = defOf('defaultView');
   const shownProjects = new Set(settings.hiddenProjects);
   const projectsDef = defOf('hiddenProjects');
+  const mutedDef = defOf('inboxMuted');
 
   return (
     <>
@@ -688,6 +693,39 @@ function Groups({
         <Setting ctx={ctx} setting="sessionEagerResume" />
         <Setting ctx={ctx} setting="sessionRestartWithinHours" />
         <Setting ctx={ctx} setting="sessionContinueAfterRestart" />
+      </RegistryGroup>
+
+      <RegistryGroup ctx={ctx} id="inbox">
+        <Row
+          title={mutedDef.label}
+          description={mutedDef.description}
+          wide
+          hidden={!matches(mutedDef, query)}
+          reset={
+            isChanged(mutedDef, settingValue(settings, mutedDef))
+              ? {
+                  setting: mutedDef.label,
+                  to: valueText(mutedDef, mutedDef.default, WORDS),
+                  onReset: () => ctx.reset([mutedDef.key], SETTINGS.resetDone(mutedDef.label)),
+                }
+              : null
+          }
+        >
+          <InboxKindsEditor
+            muted={settings.inboxMuted ?? []}
+            onChange={(next, kind, on) =>
+              ctx.save(
+                { inboxMuted: next },
+                SETTINGS.saved(
+                  choiceLabel(mutedDef, kind) ?? kind,
+                  on ? SETTINGS.on : SETTINGS.off,
+                ),
+              )
+            }
+          />
+        </Row>
+        <Setting ctx={ctx} setting="inboxToasts" />
+        <Setting ctx={ctx} setting="inboxKeepDays" />
       </RegistryGroup>
 
       <div hidden={!matchesText(SLOT_WORDS, query)}>

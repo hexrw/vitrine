@@ -212,6 +212,19 @@ A recording shows what the script does without help from it. The script's `step(
 | `vitrine sql "SELECT ..."` | One read-only statement on the store (`--json`) |
 | `vitrine issue-keys [project] [prefix]` | The ticket keys each project's own issues go by; sets one, `none` or `auto` |
 
+## The Inbox
+
+What happened and is worth knowing, read and dismissed: an answer that could not be sent, a session resumed after a restart (a warning when the restart cut off its turn), sessions archived (or put to sleep) by the life cycle, the helper's daily limit used up, a plugin update, a waiting session's prompt cache about to run out, a store moved to a new schema, the session daemon restarted, and what sessions or scripts send. Nothing in it waits on you: that is To do. The **Inbox** page (`/inbox`, `G N`, with its unread count in the sidebar, where Unread was; Unread stays the board's filter, linked from the Inbox) lists them newest first by day; a row opens to its text and is read; it links to what it is about; Dismiss, Dismiss read, Mute this kind, and filters for unread, kind and severity. Keys: `j`/`k`, `Enter`, `o` (go there), `r` (read or unread), `e` (dismiss), `c` (dismiss read), `m` (mute), `u` (only unread). A session's card and row show a bell with its unread count, its page and terminal a strip of its unread warnings, and a new warning shows once as a toast. A repeated event folds into one notification (its count grows); each kind can be muted in Settings; notifications go `inboxKeepDays` after they last came in.
+
+```bash
+vitrine notify "Deployed the shop to staging" --kind done --key deploy-staging   # in a session: about it
+vitrine notify "CI is red on main" --kind problem --body "The cart test fails since 9:40."
+vitrine notify "Backup finished" --kind done        # outside a session
+curl -s localhost:4747/api/inbox -H 'Content-Type: application/json' -d '{"title":"Nightly backup failed","kind":"problem"}'
+```
+
+Text is kept as capped plain text; a session sends at most 10 in 10 minutes; the API takes requests from this machine (or with the board access token). How it works, and how to raise one from code: [docs/inbox.md](docs/inbox.md).
+
 ## Sessions in terminals
 
 Vitrine can run Claude Code sessions itself, each in a real terminal that outlives the browser, the web server and its redeploys, the way a terminal multiplexer such as herdr does. The browser terminal comes later; today the commands below and the API drive it.
@@ -360,11 +373,12 @@ A value a setting does not take is refused, naming what it takes. The same throu
 |---|---|
 | Appearance | `theme`: system (light, dark), `accent`: blue (teal, pink, graphite), `glass`: full (reduced, solid), `uiDensity`: comfortable (compact), `textSize`: default (small, large, larger, largest), `reduceMotion`: system (on, off) |
 | Terminal | `terminalFont`: system (SF Mono, Menlo, JetBrains Mono, Fira Code, Cascadia Code, Source Code Pro, IBM Plex Mono, custom), `terminalFontName`: none, `terminalFontSize`: 13 px, `terminalLineHeight`: 1.15, `terminalCursor`: block (bar, underline), `terminalCursorBlink`: on, `terminalScrollback`: 10,000 lines, `terminalTheme`: app (paper, graphite, midnight) |
-| Layout | `startPage`: board (sessions, todo), `sidebarOrder`: the usual order, `sidebarHidden`: none (Settings always shows) |
+| Layout | `startPage`: board (sessions, todo), `sidebarOrder`: the usual order (Inbox where Unread was), `sidebarHidden`: none (Settings always shows) |
 | Board | `defaultView`: board by ticket, `boardSort`: last active, `density`: comfortable cards, `hiddenProjects`: none |
 | Sessions | `sessionsGroup`: project, `sessionsOrder`: needs you first, `sessionNotifications`: on, `sessionSleepAfterHours`: 6, `sessionArchiveAfterDays`: 30, `sessionEagerResume`: 3, `sessionRestartWithinHours`: 12, `sessionContinueAfterRestart`: off |
 | Retention | `trashRetentionDays`: 30, `videoRetentionDays`: keep for good, `todoExpiryDays`: 30, `skillsTrashDays`: 30 |
 | Helper | `helper`: on, `helperModel`: haiku (sonnet, opus), `helperQuietMinutes`: 15, `helperAfterQuiet`: empty (with a summary), `helperDailyBudgetUsd`: 1.00, `helperKeepDays`: 7 |
+| Inbox | `inboxMuted`: slept, cache (the kinds not kept), `inboxToasts`: on, `inboxKeepDays`: 30 |
 
 The board's order and the Sessions list's grouping and order are the defaults for a browser that has not picked its own. Terminal changes reach open terminals without a reload.
 

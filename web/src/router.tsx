@@ -10,6 +10,7 @@ import {
   boardQuery,
   dataTablesQuery,
   daysQuery,
+  inboxQuery,
   projectQuery,
   projectsQuery,
   sessionQuery,
@@ -32,6 +33,7 @@ import {
   DEFAULT_USAGE_DAYS,
   parseDaysSearch,
   parseFindSearch,
+  parseInboxSearch,
   parseSettingsSearch,
   parseTerminalsSearch,
   parseTodoSearch,
@@ -135,6 +137,15 @@ const todoRoute = createRoute({
   loaderDeps: ({ search }) => ({ view: search.view ?? 'open' }),
   loader: ({ context, deps }) => context.queryClient.prefetchQuery(todoQuery(deps.view)),
   component: lazyRouteComponent(() => import('@/routes/todo-route'), 'TodoRoute'),
+});
+
+/** What happened that is worth knowing: `/inbox`, its filters in the address (docs/inbox.md). */
+const inboxRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/inbox',
+  validateSearch: parseInboxSearch,
+  loader: ({ context }) => context.queryClient.prefetchQuery(inboxQuery()),
+  component: lazyRouteComponent(() => import('@/routes/inbox-route'), 'InboxRoute'),
 });
 
 /** What was removed, until it is deleted for good: `/trash`. */
@@ -278,6 +289,7 @@ const routeTree = rootRoute.addChildren([
   ticketRoute,
   settingsRoute,
   todoRoute,
+  inboxRoute,
   trashRoute,
   daysRoute,
   searchRoute,

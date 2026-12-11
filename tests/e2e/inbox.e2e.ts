@@ -1,0 +1,165 @@
+// The Inbox against the e2e server: notifications sent through its API (from this machine, as a
+// script in a session would), the sidebar's count after each action, a row opened (read), one
+// dismissed, every read one dismissed, a kind muted, the keyboard alone down to an empty Inbox; a
+// new warning raised while a page is open shows once as a toast, on its session's card and as the
+// strip on its page, and an info never toasts; 390 px. It leaves the Inbox empty and every
+// setting at its default.
+import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
+import type { InboxResponse, InboxSend } from '../../src/shared/types.ts';
+import { SESSIONS } from './fixture.ts';
+
+const send = async (request: APIRequestContext, body: InboxSend) => {
+  const res = await request.post('/api/inbox', { data: body });
+  expect(res.ok(), await res.text()).toBe(true);
+  return res.json();
+};
+
+/** Everything read and dismissed: the Inbox as later specs expect it. */
+async function empty(request: APIRequestContext) {
+  const list = (await (await request.get('/api/inbox')).json()) as InboxResponse;
+  const ids = list.notifications.map((n) => n.id);
+  if (ids.length > 0) await request.post('/api/inbox/read', { data: { ids, read: true } });
+  await request.post('/api/inbox/dismiss', { data: { read: true } });
+  await request.post('/api/settings/reset', { data: { keys: ['inboxMuted', 'inboxToasts'] } });
+}
+
+/** The count beside Inbox in the sidebar. */
+const badge = (page: Page) =>
+  page.locator('[data-sidebar="menu-badge"]', { hasText: 'Unread in Inbox' });
+
+const row = (page: Page, title: string) =>
+  page.getByRole('main').locator('li[data-notification]').filter({ hasText: title });
+
+test.afterAll(async ({ request }) => {
+  await empty(request);
+});
+
+test('the Inbox: the count, open to read, dismiss, dismiss every read one, mute a kind, keys to empty', async ({
+  page,
+  request,
+}) => {
+  const errors: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  page.on('pageerror', (e) => errors.push(e.message));
+  await empty(request);
+  await send(request, {
+    title: 'Deployed the shop to staging',
+    kind: 'done',
+    key: 'deploy',
+    session: SESSIONS.checkout.id,
+  });
+  await send(request, {
+    title: 'Deployed the shop to staging',
+    kind: 'done',
+    key: 'deploy',
+    session: SESSIONS.checkout.id,
+  });
+  await send(request, {
+    title: 'CI is red on main',
+    kind: 'problem',
+    body: 'The cart test fails.',
+    session: SESSIONS.cart.id,
+  });
+  await send(request, { title: 'Nightly backup finished', kind: 'done' });
+  await send(request, { title: 'A note about the search', session: SESSIONS.search.id });
+
+  await page.goto('/inbox');
+  await expect(page.getByRole('heading', { level: 1, name: /^Inbox/ })).toBeVisible();
+  await expect(badge(page)).toHaveText('Unread in Inbox: 4');
+  await expect(row(page, 'Deployed the shop to staging')).toContainText('×2');
+  await expect(
+    row(page, 'CI is red on main').getByRole('link', { name: `SHOP-42 ${SESSIONS.cart.name}` }),
+  ).toBeVisible();
+
+  // Opened, it shows its text and is read.
+  await row(page, 'CI is red on main').locator('[data-inbox-row]').click();
+  await expect(row(page, 'CI is red on main')).toContainText('The cart test fails.');
+  await expect(badge(page)).toHaveText('Unread in Inbox: 3');
+
+  // Dismissed, it leaves.
+  await page.getByRole('button', { name: 'Dismiss: Nightly backup finished' }).click();
+  await expect(row(page, 'Nightly backup finished')).toHaveCount(0);
+  await expect(badge(page)).toHaveText('Unread in Inbox: 2');
+
+  // Every read one: the one opened.
+  await page.getByRole('button', { name: 'Dismiss read' }).click();
+  await expect(row(page, 'CI is red on main')).toHaveCount(0);
+  await expect(badge(page)).toHaveText('Unread in Inbox: 2');
+
+  // A kind muted: a note sent now is not kept.
+  await page.getByRole('button', { name: 'More actions: A note about the search' }).click();
+  await page.getByRole('menuitem', { name: 'Mute “Note”' }).click();
+  await expect(page.getByText('Muted “Note”')).toBeVisible();
+  const muted = await send(request, { title: 'Not kept', session: SESSIONS.search.id });
+  expect(muted.outcome).toBe('muted');
+  await request.post('/api/settings/reset', { data: { keys: ['inboxMuted'] } });
+
+  // The keys alone, down to an empty Inbox.
+  await page.getByRole('heading', { level: 1 }).focus();
+  await page.keyboard.press('j');
+  await expect(page.locator('[data-inbox-row]').first()).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-inbox-row]').first()).toHaveAttribute('aria-expanded', 'true');
+  await expect(badge(page)).toHaveText('Unread in Inbox: 1');
+  await page.keyboard.press('r');
+  await expect(badge(page)).toHaveText('Unread in Inbox: 2');
+  for (let left = 2; left > 0; left--) {
+    await expect(page.locator('li[data-notification]')).toHaveCount(left);
+    if (!(await page.locator('[data-inbox-row]:focus').count())) await page.keyboard.press('j');
+    await page.keyboard.press('e');
+  }
+  await expect(page.locator('li[data-notification]')).toHaveCount(0);
+  await expect(page.getByText('Nothing new')).toBeVisible();
+  await expect(badge(page)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('a new warning: once as a toast, on its session’s card and page; info never toasts; 390 px', async ({
+  page,
+  request,
+}) => {
+  await empty(request);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1, name: /Board/ })).toBeVisible();
+  // The toaster loads once the page is idle.
+  await page.waitForTimeout(1500);
+  await send(request, { title: 'A quiet note', session: SESSIONS.cart.id });
+  await send(request, {
+    title: 'The staging disk is almost full',
+    kind: 'problem',
+    session: SESSIONS.cart.id,
+  });
+  const toast = page.locator('[data-sonner-toast]', { hasText: 'The staging disk is almost full' });
+  await expect(toast).toBeVisible();
+  await expect(page.locator('[data-sonner-toast]', { hasText: 'A quiet note' })).toHaveCount(0);
+  await expect(badge(page)).toHaveText('Unread in Inbox: 2');
+  await expect(
+    page.getByRole('img', { name: '2 unread in Inbox, a warning among them' }).first(),
+  ).toBeVisible();
+
+  // Its session's page: the strip, with Dismiss.
+  await page.goto(`/s/${SESSIONS.cart.id}`);
+  const strip = page.getByRole('region', { name: 'Warnings about this session' });
+  await expect(strip).toContainText('The staging disk is almost full');
+  // Once: the page that opened later does not toast it again.
+  await page.waitForTimeout(1500);
+  await expect(toast).toHaveCount(0);
+  await strip.getByRole('button', { name: 'Dismiss: The staging disk is almost full' }).click();
+  await expect(strip).toHaveCount(0);
+  await expect(badge(page)).toHaveText('Unread in Inbox: 1');
+
+  // 390 px: nothing wider than the screen.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await send(request, {
+    title: 'A note with a long title that wraps at the width of a phone and never runs off it',
+    body: 'Two lines\nof plain text.',
+    session: SESSIONS.invoices.id,
+  });
+  await page.goto('/inbox');
+  await expect(row(page, 'A quiet note')).toBeVisible();
+  await page.locator('[data-inbox-row]').first().click();
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(390);
+});

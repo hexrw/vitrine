@@ -9,6 +9,7 @@ describe('the catalogue', () => {
       'session',
       'terminals',
       'skills',
+      'inbox',
       'player',
       'lightbox',
     ]);
@@ -23,6 +24,21 @@ describe('the catalogue', () => {
 });
 
 describe('bindingsFor', () => {
+  test('the Inbox: g n from anywhere; on its page j and k move, r reads, e dismisses, c clears the read, m mutes, o goes there', () => {
+    const page = bindingsFor(['everywhere', 'inbox']);
+    expect(page.get('g n')).toBe('goInbox');
+    expect(page.get('j')).toBe('inbox.next');
+    expect(page.get('k')).toBe('inbox.prev');
+    expect(page.get('r')).toBe('inbox.read');
+    expect(page.get('e')).toBe('inbox.dismiss');
+    expect(page.get('c')).toBe('inbox.dismissRead');
+    expect(page.get('m')).toBe('inbox.mute');
+    expect(page.get('o')).toBe('inbox.go');
+    expect(page.get('u')).toBe('inbox.unread');
+    // Enter belongs to the row's own button.
+    expect(page.has('Enter')).toBe(false);
+  });
+
   test('lists the keys the app listens for on a screen, sequences included', () => {
     const board = bindingsFor(['everywhere', 'board']);
     expect(board.get('g b')).toBe('goBoard');

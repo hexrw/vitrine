@@ -11,22 +11,26 @@
 // refresh pull requests and work items from their providers (src/core/sync.ts).
 import { existsSync, type FSWatcher, watch } from 'node:fs';
 import { join } from 'node:path';
-import { type Db, dataVersion, open } from '../core/db.ts';
+import { type Db, dataVersion, open, SCHEMA_VERSION } from '../core/db.ts';
 import { listHosted, toHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
+import { sweepInbox } from '../core/inbox.ts';
 import { Indexer } from '../core/indexer.ts';
 import { claudeDir, homeDir, listenHost, listenPort } from '../core/paths.ts';
+import { readPlugins } from '../core/plugins.ts';
 import { GitHubAccess, type GitHubAccessOptions } from '../core/repositories.ts';
 import { liveSignature, syncLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
+import { skillPlaces } from '../core/skills.ts';
 import { sweepSkillsTrash } from '../core/skills-manage.ts';
 import { applyVideoRetention } from '../core/storage.ts';
 import { purgeExpiredTrash } from '../core/store.ts';
 import { ProviderSync } from '../core/sync.ts';
 import { sweepTodo } from '../core/todo.ts';
-import { call, DaemonUnavailable } from '../daemon/client.ts';
+import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
 import { ChangeHub, createApp } from './app.ts';
 import { Helper, type HelperOptions, helperFolder } from './helper/service.ts';
+import { InboxEvents } from './inbox-events.ts';
 import { lifecycleSweep } from './lifecycle.ts';
 import { ServerSlot } from './slot-routes.ts';
 import { TerminalBridge } from './terminals.ts';
@@ -221,6 +225,16 @@ export function serve({
     sync: background ? sync : undefined,
     slot,
   });
+  // What the Inbox hears from the server itself (src/server/inbox-events.ts): a new schema, the
+  // daemon started anew, sessions it resumed, plugins behind, caches about to run out.
+  const inbox = new InboxEvents(db, {
+    schema: SCHEMA_VERSION,
+    plugins: () => readPlugins(skillPlaces(db)).plugins,
+    daemonStart: async () => (await hello())?.startedAt ?? null,
+    notify: () => hub.notify(),
+    onClients: (fn) => hub.onClients(fn),
+    clients: () => hub.clients,
+  });
   // Videos past the owner's video retention go to the trash; items trashed
   // longer ago than the trash retention go for good; open action items and
   // questions nobody changed for the expiry setting expire, and closed ones go
@@ -250,6 +264,13 @@ export function serve({
     } catch (error) {
       console.error(error);
     }
+    // Notifications last raised longer ago than inboxKeepDays go; plugins behind are noted.
+    try {
+      if (sweepInbox(db) > 0) hub.notify();
+      inbox.hourly();
+    } catch (error) {
+      console.error(error);
+    }
   };
   purge();
   const purging = setInterval(purge, 3_600_000);
@@ -267,6 +288,12 @@ export function serve({
         ...(sleepAfter > 0 ? { limitMs: sleepAfter } : {}),
       });
       if (swept.slept.length + swept.archived.length > 0) hub.notify();
+      const settings = getSettings(db);
+      await inbox.lifecycle(swept, {
+        sleepHours:
+          sleepAfter > 0 ? sleepAfter / 3_600_000 : (settings.sessionSleepAfterHours ?? 6),
+        archiveDays: settings.sessionArchiveAfterDays ?? 30,
+      });
     } catch (error) {
       console.error(error);
     } finally {
@@ -286,6 +313,7 @@ export function serve({
       clearInterval(purging);
       await helper.close();
       clearInterval(lifecycling);
+      inbox.stop();
       slot.close();
       terminals.close();
       stopWatching();

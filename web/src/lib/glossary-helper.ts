@@ -109,6 +109,10 @@ export const HELPER_STEP = {
   list_projects: (count: number | null) =>
     `Looked through ${plural(count ?? 0, 'project', 'projects')}`,
   list_todo: (count: number | null) => `Read To do: ${count ?? 0} open`,
+  list_inbox: (count: number | null) =>
+    `Read the Inbox: ${plural(count ?? 0, 'notification', 'notifications')}`,
+  mark_inbox: (count: number | null, subject: string | null) =>
+    `${subject === 'dismiss' ? 'Dismissed' : 'Marked read'} ${plural(count ?? 0, 'notification', 'notifications')}`,
   list_skills: (count: number | null) => `Looked through ${plural(count ?? 0, 'skill', 'skills')}`,
   list_plugins: (count: number | null) =>
     `Looked through ${plural(count ?? 0, 'plugin', 'plugins')}`,

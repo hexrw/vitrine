@@ -1,0 +1,159 @@
+// The kinds of notification the Inbox holds (docs/inbox.md): what each is called, how loud it is
+// by default and whether it is on until the owner mutes it. The settings registry lists them for
+// `inboxMuted`, the server checks what a session may send against them, and the Inbox page takes
+// their labels from here. Each kind's icon is the web app's (web/src/features/inbox/kind-icon.tsx).
+import type { InboxPage, InboxSeverity } from './types.ts';
+
+export interface InboxKindInfo {
+  kind: string;
+  /** The kind's name on every screen: one or two words. */
+  label: string;
+  /** One line: what raises it. */
+  description: string;
+  /** How loud it is when the raiser does not say. */
+  severity: InboxSeverity;
+  /** On until the owner mutes it (Settings, Inbox). */
+  on: boolean;
+  /** Who raises it: Vitrine itself, or a session (`vitrine notify`) and the API. */
+  from: 'vitrine' | 'session';
+}
+
+/** Every kind, in the order Settings lists them: what sessions send, then Vitrine's own. */
+export const INBOX_KINDS: readonly InboxKindInfo[] = [
+  {
+    kind: 'note',
+    label: 'Note',
+    description: 'Something a session or a script tells you with vitrine notify.',
+    severity: 'info',
+    on: true,
+    from: 'session',
+  },
+  {
+    kind: 'done',
+    label: 'Done',
+    description: 'A session says a piece of work is finished.',
+    severity: 'info',
+    on: true,
+    from: 'session',
+  },
+  {
+    kind: 'problem',
+    label: 'Problem',
+    description: 'A session says something went wrong that you should know about.',
+    severity: 'warning',
+    on: true,
+    from: 'session',
+  },
+  {
+    kind: 'answer',
+    label: 'Answer not sent',
+    description:
+      'An answer you gave could not be sent now; it waits for the session’s next prompt.',
+    severity: 'warning',
+    on: true,
+    from: 'vitrine',
+  },
+  {
+    kind: 'resumed',
+    label: 'Resumed after a restart',
+    description:
+      'A forced restart stopped a session and Vitrine resumed it; a warning when it cut off a turn.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
+    kind: 'slept',
+    label: 'Slept when idle',
+    description: 'Sessions nobody used for the idle limit were put to sleep.',
+    severity: 'info',
+    on: false,
+    from: 'vitrine',
+  },
+  {
+    kind: 'archived',
+    label: 'Archived',
+    description:
+      'Sessions nobody touched for the archive limit, or whose folder is gone, were archived.',
+    severity: 'info',
+    on: true,
+    from: 'vitrine',
+  },
+  {
+    kind: 'helper-limit',
+    label: 'Helper limit',
+    description: 'The helper used its daily limit and waits for tomorrow.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
+    kind: 'plugin-update',
+    label: 'Plugin update',
+    description: 'A newer version of an installed plugin is in its marketplace.',
+    severity: 'info',
+    on: true,
+    from: 'vitrine',
+  },
+  {
+    kind: 'cache',
+    label: 'Cache expiring',
+    description:
+      'A session waiting on you is about to lose its prompt cache; one a day per session.',
+    severity: 'notice',
+    on: false,
+    from: 'vitrine',
+  },
+  {
+    kind: 'store',
+    label: 'Store updated',
+    description: 'An update moved the store to a new schema.',
+    severity: 'info',
+    on: true,
+    from: 'vitrine',
+  },
+  {
+    kind: 'daemon',
+    label: 'Daemon restarted',
+    description: 'The session daemon restarted, so the sessions it ran were put to sleep.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+];
+
+/** The kind's description, or undefined for a kind this build does not know. */
+export const inboxKind = (kind: string): InboxKindInfo | undefined =>
+  INBOX_KINDS.find((k) => k.kind === kind);
+
+/** The kinds a session (or the API) may send. */
+export const SENT_KINDS: readonly string[] = INBOX_KINDS.filter((k) => k.from === 'session').map(
+  (k) => k.kind,
+);
+
+/** The kinds muted until the owner says otherwise: the default of `inboxMuted`. */
+export const MUTED_BY_DEFAULT: readonly string[] = INBOX_KINDS.filter((k) => !k.on).map(
+  (k) => k.kind,
+);
+
+/** The pages a notification may point at by name, and where each is. */
+export const INBOX_PAGES: Record<InboxPage, { label: string; path: string }> = {
+  board: { label: 'Board', path: '/' },
+  unread: { label: 'Unread', path: '/?unread=true' },
+  inbox: { label: 'Inbox', path: '/inbox' },
+  todo: { label: 'To do', path: '/todo' },
+  sessions: { label: 'Sessions', path: '/sessions' },
+  skills: { label: 'Skills', path: '/skills' },
+  plugins: { label: 'Plugins', path: '/skills/plugins' },
+  projects: { label: 'Projects', path: '/projects' },
+  days: { label: 'Day by day', path: '/days' },
+  usage: { label: 'Usage', path: '/usage' },
+  storage: { label: 'Storage and backup', path: '/storage' },
+  trash: { label: 'Trash', path: '/trash' },
+  settings: { label: 'Settings', path: '/settings' },
+};
+
+export const isInboxPage = (value: string): value is InboxPage => Object.hasOwn(INBOX_PAGES, value);
+
+/** Severities, quietest first. */
+export const INBOX_SEVERITIES: readonly InboxSeverity[] = ['info', 'notice', 'warning'];

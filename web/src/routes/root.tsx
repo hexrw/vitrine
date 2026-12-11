@@ -10,6 +10,7 @@ import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { HelperHost } from '@/features/helper/helper-host';
+import { InboxHost } from '@/features/inbox/inbox-host';
 import { PaletteHost } from '@/features/palette/palette-host';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
 import { useShortcuts } from '@/features/shortcuts/registry';
@@ -84,6 +85,7 @@ export function RootLayout(): ReactNode {
     goStorage: () => void navigate({ to: '/storage' }),
     goTerminals: () => void navigate({ to: '/sessions/{-$id}', params: { id: undefined } }),
     goTodo: () => void navigate({ to: '/todo' }),
+    goInbox: () => void navigate({ to: '/inbox' }),
     goSkills: () => void navigate({ to: '/skills/{-$id}', params: { id: undefined } }),
     search: () => void navigate({ to: '/search' }),
   });
@@ -106,6 +108,7 @@ export function RootLayout(): ReactNode {
       <PaletteHost />
       <HelperHost />
       <NotifyHost />
+      <InboxHost />
     </SidebarProvider>
   );
 }

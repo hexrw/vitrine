@@ -549,7 +549,7 @@ describe("upgrading to the sessions' life cycle", () => {
        INSERT INTO sessions (id, status, archived) VALUES ('s1', 'ended', 1);
        INSERT INTO hosted_sessions (id, cwd, state, origin, position, created_at, updated_at)
          VALUES ('h1', '/work/a', 'sleeping', 'new', 0, 1, 1);
-       PRAGMA user_version = ${SCHEMA_VERSION - 1};`,
+       PRAGMA user_version = ${VERSIONS_STEP + 5};`,
     );
     before.sqlite.close();
     const up = open(path);
@@ -574,6 +574,47 @@ describe("upgrading to the sessions' life cycle", () => {
       up.sqlite.query('SELECT archived, archived_at, archived_why FROM sessions').get(),
     ).toEqual({ archived: 1, archived_at: null, archived_why: null });
     up.sqlite.close();
+  });
+});
+
+describe('upgrading to the Inbox', () => {
+  test('a store gains the two Inbox tables, its sidebar says inbox where it said unread, and a second run changes nothing', () => {
+    const path = join(HOME, 'before-inbox.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE notifications;
+       DROP TABLE notification_raises;
+       INSERT INTO sessions (id, started_at, updated_at) VALUES ('s1', 1, 1);
+       INSERT INTO settings (key, value, updated_at)
+         VALUES ('sidebarOrder', '["todo","unread","board"]', 1),
+                ('sidebarHidden', '["unread"]', 1), ('theme', '"dark"', 1);
+       PRAGMA user_version = ${VERSIONS_STEP + 6};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(up.sqlite.query('SELECT count(*) AS n FROM notifications').get()).toEqual({ n: 0 });
+    expect(
+      up.sqlite
+        .query("SELECT key, value FROM settings WHERE key != 'checksSince' ORDER BY key")
+        .all(),
+    ).toEqual([
+      { key: 'sidebarHidden', value: '["inbox"]' },
+      { key: 'sidebarOrder', value: '["todo","inbox","board"]' },
+      { key: 'theme', value: '"dark"' },
+    ]);
+    expect(up.sqlite.query('SELECT id FROM sessions').all()).toEqual([{ id: 's1' }]);
+    up.sqlite.exec(
+      `INSERT INTO notifications (id, kind, title, session_id, key, created_at, latest_at)
+         VALUES ('n1', 'note', 'Hello', 's1', 'k', 1, 1);
+       PRAGMA user_version = ${VERSIONS_STEP + 6};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, count, severity FROM notifications').all()).toEqual([
+      { id: 'n1', count: 1, severity: 'info' },
+    ]);
+    again.sqlite.close();
   });
 });
 
