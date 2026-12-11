@@ -1,14 +1,15 @@
 # Self-compaction
 
-Claude compacts its own long session at a good moment instead of waiting for Claude Code to do it: past a threshold, Vitrine's hooks remind Claude how full the context is; once the task at hand is finished (or Claude is about to wait on the person), Claude writes a handoff and runs `vitrine compact`; Vitrine types `/compact <focus>` into the session after the turn ends, and the session-start hook gives the compacted session its handoff back. Claude Code's own automatic compaction stays as the last backstop.
+Claude compacts its own long session at a good moment instead of waiting for Claude Code to do it: past a threshold, Vitrine's hooks remind Claude how full the context is; once the task at hand is finished (or Claude is about to wait on the person), Claude runs one command, `vitrine compact "<focus>"` with the handoff as a here-document; Vitrine saves the handoff, types `/compact <focus>` into the session after the turn ends, and the session-start hook gives the compacted session its handoff back. Claude Code's own automatic compaction stays as the last backstop.
 
 | Part | Code | Owns |
 |---|---|---|
-| Where Claude Code compacts, how full the context is, the reminder rule, handoff paths | `src/core/compact.ts` | Pure reads of files and settings; used by the hooks, the command and the server |
+| Where Claude Code compacts, how full the context is, the reminder rule, handoff paths | `src/core/compact.ts` | Reads of files and settings, and the handoff's write (`saveHandoff`); used by the hooks, the command and the server |
 | Records | `src/core/compact-store.ts`, tables `compact_reminders`, `compact_requests` (migration 20) | The reminders sent, the compactions asked for and how far each got; who started each compaction (`whoCompacted`) |
 | Hooks | `src/hooks/compact.ts`, called once from `src/cli/hook.ts` | The reminder (prompt, post-tool), the end-of-turn nudge (stop), the handoff given back (session-start after a compaction) |
-| Command | `src/cli/compact.ts` | `vitrine compact path`, `vitrine compact FOCUS [--continue]`, `--cancel`, `--status`, and the detached run (`--run ID`) |
-| Skill | `skills/vitrine-compact/SKILL.md`, one line in `instructions.md` | When to compact, the handoff's sections, the command |
+| Command | `src/cli/compact.ts` | `vitrine compact path`, `vitrine compact FOCUS [--continue]` with the handoff on standard input, `--save-only`, `--cancel`, `--status`, and the detached run (`--run ID`) |
+| Skill | `skills/vitrine-compact/SKILL.md`, one line in `instructions.md` | When to compact, the one command with its here-document, the handoff's sections |
+| Permission | `ALLOW_RULES` in `src/hooks/settings.ts` | `Bash(vitrine compact *)` in `permissions.allow`, written with the hooks |
 | Activity | `src/server/call-routes.ts`, `web/src/lib/self-compact.ts`, `web/src/lib/session-state.ts` | The timeline's entries and the Context group's lines |
 
 ## Where Claude Code compacts by itself
@@ -45,26 +46,51 @@ The Compaction group (`src/shared/settings-registry.ts`), on the Settings page a
 - The context's size is the newest main-conversation reply's usage (input, cache writes, cache reads), or a newer compaction's `postTokens`, read from the transcript's last 256 KB (4 MB at most). Below 20k tokens the hook reads nothing else.
 - Level 0 below `compactRemindAt`; level 1 past it; one more per further `compactRemindEvery` points. A reminder goes out when the level rises, and once more ("near") within 10 points of where Claude Code compacts (or of the window when automatic compaction is off). A drop below 70% of the last reading (a compaction, `/clear`) starts the levels over; after a compaction the first reply's reading (system prompt, tools, instructions and the summary, rebuilt) sets them without a reminder, so a context whose fixed part alone is past the threshold is not told to compact again at once. So with the defaults and a 400k window: at 240k, 280k, 320k and 327k ("near"), never on every prompt.
 - Each reminder is claimed once per session and level (`<data>/hooks/<session>/compact-<epoch>-<level>`, and `compact-stop-<epoch>-<level>` for the nudge), so two hooks running at once send it once. The nudge counts as a reminder in the Activity panel.
-- The text is fixed apart from its numbers, about 300 characters: how full the context is and of what; not to stop mid-task for it; as soon as the task at hand is finished and verified, and before a turn ends to wait on the person, compact the session (load the `vitrine-compact` skill and follow it). The near one says to write or update the handoff now as a checkpoint and keep finishing the task. The end-of-turn nudge is about 400 characters.
+- While a compaction of the session is scheduled or under way (a request `waiting` or `compacting`), neither the reminders nor the nudge say anything: the `vitrine compact` call that schedules it often brings the next step, and the turn then ends.
+- The text is fixed apart from its numbers, about 400 characters, and opens with the words of the line `instructions.md` installs ("Vitrine note: this session's context is getting full"): how full the context is and of what; not mid-task; once the task at hand is finished and verified, and before a turn ends to wait on the person, compact the session without asking: load the `vitrine-compact` skill and run its one command, `vitrine compact "<focus>"` with the handoff as a here-document. The near one says to save the handoff now as a checkpoint (`vitrine compact --save-only` with the handoff as a here-document) and keep finishing the task. The end-of-turn nudge is about 480 characters and names the same command. The cheapest model sometimes declines a note that came in tool or hook output "rather than from you" and offers to compact if asked; the installed line, in the person's words ("without asking me first"), and "the person set Vitrine up for this" in the nudge answer that.
 - It never fails or blocks a prompt or a tool call: an error is logged (`<data>/hooks/errors.log`) and the hook's own answer goes out as before.
 
 ## The command
 
-`vitrine compact path` prints the file the session's handoff goes to and makes the folder. `vitrine compact "<one-line focus>" [--continue]`:
+`vitrine compact path` prints the file the session's handoff goes to and makes the folder. `vitrine compact "<one-line focus>" [--continue]`, the form the skill shows:
 
-1. Takes the session's newest handoff in the folder from the last two hours (or `--handoff FILE`; `--no-handoff` to go without) and adds a copy to the session's page as a text item, "Handoff before compaction", in a Handoffs section.
-2. Records a request, unless the session has one still open (refused, so one compaction never runs twice).
+```bash
+vitrine compact "PRJ-123 coupon form: PR open, review next" --continue <<'END_HANDOFF'
+# Handoff: PRJ-123 coupon form total
+...
+END_HANDOFF
+```
+
+1. Refuses, saying why, when the session has a request still open (so one compaction never runs twice).
+2. Takes the handoff with the command and saves it itself at the rule's path (below), printing `Handoff saved: <path> (N lines)`: from standard input, which a here-document with a quoted delimiter fills byte for byte (the shell expands nothing in it), or `--handoff-file FILE` for a file Claude already has in the working folder or the handoffs folder (copied; a file anywhere else is refused, since the allow rule below would otherwise let a session read any file onto the board). Claude never writes the handoff with a file tool, so no file permission of Claude Code's is involved. With no handoff it refuses in one line saying how to pass one, unless `--no-handoff`; an empty one, or one over 50 kB, is refused. Standard input that is a terminal, empty (Claude Code's Bash tool gives `/dev/null`), or left open with nothing on it for 3 s (`VITRINE_COMPACT_STDIN_MS`) counts as none. The handoff goes on the session's page as a text item, "Handoff before compaction", in a Handoffs section.
 3. Where it can type:
    - **A Vitrine terminal** (`$VITRINE_TERMINAL` names a record running this Claude session): it starts a detached run (`vitrine compact --run <id>`) and tells Claude to end its turn in one line.
    - **A herdr pane** (`$HERDR_PANE_ID`, `herdr` on PATH): the same, the run typing through herdr's own `herdr agent wait <pane> --until idle --until done` and `herdr agent prompt <pane> TEXT --wait`.
    - **Anywhere else**: it says it cannot type into this terminal, and tells Claude to give the person the handoff's path and ask them to run `/compact <focus>`; the request is recorded as asked.
 4. `--cancel` takes back a request not typed yet (and stops its run); `--status` lists the latest.
 
+`vitrine compact --save-only` with a handoff saves it the same way and schedules nothing: the checkpoint the near reminder asks for, given back after any compaction, Claude Code's own included.
+
 The run is a process of its own rather than part of the server or the daemon: it outlives the turn and the `vitrine` that started it, needs neither the web server nor a newer session daemon, and works the same with herdr. It claims its request with an update only one process can win. In a Vitrine terminal it waits until Claude has been idle for 3 s (the turn ended), types `/compact <focus>` through the daemon's `prompt` call, waits for the compaction in the transcript, and with `--continue` (and `compactContinue` on) waits for idle again and prompts "Continue from the handoff.". It gives up, recording why, when the session is not idle within an hour, when nothing takes the `/compact` up within 90 s, when no compaction follows within 15 minutes, or when the session stopped while it waited: one the owner stopped or archived, the idle rule put to sleep, or whose Claude ended is left alone; one asleep only because the daemon stopped is woken by the same `prompt` call, which goes through the daemon's wake queue as an answer sent now does. The daemon's `prompt` refuses while Claude waits on a question. `VITRINE_COMPACT_IDLE_MS`, `_SETTLE_MS`, `_WAIT_MS` and `_TAKEN_UP_MS` shorten these for tests.
+
+## Permissions
+
+Running `vitrine compact` must not stop at a permission prompt, since nobody may be there to answer it. What Claude Code 2.1.345 does with `vitrine compact "<focus>" <<'END_HANDOFF' ... END_HANDOFF` in its Bash tool, checked with the real Claude Code (`claude -p` on the cheapest model with project settings only, and hosted sessions as below):
+
+| Mode | Without a rule | With `Bash(vitrine compact *)` in `permissions.allow` |
+|---|---|---|
+| Manual (`default`) | asks ("This command requires approval") | runs |
+| Accept edits | asks: only file edits and `mkdir`, `touch`, `rm`, `rmdir`, `mv`, `cp`, `sed` in the working folder go through | runs |
+| Auto | runs (the classifier allows it) | runs; narrow rules stay in force in auto mode, and a matching rule skips the classifier |
+| A command over 10,000 characters | | Manual asks all the same: Claude Code's parser gives up ("Parser aborted ... over-length") and no rule matches; its documentation says such commands always ask. Auto ran it |
+
+The here-document is matched as part of the one command (Claude Code's separators, `&&`, `;`, `|`, newlines, are not split inside it, and here-documents are not redirect targets it checks). So `vitrine hooks install` (which `install.sh` runs) writes one rule beside the hooks, `"permissions": { "allow": ["Bash(vitrine compact *)"] }` in `~/.claude/settings.json`, added at the end of the list once, and `uninstall` removes exactly that string (and the list or object it leaves empty). The skill keeps the handoff under 8,000 characters, which keeps the command under the parser's limit and the handoff whole when it is given back. The other `vitrine` commands get no rule: auto mode, Claude Code's starting mode for interactive sessions since 2.1.283, lets them through, and in Manual mode a person is there to answer.
+
+When a prompt cannot be avoided (a person removed the rule, an `ask` or `deny` rule matches, an over-long handoff in Manual mode), the session waits at that one prompt for the Bash call; the turn has not ended, so the end-of-turn nudge does not fire, and each reminder and nudge is claimed once per step, so none repeats behind it.
 
 ## Handoffs
 
-The folder: `$VITRINE_HANDOFF_DIR` (a project's Claude Code settings can set it in their `env`), else the `compactHandoffDir` setting, else `.claude/handoffs`; a relative path counts from the project's main checkout, so a worktree's handoffs outlive it, and `~` is the home folder. The default folder gets a `.gitignore` of `*`. The name is `<YYYY-MM-DD>-<HHMM>-<first 8 of the session id>.md` in local time.
+The folder: `$VITRINE_HANDOFF_DIR` (a project's Claude Code settings can set it in their `env`), else the `compactHandoffDir` setting, else `.claude/handoffs`; a relative path counts from the project's main checkout, so a worktree's handoffs outlive it, and `~` is the home folder. The default folder gets a `.gitignore` of `*`. The name is `<YYYY-MM-DD>-<HHMM>-<first 8 of the session id>.md` in local time. The default stays in `.claude/handoffs` although Claude Code guards `.claude` folders and asks before its file tools write outside the working folder (a worktree's handoffs go to the main checkout): `vitrine compact` writes the file itself, so neither applies. A file named like a handoff anywhere else, such as a skill's folder, is never read: only this folder and the path a request names are.
 
 After a compaction Claude Code runs SessionStart with `source: "compact"`, and a SessionStart hook's `additionalContext` reaches the compacted conversation. `vitrine hook session-start` then gives back the handoff the session's last `vitrine compact` named, else the newest file in the folder whose name ends with `-<first 8 of the id>.md` or holds the whole id (handoffs other tools wrote that way are read too), written in the last 12 hours, each version of the file once. Claude Code passes at most 10,000 characters of a hook's context whole (longer, it saves the text to a file and passes a 2,000-character preview), so a handoff over about 7,800 characters is given as its start and its path, with a line saying to read the whole file first.
 
@@ -78,4 +104,4 @@ The calls answer (`GET /api/sessions/:id/calls`) carries `selfCompact` with ever
 
 ## Compatibility
 
-Nothing in the session daemon changes: the run uses the daemon's existing `prompt` call and reads the store and Claude's live files. `vitrine hooks install` (which `install.sh` runs) adds one hook to `settings.json`: Stop, `vitrine hook stop`; an older binary given `hook stop` does nothing. The server's new fields are optional (`src/shared/types.ts`). Migration 20 only adds two tables.
+Nothing in the session daemon changes: the run uses the daemon's existing `prompt` call and reads the store and Claude's live files. `vitrine hooks install` (which `install.sh` runs) adds one hook to `settings.json`, Stop (`vitrine hook stop`; an older binary given `hook stop` does nothing), and the allow rule `Bash(vitrine compact *)`. A session that loaded the skill before the handoff moved into the command and runs `vitrine compact "<focus>"` alone is refused with the one line that says how to pass the handoff. The server's new fields are optional (`src/shared/types.ts`). Migration 20 only adds two tables.

@@ -1,6 +1,6 @@
 // `vitrine compact` in each place a session can run: a terminal of the session daemon (a daemon
 // process and the fake claude, which compacts as Claude Code does), a herdr pane (a fake herdr),
-// and anywhere else.
+// and anywhere else; and the handoff the command takes and saves itself (a here-document, a file).
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import {
   chmodSync,
@@ -10,7 +10,7 @@ import {
   realpathSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { type CompactRequest, listRequests } from '../src/core/compact-store.ts';
 import { open } from '../src/core/db.ts';
@@ -39,14 +39,21 @@ afterAll(async () => {
 /** Quick turns for the tests: idle 0.3 s before typing. */
 const FAST = { VITRINE_COMPACT_SETTLE_MS: '300' };
 
-/** `vitrine <args>` as the session's own Bash tool runs it: in its folder, with its environment. */
-async function asSession(args: string[], cwd: string, env: Record<string, string>) {
+/**
+ * `vitrine <args>` as the session's own Bash tool runs it: in its folder, with its environment
+ * (standard input empty, as Claude Code gives it); `stdin`, a handoff passed to it.
+ */
+async function asSession(args: string[], cwd: string, env: Record<string, string>, stdin?: string) {
   const r = await child([process.execPath, MAIN, ...args], {
     cwd,
     env: { ...box.env, ...FAST, ...env },
+    ...(stdin === undefined ? {} : { stdin: Buffer.from(stdin) }),
   });
   return { code: r.code ?? -1, out: r.out, err: r.err };
 }
+
+/** The handoff's path, as the command prints it. */
+const savedAt = (out: string) => /Handoff saved: (\S+)/.exec(out)?.[1] ?? '';
 
 function folder(name: string): string {
   const path = join(box.work, name);
@@ -64,15 +71,6 @@ async function started(name: string): Promise<HostedSession> {
     };
     return list.sessions.find((s) => s.id === id && s.status === 'idle' && s.claudeSessionId);
   }, `${name} to be ready`);
-}
-
-/** Writes the session's handoff where `vitrine compact path` says. */
-async function handoff(cwd: string, env: Record<string, string>, text: string): Promise<string> {
-  const r = await asSession(['compact', 'path'], cwd, env);
-  expect(r.code).toBe(0);
-  const path = r.out.trim();
-  writeFileSync(path, text);
-  return path;
 }
 
 const requestOf = (sid: string): CompactRequest | undefined => listRequests(db, sid).at(-1);
@@ -95,18 +93,26 @@ describe('in a terminal of the session daemon', () => {
     const sid = s.claudeSessionId ?? '';
     const env = { VITRINE_TERMINAL: s.id, CLAUDE_CODE_SESSION_ID: sid };
     const cwd = realpathSync(join(box.work, 'alpha'));
-    const path = await handoff(cwd, env, '# Handoff: alpha\n\n## Next steps\n1. Write the tests');
-    expect(path).toStartWith(join(cwd, '.claude', 'handoffs'));
-    expect(existsSync(join(cwd, '.claude', 'handoffs', '.gitignore'))).toBe(true);
     // The turn that asks is still working.
     const busyAt = Date.now();
     expect((await vitrine(box, ['session', 'prompt', s.id, 'busy 2'])).code).toBe(0);
-    const asked = await asSession(['compact', 'alpha: tests next', '--continue'], cwd, env);
+    const asked = await asSession(
+      ['compact', 'alpha: tests next', '--continue'],
+      cwd,
+      env,
+      '# Handoff: alpha\n\n## Next steps\n1. Write the tests\n',
+    );
     expect(asked.code).toBe(0);
+    const path = savedAt(asked.out);
+    expect(path).toStartWith(join(cwd, '.claude', 'handoffs'));
+    expect(readFileSync(path, 'utf8')).toBe(
+      '# Handoff: alpha\n\n## Next steps\n1. Write the tests\n',
+    );
+    expect(existsSync(join(cwd, '.claude', 'handoffs', '.gitignore'))).toBe(true);
     expect(asked.out).toContain('Compaction scheduled');
     expect(asked.out).toContain('/compact alpha: tests next');
     // A second request while one is open: refused, nothing typed twice.
-    const twice = await asSession(['compact', 'again'], cwd, env);
+    const twice = await asSession(['compact', 'again'], cwd, env, '# Handoff: again\n');
     expect(twice.code).toBe(1);
     expect(twice.err).toContain('already scheduled');
     const done = await settled(sid, 'continued', 'failed');
@@ -150,16 +156,15 @@ describe('in a terminal of the session daemon', () => {
     const sid = s.claudeSessionId ?? '';
     const env = { VITRINE_TERMINAL: s.id, CLAUDE_CODE_SESSION_ID: sid };
     const cwd = join(box.work, 'beta');
-    await handoff(cwd, env, '# Handoff: beta');
     await vitrine(box, ['session', 'prompt', s.id, 'busy 2']);
-    expect((await asSession(['compact', 'beta'], cwd, env)).code).toBe(0);
+    expect((await asSession(['compact', 'beta'], cwd, env, '# Handoff: beta\n')).code).toBe(0);
     const cancelled = await asSession(['compact', '--cancel'], cwd, env);
     expect(cancelled.out).toContain('cancelled the compaction');
     await Bun.sleep(3500);
     expect(requestOf(sid)?.state).toBe('cancelled');
     expect(await screen(s.id)).not.toContain('Compacted');
     expect((await asSession(['compact', '--cancel'], cwd, env)).out).toContain('nothing scheduled');
-    // --no-handoff goes without one, even with the session's own handoff there.
+    // --no-handoff goes without one, even with the session's own handoff in its folder.
     await vitrine(box, ['session', 'prompt', s.id, 'busy 2']);
     expect((await asSession(['compact', 'beta again', '--no-handoff'], cwd, env)).code).toBe(0);
     expect(requestOf(sid)).toMatchObject({ focus: 'beta again', handoff: null, itemId: null });
@@ -201,11 +206,30 @@ describe('in a terminal of the session daemon', () => {
     expect(list.sessions.find((x) => x.id === s.id)?.state).not.toBe('running');
   });
 
-  test('without a handoff it asks for one first', async () => {
+  test('without a handoff it refuses in one line saying how to pass one; nothing is kept', async () => {
     const cwd = folder('delta');
-    const r = await asSession(['compact', 'delta'], cwd, { CLAUDE_CODE_SESSION_ID: 'delta-1' });
+    const env = { CLAUDE_CODE_SESSION_ID: 'delta-1' };
+    const r = await asSession(['compact', 'delta'], cwd, env);
     expect(r.code).toBe(1);
-    expect(r.err).toContain('write one first (vitrine compact path gives its file)');
+    expect(r.err.trim().split('\n')).toHaveLength(1);
+    expect(r.err).toContain('no handoff given');
+    expect(r.err).toContain(`vitrine compact "<focus>" <<'END_HANDOFF'`);
+    expect(r.err).toContain('--handoff-file FILE');
+    expect(r.err).toContain('--no-handoff');
+    // Empty, or past the limit: refused as well.
+    const empty = await asSession(['compact', 'delta'], cwd, env, '  \n\n');
+    expect(empty.code).toBe(1);
+    expect(empty.err).toContain('the handoff is empty');
+    const big = await asSession(
+      ['compact', 'delta'],
+      cwd,
+      env,
+      `# Handoff\n${'x'.repeat(60_000)}\n`,
+    );
+    expect(big.code).toBe(1);
+    expect(big.err).toContain('at most');
+    expect(requestOf('delta-1')).toBeUndefined();
+    expect(existsSync(join(cwd, '.claude', 'handoffs'))).toBe(false);
   });
 });
 
@@ -232,8 +256,12 @@ describe('in a herdr pane', () => {
     chmodSync(fake, 0o755);
     const cwd = folder('herdr');
     const env = { HERDR_PANE_ID: 'w1:p2', VITRINE_HERDR_BIN: fake, CLAUDE_CODE_SESSION_ID: sid };
-    await handoff(cwd, env, '# Handoff: herdr');
-    const r = await asSession(['compact', 'herdr work', '--continue'], cwd, env);
+    const r = await asSession(
+      ['compact', 'herdr work', '--continue'],
+      cwd,
+      env,
+      '# Handoff: herdr\n',
+    );
     expect(r.out).toContain('herdr pane w1:p2');
     expect(await settled(sid, 'continued', 'failed')).toMatchObject({ state: 'continued' });
     const calls = readFileSync(log, 'utf8').trim().split('\n');
@@ -248,14 +276,110 @@ describe('anywhere else', () => {
   test('says it cannot type there and what to ask the person', async () => {
     const cwd = folder('plain');
     const env = { CLAUDE_CODE_SESSION_ID: 'plain-1' };
-    await handoff(cwd, env, '# Handoff: plain');
-    const r = await asSession(['compact', 'plain work'], cwd, env);
+    const r = await asSession(['compact', 'plain work'], cwd, env, '# Handoff: plain\n');
     expect(r.code).toBe(0);
     expect(r.out).toContain('Vitrine cannot type into this session');
     expect(r.out).toContain('Ask the person to run');
     expect(r.out).toContain('/compact plain work');
     expect(requestOf('plain-1')).toMatchObject({ state: 'asked', host: 'none' });
     // Asking is not an open request: the next one may be asked for.
-    expect((await asSession(['compact', 'plain again'], cwd, env)).code).toBe(0);
+    expect((await asSession(['compact', 'plain again'], cwd, env, '# Handoff: again\n')).code).toBe(
+      0,
+    );
+  });
+});
+
+describe('the handoff, passed in the command', () => {
+  test('a here-document is kept byte for byte at the rule’s path, which is printed', async () => {
+    const cwd = folder('heredoc');
+    const sid = 'heredoc-1';
+    const body = [
+      '# Handoff: prices in $USD',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text the here-document keeps
+      'Run `bun test` with "$HOME" and \'single\' quotes; a \\ backslash; ${braces}; $(not run)',
+      '',
+      '## Next',
+      '1. go',
+    ].join('\n');
+    // As Claude's Bash tool runs it: a shell, the delimiter quoted.
+    const script = `"$TEST_BUN" "$TEST_MAIN" compact 'heredoc: stdin' <<'END_HANDOFF'\n${body}\nEND_HANDOFF\n`;
+    const r = await child(['/bin/sh', '-c', script], {
+      cwd,
+      env: {
+        ...box.env,
+        CLAUDE_CODE_SESSION_ID: sid,
+        TEST_BUN: process.execPath,
+        TEST_MAIN: MAIN,
+      },
+    });
+    expect(r.err).toBe('');
+    expect(r.code).toBe(0);
+    const path = savedAt(r.out);
+    expect(readFileSync(path, 'utf8')).toBe(`${body}\n`);
+    // Where `vitrine compact path` says, named by the minute and the session.
+    const rule = (await asSession(['compact', 'path'], cwd, { CLAUDE_CODE_SESSION_ID: sid })).out;
+    expect(dirname(path)).toBe(dirname(rule.trim()));
+    expect(basename(path)).toMatch(/^\d{4}-\d\d-\d\d-\d{4}-heredoc-\.md$/);
+    expect(requestOf(sid)).toMatchObject({
+      state: 'asked',
+      handoff: path,
+      focus: 'heredoc: stdin',
+    });
+  });
+
+  test('--handoff-file takes a file in the working folder; one elsewhere is refused', async () => {
+    const cwd = folder('fromfile');
+    const sid = 'fromfile-1';
+    const env = { CLAUDE_CODE_SESSION_ID: sid };
+    writeFileSync(join(cwd, 'notes.md'), '# Handoff: from a file\n');
+    const r = await asSession(['compact', 'from a file', '--handoff-file', 'notes.md'], cwd, env);
+    expect(r.code).toBe(0);
+    const path = savedAt(r.out);
+    expect(basename(path)).toEndWith('-fromfile.md');
+    expect(readFileSync(path, 'utf8')).toBe('# Handoff: from a file\n');
+    const outside = join(box.root, 'elsewhere.md');
+    writeFileSync(outside, 'not a handoff\n');
+    const refused = await asSession(['compact', 'x', '--handoff-file', outside], cwd, env);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain('in the working folder');
+    const missing = await asSession(['compact', 'x', '--handoff-file', 'missing.md'], cwd, env);
+    expect(missing.err).toContain('no such file');
+    expect(listRequests(db, sid)).toHaveLength(1);
+  });
+
+  test('--save-only keeps the handoff as a checkpoint and schedules nothing', async () => {
+    const cwd = folder('checkpoint');
+    const sid = 'checkpoint-1';
+    const env = { CLAUDE_CODE_SESSION_ID: sid };
+    const r = await asSession(['compact', '--save-only'], cwd, env, '# Handoff: so far\n');
+    expect(r.code).toBe(0);
+    expect(readFileSync(savedAt(r.out), 'utf8')).toBe('# Handoff: so far\n');
+    expect(r.out).toContain('no compaction scheduled');
+    expect(requestOf(sid)).toBeUndefined();
+    expect((await asSession(['compact', '--save-only'], cwd, env)).err).toContain(
+      'no handoff given',
+    );
+  });
+
+  test('standard input left open with nothing on it counts as no handoff', async () => {
+    const cwd = folder('openpipe');
+    const script =
+      'sleep 8 | { s=$(date +%s); "$TEST_BUN" "$TEST_MAIN" compact \'open pipe\'; ' +
+      'echo "code $? after $(( $(date +%s) - s ))"; } 2>&1';
+    const r = await child(['/bin/sh', '-c', script], {
+      cwd,
+      env: {
+        ...box.env,
+        CLAUDE_CODE_SESSION_ID: 'openpipe-1',
+        VITRINE_COMPACT_STDIN_MS: '500',
+        TEST_BUN: process.execPath,
+        TEST_MAIN: MAIN,
+      },
+    });
+    expect(r.out).toContain('no handoff given');
+    // It gave up after half a second, not when the pipe closed 8 s later.
+    const took = Number(/code 1 after (\d+)/.exec(r.out)?.[1] ?? 99);
+    expect(took).toBeLessThan(5);
+    expect(requestOf('openpipe-1')).toBeUndefined();
   });
 });

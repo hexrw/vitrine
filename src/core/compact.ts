@@ -1,7 +1,7 @@
 // Self-compaction (docs/compaction.md): how full a session's context is, where Claude Code
 // compacts it by itself, when Vitrine reminds Claude to compact the session itself first, and
-// where handoffs are written. Pure reads of files; the hooks (src/hooks/compact.ts), the command
-// (src/cli/compact.ts) and the server use it.
+// where handoffs are written. Reads of files, and the handoff's write for `vitrine compact`; the
+// hooks (src/hooks/compact.ts), the command (src/cli/compact.ts) and the server use it.
 //
 // What Claude Code does (its documentation for 2.1.341, checked against transcripts):
 // - It compacts automatically about 33k tokens below the session's auto-compact window: 967k of
@@ -350,6 +350,9 @@ export function tokenWords(n: number): string {
   return `${Math.round(n / 1000)}k`;
 }
 
+/** The one command the vitrine-compact skill shows, in the words the reminders use. */
+const ONE_COMMAND = 'vitrine compact "<focus>" with the handoff as a here-document';
+
 /** The reminder: a small fixed text with the numbers in it. */
 export function reminderText(tokens: number, point: CompactPoint, late: boolean): string {
   const size = `${tokenWords(tokens)} tokens, ${Math.round(shareOf(tokens, point))}% of`;
@@ -359,16 +362,18 @@ export function reminderText(tokens: number, point: CompactPoint, late: boolean)
       : `the ${tokenWords(point.window)} at which Claude Code compacts by itself`;
   if (late) {
     return (
-      `Vitrine: context ${size} ${of}, which is near. Keep finishing the task at hand, but ` +
-      'write or update its handoff now (path: vitrine compact path) so it comes back after any ' +
-      'compaction; once the task is done, compact the session yourself (load the ' +
-      'vitrine-compact skill).'
+      `Vitrine note: this session's context is getting full: ${size} ${of}, which is near. ` +
+      'Keep finishing the task at hand, but save its handoff now so it comes back after any ' +
+      'compaction: vitrine compact --save-only with the handoff as a here-document (the ' +
+      'vitrine-compact skill shows it). Once the task is done, compact the session yourself ' +
+      'with that skill.'
     );
   }
   return (
-    `Vitrine: context ${size} ${of}. Do not stop mid-task for this. As soon as the task at ` +
-    'hand is finished and verified, and before you end a turn to wait on the person, compact ' +
-    'the session yourself: load the vitrine-compact skill and follow it.'
+    `Vitrine note: this session's context is getting full: ${size} ${of}. Not mid-task; once ` +
+    'the task at hand is finished and verified, and before you end a turn to wait on the ' +
+    'person, compact the session yourself, without asking: load the vitrine-compact skill and ' +
+    `run its one command, ${ONE_COMMAND}.`
   );
 }
 
@@ -380,10 +385,11 @@ export function stopText(tokens: number, point: CompactPoint): string {
       ? `the ${tokenWords(point.window)} context window`
       : `the ${tokenWords(point.window)} at which Claude Code compacts by itself`;
   return (
-    `Vitrine: before this turn ends: the context is at ${size} ${of}, and you were reminded ` +
-    'to compact. If the task at hand is finished and verified, or the person is next, compact ' +
-    'the session now: load the vitrine-compact skill and follow it. If you are in the middle ' +
-    'of a task, end the turn as you meant to.'
+    `Vitrine note, before this turn ends: this session's context is getting full (${size} ` +
+    `${of}) and you were reminded to compact. If the task at hand is finished and verified, or ` +
+    'the person is next, compact the session now, without asking (the person set Vitrine up ' +
+    `for this): load the vitrine-compact skill and run its one command, ${ONE_COMMAND}. ` +
+    'Mid-task, end the turn as you meant to.'
   );
 }
 
@@ -448,6 +454,42 @@ const pad = (n: number) => String(n).padStart(2, '0');
 export function handoffName(sid: string, at: Date): string {
   const day = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
   return `${day}-${pad(at.getHours())}${pad(at.getMinutes())}-${sid.slice(0, 8)}.md`;
+}
+
+/**
+ * The most a handoff may hold. One that comes back whole after a compaction is under about 7,800
+ * characters (HANDOFF_NOTE_MAX in src/hooks/compact.ts), and Claude Code asks before running any
+ * command over 10,000 characters, a here-document included; past this it is not a handoff.
+ */
+export const HANDOFF_MAX_BYTES = 50_000;
+
+/** Why a handoff cannot be taken (empty, too long); null when it can. */
+export function checkHandoff(body: Uint8Array): string | null {
+  if (Buffer.from(body).toString('utf8').trim() === '') return 'the handoff is empty';
+  if (body.byteLength > HANDOFF_MAX_BYTES) {
+    return (
+      `the handoff is ${Math.ceil(body.byteLength / 1000)} kB, at most ` +
+      `${HANDOFF_MAX_BYTES / 1000} kB: keep facts, paths, ids and next steps`
+    );
+  }
+  return null;
+}
+
+/**
+ * Saves a session's handoff, as given, at the rule's path in `where` (the folder made, the default
+ * one kept out of git) and returns that path. Written by Vitrine's own command, so no file
+ * permission of Claude Code's is asked for.
+ */
+export function saveHandoff(
+  where: { dir: string; fallback: boolean },
+  sid: string,
+  body: Uint8Array,
+  at = new Date(),
+): string {
+  prepareHandoffDir(where);
+  const path = resolve(where.dir, handoffName(sid, at));
+  writeFileSync(path, body);
+  return path;
 }
 
 /** Makes the folder; the default one gets a .gitignore that keeps it out of the repository. */
