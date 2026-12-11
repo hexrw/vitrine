@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react';
 import { lazy, Suspense, useId, useMemo, useState } from 'react';
 import { planQuery } from '@/api/page-queries';
+import { SessionDialogBox } from '@/features/answers/dialog-box';
 import { PlanBody } from '@/features/session/insights/plan-row';
 import { useStored } from '@/hooks/use-stored';
 import { loadMarkdown } from '@/lazy';
@@ -46,9 +47,21 @@ function Tone({ group }: { group: StateGroup }) {
   );
 }
 
-function Details({ group, sessionId }: { group: StateGroup; sessionId: string }) {
+function Details({
+  group,
+  sessionId,
+  asking,
+}: {
+  group: StateGroup;
+  sessionId: string;
+  /** The session waits on Claude Code: its question dialog is read and answered from here. */
+  asking?: boolean;
+}) {
   return (
     <div className="grid min-w-0 gap-2 pt-1 pr-1 pb-3 pl-[1.375rem]">
+      {group.key === 'waiting' && asking && (
+        <SessionDialogBox sessionId={sessionId} className="text-[0.8125rem]" />
+      )}
       {group.text && (
         <p className="whitespace-pre-wrap text-[0.8125rem] leading-5 [overflow-wrap:anywhere]">
           {group.text}
@@ -91,8 +104,17 @@ function Details({ group, sessionId }: { group: StateGroup; sessionId: string })
   );
 }
 
-function GroupRow({ group, sessionId }: { group: StateGroup; sessionId: string }) {
-  const [open, setOpen] = useState(false);
+function GroupRow({
+  group,
+  sessionId,
+  asking,
+}: {
+  group: StateGroup;
+  sessionId: string;
+  asking?: boolean;
+}) {
+  // Waiting on a question the board can answer: open, with its box.
+  const [open, setOpen] = useState(group.key === 'waiting' && asking === true);
   const id = useId();
   return (
     <li data-state-group={group.key} className="min-w-0">
@@ -131,7 +153,7 @@ function GroupRow({ group, sessionId }: { group: StateGroup; sessionId: string }
       </button>
       {open && (
         <div id={id}>
-          <Details group={group} sessionId={sessionId} />
+          <Details group={group} sessionId={sessionId} asking={asking} />
         </div>
       )}
     </li>
@@ -201,7 +223,12 @@ export function StateSection({ sessionId, state, cut, now, className }: StateSec
       {open && (
         <ul id={listId} className="grid min-w-0 gap-px">
           {groups.map((group) => (
-            <GroupRow key={group.key} group={group} sessionId={sessionId} />
+            <GroupRow
+              key={group.key}
+              group={group}
+              sessionId={sessionId}
+              asking={!!state?.waitingFor}
+            />
           ))}
         </ul>
       )}

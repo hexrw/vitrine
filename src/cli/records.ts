@@ -253,10 +253,12 @@ function untracked(input: Input): void {
 function question(input: Input): void {
   const { db, sid } = openSession(input);
   const fallback = input.str('default');
+  const options = input.strs('option');
   const record = create(db, sid, {
     kind: 'question',
     text: input.str('text') ?? '',
     ...(fallback !== undefined ? { defaultAction: fallback } : {}),
+    ...(options.length > 0 ? { options } : {}),
   });
   printRecord('recorded', record);
   if (!fallback)
@@ -713,16 +715,27 @@ export const RECORDS: CommandSpec[] = [
     summary: 'Record a question only the owner can answer, with what you will do meanwhile',
     details: [
       'Shown on the board as waiting for the owner; it does not stop the session. Give the ' +
-        'default you take if nobody answers. When the owner answers in chat: vitrine human ' +
-        '"..." --approved --asked --re q1 records it and marks q1 answered.',
+        'default you take if nobody answers, and the likely answers with --option: the owner ' +
+        'picks one or writes their own. An answer they give in Vitrine reaches you as a prompt, ' +
+        'or with their next prompt, naming the question (q1 and its record id). When the ' +
+        'owner answers in chat: vitrine human "..." --approved --asked --re q1 records it and ' +
+        'marks q1 answered.',
     ],
     session: true,
     args: [TEXT('the question')],
     options: [
       { name: 'default', type: 'string', metavar: 'WHAT', help: 'what you do if nobody answers' },
+      {
+        name: 'option',
+        type: 'string',
+        multiple: true,
+        metavar: 'ANSWER',
+        help: 'an answer the owner may pick (at most 10)',
+      },
     ],
     examples: [
-      'vitrine question "Keep the old coupon endpoint?" --default "keep it for one release"',
+      'vitrine question "Keep the old coupon endpoint?" --default "keep it for one release" ' +
+        '--option "Keep it for one release" --option "Remove it now"',
     ],
     run: question,
   },

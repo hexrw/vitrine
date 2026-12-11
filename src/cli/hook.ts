@@ -8,7 +8,8 @@
 //                  session id
 // A claude started from inside another session (a `claude -p` that a tool call or a subagent
 // ran; see nestedSession) gets none of it: no card, no report, no classifier, no reminders.
-//   prompt         starts the classifier on a real prompt, detached, until it
+//   prompt         adds the owner's answers that wait for the session's next prompt, once
+//                  (src/core/answers.ts); starts the classifier on a real prompt, detached, until it
 //                  finds a type (three tries at most; never once the agent or
 //                  the owner set one); says once what the owner changed on the
 //                  session's action items and questions, which expire soon, and
@@ -25,6 +26,7 @@
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { takeForPrompt } from '../core/answers.ts';
 import { briefCard, buildCard, type Card, refOf } from '../core/card.ts';
 import { ownerVerdicts } from '../core/checks.ts';
 import {
@@ -181,7 +183,10 @@ export function verdictNote(texts: readonly string[]): string | null {
  */
 function todoNews(sid: string, now = Date.now()): string | null {
   const db = open();
-  const changes = ownerChanges(db, sid, now).filter((c) => claim(sid, `o-${c.record.id}-${c.n}`));
+  // An answer given from Vitrine reaches the session as itself (answersNews), not as a change.
+  const changes = ownerChanges(db, sid, now)
+    .filter((c) => !(c.record.kind === 'question' && c.record.delivery))
+    .filter((c) => claim(sid, `o-${c.record.id}-${c.n}`));
   const expiring = expiringSoon(db, sid, now).filter((r) => claim(sid, `x-${r.id}-${r.updatedAt}`));
   const verdicts = ownerVerdicts(listRecords(db, sid), now).filter((h) => claim(sid, `v-${h.id}`));
   return (
@@ -189,6 +194,14 @@ function todoNews(sid: string, now = Date.now()): string | null {
       .filter(Boolean)
       .join('\n') || null
   );
+}
+
+/**
+ * The owner's answers that waited for this prompt, added to it once (and those this prompt
+ * carries, sent from Vitrine, marked delivered).
+ */
+function answersNews(sid: string, text: string): string | null {
+  return takeForPrompt(open(), sid, text);
 }
 
 /** The card's suggestions on how the work was confirmed, in one note; null when none. */
@@ -325,7 +338,11 @@ function announcement(sid: string, classified: string): string | null {
 async function prompt(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid) || str(data.agent_id)) return null;
-  const told = joined(pendingAnnouncement(sid), todoNews(sid));
+  const told = joined(
+    answersNews(sid, str(data.prompt) ?? ''),
+    pendingAnnouncement(sid),
+    todoNews(sid),
+  );
   const { started, running, typed } = attempts(sid);
   if (typed || running || started >= MAX_ATTEMPTS) return told;
   const text = str(data.prompt) ?? '';
@@ -486,8 +503,9 @@ export const HOOK: CommandSpec[] = [
     summary: "Add Vitrine's hooks to Claude Code's settings.json, or remove them",
     details: [
       'install.sh runs this. Three command hooks call `vitrine hook`: SessionStart (a typed ' +
-        "session's card, also after compaction), UserPromptSubmit (the task-type classifier " +
-        'on a real prompt, until a run finds a type) and PostToolUse on Bash, file edits and MCP tools (a ' +
+        "session's card, also after compaction), UserPromptSubmit (the owner's answers " +
+        'that wait for the next prompt; the task-type classifier on a real prompt, until a run ' +
+        'finds a type) and PostToolUse on Bash, file edits and MCP tools (a ' +
         'reminder to record changes outside version control; once, after a pull request is ' +
         'opened, a word on how the work was confirmed). While "Coordinate heavy ' +
         'commands" is on (Settings, or vitrine slot on), two more: PreToolUse on Bash and ' +

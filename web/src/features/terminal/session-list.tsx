@@ -59,6 +59,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { AnswersMark } from '@/features/answers/waiting-answers';
 import { stamp } from '@/lib/format';
 import { LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
@@ -373,6 +374,7 @@ function Row({
       <SlotRowMark role={slot} />
       <StateMarks sessionId={running ? session.claudeSessionId : null} />
       {session.pullRequest && <QuietPullRequest pr={session.pullRequest} />}
+      <AnswersMark count={session.answersWaiting} />
       <CacheMark cache={session.cache} />
       <time
         dateTime={new Date(activeAt).toISOString()}

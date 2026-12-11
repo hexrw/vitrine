@@ -1,0 +1,370 @@
+// The owner's answers, given from Vitrine, to the questions a session recorded (`vitrine
+// question`). An answer closes its question as answered, in the owner's words, and carries how it
+// travels to the session (AnswerDelivery in src/shared/types.ts), every step a version of the
+// record:
+//   now   typed into the session's terminal as a prompt (src/server/answer-routes.ts, `vitrine
+//         answer --now`): kept first as `sending`, then `sent`, or, when it cannot be sent, kept
+//         for the next prompt with the reason (`failed`); never lost.
+//   next  kept as `waiting` until the owner's next prompt to that session: Vitrine's prompt hook
+//         adds it to that prompt as context, once, and marks it `delivered`.
+// The prompt hook also marks a `sent` answer delivered when it sees the prompt that carries it.
+// An answer still waiting can be edited, sent now, or withdrawn (the question opens again).
+import { and, asc, desc, eq, isNotNull, sql } from 'drizzle-orm';
+import { claim } from '../hooks/state.ts';
+import type { AnswerDelivery, AnswerVia, QuestionRecord } from '../shared/types.ts';
+import { atomic, type Db } from './db.ts';
+import type { HostedRow } from './hosted.ts';
+import { unarchive } from './lifecycle.ts';
+import { getRecord, RecordError, updateRecord, versionCounts } from './records.ts';
+import * as t from './schema.ts';
+
+/** Why an answer cannot be given or changed; `status` is the HTTP status it means. */
+export class AnswerError extends Error {
+  constructor(
+    message: string,
+    readonly status: 400 | 404 | 409,
+  ) {
+    super(message);
+  }
+}
+
+/** An answer `sending` longer than this is taken to have been cut off, and waits again. */
+export const SENDING_STALE_MS = 5 * 60_000;
+/** The most of a question's text a prompt quotes. */
+const QUOTE_MAX = 300;
+
+/** A question's short name in its session (q1), as card.ts names it; not imported, as card.ts reads the store. */
+const refOf = (q: QuestionRecord) => `q${q.position}`;
+
+const clip = (text: string, n: number) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
+
+function question(db: Db, id: string): QuestionRecord {
+  const record = /^[\w-]{1,64}$/.test(id) ? getRecord(db, id) : null;
+  if (record?.kind !== 'question') throw new AnswerError(`no question ${id}`, 404);
+  return record;
+}
+
+/** The question as it is after a write, which only fails when it vanished meanwhile. */
+function written(record: ReturnType<typeof updateRecord>, id: string): QuestionRecord {
+  if (record?.kind !== 'question') throw new AnswerError(`no question ${id}`, 404);
+  return record;
+}
+
+const delivery = (
+  via: AnswerVia,
+  state: AnswerDelivery['state'],
+  at: number,
+  failed: AnswerDelivery['failed'] = null,
+): AnswerDelivery => ({ via, state, at, failed });
+
+/** Bad text (empty, too long) becomes a 400. */
+function guard<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (error) {
+    if (error instanceof RecordError) throw new AnswerError(error.message, 400);
+    throw error;
+  }
+}
+
+/** Whether an answer still waits: kept for the next prompt, or being sent now. */
+export const undelivered = (r: QuestionRecord): boolean =>
+  r.state === 'answered' && (r.delivery?.state === 'waiting' || r.delivery?.state === 'sending');
+
+/**
+ * Answers an open question as the owner: it closes as answered with the text, `sending` when it
+ * goes now (deliverNow sends it), `waiting` for the next prompt.
+ */
+export function giveAnswer(
+  db: Db,
+  id: string,
+  text: string,
+  via: AnswerVia,
+  now = Date.now(),
+): QuestionRecord {
+  return atomic(db, () => {
+    const q = question(db, id);
+    if (q.state !== 'open') throw new AnswerError(`${refOf(q)} is ${q.state} already`, 409);
+    return written(
+      guard(() =>
+        updateRecord(db, id, { state: 'answered', answer: text }, 'owner', {
+          now,
+          internal: { delivery: delivery(via, via === 'now' ? 'sending' : 'waiting', now) },
+        }),
+      ),
+      id,
+    );
+  });
+}
+
+function waitingOne(db: Db, id: string): QuestionRecord {
+  const q = question(db, id);
+  if (q.state !== 'answered' || q.delivery?.state !== 'waiting') {
+    throw new AnswerError(`the answer to ${refOf(q)} does not wait any more`, 409);
+  }
+  return q;
+}
+
+/** Changes the text of an answer that still waits for the next prompt. */
+export function editAnswer(db: Db, id: string, text: string, now = Date.now()): QuestionRecord {
+  return atomic(db, () => {
+    waitingOne(db, id);
+    return written(
+      guard(() => updateRecord(db, id, { answer: text }, 'owner', { now })),
+      id,
+    );
+  });
+}
+
+/**
+ * Withdraws an answer that still waits: the question is open again, as before the answer. The
+ * session never heard of it, so the prompt hook is told not to report the reopening.
+ */
+export function withdrawAnswer(db: Db, id: string, now = Date.now()): QuestionRecord {
+  return atomic(db, () => {
+    waitingOne(db, id);
+    const q = written(
+      updateRecord(db, id, { state: 'open', answer: null }, 'owner', {
+        now,
+        internal: { delivery: null },
+      }),
+      id,
+    );
+    const n = versionCounts(db, [id]).get(id) ?? 1;
+    claim(q.sessionId, `o-${id}-${n}`);
+    return q;
+  });
+}
+
+/** Moves an answer that waits to `sending`, as the owner asked it sent now. */
+export function startSending(db: Db, id: string, now = Date.now()): QuestionRecord {
+  return atomic(db, () => {
+    const q = waitingOne(db, id);
+    return written(
+      updateRecord(db, id, {}, 'owner', {
+        now,
+        internal: { delivery: delivery('now', 'sending', now, q.delivery?.failed ?? null) },
+      }),
+      id,
+    );
+  });
+}
+
+/** It was typed into the session and submitted. */
+export function markSent(db: Db, id: string, now = Date.now()): QuestionRecord | null {
+  return atomic(db, () => {
+    const q = question(db, id);
+    if (q.delivery?.state !== 'sending') return null;
+    return written(
+      updateRecord(db, id, {}, 'system', {
+        now,
+        internal: { delivery: delivery('now', 'sent', now, q.delivery.failed) },
+      }),
+      id,
+    );
+  });
+}
+
+/** It could not be sent now: it waits for the next prompt, with the reason. */
+export function sendFailed(
+  db: Db,
+  id: string,
+  reason: string,
+  now = Date.now(),
+): QuestionRecord | null {
+  return atomic(db, () => {
+    const q = question(db, id);
+    if (q.delivery?.state !== 'sending') return null;
+    return written(
+      updateRecord(db, id, {}, 'system', {
+        now,
+        internal: {
+          delivery: delivery('next', 'waiting', now, { at: now, reason: clip(reason, 300) }),
+        },
+      }),
+      id,
+    );
+  });
+}
+
+// ------------------------------------------------------------------- reading
+
+/** Answered questions whose answer has not reached the session yet, oldest first. */
+export function undeliveredAnswers(db: Db, sessionId?: string): QuestionRecord[] {
+  const state = sql`json_extract(${t.workRecords.data}, '$.delivery.state')`;
+  return db
+    .select({ id: t.workRecords.id })
+    .from(t.workRecords)
+    .where(
+      and(
+        eq(t.workRecords.kind, 'question'),
+        eq(t.workRecords.state, 'answered'),
+        isNotNull(t.workRecords.data),
+        sql`${state} in ('waiting', 'sending')`,
+        sessionId === undefined ? undefined : eq(t.workRecords.sessionId, sessionId),
+      ),
+    )
+    .orderBy(asc(t.workRecords.updatedAt))
+    .all()
+    .map((r) => getRecord(db, r.id))
+    .filter((r): r is QuestionRecord => r?.kind === 'question' && undelivered(r));
+}
+
+/** How many answers wait for each session's next prompt (or are being sent). */
+export function waitingCounts(db: Db, sessionIds?: readonly string[]): Map<string, number> {
+  const out = new Map<string, number>();
+  if (sessionIds && sessionIds.length === 0) return out;
+  const state = sql`json_extract(${t.workRecords.data}, '$.delivery.state')`;
+  const rows = db
+    .select({ sessionId: t.workRecords.sessionId, n: sql<number>`count(*)` })
+    .from(t.workRecords)
+    .where(
+      and(
+        eq(t.workRecords.kind, 'question'),
+        eq(t.workRecords.state, 'answered'),
+        isNotNull(t.workRecords.data),
+        sql`${state} in ('waiting', 'sending')`,
+      ),
+    )
+    .groupBy(t.workRecords.sessionId)
+    .all();
+  const wanted = sessionIds ? new Set(sessionIds) : null;
+  for (const row of rows) if (!wanted || wanted.has(row.sessionId)) out.set(row.sessionId, row.n);
+  return out;
+}
+
+// ------------------------------------------------------------------ the words
+
+/** The start of a prompt that carries an answer sent now; the hook knows it by this. */
+const PROMPT_HEAD = 'Vitrine: the owner answers your question';
+const PROMPT_MARK = new RegExp(`^${PROMPT_HEAD} \\S+ \\(record ([\\w-]{8,64})\\)`, 'gm');
+
+/**
+ * The prompt typed into the session for an answer sent now: which question (its short name, id
+ * and text), the answer, and that it comes from the owner through Vitrine. One line when the
+ * answer is one line.
+ */
+export function answerPrompt(q: QuestionRecord): string {
+  const head = `${PROMPT_HEAD} ${refOf(q)} (record ${q.id}), "${clip(q.text, QUOTE_MAX)}"`;
+  const answer = q.answer ?? '';
+  return answer.includes('\n')
+    ? `${head}. Their answer, in their own words:\n\n${answer}`
+    : `${head}. Their answer: ${answer}`;
+}
+
+/** The record ids of the answers a prompt carries (answerPrompt). */
+export function promptAnswers(prompt: string): string[] {
+  return [...prompt.matchAll(PROMPT_MARK)].flatMap((m) => (m[1] ? [m[1]] : []));
+}
+
+/** What the prompt hook adds to the owner's prompt for the answers that waited for it. */
+export function answersContext(answers: readonly QuestionRecord[]): string | null {
+  if (answers.length === 0) return null;
+  const lines = answers.map(
+    (q) => `- ${refOf(q)} (record ${q.id}), "${clip(q.text, QUOTE_MAX)}": ${q.answer ?? ''}`,
+  );
+  return [
+    `Vitrine, from the owner: ${answers.length === 1 ? 'an answer' : 'answers'} to your ` +
+      `${answers.length === 1 ? 'question' : 'questions'}, sent with this prompt.`,
+    ...lines,
+    'These are the owner’s own words: act on them, and do not ask again.',
+  ].join('\n');
+}
+
+/**
+ * For the prompt hook, in one transaction: the answers sent now that this prompt carries are
+ * delivered, and the answers waiting for this session's next prompt (and those cut off while
+ * being sent) are delivered with it, as the context to add. Null when none waits.
+ */
+export function takeForPrompt(
+  db: Db,
+  sessionId: string,
+  prompt: string,
+  now = Date.now(),
+): string | null {
+  const carried = new Set(promptAnswers(prompt));
+  return atomic(db, () => {
+    const taken: QuestionRecord[] = [];
+    for (const q of undeliveredAnswers(db, sessionId)) {
+      if (carried.has(q.id)) continue;
+      const d = q.delivery;
+      if (!d) continue;
+      if (d.state === 'sending' && now - d.at < SENDING_STALE_MS) continue;
+      const done = updateRecord(db, q.id, {}, 'system', {
+        now,
+        internal: { delivery: delivery('next', 'delivered', now, d.failed) },
+      });
+      if (done?.kind === 'question') taken.push(done);
+    }
+    for (const id of carried) {
+      const q = getRecord(db, id);
+      if (q?.kind !== 'question' || q.sessionId !== sessionId) continue;
+      const d = q.delivery;
+      if (!d || d.state === 'delivered') continue;
+      updateRecord(db, id, {}, 'system', {
+        now,
+        internal: { delivery: delivery('now', 'delivered', now, d.failed) },
+      });
+    }
+    return answersContext(taken);
+  });
+}
+
+// ------------------------------------------------------------------- sending
+
+/** The hosted session that runs a Claude session: the newest record naming it. */
+export function hostedFor(db: Db, sessionId: string): HostedRow | null {
+  return (
+    db
+      .select()
+      .from(t.hostedSessions)
+      .where(eq(t.hostedSessions.claudeSessionId, sessionId))
+      .orderBy(desc(t.hostedSessions.updatedAt))
+      .get() ?? null
+  );
+}
+
+/** How a prompt reaches a hosted session: wakes it when asleep, waits until Claude takes input. */
+export interface PromptSender {
+  prompt(hostedId: string, text: string): Promise<void>;
+}
+
+/** Why a session takes no answer now, or null when one may be typed into it. */
+export function cannotSendNow(
+  hosted: Pick<HostedRow, 'state'> | null,
+  liveElsewhere: boolean,
+): string | null {
+  if (!hosted) return 'the session is not hosted by Vitrine';
+  if (liveElsewhere && hosted.state !== 'running') {
+    return 'the session runs in another terminal';
+  }
+  return null;
+}
+
+/**
+ * Sends an answer that is `sending`: typed into its hosted session as a prompt (answerPrompt),
+ * then `sent`; when that fails, it waits for the next prompt with the reason. An archived session
+ * is brought back first, since it runs again. Answers the record as it ends up.
+ */
+export async function deliverNow(
+  db: Db,
+  id: string,
+  sender: PromptSender,
+  options: { liveElsewhere?: (sessionId: string) => boolean } = {},
+): Promise<QuestionRecord> {
+  const q = question(db, id);
+  if (q.delivery?.state !== 'sending') return q;
+  const hosted = hostedFor(db, q.sessionId);
+  const why = cannotSendNow(hosted, options.liveElsewhere?.(q.sessionId) ?? false);
+  if (why || !hosted) return sendFailed(db, id, why ?? 'not hosted') ?? question(db, id);
+  // Typed into, it runs: an archived session comes back to the lists first.
+  unarchive(db, [hosted.id]);
+  try {
+    // A sleeping session is woken through the daemon's wake queue, in its turn.
+    await sender.prompt(hosted.id, answerPrompt(q));
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    return sendFailed(db, id, reason) ?? question(db, id);
+  }
+  return markSent(db, id) ?? question(db, id);
+}

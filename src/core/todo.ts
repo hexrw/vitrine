@@ -5,6 +5,7 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm';
 import type {
   ActionRecord,
+  HostedState,
   QuestionRecord,
   RecordAuthor,
   SessionStatus,
@@ -14,6 +15,8 @@ import type {
   TodoView,
   WorkRecord,
 } from '../shared/types.ts';
+import { undeliveredAnswers, waitingCounts } from './answers.ts';
+import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
 import { refOf } from './card.ts';
 import { atomic, type Db } from './db.ts';
 import {
@@ -26,6 +29,7 @@ import {
   type WriteOptions,
 } from './records.ts';
 import * as t from './schema.ts';
+import { readLive } from './sessions.ts';
 import { getSettings } from './settings.ts';
 
 export const DAY_MS = 86_400_000;
@@ -42,6 +46,7 @@ const isTodo = (r: WorkRecord | null): r is TodoRecord =>
   r !== null && (r.kind === 'action' || r.kind === 'question');
 
 const STATUSES: readonly SessionStatus[] = ['busy', 'waiting', 'idle', 'ended'];
+const HOSTED_STATES: readonly HostedState[] = ['running', 'exited', 'sleeping'];
 
 export interface TodoTimes {
   expiryDays: number;
@@ -74,7 +79,12 @@ function todoRecords(db: Db, ids: string[]): TodoRecord[] {
   return ids.map((id) => getRecord(db, id)).filter(isTodo);
 }
 
-function sessionsOf(db: Db, ids: string[]): Map<string, TodoSession> {
+/**
+ * The sessions of To do items, with what answering them needs: the hosted session that runs
+ * each (its state, whether its Claude session runs elsewhere), its prompt cache, and the
+ * answers waiting for its next prompt.
+ */
+export function sessionsOf(db: Db, ids: string[], now = Date.now()): Map<string, TodoSession> {
   const out = new Map<string, TodoSession>();
   if (ids.length === 0) return out;
   const rows = db
@@ -86,6 +96,8 @@ function sessionsOf(db: Db, ids: string[]): Map<string, TodoSession> {
       project: t.sessions.project,
       projectId: t.sessions.projectId,
       ticket: t.sessions.ticket,
+      updatedAt: t.sessions.updatedAt,
+      archived: t.sessions.archived,
     })
     .from(t.sessions)
     .where(inArray(t.sessions.id, ids))
@@ -106,16 +118,34 @@ function sessionsOf(db: Db, ids: string[]): Map<string, TodoSession> {
       .map((p) => [p.id, p.name]),
   );
   // The newest hosted session that runs it (the Sessions page), read only.
-  const hosted = new Map<string, string>();
+  const hosted = new Map<string, { id: string; state: string; archivedAt: number | null }>();
   for (const h of db
-    .select({ id: t.hostedSessions.id, claude: t.hostedSessions.claudeSessionId })
+    .select({
+      id: t.hostedSessions.id,
+      claude: t.hostedSessions.claudeSessionId,
+      state: t.hostedSessions.state,
+      archivedAt: t.hostedSessions.archivedAt,
+    })
     .from(t.hostedSessions)
     .where(inArray(t.hostedSessions.claudeSessionId, ids))
     .orderBy(t.hostedSessions.updatedAt)
     .all()) {
-    if (h.claude) hosted.set(h.claude, h.id);
+    if (h.claude) hosted.set(h.claude, { id: h.id, state: h.state, archivedAt: h.archivedAt });
   }
+  const live = readLive();
+  // Caches: brought up to date from the transcripts of what runs or ran lately.
+  const caches = sessionCaches(
+    db,
+    ids,
+    rows
+      .filter((r) => live.has(r.id) || (r.updatedAt ?? 0) > now - FRESH_WINDOW_MS)
+      .map((r) => r.id),
+    now,
+  );
+  const waiting = waitingCounts(db, ids);
   for (const r of rows) {
+    const h = hosted.get(r.id);
+    const hostedState = HOSTED_STATES.find((s) => s === h?.state) ?? null;
     out.set(r.id, {
       id: r.id,
       name: r.name,
@@ -125,7 +155,12 @@ function sessionsOf(db: Db, ids: string[]): Map<string, TodoSession> {
       projectId: r.projectId,
       ticket: r.ticket,
       workItemId: tickets.get(r.id) ?? null,
-      hostedId: hosted.get(r.id) ?? null,
+      hostedId: h?.id ?? null,
+      hostedState,
+      liveElsewhere: hostedState !== null && hostedState !== 'running' && live.has(r.id),
+      cache: caches.get(r.id) ?? null,
+      answersWaiting: waiting.get(r.id) ?? 0,
+      archived: r.archived !== 0 || (h?.archivedAt ?? null) !== null,
     });
   }
   return out;
@@ -151,9 +186,30 @@ export function listTodo(db: Db, view: TodoView, now = Date.now()): TodoResponse
     .all()
     .map((r) => r.id);
   const records = todoRecords(db, ids);
-  const sessions = sessionsOf(db, [...new Set(records.map((r) => r.sessionId))]);
-  const versions = versionCounts(db, ids);
-  const items = records.flatMap((record): TodoItem[] => {
+  const waiting = view === 'open' ? undeliveredAnswers(db) : [];
+  const items = todoItems(db, records, times, now);
+  return {
+    view,
+    items,
+    ...(view === 'open' ? { waiting: todoItems(db, waiting, times, now) } : {}),
+    ...times,
+    now,
+  };
+}
+
+/** Records as To do items, with their sessions; records of sessions the board lacks are left out. */
+export function todoItems(
+  db: Db,
+  records: readonly TodoRecord[],
+  times = todoTimes(db),
+  now = Date.now(),
+): TodoItem[] {
+  const sessions = sessionsOf(db, [...new Set(records.map((r) => r.sessionId))], now);
+  const versions = versionCounts(
+    db,
+    records.map((r) => r.id),
+  );
+  return records.flatMap((record): TodoItem[] => {
     const session = sessions.get(record.sessionId);
     if (!session) return [];
     return [
@@ -167,7 +223,6 @@ export function listTodo(db: Db, view: TodoView, now = Date.now()): TodoResponse
       },
     ];
   });
-  return { view, items, ...times, now };
 }
 
 /** The closing state a To do verb means for a kind: a question is answered, not done. */

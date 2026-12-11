@@ -2,9 +2,10 @@
 // comment, send a message, do something by hand), kept as one item per thing. A later call
 // with the item's short name (a1) or its --key changes it, as a new version; `action list`
 // and `action sweep` show what is open and what has gone stale.
+import { AnswerError, deliverNow, giveAnswer, undeliveredAnswers } from '../core/answers.ts';
 import { parseRef, refOf } from '../core/card.ts';
-import type { Db } from '../core/db.ts';
-import { RecordError, updateRecord, versionCounts } from '../core/records.ts';
+import { type Db, open } from '../core/db.ts';
+import { getRecord, RecordError, updateRecord, versionCounts } from '../core/records.ts';
 import { getSession } from '../core/store.ts';
 import {
   allOpen,
@@ -13,15 +14,18 @@ import {
   expiresAt,
   openOf,
   STALE_MS,
+  sessionsOf,
   staleOf,
   sweepTodo,
   type TodoRecord,
   todoTimes,
   upsertAction,
 } from '../core/todo.ts';
-import { ACTION_KINDS, type ActionRecord } from '../shared/types.ts';
+import { promptSender } from '../daemon/client.ts';
+import { answerChoice } from '../shared/answers.ts';
+import { ACTION_KINDS, type ActionRecord, type QuestionRecord } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
-import { openSession, resolveRef, textOrStdin } from './common.ts';
+import { openSession, resolveRef, sessionId, textOrStdin } from './common.ts';
 
 const VERBS = ['open', 'done', 'dropped'] as const;
 type Verb = (typeof VERBS)[number];
@@ -199,19 +203,85 @@ async function action(input: Input): Promise<void> {
 
 // ------------------------------------------------------------- list, sweep
 
+/** One line for an answer that has not reached its session yet. */
+function answerLine(db: Db, q: QuestionRecord, withSession: boolean): string {
+  const session = withSession
+    ? `[${clip(getSession(db, q.sessionId)?.name ?? q.sessionId.slice(0, 8), 24)}] `
+    : '';
+  const how = q.delivery?.state === 'sending' ? 'being sent now' : 'waits for the next prompt';
+  const failed = q.delivery?.failed
+    ? ` (sending now failed: ${clip(q.delivery.failed.reason, 60)})`
+    : '';
+  return `  ${session}${refOf(q).padEnd(4)}${clip(q.text, 50)}: "${clip(q.answer ?? '', 50)}" ${how}${failed}`;
+}
+
 function list(input: Input): void {
   const { db, sid } = openSession(input);
   const all = input.flag('all');
   const now = Date.now();
   const open = all ? allOpen(db) : openOf(db, sid);
+  const answers = undeliveredAnswers(db, all ? undefined : sid);
   if (open.length === 0) {
     console.log(all ? 'nothing open for the owner' : 'nothing open for the owner in this session');
-    return;
+  } else {
+    console.log(
+      `${open.length} open for the owner${all ? '' : ' in this session'} (vitrine action REF shows one in full):`,
+    );
+    for (const r of open) console.log(line(db, r, now, all));
   }
-  console.log(
-    `${open.length} open for the owner${all ? '' : ' in this session'} (vitrine action REF shows one in full):`,
-  );
-  for (const r of open) console.log(line(db, r, now, all));
+  if (answers.length > 0) {
+    console.log(
+      `${answers.length} ${answers.length === 1 ? 'answer' : 'answers'} from the owner not delivered yet:`,
+    );
+    for (const q of answers) console.log(answerLine(db, q, all));
+  }
+}
+
+// ------------------------------------------------------------------ answer
+
+/** The question an answer names: its record id, or its short name (q1) in the session. */
+function questionOf(db: Db, input: Input, ref: string): QuestionRecord {
+  const short = parseRef(ref);
+  const record = short ? resolveRef(db, sessionId(input), ref) : getRecord(db, ref);
+  if (record?.kind !== 'question') die(`answer: no question ${ref}`);
+  return record;
+}
+
+async function answer(input: Input): Promise<void> {
+  const ref = input.str('question') ?? '';
+  const text = (await textOrStdin(input.str('text') ?? '')).trim();
+  if (!text) die('answer: give the answer as text (or - to read it from standard input)');
+  if (input.flag('now') && input.flag('next')) die('answer: --now or --next, not both');
+  const db = open();
+  const q = questionOf(db, input, ref);
+  const session = sessionsOf(db, [q.sessionId]).get(q.sessionId);
+  const choice = answerChoice(session ?? { hostedId: null }, Date.now());
+  const via = input.flag('now')
+    ? 'now'
+    : input.flag('next')
+      ? 'next'
+      : choice.actions[0] === 'next'
+        ? 'next'
+        : 'now';
+  let record: QuestionRecord;
+  try {
+    record = giveAnswer(db, q.id, text, via);
+    if (via === 'now') record = await deliverNow(db, q.id, promptSender());
+  } catch (error) {
+    if (error instanceof AnswerError || error instanceof RecordError)
+      die(`answer: ${error.message}`);
+    throw error;
+  }
+  const d = record.delivery;
+  if (d?.state === 'sent' || d?.state === 'delivered') {
+    console.log(`answered ${refOf(record)}: sent to the session now`);
+  } else if (d?.failed && via === 'now') {
+    console.log(
+      `answered ${refOf(record)}: kept for the session's next prompt; it could not be sent now: ${d.failed.reason}`,
+    );
+  } else {
+    console.log(`answered ${refOf(record)}: kept for the session's next prompt`);
+  }
 }
 
 function sweep(input: Input): void {
@@ -318,6 +388,34 @@ export const ACTIONS: CommandSpec[] = [
     options: [{ name: 'all', type: 'boolean', help: 'every session, not only this one' }],
     examples: ['vitrine action list', 'vitrine action list --all'],
     run: list,
+  },
+  {
+    name: 'answer',
+    group: 'records',
+    summary: "Answer a session's question as the owner: now, or with the next prompt",
+    details: [
+      'Closes the question as answered with your words and sends them to its session: --now ' +
+        "types them into the session's terminal as a prompt (a Vitrine-hosted session; a " +
+        'sleeping one is woken first, a working one queues it); --next keeps them until your ' +
+        "next prompt to that session, which carries them once (Vitrine's prompt hook). Without " +
+        'either: now while its prompt cache is alive, else with the next prompt. An answer that ' +
+        'cannot be sent now waits for the next prompt, with the reason. vitrine action list ' +
+        'shows the answers not delivered yet.',
+    ],
+    session: true,
+    args: [
+      { name: 'question', help: "the question's record id, or its short name (q1) with --session" },
+      { name: 'text', help: 'the answer; - reads it from standard input' },
+    ],
+    options: [
+      { name: 'now', type: 'boolean', help: 'send it now (waking the session when asleep)' },
+      { name: 'next', type: 'boolean', help: 'send it with your next prompt to the session' },
+    ],
+    examples: [
+      'vitrine answer 0193c2d4-5e6f-7a8b-9c0d-1e2f3a4b5c6d "Keep it for one release" --next',
+      'vitrine answer q1 "Remove it now" --session 4f2a9c1e-0b7d-4e8a-9f3c-2d1e0a9b8c7f --now',
+    ],
+    run: answer,
   },
   {
     name: 'action sweep',

@@ -189,6 +189,16 @@ export async function call<M extends Method>(
   return result.value as Calls[M]['result'];
 }
 
+/**
+ * Prompts typed into hosted sessions through the daemon's prompt call, which wakes a sleeping
+ * session first and waits until Claude takes input (answers sent now, src/core/answers.ts).
+ */
+export const promptSender = (socket = socketPath()) => ({
+  prompt: async (id: string, text: string): Promise<void> => {
+    await call('prompt', { id, text }, { socket });
+  },
+});
+
 /** Whether a daemon answers on the socket, and what it says about itself. */
 export async function hello(socket = socketPath()): Promise<Calls['hello']['result'] | null> {
   try {

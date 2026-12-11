@@ -32,6 +32,7 @@ import {
 import { basename, dirname, join, sep } from 'node:path';
 import type {
   CallAgent,
+  SessionAsking,
   SessionCallsResponse,
   SessionNow,
   SessionState,
@@ -776,6 +777,20 @@ export function sessionCalls(
     missing: false,
     ...(reset || state.stateSeq > after ? { state: view } : {}),
   };
+}
+
+/**
+ * The question dialog a live session waits on: its newest AskUserQuestion call without a result,
+ * as the state reads it (SessionState.asking); null when there is none.
+ */
+export function sessionAsking(
+  sessionId: string,
+  locate: () => string | null,
+  live: { waitingFor?: string | null; cwd?: string | null } = {},
+): SessionAsking | null {
+  const state = stateOf(sessionId, locate, 700);
+  if (!state) return null;
+  return stateView(state, true, live.waitingFor ?? null, live.cwd ?? null).asking ?? null;
 }
 
 /** What a live session does now (see SessionNow), and the marks its row shows. */

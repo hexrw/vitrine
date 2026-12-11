@@ -336,6 +336,66 @@ describe('plan mode and the plan', () => {
   });
 });
 
+describe('a question dialog', () => {
+  const ask = {
+    questions: [
+      {
+        question: 'Which colour for the shop sign?',
+        header: 'Colour',
+        multiSelect: false,
+        options: [
+          { label: 'Teal', description: 'Matches the logo' },
+          { label: 'Amber', description: 'Warmer' },
+        ],
+      },
+    ],
+  };
+
+  test('asked: its call and questions until its answer comes', () => {
+    write(prompt(1, 'ask me'), use(2, 'toolu_ask', 'AskUserQuestion', ask));
+    expect(state(true, 'input needed').asking).toEqual({
+      callId: 'toolu_ask',
+      at: T0 + 2000,
+      questions: [
+        {
+          question: 'Which colour for the shop sign?',
+          header: 'Colour',
+          multiSelect: false,
+          options: [
+            { label: 'Teal', description: 'Matches the logo' },
+            { label: 'Amber', description: 'Warmer' },
+          ],
+          answer: null,
+          notes: null,
+        },
+      ],
+    });
+    write(
+      result(
+        5,
+        'toolu_ask',
+        'User has answered your questions: "Which colour for the shop sign?"="Teal".',
+        { questions: ask.questions, answers: { 'Which colour for the shop sign?': 'Teal' } },
+      ),
+    );
+    expect(state().asking).toBeNull();
+  });
+
+  test('a newer dialog replaces an older one left without an answer', () => {
+    write(
+      use(1, 'toolu_old', 'AskUserQuestion', ask),
+      use(3, 'toolu_new', 'AskUserQuestion', {
+        questions: [{ question: 'Ship it today?', options: [{ label: 'Yes' }, { label: 'No' }] }],
+      }),
+    );
+    const asking = state().asking;
+    expect(asking?.callId).toBe('toolu_new');
+    expect(asking?.questions.map((q) => [q.question, q.multiSelect, q.options.length])).toEqual([
+      ['Ship it today?', false, 2],
+    ]);
+  });
+});
+
 describe('modes and context', () => {
   test('model, effort, fast mode and output style from the newest reply and reminders', () => {
     write(

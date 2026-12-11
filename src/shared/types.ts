@@ -213,6 +213,8 @@ export interface SessionCard extends Session {
   openQuestions?: number;
   /** Action items the session left for the owner that are still open. Always sent; optional for old fixtures. */
   openActions?: number;
+  /** Answers to its questions kept for its next prompt (see AnswerDelivery). Absent from older servers. */
+  answersWaiting?: number;
   /**
    * Claude Code's own task list, as done/total; null when the session keeps
    * none (most sessions). See PlanResponse. Always sent; optional for old fixtures.
@@ -1930,7 +1932,37 @@ export interface QuestionRecord extends RecordBase {
   state: QuestionState;
   /** What the session does if nobody answers. */
   defaultAction: string | null;
+  /** The owner's answer, in their own words; null while open. */
   answer: string | null;
+  // Optional: older servers do not send them.
+  /** The answers the session offered (`vitrine question --option`), in its order. */
+  options?: string[];
+  /** How the owner's answer from Vitrine travels to the session; null for an answer given otherwise. */
+  delivery?: AnswerDelivery | null;
+}
+
+/**
+ * How an answer goes to the session. now: typed into its terminal as a prompt (a hosted session,
+ * woken first when asleep); next: added to the next prompt the owner sends it, by Vitrine's prompt
+ * hook (any session, hosted or not).
+ */
+export type AnswerVia = 'now' | 'next';
+
+/**
+ * Where an answer is on its way. waiting: kept for the session's next prompt; sending: being typed
+ * into the session now; sent: typed and submitted (a session at work queues it as typing would);
+ * delivered: Claude Code handed it to the session with a prompt (the prompt hook saw it).
+ */
+export type AnswerDeliveryState = 'waiting' | 'sending' | 'sent' | 'delivered';
+
+export interface AnswerDelivery {
+  /** How it goes now; a failed "now" falls back to next. */
+  via: AnswerVia;
+  state: AnswerDeliveryState;
+  /** When it reached this state. */
+  at: number;
+  /** The last try to send it now that failed, and why; null when none failed. */
+  failed: { at: number; reason: string } | null;
 }
 
 /**
@@ -2139,6 +2171,17 @@ export interface TodoSession {
   workItemId: string | null;
   /** The hosted session (Sessions page) that runs this Claude session, when there is one. */
   hostedId: string | null;
+  // Optional: older servers do not send them.
+  /** That hosted session's state; null when there is none. */
+  hostedState?: HostedState | null;
+  /** Its Claude session runs in a process outside Vitrine, so Vitrine cannot type into it. */
+  liveElsewhere?: boolean;
+  /** Its prompt cache (see CacheStatus); null when nothing says. */
+  cache?: CacheStatus | null;
+  /** Answers to its questions kept for its next prompt. */
+  answersWaiting?: number;
+  /** It is archived (docs/sessions.md, "Life cycle"): an answer sent now brings it back. */
+  archived?: boolean;
 }
 
 export interface TodoItem {
@@ -2154,10 +2197,39 @@ export interface TodoItem {
   purgeAt: number | null;
 }
 
+/**
+ * A dialog of Claude Code's own that a running session waits on. question: its question dialog
+ * (AskUserQuestion), with the questions as the transcript has them; permission: a tool call
+ * waiting for permission (shown, answered in the session); other: something else it waits on.
+ */
+export interface TodoDialog {
+  session: TodoSession;
+  kind: 'question' | 'permission' | 'other';
+  /** Claude Code's own words for what it waits on ("permission prompt", "input needed"...). */
+  waitingFor: string | null;
+  /** question: the dialog's call and questions. */
+  asking: SessionAsking | null;
+  /** permission: the tool and what it wants to do, as the session page says them. */
+  tool: string | null;
+  action: string | null;
+  /** When it started waiting; null when unknown. */
+  since: number | null;
+}
+
 export interface TodoResponse {
   view: TodoView;
   /** Most recently changed first. */
   items: TodoItem[];
+  /**
+   * The open view: answers the owner gave that wait for their session's next prompt (or are
+   * being sent now), oldest first. Absent from older servers and from the closed view.
+   */
+  waiting?: TodoItem[];
+  /**
+   * The open view: Claude Code's own dialogs that sessions wait on now (a question, a permission
+   * prompt), newest first. Absent from older servers and from the closed view.
+   */
+  dialogs?: TodoDialog[];
   expiryDays: number;
   retentionDays: number;
   now: number;
@@ -2185,6 +2257,82 @@ export interface TodoCloseOlder {
 
 export interface TodoCloseResponse {
   closed: number;
+}
+
+// ------------------------------------------------------------------ answers
+//
+// The owner answers a session's question from Vitrine: a question the session recorded
+// (QuestionRecord; the answer closes it, kept in the owner's words with how it travels, see
+// AnswerDelivery), or Claude Code's own question dialog on a hosted session's screen. These
+// routes type into sessions, so they are the terminal bridge's, behind its checks (see "hosted
+// sessions"); each takes a question's id and the owner's text, and the server looks up the
+// question and its session itself.
+//
+//   GET    /api/hosted-sessions/answers[?session=ID]    -> AnswersResponse (not delivered yet,
+//            and with a session, how it can be answered)
+//   POST   /api/hosted-sessions/answers                 AnswerInput -> AnswerResponse
+//   PATCH  /api/hosted-sessions/answers/:question       AnswerEdit  -> AnswerResponse
+//            (the text of an answer still waiting)
+//   POST   /api/hosted-sessions/answers/:question/send  -> AnswerResponse
+//            (an answer still waiting, sent now)
+//   DELETE /api/hosted-sessions/answers/:question       -> AnswerResponse
+//            (an answer still waiting, withdrawn: the question is open again)
+//   GET    /api/hosted-sessions/dialogs/:session        -> DialogResponse
+//   POST   /api/hosted-sessions/dialogs/:session        DialogAnswerInput -> DialogAnswerResponse
+//            (Claude Code's own question dialog on the session's screen)
+//
+// "now" answers in the background: the answer is kept first (state sending), then typed into
+// the session, waking it when asleep; a `change` event follows when it is sent, or kept for the
+// next prompt with the reason it could not be sent (`failed`). 409: the question is not open (or
+// the answer no longer waits), 404: no such question.
+
+export interface AnswerInput {
+  /** The question's record id. */
+  question: string;
+  text: string;
+  via: AnswerVia;
+}
+
+export interface AnswerEdit {
+  text: string;
+}
+
+export interface AnswerResponse {
+  item: TodoItem;
+}
+
+/**
+ * POST /api/hosted-sessions/dialogs/:session: answers the question dialog of Claude Code's that a
+ * hosted session shows, typed into its terminal. `call` is the dialog's AskUserQuestion call
+ * (SessionAsking.callId); `answer` an option's label, chosen, or other words, typed. The server
+ * first checks that the session still waits on that call and that its screen shows that
+ * question; 409 with "Open the session" otherwise. When the dialog went with the process (the
+ * session slept since), the answer goes as a prompt that quotes the question.
+ */
+export interface DialogAnswerInput {
+  call: string;
+  answer: string;
+}
+
+/**
+ * GET /api/hosted-sessions/dialogs/:session: the question dialog a hosted session shows now, as
+ * its screen and transcript say it; null when it shows none. The answer route answers only a
+ * dialog read here (or in the transcript).
+ */
+export interface DialogResponse {
+  asking: SessionAsking | null;
+}
+
+export interface DialogAnswerResponse {
+  /** dialog: chosen or typed in the dialog; prompt: sent as a prompt quoting the question. */
+  how: 'dialog' | 'prompt';
+}
+
+export interface AnswersResponse {
+  /** Answers not delivered yet (waiting or sending), oldest first. */
+  items: TodoItem[];
+  /** With `?session=`: that session as To do items carry it (how it can be answered); null when the board lacks it. */
+  session?: TodoSession | null;
 }
 
 // ------------------------------------------------------------ provider sync
@@ -2690,6 +2838,8 @@ export interface HostedSession {
   wakeError?: string | null;
   /** When someone last typed into its terminal (this daemon run); null when nobody has. */
   inputAt?: number | null;
+  /** Answers to its Claude session's questions kept for its next prompt (see AnswerDelivery). */
+  answersWaiting?: number;
 }
 
 /**
@@ -4279,6 +4429,22 @@ export interface SessionState {
   /** What Claude Code waits on (its live session file): `permission prompt`, `dialog open`, `input needed`, `sandbox request`. */
   waitingFor: string | null;
   environment: SessionEnvironment;
+  /**
+   * The newest question dialog Claude opened (an AskUserQuestion call) that has no answer in the
+   * transcript yet, whether or not it still shows. Absent from older servers.
+   */
+  asking?: SessionAsking | null;
+}
+
+/** A question dialog Claude Code opened for the session: its call and its questions, unanswered. */
+export interface SessionAsking {
+  /** The AskUserQuestion call's id. */
+  callId: string;
+  /** When Claude asked. */
+  at: number | null;
+  questions: AskedQuestion[];
+  /** Read from the screen, which shows one question of several at a time: there are more. */
+  more?: boolean;
 }
 
 /** The parts a session's row shows as marks (GET /api/calls/now). */

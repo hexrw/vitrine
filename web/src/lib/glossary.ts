@@ -44,6 +44,11 @@ export const SUMMARY_FROM: Record<SummarySource, string | null> = {
  */
 export const NEEDS_YOU = 'Needs you';
 export const QUESTIONS = 'Questions for you';
+/** Answers the owner gave that wait for the session's next prompt (a board card's line). */
+export const ANSWERS_WAITING = {
+  count: (n: number) => `${n} ${n === 1 ? 'answer' : 'answers'} waiting`,
+  hint: 'Waiting to be sent with the next prompt',
+};
 /** What the owner decided in Claude Code and what the session recorded they did. */
 export const YOUR_DECISIONS = 'Your decisions';
 /** The decisions the session itself recorded making. */

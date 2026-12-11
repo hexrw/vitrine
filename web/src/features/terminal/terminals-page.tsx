@@ -74,6 +74,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { AnswersMark } from '@/features/answers/waiting-answers';
 import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
 import { useDocumentTitle, usePageWaiting } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
@@ -798,6 +799,7 @@ export function TerminalsPage({
             )}
             {doing?.browser && <BrowserBadge compact={!wide} />}
             <StateMarks sessionId={current.state === 'running' ? current.claudeSessionId : null} />
+            <AnswersMark count={current.answersWaiting} sessionId={current.claudeSessionId} />
             <CacheMark cache={current.cache} minutes="alive" focusable className="px-1" />
             {focused && !screenless && (
               <span className="hidden items-center gap-1.5 text-muted-foreground text-xs lg:flex [&_kbd]:bg-fill">

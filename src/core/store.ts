@@ -48,6 +48,7 @@ import {
   type TrashedItem,
 } from '../shared/types.ts';
 import { activityBriefs } from './activity.ts';
+import { waitingCounts } from './answers.ts';
 import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
 import { checkBriefs } from './checks.ts';
 import { atomic, type Db } from './db.ts';
@@ -916,6 +917,7 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
   const refs = sessionRefs(db, ids ?? null, true);
   const questions = openQuestionCounts(db);
   const actions = openCounts(db, 'action');
+  const answers = waitingCounts(db);
   const checks = checkBriefs(db, ids ?? null);
   const progress = taskProgress(db, ids);
   const decided = decisionCounts(db, ids);
@@ -953,6 +955,7 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
         pullRequests: refs.get(row.id)?.pullRequests ?? [],
         openQuestions: questions.get(row.id) ?? 0,
         openActions: actions.get(row.id) ?? 0,
+        answersWaiting: answers.get(row.id) ?? 0,
         progress: progress.get(row.id) ?? null,
         needs: needs.get(row.id) ?? null,
         decisions: decided.get(row.id) ?? { count: 0, lastAt: null },
