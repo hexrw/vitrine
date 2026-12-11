@@ -90,6 +90,39 @@ export function RootLayout(): ReactNode {
     search: () => void navigate({ to: '/search' }),
   });
   return (
+    <Shell
+      hosts={
+        <>
+          <ShortcutsHost />
+          <PaletteHost />
+          <HelperHost />
+          <NotifyHost />
+          <InboxHost />
+        </>
+      }
+    >
+      <Outlet />
+    </Shell>
+  );
+}
+
+/**
+ * The frame every page sits in: the sidebar's provider, the sidebar and the inset beside it. The
+ * page frame's sidebar button and the palette read the provider and throw outside it, so what the
+ * root route shows in RootLayout's place (its pending page while the first board loads, its error
+ * page) comes in this frame too. `sidebar` false leaves the sidebar out, for the error page, in
+ * case the sidebar is what broke; `hosts` go inside the provider after the page.
+ */
+function Shell({
+  sidebar = true,
+  hosts,
+  children,
+}: {
+  sidebar?: boolean;
+  hosts?: ReactNode;
+  children: ReactNode;
+}): ReactNode {
+  return (
     <SidebarProvider defaultOpen={sidebarOpenFromCookie(document.cookie, window.innerWidth)}>
       <a
         href="#main"
@@ -97,19 +130,31 @@ export function RootLayout(): ReactNode {
       >
         Skip to content
       </a>
-      <AppSidebar />
+      {sidebar && <AppSidebar />}
       {/* The stock provider sets tooltips to open at once; the page keeps the app's gentler delay. */}
       <TooltipProvider delayDuration={500} skipDelayDuration={200}>
-        <SidebarInset className="min-w-0 bg-transparent">
-          <Outlet />
-        </SidebarInset>
+        <SidebarInset className="min-w-0 bg-transparent">{children}</SidebarInset>
       </TooltipProvider>
-      <ShortcutsHost />
-      <PaletteHost />
-      <HelperHost />
-      <NotifyHost />
-      <InboxHost />
+      {hosts}
     </SidebarProvider>
+  );
+}
+
+/** The root route's pending page: the first board answer is slow to come (a cold server). */
+export function RootPending(): ReactNode {
+  return (
+    <Shell>
+      <PendingPage />
+    </Shell>
+  );
+}
+
+/** The root route's error page: RootLayout or its loader broke. */
+export function RootError(props: ErrorComponentProps): ReactNode {
+  return (
+    <Shell sidebar={false}>
+      <RouteError {...props} />
+    </Shell>
   );
 }
 

@@ -173,8 +173,18 @@ describe('GET /api/hosted-sessions/:id/replies', () => {
     expect(again.body.replies[0]?.text).toBe(FAKE_REPLY);
   });
 
-  test('an unknown session is a 404', async () => {
-    const res = await replies('no-such-session');
-    expect(res.status).toBe(404);
+  test('a session removed, or never there: no replies and gone, an answer and not a 404', async () => {
+    // A page that shows a session asks once more as the news of its removal comes in.
+    const cwd = join(box.work, 'replies-gone');
+    mkdirSync(cwd, { recursive: true });
+    const session = await call('create', { cwd, title: 'Gone' });
+    expect((await replies(session.id)).body.gone).toBeUndefined();
+    await call('remove', { id: session.id });
+    const gone = { claudeSessionId: null, replies: [], more: false, gone: true };
+    expect(await replies(session.id)).toEqual({ status: 200, body: { id: session.id, ...gone } });
+    expect(await replies('no-such-session')).toEqual({
+      status: 200,
+      body: { id: 'no-such-session', ...gone },
+    });
   });
 });

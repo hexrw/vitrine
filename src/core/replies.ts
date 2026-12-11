@@ -6,7 +6,7 @@
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import type { HostedRepliesResponse, HostedReply } from '../shared/types.ts';
 import type { Db } from './db.ts';
-import { findHosted, liveRecordOf } from './hosted.ts';
+import { findHosted, getHosted, liveRecordOf } from './hosted.ts';
 import { locateTranscript } from './indexer.ts';
 import { readLive } from './sessions.ts';
 import { parseLine } from './transcript.ts';
@@ -116,4 +116,16 @@ export function hostedReplies(db: Db, ref: string, limit = DEFAULT_REPLIES): Hos
     replies: read.replies.slice(0, wanted),
     more: read.cut || read.replies.length > wanted,
   };
+}
+
+/**
+ * The replies of the hosted session whose id is `id`, or, when no session has that id (any more),
+ * none and `gone`. A page that shows a session asks once more as the news of its removal comes in
+ * (the change event makes its replies stale before its list says the session is gone): that is an
+ * answer, not an error, so nothing is logged and the page shows the session removed.
+ */
+export function repliesOf(db: Db, id: string, limit?: number): HostedRepliesResponse {
+  if (!getHosted(db, id))
+    return { id, claudeSessionId: null, replies: [], more: false, gone: true };
+  return hostedReplies(db, id, limit);
 }

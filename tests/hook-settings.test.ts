@@ -13,6 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { installCheck } from '../src/hooks/install-check.ts';
 import {
   ALLOW_RULES,
   HOOKS,
@@ -20,6 +21,7 @@ import {
   installedHooks,
   installHooks,
   isVitrineCommand,
+  removeAt,
   uninstallHooks,
 } from '../src/hooks/settings.ts';
 import { makeCli } from './run-cli.ts';
@@ -317,6 +319,50 @@ describe('vitrine hooks', () => {
     expect(readFileSync(broken, 'utf8')).toBe('{ "model": ');
     expect((await cli.run(['hooks', 'frob'])).err).toContain(
       'install, uninstall (or remove) or show',
+    );
+  });
+});
+
+/**
+ * Every part of a settings file, as paths: each item of a list (a hook group, a rule) and each
+ * value outside lists. Taken out one at a time, each is something an install wrote.
+ */
+function parts(value: unknown, path: (string | number)[] = []): (string | number)[][] {
+  if (Array.isArray(value)) return value.map((_, i) => [...path, i]);
+  if (typeof value === 'object' && value !== null) {
+    return Object.entries(value).flatMap(([key, v]) => parts(v, [...path, key]));
+  }
+  return [path];
+}
+
+describe('vitrine doctor expects what an install writes', () => {
+  const own = makeCli('vitrine-doctor-hooks-', 'unused');
+  afterAll(() => rmSync(own.home, { recursive: true, force: true }));
+  const settings = join(own.claude, 'settings.json');
+  // No server is reached.
+  const QUIET = { VITRINE_PORT: '9', VITRINE_URL: 'http://127.0.0.1:9' };
+  const hooksLine = async () =>
+    (await own.run(['doctor'], { env: QUIET })).out.split('\n').find((l) => l.startsWith('hooks '));
+
+  test('installed after an install; any one part of it taken out is missed', async () => {
+    await own.run(['hooks', 'install', '--bin', BIN], { env: QUIET });
+    expect(await hooksLine()).toBe(`hooks      installed in ${settings}`);
+    const text = readFileSync(settings, 'utf8');
+    expect(installCheck(text).missing).toEqual([]);
+    // A hook (or anything else) added to the install without the doctor knowing fails here.
+    const written = parts(JSON.parse(text));
+    expect(written.length).toBeGreaterThanOrEqual(HOOKS.length);
+    for (const path of written) {
+      const missed = installCheck(removeAt(text, path)).missing.length > 0;
+      expect({ path, missed }).toEqual({ path, missed: true });
+    }
+    writeFileSync(settings, removeAt(text, ['hooks', 'Stop']));
+    expect(await hooksLine()).toBe(
+      `hooks      Stop missing in ${settings} (vitrine hooks install)`,
+    );
+    writeFileSync(settings, '{}\n');
+    expect(await hooksLine()).toBe(
+      `hooks      NOT installed in ${settings} (vitrine hooks install)`,
     );
   });
 });

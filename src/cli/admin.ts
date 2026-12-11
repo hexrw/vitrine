@@ -19,7 +19,16 @@ import {
   issueKeyLines,
   setIssueKeyPrefix,
 } from '../core/issue-keys.ts';
-import { baseUrl, claudeDir, dbPath, homeDir, rootDir, webDir } from '../core/paths.ts';
+import {
+  baseUrl,
+  claudeDir,
+  dbPath,
+  homeDir,
+  listenHost,
+  listenPort,
+  rootDir,
+  webDir,
+} from '../core/paths.ts';
 import { commandLine, runCommand } from '../core/run.ts';
 import { secretStatus, secretsFile, secretsFileMode, siteStatus } from '../core/secrets.ts';
 import { importHistory, readLive, syncLive } from '../core/sessions.ts';
@@ -29,6 +38,8 @@ import { hostLine, ProviderSync } from '../core/sync.ts';
 import { hello } from '../daemon/client.ts';
 import { socketPath } from '../daemon/paths.ts';
 import { PROTOCOL } from '../daemon/protocol.ts';
+import { hookBase } from '../hooks/chat-hooks.ts';
+import { installCheck } from '../hooks/install-check.ts';
 import { installedHooks } from '../hooks/settings.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { isFile, missingLine, warn } from './common.ts';
@@ -265,11 +276,14 @@ const line = (label: string, value: string) => console.log(`${label.padEnd(10)} 
 function hooksLine(): string {
   const file = join(claudeDir(), 'settings.json');
   try {
-    const events = existsSync(file) ? installedHooks(readFileSync(file, 'utf8')) : [];
-    const base = events.filter((e) => e !== 'PreToolUse' && e !== 'SessionEnd');
-    return base.length === 3
-      ? `installed in ${file}`
-      : `${base.length > 0 ? `only ${base.join(', ')}` : 'NOT installed'} in ${file} (vitrine hooks install)`;
+    const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+    // The chat view's hooks go in only for a server on this machine, as the install decides.
+    const chat = hookBase(listenHost(), listenPort()) !== null;
+    const { expected, missing } = installCheck(text, { chat });
+    if (missing.length === 0) return `installed in ${file}`;
+    const what =
+      missing.length === expected.length ? 'NOT installed' : `${missing.join(', ')} missing`;
+    return `${what} in ${file} (vitrine hooks install)`;
   } catch (error) {
     return `cannot read ${file}: ${error instanceof Error ? error.message : String(error)}`;
   }

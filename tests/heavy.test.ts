@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:tes
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { dayOf } from '../src/core/calendar.ts';
 import { type Db, open } from '../src/core/db.ts';
 import { Baselines, checkHeavy, reasonText, spendReasons } from '../src/core/heavy.ts';
@@ -207,6 +207,128 @@ describe('when a session is flagged', () => {
     expect(notes()[0]?.body).toContain('Its Explore subagent “Look into Explore” has cost $1.50');
     expect(heavyMarks(db, [id]).get(id)).toMatchObject({ step: 2, agentId: 'big' });
     expect(readSessionSpend(db, id).agents[0]?.heavy).toMatchObject({ step: 2, agentId: 'big' });
+  });
+
+  describe('a session and three subagents flagged in any order: one notification that tells all', () => {
+    // Earlier sessions cost $1 each, $0.05 of it an Explore subagent: usual is $1 for a session
+    // and $0.05 for an Explore subagent. Steps (normal): 3, 6 and 12 times usual.
+    const history = () => {
+      for (let i = 0; i < 12; i++) {
+        session(0.95, { hoursAgo: 48 + i, agents: [[`e${i}`, 'Explore', 0.05]] });
+      }
+    };
+    const running = (main: number, a: number, b: number, c: number) =>
+      session(main, {
+        running: true,
+        agents: [
+          ['a', 'Explore', a],
+          ['b', 'Explore', b],
+          ['c', 'Explore', c],
+        ],
+      });
+    const spend = (id: string, agentId: string, usd: number) =>
+      db
+        .update(t.usageHistory)
+        .set({ output: worth(usd) })
+        .where(and(eq(t.usageHistory.sessionId, id), eq(t.usageHistory.agentId, agentId)))
+        .run();
+    /** One sweep: what it flagged anew, and the session's notification after it. */
+    const sweep = () => {
+      const raised = check().map((r) => [r.agentId ?? '', r.step]);
+      const all = notes();
+      expect(all.length).toBe(1);
+      const n = all[0];
+      return { raised, title: n?.title, severity: n?.severity, body: n?.body, count: n?.count };
+    };
+    const FINAL = 'Used 5x what your sessions usually do, and 3 of its subagents up to 14x usual';
+
+    test('the session first, then its subagents from the lightest', () => {
+      history();
+      const id = running(3.5, 0.01, 0.01, 0.01);
+      expect(sweep()).toMatchObject({
+        raised: [['', 1]],
+        title: 'Used 4x what your sessions usually do',
+        severity: 'notice',
+        count: 1,
+      });
+      spend(id, 'a', 0.2);
+      expect(sweep()).toMatchObject({
+        raised: [['a', 1]],
+        title: 'Used 4x what your sessions usually do, and a subagent 4x usual',
+        severity: 'notice',
+        count: 2,
+      });
+      spend(id, 'b', 0.35);
+      expect(sweep()).toMatchObject({
+        raised: [['b', 2]],
+        title: 'Used 4x what your sessions usually do, and 2 of its subagents up to 7x usual',
+        severity: 'warning',
+        count: 3,
+      });
+      spend(id, 'c', 0.7);
+      const last = sweep();
+      expect(last).toMatchObject({
+        raised: [['c', 3]],
+        title: FINAL,
+        severity: 'warning',
+        count: 4,
+      });
+      expect(last.body).toBe(
+        'This session has cost $4.75 at list price so far; usual is $1.00. 3 of its subagents cost far more than ones like them usually do. The heaviest, its Explore subagent “Look into Explore”, has cost $0.70 at list price so far; usual for one like it is $0.05. Its usage, and what drives it, is on its page and the Usage page.',
+      );
+      // Nothing passed a step: nothing raised, nothing rewritten.
+      expect(sweep()).toMatchObject({ raised: [], title: FINAL, count: 4 });
+    });
+
+    test('the heaviest subagent first and the session last: a lower step never replaces a higher', () => {
+      history();
+      const id = running(0.1, 0.01, 0.01, 0.7);
+      expect(sweep()).toMatchObject({
+        raised: [['c', 3]],
+        title: 'A subagent used 14x what one like it usually does',
+        severity: 'warning',
+      });
+      expect(notes()[0]?.body).toStartWith(
+        'Its Explore subagent “Look into Explore” has cost $0.70 at list price so far',
+      );
+      spend(id, 'a', 0.2);
+      expect(sweep()).toMatchObject({
+        raised: [['a', 1]],
+        title: '2 subagents used up to 14x what ones like them usually do',
+        severity: 'warning',
+      });
+      spend(id, 'b', 0.35);
+      expect(sweep()).toMatchObject({
+        raised: [['b', 2]],
+        title: '3 subagents used up to 14x what ones like them usually do',
+        severity: 'warning',
+      });
+      // The session's own flag, at a lower step than its subagents', comes first.
+      spend(id, '', 3.5);
+      expect(sweep()).toMatchObject({
+        raised: [['', 1]],
+        title: FINAL,
+        severity: 'warning',
+        count: 4,
+      });
+      expect(notes()[0]?.body).toStartWith('This session has cost $4.75 at list price so far');
+    });
+
+    test('flagged together in one sweep: raised once', () => {
+      history();
+      running(3.5, 0.2, 0.35, 0.7);
+      expect(sweep()).toMatchObject({
+        raised: [
+          ['', 1],
+          ['a', 1],
+          ['b', 2],
+          ['c', 3],
+        ],
+        title: FINAL,
+        severity: 'warning',
+        count: 1,
+      });
+    });
   });
 
   test('sessions that stopped a while ago are not looked at', () => {

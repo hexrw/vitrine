@@ -40,7 +40,14 @@ import {
 } from '@/lib/route-search';
 import { rangeOf } from '@/lib/usage-range';
 import { BoardPending, BoardRoute } from '@/routes/board-route';
-import { NotFoundPage, PendingPage, RootLayout, RouteError } from '@/routes/root';
+import {
+  NotFoundPage,
+  PendingPage,
+  RootError,
+  RootLayout,
+  RootPending,
+  RouteError,
+} from '@/routes/root';
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -74,6 +81,10 @@ const rootRoute = createRootRouteWithContext<RouterContext>()({
       context.queryClient.prefetchQuery(settingsQuery),
     ]),
   component: RootLayout,
+  // Its own pending and error pages: the defaults below would show where RootLayout, and with it
+  // the sidebar's provider their page frame needs, is not.
+  pendingComponent: RootPending,
+  errorComponent: RootError,
   notFoundComponent: NotFoundPage,
 });
 

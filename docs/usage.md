@@ -59,7 +59,15 @@ Cost is **at list price**: what the Claude API would charge for the tokens. On a
 | Floor | usual never counts as less than `usageFlagFloorUsd` (twice that for a subagent), so after a quiet stretch an ordinary session is not heavy |
 | Steps | `usageFlag`: low 5, 10, 20 times usual; normal 3, 6, 12; high 2, 4, 8; off |
 
-The check runs every minute while a page is open (`src/server/inbox-events.ts`), on sessions that run or did something in the last 15 minutes, from their stored history plus their transcripts' unread ends (`usage-tail.ts`, which follows each file from where the indexer stopped, at most its last 4 MB). The comparisons are worked out once per project and kind and hour and kept ten minutes. Reaching a step flags the session (or the subagent) in `usage_flags` and raises one Inbox notification (kind `heavy-use`, key `heavy-use:<session>:<day>`, so a step up the same day folds into it; a notice at the first step, a warning above); a sweep that finds the same step raises nothing. A flag never goes back down.
+The check runs every minute while a page is open (`src/server/inbox-events.ts`), on sessions that run or did something in the last 15 minutes, from their stored history plus their transcripts' unread ends (`usage-tail.ts`, which follows each file from where the indexer stopped, at most its last 4 MB). The comparisons are worked out once per project and kind and hour and kept ten minutes. Reaching a step flags the session (or the subagent) in `usage_flags`. A sweep in which the session or any of its subagents reached a higher step raises the session's one Inbox notification (kind `heavy-use`, key `heavy-use:<session>:<day>`, so later steps the same day fold into it), built afresh from every flag of the session (`heavyNotice`): the session's own factor first when it is flagged, then how many of its subagents are, up to which factor, with the heaviest named in the body. Its severity is the highest step's (a notice at the first step, a warning above), so a subagent's lower step never lowers it and never hides the session's own. A sweep that finds the same steps raises nothing. A flag never goes back down.
+
+| Flagged | Title |
+|---|---|
+| the session | Used 16x what your sessions usually do |
+| the session and one subagent | Used 16x what your sessions usually do, and a subagent 4x usual |
+| the session and ten subagents | Used 16x what your sessions usually do, and 10 of its subagents up to 6x usual |
+| one subagent | A subagent used 6x what one like it usually does |
+| three subagents | 3 subagents used up to 6x what ones like them usually do |
 
 Why it costs what it does (`spendReasons`), most telling first: a subagent that spent a quarter or more of it; cache writes after the cache expired at 15% or more; a context of over 150,000 tokens per reply on average; a long run (400 replies, 300 tool calls or three hours of work); a model priced $40 or more per million output tokens for half of it; output as 60% or more of it.
 

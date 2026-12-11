@@ -331,6 +331,42 @@ test('copying what Claude wrote: a selection clean or as shown, the Copy panel, 
   expect(problems).toEqual([]);
 });
 
+test('a session removed elsewhere while its page is open: the page says so, nothing is logged', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') problems.push(`console error: ${m.text()}`);
+  });
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd: shop, title: 'Removed elsewhere', cols: 100, rows: 30 },
+  });
+  expect(res.status()).toBe(201);
+  const { session } = (await res.json()) as HostedSessionResponse;
+  await page.goto(`/sessions/${session.id}`);
+  await shows(page, /fake claude \S+ ready/);
+  // Removed from another tab, the command or the helper: the change event makes the page ask for
+  // the session's replies once more before its list says the session is gone.
+  const askedAfter = page.waitForResponse(
+    async (r) =>
+      r.url().includes(`/api/hosted-sessions/${session.id}/replies`) &&
+      (r.status() !== 200 || ((await r.json()) as HostedRepliesResponse).gone === true),
+  );
+  await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+  await askedAfter;
+  await expect(page.getByText('This session was removed')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 // The page as a Mac shows it (⌘ for the app's keys), so the ⌘ keys the terminal sends are covered
 // on every machine; xterm itself follows navigator.platform, which the user agent does not change.
 test.describe('with a Mac browser', () => {

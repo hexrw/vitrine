@@ -26,7 +26,7 @@ Defined in `web/src/router.tsx`; search params are parsed by `validateSearch` fu
 | `/data` | The database browser | `features/database/` |
 | `/storage` | Disk use | `features/storage/` |
 
-Every route but the board is a `lazyRouteComponent`. The root route's loader prefetches the board and the settings, because the sidebar shows what waits on the owner on every page. Its `beforeLoad` sends a new tab opened at `/` (no search params) to the owner's start page (`startPage`, from this browser's copy or else the settings); going to the board from inside the app stays on it.
+Every route but the board is a `lazyRouteComponent`. The root route's loader prefetches the board and the settings, because the sidebar shows what waits on the owner on every page. When that answer is slow (a cold server), the router shows the root route's pending page in `RootLayout`'s place; so the root route has its own pending and error pages (`RootPending`, `RootError` in `routes/root.tsx`) that bring the sidebar's provider with them. The defaults (`PendingPage`, `RouteError`) serve the routes below it, inside `RootLayout`, and would log "useSidebar must be used within a SidebarProvider" at the root: the page frame's sidebar button reads that provider. `usage.e2e.ts` loads `/usage` with the board's answer and the page's chunk held back and expects no console error. Its `beforeLoad` sends a new tab opened at `/` (no search params) to the owner's start page (`startPage`, from this browser's copy or else the settings); going to the board from inside the app stays on it.
 
 ## Where code goes
 
