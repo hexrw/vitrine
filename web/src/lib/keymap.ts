@@ -71,6 +71,7 @@ export type ShortcutId =
   | 'terminals.copyPieces'
   | 'terminals.activity'
   | 'terminals.view'
+  | 'terminals.interrupt'
   | 'terminals.choose'
   | 'terminals.done'
   | 'skills.next'
@@ -197,6 +198,8 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'terminals.copyPieces', keys: ['c', 'Mod+Shift+x'] },
     { id: 'terminals.activity', keys: ['a'] },
     { id: 'terminals.view', keys: ['t'] },
+    // Esc in the chat's box while Claude works (the box answers it; in the terminal, Claude Code).
+    { id: 'terminals.interrupt', keys: ['Escape'], listed: true },
     { id: 'terminals.choose', keys: ['x'] },
     { id: 'terminals.done', keys: ['e'] },
   ],

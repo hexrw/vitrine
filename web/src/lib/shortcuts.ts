@@ -95,6 +95,8 @@ const LABEL: Record<ShortcutId, string> = {
   'terminals.copyPieces': 'Copy from a reply: a quote, code block, table or list',
   'terminals.activity': "Activity: show or hide the session's tool calls and its browser",
   'terminals.view': 'Chat or terminal: switch the view of the session (the same session)',
+  'terminals.interrupt':
+    'Interrupt Claude: Esc in the chat’s box while Claude works, as in the terminal',
   'terminals.choose':
     'Choose the open session too, or leave it out (Cmd or Ctrl and Shift click choose rows)',
   'terminals.done':

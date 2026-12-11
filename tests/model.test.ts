@@ -728,6 +728,42 @@ describe('upgrading to the usage history', () => {
   });
 });
 
+describe('upgrading to accepting prompts by itself', () => {
+  test('a store gains the accepted prompts and switches tables, empty, keeps its sessions, and a second run changes nothing', () => {
+    const path = join(HOME, 'before-auto-accept.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE auto_accepts;
+       DROP TABLE auto_accept_switches;
+       INSERT INTO sessions (id, started_at, updated_at) VALUES ('s1', 1, 1);
+       PRAGMA user_version = ${VERSIONS_STEP + 9};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(up.sqlite.query('SELECT count(*) AS n FROM auto_accepts').get()).toEqual({ n: 0 });
+    expect(up.sqlite.query('SELECT count(*) AS n FROM auto_accept_switches').get()).toEqual({
+      n: 0,
+    });
+    expect(up.sqlite.query('SELECT id FROM sessions').all()).toEqual([{ id: 's1' }]);
+    up.sqlite.exec(
+      `INSERT INTO auto_accepts (id, session_id, hosted_id, at, tool, target, rule)
+         VALUES ('a1', 's1', 'h1', 1, 'Write', 'notes.md', 'edits');
+       INSERT INTO auto_accept_switches (hosted_id, since) VALUES ('h1', 1);
+       PRAGMA user_version = ${VERSIONS_STEP + 9};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, rule FROM auto_accepts').all()).toEqual([
+      { id: 'a1', rule: 'edits' },
+    ]);
+    expect(again.sqlite.query('SELECT hosted_id FROM auto_accept_switches').all()).toEqual([
+      { hosted_id: 'h1' },
+    ]);
+    again.sqlite.close();
+  });
+});
+
 // ------------------------------------------------------------- foreign keys
 
 describe('foreign keys', () => {

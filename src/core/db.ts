@@ -391,6 +391,14 @@ export const MIGRATIONS: readonly Migration[] = [
        sum(h.web_search), sum(h.tool_calls), sum(h.work_ms)
      FROM usage_history h LEFT JOIN sessions s ON s.id = h.session_id
      GROUP BY 1, 2, 3, 4, 5;`,
+  // Permission prompts accepted by themselves (src/core/auto-accept.ts): each automatic answer,
+  // and the hosted sessions switched on. Kept apart from hosted_sessions, which the daemon reads.
+  `CREATE TABLE IF NOT EXISTS auto_accepts (
+     id TEXT PRIMARY KEY, session_id TEXT NOT NULL, hosted_id TEXT, at INTEGER NOT NULL,
+     tool TEXT NOT NULL, target TEXT, rule TEXT NOT NULL);
+   CREATE INDEX IF NOT EXISTS auto_accepts_session ON auto_accepts (session_id, at);
+   CREATE TABLE IF NOT EXISTS auto_accept_switches (
+     hosted_id TEXT PRIMARY KEY, since INTEGER NOT NULL);`,
 ];
 
 /**

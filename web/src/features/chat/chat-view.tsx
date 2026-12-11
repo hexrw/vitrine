@@ -13,9 +13,11 @@ import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 're
 import { toast } from 'sonner';
 import {
   interruptSession,
+  readDraft,
   readOlder,
   rereadConversation,
   sendPrompt,
+  takeDraft,
   useChatLive,
   useConversation,
 } from '@/api/chat';
@@ -29,6 +31,7 @@ import {
   chatRows,
   needsOlder,
   promptHistory,
+  restoredPrompts,
   type SentPrompt,
   waitingPrompts,
   windowStart,
@@ -64,6 +67,10 @@ export interface ChatViewProps {
 
 let sentCounter = 0;
 const AT_END_PX = 48;
+/** After an interrupt, how long Claude Code takes to put the prompt back in its box, about. */
+const RESTORE_MS = 700;
+const LOG_MAX = 10;
+const LOG_MS = 15 * 60_000;
 
 export default function ChatView({
   sessionId,
@@ -83,6 +90,8 @@ export default function ChatView({
   const conversation = useConversation(sessionId, { busy, enabled: active });
   const live = useChatLive(sessionId, active);
   const [sent, setSent] = useState<SentPrompt[]>([]);
+  /** The prompts sent from here lately, for what an interrupt puts back (the prompt box's part). */
+  const sentLog = useRef<SentPrompt[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const held = conversation.data;
 
@@ -149,6 +158,7 @@ export default function ChatView({
   useEffect(() => {
     setFirstKey(null);
     setSent([]);
+    sentLog.current = [];
     atEnd.current = true;
     setOlder('idle');
   }, [sessionId]);
@@ -240,6 +250,7 @@ export default function ChatView({
     sendPrompt(hosted.id, text).then(
       () => {
         setSent((list) => list.map((s) => (s.id === id ? { ...s, state: 'sent' } : s)));
+        sentLog.current = [...sentLog.current.slice(-(LOG_MAX - 1)), { ...entry, state: 'sent' }];
         if (sessionId) void rereadConversation(client, sessionId);
       },
       (error: Error) =>
@@ -248,10 +259,53 @@ export default function ChatView({
         ),
     );
   };
+
+  // Interrupted before it answered, Claude Code puts the prompt back in its own input box, where
+  // the next one sent would be added to it: the prompts sent from here come back to this box, as
+  // they do in the terminal. After an Interrupt here, and when Claude stops working (an interrupt
+  // from a menu or the terminal).
+  const [restore, setRestore] = useState<{ text: string; key: number } | null>(null);
+  const taking = useRef(false);
+  const takeBack = () => {
+    const id = hosted?.id;
+    const recent = sentLog.current.filter((s) => s.at > Date.now() - LOG_MS);
+    if (!id || taking.current || recent.length === 0) return;
+    taking.current = true;
+    readDraft(id)
+      .then(async ({ draft }) => {
+        // Sent from here, whether or not the transcript shows it (Claude Code may write it first).
+        const back = draft ? restoredPrompts(draft, recent) : [];
+        if (back.length === 0) return;
+        const taken = await takeDraft(id);
+        if (!taken.draft || !taken.cleared) return;
+        const gone = (s: SentPrompt) => back.some((b) => b.id === s.id);
+        sentLog.current = sentLog.current.filter((s) => !gone(s));
+        setSent((list) => list.filter((s) => !gone(s)));
+        setRestore({ text: taken.draft, key: Date.now() });
+      })
+      .catch(() => {})
+      .finally(() => {
+        taking.current = false;
+      });
+  };
+  const takeBackNow = useRef(takeBack);
+  takeBackNow.current = takeBack;
+  const wasBusy = useRef(busy);
+  useEffect(() => {
+    if (busy) {
+      wasBusy.current = true;
+      return;
+    }
+    if (!wasBusy.current) return;
+    wasBusy.current = false;
+    const timer = window.setTimeout(() => takeBackNow.current(), RESTORE_MS);
+    return () => window.clearTimeout(timer);
+  }, [busy]);
   const interrupt = () => {
     if (!hosted) return;
-    interruptSession(hosted.id).catch((error: Error) =>
-      toast.error(BOX.interruptFailed, { description: error.message }),
+    interruptSession(hosted.id).then(
+      () => window.setTimeout(() => takeBack(), RESTORE_MS),
+      (error: Error) => toast.error(BOX.interruptFailed, { description: error.message }),
     );
   };
 
@@ -394,6 +448,7 @@ export default function ChatView({
             onSend={(text) => send(text)}
             onInterrupt={interrupt}
             inputRef={inputRef}
+            restore={restore}
           />
         </div>
       </div>

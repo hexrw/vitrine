@@ -8,10 +8,12 @@ import type {
   ChatAnswer,
   ChatAnswerResponse,
   ChatDraftResponse,
+  ChatDraftTakeResponse,
   ChatLiveState,
   ChatPromptResponse,
   ChatRequest,
   ConversationResponse,
+  HostedAutoAccept,
 } from '@shared/types';
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
@@ -119,8 +121,23 @@ export const interruptSession = (hostedId: string) =>
 export const readDraft = (hostedId: string) =>
   hostedApi<ChatDraftResponse>(`/${enc(hostedId)}/chat/draft`);
 
+/** What the terminal's own input box holds, taken out of it (it is empty after). */
+export const takeDraft = (hostedId: string) =>
+  hostedApi<ChatDraftTakeResponse>(`/${enc(hostedId)}/chat/draft/take`, { method: 'POST' });
+
 export const answerRequest = (requestId: string, answer: ChatAnswer) =>
   hostedApi<ChatAnswerResponse>(`/chat/requests/${enc(requestId)}`, {
     method: 'POST',
     body: jsonBody({ answer }),
+  });
+
+/** Not this prompt: it waits for a person, whatever the setting. */
+export const keepRequest = (requestId: string) =>
+  hostedApi<{ kept: boolean }>(`/chat/requests/${enc(requestId)}/keep`, { method: 'POST' });
+
+/** A hosted session's own switch, "Accept prompts by itself". */
+export const setAutoAccept = (hostedId: string, on: boolean) =>
+  hostedApi<{ autoAccept: HostedAutoAccept | null }>(`/${enc(hostedId)}/auto-accept`, {
+    method: 'PUT',
+    body: jsonBody({ on }),
   });

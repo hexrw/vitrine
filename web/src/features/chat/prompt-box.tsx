@@ -2,10 +2,12 @@
 // through the daemon, as a prompt; slash commands go as typed. Enter sends, Shift+Enter adds a
 // line, the up arrow steps through earlier prompts; while Claude works a message waits its turn as
 // it would typed in the terminal, and Interrupt (or Esc here) sends Esc. When the terminal's own
-// input holds unsent text, the box says so: what is sent from here would be added to it.
+// input holds unsent text, the box says so: what is sent from here would be added to it, unless
+// Move it here takes it into this box. A message an interrupt put back comes here (`restore`).
 import { ArrowUp, Square } from 'lucide-react';
 import { type KeyboardEvent, type RefObject, useEffect, useId, useRef, useState } from 'react';
-import { readDraft } from '@/api/chat';
+import { toast } from 'sonner';
+import { readDraft, takeDraft } from '@/api/chat';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { type BoxState, canSend, historyStep } from '@/lib/conversation';
@@ -20,6 +22,7 @@ export function PromptBox({
   onSend,
   onInterrupt,
   inputRef,
+  restore = null,
 }: {
   state: BoxState;
   hostedId: string | null;
@@ -28,13 +31,29 @@ export function PromptBox({
   onSend: (text: string) => void;
   onInterrupt: () => void;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
+  /** Text to put back in the box, before what is typed (a new key each time). */
+  restore?: { text: string; key: number } | null;
 }) {
   const [text, setText] = useState('');
   const [at, setAt] = useState<number | null>(null);
   const typed = useRef('');
   const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
+  const [restored, setRestored] = useState(false);
+  const [moving, setMoving] = useState(false);
   const hint = useId();
+
+  const putBack = (back: string) => {
+    setText((now) => (now.trim() ? `${back}\n${now}` : back));
+    setAt(null);
+    inputRef?.current?.focus();
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs for each text put back
+  useEffect(() => {
+    if (!restore) return;
+    putBack(restore.text);
+    setRestored(true);
+  }, [restore?.key]);
 
   // What the terminal's own input holds, read while the box has the focus (a running session).
   const running = state === 'ready' || state === 'busy' || state === 'waiting';
@@ -71,7 +90,20 @@ export function PromptBox({
     onSend(value);
     setText('');
     setAt(null);
+    setRestored(false);
     typed.current = '';
+  };
+
+  const moveHere = () => {
+    if (!hostedId) return;
+    setMoving(true);
+    takeDraft(hostedId)
+      .then((r) => {
+        if (r.draft && r.cleared) putBack(r.draft);
+        setDraft(r.cleared ? null : r.draft);
+      })
+      .catch((error: Error) => toast.error(BOX.moveFailed, { description: error.message }))
+      .finally(() => setMoving(false));
   };
 
   const step = (by: 1 | -1) => {
@@ -119,10 +151,34 @@ export function PromptBox({
   const blocked = state === 'waiting';
   return (
     <div className="grid gap-1.5">
-      {(draft || blocked) && (
+      {blocked ? (
         <p role="status" className="px-1 text-waiting-ink text-xs leading-5">
-          {blocked ? BOX.waiting : BOX.draft(draft ?? '')}
+          {BOX.waiting}
         </p>
+      ) : draft ? (
+        <div
+          role="status"
+          className="flex items-center gap-2 px-1 text-waiting-ink text-xs leading-5"
+        >
+          <span className="min-w-0 flex-1">{BOX.draft(draft)}</span>
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={moving}
+            // Pressed from the box: the focus (and so the draft's notice) stays.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={moveHere}
+            data-draft-move=""
+          >
+            {BOX.moveHere}
+          </Button>
+        </div>
+      ) : (
+        restored && (
+          <p role="status" className="px-1 text-muted-foreground text-xs leading-5">
+            {BOX.restored}
+          </p>
+        )
       )}
       <div className="flex items-end gap-2">
         <Textarea
@@ -136,6 +192,7 @@ export function PromptBox({
           onChange={(event) => {
             setText(event.target.value);
             if (at !== null) setAt(null);
+            if (!event.target.value.trim()) setRestored(false);
           }}
           onKeyDown={onKey}
           onFocus={() => setFocused(true)}

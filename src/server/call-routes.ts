@@ -6,6 +6,7 @@
 // header, come from this server's own pages when it says where it comes from (Origin), and not be
 // cross-site, as the Skills page's reads must (`refused` in skill-routes.ts).
 import type { Hono } from 'hono';
+import { autoAcceptsOf } from '../core/auto-accept.ts';
 import {
   CallImageError,
   callImage,
@@ -74,6 +75,7 @@ export function callRoutes(app: Hono, db: Db): void {
     return {
       ...answer,
       ...(state ? { state } : {}),
+      autoAccepts: autoAcceptsOf(db, answer.sessionId),
       selfCompact: selfCompactOf(
         db,
         answer.sessionId,

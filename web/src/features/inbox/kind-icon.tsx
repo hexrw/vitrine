@@ -16,6 +16,7 @@ import {
   Puzzle,
   RotateCw,
   ServerCog,
+  ShieldCheck,
 } from 'lucide-react';
 
 const ICONS: Record<string, LucideIcon> = {
@@ -32,6 +33,7 @@ const ICONS: Record<string, LucideIcon> = {
   store: Database,
   daemon: ServerCog,
   'heavy-use': Flame,
+  'auto-accepted': ShieldCheck,
 };
 
 export const kindIcon = (kind: string): LucideIcon => ICONS[kind] ?? Bell;

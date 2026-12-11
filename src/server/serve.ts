@@ -11,6 +11,7 @@
 // refresh pull requests and work items from their providers (src/core/sync.ts).
 import { existsSync, type FSWatcher, watch } from 'node:fs';
 import { join } from 'node:path';
+import { tellAccepted, verdictFor } from '../core/auto-accept.ts';
 import { type Db, dataVersion, open, SCHEMA_VERSION } from '../core/db.ts';
 import { pruneHistory } from '../core/history.ts';
 import { listHosted, toHosted } from '../core/hosted.ts';
@@ -177,6 +178,9 @@ export function serve({
   const chat = new ChatLive({
     notify: (ids) => hub.notify(ids),
     status: (id) => readLive().get(id)?.status ?? null,
+    // Prompts accepted by themselves, by the setting; each kept and told (src/core/auto-accept.ts).
+    auto: (input) => verdictFor(db, input),
+    onAuto: (input, rule) => tellAccepted(db, input, rule, (ids) => hub.notify(ids)),
   });
   const app = createApp({ db, hub, indexer, sync, chat });
   // Hosted sessions' terminals: REST and a WebSocket relayed to the session daemon. The pages

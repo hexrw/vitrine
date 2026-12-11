@@ -61,6 +61,12 @@ export const SETTING_GROUPS: SettingGroup[] = [
     description:
       'Your Claude usage: how long Vitrine keeps it, whether it shows cost at list price, and when it flags a session that uses far more than usual.',
   },
+  {
+    id: 'permissions',
+    label: 'Permission prompts',
+    description:
+      'Accept Claude Code’s permission prompts by themselves after a wait, so a session nobody watches does not stand still. Off until you choose what to accept.',
+  },
 ];
 
 const SIDEBAR_OPTIONS: SettingOption[] = [
@@ -738,6 +744,62 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     step: 1,
     unit: 'days',
     nullable: 'keep them for good',
+    helper: 'never',
+  },
+
+  // -------------------------------------------------------- permission prompts
+  autoAccept: {
+    group: 'permissions',
+    type: 'choice',
+    label: 'Accept by themselves',
+    description:
+      'Which permission prompts Vitrine answers Allow once for you after the wait. Questions and plans always wait for you.',
+    default: 'nothing',
+    options: [
+      { value: 'nothing', label: 'Nothing: ask me every time' },
+      { value: 'edits', label: 'File edits and new files' },
+      { value: 'edits-commands', label: 'File edits, new files and commands' },
+      { value: 'everything', label: 'Everything Claude Code asks' },
+    ],
+    helper: 'never',
+  },
+  autoAcceptWaitSeconds: {
+    group: 'permissions',
+    type: 'number',
+    label: 'Wait first',
+    description:
+      'How long a prompt waits for you before it is accepted: its card counts down, with Accept now and Don’t accept.',
+    default: 20,
+    min: 0,
+    max: 600,
+    step: 1,
+    unit: 'seconds',
+    helper: 'never',
+  },
+  autoAcceptSessions: {
+    group: 'permissions',
+    type: 'choice',
+    label: 'For which sessions',
+    description:
+      'Every session Vitrine runs, only those you switch on (Accept prompts by itself, in a session’s menu), or also sessions Vitrine does not run.',
+    default: 'hosted',
+    options: [
+      { value: 'hosted', label: 'Every session Vitrine runs' },
+      { value: 'switched', label: 'Only sessions switched on' },
+      { value: 'all', label: 'Every session, also ones Vitrine does not run' },
+    ],
+    helper: 'never',
+  },
+  autoAcceptNever: {
+    group: 'permissions',
+    type: 'list',
+    label: 'Never accept',
+    description:
+      'Your own words: a prompt whose command or file holds one of these always waits for you, beside the built-in list.',
+    default: [],
+    ordered: false,
+    pattern: '^[^\\u0000-\\u001f]{1,200}$',
+    maxItems: 50,
     helper: 'never',
   },
 };

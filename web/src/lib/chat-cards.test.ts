@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { AskedQuestion, ChatRequest, ChatRequestEnd } from '@shared/types';
-import { answersOf, cardState, endWords, suggestionWords } from './chat-cards';
+import { answersOf, autoSecondsLeft, cardState, endWords, suggestionWords } from './chat-cards';
 
 const q = (question: string, multiSelect: boolean, labels: string[]): AskedQuestion => ({
   question,
@@ -129,5 +129,18 @@ describe('which card shows', () => {
     });
     expect(cardState(request('r1'), { request: null, ended: null }, false)).toBeNull();
     expect(cardState(null, null, true)).toBeNull();
+  });
+});
+
+describe('accepted by itself', () => {
+  test('the countdown in whole seconds, and how it ended', () => {
+    const counting = { ...request('r1'), auto: { at: 10_000, rule: 'edits' as const } };
+    expect(autoSecondsLeft(counting, 0)).toBe(10);
+    expect(autoSecondsLeft(counting, 9_100)).toBe(1);
+    expect(autoSecondsLeft(counting, 12_000)).toBe(0);
+    expect(autoSecondsLeft(request('r1'), 0)).toBeNull();
+    expect(endWords({ ...ended('r1', 'auto'), rule: 'edits', answer: { kind: 'allow' } })).toBe(
+      'Accepted by itself: file edits and new files are accepted by themselves',
+    );
   });
 });

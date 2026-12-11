@@ -11,6 +11,9 @@ export const CHAT = {
   terminal: 'Terminal',
   views: 'Chat or terminal',
   switchKey: 'T',
+  /** The same switch in a session's menus (its row's and its bar's). */
+  showChat: 'Show the chat',
+  showTerminal: 'Show the terminal',
   conversation: 'Conversation',
   conversationNote: 'What the session said, from its transcript',
   show: 'Show',
@@ -101,6 +104,12 @@ export const BOX = {
   waiting: 'Claude waits on a dialog: answer it first.',
   draft: (text: string) =>
     `The terminal’s own input holds unsent text (“${text}”). Sending from here adds yours to it.`,
+  /** Takes that text into this box, out of the terminal's. */
+  moveHere: 'Move it here',
+  moveFailed: 'Could not move it here',
+  /** An interrupt before Claude answered: the message is back, as the terminal puts it back. */
+  restored:
+    'Interrupted before Claude answered: your message is back here, to change or send again.',
   sendFailed: 'Could not send',
   interruptFailed: 'Could not interrupt',
 } as const;
@@ -153,7 +162,7 @@ export const CARD = {
     SAVED_IN[destination ?? ''] ?? (destination ? `saved in ${destination}` : ''),
   deny: 'Deny',
   denyWith: 'Deny…',
-  reason: 'Why (optional): Claude reads it',
+  reason: 'Optional: Claude reads it',
   reasonLabel: 'Why you deny it',
   cancel: 'Cancel',
   other: 'Other',
@@ -166,6 +175,7 @@ export const CARD = {
   approveInto: (mode: string) => `Approve, then ${MODE_WORDS[mode] ?? mode}`,
   keepPlanning: 'Keep planning…',
   change: 'What to change',
+  changePlaceholder: 'Claude reads it and plans again',
   sendBack: 'Keep planning',
   terminalToo: 'The terminal shows the same question; the first answer counts.',
   until: (time: string) => `Answer by ${time}, or in the terminal`,
@@ -173,6 +183,7 @@ export const CARD = {
   gone: 'Already answered in the terminal.',
   /** A request that went without an answer here. */
   ended: {
+    auto: 'Accepted by itself',
     answered: 'Answered here',
     elsewhere: 'Answered in the terminal',
     expired: 'No answer in time: the terminal still asks',
@@ -185,6 +196,20 @@ export const CARD = {
     answers: 'Answered',
     approve: (mode: string) => `Plan approved, ${MODE_WORDS[mode] ?? mode}`,
     keepPlanning: 'Sent back to planning',
+  },
+  /** Accepted by itself after a wait (Settings, Permission prompts). */
+  auto: {
+    in: (seconds: number) =>
+      seconds > 0 ? `Accepted by itself in ${seconds} s` : 'Being accepted by itself…',
+    rule: {
+      edits: 'file edits and new files are accepted by themselves',
+      commands: 'commands are accepted by themselves',
+      everything: 'every prompt is accepted by itself',
+    } as Record<string, string>,
+    now: 'Accept now',
+    keep: 'Don’t accept',
+    kept: 'This one waits for you.',
+    never: (what: string) => `Not accepted by itself: it ${what}.`,
   },
   /** The request this page showed is gone without an answer: Vitrine restarted meanwhile. */
   lost: 'Vitrine restarted while this waited: answer it in the terminal.',

@@ -9,7 +9,8 @@ import { handoffLink, type PageLink, tokensWords } from './session-state';
 export interface CompactEntry {
   key: string;
   at: number;
-  kind: 'compaction' | 'request' | 'reminder';
+  /** accepted: a permission prompt accepted by itself (lib/auto-accept.ts), among the same lines. */
+  kind: 'compaction' | 'request' | 'reminder' | 'accepted';
   title: string;
   /** What follows the title, quieter: the focus, the sizes, why it was not done. */
   detail: string | null;

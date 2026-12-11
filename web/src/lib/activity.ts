@@ -2,6 +2,7 @@
 // into one readable line each, subagents' calls under the Agent call that started them, and the
 // browser's part (pages, steps, captures). Plain data in, plain data out.
 import type {
+  AutoAcceptRecord,
   BrowserStep,
   CallAgent,
   SessionCallsResponse,
@@ -29,6 +30,8 @@ export interface HeldCalls {
   state: SessionState | null;
   /** Self-compaction's reminders, requests and compactions; null from an older server. */
   selfCompact: SessionSelfCompact | null;
+  /** Permission prompts accepted by themselves, newest first; absent from an older server. */
+  autoAccepts?: AutoAcceptRecord[];
 }
 
 /** What was held, with an answer of `GET /api/sessions/:id/calls?after=<held.seq>` folded in. */
@@ -60,6 +63,7 @@ export function mergeCalls(
     receivedAt,
     state: answer.state ?? (answer.reset ? null : (held?.state ?? null)),
     selfCompact: answer.selfCompact ?? null,
+    autoAccepts: answer.autoAccepts ?? [],
   };
 }
 

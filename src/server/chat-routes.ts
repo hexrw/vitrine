@@ -16,6 +16,7 @@
 import { realpathSync } from 'node:fs';
 import { basename, dirname, resolve, sep } from 'node:path';
 import type { Context, Hono } from 'hono';
+import { hostedAutoAccept, setAutoAcceptSwitch } from '../core/auto-accept.ts';
 import {
   ConversationImageError,
   conversation,
@@ -36,8 +37,10 @@ import type {
   ChatAnswer,
   ChatAnswerResponse,
   ChatDraftResponse,
+  ChatDraftTakeResponse,
   ChatPromptResponse,
   ChatRequest,
+  HostedAutoAccept,
   HostedSession,
 } from '../shared/types.ts';
 import { ChatAnswerError, type ChatLive } from './chat-live.ts';
@@ -52,6 +55,35 @@ export const HOOK_BODY_MAX = 4 << 20;
 const PROMPT_MAX = 100_000;
 const HEARTBEAT_MS = 25_000;
 const LOOPBACK_NAMES = new Set(['localhost', '127.0.0.1', '::1']);
+
+/** Ctrl+U: Claude Code's input box drops the line the cursor is on, or the break before it. */
+const KILL_LINE = '\x15';
+/** How long Claude Code takes to draw its box again after a key, about. */
+const REDRAW_MS = 120;
+
+/**
+ * Empties Claude Code's own input box a line at a time, reading it after each press; says what it
+ * held. Stops once it is empty, or after three presses in a row changed nothing (cleared: false).
+ */
+export async function takeDraft(io: {
+  send(data: string): Promise<void>;
+  read(): Promise<string | null>;
+  pause(): Promise<void>;
+}): Promise<ChatDraftTakeResponse> {
+  const draft = (await io.read()) ?? '';
+  if (!draft.trim()) return { draft: null, cleared: true };
+  let now = draft;
+  let still = 0;
+  for (let press = 0; press < draft.split('\n').length * 2 + 4 && now.trim(); press++) {
+    await io.send(KILL_LINE);
+    await io.pause();
+    const next = (await io.read()) ?? '';
+    still = next === now ? still + 1 : 0;
+    now = next;
+    if (still >= 3) break;
+  }
+  return { draft, cleared: !now.trim() };
+}
 
 /** Requests that stay open: the server must not time them out (serve.ts). */
 export const longRequest = (path: string): boolean =>
@@ -311,6 +343,41 @@ export function chatBridgeRoutes(
     const read = await call('read', { id: row.id }, opts);
     const draft = read.draft?.trim() ? read.draft : null;
     return c.json({ draft } satisfies ChatDraftResponse);
+  });
+
+  // That text taken out of Claude Code's box, for the chat's box (an interrupt put a prompt back
+  // there, or the owner moves what they typed in the terminal).
+  app.post('/api/hosted-sessions/:id/chat/draft/take', async (c) => {
+    const row = findHosted(db, c.req.param('id'));
+    if (row.state !== 'running' || !liveRecordOf(row, readLive())) {
+      return c.json({ draft: null, cleared: true } satisfies ChatDraftTakeResponse);
+    }
+    const taken = await takeDraft({
+      send: async (data) => {
+        await call('send', { id: row.id, data }, opts);
+      },
+      read: async () => (await call('read', { id: row.id }, opts)).draft ?? null,
+      pause: () => new Promise((done) => setTimeout(done, REDRAW_MS)),
+    });
+    return c.json(taken satisfies ChatDraftTakeResponse);
+  });
+
+  // Not this prompt: it waits for a person, whatever the setting (Don't accept on its card).
+  app.post('/api/hosted-sessions/chat/requests/:request/keep', (c) => {
+    const id = c.req.param('request');
+    if (!/^r[0-9a-z]{1,40}$/.test(id)) return c.json({ error: 'no such request' }, 404);
+    return c.json({ kept: live.keep(id) });
+  });
+
+  // A hosted session's own switch, "Accept prompts by itself" (src/core/auto-accept.ts).
+  app.put('/api/hosted-sessions/:id/auto-accept', async (c) => {
+    const input = await body(c.req.raw);
+    if (typeof input.on !== 'boolean') return c.json({ error: 'expected { on: boolean }' }, 400);
+    const row = findHosted(db, c.req.param('id'));
+    setAutoAcceptSwitch(db, row.id, input.on);
+    notify(row.claudeSessionId ? [row.claudeSessionId] : []);
+    const autoAccept = hostedAutoAccept(db, [row]).get(row.id) ?? null;
+    return c.json({ autoAccept } satisfies { autoAccept: HostedAutoAccept | null });
   });
 
   // The owner's answer to a held request (src/server/chat-live.ts), by the id the server gave it.

@@ -7,16 +7,23 @@
 import type { ChatAnswer, ChatRequest, ChatRequestEnd } from '@shared/types';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
-import { answerRequest, chatRequestsQuery } from '@/api/chat';
+import { answerRequest, chatRequestsQuery, keepRequest } from '@/api/chat';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import Markdown from '@/features/session/insights/markdown';
-import { type AnswerDraft, answersOf, endWords, suggestionWords } from '@/lib/chat-cards';
+import {
+  type AnswerDraft,
+  answersOf,
+  autoSecondsLeft,
+  endWords,
+  suggestionWords,
+} from '@/lib/chat-cards';
 import { CARD } from '@/lib/glossary-chat';
 import { cn } from '@/lib/utils';
 
@@ -88,6 +95,7 @@ function DenyBox({
 }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
+  const field = useId();
   if (!open) {
     return (
       <Button variant="outline" size="sm" disabled={pending} onClick={() => setOpen(true)}>
@@ -97,11 +105,14 @@ function DenyBox({
   }
   return (
     <div className="grid w-full gap-2">
+      <Label htmlFor={field} className="font-normal text-xs">
+        {required ? CARD.change : CARD.reasonLabel}
+      </Label>
       <Textarea
+        id={field}
         autoFocus
         rows={2}
         value={text}
-        aria-label={required ? CARD.change : CARD.reasonLabel}
         placeholder={placeholder}
         onChange={(event) => setText(event.target.value)}
         className="min-h-16 bg-card"
@@ -123,10 +134,68 @@ function DenyBox({
   );
 }
 
+/**
+ * The countdown of a prompt the setting accepts by itself (Settings, Permission prompts), with
+ * Accept now and Don't accept for this one; or why the setting keeps it for a person.
+ */
+function AutoLine({
+  request,
+  pending,
+  onAccept,
+}: {
+  request: ChatRequest;
+  pending: boolean;
+  onAccept: () => void;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+  const [kept, setKept] = useState(false);
+  const counting = Boolean(request.auto);
+  useEffect(() => {
+    if (!counting) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(timer);
+  }, [counting]);
+  const left = autoSecondsLeft(request, now);
+  if (request.autoNever) {
+    return (
+      <p data-auto-never="" className="text-waiting-ink text-xs">
+        {CARD.auto.never(request.autoNever)}
+      </p>
+    );
+  }
+  if (kept && left === null) {
+    return <p className="text-muted-foreground text-xs">{CARD.auto.kept}</p>;
+  }
+  if (left === null || !request.auto) return null;
+  const keep = () =>
+    keepRequest(request.id).then(
+      () => setKept(true),
+      (error: Error) => toast.error(CARD.failed, { description: error.message }),
+    );
+  return (
+    <div
+      data-auto-countdown={left}
+      className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg bg-card px-2.5 py-1.5 text-xs"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="font-medium tabular-nums">{CARD.auto.in(left)}</span>
+        <span className="text-muted-foreground"> · {CARD.auto.rule[request.auto.rule]}</span>
+      </span>
+      <Button size="xs" disabled={pending} onClick={onAccept}>
+        {CARD.auto.now}
+      </Button>
+      <Button size="xs" variant="outline" disabled={pending} onClick={() => void keep()}>
+        {CARD.auto.keep}
+      </Button>
+    </div>
+  );
+}
+
 function PermissionCard({ request }: { request: ChatRequest }) {
   const { pending, send } = useAnswer(request);
   return (
     <Frame title={CARD.asks(request.tool)} request={request}>
+      <AutoLine request={request} pending={pending} onAccept={() => void send({ kind: 'allow' })} />
       {request.target && (
         <pre className="max-h-40 min-w-0 overflow-auto whitespace-pre-wrap rounded-lg bg-card px-2.5 py-2 font-mono text-[0.75rem] leading-[1.45] [overflow-wrap:anywhere]">
           {request.target}
@@ -341,7 +410,7 @@ function PlanCard({ request }: { request: ChatRequest }) {
           pending={pending}
           label={CARD.keepPlanning}
           required
-          placeholder={CARD.change}
+          placeholder={CARD.changePlaceholder}
           confirm={CARD.sendBack}
           onDeny={(message) => void send({ kind: 'keep-planning', message })}
         />

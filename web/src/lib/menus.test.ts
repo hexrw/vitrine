@@ -26,7 +26,6 @@ const NOT_IN_MENUS: Partial<Record<ShortcutId, string>> = {
   'terminals.leave': 'a click outside the terminal',
   'terminals.paste': 'the browser’s Paste',
   'terminals.copy': 'the browser’s Copy',
-  'terminals.view': 'the Chat | Terminal switch over the session',
   'board.next': 'moves the focus: the cards themselves',
   'board.prev': 'moves the focus: the cards themselves',
   'board.down': 'moves the focus: the cards themselves',
@@ -102,6 +101,7 @@ function menusOf(scope: ShortcutScope): MenuEntry[] {
       return [
         ...sessionMenu(hosted(), ctx()),
         ...sessionMenu(hosted(), ctx({ open: true })),
+        ...sessionMenu(hosted({ status: 'busy' }), ctx({ open: true, view: 'terminal' })),
         ...sessionMenu(hosted({ state: 'sleeping', status: null }), ctx()),
         ...sessionMenu(hosted({ state: 'sleeping', archivedAt: 1 }), ctx()),
         ...barMenu(hosted(), { ...ctx({ open: true }), selection: true, asShown: false }),
