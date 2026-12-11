@@ -1,13 +1,19 @@
 import { describe, expect, test } from 'bun:test';
 import type { SlotHolder, SlotResponse } from '@shared/types';
 import {
+  countChoices,
+  countReason,
+  countSetting,
+  countValue,
   historyLine,
   holderFacts,
   keptWords,
+  overWords,
   patternLines,
   patternProblem,
   slotLook,
   slotRole,
+  slotRows,
   spanWords,
 } from './slot';
 
@@ -143,5 +149,83 @@ describe('the panel’s words', () => {
     expect(patternLines(' ^a$ \n\n^b( |$)\n')).toEqual(['^a$', '^b( |$)']);
     expect(patternProblem('^ok$')).toBeNull();
     expect(patternProblem('(oops')).not.toBeNull();
+  });
+});
+
+describe('several slots', () => {
+  const count = (value: number, setting: 'auto' | number = 'auto') => ({
+    value,
+    setting,
+    auto: { value: 3, memoryGb: 64, performanceCores: 12, efficiencyCores: 4 },
+    max: 8,
+  });
+  const second = holder({
+    slot: 2,
+    session: 'claude-d',
+    name: 'Docs',
+    hosted: null,
+    since: NOW - 3 * MIN,
+    keptUntil: NOW + 60 * MIN,
+  });
+  const two = view({
+    holder: holder({ slot: 1 }),
+    holders: [holder({ slot: 1 }), second],
+    count: count(3),
+    queue: [waiter('w')],
+  });
+
+  test('the indicator: held of the count, each holder, who waits', () => {
+    expect(slotLook(two, NOW, 'en-GB')).toEqual({
+      tone: 'held',
+      short: '2 of 3 held',
+      long: 'Heavy slots: 2 of 3 held: Fix the login for 12 min; Docs for 3 min, Kept until 15:00, 1 waiting',
+      waiting: 1,
+    });
+    expect(slotLook(view({ count: count(3), holders: [] }), NOW)).toMatchObject({
+      tone: 'free',
+      short: '3 slots free',
+      long: 'Heavy slots: 3 slots free',
+    });
+    // A count of one reads as it always did, with or without the new fields.
+    expect(
+      slotLook(view({ holder: holder(), holders: [holder()], count: count(1) }), NOW).short,
+    ).toBe('Held by Fix the login');
+  });
+
+  test('any holder’s row is marked; the panel lists every slot, free ones too', () => {
+    expect(slotRole(two, { id: 'x', claudeSessionId: 'claude-d' })).toEqual({ role: 'holds' });
+    expect(slotRows(two).map((r) => [r.slot, r.holder?.name ?? null])).toEqual([
+      [1, 'Fix the login'],
+      [2, 'Docs'],
+      [3, null],
+    ]);
+    // Lowered below what holds: every hold still listed, and said.
+    const lowered = view({ holders: [holder({ slot: 1 }), second], count: count(1, 1) });
+    expect(slotRows(lowered).map((r) => r.slot)).toEqual([1, 2]);
+    expect(overWords(lowered)).toBe(
+      '2 sessions hold one, more than 1: nobody is stopped, and no other session gets one until fewer hold.',
+    );
+    expect(overWords(two)).toBeNull();
+  });
+
+  test('the count’s choices, its value and how it came about', () => {
+    expect(countChoices(count(3)).slice(0, 3)).toEqual([
+      { value: 'auto', label: 'Automatic (3)' },
+      { value: '1', label: '1' },
+      { value: '2', label: '2' },
+    ]);
+    expect(countChoices(undefined)).toHaveLength(9);
+    expect(countValue(count(2, 2))).toBe('2');
+    expect(countValue(count(3))).toBe('auto');
+    expect(countSetting('auto')).toBe('auto');
+    expect(countSetting('4')).toBe(4);
+    expect(countSetting('x')).toBeNull();
+    expect(countReason(count(3))).toBe(
+      'Worked out from this machine: 64 GB of memory, 12 performance cores. One per 16 GB and per 4 performance cores, whichever gives fewer.',
+    );
+    expect(countReason(count(2, 2))).toBe('Set by hand; automatic would give 3 here.');
+    expect(countReason(undefined)).toBe(
+      'Automatic: one until Vitrine has read what this machine has.',
+    );
   });
 });

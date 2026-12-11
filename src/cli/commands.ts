@@ -24,7 +24,7 @@ const ORDER = [
   'settings', 'settings get', 'settings set', 'settings reset',
   'hooks', 'hook',
   'slot status', 'slot queue', 'slot acquire', 'slot release', 'slot keep', 'slot unkeep',
-  'slot on', 'slot off',
+  'slot count', 'slot on', 'slot off',
   'classify', 'compact', 'compact path',
   'session list', 'session new', 'session attach', 'session prompt', 'session keys',
   'session wait', 'session read', 'session stop', 'session wake', 'session rename', 'session rm',

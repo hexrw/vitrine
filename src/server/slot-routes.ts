@@ -1,16 +1,19 @@
-// The heavy slot (src/core/slot.ts) for the Sessions page: who holds it, who waits, the last
-// day's history, and the owner's Release, Keep and Unkeep. Mounted on the terminal bridge, so
-// behind the same checks as every hosted-sessions endpoint (src/server/terminals.ts): a release
-// stops processes. Also the server's reaper: a pass every 30 s, and the pages told when what they
-// show changed, whoever changed it (the hook and `vitrine slot` write the same file).
+// The heavy slot (src/core/slot.ts) for the Sessions page: who holds each slot, who waits, the
+// count, the last day's history, and the owner's Release, Keep and Unkeep of one hold. Mounted on
+// the terminal bridge, so behind the same checks as every hosted-sessions endpoint
+// (src/server/terminals.ts): a release stops processes. Also the server's reaper: a pass every
+// 30 s, and the pages told when what they show changed, whoever changed it (the hook and
+// `vitrine slot` write the same file). The machine is measured once as the server starts, for
+// the automatic count.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Context, Hono } from 'hono';
 import type { Db } from '../core/db.ts';
-import { REAP_EVERY_MS, Slot } from '../core/slot.ts';
+import { REAP_EVERY_MS, Slot, type Which } from '../core/slot.ts';
 import { readConfig, slotDir } from '../core/slot-config.ts';
+import { lastMeasured, machine, slotCount } from '../core/slot-count.ts';
 import { slotNames, slotView, viewSessions } from '../core/slot-view.ts';
-import type { SlotResponse } from '../shared/types.ts';
+import type { SlotCount, SlotResponse } from '../shared/types.ts';
 
 export const SLOT_PATH = '/api/hosted-sessions/slot';
 
@@ -42,6 +45,25 @@ export class ServerSlot {
     return this.#slot;
   }
 
+  /** The count: from what the state keeps of the machine, else what this server measured. */
+  count(): SlotCount {
+    const slot = this.get(false);
+    const measured = lastMeasured();
+    if (!slot) return slotCount(readConfig().count, measured);
+    if (measured && !slot.facts()) slot.remember(measured);
+    return slot.count();
+  }
+
+  /** Measures the machine (as the server starts) and keeps it in the state when there is one. */
+  async measure(): Promise<void> {
+    try {
+      const facts = await machine();
+      this.get(false)?.remember(facts);
+    } catch (error) {
+      console.error('vitrine: the machine could not be measured for the heavy slot:', error);
+    }
+  }
+
   view(db: Db): SlotResponse | null {
     const slot = this.get(false);
     if (!slot) {
@@ -52,6 +74,8 @@ export class ServerSlot {
         enabled: config.enabled,
         now,
         holder: null,
+        holders: [],
+        count: this.count(),
         queue: [],
         history: [],
         limits: config.limits,
@@ -63,6 +87,7 @@ export class ServerSlot {
       slot.config(),
       slotNames(db.sqlite, viewSessions(state)),
       slot.deps.now(),
+      this.count(),
     );
   }
 
@@ -84,11 +109,12 @@ export class ServerSlot {
   /** The reaper on a timer, while the slot is on or held; `notify` when a pass changed something. */
   start(notify: () => void, everyMs = REAP_EVERY_MS): void {
     if (this.#timer) return;
+    void this.measure();
     this.#timer = setInterval(async () => {
       const slot = this.get(false);
       if (!slot) return;
       try {
-        if (!slot.config().enabled && !slot.state().hold) return;
+        if (!slot.config().enabled && slot.state().holds.length === 0) return;
         await slot.reap({ force: true });
         if (this.changed()) notify();
       } catch (error) {
@@ -120,10 +146,16 @@ export function slotRoutes(
       : c.json({ error: 'the heavy slot’s state cannot be opened (the server log says why)' }, 503);
   };
 
+  /** The body, or nothing (an older page sends `{}`, or no body). */
+  const read = (req: Request) => body(req).catch(() => ({}) as Record<string, unknown>);
+  /** The hold a request names: `session`'s, else the first (an older page's `holder`). */
+  const which = (data: Record<string, unknown>): Which =>
+    typeof data.session === 'string' && data.session ? { session: data.session } : null;
+
   app.get(SLOT_PATH, (c) => answer(c));
 
   app.post(`${SLOT_PATH}/release`, async (c) => {
-    await slot.get()?.release(null, 'by the owner');
+    await slot.get()?.release(which(await read(c.req.raw)), 'by the owner');
     notify();
     return answer(c);
   });
@@ -145,14 +177,14 @@ export function slotRoutes(
         400,
       );
     }
-    const kept = slot.get()?.keep(minutes);
-    if (!kept) return c.json({ error: 'the heavy slot is free: nothing to keep' }, 409);
+    const kept = slot.get()?.keep(minutes, which(data));
+    if (!kept) return c.json({ error: 'no such hold: nothing to keep' }, 409);
     notify();
     return answer(c);
   });
 
-  app.post(`${SLOT_PATH}/unkeep`, (c) => {
-    slot.get()?.unkeep();
+  app.post(`${SLOT_PATH}/unkeep`, async (c) => {
+    slot.get()?.unkeep(which(await read(c.req.raw)));
     notify();
     return answer(c);
   });

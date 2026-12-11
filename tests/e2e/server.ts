@@ -48,6 +48,8 @@ Object.assign(process.env, {
   // Where a session that runs elsewhere runs: the process table a spec writes to ps-table, else
   // none (only "Running elsewhere" is known), never this machine's own.
   VITRINE_PS_BIN: join(root, 'fake-ps'),
+  // The heavy slot's automatic count reads this machine, not the one running the specs: one slot.
+  VITRINE_SLOT_MACHINE: '16,4,6',
   FAKE_BUN: process.execPath,
   FAKE_MAIN: MAIN,
 });

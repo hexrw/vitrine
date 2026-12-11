@@ -1270,11 +1270,13 @@ export async function seed(
     });
     sweepTodo(db, now);
 
-    // The heavy slot, on: the cart's session holds it for a build and the checkout's waits. Both
-    // have the server's pid, so they stay; a day without heavy work before the reaper ends it.
+    // The heavy slot, on, two at once: the cart's session holds slot 1 for a build, the search's
+    // slot 2 for a dev server, and the checkout's waits. All have the server's pid, so they stay;
+    // a day without heavy work before the reaper ends a hold.
     writeConfig({
       ...defaultConfig(),
       enabled: true,
+      count: 2,
       limits: { ...DEFAULT_LIMITS, idleEmptyMinutes: 24 * 60 },
     });
     const slot = new Slot();
@@ -1282,6 +1284,11 @@ export async function seed(
       { session: SESSIONS.cart.id, label: 'shop', cwd: repo, pid },
       { kind: 'build', phrase: 'a build' },
       'npm run build',
+    );
+    slot.request(
+      { session: SESSIONS.search.id, label: 'shop', cwd: repo, pid },
+      { kind: 'server', phrase: 'a dev server' },
+      'npm run dev',
     );
     slot.enqueue({ session: SESSIONS.checkout.id, label: 'shop', cwd: repo, pid }, pid);
     slot.close();

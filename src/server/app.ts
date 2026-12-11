@@ -41,6 +41,7 @@ import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import type { SkillPlaces } from '../core/skills.ts';
 import { patchConfig, readConfig, SlotConfigError, writeConfig } from '../core/slot-config.ts';
+import { lastMeasured, slotCount } from '../core/slot-count.ts';
 import { configView } from '../core/slot-view.ts';
 import { heavyMarks } from '../core/spend.ts';
 import { storageReport } from '../core/storage.ts';
@@ -636,11 +637,14 @@ export function createApp({
   // -------------------------------------------------- heavy slot: what is heavy
 
   /** The configuration, and whether Claude Code's settings hold the slot's hook. */
-  const slotConfig = () =>
-    configView(
-      readConfig(),
+  const slotConfig = () => {
+    const config = readConfig();
+    return configView(
+      config,
       slotHookStatus(join(claudeDir(), 'settings.json')),
+      slotCount(config.count, lastMeasured()),
     ) satisfies SlotConfigResponse;
+  };
 
   app.get('/api/slot/config', (c) => c.json(slotConfig()));
 

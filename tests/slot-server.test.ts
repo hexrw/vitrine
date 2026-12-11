@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import { createHosted } from '../src/core/hosted.ts';
 import { Slot } from '../src/core/slot.ts';
-import { defaultConfig } from '../src/core/slot-config.ts';
+import { type CountSetting, defaultConfig } from '../src/core/slot-config.ts';
 import { ensureSession } from '../src/core/store.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import { ServerSlot } from '../src/server/slot-routes.ts';
@@ -20,7 +20,9 @@ process.env.VITRINE_HOME = home;
 process.env.CLAUDE_CONFIG_DIR = join(home, 'claude');
 const dir = join(home, 'slot');
 const db = open();
-const on = () => ({ ...defaultConfig(), enabled: true });
+/** The count the slot's configuration gives; the tests of several slots set it. */
+let count: CountSetting = 'auto';
+const on = () => ({ ...defaultConfig(), enabled: true, count });
 /** Another process's view of the same file: the hook, or `vitrine slot`. */
 const elsewhere = () => new Slot({ dir, config: on });
 const serverSlot = new ServerSlot(() => new Slot({ dir, config: on }));
@@ -180,5 +182,73 @@ describe('the configuration routes', () => {
     expect((await patch({ kinds: { build: { patterns: ['(oops'] } } })).status).toBe(400);
     expect((await patch({ kinds: { lint: { on: true } } })).body.error).toContain('unknown kind');
     expect((await patch('nope')).status).toBe(400);
+  });
+});
+
+describe('several slots on the routes', () => {
+  test('every hold with its slot, the count; Release, Keep and Unkeep name one hold', async () => {
+    count = 3;
+    const other = elsewhere();
+    // Whatever earlier tests left: freed first.
+    await other.release({ all: true }, 'forced');
+    const pid = process.pid;
+    other.request(
+      { session: 'claude-a', label: 'api', cwd: '/work/api', pid },
+      { kind: 'build', phrase: 'a build' },
+      'npm run build',
+    );
+    other.request(
+      { session: 'claude-d', label: 'docs', cwd: '/work/docs', pid },
+      { kind: 'server', phrase: 'a dev server' },
+      'npm run dev',
+    );
+    const { body } = await call('');
+    expect(body.count).toMatchObject({ value: 3, setting: 3, max: 8 });
+    expect(body.holders?.map((h) => [h.slot, h.session, h.name])).toEqual([
+      [1, 'claude-a', 'Fix the login'],
+      [2, 'claude-d', 'docs'],
+    ]);
+    expect(body.holder?.session).toBe('claude-a');
+
+    const kept = await call('/keep', { minutes: 30, session: 'claude-d' });
+    expect(kept.body.holders?.map((h) => h.keptUntil !== null)).toEqual([false, true]);
+    expect((await call('/keep', { minutes: 30, session: 'claude-x' })).status).toBe(409);
+    const unkept = await call('/unkeep', { session: 'claude-d' });
+    expect(unkept.body.holders?.[1]?.keptUntil).toBeNull();
+
+    const released = await call('/release', { session: 'claude-d' });
+    expect(released.body.holders?.map((h) => h.session)).toEqual(['claude-a']);
+    // A stale page naming a session that holds nothing releases nothing.
+    expect((await call('/release', { session: 'claude-d' })).body.holders).toHaveLength(1);
+    // An older page sends no session: the first hold, the one it shows.
+    expect((await call('/release', {})).body.holders).toEqual([]);
+    other.close();
+    count = 'auto';
+  });
+});
+
+describe('the count in the configuration', () => {
+  const patch = async (body: unknown) => {
+    const res = await app.request('/api/slot/config', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return {
+      status: res.status,
+      body: (await res.json()) as SlotConfigResponse & { error?: string },
+    };
+  };
+
+  test('auto by default, a number set and back, a bad one refused', async () => {
+    const shown = (await (await app.request('/api/slot/config')).json()) as SlotConfigResponse;
+    expect(shown.count).toMatchObject({ setting: 'auto', max: 8 });
+    const two = await patch({ count: 2 });
+    expect(two.status).toBe(200);
+    expect(two.body.count).toMatchObject({ value: 2, setting: 2 });
+    const bad = await patch({ count: 9 });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toContain('count: auto, or a whole number from 1 to 8');
+    expect((await patch({ count: 'auto' })).body.count?.setting).toBe('auto');
   });
 });

@@ -6,17 +6,20 @@ import { open } from '../core/db.ts';
 import { claudeDir } from '../core/paths.ts';
 import {
   describeHold,
+  describeSlots,
   REAP_EVERY_MS,
+  runsOf,
   Slot,
   type SlotState,
   span,
   type Who,
   whoIs,
 } from '../core/slot.ts';
-import { readConfig, writeConfig } from '../core/slot-config.ts';
+import { MAX_COUNT, parseCount, readConfig, writeConfig } from '../core/slot-config.ts';
+import { countReason, RULE } from '../core/slot-count.ts';
 import { slotNames, slotView, viewSessions } from '../core/slot-view.ts';
 import { installedHooks } from '../hooks/settings.ts';
-import type { SlotResponse } from '../shared/types.ts';
+import type { SlotHolder, SlotResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 
 /** How often a waiting `acquire` tries again; tests make it short. */
@@ -46,28 +49,50 @@ function view(slot: Slot, state: SlotState): SlotResponse {
   }
   const known = slotNames(sqlite, viewSessions(state));
   sqlite?.close();
-  return slotView(state, slot.config(), known, slot.deps.now());
+  return slotView(state, slot.config(), known, slot.deps.now(), slot.count());
 }
 
 const say = (text: string) => console.log(`heavy slot: ${text}`);
 
+/** "held by api (session 1a2b3c4d) for 12m, took it for a build, kept until 14:30". */
+function heldLine(h: SlotHolder, now: number): string {
+  let held = `held by ${h.name} (session ${h.session.slice(0, 8)}) for ${span(now - h.since)}`;
+  if (h.phrase) held += `, took it for ${h.phrase}`;
+  if (h.processes > 0) held += `, ${h.processes} process${h.processes === 1 ? '' : 'es'} recorded`;
+  if (h.server) held += `, dev server up, last active ${span(now - h.lastActive)} ago`;
+  if (h.keptForever) held += ', kept until released';
+  else if (h.keptUntil) {
+    held += `, kept until ${new Date(h.keptUntil).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+  }
+  return held;
+}
+
+/** "1 slot (automatic: ...)"; with more: "2 of 3 slots held (automatic: ...)". */
+function countLine(v: SlotResponse): string {
+  const count = v.count;
+  const n = count?.value ?? 1;
+  const why = count ? ` (${countReason(count)})` : '';
+  const holders = v.holders ?? (v.holder ? [v.holder] : []);
+  if (n <= 1 && holders.length <= 1) return `1 slot${why}`;
+  const over = holders.length > n ? `; no new hold until fewer than ${n} hold` : '';
+  return `${holders.length} of ${n} slots held${why}${over}`;
+}
+
 function statusLines(v: SlotResponse): string[] {
   const lines = [
-    `heavy slot: ${v.enabled ? 'on' : 'off (vitrine slot on, then vitrine hooks install)'}`,
+    `heavy slot: ${v.enabled ? 'on' : 'off (vitrine slot on, then vitrine hooks install)'}; ${countLine(v)}`,
   ];
-  const h = v.holder;
-  if (!h) lines.push('  free');
-  else {
-    let held = `  held by ${h.name} (session ${h.session.slice(0, 8)}) for ${span(v.now - h.since)}`;
-    if (h.phrase) held += `, took it for ${h.phrase}`;
-    if (h.processes > 0)
-      held += `, ${h.processes} process${h.processes === 1 ? '' : 'es'} recorded`;
-    if (h.server) held += `, dev server up, last active ${span(v.now - h.lastActive)} ago`;
-    if (h.keptForever) held += ', kept until released';
-    else if (h.keptUntil) {
-      held += `, kept until ${new Date(h.keptUntil).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+  const n = v.count?.value ?? 1;
+  const holders = v.holders ?? (v.holder ? [v.holder] : []);
+  if (n <= 1 && holders.length <= 1) {
+    const [h] = holders;
+    lines.push(h ? `  ${heldLine(h, v.now)}` : '  free');
+  } else {
+    const last = Math.max(n, ...holders.map((h) => h.slot ?? 1));
+    for (let slot = 1; slot <= last; slot++) {
+      const h = holders.find((x) => (x.slot ?? 1) === slot);
+      if (h || slot <= n) lines.push(`  slot ${slot}: ${h ? heldLine(h, v.now) : 'free'}`);
     }
-    lines.push(held);
   }
   v.queue.forEach((w, i) => {
     lines.push(
@@ -80,6 +105,7 @@ function statusLines(v: SlotResponse): string[] {
 async function status(input: Input): Promise<void> {
   const slot = new Slot();
   try {
+    await slot.measure({ fresh: true });
     await slot.reap({ force: true });
     const v = view(slot, slot.state());
     if (input.flag('json')) console.log(JSON.stringify(v, null, 2));
@@ -112,6 +138,7 @@ async function queue(input: Input): Promise<void> {
 async function acquire(input: Input): Promise<void> {
   const who = me(input);
   const slot = new Slot();
+  if (slot.config().count === 'auto') await slot.measure();
   let ticket: number | null = null;
   const leave = () => {
     if (ticket === null) return;
@@ -162,20 +189,30 @@ async function release(input: Input): Promise<void> {
   const force = input.flag('force');
   const slot = new Slot();
   try {
-    const done = await slot.release(force ? null : who, force ? 'forced' : 'by its session');
+    const done = await slot.release(
+      force ? { all: true } : { session: who.session },
+      force ? 'forced' : 'by its session',
+    );
     if (!done.released) {
       if (!done.holder) say('already free');
       else {
+        const state = slot.state();
+        const count = slot.count().value;
         say(
-          `${describeHold(done.holder, slot.state().runs, slot.deps.now())}. It is not held by ` +
-            'this session; nothing released (--force releases it whoever holds it).',
+          count <= 1 && state.holds.length <= 1
+            ? `${describeHold(done.holder, runsOf(state.runs, done.holder), slot.deps.now())}. It ` +
+                'is not held by this session; nothing released (--force releases it whoever holds it).'
+            : `${describeSlots(state.holds, state.runs, count, slot.deps.now())}. None is held by ` +
+                'this session; nothing released (--force releases every hold).',
         );
         process.exitCode = 1;
       }
       return;
     }
     const n = done.stopped.length;
-    say(n > 0 ? `released (${n} process${n === 1 ? '' : 'es'} stopped)` : 'released');
+    const stopped = n > 0 ? ` (${n} process${n === 1 ? '' : 'es'} stopped)` : '';
+    const holds = done.holders.length;
+    say(holds > 1 ? `released ${holds} holds${stopped}` : `released${stopped}`);
   } finally {
     slot.close();
   }
@@ -183,6 +220,7 @@ async function release(input: Input): Promise<void> {
 
 async function keep(input: Input): Promise<void> {
   const raw = input.str('minutes');
+  const who = me(input);
   const slot = new Slot();
   try {
     let minutes: number | null = slot.config().limits.keepMinutes;
@@ -193,26 +231,69 @@ async function keep(input: Input): Promise<void> {
         die('slot keep: whole minutes from 1 to 10080, or forever');
       }
     }
-    const kept = slot.keep(minutes);
+    const kept = slot.keep(minutes, { session: who.session, orOnly: true });
     if (!kept) {
-      say('free, so there is nothing to keep. Start the dev server first.');
+      say(
+        slot.state().holds.length === 0
+          ? 'free, so there is nothing to keep. Start the dev server first.'
+          : 'this session holds none of the slots, so there is nothing of its own to keep. Run ' +
+              'it in the session whose dev server should stay up, or with --session <its id>.',
+      );
       process.exitCode = 1;
       return;
     }
     say(
-      `${describeHold(kept, slot.state().runs, slot.deps.now())}. The reaper and the time cap ` +
-        'are paused until then; `vitrine slot unkeep` resumes them.',
+      `${describeHold(kept, runsOf(slot.state().runs, kept), slot.deps.now())}. The reaper and ` +
+        'the time cap are paused until then; `vitrine slot unkeep` resumes them.',
     );
   } finally {
     slot.close();
   }
 }
 
-function unkeep(): void {
+function unkeep(input: Input): void {
+  const who = me(input);
   const slot = new Slot();
   try {
-    const hold = slot.unkeep();
-    say(`${describeHold(hold, slot.state().runs, slot.deps.now())}. The reaper is active again.`);
+    const hold = slot.unkeep({ session: who.session, orOnly: true });
+    const runs = hold ? runsOf(slot.state().runs, hold) : [];
+    say(`${describeHold(hold, runs, slot.deps.now())}. The reaper is active again.`);
+  } finally {
+    slot.close();
+  }
+}
+
+/** `vitrine slot count [auto|N]`: how many may hold a slot at once; set it, or show it. */
+async function count(input: Input): Promise<void> {
+  const raw = input.str('count');
+  const slot = new Slot();
+  try {
+    if (raw !== undefined) {
+      const setting = parseCount(raw);
+      if (setting === null) die(`slot count: auto, or a whole number from 1 to ${MAX_COUNT}`);
+      const config = readConfig();
+      if (config.count !== setting) writeConfig({ ...config, count: setting });
+    }
+    await slot.measure({ fresh: true });
+    const now = slot.count();
+    if (input.flag('json')) {
+      console.log(JSON.stringify(now, null, 2));
+      return;
+    }
+    const holds = slot.state().holds.length;
+    const lines = [
+      `${now.value} at a time (${countReason(now)})`,
+      ...(now.setting === 'auto' ? [`the rule: ${RULE}`] : []),
+      ...(now.auto && now.setting !== 'auto'
+        ? [`automatic would give ${now.auto.value} on this machine`]
+        : []),
+      ...(holds > now.value
+        ? [
+            `${holds} hold one now: nobody is stopped, and no new hold is granted until fewer than ${now.value} hold`,
+          ]
+        : []),
+    ];
+    say(lines.join('\n  '));
   } finally {
     slot.close();
   }
@@ -250,13 +331,14 @@ export const SLOT: CommandSpec[] = [
   {
     name: 'slot status',
     group: 'slot',
-    summary: 'Who holds the heavy slot, since when, kept or not, and who waits',
+    summary: 'How many heavy slots, who holds each, since when, kept or not, and who waits',
     details: [
-      'One heavy process at a time on this machine: a dev server, an end-to-end run, a test run, ' +
-        'a build or an install (the patterns are in Settings, or <data>/slot/config.json). While ' +
-        '"Coordinate heavy commands" is on, a hook before every shell command of every Claude ' +
-        'Code session grants the slot when it is free and refuses a heavy command while another ' +
-        'session holds it. A pass of the reaper runs first.',
+      'A limited number of heavy processes at a time on this machine (one unless `vitrine slot ' +
+        'count` says more): a dev server, an end-to-end run, a test run, a build or an install ' +
+        '(the patterns are in Settings, or <data>/slot/config.json). While "Coordinate heavy ' +
+        'commands" is on, a hook before every shell command of every Claude Code session grants ' +
+        'a slot while one is free and refuses a heavy command once every slot is held by other ' +
+        'sessions. A pass of the reaper runs first.',
     ],
     options: [{ name: 'json', type: 'boolean', help: 'the state as JSON' }],
     examples: ['vitrine slot status', 'vitrine slot status --json'],
@@ -291,16 +373,17 @@ export const SLOT: CommandSpec[] = [
   {
     name: 'slot release',
     group: 'slot',
-    summary: "Free the heavy slot and stop what was recorded for this session's hold",
+    summary: "Free this session's heavy slot and stop what was recorded for its hold",
     details: [
       'Run it as soon as the dev server or tests are no longer needed. It stops the process ' +
         'groups Vitrine recorded for the hold (the shells Claude Code started for its heavy ' +
         'commands and what they started), nothing else. Subagents never release: the hold is ' +
-        "their session's. Another session's hold is left alone unless --force.",
+        "their session's. Other sessions' holds are left alone unless --force, which releases " +
+        "every hold (--session <id> releases that session's only).",
     ],
     options: [
       SESSION_OPTION,
-      { name: 'force', type: 'boolean', help: 'release it whoever holds it' },
+      { name: 'force', type: 'boolean', help: 'release every hold, whoever holds it' },
     ],
     examples: ['vitrine slot release'],
     run: release,
@@ -311,9 +394,11 @@ export const SLOT: CommandSpec[] = [
     summary: 'Keep the hold and its dev server up: pauses the reaper and the time cap',
     details: [
       'For when the owner wants to look at or click through something on the server. Without a ' +
-        'number, for the keep time in the configuration (120 minutes unless changed).',
+        'number, for the keep time in the configuration (120 minutes unless changed). Keeps this ' +
+        "session's hold, or the only hold there is.",
     ],
     args: [{ name: 'minutes', count: '?', help: 'minutes from now, or forever' }],
+    options: [SESSION_OPTION],
     examples: ['vitrine slot keep', 'vitrine slot keep 240', 'vitrine slot keep forever'],
     run: keep,
   },
@@ -321,7 +406,23 @@ export const SLOT: CommandSpec[] = [
     name: 'slot unkeep',
     group: 'slot',
     summary: 'Let the reaper end the hold again',
+    options: [SESSION_OPTION],
     run: unkeep,
+  },
+  {
+    name: 'slot count',
+    group: 'slot',
+    summary: 'How many heavy commands may run at once: show it, or set it (auto or a number)',
+    details: [
+      `auto (the default) works it out from the machine: ${RULE}. A number from 1 to ` +
+        `${MAX_COUNT} sets it by hand. More slots let heavy commands run side by side; on a ` +
+        'small machine that is how memory runs out and everything slows down. Lowering it ' +
+        'stops nobody: no new hold is granted until fewer hold than the count.',
+    ],
+    args: [{ name: 'count', count: '?', help: 'auto, or a number' }],
+    options: [{ name: 'json', type: 'boolean', help: 'the count and the machine as JSON' }],
+    examples: ['vitrine slot count', 'vitrine slot count 2', 'vitrine slot count auto'],
+    run: count,
   },
   {
     name: 'slot on',

@@ -2,7 +2,7 @@
 // waits only for this module, not for the whole command:
 //   pre-tool     PreToolUse on Bash: a light command goes through untouched (the configuration
 //                file and a match, nothing else); a heavy one is recorded when its session holds
-//                the slot, granted when the slot is free, refused with what to do otherwise
+//                a slot, granted when a slot is free, refused with what to do otherwise
 //   session-end  SessionEnd: frees the slot the ending session held (unless kept), stopping what
 //                was recorded for it, and drops its place in the queue
 // Both fail open: whatever goes wrong goes to <data>/hooks/errors.log and the command runs.
@@ -36,8 +36,12 @@ export async function preTool(data: Data): Promise<string | null> {
   try {
     // Another session's hold may have ended without a server to notice: a pass of the reaper
     // when one is due (at most every 30 s, whoever asks).
-    const holder = slot.state().hold;
-    if (holder && holder.session !== me.session && slot.reapDue()) await slot.reap();
+    const holds = slot.state().holds;
+    if (holds.some((h) => h.session !== me.session) && slot.reapDue()) await slot.reap();
+    // The automatic count needs what the machine has: measured once, then kept in the state.
+    if (config.count === 'auto' && !holds.some((h) => h.session === me.session)) {
+      await slot.measure();
+    }
     const answer = slot.request(me, heavy, command);
     if (answer.outcome === 'held') return null;
     const out =

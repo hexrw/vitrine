@@ -562,14 +562,38 @@ export const COPY = {
 } as const;
 
 /**
- * The heavy slot: one heavy command at a time across every Claude Code session on this machine
- * (a dev server, an end-to-end run, a test run, a build, an install). Shown on the Sessions page
- * (its bar, the rows of the sessions that hold or wait, the panel) and set in Settings.
+ * The heavy slot: a limited number of heavy commands at a time (one unless its count says more)
+ * across every Claude Code session on this machine (a dev server, an end-to-end run, a test run,
+ * a build, an install). Shown on the Sessions page (its bar, the rows of the sessions that hold
+ * or wait, the panel with its count) and set in Settings.
  */
 export const SLOT = {
   name: 'Heavy slot',
   about:
     'One heavy command at a time on this machine: dev servers, end-to-end runs, test runs, builds and installs. The other sessions wait their turn.',
+  // several slots
+  nameMany: 'Heavy slots',
+  aboutMany: (n: number) =>
+    `Up to ${n} heavy commands at a time on this machine: dev servers, end-to-end runs, test runs, builds and installs. The other sessions wait their turn.`,
+  heldOf: (held: number, n: number) => `${held} of ${n} held`,
+  allFree: (n: number) => `${n} slots free`,
+  slotN: (n: number) => `Slot ${n}`,
+  slotFree: 'Free',
+  over: (held: number, n: number) =>
+    `${held} sessions hold one, more than ${n}: nobody is stopped, and no other session gets one until fewer hold.`,
+  // the count
+  count: 'At once',
+  countSetting: 'Heavy commands at once',
+  countAuto: (n: number | null) => (n === null ? 'Automatic' : `Automatic (${n})`),
+  countWhyAuto: (gb: number, cores: number) =>
+    `Worked out from this machine: ${gb} GB of memory, ${cores} performance ${cores === 1 ? 'core' : 'cores'}. One per 16 GB and per 4 performance cores, whichever gives fewer.`,
+  countWhyUnknown: 'Automatic: one until Vitrine has read what this machine has.',
+  countWhyHand: (auto: number | null) =>
+    auto === null ? 'Set by hand.' : `Set by hand; automatic would give ${auto} here.`,
+  countRisk:
+    'A higher number lets heavy commands run side by side. On a small machine that is how memory runs out and everything slows down.',
+  countSaved: (words: string) => `Heavy commands at once: ${words}`,
+  countFailed: 'Could not change how many run at once',
   free: 'Slot free',
   freeBody: 'Nobody holds it. The next session to start a heavy command gets it.',
   off: 'Coordinating heavy commands is off. Settings turns it on.',
@@ -632,10 +656,10 @@ export const SLOT = {
   // Settings
   settingsTitle: 'Heavy commands',
   settingsAbout:
-    'One heavy command at a time across every Claude Code session on this machine; the others wait their turn instead of slowing everything down.',
+    'A limited number of heavy commands at a time across every Claude Code session on this machine (one on a small machine); the others wait their turn instead of slowing everything down.',
   coordinate: 'Coordinate heavy commands',
   coordinateHint:
-    'A hook before each shell command gives the slot to one session and tells the others to wait for it.',
+    'A hook before each shell command gives a free slot to a session and tells the others to wait for one.',
   hookInstalled: 'Its hook is in Claude Code’s settings.',
   hookMissing: 'Its hook is not in Claude Code’s settings yet: run vitrine hooks install.',
   hookLeft: 'Its hook is still in Claude Code’s settings: vitrine hooks install takes it out.',
