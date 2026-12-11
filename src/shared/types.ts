@@ -3044,7 +3044,7 @@ export interface LiveWhere {
   kind: LiveWhereKind;
   /** The program's own name (an app's or an executable's, never a path); null when none holds it. */
   program: string | null;
-  /** Its readable name ("WezTerm", "tmux", "VS Code"), else the program's own name; null with none. */
+  /** Its readable name ("kitty", "tmux", "VS Code"), else the program's own name; null with none. */
   name: string | null;
   /** What that program itself runs in, when known: the terminal a multiplexer is attached from, the terminal around an editor's. */
   inside: { kind: LiveWhereKind; name: string } | null;

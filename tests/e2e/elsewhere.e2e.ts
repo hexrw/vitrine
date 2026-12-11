@@ -21,12 +21,12 @@ test('a herdr record whose session runs in a terminal window: where it runs, not
   const sid = '5a0f3c1e-77aa-4d2b-9c11-0000000000c1';
 
   // Claude Code's live file for a process that runs (this one), and the process table: this
-  // process in a shell in a WezTerm window.
+  // process in a shell in a kitty window.
   const table = join(root, 'ps-table');
   writeFileSync(
     table,
     [
-      '  744     1 ??       /Applications/WezTerm.app/Contents/MacOS/wezterm-gui',
+      '  744     1 ??       /Applications/kitty.app/Contents/MacOS/kitty',
       '  910   744 ttys003  -zsh',
       `${process.pid}   910 ttys003  claude`,
       '',
@@ -71,7 +71,7 @@ test('a herdr record whose session runs in a terminal window: where it runs, not
     const dialog = page.getByRole('dialog');
     await expect(
       dialog.getByText(
-        /^Running elsewhere: in WezTerm, since .*\(pid \d+, ttys003\)\. Close it there before waking it here\.$/,
+        /^Running elsewhere: in kitty, since .*\(pid \d+, ttys003\)\. Close it there before waking it here\.$/,
       ),
     ).toBeVisible();
     await expect(dialog.getByText(/running in herdr/i)).toHaveCount(0);
@@ -81,13 +81,13 @@ test('a herdr record whose session runs in a terminal window: where it runs, not
 
     const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
     const row = nav.locator('[data-session-link]', { hasText: 'Invoice export' });
-    await expect(row).toContainText('Running elsewhere: in WezTerm');
+    await expect(row).toContainText('Running elsewhere: in kitty');
     await row.click();
     // Never ran here: what to do first, where it runs, and, apart, where the record came from.
     await expect(page.getByText('Close it where it runs first')).toBeVisible();
     await expect(
       page.getByText(
-        /^Running elsewhere: in WezTerm, since .*\(pid \d+, ttys003\)\. It has not run in Vitrine yet/,
+        /^Running elsewhere: in kitty, since .*\(pid \d+, ttys003\)\. It has not run in Vitrine yet/,
       ),
     ).toBeVisible();
     await expect(page.getByText('Imported from herdr')).toBeVisible();
