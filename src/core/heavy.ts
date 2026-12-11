@@ -432,9 +432,10 @@ export function assessNow(
 }
 
 /**
- * Checks the sessions working now and flags those far above usual: one Inbox notification per
- * step reached (kind heavy-use, folded per session and day), none on a sweep that finds the same
- * step again. Returns what was flagged anew.
+ * Checks the sessions working now and flags those far above usual. A session whose own flag or a
+ * subagent's reached a higher step in this sweep gets its Inbox notification raised once, built
+ * from everything flagged in it so far (kind heavy-use, one per session and day); a sweep that
+ * finds the same steps raises nothing. Returns what was flagged anew.
  */
 export function checkHeavy(
   db: Db,
@@ -454,26 +455,32 @@ export function checkHeavy(
       .all()
       .map((f) => [`${f.sessionId}\0${f.agentId}`, f]),
   );
-  const raised: HeavyRaised[] = [];
+  const stepped: Assessment[] = [];
   for (const a of assessed) {
     const known = flags.get(`${a.sessionId}\0${a.agentId}`) ?? null;
     if (a.step === 0 && !known) continue;
-    const notification = recordFlag(db, a, known, now);
-    if (a.step <= (known?.step ?? 0)) continue;
-    raised.push({
-      sessionId: a.sessionId,
-      agentId: a.agentId || null,
-      step: a.step,
-      factor: a.factor,
-      notification,
-    });
+    if (keepFlag(db, a, known, now)) stepped.push(a);
   }
-  return raised;
+  // Every flag of the sweep is kept before a notification is built, so it tells all of them.
+  const notifications = new Map<string, RaiseResult | null>();
+  for (const a of stepped) {
+    if (!notifications.has(a.sessionId)) {
+      notifications.set(a.sessionId, raiseHeavy(db, a.sessionId, now));
+    }
+  }
+  return stepped.map((a) => ({
+    sessionId: a.sessionId,
+    agentId: a.agentId || null,
+    step: a.step,
+    factor: a.factor,
+    notification: notifications.get(a.sessionId) ?? null,
+  }));
 }
 
 /**
  * Keeps a check's figures on the flag of a session or subagent (`known`: its row so far) and, when
- * it reached a higher step than before, raises its Inbox notification. The step never goes down.
+ * it reached a higher step than before, raises the session's Inbox notification. The step never
+ * goes down.
  */
 export function recordFlag(
   db: Db,
@@ -481,6 +488,11 @@ export function recordFlag(
   known: FlagRow | null,
   now = Date.now(),
 ): RaiseResult | null {
+  return keepFlag(db, a, known, now) ? raiseHeavy(db, a.sessionId, now) : null;
+}
+
+/** Writes a check's figures on a flag; true when it reached a higher step than before. */
+function keepFlag(db: Db, a: Assessment, known: FlagRow | null, now: number): boolean {
   const before = known?.step ?? 0;
   const row = {
     sessionId: a.sessionId,
@@ -496,30 +508,112 @@ export function recordFlag(
     .values(row)
     .onConflictDoUpdate({ target: [t.usageFlags.sessionId, t.usageFlags.agentId], set: row })
     .run();
-  return a.step > before ? raiseHeavy(db, a, now) : null;
+  return a.step > before;
 }
 
 const SEVERITY = ['notice', 'notice', 'warning', 'warning'] as const;
 
-/** The Inbox notification for a step reached: about the session, one per session and day. */
-function raiseHeavy(db: Db, a: Assessment, now: number): RaiseResult | null {
-  const times = `${Math.round(a.factor)}x`;
-  const label = a.label ? ` “${a.label}”` : '';
-  const who = a.agentId ? `Its ${a.kind ?? 'subagent'} subagent${label}` : 'This session';
-  const title = a.agentId
-    ? `A subagent used ${times} what one like it usually does`
-    : `Used ${times} what your sessions usually do`;
-  const body = `${who} has cost ${usd(a.cost)} at list price so far; usual is ${usd(a.usual.cost)}. Its usage, and what drives it, is on its page and the Usage page.`;
+/** One flag of a session as its notification tells it. */
+export interface HeavyFlag {
+  /** '' for the session as a whole. */
+  agentId: string;
+  /** The subagent's kind and label; null for the session or when unknown. */
+  kind: string | null;
+  label: string | null;
+  step: number;
+  factor: number;
+  cost: number;
+  usual: number;
+}
+
+const times = (factor: number) => `${Math.round(factor)}x`;
+
+/**
+ * The words of a session's heavy-use notification, from every flag of it: the session's own first
+ * when it is flagged, then its subagents (how many, the heaviest named). The severity is the
+ * highest step's, so a subagent's lower step never lowers it.
+ */
+export function heavyNotice(flags: readonly HeavyFlag[]): {
+  title: string;
+  body: string;
+  severity: 'notice' | 'warning';
+} {
+  const own = flags.find((f) => f.agentId === MAIN) ?? null;
+  const agents = flags
+    .filter((f) => f.agentId !== MAIN)
+    .sort((a, b) => b.step - a.step || b.factor - a.factor);
+  const top = agents[0] ?? null;
+  const most = Math.max(0, ...agents.map((a) => a.factor));
+  const n = agents.length;
+  let title: string;
+  if (own) {
+    title = `Used ${times(own.factor)} what your sessions usually do`;
+    if (n === 1) title += `, and a subagent ${times(most)} usual`;
+    if (n > 1) title += `, and ${n} of its subagents up to ${times(most)} usual`;
+  } else if (n > 1) {
+    title = `${n} subagents used up to ${times(most)} what ones like them usually do`;
+  } else {
+    title = `A subagent used ${times(most)} what one like it usually does`;
+  }
+  const parts: string[] = [];
+  if (own) {
+    parts.push(
+      `This session has cost ${usd(own.cost)} at list price so far; usual is ${usd(own.usual)}.`,
+    );
+  }
+  if (top) {
+    const which = `${top.kind ?? 'subagent'} subagent${top.label ? ` “${top.label}”` : ''}`;
+    const spent = `has cost ${usd(top.cost)} at list price so far; usual for one like it is ${usd(top.usual)}.`;
+    parts.push(
+      n === 1
+        ? `Its ${which} ${spent}`
+        : `${n} of its subagents cost far more than ones like them usually do. The heaviest, its ${which}, ${spent}`,
+    );
+  }
+  parts.push('Its usage, and what drives it, is on its page and the Usage page.');
+  const step = Math.max(0, ...flags.map((f) => f.step));
+  return { title, body: parts.join(' '), severity: SEVERITY[step] ?? 'warning' };
+}
+
+/**
+ * The session's heavy-use notification, built from every flag of it so far: one per session and
+ * day, so a later step of the session or of any subagent folds into it and rewrites it.
+ */
+function raiseHeavy(db: Db, sessionId: string, now: number): RaiseResult | null {
+  const agents = new Map(
+    db
+      .select()
+      .from(t.usageAgents)
+      .where(eq(t.usageAgents.sessionId, sessionId))
+      .all()
+      .map((a) => [a.agentId, a]),
+  );
+  const flags = db
+    .select()
+    .from(t.usageFlags)
+    .where(eq(t.usageFlags.sessionId, sessionId))
+    .all()
+    .filter((f) => f.step > 0)
+    .map(
+      (f): HeavyFlag => ({
+        agentId: f.agentId,
+        kind: f.agentId === MAIN ? null : (agents.get(f.agentId)?.kind ?? null),
+        label: f.agentId === MAIN ? null : (agents.get(f.agentId)?.label ?? null),
+        step: f.step,
+        factor: f.factor,
+        cost: f.cost,
+        usual: f.usual,
+      }),
+    );
+  if (flags.length === 0) return null;
   try {
     return raiseNotification(
       db,
       {
         kind: 'heavy-use',
-        title,
-        body,
-        severity: SEVERITY[a.step] ?? 'warning',
-        about: { type: 'session', id: a.sessionId },
-        key: `heavy-use:${a.sessionId}:${dayKey(now)}`,
+        ...heavyNotice(flags),
+        about: { type: 'session', id: sessionId },
+        key: `heavy-use:${sessionId}:${dayKey(now)}`,
       },
       { now },
     );

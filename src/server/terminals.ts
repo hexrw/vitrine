@@ -21,7 +21,7 @@ import type { Db } from '../core/db.ts';
 import { findHosted, HostedError, listHosted, toHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
 import { baseUrl } from '../core/paths.ts';
-import { hostedReplies } from '../core/replies.ts';
+import { repliesOf } from '../core/replies.ts';
 import { GitHubAccess } from '../core/repositories.ts';
 import { resumableList } from '../core/resumable.ts';
 import { searchResumable } from '../core/resume-search.ts';
@@ -567,10 +567,11 @@ export class TerminalBridge {
       } satisfies HostedSessionsResponse);
     });
 
-    // What Claude wrote lately in the session, from the end of its transcript (src/core/replies.ts).
+    // What Claude wrote lately in the session, from the end of its transcript (src/core/replies.ts);
+    // a session that is gone is an answer (`gone`), not a 404.
     app.get(`${HOSTED_PREFIX}/:id/replies`, (c) =>
       c.json(
-        hostedReplies(
+        repliesOf(
           db,
           c.req.param('id'),
           Number(c.req.query('limit')) || undefined,

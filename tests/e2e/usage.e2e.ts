@@ -18,6 +18,28 @@ function guard(page: Page): string[] {
 const wide = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
+test('a slow cold load of /usage logs no console error', async ({ page }) => {
+  const problems = guard(page);
+  // As on a cold server: the board's answer, which the app's first paint waits on, comes past the
+  // time the router shows a pending page, and the page's chunk comes late.
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  await page.route(
+    (url) => url.pathname === '/api/sessions',
+    async (route) => {
+      await wait(2500);
+      await route.continue();
+    },
+  );
+  await page.route(/\/assets\/usage-route[^/]*\.js$/, async (route) => {
+    await wait(1500);
+    await route.continue();
+  });
+  await page.goto('/usage');
+  await expect(page.getByRole('heading', { level: 1, name: 'Usage' })).toBeVisible();
+  await expect(page.getByRole('navigation').first()).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 test('the Usage page: ranges, the split, the most expensive sessions and one session', async ({
   page,
 }) => {

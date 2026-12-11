@@ -352,6 +352,13 @@ export function installedHooks(text: string): string[] {
     .map((spec) => spec.event);
 }
 
+/** Which of Vitrine's allow rules the settings hold. */
+export function installedRules(text: string): string[] {
+  if (text.trim() === '') return [];
+  const allow = allowList(read(text)) ?? [];
+  return ALLOW_RULES.filter((rule) => allow.includes(rule));
+}
+
 export interface WriteResult {
   changed: boolean;
   /** The copy made before the first change, when this call made it. */

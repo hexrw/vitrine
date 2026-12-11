@@ -2987,7 +2987,7 @@ export interface BackupManifest {
 //   GET    /api/hosted-sessions/folders?path=P                   -> HostedFoldersResponse
 //   GET    /api/hosted-sessions/place?path=P                     -> HostedPlaceResponse
 //   GET    /api/hosted-sessions/base?folder=F&base=B             -> HostedBaseResponse
-//   GET    /api/hosted-sessions/:id/replies?limit=N              -> HostedRepliesResponse
+//   GET    /api/hosted-sessions/:id/replies?limit=N              -> HostedRepliesResponse (gone: no such session)
 //   GET    /api/hosted-sessions/:id/terminal?token=T&cols=C&rows=R&wake=1   WebSocket
 //
 // The WebSocket: text frames are JSON, HostedTerminalServerMessage from the
@@ -3256,6 +3256,11 @@ export interface HostedRepliesResponse {
   replies: HostedReply[];
   /** Earlier replies exist that were not sent. */
   more: boolean;
+  /**
+   * True when no hosted session has this id (any more): removed while a page showed it. Absent
+   * otherwise, and from an older server, which answered 404.
+   */
+  gone?: boolean;
 }
 
 export interface HostedSessionCreate {

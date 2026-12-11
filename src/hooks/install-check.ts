@@ -1,0 +1,38 @@
+// What `vitrine hooks install` writes, as `vitrine doctor` checks it: the command hooks
+// (settings.ts; the heavy slot's aside, since they follow its setting and the doctor tells them on
+// a line of their own), the chat view's http hooks (chat-hooks.ts) while the server listens on
+// this machine, and the allow rules. Built from the same lists the install writes, so a part added
+// to the install is expected at once; tests/hook-settings.test.ts fails when the install writes
+// something this does not check. A module of its own because chat-hooks.ts imports settings.ts.
+import { CHAT_HOOKS, installedChatHooks } from './chat-hooks.ts';
+import { ALLOW_RULES, HOOKS, installedHooks, installedRules } from './settings.ts';
+
+export interface InstallCheck {
+  /** Every part the install writes, by name: an event, or `allow <rule>`. */
+  expected: string[];
+  /** The parts the settings lack. */
+  missing: string[];
+}
+
+/**
+ * The parts of an install and which of them `text` (settings.json) lacks. `chat`: whether the
+ * install writes the chat view's hooks, which it does only for a server on this machine
+ * (chatHooksEdit).
+ */
+export function installCheck(text: string, { chat = true }: { chat?: boolean } = {}): InstallCheck {
+  const hooks = new Set(installedHooks(text));
+  const chatHooks = new Set(installedChatHooks(text));
+  const rules = new Set(installedRules(text));
+  const parts: [string, boolean][] = [
+    ...HOOKS.map((spec): [string, boolean] => [spec.event, hooks.has(spec.event)]),
+    ...(chat ? CHAT_HOOKS : []).map((spec): [string, boolean] => [
+      spec.event,
+      chatHooks.has(spec.event),
+    ]),
+    ...ALLOW_RULES.map((rule): [string, boolean] => [`allow ${rule}`, rules.has(rule)]),
+  ];
+  return {
+    expected: parts.map(([name]) => name),
+    missing: parts.filter(([, has]) => !has).map(([name]) => name),
+  };
+}
