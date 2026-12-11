@@ -17,7 +17,10 @@ export interface BoardFilters {
   query: string;
   project: string | null;
   evidenceOnly: boolean;
+  /** Archived sessions too (the palette's search). */
   showHidden: boolean;
+  /** Only archived sessions: the board's Archived view. */
+  archivedOnly?: boolean;
   unreadOnly: boolean;
   /** Only sessions reported done that wait for the owner's look. */
   checkOnly?: boolean;
@@ -73,7 +76,7 @@ export function filterSessions(
   return sessions
     .filter(
       (s) =>
-        (filters.showHidden || !s.archived) &&
+        (filters.archivedOnly ? s.archived : filters.showHidden || !s.archived) &&
         (filters.project
           ? s.project === filters.project
           : !s.projectId || !hiddenProjects.has(s.projectId)) &&
@@ -90,11 +93,11 @@ export interface ProjectCount {
   count: number;
 }
 
-/** Projects of the sessions that could show, most sessions first. */
-export function projectCounts(sessions: readonly SessionCard[], showHidden: boolean) {
+/** Projects of the sessions that could show (the archived ones in the Archived view), most first. */
+export function projectCounts(sessions: readonly SessionCard[], archived: boolean) {
   const counts = new Map<string, number>();
   for (const s of sessions) {
-    if (!s.project || (s.archived && !showHidden)) continue;
+    if (!s.project || s.archived !== archived) continue;
     counts.set(s.project, (counts.get(s.project) ?? 0) + 1);
   }
   return [...counts]

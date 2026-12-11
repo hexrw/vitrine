@@ -180,10 +180,13 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   await expect(activeRow).toBeFocused();
   await expect(barTitle).toHaveText('Coupon fix in a terminal');
 
-  // Stop, then resume: claude starts again in the same terminal.
+  // Stop, then wake: claude starts again in the same terminal. A session stopped while open
+  // stays asleep until asked for.
   await page.getByRole('button', { name: 'Stop' }).click();
-  await expect(page.getByText('Stopped: this is its last screen')).toBeVisible();
-  await page.getByRole('button', { name: 'Resume' }).click();
+  await expect(
+    page.getByText(/^Stopped, (just now|\S+ ago): this is its last screen/),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Wake', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
   await expect
     .poll(async () => ((await screen(page)).match(/fake claude \S+ ready/g) ?? []).length, {

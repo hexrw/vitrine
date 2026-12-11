@@ -96,6 +96,9 @@ export interface Session {
   updatedAt: number | null;
   endedAt: number | null;
   archived: boolean;
+  /** When it was archived and why; null when it is not, or was archived before these were kept. */
+  archivedAt?: number | null;
+  archivedWhy?: ArchivedWhy | null;
   // The fields below are always sent by the server; they are optional only so
   // fixtures written before them still compile.
   /** The project the session ran in (see ProjectRef); `project` is its name. */
@@ -1232,12 +1235,22 @@ export interface AppSettings {
    */
   sessionNotifications?: boolean;
   /**
-   * How many of the sessions that were running when the session daemon last
-   * stopped it resumes at once when it starts again (most recently opened
-   * first, one every 20 s), 0 to 10; the rest wait, sleeping, until opened or
-   * prompted. Default 0. Always sent; optional only so older fixtures compile.
+   * After a forced restart (a crash, a kill, a power loss, the machine restarting; never a stop
+   * Vitrine or the owner asked for), how many of the sessions that were running the session
+   * daemon resumes by itself, one at a time: those cut off in the middle of a turn first, then
+   * the prompt caches that expire soonest, and only those whose cache is still alive. 0 to 10,
+   * 0 for none. Default 3. Daemons before the life cycle resumed the most recently opened after
+   * any restart. Always sent; optional only so older fixtures compile.
    */
   sessionEagerResume?: number;
+  /** Rule B: a running session nobody touched and that wrote nothing for this many hours sleeps; 0 never. Default 6. */
+  sessionSleepAfterHours?: number;
+  /** Rule C: only a session cut off less than this many hours ago resumes by itself (1 to 24). Default 12. */
+  sessionRestartWithinHours?: number;
+  /** Rule C: a session cut off in the middle of a turn gets a short continue prompt once resumed. Default false. */
+  sessionContinueAfterRestart?: boolean;
+  /** Rule D: a session nobody touched for this many days is archived (0 never). Default 30. */
+  sessionArchiveAfterDays?: number;
   /**
    * Days an open action item or open question is kept after its last change, 1 to 3650; then it
    * expires (state 'expired', out of the To do list) and goes for good after the trash's
@@ -2656,6 +2669,75 @@ export interface HostedSession {
   liveElsewhere?: boolean;
   /** Its Claude session's prompt cache (see CacheStatus); null when nothing says. */
   cache?: CacheStatus | null;
+  // Its life cycle (docs/sessions.md, "Life cycle"). Read from the record by the daemon and,
+  // for an older daemon's answers, added by the web server; absent from older builds.
+  /** The owner's Keep awake switch: never put to sleep for being idle. */
+  keepAwake?: boolean;
+  /** When a rule or the owner last put it to sleep, and why; null when nothing did since. */
+  sleptAt?: number | null;
+  sleptWhy?: HostedSleptWhy | null;
+  /** When it was archived, and why; null while it is not archived. */
+  archivedAt?: number | null;
+  archivedWhy?: ArchivedWhy | null;
+  /** When the daemon resumed it by itself after a forced restart (rule C); null otherwise. */
+  restartResumedAt?: number | null;
+  /** That restart cut it off in the middle of a turn: "Interrupted while working". */
+  cutBusy?: boolean;
+  // Sent by daemons that queue wakes (Hello.features has 'wake-queue'); absent from older ones.
+  /** A wake waits its turn: how many go first (0: it starts now). Null when none waits. */
+  wakeAhead?: number | null;
+  /** Why the last queued wake could not start it (the folder is gone, it runs elsewhere). */
+  wakeError?: string | null;
+  /** When someone last typed into its terminal (this daemon run); null when nobody has. */
+  inputAt?: number | null;
+}
+
+/**
+ * Why a hosted session was put to sleep, when a rule or the owner did it: idle, the idle rule
+ * (sessionSleepAfterHours); archived, archiving stopped it.
+ */
+export type HostedSleptWhy = 'idle' | 'archived';
+
+/**
+ * Why a session was archived: owner, the owner's Done (or the board's Archive); untouched, nobody
+ * touched it for sessionArchiveAfterDays; gone, it ran in a temporary folder that no longer exists.
+ */
+export type ArchivedWhy = 'owner' | 'untouched' | 'gone';
+
+/** POST /api/hosted-sessions/archive: archive (or bring back) hosted sessions by id. */
+export interface HostedArchiveRequest {
+  ids: string[];
+  archived: boolean;
+}
+
+export interface HostedArchiveResponse {
+  sessions: HostedSession[];
+}
+
+/**
+ * What archiving a session leaves open, as warnings that never block (the Done dialog). Each is
+ * null or empty when it does not hold, or when it could not be told.
+ */
+export interface SessionLeftovers {
+  /** The hosted record's id, or the Claude session id of a board session. */
+  id: string;
+  title: string;
+  /** It is in the middle of a turn: archiving stops it there. */
+  working: boolean;
+  /** Its pull request, when not merged or closed. */
+  pullRequest: PullRequestRef | null;
+  /** `git status --porcelain` lines of its folder (at most 20), and how many there are. */
+  uncommitted: string[];
+  uncommittedCount: number;
+  /** Its open questions and action items for the owner, by their text. */
+  openRecords: { kind: 'question' | 'action'; text: string }[];
+  /** Its prompt cache, while it is alive (archiving lets it expire). */
+  cache: CacheStatus | null;
+}
+
+/** GET /api/hosted-sessions/leftovers?ids=a,b (hosted ids or Claude session ids). */
+export interface SessionLeftoversResponse {
+  sessions: SessionLeftovers[];
 }
 
 export interface HostedSessionsResponse {

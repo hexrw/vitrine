@@ -157,10 +157,17 @@ keys() {
   echo "keys: off"
 }
 ask_line() {
+  if [ -f "$PWD/.input-box" ]; then
+    # As Claude Code draws its input box: what is typed shows after ❯, inside the box.
+    printf '\\n%s\\n\\n%s\\n  ? for shortcuts\\033[2A\\r❯ ' "$rule" "$rule"
+    return
+  fi
   [ -f "$PWD/.box" ] && printf '\\n%s\\n❯ \\n%s\\n  ? for shortcuts\\n' "$rule" "$rule"
   printf '> '
 }
 while ask_line; IFS= read -r line; do
+  # The box's lower part goes before the answer is written where it was.
+  [ -f "$PWD/.input-box" ] && printf '\\033[J'
   [ -f "$PWD/.deaf" ] && continue
   case "$line" in
     /exit) echo bye; exit 0 ;;
@@ -363,7 +370,12 @@ export async function startDaemon(box: Sandbox, env: Record<string, string> = {}
   const logFile = join(box.root, `daemon-${Date.now()}.log`);
   const proc = Bun.spawn([process.execPath, MAIN, 'session', 'daemon'], {
     cwd: box.root,
-    env: { ...box.env, VITRINE_SESSIONS_SCAN_MS: '200', ...env },
+    env: {
+      ...box.env,
+      VITRINE_SESSIONS_SCAN_MS: '200',
+      VITRINE_SESSIONS_WAKE_GAP_MS: '50',
+      ...env,
+    },
     stdout: Bun.file(logFile),
     stderr: Bun.file(logFile),
   });

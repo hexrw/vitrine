@@ -36,6 +36,7 @@ import {
   startInfo,
   startTickets,
 } from '../core/start.ts';
+import { withLifecycle } from '../daemon/archive.ts';
 import { call, DaemonConnection, DaemonError, DaemonUnavailable } from '../daemon/client.ts';
 import { herdrPanes, importHerdr, importRowView } from '../daemon/herdr.ts';
 import { sameToken, socketPath, terminalToken } from '../daemon/paths.ts';
@@ -60,6 +61,7 @@ import type {
 import { CLONES_PATH, cloneRoutes } from './clone-routes.ts';
 import { HELPER_PREFIX, HELPER_STREAM, helperRoutes } from './helper/routes.ts';
 import type { Helper } from './helper/service.ts';
+import { lifecycleRoutes } from './lifecycle.ts';
 import { type ServerSlot, slotRoutes } from './slot-routes.ts';
 
 export const HOSTED_PREFIX = '/api/hosted-sessions';
@@ -373,11 +375,12 @@ export class TerminalBridge {
     );
 
     // Every record goes out with what the board knows of it (src/core/hosted-rows.ts).
-    const facts = (session: HostedSession) => withBoardFacts(db, [session])[0] ?? session;
+    const facts = (session: HostedSession) =>
+      withBoardFacts(db, withLifecycle(db, [session]))[0] ?? session;
 
     app.get(HOSTED_PREFIX, async (c) => {
       try {
-        const sessions = await call('list', {}, opts);
+        const sessions = withLifecycle(db, await call('list', {}, opts));
         this.#startup.saw(sessions, false);
         return c.json({
           sessions: withBoardFacts(db, sessions),
@@ -510,6 +513,15 @@ export class TerminalBridge {
     }
     // The helper: its conversation, answers streamed, its changes undone (src/server/helper/).
     if (this.#options.helper) helperRoutes(app, this.#options.helper, jsonBody);
+    // Open (wake on open), Keep awake, Continue, archive and what it leaves open (lifecycle.ts).
+    lifecycleRoutes(
+      app,
+      db,
+      opts,
+      jsonBody,
+      (sessions) => withBoardFacts(db, sessions),
+      (ids) => this.#options.hub?.notify(ids),
+    );
 
     app.put(`${HOSTED_PREFIX}/order`, async (c) => {
       const body = await jsonBody(c.req.raw);

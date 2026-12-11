@@ -1,5 +1,5 @@
 // The Sessions list's controls: the quick filter over the top (All, Running, Needs you, with their
-// counts), the text filter (how many it shows, inside it), the Filters menu (states, sessions whose
+// counts, and Archived, an icon with its count, the only way to list archived sessions), the text filter (how many it shows, inside it), the Filters menu (states, sessions whose
 // cache is alive, and projects, several of each at once, with their counts), the View menu (group
 // and order), and a chip for
 // each filter on, each removable, all of them cleared in one go. One notice and one Clear filters
@@ -7,7 +7,7 @@
 // matching) in the list itself. What is chosen is remembered (the page keeps it in this browser,
 // as the board keeps its own). On a touch screen every control is 44px tall.
 import type { HostedSession } from '@shared/types';
-import { ListFilter, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Archive, ListFilter, Search, SlidersHorizontal, X } from 'lucide-react';
 import type { RefObject } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,6 +22,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
+import { Toggle } from '@/components/ui/toggle';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { TERMINAL } from '@/lib/glossary-terminal';
@@ -114,44 +115,65 @@ export function ListControls({
 
   return (
     <search className="grid gap-2 px-2 pt-2 pb-2">
-      <ToggleGroup
-        type="single"
-        aria-label={TERMINAL.quickLabel}
-        variant="default"
-        size="sm"
-        spacing={0.5}
-        value={filters.quick}
-        onValueChange={(next) => {
-          const quick = QUICK_FILTERS.find((q) => q === next);
-          if (quick) setFilters({ quick });
-        }}
-        className="segmented grid w-full auto-cols-fr grid-flow-col"
-      >
-        {QUICK_FILTERS.map((q) => (
-          <ToggleGroupItem
-            key={q}
-            value={q}
-            data-quick={q}
-            className="h-7 gap-1.5 px-2 text-[0.8125rem] pointer-coarse:h-11"
-          >
-            {q === 'running' && (
-              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-mark-busy" />
-            )}
-            <span className="truncate">{TERMINAL.quick[q]}</span>
-            <span
-              className={cn(
-                'shrink-0 text-xs tabular-nums',
-                q === 'needs' && counts.needs > 0
-                  ? 'rounded-full bg-waiting-wash px-1.5 font-semibold text-waiting-ink'
-                  : 'text-foreground/60',
-              )}
+      <div className="flex items-center gap-1.5">
+        <ToggleGroup
+          type="single"
+          aria-label={TERMINAL.quickLabel}
+          variant="default"
+          size="sm"
+          spacing={0.5}
+          value={filters.quick}
+          onValueChange={(next) => {
+            const quick = QUICK_FILTERS.find((q) => q === next);
+            if (quick) setFilters({ quick });
+          }}
+          className="segmented grid min-w-0 flex-1 auto-cols-fr grid-flow-col"
+        >
+          {QUICK_FILTERS.filter((q) => q !== 'archived').map((q) => (
+            <ToggleGroupItem
+              key={q}
+              value={q}
+              data-quick={q}
+              className="h-7 gap-1.5 px-2 text-[0.8125rem] pointer-coarse:h-11"
             >
-              <span className="sr-only">, </span>
-              {counts[q]}
-            </span>
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
+              {q === 'running' && (
+                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-mark-busy" />
+              )}
+              <span className="truncate">{TERMINAL.quick[q]}</span>
+              <span
+                className={cn(
+                  'shrink-0 text-xs tabular-nums',
+                  q === 'needs' && counts.needs > 0
+                    ? 'rounded-full bg-waiting-wash px-1.5 font-semibold text-waiting-ink'
+                    : 'text-foreground/60',
+                )}
+              >
+                <span className="sr-only">, </span>
+                {counts[q]}
+              </span>
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        {/* Archived: what left the list, the one way to list it; quiet, beside the others. */}
+        {(counts.archived > 0 || filters.quick === 'archived') && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Toggle
+                size="sm"
+                data-quick="archived"
+                aria-label={`${TERMINAL.quick.archived}, ${counts.archived}`}
+                pressed={filters.quick === 'archived'}
+                onPressedChange={(on) => setFilters({ quick: on ? 'archived' : 'all' })}
+                className="h-8 shrink-0 gap-1 rounded-full bg-fill px-2.5 text-muted-foreground text-xs tabular-nums data-[state=on]:bg-foreground data-[state=on]:text-background pointer-coarse:h-11"
+              >
+                <Archive aria-hidden="true" className="size-3.5" />
+                {counts.archived}
+              </Toggle>
+            </TooltipTrigger>
+            <TooltipContent>{TERMINAL.quick.archived}</TooltipContent>
+          </Tooltip>
+        )}
+      </div>
 
       <div className="flex items-center gap-1.5">
         <div className="relative min-w-0 flex-1">

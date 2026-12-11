@@ -106,9 +106,14 @@ export const TERMINAL = {
   shown: (n: number, of: number) => `${n} of ${of}`,
   // the quick filter over the list
   quickLabel: 'Show',
-  quick: { all: 'All', running: 'Running', needs: NEEDS_YOU },
+  quick: { all: 'All', running: 'Running', needs: NEEDS_YOU, archived: 'Archived' },
   /** The quick filter alone lets nothing through. */
-  quickEmpty: { all: '', running: 'No session runs here now.', needs: 'Nothing needs you now.' },
+  quickEmpty: {
+    all: '',
+    running: 'No session runs here now.',
+    needs: 'Nothing needs you now.',
+    archived: 'Nothing is archived.',
+  },
   showAll: 'Show all',
   needCount: (n: number) => (n === 1 ? '1 needs you' : `${n} need you`),
   // the list's filters, groups and order
@@ -143,7 +148,6 @@ export const TERMINAL = {
     idle: 'Idle',
     elsewhere: ELSEWHERE,
     sleeping: 'Sleeping',
-    ended: 'Ended',
   },
   dragHint: 'Rows drag to a new place in By hand order.',
   dragOff: (order: string) =>
@@ -153,6 +157,9 @@ export const TERMINAL = {
   groupCount: (n: number) => (n === 1 ? '1 session' : `${n} sessions`),
   unseen: 'New since you last looked',
   activeAgo: (when: string) => `Last active ${when}`,
+  /** A short time back (shortAgo's 3h, 2d) as words. */
+  ago: (short: string) => `${short} ago`,
+  justNow: 'just now',
   // states
   working: 'Working',
   idle: 'Idle',
@@ -190,6 +197,9 @@ export const TERMINAL = {
   connecting: 'Connecting to the terminal',
   reconnecting: 'Reconnecting',
   sleepingNote: 'Sleeping: this is its last screen. Waking resumes the Claude session.',
+  /** The last screen of a sleeping session, with why and since when it sleeps. */
+  sleepingSince: (why: string, when: string | null) =>
+    `${when ? `${why}, ${when}` : why}: this is its last screen. Waking resumes the Claude session.`,
   elsewhereNote:
     'This Claude session is running somewhere else (herdr or another terminal). Close it there before waking it here: two processes on one session would corrupt it.',
   neverRanTitle: 'No screen yet',
@@ -625,4 +635,83 @@ export const SLOT = {
   editPatterns: 'Edit',
   override: 'VITRINE_SLOT=light or VITRINE_SLOT=heavy in front of a command decides that one call.',
   saved: 'Saved',
+} as const;
+
+/**
+ * The sessions' life cycle (docs/sessions.md, "Life cycle"): running, sleeping, archived and
+ * removed, the reasons a session sleeps or was archived, waking, Keep awake, the resume after a
+ * restart, and archiving (Done).
+ */
+export const LIFECYCLE = {
+  running: 'Running',
+  sleeping: 'Sleeping',
+  archived: 'Archived',
+  removed: 'Removed',
+  /** Why it sleeps or ended, said after the state. */
+  sleptIdle: (hours: number) => `Slept after ${hours} h idle`,
+  sleptArchived: 'Put to sleep when archived',
+  sleptRestart: 'Slept when Vitrine restarted',
+  stoppedByYou: 'Stopped',
+  /** Why it was archived. */
+  archivedBy: {
+    owner: 'Archived by you',
+    untouched: (days: number) => `Archived after ${days} days untouched`,
+    gone: 'Archived: its temporary folder is gone',
+  },
+  waking: 'Waking',
+  wakingAhead: (n: number) => (n <= 0 ? 'Waking' : `Waking, ${n} ahead`),
+  wakeFailed: (why: string) => `Could not wake: ${why}`,
+  // after a forced restart
+  resumedAfterRestart: 'Resumed after a restart',
+  interrupted: 'Interrupted while working',
+  interruptedNote:
+    'A restart of the computer or of Vitrine cut off its last turn. Continue asks Claude to go on where it stopped.',
+  continue: 'Continue',
+  continued: 'Asked to continue',
+  // Keep awake
+  keepAwake: 'Keep awake',
+  keepAwakeOn: 'Kept awake: never put to sleep for being idle',
+  // Done (archive)
+  done: 'Done',
+  doneMany: (n: number) => `Done with ${n}`,
+  doneTitle: (name: string) => `Done with “${name}”?`,
+  doneTitleMany: (n: number) => `Done with ${n} sessions?`,
+  doneBody:
+    'Archiving takes it out of the list, the board and the counts, and puts it to sleep if it runs. Nothing is deleted: opening it again brings it back.',
+  doneBodyMany:
+    'Archiving takes them out of the list, the board and the counts, and puts those that run to sleep. Nothing is deleted: opening one again brings it back.',
+  doneChecking: 'Looking at what it leaves open',
+  doneNothingOpen: 'Nothing is left open.',
+  doneLeftOpen: 'Left open',
+  leftWorking: 'It is working now: archiving stops it in the middle of its turn.',
+  leftPullRequest: (label: string, state: string | null) =>
+    `Pull request ${label}${state ? ` is ${state}` : ''}, not merged`,
+  leftUncommitted: (n: number) =>
+    n === 1 ? '1 uncommitted change in its folder' : `${n} uncommitted changes in its folder`,
+  leftRecords: (questions: number, actions: number) =>
+    [
+      questions > 0 ? `${questions} open ${questions === 1 ? 'question' : 'questions'}` : '',
+      actions > 0 ? `${actions} open action ${actions === 1 ? 'item' : 'items'}` : '',
+    ]
+      .filter(Boolean)
+      .join(' and '),
+  leftCache: (minutes: number) =>
+    `Its prompt cache is alive for ${minutes} more min; a resume after that reads it all again`,
+  archive: 'Archive',
+  archiveMany: (n: number) => `Archive ${n}`,
+  archivedToast: (name: string) => `Archived: ${name}`,
+  archivedToastMany: (n: number) => `Archived ${n} sessions`,
+  backToast: (name: string) => `Back: ${name}`,
+  undo: 'Undo',
+  archiveFailed: 'Could not archive',
+  bringBack: 'Bring back',
+  backToastMany: (n: number) => `Back: ${n} sessions`,
+  bringBackFailed: 'Could not bring it back',
+  // several rows chosen at once
+  selected: (n: number) => `${n} chosen`,
+  clearSelection: 'Clear the choice',
+  chosen: 'chosen',
+  chooseRowShort: 'Choose',
+  unchooseRow: 'Leave out of the choice',
+  choiceLabel: 'Chosen sessions',
 } as const;

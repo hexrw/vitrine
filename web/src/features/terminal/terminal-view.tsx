@@ -28,7 +28,7 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { cleanSelection, type ScreenRow, shownText } from '@/lib/clean-copy';
-import { COPY, TERMINAL } from '@/lib/glossary-terminal';
+import { COPY, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
 import { endedLabel } from '@/lib/hosted';
 import type { CopyFormat } from '@/lib/reply-pieces';
 import {
@@ -170,6 +170,11 @@ export interface TerminalViewProps {
   copyPrefs?: () => CopyPrefs;
   /** A copy key pressed in the terminal: Mod+Shift+L (the last reply) or Mod+Shift+X (the panel). */
   onCopyKey?: (what: 'reply' | 'pieces') => void;
+  /**
+   * Why it sleeps and since when, as the list says it (terminal-list.ts, sleepFacts): "Slept
+   * after 6 h idle", "3h ago". How it ended, from the record, when not given.
+   */
+  asleep?: { words: string; when: string | null } | null;
   className?: string;
   ref?: Ref<TerminalViewHandle>;
 }
@@ -191,6 +196,7 @@ export function TerminalView({
   replies,
   copyPrefs,
   onCopyKey,
+  asleep = null,
   className,
   ref,
 }: TerminalViewProps) {
@@ -570,7 +576,13 @@ export function TerminalView({
 
   const ended = session && session.state !== 'running' ? session : null;
   const dim = link.state === 'daemon-down' || link.state === 'removed' || link.state === 'failed';
-  const wakeLabel = ended?.state === 'sleeping' ? TERMINAL.wake : TERMINAL.resume;
+  // However it stopped, it sleeps: Wake resumes it.
+  const wakeLabel = TERMINAL.wake;
+  // A wake waits its turn in the daemon's queue, or starts.
+  const waking =
+    ended && ended.wakeAhead !== null && ended.wakeAhead !== undefined
+      ? LIFECYCLE.wakingAhead(ended.wakeAhead)
+      : null;
   // Brought over (from herdr) and never started here: nothing was ever drawn to show.
   const neverRan = ended !== null && ended.startedAt === null;
 
@@ -697,19 +709,25 @@ export function TerminalView({
             role="status"
             className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t bg-card px-4 py-2.5"
           >
-            {ended.state === 'sleeping' && !elsewhere && (
-              <Moon aria-hidden="true" className="size-4 text-muted-foreground" />
+            {waking ? (
+              <Spinner className="size-4 text-muted-foreground" />
+            ) : (
+              !elsewhere && <Moon aria-hidden="true" className="size-4 text-muted-foreground" />
             )}
-            <p className={cn('min-w-0 flex-1 text-sm', elsewhere && 'font-medium')}>
-              {endedNote(ended, exit, elsewhere, neverRan)}
+            <p
+              data-ended-note=""
+              className={cn('min-w-0 flex-1 text-sm', elsewhere && 'font-medium')}
+            >
+              {waking ?? endedNote(ended, exit, elsewhere, neverRan, asleep)}
             </p>
-            {action.error && (
+            {(action.error || ended.wakeError) && (
               <p className="basis-full text-destructive text-sm sm:order-last">
-                {action.error.message}
+                {action.error?.message ?? LIFECYCLE.wakeFailed(ended.wakeError ?? '')}
               </p>
             )}
-            {/* Running elsewhere, the next step is closing it there; the daemon refuses a wake. */}
-            {!elsewhere && (
+            {/* Running elsewhere, the next step is closing it there; the daemon refuses a wake.
+                A wake already asked for waits its turn. */}
+            {!elsewhere && !waking && (
               <Button
                 size="sm"
                 disabled={action.isPending}
@@ -732,12 +750,17 @@ function endedNote(
   exit: ExitInfo | null,
   elsewhere: boolean,
   neverRan: boolean,
+  asleep: { words: string; when: string | null } | null,
 ): string {
   if (elsewhere) return TERMINAL.elsewhereNote;
-  const sleeping = session.state === 'sleeping';
   // Never run here: the empty screen above says why; the bar only names the state.
-  if (neverRan) return sleeping ? TERMINAL.sleeping : exitLabel(session, exit);
-  return sleeping ? TERMINAL.sleepingNote : TERMINAL.exitedNote(exitLabel(session, exit));
+  if (neverRan) return TERMINAL.sleeping;
+  // Why it sleeps (a rule, archiving, the owner, a restart, Claude exiting) and since when.
+  if (asleep) return TERMINAL.sleepingSince(asleep.words, asleep.when);
+  return TERMINAL.sleepingSince(
+    session.state === 'exited' ? exitLabel(session, exit) : TERMINAL.sleeping,
+    null,
+  );
 }
 
 /** How the last process ended, from the exit message when it came, else from the record. */

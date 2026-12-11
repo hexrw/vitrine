@@ -1,8 +1,8 @@
 // A session's state at a glance in the Sessions list. What runs here is in colour, whatever Claude
 // is doing in it, so it never reads as grey: a dot ringed in orange when it needs you, a filled
 // green dot while it works, a green ring while it is idle. What does not run here is grey and an
-// outline: a thin ring while it sleeps, a ring round a dot while it runs elsewhere, a square once
-// it ended. Each state has its own shape as well as its colour; each colour (the --mark-* tokens)
+// outline: a thin ring while it sleeps (however it stopped), a ring round a dot while it runs
+// elsewhere. Each state has its own shape as well as its colour; each colour (the --mark-* tokens)
 // meets 3:1 against its row in both themes. Decorative: the row says the state in words too.
 import type { StateKey } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
@@ -14,7 +14,6 @@ const SHAPE: Record<StateKey, string> = {
   idle: 'size-[9px] rounded-full border-[2.5px] border-mark-busy',
   elsewhere: 'grid size-[9px] place-items-center rounded-full border-[1.5px] border-mark-quiet',
   sleeping: 'size-[9px] rounded-full border-[1.5px] border-mark-quiet',
-  ended: 'size-[9px] rounded-[2px] border-[1.5px] border-mark-quiet',
 };
 
 export function StateMark({

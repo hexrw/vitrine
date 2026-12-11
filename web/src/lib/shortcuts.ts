@@ -63,7 +63,7 @@ const LABEL: Record<ShortcutId, string> = {
   'board.open': 'Open the card',
   'board.search': 'Find a session',
   'board.group': 'Group by ticket, or by session again',
-  'board.hide': 'Hide the session, or show it again',
+  'board.hide': 'Archive the session, or bring it back',
   'board.pin': 'Pin the card to the top, or unpin it',
   'session.nextRow': 'Next row',
   'session.prevRow': 'Previous row',
@@ -92,6 +92,10 @@ const LABEL: Record<ShortcutId, string> = {
   'terminals.copyReply': "Copy Claude's last reply, as Markdown",
   'terminals.copyPieces': 'Copy a quote, code block, table or list from a reply',
   'terminals.activity': "Show or hide the session's activity: its tool calls and its browser",
+  'terminals.choose':
+    'Choose the open session too, or leave it out (Cmd or Ctrl and Shift click choose rows)',
+  'terminals.done':
+    'Done: archive the chosen sessions, or the open one, after a look at what they leave open',
   'skills.next': 'Next skill in the list, on into the next group',
   'skills.prev': 'Previous skill in the list',
   'skills.search': 'Filter the skills',

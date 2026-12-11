@@ -1,9 +1,9 @@
 import type { Density } from '@shared/types';
 import {
+  Archive,
   CircleCheck,
   CircleDot,
   Columns3,
-  EyeOff,
   Images,
   LayoutGrid,
   List,
@@ -200,8 +200,8 @@ export function BoardToolbar({
             onPressedChange={(pressed) => onChange({ hidden: pressed })}
             className="chip bg-fill px-3.5"
           >
-            <EyeOff aria-hidden="true" />
-            Hidden too
+            <Archive aria-hidden="true" />
+            Archived
           </Toggle>
         )}
         <div className="ml-auto flex items-center gap-3">

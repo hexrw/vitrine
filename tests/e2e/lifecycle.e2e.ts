@@ -1,0 +1,179 @@
+// The sessions' life cycle on the Sessions page (docs/sessions.md, "Life cycle"), against the e2e
+// server's session daemon and its fake claude: opening a sleeping session wakes it; j and k over
+// sleeping rows wake none of them, and the one the choice rests on wakes after a moment; Keep
+// awake; Done with its dialog of what the session leaves open (here uncommitted files), Undo,
+// the Archived view and bringing a session back by opening it; and the page at 390 px.
+import { execFile } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
+import { expect, type Page, test } from '@playwright/test';
+import type {
+  HostedSession,
+  HostedSessionResponse,
+  HostedSessionsResponse,
+  ProjectsResponse,
+} from '../../src/shared/types.ts';
+
+test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
+
+const run = promisify(execFile);
+
+async function api(page: Page) {
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  return {
+    shop,
+    start: async (cwd: string, title: string) => {
+      const res = await page.request.post('/api/hosted-sessions', {
+        headers,
+        data: { cwd, title, cols: 100, rows: 30 },
+      });
+      expect(res.status()).toBe(201);
+      return ((await res.json()) as HostedSessionResponse).session;
+    },
+    stop: (id: string) => page.request.post(`/api/hosted-sessions/${id}/stop`, { headers }),
+    remove: (id: string) => page.request.delete(`/api/hosted-sessions/${id}`, { headers }),
+    list: async () =>
+      (
+        (await (
+          await page.request.get('/api/hosted-sessions', { headers })
+        ).json()) as HostedSessionsResponse
+      ).sessions,
+  };
+}
+
+const stateOf = async (list: () => Promise<HostedSession[]>, id: string) =>
+  (await list()).find((s) => s.id === id)?.state;
+
+test('open wakes; j and k pass sleeping rows by; Keep awake; Done, Undo, Archived and back', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const s = await api(page);
+
+  // A folder of its own, a git repository with a file nobody committed: Done says so.
+  const repo = join(dirname(s.shop), 'lifecycle-notes');
+  mkdirSync(repo, { recursive: true });
+  await run('git', ['init', '-q', repo]);
+  writeFileSync(join(repo, 'draft.md'), 'not committed\n');
+
+  const made: HostedSession[] = [];
+  for (const title of ['Alpha notes', 'Beta notes', 'Gamma notes']) {
+    made.push(await s.start(repo, title));
+  }
+  const [alpha, beta, gamma] = made;
+  if (!alpha || !beta || !gamma) throw new Error('not started');
+
+  try {
+    // Every one stopped: they sleep.
+    for (const m of made) await s.stop(m.id);
+    await expect
+      .poll(async () => (await s.list()).filter((x) => x.state !== 'running').length)
+      .toBeGreaterThanOrEqual(3);
+
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.goto('/sessions');
+    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    const rows = nav.locator('[data-session-link]');
+    const rowOf = (id: string) => nav.locator(`[data-session-link][href$="/${id}"]`);
+    await expect(rows.filter({ hasText: 'Gamma notes' })).toContainText('Stopped');
+
+    // j and k move the choice over sleeping rows: each shows its last screen, none wakes.
+    const order = await rows.evaluateAll((links) =>
+      links.map((a) => (a.getAttribute('href') ?? '').split('/').pop() ?? ''),
+    );
+    const ours = order.filter((id) => made.some((m) => m.id === id));
+    expect(ours).toHaveLength(3);
+    const [first, second, third] = ours as [string, string, string];
+    // Down the list to the last of ours, a row at a time without resting on any.
+    for (const id of order.slice(0, order.indexOf(third) + 1)) {
+      await page.keyboard.press('j');
+      await expect(page).toHaveURL(new RegExp(`/sessions/${id}$`));
+      await expect(rowOf(id)).toHaveAttribute('data-active', 'true');
+      // A person's pace between two keys, well under the time the choice must rest to wake.
+      await page.waitForTimeout(150);
+    }
+    // The two passed over stay asleep; the one the choice rests on wakes after a moment.
+    await expect.poll(() => stateOf(s.list, third), { timeout: 15_000 }).toBe('running');
+    expect(await stateOf(s.list, first)).not.toBe('running');
+    expect(await stateOf(s.list, second)).not.toBe('running');
+
+    // A click on a sleeping row opens it, and opening wakes it.
+    await rowOf(first).click();
+    await expect(page).toHaveURL(new RegExp(`/sessions/${first}$`));
+    await expect.poll(() => stateOf(s.list, first), { timeout: 15_000 }).toBe('running');
+    expect(await stateOf(s.list, second)).not.toBe('running');
+
+    // Keep awake, from the bar's menu.
+    const bar = page.locator('[data-terminal-bar]');
+    await bar.getByRole('button', { name: /: more$/ }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Keep awake' }).click();
+    await expect
+      .poll(async () => (await s.list()).find((x) => x.id === first)?.keepAwake)
+      .toBe(true);
+
+    // Done (E, the keys with the page: the menu gave the focus back to the bar): the dialog says
+    // what it leaves open, then archives it, with Undo.
+    await page.keyboard.press('e');
+    const done = page.getByRole('alertdialog');
+    await expect(done.getByRole('heading', { name: /^Done with “/ })).toBeVisible();
+    // The fake claude leaves files of its own there too.
+    await expect(done.getByText(/^\d+ uncommitted changes in its folder$/)).toBeVisible();
+    await expect(done.getByText('?? draft.md')).toBeVisible();
+    await done.getByRole('button', { name: 'Archive', exact: true }).click();
+    await expect(page.getByText(/^Archived: /)).toBeVisible();
+    await expect(rowOf(first)).toHaveCount(0);
+    await expect.poll(() => stateOf(s.list, first)).not.toBe('running');
+    // Undo: back in the list, asleep.
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(rowOf(first)).toHaveCount(1);
+    await expect
+      .poll(async () => (await s.list()).find((x) => x.id === first)?.archivedAt ?? null)
+      .toBeNull();
+
+    // Several at once: Cmd or Ctrl click chooses rows, Done with 2 archives both.
+    const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+    await rowOf(second).click({ modifiers: [mod] });
+    await rowOf(third).click({ modifiers: [mod] });
+    const choice = nav.getByRole('toolbar', { name: 'Chosen sessions' });
+    await expect(choice).toContainText('2 chosen');
+    await choice.getByRole('button', { name: 'Done with 2' }).click();
+    await expect(done.getByRole('heading', { name: 'Done with 2 sessions?' })).toBeVisible();
+    await done.getByRole('button', { name: 'Archive 2' }).click();
+    await expect(page.getByText('Archived 2 sessions')).toBeVisible();
+    await expect(rowOf(second)).toHaveCount(0);
+    await expect(rowOf(third)).toHaveCount(0);
+
+    // The Archived view lists them, with why and since when; opening one brings it back and
+    // wakes it.
+    const archivedToggle = nav.getByRole('button', { name: /^Archived, \d+$/ });
+    await archivedToggle.click();
+    await expect(rowOf(second)).toContainText('Archived by you');
+    await rowOf(second).click();
+    await expect.poll(() => stateOf(s.list, second), { timeout: 15_000 }).toBe('running');
+    await expect
+      .poll(async () => (await s.list()).find((x) => x.id === second)?.archivedAt ?? null)
+      .toBeNull();
+    await expect(rowOf(second)).toHaveCount(0);
+    await archivedToggle.click();
+    await expect(rowOf(second)).toHaveCount(1);
+
+    // 390 px: the list alone, its quick filter and Archived beside it, nothing sideways.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/sessions');
+    await expect(nav.getByRole('radio', { name: /^All/ })).toBeVisible();
+    await expect(nav.getByRole('button', { name: /^Archived, \d+$/ })).toBeVisible();
+    const sideways = await nav.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(sideways).toBeLessThanOrEqual(0);
+    expect(problems).toEqual([]);
+  } finally {
+    for (const m of made) await s.remove(m.id);
+  }
+});

@@ -5,25 +5,34 @@ import type { HostedSession } from '@shared/types';
 import { cacheAlive, compareCache } from './cache';
 import { TERMINAL } from './glossary-terminal';
 import { folderName, hostedLook, hostedTitle, waitingWords } from './hosted';
+import {
+  archivedWords,
+  DEFAULT_LIMITS,
+  isArchived,
+  type LifecycleLimits,
+  restartWords,
+  sleepWhy,
+  wakeWords,
+} from './lifecycle';
 
 /**
  * What a row's state is, as the filters and the state groups name it, most urgent first.
  * elsewhere: it does not run here while its Claude session runs in herdr or another terminal.
+ * sleeping: it does not run, however it came to stop (a rule, the owner, a restart, Claude
+ * exiting); opening it resumes it. Archived sessions are a filter of their own (QuickFilter).
  */
-export type StateKey = 'needs' | 'working' | 'idle' | 'elsewhere' | 'sleeping' | 'ended';
+export type StateKey = 'needs' | 'working' | 'idle' | 'elsewhere' | 'sleeping';
 export const STATE_KEYS: readonly StateKey[] = [
   'needs',
   'working',
   'idle',
   'elsewhere',
   'sleeping',
-  'ended',
 ];
 
 export function stateOf(s: HostedSession): StateKey {
   if (s.state !== 'running' && s.liveElsewhere) return 'elsewhere';
-  if (s.state === 'sleeping') return 'sleeping';
-  if (s.state === 'exited') return 'ended';
+  if (s.state !== 'running') return 'sleeping';
   if (hostedLook(s).needsYou) return 'needs';
   return s.status === 'idle' ? 'idle' : 'working';
 }
@@ -47,10 +56,11 @@ export const ORDERINGS: readonly Ordering[] = [
 
 /**
  * The quick filter over the list's top, on top of the others: every session, those that run
- * here (whatever Claude is doing in them), or those that need the owner.
+ * here (whatever Claude is doing in them), those that need the owner, or the archived ones, which
+ * no other value lists.
  */
-export type QuickFilter = 'all' | 'running' | 'needs';
-export const QUICK_FILTERS: readonly QuickFilter[] = ['all', 'running', 'needs'];
+export type QuickFilter = 'all' | 'running' | 'needs' | 'archived';
+export const QUICK_FILTERS: readonly QuickFilter[] = ['all', 'running', 'needs', 'archived'];
 
 export interface TerminalFilters {
   /** Group keys of projects (projectKey); none: every project. */
@@ -103,10 +113,11 @@ export interface Choice<K extends string = string> {
   needs: number;
 }
 
-/** Every project the sessions run in, with counts: most sessions first, then by name. */
+/** Every project the sessions run in, with counts: most sessions first, then by name. Archived ones are not counted. */
 export function projectChoices(sessions: readonly HostedSession[]): Choice[] {
   const byKey = new Map<string, Choice>();
   for (const s of sessions) {
+    if (isArchived(s)) continue;
     const key = projectKey(s);
     const choice = byKey.get(key) ?? { key, label: projectLabel(s), count: 0, needs: 0 };
     choice.count++;
@@ -118,13 +129,15 @@ export function projectChoices(sessions: readonly HostedSession[]): Choice[] {
   );
 }
 
-/** Each state with its count, in STATE_KEYS order (empty ones too). */
+/** Each state with its count, in STATE_KEYS order (empty ones too); archived ones are not counted. */
 export function stateChoices(
   sessions: readonly HostedSession[],
   label: Record<StateKey, string>,
 ): Choice<StateKey>[] {
   const counts = new Map<StateKey, number>();
-  for (const s of sessions) counts.set(stateOf(s), (counts.get(stateOf(s)) ?? 0) + 1);
+  for (const s of sessions) {
+    if (!isArchived(s)) counts.set(stateOf(s), (counts.get(stateOf(s)) ?? 0) + 1);
+  }
   return STATE_KEYS.map((key) => {
     const count = counts.get(key) ?? 0;
     return { key, label: label[key], count, needs: key === 'needs' ? count : 0 };
@@ -144,8 +157,9 @@ export const hasFilters = (f: TerminalFilters): boolean =>
 export const aliveCount = (sessions: readonly HostedSession[], now = Date.now()): number =>
   sessions.filter((s) => cacheAlive(s.cache, now)).length;
 
-/** Whether a session passes the quick filter. */
+/** Whether a session passes the quick filter: archived ones pass only Archived, which passes nothing else. */
 export function inQuick(s: HostedSession, quick: QuickFilter): boolean {
+  if (quick === 'archived' || isArchived(s)) return quick === 'archived' && isArchived(s);
   if (quick === 'running') return s.state === 'running';
   if (quick === 'needs') return stateOf(s) === 'needs';
   return true;
@@ -153,7 +167,7 @@ export function inQuick(s: HostedSession, quick: QuickFilter): boolean {
 
 /** How many sessions each quick filter lets through, the other filters aside. */
 export function quickCounts(sessions: readonly HostedSession[]): Record<QuickFilter, number> {
-  const counts: Record<QuickFilter, number> = { all: 0, running: 0, needs: 0 };
+  const counts: Record<QuickFilter, number> = { all: 0, running: 0, needs: 0, archived: 0 };
   for (const s of sessions) for (const q of QUICK_FILTERS) if (inQuick(s, q)) counts[q]++;
   return counts;
 }
@@ -368,16 +382,48 @@ export interface RowDetail {
  * A row's second line. The state mark says working, idle and sleeping, so the line does not:
  * it tells sessions apart (the folder or project, see rowPlace). It names the state only where
  * the mark cannot say it all: what a waiting session asks, that one runs elsewhere and what to do
- * about it, how one ended.
+ * about it, a wake waiting its turn, why one sleeps or was archived and since when, and that a
+ * restart resumed one (or cut it off in the middle of its turn).
  */
-export function rowDetail(s: HostedSession, byProject: boolean): RowDetail {
+export function rowDetail(
+  s: HostedSession,
+  byProject: boolean,
+  now = Date.now(),
+  limits: LifecycleLimits = DEFAULT_LIMITS,
+): RowDetail {
   const look = hostedLook(s);
   const join = (parts: readonly (string | null | undefined)[]) => parts.filter(Boolean).join(' · ');
   if (look.needsYou) return { text: join([look.label, waitingWords(s)]), tone: 'needs' };
+  const waking = wakeWords(s);
+  if (waking) return { text: waking, tone: 'plain' };
   if (stateOf(s) === 'elsewhere') return { text: TERMINAL.elsewhereRow, tone: 'elsewhere' };
   const place = rowPlace(s, byProject);
-  if (s.state === 'exited') return { text: join([look.label, place]), tone: 'plain' };
+  const restart = restartWords(s);
+  if (restart)
+    return { text: join([restart.words, place]), tone: restart.interrupted ? 'needs' : 'plain' };
+  const asleep = sleepFacts(s, now, limits);
+  if (asleep) return { text: join([asleep.words, asleep.when, place]), tone: 'plain' };
   return { text: place ?? '', tone: 'plain' };
+}
+
+/**
+ * Why a session that does not run here sleeps, or was archived, and since when, in words: "Slept
+ * after 6 h idle", "3h ago". Null for a running one, and for one brought over that never ran here.
+ */
+export function sleepFacts(
+  s: HostedSession,
+  now = Date.now(),
+  limits: LifecycleLimits = DEFAULT_LIMITS,
+): { words: string; when: string | null } | null {
+  const since = (at: number | null | undefined) => {
+    if (!at) return null;
+    const ago = shortAgo(at, now);
+    return ago === 'now' ? TERMINAL.justNow : TERMINAL.ago(ago);
+  };
+  const archived = archivedWords(s, limits);
+  if (archived) return { words: archived, when: since(s.archivedAt) };
+  const why = sleepWhy(s, limits);
+  return why ? { words: why.words, when: since(why.at) } : null;
 }
 
 /** Whether a row is one line: its second line would say nothing (see rowDetail). */

@@ -101,6 +101,15 @@ change() {
 # Runs a command, except in a dry run.
 apply() { [ -n "$DRY" ] || "$@"; }
 
+# Tells the session daemon its next stop is on purpose, so it resumes nothing by itself when it
+# starts again (src/daemon/restart.ts). A stop without this note (the machine shutting down, a
+# crash, a kill) counts as forced.
+mark_sessions_stop() {
+  [ -n "$DRY" ] && return 0
+  mkdir -p "$DATA/terminals" 2>/dev/null || return 0
+  (umask 077 && printf '{"by":"install","at":%s000}\n' "$(date +%s)" >"$DATA/terminals/stop-intent") 2>/dev/null || true
+}
+
 # make_link <target> <link>
 make_link() {
   [ -L "$2" ] && [ "$(readlink "$2")" = "$1" ] && return 0
@@ -353,6 +362,7 @@ if [ -n "$UNINSTALL" ]; then
     if [ -f "$SPLIST" ] && grep -qF "<string>$BINARY</string>" "$SPLIST"; then
       change "session daemon removed (launchd: $SLABEL; its terminals end, the sessions are kept)"
       if [ -z "$DRY" ]; then
+        mark_sessions_stop
         launchctl bootout "gui/$(id -u)/$SLABEL" 2>/dev/null || true
         rm -f "$SPLIST"
       fi
@@ -360,6 +370,7 @@ if [ -n "$UNINSTALL" ]; then
   elif [ -f "$SUNIT" ] && grep -qF "\"$BINARY\"" "$SUNIT"; then
     change "session daemon removed (systemd user unit: vitrine-sessions.service; its terminals end, the sessions are kept)"
     if [ -z "$DRY" ]; then
+      mark_sessions_stop
       systemctl --user disable --now vitrine-sessions.service 2>/dev/null || true
       rm -f "$SUNIT"
       systemctl --user daemon-reload 2>/dev/null || true
@@ -528,6 +539,7 @@ elif [ "$(uname)" = Darwin ]; then
   if [ -n "$SRESTART" ]; then
     change "session daemon restart (launchd: $SLABEL) because $SRESTART; running sessions end and come back sleeping"
     if [ -z "$DRY" ]; then
+      mark_sessions_stop
       launchctl bootout "gui/$(id -u)/$SLABEL" 2>/dev/null || true
       launchctl bootstrap "gui/$(id -u)" "$SPLIST" 2>/dev/null ||
         { sleep 1; launchctl bootstrap "gui/$(id -u)" "$SPLIST"; }
@@ -547,6 +559,7 @@ elif command -v systemctl >/dev/null 2>&1; then
   SRESTART=${SRESTART:-$(sessions_restart_reason)}
   if [ -n "$SRESTART" ]; then
     change "session daemon restart (systemd user unit: vitrine-sessions.service) because $SRESTART; running sessions end and come back sleeping"
+    mark_sessions_stop
     apply systemctl --user restart vitrine-sessions.service
   fi
 else

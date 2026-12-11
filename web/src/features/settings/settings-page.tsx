@@ -349,6 +349,10 @@ const PLACED = new Set<string>([
   'sessionsOrder',
   'sessionNotifications',
   'sessionEagerResume',
+  'sessionSleepAfterHours',
+  'sessionRestartWithinHours',
+  'sessionContinueAfterRestart',
+  'sessionArchiveAfterDays',
   'trashRetentionDays',
   'videoRetentionDays',
   'todoExpiryDays',
@@ -679,7 +683,11 @@ function Groups({
         <Setting ctx={ctx} setting="sessionsOrder" />
         <Setting ctx={ctx} setting="sessionNotifications" />
         <BrowserNotificationsRow hidden={!matchesText(BROWSER_NOTIFICATIONS_WORDS, query)} />
+        <Setting ctx={ctx} setting="sessionSleepAfterHours" />
+        <Setting ctx={ctx} setting="sessionArchiveAfterDays" />
         <Setting ctx={ctx} setting="sessionEagerResume" />
+        <Setting ctx={ctx} setting="sessionRestartWithinHours" />
+        <Setting ctx={ctx} setting="sessionContinueAfterRestart" />
       </RegistryGroup>
 
       <div hidden={!matchesText(SLOT_WORDS, query)}>

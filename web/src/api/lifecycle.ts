@@ -1,0 +1,98 @@
+// The sessions' life cycle from the pages (docs/sessions.md, "Life cycle"): opening a hosted
+// session (brought back from the archive, its wake queued), Keep awake, Continue after a restart,
+// archiving and bringing back, and what archiving leaves open. Loaded with the Sessions page and
+// the Done dialog only, never with the board's first load.
+import type {
+  HostedArchiveResponse,
+  HostedSession,
+  HostedSessionResponse,
+  SessionLeftoversResponse,
+} from '@shared/types';
+import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
+import { jsonBody } from './client';
+import { HOSTED_KEY, hostedApi, patchList } from './hosted';
+import { boardQuery } from './queries';
+
+const post = (body?: unknown): RequestInit => ({
+  method: 'POST',
+  ...(body === undefined ? {} : { body: jsonBody(body) }),
+});
+
+const path = (id: string, what: string) => `/${encodeURIComponent(id)}/${what}`;
+
+/**
+ * A deliberate open: an archived session comes back, one that does not run gets its wake queued
+ * (the answer says how many go first). The list hears of it at once.
+ */
+export function useOpenHosted() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, cols, rows }: { id: string; cols?: number; rows?: number }) =>
+      hostedApi<HostedSessionResponse>(path(id, 'open'), post({ cols, rows })).then(
+        (r) => r.session,
+      ),
+    onSuccess: (session) => patchList(client, session),
+    onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
+  });
+}
+
+/** The Keep awake switch: never put to sleep for being idle. */
+export function useKeepAwake() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, on }: { id: string; on: boolean }) =>
+      hostedApi<HostedSessionResponse>(path(id, 'keep-awake'), post({ on })).then((r) => r.session),
+    onMutate: ({ id, on }) => {
+      const before = client
+        .getQueryData<{ sessions: HostedSession[] }>(HOSTED_KEY)
+        ?.sessions.find((s) => s.id === id);
+      if (before) patchList(client, { ...before, keepAwake: on });
+    },
+    onSuccess: (session) => patchList(client, session),
+    onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
+  });
+}
+
+/** Continue: the short prompt to a session a forced restart cut off in the middle of a turn. */
+export function useContinueHosted() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      hostedApi<HostedSessionResponse>(path(id, 'continue'), post()).then((r) => r.session),
+    onSuccess: (session) => patchList(client, session),
+    onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
+  });
+}
+
+/**
+ * Archives hosted sessions (those running go to sleep first) or brings them back; their board
+ * sessions go with them, so the board is asked again too.
+ */
+export function useArchiveHosted() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ ids, archived }: { ids: readonly string[]; archived: boolean }) =>
+      hostedApi<HostedArchiveResponse>('/archive', post({ ids, archived })).then((r) => r.sessions),
+    onSuccess: (sessions) => {
+      for (const s of sessions) patchList(client, s);
+    },
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: HOSTED_KEY }),
+        client.invalidateQueries({ queryKey: boardQuery.queryKey }),
+      ]),
+  });
+}
+
+/** What archiving these sessions leaves open (hosted ids or Claude session ids); asked afresh each time. */
+export const leftoversQuery = (ids: readonly string[]) =>
+  queryOptions({
+    queryKey: ['hosted-leftovers', ...ids],
+    queryFn: ({ signal }) =>
+      hostedApi<SessionLeftoversResponse>(
+        `/leftovers?ids=${ids.map(encodeURIComponent).join(',')}`,
+        { signal },
+      ),
+    staleTime: 0,
+    gcTime: 0,
+  });

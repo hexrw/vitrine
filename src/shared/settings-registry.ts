@@ -384,18 +384,62 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
       'A notification from this computer when a session Vitrine runs needs you, or finishes a turn after working a while.',
     default: true,
   },
+  sessionSleepAfterHours: {
+    group: 'sessions',
+    type: 'number',
+    label: 'Sleep when idle for',
+    description:
+      'A running session nobody has typed in, prompted or opened, and that has written nothing, for this many hours goes to sleep, and resumes where it was when opened. Never while it works, waits on you, has unsent text, runs something in the background or has Keep awake on. 0: never.',
+    default: 6,
+    min: 0,
+    max: 168,
+    step: 1,
+    unit: 'hours',
+  },
   sessionEagerResume: {
     group: 'sessions',
     type: 'number',
-    label: 'Resume at start',
+    label: 'Resume after a forced restart',
     description:
-      'How many of the sessions that were running resume when the session daemon starts again, newest first; the rest sleep until opened.',
-    default: 0,
+      'When the computer restarted or Vitrine’s session daemon was cut off (not stopped on purpose), this many of the sessions that were running resume by themselves, one at a time: those cut off while working first, and only while their prompt cache is alive. 0: none.',
+    default: 3,
     min: 0,
     max: 10,
     step: 1,
     unit: 'sessions',
     helper: 'never',
+  },
+  sessionRestartWithinHours: {
+    group: 'sessions',
+    type: 'number',
+    label: 'Only if cut off within',
+    description:
+      'A session cut off longer ago than this when Vitrine starts again stays asleep until opened.',
+    default: 12,
+    min: 1,
+    max: 24,
+    step: 1,
+    unit: 'hours',
+  },
+  sessionContinueAfterRestart: {
+    group: 'sessions',
+    type: 'boolean',
+    label: 'Continue interrupted work by itself',
+    description:
+      'A session resumed after a forced restart that was cut off while working gets a short prompt to continue, without waiting for Continue.',
+    default: false,
+  },
+  sessionArchiveAfterDays: {
+    group: 'sessions',
+    type: 'number',
+    label: 'Archive when untouched for',
+    description:
+      'A session nobody has worked in, prompted or opened for this many days is archived, unless it has an open question or action item for you. Opening it brings it back. 0: never.',
+    default: 30,
+    min: 0,
+    max: 3650,
+    step: 1,
+    unit: 'days',
   },
 
   // ------------------------------------------------------------------- retention

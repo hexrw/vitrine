@@ -400,7 +400,7 @@ function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 
             </span>
           </span>
         )}
-        {entry.archived && <span>Hidden</span>}
+        {entry.archived && <span>Archived</span>}
       </p>
       {hidden.length > 0 && (
         <span aria-hidden="true" title={hidden.join(', ')} className="shrink-0 font-medium">

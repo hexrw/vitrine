@@ -15,7 +15,7 @@ import { rememberVisit } from '../board/last-search';
 import { SessionTerminal } from '../terminal/session-terminal';
 import { useInsights } from './insights/use-insights';
 import { Overview } from './overview';
-import { CopyResumeButton, PinButton, SessionMenu } from './session-actions';
+import { BringBackOnOpen, CopyResumeButton, PinButton, SessionMenu } from './session-actions';
 import { SessionRows } from './session-rows';
 import { useExhibitKeys } from './use-exhibit-keys';
 
@@ -109,6 +109,7 @@ export function SessionPage({ id }: { id: string }) {
         </>
       }
     >
+      <BringBackOnOpen session={session} />
       <Overview session={session} card={card} work={work} activity={activity.data} />
       <SessionTerminal session={session} />
       <SessionRows

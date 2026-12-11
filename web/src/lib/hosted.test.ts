@@ -107,11 +107,17 @@ describe('hostedLook', () => {
     expect(needsYouCount([old, hosted({ id: 'b', dialog: 'trust' })])).toBe(1);
   });
 
-  test('after it ends, how it ended', () => {
+  test('after it ends it sleeps, however it ended; a wake asked for says so', () => {
     expect(hostedLook(hosted({ state: 'sleeping' })).label).toBe('Sleeping');
     expect(
       hostedLook(hosted({ state: 'exited', exitReason: 'stopped', exitCode: 129 })).label,
-    ).toBe('Stopped');
+    ).toBe('Sleeping');
+    expect(hostedLook(hosted({ state: 'sleeping', wakeAhead: 2 }))).toEqual({
+      dot: 'busy',
+      label: 'Waking, 2 ahead',
+      needsYou: false,
+    });
+    expect(hostedLook(hosted({ state: 'exited', wakeAhead: 0 })).label).toBe('Waking');
     expect(endedLabel({ exitReason: 'crashed', exitCode: 3 })).toBe('Crashed, code 3');
     expect(endedLabel({ exitReason: 'crashed', exitCode: null })).toBe('Ended by a signal');
     expect(endedLabel({ exitReason: 'exited', exitCode: 0 })).toBe('Exited');

@@ -72,7 +72,7 @@ export function SessionFacts({
       )}
       {started && session.startedAt ? <span>Started {stamp(session.startedAt, now)}</span> : null}
       <span>Active {ago(lastActive(session), now)}</span>
-      {session.archived && <Badge variant="secondary">Hidden from the board</Badge>}
+      {session.archived && <Badge variant="secondary">Archived</Badge>}
     </div>
   );
 }

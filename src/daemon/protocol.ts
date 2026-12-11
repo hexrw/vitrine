@@ -116,10 +116,16 @@ export interface Calls {
   list: { params: Record<string, never>; result: HostedSession[] };
   get: { params: { id: string }; result: HostedSession };
   create: { params: CreateParams; result: HostedSession };
+  /** Starts it, in its turn in the wake queue; answers once it runs. */
   wake: {
     params: { id: string; cols?: number; rows?: number; sshAuthSock?: string | null };
     result: HostedSession;
   };
+  /**
+   * Puts a wake in the queue and answers at once, with `wakeAhead`; viewers hear each move of the
+   * queue and the start (`state`). Older daemons answer `unknown method queueWake`.
+   */
+  queueWake: { params: { id: string; cols?: number; rows?: number }; result: HostedSession };
   stop: { params: { id: string }; result: HostedSession };
   remove: { params: { id: string }; result: { removed: true } };
   rename: { params: { id: string; title: string | null }; result: HostedSession };
@@ -146,6 +152,11 @@ export interface Hello {
   socket: string;
   running: number;
   sessions: number;
+  /**
+   * What this daemon does beyond protocol 1: wake-queue (queueWake, wakeAhead), restart-resume
+   * (rule C, lifecycle.json), draft (ReadResult.draft). Absent from older daemons.
+   */
+  features?: string[];
 }
 
 export interface ReadResult {
@@ -153,6 +164,8 @@ export interface ReadResult {
   cols: number;
   rows: number;
   state: HostedSession['state'];
+  /** Text typed in Claude Code's input box and not sent (see promptDraft); absent from older daemons. */
+  draft?: string | null;
 }
 
 // ------------------------------------------------------------------ messages

@@ -300,6 +300,11 @@ export const MIGRATIONS: readonly Migration[] = [
    CREATE INDEX IF NOT EXISTS helper_messages_conversation
      ON helper_messages (conversation_id, created_at);
    CREATE INDEX IF NOT EXISTS helper_messages_created ON helper_messages (created_at);`,
+  // The sessions' life cycle (src/core/lifecycle.ts): a hosted session's Keep awake switch, why
+  // and when it last went to sleep, its archive, and its resume after a forced restart; a board
+  // session's archive time and reason. LATER_COLUMNS, added only where missing; hosted_sessions
+  // is only added to, never rebuilt (the session daemon keeps it open).
+  (db) => addLaterColumns(db.sqlite),
 ];
 
 /**
@@ -332,6 +337,15 @@ const LATER_COLUMNS: readonly (readonly [table: string, column: string, type: st
   ['activity', 'cache_lifetime', 'INTEGER'],
   ['activity', 'cache_from', 'TEXT'],
   ['activity', 'cache_tokens', 'INTEGER'],
+  ['hosted_sessions', 'keep_awake', 'INTEGER NOT NULL DEFAULT 0'],
+  ['hosted_sessions', 'slept_at', 'INTEGER'],
+  ['hosted_sessions', 'slept_why', 'TEXT'],
+  ['hosted_sessions', 'archived_at', 'INTEGER'],
+  ['hosted_sessions', 'archived_why', 'TEXT'],
+  ['hosted_sessions', 'restart_resumed_at', 'INTEGER'],
+  ['hosted_sessions', 'cut_busy', 'INTEGER'],
+  ['sessions', 'archived_at', 'INTEGER'],
+  ['sessions', 'archived_why', 'TEXT'],
 ];
 const LATER_COLUMNS_STEP = 6;
 

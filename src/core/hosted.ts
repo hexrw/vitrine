@@ -6,10 +6,12 @@
 import { readFileSync } from 'node:fs';
 import { asc, eq } from 'drizzle-orm';
 import type {
+  ArchivedWhy,
   HostedDialog,
   HostedExitReason,
   HostedOrigin,
   HostedSession,
+  HostedSleptWhy,
   HostedState,
   SessionStatus,
 } from '../shared/types.ts';
@@ -36,6 +38,8 @@ export const TERMINAL_ENV = 'VITRINE_TERMINAL';
 const STATES: readonly HostedState[] = ['running', 'exited', 'sleeping'];
 const EXIT_REASONS: readonly HostedExitReason[] = ['stopped', 'exited', 'crashed', 'untrusted'];
 const ORIGINS: readonly HostedOrigin[] = ['new', 'resume', 'herdr'];
+const SLEPT: readonly HostedSleptWhy[] = ['idle', 'archived'];
+export const ARCHIVED_WHY: readonly ArchivedWhy[] = ['owner', 'untouched', 'gone'];
 
 /** What a viewer sees of a record; `live` adds what only the daemon and Claude know. */
 export function toHosted(
@@ -46,6 +50,9 @@ export function toHosted(
     viewers?: number;
     dialog?: HostedDialog | null;
     dialogText?: string | null;
+    wakeAhead?: number | null;
+    wakeError?: string | null;
+    inputAt?: number | null;
   } = {},
 ): HostedSession {
   return {
@@ -74,6 +81,48 @@ export function toHosted(
     viewers: live.viewers ?? 0,
     dialog: live.dialog ?? null,
     dialogText: live.dialogText ?? null,
+    ...lifecycleOf(row),
+    ...(live.wakeAhead !== undefined ? { wakeAhead: live.wakeAhead } : {}),
+    ...(live.wakeError !== undefined ? { wakeError: live.wakeError } : {}),
+    ...(live.inputAt !== undefined ? { inputAt: live.inputAt } : {}),
+  };
+}
+
+/**
+ * The record's life-cycle fields as a viewer sees them (HostedSession). A sleep reason holds only
+ * until the session next starts, so one older than its last start is left out (an older daemon
+ * never clears it).
+ */
+export function lifecycleOf(
+  row: HostedRow,
+): Pick<
+  HostedSession,
+  | 'keepAwake'
+  | 'sleptAt'
+  | 'sleptWhy'
+  | 'archivedAt'
+  | 'archivedWhy'
+  | 'restartResumedAt'
+  | 'cutBusy'
+> {
+  const slept =
+    row.sleptAt !== null && row.state !== 'running' && row.sleptAt >= (row.startedAt ?? 0);
+  // The daemon marks the run it starts after a forced restart with that start's own time.
+  const resumed =
+    row.state === 'running' &&
+    row.restartResumedAt !== null &&
+    row.startedAt !== null &&
+    row.restartResumedAt >= row.startedAt;
+  return {
+    keepAwake: row.keepAwake === 1,
+    sleptAt: slept ? row.sleptAt : null,
+    sleptWhy: slept ? (SLEPT.find((w) => w === row.sleptWhy) ?? null) : null,
+    archivedAt: row.archivedAt,
+    archivedWhy:
+      row.archivedAt === null ? null : (ARCHIVED_WHY.find((w) => w === row.archivedWhy) ?? 'owner'),
+    restartResumedAt: resumed ? row.restartResumedAt : null,
+    // Until a prompt goes in (Continue, or the owner's own).
+    cutBusy: resumed && row.cutBusy === 1 && (row.promptedAt ?? 0) < (row.restartResumedAt ?? 0),
   };
 }
 
@@ -155,6 +204,13 @@ export function createHosted(db: Db, input: NewHosted, now = Date.now()): Hosted
       lastAttachedAt: null,
       promptedAt: null,
       exitReason: null,
+      keepAwake: 0,
+      sleptAt: null,
+      sleptWhy: null,
+      archivedAt: null,
+      archivedWhy: null,
+      restartResumedAt: null,
+      cutBusy: null,
     };
     db.insert(t.hostedSessions).values(row).run();
     return row;
@@ -360,6 +416,50 @@ export function conversationText(screen: string): string {
   if (end > 0 && SPINNER.test(lines[end - 1] ?? '')) end--;
   while (end > 0 && (lines[end - 1] ?? '').trim() === '') end--;
   return lines.slice(0, end).join('\n');
+}
+
+/**
+ * What is typed in Claude Code's input box and not sent yet: the text on its prompt line (and
+ * the lines under it inside the box), without the ❯ and without dim characters, which are
+ * Claude Code's placeholder or suggested prompt. '' when the box is empty; null when the screen
+ * shows no input box (a dialog, a shell, the screen still drawing).
+ */
+export function promptDraft(rows: readonly { plain: string; bright: string }[]): string | null {
+  let bottom = -1;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (RULE.test(rows[i]?.plain ?? '')) {
+      bottom = i;
+      break;
+    }
+  }
+  if (bottom < 0) return null;
+  let first: number;
+  let last: number;
+  if (/^\s*[╭┌]/.test(rows[bottom]?.plain ?? '')) {
+    // Only the box's top shows (its bottom is past the screen): it runs to the screen's end.
+    first = bottom + 1;
+    last = rows.length - 1;
+  } else {
+    let top = -1;
+    for (let i = bottom - 1; i >= Math.max(0, bottom - 12); i--) {
+      if (RULE.test(rows[i]?.plain ?? '')) {
+        top = i;
+        break;
+      }
+    }
+    if (top < 0) return null;
+    first = top + 1;
+    last = bottom - 1;
+  }
+  const inside = rows.slice(first, last + 1);
+  const at = inside.findIndex((r) => PROMPT.test(r.plain));
+  if (at < 0) return null;
+  const lines = inside.slice(at).map((r, i) => {
+    let text = r.bright.replace(/^\s*│/, '').replace(/│\s*$/, '');
+    if (i === 0) text = text.replace(/^\s*[❯>]/, '');
+    return text.trim();
+  });
+  return lines.join('\n').trim();
 }
 
 /** The last line a screen shows with text on it, trimmed and cut at 200 characters; null when none. */

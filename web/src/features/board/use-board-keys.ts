@@ -158,8 +158,6 @@ export interface BoardKeysOptions {
   sections: readonly SectionView[];
   grouping: Grouping;
   reveal: Reveal;
-  /** Hidden sessions leave the board (the "Hidden too" switch is off). */
-  hidesFromView: boolean;
   onToggleGroup: () => void;
   onToggleSection: (id: SectionId) => void;
   onToggleColumn: (status: SessionStatus) => void;
@@ -178,7 +176,6 @@ export function useBoardKeys({
   sections,
   grouping,
   reveal,
-  hidesFromView,
   onToggleGroup,
   onToggleSection,
   onToggleColumn,
@@ -432,20 +429,19 @@ export function useBoardKeys({
       if (event.repeat) return;
       const { key, entry } = focused();
       if (!entry || !key) return false;
-      // The card is about to leave: hand the focus to its neighbour first.
-      if (hidesFromView && !entry.archived) {
-        if (board) {
-          const map = grid();
-          const from = gridLocate(map, key);
-          const next = from && (gridStep(map, from, 'next') ?? gridStep(map, from, 'prev'));
-          if (next) focusGrid(map, next);
-        } else {
-          const lanesNow = defs();
-          const lanes = readLanes(lanesNow);
-          const from = locate(lanes, key);
-          const next = from && (move(lanes, from, 'down', null) ?? move(lanes, from, 'up', null));
-          if (next) focusPlace(lanesNow, next);
-        }
+      // The card is about to leave (to the archive, or out of the Archived view): hand the focus
+      // to its neighbour first.
+      if (board) {
+        const map = grid();
+        const from = gridLocate(map, key);
+        const next = from && (gridStep(map, from, 'next') ?? gridStep(map, from, 'prev'));
+        if (next) focusGrid(map, next);
+      } else {
+        const lanesNow = defs();
+        const lanes = readLanes(lanesNow);
+        const from = locate(lanes, key);
+        const next = from && (move(lanes, from, 'down', null) ?? move(lanes, from, 'up', null));
+        if (next) focusPlace(lanesNow, next);
       }
       onHide(entry);
     },

@@ -1,12 +1,13 @@
 // The sessions in Vitrine's terminals as the list shows them: under their group's heading (a
 // project, a state, or none), each row with its state mark, ticket and title, its pull request
 // (quiet: a failed check is a cross, never a red dot), how long since it last did something, a
-// mark when something happened since the owner last looked, and a menu (rename, stop or wake, the
-// session page, remove). A row is one line unless it has something to tell it from its
-// neighbours (or what it waits on, or what to do first): that goes on a second line. Running rows
-// are in full ink, the others quiet. In the owner's own order (By hand) a row drags to a new place
-// within its group (Space on the handle, then the arrows, from the keyboard). On a touch screen
-// every control is 44px tall.
+// mark when something happened since the owner last looked, and a menu (rename, stop or wake, Keep
+// awake, Done or Bring back, the session page, remove). Cmd or Ctrl click chooses a row, Shift
+// click the rows from the last one chosen, for Done on several at once. A row is one line unless
+// it has something to tell it from its neighbours (or what it waits on, or what to do first): that
+// goes on a second line. Running rows are in full ink, the others quiet. In the owner's own order
+// (By hand) a row drags to a new place within its group (Space on the handle, then the arrows,
+// from the keyboard). On a touch screen every control is 44px tall.
 import {
   closestCenter,
   DndContext,
@@ -27,6 +28,9 @@ import { CSS } from '@dnd-kit/utilities';
 import type { HostedSession, PullRequestRef } from '@shared/types';
 import { Link } from '@tanstack/react-router';
 import {
+  Archive,
+  ArchiveRestore,
+  Check,
   ChevronRight,
   Ellipsis,
   ExternalLink,
@@ -49,14 +53,16 @@ import { CacheMark } from '@/components/cache-mark';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { stamp } from '@/lib/format';
-import { TERMINAL } from '@/lib/glossary-terminal';
+import { LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
+import { isArchived, type LifecycleLimits } from '@/lib/lifecycle';
 import type { NewSessionSeed } from '@/lib/new-session';
 import { moveId } from '@/lib/reorder';
 import type { SlotRole } from '@/lib/slot';
@@ -83,6 +89,13 @@ export const rowLink = (id: string) =>
 
 export interface SessionListActions {
   open(session: HostedSession): void;
+  /** Cmd or Ctrl click: the row in or out of the choice; Shift click: the run from the last one. */
+  choose(session: HostedSession, how: 'toggle' | 'range'): void;
+  /** Done: the dialog, then archive. */
+  done(session: HostedSession): void;
+  /** Out of the archive, still asleep. */
+  bringBack(session: HostedSession): void;
+  keepAwake(session: HostedSession, on: boolean): void;
   rename(session: HostedSession, title: string | null): void;
   stop(session: HostedSession): void;
   wake(session: HostedSession): void;
@@ -117,6 +130,10 @@ export interface SessionListProps {
   slotRoleOf?: (session: HostedSession) => SlotRole;
   /** What a running session does now and whether it uses a browser (api/now.ts). */
   doingOf?: (session: HostedSession) => Doing | null;
+  /** The rows chosen for Done on several at once. */
+  chosen?: readonly string[];
+  /** The owner's life-cycle limits, for the words that name them. */
+  limits?: LifecycleLimits;
 }
 
 export function SessionList({ groups, ...props }: SessionListProps) {
@@ -242,6 +259,8 @@ function GroupRows({
   isUnseen,
   slotRoleOf,
   doingOf,
+  chosen,
+  limits,
 }: Omit<SessionListProps, 'groups' | 'onToggleGroup'> & { group: TerminalGroup; label: string }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -276,6 +295,8 @@ function GroupRows({
               unseen={s.id !== selected && isUnseen(s)}
               slot={slotRoleOf?.(s) ?? null}
               doing={doingOf?.(s) ?? null}
+              chosen={chosen?.includes(s.id) ?? false}
+              limits={limits}
             />
           ))}
         </ul>
@@ -297,6 +318,8 @@ function Row({
   unseen,
   slot,
   doing,
+  chosen,
+  limits,
 }: {
   session: HostedSession;
   active: boolean;
@@ -310,6 +333,8 @@ function Row({
   unseen: boolean;
   slot: SlotRole;
   doing: Doing | null;
+  chosen: boolean;
+  limits?: LifecycleLimits;
 }) {
   const sortable = useSortable({ id: session.id, disabled: dragOff !== null });
   // Saved or put back from the keyboard: the keys come back to this row once it shows again.
@@ -332,7 +357,8 @@ function Row({
     transform: CSS.Translate.toString(sortable.transform),
     transition: sortable.transition,
   };
-  const place = rowDetail(session, byProject);
+  const place = rowDetail(session, byProject, now, limits);
+  const archived = isArchived(session);
   // While it works, the second line says what it does now, before where it runs.
   const busy = look.needsYou ? null : doing;
   const detail = busy?.words
@@ -367,11 +393,13 @@ function Row({
       <div
         data-active={active}
         data-needs={look.needsYou}
+        data-chosen={chosen}
         data-lines={single ? 1 : 2}
         className={cn(
           'group/row relative flex items-center rounded-xl transition-colors',
           'hover:bg-fill/60 data-[active=true]:bg-fill',
           look.needsYou && !active && 'bg-waiting-wash/55 hover:bg-waiting-wash',
+          chosen && 'bg-primary/10 ring-1 ring-primary/40 ring-inset hover:bg-primary/15',
           sortable.isDragging && 'bg-card shadow-md',
         )}
       >
@@ -416,7 +444,15 @@ function Row({
             data-session-link=""
             data-active={active}
             aria-current={active ? 'page' : undefined}
-            onClick={() => actions.open(session)}
+            onClick={(event) => {
+              // Cmd or Ctrl click and Shift click choose rows instead of opening one.
+              if (event.metaKey || event.ctrlKey || event.shiftKey) {
+                event.preventDefault();
+                actions.choose(session, event.shiftKey ? 'range' : 'toggle');
+                return;
+              }
+              actions.open(session);
+            }}
             className={cn(
               // The right end is kept for the row's menu, so every row's facts end on one edge.
               'flex min-w-0 flex-1 items-start gap-2.5 rounded-xl pr-8 pl-4 no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:pr-12',
@@ -424,7 +460,15 @@ function Row({
               running || active ? 'text-foreground' : 'text-muted-foreground',
             )}
           >
-            <StateMark state={state} label={look.label} className="mt-[5.5px]" />
+            {chosen ? (
+              <Check
+                aria-hidden="true"
+                strokeWidth={3}
+                className="mt-[3px] size-[13px] shrink-0 text-primary"
+              />
+            ) : (
+              <StateMark state={state} label={look.label} className="mt-[5.5px]" />
+            )}
             <span className="grid min-w-0 flex-1">
               <span className="flex min-w-0 items-baseline gap-1.5 text-[0.875rem] leading-5">
                 {ticket && (
@@ -443,6 +487,7 @@ function Row({
                 >
                   {name}
                   {unsaid && <span className="sr-only">, {look.label}</span>}
+                  {chosen && <span className="sr-only">, {LIFECYCLE.chosen}</span>}
                 </span>
                 {unseen && (
                   <span className="size-2 shrink-0 self-center rounded-full bg-primary">
@@ -520,16 +565,22 @@ function Row({
                 >
                   <Square aria-hidden="true" /> {TERMINAL.stop}
                 </DropdownMenuItem>
-              ) : (
+              ) : archived ? null : (
                 <DropdownMenuItem
                   className={TOUCH_ITEM}
                   disabled={!daemon}
                   onSelect={() => actions.wake(session)}
                 >
-                  <Play aria-hidden="true" />{' '}
-                  {session.state === 'sleeping' ? TERMINAL.wake : TERMINAL.resume}
+                  <Play aria-hidden="true" /> {TERMINAL.wake}
                 </DropdownMenuItem>
               )}
+              <DropdownMenuCheckboxItem
+                className={TOUCH_ITEM}
+                checked={session.keepAwake === true}
+                onCheckedChange={(on) => actions.keepAwake(session, on === true)}
+              >
+                {LIFECYCLE.keepAwake}
+              </DropdownMenuCheckboxItem>
               {session.claudeSessionId && (
                 <DropdownMenuItem asChild className={cn('text-popover-foreground', TOUCH_ITEM)}>
                   <Link to="/s/$id" params={{ id: session.claudeSessionId }}>
@@ -538,6 +589,31 @@ function Row({
                 </DropdownMenuItem>
               )}
               <DropdownMenuSeparator />
+              {archived ? (
+                <DropdownMenuItem
+                  className={TOUCH_ITEM}
+                  onSelect={() => actions.bringBack(session)}
+                >
+                  <ArchiveRestore aria-hidden="true" /> {LIFECYCLE.bringBack}
+                </DropdownMenuItem>
+              ) : (
+                <DropdownMenuItem
+                  className={TOUCH_ITEM}
+                  onSelect={() => {
+                    toDialog.current = true;
+                    actions.done(session);
+                  }}
+                >
+                  <Archive aria-hidden="true" /> {LIFECYCLE.done}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem
+                className={TOUCH_ITEM}
+                onSelect={() => actions.choose(session, 'toggle')}
+              >
+                <Check aria-hidden="true" />{' '}
+                {chosen ? LIFECYCLE.unchooseRow : LIFECYCLE.chooseRowShort}
+              </DropdownMenuItem>
               <DropdownMenuItem
                 className={TOUCH_ITEM}
                 variant="destructive"

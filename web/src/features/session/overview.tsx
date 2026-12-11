@@ -277,7 +277,7 @@ export function Overview({
         {started ? <span>Started {stamp(started, now)}</span> : null}
         <span>Active {ago(lastActive(session), now)}</span>
         <CacheMark cache={session.cache} words />
-        {session.archived && <Badge variant="secondary">Hidden from the board</Badge>}
+        {session.archived && <Badge variant="secondary">Archived</Badge>}
         {branch && (
           <span className="inline-flex min-w-0 items-center gap-1 break-all">
             <GitBranch aria-hidden="true" className="size-3.5 shrink-0" />
