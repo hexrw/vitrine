@@ -94,6 +94,7 @@ describe('reminders', () => {
     const first = await prompt('s1');
     expect(first).toContain('250k tokens, 63% of the 400k at which Claude Code compacts by itself');
     expect(first).toContain('vitrine-compact skill');
+    expect(first).toContain('vitrine compact "<focus>" with the handoff as a here-document');
     expect(await prompt('s1')).toBeNull();
     expect(await tool('s1')).toBeNull();
     context('s1', 285_000);
@@ -103,7 +104,7 @@ describe('reminders', () => {
     expect(await tool('s1', { agent_id: 'a1' })).toBeNull();
     const near = await tool('s1');
     expect(near).toContain('which is near');
-    expect(near).toContain('vitrine compact path');
+    expect(near).toContain('vitrine compact --save-only with the handoff as a here-document');
     expect(listReminders(store(), 's1').map((r) => [r.tokens, r.autoWindow, r.late])).toEqual([
       [250_000, 400_000, false],
       [285_000, 400_000, false],
@@ -160,6 +161,7 @@ describe('at the end of a turn', () => {
     expect(said).toContain('before this turn ends');
     expect(said).toContain('250k tokens, 63% of the 400k at which Claude Code compacts by itself');
     expect(said).toContain('load the vitrine-compact skill');
+    expect(said).toContain('vitrine compact "<focus>" with the handoff as a here-document');
     expect(await stop('t1')).toBeNull();
     // The next level's reminder, answered with vitrine compact: nothing at the turn's end.
     context('t1', 290_000);
@@ -176,6 +178,28 @@ describe('at the end of a turn', () => {
     expect(await stop('t1')).toBeNull();
     // Counted with the reminders, for the Activity panel.
     expect(listReminders(store(), 't1').map((r) => r.tokens)).toEqual([250_000, 250_000, 290_000]);
+  });
+
+  test('nothing more while a compaction is scheduled or under way: no reminder, no nudge', async () => {
+    context('t2', 250_000);
+    expect(await tool('t2')).toContain('250k tokens');
+    const asked = createRequest(store(), 't2', {
+      focus: 'coupon form',
+      continueAfter: false,
+      handoff: null,
+      itemId: null,
+      host: 'vitrine',
+      target: 'h1',
+      tokens: 250_000,
+    });
+    expect(asked?.state).toBe('waiting');
+    // The next step comes with the call that scheduled it, and the turn then ends.
+    context('t2', 290_000);
+    expect(await tool('t2')).toBeNull();
+    expect(await stop('t2')).toBeNull();
+    context('t2', 330_000);
+    expect(await prompt('t2')).toBeNull();
+    expect(listReminders(store(), 't2').map((r) => r.tokens)).toEqual([250_000]);
   });
 });
 

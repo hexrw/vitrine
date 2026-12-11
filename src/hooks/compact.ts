@@ -12,6 +12,8 @@
 //                      until then.
 //   session-start      after a compaction (source "compact"), the session's newest handoff, once
 //                      per version of the file.
+// Neither the reminders nor the nudge say anything while a compaction of the session is scheduled
+// or under way.
 // What it remembers per session is in <home>/hooks/<session>/ (state.ts): compact.json (the
 // reminder levels, the last reading and when a reminder last went out in this count),
 // compact-<epoch>-<level> (a reminder claimed once), compact-stop-<epoch>-<level> (the same at
@@ -30,7 +32,7 @@ import {
   sessionPoint,
   stopText,
 } from '../core/compact.ts';
-import { addReminder, listRequests, requestHandoff } from '../core/compact-store.ts';
+import { addReminder, listRequests, openRequest, requestHandoff } from '../core/compact-store.ts';
 import { open } from '../core/db.ts';
 import { nestedSession } from '../core/hosted.ts';
 import { getSettings } from '../core/settings.ts';
@@ -123,6 +125,9 @@ async function reminder(data: Data): Promise<string | null> {
     );
   save(kept);
   if (!remind) return null;
+  // Scheduled or under way: the step that came with it needs no word (nor a claim, so a level
+  // reached meanwhile is not used up for after the compaction, which starts the count over).
+  if (openRequest(db, sid)) return null;
   if (!claim(sid, `compact-${state.epoch}-${remind === 'late' ? 'late' : state.level}`)) {
     return null;
   }
@@ -154,6 +159,7 @@ async function stopNudge(data: Data): Promise<string | null> {
   const db = open();
   if (getSettings(db).compactReminders === false) return null;
   if ((listRequests(db, sid, 1).at(-1)?.createdAt ?? 0) >= raw.remindedAt) return null;
+  if (openRequest(db, sid)) return null;
   if (!claim(sid, `compact-stop-${Number(raw.epoch) || 0}-${raw.late ? 'late' : level}`)) {
     return null;
   }

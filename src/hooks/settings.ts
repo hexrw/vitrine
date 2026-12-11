@@ -3,9 +3,12 @@
 // second install changes nothing and an uninstall removes exactly these
 // entries. The heavy slot's two hooks (PreToolUse on Bash, SessionEnd) go in
 // only while "Coordinate heavy commands" is on; an install with it off takes
-// them out. The file is edited in place: formatting, comments, key order and
-// every other hook stay as they were. The write goes through a temp file and
-// a rename, and the first change keeps a copy (settings.json.vitrine-backup).
+// them out. With the hooks goes one allow rule, `Bash(vitrine compact *)`, so
+// a session can hand off and compact itself without a permission prompt in
+// any mode (docs/compaction.md); uninstall removes exactly that string. The
+// file is edited in place: formatting, comments, key order and every other
+// hook and rule stay as they were. The write goes through a temp file and a
+// rename, and the first change keeps a copy (settings.json.vitrine-backup).
 import {
   chmodSync,
   copyFileSync,
@@ -57,6 +60,13 @@ export const SLOT_HOOKS: readonly HookSpec[] = [
   { event: 'PreToolUse', matcher: 'Bash', arg: 'pre-tool' },
   { event: 'SessionEnd', matcher: null, arg: 'session-end' },
 ];
+
+/**
+ * Rules Vitrine adds to `permissions.allow`: `vitrine compact` carries the handoff and schedules
+ * the compaction, which a session must be able to do by itself (Claude Code asks before any
+ * unlisted command in Manual and accept-edits mode).
+ */
+export const ALLOW_RULES: readonly string[] = ['Bash(vitrine compact *)'];
 
 const TIMEOUT = 10;
 
@@ -242,9 +252,59 @@ function removeEvent(text: string, event: string): string {
   return out;
 }
 
+/** `permissions.allow` as written; null when absent. Refuses shapes Claude Code does not read. */
+function allowList(root: Json): unknown[] | null {
+  const permissions = root.permissions;
+  if (permissions === undefined) return null;
+  if (!isObject(permissions)) {
+    throw new SettingsError('"permissions" is not an object; left as it is');
+  }
+  const allow = permissions.allow;
+  if (allow === undefined) return null;
+  if (!Array.isArray(allow)) {
+    throw new SettingsError('"permissions.allow" is not a list; left as it is');
+  }
+  return allow;
+}
+
+/** Adds Vitrine's allow rules that are missing, at the end of the list. */
+function addRules(text: string, format: FormattingOptions | undefined): string {
+  let out = text;
+  for (const rule of ALLOW_RULES) {
+    const root = read(out);
+    const allow = allowList(root);
+    if (allow?.includes(rule)) continue;
+    if (root.permissions === undefined) {
+      out = insertAt(out, [], 'permissions', { allow: [rule] }, format);
+    } else if (allow === null) {
+      out = insertAt(out, ['permissions'], 'allow', [rule], format);
+    } else out = insertAt(out, ['permissions', 'allow'], null, rule, format);
+  }
+  return out;
+}
+
+/** Removes Vitrine's allow rules, and the list and object they leave empty. */
+function removeRules(text: string): string {
+  let out = text;
+  for (const rule of ALLOW_RULES) {
+    for (;;) {
+      const at = allowList(read(out))?.indexOf(rule) ?? -1;
+      if (at < 0) break;
+      out = removeAt(out, ['permissions', 'allow', at]);
+    }
+  }
+  if (out === text) return out;
+  if (allowList(read(out))?.length === 0) out = removeAt(out, ['permissions', 'allow']);
+  const permissions = read(out).permissions;
+  if (isObject(permissions) && Object.keys(permissions).length === 0) {
+    out = removeAt(out, ['permissions']);
+  }
+  return out;
+}
+
 /**
  * settings.json text with Vitrine's hooks in it; the same text when they already are. `slot`:
- * the heavy slot's hooks too; without it they are taken out.
+ * the heavy slot's hooks too; without it they are taken out. Vitrine's allow rules go in too.
  */
 export function installHooks(text: string, bin: string, { slot = false } = {}): string {
   let out = text.trim() === '' ? '{}\n' : text;
@@ -267,10 +327,10 @@ export function installHooks(text: string, bin: string, { slot = false } = {}): 
       out = insertAt(out, ['hooks'], spec.event, [want], format);
     } else out = insertAt(out, ['hooks', spec.event], null, want, format);
   }
-  return out;
+  return addRules(out, format);
 }
 
-/** settings.json text without Vitrine's hooks; the same text when there were none. */
+/** settings.json text without Vitrine's hooks and rules; the same text when there were none. */
 export function uninstallHooks(text: string): string {
   if (text.trim() === '') return text;
   const hooks = read(text).hooks;
@@ -280,7 +340,7 @@ export function uninstallHooks(text: string): string {
   if (out !== text && isObject(left) && Object.keys(left).length === 0) {
     out = removeAt(out, ['hooks']);
   }
-  return out;
+  return removeRules(out);
 }
 
 /** Which of Vitrine's hooks the settings hold, by event (the heavy slot's included). */

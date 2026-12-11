@@ -1,7 +1,15 @@
 // Self-compaction's logic (src/core/compact.ts): where Claude Code compacts by itself, how full
 // a context is from an invented transcript, when a reminder goes out, and where handoffs go.
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SelfCompactRequest } from '../src/shared/types.ts';
@@ -10,7 +18,9 @@ const root = mkdtempSync(join(tmpdir(), 'vitrine-compact-'));
 process.env.CLAUDE_CONFIG_DIR = join(root, 'claude');
 process.env.VITRINE_HOME = join(root, 'home');
 const {
+  checkHandoff,
   compactPoint,
+  HANDOFF_MAX_BYTES,
   handoffDir,
   handoffName,
   latestHandoff,
@@ -21,7 +31,9 @@ const {
   prepareHandoffDir,
   readContext,
   reminderText,
+  saveHandoff,
   sessionPoint,
+  stopText,
 } = await import('../src/core/compact.ts');
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -247,7 +259,15 @@ describe('the reminders', () => {
     expect(text).toContain('640k tokens, 64% of the 1M at which Claude Code compacts by itself');
     expect(text).toContain('vitrine-compact skill');
     expect(text.length).toBeLessThan(400);
-    expect(reminderText(880_000, point, true)).toContain('vitrine compact path');
+    // The one command, its handoff in the command itself.
+    expect(text).toContain('vitrine compact "<focus>" with the handoff as a here-document');
+    const late = reminderText(880_000, point, true);
+    expect(late).toContain('vitrine compact --save-only with the handoff as a here-document');
+    expect(late).not.toContain('vitrine compact path');
+    expect(late.length).toBeLessThan(450);
+    const stop = stopText(640_000, point);
+    expect(stop).toContain('vitrine compact "<focus>" with the handoff as a here-document');
+    expect(stop.length).toBeLessThan(500);
     expect(
       reminderText(500_000, { window: 1_000_000, autoAt: null, from: 'off' }, false),
     ).toContain('automatic compaction is off');
@@ -281,6 +301,24 @@ describe('handoffs', () => {
     const where = { dir: join(root, 'h1'), fallback: true };
     prepareHandoffDir(where);
     expect(statSync(join(where.dir, '.gitignore')).size).toBe(2);
+  });
+
+  test('saved by the command at the rule’s path, byte for byte; empty or oversized refused', () => {
+    const where = { dir: join(root, 'h3', 'handoffs'), fallback: true };
+    const body = Buffer.from('# Handoff: $HOME `date` "q" \'s\' \\ é\n\n## Next\n1. go\n');
+    const at = new Date(2026, 11, 10, 9, 5);
+    const path = saveHandoff(where, '0a1b2c3d-4e5f', body, at);
+    expect(path).toBe(join(where.dir, '2026-12-10-0905-0a1b2c3d.md'));
+    expect(readFileSync(path).equals(body)).toBe(true);
+    expect(statSync(join(where.dir, '.gitignore')).size).toBe(2);
+    // The same minute again: the newer text replaces it.
+    saveHandoff(where, '0a1b2c3d-4e5f', Buffer.from('# Handoff: newer\n'), at);
+    expect(readFileSync(path, 'utf8')).toBe('# Handoff: newer\n');
+    expect(checkHandoff(body)).toBeNull();
+    expect(checkHandoff(Buffer.from(''))).toContain('empty');
+    expect(checkHandoff(Buffer.from(' \n\t\n'))).toContain('empty');
+    expect(checkHandoff(Buffer.alloc(HANDOFF_MAX_BYTES + 1, 'a'))).toContain('at most');
+    expect(checkHandoff(Buffer.alloc(HANDOFF_MAX_BYTES, 'a'))).toBeNull();
   });
 
   test('the newest of this session only, written since the time given', () => {

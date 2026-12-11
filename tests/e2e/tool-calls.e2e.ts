@@ -336,10 +336,20 @@ test('self-compaction: its settings; Claude compacts its session, the panel and 
           },
         },
       );
-    const handoff = (await vitrine(['compact', 'path'])).stdout.trim();
-    writeFileSync(handoff, '# Handoff: coupon work\n\n## Next\n1. Review the pull request\n');
+    // The handoff from a file in the working folder; Vitrine saves it in the handoffs folder.
+    writeFileSync(
+      join(shop, 'handoff-draft.md'),
+      '# Handoff: coupon work\n\n## Next\n1. Review the pull request\n',
+    );
     const FOCUS = 'coupon form: pull request open, review next';
-    const asked = await vitrine(['compact', FOCUS, '--continue']);
+    const asked = await vitrine([
+      'compact',
+      FOCUS,
+      '--continue',
+      '--handoff-file',
+      'handoff-draft.md',
+    ]);
+    expect(asked.stdout).toContain('Handoff saved:');
     expect(asked.stdout).toContain('Compaction scheduled');
 
     // Beside its terminal: the compaction among the calls, by Claude, and in the Context group.

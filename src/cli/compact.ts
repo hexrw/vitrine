@@ -1,8 +1,11 @@
 // `vitrine compact`: Claude compacts its own session (docs/compaction.md).
 //   compact path        the file the session's handoff goes to (the folder is made)
-//   compact FOCUS       schedules `/compact FOCUS` for when this turn has ended, and with
-//                       --continue a "continue from the handoff" prompt after it; the handoff is
-//                       added to the session's page. Where it can type depends on where the session
+//   compact FOCUS       takes the handoff on standard input (a here-document) or from
+//                       --handoff-file and saves it at the rule's path itself, so Claude never
+//                       writes the file; then schedules `/compact FOCUS` for when this turn has
+//                       ended, and with --continue a "continue from the handoff" prompt after it;
+//                       the handoff is added to the session's page. --save-only saves the handoff
+//                       and schedules nothing (a checkpoint). Where it can type depends on where the session
 //                       runs: a terminal of the session daemon ($VITRINE_TERMINAL) through the
 //                       daemon's prompt call, a herdr pane ($HERDR_PANE_ID) through herdr's own
 //                       `agent wait` and `agent prompt`; anywhere else it cannot, and says to ask the
@@ -13,16 +16,18 @@
 // web server nor a newer session daemon; one request per session is open at a time, and a run
 // takes its request with an update only one process can win, so nothing is sent twice.
 import { spawn } from 'node:child_process';
-import { existsSync, statSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import {
+  checkHandoff,
   compactionSince,
+  HANDOFF_MAX_BYTES,
   handoffDir,
   handoffName,
-  latestHandoff,
   notRunning,
   prepareHandoffDir,
   readContext,
+  saveHandoff,
 } from '../core/compact.ts';
 import {
   type CompactHost,
@@ -50,8 +55,11 @@ import { selfCommand } from './hook.ts';
 
 /** The prompt that follows a compaction when Claude asked to go on. */
 export const CONTINUE_PROMPT = 'Continue from the handoff.';
-/** A handoff older than this is not taken as this compaction's. */
-const HANDOFF_FRESH_MS = 2 * 3_600_000;
+/** How the skill passes the handoff, for the refusal that says so. */
+const HANDOFF_HOW =
+  `pass it as a here-document: vitrine compact "<focus>" <<'END_HANDOFF', then the handoff, ` +
+  'then END_HANDOFF alone on its line (the vitrine-compact skill shows it); or --handoff-file ' +
+  'FILE; or --no-handoff to compact without one';
 
 const envMs = (name: string, fallback: number) => {
   const n = Number(process.env[name]);
@@ -65,6 +73,8 @@ const settleMs = () => envMs('VITRINE_COMPACT_SETTLE_MS', 3000);
 const compactWaitMs = () => envMs('VITRINE_COMPACT_WAIT_MS', 15 * 60_000);
 /** After /compact is typed, how long the session may look untouched before the run gives up. */
 const takenUpMs = () => envMs('VITRINE_COMPACT_TAKEN_UP_MS', 90_000);
+/** How long standard input may stay open with nothing on it before it counts as no handoff. */
+const stdinWaitMs = () => envMs('VITRINE_COMPACT_STDIN_MS', 3000);
 
 const clean = (text: string) => text.replace(/\s+/g, ' ').trim();
 const clock = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
@@ -118,25 +128,113 @@ function pathCommand(input: Input): void {
   console.log(resolve(where.dir, handoffName(sid, new Date())));
 }
 
-// ------------------------------------------------------------------ schedule
+// ------------------------------------------------------------------ the handoff
 
-function handoffFor(input: Input, db: Db, sid: string): string | null {
-  const given = input.str('handoff');
-  if (given) {
-    const path = resolve(given);
-    if (!existsSync(path) || !statSync(path).isFile()) die(`no such file: ${given}`, 1);
-    return path;
+/**
+ * Standard input, when something is on it: a here-document or a pipe. Null for a terminal, for an
+ * empty input (Claude Code's Bash tool gives /dev/null), and for one left open with nothing on it
+ * for stdinWaitMs. Reads at most one byte past the limit, so an oversized one is told apart.
+ */
+async function readStdin(): Promise<Uint8Array | null> {
+  if (process.stdin.isTTY) return null;
+  const reader = Bun.stdin.stream().getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const quiet = new Promise<'quiet'>((done) => {
+    timer = setTimeout(() => done('quiet'), stdinWaitMs());
+  });
+  try {
+    const first = await Promise.race([reader.read(), quiet]);
+    clearTimeout(timer);
+    if (first === 'quiet') {
+      void reader.cancel().catch(() => {});
+      // Nothing more is read; an open input must not keep the command alive.
+      process.stdin.destroy?.();
+      return null;
+    }
+    let next = first;
+    while (!next.done && size <= HANDOFF_MAX_BYTES) {
+      chunks.push(next.value);
+      size += next.value.byteLength;
+      next = await reader.read();
+    }
+    if (!next.done) void reader.cancel().catch(() => {});
+  } finally {
+    clearTimeout(timer);
   }
-  if (input.flag('no-handoff')) return null;
+  return size === 0 ? null : Buffer.concat(chunks);
+}
+
+/** True when `path` is `dir` or inside it. */
+const inside = (dir: string, path: string) => {
+  const rel = relative(dir, path);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+};
+
+/**
+ * A handoff file Claude already has: a regular file in the working folder or the handoffs folder
+ * (it is copied into the handoffs folder and onto the board, so it is never read from elsewhere).
+ */
+function handoffFile(given: string, dir: string): Uint8Array {
+  let path: string;
+  try {
+    path = realpathSync(resolve(given));
+    if (!statSync(path).isFile()) throw new Error('not a file');
+  } catch {
+    return die(`no such file: ${given}`, 1);
+  }
+  const folders = [process.cwd(), dir].map((d) => {
+    try {
+      return realpathSync(d);
+    } catch {
+      return resolve(d);
+    }
+  });
+  if (!folders.some((folder) => inside(folder, path))) {
+    die(
+      `${given}: a handoff file must be in the working folder or the handoffs folder; pass ` +
+        'the handoff as a here-document instead',
+      1,
+    );
+  }
+  if (statSync(path).size > HANDOFF_MAX_BYTES) {
+    die(
+      `the handoff is over ${HANDOFF_MAX_BYTES / 1000} kB: keep facts, paths, ids and next steps`,
+      1,
+    );
+  }
+  return readFileSync(path);
+}
+
+/**
+ * The handoff given with the command, saved at the rule's path: from --handoff-file, else
+ * standard input. Null with --no-handoff; refused when none is given, empty or too long.
+ */
+async function takeHandoff(input: Input, db: Db, sid: string): Promise<string | null> {
   const where = handoffDir(process.cwd(), getSettings(db).compactHandoffDir ?? '');
-  const found = latestHandoff(where.dir, sid, Date.now() - HANDOFF_FRESH_MS);
-  if (found) return found.path;
-  return die(
-    `no handoff of this session in ${where.dir} from the last two hours: write one first ` +
-      '(vitrine compact path gives its file), or pass --no-handoff to compact without one',
-    1,
+  const file = input.str('handoff-file');
+  if (!file && input.flag('no-handoff')) return null;
+  const body = file ? handoffFile(file, where.dir) : await readStdin();
+  if (!body) die(`no handoff given: ${HANDOFF_HOW}`, 1);
+  const wrong = checkHandoff(body);
+  if (wrong) die(wrong, 1);
+  const path = saveHandoff(where, sid, body);
+  const lines = Buffer.from(body).toString('utf8').trimEnd().split('\n').length;
+  console.log(`Handoff saved: ${path} (${lines} line${lines === 1 ? '' : 's'})`);
+  return path;
+}
+
+async function saveOnly(input: Input): Promise<void> {
+  const sid = sessionId(input);
+  if (input.flag('no-handoff')) die('compact: --save-only saves a handoff; give one');
+  await takeHandoff(input, open(), sid);
+  console.log(
+    'A checkpoint: no compaction scheduled. It comes back after any compaction; carry on.',
   );
 }
+
+// ------------------------------------------------------------------ schedule
 
 async function schedule(input: Input): Promise<void> {
   const sid = sessionId(input);
@@ -153,7 +251,7 @@ async function schedule(input: Input): Promise<void> {
       1,
     );
   }
-  const handoff = handoffFor(input, db, sid);
+  const handoff = await takeHandoff(input, db, sid);
   const place = placeOf(db, sid);
   const wantsMore = input.flag('continue');
   const transcript = locateTranscript(sid, getSession(db, sid)?.cwd ?? process.cwd());
@@ -202,7 +300,7 @@ async function schedule(input: Input): Promise<void> {
     `Compaction scheduled (${place.host === 'vitrine' ? 'Vitrine terminal' : 'herdr pane'} ` +
       `${place.target}): once this turn has ended, Vitrine types\n\n  ${command}\n\n` +
       `${goOn ? `and after it "${CONTINUE_PROMPT}"` : 'and the session then waits for the person'}. ` +
-      `${handoff ? `Handoff: ${handoff} (on the board: ${sessionUrl(sid)}). ` : ''}` +
+      `${handoff ? `The handoff is on the board: ${sessionUrl(sid)}. ` : ''}` +
       'End your turn now in one line; start nothing new. vitrine compact --cancel takes it back.',
   );
 }
@@ -457,6 +555,7 @@ async function compact(input: Input): Promise<void> {
   if (runId) return run(runId);
   if (input.flag('cancel')) return cancel(input);
   if (input.flag('status')) return status(input);
+  if (input.flag('save-only')) return saveOnly(input);
   return schedule(input);
 }
 
@@ -477,10 +576,16 @@ export const COMPACT: CommandSpec[] = [
   {
     name: 'compact',
     group: 'run',
-    summary: 'Compact this session once the turn has ended, after its handoff is written',
+    summary:
+      'Save the handoff given on standard input, then compact this session once the turn has ended',
     details: [
-      "The handoff (the session's newest in the handoffs folder from the last two hours, or " +
-        "--handoff) is added to the session's page. In a Vitrine terminal or a herdr pane a " +
+      'The handoff comes with the command: on standard input, as a here-document with a quoted ' +
+        "delimiter (<<'END_HANDOFF', so the shell changes nothing in it), or --handoff-file " +
+        'for a file in the working folder. Vitrine saves it at the path vitrine compact path ' +
+        'prints and prints that path; Claude never writes the file itself. Without one it ' +
+        `refuses, unless --no-handoff; empty or over ${HANDOFF_MAX_BYTES / 1000} kB it refuses. ` +
+        '--save-only saves it and schedules nothing (a checkpoint).',
+      "The handoff is added to the session's page. In a Vitrine terminal or a herdr pane a " +
         'detached run waits for the turn to end, types /compact FOCUS, waits for the compaction ' +
         'and, with --continue (and the Continue after compacting setting on), prompts the ' +
         `session "${CONTINUE_PROMPT}". Anywhere else it says to ask the person to type /compact. ` +
@@ -494,15 +599,27 @@ export const COMPACT: CommandSpec[] = [
         type: 'boolean',
         help: 'more approved work is queued: continue from the handoff after compacting',
       },
-      { name: 'handoff', type: 'string', metavar: 'FILE', help: 'the handoff, when elsewhere' },
+      {
+        name: 'handoff-file',
+        type: 'string',
+        metavar: 'FILE',
+        help: 'the handoff from a file in the working folder, not standard input',
+      },
       { name: 'no-handoff', type: 'boolean', help: 'compact without a handoff' },
+      {
+        name: 'save-only',
+        type: 'boolean',
+        help: 'save the handoff as a checkpoint; schedule nothing',
+      },
       { name: 'cancel', type: 'boolean', help: 'take back a compaction not typed yet' },
       { name: 'status', type: 'boolean', help: "this session's latest compactions asked for" },
       { name: 'run', type: 'string', metavar: 'ID', help: '(internal) carry out a request' },
     ],
     examples: [
-      'vitrine compact path',
-      'vitrine compact "PRJ-123 coupon form: PR open, review next" --continue',
+      `vitrine compact "PRJ-123 coupon form: PR open, review next" --continue <<'END_HANDOFF'\n` +
+        '# Handoff: PRJ-123 coupon form\n## Next\n1. Review comments on the pull request\n' +
+        'END_HANDOFF',
+      `vitrine compact --save-only <<'END_HANDOFF' ... END_HANDOFF`,
       'vitrine compact --cancel',
     ],
     run: compact,

@@ -565,10 +565,11 @@ export const HOOK: CommandSpec[] = [
         'request is opened, a word on how the work was confirmed). UserPromptSubmit and ' +
         'PostToolUse also remind Claude to compact the session itself once its context passes ' +
         'the Remind from setting, and Stop asks once per step, at the end of a turn, when a ' +
-        'reminder went unanswered (docs/compaction.md). While "Coordinate heavy ' +
+        'reminder went unanswered (docs/compaction.md); with them goes one allow rule, ' +
+        'Bash(vitrine compact *), so that command runs without a permission prompt. While "Coordinate heavy ' +
         'commands" is on (Settings, or vitrine slot on), two more: PreToolUse on Bash and ' +
         'SessionEnd, for the heavy slot; installing with it off takes them out. The marker is ' +
-        'the command text itself: installing again changes nothing, uninstall (or remove) ' +
+        "the command text itself (the rule's own string): installing again changes nothing, uninstall (or remove) " +
         'removes only these. Formatting and every other setting stay; the first change keeps ' +
         "settings.json.vitrine-backup. It also writes the chat view's two http hooks, " +
         "MessageDisplay and PermissionRequest, posting to this install's server with the secret " +

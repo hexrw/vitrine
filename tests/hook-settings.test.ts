@@ -14,6 +14,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import {
+  ALLOW_RULES,
   HOOKS,
   hookCommand,
   installedHooks,
@@ -77,9 +78,10 @@ describe('the text edits', () => {
       { hooks: [{ type: 'command', command: `${BIN} hook session-start || true`, timeout: 10 }] },
     ]);
     expect(s.hooks?.UserPromptSubmit?.[0]?.hooks[0]?.command).toBe(`${BIN} hook prompt || true`);
-    // The user's lines are untouched.
+    // The compaction command's rule joins the user's own, which stay as they were.
+    expect(s.permissions).toEqual({ allow: ['Bash(git status)', 'Bash(vitrine compact *)'] });
     expect(out).toStartWith(
-      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)"] },',
+      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)","Bash(vitrine compact *)"] },',
     );
     expect(out).toContain(
       '"hooks": [{ "type": "command", "command": "prettier --write \\"$FILE\\"" }]',
@@ -109,6 +111,47 @@ describe('the text edits', () => {
     expect(uninstallHooks(USERS)).toBe(USERS);
     const bare = '{\n  "model": "opus"\n}\n';
     expect(uninstallHooks(installHooks(bare, BIN))).toBe(bare);
+  });
+
+  test('the allow rule for vitrine compact: added once, removed by uninstall, nothing else touched', () => {
+    expect(ALLOW_RULES).toEqual(['Bash(vitrine compact *)']);
+    const bare = '{\n  "model": "opus"\n}\n';
+    const once = installHooks(bare, BIN);
+    expect(parsed(once).permissions).toEqual({ allow: ['Bash(vitrine compact *)'] });
+    expect(installHooks(once, BIN)).toBe(once);
+    expect(uninstallHooks(once)).toBe(bare);
+    // Beside the user's own rules: theirs keep their place, deny and ask are not touched.
+    const own = `{
+  "permissions": {
+    "allow": [
+      "Bash(npm test)"
+    ],
+    "deny": ["Bash(vitrine compact --run *)"],
+    "defaultMode": "default"
+  }
+}
+`;
+    const mixed = installHooks(own, BIN);
+    expect(mixed).toContain(
+      '"allow": [\n      "Bash(npm test)",\n      "Bash(vitrine compact *)"\n    ],',
+    );
+    expect(parsed(mixed).permissions).toEqual({
+      allow: ['Bash(npm test)', 'Bash(vitrine compact *)'],
+      deny: ['Bash(vitrine compact --run *)'],
+      defaultMode: 'default',
+    });
+    expect(uninstallHooks(mixed)).toBe(own);
+    // A rule the user already has is not written twice.
+    const had = '{"permissions":{"allow":["Bash(vitrine compact *)"]}}';
+    expect(parsed(installHooks(had, BIN)).permissions).toEqual({
+      allow: ['Bash(vitrine compact *)'],
+    });
+    expect(() => installHooks('{"permissions": []}', BIN)).toThrow(
+      /"permissions" is not an object/,
+    );
+    expect(() => installHooks('{"permissions": {"allow": "x"}}', BIN)).toThrow(
+      /"permissions.allow" is not a list/,
+    );
   });
 
   test('a handler of ours that shares a group with the user’s keeps the user’s', () => {
