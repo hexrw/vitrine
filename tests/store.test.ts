@@ -13,7 +13,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { type Db, open, SCHEMA_VERSION } from '../src/core/db.ts';
+import { atomic, type Db, open, SCHEMA_VERSION } from '../src/core/db.ts';
 import {
   imageSize,
   imageThumbnail,
@@ -21,6 +21,7 @@ import {
   videoDuration,
   videoPoster,
 } from '../src/core/media.ts';
+import { dbPath } from '../src/core/paths.ts';
 import * as store from '../src/core/store.ts';
 import type { ItemKind } from '../src/shared/types.ts';
 import { child } from './run-cli.ts';
@@ -327,6 +328,33 @@ describe('listSessions', () => {
     const card = store.listSessions(db).find((s) => s.id === 'empty-1')!;
     expect(card).toMatchObject({ counts: {}, lastItemAt: 0, covers: [], archived: false });
     expect(Object.keys(card)).not.toContain('pid');
+  });
+});
+
+describe('transactions', () => {
+  test('one that reads, then writes holds the write lock from its start: another process waits', () => {
+    // Another process on the same store (the session daemon keeps it open), not waiting for a lock.
+    const other = new Database(dbPath());
+    other.exec('PRAGMA busy_timeout = 0');
+    const saw: string[] = [];
+    try {
+      atomic(db, () => {
+        db.sqlite.query('SELECT name FROM sessions WHERE id = ?').get(SID);
+        try {
+          other.query('UPDATE sessions SET name = ? WHERE id = ?').run('Written elsewhere', SID);
+          saw.push('the other wrote in between');
+        } catch {
+          saw.push('the other waits');
+        }
+        // A transaction begun as a reader would fail here: "database is locked" (a stale snapshot).
+        db.sqlite.query('UPDATE sessions SET name = ? WHERE id = ?').run('Written here', SID);
+      });
+    } finally {
+      other.close();
+    }
+    expect(saw).toEqual(['the other waits']);
+    expect(store.getSession(db, SID)?.name).toBe('Written here');
+    store.setSession(db, SID, { name: 'Shop work' });
   });
 });
 

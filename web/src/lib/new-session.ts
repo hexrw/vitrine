@@ -4,15 +4,23 @@
 // worktree a ticket already has, the title a ticket gives, the worktree name a ticket key gives,
 // and whether to trust the folder; the worktrees and tickets in the order the dialog lists them.
 // The Resume tab's list is in resume-list.ts.
+import { insideFolder as inside, type WhereChoice } from '@shared/start-where';
 import type {
   HostedSession,
-  HostedStartFolder,
-  HostedStartWhere,
   HostedTicket,
   HostedWorktree,
   ProjectSummary,
   WorkItemRef,
 } from '@shared/types';
+
+export {
+  defaultWhere,
+  ticketWhere,
+  ticketWorktrees,
+  type WhereChoice,
+  type WhereKind,
+  worktreeNameOf,
+} from '@shared/start-where';
 
 /** What an entry point knows when it opens the dialog; every part optional. */
 export interface NewSessionSeed {
@@ -36,24 +44,10 @@ export interface NewSessionSeed {
   prompt?: string | null;
 }
 
-/** Where the session runs: the project's folder, one of its worktrees, or a new worktree. */
-export type WhereKind = 'folder' | 'worktree' | 'new';
-
-export interface WhereChoice {
-  kind: WhereKind;
-  /** The project's folder (its main checkout) it is in or made in; null when it has none here. */
-  folder: string | null;
-  /** The existing worktree chosen (kind worktree). */
-  worktree: string | null;
-}
-
 /** Claude Code's place and branch for a worktree named `name` (see src/core/start.ts). */
 export const worktreePath = (folder: string, name: string) =>
   `${folder.replace(/\/+$/, '')}/.claude/worktrees/${name}`;
 export const worktreeBranch = (name: string) => `worktree-${name}`;
-
-const inside = (path: string, folder: string) =>
-  path === folder || path.startsWith(`${folder.replace(/\/+$/, '')}/`);
 
 /** A project's folders on this machine (its checkouts, not its worktrees). */
 export const projectFolders = (project: ProjectSummary, host: string | null): string[] =>
@@ -154,77 +148,6 @@ export function projectOfTicket(
 
 /** The worktrees Claude Code's subagents leave behind (agent-a5007411aae5fb55b). */
 export const isAgentWorktree = (name: string) => /^agent-[0-9a-f]{6,}$/i.test(name);
-
-/** A ticket key in a text as a word of its own, any case: PRJ-1501 in feature/prj-1501-x, not in prj-15010. */
-const namesKey = (text: string, key: string) => {
-  const at = text.toLowerCase().indexOf(key.toLowerCase());
-  if (at < 0) return false;
-  const before = text[at - 1];
-  const after = text[at + key.length];
-  return !(before && /[A-Za-z0-9]/.test(before)) && !(after && /[0-9]/.test(after));
-};
-
-/**
- * The worktrees a ticket already has, the best first: named after its key (prj-1501), then named
- * from it (prj-1501-fix), then on a branch naming it; each part the most recently used first.
- */
-export function ticketWorktrees<T extends Pick<HostedWorktree, 'name' | 'branch' | 'usedAt'>>(
-  key: string,
-  worktrees: readonly T[],
-): T[] {
-  const name = worktreeNameOf(key);
-  if (!name) return [];
-  const rank = (w: T) => {
-    const own = w.name.toLowerCase();
-    if (own === name) return 0;
-    if (own.startsWith(`${name}-`)) return 1;
-    if (w.branch && namesKey(w.branch, key.trim())) return 2;
-    return null;
-  };
-  return worktrees
-    .map((w) => ({ w, rank: rank(w) }))
-    .filter((x): x is { w: T; rank: number } => x.rank !== null)
-    .sort((a, b) => a.rank - b.rank || (b.w.usedAt ?? 0) - (a.w.usedAt ?? 0))
-    .map((x) => x.w);
-}
-
-/** A ticket's worktree among the folders' worktrees, as a place to run in; null when it has none. */
-export function ticketWhere(
-  folders: readonly HostedStartFolder[],
-  key: string | null,
-): WhereChoice | null {
-  if (!key) return null;
-  const all = folders.flatMap((f) => f.worktrees.map((tree) => ({ ...tree, folder: f.path })));
-  const best = ticketWorktrees(key, all)[0];
-  return best ? { kind: 'worktree', folder: best.folder, worktree: best.path } : null;
-}
-
-/**
- * Where the session runs at first. A folder it was opened with: that folder, or that worktree.
- * Else the worktree its ticket already has. Otherwise where the project's sessions usually run: a
- * new worktree, or its folder.
- */
-export function defaultWhere(
-  info: { folders: HostedStartFolder[]; where: HostedStartWhere },
-  seedFolder: string | null,
-  ticket: string | null = null,
-): WhereChoice {
-  const folders = info.folders;
-  if (seedFolder) {
-    for (const f of folders) {
-      const tree = f.worktrees.find((w) => inside(seedFolder, w.path));
-      if (tree) return { kind: 'worktree', folder: f.path, worktree: tree.path };
-    }
-    const own = folders.find((f) => inside(seedFolder, f.path));
-    if (own) return { kind: 'folder', folder: own.path, worktree: null };
-  }
-  const forTicket = ticketWhere(folders, ticket);
-  if (forTicket) return forTicket;
-  const repo = folders.find((f) => f.git);
-  if (info.where === 'new-worktree' && repo)
-    return { kind: 'new', folder: repo.path, worktree: null };
-  return { kind: 'folder', folder: folders[0]?.path ?? null, worktree: null };
-}
 
 /**
  * The existing worktrees as the dialog lists them: the most recently used first (those never used
@@ -356,15 +279,6 @@ export function keyPrefixOf(tickets: readonly Pick<HostedTicket, 'key'>[]): stri
   for (const [prefix, n] of counts) if (!best || n > (counts.get(best) ?? 0)) best = prefix;
   return best;
 }
-
-/** A worktree's name from a ticket key, as the owner's are named: prj-1501. */
-export const worktreeNameOf = (key: string): string =>
-  key
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, '-')
-    .replace(/^[-.]+|[-.]+$/g, '')
-    .slice(0, 64);
 
 /** Why a worktree name cannot be used (as the server says), or null. */
 export function worktreeNameProblem(name: string, taken: readonly string[] = []): string | null {

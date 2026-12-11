@@ -3,6 +3,7 @@
 // restart, which opens wake a session, what archiving leaves open, and choosing several rows at
 // once. Plain data in, plain data out; loaded with the Sessions page only.
 import type { HostedSession, SessionLeftovers } from '@shared/types';
+import { archivedWhyWords } from './archived';
 import { LIFECYCLE } from './glossary-terminal';
 import { endedLabel } from './hosted';
 import { pullRequestLabel } from './work-status';
@@ -24,9 +25,7 @@ export function archivedWords(
   limits: LifecycleLimits = DEFAULT_LIMITS,
 ): string | null {
   if (!isArchived(s)) return null;
-  if (s.archivedWhy === 'untouched') return LIFECYCLE.archivedBy.untouched(limits.archiveAfterDays);
-  if (s.archivedWhy === 'gone') return LIFECYCLE.archivedBy.gone;
-  return LIFECYCLE.archivedBy.owner;
+  return archivedWhyWords(s, limits.archiveAfterDays);
 }
 
 /**

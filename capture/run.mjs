@@ -12,6 +12,7 @@ import { pageLayer } from './layer.mjs';
 const opts = JSON.parse(process.argv[2] || '{}');
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const result = { ok: false, shots: [], chapters: [], events: [], band: null };
+if (opts.readOnly) result.blocked = { total: 0, requests: [] };
 
 // Every Playwright install worth trying, best first: the one named in the
 // environment, Vitrine's own, then the project the command was run from.
@@ -109,6 +110,8 @@ async function openPage(candidates, recording, viewport) {
     ignoreHTTPSErrors: true,
     baseURL: opts.baseUrl || undefined,
     recordVideo: recording ? { dir: opts.outDir, size: viewport } : undefined,
+    // --read-only: a service worker's own requests would pass the route below unseen.
+    serviceWorkers: opts.readOnly ? 'block' : undefined,
   };
   if (opts.profile) claimProfile(opts.profile);
   const errors = [];
@@ -156,6 +159,43 @@ async function openPage(candidates, recording, viewport) {
   throw new Error(
     'No usable browser. Run `vitrine setup-browser` once to give Vitrine its own.\n  ' +
     errors.join('\n  '));
+}
+
+// --read-only: the most blocked requests the result lists; the rest are only counted.
+const BLOCKED_LISTED = 50;
+const READS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+// Where a request goes, without its query (which may carry a token): the path on the page's
+// own host, the host and path elsewhere.
+function placeOf(url, home) {
+  try {
+    const u = new URL(url);
+    return u.host === home ? u.pathname : `${u.host}${u.pathname}`;
+  } catch {
+    return url.split('?')[0].slice(0, 200);
+  }
+}
+
+// --read-only: every request that is not GET, HEAD or OPTIONS is aborted for the whole run,
+// in every page and frame of the context, and listed (method and where). A route the script
+// sets on a page itself runs first and decides for what it matches.
+async function blockWrites(context) {
+  let home = null;
+  try {
+    home = new URL(opts.url || opts.baseUrl).host;
+  } catch {
+    // no page given: every place keeps its host
+  }
+  await context.route('**/*', (route) => {
+    const request = route.request();
+    const method = request.method().toUpperCase();
+    if (READS.has(method)) return route.fallback();
+    result.blocked.total++;
+    if (result.blocked.requests.length < BLOCKED_LISTED) {
+      result.blocked.requests.push({ method, path: placeOf(request.url(), home) });
+    }
+    return route.abort('blockedbyclient');
+  });
 }
 
 // The box Playwright draws over an element as the pointer moves to it, held until
@@ -302,6 +342,7 @@ async function main() {
   let context = opened.context;
   let failure;
   try {
+    if (opts.readOnly) await blockWrites(context);
     const elapsed = () => (Date.now() - startedAt) / 1000;
     const layer = recording ? await prepareRecording(context, page, { startedAt }) : null;
     result.pointer = layer ? layer.drawnBy : null;

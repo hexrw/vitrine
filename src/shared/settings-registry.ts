@@ -481,6 +481,18 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     'An action item or question in To do that nobody changes for this many days expires; then it goes for good with the trash’s retention.',
     30,
   ),
+  todoRemindAfterDays: {
+    group: 'retention',
+    type: 'number',
+    label: 'Remind sessions of open items after',
+    description:
+      'When you prompt a session whose open action items or questions nobody changed for this many days, Vitrine tells it, at most once a day, to close or update them. 0 never does.',
+    default: 3,
+    min: 0,
+    max: 365,
+    step: 1,
+    unit: 'days',
+  },
   skillsTrashDays: days(
     'retention',
     'Keep deleted skills for',

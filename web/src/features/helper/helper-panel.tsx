@@ -58,6 +58,7 @@ import {
   applyEvent,
   backToInput,
   cannotSend,
+  cardWhere,
   clockOf,
   endNote,
   helperItems,
@@ -702,7 +703,7 @@ function Card({ card, go }: { card: HelperCard; go: (path: string) => void }) {
     title = HELPER_TEXT.card.newSession;
     lines = [
       [HELPER_TEXT.card.project, card.projectName ?? ''],
-      [HELPER_TEXT.card.folder, card.folder ?? ''],
+      [HELPER_TEXT.card.folder, cardWhere(card.where, card.folder)],
       [HELPER_TEXT.card.ticket, card.ticket ?? ''],
       [HELPER_TEXT.card.titleField, card.title ?? ''],
       [HELPER_TEXT.card.prompt, card.prompt ?? ''],

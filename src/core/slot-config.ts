@@ -7,11 +7,13 @@
 //
 // A kind's `patterns` is null while the owner has not edited it: the defaults below apply, and
 // a newer release's defaults reach it. Each pattern is a regular expression matched against one
-// simple command of the shell line, as `normalise` leaves it (wrappers and `VAR=value` dropped,
-// the program's folder dropped). Nothing here starts a process or opens a database.
+// simple command of the shell line, as `normalisations` leaves it (wrappers and `VAR=value`
+// dropped, the program's folder dropped, past wrapper scripts given by path). Nothing here
+// starts a process or opens a database.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homeDir } from './paths.ts';
+import { isWrapperScript, runtimeOf } from './wrapper-script.ts';
 
 export const KIND_IDS = ['server', 'e2e', 'tests', 'build', 'install'] as const;
 export type SlotKindId = (typeof KIND_IDS)[number];
@@ -290,25 +292,25 @@ const WRAPPERS = new Set([
 /** The override for one call: `VITRINE_SLOT=light <command>` or `VITRINE_SLOT=heavy <command>`. */
 export const OVERRIDE = 'VITRINE_SLOT';
 
-/**
- * One simple command as the patterns see it: leading `VAR=value` words, wrappers and their
- * options dropped, the program's folder dropped, and `--prefix DIR` / `-C DIR` / `--cwd DIR`
- * taken out (`npm --prefix web run dev` is `npm run dev`).
- */
-export function normalise(segment: string): string {
-  const words = segment.trim().split(/\s+/).filter(Boolean);
-  while (words.length > 0) {
-    const first = words[0] ?? '';
-    if (/^\w+=/.test(first) || WRAPPERS.has(first) || first.startsWith('-')) words.shift();
-    else if (/^\d+(\.\d+)?[smhd]?$/.test(first) && words.length > 1)
-      words.shift(); // timeout 600 ...
+/** Leading `VAR=value` words, wrappers and their options, and `timeout 600`'s duration. */
+function dropLeading(words: string[]): string[] {
+  let i = 0;
+  while (i < words.length) {
+    const first = words[i] ?? '';
+    if (/^\w+=/.test(first) || WRAPPERS.has(first) || first.startsWith('-')) i++;
+    else if (/^\d+(\.\d+)?[smhd]?$/.test(first) && i + 1 < words.length)
+      i++; // timeout 600 ...
     else break;
   }
-  if (words.length === 0) return '';
-  words[0] = (words[0] ?? '').replace(/^.*\//, '');
-  const out: string[] = [];
+  return words.slice(i);
+}
+
+/** The program's folder dropped, a runtime under another name named so, `--prefix DIR` out. */
+function shape(words: readonly string[]): string {
+  const program = (words[0] ?? '').replace(/^.*\//, '');
+  const out: string[] = [runtimeOf(program) ?? program];
   let skip = false;
-  for (const word of words) {
+  for (const word of words.slice(1)) {
     if (skip) skip = false;
     else if (
       ['--prefix', '-C', '--cwd', '--dir', '--filter', '-F', '-w', '--workspace'].includes(word)
@@ -318,6 +320,30 @@ export function normalise(segment: string): string {
   }
   return out.join(' ');
 }
+
+/**
+ * The forms one simple command takes for the patterns: the command as it stands, then, while
+ * its program is a script given by path (`/opt/x/with-lock scripts/pinned-bun run build`), what
+ * that script runs. Each form has leading `VAR=value` words, wrappers and their options dropped,
+ * the program's folder dropped, a program named for a runtime read as it (`pinned-bun` is `bun`)
+ * and `--prefix DIR` / `-C DIR` / `--cwd DIR` taken out (`npm --prefix web run dev` is
+ * `npm run dev`).
+ */
+export function normalisations(segment: string): string[] {
+  const forms: string[] = [];
+  let words = segment.trim().split(/\s+/).filter(Boolean);
+  for (let guard = 0; guard < 4; guard++) {
+    words = dropLeading(words);
+    if (words.length === 0) break;
+    forms.push(shape(words));
+    if (words.length < 2 || !isWrapperScript(words[0] ?? '')) break;
+    words = words.slice(1);
+  }
+  return forms;
+}
+
+/** One simple command as the patterns see it first (see `normalisations`). */
+export const normalise = (segment: string): string => normalisations(segment)[0] ?? '';
 
 export interface Compiled {
   id: SlotKindId;
@@ -370,11 +396,12 @@ export function classify(command: string, kinds: readonly Compiled[]): Heavy | n
   text = text.replace(/'[^']*'/g, ' Q ');
   text = text.replace(/"(?:\\.|[^"\\])*"/g, ' Q ');
   for (const segment of text.split(/&&|\|\||[;|&\n]|\$\(|`|\(|\)/)) {
-    const seg = normalise(segment);
-    if (!seg || HELP.test(seg)) continue;
-    for (const kind of kinds) {
-      if (kind.rules.some((rule) => rule.test(seg))) {
-        return { kind: kind.id, phrase: KIND_NAMES[kind.id].phrase };
+    for (const seg of normalisations(segment)) {
+      if (HELP.test(seg)) break;
+      for (const kind of kinds) {
+        if (kind.rules.some((rule) => rule.test(seg))) {
+          return { kind: kind.id, phrase: KIND_NAMES[kind.id].phrase };
+        }
       }
     }
   }

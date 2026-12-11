@@ -67,6 +67,7 @@ vitrine shot --url http://localhost:3000/pricing -t "Pricing page, whole length"
 | `--nav-timeout SECONDS` | Page loads, default 45 |
 | `--action-timeout SECONDS` | Clicks, fills and waits, default 15 |
 | `--dry-run` | Run everything, publish nothing, keep the captures and list them |
+| `--read-only` | Abort every request that is not GET, HEAD or OPTIONS, and list them after the run: for shared or live environments |
 | `--wait MS` | Extra wait before the capture, for animations |
 | `--scale 1` | Pixel density, default 2 |
 | `--section NAME` | Groups the images under a heading on the page, such as "Before" or "After" |

@@ -1,6 +1,7 @@
 // `vitrine record` with the real capture runner, Playwright and Chromium, on pages this file
 // serves itself: the band above the page, the marks where presses land, callouts, the pointer
-// kept out of screenshots, and the switches that turn each off. Frames are read back with
+// kept out of screenshots, the switches that turn each off, and --read-only stopping a page's
+// writes. Frames are read back with
 // ffmpeg. Skipped where node, ffmpeg or Playwright's Chromium are missing.
 import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -67,7 +68,7 @@ setDefaultTimeout(150_000);
 // recorder draws is proven to work there too.
 const CSP =
   "default-src 'none'; style-src 'self'; script-src 'self'; frame-src 'self'; " +
-  "require-trusted-types-for 'script'";
+  "connect-src 'self'; require-trusted-types-for 'script'";
 const FILES: Record<string, [string, string]> = {
   '/': [
     'text/html',
@@ -102,13 +103,37 @@ document.getElementById('go').addEventListener('click', () => {
     '<!doctype html><link rel="stylesheet" href="/frame.css"><body><button>In frame</button></body>',
   ],
   '/frame.css': ['text/css', 'body { margin: 10px; background: #f4f4f5; }'],
+  // A page that reads, then writes as it loads.
+  '/writes': [
+    'text/html',
+    '<!doctype html><body><p id="done">-</p><script src="/writes.js"></script></body>',
+  ],
+  '/writes.js': [
+    'text/javascript',
+    `const said = (r) => (r.ok ? 'ok' : 'no');
+Promise.allSettled([
+  fetch('/api/items').then(said),
+  fetch('/api/items', { method: 'POST', body: '{}' }).then(said),
+  fetch('/api/items/7?token=x', { method: 'DELETE' }).then(said),
+]).then((all) => {
+  document.getElementById('done').textContent = all.map((a) => a.value || 'blocked').join(' ');
+});`,
+  ],
 };
+
+/** The API calls the pages made, as the server saw them: "GET /api/items". */
+const calls: string[] = [];
 
 const server = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
   fetch(request) {
-    const file = FILES[new URL(request.url).pathname];
+    const { pathname } = new URL(request.url);
+    if (pathname.startsWith('/api/')) {
+      calls.push(`${request.method} ${pathname}`);
+      return Response.json({ ok: true });
+    }
+    const file = FILES[pathname];
     if (!file) return new Response('not found', { status: 404 });
     const [type, body] = file;
     return new Response(body, {
@@ -468,5 +493,38 @@ describe.skipIf(!READY)('recording format', () => {
     expect(existsSync(file)).toBe(true);
     const rgb = await frame(file, null);
     expect(around(rgb, W, 700, 420, 30, (p) => light(p) < 240)).toBe(0);
+  });
+
+  test('--read-only stops every request that is not GET, HEAD or OPTIONS, and lists them', async () => {
+    const env = childEnv();
+    const shoot = (...extra: string[]) =>
+      child(
+        [
+          process.execPath,
+          MAIN,
+          'shot',
+          '--url',
+          `${URL_}writes`,
+          '-t',
+          'Writes',
+          '--dry-run',
+          ...extra,
+        ],
+        { cwd: IN, env, deadlineMs: 60_000 },
+      );
+    // Without it the page's writes arrive: the page really writes.
+    calls.length = 0;
+    expect((await shoot()).code).toBe(0);
+    expect(calls.sort()).toEqual(['DELETE /api/items/7', 'GET /api/items', 'POST /api/items']);
+
+    calls.length = 0;
+    const run = await shoot('--read-only');
+    expect(run.code).toBe(0);
+    expect(calls).toEqual(['GET /api/items']);
+    expect(run.out).toContain('read-only: blocked 2 requests that write');
+    expect(run.out).toMatch(/^ {2}POST \/api\/items$/m);
+    // The path only: never the query, which may carry a token.
+    expect(run.out).toMatch(/^ {2}DELETE \/api\/items\/7$/m);
+    expect(run.out).not.toContain('token=x');
   });
 });

@@ -1,0 +1,32 @@
+import { describe, expect, test } from 'bun:test';
+import { archivedNote, archivedWhyWords } from './archived';
+
+const NOW = new Date(2026, 11, 10, 15, 0).getTime();
+const AT = new Date(2026, 11, 3, 13, 20).getTime();
+
+describe('why and when a session was archived', () => {
+  test('by the owner, after days untouched, its temporary folder gone; with the date', () => {
+    const at = (why: 'owner' | 'untouched' | 'gone') => ({
+      archived: true,
+      archivedAt: AT,
+      archivedWhy: why,
+    });
+    expect(archivedNote(at('owner'), 30, NOW, 'en-GB')).toBe('Archived by you, 3 Dec, 13:20');
+    expect(archivedNote(at('untouched'), 14, NOW, 'en-GB')).toBe(
+      'Archived after 14 days untouched, 3 Dec, 13:20',
+    );
+    expect(archivedNote(at('gone'), 30, NOW, 'en-GB')).toBe(
+      'Archived: its temporary folder is gone, 3 Dec, 13:20',
+    );
+  });
+
+  test('archived before the reason was kept: by the owner, no date; not archived: nothing', () => {
+    expect(archivedWhyWords({ archivedWhy: null }, 30)).toBe('Archived by you');
+    expect(archivedNote({ archived: true, archivedAt: null, archivedWhy: null }, 30, NOW)).toBe(
+      'Archived by you',
+    );
+    expect(archivedNote({ archived: false, archivedAt: null, archivedWhy: null }, 30, NOW)).toBe(
+      null,
+    );
+  });
+});

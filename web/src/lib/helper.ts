@@ -7,6 +7,7 @@ import type {
   HelperMessage,
   HelperState,
   HelperStep,
+  StartWhere,
 } from '@shared/types';
 import { HELPER_STEP, HELPER_TEXT } from './glossary-helper';
 
@@ -63,6 +64,14 @@ export function applyEvent(state: HelperState | null, event: HelperEvent): Helpe
     default:
       return state;
   }
+}
+
+/** Where a proposed session starts, as its card says: the dialog's own choice, else the folder. */
+export function cardWhere(where: StartWhere | null | undefined, folder: string | null): string {
+  if (!where) return folder ?? '';
+  if (where.kind === 'new') return where.folder ? HELPER_TEXT.card.newWorktreeIn(where.folder) : '';
+  if (where.kind === 'worktree') return where.worktree ?? '';
+  return where.folder ?? '';
 }
 
 /** A tool's quiet line. */

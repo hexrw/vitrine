@@ -16,7 +16,7 @@ import {
   type TimelineEntry,
   type TimelineKind,
 } from '../shared/types.ts';
-import type { Db } from './db.ts';
+import { atomic, type Db } from './db.ts';
 import { decisionTimeline } from './decisions.ts';
 import {
   type CarryState,
@@ -404,7 +404,7 @@ export function storeDelta(db: Db, cursor: Cursor, state: CarryState, delta: Del
   const now = Date.now();
   const { sessionId } = cursor;
   const changed = visible(delta);
-  db.sqlite.transaction(() => {
+  atomic(db, () => {
     if (changed) {
       const row = db.select().from(t.activity).where(eq(t.activity.sessionId, sessionId)).get();
       const inserted = { events: 0, commits: 0 };
@@ -491,7 +491,7 @@ export function storeDelta(db: Db, cursor: Cursor, state: CarryState, delta: Del
       .values(record)
       .onConflictDoUpdate({ target: t.transcripts.path, set: record })
       .run();
-  })();
+  });
   return changed;
 }
 
@@ -603,7 +603,7 @@ function storeRefs(db: Db, sessionId: string, delta: Delta): void {
 
 /** Forgets everything read from a session's transcripts, so they are read again from the start. */
 export function resetActivity(db: Db, sessionId: string): void {
-  db.sqlite.transaction(() => {
+  atomic(db, () => {
     db.delete(t.activity).where(eq(t.activity.sessionId, sessionId)).run();
     db.delete(t.activityEvents).where(eq(t.activityEvents.sessionId, sessionId)).run();
     db.delete(t.activityFiles).where(eq(t.activityFiles.sessionId, sessionId)).run();
@@ -615,7 +615,7 @@ export function resetActivity(db: Db, sessionId: string): void {
     db.delete(t.activityDays).where(eq(t.activityDays.sessionId, sessionId)).run();
     db.delete(t.activitySkills).where(eq(t.activitySkills.sessionId, sessionId)).run();
     db.delete(t.transcripts).where(eq(t.transcripts.sessionId, sessionId)).run();
-  })();
+  });
 }
 
 /** The parser version a session's stored activity was read with, if any. */

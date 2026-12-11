@@ -55,6 +55,15 @@ import {
 import { type HelperContext, type HelperTool, helperTools, revertChanges } from './tools.ts';
 
 /** A refusal with the HTTP status the endpoint answers. */
+/** Text that follows a tool call, made to start a new paragraph after what was written before. */
+function paragraphAfter(before: string, text: string): string {
+  if (before.trim() === '' || /\n\s*\n\s*$/.test(before) || /^\s*\n\s*\n/.test(text)) {
+    return text;
+  }
+  const end = before.endsWith('\n') ? '\n' : '\n\n';
+  return `${end}${text.replace(/^[ \t]+/, '')}`;
+}
+
 export class HelperError extends Error {
   constructor(
     message: string,
@@ -419,6 +428,8 @@ export class Helper {
       this.#halt(running);
     }, this.#limits.deadlineMs);
     let ended = false;
+    // Text after a tool call starts a new paragraph: the blocks around it are written apart.
+    let afterTool = false;
     const env = agentEnv(process.env, secret('anthropicApiKey') ?? null);
     try {
       const claude = await (this.#o.claude ?? checkClaude)();
@@ -453,16 +464,20 @@ export class Helper {
               if (resume !== event.id) costBefore = 0;
             }
             break;
-          case 'text':
-            message.text += event.text;
+          case 'text': {
+            const text = afterTool ? paragraphAfter(message.text, event.text) : event.text;
+            afterTool = false;
+            message.text += text;
             message.firstWordMs ??= this.#now() - started;
-            this.#emit({ t: 'text', message: message.id, text: event.text });
+            this.#emit({ t: 'text', message: message.id, text });
             if (this.#now() - running.savedAt >= SAVE_EVERY_MS) {
               running.savedAt = this.#now();
               saveMessage(db, message);
             }
             break;
+          }
           case 'tool':
+            afterTool = true;
             break;
           case 'limit':
             this.#limitAt = this.#now();

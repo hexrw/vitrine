@@ -17,6 +17,7 @@
 
 import type { BrowserAction, BrowserStep } from '../shared/types.ts';
 import { clip, redact } from './redact.ts';
+import { isWrapperScript } from './wrapper-script.ts';
 
 const BROWSER_SERVER =
   /chrome|chromium|devtools|playwright|puppeteer|selenium|webdriver|browserbase|stagehand|browser[_-]?use|(?:^|[_-])browser(?:[_-]|$)/i;
@@ -81,10 +82,6 @@ function words(segment: string): string[] {
 
 const base = (word: string) => word.replace(/\/+$/, '').split('/').pop() ?? word;
 
-/** A program given by path (./x, ~/x, /x, scripts/x), not a scoped package (@playwright/test). */
-const BY_PATH = /^(?:[.~]{0,2}\/|[\w.-]+\/)/;
-/** The system's own programs (grep, cat...): never a wrapper, even given by path. */
-const SYSTEM_BIN = /^\/(?:usr\/(?:local\/)?)?s?bin\/|^\/opt\/homebrew\/bin\//;
 /** A program the rules below know by name: never taken for a wrapper. */
 const known = (name: string) =>
   name === 'vitrine' || BROWSER_PROGRAM.test(name) || SCRIPT_RUNNERS.test(name);
@@ -111,7 +108,7 @@ function programOf(segment: string): { program: string; rest: string[] } | null 
     } else if (TWO_WORD_RUNNERS[name]?.has(w[i + 1] ?? '')) {
       i += 2;
       while (i < w.length && (w[i] ?? '').startsWith('-')) i++;
-    } else if (BY_PATH.test(word) && i + 1 < w.length && !SYSTEM_BIN.test(word) && !known(name)) {
+    } else if (isWrapperScript(word) && i + 1 < w.length && !known(name)) {
       // A wrapper script given by path (a lock, a pinned runtime), then the real command.
       i++;
     } else break;

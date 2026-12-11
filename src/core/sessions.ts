@@ -15,7 +15,7 @@ import {
 import { basename, extname, join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import type { SessionStatus } from '../shared/types.ts';
-import type { Db } from './db.ts';
+import { atomic, type Db } from './db.ts';
 import { claudeDir, HOST } from './paths.ts';
 import * as t from './schema.ts';
 import { deriveProject, deriveTicket, earliest, nowMs, transcriptStart } from './store.ts';
@@ -231,7 +231,7 @@ export function syncLive(db: Db): boolean {
   );
   const ts = nowMs();
   let changed = false;
-  db.sqlite.transaction(() => {
+  atomic(db, () => {
     changed = forgetOwnFolders(db, known);
     for (const [id, rec] of live) {
       const status = liveStatus(rec.status);
@@ -303,7 +303,7 @@ export function syncLive(db: Db): boolean {
         .run();
       changed = true;
     }
-  })();
+  });
   return changed;
 }
 
@@ -395,7 +395,7 @@ export function importHistory(
     }
   }
   let added = 0;
-  db.sqlite.transaction(() => {
+  atomic(db, () => {
     for (const path of paths) {
       let mtime: number;
       let size: number;
@@ -441,7 +441,7 @@ export function importHistory(
       added++;
       log?.(`${id.slice(0, 8)}  ${info.title ?? info.cwd}`);
     }
-  })();
+  });
   return added;
 }
 

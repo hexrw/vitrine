@@ -12,8 +12,9 @@
 //                  (src/core/answers.ts); starts the classifier on a real prompt, detached, until it
 //                  finds a type (three tries at most; never once the agent or
 //                  the owner set one); says once what the owner changed on the
-//                  session's action items and questions, which expire soon, and
-//                  what the owner said of its checks ("Looks right", "Not right")
+//                  session's action items and questions, which expire soon, what the
+//                  owner said of its checks ("Looks right", "Not right"), and once a day
+//                  how many of its open items waited unchanged for todoRemindAfterDays
 //   post-tool      a reminder, once per target, to record a change made
 //                  outside version control; once, after a pull request is opened,
 //                  a word on recording how the work was confirmed
@@ -41,6 +42,7 @@ import { type Db, open } from '../core/db.ts';
 import { nestedSession, reportHostedSession, TERMINAL_ENV } from '../core/hosted.ts';
 import { claudeDir, homeDir } from '../core/paths.ts';
 import { listRecords } from '../core/records.ts';
+import { getSettings } from '../core/settings.ts';
 import { readConfig } from '../core/slot-config.ts';
 import { getSession } from '../core/store.ts';
 import { taskTypeDef } from '../core/task-types.ts';
@@ -49,6 +51,7 @@ import {
   expiresAt,
   expiringSoon,
   type OwnerChange,
+  openOf,
   ownerChanges,
   staleOf,
   type TodoRecord,
@@ -168,6 +171,34 @@ export function staleNote(records: readonly TodoRecord[], now: number): string |
   );
 }
 
+/** The reminder of a session's open items left unchanged, naming the command that lists them. */
+export function oldItemsNote(count: number, days: number): string {
+  const items =
+    count === 1
+      ? '1 of your open items for the owner is'
+      : `${count} of your open items for the owner are`;
+  return (
+    `Vitrine: ${items} unchanged for ${days} days or more. List them with vitrine action list, ` +
+    'then close what is done or no longer needed (vitrine action REF done or dropped) and update the rest.'
+  );
+}
+
+/**
+ * On a prompt: this session's open items nobody changed for todoRemindAfterDays (3 by default,
+ * 0 never), said at most once a day per session; null otherwise. Reads only the session's open
+ * items and one state file.
+ */
+export function oldItemsNews(db: Db, sid: string, now = Date.now()): string | null {
+  const days = getSettings(db).todoRemindAfterDays ?? 3;
+  if (days <= 0) return null;
+  const old = openOf(db, sid).filter((r) => now - r.updatedAt >= days * DAY_MS);
+  if (old.length === 0) return null;
+  const last = Number(readState(sid, 'told-old'));
+  if (last > 0 && now - last < DAY_MS) return null;
+  writeState(sid, 'told-old', String(now));
+  return oldItemsNote(old.length, days);
+}
+
 /** What the owner said of the session's checks on its page: "Looks right", "Not right: ...". */
 export function verdictNote(texts: readonly string[]): string | null {
   return fit(
@@ -179,8 +210,9 @@ export function verdictNote(texts: readonly string[]): string | null {
 
 /**
  * The prompt hook's word on action items and checks, each thing once: what the owner changed
- * (each version told once), what expires soon (once per expiry), and each "Looks right" or
- * "Not right" the owner gave the session's checks.
+ * (each version told once), what expires soon (once per expiry), each "Looks right" or
+ * "Not right" the owner gave the session's checks, and, once a day, how many of its open items
+ * have waited unchanged for todoRemindAfterDays.
  */
 function todoNews(sid: string, now = Date.now()): string | null {
   const db = open();
@@ -191,7 +223,12 @@ function todoNews(sid: string, now = Date.now()): string | null {
   const expiring = expiringSoon(db, sid, now).filter((r) => claim(sid, `x-${r.id}-${r.updatedAt}`));
   const verdicts = ownerVerdicts(listRecords(db, sid), now).filter((h) => claim(sid, `v-${h.id}`));
   return (
-    [ownerNote(changes), expiryNote(expiring, db, now), verdictNote(verdicts.map((h) => h.text))]
+    [
+      ownerNote(changes),
+      expiryNote(expiring, db, now),
+      verdictNote(verdicts.map((h) => h.text)),
+      oldItemsNews(db, sid, now),
+    ]
       .filter(Boolean)
       .join('\n') || null
   );

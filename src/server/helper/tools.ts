@@ -6,7 +6,7 @@
 // skill descriptions) was written by others: it goes out in fields, as data, and the system prompt
 // says so (prompt.ts). Only the preferences of the settings registry change here, never those it
 // marks `helper: 'never'`; sessions are only ever proposed, as cards the owner presses.
-import { basename, isAbsolute } from 'node:path';
+import { basename, isAbsolute, resolve } from 'node:path';
 import { z } from 'zod';
 import { type AgentTool, ToolRefusal } from '../../core/agent/driver.ts';
 import { listProjects } from '../../core/browse.ts';
@@ -35,11 +35,12 @@ import {
   takes,
 } from '../../core/settings.ts';
 import { searchSkills, skillIndex, skillPlaces, skillsResponse } from '../../core/skills.ts';
-import { startInfo } from '../../core/start.ts';
+import { homeRelative, startInfo } from '../../core/start.ts';
 import { listSessions } from '../../core/store.ts';
 import { listTodo, openOf } from '../../core/todo.ts';
 import { inboxKind } from '../../shared/inbox-kinds.ts';
 import { SETTING_GROUPS, SETTINGS, settingOf } from '../../shared/settings-registry.ts';
+import { defaultWhere } from '../../shared/start-where.ts';
 import type {
   AppSettings,
   HelperCard,
@@ -50,6 +51,7 @@ import type {
   HostedSession,
   SessionCard,
   SettingDefinition,
+  StartWhere,
 } from '../../shared/types.ts';
 
 /** What a tool may reach, and the helper message it adds to. */
@@ -825,14 +827,27 @@ async function runProposeNew(
   if (!project && !folder) {
     throw new ToolRefusal('Name a project or a folder for the new session.');
   }
+  const key = ticket && !ticket.startsWith('#') ? ticket.toUpperCase() : ticket;
+  // Where New session starts it, by the dialog's own rule. The project's checkout is no place the
+  // owner named (the model reads it from list_projects): the dialog's default decides instead.
+  let seed = folder ? resolve(homeRelative(folder)) : null;
+  let where: StartWhere | null = null;
+  if (project) {
+    const info = await startInfo(ctx.db, project.id).catch(() => null);
+    if (info && info.folders.length > 0) {
+      if (seed && info.folders.some((f) => f.path === seed)) seed = null;
+      where = defaultWhere(info, seed, key);
+    }
+  }
   const card: HelperCard = {
     kind: 'new-session',
     project: project?.id ?? null,
     projectName: project?.name ?? null,
-    folder,
-    ticket: ticket && !ticket.startsWith('#') ? ticket.toUpperCase() : ticket,
+    folder: seed,
+    ticket: key,
     title: clip(args.title, 200),
     prompt: args.prompt?.trim().slice(0, 4000) || null,
+    where,
   };
   ctx.message.cards.push(card);
   ctx.message.steps.push({
@@ -841,8 +856,16 @@ async function runProposeNew(
   });
   return {
     proposed: true,
+    ...(where ? { starts: whereText(where) } : {}),
     note: 'The owner sees a card with a button that opens New session filled in; nothing has started.',
   };
+}
+
+/** Where a new session starts, in words for the model. */
+function whereText(where: StartWhere): string {
+  if (where.kind === 'new') return `a new worktree in ${where.folder ?? 'the project'}`;
+  if (where.kind === 'worktree') return `the worktree ${where.worktree}`;
+  return where.folder ?? 'the project’s folder';
 }
 
 const ACTIONS = ['resume', 'wake', 'stop'] as const;
@@ -1210,7 +1233,7 @@ export function helperTools(ctx: HelperContext): HelperTool[] {
       name: 'propose_new_session',
       summary: 'propose a new session for you to start',
       description:
-        'Propose a new Claude Code session; the owner starts it with a button (New session opens filled in). project: a project name or id; folder: an absolute path, a project folder or worktree from list_projects; ticket: a key like ABC-123 (a new worktree is made for it); title; prompt: the first message to the new session, written for it.',
+        'Propose a new Claude Code session; the owner starts it with a button (New session opens filled in). project: a project name or id; folder: only a place the owner named (an absolute path, or a worktree from list_projects); leave it out otherwise, and New session starts it where it would for the project (the worktree its ticket has, a new worktree, or its folder), which the answer gives as starts; ticket: a key like ABC-123; title; prompt: the first message to the new session, written for it.',
       readOnly: true,
       input: {
         project: z.string().max(100).optional(),

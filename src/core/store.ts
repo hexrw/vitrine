@@ -527,7 +527,7 @@ async function insertItem(
     thumb = await imageThumbnail(src, join(tmp, 'thumb.jpg'));
     thumbSize = thumb ? await imageSize(thumb) : null;
   }
-  return db.sqlite.transaction(() => {
+  return atomic(db, () => {
     const objectKey = src ? putObject(db, sessionId, src, input.title) : null;
     let posterKey: string | null = null;
     if (poster) {
@@ -576,7 +576,7 @@ async function insertItem(
       }
     }
     return row.id;
-  })();
+  });
 }
 
 /** The session an item belongs to, trashed or not; null when there is no such item. */

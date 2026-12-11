@@ -531,3 +531,35 @@ test('keyboard: the shortcuts overlay and a few shortcuts', async ({ page }) => 
   await page.keyboard.press('u');
   await expect(page).toHaveURL(/\/$/);
 });
+
+test('the shortcuts dialog shows as soon as its code is here, the first time too', async ({
+  page,
+}) => {
+  await board(page);
+  // Each keydown's time, and when the dialog is first in the page, read in the page itself.
+  await page.evaluate(() => {
+    const w = window as unknown as { keyAt: number; shownAt: number };
+    w.keyAt = 0;
+    w.shownAt = 0;
+    document.addEventListener(
+      'keydown',
+      () => {
+        if (!w.shownAt) w.keyAt = performance.now();
+      },
+      true,
+    );
+    new MutationObserver(() => {
+      if (!w.shownAt && document.querySelector('[role="dialog"]')) w.shownAt = performance.now();
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  // ? does nothing until the shortcut engine has loaded after the first paint: the press that
+  // opens the dialog is its first open.
+  await keysReady(page);
+  const waited = await page.evaluate(() => {
+    const w = window as unknown as { keyAt: number; shownAt: number };
+    return w.shownAt - w.keyAt;
+  });
+  test.info().annotations.push({ type: 'first open', description: `${Math.round(waited)} ms` });
+  // Its chunks arrive in a few milliseconds; a Suspense boundary would hold it back for 300 ms.
+  expect(waited).toBeLessThan(250);
+});

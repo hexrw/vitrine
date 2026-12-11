@@ -98,7 +98,7 @@ describe('session-start', () => {
 });
 
 describe('action items', () => {
-  test('a prompt hears once what the owner changed and what expires soon, within budget', async () => {
+  test('a prompt hears once what the owner changed, what expires soon and what waits, within budget', async () => {
     const sid = 'todo-prompt';
     store.ensureSession(store$(), sid);
     const posted = createRecord(
@@ -115,7 +115,7 @@ describe('action items', () => {
       hook('prompt', { ...base(sid, 'UserPromptSubmit'), prompt: 'carry on with the fix please' });
     const first = await prompt();
     expect(first.code).toBe(0);
-    const [owner, expiry] = first.context?.additionalContext.split('\n') ?? [];
+    const [owner, expiry, old] = first.context?.additionalContext.split('\n') ?? [];
     expect(owner).toBe(
       'Vitrine, from the owner: a1 done by the owner: "Post the review reply". Do not ask for these again.',
     );
@@ -123,7 +123,14 @@ describe('action items', () => {
       'Vitrine: a2 expires in 2 d unless changed: "Renew the certificate". Still needed: vitrine ' +
         'action REF open; not: vitrine action REF dropped.',
     );
-    for (const line of [owner, expiry]) expect(line?.length).toBeLessThanOrEqual(TODO_NOTE_MAX);
+    // Once a day: the session's open items unchanged for 3 days (todoRemindAfterDays).
+    expect(old).toBe(
+      'Vitrine: 1 of your open items for the owner is unchanged for 3 days or more. List them ' +
+        'with vitrine action list, then close what is done or no longer needed (vitrine action ' +
+        'REF done or dropped) and update the rest.',
+    );
+    for (const line of [owner, expiry, old])
+      expect(line?.length).toBeLessThanOrEqual(TODO_NOTE_MAX);
     expect((await prompt()).out).toBe('');
     // The owner's next change is told once more.
     updateRecord(store$(), posted.id, { state: 'open' }, 'owner');
