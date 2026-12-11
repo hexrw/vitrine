@@ -1,5 +1,4 @@
 import type * as React from 'react';
-import { useConnection } from '@/api/live';
 import { Separator } from '@/components/ui/separator';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -36,26 +35,5 @@ export function AppHeader({
         {actions && <div className="flex shrink-0 items-center gap-1.5">{actions}</div>}
       </div>
     </header>
-  );
-}
-
-/** Says so while the server cannot be reached; it goes by itself once the server is back. */
-export function ConnectionBanner() {
-  const connection = useConnection();
-  if (connection !== 'lost') return null;
-  return (
-    <div role="status" className="mx-2 mt-2 sm:mx-3">
-      <p className="flex items-center gap-2 rounded-2xl bg-waiting-wash px-4 py-2.5 text-sm text-waiting-ink">
-        <span
-          aria-hidden="true"
-          className="size-2 shrink-0 animate-pulse rounded-full bg-waiting"
-        />
-        <span>
-          <span className="font-semibold">The Vitrine server is not answering.</span> This page
-          shows what it had and catches up once the server is back; start it with{' '}
-          <code className="font-mono text-[0.9em]">vitrine serve</code> if it stopped.
-        </span>
-      </p>
-    </div>
   );
 }

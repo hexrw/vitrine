@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { ago, bytes } from '@/lib/format';
@@ -200,7 +201,7 @@ function Retention({ settings }: { settings: AppSettings }) {
         toast.success(done);
         void queryClient.invalidateQueries({ queryKey: storageQuery.queryKey });
       },
-      onError: (error) => toast.error('Could not save the setting', { description: error.message }),
+      onError: (error) => toastFailure('Could not save the setting', error),
     });
   const videoDays = settings.videoRetentionDays ?? null;
   return (
@@ -300,8 +301,7 @@ function EmptyTrashButton({ items, size }: { items: number; size: number }) {
                   void queryClient.invalidateQueries({ queryKey: storageQuery.queryKey });
                   void queryClient.invalidateQueries({ queryKey: trashQuery.queryKey });
                 },
-                onError: (error) =>
-                  toast.error('The trash could not be emptied', { description: error.message }),
+                onError: (error) => toastFailure('The trash could not be emptied', error),
               })
             }
           >

@@ -10,7 +10,6 @@ import type { ChatRequest, HostedSession } from '@shared/types';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, SquareTerminal } from 'lucide-react';
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
 import {
   interruptSession,
   readDraft,
@@ -24,6 +23,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { SessionDialogBox } from '@/features/answers/dialog-box';
+import { InlineError } from '@/features/errors/error-box';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { cardState } from '@/lib/chat-cards';
 import {
   boxState,
@@ -305,7 +306,7 @@ export default function ChatView({
     if (!hosted) return;
     interruptSession(hosted.id).then(
       () => window.setTimeout(() => takeBack(), RESTORE_MS),
-      (error: Error) => toast.error(BOX.interruptFailed, { description: error.message }),
+      (error: Error) => toastFailure(BOX.interruptFailed, error),
     );
   };
 
@@ -360,9 +361,12 @@ export default function ChatView({
               <Spinner className="size-3.5" aria-hidden="true" /> {CHAT.reading}
             </p>
           ) : conversation.isError && !held ? (
-            <p role="alert" className="text-destructive text-sm">
-              {CHAT.readFailed}: {conversation.error.message}
-            </p>
+            <InlineError
+              error={conversation.error}
+              title={CHAT.readFailed}
+              onTryAgain={() => void conversation.refetch()}
+              retrying={conversation.isFetching}
+            />
           ) : held?.missing || !sessionId ? (
             <p className="text-muted-foreground text-sm">{CHAT.missing}</p>
           ) : rows.length === 0 ? (

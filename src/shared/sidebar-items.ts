@@ -21,5 +21,8 @@ export const SIDEBAR_ITEMS: readonly SidebarItem[] = [
 /** The system pages, at the sidebar's foot; the rest are its main list. */
 export const SIDEBAR_SYSTEM: readonly SidebarItem[] = ['data', 'storage', 'trash', 'settings'];
 
-/** The page the sidebar always shows. */
+/**
+ * The page the sidebar always shows: it cannot be hidden, and it sits at the sidebar's foot,
+ * always in view whatever the window's height, outside the order the owner sets.
+ */
 export const SIDEBAR_KEPT: SidebarItem = 'settings';

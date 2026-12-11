@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import { useGiveAnswer, useWithdrawAnswer } from '@/api/answers';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { useNow } from '@/hooks/use-now';
 import { type AnswerButton, type AnswerPlan, answerPlan, enterMeans } from '@/lib/answers';
 import { ANSWER } from '@/lib/glossary-todo';
@@ -157,13 +158,12 @@ export function QuestionAnswerBox({
                     onClick: () =>
                       withdraw.mutateAsync(question.id).then(
                         () => toast.success(ANSWER.withdrawnToast),
-                        (error: Error) =>
-                          toast.error(ANSWER.sendFailed, { description: error.message }),
+                        (error: Error) => toastFailure(ANSWER.sendFailed, error),
                       ),
                   },
                 })
               : toast.success(ANSWER.sentToast, { description: question.text }),
-          (error: Error) => toast.error(ANSWER.sendFailed, { description: error.message }),
+          (error: Error) => toastFailure(ANSWER.sendFailed, error),
         )
       }
     />

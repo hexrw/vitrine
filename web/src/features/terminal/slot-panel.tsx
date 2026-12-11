@@ -16,6 +16,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { clockTime } from '@/lib/format';
 import { SLOT } from '@/lib/glossary-terminal';
 import {
@@ -62,7 +63,7 @@ function Holder({ holder, now }: { holder: SlotHolder; now: number }) {
   const action = useSlotAction();
   const [asking, setAsking] = useState(false);
   const kept = keptWords(holder);
-  const fail = (error: Error) => toast.error(SLOT.failed, { description: error.message });
+  const fail = (error: Error) => toastFailure(SLOT.failed, error);
   return (
     <div className="grid gap-2">
       <div className="grid gap-0.5">

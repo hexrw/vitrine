@@ -114,8 +114,8 @@ function SessionLabel({ session }: { session: SessionCard }) {
 /**
  * The app's sidebar: the mark and a way to search, the board and the
  * Inbox, the pinned sessions and those waiting on the owner, the projects,
- * and at the foot the system pages (data, storage, trash, settings), the
- * shortcuts and the theme. It
+ * the system pages (data, storage, trash), and at the foot, always in view,
+ * Settings, the helper, the shortcuts and the theme. It
  * folds to an icon rail (⌘B) and becomes a sheet on a phone.
  */
 export function AppSidebar() {
@@ -540,16 +540,20 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
         {/* The system pages scroll with the rest, so a short window hides nothing. */}
-        <SidebarGroup className="mt-auto">
-          <SidebarGroupLabel>System</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>{layout.system.map((id) => nav[id])}</SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        {layout.system.length > 0 && (
+          <SidebarGroup className="mt-auto">
+            <SidebarGroupLabel>System</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>{layout.system.map((id) => nav[id])}</SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
       </SidebarContent>
 
       <SidebarFooter className="pb-3">
         <SidebarMenu>
+          {/* Settings stays in view however tall the lists above grow (lib/sidebar.ts). */}
+          {layout.foot.map((id) => nav[id])}
           {settings?.helper !== false && (
             <SidebarMenuItem>
               <SidebarMenuButton

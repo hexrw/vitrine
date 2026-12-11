@@ -212,3 +212,18 @@ export const USING_BROWSER = DOING.browser;
  */
 export const HELPER = 'Helper';
 export const ASK_HELPER = 'Ask the helper';
+/** The helper's panel as a part of the page that can fail on its own (its error box). */
+export const HELPER_PART = 'The helper';
+
+/**
+ * The page when even the error page could not load (its chunk is away with the server): it loads
+ * with the board. The other words of error surfaces are in glossary-errors.ts, which uses these.
+ */
+export const PLAIN_ERROR = {
+  title: 'This page could not be shown',
+  hint: 'Reload to try again. If Vitrine’s server stopped, start it with vitrine serve.',
+  reload: 'Reload',
+  part: 'This part of the page could not be shown.',
+};
+/** The board's own answer failed (its error box says why). */
+export const BOARD_FAILED = 'The board could not be loaded';

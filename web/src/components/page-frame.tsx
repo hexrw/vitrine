@@ -12,7 +12,7 @@ import {
 import { lastBoardSearch } from '@/features/board/last-search';
 import { BOARD } from '@/lib/glossary';
 import { cn } from '@/lib/utils';
-import { AppHeader, ConnectionBanner } from './app-header';
+import { AppHeader } from './app-header';
 
 /**
  * Every page's frame: the glass bar with the breadcrumb and the page's
@@ -82,7 +82,6 @@ export function PageFrame({
           </BreadcrumbList>
         </Breadcrumb>
       </AppHeader>
-      <ConnectionBanner />
       <div id="main" tabIndex={-1} className="min-w-0 outline-none">
         <div className="mx-auto w-full max-w-[120rem] px-4 pt-5 pb-12 sm:px-6 sm:pt-6">
           {children}

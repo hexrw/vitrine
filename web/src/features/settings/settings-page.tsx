@@ -16,7 +16,15 @@ import type {
 } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Monitor, Moon, Search, Sun, X } from 'lucide-react';
-import { type ReactNode, useDeferredValue, useId, useState } from 'react';
+import {
+  Fragment,
+  type ReactNode,
+  useDeferredValue,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { toast } from 'sonner';
 import { usePatchSettings } from '@/api/mutations';
 import { projectsQuery, settingsQuery } from '@/api/queries';
@@ -38,7 +46,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { InboxKindsEditor } from '@/features/inbox/inbox-kinds-editor';
+import { useOfferActions } from '@/features/palette/page-actions';
+import { useShortcuts } from '@/features/shortcuts/registry';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { GROUP_BY, GROUP_LABEL, LAYOUT_LABEL } from '@/lib/glossary';
 import { SETTINGS, SETTINGS_PAGE } from '@/lib/glossary-settings';
@@ -46,17 +57,21 @@ import { SLOT } from '@/lib/glossary-terminal';
 import { type BoardView, defaultViewWord, parseDefaultView } from '@/lib/search';
 import {
   changedOf,
+  currentGroup,
   isChanged,
   matches,
   matchesText,
+  pageGroups,
   settingValue,
+  stepGroup,
   valueText,
 } from '@/lib/settings-page';
 import { sidebarOrder } from '@/lib/sidebar';
 import { type Choice, ChoiceSelect, NumberField, Segmented, TextField } from './controls';
+import { anchorOf, GroupIndex, jumpToGroup } from './group-index';
 import { BROWSER_NOTIFICATIONS_WORDS, BrowserNotificationsRow } from './notifications-section';
 import { AppearancePreview, TerminalPreview } from './previews';
-import { PROVIDERS_WORDS, ProvidersSection } from './providers-section';
+import { PROVIDERS_TITLE, PROVIDERS_WORDS, ProvidersSection } from './providers-section';
 import { Group, Row, type RowReset } from './settings-group';
 import { SidebarEditor } from './sidebar-editor';
 import { SlotSection } from './slot-section';
@@ -261,7 +276,8 @@ function Setting({
       description={description ?? def.description}
       htmlFor={labelled ? id : undefined}
       reset={reset}
-      hidden={!matches(def, ctx.query)}
+      match={ctx.query !== '' && matches(def, ctx.query)}
+      query={ctx.query}
     >
       {control}
     </Row>
@@ -377,10 +393,11 @@ const PLACED = new Set<string>([
 ]);
 
 /**
- * The groups `Groups` lays out itself; every other group of the registry follows them, drawn by
- * type. A group laid out by hand and missing here shows twice, which the settings e2e spec catches.
+ * The groups `Groups` lays out itself, in the page's order: groups of the registry and the page's
+ * own sections (`OWN`). Every other group of the registry follows them, drawn by type, and the
+ * index lists them all from the same list (`GROUPS`).
  */
-const LAID_OUT = new Set<SettingGroupId>([
+const LAID_OUT = [
   'appearance',
   'terminal',
   'layout',
@@ -389,34 +406,63 @@ const LAID_OUT = new Set<SettingGroupId>([
   'inbox',
   'compaction',
   'usage',
-  'retention',
+  'slot',
+  'providers',
   'permissions',
-]);
+  'retention',
+];
+const SLOT_WORDS = `${SLOT.settingsTitle} ${SLOT.settingsAbout} ${SLOT.countSetting}`;
+/** The page's own sections: their title, and the words the search finds them by. */
+const OWN: Record<string, { label: string; words: string }> = {
+  slot: { label: SLOT.settingsTitle, words: SLOT_WORDS },
+  providers: { label: PROVIDERS_TITLE, words: PROVIDERS_WORDS },
+};
+const GROUPS = pageGroups(
+  SETTING_GROUPS,
+  LAID_OUT,
+  Object.fromEntries(Object.entries(OWN).map(([id, own]) => [id, own.label])),
+);
+/** Words of a registry group's rows that are not settings, for the search. */
+const EXTRA: Partial<Record<string, string>> = {
+  layout: `${SETTINGS.sidebar} ${SETTINGS.sidebarAbout}`,
+  board: `${GROUP_BY} ${defOf('hiddenProjects').label}`,
+  sessions: BROWSER_NOTIFICATIONS_WORDS,
+  permissions: `${SETTINGS.autoAcceptWarning} ${SETTINGS.neverBuiltIn} ${NEVER_ACCEPT.map((n) => n.label).join(' ')}`,
+};
+
+/** Whether the search leaves a group on the page. */
+function groupShown(id: string, query: string): boolean {
+  const own = OWN[id];
+  if (own) return matchesText(own.words, query);
+  const group = groupOf(id as SettingGroupId);
+  return (
+    matchesText(`${group?.label ?? ''} ${group?.description ?? ''}`, query) ||
+    defsOf(id as SettingGroupId).some((d) => matches(d, query)) ||
+    matchesText(EXTRA[id] ?? '', query)
+  );
+}
 
 /** A group of the registry: its title, description, aside and Reset all; hidden when nothing in it matches. */
 function RegistryGroup({
   ctx,
   id,
   aside,
-  extra = '',
   children,
 }: {
   ctx: Ctx;
   id: SettingGroupId;
   aside?: ReactNode;
-  /** Words of the rows in it that are not settings, for the search. */
-  extra?: string;
   children?: ReactNode;
 }) {
   const group = groupOf(id);
   const defs = defsOf(id);
   if (!group) return null;
-  const found = defs.some((d) => matches(d, ctx.query)) || matchesText(extra, ctx.query);
   return (
     <Group
       title={group.label}
       description={group.description}
-      hidden={!found}
+      anchor={anchorOf(id)}
+      hidden={!groupShown(id, ctx.query)}
       aside={
         <>
           {aside}
@@ -455,7 +501,10 @@ export function SettingsPage({ query: given = '' }: { query?: string }) {
     patch.mutate(change, {
       onSuccess: () => toast.success(done, { id: 'settings-saved' }),
       onError: (error) =>
-        toast.error(SETTINGS.notSaved, { id: 'settings-saved', description: error.message }),
+        toastFailure(SETTINGS.notSaved, error, {
+          id: 'settings-saved',
+          retry: () => save(change, done),
+        }),
     });
   const reset = (keys: string[], done: string) =>
     resetting.mutate(
@@ -463,74 +512,178 @@ export function SettingsPage({ query: given = '' }: { query?: string }) {
       {
         onSuccess: () => toast.success(done, { id: 'settings-saved' }),
         onError: (error) =>
-          toast.error(SETTINGS.notSaved, { id: 'settings-saved', description: error.message }),
+          toastFailure(SETTINGS.notSaved, error, {
+            id: 'settings-saved',
+            retry: () => reset(keys, done),
+          }),
       },
     );
 
-  const anything =
-    !query ||
-    REGISTRY.some((d) => matches(d, query)) ||
-    [BROWSER_NOTIFICATIONS_WORDS, SLOT_WORDS, PROVIDERS_WORDS].some((w) => matchesText(w, query));
+  // The group index: the groups the search leaves, the one the page is at, a jump to one.
+  const shown = GROUPS.filter((g) => groupShown(g.id, query));
+  const anything = !query || shown.length > 0;
+  const [current, choose] = useCurrentGroup(settings !== undefined, query);
+  const go = (id: string) => {
+    choose(id);
+    jumpToGroup(id);
+  };
+  const step = (by: number) => {
+    const next = stepGroup(
+      shown.map((g) => g.id),
+      current,
+      by,
+    );
+    if (next) go(next);
+  };
+  useShortcuts('settings', {
+    'settings.nextGroup': () => step(1),
+    'settings.prevGroup': () => step(-1),
+  });
+  useOfferActions({
+    title: SETTINGS_PAGE,
+    actions: [
+      {
+        id: 'settings.nextGroup',
+        label: SETTINGS.nextGroup,
+        hint: ']',
+        disabled: null,
+        run: () => step(1),
+      },
+      {
+        id: 'settings.prevGroup',
+        label: SETTINGS.prevGroup,
+        hint: '[',
+        disabled: null,
+        run: () => step(-1),
+      },
+      ...shown.map((g) => ({
+        id: `settings.group.${g.id}`,
+        label: SETTINGS.goToGroup(g.label),
+        hint: null,
+        disabled: null,
+        run: () => go(g.id),
+      })),
+    ],
+  });
 
   return (
     <PageFrame crumb={SETTINGS_PAGE} underBoard={false}>
       <PageTitle>{SETTINGS_PAGE}</PageTitle>
       <p className="mt-1 text-muted-foreground">{SETTINGS.lead}</p>
-      <div className="relative mt-5 max-w-md">
-        <Label htmlFor={searchId} className="sr-only">
-          {SETTINGS.searchLabel}
-        </Label>
-        <Search
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          id={searchId}
-          type="search"
-          value={search}
-          placeholder={SETTINGS.search}
-          autoComplete="off"
-          onChange={(event) => setSearch(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape' && search) {
-              event.stopPropagation();
-              setSearch('');
-            }
-          }}
-          className="h-9 bg-card pr-9 pl-9"
-        />
-        {search && (
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={SETTINGS.clearSearch}
-            onClick={() => setSearch('')}
-            className="absolute top-1/2 right-1 size-7 -translate-y-1/2"
-          >
-            <X aria-hidden="true" />
-          </Button>
+      {/* The index first in the tab order: beside the settings on a wide screen, above them on a narrow one. */}
+      <div className="mt-5 xl:grid xl:grid-cols-[11rem_minmax(0,1fr)] xl:gap-x-10">
+        {settings ? (
+          <GroupIndex groups={shown} current={current} onJump={go} />
+        ) : (
+          <div className="hidden xl:block" />
         )}
-      </div>
-      {!settings ? (
-        <div role="status" aria-label={SETTINGS.loading} className="mt-6 grid max-w-6xl gap-3">
-          <Skeleton className="h-32 rounded-2xl" />
-          <Skeleton className="h-40 rounded-2xl" />
-        </div>
-      ) : (
-        <div className="mt-6 max-w-6xl">
-          {!anything && (
-            <p role="status" className="px-1 py-6 text-muted-foreground">
-              {SETTINGS.noMatch(query)}
-            </p>
+        <div className="min-w-0">
+          <div className="relative max-w-md">
+            <Label htmlFor={searchId} className="sr-only">
+              {SETTINGS.searchLabel}
+            </Label>
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              id={searchId}
+              // A text field in the search role: a browser draws its own clear button on a search
+              // field, and this one has its own, with its name: one clear button in every browser.
+              type="text"
+              role="searchbox"
+              enterKeyHint="search"
+              value={search}
+              placeholder={SETTINGS.search}
+              autoComplete="off"
+              onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && search) {
+                  event.stopPropagation();
+                  setSearch('');
+                }
+              }}
+              className="h-9 bg-card pr-9 pl-9"
+            />
+            {search && (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={SETTINGS.clearSearch}
+                onClick={() => setSearch('')}
+                className="absolute top-1/2 right-1 size-7 -translate-y-1/2"
+              >
+                <X aria-hidden="true" />
+              </Button>
+            )}
+          </div>
+          {!settings ? (
+            <div role="status" aria-label={SETTINGS.loading} className="mt-6 grid max-w-6xl gap-3">
+              <Skeleton className="h-32 rounded-2xl" />
+              <Skeleton className="h-40 rounded-2xl" />
+            </div>
+          ) : (
+            <div className="mt-6 max-w-6xl">
+              {!anything && (
+                <p role="status" className="px-1 py-6 text-muted-foreground">
+                  {SETTINGS.noMatch(query)}
+                </p>
+              )}
+              <Groups ctx={{ settings, save, reset, query }} projects={projects} />
+            </div>
           )}
-          <Groups ctx={{ settings, save, reset, query }} projects={projects} />
         </div>
-      )}
+      </div>
     </PageFrame>
   );
 }
 
-const SLOT_WORDS = `${SLOT.settingsTitle} ${SLOT.settingsAbout} ${SLOT.countSetting}`;
+/** The line under the page's bar that a group's top passes as it becomes the current one. */
+const LINE = 140;
+
+/**
+ * The group the page is at, following the scroll, measured once the settings have drawn; and how
+ * to say which group was just jumped to (it stays the current one at the page's end).
+ */
+function useCurrentGroup(drawn: boolean, query: string): [string | null, (id: string) => void] {
+  const [current, setCurrent] = useState<string | null>(null);
+  const chosen = useRef<string | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measures again when the search changes what shows
+  useEffect(() => {
+    if (!drawn) return;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const tops = GROUPS.flatMap(({ id }) => {
+        const section = document.getElementById(anchorOf(id));
+        if (!section || section.offsetParent === null) return [];
+        return [{ id, top: section.getBoundingClientRect().top }];
+      });
+      const root = document.documentElement;
+      const atEnd =
+        window.scrollY > 0 && window.innerHeight + window.scrollY >= root.scrollHeight - 4;
+      setCurrent(currentGroup(tops, LINE, atEnd, chosen.current));
+    };
+    const later = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+    measure();
+    window.addEventListener('scroll', later, { passive: true });
+    window.addEventListener('resize', later);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', later);
+      window.removeEventListener('resize', later);
+    };
+  }, [drawn, query]);
+  return [
+    current,
+    (id) => {
+      chosen.current = id;
+      setCurrent(id);
+    },
+  ];
+}
 
 function Groups({
   ctx,
@@ -563,8 +716,8 @@ function Groups({
   const mutedDef = defOf('inboxMuted');
   const neverDef = defOf('autoAcceptNever');
 
-  return (
-    <>
+  const laidOut: Record<string, ReactNode> = {
+    appearance: (
       <RegistryGroup ctx={ctx} id="appearance" aside={<AppearancePreview />}>
         <Setting ctx={ctx} setting="theme" decor={THEME_ICONS} />
         <Setting ctx={ctx} setting="accent" decor={ACCENT_SWATCHES} />
@@ -573,7 +726,8 @@ function Groups({
         <Setting ctx={ctx} setting="textSize" decor={TEXT_GLYPHS} />
         <Setting ctx={ctx} setting="reduceMotion" />
       </RegistryGroup>
-
+    ),
+    terminal: (
       <RegistryGroup ctx={ctx} id="terminal" aside={<TerminalPreview settings={settings} />}>
         <Setting ctx={ctx} setting="terminalFont" />
         <Setting
@@ -588,8 +742,9 @@ function Groups({
         <Setting ctx={ctx} setting="terminalScrollback" />
         <Setting ctx={ctx} setting="terminalTheme" decor={TERMINAL_SWATCHES} />
       </RegistryGroup>
-
-      <RegistryGroup ctx={ctx} id="layout" extra={`${SETTINGS.sidebar} ${SETTINGS.sidebarAbout}`}>
+    ),
+    layout: (
+      <RegistryGroup ctx={ctx} id="layout">
         <Setting ctx={ctx} setting="startPage" />
         <Row
           title={SETTINGS.sidebar}
@@ -599,13 +754,13 @@ function Groups({
             </>
           }
           wide
-          hidden={
-            !(
-              matches(orderDef, query) ||
+          match={
+            query !== '' &&
+            (matches(orderDef, query) ||
               matches(hiddenDef, query) ||
-              matchesText(SETTINGS.sidebar, query)
-            )
+              matchesText(SETTINGS.sidebar, query))
           }
+          query={query}
           reset={
             sidebarChanged
               ? {
@@ -637,8 +792,9 @@ function Groups({
           />
         </Row>
       </RegistryGroup>
-
-      <RegistryGroup ctx={ctx} id="board" extra={`${GROUP_BY} ${projectsDef.label}`}>
+    ),
+    board: (
+      <RegistryGroup ctx={ctx} id="board">
         <Setting ctx={ctx} setting="defaultView">
           {() => (
             <Segmented
@@ -655,7 +811,8 @@ function Groups({
         <Row
           title={GROUP_BY}
           description={SETTINGS.groupByAbout}
-          hidden={!(matches(viewDef, query) || matchesText(GROUP_BY, query))}
+          match={query !== '' && (matches(viewDef, query) || matchesText(GROUP_BY, query))}
+          query={query}
         >
           <Segmented
             label={GROUP_BY}
@@ -673,7 +830,11 @@ function Groups({
           title={projectsDef.label}
           description={SETTINGS.projectsAbout}
           wide
-          hidden={!(matches(projectsDef, query) || matchesText(SETTINGS.projectsAbout, query))}
+          match={
+            query !== '' &&
+            (matches(projectsDef, query) || matchesText(SETTINGS.projectsAbout, query))
+          }
+          query={query}
           reset={
             shownProjects.size > 0
               ? {
@@ -713,26 +874,32 @@ function Groups({
           )}
         </Row>
       </RegistryGroup>
-
-      <RegistryGroup ctx={ctx} id="sessions" extra={BROWSER_NOTIFICATIONS_WORDS}>
+    ),
+    sessions: (
+      <RegistryGroup ctx={ctx} id="sessions">
         <Setting ctx={ctx} setting="sessionsGroup" />
         <Setting ctx={ctx} setting="sessionsOrder" />
         <Setting ctx={ctx} setting="sessionDefaultView" />
         <Setting ctx={ctx} setting="sessionNotifications" />
-        <BrowserNotificationsRow hidden={!matchesText(BROWSER_NOTIFICATIONS_WORDS, query)} />
+        <BrowserNotificationsRow
+          match={query !== '' && matchesText(BROWSER_NOTIFICATIONS_WORDS, query)}
+          query={query}
+        />
         <Setting ctx={ctx} setting="sessionSleepAfterHours" />
         <Setting ctx={ctx} setting="sessionArchiveAfterDays" />
         <Setting ctx={ctx} setting="sessionEagerResume" />
         <Setting ctx={ctx} setting="sessionRestartWithinHours" />
         <Setting ctx={ctx} setting="sessionContinueAfterRestart" />
       </RegistryGroup>
-
+    ),
+    inbox: (
       <RegistryGroup ctx={ctx} id="inbox">
         <Row
           title={mutedDef.label}
           description={mutedDef.description}
           wide
-          hidden={!matches(mutedDef, query)}
+          match={query !== '' && matches(mutedDef, query)}
+          query={query}
           reset={
             isChanged(mutedDef, settingValue(settings, mutedDef))
               ? {
@@ -759,7 +926,8 @@ function Groups({
         <Setting ctx={ctx} setting="inboxToasts" />
         <Setting ctx={ctx} setting="inboxKeepDays" />
       </RegistryGroup>
-
+    ),
+    compaction: (
       <RegistryGroup ctx={ctx} id="compaction">
         <Setting ctx={ctx} setting="compactReminders" />
         <Setting ctx={ctx} setting="compactRemindAt" />
@@ -767,7 +935,8 @@ function Groups({
         <Setting ctx={ctx} setting="compactContinue" />
         <Setting ctx={ctx} setting="compactHandoffDir" />
       </RegistryGroup>
-
+    ),
+    usage: (
       <RegistryGroup ctx={ctx} id="usage">
         <Setting ctx={ctx} setting="usageFlag" />
         <Setting ctx={ctx} setting="usageFlagFloorUsd" />
@@ -775,20 +944,19 @@ function Groups({
         <Setting ctx={ctx} setting="usageSessionKeepDays" />
         <Setting ctx={ctx} setting="usageDayKeepDays" />
       </RegistryGroup>
-
-      <div hidden={!matchesText(SLOT_WORDS, query)}>
-        <SlotSection />
+    ),
+    slot: (
+      <div hidden={!groupShown('slot', query)}>
+        <SlotSection anchor={anchorOf('slot')} />
       </div>
-
-      <div hidden={!matchesText(PROVIDERS_WORDS, query)}>
-        <ProvidersSection />
+    ),
+    providers: (
+      <div hidden={!groupShown('providers', query)}>
+        <ProvidersSection anchor={anchorOf('providers')} />
       </div>
-
-      <RegistryGroup
-        ctx={ctx}
-        id="permissions"
-        extra={`${SETTINGS.autoAcceptWarning} ${SETTINGS.neverBuiltIn} ${NEVER_ACCEPT.map((n) => n.label).join(' ')}`}
-      >
+    ),
+    permissions: (
+      <RegistryGroup ctx={ctx} id="permissions">
         <p
           role="note"
           data-auto-accept-warning=""
@@ -803,12 +971,14 @@ function Groups({
           title={SETTINGS.neverBuiltIn}
           description={SETTINGS.neverBuiltInAbout}
           wide
-          hidden={
-            !matchesText(
+          match={
+            query !== '' &&
+            matchesText(
               `${SETTINGS.neverBuiltIn} ${NEVER_ACCEPT.map((n) => n.label).join(' ')}`,
               query,
             )
           }
+          query={query}
         >
           <ul className="grid list-disc gap-1 pl-5 text-sm">
             {NEVER_ACCEPT.map((n) => (
@@ -833,16 +1003,25 @@ function Groups({
           )}
         </Setting>
       </RegistryGroup>
-
+    ),
+    retention: (
       <RegistryGroup ctx={ctx} id="retention">
         <Setting ctx={ctx} setting="trashRetentionDays" />
         <Setting ctx={ctx} setting="videoRetentionDays" />
         <Setting ctx={ctx} setting="todoExpiryDays" />
         <Setting ctx={ctx} setting="skillsTrashDays" />
       </RegistryGroup>
+    ),
+  };
 
-      {SETTING_GROUPS.filter((g) => !LAID_OUT.has(g.id)).map((g) => (
-        <RegistryGroup key={g.id} ctx={ctx} id={g.id} />
+  // In the page's order (GROUPS, which the index lists too); a group of the registry this page
+  // does not lay out is drawn by type.
+  return (
+    <>
+      {GROUPS.map((g) => (
+        <Fragment key={g.id}>
+          {laidOut[g.id] ?? <RegistryGroup ctx={ctx} id={g.id as SettingGroupId} />}
+        </Fragment>
       ))}
     </>
   );

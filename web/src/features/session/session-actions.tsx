@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { useTabVisible } from '@/hooks/use-tab-visible';
 import { isHttpUrl } from '@/lib/files';
 import { resumeCommand } from '@/lib/names';
@@ -61,11 +62,9 @@ export function PinButton({ session }: { session: Session }) {
               { pinned: !pinned },
               {
                 onError: (error) =>
-                  toast.error(
+                  toastFailure(
                     pinned ? 'Could not unpin the session' : 'Could not pin the session',
-                    {
-                      description: error.message,
-                    },
+                    error,
                   ),
               },
             )
@@ -143,9 +142,10 @@ export function useHideSession(session: Session) {
           });
         },
         onError: (error) =>
-          toast.error(archived ? 'Could not archive the session' : 'Could not bring it back', {
-            description: error.message,
-          }),
+          toastFailure(
+            archived ? 'Could not archive the session' : 'Could not bring it back',
+            error,
+          ),
       },
     );
   return {

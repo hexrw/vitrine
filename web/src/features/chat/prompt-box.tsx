@@ -6,10 +6,10 @@
 // Move it here takes it into this box. A message an interrupt put back comes here (`restore`).
 import { ArrowUp, Square } from 'lucide-react';
 import { type KeyboardEvent, type RefObject, useEffect, useId, useRef, useState } from 'react';
-import { toast } from 'sonner';
 import { readDraft, takeDraft } from '@/api/chat';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { type BoxState, canSend, historyStep } from '@/lib/conversation';
 import { BOX } from '@/lib/glossary-chat';
 
@@ -102,7 +102,7 @@ export function PromptBox({
         if (r.draft && r.cleared) putBack(r.draft);
         setDraft(r.cleared ? null : r.draft);
       })
-      .catch((error: Error) => toast.error(BOX.moveFailed, { description: error.message }))
+      .catch((error: Error) => toastFailure(BOX.moveFailed, error))
       .finally(() => setMoving(false));
   };
 

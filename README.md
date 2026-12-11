@@ -387,7 +387,7 @@ The board's API also serves a read-only view of the database (`/api/data/*`: tab
 
 ## App settings
 
-The Settings page holds the owner's choices for every browser: kept in the store, so a change shows at once in every open tab and survives reloads; each browser keeps a copy of the look to paint before the settings arrive. A search finds a setting by its name or description; a setting that differs from its default shows a way back to it, and each group a Reset all.
+The Settings page holds the owner's choices for every browser: kept in the store, so a change shows at once in every open tab and survives reloads; each browser keeps a copy of the look to paint before the settings arrive. A search finds a setting by its name or description and shows each group it finds whole, the settings it found tinted and their words marked; a setting that differs from its default shows a way back to it, and each group a Reset all. The groups are listed beside the settings (a chooser at the top on a phone), first in the tab order: choosing one jumps there, and `]` and `[` step to the next and previous group.
 
 ```bash
 vitrine settings                       # every setting, its value, and the default when changed
@@ -404,7 +404,7 @@ A value a setting does not take is refused, naming what it takes. The same throu
 |---|---|
 | Appearance | `theme`: system (light, dark), `accent`: blue (teal, pink, graphite), `glass`: full (reduced, solid), `uiDensity`: comfortable (compact), `textSize`: default (small, large, larger, largest), `reduceMotion`: system (on, off) |
 | Terminal | `terminalFont`: system (SF Mono, Menlo, JetBrains Mono, Fira Code, Cascadia Code, Source Code Pro, IBM Plex Mono, custom), `terminalFontName`: none, `terminalFontSize`: 13 px, `terminalLineHeight`: 1.15, `terminalCursor`: block (bar, underline), `terminalCursorBlink`: on, `terminalScrollback`: 10,000 lines, `terminalTheme`: app (paper, graphite, midnight) |
-| Layout | `startPage`: board (sessions, todo), `sidebarOrder`: the usual order (Inbox where Unread was), `sidebarHidden`: none (Settings always shows) |
+| Layout | `startPage`: board (sessions, todo), `sidebarOrder`: the usual order (Inbox where Unread was), `sidebarHidden`: none (Settings always shows, at the sidebar's foot) |
 | Board | `defaultView`: board by ticket, `boardSort`: last active, `density`: comfortable cards, `hiddenProjects`: none |
 | Sessions | `sessionsGroup`: project, `sessionsOrder`: needs you first, `sessionNotifications`: on, `sessionSleepAfterHours`: 6, `sessionArchiveAfterDays`: 30, `sessionEagerResume`: 3, `sessionRestartWithinHours`: 12, `sessionContinueAfterRestart`: off, `sessionDefaultView`: chat (terminal) |
 | Permission prompts | `autoAccept`: nothing (edits, edits-commands, everything), `autoAcceptWaitSeconds`: 20 (0 to 600), `autoAcceptSessions`: hosted (switched, all), `autoAcceptNever`: none (your own words). See [Accepting prompts by itself](docs/chat.md#accepting-prompts-by-itself) |

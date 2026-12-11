@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { InlineError } from '@/features/errors/error-box';
 import {
   type BrowserView,
   browserView,
@@ -529,9 +530,13 @@ export default function ActivityPanel({
     );
   } else if (query.isError && !held) {
     calls = (
-      <p className="px-2 py-3 text-muted-foreground text-sm">
-        {PANEL.failedToLoad}: {query.error.message}
-      </p>
+      <InlineError
+        error={query.error}
+        title={PANEL.failedToLoad}
+        onTryAgain={() => void query.refetch()}
+        retrying={query.isFetching}
+        className="m-2"
+      />
     );
   } else if (held?.missing && !held.live) {
     // A session Claude runs writes its transcript with its first prompt: until then, no calls.

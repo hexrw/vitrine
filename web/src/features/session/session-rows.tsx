@@ -31,11 +31,14 @@ import { KindCounts } from '@/components/kind-counts';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { PartBoundary } from '@/features/errors/error-host';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { useNow } from '@/hooks/use-now';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { loadActivityPanel, loadArrange, loadMarkdown } from '@/lazy';
 import { ago } from '@/lib/format';
 import { EVIDENCE } from '@/lib/glossary';
+import { ERRORS } from '@/lib/glossary-errors';
 import { countItems, groupCounts } from '@/lib/kinds';
 import { stepId } from '@/lib/reorder';
 import {
@@ -508,7 +511,7 @@ export function SessionRows({
             description: 'The page shows the current order now. Try the move again.',
           });
         } else {
-          toast.error('Could not save the order', { description: error.message });
+          toastFailure('Could not save the order', error);
         }
       },
     });
@@ -528,7 +531,7 @@ export function SessionRows({
         {
           onSuccess: () =>
             toast.success(section ? `Moved to ${section}` : 'Moved out of its section'),
-          onError: (error) => toast.error('Could not move it', { description: error.message }),
+          onError: (error) => toastFailure('Could not move it', error),
         },
       ),
     coverId,
@@ -540,8 +543,7 @@ export function SessionRows({
             toast.success(
               itemId === null ? 'The board picks the picture again' : 'Set as the cover',
             ),
-          onError: (error) =>
-            toast.error('Could not change the cover', { description: error.message }),
+          onError: (error) => toastFailure('Could not change the cover', error),
         },
       ),
   };
@@ -628,9 +630,11 @@ export function SessionRows({
             ) : activity ? (
               <div className="grid gap-6">
                 {/* The tool calls as they happen, and the browser's part (loads on demand). */}
-                <Suspense fallback={null}>
-                  <LiveActivity sessionId={sessionId} cwd={cwd} layout="page" />
-                </Suspense>
+                <PartBoundary name={ERRORS.parts.activity} resetKey={sessionId}>
+                  <Suspense fallback={null}>
+                    <LiveActivity sessionId={sessionId} cwd={cwd} layout="page" />
+                  </Suspense>
+                </PartBoundary>
                 <ActivityPanel activity={activity} pullRequests={pullRequests} />
               </div>
             ) : null}

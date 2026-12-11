@@ -24,6 +24,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { fileUrl } from '@/lib/files';
 import { EDIT_CAPTION } from '@/lib/glossary';
 import { KIND_LABEL } from '@/lib/kinds';
@@ -40,7 +41,7 @@ function useMoveToTrash(item: Item) {
   // soon as the item is in the trash, and mutate's callbacks do not outlive them.
   const undo = () =>
     restore.mutateAsync({ itemId: item.id, sessionId: item.sessionId }).catch((error: Error) => {
-      toast.error(`Could not bring the ${kind} back`, { description: error.message });
+      toastFailure(`Could not bring the ${kind} back`, error);
     });
   return () =>
     trash.mutateAsync().then(
@@ -49,7 +50,7 @@ function useMoveToTrash(item: Item) {
           description: item.title ?? `The ${kind}`,
           action: { label: 'Undo', onClick: () => void undo() },
         }),
-      (error: Error) => toast.error(`Could not remove the ${kind}`, { description: error.message }),
+      (error: Error) => toastFailure(`Could not remove the ${kind}`, error),
     );
 }
 

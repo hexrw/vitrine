@@ -157,10 +157,14 @@ export function BoardPage({
           });
         },
         onError: async (failure) => {
-          const { toast } = await import('sonner');
-          toast.error(archived ? `Could not archive ${name}` : `Could not bring back ${name}`, {
-            description: failure.message,
-          });
+          const { toastFailure } = await import('@/features/errors/toast-failure');
+          toastFailure(
+            archived ? `Could not archive ${name}` : `Could not bring back ${name}`,
+            failure,
+            {
+              retry: () => changeHidden(ids, archived, name, undo),
+            },
+          );
         },
       },
     );
@@ -171,12 +175,11 @@ export function BoardPage({
       { ids: sessionIds(entry), pinned: next },
       {
         onError: async (failure) => {
-          const { toast } = await import('sonner');
-          toast.error(
+          const { toastFailure } = await import('@/features/errors/toast-failure');
+          toastFailure(
             next ? `Could not pin ${entryName(entry)}` : `Could not unpin ${entryName(entry)}`,
-            {
-              description: failure.message,
-            },
+            failure,
+            { retry: () => pin(entry) },
           );
         },
       },

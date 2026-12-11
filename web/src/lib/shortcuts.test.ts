@@ -10,6 +10,7 @@ describe('the catalogue', () => {
       'terminals',
       'skills',
       'inbox',
+      'settings',
       'player',
       'lightbox',
     ]);

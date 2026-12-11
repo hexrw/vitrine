@@ -14,7 +14,7 @@ export const BROWSER_NOTIFICATIONS_WORDS = `${TERMINAL.notifications} ${TERMINAL
  * finishes a turn (asked for on the click). Kept in this browser, not a setting of the server;
  * the session daemon's system notifications are the registry's sessionNotifications.
  */
-export function BrowserNotificationsRow({ hidden }: { hidden?: boolean }) {
+export function BrowserNotificationsRow({ match, query }: { match?: boolean; query?: string }) {
   const id = useId();
   const on = useBrowserNotifications();
   const [blocked, setBlocked] = useState(supported() && Notification.permission === 'denied');
@@ -39,7 +39,8 @@ export function BrowserNotificationsRow({ hidden }: { hidden?: boolean }) {
     <Row
       title={TERMINAL.browserNotifications}
       htmlFor={id}
-      hidden={hidden}
+      match={match}
+      query={query}
       description={
         <>
           {TERMINAL.browserNotificationsHint}

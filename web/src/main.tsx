@@ -4,6 +4,7 @@ import { lazy, StrictMode, Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createQueryClient } from '@/api/queries';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { AppBoundary } from '@/features/errors/error-host';
 import { createAppRouter } from '@/router';
 import '@/styles/app.css';
 
@@ -41,12 +42,15 @@ const root = document.getElementById('root');
 if (root) {
   createRoot(root).render(
     <StrictMode>
-      <QueryClientProvider client={queryClient}>
-        <TooltipProvider delayDuration={500} skipDelayDuration={200}>
-          <RouterProvider router={router} />
-          <LateToaster />
-        </TooltipProvider>
-      </QueryClientProvider>
+      {/* Says what failed when the router or a provider breaks; pages have their own. */}
+      <AppBoundary>
+        <QueryClientProvider client={queryClient}>
+          <TooltipProvider delayDuration={500} skipDelayDuration={200}>
+            <RouterProvider router={router} />
+            <LateToaster />
+          </TooltipProvider>
+        </QueryClientProvider>
+      </AppBoundary>
     </StrictMode>,
   );
 }

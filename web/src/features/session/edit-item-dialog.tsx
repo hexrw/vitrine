@@ -15,6 +15,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { EDIT_CAPTION } from '@/lib/glossary';
 import { KIND_LABEL } from '@/lib/kinds';
 import { useExhibitContext } from './exhibit-context';
@@ -74,8 +75,7 @@ function PlacardForm({ item, onSaved }: { item: Item; onSaved: () => void }) {
           toast.success('Saved the title and caption');
           onSaved();
         },
-        onError: (error) =>
-          toast.error('Could not save the title and caption', { description: error.message }),
+        onError: (error) => toastFailure('Could not save the title and caption', error),
       },
     );
   };

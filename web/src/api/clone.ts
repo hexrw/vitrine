@@ -61,6 +61,8 @@ export const destinationQuery = (path: string) =>
     staleTime: 5_000,
   });
 
+const CLONE_REQUEST = { method: 'POST', path: '/api/hosted-sessions/clones' } as const;
+
 /**
  * Clones a repository, telling each of its events as it comes. Settles once the stream ends;
  * throws an ApiError when the server refused before starting. Aborting `signal` closes the
@@ -88,7 +90,7 @@ export async function cloneRepository(
     if (res.status === 403) res = await send(true);
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    throw new ApiError(0, 'The Vitrine server did not answer.');
+    throw new ApiError(0, 'The Vitrine server did not answer.', CLONE_REQUEST);
   }
   if (!res.ok || !res.body) {
     const body: unknown = await res.json().catch(() => null);
@@ -96,7 +98,7 @@ export async function cloneRepository(
       body && typeof body === 'object' && 'error' in body && typeof body.error === 'string'
         ? body.error
         : null;
-    throw new ApiError(res.status, said ?? `HTTP ${res.status}`);
+    throw new ApiError(res.status, said ?? `HTTP ${res.status}`, { ...CLONE_REQUEST, said });
   }
   const reader = res.body.getReader();
   const decoder = new TextDecoder();

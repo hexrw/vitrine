@@ -26,6 +26,7 @@ const GROUP: Record<ShortcutScope, { title: string; note?: string }> = {
   },
   skills: { title: 'Skills' },
   inbox: { title: 'Inbox' },
+  settings: { title: 'Settings' },
   player: {
     title: 'Video player',
     note: 'While the player has focus. Esc hands the keys back to the page.',
@@ -114,6 +115,8 @@ const LABEL: Record<ShortcutId, string> = {
   'inbox.dismissRead': 'Dismiss every read notification',
   'inbox.mute': 'Mute its kind',
   'inbox.unread': 'Show only unread, or everything',
+  'settings.nextGroup': 'Next group of settings: its heading takes the focus',
+  'settings.prevGroup': 'Previous group of settings',
   'player.toggle': 'Play or pause',
   'player.back5': 'Back 5 seconds',
   'player.forward5': 'Forward 5 seconds',

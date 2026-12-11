@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { ago } from '@/lib/format';
 import { SKILLS, SOURCE_KIND } from '@/lib/glossary-skills';
 
@@ -102,7 +103,7 @@ function TrashRow({
       })
       .catch((error: Error) => {
         setBusy(false);
-        toast.error(SKILLS.restoreFailed, { description: error.message });
+        toastFailure(SKILLS.restoreFailed, error);
       });
   };
   const empty = () => {
@@ -114,7 +115,7 @@ function TrashRow({
       })
       .catch((error: Error) => {
         setBusy(false);
-        toast.error(SKILLS.emptyFailed, { description: error.message });
+        toastFailure(SKILLS.emptyFailed, error);
       });
   };
   return (

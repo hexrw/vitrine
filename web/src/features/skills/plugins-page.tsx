@@ -11,7 +11,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { PackageSearch, RefreshCw, SearchX, Store } from 'lucide-react';
 import { useDeferredValue, useRef } from 'react';
 import { pluginsQuery } from '@/api/skills';
-import { AppHeader, ConnectionBanner } from '@/components/app-header';
+import { AppHeader } from '@/components/app-header';
 import { EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -361,7 +361,6 @@ export function PluginsPage({ id }: { id: string | null }) {
       <AppHeader>
         <SkillsTabs current="plugins" updates={updateCount(plugins)} />
       </AppHeader>
-      <ConnectionBanner />
       {list.data && plugins.length > 0 && (
         <PluginSummaryLine
           data={list.data}

@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect } from 'react';
 import { settingsQuery } from '@/api/queries';
+import { PartBoundary } from '@/features/errors/error-host';
+import { HELPER_PART } from '@/lib/glossary';
 import { loadHelperPanel, setHelperOpen, useHelperOpen } from './helper-store';
 
 const HelperPanel = lazy(() => loadHelperPanel().then((m) => ({ default: m.HelperPanel })));
@@ -34,9 +36,16 @@ export function HelperHost() {
   }, [on]);
 
   if (!on || !loaded) return null;
+  // A panel that breaks says so in a box where it opens; closing it (⌘J) clears the box.
   return (
-    <Suspense fallback={null}>
-      <HelperPanel open={open} onOpenChange={setHelperOpen} />
-    </Suspense>
+    <PartBoundary
+      name={HELPER_PART}
+      resetKey={open}
+      className="fixed right-4 bottom-4 z-50 w-[min(26rem,calc(100vw-2rem))] shadow-lg"
+    >
+      <Suspense fallback={null}>
+        <HelperPanel open={open} onOpenChange={setHelperOpen} />
+      </Suspense>
+    </PartBoundary>
   );
 }

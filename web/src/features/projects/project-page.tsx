@@ -1,11 +1,10 @@
 import type { ProjectResponse, PullRequestSummary, WorkItemSummary } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ExternalLink, GitPullRequest, LayoutGrid, SearchX } from 'lucide-react';
+import { ExternalLink, GitPullRequest, LayoutGrid } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { projectQuery } from '@/api/queries';
-import { EmptyState } from '@/components/empty-state';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { SessionLine } from '@/components/session-line';
 import { Button } from '@/components/ui/button';
@@ -17,11 +16,14 @@ import {
   WorkItemChips,
 } from '@/components/work-chips';
 import { PullRequestHover, WorkItemHover } from '@/components/work-hover';
+import { PageError } from '@/features/errors/error-page';
+import { GoneWays } from '@/features/errors/gone-ways';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { fileUrl } from '@/lib/files';
 import { ago } from '@/lib/format';
 import { PROJECTS } from '@/lib/glossary';
+import { ERRORS } from '@/lib/glossary-errors';
 import { lastActive, sessionName } from '@/lib/names';
 import { PageSkeleton } from '@/routes/root';
 import { projectPlace } from './projects-page';
@@ -166,7 +168,7 @@ export function ProjectPage({ id }: { id: string }) {
   const { data, error, refetch, isFetching } = useQuery(projectQuery(id));
   const [allSessions, setAllSessions] = useState(false);
   const gone = error instanceof ApiError && error.notFound;
-  useDocumentTitle(data?.project.name ?? (gone ? 'No such project' : null));
+  useDocumentTitle(data?.project.name ?? (gone ? ERRORS.gone.project.title : null));
   const projects = [
     <Link key="projects" to="/projects">
       {PROJECTS}
@@ -176,26 +178,22 @@ export function ProjectPage({ id }: { id: string }) {
   if (!data) {
     return (
       <PageFrame crumb="Project" underBoard={false} parents={projects}>
-        {gone ? (
-          <EmptyState page icon={SearchX} title="There is no such project">
-            <p>The link may be cut short; the Projects page lists them all.</p>
-          </EmptyState>
-        ) : error ? (
-          <EmptyState
-            title="This project could not be opened"
-            action={
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={isFetching}
-                onClick={() => void refetch()}
-              >
-                Try again
-              </Button>
+        {error ? (
+          <PageError
+            error={error}
+            thing="project"
+            retrying={isFetching}
+            onTryAgain={() => void refetch()}
+            goneActions={
+              <GoneWays
+                list={
+                  <Button asChild variant="outline" className="text-foreground">
+                    <Link to="/projects">{PROJECTS}</Link>
+                  </Button>
+                }
+              />
             }
-          >
-            <p>The server said: {error.message}</p>
-          </EmptyState>
+          />
         ) : (
           <PageSkeleton />
         )}

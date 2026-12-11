@@ -51,6 +51,7 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { REFUSAL, SKILLS } from '@/lib/glossary-skills';
 import { destinationChoices, returnTrip } from '@/lib/skills-manage';
 import { cn } from '@/lib/utils';
@@ -88,13 +89,11 @@ export function useSkillSwitch(data: SkillsResponse | undefined) {
             onClick: () =>
               void switchSkill(skill.id, { value: answer.previous })
                 .then(() => refreshSkills(client))
-                .catch((error: Error) =>
-                  toast.error(SKILLS.switchFailed, { description: error.message }),
-                ),
+                .catch((error: Error) => toastFailure(SKILLS.switchFailed, error)),
           },
         });
       })
-      .catch((error: Error) => toast.error(SKILLS.switchFailed, { description: error.message }));
+      .catch((error: Error) => toastFailure(SKILLS.switchFailed, error));
   };
 }
 
@@ -295,9 +294,10 @@ function SkillMoveDialog({
                   label: SKILLS.undo,
                   onClick: () =>
                     void undo().catch((error: Error) =>
-                      toast.error(action === 'copy' ? SKILLS.copyFailed : SKILLS.moveFailed, {
-                        description: error.message,
-                      }),
+                      toastFailure(
+                        action === 'copy' ? SKILLS.copyFailed : SKILLS.moveFailed,
+                        error,
+                      ),
                     ),
                 }
               : undefined,
@@ -307,9 +307,7 @@ function SkillMoveDialog({
       .catch((error: Error) => {
         setBusy(false);
         void plan.refetch();
-        toast.error(action === 'copy' ? SKILLS.copyFailed : SKILLS.moveFailed, {
-          description: error.message,
-        });
+        toastFailure(action === 'copy' ? SKILLS.copyFailed : SKILLS.moveFailed, error);
       });
   };
 
@@ -481,15 +479,13 @@ function SkillDeleteDialog({
             onClick: () =>
               void restoreSkill(entry.id)
                 .then((back) => refreshSkills(client, () => onOpen(back.id)))
-                .catch((error: Error) =>
-                  toast.error(SKILLS.restoreFailed, { description: error.message }),
-                ),
+                .catch((error: Error) => toastFailure(SKILLS.restoreFailed, error)),
           },
         });
       })
       .catch((error: Error) => {
         setBusy(false);
-        toast.error(SKILLS.deleteFailed, { description: error.message });
+        toastFailure(SKILLS.deleteFailed, error);
       });
   };
   return (

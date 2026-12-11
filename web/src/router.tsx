@@ -21,6 +21,7 @@ import {
   usageHistoryQuery,
   workItemQuery,
 } from '@/api/queries';
+import { chunk, NotFoundPage, RootError, RouteError } from '@/features/errors/error-host';
 import { readStored } from '@/hooks/use-stored';
 import { parseStartPage, START_KEY, startRedirect } from '@/lib/appearance';
 import { sessionsOfTicket } from '@/lib/board';
@@ -40,14 +41,7 @@ import {
 } from '@/lib/route-search';
 import { rangeOf } from '@/lib/usage-range';
 import { BoardPending, BoardRoute } from '@/routes/board-route';
-import {
-  NotFoundPage,
-  PendingPage,
-  RootError,
-  RootLayout,
-  RootPending,
-  RouteError,
-} from '@/routes/root';
+import { PendingPage, RootLayout, RootPending } from '@/routes/root';
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -107,7 +101,10 @@ const sessionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/s/$id',
   loader: ({ context, params }) => context.queryClient.prefetchQuery(sessionQuery(params.id)),
-  component: lazyRouteComponent(() => import('@/routes/session-route'), 'SessionRoute'),
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/session-route')),
+    'SessionRoute',
+  ),
 });
 
 /** One ticket: `/t/<ticket>`, its work item's page when Vitrine knows the key. */
@@ -123,7 +120,10 @@ const ticketRoute = createRoute({
       ),
     );
   },
-  component: lazyRouteComponent(() => import('@/routes/work-routes'), 'TicketRoute'),
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/work-routes')),
+    'TicketRoute',
+  ),
 });
 
 /** The owner's settings: `/settings`. */
@@ -132,7 +132,10 @@ const settingsRoute = createRoute({
   path: '/settings',
   validateSearch: parseSettingsSearch,
   loader: ({ context }) => context.queryClient.prefetchQuery(settingsQuery),
-  component: lazyRouteComponent(() => import('@/routes/settings-route'), 'SettingsRoute'),
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/settings-route')),
+    'SettingsRoute',
+  ),
 });
 
 /**
@@ -145,7 +148,10 @@ const todoRoute = createRoute({
   validateSearch: parseTodoSearch,
   loaderDeps: ({ search }) => ({ view: search.view ?? 'open' }),
   loader: ({ context, deps }) => context.queryClient.prefetchQuery(todoQuery(deps.view)),
-  component: lazyRouteComponent(() => import('@/routes/todo-route'), 'TodoRoute'),
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/todo-route')),
+    'TodoRoute',
+  ),
 });
 
 /** What happened that is worth knowing: `/inbox`, its filters in the address (docs/inbox.md). */
@@ -154,7 +160,10 @@ const inboxRoute = createRoute({
   path: '/inbox',
   validateSearch: parseInboxSearch,
   loader: ({ context }) => context.queryClient.prefetchQuery(inboxQuery()),
-  component: lazyRouteComponent(() => import('@/routes/inbox-route'), 'InboxRoute'),
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/inbox-route')),
+    'InboxRoute',
+  ),
 });
 
 /** What was removed, until it is deleted for good: `/trash`. */
@@ -162,7 +171,10 @@ const trashRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/trash',
   loader: ({ context }) => context.queryClient.prefetchQuery(trashQuery),
-  component: lazyRouteComponent(() => import('@/routes/trash-route'), 'TrashRoute'),
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/trash-route')),
+    'TrashRoute',
+  ),
 });
 
 /** What every session did, day by day: `/days`. Today and yesterday come first. */
@@ -174,7 +186,10 @@ const daysRoute = createRoute({
     const today = isoDay(Date.now());
     return context.queryClient.prefetchQuery(daysQuery(addDays(today, -1), today));
   },
-  component: lazyRouteComponent(() => import('@/routes/days-route'), 'DaysRoute'),
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/days-route')),
+    'DaysRoute',
+  ),
 });
 
 /** Search everything: `/search?q=…&kind=…`. */
@@ -182,7 +197,10 @@ const searchRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/search',
   validateSearch: parseFindSearch,
-  component: lazyRouteComponent(() => import('@/routes/search-route'), 'SearchRoute'),
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/search-route')),
+    'SearchRoute',
+  ),
 });
 
 /** What sessions used: `/usage?range=30&split=model&session=<id>` (docs/usage.md). */
@@ -195,7 +213,10 @@ const usageRoute = createRoute({
     const range = rangeOf(deps, isoDay(Date.now()));
     return context.queryClient.prefetchQuery(usageHistoryQuery(range.from, range.to));
   },
-  component: lazyRouteComponent(() => import('@/routes/usage-route'), 'UsageRoute'),
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/usage-route')),
+    'UsageRoute',
+  ),
 });
 
 /** Every project: `/projects`. */
@@ -203,7 +224,10 @@ const projectsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects',
   loader: ({ context }) => context.queryClient.prefetchQuery(projectsQuery),
-  component: lazyRouteComponent(() => import('@/routes/work-routes'), 'ProjectsRoute'),
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/work-routes')),
+    'ProjectsRoute',
+  ),
 });
 
 /** One project: `/p/<id>`. */
@@ -211,7 +235,10 @@ const projectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/p/$id',
   loader: ({ context, params }) => context.queryClient.prefetchQuery(projectQuery(params.id)),
-  component: lazyRouteComponent(() => import('@/routes/work-routes'), 'ProjectRoute'),
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/work-routes')),
+    'ProjectRoute',
+  ),
 });
 
 /** One work item (a ticket or an issue) by its id: `/w/<id>`; `/t/<ticket>` finds it by key. */
@@ -219,7 +246,10 @@ const workItemRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/w/$id',
   loader: ({ context, params }) => context.queryClient.prefetchQuery(workItemQuery(params.id)),
-  component: lazyRouteComponent(() => import('@/routes/work-routes'), 'WorkItemRoute'),
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/work-routes')),
+    'WorkItemRoute',
+  ),
 });
 
 /** The database, read-only: `/data?table=items&page=2`, or the SQL tab `/data?tab=sql`. */
@@ -228,7 +258,10 @@ const dataRoute = createRoute({
   path: '/data',
   validateSearch: parseDataSearch,
   loader: ({ context }) => context.queryClient.prefetchQuery(dataTablesQuery),
-  component: lazyRouteComponent(() => import('@/routes/data-route'), 'DataRoute'),
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/data-route')),
+    'DataRoute',
+  ),
 });
 
 /** Disk use, cleanup, retention and backup: `/storage`. */
@@ -240,7 +273,10 @@ const storageRoute = createRoute({
       context.queryClient.prefetchQuery(storageQuery),
       context.queryClient.prefetchQuery(settingsQuery),
     ]),
-  component: lazyRouteComponent(() => import('@/routes/storage-route'), 'StorageRoute'),
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/storage-route')),
+    'StorageRoute',
+  ),
 });
 
 /**
@@ -251,7 +287,10 @@ const terminalsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/sessions/{-$id}',
   validateSearch: parseTerminalsSearch,
-  component: lazyRouteComponent(() => import('@/routes/terminals-route'), 'TerminalsRoute'),
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/terminals-route')),
+    'TerminalsRoute',
+  ),
 });
 
 /**
@@ -261,7 +300,10 @@ const terminalsRoute = createRoute({
 const skillsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/skills/{-$id}',
-  component: lazyRouteComponent(() => import('@/routes/skills-route'), 'SkillsRoute'),
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/skills-route')),
+    'SkillsRoute',
+  ),
 });
 
 /**
@@ -272,7 +314,10 @@ const skillsRoute = createRoute({
 const pluginsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/skills/plugins/{-$plugin}',
-  component: lazyRouteComponent(() => import('@/routes/plugins-route'), 'PluginsRoute'),
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/plugins-route')),
+    'PluginsRoute',
+  ),
 });
 
 /** The page's address before it was named Sessions: old links and open tabs land there. */

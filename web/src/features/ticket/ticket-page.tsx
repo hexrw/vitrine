@@ -1,14 +1,13 @@
 import type { SessionCard, SessionResponse } from '@shared/types';
 import { type UseQueryResult, useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ApiError } from '@/api/client';
 import { boardQuery, sessionQuery } from '@/api/queries';
-import { EmptyState, Phrase } from '@/components/empty-state';
 import { KindCounts } from '@/components/kind-counts';
 import { PageFrame, PageTitle } from '@/components/page-frame';
-import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { GoneCard, PageError } from '@/features/errors/error-page';
+import { GoneWays } from '@/features/errors/gone-ways';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { sessionsOfTicket } from '@/lib/board';
@@ -33,33 +32,16 @@ export function TicketPage({ ticket }: { ticket: string }) {
   const details = useQueries({ queries: sessions.map((s) => sessionQuery(s.id)) });
 
   if (!board.data) {
-    const error = board.error;
     return (
       <PageFrame crumb={ticket}>
-        {error ? (
-          <EmptyState
-            title={
-              error instanceof ApiError && error.unreachable
-                ? 'The Vitrine server did not answer'
-                : 'This ticket could not be opened'
-            }
-            action={
-              <Button variant="outline" size="sm" onClick={() => void board.refetch()}>
-                Try again
-              </Button>
-            }
-          >
-            <p>
-              {error instanceof ApiError && error.unreachable ? (
-                <>
-                  Start it with <Phrase>vitrine serve</Phrase>. This page reconnects by itself once
-                  it is back.
-                </>
-              ) : (
-                `The server said: ${error.message}`
-              )}
-            </p>
-          </EmptyState>
+        {board.error ? (
+          <PageError
+            error={board.error}
+            thing="ticket"
+            retrying={board.isFetching}
+            onTryAgain={() => void board.refetch()}
+            goneActions={<GoneWays />}
+          />
         ) : (
           <PageSkeleton />
         )}
@@ -67,15 +49,11 @@ export function TicketPage({ ticket }: { ticket: string }) {
     );
   }
 
+  // A ticket no session names: what was not found, and where to look for it.
   if (sessions.length === 0) {
     return (
       <PageFrame crumb={ticket}>
-        <EmptyState title={`No session is working on ${ticket}`}>
-          <p>
-            A session gets its ticket from its name or its worktree folder. Check the spelling in
-            the address, or find the session on the board.
-          </p>
-        </EmptyState>
+        <GoneCard thing="ticket" actions={<GoneWays />} />
       </PageFrame>
     );
   }

@@ -40,6 +40,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { Chips } from '@/features/session/insights/parts';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { copyText } from '@/features/terminal/clipboard';
@@ -365,13 +366,13 @@ export function InboxPage() {
     }
   });
 
-  const failed = (error: Error) => toast.error(INBOX.failed, { description: error.message });
+  const failed = (error: Error) => toastFailure(INBOX.failed, error);
   // Undo after Dismiss: back as they were, read or not.
   const restore = useRestoreInbox();
   const undo = (gone: readonly InboxNotification[]) =>
     restore.mutate(
       gone.map((n) => ({ id: n.id, readAt: n.readAt, dismissedAt: null })),
-      { onError: (error) => toast.error(INBOX.restoreFailed, { description: error.message }) },
+      { onError: (error) => toastFailure(INBOX.restoreFailed, error) },
     );
   const read = (n: InboxNotification, makeRead: boolean) =>
     markRead.mutate({ ids: [n.id], read: makeRead }, { onError: failed });

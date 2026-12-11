@@ -1,7 +1,30 @@
-import { type ReactNode, useId } from 'react';
+import { Fragment, type ReactNode, useId } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { SETTINGS } from '@/lib/glossary-settings';
+import { markWords } from '@/lib/settings-page';
+import { cn } from '@/lib/utils';
+
+/** Text with the search's words marked in it. */
+function Marked({ text, query }: { text: string; query?: string }): ReactNode {
+  if (!query) return text;
+  // Each piece is keyed by where it starts in the text.
+  const starts: { at: number; text: string; hit: boolean }[] = [];
+  let at = 0;
+  for (const part of markWords(text, query)) {
+    starts.push({ ...part, at });
+    at += part.text.length;
+  }
+  return starts.map((part) =>
+    part.hit ? (
+      <mark key={part.at} className="rounded-[0.1875rem] bg-tint px-px text-tint-ink">
+        {part.text}
+      </mark>
+    ) : (
+      <Fragment key={part.at}>{part.text}</Fragment>
+    ),
+  );
+}
 
 /** A setting's way back to its default: shown while it differs. */
 export interface RowReset {
@@ -14,14 +37,16 @@ export interface RowReset {
 
 /**
  * One setting: what it is and does on the left, its control on the right (stacked on a phone),
- * and while it differs from its default a way back under the description.
+ * and while it differs from its default a way back under the description. A search shows its
+ * whole group; the rows it found are tinted and their words marked.
  */
 export function Row({
   title,
   description,
   htmlFor,
   reset,
-  hidden,
+  match = false,
+  query,
   wide,
   children,
 }: {
@@ -29,26 +54,42 @@ export function Row({
   description: ReactNode;
   htmlFor?: string;
   reset?: RowReset | null;
-  /** Left out by the search. */
-  hidden?: boolean;
+  /** The search found this row. */
+  match?: boolean;
+  /** The search's words, marked in the title and description. */
+  query?: string;
   /** The control takes the row's whole width, under the words. */
   wide?: boolean;
   children: ReactNode;
 }) {
   return (
     <div
-      hidden={hidden}
-      className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-4"
+      data-match={match || undefined}
+      className={cn(
+        'flex flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-4',
+        match && 'bg-[var(--accent-wash)]',
+      )}
     >
       <div className="min-w-0 flex-[1_1_18rem]">
         {htmlFor ? (
           <Label htmlFor={htmlFor} className="font-medium text-[0.9375rem]">
-            {title}
+            {/* One piece of text: the label lays its children out with gaps. */}
+            <span>
+              <Marked text={title} query={query} />
+            </span>
           </Label>
         ) : (
-          <p className="font-medium text-[0.9375rem]">{title}</p>
+          <p className="font-medium text-[0.9375rem]">
+            <Marked text={title} query={query} />
+          </p>
         )}
-        <p className="mt-0.5 text-muted-foreground text-sm">{description}</p>
+        <p className="mt-0.5 text-muted-foreground text-sm">
+          {typeof description === 'string' ? (
+            <Marked text={description} query={query} />
+          ) : (
+            description
+          )}
+        </p>
         {reset && (
           <Button
             variant="link"
@@ -76,6 +117,7 @@ export function Group({
   description,
   aside,
   hidden,
+  anchor,
   children,
 }: {
   title: string;
@@ -83,18 +125,26 @@ export function Group({
   aside?: ReactNode;
   /** Left out by the search. */
   hidden?: boolean;
+  /** Its id, for the page's group index to jump to (its heading takes the focus). */
+  anchor?: string;
   children: ReactNode;
 }) {
   const id = useId();
   return (
     <section
+      id={anchor}
       aria-labelledby={id}
       hidden={hidden}
-      className="mt-8 grid gap-x-10 gap-y-2 first:mt-0 lg:mt-10 lg:grid-cols-[minmax(12rem,17rem)_minmax(0,1fr)]"
+      data-group={anchor}
+      className="mt-8 grid scroll-mt-32 gap-x-10 gap-y-2 first:mt-0 lg:mt-10 lg:grid-cols-[minmax(12rem,17rem)_minmax(0,1fr)] xl:scroll-mt-20"
     >
       <div className="grid content-start gap-3 px-1 lg:pt-3">
         <div>
-          <h2 id={id} className="font-semibold text-[0.9375rem] tracking-[-0.01em]">
+          <h2
+            id={id}
+            tabIndex={-1}
+            className="w-fit font-semibold text-[0.9375rem] tracking-[-0.01em] outline-none focus-visible:rounded-sm focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          >
             {title}
           </h2>
           {description && <p className="mt-1 text-muted-foreground text-sm">{description}</p>}
