@@ -36,7 +36,9 @@ The skills are links into the checkout, so updating the checkout changes what ev
 | A service is not running | Started | Started |
 | `--restart-sessions`, `vitrine_restart_sessions=true` | Untouched | Restarted |
 
-A daemon restart ends every terminal; running sessions come back sleeping and resume (`claude --resume`) when opened or prompted. So a change in the daemon's code, including the parts of `src/core/` it runs, reaches users only when the install's owner chooses to restart it. `vitrine doctor` reports a daemon that runs older code than the installed binary, speaks another protocol, or was built with another Bun.
+A daemon restart ends every terminal; running sessions come back sleeping and resume (`claude --resume`) when opened or prompted. So a change in the daemon's code, including the parts of `src/core/` it runs, reaches users only when the install's owner chooses to restart it.
+
+Every stop `install.sh` makes (a restart, `--uninstall`) is on purpose: it writes `<data>/terminals/stop-intent` just before, so the daemon records the stop as asked for and the next one resumes nothing by itself. A stop without that note (a crash, a `kill`, the machine shutting down or restarting, a power loss) is forced, and the next daemon resumes a few of the sessions that ran, those whose prompt cache is alive (`docs/sessions.md`, "Life cycle", C). To stop the daemon by hand on purpose, use `vitrine session daemon --stop` rather than `launchctl bootout` or `kill`: those leave no note and count as forced. Its log says how the last daemon stopped and which sessions it resumed. `vitrine doctor` reports a daemon that runs older code than the installed binary, speaks another protocol, or was built with another Bun.
 
 The server restarts in well under a second. Pages show "The Vitrine server is not answering" meanwhile, and open terminals reconnect on their own.
 

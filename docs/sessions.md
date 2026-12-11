@@ -8,7 +8,8 @@ A hosted session is a Claude Code session that Vitrine runs itself, in a termina
 | Daemon | `src/daemon/daemon.ts` | The processes and screens; the socket; status from Claude Code's live session files; notifications (`notify.ts`); saved screens in `<data>/terminals/screens/<id>.screen` |
 | Terminal | `src/daemon/terminal.ts` | A PTY from `Bun.spawn`'s `terminal` option, a headless xterm.js with its scrollback, the viewers, the size policy and the flood limits |
 | Launch | `src/daemon/launch.ts`, `shell-env.ts` | `claude` started straight, with the environment the owner's login shell builds (read without a terminal), so it has the terminal's own pid and the same PATH as a terminal window; the login shell on the terminal as before when that cannot be had; `$VITRINE_TERMINAL` and a stable `SSH_AUTH_SOCK` link. See "How a terminal starts" |
-| Commands | `src/cli/session.ts` | `vitrine session list`, `new`, `attach`, `prompt`, `keys`, `wait`, `read`, `stop`, `wake`, `rename`, `rm`, `import-herdr`, `daemon` |
+| Commands | `src/cli/session.ts` | `vitrine session list`, `new`, `attach`, `prompt`, `keys`, `wait`, `read`, `stop`, `wake`, `archive`, `unarchive`, `rename`, `rm`, `import-herdr`, `daemon` |
+| Life cycle | `src/core/lifecycle.ts`, `src/server/lifecycle.ts`, `src/daemon/archive.ts`, `wake-queue.ts`, `restart.ts` | Sleep when long idle, archive, wake on open, the resume after a forced restart. See "Life cycle" |
 | Bridge | `src/server/terminals.ts` | REST under `/api/hosted-sessions` and one WebSocket per open terminal, relayed to the socket |
 | Board facts | `src/core/hosted-rows.ts` | What the server adds to each record as it answers: project, Claude's title, tickets, pull request, `activeAt`, `liveElsewhere`. Read-only |
 | Pages | `web/src/features/terminal/`, logic in `web/src/lib/` | The Sessions page, the terminal view, the New session and herdr dialogs, browser notifications |
@@ -22,20 +23,88 @@ A hosted session is a Claude Code session that Vitrine runs itself, in a termina
 | (none) | `create` | `running` |
 | `running` | Claude exits, or `stop` | `exited` |
 | `running` | the daemon stops (a restart, a reboot) | `sleeping` |
-| `sleeping` | `wake`, `prompt`, eager resume | `running`, with `claude --resume <id>` (a new claude when no id is known) |
-| `exited` | `wake`, `prompt` | `running`, the same way |
+| `running` | the idle rule, archiving (`stop`, then the record says why) | `sleeping`, with `sleptWhy` |
+| `sleeping` | `wake`, `queueWake`, `prompt`, an open, the resume after a forced restart | `running`, with `claude --resume <id>` (a new claude when no id is known) |
+| `exited` | `wake`, `queueWake`, `prompt`, an open | `running`, the same way |
 | `sleeping` | `stop` | `exited` |
 | any | `remove` (stops it first) | gone |
 
-- When the daemon starts, rows still marked `running` become `sleeping`; the `sessionEagerResume` setting wakes the most recently opened few, one every 20 s.
+- `exited` and `sleeping` are one state for a person: Sleeping, with why (see "Life cycle").
+- When the daemon starts, rows still marked `running` become `sleeping`; after a forced stop a few resume by themselves (rule C below).
 - A session whose Claude session id runs in another process (herdr, another terminal) is never woken; the daemon answers 409. Two processes on one session would corrupt it.
 - The Claude session id comes from Vitrine's SessionStart hook (`reportHostedSession`). It is believed only when the hook's claude is the terminal's own process or its child and Claude's live file for that process names the same session, so a `claude -p` that a tool call runs inside the session never takes the record over. The daemon also reads it from the live file of the terminal's process, which covers `/clear`.
 - Claude's status (`busy`, `waiting`, `idle`) comes from its live session file, never from the screen. `vitrine session wait` and `prompt --wait` follow it.
 - Before Claude has a status, `dialog` says what waits on the owner: `trust` (Claude Code's folder trust dialog) or `shell` (the login shell, started on the terminal, shows something that waits, `dialogText` its last line). Both count as needing the owner. Older daemons send only `trust` and no `dialogText`.
 
+## Life cycle
+
+A person sees four states, one word each everywhere (`LIFECYCLE` in `web/src/lib/glossary-terminal.ts`):
+
+| State | Means | Kept as |
+|---|---|---|
+| Running | Its claude runs in a terminal | `state` `running` |
+| Sleeping | Its process is closed; opening it resumes it (`claude --resume`) where it was. However it stopped: the owner, a rule, archiving, a restart, Claude exiting | `state` `sleeping` or `exited`; why and when in `sleptWhy` and `sleptAt` (a rule or archiving), else `exitReason` and `exitedAt` |
+| Archived | Out of the Sessions list, the board and the counts; nothing is deleted | `archivedAt`, `archivedWhy` (`owner`, `untouched`, `gone`) on `hosted_sessions` and on the board's `sessions` row of its Claude session |
+| Removed | Gone (`vitrine session rm`, Remove) | no record |
+
+```mermaid
+stateDiagram-v2
+  [*] --> Running: New session (owner)
+  Running --> Sleeping: Stop (owner) / idle rule B / the daemon stops (deploy, crash, reboot)
+  Sleeping --> Running: open, Wake, a prompt (owner) / resume after a forced restart (rule C)
+  Running --> Archived: Done (owner), put to sleep first
+  Sleeping --> Archived: Done (owner) / untouched, temporary folder gone (rule D)
+  Archived --> Sleeping: Bring back, Undo, unarchive (owner)
+  Archived --> Running: open (owner)
+  Running --> [*]: Remove (owner)
+  Sleeping --> [*]: Remove (owner)
+  Archived --> [*]: Remove (owner)
+```
+
+The rows say why and since when ("Slept after 6 h idle · 3h ago", "Stopped · just now", "Archived after 30 days untouched"); the terminal's bar under a sleeping session says it in full. The rules are plain functions in `src/core/lifecycle.ts` and `src/daemon/restart.ts`, tested in `tests/lifecycle.test.ts`, `tests/restart.test.ts` and `tests/wake-queue.test.ts`; the page's in `web/src/lib/lifecycle.ts`.
+
+### A: waking on open
+
+Opening a session that does not run wakes it: a click or Enter on its row, a link to it, or the page loaded on it, in a tab that is visible (`features/terminal/use-wake-on-open.ts`, `wakeDelay`). `j`, `k` and `w` move the choice and show the last screen only; the session the choice rests on for 1.5 s wakes (`STEP_DWELL_MS`), so passing over rows wakes none, and while rows are chosen for Done no step wakes anything. A background tab wakes nothing until it shows. Each open asks once: a session that ran when it was opened and is stopped while open stays asleep. One the owner stopped wakes on open too; Wake in the bar and the menus stays as the explicit way.
+
+`POST /api/hosted-sessions/:id/open` brings an archived one back and calls `queueWake`, which answers at once. Every start, whoever asks (`wake`, `queueWake`, `prompt`, an attach with `wake`, rule C), goes through one queue in the daemon (`src/daemon/wake-queue.ts`): one at a time, the next 2 s after the last one ended (`VITRINE_SESSIONS_WAKE_GAP_MS`), and a wake for a session already waiting or starting joins it. A view says `wakeAhead` (how many go first, 0 while it starts) and `wakeError` when a queued wake failed; viewers hear each move, so the page shows "Waking, 2 ahead". Ten tabs a browser restores start ten sessions one after another, and only the visible tab's at all. An older daemon answers `unknown method queueWake`, and the server wakes with `wake`, at once.
+
+Opening an archived session's page (`/s/<id>`, from a link or a search) brings it back too, with Undo in the toast; that page has no terminal to wake.
+
+### B: sleeping when long idle
+
+The server's sweep (`lifecycleSweep` in `src/server/lifecycle.ts`, every 10 minutes from `serve.ts`) puts a running session to sleep when both the owner's last touch and its own last output are older than `sessionSleepAfterHours` (default 6, 0 for never):
+
+- touch: a prompt (`promptedAt`), a key typed into its terminal (`inputAt`, from the daemon, this run), opening it (`lastAttachedAt`), its start;
+- output: its transcript's last entry as the board read it (`activity.ended_at`), its last status change (`sessions.status_at`).
+
+Never while it works, while something waits on the owner (a question, a dialog, the shell, no status yet), while its input box holds unsent text (`read` answers `draft`, from `promptDraft` in `src/core/hosted.ts`), while it has background work (what the Activity panel's State knows: background tasks, monitors, subagents and scheduled prompts or wakeups, `session-state.ts`; and any child of its claude that is one of Claude Code's shell commands, from `ps`, tool servers and `caffeinate` aside), or while the owner's Keep awake is on (`keepAwake`, the bar's and the row's menu, `POST .../:id/keep-awake`). It sleeps the way the daemon ends every session when it stops (`stop`, a SIGHUP), so it resumes where it was; the record then says `sleeping`, `sleptWhy: idle`.
+
+It lives in the server rather than the daemon: what it needs besides the daemon's view (the transcript's times, the State's background work) is the server's, it works with no page open (the server runs as a service), and a change to it takes effect with a web deploy. It does need a daemon that reports the input box: with an older one the draft is unknown and nothing sleeps. `VITRINE_LIFECYCLE_SWEEP_MS` and `VITRINE_SESSIONS_SLEEP_AFTER_MS` shorten both for tests and checks.
+
+### C: after a forced restart
+
+The daemon keeps `<data>/terminals/lifecycle.json`: its pid, when it was last alive (every minute and whenever a session starts, ends or starts or stops working), the sessions running then and which were in the middle of a turn, and, when it stops, how. A stop is on purpose when `<data>/terminals/stop-intent` was written in the 10 minutes before it: by `install.sh` before it restarts or removes the daemon (the Ansible role runs `install.sh`), by `vitrine session daemon --stop`, and by Ctrl+C on a daemon run by hand. Anything else is forced: a crash, a `kill`, a power loss (no stop recorded at all; it was cut off when last alive), and the machine shutting down or restarting. On macOS a shutdown reaches the daemon as launchd's SIGTERM (then SIGKILL after its exit timeout), the very signal `launchctl bootout` sends for a deploy; only the intent tells them apart. A session the owner stopped, or that rule B or archiving put to sleep, is not running when the daemon goes, so it never resumes this way.
+
+When a daemon starts after a forced stop (`planRestart` in `src/daemon/restart.ts`), it resumes, through the wake queue, the sessions that were running then, only those cut off less than `sessionRestartWithinHours` ago (default 12, never more than 24), still hosted, not archived nor stopped since, whose prompt cache is still alive (`sessionCaches`); those cut off in the middle of a turn first, then the caches that expire soonest; at most `sessionEagerResume` (default 3, 0 for none). Everything else sleeps until opened, and after a stop on purpose nothing resumes. The daemon logs what it decided for each.
+
+A session resumed this way has `restartResumedAt` ("Resumed after a restart" on its row and bar); one cut off mid-turn also `cutBusy` ("Interrupted while working", with Continue in the bar: `POST .../:id/continue` sends `CONTINUE_PROMPT`). `cutBusy` clears once it works again or a prompt goes in. `sessionContinueAfterRestart` (default off) sends that prompt by itself once the session is ready.
+
+### D: archive
+
+Done (`E`, the bar's and the row's menu, or several rows chosen with Cmd or Ctrl click, Shift click or `x`) opens a dialog (`features/terminal/done-dialog.tsx`) listing what each session leaves open, as warnings that never block (`GET .../leftovers?ids=`, `leftovers` in `src/core/lifecycle.ts`): its pull request not merged, uncommitted changes in its folder (`git status --porcelain` through `runCommand`, read-only), its open questions and action items, a prompt cache still alive, that it works now. Archive (`POST .../archive`, `archiveSessions` in `src/daemon/archive.ts`) archives the hosted record and its Claude session's board row together, puts a running one to sleep first (`sleptWhy: archived`), and deletes nothing; the toast has Undo. Bring back (`archived: false`) leaves it asleep; opening it brings it back and wakes it.
+
+The Sessions page's Archived toggle, beside its quick filter, lists the archived sessions with why and since when; search and the project filter apply. The board's Archived switch (`?hidden`) lists its archived sessions only, the search applying; its cards say Archived. Its Archive (`h`) on a card is the same archive, without the dialog, with Undo. A session only on the board (a plain terminal one) archives the same, minus the stopping.
+
+The sweep archives by itself (`autoArchive`): what nobody touched (worked in, prompted, opened) for `sessionArchiveAfterDays` (default 30, 0 for never), except what runs, is pinned or has an open question or action item for the owner (`untouched`); and a hosted session whose folder was a temporary one (`throwawayFolder`) and no longer exists, on the next sweep (`gone`). The helper and classifier folder rules stay as they are.
+
+### What needs a daemon restart
+
+The daemon part (the wake queue and `queueWake`, `draft` in `read`, `inputAt`, `lifecycle.json` and rule C, the life-cycle fields in its answers) runs once a daemon of this build starts; `PROTOCOL` is unchanged, so `install.sh --restart-sessions` does that, and rule C applies from the restart after (the first new daemon writes the record the next one reads). Before it, the server fills the life-cycle fields in from the store (`withLifecycle`), opening wakes at once with `wake`, archive, Keep awake and the archive rules work, and rule B sleeps nothing.
+
 ## The socket protocol
 
-`src/daemon/protocol.ts` has the frame format, the calls and the messages; the README's "The daemon's protocol" summarises them. A connection either makes calls (`hello`, `list`, `get`, `create`, `wake`, `stop`, `remove`, `rename`, `reorder`, `send`, `prompt`, `read`) or attaches to one session and streams it.
+`src/daemon/protocol.ts` has the frame format, the calls and the messages; the README's "The daemon's protocol" summarises them. A connection either makes calls (`hello`, `list`, `get`, `create`, `wake`, `queueWake`, `stop`, `remove`, `rename`, `reorder`, `send`, `prompt`, `read`) or attaches to one session and streams it. `hello` answers `features` (`wake-queue`, `restart-resume`, `draft`) from daemons that have them.
 
 The daemon keeps running the build it started with until it is restarted, and a restart puts every running session to sleep. `install.sh` restarts it when the running daemon's `PROTOCOL` differs from the newly built binary's, when its unit changed, when it is not running, or when asked with `--restart-sessions`. A newer web server and newer commands therefore talk to the previous daemon most of the time:
 
@@ -107,6 +176,7 @@ Each row, the terminal's bar, the board's cards and the session page show the se
 | `copy-panel.tsx`, `clipboard.ts` | The Copy panel; putting text on the clipboard from a key or a click |
 | `new-session-dialog.tsx`, `dialog-parts.tsx`, `github-source.tsx`, `new-session-button.tsx` | The New session dialog and the buttons that open it in place |
 | `herdr-dialog.tsx` | The herdr import |
+| `use-wake-on-open.ts`, `done-dialog.tsx`, `web/src/api/lifecycle.ts`, `web/src/lib/lifecycle.ts` | Wake on open, the Done dialog, their calls and logic (see "Life cycle"); `tests/e2e/lifecycle.e2e.ts` |
 | `notifier.tsx`, `notify-host.tsx`, `notify-store.ts` | Browser notifications |
 | `web/src/lib/terminal-list.ts`, `new-session.ts`, `hosted.ts` | The list's logic and the dialog's defaults, as plain data with tests |
 | `tests/e2e/cache.e2e.ts` | The cache marks, their order and filter, on a moved clock |

@@ -34,6 +34,7 @@ import {
   or,
 } from 'drizzle-orm';
 import {
+  type ArchivedWhy,
   ITEM_KINDS,
   type Item,
   type ItemKind,
@@ -93,6 +94,9 @@ export function transcriptStart(db: Db, sessionId: string): number | null {
 const STATUSES: readonly SessionStatus[] = ['busy', 'waiting', 'idle', 'ended'];
 const SETTERS: readonly TaskTypeSetter[] = ['classifier', 'agent', 'owner'];
 
+/** Why a session was archived (ArchivedWhy); one archived before the reason was kept was the owner's. */
+const ARCHIVED_WHY: readonly ArchivedWhy[] = ['owner', 'untouched', 'gone'];
+
 export function toSession(row: SessionRow): Session {
   const status = STATUSES.find((s) => s === row.status) ?? 'idle';
   return {
@@ -111,6 +115,8 @@ export function toSession(row: SessionRow): Session {
     updatedAt: row.updatedAt,
     endedAt: row.endedAt,
     archived: Boolean(row.archived),
+    archivedAt: row.archived ? row.archivedAt : null,
+    archivedWhy: row.archived ? (ARCHIVED_WHY.find((w) => w === row.archivedWhy) ?? 'owner') : null,
     projectId: row.projectId,
     pinned: row.pinnedAt !== null,
     pinnedAt: row.pinnedAt,
@@ -191,7 +197,12 @@ export function setSession(db: Db, sessionId: string, fields: SessionFields): bo
     const value = fields[key];
     if (value !== undefined) set[key] = blankToNull(value);
   }
-  if (fields.archived !== undefined) set.archived = fields.archived ? 1 : 0;
+  if (fields.archived !== undefined) {
+    set.archived = fields.archived ? 1 : 0;
+    // When and why (src/core/lifecycle.ts): the owner, by hand.
+    set.archivedAt = fields.archived ? Date.now() : null;
+    set.archivedWhy = fields.archived ? 'owner' : null;
+  }
   if (Object.keys(set).length === 0) return getSession(db, sessionId) !== null;
   return atomic(db, () => {
     const updated = db

@@ -3,10 +3,12 @@
 // (src/daemon/protocol.ts). Restarting or rebuilding the web server never touches it.
 //
 // When it starts (after a reboot, a crash or an update of itself), the sessions that were
-// running come back as sleeping: each resumes (`claude --resume <id>`) when it is first opened or
-// prompted. The sessionEagerResume setting resumes the most recently opened few at once, one
-// every 20 s. A session whose Claude session id still runs somewhere else (in herdr, another
-// terminal) is never woken: two processes on one session would corrupt it.
+// running come back as sleeping: each resumes (`claude --resume <id>`) when it is opened or
+// prompted. Only after a forced stop (src/daemon/restart.ts) does it resume a few by itself,
+// those whose prompt cache is still alive. Every start goes through one wake queue
+// (wake-queue.ts), one at a time with a gap. A session whose Claude session id still runs
+// somewhere else (in herdr, another terminal) is never woken: two processes on one session would
+// corrupt it.
 //
 // It also reads Claude Code's live session files (src/core/sessions.ts) for each running
 // session's status: to learn its Claude session id when the hook did not report it, to tell
@@ -29,6 +31,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, isAbsolute } from 'node:path';
+import { sessionCaches } from '../core/cache.ts';
 import { type Db, open } from '../core/db.ts';
 import {
   createHosted,
@@ -41,6 +44,7 @@ import {
   lastScreenLine,
   listHosted,
   liveRecordOf,
+  promptDraft,
   readTrustDialog,
   renameHosted,
   reorderHosted,
@@ -91,15 +95,30 @@ import {
   type ReadResult,
   type ServerMessage,
 } from './protocol.ts';
+import {
+  CONTINUE_PROMPT,
+  clearIntent,
+  type DaemonRecord,
+  planRestart,
+  readIntent,
+  readRecord,
+  writeRecord,
+} from './restart.ts';
 import { ShellEnvCache } from './shell-env.ts';
 import { clampCols, clampRows, HostedTerminal, type Viewer } from './terminal.ts';
+import { WakeQueue } from './wake-queue.ts';
+
+/** What this daemon does beyond protocol 1 (Hello.features). */
+export const FEATURES = ['wake-queue', 'restart-resume', 'draft'];
 
 export interface DaemonOptions {
   /** The store; opened from VITRINE_HOME when not given. */
   db?: Db;
   socket?: string;
-  /** Between eager wakes. */
-  staggerMs?: number;
+  /** After one start ends, the next queued wake waits this long (2 s). */
+  wakeGapMs?: number;
+  /** How often lifecycle.json says the daemon is alive (a minute). */
+  aliveMs?: number;
   /** How often Claude's live session files are read besides the file watcher. */
   scanMs?: number;
   /** A turn longer than this raises a notification when it ends. */
@@ -277,6 +296,9 @@ export class SessionDaemon {
   #scanPending: ReturnType<typeof setTimeout> | null = null;
   #stopping = false;
   #live: Map<string, LiveRecord> = new Map();
+  readonly #queue: WakeQueue<HostedSession>;
+  /** Why a queued wake could not start the session, until it next starts. */
+  readonly #wakeErrors = new Map<string, string>();
 
   constructor(options: DaemonOptions = {}) {
     this.#options = options;
@@ -285,6 +307,16 @@ export class SessionDaemon {
     this.#log = options.log ?? ((line) => console.log(`${new Date().toISOString()} ${line}`));
     this.#shellEnv = new ShellEnvCache({ timeoutMs: options.envTimeoutMs });
     this.#notifier = new Notifier(() => getSettings(this.db).sessionNotifications !== false);
+    this.#queue = new WakeQueue<HostedSession>({
+      gapMs: options.wakeGapMs ?? 2000,
+      // Viewers of each session whose place changed hear it (waking, 2 ahead).
+      onChange: (ids) => {
+        for (const id of ids) {
+          const row = getHosted(this.db, id);
+          if (row) this.#announce(row);
+        }
+      },
+    });
   }
 
   // ------------------------------------------------------------ lifecycle
@@ -329,16 +361,28 @@ export class SessionDaemon {
     this.#watchClaude();
     this.#every(this.#options.saveMs ?? 60_000, () => this.#saveScreens(false));
     this.#every(60_000, () => this.#freeIdle());
+    this.#every(this.#options.aliveMs ?? 60_000, () => this.#record());
     this.#log(
       `vitrine session daemon (protocol ${PROTOCOL}, pid ${process.pid}) on ${this.socket}: ` +
         `${listHosted(this.db).length} sessions, ${restored} were running and now sleep`,
     );
   }
 
-  /** Ends every terminal (they come back sleeping at the next start), saves screens, closes. */
-  async stop(): Promise<void> {
+  /**
+   * Ends every terminal (they come back sleeping at the next start), saves screens, closes. The
+   * stop is on purpose when a fresh stop intent was written for it, or `onPurpose` says so (Ctrl+C
+   * on a daemon run by hand); otherwise it was forced (the machine shutting down, a kill), and the
+   * next daemon may resume what ran (restart.ts).
+   */
+  async stop(onPurpose: string | null = null): Promise<void> {
     if (this.#stopping) return;
+    // What ran, and how it stops, before the terminals end.
+    const intent = readIntent();
+    const by = intent?.by ?? onPurpose;
+    this.#record({ at: Date.now(), onPurpose: by !== null, by });
+    clearIntent();
     this.#stopping = true;
+    this.#queue.close(new HostedError('the daemon is stopping', 409));
     for (const timer of this.#timers) clearTimeout(timer);
     if (this.#scanPending) clearTimeout(this.#scanPending);
     this.#watcher?.close();
@@ -355,7 +399,7 @@ export class SessionDaemon {
     } catch {
       // gone already
     }
-    this.#log('vitrine session daemon stopped');
+    this.#log(`vitrine session daemon stopped (${by !== null ? `on purpose: ${by}` : 'forced'})`);
   }
 
   async #claimSocket(): Promise<void> {
@@ -380,39 +424,98 @@ export class SessionDaemon {
 
   /**
    * Sessions a daemon left running (it crashed, or the machine went down without stopping it)
-   * sleep now, like those it stopped itself; the sessionEagerResume most recently opened
-   * sleeping ones are woken, one at a time. Returns how many were left running.
+   * sleep now, like those it stopped itself. After a forced stop, a few of those that ran resume
+   * by themselves through the wake queue (planRestart). Returns how many were left running.
    */
   #restore(): number {
+    const previous = readRecord();
+    // An intent left from before this start is about nothing any more.
+    clearIntent();
     const rows = listHosted(this.db);
     const was = rows.filter((row) => row.state === 'running');
     for (const row of was) updateHosted(this.db, row.id, { state: 'sleeping', pid: null });
-    const eager = Math.min(10, Math.max(0, getSettings(this.db).sessionEagerResume ?? 0));
-    const stagger = this.#options.staggerMs ?? 20_000;
-    const first = rows
-      .filter((row) => row.state === 'running' || row.state === 'sleeping')
-      .sort(
-        (a, b) =>
-          (b.lastAttachedAt ?? 0) - (a.lastAttachedAt ?? 0) ||
-          (b.startedAt ?? 0) - (a.startedAt ?? 0),
-      )
-      .slice(0, eager);
-    first.forEach((row, i) => {
-      this.#later(Math.min(2000, stagger) + i * stagger, () => {
-        const now = getHosted(this.db, row.id);
-        if (now?.state !== 'sleeping') return;
-        this.wake(row.id).catch((error) =>
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const claudeIds = (previous?.running ?? []).flatMap((r) => {
+      const id = byId.get(r.id)?.claudeSessionId;
+      return id ? [id] : [];
+    });
+    const now = Date.now();
+    const caches = claudeIds.length > 0 ? sessionCaches(this.db, claudeIds, claudeIds, now) : null;
+    const settings = getSettings(this.db);
+    const plan = planRestart(
+      previous,
+      (id) => {
+        const row = byId.get(id);
+        const state = !row ? 'gone' : row.state === 'exited' ? 'exited' : 'sleeping';
+        return {
+          id,
+          state,
+          archived: row?.archivedAt != null,
+          cache: row?.claudeSessionId ? (caches?.get(row.claudeSessionId) ?? null) : null,
+        };
+      },
+      {
+        limit: settings.sessionEagerResume ?? 3,
+        withinMs: (settings.sessionRestartWithinHours ?? 12) * 3_600_000,
+      },
+      now,
+    );
+    if (previous) {
+      const how = previous.stop
+        ? previous.stop.onPurpose
+          ? `stopped on purpose (${previous.stop.by ?? 'unknown'})`
+          : 'stopped without an intent (forced)'
+        : 'cut off without stopping (forced)';
+      const skipped = plan.skipped.map((s) => `${s.id.slice(0, 8)} ${s.why}`).join(', ');
+      this.#log(
+        `the last daemon was ${how}; resuming ${plan.resume.length}` +
+          (plan.resume.length > 0
+            ? ` (${plan.resume.map((r) => `${r.id.slice(0, 8)}${r.busy ? ' busy' : ''}`).join(', ')})`
+            : '') +
+          (skipped ? `; not resumed: ${skipped}` : ''),
+      );
+    }
+    const continueAfter = settings.sessionContinueAfterRestart === true;
+    for (const { id, busy } of plan.resume) {
+      updateHosted(this.db, id, { cutBusy: busy ? 1 : 0 });
+      this.wake(id)
+        .then(async () => {
+          const started = getHosted(this.db, id)?.startedAt ?? Date.now();
+          const row = updateHosted(this.db, id, { restartResumedAt: started });
+          if (row) this.#announce(row);
+          if (busy && continueAfter) {
+            await this.#ready(id, 90_000);
+            await this.prompt(id, CONTINUE_PROMPT, false);
+          }
+        })
+        .catch((error) =>
           this.#log(
-            `eager wake of ${row.id} refused: ${error instanceof Error ? error.message : error}`,
+            `resume of ${id} after the restart refused: ${error instanceof Error ? error.message : error}`,
           ),
         );
-      });
-    });
+    }
+    this.#record();
     return was.length;
   }
 
-  #later(ms: number, fn: () => void): void {
-    this.#timers.push(setTimeout(fn, ms));
+  /** Writes lifecycle.json: alive now, what runs, and how it stops when `stop` is given. */
+  #record(stop?: DaemonRecord['stop']): void {
+    const running = [...this.#runtimes.entries()]
+      .filter(([, rt]) => rt.term.running)
+      .map(([id]) => ({ id, busy: this.#watched.get(id)?.status === 'busy' }));
+    try {
+      writeRecord({
+        pid: process.pid,
+        startedAt: this.startedAt,
+        aliveAt: Date.now(),
+        running,
+        ...(stop ? { stop } : {}),
+      });
+    } catch (error) {
+      this.#log(
+        `could not write lifecycle.json: ${error instanceof Error ? error.message : error}`,
+      );
+    }
   }
 
   #every(ms: number, fn: () => void): void {
@@ -552,6 +655,8 @@ export class SessionDaemon {
           rows: num('rows'),
           sshAuthSock: str('sshAuthSock') ?? null,
         });
+      case 'queueWake':
+        return this.queueWake(id(), { cols: num('cols'), rows: num('rows') });
       case 'stop':
         return this.stopSession(id());
       case 'remove':
@@ -586,6 +691,7 @@ export class SessionDaemon {
       socket: this.socket,
       running: rows.filter((r) => r.state === 'running').length,
       sessions: rows.length,
+      features: FEATURES,
     };
   }
 
@@ -636,7 +742,11 @@ export class SessionDaemon {
     }
   }
 
-  /** Starts a sleeping or exited session: `claude --resume <id>` (or a new claude without one). */
+  /**
+   * Starts a sleeping or exited session (`claude --resume <id>`, or a new claude without one) in
+   * its turn in the wake queue, and answers once it runs. A session already running is answered
+   * at once; one already waiting or starting is not started twice.
+   */
   async wake(
     id: string,
     opts: {
@@ -645,6 +755,42 @@ export class SessionDaemon {
       sshAuthSock?: string | null;
       prompt?: string | null;
     } = {},
+  ): Promise<HostedSession> {
+    if (this.#stopping) throw new HostedError('the daemon is stopping', 409);
+    const row = getHosted(this.db, id);
+    if (!row) throw new HostedError(`no session ${id}`, 404);
+    if (this.#runtimes.get(id)?.term.running) return this.view(id);
+    return this.#queue.enqueue(id, () => this.#start(id, opts));
+  }
+
+  /**
+   * Puts a wake in the queue and answers at once: the session's view says how many go first
+   * (`wakeAhead`). Its viewers hear each move and the start. A wake that cannot start it leaves
+   * `wakeError` until it next starts.
+   */
+  queueWake(id: string, opts: { cols?: number; rows?: number } = {}): HostedSession {
+    if (this.#stopping) throw new HostedError('the daemon is stopping', 409);
+    const row = getHosted(this.db, id);
+    if (!row) throw new HostedError(`no session ${id}`, 404);
+    if (this.#runtimes.get(id)?.term.running) return this.view(id);
+    this.#wakeErrors.delete(id);
+    this.wake(id, opts).catch((error: unknown) => {
+      if (this.#stopping) return;
+      this.#wakeErrors.set(id, error instanceof Error ? error.message : String(error));
+      const now = getHosted(this.db, id);
+      if (now) this.#announce(now);
+    });
+    return this.view(id);
+  }
+
+  async #start(
+    id: string,
+    opts: {
+      cols?: number;
+      rows?: number;
+      sshAuthSock?: string | null;
+      prompt?: string | null;
+    },
   ): Promise<HostedSession> {
     if (this.#stopping) throw new HostedError('the daemon is stopping', 409);
     const row = getHosted(this.db, id);
@@ -676,6 +822,7 @@ export class SessionDaemon {
     }
     rt.shell = plan.how === 'shell' ? { pid, replaced: false, looking: false } : null;
     const now = Date.now();
+    this.#wakeErrors.delete(row.id);
     this.#watched.delete(row.id);
     this.#asking.delete(row.id);
     this.#shellWaits.delete(row.id);
@@ -694,6 +841,7 @@ export class SessionDaemon {
       `started ${row.id} (pid ${pid}) in ${row.cwd}${row.claudeSessionId ? `, resuming ${row.claudeSessionId}` : ''}` +
         (plan.why ? `, through the login shell: ${plan.why}` : ''),
     );
+    this.#record();
     this.#announce(next);
     return this.#view(next);
   }
@@ -797,6 +945,7 @@ export class SessionDaemon {
       cols: rt.term.cols,
       rows: rt.term.rows,
       state: toHosted(row).state,
+      draft: rt.term.running ? promptDraft(rt.term.visibleRows()) : null,
     };
   }
 
@@ -885,6 +1034,7 @@ export class SessionDaemon {
       exitReason,
     });
     if (rt) this.#saveScreen(id, rt.term);
+    if (!this.#stopping) this.#record();
     this.#log(
       `${id} ${asked ? 'stopped' : signal ? `ended by ${signal}` : `exited with code ${code}`}`,
     );
@@ -914,6 +1064,9 @@ export class SessionDaemon {
       viewers: term?.viewers ?? 0,
       dialog: trust ? 'trust' : shellLine !== null ? 'shell' : null,
       dialogText: shellLine || null,
+      wakeAhead: this.#queue.ahead(row.id),
+      wakeError: this.#wakeErrors.get(row.id) ?? null,
+      inputAt: term?.lastInputAt || null,
     });
   }
 
@@ -1021,6 +1174,13 @@ export class SessionDaemon {
       }
       if (status === seen.status) continue;
       this.#watched.set(id, { status, since: now });
+      // Whether it is in the middle of a turn is what a forced restart needs to know.
+      if ((status === 'busy') !== (seen.status === 'busy')) this.#record();
+      // Cut off in the middle of a turn by a forced restart: working again ends that.
+      if (status === 'busy' && row.cutBusy === 1) {
+        const next = updateHosted(this.db, id, { cutBusy: 0 });
+        if (next) this.#announce(next);
+      }
       if (now - rt.term.lastInputAt < 10_000) continue;
       const title = row.title ?? basename(row.cwd);
       const url = live ? `${baseUrl()}/s/${live.sessionId}` : undefined;

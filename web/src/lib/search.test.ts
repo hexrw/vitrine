@@ -109,9 +109,12 @@ describe('toFilters', () => {
       project: 'p',
       evidenceOnly: true,
       showHidden: false,
+      archivedOnly: false,
       unreadOnly: false,
       checkOnly: false,
     });
     expect(toFilters(parseBoardSearch({ check: 'true' })).checkOnly).toBe(true);
+    // ?hidden, the board's address from before archiving, is the Archived view.
+    expect(toFilters(parseBoardSearch({ hidden: 'true' })).archivedOnly).toBe(true);
   });
 });

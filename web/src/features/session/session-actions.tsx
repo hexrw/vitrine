@@ -1,16 +1,16 @@
 import type { Session } from '@shared/types';
 import {
+  Archive,
+  ArchiveRestore,
   Check,
   Copy,
   Ellipsis,
-  Eye,
-  EyeOff,
   GitPullRequest,
   Link as LinkIcon,
   Pin,
   SquareTerminal,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { usePatchSession } from '@/api/mutations';
 import { Button } from '@/components/ui/button';
@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useTabVisible } from '@/hooks/use-tab-visible';
 import { isHttpUrl } from '@/lib/files';
 import { resumeCommand } from '@/lib/names';
 
@@ -125,7 +126,10 @@ export function CopyResumeButton({ session }: { session: Session }) {
   );
 }
 
-/** Hides a session from the board, or brings it back; a toast offers the way back. */
+/**
+ * Archives a session, or brings it back (with the Vitrine terminal that runs it, which goes to
+ * sleep); a toast offers the way back.
+ */
 export function useHideSession(session: Session) {
   const patch = usePatchSession(session.id);
   const set = (archived: boolean, undo: boolean) =>
@@ -134,22 +138,44 @@ export function useHideSession(session: Session) {
       {
         onSuccess: () => {
           if (!undo) return;
-          toast.success(archived ? 'Hidden from the board' : 'Back on the board', {
+          toast.success(archived ? 'Archived' : 'Back on the board', {
             action: { label: 'Undo', onClick: () => set(!archived, false) },
           });
         },
         onError: (error) =>
-          toast.error(archived ? 'Could not hide the session' : 'Could not show the session', {
+          toast.error(archived ? 'Could not archive the session' : 'Could not bring it back', {
             description: error.message,
           }),
       },
     );
-  return { pending: patch.isPending, toggle: () => set(!session.archived, true) };
+  return {
+    pending: patch.isPending,
+    toggle: () => set(!session.archived, true),
+    /** Opened while archived: back on the board, with Undo. */
+    bringBack: () => set(false, true),
+  };
+}
+
+/**
+ * Opening an archived session's page, by a link or a search, in a tab the owner can see, brings it
+ * back (docs/sessions.md, "Life cycle"): once per visit, with Undo in the toast.
+ */
+export function BringBackOnOpen({ session }: { session: Session }) {
+  const hide = useHideSession(session);
+  const visible = useTabVisible();
+  const asked = useRef(false);
+  const archived = session.archived;
+  useEffect(() => {
+    if (!archived || !visible || asked.current) return;
+    asked.current = true;
+    hide.bringBack();
+  }, [archived, visible, hide]);
+  return null;
 }
 
 /**
  * A session's other actions, in a menu: copy its link or resume command, open
- * its pull request, hide it from the board or bring it back.
+ * its pull request, archive it or bring it back.
  */
 export function SessionMenu({
   session,
@@ -198,8 +224,8 @@ export function SessionMenu({
         )}
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={hide.pending} onSelect={hide.toggle}>
-          {hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
-          {hidden ? 'Show on the board again' : 'Hide from the board'}
+          {hidden ? <ArchiveRestore aria-hidden="true" /> : <Archive aria-hidden="true" />}
+          {hidden ? 'Bring back' : 'Archive'}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

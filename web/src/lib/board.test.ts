@@ -76,6 +76,13 @@ describe('filterSessions', () => {
     expect(ids(filterSessions(sessions, none))).toEqual(['d', 'b', 'a']);
   });
 
+  test('the Archived view lists the archived sessions only, the search applying', () => {
+    expect(ids(filterSessions(sessions, { ...none, archivedOnly: true }))).toEqual(['c']);
+    expect(ids(filterSessions(sessions, { ...none, archivedOnly: true, query: 'footer' }))).toEqual(
+      [],
+    );
+  });
+
   test('shows hidden sessions on request', () => {
     expect(ids(filterSessions(sessions, { ...none, showHidden: true }))).toEqual([
       'd',
@@ -118,7 +125,8 @@ describe('projectCounts', () => {
       { project: 'a-proj', count: 1 },
       { project: 'b-proj', count: 1 },
     ]);
-    expect(projectCounts(sessions, true)[0]).toEqual({ project: 'big', count: 3 });
+    // The Archived view counts the archived ones only.
+    expect(projectCounts(sessions, true)).toEqual([{ project: 'big', count: 1 }]);
   });
 });
 

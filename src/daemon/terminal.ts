@@ -358,6 +358,28 @@ export class HostedTerminal {
   }
 
   /**
+   * The visible rows twice: as plain text, and without their dim (faint) characters, which is how
+   * Claude Code draws a placeholder or a suggested prompt in its input box.
+   */
+  visibleRows(): { plain: string; bright: string }[] {
+    const buffer = this.#emulator.buffer.active;
+    const out: { plain: string; bright: string }[] = [];
+    const cell = buffer.getNullCell();
+    for (let y = buffer.baseY; y < buffer.baseY + this.#emulator.rows; y++) {
+      const line = buffer.getLine(y);
+      if (!line) continue;
+      let bright = '';
+      for (let x = 0; x < line.length; x++) {
+        const c = line.getCell(x, cell);
+        if (!c || c.getWidth() === 0) continue;
+        bright += c.isDim() ? ' ' : c.getChars() || ' ';
+      }
+      out.push({ plain: line.translateToString(true), bright: bright.trimEnd() });
+    }
+    return out;
+  }
+
+  /**
    * Plain text the current (or last) program wrote: the rows from the one the cursor was on when
    * it started, without what an earlier run left above. The visible rows when that row has gone.
    */

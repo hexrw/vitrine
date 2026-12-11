@@ -6,6 +6,8 @@
 //   token           the per-install secret the browser shows on the terminal WebSocket (0600)
 //   agent.sock      a link to a working SSH agent socket: every terminal's SSH_AUTH_SOCK
 //   screens/<id>    each session's last screen and scrollback, as escape sequences (0600)
+//   lifecycle.json  what was running and how the daemon last stopped (src/daemon/restart.ts)
+//   stop-intent     written just before a stop on purpose (install.sh, `session daemon --stop`)
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';

@@ -35,6 +35,9 @@ export const sessions = sqliteTable('sessions', {
   updatedAt: integer('updated_at'),
   endedAt: integer('ended_at'),
   archived: integer('archived').notNull().default(0),
+  /** When it was archived and why (owner, untouched, gone); null when not, or archived before these were kept. */
+  archivedAt: integer('archived_at'),
+  archivedWhy: text('archived_why'),
   /** The project the session ran in; `project` mirrors its name. */
   projectId: text('project_id').references((): AnySQLiteColumn => projects.id, {
     onDelete: 'set null',
@@ -652,6 +655,18 @@ export const hostedSessions = sqliteTable(
     promptedAt: integer('prompted_at'),
     /** How the last process ended: stopped (asked to), exited (code 0) or crashed. */
     exitReason: text('exit_reason'),
+    /** 1: never put to sleep for being idle (the owner's Keep awake switch). */
+    keepAwake: integer('keep_awake').notNull().default(0),
+    /** When a rule or the owner last put it to sleep, and why (HostedSleptWhy). */
+    sleptAt: integer('slept_at'),
+    sleptWhy: text('slept_why'),
+    /** When it was archived and why (HostedArchivedWhy); null while it is not. */
+    archivedAt: integer('archived_at'),
+    archivedWhy: text('archived_why'),
+    /** When the daemon resumed it by itself after a forced restart. */
+    restartResumedAt: integer('restart_resumed_at'),
+    /** 1: that restart cut it off in the middle of a turn. */
+    cutBusy: integer('cut_busy'),
   },
   (table) => [index('hosted_sessions_claude').on(table.claudeSessionId)],
 );

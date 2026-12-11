@@ -529,6 +529,54 @@ describe('upgrading to the helper', () => {
   });
 });
 
+describe("upgrading to the sessions' life cycle", () => {
+  test('hosted sessions and sessions gain their columns, the old rows read as before', () => {
+    const path = join(HOME, 'before-lifecycle.db');
+    const before = open(path);
+    const added = [
+      ['hosted_sessions', 'keep_awake'],
+      ['hosted_sessions', 'slept_at'],
+      ['hosted_sessions', 'slept_why'],
+      ['hosted_sessions', 'archived_at'],
+      ['hosted_sessions', 'archived_why'],
+      ['hosted_sessions', 'restart_resumed_at'],
+      ['hosted_sessions', 'cut_busy'],
+      ['sessions', 'archived_at'],
+      ['sessions', 'archived_why'],
+    ];
+    before.sqlite.exec(
+      `${added.map(([table, column]) => `ALTER TABLE ${table} DROP COLUMN ${column};`).join('\n')}
+       INSERT INTO sessions (id, status, archived) VALUES ('s1', 'ended', 1);
+       INSERT INTO hosted_sessions (id, cwd, state, origin, position, created_at, updated_at)
+         VALUES ('h1', '/work/a', 'sleeping', 'new', 0, 1, 1);
+       PRAGMA user_version = ${SCHEMA_VERSION - 1};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(
+      up.sqlite
+        .query(
+          `SELECT keep_awake, slept_at, slept_why, archived_at, archived_why, restart_resumed_at,
+             cut_busy FROM hosted_sessions`,
+        )
+        .get(),
+    ).toEqual({
+      keep_awake: 0,
+      slept_at: null,
+      slept_why: null,
+      archived_at: null,
+      archived_why: null,
+      restart_resumed_at: null,
+      cut_busy: null,
+    });
+    expect(
+      up.sqlite.query('SELECT archived, archived_at, archived_why FROM sessions').get(),
+    ).toEqual({ archived: 1, archived_at: null, archived_why: null });
+    up.sqlite.close();
+  });
+});
+
 // ------------------------------------------------------------- foreign keys
 
 describe('foreign keys', () => {

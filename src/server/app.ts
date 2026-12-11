@@ -44,6 +44,7 @@ import * as store from '../core/store.ts';
 import { ProviderSync } from '../core/sync.ts';
 import { closeOlder, closeTodo, listTodo } from '../core/todo.ts';
 import { sessionUsage, USAGE_ROWS_MAX, usageRollup } from '../core/usage.ts';
+import { archiveSessions } from '../daemon/archive.ts';
 import { slotHookStatus } from '../hooks/settings.ts';
 import type {
   ActivityResponse,
@@ -89,6 +90,7 @@ import type {
   WorkItemsResponse,
 } from '../shared/types.ts';
 import { callRoutes } from './call-routes.ts';
+
 import { settingsRoutes } from './settings-routes.ts';
 import { skillRoutes } from './skill-routes.ts';
 
@@ -471,7 +473,7 @@ export function createApp({
       patch.taskType = taskType;
     } else if (taskType !== undefined) valid = false;
     if (!valid) return c.json({ error: 'expected a JSON object of session fields' }, 400);
-    const { pinned, coverItemId, taskType: type, ...fields } = patch;
+    const { pinned, coverItemId, taskType: type, archived, ...fields } = patch;
     const result = atomic(db, () => {
       if (!store.getSession(db, id)) return 'no-session';
       if (coverItemId !== undefined) {
@@ -487,6 +489,8 @@ export function createApp({
     if (result === 'not-a-picture') {
       return c.json({ error: 'coverItemId: an image or video of this session' }, 400);
     }
+    // Archived with the Vitrine terminal that runs it, which goes to sleep (src/server/lifecycle.ts).
+    if (archived !== undefined) await archiveSessions(db, [id], archived);
     hub.notify([id]);
     return c.json({ ok: true });
   });

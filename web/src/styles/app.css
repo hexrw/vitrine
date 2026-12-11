@@ -735,6 +735,10 @@
     translate: calc(var(--i) * (100% + var(--seg-gap))) 0;
     transition: translate var(--duration-ui) var(--ease-spring);
   }
+  /* No segment chosen (the Sessions list's Archived sits beside its quick filter): no thumb. */
+  .segmented:not(:has(> [aria-checked="true"]))::before {
+    opacity: 0;
+  }
   .segmented:has(> :nth-child(3):last-child) {
     --n: 3;
   }

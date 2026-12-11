@@ -484,16 +484,43 @@ describe("the login shell's environment", () => {
 });
 
 describe('settings', () => {
-  test('notifications default on, eager resume off, and both are checked', () => {
+  test('notifications default on, resume after a forced restart 3, and both are checked', () => {
     const settings = getSettings(db);
     expect(settings.sessionNotifications).toBe(true);
-    expect(settings.sessionEagerResume).toBe(0);
-    expect(setSettings(db, { sessionNotifications: false, sessionEagerResume: 3 })).toMatchObject({
+    expect(settings.sessionEagerResume).toBe(3);
+    expect(setSettings(db, { sessionNotifications: false, sessionEagerResume: 0 })).toMatchObject({
       sessionNotifications: false,
-      sessionEagerResume: 3,
+      sessionEagerResume: 0,
     });
     expect(() => parseSettingsPatch({ sessionEagerResume: 11 })).toThrow(SettingsError);
     expect(() => parseSettingsPatch({ sessionNotifications: 'yes' })).toThrow(SettingsError);
+  });
+
+  test('the life cycle settings: defaults, and their bounds are checked', () => {
+    expect(getSettings(db)).toMatchObject({
+      sessionSleepAfterHours: 6,
+      sessionRestartWithinHours: 12,
+      sessionContinueAfterRestart: false,
+      sessionArchiveAfterDays: 30,
+    });
+    expect(
+      setSettings(db, {
+        sessionSleepAfterHours: 0,
+        sessionRestartWithinHours: 24,
+        sessionContinueAfterRestart: true,
+        sessionArchiveAfterDays: 0,
+      }),
+    ).toMatchObject({
+      sessionSleepAfterHours: 0,
+      sessionRestartWithinHours: 24,
+      sessionContinueAfterRestart: true,
+      sessionArchiveAfterDays: 0,
+    });
+    expect(() => parseSettingsPatch({ sessionRestartWithinHours: 25 })).toThrow(SettingsError);
+    expect(() => parseSettingsPatch({ sessionRestartWithinHours: 0 })).toThrow(SettingsError);
+    expect(() => parseSettingsPatch({ sessionSleepAfterHours: -1 })).toThrow(SettingsError);
+    expect(() => parseSettingsPatch({ sessionArchiveAfterDays: 1.5 })).toThrow(SettingsError);
+    expect(() => parseSettingsPatch({ sessionContinueAfterRestart: 1 })).toThrow(SettingsError);
   });
 });
 

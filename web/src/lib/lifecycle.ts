@@ -1,0 +1,147 @@
+// The sessions' life cycle as the Sessions page shows it (docs/sessions.md, "Life cycle"): why a
+// session sleeps or was archived and since when, a wake waiting its turn, the resume after a
+// restart, which opens wake a session, what archiving leaves open, and choosing several rows at
+// once. Plain data in, plain data out; loaded with the Sessions page only.
+import type { HostedSession, SessionLeftovers } from '@shared/types';
+import { LIFECYCLE } from './glossary-terminal';
+import { endedLabel } from './hosted';
+import { pullRequestLabel } from './work-status';
+
+/** Archived: out of the list, the board and the counts until opened again. */
+export const isArchived = (s: Pick<HostedSession, 'archivedAt'>): boolean => s.archivedAt != null;
+
+/** The owner's limits, from the settings, for the words that name them. */
+export interface LifecycleLimits {
+  sleepAfterHours: number;
+  archiveAfterDays: number;
+}
+
+export const DEFAULT_LIMITS: LifecycleLimits = { sleepAfterHours: 6, archiveAfterDays: 30 };
+
+/** Why it was archived, in words; null when it is not. */
+export function archivedWords(
+  s: Pick<HostedSession, 'archivedAt' | 'archivedWhy'>,
+  limits: LifecycleLimits = DEFAULT_LIMITS,
+): string | null {
+  if (!isArchived(s)) return null;
+  if (s.archivedWhy === 'untouched') return LIFECYCLE.archivedBy.untouched(limits.archiveAfterDays);
+  if (s.archivedWhy === 'gone') return LIFECYCLE.archivedBy.gone;
+  return LIFECYCLE.archivedBy.owner;
+}
+
+/**
+ * Why a session that does not run here sleeps, in a few words, and since when: a rule or the owner
+ * put it to sleep, the daemon restarted, it was stopped, Claude exited or crashed. Null for a
+ * running one, and for one brought over that never ran here.
+ */
+export function sleepWhy(
+  s: Pick<
+    HostedSession,
+    'state' | 'sleptAt' | 'sleptWhy' | 'exitReason' | 'exitCode' | 'exitedAt' | 'startedAt'
+  >,
+  limits: LifecycleLimits = DEFAULT_LIMITS,
+): { words: string; at: number | null } | null {
+  if (s.state === 'running') return null;
+  if (s.sleptWhy === 'idle') {
+    return { words: LIFECYCLE.sleptIdle(limits.sleepAfterHours), at: s.sleptAt ?? null };
+  }
+  if (s.sleptWhy === 'archived') return { words: LIFECYCLE.sleptArchived, at: s.sleptAt ?? null };
+  if (s.state === 'exited') return { words: endedLabel(s), at: s.exitedAt };
+  // Brought over (from herdr) and never run here: nothing to say of how it stopped.
+  if (s.startedAt === null) return null;
+  return { words: LIFECYCLE.sleptRestart, at: s.exitedAt };
+}
+
+/** A wake waiting its turn or starting: "Waking", "Waking, 2 ahead"; null when none is asked. */
+export function wakeWords(s: Pick<HostedSession, 'state' | 'wakeAhead'>): string | null {
+  if (s.state === 'running' || s.wakeAhead === null || s.wakeAhead === undefined) return null;
+  return LIFECYCLE.wakingAhead(s.wakeAhead);
+}
+
+/** What a restart did to a running session: resumed it by itself, maybe cut off mid-turn. */
+export function restartWords(
+  s: Pick<HostedSession, 'state' | 'restartResumedAt' | 'cutBusy'>,
+): { words: string; interrupted: boolean } | null {
+  if (s.state !== 'running' || !s.restartResumedAt) return null;
+  return s.cutBusy
+    ? { words: LIFECYCLE.interrupted, interrupted: true }
+    : { words: LIFECYCLE.resumedAfterRestart, interrupted: false };
+}
+
+// --------------------------------------------------------------- wake on open
+
+/**
+ * How the page came to show a session. step: j or k (or w) moved the choice there, which shows
+ * its last screen; every other way is the owner asking for it: a click or Enter on its row, a
+ * link, the page loaded on it.
+ */
+export type OpenHow = 'click' | 'enter' | 'link' | 'load' | 'step';
+
+/**
+ * How long the choice rests on a session j or k moved to before it wakes: passing over rows wakes
+ * none of them, stopping on one is opening it.
+ */
+export const STEP_DWELL_MS = 1500;
+
+/**
+ * When opening a session this way wakes it, in ms from now (0: at once, STEP_DWELL_MS after a
+ * step), or null when it does not: in a tab the owner cannot see, and for a session that runs
+ * here, runs elsewhere, or already has a wake asked for.
+ */
+export function wakeDelay(
+  s: Pick<HostedSession, 'state' | 'liveElsewhere' | 'wakeAhead'>,
+  how: OpenHow,
+  visible: boolean,
+): number | null {
+  if (!visible || s.state === 'running' || s.liveElsewhere) return null;
+  if (s.wakeAhead !== null && s.wakeAhead !== undefined) return null;
+  return how === 'step' ? STEP_DWELL_MS : 0;
+}
+
+// --------------------------------------------------------------- what stays open
+
+/** The warnings of what archiving a session leaves open, as lines; empty when nothing is. */
+export function leftoverLines(left: SessionLeftovers, now = Date.now()): string[] {
+  const lines: string[] = [];
+  if (left.working) lines.push(LIFECYCLE.leftWorking);
+  if (left.pullRequest) {
+    lines.push(
+      LIFECYCLE.leftPullRequest(pullRequestLabel(left.pullRequest), left.pullRequest.state),
+    );
+  }
+  if (left.uncommittedCount > 0) lines.push(LIFECYCLE.leftUncommitted(left.uncommittedCount));
+  const questions = left.openRecords.filter((r) => r.kind === 'question').length;
+  const actions = left.openRecords.length - questions;
+  if (questions + actions > 0) lines.push(LIFECYCLE.leftRecords(questions, actions));
+  if (left.cache && left.cache.expiresAt > now) {
+    lines.push(LIFECYCLE.leftCache(Math.max(1, Math.ceil((left.cache.expiresAt - now) / 60_000))));
+  }
+  return lines;
+}
+
+// --------------------------------------------------------------- choosing rows
+
+/**
+ * The rows chosen after a click with a modifier: Cmd or Ctrl toggles the row, Shift chooses the
+ * run from the last one chosen (the anchor) to it, in the list's order.
+ */
+export function chooseRows(
+  chosen: readonly string[],
+  id: string,
+  how: 'toggle' | 'range',
+  ordered: readonly string[],
+  anchor: string | null,
+): string[] {
+  if (how === 'toggle') {
+    return chosen.includes(id) ? chosen.filter((c) => c !== id) : [...chosen, id];
+  }
+  const from = anchor === null ? -1 : ordered.indexOf(anchor);
+  const to = ordered.indexOf(id);
+  if (from < 0 || to < 0) return chosen.includes(id) ? [...chosen] : [...chosen, id];
+  const run = ordered.slice(Math.min(from, to), Math.max(from, to) + 1);
+  return [...new Set([...chosen, ...run])];
+}
+
+/** The chosen rows still listed, in the list's order. */
+export const chosenShown = (chosen: readonly string[], ordered: readonly string[]): string[] =>
+  ordered.filter((id) => chosen.includes(id));

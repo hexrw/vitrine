@@ -1,5 +1,6 @@
 // The session daemon as a process, through its socket: sessions with a fake claude, the
-// hook-reported session id, attach, restore after a restart, eager wakes, the duplicate-session
+// hook-reported session id, attach, restore after a restart, the resume after a forced restart
+// and none after a stop on purpose, the wake queue, the duplicate-session
 // guard, notifications and a viewer that cannot keep up.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,7 +11,7 @@ import { setSettings } from '../src/core/settings.ts';
 import { call, DaemonConnection, DaemonError } from '../src/daemon/client.ts';
 import { screenPath, socketPath } from '../src/daemon/paths.ts';
 import { child } from './run-cli.ts';
-import { type Daemon, sandbox, startDaemon, until } from './sessions-env.ts';
+import { type Daemon, sandbox, startDaemon, until, vitrine } from './sessions-env.ts';
 
 // Real processes and terminals: slower machines (CI) need more than the default 5 s.
 setDefaultTimeout(30_000);
@@ -253,27 +254,99 @@ describe('the session daemon', () => {
     v.conn.close();
   }, 60_000);
 
-  test('after a crash, sessions sleep; the most recently opened wakes by itself with eager resume', async () => {
-    const opened = await call('create', { cwd: folder('eager'), title: 'Eager' });
-    await reportedId(opened);
-    const v = await watch(opened.id);
-    await until(() => v.screens.length > 0, 'attached');
-    v.conn.close();
+  test('after a forced stop, at most the limit resume by themselves: live caches, soonest first', async () => {
+    const sessions = [];
+    for (const name of ['forced-a', 'forced-b', 'forced-c', 'forced-d']) {
+      const s = await call('create', { cwd: folder(name), title: name });
+      sessions.push({ id: s.id, sid: await reportedId(s) });
+    }
+    const [a, b, c, d] = sessions as [Session, Session, Session, Session];
+    // b expires soonest, then a; c's cache has expired; d has none known.
+    liveCache(a.sid, 40 * 60_000);
+    liveCache(b.sid, 10 * 60_000);
+    liveCache(c.sid, -60_000);
     setSettings(db, { sessionEagerResume: 1 });
-    daemon.proc.kill('SIGKILL');
-    await daemon.proc.exited;
-    expect(getHosted(db, opened.id)?.state).toBe('running');
-    // The terminals hung up with it.
+    await killDaemon();
+    daemon = await startDaemon(box);
+    expect(daemon.log()).toContain('was cut off without stopping (forced); resuming 1');
+    await until(() => getHosted(db, b.id)?.state === 'running', 'the resume of b', 15_000);
+    await until(() => getHosted(db, b.id)?.restartResumedAt != null, 'b marked as resumed');
+    expect((await call('get', { id: b.id })).restartResumedAt).toBe(getHosted(db, b.id)?.startedAt);
+    await Bun.sleep(500);
+    for (const other of [a, c, d]) expect(getHosted(db, other.id)?.state).toBe('sleeping');
+    const log = daemon.log();
+    expect(log).toContain(`${a.id.slice(0, 8)} limit`);
+    expect(log).toContain(`${c.id.slice(0, 8)} expired`);
+    expect(log).toContain(`${d.id.slice(0, 8)} no-cache`);
+
+    // Three when the limit says three; still not the expired or unknown caches. Only what ran
+    // when it was cut off counts, so all four run first.
+    for (const s of [a, c, d]) await call('wake', { id: s.id });
+    setSettings(db, { sessionEagerResume: 3 });
+    await killDaemon();
+    daemon = await startDaemon(box);
     await until(
-      () => !listHosted(db).some((r) => r.pid && isAlive(r.pid)),
-      'the old processes to end',
+      () => [a, b].every((s) => getHosted(db, s.id)?.state === 'running'),
+      'a and b resumed',
+      15_000,
     );
-    daemon = await startDaemon(box, { VITRINE_SESSIONS_STAGGER_MS: '200' });
-    expect(daemon.log()).toMatch(/\d+ were running and now sleep/);
-    await until(() => getHosted(db, opened.id)?.state === 'running', 'the eager wake', 15_000);
-    const others = listHosted(db).filter((r) => r.id !== opened.id && r.state === 'running');
-    expect(others).toEqual([]);
+    await Bun.sleep(500);
+    for (const other of [c, d]) expect(getHosted(db, other.id)?.state).toBe('sleeping');
+    for (const s of sessions) await call('stop', { id: s.id });
     setSettings(db, { sessionEagerResume: 0 });
+  }, 90_000);
+
+  test('after a stop on purpose, nothing resumes by itself', async () => {
+    const s = await call('create', { cwd: folder('on-purpose'), title: 'On purpose' });
+    liveCache(await reportedId(s), 40 * 60_000);
+    setSettings(db, { sessionEagerResume: 3 });
+    const stopped = await vitrine(box, ['session', 'daemon', '--stop']);
+    expect(stopped.out).toContain('stopped on purpose');
+    await daemon.proc.exited;
+    expect(getHosted(db, s.id)?.state).toBe('sleeping');
+    daemon = await startDaemon(box);
+    expect(daemon.log()).toContain('stopped on purpose (command); resuming 0');
+    await Bun.sleep(800);
+    expect(getHosted(db, s.id)?.state).toBe('sleeping');
+    setSettings(db, { sessionEagerResume: 0 });
+  }, 60_000);
+
+  test('wakes are served one at a time; a queued one says how many go first', async () => {
+    const ids: string[] = [];
+    for (const name of ['queue-a', 'queue-b', 'queue-c']) {
+      const s = await call('create', { cwd: folder(name), title: name });
+      await reportedId(s);
+      await call('stop', { id: s.id });
+      ids.push(s.id);
+    }
+    await daemon.stop();
+    daemon = await startDaemon(box, { VITRINE_SESSIONS_WAKE_GAP_MS: '700' });
+    const v = await watch(ids[2] as string);
+    await until(() => v.screens.length > 0, 'attached');
+    const answers = [];
+    for (const id of ids) answers.push(await call('queueWake', { id }));
+    expect(answers[0]?.wakeAhead).toBe(0);
+    expect(answers[2]?.wakeAhead).toBeGreaterThanOrEqual(1);
+    // A second ask for one already waiting is not queued again.
+    await call('queueWake', { id: ids[1] as string });
+    await until(
+      () => ids.every((id) => getHosted(db, id)?.state === 'running'),
+      'all three',
+      15_000,
+    );
+    const starts = daemon.log().split(`started ${ids[1]}`).length - 1;
+    expect(starts).toBe(1);
+    const [first = 0, second = 0, third = 0] = ids.map((id) => getHosted(db, id)?.startedAt ?? 0);
+    expect(second - first).toBeGreaterThanOrEqual(600);
+    expect(third - second).toBeGreaterThanOrEqual(600);
+    // The third one's viewer heard its place move up before it started.
+    const places = v.messages
+      .filter((m) => m.t === 'state')
+      .map((m) => (m.session as { wakeAhead?: number | null }).wakeAhead);
+    expect(places).toContain(1);
+    expect(places).toContain(0);
+    v.conn.close();
+    for (const id of ids) await call('stop', { id });
   }, 60_000);
 
   test('remove ends a session, forgets it and tells its viewers', async () => {
@@ -292,6 +365,33 @@ describe('the session daemon', () => {
     expect(mode.startsWith('srw-------')).toBe(true);
   });
 });
+
+interface Session {
+  id: string;
+  sid: string;
+}
+
+/** Marks a Claude session's prompt cache as the indexer would: expiring `inMs` from now. */
+function liveCache(sid: string, inMs: number): void {
+  const lifetime = 3_600_000;
+  db.sqlite
+    .query(
+      `INSERT INTO activity (session_id, version, cache_at, cache_lifetime, cache_from, cache_tokens)
+       VALUES (?, 1, ?, ?, 'default', 1000)
+       ON CONFLICT(session_id) DO UPDATE SET cache_at = excluded.cache_at`,
+    )
+    .run(sid, Date.now() + inMs - lifetime, lifetime);
+}
+
+/** Kills the daemon as a power loss would, and waits until its terminals are gone. */
+async function killDaemon(): Promise<void> {
+  daemon.proc.kill('SIGKILL');
+  await daemon.proc.exited;
+  await until(
+    () => !listHosted(db).some((r) => r.pid && isAlive(r.pid)),
+    'the old processes to end',
+  );
+}
 
 function isAlive(pid: number): boolean {
   try {

@@ -95,7 +95,9 @@ export function toFilters(search: BoardSearch): BoardFilters {
     query: search.q ?? '',
     project: search.project ?? null,
     evidenceOnly: search.evidence ?? false,
-    showHidden: search.hidden ?? false,
+    showHidden: false,
+    // ?hidden, the board's address since before archiving: the Archived view.
+    archivedOnly: search.hidden ?? false,
     unreadOnly: search.unread ?? false,
     checkOnly: search.check ?? false,
   };

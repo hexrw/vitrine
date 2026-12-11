@@ -119,7 +119,7 @@ export function BoardPage({
     cols: first.cols,
     density,
   });
-  const projects = projectCounts(sessions, filters.showHidden);
+  const projects = projectCounts(sessions, filters.archivedOnly === true);
   const tally = boardTally(sessions);
   const [reveal] = useState<Reveal>(() => new Map());
   const setHidden = useSetHidden();
@@ -142,7 +142,7 @@ export function BoardPage({
       {
         onSuccess: async () => {
           const { toast } = await import('sonner');
-          toast.success(archived ? `Hidden: ${name}` : `Back on the board: ${name}`, {
+          toast.success(archived ? `Archived: ${name}` : `Back on the board: ${name}`, {
             action: undo
               ? {
                   label: 'Undo',
@@ -157,7 +157,7 @@ export function BoardPage({
         },
         onError: async (failure) => {
           const { toast } = await import('sonner');
-          toast.error(archived ? `Could not hide ${name}` : `Could not show ${name}`, {
+          toast.error(archived ? `Could not archive ${name}` : `Could not bring back ${name}`, {
             description: failure.message,
           });
         },
@@ -205,7 +205,6 @@ export function BoardPage({
     sections,
     grouping,
     reveal,
-    hidesFromView: !filters.showHidden,
     onToggleGroup: () => onSearchChange({ group: grouping === 'tickets' ? 'sessions' : 'tickets' }),
     onToggleSection: toggleByKey,
     onToggleColumn: (status: SessionStatus) =>

@@ -27,6 +27,7 @@ import { sweepTodo } from '../core/todo.ts';
 import { call, DaemonUnavailable } from '../daemon/client.ts';
 import { ChangeHub, createApp } from './app.ts';
 import { Helper, type HelperOptions, helperFolder } from './helper/service.ts';
+import { lifecycleSweep } from './lifecycle.ts';
 import { ServerSlot } from './slot-routes.ts';
 import { TerminalBridge } from './terminals.ts';
 
@@ -252,6 +253,30 @@ export function serve({
   };
   purge();
   const purging = setInterval(purge, 3_600_000);
+  // The sessions' life cycle (src/server/lifecycle.ts): long idle hosted sessions go to sleep,
+  // untouched ones and those whose temporary folder is gone are archived. Every 10 minutes; the
+  // environment's VITRINE_LIFECYCLE_SWEEP_MS and VITRINE_SESSIONS_SLEEP_AFTER_MS (instead of
+  // sessionSleepAfterHours) are for tests and checks.
+  let sweeping = false;
+  const lifecycle = async () => {
+    if (sweeping) return;
+    sweeping = true;
+    try {
+      const sleepAfter = Number(process.env.VITRINE_SESSIONS_SLEEP_AFTER_MS);
+      const swept = await lifecycleSweep(db, {
+        ...(sleepAfter > 0 ? { limitMs: sleepAfter } : {}),
+      });
+      if (swept.slept.length + swept.archived.length > 0) hub.notify();
+    } catch (error) {
+      console.error(error);
+    } finally {
+      sweeping = false;
+    }
+  };
+  const lifecycling = setInterval(
+    () => void lifecycle(),
+    Number(process.env.VITRINE_LIFECYCLE_SWEEP_MS) || 10 * 60_000,
+  );
   const url = `http://${host}:${server.port}`;
   console.log(`vitrine on ${url}  data: ${homeDir()}`);
   return {
@@ -260,6 +285,7 @@ export function serve({
     async stop() {
       clearInterval(purging);
       await helper.close();
+      clearInterval(lifecycling);
       slot.close();
       terminals.close();
       stopWatching();

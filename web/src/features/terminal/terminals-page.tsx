@@ -3,12 +3,14 @@
 // had as the Terminals page), the chosen one's terminal filling the rest. The split between them
 // drags (or moves with the arrow keys), its width remembered; a double click puts it back. On a
 // phone, one at a time: the list, then the terminal. Only the terminal on screen holds a
-// connection.
+// connection. Opening a sleeping session wakes it (use-wake-on-open.ts); Done archives the open
+// session or the rows chosen, after the Done dialog's look at what they leave open.
 import type { HostedSession } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
   Activity as ActivityIcon,
+  Archive,
   ArrowDownToLine,
   ChevronLeft,
   ClipboardCopy,
@@ -26,6 +28,7 @@ import {
   SquareTerminal,
   TextQuote,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useDeferredValue, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { usePanelRef } from 'react-resizable-panels';
@@ -40,6 +43,7 @@ import {
   useRenameHosted,
   useReorderHosted,
 } from '@/api/hosted';
+import { useArchiveHosted, useContinueHosted, useKeepAwake, useOpenHosted } from '@/api/lifecycle';
 import { doingFrom, useNowData, useNowPoller } from '@/api/now';
 import { settingsQuery } from '@/api/queries';
 import { slotQuery } from '@/api/slot';
@@ -76,8 +80,15 @@ import { useNow } from '@/hooks/use-now';
 import { readStored, useStored, writeStored } from '@/hooks/use-stored';
 import { SESSIONS_PAGE } from '@/lib/glossary';
 import { PANEL } from '@/lib/glossary-activity';
-import { COPY, TERMINAL } from '@/lib/glossary-terminal';
+import { COPY, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook, hostedTitle, needsYouCount, shortPath, waitingWords } from '@/lib/hosted';
+import {
+  chooseRows,
+  chosenShown,
+  isArchived,
+  type LifecycleLimits,
+  restartWords,
+} from '@/lib/lifecycle';
 import type { NewSessionSeed } from '@/lib/new-session';
 import { type CopyFormat, plainText } from '@/lib/reply-pieces';
 import { takeFocus } from '@/lib/return-focus';
@@ -94,6 +105,7 @@ import {
   nextNeedingYou,
   parseView,
   type QuickFilter,
+  sleepFacts,
   sortSessions,
   stateOf,
   stepFrom,
@@ -105,6 +117,7 @@ import { Keys, onMac } from '../shortcuts/keys-view';
 import { ACTIVITY_KEY, ActivityDock, DOCK_WIDTH, TERMINAL_MIN, useWidth } from './activity-dock';
 import { putOnClipboard } from './clipboard';
 import { CopyPanel } from './copy-panel';
+import { DoneDialog } from './done-dialog';
 import { HerdrDialog } from './herdr-dialog';
 import { ListControls } from './list-controls';
 import { NewSessionDialog } from './new-session-dialog';
@@ -116,6 +129,7 @@ import { StateMarks } from './state-marks';
 import { TerminalView, type TerminalViewHandle } from './terminal-view';
 import { TOUCH_ITEM } from './touch';
 import { useSeen } from './use-seen';
+import { useWakeOnOpen } from './use-wake-on-open';
 
 /** Where the list and the terminal sit side by side (Tailwind's md). */
 const WIDE = '(min-width: 48rem)';
@@ -308,6 +322,11 @@ export function TerminalsPage({
     group: settings?.sessionsGroup ?? DEFAULT_VIEW.group,
     order: settings?.sessionsOrder ?? DEFAULT_VIEW.order,
   };
+  // The owner's life-cycle limits, for the words that name them ("Slept after 6 h idle").
+  const limits: LifecycleLimits = {
+    sleepAfterHours: settings?.sessionSleepAfterHours ?? 6,
+    archiveAfterDays: settings?.sessionArchiveAfterDays ?? 30,
+  };
   const [storedView, setStoredView] = useStored('vitrine.terminals.view', (raw) => raw);
   const view = parseView(storedView, listDefaults);
   const setView = (next: ListView) => setStoredView(viewWord(next, listDefaults));
@@ -351,6 +370,10 @@ export function TerminalsPage({
   const rename = useRenameHosted();
   const remove = useRemoveHosted();
   const reorder = useReorderHosted();
+  const openHosted = useOpenHosted();
+  const keepAwake = useKeepAwake();
+  const continueHosted = useContinueHosted();
+  const archiveHosted = useArchiveHosted();
 
   const go = (to: string | null, focus: boolean) => {
     setFocusOnAttach(focus);
@@ -359,8 +382,79 @@ export function TerminalsPage({
 
   const fail = (what: string) => (error: Error) =>
     toast.error(what, { description: error.message });
+
+  // Rows chosen for Done on several at once (Cmd or Ctrl click, Shift click, x), and the last
+  // one chosen, where a Shift click's run starts. Only rows still listed count.
+  const [chosenIds, setChosen] = useState<string[]>([]);
+  const anchor = useRef<string | null>(null);
+  const chosen = chosenShown(chosenIds, shownIds);
+  const choose = (s: HostedSession, how: 'toggle' | 'range') => {
+    setChosen(chooseRows(chosen, s.id, how, shownIds, anchor.current));
+    anchor.current = s.id;
+  };
+
+  // Opening a sleeping session wakes it: at once for a click, Enter, a link or the page loaded on
+  // it; after the choice rests for j and k (none while rows are being chosen).
+  const wakeOnOpen = useWakeOnOpen(
+    id,
+    current,
+    (s) =>
+      openHosted.mutate({ id: s.id }, { onError: fail(`${TERMINAL.wake}: ${hostedTitle(s)}`) }),
+    chosen.length > 0,
+  );
+
+  // Done: the dialog first (what each leaves open), then archive, with Undo in the toast.
+  const [doneFor, setDoneFor] = useState<HostedSession[] | null>(null);
+  const archive = (targets: readonly HostedSession[], archived: boolean, undo = true) => {
+    const ids = targets.map((s) => s.id);
+    const one = targets.length === 1 ? targets[0] : undefined;
+    archiveHosted.mutate(
+      { ids, archived },
+      {
+        onSuccess: () => {
+          setChosen((was) => was.filter((c) => !ids.includes(c)));
+          if (archived && id && ids.includes(id)) go(null, false);
+          const words = archived
+            ? one
+              ? LIFECYCLE.archivedToast(hostedTitle(one))
+              : LIFECYCLE.archivedToastMany(ids.length)
+            : one
+              ? LIFECYCLE.backToast(hostedTitle(one))
+              : LIFECYCLE.backToastMany(ids.length);
+          toast.success(words, {
+            action: undo
+              ? { label: LIFECYCLE.undo, onClick: () => archive(targets, !archived, false) }
+              : undefined,
+          });
+        },
+        onError: fail(archived ? LIFECYCLE.archiveFailed : LIFECYCLE.bringBackFailed),
+      },
+    );
+  };
+  /** Done on the rows chosen, else on the open session. */
+  const doneWith = (fallback: HostedSession | undefined) => {
+    const picked = sessions.filter((s) => chosen.includes(s.id) && !isArchived(s));
+    const targets =
+      picked.length > 0 ? picked : fallback && !isArchived(fallback) ? [fallback] : [];
+    if (targets.length === 0) return false;
+    setDoneFor(targets);
+  };
+
   const actions: SessionListActions = {
-    open: () => setFocusOnAttach(true),
+    open: (s) => {
+      setFocusOnAttach(true);
+      // A click on the open session's row asks for it too: it wakes now, without the dwell.
+      if (s.id === id) wakeOnOpen.wakeNow();
+      else wakeOnOpen.mark('click');
+    },
+    choose,
+    done: (s) => setDoneFor([s]),
+    bringBack: (s) => archive([s], false),
+    keepAwake: (s, on) =>
+      keepAwake.mutate(
+        { id: s.id, on },
+        { onError: fail(`${LIFECYCLE.keepAwake}: ${hostedTitle(s)}`) },
+      ),
     rename: (s, title) =>
       rename.mutate(
         { id: s.id, title },
@@ -403,7 +497,7 @@ export function TerminalsPage({
   }, [full]);
 
   /** Chooses a session; from the list (or the filter), the focus moves along to its row. */
-  const choose = (to: string, focusRow: boolean) => {
+  const chooseSession = (to: string, focusRow: boolean) => {
     go(to, false);
     if (focusRow) requestAnimationFrame(() => rowLink(to)?.focus());
   };
@@ -412,7 +506,10 @@ export function TerminalsPage({
   // j and k follow the list as shown: across groups, past folded ones.
   const step = (by: 1 | -1) => {
     const next = stepFrom(shownIds, id, by);
-    if (next) choose(next, inList());
+    if (!next) return;
+    // Passing over rows shows their last screen only; the choice resting on one wakes it.
+    wakeOnOpen.mark('step');
+    chooseSession(next, inList());
   };
   // w: the next session that needs the owner, in the list's order; one a filter hides, too.
   const nextNeeds = () => {
@@ -423,7 +520,8 @@ export function TerminalsPage({
     if (!next) return false;
     const key = groupKeyOf(next, view.group);
     if (view.collapsed.includes(key)) toggleGroup(key);
-    choose(next.id, inList());
+    wakeOnOpen.mark('step');
+    chooseSession(next.id, inList());
   };
   // o: folds the group of the heading in focus, else the chosen session's.
   const foldGroup = () => {
@@ -450,6 +548,8 @@ export function TerminalsPage({
     const control = el instanceof HTMLElement ? el.closest('a, button, [role="button"]') : null;
     if (control && control.getAttribute('data-active') !== 'true') return false;
     if (!id) return false;
+    // Enter on a session only passed over with j or k asks for it: it wakes now.
+    if (current && current.state !== 'running') wakeOnOpen.wakeNow();
     terminal.current?.focus();
   };
   useShortcuts('terminals', {
@@ -467,12 +567,16 @@ export function TerminalsPage({
     'terminals.copyReply': () => copyReply(),
     'terminals.copyPieces': openCopy,
     'terminals.activity': () => (id ? setPanelOpen(!panelOpen) : false),
+    'terminals.choose': () => (current ? choose(current, 'toggle') : false),
+    'terminals.done': () => doneWith(current),
   });
 
   const refused = list.error instanceof ApiError && list.error.status === 403;
   // The heavy slot: who holds it and who waits, in the bar and on their rows.
   const slot = useQuery({ ...slotQuery, enabled: list.data !== undefined });
   const look = current ? hostedLook(current) : null;
+  // Resumed by itself after a forced restart, maybe cut off in the middle of a turn.
+  const restart = current ? restartWords(current) : null;
   // Brought over and never run here: no terminal to type in, so none to leave.
   const screenless = current ? current.state !== 'running' && current.startedAt === null : false;
   const empty = noneShown(view.filters);
@@ -535,7 +639,9 @@ export function TerminalsPage({
           shown={filtered.length}
           onSubmit={() => {
             const first = shownIds[0];
-            if (first) choose(first, true);
+            if (!first) return;
+            wakeOnOpen.mark('enter');
+            chooseSession(first, true);
           }}
           onLeave={backToList}
         />
@@ -595,9 +701,44 @@ export function TerminalsPage({
             onToggleGroup={toggleGroup}
             slotRoleOf={(s) => slotRole(slot.data, s)}
             doingOf={doingOf}
+            chosen={chosen}
+            limits={limits}
           />
         )}
       </div>
+      {chosen.length > 0 && (
+        // The rows chosen: Done on all of them at once, or the choice cleared.
+        <div
+          role="toolbar"
+          aria-label={LIFECYCLE.choiceLabel}
+          data-choice=""
+          className="mx-1.5 mb-1.5 flex items-center gap-2 rounded-xl bg-fill px-3 py-1.5 text-sm"
+        >
+          <span className="min-w-0 flex-1 truncate font-medium tabular-nums">
+            {LIFECYCLE.selected(chosen.length)}
+          </span>
+          {view.filters.quick !== 'archived' && (
+            <Button
+              size="sm"
+              className="h-7 pointer-coarse:h-11"
+              aria-keyshortcuts="e"
+              onClick={() => doneWith(undefined)}
+            >
+              <Archive aria-hidden="true" /> {LIFECYCLE.doneMany(chosen.length)}
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="pointer-coarse:size-11"
+            aria-label={LIFECYCLE.clearSelection}
+            title={LIFECYCLE.clearSelection}
+            onClick={() => setChosen([])}
+          >
+            <X aria-hidden="true" />
+          </Button>
+        </div>
+      )}
     </nav>
   );
 
@@ -651,7 +792,7 @@ export function TerminalsPage({
                     look.needsYou ? 'text-waiting-ink' : 'text-muted-foreground',
                   )}
                 >
-                  {`${look.label} · ${(look.needsYou && waitingWords(current)) || doing?.words || shortPath(current.cwd)}`}
+                  {`${look.label} · ${(look.needsYou && waitingWords(current)) || restart?.words || doing?.words || shortPath(current.cwd)}`}
                 </p>
               </div>
             )}
@@ -662,6 +803,32 @@ export function TerminalsPage({
               <span className="hidden items-center gap-1.5 text-muted-foreground text-xs lg:flex [&_kbd]:bg-fill">
                 <Keys keys={['Control+\\']} mac={mac} /> {TERMINAL.leaveKey}
               </span>
+            )}
+            {restart?.interrupted && (
+              // Cut off in the middle of a turn by a forced restart: one click asks it to go on. After
+              // the keys hint, which goes when the terminal loses the focus: what comes before it
+              // moves as the click lands.
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    data-continue=""
+                    className="pointer-coarse:h-11"
+                    disabled={!daemon || continueHosted.isPending}
+                    onClick={() =>
+                      continueHosted.mutate(current.id, {
+                        onSuccess: () => toast.success(LIFECYCLE.continued),
+                        onError: fail(LIFECYCLE.continue),
+                      })
+                    }
+                  >
+                    <Play aria-hidden="true" />
+                    <span className="max-sm:sr-only">{LIFECYCLE.continue}</span>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-72">{LIFECYCLE.interruptedNote}</TooltipContent>
+              </Tooltip>
             )}
             {current.state === 'running' && (
               <Button
@@ -794,8 +961,25 @@ export function TerminalsPage({
                     disabled={!daemon}
                     onSelect={() => actions.wake(current)}
                   >
-                    <Play aria-hidden="true" />{' '}
-                    {current.state === 'sleeping' ? TERMINAL.wake : TERMINAL.resume}
+                    <Play aria-hidden="true" /> {TERMINAL.wake}
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuCheckboxItem
+                  className={TOUCH_ITEM}
+                  checked={current.keepAwake === true}
+                  onCheckedChange={(on) => actions.keepAwake(current, on === true)}
+                >
+                  {LIFECYCLE.keepAwake}
+                </DropdownMenuCheckboxItem>
+                {!isArchived(current) && (
+                  <DropdownMenuItem
+                    className={TOUCH_ITEM}
+                    onSelect={() => {
+                      keepFocus.current = true;
+                      setDoneFor([current]);
+                    }}
+                  >
+                    <Archive aria-hidden="true" /> {LIFECYCLE.done}
                   </DropdownMenuItem>
                 )}
                 {current.claudeSessionId && (
@@ -857,6 +1041,7 @@ export function TerminalsPage({
               replies={() => replies.data?.replies.map((r) => r.text) ?? []}
               copyPrefs={() => ({ mode: asShown ? 'shown' : 'clean', format: copyFormat })}
               onCopyKey={copyKey}
+              asleep={current.state === 'running' ? null : sleepFacts(current, now, limits)}
             />
             <ActivityDock
               open={panelOpen}
@@ -1039,6 +1224,14 @@ export function TerminalsPage({
         }}
       />
       <HerdrDialog open={herdrOpen} onOpenChange={setHerdrOpen} />
+      <DoneDialog
+        sessions={doneFor}
+        onOpenChange={(open) => !open && setDoneFor(null)}
+        onArchive={(targets) => {
+          setDoneFor(null);
+          archive(targets, true);
+        }}
+      />
       <CopyPanel
         open={copyOpen && Boolean(id)}
         onOpenChange={setCopyOpen}

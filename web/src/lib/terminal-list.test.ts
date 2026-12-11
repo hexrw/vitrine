@@ -35,7 +35,6 @@ const LABEL: Record<StateKey, string> = {
   idle: 'Idle',
   elsewhere: 'Running elsewhere',
   sleeping: 'Sleeping',
-  ended: 'Ended',
 };
 
 const project = (id: string, name: string): ProjectRef => ({
@@ -85,14 +84,14 @@ const hosted = (id: string, over: Partial<HostedSession> = {}): HostedSession =>
 const ids = (list: readonly HostedSession[]) => list.map((s) => s.id);
 
 describe('states', () => {
-  test('a row is needs you, working, idle, sleeping or ended', () => {
+  test('a row is needs you, working, idle or sleeping, however it stopped', () => {
     expect(stateOf(hosted('a', { state: 'running', status: 'waiting' }))).toBe('needs');
     expect(stateOf(hosted('b', { state: 'running', dialog: 'trust' }))).toBe('needs');
     expect(stateOf(hosted('c', { state: 'running', status: 'busy' }))).toBe('working');
     expect(stateOf(hosted('d', { state: 'running' }))).toBe('working');
     expect(stateOf(hosted('e', { state: 'running', status: 'idle' }))).toBe('idle');
     expect(stateOf(hosted('f', { state: 'sleeping' }))).toBe('sleeping');
-    expect(stateOf(hosted('g', { state: 'exited' }))).toBe('ended');
+    expect(stateOf(hosted('g', { state: 'exited' }))).toBe('sleeping');
   });
 
   test('one whose Claude session runs in another tool is running elsewhere, unless it runs here', () => {
@@ -118,9 +117,14 @@ describe('states', () => {
       ['working', 1],
       ['idle', 1],
       ['elsewhere', 0],
-      ['sleeping', 0],
-      ['ended', 1],
+      ['sleeping', 1],
     ]);
+    // Archived ones are out of the counts.
+    const archived = hosted('z', { state: 'sleeping', archivedAt: 5, archivedWhy: 'owner' });
+    expect(stateChoices([...list, archived], LABEL).find((c) => c.key === 'sleeping')?.count).toBe(
+      1,
+    );
+    expect(projectChoices([archived])).toEqual([]);
   });
 });
 
@@ -190,17 +194,28 @@ describe('the quick filter', () => {
     hosted('away', { state: 'sleeping', liveElsewhere: true }),
     hosted('sleeps', { state: 'sleeping' }),
     hosted('ended', { state: 'exited' }),
+    hosted('done', { state: 'sleeping', archivedAt: 5, archivedWhy: 'owner' }),
+    hosted('old', { state: 'exited', archivedAt: 6, archivedWhy: 'untouched' }),
   ];
 
-  test('counts every session, those that run here, and those that need the owner', () => {
-    expect(quickCounts(list)).toEqual({ all: 7, running: 4, needs: 2 });
-    expect(quickCounts([])).toEqual({ all: 0, running: 0, needs: 0 });
+  test('counts every session, those that run here, those that need the owner, and the archived apart', () => {
+    expect(quickCounts(list)).toEqual({ all: 7, running: 4, needs: 2, archived: 2 });
+    expect(quickCounts([])).toEqual({ all: 0, running: 0, needs: 0, archived: 0 });
+  });
+
+  test('archived sessions show only under Archived, where the search and projects still apply', () => {
+    const quick = (q: TerminalView['filters']['quick'], query = '') =>
+      ids(filterSessions(list, { ...NO_FILTERS, quick: q, query }));
+    expect(quick('all')).not.toContain('done');
+    expect(quick('archived')).toEqual(['done', 'old']);
+    expect(quick('archived', 'old')).toEqual(['old']);
+    expect(parseView('{"filters":{"quick":"archived"}}').filters.quick).toBe('archived');
   });
 
   test('lets through what it names, on top of the other filters', () => {
     const quick = (q: TerminalView['filters']['quick'], states: StateKey[] = []) =>
       ids(filterSessions(list, { ...NO_FILTERS, quick: q, states }));
-    expect(quick('all')).toEqual(ids(list));
+    expect(quick('all')).toEqual(ids(list).filter((id) => id !== 'done' && id !== 'old'));
     // Running elsewhere does not run here.
     expect(quick('running')).toEqual(['asks', 'trust', 'busy', 'idle']);
     expect(quick('needs')).toEqual(['asks', 'trust']);
@@ -373,8 +388,8 @@ describe('groups', () => {
     expect(groups.map((g) => [g.label, ids(g.sessions)])).toEqual([
       ['Needs you', ['notes']],
       ['Idle', ['search']],
-      ['Sleeping', ['coupon']],
-      ['Ended', ['cart']],
+      // However it stopped, a session that does not run sleeps.
+      ['Sleeping', ['coupon', 'cart']],
     ]);
   });
 
@@ -392,7 +407,6 @@ describe('groups', () => {
       'Idle',
       'Running elsewhere',
       'Sleeping',
-      'Ended',
     ]);
   });
 
@@ -583,6 +597,39 @@ describe('titles and times', () => {
       text: 'Crashed, code 3 · coupon',
       tone: 'plain',
     });
+  });
+
+  test('why a session sleeps or was archived, since when; a wake in its turn; a restart', () => {
+    const now = 100 * 3_600_000;
+    const worktree = '/Users/me/Work/shop-worktrees/coupon';
+    const row = (over: Partial<HostedSession>) =>
+      rowDetail(hosted('a', { project: SHOP, cwd: worktree, startedAt: 1, ...over }), true, now, {
+        sleepAfterHours: 6,
+        archiveAfterDays: 30,
+      }).text;
+    expect(row({ sleptWhy: 'idle', sleptAt: now - 3 * 3_600_000 })).toBe(
+      'Slept after 6 h idle · 3h ago · coupon',
+    );
+    expect(row({ exitedAt: now - 60_000 })).toBe('Slept when Vitrine restarted · 1m ago · coupon');
+    expect(row({ state: 'exited', exitReason: 'stopped', exitedAt: now - 5000 })).toBe(
+      'Stopped · just now · coupon',
+    );
+    expect(row({ archivedAt: now - 2 * 86_400_000, archivedWhy: 'untouched' })).toBe(
+      'Archived after 30 days untouched · 2d ago · coupon',
+    );
+    expect(row({ archivedAt: now, archivedWhy: 'gone' })).toBe(
+      'Archived: its temporary folder is gone · just now · coupon',
+    );
+    expect(row({ wakeAhead: 2 })).toBe('Waking, 2 ahead');
+    expect(row({ state: 'running', status: 'idle', restartResumedAt: 5 })).toBe(
+      'Resumed after a restart · coupon',
+    );
+    expect(
+      rowDetail(
+        hosted('b', { state: 'running', status: 'idle', restartResumedAt: 5, cutBusy: true }),
+        false,
+      ),
+    ).toEqual({ text: 'Interrupted while working · b', tone: 'needs' });
   });
 
   test('how long ago, in a few characters', () => {

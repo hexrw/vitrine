@@ -19,11 +19,13 @@ import {
   updateHosted,
 } from '../core/hosted.ts';
 import { readLive } from '../core/sessions.ts';
+import { archiveSessions, withLifecycle } from '../daemon/archive.ts';
 import { call, DaemonConnection, DaemonError, DaemonUnavailable, hello } from '../daemon/client.ts';
 import { SessionDaemon } from '../daemon/daemon.ts';
 import { herdrPanes, importHerdr } from '../daemon/herdr.ts';
 import { socketPath } from '../daemon/paths.ts';
 import { PROTOCOL } from '../daemon/protocol.ts';
+import { writeIntent } from '../daemon/restart.ts';
 import { watchTrust } from '../daemon/trust.ts';
 import type { HostedSession, SessionStatus } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
@@ -67,6 +69,10 @@ async function daemonCommand(input: Input): Promise<void> {
     console.log(PROTOCOL);
     return;
   }
+  if (input.flag('stop')) {
+    await stopDaemon();
+    return;
+  }
   if (input.flag('check')) {
     const info = await hello();
     if (!info) die(`not running (socket ${socketPath()})`, 1);
@@ -81,7 +87,8 @@ async function daemonCommand(input: Input): Promise<void> {
     return Number.isFinite(value) && value >= 0 ? value : undefined;
   };
   const d = new SessionDaemon({
-    staggerMs: ms('VITRINE_SESSIONS_STAGGER_MS'),
+    wakeGapMs: ms('VITRINE_SESSIONS_WAKE_GAP_MS'),
+    aliveMs: ms('VITRINE_SESSIONS_ALIVE_MS'),
     notifyAfterMs: ms('VITRINE_NOTIFY_AFTER_MS'),
     scanMs: ms('VITRINE_SESSIONS_SCAN_MS'),
     envTimeoutMs: ms('VITRINE_SESSIONS_ENV_MS'),
@@ -92,13 +99,40 @@ async function daemonCommand(input: Input): Promise<void> {
     die(error instanceof Error ? error.message : String(error), 1);
   }
   let stopping = false;
+  // Ctrl+C on a daemon run by hand is a stop on purpose; SIGTERM is on purpose only when a stop
+  // intent was written first (install.sh, --stop): the machine shutting down sends it too.
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
     process.on(signal, () => {
       if (stopping) return;
       stopping = true;
-      d.stop().finally(() => process.exit(0));
+      d.stop(signal === 'SIGINT' ? 'interrupt' : null).finally(() => process.exit(0));
     });
   }
+}
+
+/**
+ * Stops the running daemon on purpose: writes the stop intent, then sends it SIGTERM and waits
+ * until it no longer answers. Under launchd or systemd the service starts it again.
+ */
+async function stopDaemon(): Promise<void> {
+  const info = await hello();
+  if (!info) die(`not running (socket ${socketPath()})`, 1);
+  writeIntent('command');
+  try {
+    process.kill(info.pid, 'SIGTERM');
+  } catch (error) {
+    die(`could not stop pid ${info.pid}: ${error instanceof Error ? error.message : error}`, 1);
+  }
+  const until = Date.now() + 30_000;
+  while (Date.now() < until) {
+    await Bun.sleep(200);
+    const now = await hello();
+    if (!now || now.pid !== info.pid) {
+      console.log(`stopped on purpose (pid ${info.pid}): no session resumes by itself`);
+      return;
+    }
+  }
+  die(`pid ${info.pid} did not stop within 30 s`, 1);
 }
 
 // -------------------------------------------------------------------- list
@@ -106,8 +140,12 @@ async function daemonCommand(input: Input): Promise<void> {
 /** How a session that does not run got there: stopped, or exited with its code. */
 function endedLine(s: HostedSession): string {
   // Sleeping is how the daemon leaves what ran when it stops (its stop is recorded as one asked
-  // for); nobody stopped the session itself.
-  if (s.state === 'sleeping') return s.state;
+  // for); nobody stopped the session itself. A rule or archiving says why.
+  if (s.state === 'sleeping') {
+    if (s.sleptWhy === 'idle') return 'sleeping (idle)';
+    if (s.sleptWhy === 'archived') return 'sleeping (archived)';
+    return s.state;
+  }
   if (s.exitReason === 'stopped') return `${s.state} (stopped)`;
   if (s.exitReason === 'untrusted') return `${s.state} (folder not trusted)`;
   if (s.exitReason === 'crashed') {
@@ -130,19 +168,29 @@ async function listCommand(input: Input): Promise<void> {
   let sessions: HostedSession[];
   let up = true;
   try {
-    sessions = await call('list', {});
+    sessions = withLifecycle(db, await call('list', {}));
   } catch (error) {
     if (!(error instanceof DaemonUnavailable)) throw error;
     up = false;
     sessions = listHosted(db).map((row) => toHosted(row));
   }
+  // Archived sessions are out of the list unless asked for.
+  const archived = sessions.filter((s) => s.archivedAt != null).length;
+  if (input.flag('archived')) sessions = sessions.filter((s) => s.archivedAt != null);
+  else if (!input.flag('all')) sessions = sessions.filter((s) => s.archivedAt == null);
   if (input.flag('json')) {
     console.log(JSON.stringify({ daemon: up, sessions }, null, 2));
     return;
   }
   if (!up) console.log('(the session daemon is not running: records only)');
   if (sessions.length === 0) {
-    console.log('no sessions (vitrine session new <folder>, or vitrine session import-herdr)');
+    console.log(
+      input.flag('archived')
+        ? 'no archived sessions'
+        : 'no sessions (vitrine session new <folder>, or vitrine session import-herdr)',
+    );
+    if (archived > 0 && !input.flag('archived'))
+      console.log(`${archived} archived: --archived lists them`);
     return;
   }
   const rows = sessions.map((s) => [
@@ -152,6 +200,9 @@ async function listCommand(input: Input): Promise<void> {
     s.viewers > 0 ? String(s.viewers) : '',
     `${s.title ?? ''}  ${s.cwd}`,
   ]);
+  if (archived > 0 && !input.flag('archived') && !input.flag('all')) {
+    rows.push(['', `${archived} archived (--archived lists them)`, '', '', '']);
+  }
   const head = ['ID', 'STATE', 'CLAUDE', 'VIEW', 'TITLE  FOLDER'];
   const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => (r[i] ?? '').length)));
   for (const r of [head, ...rows]) {
@@ -162,6 +213,20 @@ async function listCommand(input: Input): Promise<void> {
         .trimEnd(),
     );
   }
+}
+
+// ---------------------------------------------------------- archive, unarchive
+
+/**
+ * Archives sessions (stopping those that run, gently: they sleep) or brings them back. Works on
+ * the records alone when no daemon runs, since then nothing runs.
+ */
+async function archiveCommand(input: Input, archived: boolean): Promise<void> {
+  const db = open();
+  const refs = input.strs('id');
+  const ids = refs.map((ref) => resolveRow(db, ref).id);
+  await archiveSessions(db, ids, archived);
+  for (const id of ids) console.log(`${archived ? 'archived' : 'brought back'} ${short(id)}`);
 }
 
 // --------------------------------------------------------------------- new
@@ -672,6 +737,8 @@ export const SESSION: CommandSpec[] = [
     ],
     options: [
       { name: 'json', type: 'boolean', help: 'print { daemon, sessions: HostedSession[] }' },
+      { name: 'archived', type: 'boolean', help: 'list the archived sessions only' },
+      { name: 'all', type: 'boolean', help: 'list archived sessions too' },
     ],
     run: listCommand,
   },
@@ -846,6 +913,24 @@ export const SESSION: CommandSpec[] = [
     run: wakeCommand,
   },
   {
+    name: 'session archive',
+    group: 'sessions',
+    summary: 'Archive sessions: out of the list and the board, put to sleep when running',
+    details: [
+      'Nothing is deleted. Opening one in the browser, or session unarchive, brings it back. ' +
+        'session list --archived lists them.',
+    ],
+    args: [{ name: 'id', count: '+', help: 'session ids (or their first characters)' }],
+    run: (input) => archiveCommand(input, true),
+  },
+  {
+    name: 'session unarchive',
+    group: 'sessions',
+    summary: 'Bring archived sessions back into the list and the board (they stay asleep)',
+    args: [{ name: 'id', count: '+', help: 'session ids (or their first characters)' }],
+    run: (input) => archiveCommand(input, false),
+  },
+  {
     name: 'session rename',
     group: 'sessions',
     summary: "Change a session's title",
@@ -884,10 +969,18 @@ export const SESSION: CommandSpec[] = [
       'Owns one terminal per session and serves them on <data>/terminals/daemon.sock (mode ' +
         '0600). Sessions that were running when it last stopped come back sleeping. Stopping ' +
         'it ends every terminal.',
+      'After a forced stop (a crash, a kill, the machine restarting) it resumes a few of the ' +
+        'sessions that ran, by the sessionEagerResume rule; after a stop on purpose (--stop, ' +
+        'install.sh, Ctrl+C) none. --stop says so before it stops the daemon.',
     ],
     options: [
       { name: 'check', type: 'boolean', help: 'say whether one runs, and exit 1 when none does' },
       { name: 'protocol', type: 'boolean', help: 'print the protocol version of this binary' },
+      {
+        name: 'stop',
+        type: 'boolean',
+        help: 'stop the running daemon on purpose (a service starts it again)',
+      },
     ],
     run: daemonCommand,
   },

@@ -3,7 +3,7 @@
 // notification. Plain data in, plain data out.
 import type { HostedSession, SessionCard, SessionStatus } from '@shared/types';
 import { NEEDS_YOU } from './glossary';
-import { TERMINAL } from './glossary-terminal';
+import { LIFECYCLE, TERMINAL } from './glossary-terminal';
 import { CLAUDE_TITLE_CUT, markCut } from './names';
 
 /** The folder's last part. */
@@ -58,7 +58,7 @@ export interface HostedLook {
   needsYou: boolean;
 }
 
-/** How a record's state reads: Claude's own status while it runs, how it ended after. */
+/** How a record's state reads: Claude's own status while it runs, sleeping (or waking) after. */
 export function hostedLook(s: HostedSession): HostedLook {
   if (s.state === 'running') {
     if (s.status === 'waiting') return { dot: 'waiting', label: NEEDS_YOU, needsYou: true };
@@ -74,8 +74,13 @@ export function hostedLook(s: HostedSession): HostedLook {
     return { dot: 'busy', label: TERMINAL.starting, needsYou: false };
   }
   if (s.liveElsewhere) return { dot: 'ended', label: TERMINAL.elsewhere, needsYou: false };
-  if (s.state === 'sleeping') return { dot: 'ended', label: TERMINAL.sleeping, needsYou: false };
-  return { dot: 'ended', label: endedLabel(s), needsYou: false };
+  // A wake waits its turn, or starts.
+  if (s.wakeAhead !== null && s.wakeAhead !== undefined) {
+    return { dot: 'busy', label: LIFECYCLE.wakingAhead(s.wakeAhead), needsYou: false };
+  }
+  // However it stopped (a rule, the owner, a restart, Claude exiting), it sleeps until opened;
+  // why is said beside it (lib/lifecycle.ts).
+  return { dot: 'ended', label: TERMINAL.sleeping, needsYou: false };
 }
 
 /** How many of the sessions wait on the owner (a question, the folder trust dialog, the shell). */

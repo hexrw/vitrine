@@ -1,0 +1,72 @@
+// Wake on open (docs/sessions.md, "Life cycle", A): a sleeping session the owner opens resumes
+// without a button. A click or Enter on its row, a link to it, or the page loaded on it wakes it at
+// once; j or k only shows its last screen, and wakes it once the choice has rested there
+// (STEP_DWELL_MS), so passing over rows wakes none. A tab nobody can see wakes nothing until it
+// shows. Each open asks once; the daemon's wake queue serves the wakes one at a time.
+import type { HostedSession } from '@shared/types';
+import { useEffect, useRef } from 'react';
+import { useTabVisible } from '@/hooks/use-tab-visible';
+import { type OpenHow, wakeDelay } from '@/lib/lifecycle';
+
+/**
+ * Wakes the open session when it was opened deliberately. `mark(how)` says how the next session
+ * the page opens comes to be open (a step, a click, Enter); one opened any other way was a link,
+ * the first one the page loaded on. `wakeNow` is for Enter on a session already open.
+ */
+export function useWakeOnOpen(
+  id: string | null,
+  current: HostedSession | undefined,
+  wake: (session: HostedSession) => void,
+  /** No wake for a step while rows are being chosen. */
+  choosing: boolean,
+): { mark: (how: OpenHow) => void; wakeNow: () => boolean } {
+  const visible = useTabVisible();
+  const next = useRef<OpenHow>('load');
+  const opened = useRef<{ id: string | null; how: OpenHow; asked: boolean }>({
+    id: null,
+    how: 'load',
+    asked: false,
+  });
+  // How this open came about, once per session opened.
+  if (opened.current.id !== id) {
+    opened.current = { id, how: next.current, asked: false };
+    next.current = 'link';
+  }
+  const how = opened.current.how;
+  const known = current?.id === id ? current : undefined;
+  const delay =
+    known && !opened.current.asked && !(choosing && how === 'step')
+      ? wakeDelay(known, how, visible)
+      : null;
+  // An open asks once, as the session is when opened: one that runs then (or runs elsewhere, or
+  // wakes already) and stops later while open stays asleep. Only a tab nobody sees keeps it for
+  // when it shows.
+  if (known && visible && delay === null) opened.current.asked = true;
+  // The latest of both, for the timer: the list changes `current` with every event.
+  const latest = useRef({ wake, current });
+  useEffect(() => {
+    latest.current = { wake, current };
+  });
+  useEffect(() => {
+    if (delay === null || !id) return;
+    const timer = window.setTimeout(() => {
+      const session = latest.current.current;
+      if (!session || session.id !== id || opened.current.id !== id || opened.current.asked) return;
+      opened.current.asked = true;
+      latest.current.wake(session);
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [id, delay]);
+  return {
+    mark: (how: OpenHow) => {
+      next.current = how;
+    },
+    wakeNow: () => {
+      if (!current || current.id !== id || opened.current.asked) return false;
+      if (wakeDelay(current, 'enter', visible) === null) return false;
+      opened.current.asked = true;
+      wake(current);
+      return true;
+    },
+  };
+}
