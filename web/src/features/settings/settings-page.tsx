@@ -2,7 +2,8 @@
 // each saved on change and shown at once on this page and in every open tab, a search over their
 // names and descriptions, a way back to the default per setting and per group, and the parts
 // that are not settings of the server (this browser's notifications, the heavy slot, the
-// providers).
+// providers). A group of the registry this page does not lay out itself follows the others,
+// its settings drawn by their type, so a new group shows without a change here.
 import { SETTINGS as REGISTRY, SETTING_GROUPS } from '@shared/settings-registry';
 import type {
   AppSettings,
@@ -368,6 +369,21 @@ const PLACED = new Set<string>([
   'compactHandoffDir',
 ]);
 
+/**
+ * The groups `Groups` lays out itself; every other group of the registry follows them, drawn by
+ * type. A group laid out by hand and missing here shows twice, which the settings e2e spec catches.
+ */
+const LAID_OUT = new Set<SettingGroupId>([
+  'appearance',
+  'terminal',
+  'layout',
+  'board',
+  'sessions',
+  'inbox',
+  'compaction',
+  'retention',
+]);
+
 /** A group of the registry: its title, description, aside and Reset all; hidden when nothing in it matches. */
 function RegistryGroup({
   ctx,
@@ -381,7 +397,7 @@ function RegistryGroup({
   aside?: ReactNode;
   /** Words of the rows in it that are not settings, for the search. */
   extra?: string;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const group = groupOf(id);
   const defs = defsOf(id);
@@ -755,6 +771,10 @@ function Groups({
         <Setting ctx={ctx} setting="todoExpiryDays" />
         <Setting ctx={ctx} setting="skillsTrashDays" />
       </RegistryGroup>
+
+      {SETTING_GROUPS.filter((g) => !LAID_OUT.has(g.id)).map((g) => (
+        <RegistryGroup key={g.id} ctx={ctx} id={g.id} />
+      ))}
     </>
   );
 }

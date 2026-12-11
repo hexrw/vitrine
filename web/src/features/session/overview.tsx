@@ -13,6 +13,7 @@ import { Link } from '@tanstack/react-router';
 import { GitBranch, GitPullRequest } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { answersQuery } from '@/api/answers';
+import { settingsQuery } from '@/api/queries';
 import { CacheMark } from '@/components/cache-mark';
 import { DraftBlock } from '@/components/draft-block';
 import { PageTitle } from '@/components/page-frame';
@@ -25,9 +26,10 @@ import { WorkItemBadge } from '@/components/work-line';
 import { QuestionAnswerBox } from '@/features/answers/answer-box';
 import { SessionWaitingAnswers } from '@/features/answers/waiting-answers';
 import { useNow } from '@/hooks/use-now';
+import { archivedNote } from '@/lib/archived';
 import { STATUS_LABEL } from '@/lib/board';
 import { ago, stamp } from '@/lib/format';
-import { NEEDS_YOU, SUMMARY, SUMMARY_FROM, TODO_PAGE } from '@/lib/glossary';
+import { ARCHIVED, NEEDS_YOU, SUMMARY, SUMMARY_FROM, TODO_PAGE } from '@/lib/glossary';
 import { ACTION_KIND } from '@/lib/glossary-todo';
 import { displayTitle, lastActive } from '@/lib/names';
 import { type OverviewSummary, overviewSummary } from '@/lib/overview';
@@ -264,6 +266,8 @@ export function Overview({
     (r): r is ActionRecord => r.kind === 'action' && r.state === 'open',
   );
   const summary = overviewSummary(session.summary, activity?.facts ?? null);
+  const archiveAfterDays = useQuery(settingsQuery).data?.settings.sessionArchiveAfterDays ?? 30;
+  const archived = archivedNote(session, archiveAfterDays, now);
 
   return (
     <section
@@ -294,7 +298,7 @@ export function Overview({
         {started ? <span>Started {stamp(started, now)}</span> : null}
         <span>Active {ago(lastActive(session), now)}</span>
         <CacheMark cache={session.cache} words />
-        {session.archived && <Badge variant="secondary">Archived</Badge>}
+        {session.archived && <Badge variant="secondary">{ARCHIVED.mark}</Badge>}
         {branch && (
           <span className="inline-flex min-w-0 items-center gap-1 break-all">
             <GitBranch aria-hidden="true" className="size-3.5 shrink-0" />
@@ -302,6 +306,7 @@ export function Overview({
           </span>
         )}
       </div>
+      {archived && <p className="mt-1.5 text-muted-foreground text-sm">{archived}</p>}
       <WorkChips items={work?.workItems ?? []} prs={work?.pullRequests ?? []} />
 
       {(waiting || questions.length > 0 || actions.length > 0) && (

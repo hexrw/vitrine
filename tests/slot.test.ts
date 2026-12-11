@@ -131,6 +131,36 @@ describe('what counts as heavy', () => {
     });
   });
 
+  test('past wrapper scripts given by path, and a runtime under another name', () => {
+    expect(kind('scripts/pinned-bun run build:web')).toBe('build');
+    expect(kind('/opt/tools/lock-script scripts/pinned-bun run build')).toBe('build');
+    expect(kind('/opt/tools/lock-script scripts/pinned-bun test tests/integration/a.test.ts')).toBe(
+      'tests',
+    );
+    expect(kind('/opt/tools/lock-script ./bin/my-node --watch server.js')).toBe('server');
+    expect(kind('./tools/with-lock npm ci')).toBe('install');
+    expect(kind('tools/local-pnpm install')).toBe('install');
+    expect(kind('./node_modules/.bin/vite build')).toBe('build');
+    // What the runtime does decides, as without the wrapper: one unit test file stays light.
+    expect(kind('/opt/tools/lock-script scripts/pinned-bun test tests/x.test.ts')).toBeNull();
+    expect(kind('/opt/tools/lock-script scripts/pinned-bun --version')).toBeNull();
+    expect(kind('scripts/check git status')).toBeNull();
+    expect(kind('/usr/bin/grep -rn "npm ci" scripts/x')).toBeNull();
+    expect(kind('./bin/pinned-go build')).toBe('build');
+    expect(kind('mongo build')).toBeNull();
+    const mine = compile(
+      parseConfig({ enabled: true, kinds: { tests: { patterns: ['^bun test( |$)'] } } }),
+    );
+    expect(
+      classify('/opt/tools/lock-script scripts/pinned-bun test tests/x.test.ts', mine)?.kind,
+    ).toBe('tests');
+    expect(classify('VITRINE_SLOT=light scripts/pinned-bun run build', kinds)).toBeNull();
+    expect(
+      classify('VITRINE_SLOT=heavy scripts/pinned-bun test tests/x.test.ts', kinds)?.phrase,
+    ).toBe('a command marked heavy');
+    expect(normalise('scripts/pinned-bun run build')).toBe('bun run build');
+  });
+
   test('normalise drops wrappers, env, the folder and --prefix', () => {
     expect(normalise(' FOO=1 nohup /usr/local/bin/npm --prefix web run dev ')).toBe('npm run dev');
     expect(normalise('timeout 600 bun run build')).toBe('bun run build');

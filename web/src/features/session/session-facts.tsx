@@ -8,7 +8,7 @@ import { useNow } from '@/hooks/use-now';
 import { STATUS_LABEL } from '@/lib/board';
 import { isHttpUrl } from '@/lib/files';
 import { ago, stamp } from '@/lib/format';
-import { NEEDS_YOU } from '@/lib/glossary';
+import { ARCHIVED, NEEDS_YOU } from '@/lib/glossary';
 import { lastActive } from '@/lib/names';
 import { cn } from '@/lib/utils';
 
@@ -72,7 +72,7 @@ export function SessionFacts({
       )}
       {started && session.startedAt ? <span>Started {stamp(session.startedAt, now)}</span> : null}
       <span>Active {ago(lastActive(session), now)}</span>
-      {session.archived && <Badge variant="secondary">Archived</Badge>}
+      {session.archived && <Badge variant="secondary">{ARCHIVED.mark}</Badge>}
     </div>
   );
 }

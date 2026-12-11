@@ -94,6 +94,7 @@ vitrine shot look.mjs --url http://localhost:3000/cart/42 -t "look" --dry-run
 | `--nav-timeout SECONDS` | Page loads, default 45 |
 | `--action-timeout SECONDS` | Clicks, fills and waits, default 15 |
 | `--dry-run` | Run everything, publish nothing, keep the captures and list them |
+| `--read-only` | Abort every request that is not GET, HEAD or OPTIONS, and list them after the run: for shared or live environments |
 | `--viewport 1440x900` | Window size, default 1280x800 |
 | `--crop-selector CSS` | Crop the video to one element, such as a panel or a dialog. The first match, measured when the script ends |
 | `--crop X,Y,W,H` | Crop to a fixed rectangle of the viewport |

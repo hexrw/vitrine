@@ -443,9 +443,14 @@ function migrate(db: Db) {
   }
 }
 
-/** Runs `fn` in a transaction (a savepoint inside another one). */
+/**
+ * Runs `fn` in a transaction (a savepoint inside another one) that takes the write lock as it
+ * begins (BEGIN IMMEDIATE). The session daemon writes the same store from its own process: a
+ * transaction begun as a reader that writes after the daemon wrote fails at once with "database
+ * is locked" (its snapshot is stale, and the busy timeout does not apply), where this one waits.
+ */
 export function atomic<T>(db: Db, fn: () => T): T {
-  return db.sqlite.transaction(fn)();
+  return db.sqlite.transaction(fn).immediate();
 }
 
 /** A new id: a UUIDv7, so ids sort by creation time. */

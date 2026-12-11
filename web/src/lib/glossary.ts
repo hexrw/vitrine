@@ -49,6 +49,21 @@ export const ANSWERS_WAITING = {
   count: (n: number) => `${n} ${n === 1 ? 'answer' : 'answers'} waiting`,
   hint: 'Waiting to be sent with the next prompt',
 };
+/**
+ * An archived session (docs/sessions.md, "Life cycle"): the mark on its card, why it was archived
+ * and when. The Sessions page's words for it (LIFECYCLE in glossary-terminal.ts) are these.
+ */
+export const ARCHIVED = {
+  mark: 'Archived',
+  by: {
+    owner: 'Archived by you',
+    untouched: (days: number) => `Archived after ${days} days untouched`,
+    untouchedLong: 'Archived after a long time untouched',
+    gone: 'Archived: its temporary folder is gone',
+  },
+  /** Why, then when: "Archived by you, 3 Dec, 1:20 PM". */
+  when: (why: string, at: string) => `${why}, ${at}`,
+};
 /** What the owner decided in Claude Code and what the session recorded they did. */
 export const YOUR_DECISIONS = 'Your decisions';
 /** The decisions the session itself recorded making. */

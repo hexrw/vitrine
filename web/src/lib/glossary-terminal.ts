@@ -5,7 +5,7 @@
 // the settings), so the board's first load does not carry them. The same rule holds: one label
 // per concept, taken from here.
 import type { HostedResumableHeld, HostedResumableSource, HostedState } from '@shared/types';
-import { CACHE, NEEDS_YOU, NEW_SESSION, SESSIONS_ABOUT, SESSIONS_PAGE } from './glossary';
+import { ARCHIVED, CACHE, NEEDS_YOU, NEW_SESSION, SESSIONS_ABOUT, SESSIONS_PAGE } from './glossary';
 import type { NewAction } from './new-session';
 
 /** Not running here, while its Claude session runs in herdr or another terminal. */
@@ -653,11 +653,7 @@ export const LIFECYCLE = {
   sleptRestart: 'Slept when Vitrine restarted',
   stoppedByYou: 'Stopped',
   /** Why it was archived. */
-  archivedBy: {
-    owner: 'Archived by you',
-    untouched: (days: number) => `Archived after ${days} days untouched`,
-    gone: 'Archived: its temporary folder is gone',
-  },
+  archivedBy: ARCHIVED.by,
   waking: 'Waking',
   wakingAhead: (n: number) => (n <= 0 ? 'Waking' : `Waking, ${n} ahead`),
   wakeFailed: (why: string) => `Could not wake: ${why}`,

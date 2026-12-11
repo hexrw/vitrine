@@ -1267,6 +1267,12 @@ export interface AppSettings {
    */
   todoExpiryDays?: number;
   /**
+   * Days an open action item or open question may wait unchanged before the owner's next prompt
+   * to its session reminds it (at most once a day), 0 to 365; 0 never. Default 3. Always sent;
+   * optional only so older fixtures compile.
+   */
+  todoRemindAfterDays?: number;
+  /**
    * Days a deleted skill stays in Vitrine's skills trash, 1 to 3650; then the hourly sweep removes
    * it for good. Default 30. Always sent; optional only so older fixtures compile.
    */
@@ -3051,6 +3057,15 @@ export interface HostedStartFolder {
  */
 export type HostedStartWhere = 'folder' | 'new-worktree';
 
+/** Where a new session runs: the project's folder, one of its worktrees, or a new worktree. */
+export interface StartWhere {
+  kind: 'folder' | 'worktree' | 'new';
+  /** The project's folder (its main checkout) it is in or made in; null when it has none here. */
+  folder: string | null;
+  /** The existing worktree chosen (kind worktree). */
+  worktree: string | null;
+}
+
 /** What the New session dialog offers for a project. */
 export interface HostedStartResponse {
   project: ProjectRef;
@@ -4666,10 +4681,13 @@ export type HelperCard =
       kind: 'new-session';
       project: string | null;
       projectName: string | null;
+      /** The folder New session opens with; null: its own default for the project. */
       folder: string | null;
       ticket: string | null;
       title: string | null;
       prompt: string | null;
+      /** Where New session will start it, by the dialog's own rule; absent from an older server. */
+      where?: StartWhere | null;
     }
   | {
       kind: 'resume';

@@ -28,6 +28,7 @@ import { Helper, type HelperOptions } from '../src/server/helper/service.ts';
 import { type HelperContext, helperTools, parseWhen } from '../src/server/helper/tools.ts';
 import { TerminalBridge } from '../src/server/terminals.ts';
 import type { HelperMessage, HelperState, HostedSession } from '../src/shared/types.ts';
+import { child } from './run-cli.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-helper-')));
 process.env.VITRINE_HOME = join(root, 'data');
@@ -459,6 +460,7 @@ describe('the tools', () => {
         ticket: 'SHOP-77',
         title: 'Fix the tax line',
         prompt: 'Fix the tax line on the receipt.',
+        where: { kind: 'folder', folder: SHOP, worktree: null },
       },
     ]);
     expect(created.result.proposed).toBe(true);
@@ -477,6 +479,39 @@ describe('the tools', () => {
     await expect(use('propose_new_session', { ticket: 'SHOP-1' })).rejects.toThrow(
       /project or a folder/,
     );
+  });
+
+  test('a proposed session starts where New session would, not in a checkout the model picked', async () => {
+    const kiosk = join(work, 'kiosk');
+    mkdirSync(kiosk, { recursive: true });
+    expect((await child(['git', 'init', '-q', kiosk])).code).toBe(0);
+    // The project's sessions run in worktrees, so New session starts the next one in a new one.
+    const ids = [1, 2, 3].map((n) => `0193a000-0000-7000-8000-00000000d00${n}`);
+    ids.forEach((id, i) => {
+      ensureSession(db, id, {
+        cwd: join(kiosk, '.claude', 'worktrees', `kiosk-${i}`),
+        name: 'Kiosk',
+      });
+    });
+    try {
+      const main = await use('propose_new_session', { project: 'kiosk', folder: kiosk });
+      expect(main.message.cards[0]).toMatchObject({
+        kind: 'new-session',
+        projectName: 'kiosk',
+        folder: null,
+        where: { kind: 'new', folder: kiosk, worktree: null },
+      });
+      expect(main.result.starts).toBe(`a new worktree in ${kiosk}`);
+      // A folder in it that is not its checkout is a place the owner named: kept, as the dialog does.
+      const docs = join(kiosk, 'docs');
+      const named = await use('propose_new_session', { project: 'kiosk', folder: docs });
+      expect(named.message.cards[0]).toMatchObject({
+        folder: docs,
+        where: { kind: 'folder', folder: kiosk, worktree: null },
+      });
+    } finally {
+      for (const id of ids) db.delete(t.sessions).where(eq(t.sessions.id, id)).run();
+    }
   });
 
   test('list_todo, list_projects, list_settings: small answers, rows to open', async () => {
@@ -736,6 +771,32 @@ describe('the conversation', () => {
     expect(answer?.rows.map((r) => r.id)).toEqual([S.waiting]);
     expect(answer?.navigate).toBe('/todo');
     expect(navigated).toEqual(['/todo']);
+  });
+
+  test('text written before and after a tool call keeps a paragraph break between', async () => {
+    const helper = helperWith();
+    const events: string[] = [];
+    helper.subscribe((e) => {
+      if (e.t === 'text') events.push(e.text);
+    });
+    const toolUse = {
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: { content: [{ type: 'tool_use', name: 'mcp__vitrine__open_page', input: {} }] },
+    };
+    script = async function* (run) {
+      yield text('Let me open');
+      yield text(' it there.');
+      yield toolUse;
+      await run.call('open_page', { page: 'todo', now: true });
+      yield text('The To do page is open.');
+      yield toolUse;
+      yield text('\n\nDone.');
+      yield result();
+    };
+    const answer = lastAnswer(await ask(helper, 'open my to do'));
+    expect(answer?.text).toBe('Let me open it there.\n\nThe To do page is open.\n\nDone.');
+    expect(events.join('')).toBe(answer?.text ?? '');
   });
 
   test('a changed setting can be undone from the message', async () => {

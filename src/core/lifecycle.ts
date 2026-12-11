@@ -5,7 +5,7 @@
 //      on the owner, has unsent text, runs something in the background or has Keep awake on;
 //   D  archiving: a hosted session and its Claude session's board card together (archive,
 //      unarchive), what archiving leaves open (leftovers), and the sessions that archive by
-//      themselves (autoArchive): untouched for sessionArchiveAfterDays, or run in a temporary
+//      themselves (autoArchive): untouched for sessionArchiveAfterDays, or ended in a temporary
 //      folder that is gone.
 //
 // Rule A (wake on open) is the page's and the daemon's wake queue's; rule C (resume after a
@@ -240,29 +240,38 @@ export interface ArchiveFacts {
   running: boolean;
   archived: boolean;
   pinned: boolean;
-  /** Its folder, for the temporary-folder rule (hosted records only). */
+  /** Its folder, for the temporary-folder rule. */
   cwd: string | null;
   touchedAt: number;
   /** An open question or action item for the owner. */
   openItems: boolean;
 }
 
+/** How many sessions the temporary-folder rule archives in one sweep; the next takes the rest. */
+export const GONE_PER_SWEEP = 200;
+
 /**
  * Rule D, by itself: archive what nobody touched for `days` days (0: never), except what runs,
- * is pinned or has an open question or action item for the owner; and a hosted record whose
- * temporary folder is gone, whatever its age. `gone` tells whether a folder no longer exists.
+ * is pinned or has an open question or action item for the owner; and a session (hosted or only
+ * on the board) that is not running, has nothing open for the owner and whose temporary folder
+ * is gone, whatever its age, at most `perSweep` of them. `gone` tells whether a folder no longer
+ * exists.
  */
 export function autoArchive(
   sessions: readonly ArchiveFacts[],
   now: number,
   days: number,
   gone: (cwd: string) => boolean = (cwd) => !existsSync(cwd),
+  perSweep = GONE_PER_SWEEP,
 ): { id: string; why: ArchivedWhy }[] {
   const out: { id: string; why: ArchivedWhy }[] = [];
+  let goneCount = 0;
   for (const s of sessions) {
     if (s.archived || s.running) continue;
-    if (s.hosted && s.cwd && throwawayFolder(s.cwd) && gone(s.cwd)) {
+    const cwd = s.cwd;
+    if (cwd && !s.openItems && goneCount < perSweep && throwawayFolder(cwd) && gone(cwd)) {
       out.push({ id: s.id, why: 'gone' });
+      goneCount++;
       continue;
     }
     if (days <= 0 || s.pinned || s.openItems) continue;
@@ -290,6 +299,7 @@ export function archiveFacts(db: Db, activeAt: (id: string) => number | undefine
       endedAt: t.sessions.endedAt,
       startedAt: t.sessions.startedAt,
       viewedAt: t.sessions.viewedAt,
+      cwd: t.sessions.cwd,
     })
     .from(t.sessions)
     .all();
@@ -325,7 +335,7 @@ export function archiveFacts(db: Db, activeAt: (id: string) => number | undefine
       running: false,
       archived: b.archived === 1,
       pinned: b.pinnedAt !== null,
-      cwd: null,
+      cwd: b.cwd,
       touchedAt: boardTouched(b),
       openItems: open.has(b.id),
     });

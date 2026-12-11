@@ -4,6 +4,7 @@ import {
   applyEvent,
   backToInput,
   cannotSend,
+  cardWhere,
   clockOf,
   endNote,
   helperItems,
@@ -205,6 +206,25 @@ describe('what the panel shows', () => {
       'Changed 0 settings (refused)',
     );
     expect(stepLabel({ tool: 'something_new' })).toBe('Used something_new');
+  });
+});
+
+describe('a proposed session’s card', () => {
+  test('says where New session will start it', () => {
+    const repo = '/Users/me/Work/shop';
+    expect(cardWhere({ kind: 'new', folder: repo, worktree: null }, null)).toBe(
+      `A new worktree in ${repo}`,
+    );
+    expect(
+      cardWhere(
+        { kind: 'worktree', folder: repo, worktree: `${repo}/.claude/worktrees/prj-1` },
+        null,
+      ),
+    ).toBe(`${repo}/.claude/worktrees/prj-1`);
+    expect(cardWhere({ kind: 'folder', folder: repo, worktree: null }, `${repo}/docs`)).toBe(repo);
+    // From an older server: the folder it gave.
+    expect(cardWhere(undefined, `${repo}/docs`)).toBe(`${repo}/docs`);
+    expect(cardWhere(null, null)).toBe('');
   });
 });
 

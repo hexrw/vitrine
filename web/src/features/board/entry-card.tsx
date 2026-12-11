@@ -1,9 +1,11 @@
 import type { CheckBrief, Density, SessionCard } from '@shared/types';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { CircleCheck, CircleX, Pin, UserCheck } from 'lucide-react';
 import type * as React from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useDoing } from '@/api/now';
+import { settingsQuery } from '@/api/queries';
 import { BrowserBadge } from '@/components/browser-badge';
 import { CacheMark } from '@/components/cache-mark';
 import { KindCounts } from '@/components/kind-counts';
@@ -13,10 +15,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { PullRequestMark, WorkItemStateChip } from '@/components/work-mark';
 import { InboxMark, mergeMarks } from '@/features/inbox/inbox-mark';
 import { CARD_SIZE, cardHeight, type RowSize, rem } from '@/lib/app';
+import { archivedNote } from '@/lib/archived';
 import { type BoardEntry, entryWords } from '@/lib/board';
 import { firstCache } from '@/lib/cache';
 import { ago } from '@/lib/format';
-import { ANSWERS_WAITING, CHECK_STATE, WAITING_FOR_CHECK } from '@/lib/glossary';
+import { ANSWERS_WAITING, ARCHIVED, CHECK_STATE, WAITING_FOR_CHECK } from '@/lib/glossary';
 import { displayTitle, lastActive } from '@/lib/names';
 import { NEEDS_TITLE, needsLine, waitedFor } from '@/lib/needs';
 import { cn } from '@/lib/utils';
@@ -324,6 +327,50 @@ function useHidden(ref: React.RefObject<HTMLElement | null>, rows: number): stri
 }
 
 /**
+ * The Archived mark: why and when (its newest session's, for a ticket), in a tooltip on hover and
+ * while the card has keyboard focus (the mark sits in the card's link, so it takes no focus of
+ * its own); the words are in the link's name too.
+ */
+function ArchivedMark({ entry, now }: { entry: BoardEntry; now: number }) {
+  'use no memo';
+  const ref = useRef<HTMLSpanElement>(null);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const days = useQuery(settingsQuery).data?.settings.sessionArchiveAfterDays ?? 30;
+  const session = sessionsOf(entry)[0];
+  const note = session ? archivedNote(session, days, now) : null;
+  useEffect(() => {
+    const link = ref.current?.closest('a');
+    if (!link) return;
+    const focus = () => setFocused(link.matches(':focus-visible'));
+    const blur = () => setFocused(false);
+    link.addEventListener('focus', focus);
+    link.addEventListener('blur', blur);
+    return () => {
+      link.removeEventListener('focus', focus);
+      link.removeEventListener('blur', blur);
+    };
+  }, []);
+  return (
+    <Tooltip open={hovered || focused} onOpenChange={setHovered}>
+      <TooltipTrigger asChild>
+        <span ref={ref} data-archived="">
+          {note ? (
+            <>
+              <span className="sr-only">{note}</span>
+              <span aria-hidden="true">{ARCHIVED.mark}</span>
+            </>
+          ) : (
+            ARCHIVED.mark
+          )}
+        </span>
+      </TooltipTrigger>
+      {note && <TooltipContent>{note}</TooltipContent>}
+    </Tooltip>
+  );
+}
+
+/**
  * The card's facts, the most telling first: last activity (or how long it has waited), the
  * project, open questions, what is new, the pull request and the ticket where they stand, the
  * plan, the owner's decisions. They wrap onto a second row on a comfortable card; what does
@@ -368,6 +415,7 @@ function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 
         ) : (
           <span>{ago(entry.lastActive, now)}</span>
         )}
+        {entry.archived && <ArchivedMark entry={entry} now={now} />}
         {entry.project && <span className="max-w-[50%] truncate">{entry.project}</span>}
         {entry.openQuestions > 0 && (
           <span className="font-medium text-waiting-ink">
@@ -404,7 +452,6 @@ function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 
             </span>
           </span>
         )}
-        {entry.archived && <span>Archived</span>}
       </p>
       {hidden.length > 0 && (
         <span aria-hidden="true" title={hidden.join(', ')} className="shrink-0 font-medium">

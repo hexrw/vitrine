@@ -75,6 +75,7 @@ export const HELPER_TEXT = {
     failed: 'Did not work',
     project: 'Project',
     folder: 'Folder',
+    newWorktreeIn: (folder: string) => `A new worktree in ${folder}`,
     ticket: 'Ticket',
     titleField: 'Title',
     prompt: 'First message',

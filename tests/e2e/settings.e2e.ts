@@ -2,10 +2,16 @@
 // applied at once, before first paint after a reload and in another tab without one; the
 // contrast of text on every accent in both themes, by computed colours; a terminal's font size
 // changing while it is open; the sidebar's pages reordered from the keyboard and hidden; the
-// start page; the search; a setting and a group reset; the page at 390 px. Every test starts and
+// start page; the search; a setting and a group reset; every group of the registry, the
+// helper's with its owner-only settings; the page at 390 px. Every test starts and
 // ends with every setting at its default, so the specs after this one see the seeded store.
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
-import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
+import { SETTING_GROUPS } from '../../src/shared/settings-registry.ts';
+import type {
+  HostedSessionResponse,
+  ProjectsResponse,
+  SettingsResponse,
+} from '../../src/shared/types.ts';
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -331,4 +337,25 @@ test('the search finds settings by name and description; the page fits 390 px', 
   expect(await look(page)).toMatchObject({ rootFont: '20px' });
   const wide = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(wide).toBeLessThanOrEqual(390);
+});
+
+test('every group of the registry shows; the helper’s settings change here', async ({ page }) => {
+  await page.goto('/settings');
+  const main = page.getByRole('main');
+  for (const group of SETTING_GROUPS) {
+    await expect(
+      main.getByRole('heading', { level: 2, name: group.label, exact: true }),
+    ).toBeVisible();
+  }
+  // Only the owner may change the helper's model (the helper's own tool may not): here they can.
+  await choose(page, 'Helper model', 'Sonnet');
+  const read = async () =>
+    ((await (await page.request.get('/api/settings')).json()) as SettingsResponse).settings;
+  expect((await read()).helperModel).toBe('sonnet');
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH' && r.ok(),
+  );
+  await main.getByRole('switch', { name: 'Helper', exact: true }).click();
+  await saved;
+  expect((await read()).helper).toBe(false);
 });

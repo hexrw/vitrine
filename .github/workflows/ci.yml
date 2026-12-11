@@ -28,8 +28,32 @@ jobs:
         with:
           bun-version: ${{ steps.bun.outputs.version }}
 
+      # ffmpeg and ffprobe: tests/capture-video.test.ts converts and reads recordings; the store
+      # and command tests make posters and read lengths. The apt packages are cached by the system's release, so the
+      # mirror (which has stalled runs at tens of kB/s) is asked only when the cache misses; a
+      # stalled try is cut off and made once more straight from apt.
+      - name: The system's release, for the ffmpeg cache
+        id: system
+        run: echo "release=$(. /etc/os-release && echo "$ID-$VERSION_ID")" >> "$GITHUB_OUTPUT"
+
       - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+        id: ffmpeg
+        continue-on-error: true
+        timeout-minutes: 6
+        uses: awalsh128/cache-apt-pkgs-action@v1.6.3
+        with:
+          packages: ffmpeg
+          version: ${{ steps.system.outputs.release }}-1
+
+      - name: Install ffmpeg, second try
+        if: ${{ steps.ffmpeg.outcome == 'failure' }}
+        timeout-minutes: 6
+        run: |
+          apt() { sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 "$@"; }
+          apt update && apt install -y --no-install-recommends ffmpeg
+
+      - name: ffmpeg works
+        run: ffmpeg -hide_banner -version | head -n 1 && ffprobe -hide_banner -version | head -n 1
 
       - name: Install packages
         id: install
@@ -122,8 +146,32 @@ jobs:
         with:
           bun-version: ${{ steps.bun.outputs.version }}
 
+      # ffmpeg and ffprobe: the seeded store's recording, its poster and its length (seed.ts;
+      # without ffmpeg it falls back to a stored clip without the band or a poster). The apt packages are cached by the system's release, so the
+      # mirror (which has stalled runs at tens of kB/s) is asked only when the cache misses; a
+      # stalled try is cut off and made once more straight from apt.
+      - name: The system's release, for the ffmpeg cache
+        id: system
+        run: echo "release=$(. /etc/os-release && echo "$ID-$VERSION_ID")" >> "$GITHUB_OUTPUT"
+
       - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+        id: ffmpeg
+        continue-on-error: true
+        timeout-minutes: 6
+        uses: awalsh128/cache-apt-pkgs-action@v1.6.3
+        with:
+          packages: ffmpeg
+          version: ${{ steps.system.outputs.release }}-1
+
+      - name: Install ffmpeg, second try
+        if: ${{ steps.ffmpeg.outcome == 'failure' }}
+        timeout-minutes: 6
+        run: |
+          apt() { sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 "$@"; }
+          apt update && apt install -y --no-install-recommends ffmpeg
+
+      - name: ffmpeg works
+        run: ffmpeg -hide_banner -version | head -n 1 && ffprobe -hide_banner -version | head -n 1
 
       - name: Install packages
         run: bun install --frozen-lockfile

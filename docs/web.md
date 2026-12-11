@@ -78,7 +78,7 @@ A new component follows them with nothing extra when it:
 - sets text in rem (`text-sm`, `text-[0.9375rem]`), never px, so Text size reaches it (`lib/appearance.test.ts` fails on a `text-[Npx]`);
 - when it computes sizes in JavaScript, gives them in rem (`rem()` in `lib/app.ts`) or multiplies px by `useRootScale()` (`hooks/use-root-scale.ts`), as the board's cards and the Sessions list's width do.
 
-The Settings page draws its rows from the registry. The settings it places by hand (`PLACED` in `features/settings/settings-page.tsx`, for their swatches, previews or custom controls) come first in each group; a setting added to the registry later follows them in its group with the control its type calls for (a list shows its value until it gets a control of its own), found by the search and with its way back to the default.
+The Settings page draws its rows from the registry. The settings it places by hand (`PLACED` in `features/settings/settings-page.tsx`, for their swatches, previews or custom controls) come first in each group; a setting added to the registry later follows them in its group with the control its type calls for (a list shows its value until it gets a control of its own), found by the search and with its way back to the default. Likewise the groups it lays out itself (`LAID_OUT`) come first, and any other group of the registry (the helper's, one added later) follows them with every one of its settings drawn by type, so a new group shows without a change to the page.
 
 ## The glossary
 
@@ -98,6 +98,7 @@ What keeps it there:
 - Tooltips load just after the first paint. `web/vite.config.ts` points every import of the stock `components/ui/tooltip.tsx` at `components/lazy-tooltip.tsx`, which renders each trigger as itself (with the stock trigger's attributes) until the stock tooltip has loaded, then the stock one; a trigger with focus at that moment keeps its element until it loses focus. Each tooltip gets its own stock provider, and `lazy-tooltip.tsx` keeps what Radix's provider shared between its tooltips: after one has opened, the next opens at once until the skip delay runs out.
 - `web/vite.config.ts` puts everything the entry imports statically into one chunk (the `$initial` group), so the first load is two files however later pages share code with it, and maps `lowlight` to the common grammars only (`web/vendor/lowlight-common.js`). CI's `web` job measures the first load after the build and fails above 200 kB.
 - xterm and the terminal view are their own chunk; nothing of the terminal loads with the board.
+- Something that opens on a key or a click (the ? overlay, `features/shortcuts/shortcuts-host.tsx`) imports its chunk by hand and draws it once loaded, rather than through `lazy()` and `<Suspense>`: React holds a Suspense boundary's content back until 300 ms after its fallback showed, so the ? overlay came 300 ms after its code had arrived (now about 35 ms after the key, then its 420 ms rise). A route or a part that shows with a page is unaffected.
 
 ## Keys around the terminal
 

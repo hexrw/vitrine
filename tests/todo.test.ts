@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ownerNote, staleNote, TODO_NOTE_MAX } from '../src/cli/hook.ts';
+import { oldItemsNews, ownerNote, staleNote, TODO_NOTE_MAX } from '../src/cli/hook.ts';
 import { type Db, open } from '../src/core/db.ts';
 import {
   closeRecord,
@@ -346,6 +346,37 @@ describe('what the hooks tell the session', () => {
       'Vitrine: open for the owner and unchanged for a week: a2 "Ping Dana" (28 d). Confirm ' +
         'each with the owner: keep (vitrine action REF open), update, or close (done, dropped).',
     );
+  });
+
+  test('a prompt reminds the session of its old open items, at most once a day', () => {
+    const sid = 'old-items';
+    store.ensureSession(db, sid);
+    setSettings(db, { todoExpiryDays: 30 });
+    createRecord(db, sid, { kind: 'action', text: 'Rotate the key' }, 'agent', at(0));
+    createRecord(db, sid, { kind: 'question', text: 'Keep the flag?' }, 'agent', at(1));
+    // Two days on: nothing old enough yet (3 days by default).
+    expect(oldItemsNews(db, sid, T0 + 2 * DAY_MS)).toBeNull();
+    const day3 = T0 + 3 * DAY_MS;
+    const note =
+      'Vitrine: 1 of your open items for the owner is unchanged for 3 days or more. List them ' +
+      'with vitrine action list, then close what is done or no longer needed (vitrine action REF ' +
+      'done or dropped) and update the rest.';
+    expect(oldItemsNews(db, sid, day3)).toBe(note);
+    expect(note.length).toBeLessThanOrEqual(TODO_NOTE_MAX);
+    // Once a day: not again until a day has passed.
+    expect(oldItemsNews(db, sid, day3 + 23 * 3_600_000)).toBeNull();
+    expect(oldItemsNews(db, sid, day3 + DAY_MS)).toBe(
+      note.replace(
+        '1 of your open items for the owner is',
+        '2 of your open items for the owner are',
+      ),
+    );
+    // Off at 0; quiet when nothing is old.
+    setSettings(db, { todoRemindAfterDays: 0 });
+    expect(oldItemsNews(db, sid, day3 + 3 * DAY_MS)).toBeNull();
+    setSettings(db, { todoRemindAfterDays: 10 });
+    expect(oldItemsNews(db, sid, day3 + 5 * DAY_MS)).toBeNull();
+    setSettings(db, { todoRemindAfterDays: 3 });
   });
 
   test('notes stay within their budget, counting what does not fit', () => {

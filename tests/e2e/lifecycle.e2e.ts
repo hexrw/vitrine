@@ -2,7 +2,8 @@
 // server's session daemon and its fake claude: opening a sleeping session wakes it; j and k over
 // sleeping rows wake none of them, and the one the choice rests on wakes after a moment; Keep
 // awake; Done with its dialog of what the session leaves open (here uncommitted files), Undo,
-// the Archived view and bringing a session back by opening it; and the page at 390 px.
+// the Archived view and bringing a session back by opening it; and the page at 390 px. On the
+// board, an archived card's mark says why and when on hover and on keyboard focus.
 import { execFile } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -14,6 +15,7 @@ import type {
   HostedSessionsResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { SESSIONS } from './fixture.ts';
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -175,5 +177,38 @@ test('open wakes; j and k pass sleeping rows by; Keep awake; Done, Undo, Archive
     expect(problems).toEqual([]);
   } finally {
     for (const m of made) await s.remove(m.id);
+  }
+});
+
+test('the board’s Archived mark says why and when, on hover and on keyboard focus', async ({
+  page,
+}) => {
+  const { id, name } = SESSIONS.shipping;
+  const archive = (archived: boolean) =>
+    page.request.patch(`/api/sessions/${id}`, { data: { archived } });
+  expect((await archive(true)).ok()).toBe(true);
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/?hidden=true&group=sessions');
+    const card = page.getByRole('link', { name });
+    // The link's name carries the why, for a screen reader.
+    await expect(card).toHaveAccessibleName(/Archived by you, /);
+    // Its tooltip, while open, describes the mark (Radix's aria-describedby).
+    const mark = card.locator('[data-archived]');
+    const tip = page.getByRole('tooltip').filter({ hasText: /^Archived by you, / });
+    await mark.hover();
+    await expect(mark).toHaveAccessibleDescription(/^Archived by you, \S/);
+    // Away in steps, as a pointer moves: Radix lets one cross to the tooltip before it closes.
+    await page.mouse.move(1400, 880, { steps: 10 });
+    await expect(tip).toHaveCount(0);
+    // From the keyboard: the card in focus shows it too (j moves through the archived cards,
+    // which may hold others before it).
+    await expect(async () => {
+      await page.keyboard.press('j');
+      await expect(card).toBeFocused({ timeout: 500 });
+    }).toPass({ timeout: 5000 });
+    await expect(mark).toHaveAccessibleDescription(/^Archived by you, \S/);
+  } finally {
+    await archive(false);
   }
 });

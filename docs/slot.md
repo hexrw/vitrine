@@ -4,7 +4,7 @@ One heavy process at a time on this machine, across every Claude Code session: a
 
 | Path | Owns |
 |---|---|
-| `src/core/slot-config.ts` | What counts as heavy and whether the slot is on: `<data>/slot/config.json`, the default patterns, matching a shell line |
+| `src/core/slot-config.ts` | What counts as heavy and whether the slot is on: `<data>/slot/config.json`, the default patterns, matching a shell line (wrapper scripts given by path: `wrapper-script.ts`) |
 | `src/core/slot.ts` | The coordinator: the state file, grant and refuse, the queue, release, keep, the reaper, what a hold recorded and stopping it |
 | `src/core/slot-view.ts` | The state as the page and `vitrine slot status` show it, each session under the name Vitrine knows |
 | `src/cli/slot-hook.ts` | `vitrine hook pre-tool` and `vitrine hook session-end`; `src/cli/main.ts` loads only this module for them |
@@ -36,6 +36,7 @@ Five kinds: dev servers, end-to-end runs, test runs, builds, installs. `patterns
 - here-documents and quoted text are left out (`echo "npm run build"` is light), and `bash -c '...'` strings are looked into (not over `ssh`);
 - the line is split at `&&`, `||`, `;`, `|`, `&`, `$(`, backticks and parentheses;
 - leading `VAR=value` words, wrappers (`nohup`, `time`, `env`, `npx`, `bunx`, `timeout 600` ...) and their options are dropped, the program's folder is dropped (`./node_modules/.bin/vite` is `vite`), and `--prefix DIR`, `-C DIR`, `--cwd DIR`, `--filter X` are taken out;
+- a program given by a path outside the system's bin folders may be a wrapper script (a lock, a pinned runtime): the patterns see the command as it stands and then what follows it, so `/opt/tools/with-lock npm ci` is `npm ci`. A program whose name ends in a runtime after a separator is that runtime (`scripts/pinned-bun run build` is `bun run build`; bun, node, npm, pnpm, yarn, deno, python, cargo, go), and what it runs decides as it would without the wrapper (`wrapper-script.ts`, shared with the browser-use rule). A wrapper never changes how a command is counted: `scripts/pinned-bun test tests/x.test.ts` is light as `bun test tests/x.test.ts` is (one unit test file), `scripts/pinned-bun run build` heavy as `bun run build` is;
 - a command asking for `--help` or `--version` is light.
 
 `VITRINE_SLOT=light <command>` makes one call light (a false match); `VITRINE_SLOT=heavy <command>` makes one call heavy. A file that is missing or not JSON reads as the defaults with the slot off; a bad field falls back to its default, so a hand edit gone wrong never blocks a command. A pattern that does not compile is skipped. The Settings page refuses it with the reason.

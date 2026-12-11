@@ -215,15 +215,17 @@ export async function sleepIdle(
 
 /**
  * Rule D by itself: what nobody touched for sessionArchiveAfterDays (except what has an open
- * question or action item for the owner), and hosted records whose temporary folder is gone.
+ * question or action item for the owner), and ended sessions whose temporary folder is gone
+ * (`autoArchive`; `rules` replaces the folder check and the batch size in tests).
  */
 export function archiveUntouched(
   db: Db,
   now = Date.now(),
   activeAt: (id: string) => number | undefined = () => undefined,
+  rules: { gone?: (cwd: string) => boolean; perSweep?: number } = {},
 ): { id: string; why: ArchivedWhy }[] {
   const days = getSettings(db).sessionArchiveAfterDays ?? 30;
-  const chosen = autoArchive(archiveFacts(db, activeAt), now, days);
+  const chosen = autoArchive(archiveFacts(db, activeAt), now, days, rules.gone, rules.perSweep);
   for (const why of ['untouched', 'gone'] as const) {
     const ids = chosen.filter((c) => c.why === why).map((c) => c.id);
     if (ids.length > 0) archive(db, ids, why, now);

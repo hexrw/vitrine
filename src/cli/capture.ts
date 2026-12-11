@@ -67,6 +67,8 @@ interface CaptureResult {
   /** Seconds from the page opening to the end of the run. */
   seconds: number | null;
   band: Band | null;
+  /** --read-only: the requests aborted (the first ones) and how many in all; null without it. */
+  blocked: { total: number; requests: { method: string; path: string }[] } | null;
 }
 
 const TRANSCODE_MS = 15 * 60_000;
@@ -96,6 +98,38 @@ function toBand(v: unknown): Band | null {
   });
   if (segments.length === 0) return null;
   return { width, height, segments, cut: list(band.cut).flatMap((t) => text(t) ?? []) };
+}
+
+/** What --read-only aborted, as the runner reports it. */
+function blockedOf(value: unknown): CaptureResult['blocked'] {
+  if (!value || typeof value !== 'object') return null;
+  const raw = obj(value);
+  const requests = list(raw.requests).flatMap((r) => {
+    const request = obj(r);
+    const method = text(request.method);
+    const path = text(request.path);
+    return method && path ? [{ method, path }] : [];
+  });
+  return { total: num(raw.total) ?? requests.length, requests };
+}
+
+/** The most blocked requests printed after a run; the rest are counted. */
+const BLOCKED_SHOWN = 20;
+
+/** --read-only: what the run aborted, after its own output; nothing without the option. */
+function printBlocked(result: CaptureResult): void {
+  const blocked = result.blocked;
+  if (!blocked) return;
+  if (blocked.total === 0) {
+    console.log('read-only: no request that writes was made');
+    return;
+  }
+  const what =
+    blocked.total === 1 ? '1 request that writes' : `${blocked.total} requests that write`;
+  console.log(`read-only: blocked ${what}:`);
+  for (const r of blocked.requests.slice(0, BLOCKED_SHOWN)) console.log(`  ${r.method} ${r.path}`);
+  const more = blocked.total - Math.min(blocked.requests.length, BLOCKED_SHOWN);
+  if (more > 0) console.log(`  and ${more} more`);
 }
 
 function readResult(dir: string, exitCode: number): CaptureResult {
@@ -133,6 +167,7 @@ function readResult(dir: string, exitCode: number): CaptureResult {
       return t !== null && label ? [{ t, label }] : [];
     }),
     video: text(raw.video),
+    blocked: blockedOf(raw.blocked),
     lead: num(raw.lead) ?? 0,
     crop: toRect(raw.crop),
     viewport: width !== null && height !== null ? { width, height } : null,
@@ -206,6 +241,7 @@ async function capture(
     actionTimeout: (input.num('action-timeout') ?? 15) * 1000,
     timeout: input.num('timeout') ?? Math.max(180, navTimeout + 120),
     wait: input.num('wait'),
+    readOnly: input.flag('read-only'),
   };
   if (mode === 'record') {
     const crop = input.str('crop');
@@ -236,7 +272,9 @@ async function capture(
     stdio: ['inherit', 'inherit', 'inherit'],
   });
   const code = await proc.exited;
-  return { dir, result: readResult(dir, code) };
+  const result = readResult(dir, code);
+  printBlocked(result);
+  return { dir, result };
 }
 
 async function publishShots(
@@ -555,6 +593,13 @@ const BROWSER: OptionSpec[] = [
     help:
       'run everything but publish nothing: keep the captures in a temp folder and print what ' +
       'would have been published',
+  },
+  {
+    name: 'read-only',
+    type: 'boolean',
+    help:
+      'abort every request that is not GET, HEAD or OPTIONS during the capture, and list them ' +
+      '(method and path) after the run: for recording against a shared or live environment',
   },
   { name: 'headed', type: 'boolean', help: 'show the browser window' },
   FOR,

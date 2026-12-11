@@ -8,7 +8,9 @@
 |---|---|
 | `server` | `ansible/check-vault.sh` (the vault is encrypted), Playwright's Chromium and ffmpeg (for `tests/capture-video.test.ts`), `bunx biome check src tests`, `bunx tsc --noEmit -p .`, `bun test tests`, `scripts/build-bin "$RUNNER_TEMP/vitrine"` (fails unless the binary says the pinned Bun built it) |
 | `web` | `bun run typecheck` (`tsconfig.app.json`, then `tsconfig.node.json`), `bun test src/lib`, `bun run build`, then the board's first load measured as `CLAUDE.md` does (fails above 200 kB) |
-| `e2e` | `bunx tsc --noEmit -p tests/e2e`, the UI build, `bunx playwright test --project=chromium --workers=1`. On failure the Playwright report and traces are kept as the `playwright-report` artifact for 14 days |
+| `e2e` | ffmpeg (the seeded store's recording, poster and length), `bunx tsc --noEmit -p tests/e2e`, the UI build, `bunx playwright test --project=chromium --workers=1`. On failure the Playwright report and traces are kept as the `playwright-report` artifact for 14 days |
+
+ffmpeg is installed in `server` and `e2e` only (`web` needs none), from apt through a cache of the packages keyed on the runner's system release (`awalsh128/cache-apt-pkgs-action`), so the mirror is asked only when that cache misses. The install has 6 minutes; a try that stalls is cut off and made once more straight from apt, with apt's own retries and a 30 s network timeout. Bump the `-1` in the cache's version to refill it.
 
 CI is the only place the full typecheck and the full suites run. Locally, run the files that cover the change. One check in `tests/bun-pin.test.ts` runs only in CI: the Bun running the tests and `scripts/pinned-bun --version` both report the pin.
 
@@ -82,6 +84,7 @@ All specs share the one server and run one file after another on one worker, the
 | The e2e job hangs at the end | The server's stop does not settle after a terminal WebSocket | The e2e server caps each wait at 3 s |
 | A test that starts Playwright passes alone and fails in `bun test tests` with `Executable doesn't exist at /tmp/.../home/.cache/ms-playwright/...` | Other test files set `process.env.HOME` for the rest of the run; a child given a copy of `process.env` gets that folder, and Playwright looks for its browsers under HOME. `Bun.spawn` without `env` keeps the original HOME, so a probe run that way still passes | Children that start a browser get the user's HOME back (`childEnv()` in `tests/capture-video.test.ts`) |
 | CI green, feature broken with the real Claude Code | The fake showed an older trust dialog wording | The fake draws both wordings; screen reading is also checked with the real Claude Code |
+| `lifecycle.e2e.ts`: a session opened from the Archived view stays `exited`, the open answering 500 `database is locked` | The open unarchives in a transaction that read before it wrote; the session daemon, a process of its own, wrote the store in between (it was stopping another session), so the write failed at once on a stale snapshot, which the busy timeout does not cover | Transactions that write take the write lock as they begin (`atomic` in `src/core/db.ts`, and the direct ones in `activity.ts`, `sessions.ts`, `store.ts`: BEGIN IMMEDIATE); `tests/store.test.ts` writes from another connection in the middle of one |
 
 A new cause goes into this table with its fix.
 

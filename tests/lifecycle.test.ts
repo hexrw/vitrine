@@ -280,6 +280,49 @@ describe('archive', () => {
     expect(getHosted(db, 'host-tmp')).toMatchObject({ archivedWhy: 'gone' });
   });
 
+  test('a gone temporary folder archives a board-only session too, unless it waits on the owner; in batches', () => {
+    const fact = (id: string, over: Partial<ArchiveFacts> = {}): ArchiveFacts => ({
+      id,
+      hosted: false,
+      running: false,
+      archived: false,
+      pinned: false,
+      cwd: '/tmp/vitrine-test-gone-board',
+      touchedAt: NOW,
+      openItems: false,
+      ...over,
+    });
+    const gone = () => true;
+    expect(
+      autoArchive(
+        [
+          fact('board-tmp'),
+          fact('board-asks', { openItems: true }),
+          fact('board-live', { running: true }),
+          fact('board-kept', { cwd: '/Users/me/work' }),
+          fact('host-asks', { hosted: true, openItems: true }),
+        ],
+        NOW,
+        30,
+        gone,
+      ),
+    ).toEqual([{ id: 'board-tmp', why: 'gone' }]);
+    // At most `perSweep` by this rule in one sweep; the next sweep takes the rest.
+    const many = Array.from({ length: 5 }, (_, i) => fact(`board-${i}`));
+    expect(autoArchive(many, NOW, 30, gone, 2).map((c) => c.id)).toEqual(['board-0', 'board-1']);
+
+    // From the store: an ended board session in a gone temporary folder; not a live one.
+    const folder = '/tmp/vitrine-test-gone-board';
+    boardSession('claude-board-tmp', NOW, { cwd: folder });
+    boardSession('claude-board-live', NOW, { cwd: folder });
+    db.sqlite.query(`UPDATE sessions SET status = 'idle' WHERE id = 'claude-board-live'`).run();
+    const chosen = archiveUntouched(db, NOW, undefined, { gone: (cwd) => cwd === folder });
+    expect(chosen).toContainEqual({ id: 'claude-board-tmp', why: 'gone' });
+    expect(chosen.map((c) => c.id)).not.toContain('claude-board-live');
+    expect(archivedAt('claude-board-tmp')).toMatchObject({ archived: 1, archived_why: 'gone' });
+    expect(archivedAt('claude-board-live')?.archived).toBe(0);
+  });
+
   test('what archiving leaves open: pull request, uncommitted changes, open records, a live cache', async () => {
     const repo = join(box.work, 'leftover-repo');
     mkdirSync(repo, { recursive: true });
