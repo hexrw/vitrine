@@ -1,10 +1,11 @@
 // The heavy slot's panel, opened from the Sessions page's bar: who holds it and since when, kept
 // or not, the owner's Release (asked again in place, since it stops processes) and Keep or
-// Unkeep; then who waits, in order; then the last day. Loaded on demand (src/lazy.ts).
+// Unkeep; with several slots, each slot in turn, held or free. Then who waits, in order; how many
+// run at once and the control that changes it; then the last day. Loaded on demand (src/lazy.ts).
 import type { SlotHolder, SlotResponse } from '@shared/types';
 import { Link } from '@tanstack/react-router';
 import { ChevronDown, Pin, PinOff, Square } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { toast } from 'sonner';
 import { useSlotAction } from '@/api/slot';
 import { Button } from '@/components/ui/button';
@@ -14,9 +15,23 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Label } from '@/components/ui/label';
 import { clockTime } from '@/lib/format';
 import { SLOT } from '@/lib/glossary-terminal';
-import { historyLine, holderFacts, keptWords, limitWords, spanWords } from '@/lib/slot';
+import {
+  countOf,
+  countReason,
+  historyLine,
+  holderFacts,
+  holdersOf,
+  keptWords,
+  limitWords,
+  overWords,
+  several,
+  slotRows,
+  spanWords,
+} from '@/lib/slot';
+import { SlotCountSelect } from './slot-count';
 import { TOUCH_ITEM } from './touch';
 
 const HEADING = 'font-medium text-muted-foreground text-xs';
@@ -78,7 +93,7 @@ function Holder({ holder, now }: { holder: SlotHolder; now: number }) {
               className="pointer-coarse:h-11"
               onClick={() =>
                 action.mutate(
-                  { action: 'release' },
+                  { action: 'release', session: holder.session },
                   {
                     onSuccess: () => {
                       setAsking(false);
@@ -119,7 +134,7 @@ function Holder({ holder, now }: { holder: SlotHolder; now: number }) {
               disabled={action.isPending}
               onClick={() =>
                 action.mutate(
-                  { action: 'unkeep' },
+                  { action: 'unkeep', session: holder.session },
                   { onSuccess: () => toast.success(SLOT.unkeptDone), onError: fail },
                 )
               }
@@ -147,7 +162,11 @@ function Holder({ holder, now }: { holder: SlotHolder; now: number }) {
                     className={TOUCH_ITEM}
                     onSelect={() =>
                       action.mutate(
-                        { action: 'keep', minutes: hours === null ? null : hours * 60 },
+                        {
+                          action: 'keep',
+                          minutes: hours === null ? null : hours * 60,
+                          session: holder.session,
+                        },
                         { onSuccess: () => toast.success(SLOT.keptDone), onError: fail },
                       )
                     }
@@ -164,22 +183,69 @@ function Holder({ holder, now }: { holder: SlotHolder; now: number }) {
   );
 }
 
+/** How many run at once: the select, how it came about, what more risks. */
+function Count({ view }: { view: SlotResponse }) {
+  const id = useId();
+  const over = overWords(view);
+  return (
+    <section aria-label={SLOT.countSetting} className="grid gap-1.5 border-t px-4 py-3">
+      <div className="flex items-center justify-between gap-3">
+        <Label htmlFor={id} className={HEADING}>
+          {SLOT.count}
+        </Label>
+        <SlotCountSelect id={id} count={view.count} />
+      </div>
+      <p className="text-muted-foreground text-xs">
+        {countReason(view.count)} {SLOT.countRisk}
+      </p>
+      {over && <p className="font-medium text-waiting-ink text-xs">{over}</p>}
+    </section>
+  );
+}
+
 export function SlotPanel({ view, now }: { view: SlotResponse; now: number }) {
+  const many = several(view);
+  const n = countOf(view);
+  const holders = holdersOf(view);
   return (
     <div className="grid text-sm" data-slot-panel="">
       <div className="px-4 pt-3.5 pb-3">
-        <h2 className="font-semibold text-[0.9375rem]">{SLOT.name}</h2>
+        <h2 className="font-semibold text-[0.9375rem]">
+          {many ? SLOT.nameMany : SLOT.name}
+          {many && (
+            <span className="ml-2 font-normal text-muted-foreground">
+              {SLOT.heldOf(holders.length, n)}
+            </span>
+          )}
+        </h2>
         <p className="mt-0.5 text-muted-foreground text-xs">
-          {view.enabled ? SLOT.about : SLOT.off}
+          {!view.enabled ? SLOT.off : many ? SLOT.aboutMany(n) : SLOT.about}
         </p>
       </div>
-      <section aria-label={SLOT.holder} className="border-t px-4 py-3">
-        {view.holder ? (
-          <Holder holder={view.holder} now={now} />
-        ) : (
-          <p className="text-muted-foreground">{SLOT.freeBody}</p>
-        )}
-      </section>
+      {many ? (
+        <section aria-label={SLOT.holder} className="border-t px-4 py-3">
+          <ol className="grid gap-4">
+            {slotRows(view).map(({ slot, holder }) => (
+              <li key={slot} aria-label={SLOT.slotN(slot)} className="grid gap-1">
+                <h3 className={HEADING}>{SLOT.slotN(slot)}</h3>
+                {holder ? (
+                  <Holder holder={holder} now={now} />
+                ) : (
+                  <p className="text-muted-foreground">{SLOT.slotFree}</p>
+                )}
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : (
+        <section aria-label={SLOT.holder} className="border-t px-4 py-3">
+          {holders[0] ? (
+            <Holder holder={holders[0]} now={now} />
+          ) : (
+            <p className="text-muted-foreground">{SLOT.freeBody}</p>
+          )}
+        </section>
+      )}
       <section aria-labelledby="slot-queue" className="border-t px-4 py-3">
         <h3 id="slot-queue" className={HEADING}>
           {SLOT.queue}
@@ -202,6 +268,7 @@ export function SlotPanel({ view, now }: { view: SlotResponse; now: number }) {
           </ol>
         )}
       </section>
+      <Count view={view} />
       <section aria-labelledby="slot-history" className="border-t px-4 py-3">
         <h3 id="slot-history" className={HEADING}>
           {SLOT.history}

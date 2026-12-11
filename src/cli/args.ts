@@ -296,7 +296,7 @@ const GROUPS: [Group, string][] = [
   ['run', 'run and maintain Vitrine:'],
   [
     'slot',
-    'share the heavy slot: one heavy process at a time across sessions (vitrine slot <command>):',
+    'share the heavy slot: a limited number of heavy processes at a time across sessions (vitrine slot <command>):',
   ],
   ['sessions', 'run Claude Code sessions in terminals Vitrine keeps (vitrine session <command>):'],
 ];

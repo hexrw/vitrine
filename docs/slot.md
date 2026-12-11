@@ -1,20 +1,58 @@
 # The heavy slot
 
-One heavy process at a time on this machine, across every Claude Code session: a dev server, an end-to-end run, a test run, a build or an install. A session holds the slot while it runs one; the others wait their turn instead of starting theirs alongside. Off by default.
+A limited number of heavy processes at a time on this machine, across every Claude Code session: a dev server, an end-to-end run, a test run, a build or an install. Up to the count's number of sessions each hold a slot while they run one (one on a small machine); the others wait their turn in one queue instead of starting theirs alongside. Off by default.
 
 | Path | Owns |
 |---|---|
 | `src/core/slot-config.ts` | What counts as heavy and whether the slot is on: `<data>/slot/config.json`, the default patterns, matching a shell line (wrapper scripts given by path: `wrapper-script.ts`) |
-| `src/core/slot.ts` | The coordinator: the state file, grant and refuse, the queue, release, keep, the reaper, what a hold recorded and stopping it |
+| `src/core/slot.ts` | The coordinator: the state file and its upgrade, grant and refuse, the queue, release, keep, the reaper, what a hold recorded and stopping it |
+| `src/core/slot-count.ts` | How many at once: the automatic rule, reading what the machine has (sysctl, sysfs), the count's words |
 | `src/core/slot-view.ts` | The state as the page and `vitrine slot status` show it, each session under the name Vitrine knows |
 | `src/cli/slot-hook.ts` | `vitrine hook pre-tool` and `vitrine hook session-end`; `src/cli/main.ts` loads only this module for them |
-| `src/cli/slot.ts` | `vitrine slot status, queue, acquire, release, keep, unkeep, on, off` |
+| `src/cli/slot.ts` | `vitrine slot status, queue, acquire, release, keep, unkeep, count, on, off` |
 | `src/server/slot-routes.ts` | The routes for the Sessions page, the reaper on a timer, the change signal |
-| `web/src/lib/slot.ts`, `features/terminal/slot-*.tsx`, `features/settings/slot-section.tsx` | The bar's indicator, the rows' marks, the panel, the Settings group |
+| `web/src/lib/slot.ts`, `features/terminal/slot-*.tsx`, `features/settings/slot-section.tsx` | The bar's indicator, the rows' marks, the panel, the count's control (`slot-count.tsx`), the Settings group |
 
 ## Turning it on
 
 Settings, Heavy commands, "Coordinate heavy commands" (or `vitrine slot on`), then `vitrine hooks install`: with the setting on, it adds two command hooks to Claude Code's `settings.json` beside Vitrine's other four, `PreToolUse` on `Bash` (`vitrine hook pre-tool`) and `SessionEnd` (`vitrine hook session-end`). With the setting off, `vitrine hooks install` takes them out; `vitrine hooks remove` takes out every Vitrine hook. `install.sh` runs `vitrine hooks install`, so it follows the setting too. `vitrine doctor` says whether the slot is on and whether its hooks are installed. The hooks do nothing while the setting is off, so turning it off takes effect at once.
+
+## How many at once
+
+`count` in `<data>/slot/config.json`: `"auto"` (the default) or a whole number from 1 to 8. `vitrine slot count` shows it and how it was worked out, `vitrine slot count 2` or `vitrine slot count auto` sets it; so do "At once" on the slot's panel and "Heavy commands at once" in Settings, Heavy commands, both a select between automatic (with what it gives on this machine) and 1 to 8, with what a higher number risks. The helper does not change it: the slot's configuration is not in the settings registry, so none of its tools reach it. A count that is missing or bad in the file reads as automatic.
+
+Automatic is **one slot per 16 GB of memory and per 4 performance cores, whichever gives fewer, at least 1 and at most 4.** It is worked out from what the machine has in total, never from its load of the moment, so it does not move from one minute to the next:
+
+- memory as sold: what the system reports (`os.totalmem()`), rounded up to an even number of GB, since Linux keeps a little for itself (a 32 GB machine reports about 31.3);
+- performance cores: on macOS `hw.perflevel0.physicalcpu` (every core, `hw.physicalcpu`, on an Intel Mac); on Linux the physical cores of `/sys/devices/system/cpu` (the processors sharing `core_cpus_list` are one core) that the kernel does not mark as efficiency cores (listed in `/sys/devices/cpu_atom/cpus` on Intel's hybrid processors, or of lower `cpu_capacity` on ARM); elsewhere every processor (`os.availableParallelism()`).
+
+The machine is measured once (one `sysctl` through `runCommand` on macOS, a few small files on Linux) and kept in the state's `meta` table: by the first heavy command's hook, again each time the server starts, and by `vitrine slot status` and `vitrine slot count`. Until something has measured it, automatic gives one. `VITRINE_SLOT_MACHINE=<GB>,<performance cores>,<efficiency cores>` stands for the machine in tests.
+
+| Memory | Performance cores | By memory | By cores | Slots |
+|---|---|---|---|---|
+| 8 GB | 4 | 0 | 1 | 1 |
+| 16 GB | 4 | 1 | 1 | 1 |
+| 16 GB | 8 | 1 | 2 | 1 |
+| 32 GB | 8 | 2 | 2 | 2 |
+| 32 GB | 12 | 2 | 3 | 2 |
+| 64 GB | 12 | 4 | 3 | 3 |
+| 64 GB | 16 | 4 | 4 | 4 |
+| 128 GB | 12 | 8 | 3 | 3 |
+| 128 GB | 16 or more | 8 | 4 or more | 4 |
+
+What the numbers rest on: one run of each kind of heavy command of this repository, once each and one at a time, its whole process tree sampled with `ps` every half second and timed with `/usr/bin/time -l`, on a 16 GB laptop with 4 performance cores:
+
+| Run | Time | Peak memory of the process tree | Cores busy at the peak (over 1 s) | On average |
+|---|---|---|---|---|
+| A build (`bun run build:web`) | 8 s | 1.5 GB (its largest process 1.8 GB) | 2.5 | 1.9 |
+| A test file (`tests/slot-cli.test.ts`, which starts the command as child processes) | 5 s | 0.4 GB | 0.6 | 1.8 |
+| An end-to-end spec (`tests/e2e/slot.e2e.ts` with its server and Chromium) | 5 s | 1.2 GB | 1.2 | 1.0 |
+
+Before any of them ran, the system, a browser and a few Claude Code sessions already kept 12 GB of the 16 in use (active, wired and compressed pages in `vm_stat`) and the swap was nearly full. One heavy run fits in what is left; two at once, up to 3.6 GB more, push the machine into swap, which is how such a laptop gets brought down. Hence a slot per 16 GB: the first 16 GB carry the base load and one heavy run, and a larger machine is given one more slot per further 16 GB, which also holds the heavier runs of a larger project. Hence a slot per 4 performance cores: a build keeps 2 to 2.5 cores busy at its peak, and the sessions themselves and the browser need the rest. Efficiency cores are not counted: they are the slower ones, and they keep the rest of the machine responsive while the performance cores are busy. The ceiling of 4 keeps the automatic count conservative on the largest machines; a number set by hand goes to 8.
+
+Lowering the count stops nobody: the holds there are run on and end by their own rules, and no hold is granted until fewer sessions hold one than the count. Raising it lets the sessions waiting in `vitrine slot acquire` take the new slots within 2 s.
+
+There is no guard on memory pressure. macOS has a pressure level of its own (`kern.memorystatus_vm_pressure_level`), but it reads "normal" well past the point that matters: in the measurements above it stayed at 1 with 12 of 16 GB in use and the swap almost full. Linux has no level at all: pressure stall information (`/proc/pressure/memory`) is a share of time lost waiting for memory, the threshold would be a guess, and some kernels and containers do not have it. A guard that holds on one system and guesses on the other is left out; the count, from the machine's totals, is the guard.
 
 ## What counts as heavy
 
@@ -23,6 +61,7 @@ Settings, Heavy commands, "Coordinate heavy commands" (or `vitrine slot on`), th
 ```json
 {
   "enabled": true,
+  "count": "auto",
   "kinds": {
     "server": { "on": true, "patterns": null },
     "build": { "on": true, "patterns": ["^make( |$)", "^(npm|pnpm) run build( |$)"] }
@@ -43,34 +82,47 @@ Five kinds: dev servers, end-to-end runs, test runs, builds, installs. `patterns
 
 ## The state and concurrency
 
-`<data>/slot/slot.db`, a SQLite file of its own (WAL, 5 s busy timeout), not the store: the hook, the command and the server use it with or without a server running, and it never needs a store migration. Its tables: `hold` (one row: who, since when, kept until, the command that took it), `runs` (the hold's heavy commands and the process groups found for them), `waiters` (the queue, in id order), `events` (the last day: granted, refused, waiting, released, reaped, kept, unkept), `notices` (a note for a session whose hold the reaper ended, told once on its next request), `meta` (when the reaper last ran).
+`<data>/slot/slot.db`, a SQLite file of its own (WAL, 5 s busy timeout), not the store: the hook, the command and the server use it with or without a server running, and it never needs a store migration. Its tables: `holds` (one row per slot held, keyed by the slot's number from 1, one per session: who, since when, kept until, the command that took it), `hold_runs` (each hold's heavy commands, by slot, and the process groups found for them), `waiters` (the queue, in id order), `events` (the last day: granted, refused, waiting, released, reaped, kept, unkept), `notices` (a note for a session whose hold the reaper ended, told once on its next request), `meta` (when the reaper last ran, what the machine has).
 
-Every change is one `BEGIN IMMEDIATE` transaction, which takes SQLite's write lock before reading, so two processes never both read the slot free and both take it, and the lock goes with a process that dies. A file that is not a database is moved aside (`slot.db.corrupt-<time>`, said in `<data>/hooks/errors.log`) and started afresh. Reading the state through the server never creates the file.
+Every change is one `BEGIN IMMEDIATE` transaction, which takes SQLite's write lock before reading, so two processes never both count a slot free and both take it, and the lock goes with a process that dies. A grant takes the lowest slot number not held. A file that is not a database is moved aside (`slot.db.corrupt-<time>`, said in `<data>/hooks/errors.log`) and started afresh. Reading the state through the server never creates the file.
+
+### Its versions, and an older build on a newer file
+
+The file's version is its `PRAGMA user_version`. Version 1 held one hold: `hold` (one row, `id = 1`) and `runs`. Version 2 is the one above. Opening a file older than the build's version upgrades it in place, in the transaction that also checks the version again, so two processes opening it at once upgrade it once: the one hold of version 1 becomes slot 1's, its runs with it (their ids kept), so a hold running through a deploy carries on, keeps its recorded processes and is still stopped by its release. A missing file is made as version 1 and upgraded at once, so every file takes the same path.
+
+Under the old names, version 2 keeps `hold` and `runs` as views of slot 1, with `INSTEAD OF` triggers that send their writes to slot 1's rows. A build of version 1 (a hook still running the previous binary for a moment during a deploy, or a build rolled back to) opens the file without touching its schema, since its version is past 1, and then works on slot 1 as if it were the only slot:
+
+- it sees the hold in slot 1, or the slot free when slot 1 is; it never sees slots 2 and up, and leaves them, their runs and their holders alone, also when it frees slot 1 (its `DELETE FROM runs` deletes slot 1's runs only);
+- a session that holds slot 1 goes on through it; another session is refused while slot 1 is held, even if a higher slot is free, and gets slot 1 when it is free and nobody waits ahead (the queue is the same table); with a count of 1 this is exactly what the new build does;
+- a session that holds a higher slot is refused by it while slot 1 is held by another session: `vitrine slot acquire`, which the refusal asks for, returns at once from the new build, which knows the session holds a slot. Given slot 1 while it holds another, the session moves to slot 1 with its runs: a session never holds two;
+- it counts no further slots, so with a count above 1 it may grant slot 1 while the count is already reached only after the count was lowered below what holds; the new build then grants nothing until fewer hold.
+
+An older server reads the same views: its page shows slot 1's hold, and a change it saves to the configuration drops `count`, which then reads as automatic.
 
 ## Who
 
-A holder or waiter is a Claude Code session: its id is the hook's `session_id`, or `$CLAUDE_CODE_SESSION_ID` (`--session` for `vitrine slot`). Subagents run under their session's id, so they share its hold; only the session releases it. Typed in a plain terminal, `vitrine slot acquire` holds for `manual-<pid of the shell>`, and the shell's end ends that hold. The session's claude process is found in Claude Code's live session files (`<claude>/sessions/<pid>.json`); its end ends the hold. Messages call a session by Claude's name for it, else its folder; the page and `vitrine slot status` use the name Vitrine knows: its hosted session's title, its name in the store, else that.
+A holder or waiter is a Claude Code session, and a session holds at most one slot: its id is the hook's `session_id`, or `$CLAUDE_CODE_SESSION_ID` (`--session` for `vitrine slot`). Subagents run under their session's id, so they share its hold; only the session releases it. Typed in a plain terminal, `vitrine slot acquire` holds for `manual-<pid of the shell>`, and the shell's end ends that hold. The session's claude process is found in Claude Code's live session files (`<claude>/sessions/<pid>.json`); its end ends the hold. Messages call a session by Claude's name for it, else its folder; the page and `vitrine slot status` use the name Vitrine knows: its hosted session's title, its name in the store, else that.
 
 ## The hook
 
 `vitrine hook pre-tool` reads the event on stdin (Claude Code's PreToolUse input: `session_id`, `cwd`, `tool_name`, `tool_input.command`, `agent_id` for a subagent) and always exits 0:
 
 - not Bash, an empty command, the slot off, or a light command: no output, no state touched (the configuration file and a match, nothing else);
-- heavy, and this session holds the slot: recorded, no output, the command runs;
-- heavy and the slot free with nobody waiting ahead: granted. Output `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "..."}}`, no `permissionDecision`, so Claude Code's own permission rules still apply; the context says to release as soon as the work is done, to start a dev server with `run_in_background: true`, the reaper's limits, keep and unkeep, and that subagents never release;
-- heavy and held by another session (or the first waiter is another session): `"permissionDecision": "deny"` with a `permissionDecisionReason` that Claude reads: what holds it and for how long, how many wait, and what to do: run `vitrine slot acquire` with `run_in_background: true`, carry on with light work, rerun the command once that exits, never skip it or start it another way, `VITRINE_SLOT=light` only for a false match.
+- heavy, and this session holds a slot: recorded on its hold, no output, the command runs;
+- heavy, and more slots are free than sessions wait ahead of this one: granted. Output `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "..."}}`, no `permissionDecision`, so Claude Code's own permission rules still apply; the context says to release as soon as the work is done, to start a dev server with `run_in_background: true`, the reaper's limits, keep and unkeep, and that subagents never release;
+- heavy otherwise (every slot held by other sessions, or the free ones go to sessions waiting ahead): `"permissionDecision": "deny"` with a `permissionDecisionReason` that Claude reads: how many slots there are ("this machine's one heavy slot", "one of this machine's 3 heavy slots"), who holds each and for how long, the session's place in the queue ("would be 3rd"), and what to do: run `vitrine slot acquire` with `run_in_background: true`, carry on with light work, rerun the command once that exits, never skip it or start it another way, `VITRINE_SLOT=light` only for a false match. With a count of 1 the words are the one slot's, as before.
 
-Before answering a refusal it runs a pass of the reaper when one is due, so a hold that ended while no server ran is not kept. It starts nothing. Anything that goes wrong (a state folder it cannot open, a lock held past 5 s) goes to `<data>/hooks/errors.log` and the command runs. `vitrine hook session-end` frees the ending session's hold unless kept (not on `/clear`), stopping what it recorded, and drops its waiters.
+Before answering it runs a pass of the reaper when one is due and another session holds a slot, so a hold that ended while no server ran is not kept. With the count automatic and the machine never measured, it measures it first (once: then it is kept). It starts nothing. Anything that goes wrong (a state folder it cannot open, a lock held past 5 s) goes to `<data>/hooks/errors.log` and the command runs. `vitrine hook session-end` frees the ending session's hold unless kept (not on `/clear`), stopping what it recorded, and drops its waiters.
 
 Time, measured on the built binary on a laptop: about 26 ms for the process to start and read its input, 28 ms for a light command, 33 to 36 ms for a heavy one (granted, recorded or refused). `main.ts` loads only `slot-hook.ts` for the hook; the whole command takes 36 ms to start.
 
 ## Acquire and the queue
 
-`vitrine slot acquire` adds a waiter (its own pid), then tries every 2 s: held by its session already (done), its turn and the slot free (granted, done), or waiting (a line a minute says on whom). It exits 0 once its session holds the slot; `--no-wait` exits 3 when the slot is not free now. A waiter whose process ended is dropped; Ctrl-C or SIGTERM takes it out of the queue. Waiters are served in the order they came; the hook does not jump the queue.
+`vitrine slot acquire` adds a waiter (its own pid), then tries every 2 s: its session holds a slot already (done), more slots free than sessions waiting ahead of it (granted, done), or waiting (a line a minute says on whom). It exits 0 once its session holds a slot; `--no-wait` exits 3 when none is free for it now. A waiter whose process ended is dropped; Ctrl-C or SIGTERM takes it out of the queue. Waiters are served in the order they came, one per freed slot: each try counts the holds in its own transaction, so when one slot comes free exactly one waiter gets it, whichever tries first; the hook does not jump the queue.
 
 ## Release, and what a hold stops
 
-`vitrine slot release` frees the slot when this session holds it (`--force`, or Release on the page: whoever holds it) and stops what was recorded for the hold. Nothing else is ever stopped, and nothing is matched by name:
+`vitrine slot release` frees this session's slot (`--session <id>`: that session's; `--force`: every hold, whoever holds it; Release on the page: the hold it is under) and stops what was recorded for that hold. Nothing else is ever stopped, and nothing is matched by name:
 
 - When the hook lets a heavy command through, it records the command's text. The shell Claude Code then starts for it is a child of the session's claude process, leads a process group of its own and holds the command in its command line (`eval '<command>'`). The next pass of the reaper, or the release, finds that shell in one `ps` and records its group, with the pid and start time of each process in it.
 - A recorded group is stopped (SIGTERM to the group, SIGKILL after 3 s) only while a process recorded in it is alive with the same start time: while one lives, the group id cannot have been reused.
@@ -78,8 +130,8 @@ Time, measured on the built binary on a laptop: about 26 ms for the process to s
 
 ## The reaper
 
-A hold that is not kept ends when it reached the cap (180 min), when its session's claude process is gone, when its dev server used no CPU (under 1 % of a core between passes) for 15 minutes, or when nothing recorded ran for 5 minutes. Ending it stops what it recorded and leaves a note for the session. The server runs a pass every 30 s while the slot is on or held; `vitrine slot status` runs one every time, and the hook and `acquire` run one when the last is 30 s old, so a slot never stays held because no server runs. `vitrine slot keep [minutes|forever]` (default 120 minutes) pauses the reaper and the cap; `unkeep` resumes them.
+Each hold by its own rules: a hold that is not kept ends when it reached the cap (180 min), when its session's claude process is gone, when its dev server used no CPU (under 1 % of a core between passes) for 15 minutes, or when nothing recorded ran for 5 minutes. Ending it stops what it recorded and leaves a note for the session; the other holds go on. The server runs a pass every 30 s while the slot is on or held; `vitrine slot status` runs one every time, and the hook and `acquire` run one when the last is 30 s old, so a slot never stays held because no server runs. `vitrine slot keep [minutes|forever]` (default 120 minutes) pauses the reaper and the cap for this session's hold (or the only hold there is; `--session <id>` names another); `unkeep` resumes them.
 
 ## On the page
 
-The Sessions page's bar shows the slot (hidden while it is off and free): free, held by whom, or kept, with how many wait. On a row, "Slot" marks the hosted session that holds it and "Waits n" one that waits. The indicator opens a panel: the holder (its session, how long, what it took the slot for, its command, what is recorded), Release (asked once more in place: it stops processes), Keep for 2 or 4 hours or until released, or Unkeep; the queue in order; the last day's history; the reaper's limits. The panel is a chunk of its own. The routes are on the terminal bridge (`/api/hosted-sessions/slot`), behind its checks, since a release stops processes; the configuration is `/api/slot/config`. The server tells the pages when the hook or the command changed what they show (a signature of the hold, the queue and the last event, read every second while a browser listens).
+The Sessions page's bar shows the slot (hidden while it is off and free): free, held by whom, or kept, with how many wait; with a count above 1, "2 of 3 held" and each holder in its label. On a row, "Slot" marks a hosted session that holds one and "Waits n" one that waits. The indicator opens a panel: the holder, or with several slots each slot in turn, held or free; for a hold its session, how long, what it took the slot for, its command, what is recorded, Release (asked once more in place: it stops processes), Keep for 2 or 4 hours or until released, or Unkeep, each sent with the hold's session; the queue in order; "At once", the count's control, with how it came about, what a higher number risks and, when more hold than the count, that nobody is stopped; the last day's history; the reaper's limits. With a count of 1 it reads as it always did. The panel is a chunk of its own. The routes are on the terminal bridge (`/api/hosted-sessions/slot`), behind its checks, since a release stops processes; one without a session acts on the first hold, as an older page asks. The configuration, the count with it, is `/api/slot/config`. The server tells the pages when the hook or the command changed what they show (a signature of the hold, the queue and the last event, read every second while a browser listens).

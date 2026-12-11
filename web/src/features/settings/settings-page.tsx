@@ -530,7 +530,7 @@ export function SettingsPage({ query: given = '' }: { query?: string }) {
   );
 }
 
-const SLOT_WORDS = `${SLOT.settingsTitle} ${SLOT.settingsAbout}`;
+const SLOT_WORDS = `${SLOT.settingsTitle} ${SLOT.settingsAbout} ${SLOT.countSetting}`;
 
 function Groups({
   ctx,

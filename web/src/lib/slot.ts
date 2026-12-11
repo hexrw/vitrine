@@ -1,6 +1,13 @@
 // The heavy slot as the Sessions page shows it: the bar's indicator, the mark on the rows of the
-// sessions that hold it or wait for it, and the panel's lines. Plain data in, words out.
-import type { HostedSession, SlotHistoryEvent, SlotHolder, SlotResponse } from '@shared/types';
+// sessions that hold a slot or wait for one, the panel's lines and the count's choices. One slot
+// (the count at 1) reads as it always did; more read as "2 of 3 held". Plain data in, words out.
+import type {
+  HostedSession,
+  SlotCount,
+  SlotHistoryEvent,
+  SlotHolder,
+  SlotResponse,
+} from '@shared/types';
 import { clockTime } from './format';
 import { SLOT } from './glossary-terminal';
 
@@ -34,15 +41,48 @@ export function keptWords(holder: SlotHolder, locale?: string): string | null {
   return null;
 }
 
+/** Every hold the view lists, by slot: `holders`, or an older server's one `holder`. */
+export const holdersOf = (view: SlotResponse | undefined): SlotHolder[] =>
+  view?.holders ?? (view?.holder ? [view.holder] : []);
+
+/** How many may hold a slot at once (an older server: one). */
+export const countOf = (view: SlotResponse | undefined): number => view?.count?.value ?? 1;
+
+/** Whether the page speaks of several slots: the count is above one, or more hold (it was lowered). */
+export const several = (view: SlotResponse | undefined): boolean =>
+  countOf(view) > 1 || holdersOf(view).length > 1;
+
 /**
- * The indicator. Hidden (off) while coordinating is off and nothing holds the slot; a hold that
+ * The indicator. Hidden (off) while coordinating is off and nothing holds a slot; a hold that
  * outlived turning it off still shows.
  */
 export function slotLook(view: SlotResponse | undefined, now: number, locale?: string): SlotLook {
   const waiting = view?.queue.length ?? 0;
-  const holder = view?.holder ?? null;
+  const holders = holdersOf(view);
+  const holder = holders[0] ?? null;
   if (!view || (!view.enabled && !holder)) return { tone: 'off', short: '', long: '', waiting };
   const queue = waiting > 0 ? `, ${SLOT.waiting(waiting)}` : '';
+  if (several(view)) {
+    const n = countOf(view);
+    if (!holder) {
+      const short = SLOT.allFree(n);
+      return { tone: 'free', short, long: `${SLOT.nameMany}: ${short}${queue}`, waiting };
+    }
+    const each = holders
+      .map((h) =>
+        [`${h.name} ${SLOT.forTime(spanWords(now - h.since))}`, keptWords(h, locale)]
+          .filter(Boolean)
+          .join(', '),
+      )
+      .join('; ');
+    const short = SLOT.heldOf(holders.length, n);
+    return {
+      tone: holders.every((h) => keptWords(h) !== null) ? 'kept' : 'held',
+      short,
+      long: `${SLOT.nameMany}: ${short}: ${each}${queue}`,
+      waiting,
+    };
+  }
   if (!holder) {
     return { tone: 'free', short: SLOT.free, long: `${SLOT.name}: ${SLOT.free}${queue}`, waiting };
   }
@@ -74,7 +114,7 @@ export function slotRole(
   const mine = (s: { session: string; hosted: string | null }) =>
     s.hosted === session.id ||
     (session.claudeSessionId !== null && s.session === session.claudeSessionId);
-  if (view.holder && mine(view.holder)) return { role: 'holds' };
+  if (holdersOf(view).some(mine)) return { role: 'holds' };
   const place = view.queue.findIndex(mine);
   return place >= 0 ? { role: 'waits', place: place + 1 } : null;
 }
@@ -139,4 +179,48 @@ export function patternProblem(pattern: string): string | null {
   } catch (error) {
     return error instanceof Error ? error.message : 'not a regular expression';
   }
+}
+
+/** The panel's slots, 1 to the count (and any held above it, after the count was lowered). */
+export function slotRows(view: SlotResponse): { slot: number; holder: SlotHolder | null }[] {
+  const holders = holdersOf(view);
+  const last = Math.max(countOf(view), ...holders.map((h) => h.slot ?? 1));
+  return Array.from({ length: last }, (_, i) => ({
+    slot: i + 1,
+    holder: holders.find((h) => (h.slot ?? 1) === i + 1) ?? null,
+  }));
+}
+
+/** More hold than the count allows (it was lowered): the line that says so, else null. */
+export function overWords(view: SlotResponse): string | null {
+  const held = holdersOf(view).length;
+  const n = countOf(view);
+  return held > n ? SLOT.over(held, n) : null;
+}
+
+/** The count's choices for its select: automatic (with what it gives here), then 1 to the most. */
+export function countChoices(count: SlotCount | undefined): { value: string; label: string }[] {
+  const most = count?.max ?? 8;
+  return [
+    { value: 'auto', label: SLOT.countAuto(count?.auto?.value ?? null) },
+    ...Array.from({ length: most }, (_, i) => ({ value: String(i + 1), label: String(i + 1) })),
+  ];
+}
+
+/** The select's value for a count setting. */
+export const countValue = (count: SlotCount | undefined): string =>
+  count && count.setting !== 'auto' ? String(count.setting) : 'auto';
+
+/** A choice from the select as the setting it stands for; null when it is neither. */
+export function countSetting(value: string): 'auto' | number | null {
+  if (value === 'auto') return 'auto';
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 ? n : null;
+}
+
+/** How the count came about, in a sentence. */
+export function countReason(count: SlotCount | undefined): string {
+  if (count && count.setting !== 'auto') return SLOT.countWhyHand(count.auto?.value ?? null);
+  if (!count?.auto) return SLOT.countWhyUnknown;
+  return SLOT.countWhyAuto(count.auto.memoryGb, count.auto.performanceCores);
 }

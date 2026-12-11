@@ -117,6 +117,9 @@ export function makeCli(prefix: string, sid: string): Cli {
         VITRINE_CLASSIFIER_MODEL: 'off',
         // No test reads the owner's gh or glab login.
         VITRINE_TOKEN_HELPERS: 'off',
+        // The heavy slot's automatic count reads this machine, not the one running the tests:
+        // 16 GB, 4 performance and 6 efficiency cores, which gives one slot.
+        VITRINE_SLOT_MACHINE: '16,4,6',
       },
       opts.env,
     );

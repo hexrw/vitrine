@@ -1,12 +1,15 @@
-// The heavy slot: one heavy process at a time on this machine, across every Claude Code session.
-// A session holds it while it runs a dev server, an end-to-end run, a test run, a build or an
-// install (src/core/slot-config.ts says which commands those are); the others wait their turn.
-// Subagents run under their session's id, so they share its hold.
+// The heavy slot: a limited number of heavy processes at a time on this machine (one unless the
+// count says more, src/core/slot-count.ts), across every Claude Code session. A session holds a
+// slot while it runs a dev server, an end-to-end run, a test run, a build or an install
+// (src/core/slot-config.ts says which commands those are); once every slot is held, the others
+// wait their turn in one queue. Subagents run under their session's id, so they share its hold.
 //
 // State lives in <data>/slot/slot.db, a small SQLite file of its own: the PreToolUse hook, the
 // `vitrine slot` commands and the web server all read and write it, with or without a server
-// running. Every change is one IMMEDIATE transaction, so two processes never both see the slot
+// running. Every change is one IMMEDIATE transaction, so two processes never both see a slot
 // free and both take it. A file that is not a database is moved aside and started afresh.
+// Version 1 of the file had one hold (`hold`, `runs`); version 2 keeps every hold (`holds`,
+// `hold_runs`) and shows slot 1 under the old names, so an older build still reads and writes it.
 //
 // What a hold's heavy commands started is recorded, never guessed from a name: when the hook
 // lets a heavy command through it records the command, and the next pass of the reaper (or a
@@ -18,8 +21,8 @@
 //
 // The reaper ends a hold that is not kept when it reached its cap (3 h), when its session's
 // claude process is gone, when its dev server used no CPU for 15 minutes, or when nothing heavy
-// ran for 5 minutes. The web server runs it every 30 s; the hook and the commands run it too when
-// it is due, so a slot never stays held because no server runs.
+// ran for 5 minutes; each hold by its own rules. The web server runs it every 30 s; the hook and
+// the commands run it too when it is due, so a slot never stays held because no server runs.
 import { Database } from 'bun:sqlite';
 import {
   appendFileSync,
@@ -31,6 +34,7 @@ import {
   statSync,
 } from 'node:fs';
 import { basename, join } from 'node:path';
+import type { SlotCount } from '../shared/types.ts';
 import { claudeDir, homeDir } from './paths.ts';
 import { runCommand } from './run.ts';
 import {
@@ -41,6 +45,7 @@ import {
   type SlotLimits,
   slotDir,
 } from './slot-config.ts';
+import { type MachineFacts, machine, slotCount } from './slot-count.ts';
 
 /** History kept for the page: the last day. */
 export const HISTORY_MS = 24 * 3600_000;
@@ -151,6 +156,8 @@ export interface SlotDeps {
   /** A signal to a process, or to a process group when `target` is negative. */
   signal(target: number, signal: 'SIGTERM' | 'SIGKILL'): void;
   sleep(ms: number): Promise<void>;
+  /** What the machine has, for the automatic count; without it, `auto` gives one slot. */
+  machine?(): Promise<MachineFacts | null>;
 }
 
 /** Now, or the fixed time a test gives in $VITRINE_SLOT_NOW (ms). */
@@ -171,6 +178,7 @@ export const systemDeps = (): SlotDeps => ({
     }
   },
   sleep: (ms) => Bun.sleep(ms),
+  machine,
 });
 
 // ------------------------------------------------------------------- sessions
@@ -230,6 +238,8 @@ export interface Member {
 
 export interface Run {
   id: number;
+  /** The slot of the hold it belongs to. */
+  slot: number;
   kind: SlotKindId | null;
   command: string;
   at: number;
@@ -243,6 +253,8 @@ export interface Run {
 }
 
 export interface Hold extends Who {
+  /** Which of the slots, from 1. */
+  slot: number;
   kind: SlotKindId | null;
   phrase: string;
   command: string;
@@ -278,12 +290,17 @@ export interface SlotEvent {
 }
 
 export interface SlotState {
+  /** The first hold (the lowest slot); null when none. */
   hold: Hold | null;
+  /** Every hold, by slot. */
+  holds: Hold[];
+  /** The runs of every hold. */
   runs: Run[];
   queue: Waiter[];
   events: SlotEvent[];
 }
 
+/** Version 1: one hold. Made as it was, then upgraded, so every file takes the same path. */
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS hold (
   id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -311,6 +328,71 @@ CREATE TABLE IF NOT EXISTS notices (session TEXT PRIMARY KEY, at INTEGER NOT NUL
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
+const HOLD_COLUMNS =
+  'session, label, cwd, pid, kind, phrase, command, acquired_at, last_active, keep_until, cpu, cpu_at';
+const RUN_COLUMNS = 'kind, command, at, pgid, leader_start, members, settled';
+
+/**
+ * Version 2: a hold per slot (`holds`, keyed by its slot from 1, one per session) and their runs
+ * (`hold_runs`, by slot). The one hold of version 1 becomes slot 1's, its runs with it, so a hold
+ * running through the upgrade carries on. Under the old names, `hold` and `runs` become views of
+ * slot 1 whose writes go to it: a build of version 1 (a hook still running the previous binary
+ * during a deploy) reads and changes slot 1 as if it were the only slot, and leaves the others
+ * alone.
+ */
+const UPGRADE_2 = `
+CREATE TABLE holds (
+  slot INTEGER PRIMARY KEY CHECK (slot >= 1),
+  session TEXT NOT NULL UNIQUE, label TEXT NOT NULL, cwd TEXT, pid INTEGER,
+  kind TEXT, phrase TEXT NOT NULL, command TEXT NOT NULL,
+  acquired_at INTEGER NOT NULL, last_active INTEGER NOT NULL,
+  keep_until INTEGER NOT NULL DEFAULT 0, cpu REAL, cpu_at INTEGER
+);
+CREATE TABLE hold_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, slot INTEGER NOT NULL,
+  kind TEXT, command TEXT NOT NULL, at INTEGER NOT NULL,
+  pgid INTEGER, leader_start INTEGER, members TEXT NOT NULL DEFAULT '[]',
+  settled INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX hold_runs_slot ON hold_runs (slot);
+INSERT INTO holds (slot, ${HOLD_COLUMNS}) SELECT 1, ${HOLD_COLUMNS} FROM hold;
+INSERT INTO hold_runs (id, slot, ${RUN_COLUMNS}) SELECT id, 1, ${RUN_COLUMNS} FROM runs;
+DROP TABLE hold;
+DROP TABLE runs;
+CREATE VIEW hold AS SELECT slot AS id, ${HOLD_COLUMNS} FROM holds WHERE slot = 1;
+CREATE VIEW runs AS SELECT id, ${RUN_COLUMNS} FROM hold_runs WHERE slot = 1;
+CREATE TRIGGER hold_insert INSTEAD OF INSERT ON hold BEGIN
+  UPDATE hold_runs SET slot = 1
+    WHERE slot IN (SELECT slot FROM holds WHERE session = NEW.session AND slot <> 1);
+  DELETE FROM holds WHERE session = NEW.session AND slot <> 1;
+  INSERT OR REPLACE INTO holds (slot, ${HOLD_COLUMNS}) VALUES (1, NEW.session, NEW.label,
+    NEW.cwd, NEW.pid, NEW.kind, NEW.phrase, NEW.command, NEW.acquired_at, NEW.last_active,
+    COALESCE(NEW.keep_until, 0), NEW.cpu, NEW.cpu_at);
+END;
+CREATE TRIGGER hold_update INSTEAD OF UPDATE ON hold BEGIN
+  UPDATE holds SET session = NEW.session, label = NEW.label, cwd = NEW.cwd, pid = NEW.pid,
+    kind = NEW.kind, phrase = NEW.phrase, command = NEW.command, acquired_at = NEW.acquired_at,
+    last_active = NEW.last_active, keep_until = NEW.keep_until, cpu = NEW.cpu,
+    cpu_at = NEW.cpu_at
+  WHERE slot = OLD.id;
+END;
+CREATE TRIGGER hold_delete INSTEAD OF DELETE ON hold BEGIN
+  DELETE FROM holds WHERE slot = OLD.id;
+END;
+CREATE TRIGGER runs_insert INSTEAD OF INSERT ON runs BEGIN
+  INSERT INTO hold_runs (id, slot, ${RUN_COLUMNS}) VALUES (NEW.id, 1, NEW.kind, NEW.command,
+    NEW.at, NEW.pgid, NEW.leader_start, COALESCE(NEW.members, '[]'), COALESCE(NEW.settled, 0));
+END;
+CREATE TRIGGER runs_update INSTEAD OF UPDATE ON runs BEGIN
+  UPDATE hold_runs SET kind = NEW.kind, command = NEW.command, at = NEW.at, pgid = NEW.pgid,
+    leader_start = NEW.leader_start, members = NEW.members, settled = NEW.settled
+  WHERE id = OLD.id;
+END;
+CREATE TRIGGER runs_delete INSTEAD OF DELETE ON runs BEGIN
+  DELETE FROM hold_runs WHERE id = OLD.id;
+END;
+`;
+
 /** A line in <data>/hooks/errors.log, where the hooks' failures go. */
 export function logSlotError(what: string, error: unknown): void {
   try {
@@ -331,7 +413,7 @@ const corrupt = (error: unknown) =>
     `${error.message} ${(error as { code?: string }).code ?? ''}`,
   );
 
-const VERSION = 1;
+export const VERSION = 2;
 const version = (db: Database) =>
   Number((db.query('PRAGMA user_version').get() as Row | null)?.user_version ?? 0);
 
@@ -342,8 +424,10 @@ function init(path: string): Database {
     if (version(db) < VERSION) {
       db.exec('PRAGMA journal_mode = WAL');
       db.transaction(() => {
-        if (version(db) >= VERSION) return;
-        db.exec(SCHEMA);
+        const was = version(db);
+        if (was >= VERSION) return;
+        if (was < 1) db.exec(SCHEMA);
+        if (was < 2) db.exec(UPGRADE_2);
         db.exec(`PRAGMA user_version = ${VERSION}`);
       }).immediate();
     }
@@ -396,6 +480,7 @@ function members(raw: unknown): Member[] {
 }
 
 const toHold = (r: Row): Hold => ({
+  slot: Number(r.slot),
   session: String(r.session),
   label: String(r.label),
   cwd: text(r.cwd),
@@ -412,6 +497,7 @@ const toHold = (r: Row): Hold => ({
 
 const toRun = (r: Row): Run => ({
   id: Number(r.id),
+  slot: Number(r.slot),
   kind: text(r.kind) as SlotKindId | null,
   command: String(r.command),
   at: Number(r.at),
@@ -459,6 +545,17 @@ export const keptForever = (hold: Hold, now: number) =>
 export const recordedCount = (runs: readonly Run[]) =>
   runs.reduce((n, r) => n + r.members.length, 0);
 
+/** The runs of one hold. */
+export const runsOf = (runs: readonly Run[], hold: Pick<Hold, 'slot'>) =>
+  runs.filter((r) => r.slot === hold.slot);
+
+/** 1st, 2nd, 3rd, 4th, 11th, 21st. */
+export function ordinal(n: number): string {
+  const teen = n % 100 >= 11 && n % 100 <= 13;
+  const suffix = teen ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
+  return `${n}${suffix}`;
+}
+
 /** "held by api (session 1a2b3c4d) for 12m, 3 processes recorded, kept until 14:30". */
 export function describeHold(hold: Hold | null, runs: readonly Run[], now: number): string {
   if (!hold) return 'free';
@@ -476,6 +573,52 @@ export function describeHold(hold: Hold | null, runs: readonly Run[], now: numbe
   return out;
 }
 
+/** "by api (session 1a2b3c4d) for 12m; by web (session 5e6f7a8b) for 3m, kept until 14:30". */
+export const describeEach = (holds: readonly Hold[], runs: readonly Run[], now: number) =>
+  holds.map((h) => describeHold(h, runsOf(runs, h), now).replace(/^held /, '')).join('; ');
+
+/**
+ * The holds in a line. One slot: as `describeHold` says it ("held by api (session ...) for 12m").
+ * More: "2 of 3 held: by api (session ...) for 12m; by web (session ...) for 3m".
+ */
+export function describeSlots(
+  holds: readonly Hold[],
+  runs: readonly Run[],
+  count: number,
+  now: number,
+): string {
+  const [first] = holds;
+  if (!first) return count <= 1 ? 'free' : `free (${count} slots)`;
+  if (count <= 1 && holds.length === 1) return describeHold(first, runsOf(runs, first), now);
+  return `${holds.length} of ${count} held: ${describeEach(holds, runs, now)}`;
+}
+
+/**
+ * Why a session that asked was refused, after "Vitrine says": every slot held (by whom), more
+ * held than the count allows (it was lowered), or a slot free that goes to a session waiting.
+ */
+export function refusalState(
+  holds: readonly Hold[],
+  runs: readonly Run[],
+  count: number,
+  now: number,
+): string {
+  const free = count - holds.length;
+  if (free > 0) {
+    return count <= 1
+      ? 'the slot is about to go to the next session waiting'
+      : `${free} of the ${count} ${free === 1 ? 'is free but goes' : 'are free but go'} to the sessions waiting ahead`;
+  }
+  const [first] = holds;
+  if (count <= 1 && first && holds.length === 1) {
+    return `the slot is ${describeHold(first, runsOf(runs, first), now)}`;
+  }
+  const each = describeEach(holds, runs, now);
+  return holds.length > count
+    ? `${holds.length} sessions hold one, more than the ${count} allowed now: ${each}`
+    : `all ${count} are held: ${each}`;
+}
+
 /** What the holder is told about its hold: release it, the reaper's limits, keep. */
 export function holdHint(limits: SlotLimits): string {
   return (
@@ -491,25 +634,49 @@ export function holdHint(limits: SlotLimits): string {
   );
 }
 
-/** What a session that got the slot from the hook is told. */
-export function grantText(phrase: string, limits: SlotLimits, note: string): string {
-  return (
-    'Vitrine: this session now holds the heavy slot (one heavy process at a time on this ' +
-    `machine), because this starts ${phrase}.${note} ${holdHint(limits)}`
-  );
+/** What a session that got a slot from the hook is told. */
+export function grantText(phrase: string, limits: SlotLimits, note: string, count = 1): string {
+  const which =
+    count <= 1
+      ? 'the heavy slot (one heavy process at a time on this machine)'
+      : `one of the heavy slots (${count} heavy processes at a time on this machine)`;
+  return `Vitrine: this session now holds ${which}, because this starts ${phrase}.${note} ${holdHint(limits)}`;
 }
 
-/** What a session refused the slot is told. */
-export function refusalText(phrase: string, state: string, waiting: number, note: string): string {
-  const queue =
-    waiting > 0 ? ` ${waiting} session${waiting === 1 ? ' is' : 's are'} already waiting.` : '';
+/** Where a refused session stands in the queue. */
+export interface Place {
+  /** Sessions waiting ahead of it. */
+  ahead: number;
+  /** It waits already (`vitrine slot acquire` runs for it). */
+  queued: boolean;
+}
+
+/**
+ * What a session refused a slot is told: the count, who holds (`says`, from refusalState), its
+ * place in the queue, what to run.
+ */
+export function refusalText(
+  phrase: string,
+  says: string,
+  place: Place,
+  note: string,
+  count = 1,
+): string {
+  const where = place.queued
+    ? ` This session is ${ordinal(place.ahead + 1)} in the queue.`
+    : place.ahead > 0
+      ? ` ${place.ahead} session${place.ahead === 1 ? ' is' : 's are'} already waiting; this session would be ${ordinal(place.ahead + 1)}.`
+      : ' Nobody is waiting; this session would be 1st in the queue.';
+  const needs =
+    count <= 1
+      ? `which needs this machine's one heavy slot, and Vitrine says ${says}`
+      : `which needs one of this machine's ${count} heavy slots, and Vitrine says ${says}`;
   return (
-    `This starts ${phrase}, which needs this machine's one heavy slot, and Vitrine says the slot ` +
-    `is ${state}.${queue}${note} Wait for it: run \`vitrine slot acquire\` with ` +
-    'run_in_background: true, carry on with anything light, and rerun this command once that ' +
-    'background command exits. Do not skip or replace the command, and do not start it another ' +
-    'way. Only if this command starts nothing heavy (a false match), rerun it with ' +
-    '`VITRINE_SLOT=light ` in front.'
+    `This starts ${phrase}, ${needs}.${where}${note} Wait for ${count <= 1 ? 'it' : 'one'}: ` +
+    'run `vitrine slot acquire` with run_in_background: true, carry on with anything light, ' +
+    'and rerun this command once that background command exits. Do not skip or replace the ' +
+    'command, and do not start it another way. Only if this command starts nothing heavy (a ' +
+    'false match), rerun it with `VITRINE_SLOT=light ` in front.'
   );
 }
 
@@ -527,11 +694,20 @@ export type Request =
 export type Take = 'held' | 'granted' | 'waiting';
 
 export interface Released {
-  /** False when the slot was free already, or held by another session and not forced. */
+  /** False when no hold was released: none, or not this session's and not forced. */
   released: boolean;
+  /** The first hold released; when none: the first hold there is, or null. */
   holder: Hold | null;
+  /** Every hold released. */
+  holders: Hold[];
   stopped: number[];
 }
+
+/**
+ * Which hold: a session's (`orOnly`: else the only hold there is, as `vitrine slot keep` from
+ * another session always did), every hold (`all`, a forced release), or null: the first.
+ */
+export type Which = { session: string; orOnly?: boolean } | { all: true } | null;
 
 /**
  * Whether a shell Claude Code started for a heavy command is that command: its command line
@@ -566,6 +742,10 @@ interface Activity {
   any: boolean;
 }
 
+/** The same hold as one read before: same slot, session and start. */
+const same = (a: Hold, b: Hold | undefined) =>
+  !!b && a.slot === b.slot && a.session === b.session && a.acquiredAt === b.acquiredAt;
+
 export class Slot {
   readonly db: Database;
   readonly deps: SlotDeps;
@@ -593,15 +773,68 @@ export class Slot {
     return this.db.transaction(fn).immediate();
   }
 
+  // -------------------------------------------------------------- the count
+
+  /** What the machine has, as last measured; null when it never was. */
+  facts(): MachineFacts | null {
+    const row = this.db.query("SELECT value FROM meta WHERE key = 'machine'").get() as Row | null;
+    if (!row) return null;
+    try {
+      const f = JSON.parse(String(row.value)) as Partial<MachineFacts>;
+      return typeof f.memoryGb === 'number' &&
+        typeof f.performanceCores === 'number' &&
+        typeof f.efficiencyCores === 'number'
+        ? {
+            memoryGb: f.memoryGb,
+            performanceCores: f.performanceCores,
+            efficiencyCores: f.efficiencyCores,
+          }
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Keeps what the machine has, for the automatic count. */
+  remember(facts: MachineFacts): void {
+    this.#tx(() =>
+      this.db
+        .query("INSERT OR REPLACE INTO meta (key, value) VALUES ('machine', ?)")
+        .run(JSON.stringify(facts)),
+    );
+  }
+
+  /** Measures the machine and keeps it; unless `fresh`, only when it was never measured. */
+  async measure({ fresh = false } = {}): Promise<MachineFacts | null> {
+    const known = this.facts();
+    if (known && !fresh) return known;
+    const facts = (await this.deps.machine?.()) ?? null;
+    if (facts) this.remember(facts);
+    return facts ?? known;
+  }
+
+  /** How many may hold a slot at once, and how that came about. */
+  count(config = this.config()): SlotCount {
+    return slotCount(config.count, this.facts());
+  }
+
   // -------------------------------------------------------------- reading
 
-  #hold(): Hold | null {
-    const row = this.db.query('SELECT * FROM hold WHERE id = 1').get() as Row | null;
+  #holds(): Hold[] {
+    return (this.db.query('SELECT * FROM holds ORDER BY slot').all() as Row[]).map(toHold);
+  }
+
+  #holdOf(session: string): Hold | null {
+    const row = this.db.query('SELECT * FROM holds WHERE session = ?').get(session) as Row | null;
     return row ? toHold(row) : null;
   }
 
-  #runs(): Run[] {
-    return (this.db.query('SELECT * FROM runs ORDER BY id').all() as Row[]).map(toRun);
+  #runs(slot?: number): Run[] {
+    const rows =
+      slot === undefined
+        ? this.db.query('SELECT * FROM hold_runs ORDER BY id').all()
+        : this.db.query('SELECT * FROM hold_runs WHERE slot = ? ORDER BY id').all(slot);
+    return (rows as Row[]).map(toRun);
   }
 
   /** The waiters whose process still runs, in order; the others are dropped. */
@@ -617,31 +850,52 @@ export class Slot {
 
   /** The state as it is; dead waiters are dropped on the way. */
   state(): SlotState {
-    return this.#tx(() => ({
-      hold: this.#hold(),
-      runs: this.#runs(),
-      queue: this.#queue(),
-      events: (
-        this.db
-          .query('SELECT * FROM events WHERE at >= ? ORDER BY id DESC LIMIT 200')
-          .all(this.deps.now() - HISTORY_MS) as Row[]
-      ).map(toEvent),
-    }));
+    return this.#tx(() => {
+      const holds = this.#holds();
+      return {
+        hold: holds[0] ?? null,
+        holds,
+        runs: this.#runs(),
+        queue: this.#queue(),
+        events: (
+          this.db
+            .query('SELECT * FROM events WHERE at >= ? ORDER BY id DESC LIMIT 200')
+            .all(this.deps.now() - HISTORY_MS) as Row[]
+        ).map(toEvent),
+      };
+    });
   }
 
   /** A signature of what the page shows, to tell it when something changed. Reads only. */
   signature(): string {
-    const hold = this.db
-      .query('SELECT session, acquired_at, keep_until FROM hold WHERE id = 1')
+    const holds = this.db
+      .query(
+        "SELECT GROUP_CONCAT(slot || ':' || session || ':' || acquired_at || ':' || keep_until, '|') AS h FROM holds",
+      )
       .get() as Row | null;
     const last = this.db.query('SELECT MAX(id) AS id FROM events').get() as Row | null;
     const waiters = this.db
       .query('SELECT GROUP_CONCAT(id) AS ids FROM waiters')
       .get() as Row | null;
     const runs = this.db
-      .query("SELECT GROUP_CONCAT(members, '|') AS m FROM runs")
+      .query("SELECT GROUP_CONCAT(members, '|') AS m FROM hold_runs")
       .get() as Row | null;
-    return JSON.stringify([hold, last?.id, waiters?.ids, runs?.m]);
+    return JSON.stringify([holds?.h, last?.id, waiters?.ids, runs?.m, this.config().count]);
+  }
+
+  /**
+   * Where a session stands: the sessions waiting ahead of its first ticket (all of them when it
+   * has none), sessions that hold a slot left out.
+   */
+  #place(queue: readonly Waiter[], session: string, holds: readonly Hold[]) {
+    const holding = new Set(holds.map((h) => h.session));
+    const first = queue.find((w) => w.session === session)?.id ?? Number.POSITIVE_INFINITY;
+    const ahead: Waiter[] = [];
+    for (const w of queue) {
+      if (w.id >= first || w.session === session || holding.has(w.session)) continue;
+      if (!ahead.some((a) => a.session === w.session)) ahead.push(w);
+    }
+    return { ahead, queued: Number.isFinite(first) };
   }
 
   // -------------------------------------------------------------- writing
@@ -670,32 +924,35 @@ export class Slot {
     return ` Note: ${String(row.text)}`;
   }
 
-  #grant(me: Who, heavy: Heavy, command: string): void {
+  /** Gives `me` the lowest slot not held; returns it. */
+  #grant(me: Who, heavy: Heavy, command: string): number {
     const now = this.deps.now();
-    this.db.query('DELETE FROM runs').run();
+    const taken = new Set(this.#holds().map((h) => h.slot));
+    let slot = 1;
+    while (taken.has(slot)) slot++;
+    this.db.query('DELETE FROM hold_runs WHERE slot = ?').run(slot);
     this.db
       .query(
-        `INSERT OR REPLACE INTO hold (id, session, label, cwd, pid, kind, phrase, command,
-           acquired_at, last_active, keep_until, cpu, cpu_at)
-         VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL)`,
+        `INSERT INTO holds (slot, ${HOLD_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL)`,
       )
-      .run(me.session, me.label, me.cwd, me.pid, heavy.kind, heavy.phrase, command, now, now);
+      .run(slot, me.session, me.label, me.cwd, me.pid, heavy.kind, heavy.phrase, command, now, now);
     this.db.query('DELETE FROM waiters WHERE session = ?').run(me.session);
     this.#event('granted', me, heavy.phrase);
+    return slot;
   }
 
-  #record(heavy: Heavy, command: string): void {
+  #record(slot: number, heavy: Heavy, command: string): void {
     if (!command) return;
     this.db
-      .query('INSERT INTO runs (kind, command, at) VALUES (?, ?, ?)')
-      .run(heavy.kind, command, this.deps.now());
+      .query('INSERT INTO hold_runs (slot, kind, command, at) VALUES (?, ?, ?, ?)')
+      .run(slot, heavy.kind, command, this.deps.now());
   }
 
-  /** Frees the slot; the runs it held are returned, to be stopped. */
+  /** Frees a hold's slot; the runs it held are returned, to be stopped. */
   #free(hold: Hold, what: 'released' | 'reaped', detail: string): Run[] {
-    const runs = this.#runs();
-    this.db.query('DELETE FROM hold WHERE id = 1').run();
-    this.db.query('DELETE FROM runs').run();
+    const runs = this.#runs(hold.slot);
+    this.db.query('DELETE FROM holds WHERE slot = ?').run(hold.slot);
+    this.db.query('DELETE FROM hold_runs WHERE slot = ?').run(hold.slot);
     this.#event(what, hold, detail);
     if (what === 'reaped') {
       const now = this.deps.now();
@@ -729,46 +986,50 @@ export class Slot {
   }
 
   /**
-   * The hook's question: a heavy command of `me`'s. Held by `me`: recorded, go ahead. Free (and
-   * nobody waiting ahead): granted. Otherwise refused, with what to do. A hold that plainly
-   * ended (its cap, its session gone, nothing recorded and idle) is ended first.
+   * The hook's question: a heavy command of `me`'s. Holding a slot: recorded, go ahead. A slot
+   * free that no session waiting ahead will take: granted. Otherwise refused, with what to do.
+   * Other sessions' holds that plainly ended (their cap, their session gone, nothing recorded
+   * and idle) are ended first.
    */
   request(me: Who, heavy: Heavy, command: string): Request {
-    const limits = this.config().limits;
+    const config = this.config();
+    const limits = config.limits;
+    const count = this.count(config).value;
     return this.#tx((): Request => {
-      let hold = this.#hold();
-      if (hold && hold.session !== me.session) {
-        const runs = this.#runs();
+      for (const hold of this.#holds()) {
+        if (hold.session === me.session) continue;
+        const runs = this.#runs(hold.slot);
         // Without a process list only a hold with nothing recorded can be known to be idle; one
         // with recorded groups is left to the reaper, which stops them.
         const quiet = runs.length === 0 ? { server: false, any: false } : null;
         const why = runs.some((r) => r.pgid !== null) ? null : this.#reason(hold, quiet, limits);
-        if (why) {
-          this.#free(hold, 'reaped', why);
-          hold = null;
-        }
+        if (why) this.#free(hold, 'reaped', why);
       }
-      if (hold && hold.session === me.session) {
-        this.#record(heavy, command);
+      const holds = this.#holds();
+      const mine = holds.find((h) => h.session === me.session);
+      if (mine) {
+        this.#record(mine.slot, heavy, command);
         this.db
-          .query('UPDATE hold SET last_active = ?, pid = COALESCE(pid, ?) WHERE id = 1')
-          .run(this.deps.now(), me.pid);
+          .query('UPDATE holds SET last_active = ?, pid = COALESCE(pid, ?) WHERE slot = ?')
+          .run(this.deps.now(), me.pid, mine.slot);
         return { outcome: 'held' };
       }
       const queue = this.#queue();
-      if (!hold && (queue.length === 0 || queue[0]?.session === me.session)) {
+      const { ahead, queued } = this.#place(queue, me.session, holds);
+      const free = count - holds.length;
+      if (free > ahead.length) {
         const note = this.#takeNotice(me.session);
-        this.#grant(me, heavy, command);
-        this.#record(heavy, command);
-        return { outcome: 'granted', text: grantText(heavy.phrase, limits, note) };
+        const slot = this.#grant(me, heavy, command);
+        this.#record(slot, heavy, command);
+        return { outcome: 'granted', text: grantText(heavy.phrase, limits, note, count) };
       }
       const note = this.#takeNotice(me.session);
       this.#event('refused', me, heavy.phrase);
-      const state = hold
-        ? describeHold(hold, this.#runs(), this.deps.now())
-        : 'about to go to the next session waiting';
-      const others = queue.filter((w) => w.session !== me.session).length;
-      return { outcome: 'refused', text: refusalText(heavy.phrase, state, others, note) };
+      const says = refusalState(holds, this.#runs(), count, this.deps.now());
+      return {
+        outcome: 'refused',
+        text: refusalText(heavy.phrase, says, { ahead: ahead.length, queued }, note, count),
+      };
     });
   }
 
@@ -789,66 +1050,96 @@ export class Slot {
     this.#tx(() => this.db.query('DELETE FROM waiters WHERE id = ?').run(ticket));
   }
 
-  /** One try of a waiter: held by its session already, granted now (its turn), or waiting. */
+  /**
+   * One try of a waiter: its session holds a slot already, it gets one now (a slot is free and
+   * fewer sessions wait ahead of it than there are free slots), or it waits.
+   */
   take(ticket: number, me: Who): { take: Take; text: string } {
-    const limits = this.config().limits;
+    const config = this.config();
+    const limits = config.limits;
+    const count = this.count(config).value;
     return this.#tx(() => {
-      const hold = this.#hold();
-      if (hold && hold.session === me.session) {
+      const holds = this.#holds();
+      if (holds.some((h) => h.session === me.session)) {
         this.db.query('DELETE FROM waiters WHERE id = ?').run(ticket);
         return { take: 'held' as const, text: `already held by this session. ${holdHint(limits)}` };
       }
       const queue = this.#queue();
-      const first = queue[0];
-      if (!hold && first && (first.id === ticket || first.session === me.session)) {
+      const { ahead, queued } = this.#place(queue, me.session, holds);
+      if (queued && count - holds.length > ahead.length) {
         const note = this.#takeNotice(me.session);
-        this.#grant(me, { kind: null, phrase: 'what this session runs next' }, '');
+        const slot = this.#grant(me, { kind: null, phrase: 'what this session runs next' }, '');
+        const which = count <= 1 ? '' : ` slot ${slot} of ${count}`;
         return {
           take: 'granted' as const,
-          text: `acquired for ${me.label}.${note} ${holdHint(limits)}`,
+          text: `acquired${which} for ${me.label}.${note} ${holdHint(limits)}`,
         };
       }
-      const ahead = queue.filter((w) => w.id < ticket).map((w) => w.label);
-      const where = describeHold(hold, this.#runs(), this.deps.now());
-      const line = ahead.length > 0 ? `; ahead in the queue: ${ahead.join(', ')}` : '';
+      const where = describeSlots(holds, this.#runs(), count, this.deps.now());
+      const line =
+        ahead.length > 0 ? `; ahead in the queue: ${ahead.map((w) => w.label).join(', ')}` : '';
       return { take: 'waiting' as const, text: `waiting; ${where}${line}` };
     });
   }
 
-  /**
-   * Frees the slot and stops what was recorded for the hold. `me`: only when it is that
-   * session's; null: whoever holds it (the owner, from the page or with --force).
-   */
-  async release(me: { session: string } | null, by: string): Promise<Released> {
-    const pre = this.state();
-    if (!pre.hold) return { released: false, holder: null, stopped: [] };
-    if (me && pre.hold.session !== me.session) {
-      return { released: false, holder: pre.hold, stopped: [] };
-    }
-    const procs = pre.runs.length > 0 ? await this.deps.processes() : [];
-    let runs: Run[] = [];
-    let holder: Hold | null = null;
-    this.#tx(() => {
-      const hold = this.#hold();
-      if (!hold || hold.acquiredAt !== pre.hold?.acquiredAt || hold.session !== pre.hold.session) {
-        return;
-      }
-      if (procs) this.#adopt(hold, procs);
-      holder = hold;
-      runs = this.#free(hold, 'released', by);
-    });
-    if (!holder) return { released: false, holder: this.state().hold, stopped: [] };
-    return { released: true, holder, stopped: await this.#stop(runs) };
+  /** The holds `which` names, from those there are. */
+  #pick(holds: readonly Hold[], which: Which): Hold[] {
+    if (which === null) return holds.slice(0, 1);
+    if ('all' in which) return [...holds];
+    const own = holds.filter((h) => h.session === which.session);
+    return own.length > 0 || !which.orOnly || holds.length !== 1 ? own : [...holds];
   }
 
-  /** Pauses the reaper and the cap; null minutes: until released. */
-  keep(minutes: number | null): Hold | null {
+  /**
+   * Frees holds and stops what was recorded for them. `which`: that session's hold (a session
+   * releasing its own; the page naming one), every hold (`--force`), or null: the first.
+   */
+  async release(which: Which, by: string): Promise<Released> {
+    const pre = this.state();
+    const targets = this.#pick(pre.holds, which);
+    if (targets.length === 0) {
+      return { released: false, holder: pre.hold, holders: [], stopped: [] };
+    }
+    const wanted = new Set(targets.map((h) => h.slot));
+    const procs = pre.runs.some((r) => wanted.has(r.slot)) ? await this.deps.processes() : [];
+    const runs: Run[] = [];
+    const freed: Hold[] = [];
+    this.#tx(() => {
+      const taken = new Set(this.#runs().flatMap((r) => (r.pgid === null ? [] : [r.pgid])));
+      for (const hold of this.#holds()) {
+        if (
+          !same(
+            hold,
+            targets.find((t) => t.slot === hold.slot),
+          )
+        )
+          continue;
+        if (procs) this.#adopt(hold, procs, taken);
+        freed.push(hold);
+        runs.push(...this.#free(hold, 'released', by));
+      }
+    });
+    if (freed.length === 0) {
+      return { released: false, holder: this.state().hold, holders: [], stopped: [] };
+    }
+    return {
+      released: true,
+      holder: freed[0] ?? null,
+      holders: freed,
+      stopped: await this.#stop(runs),
+    };
+  }
+
+  /** Pauses the reaper and the cap for a hold; null minutes: until released. */
+  keep(minutes: number | null, which: Which = null): Hold | null {
     return this.#tx(() => {
-      const hold = this.#hold();
+      const hold = this.#pick(this.#holds(), which)[0];
       if (!hold) return null;
       const now = this.deps.now();
       const until = minutes === null ? now + FOREVER_MS : now + minutes * 60_000;
-      this.db.query('UPDATE hold SET keep_until = ?, last_active = ? WHERE id = 1').run(until, now);
+      this.db
+        .query('UPDATE holds SET keep_until = ?, last_active = ? WHERE slot = ?')
+        .run(until, now, hold.slot);
       const kept = { ...hold, keepUntil: until, lastActive: now };
       this.#event(
         'kept',
@@ -860,12 +1151,14 @@ export class Slot {
     });
   }
 
-  unkeep(): Hold | null {
+  unkeep(which: Which = null): Hold | null {
     return this.#tx(() => {
-      const hold = this.#hold();
+      const hold = this.#pick(this.#holds(), which)[0];
       if (!hold) return null;
       const now = this.deps.now();
-      this.db.query('UPDATE hold SET keep_until = 0, last_active = ? WHERE id = 1').run(now);
+      this.db
+        .query('UPDATE holds SET keep_until = 0, last_active = ? WHERE slot = ?')
+        .run(now, hold.slot);
       if (hold.keepUntil > 0) this.#event('unkept', hold, null);
       return { ...hold, keepUntil: 0, lastActive: now };
     });
@@ -873,11 +1166,9 @@ export class Slot {
 
   /** The session ended: its hold goes (unless kept) with what it ran, its waiters too. */
   async sessionEnded(session: string): Promise<boolean> {
-    const pre = this.state();
     this.#tx(() => this.db.query('DELETE FROM waiters WHERE session = ?').run(session));
-    if (!pre.hold || pre.hold.session !== session || pre.hold.keepUntil > this.deps.now()) {
-      return false;
-    }
+    const hold = this.#tx(() => this.#holdOf(session));
+    if (!hold || hold.keepUntil > this.deps.now()) return false;
     return (await this.release({ session }, 'its session ended')).released;
   }
 
@@ -888,54 +1179,71 @@ export class Slot {
   }
 
   /**
-   * One pass of the reaper: finds the groups of the hold's heavy commands, tells whether they
-   * are busy, ends the hold by its rules and stops what it recorded. Runs only when due, unless
-   * `force`. Returns why it ended the hold, or null.
+   * One pass of the reaper: finds the groups of each hold's heavy commands, tells whether they
+   * are busy, ends a hold by its rules and stops what it recorded. Runs only when due, unless
+   * `force`. Returns why it ended a hold (the first, by slot), or null.
    */
   async reap({ force = false } = {}): Promise<string | null> {
     if (!force && !this.reapDue()) return null;
     const pre = this.state();
-    if (!pre.hold) {
+    if (pre.holds.length === 0) {
       this.#tx(() => this.#stamp());
       return null;
     }
     const procs = pre.runs.length > 0 ? await this.deps.processes() : [];
     const limits = this.config().limits;
-    let reason: string | null = null;
-    let runs: Run[] = [];
+    const reasons: string[] = [];
+    const runs: Run[] = [];
     this.#tx(() => {
       this.#stamp();
-      const hold = this.#hold();
-      if (!hold || hold.acquiredAt !== pre.hold?.acquiredAt || hold.session !== pre.hold.session) {
-        return;
-      }
-      let activity: Activity | null = null;
-      if (procs) {
-        const now = this.deps.now();
-        const live = this.#adopt(hold, procs);
-        const servers = live.filter((r) => r.kind === 'server');
-        let busy = live.some((r) => r.kind !== 'server');
-        if (servers.length > 0) {
-          const pids = new Set(servers.flatMap((r) => r.members.map((m) => m.pid)));
-          const cpu = procs.filter((p) => pids.has(p.pid)).reduce((n, p) => n + p.cpu, 0);
-          const seconds = hold.cpuAt === null ? 0 : (now - hold.cpuAt) / 1000;
-          // A server just found counts as busy; after that, by the CPU it used since the last pass.
-          if (hold.cpu === null || seconds <= 0 || (cpu - hold.cpu) / seconds >= CPU_ACTIVE) {
-            busy = true;
+      const now = this.deps.now();
+      const taken = new Set(this.#runs().flatMap((r) => (r.pgid === null ? [] : [r.pgid])));
+      for (const hold of this.#holds()) {
+        if (
+          !same(
+            hold,
+            pre.holds.find((h) => h.slot === hold.slot),
+          )
+        )
+          continue;
+        let activity: Activity | null = null;
+        if (procs) {
+          const live = this.#adopt(hold, procs, taken);
+          const servers = live.filter((r) => r.kind === 'server');
+          let busy = live.some((r) => r.kind !== 'server');
+          if (servers.length > 0) {
+            const pids = new Set(servers.flatMap((r) => r.members.map((m) => m.pid)));
+            const cpu = procs.filter((p) => pids.has(p.pid)).reduce((n, p) => n + p.cpu, 0);
+            const seconds = hold.cpuAt === null ? 0 : (now - hold.cpuAt) / 1000;
+            // A server just found counts as busy; after that, by the CPU it used since the last pass.
+            if (hold.cpu === null || seconds <= 0 || (cpu - hold.cpu) / seconds >= CPU_ACTIVE) {
+              busy = true;
+            }
+            this.db
+              .query('UPDATE holds SET cpu = ?, cpu_at = ? WHERE slot = ?')
+              .run(cpu, now, hold.slot);
+          } else {
+            this.db
+              .query('UPDATE holds SET cpu = NULL, cpu_at = NULL WHERE slot = ?')
+              .run(hold.slot);
           }
-          this.db.query('UPDATE hold SET cpu = ?, cpu_at = ? WHERE id = 1').run(cpu, now);
-        } else this.db.query('UPDATE hold SET cpu = NULL, cpu_at = NULL WHERE id = 1').run();
-        if (busy) {
-          this.db.query('UPDATE hold SET last_active = ? WHERE id = 1').run(now);
-          hold.lastActive = now;
+          if (busy) {
+            this.db.query('UPDATE holds SET last_active = ? WHERE slot = ?').run(now, hold.slot);
+            hold.lastActive = now;
+          }
+          activity = { server: servers.length > 0, any: live.length > 0 };
+        } else if (!pre.runs.some((r) => r.slot === hold.slot)) {
+          activity = { server: false, any: false };
         }
-        activity = { server: servers.length > 0, any: live.length > 0 };
-      } else if (pre.runs.length === 0) activity = { server: false, any: false };
-      reason = this.#reason(hold, activity, limits);
-      if (reason) runs = this.#free(hold, 'reaped', reason);
+        const reason = this.#reason(hold, activity, limits);
+        if (reason) {
+          reasons.push(reason);
+          runs.push(...this.#free(hold, 'reaped', reason));
+        }
+      }
     });
     if (runs.length > 0) await this.#stop(runs);
-    return reason;
+    return reasons[0] ?? null;
   }
 
   #stamp(): void {
@@ -945,13 +1253,13 @@ export class Slot {
   }
 
   /**
-   * Finds and refreshes the groups of the hold's heavy commands from a process list, and drops
-   * the runs that are over; returns the runs with live processes. Inside a transaction.
+   * Finds and refreshes the groups of a hold's heavy commands from a process list, and drops the
+   * runs that are over; returns the runs with live processes. `taken`: the groups already
+   * recorded for any hold, which no other run adopts. Inside a transaction.
    */
-  #adopt(hold: Hold, procs: readonly Proc[]): Run[] {
+  #adopt(hold: Hold, procs: readonly Proc[], taken: Set<number>): Run[] {
     const now = this.deps.now();
-    const runs = this.#runs();
-    const taken = new Set(runs.map((r) => r.pgid).filter((g): g is number => g !== null));
+    const runs = this.#runs(hold.slot);
     const byGroup = new Map<number, Proc[]>();
     for (const p of procs) byGroup.set(p.pgid, [...(byGroup.get(p.pgid) ?? []), p]);
     const live: Run[] = [];
@@ -985,11 +1293,11 @@ export class Slot {
         if (run.members.length === 0) run.settled = true;
       }
       if (run.settled) {
-        this.db.query('DELETE FROM runs WHERE id = ?').run(run.id);
+        this.db.query('DELETE FROM hold_runs WHERE id = ?').run(run.id);
         continue;
       }
       this.db
-        .query('UPDATE runs SET pgid = ?, leader_start = ?, members = ? WHERE id = ?')
+        .query('UPDATE hold_runs SET pgid = ?, leader_start = ?, members = ? WHERE id = ?')
         .run(run.pgid, run.leaderStart, JSON.stringify(run.members), run.id);
       if (run.members.length > 0) live.push(run);
     }

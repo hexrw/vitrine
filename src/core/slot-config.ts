@@ -2,8 +2,12 @@
 // file the PreToolUse hook reads on every shell command without the server or the store.
 //
 //   { "enabled": false,
+//     "count": "auto",
 //     "kinds": { "server": { "on": true, "patterns": null }, ... },
 //     "limits": { "capMinutes": 180, ... } }
+//
+// `count` is how many sessions may hold a slot at once: "auto" (worked out from the machine,
+// src/core/slot-count.ts) or a number from 1 to MAX_COUNT.
 //
 // A kind's `patterns` is null while the owner has not edited it: the defaults below apply, and
 // a newer release's defaults reach it. Each pattern is a regular expression matched against one
@@ -84,9 +88,16 @@ export interface SlotLimits {
   keepMinutes: number;
 }
 
+/** How many may hold a slot at once: worked out from the machine, or a number. */
+export type CountSetting = 'auto' | number;
+
+/** The highest count that can be set. */
+export const MAX_COUNT = 8;
+
 export interface SlotConfig {
   /** Coordinate heavy commands: the hooks act, `vitrine hooks install` adds them. */
   enabled: boolean;
+  count: CountSetting;
   kinds: SlotKind[];
   limits: SlotLimits;
 }
@@ -113,12 +124,20 @@ export const configPath = () => join(slotDir(), 'config.json');
 
 export const defaultConfig = (): SlotConfig => ({
   enabled: false,
+  count: 'auto',
   kinds: KIND_IDS.map((id) => ({ id, on: true, patterns: null })),
   limits: { ...DEFAULT_LIMITS },
 });
 
 /** Bad input: the message says what to fix. */
 export class SlotConfigError extends Error {}
+
+/** A count setting from input: "auto", or a whole number from 1 to MAX_COUNT; null when neither. */
+export function parseCount(value: unknown): CountSetting | null {
+  if (value === 'auto') return 'auto';
+  const n = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+  return typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= MAX_COUNT ? n : null;
+}
 
 /** Why a pattern cannot be used, or null. */
 export function patternProblem(pattern: string): string | null {
@@ -153,6 +172,11 @@ export function parseConfig(value: unknown, strict = false): SlotConfig {
   if (value.enabled !== undefined) {
     if (typeof value.enabled === 'boolean') config.enabled = value.enabled;
     else bad('enabled: true or false');
+  }
+  if (value.count !== undefined) {
+    const count = parseCount(value.count);
+    if (count !== null) config.count = count;
+    else bad(`count: auto, or a whole number from 1 to ${MAX_COUNT}`);
   }
   if (value.kinds !== undefined) {
     if (!isObject(value.kinds)) bad('kinds: an object by kind');
@@ -211,6 +235,7 @@ export function parseConfig(value: unknown, strict = false): SlotConfig {
 export function storedForm(config: SlotConfig): Json {
   return {
     enabled: config.enabled,
+    count: config.count,
     kinds: Object.fromEntries(config.kinds.map((k) => [k.id, { on: k.on, patterns: k.patterns }])),
     limits: config.limits,
   };
@@ -244,6 +269,7 @@ export function patchConfig(current: SlotConfig, patch: unknown): SlotConfig {
   if (!isObject(patch)) throw new SlotConfigError('expected a JSON object');
   const merged: Json = storedForm(current);
   if (patch.enabled !== undefined) merged.enabled = patch.enabled;
+  if (patch.count !== undefined) merged.count = patch.count;
   if (patch.kinds !== undefined) {
     if (!isObject(patch.kinds)) throw new SlotConfigError('kinds: an object by kind');
     const kinds = { ...(merged.kinds as Json) };
@@ -258,7 +284,7 @@ export function patchConfig(current: SlotConfig, patch: unknown): SlotConfig {
     merged.limits = { ...(merged.limits as Json), ...patch.limits };
   }
   for (const key of Object.keys(patch)) {
-    if (!['enabled', 'kinds', 'limits'].includes(key)) {
+    if (!['enabled', 'count', 'kinds', 'limits'].includes(key)) {
       throw new SlotConfigError(`unknown field ${key}`);
     }
   }

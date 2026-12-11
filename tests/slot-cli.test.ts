@@ -254,7 +254,7 @@ describe('vitrine slot', () => {
     const cli = fresh();
     await preTool(cli, 'sa', 'npm run build');
     expect((await slot(cli, ['status'], 'x')).out).toMatch(
-      /^heavy slot: on\n {2}held by \S+ \(session sa\) for \d+s, took it for a build\n$/,
+      /^heavy slot: on; 1 slot \(automatic: 16 GB of memory, 4 performance cores\)\n {2}held by \S+ \(session sa\) for \d+s, took it for a build\n$/,
     );
     expect((await slot(cli, ['queue'], 'x')).out).toBe('nobody waits for the heavy slot\n');
     const end = await cli.run(['hook', 'session-end'], {

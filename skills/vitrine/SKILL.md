@@ -102,10 +102,10 @@ Some sessions run in terminals Vitrine keeps (`$VITRINE_TERMINAL` is set inside 
 
 ## Heavy commands
 
-Only when the machine's heavy slot is on: a Vitrine hook granted or refused a heavy command, or `vitrine slot status` says `on`. Then one heavy process runs at a time across every session on the machine: a dev server, an end-to-end run, a test run, a build or an install.
+Only when the machine's heavy slot is on: a Vitrine hook granted or refused a heavy command, or `vitrine slot status` says `on`. Then a limited number of heavy processes run at a time across every session on the machine (one by default on a small machine; `vitrine slot status` says how many): a dev server, an end-to-end run, a test run, a build or an install.
 
-- The hook gives the slot to the first session that starts one. Its next heavy commands go through, and its subagents share the hold.
-- Refused, because another session holds it: run `vitrine slot acquire` with `run_in_background: true`, carry on with light work, and rerun the command once that exits. Never skip or replace the command, and never start it a way the hook does not see. `VITRINE_SLOT=light` in front is only for a command that starts nothing heavy.
+- The hook gives a free slot to a session that starts one. Its next heavy commands go through, and its subagents share the hold.
+- Refused, because other sessions hold every slot: run `vitrine slot acquire` with `run_in_background: true`, carry on with light work, and rerun the command once that exits. Never skip or replace the command, and never start it a way the hook does not see. `VITRINE_SLOT=light` in front is only for a command that starts nothing heavy.
 - Start a dev server with `run_in_background: true`: Vitrine records it then, and stops it on release.
 - Release the moment the heavy work is done: `vitrine slot release`. Only the session releases; a subagent never does, since the hold is its session's.
 - The user wants the server up to look at: `vitrine slot keep` first (`keep 240`, `keep forever`), `vitrine slot unkeep` when they are done.

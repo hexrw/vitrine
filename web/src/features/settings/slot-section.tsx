@@ -1,6 +1,6 @@
 // Settings: the heavy slot. "Coordinate heavy commands" on or off, whether Claude Code's settings
-// hold its hook, and what counts as heavy: each kind on or off, its patterns shown and edited in
-// place, or put back to the defaults.
+// hold its hook, how many heavy commands run at once (automatic or a number), and what counts as
+// heavy: each kind on or off, its patterns shown and edited in place, or put back to the defaults.
 import type { SlotConfigPatch, SlotKindSetting } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
@@ -12,8 +12,9 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { SlotCountSelect } from '@/features/terminal/slot-count';
 import { SLOT } from '@/lib/glossary-terminal';
-import { patternLines, patternProblem } from '@/lib/slot';
+import { countReason, patternLines, patternProblem } from '@/lib/slot';
 import { cn } from '@/lib/utils';
 import { Group, Row } from './settings-group';
 
@@ -21,6 +22,7 @@ export function SlotSection() {
   const config = useQuery(slotConfigQuery).data;
   const patch = usePatchSlotConfig();
   const id = useId();
+  const countId = useId();
   const save = (change: SlotConfigPatch, done: string) =>
     patch.mutate(change, {
       onSuccess: () => toast.success(done, { id: 'settings-saved' }),
@@ -70,6 +72,13 @@ export function SlotSection() {
                 save({ enabled }, `${SLOT.coordinate}: ${enabled ? 'on' : 'off'}`)
               }
             />
+          </Row>
+          <Row
+            title={SLOT.countSetting}
+            htmlFor={countId}
+            description={`${countReason(config.count)} ${SLOT.countRisk}`}
+          >
+            <SlotCountSelect id={countId} count={config.count} />
           </Row>
           {config.kinds.map((kind) => (
             <KindRow key={kind.id} kind={kind} save={save} />

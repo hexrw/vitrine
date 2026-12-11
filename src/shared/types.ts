@@ -3799,15 +3799,16 @@ export type HostedCloneEvent =
   | { t: 'cancelled' };
 
 // --------------------------------------------------------------- heavy slot
-// One heavy process at a time on this machine, across every Claude Code session (src/core/slot.ts).
-// What is heavy and whether the slot is on is its configuration (src/core/slot-config.ts); its
-// state is read and changed by the hook and `vitrine slot` too, with or without the server.
+// A limited number of heavy processes at a time on this machine, across every Claude Code session
+// (src/core/slot.ts): up to `count` sessions hold a slot each, the others wait in one queue. What
+// is heavy, whether the slot is on and the count are its configuration (src/core/slot-config.ts);
+// its state is read and changed by the hook and `vitrine slot` too, with or without the server.
 //
 //   GET    /api/hosted-sessions/slot                         -> SlotResponse
-//   POST   /api/hosted-sessions/slot/release  {}             -> SlotResponse   frees it whoever holds
-//          it and stops what was recorded for the hold
+//   POST   /api/hosted-sessions/slot/release  SlotTarget     -> SlotResponse   frees that session's
+//          hold (without `session`: the first hold, `holder`) and stops what was recorded for it
 //   POST   /api/hosted-sessions/slot/keep     SlotKeepRequest -> SlotResponse  409 when it is free
-//   POST   /api/hosted-sessions/slot/unkeep   {}             -> SlotResponse
+//   POST   /api/hosted-sessions/slot/unkeep   SlotTarget     -> SlotResponse
 //   GET    /api/slot/config                                  -> SlotConfigResponse
 //   PATCH  /api/slot/config                   SlotConfigPatch -> SlotConfigResponse; 400 { error }
 //
@@ -3824,6 +3825,8 @@ export interface SlotLimits {
 }
 
 export interface SlotHolder {
+  /** Which of the slots it holds, from 1. Absent from an older server: 1. */
+  slot?: number;
   /** The Claude Code session id (or manual-<pid> for a person's shell). */
   session: string;
   /** The name Vitrine knows it by: its hosted session's title, its own name, else its folder. */
@@ -3878,11 +3881,34 @@ export interface SlotHistoryEvent {
   detail: string | null;
 }
 
+/** How many sessions may hold a slot at once, and how that number came about. */
+export interface SlotCount {
+  /** In force now. */
+  value: number;
+  /** The setting: worked out from the machine, or a number set by hand. */
+  setting: 'auto' | number;
+  /** What `auto` gives on this machine and from what; null while the machine is not measured. */
+  auto: {
+    value: number;
+    /** Memory as sold, in GB. */
+    memoryGb: number;
+    performanceCores: number;
+    efficiencyCores: number;
+  } | null;
+  /** The highest number that can be set. */
+  max: number;
+}
+
 export interface SlotResponse {
   /** "Coordinate heavy commands" is on. A hold can outlast turning it off. */
   enabled: boolean;
   now: number;
+  /** The first hold (the lowest slot); null when none. */
   holder: SlotHolder | null;
+  /** Every hold, by slot. Absent from an older server: `holder` alone. */
+  holders?: SlotHolder[];
+  /** Absent from an older server: one slot. */
+  count?: SlotCount;
   /** In the order they get it. */
   queue: SlotWaiter[];
   /** The last day, newest first. */
@@ -3890,7 +3916,12 @@ export interface SlotResponse {
   limits: SlotLimits;
 }
 
-export interface SlotKeepRequest {
+/** Which hold: that session's. Without it, the first hold (`holder`). */
+export interface SlotTarget {
+  session?: string | null;
+}
+
+export interface SlotKeepRequest extends SlotTarget {
   /** Minutes from now; null: until released. */
   minutes: number | null;
 }
@@ -3907,6 +3938,8 @@ export interface SlotKindSetting {
 
 export interface SlotConfigResponse {
   enabled: boolean;
+  /** Absent from an older server: one slot. */
+  count?: SlotCount;
   kinds: SlotKindSetting[];
   limits: SlotLimits;
   /** Claude Code's settings: whether Vitrine's PreToolUse hook is in them. */
@@ -3920,6 +3953,8 @@ export interface SlotConfigResponse {
 
 export interface SlotConfigPatch {
   enabled?: boolean;
+  /** "auto" or a whole number from 1 to SlotCount.max. */
+  count?: 'auto' | number;
   /** patterns null: back to the defaults. */
   kinds?: Partial<Record<SlotKindId, { on?: boolean; patterns?: string[] | null }>>;
   limits?: Partial<SlotLimits>;
