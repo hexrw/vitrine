@@ -394,6 +394,18 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
       { value: 'manual', label: 'By hand' },
     ],
   },
+  sessionDefaultView: {
+    group: 'sessions',
+    type: 'choice',
+    label: 'Open a session on',
+    description:
+      'The view a session opens on in a browser that has not chosen its own: its chat or its terminal. Either way the other is one key (T) away, the same session.',
+    default: 'chat',
+    options: [
+      { value: 'chat', label: 'Chat' },
+      { value: 'terminal', label: 'Terminal' },
+    ],
+  },
   sessionNotifications: {
     group: 'sessions',
     type: 'boolean',

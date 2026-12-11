@@ -1,0 +1,22 @@
+// A held request's card where a page shows what a session waits on (To do, the Activity panel's
+// Waiting group): the card when the server holds the session's PermissionRequest, else what the
+// page showed before (the dialog read from the screen, or a word to open the session).
+import type { ReactNode } from 'react';
+import { useChatRequests } from '@/api/chat';
+import { RequestCard } from './request-card';
+
+export function HeldRequest({
+  sessionId,
+  fallback = null,
+  className,
+}: {
+  /** The Claude session. */
+  sessionId: string;
+  fallback?: ReactNode;
+  className?: string;
+}) {
+  const requests = useChatRequests();
+  const request = requests.data?.requests.find((r) => r.sessionId === sessionId);
+  if (!request) return requests.isPending ? null : fallback;
+  return <RequestCard request={request} className={className} />;
+}

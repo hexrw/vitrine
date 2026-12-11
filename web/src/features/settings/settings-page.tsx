@@ -349,6 +349,7 @@ const PLACED = new Set<string>([
   'hiddenProjects',
   'sessionsGroup',
   'sessionsOrder',
+  'sessionDefaultView',
   'sessionNotifications',
   'sessionEagerResume',
   'sessionSleepAfterHours',
@@ -708,6 +709,7 @@ function Groups({
       <RegistryGroup ctx={ctx} id="sessions" extra={BROWSER_NOTIFICATIONS_WORDS}>
         <Setting ctx={ctx} setting="sessionsGroup" />
         <Setting ctx={ctx} setting="sessionsOrder" />
+        <Setting ctx={ctx} setting="sessionDefaultView" />
         <Setting ctx={ctx} setting="sessionNotifications" />
         <BrowserNotificationsRow hidden={!matchesText(BROWSER_NOTIFICATIONS_WORDS, query)} />
         <Setting ctx={ctx} setting="sessionSleepAfterHours" />

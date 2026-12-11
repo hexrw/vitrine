@@ -1,0 +1,489 @@
+// A session's conversation as a chat (src/core/conversation.ts): each kind of item from invented
+// transcripts (prompts with images, text, each tool drawn its way with its result, questions
+// with their answers, compaction, /clear, a mode and a model change, a stop), lines Claude Code
+// keeps for itself and unknown ones left out, the cursor answering only what changed, a result
+// whose call came before the items read, an older page with its calls' results found after it, a
+// subagent's own items, a transcript of many megabytes opened from its end and paged back, and
+// an image read from the session's own transcript only.
+import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  BUDGET,
+  ConversationImageError,
+  conversation,
+  conversationImage,
+  forgetConversations,
+  MAX_ITEMS,
+  olderConversation,
+} from '../src/core/conversation.ts';
+import { encodeCwd } from '../src/core/indexer.ts';
+import type { ChatCallItem, ChatItem, ConversationResponse } from '../src/shared/types.ts';
+import { jsonl, lines } from './transcript-lines.ts';
+
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-conversation-')));
+const claude = join(root, 'claude');
+process.env.VITRINE_HOME = join(root, 'data');
+process.env.CLAUDE_CONFIG_DIR = claude;
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const CWD = '/srv/shop';
+const SID = 'c0ffee00-0000-4000-8000-0000000000c1';
+const dir = join(claude, 'projects', encodeCwd(CWD));
+const MAIN = join(dir, `${SID}.jsonl`);
+const locate = () => MAIN;
+const L = lines({ sessionId: SID, cwd: CWD });
+
+/** A 1×1 PNG. */
+const PNG = Buffer.from(
+  '89504e470d0a1a0a0000000d4948445200000001000000010806000000' +
+    '1f15c4890000000d49444154789c6360f8cfc0f01f0005000201a5e2d5b40000000049454e44ae426082',
+  'hex',
+).toString('base64');
+
+const write = (values: unknown[]) => {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(MAIN, jsonl(values));
+};
+const append = (values: unknown[]) => appendFileSync(MAIN, jsonl(values));
+const read = (after = 0) => conversation(SID, after, { locate });
+const calls = (r: ConversationResponse) =>
+  r.items.filter((i): i is ChatCallItem => i.kind === 'call');
+const kinds = (items: ChatItem[]) =>
+  items.map((i) => (i.kind === 'note' ? `note:${i.note}` : i.kind));
+
+beforeEach(() => {
+  forgetConversations();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('items', () => {
+  test('prompts, text and a tool call with its result, in the order of the transcript', () => {
+    write([
+      { type: 'permission-mode', permissionMode: 'default', sessionId: SID },
+      L.typed(1, 'Make the cart total include tax'),
+      L.said(2, 'msg_1', 'I will look at **the cart** first.'),
+      L.tool(3, 'toolu_bash', 'Bash', {
+        command: 'bun test cart',
+        description: 'Run the cart tests',
+      }),
+      L.result(4, 'toolu_bash', 'line 1\nline 2\n3 pass\n'),
+      { type: 'ai-title', aiTitle: 'Cart tax', sessionId: SID },
+      L.apiRequest(5),
+      { type: 'something-new', sessionId: SID },
+      L.said(6, 'msg_2', 'Done.'),
+    ]);
+    const r = read();
+    expect(r.missing).toBe(false);
+    expect(r.reset).toBe(true);
+    expect(r.from).toBeNull();
+    expect(kinds(r.items)).toEqual(['prompt', 'text', 'call', 'text']);
+    const [prompt, text] = r.items;
+    expect(prompt).toMatchObject({
+      kind: 'prompt',
+      text: 'Make the cart total include tax',
+      images: 0,
+    });
+    expect(text).toMatchObject({
+      kind: 'text',
+      text: 'I will look at **the cart** first.',
+      messageId: 'msg_1',
+    });
+    const call = calls(r)[0];
+    expect(call).toMatchObject({
+      id: 'toolu_bash',
+      tool: 'bash',
+      target: 'bun test cart',
+      note: 'Run the cart tests',
+      state: 'done',
+      output: 'line 1\nline 2\n3 pass\n',
+      outputLines: 3,
+    });
+  });
+
+  test('each tool drawn its way: an edit as a diff, a write, a read, a search, a fetch, tasks, a plan', () => {
+    write([
+      L.typed(1, 'go'),
+      L.tool(2, 't_edit', 'Edit', {
+        file_path: `${CWD}/src/cart.ts`,
+        old_string: 'const total = sum;',
+        new_string: 'const total = sum * 1.2;',
+      }),
+      L.answer(3, 't_edit', 'The file has been updated.', {
+        toolUseResult: {
+          filePath: `${CWD}/src/cart.ts`,
+          structuredPatch: [
+            {
+              oldStart: 10,
+              oldLines: 2,
+              newStart: 10,
+              newLines: 2,
+              lines: [' function total() {', '-const total = sum;', '+const total = sum * 1.2;'],
+            },
+          ],
+        },
+      }),
+      L.tool(4, 't_write', 'Write', { file_path: `${CWD}/notes.md`, content: 'a\nb\nc' }),
+      L.tool(5, 't_read', 'Read', { file_path: '/etc/hosts', offset: 10, limit: 50 }),
+      L.tool(6, 't_grep', 'Grep', { pattern: 'TODO', path: 'src' }),
+      L.tool(7, 't_fetch', 'WebFetch', {
+        url: 'https://example.com/docs',
+        prompt: 'Find the limits',
+      }),
+      L.tool(8, 't_todo', 'TodoWrite', {
+        todos: [
+          { content: 'Read the cart', status: 'completed', activeForm: 'Reading' },
+          { content: 'Add tax', status: 'in_progress', activeForm: 'Adding' },
+        ],
+      }),
+      L.tool(9, 't_plan', 'ExitPlanMode', { plan: '# Plan\n\n1. Tax' }),
+      L.tool(10, 't_mcp', 'mcp__shop__orders', {
+        limit: 3,
+        token: 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz',
+      }),
+    ]);
+    const byId = new Map(calls(read()).map((c) => [c.id, c]));
+    const edit = byId.get('t_edit');
+    expect(edit).toMatchObject({
+      tool: 'edit',
+      target: 'src/cart.ts',
+      added: 1,
+      removed: 1,
+      state: 'done',
+    });
+    expect(edit?.diff).toContain('@@ -10,2 +10,2 @@');
+    expect(edit?.diff).toContain('+const total = sum * 1.2;');
+    expect(edit?.diff?.startsWith('diff --git a/src/cart.ts b/src/cart.ts')).toBe(true);
+    expect(byId.get('t_write')).toMatchObject({
+      tool: 'write',
+      target: 'notes.md',
+      body: 'a\nb\nc',
+      added: 3,
+    });
+    expect(byId.get('t_read')).toMatchObject({
+      tool: 'read',
+      target: '/etc/hosts',
+      lines: { from: 10, count: 50 },
+    });
+    expect(byId.get('t_grep')).toMatchObject({ tool: 'search', target: 'TODO', note: 'src' });
+    expect(byId.get('t_fetch')).toMatchObject({
+      tool: 'fetch',
+      target: 'https://example.com/docs',
+    });
+    expect(byId.get('t_todo')?.todos).toEqual([
+      { text: 'Read the cart', status: 'completed' },
+      { text: 'Add tax', status: 'in_progress' },
+    ]);
+    expect(byId.get('t_plan')).toMatchObject({ tool: 'plan', body: '# Plan\n\n1. Tax' });
+    const other = byId.get('t_mcp');
+    expect(other?.tool).toBe('other');
+    expect(other?.body).toContain('"limit": 3');
+    expect(other?.body).not.toContain('abcdefghijklmnop');
+    // No result yet: still running.
+    expect(byId.get('t_write')?.state).toBe('running');
+  });
+
+  test('a question with its answers, a denied call, a failed one', () => {
+    write([
+      L.typed(1, 'ask me'),
+      L.tool(2, 't_ask', 'AskUserQuestion', {
+        questions: [
+          {
+            question: 'Which fruits?',
+            header: 'Fruits',
+            multiSelect: true,
+            options: [{ label: 'Apple' }, { label: 'Plum', description: 'Purple' }],
+          },
+        ],
+      }),
+      L.answer(3, 't_ask', 'Your questions have been answered', {
+        toolUseResult: { questions: [], answers: { 'Which fruits?': 'Apple, Plum' } },
+      }),
+      L.tool(4, 't_rm', 'Bash', { command: 'rm -rf build' }),
+      L.answer(5, 't_rm', "The user doesn't want to proceed with this tool use.", {
+        isError: true,
+      }),
+      L.tool(6, 't_bad', 'Bash', { command: 'false' }),
+      L.result(7, 't_bad', 'exit 1', true),
+    ]);
+    const byId = new Map(calls(read()).map((c) => [c.id, c]));
+    const ask = byId.get('t_ask');
+    expect(ask?.tool).toBe('question');
+    expect(ask?.questions?.[0]).toMatchObject({
+      question: 'Which fruits?',
+      multiSelect: true,
+      answer: 'Apple, Plum',
+      options: [
+        { label: 'Apple', description: null },
+        { label: 'Plum', description: 'Purple' },
+      ],
+    });
+    expect(byId.get('t_rm')?.state).toBe('stopped');
+    expect(byId.get('t_bad')?.state).toBe('failed');
+  });
+
+  test('quiet lines: a mode change, a model change, a stop, a compaction, /clear', () => {
+    write([
+      L.typed(
+        1,
+        '<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>',
+      ),
+      { type: 'permission-mode', permissionMode: 'default', sessionId: SID },
+      L.typed(2, 'first'),
+      L.said(3, 'msg_a', 'one', { model: 'claude-haiku-5-5' }),
+      { type: 'permission-mode', permissionMode: 'default', sessionId: SID },
+      { type: 'permission-mode', permissionMode: 'acceptEdits', sessionId: SID },
+      L.said(4, 'msg_b', 'two', { model: 'claude-opus-5-5' }),
+      L.interrupt(5),
+      {
+        ...L.common(6),
+        type: 'system',
+        subtype: 'compact_boundary',
+        compactMetadata: { trigger: 'manual', postTokens: 15169 },
+      },
+      L.typed(7, '/skill-x'),
+    ]);
+    const r = read();
+    expect(kinds(r.items)).toEqual([
+      'note:clear',
+      'prompt',
+      'text',
+      'note:mode',
+      'note:model',
+      'text',
+      'note:interrupt',
+      'note:compact',
+      'prompt',
+    ]);
+    const notes = r.items.filter((i) => i.kind === 'note');
+    expect(notes.map((n) => (n.kind === 'note' ? n.value : null))).toEqual([
+      null,
+      'acceptEdits',
+      'claude-opus-5-5',
+      null,
+      '15169',
+    ]);
+  });
+
+  test('a prompt with a pasted image, and the image read from the line it is in', () => {
+    write([
+      L.typed(1, [
+        { type: 'text', text: 'What colour is this? [Image #1]' },
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } },
+      ]),
+    ]);
+    const prompt = read().items[0];
+    expect(prompt).toMatchObject({
+      kind: 'prompt',
+      text: 'What colour is this? [Image #1]',
+      images: 1,
+    });
+    const image = conversationImage(SID, prompt?.pos ?? -1, 0, null, locate);
+    expect(image.type).toBe('image/png');
+    expect(image.bytes.equals(Buffer.from(PNG, 'base64'))).toBe(true);
+    // Not a line start, no such image, a transcript outside Claude Code's projects folder.
+    expect(() => conversationImage(SID, (prompt?.pos ?? 0) + 3, 0, null, locate)).toThrow(
+      ConversationImageError,
+    );
+    expect(() => conversationImage(SID, prompt?.pos ?? 0, 1, null, locate)).toThrow(
+      ConversationImageError,
+    );
+    const outside = join(root, `${SID}.jsonl`);
+    writeFileSync(
+      outside,
+      jsonl([
+        L.typed(1, [
+          { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } },
+        ]),
+      ]),
+    );
+    expect(() => conversationImage(SID, 0, 0, null, () => outside)).toThrow(ConversationImageError);
+  });
+
+  test('no transcript', () => {
+    expect(read()).toMatchObject({ missing: true, items: [] });
+  });
+});
+
+describe('the cursor', () => {
+  test('answers only what is new or changed, and starts over for a cursor not its own', () => {
+    write([L.typed(1, 'go'), L.tool(2, 't1', 'Bash', { command: 'sleep 1' })]);
+    const first = read();
+    expect(first.items).toHaveLength(2);
+    expect(read(first.seq).items).toEqual([]);
+    append([L.result(3, 't1', 'slept'), L.said(4, 'msg_1', 'Slept.')]);
+    const second = read(first.seq);
+    expect(second.reset).toBe(false);
+    expect(second.items.map((i) => i.id)).toEqual(['t1', expect.stringMatching(/:1$/)]);
+    expect(calls(second)[0]?.state).toBe('done');
+    expect(read(12345).reset).toBe(true);
+  });
+
+  test('a line still being written waits until it ends', () => {
+    write([L.typed(1, 'go')]);
+    const first = read();
+    const line = JSON.stringify(L.said(2, 'msg_1', 'half'));
+    appendFileSync(MAIN, line.slice(0, 40));
+    expect(read(first.seq).items).toEqual([]);
+    appendFileSync(MAIN, `${line.slice(40)}\n`);
+    expect(read(first.seq).items.map((i) => i.kind)).toEqual(['text']);
+  });
+
+  test('a transcript replaced (rewritten) is read again from the start', () => {
+    write([L.typed(1, 'one')]);
+    const first = read();
+    write([{ ...L.typed(1, 'two'), uuid: 'u-new' }, L.said(2, 'msg_x', 'again')]);
+    const again = read(first.seq);
+    expect(again.reset).toBe(true);
+    expect(again.items.map((i) => (i.kind === 'prompt' ? i.text : i.kind))).toEqual([
+      'two',
+      'text',
+    ]);
+  });
+});
+
+describe('a long transcript', () => {
+  const filler = (n: number, from: number, size = 2000) =>
+    Array.from({ length: n }, (_, i) => [
+      L.typed(from + i, `prompt ${from + i}`),
+      L.said(from + i, `msg_${from + i}`, `reply ${from + i} ${'x'.repeat(size)}`),
+    ]).flat();
+
+  test("opens near its end, pages back, and finds an older call's result after the page", () => {
+    write([
+      L.typed(0, 'the very first'),
+      ...filler(400, 1),
+      L.tool(500, 't_long', 'Bash', { command: 'make all' }),
+      ...filler(400, 501, 6000),
+      L.result(999, 't_long', 'built'),
+      ...filler(30, 1000),
+    ]);
+    const first = read();
+    expect(first.from).not.toBeNull();
+    expect(first.items.length).toBeGreaterThanOrEqual(40);
+    expect(first.items.length).toBeLessThan(400);
+    // The result of a call an older page holds: a result item, for the page to put on it.
+    expect(first.items.filter((i) => i.kind === 'result')).toEqual([
+      expect.objectContaining({ callId: 't_long', output: 'built' }),
+    ]);
+    let from = first.from;
+    const seen: ChatItem[] = [];
+    let pages = 0;
+    while (from !== null && pages < 100) {
+      const older = olderConversation(SID, from, { locate });
+      expect(older.items.every((i) => i.pos < (from ?? 0))).toBe(true);
+      seen.push(...older.items);
+      from = older.from;
+      pages++;
+    }
+    expect(from).toBeNull();
+    expect(seen.some((i) => i.kind === 'prompt' && i.text === 'the very first')).toBe(true);
+    const long = seen.find((i): i is ChatCallItem => i.kind === 'call' && i.id === 't_long');
+    // 400 turns of 6 kB lie between the call and its result: past what is looked ahead.
+    expect(long?.state).toBe('running');
+    // Nothing twice, and nothing lost between pages.
+    const prompts =
+      seen.filter((i) => i.kind === 'prompt').length +
+      first.items.filter((i) => i.kind === 'prompt').length;
+    expect(prompts).toBe(831);
+  });
+
+  test('a result just after an older page is found and put on its call', () => {
+    write([L.typed(0, 'go'), L.tool(1, 't_near', 'Bash', { command: 'ls' }), ...filler(5, 2)]);
+    const raw = jsonl([L.typed(0, 'go'), L.tool(1, 't_near', 'Bash', { command: 'ls' })]);
+    append([L.result(9, 't_near', 'a\nb')]);
+    const older = olderConversation(SID, Buffer.byteLength(raw), { locate });
+    const near = older.items.find((i): i is ChatCallItem => i.kind === 'call');
+    expect(near).toMatchObject({ id: 't_near', state: 'done', output: 'a\nb' });
+    expect(older.items.every((i) => i.pos < Buffer.byteLength(raw))).toBe(true);
+  });
+
+  test('a result whose call is not held comes as a result item', () => {
+    write([L.typed(0, 'go'), L.tool(1, 't_old', 'Bash', { command: 'ls' }), ...filler(300, 2)]);
+    const first = read();
+    expect(first.items.some((i) => i.id === 't_old')).toBe(false);
+    append([L.result(400, 't_old', 'listed')]);
+    const next = read(first.seq);
+    expect(next.items).toEqual([
+      expect.objectContaining({ kind: 'result', callId: 't_old', state: 'done', output: 'listed' }),
+    ]);
+  });
+
+  test('a huge file: the first open reads a bounded part, fast; a giant line is glanced at', () => {
+    const big = 'y'.repeat(9 << 20);
+    write([
+      L.typed(0, 'start'),
+      ...filler(50, 1),
+      L.tool(60, 't_big', 'Read', { file_path: '/srv/shop/big.json' }),
+      L.result(61, 't_big', big),
+      ...filler(60, 62),
+    ]);
+    const t = performance.now();
+    const first = read();
+    const ms = performance.now() - t;
+    expect(first.items.length).toBeLessThanOrEqual(MAX_ITEMS);
+    expect(first.from).not.toBeNull();
+    expect(ms).toBeLessThan(2000);
+    // Paging back reaches past the giant line: its call shows done, with no output.
+    let from = first.from;
+    let big_: ChatCallItem | undefined;
+    for (let i = 0; i < 20 && from !== null && !big_; i++) {
+      const older = olderConversation(SID, from, { locate });
+      big_ = older.items.find((x): x is ChatCallItem => x.kind === 'call' && x.id === 't_big');
+      from = older.from;
+    }
+    expect(big_).toMatchObject({ state: 'done', output: '' });
+    expect(BUDGET).toBeGreaterThan(0);
+  });
+});
+
+describe('a subagent', () => {
+  test("its own items, found by its Agent call's id", () => {
+    const agents = join(dir, SID, 'subagents');
+    write([
+      L.typed(1, 'look around'),
+      L.tool(2, 't_agent', 'Agent', {
+        description: 'Survey the repo',
+        subagent_type: 'Explore',
+        prompt: 'List the folders',
+      }),
+    ]);
+    mkdirSync(agents, { recursive: true });
+    const A = lines({ sessionId: SID, cwd: CWD, sidechain: true });
+    writeFileSync(
+      join(agents, 'agent-a1.jsonl'),
+      jsonl([
+        A.typed(2, 'List the folders'),
+        A.tool(3, 't_ls', 'Bash', { command: 'ls' }),
+        A.result(4, 't_ls', 'src\ntests'),
+        A.said(5, 'msg_s', 'Two folders.'),
+      ]),
+    );
+    writeFileSync(
+      join(agents, 'agent-a1.meta.json'),
+      JSON.stringify({ toolUseId: 't_agent', agentType: 'Explore' }),
+    );
+    const main = read();
+    expect(calls(main)[0]).toMatchObject({
+      tool: 'agent',
+      target: 'Survey the repo',
+      note: 'Explore',
+      body: 'List the folders',
+    });
+    // The main conversation leaves the subagent's lines out; its own read has them.
+    expect(main.items.some((i) => i.id === 't_ls')).toBe(false);
+    const sub = conversation(SID, 0, { locate, call: 't_agent' });
+    expect(sub.items.map((i) => i.kind)).toEqual(['call', 'text']);
+    expect(calls(sub)[0]).toMatchObject({ id: 't_ls', state: 'done', inAgent: true });
+    expect(conversation(SID, 0, { locate, call: 'nope' }).missing).toBe(true);
+    expect(conversation(SID, 0, { locate, call: '../x' }).missing).toBe(true);
+  });
+});

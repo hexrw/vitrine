@@ -12,14 +12,18 @@ import type {
   ProjectsResponse,
   SettingsResponse,
 } from '../../src/shared/types.ts';
+import { SEEDED_SETTINGS } from './fixture.ts';
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
 const baseURL = () => String(test.info().project.use.baseURL);
 
+/** Every setting back to the seed's: its default, or what the seed set (fixture.ts). */
 const resetAll = async (request: APIRequestContext) => {
   const res = await request.post('/api/settings/reset', { data: {} });
   expect(res.ok()).toBe(true);
+  const seeded = await request.patch('/api/settings', { data: SEEDED_SETTINGS });
+  expect(seeded.ok()).toBe(true);
 };
 
 const patch = async (request: APIRequestContext, data: Record<string, unknown>) => {

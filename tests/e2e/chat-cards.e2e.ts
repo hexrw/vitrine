@@ -1,0 +1,224 @@
+// The cards for what Claude Code asks the owner, against the e2e server, with Claude Code's
+// PermissionRequest hook played by the test (each request held open until answered): a
+// permission allowed once, always (one of the suggestions, as sent), denied with a reason; two
+// questions, one multi-select; a plan approved into a mode and one sent back; a card resolved
+// from the terminal's side (the hook given up); the same card on To do, and in the Conversation
+// section of a session Vitrine does not run; a phone's width.
+import { mkdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { type APIResponse, expect, test } from '@playwright/test';
+import type {
+  HostedSession,
+  HostedSessionResponse,
+  HostedSessionsResponse,
+  ProjectsResponse,
+} from '../../src/shared/types.ts';
+import { SESSIONS } from './fixture.ts';
+
+test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
+
+const SUGGESTION = {
+  type: 'addRules',
+  rules: [{ toolName: 'Bash', ruleContent: 'npm test *' }],
+  behavior: 'allow',
+  destination: 'localSettings',
+};
+const QUESTIONS = [
+  {
+    question: 'What is your favourite colour?',
+    header: 'Colour',
+    multiSelect: false,
+    options: [{ label: 'Red' }, { label: 'Blue' }],
+  },
+  {
+    question: 'Which fruits do you like?',
+    header: 'Fruits',
+    multiSelect: true,
+    options: [{ label: 'Apple' }, { label: 'Plum' }, { label: 'Pear' }],
+  },
+];
+const PLAN = {
+  plan: '# Plan\n\n1. Add the tax line.',
+  planFilePath: '/home/me/.claude/plans/tax.md',
+};
+
+const decision = async (res: Promise<APIResponse>) =>
+  ((await (await res).json()) as { hookSpecificOutput: { decision: unknown } }).hookSpecificOutput
+    .decision;
+
+test('cards: permission, questions, plan, resolved in the terminal, To do, another session, 390 px', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const root = dirname(dirname(shop));
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd: shop, title: 'Cards', cols: 100, rows: 30 },
+  });
+  expect(res.status()).toBe(201);
+  const { session } = (await res.json()) as HostedSessionResponse;
+  const hosted = async (): Promise<HostedSession | undefined> =>
+    (
+      (await (
+        await page.request.get('/api/hosted-sessions', { headers })
+      ).json()) as HostedSessionsResponse
+    ).sessions.find((s) => s.id === session.id);
+  await expect.poll(async () => (await hosted())?.claudeSessionId ?? null).not.toBeNull();
+  const sid = (await hosted())?.claudeSessionId ?? '';
+  const folder = join(root, 'claude', 'projects', shop.replace(/[^A-Za-z0-9-]/g, '-'));
+  mkdirSync(folder, { recursive: true });
+
+  expect((await page.request.post('/api/hooks/PermissionRequest', { data: {} })).status()).toBe(
+    403,
+  );
+  const secret = readFileSync(join(root, 'vitrine', 'hooks', 'token'), 'utf8').trim();
+  /** Claude Code's PermissionRequest hook: answered when the owner answers (or `timeout` passes). */
+  const ask = (input: Record<string, unknown>, session = sid, timeout = 60_000) =>
+    page.request.post('/api/hooks/PermissionRequest', {
+      headers: { 'X-Vitrine-Hook': secret },
+      timeout,
+      data: {
+        session_id: session,
+        transcript_path: join(folder, `${session}.jsonl`),
+        cwd: shop,
+        hook_event_name: 'PermissionRequest',
+        permission_mode: 'default',
+        ...input,
+      },
+    });
+  const bash = (command: string, suggestions: unknown[] = []) =>
+    ask({ tool_name: 'Bash', tool_input: { command }, permission_suggestions: suggestions });
+
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${session.id}`);
+    await page
+      .getByRole('radiogroup', { name: 'Chat or terminal' })
+      .getByRole('radio', { name: 'Chat' })
+      .click();
+    const chat = page.locator('[data-chat-view]');
+    const card = chat.locator('[data-request-card]');
+
+    // A permission: allowed once.
+    let answer = bash('rm -rf build');
+    await expect(card).toContainText('Claude wants to run a command');
+    await expect(card).toContainText('rm -rf build');
+    await card.getByRole('button', { name: 'Allow once' }).click();
+    expect(await decision(answer)).toEqual({ behavior: 'allow' });
+    await expect(chat.locator('[data-request-ended="answered"]')).toContainText('Allowed once');
+
+    // Always: Claude Code's own suggestion, sent back as it came, with where it is saved.
+    answer = bash('npm test cart', [SUGGESTION]);
+    const always = card.getByRole('button', { name: /Always allow Bash\(npm test \*\)/ });
+    await expect(always).toContainText('.claude/settings.local.json');
+    await always.click();
+    expect(await decision(answer)).toEqual({ behavior: 'allow', updatedPermissions: [SUGGESTION] });
+
+    // Denied, with a reason Claude reads.
+    answer = bash('rm notes.txt');
+    await card.getByRole('button', { name: 'Deny…' }).click();
+    await card.getByRole('textbox', { name: 'Why you deny it' }).fill('Keep the notes for now.');
+    await card.getByRole('button', { name: 'Deny', exact: true }).click();
+    expect(await decision(answer)).toEqual({
+      behavior: 'deny',
+      message: 'Keep the notes for now.',
+    });
+
+    // Two questions, one of them multi-select, answered as the dialog would.
+    answer = ask({ tool_name: 'AskUserQuestion', tool_input: { questions: QUESTIONS } });
+    await expect(card).toContainText('Claude asks you 2 questions');
+    const send = card.getByRole('button', { name: 'Send answers' });
+    await expect(send).toBeDisabled();
+    await card
+      .getByRole('radiogroup', { name: 'What is your favourite colour?' })
+      .getByRole('radio', { name: 'Blue' })
+      .click();
+    const fruits = card.getByRole('toolbar', { name: 'Which fruits do you like?' });
+    await fruits.getByRole('button', { name: 'Apple' }).click();
+    await fruits.getByRole('button', { name: 'Plum' }).click();
+    await send.click();
+    expect(await decision(answer)).toEqual({
+      behavior: 'allow',
+      updatedInput: {
+        questions: QUESTIONS,
+        answers: {
+          'What is your favourite colour?': 'Blue',
+          'Which fruits do you like?': 'Apple, Plum',
+        },
+      },
+    });
+
+    // A plan: approved into accept edits; then one sent back with what to change.
+    answer = ask({ tool_name: 'ExitPlanMode', tool_input: PLAN, permission_mode: 'plan' });
+    await expect(card).toContainText('Add the tax line.');
+    await card.getByRole('radio', { name: 'accept edits' }).click();
+    await card.getByRole('button', { name: 'Approve' }).click();
+    expect(await decision(answer)).toEqual({
+      behavior: 'allow',
+      updatedInput: PLAN,
+      updatedPermissions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }],
+    });
+    await expect(chat.locator('[data-request-ended]')).toContainText('Plan approved, accept edits');
+    answer = ask({ tool_name: 'ExitPlanMode', tool_input: PLAN, permission_mode: 'plan' });
+    await card.getByRole('button', { name: 'Keep planning…' }).click();
+    await card.getByRole('textbox', { name: 'What to change' }).fill('Add a test first.');
+    await card.getByRole('button', { name: 'Keep planning', exact: true }).click();
+    expect(await decision(answer)).toEqual({ behavior: 'deny', message: 'Add a test first.' });
+
+    // Answered in the terminal: Claude Code gives up on the hook, and the card says so.
+    const quick = ask({ tool_name: 'Bash', tool_input: { command: 'pwd' } }, sid, 2500).catch(
+      () => null,
+    );
+    await expect(card).toContainText('pwd');
+    await quick;
+    await expect(chat.locator('[data-request-ended="elsewhere"]')).toContainText(
+      'Answered in the terminal',
+      { timeout: 10_000 },
+    );
+
+    // To do: the same card where Claude Code's dialogs are listed (the fake waits on the owner).
+    await page.request.post(`/api/hosted-sessions/${session.id}/chat/prompt`, {
+      headers,
+      data: { text: 'ask' },
+    });
+    await expect.poll(async () => (await hosted())?.status).toBe('waiting');
+    answer = bash('git push');
+    await page.goto('/todo');
+    const listed = page.locator(`[data-native-dialog="${sid}"] [data-request-card]`);
+    await expect(listed).toContainText('git push');
+    await listed.getByRole('button', { name: 'Allow once' }).click();
+    expect(await decision(answer)).toEqual({ behavior: 'allow' });
+
+    // A session Vitrine does not run: its page's conversation shows the card too.
+    const other = SESSIONS.search.id;
+    answer = ask({ tool_name: 'Bash', tool_input: { command: 'make' } }, other);
+    await page.goto(`/s/${other}`);
+    const section = page.getByRole('region', { name: 'Conversation' });
+    await section.getByRole('button', { name: 'Show' }).click();
+    await expect(section.locator('[data-request-card]')).toContainText('make');
+    await expect(section.getByText(/Vitrine does not run this session/)).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 800 });
+    const allow = section.getByRole('button', { name: 'Allow once' });
+    await allow.scrollIntoViewIfNeeded();
+    await expect(allow).toBeInViewport();
+    const box = await allow.boundingBox();
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+    await allow.click();
+    expect(await decision(answer)).toEqual({ behavior: 'allow' });
+  } finally {
+    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+  }
+  expect(problems).toEqual([]);
+});

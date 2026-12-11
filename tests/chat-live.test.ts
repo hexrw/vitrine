@@ -1,0 +1,309 @@
+// What sessions do now, from Claude Code's hooks (src/server/chat-live.ts): the reply's lines
+// batch by batch (a batch again, a batch missed, bounds), turns starting and ending, and the held
+// PermissionRequest: answered from a page in each shape Claude Code reads (allow, always by
+// index, deny with or without a reason, questions single and multi, a plan approved into a mode
+// or kept in planning), let go when the call goes on (its PostToolUse, the hook cancelled, the
+// turn moving on, Claude's status leaving "waiting", a second request), at its time, or when the
+// server stops; nothing left behind.
+import { afterEach, describe, expect, test } from 'bun:test';
+import { ChatAnswerError, ChatLive, MAX_SESSIONS, MESSAGE_CHARS } from '../src/server/chat-live.ts';
+import type { ChatLiveState } from '../src/shared/types.ts';
+
+const SID = 'c0ffee00-0000-4000-8000-0000000000d1';
+let live: ChatLive;
+afterEach(() => live?.close());
+
+const display = (index: number, delta: string, final = false, message = 'm1', sid = SID) =>
+  live.hook('MessageDisplay', {
+    session_id: sid,
+    hook_event_name: 'MessageDisplay',
+    turn_id: 't1',
+    message_id: message,
+    index,
+    final,
+    delta,
+  });
+
+const BASH = { command: 'rm -rf build', description: 'Remove the build folder' };
+const SUGGESTIONS = [
+  {
+    type: 'addRules',
+    rules: [{ toolName: 'Bash', ruleContent: 'rm -rf build' }],
+    behavior: 'allow',
+    destination: 'localSettings',
+  },
+  { type: 'addDirectories', directories: ['/srv/shop'], destination: 'session' },
+];
+
+function ask(input: Record<string, unknown> = {}, signal?: AbortSignal) {
+  const reply = live.hook(
+    'PermissionRequest',
+    {
+      session_id: SID,
+      hook_event_name: 'PermissionRequest',
+      permission_mode: 'default',
+      tool_name: 'Bash',
+      tool_input: BASH,
+      permission_suggestions: SUGGESTIONS,
+      ...input,
+    },
+    signal,
+  );
+  if (!(reply instanceof Promise)) throw new Error('not held');
+  const request = live.state(SID).request;
+  if (!request) throw new Error('no request');
+  return { reply, request };
+}
+
+const decision = (reply: unknown) =>
+  (reply as { hookSpecificOutput: { hookEventName: string; decision: unknown } }).hookSpecificOutput
+    .decision;
+
+describe('lines', () => {
+  test('batches add up to the message, a batch again is taken once, the last is final', () => {
+    live = new ChatLive();
+    const seen: ChatLiveState[] = [];
+    live.subscribe(SID, (s) => seen.push(s));
+    display(0, 'Bread is old.\n\n');
+    display(1, 'It rises.\n\n');
+    display(1, 'It rises.\n\n');
+    expect(live.state(SID)).toMatchObject({ working: true });
+    expect(live.state(SID).since).not.toBeNull();
+    display(2, 'The end.', true);
+    const state = live.state(SID);
+    expect(state).toMatchObject({ working: false, since: null });
+    expect(state.messages).toEqual([
+      expect.objectContaining({
+        id: 'm1',
+        turnId: 't1',
+        text: 'Bread is old.\n\nIt rises.\n\nThe end.',
+        final: true,
+      }),
+    ]);
+    expect(state.messages[0]?.cut).toBeUndefined();
+    expect(seen).toHaveLength(3);
+    expect(seen.at(-1)?.version).toBe(state.version);
+  });
+
+  test('a batch missed marks the message cut; long text keeps its end; few messages are kept', () => {
+    live = new ChatLive();
+    display(0, 'one\n');
+    display(2, 'three\n');
+    expect(live.state(SID).messages[0]).toMatchObject({ cut: true, tail: 4, text: 'one\nthree\n' });
+    display(0, 'x'.repeat(MESSAGE_CHARS + 10), false, 'm2');
+    const long = live.state(SID).messages.find((m) => m.id === 'm2');
+    expect(long?.text.length).toBe(MESSAGE_CHARS);
+    expect(long?.cut).toBe(true);
+    for (let i = 0; i < 10; i++) display(0, `m${i}\n`, true, `many-${i}`);
+    expect(live.state(SID).messages.map((m) => m.id)).toEqual([
+      'many-4',
+      'many-5',
+      'many-6',
+      'many-7',
+      'many-8',
+      'many-9',
+    ]);
+  });
+
+  test('a flood of sessions is bounded; one with a listener or a request stays', () => {
+    live = new ChatLive();
+    live.subscribe('watched', () => {});
+    display(0, 'kept\n', false, 'w', 'watched');
+    ask();
+    for (let i = 0; i < MAX_SESSIONS * 3; i++) display(0, 'x\n', false, 'm', `s-${i}`);
+    expect(live.state('watched').messages).toHaveLength(1);
+    expect(live.state(SID).request).not.toBeNull();
+    expect(live.state('s-0').heardAt).toBeNull();
+    expect(live.state(`s-${MAX_SESSIONS * 3 - 1}`).heardAt).not.toBeNull();
+  });
+});
+
+describe('a held request', () => {
+  test('a permission, as the card shows it', () => {
+    live = new ChatLive();
+    const { request } = ask();
+    expect(request).toMatchObject({
+      kind: 'permission',
+      tool: 'Bash',
+      target: 'rm -rf build',
+      detail: 'Remove the build folder',
+      mode: 'default',
+      questions: null,
+      plan: null,
+    });
+    expect(request.suggestions).toEqual([
+      {
+        index: 0,
+        type: 'addRules',
+        behavior: 'allow',
+        rules: ['Bash(rm -rf build)'],
+        directories: [],
+        mode: null,
+        destination: 'localSettings',
+      },
+      {
+        index: 1,
+        type: 'addDirectories',
+        behavior: null,
+        rules: [],
+        directories: ['/srv/shop'],
+        mode: null,
+        destination: 'session',
+      },
+    ]);
+    expect(live.requests()).toEqual([request]);
+  });
+
+  test('allow once, always by index (the suggestion as Claude Code sent it), deny', async () => {
+    live = new ChatLive();
+    let held = ask();
+    expect(live.answer(held.request.id, { kind: 'allow' }).outcome).toBe('answered');
+    expect(await held.reply).toEqual({
+      hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } },
+    });
+    expect(live.state(SID).request).toBeNull();
+    expect(live.state(SID).ended).toMatchObject({ how: 'answered', answer: { kind: 'allow' } });
+
+    held = ask();
+    expect(() => live.answer(held.request.id, { kind: 'always', suggestion: 7 })).toThrow(
+      ChatAnswerError,
+    );
+    live.answer(held.request.id, { kind: 'always', suggestion: 0 });
+    expect(decision(await held.reply)).toEqual({
+      behavior: 'allow',
+      updatedPermissions: [SUGGESTIONS[0]],
+    });
+
+    held = ask();
+    live.answer(held.request.id, { kind: 'deny', message: '  Keep the build for now.  ' });
+    expect(decision(await held.reply)).toEqual({
+      behavior: 'deny',
+      message: 'Keep the build for now.',
+    });
+    held = ask();
+    live.answer(held.request.id, { kind: 'deny' });
+    expect(decision(await held.reply)).toEqual({ behavior: 'deny' });
+    // Answered again, or never held: gone.
+    expect(live.answer(held.request.id, { kind: 'allow' })).toMatchObject({ outcome: 'gone' });
+    expect(live.answer('r-none', { kind: 'allow' })).toEqual({ outcome: 'gone', ended: null });
+  });
+
+  test('questions answered, one of them multi-select, keyed by the question as asked', async () => {
+    live = new ChatLive();
+    const questions = [
+      {
+        question: 'What is your favourite colour?',
+        header: 'Colour',
+        multiSelect: false,
+        options: [{ label: 'Red' }, { label: 'Blue' }],
+      },
+      {
+        question: 'Which fruits do you like?',
+        header: 'Fruits',
+        multiSelect: true,
+        options: [{ label: 'Apple' }, { label: 'Plum' }],
+      },
+    ];
+    const held = ask({ tool_name: 'AskUserQuestion', tool_input: { questions } });
+    expect(held.request.kind).toBe('question');
+    expect(held.request.questions?.map((q) => q.multiSelect)).toEqual([false, true]);
+    expect(() => live.answer(held.request.id, { kind: 'allow' })).toThrow(ChatAnswerError);
+    expect(() =>
+      live.answer(held.request.id, {
+        kind: 'answers',
+        answers: { 'What is your favourite colour?': 'Blue' },
+      }),
+    ).toThrow(ChatAnswerError);
+    live.answer(held.request.id, {
+      kind: 'answers',
+      answers: {
+        'What is your favourite colour?': 'Blue',
+        'Which fruits do you like?': 'Apple, Plum',
+      },
+    });
+    expect(decision(await held.reply)).toEqual({
+      behavior: 'allow',
+      updatedInput: {
+        questions,
+        answers: {
+          'What is your favourite colour?': 'Blue',
+          'Which fruits do you like?': 'Apple, Plum',
+        },
+      },
+    });
+  });
+
+  test('a plan approved into a mode, or kept in planning with what to change', async () => {
+    live = new ChatLive();
+    const input = { plan: '# Plan\n\n1. Tax', planFilePath: '/home/me/.claude/plans/tax.md' };
+    let held = ask({ tool_name: 'ExitPlanMode', tool_input: input, permission_mode: 'plan' });
+    expect(held.request).toMatchObject({ kind: 'plan', plan: '# Plan\n\n1. Tax', suggestions: [] });
+    expect(() =>
+      live.answer(held.request.id, { kind: 'approve', mode: 'bypassPermissions' }),
+    ).toThrow(ChatAnswerError);
+    live.answer(held.request.id, { kind: 'approve', mode: 'acceptEdits' });
+    expect(decision(await held.reply)).toEqual({
+      behavior: 'allow',
+      updatedInput: input,
+      updatedPermissions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }],
+    });
+    held = ask({ tool_name: 'ExitPlanMode', tool_input: input });
+    expect(() => live.answer(held.request.id, { kind: 'keep-planning', message: ' ' })).toThrow(
+      ChatAnswerError,
+    );
+    live.answer(held.request.id, { kind: 'keep-planning', message: 'Add a test first.' });
+    expect(decision(await held.reply)).toEqual({ behavior: 'deny', message: 'Add a test first.' });
+  });
+
+  test('let go when the hook is cancelled or a second request comes', async () => {
+    live = new ChatLive();
+    const abort = new AbortController();
+    const first = ask({}, abort.signal);
+    abort.abort();
+    expect(await first.reply).toBeNull();
+    const second = ask();
+    const third = ask({ tool_input: { command: 'ls' } });
+    expect(await second.reply).toBeNull();
+    expect(live.state(SID).request?.id).toBe(third.request.id);
+    expect(live.requests()).toEqual([third.request]);
+  });
+
+  test('lines drawn after the request leave it held: a message’s text can end after its call', () => {
+    live = new ChatLive();
+    // Claude Code 2.1.345 draws a one-line text before a tool call only when the message ends,
+    // after the call's PermissionRequest came; a background subagent asks while lines go on.
+    ask();
+    display(0, 'Different task, so I will overwrite the old plan.', true, 'm-late');
+    display(0, 'Meanwhile.\n', false, 'm-next');
+    expect(live.state(SID).request).not.toBeNull();
+  });
+
+  test('let go when Claude stops waiting (answered in the terminal), or at its time', async () => {
+    let status = 'busy';
+    live = new ChatLive({ status: () => status, pollMs: 10, holdMs: 60_000 });
+    const held = ask();
+    await Bun.sleep(40);
+    expect(live.state(SID).request).not.toBeNull(); // never said waiting yet
+    status = 'waiting';
+    await Bun.sleep(30);
+    status = 'busy';
+    expect(await held.reply).toBeNull();
+    expect(live.state(SID).ended?.how).toBe('elsewhere');
+    live.close();
+    live = new ChatLive({ holdMs: 30 });
+    const timed = ask();
+    expect(timed.request.until - timed.request.at).toBe(30);
+    expect(await timed.reply).toBeNull();
+    expect(live.state(SID).ended?.how).toBe('expired');
+  });
+
+  test('the server stopping lets every request go', async () => {
+    live = new ChatLive();
+    const held = ask();
+    live.close();
+    expect(await held.reply).toBeNull();
+    expect(live.requests()).toEqual([]);
+    // Closed: no new hold.
+    expect(live.hook('PermissionRequest', { session_id: SID, tool_name: 'Bash' })).toBeNull();
+  });
+});

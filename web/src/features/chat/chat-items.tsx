@@ -1,0 +1,596 @@
+// What a conversation's rows look like (docs/chat.md): the owner's prompts as bubbles on the
+// right, Claude's text as Markdown, tool calls as one quiet line each that opens to what they did
+// (a command and its output, an edit as a diff, a read's lines, a search's hits, a fetch, a
+// subagent's own steps, a task list, a plan, questions and their answers), quiet notes for
+// compaction, /clear, a mode or model change and a stop. Text from the transcript is untrusted:
+// Markdown goes through the sanitising renderer, everything else is text, images come only from
+// the session's own transcript by position.
+import type {
+  ChatCallItem,
+  ChatItem,
+  ChatLiveMessage,
+  ChatNoteItem,
+  ChatPromptItem,
+  ToolCall,
+} from '@shared/types';
+import { Check, ChevronRight, Circle, CircleDot, CircleSlash, X } from 'lucide-react';
+import { lazy, type ReactNode, Suspense, useState } from 'react';
+import { conversationImageUrl, useConversation } from '@/api/chat';
+import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
+import Markdown from '@/features/session/insights/markdown';
+import { loadDiffViewer } from '@/lazy';
+import { callLine, took } from '@/lib/activity';
+import { hardBreaks, type SentPrompt } from '@/lib/conversation';
+import { isHttpUrl } from '@/lib/files';
+import { CALL_STATE } from '@/lib/glossary-activity';
+import { BOX, CHAT, MODE_WORDS } from '@/lib/glossary-chat';
+import { cn } from '@/lib/utils';
+
+const DiffViewer = lazy(loadDiffViewer);
+
+/** Output lines shown before "Show all". */
+const FOLD_LINES = 12;
+
+const clock = (at: number | null) =>
+  at === null
+    ? ''
+    : new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+
+// ------------------------------------------------------------------ prompts
+
+function Images({
+  sessionId,
+  at,
+  count,
+  call = null,
+}: {
+  sessionId: string;
+  at: number;
+  count: number;
+  call?: string | null;
+}) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {Array.from({ length: count }, (_, n) => {
+        const src = conversationImageUrl(sessionId, at, n, call);
+        return (
+          <a
+            // biome-ignore lint/suspicious/noArrayIndexKey: the images of a line never move
+            key={n}
+            href={src}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={CHAT.openImage(n + 1)}
+            className="block size-20 overflow-hidden rounded-lg bg-fill outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            <img
+              src={src}
+              alt={CHAT.image(n + 1)}
+              loading="lazy"
+              decoding="async"
+              className="size-full object-cover"
+            />
+          </a>
+        );
+      })}
+    </div>
+  );
+}
+
+export function PromptBubble({ item, sessionId }: { item: ChatPromptItem; sessionId: string }) {
+  return (
+    <div className="grid justify-items-end gap-1.5 pl-[12%]" data-chat-prompt="">
+      <p className="sr-only">{CHAT.you}</p>
+      <div
+        className={cn(
+          'max-w-full whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-foreground/[0.07] px-3.5 py-2 [overflow-wrap:anywhere]',
+          item.command && 'font-mono text-[0.8125rem]',
+        )}
+      >
+        {item.text}
+      </div>
+      {item.images > 0 && <Images sessionId={sessionId} at={item.pos} count={item.images} />}
+      {item.at !== null && (
+        <span className="text-muted-foreground text-xs tabular-nums">{clock(item.at)}</span>
+      )}
+    </div>
+  );
+}
+
+/** A prompt sent from the prompt box that the transcript does not show yet. */
+export function SentBubble({
+  sent,
+  onRetry,
+  onDismiss,
+}: {
+  sent: SentPrompt;
+  onRetry: () => void;
+  onDismiss: () => void;
+}) {
+  const failed = sent.state === 'failed';
+  return (
+    <div className="grid justify-items-end gap-1 pl-[12%]" data-chat-sent={sent.state}>
+      <div
+        className={cn(
+          'max-w-full whitespace-pre-wrap break-words rounded-2xl rounded-br-md px-3.5 py-2 [overflow-wrap:anywhere]',
+          failed ? 'bg-destructive/10' : 'bg-foreground/[0.05] text-foreground/80',
+        )}
+      >
+        {sent.text}
+      </div>
+      <p
+        role={failed ? 'alert' : 'status'}
+        className={cn(
+          'flex flex-wrap items-center justify-end gap-x-2 text-xs',
+          failed ? 'text-destructive' : 'text-muted-foreground',
+        )}
+      >
+        {sent.state === 'sending' && <Spinner className="size-3" aria-hidden="true" />}
+        <span>
+          {failed
+            ? `${BOX.failed}${sent.error ? `: ${sent.error}` : ''}`
+            : sent.state === 'sending'
+              ? BOX.sending
+              : sent.queued
+                ? BOX.queued
+                : BOX.sent}
+        </span>
+        {failed && (
+          <>
+            <Button variant="link" size="xs" className="h-auto p-0 text-xs" onClick={onRetry}>
+              {BOX.retry}
+            </Button>
+            <Button
+              variant="link"
+              size="xs"
+              className="h-auto p-0 text-muted-foreground text-xs"
+              onClick={onDismiss}
+            >
+              {BOX.dismiss}
+            </Button>
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
+// --------------------------------------------------------------------- text
+
+export function TextBlock({ text, cut }: { text: string; cut?: boolean }) {
+  return (
+    <div className="min-w-0" data-chat-text="">
+      <p className="sr-only">{CHAT.claude}</p>
+      <Markdown text={hardBreaks(text)} />
+      {cut && <p className="mt-1 text-muted-foreground text-xs">{CHAT.cut}</p>}
+    </div>
+  );
+}
+
+/** A message Claude Code is drawing (or drew), before the transcript holds it. */
+export function LiveBlock({ message }: { message: ChatLiveMessage }) {
+  return (
+    <div className="min-w-0" data-chat-live={message.final ? 'final' : 'writing'}>
+      <p className="sr-only">{CHAT.claude}</p>
+      <Markdown text={hardBreaks(message.text)} />
+      {!message.final && (
+        <p className="mt-1 flex items-center gap-1.5 text-muted-foreground text-xs">
+          <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-mark-busy" />
+          {CHAT.writing}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// -------------------------------------------------------------------- notes
+
+export function NoteLine({ item }: { item: ChatNoteItem }) {
+  const words =
+    item.note === 'compact'
+      ? CHAT.note.compact(item.value)
+      : item.note === 'clear'
+        ? CHAT.note.clear
+        : item.note === 'mode'
+          ? CHAT.note.mode(MODE_WORDS[item.value ?? ''] ?? item.value ?? '')
+          : item.note === 'model'
+            ? CHAT.note.model(item.value ?? '')
+            : CHAT.note.interrupt;
+  return (
+    <p
+      data-chat-note={item.note}
+      className="px-6 text-center text-muted-foreground text-xs leading-5"
+    >
+      {words}
+      {item.at !== null && <span className="tabular-nums"> · {clock(item.at)}</span>}
+    </p>
+  );
+}
+
+// -------------------------------------------------------------------- calls
+
+function StateMark({ state }: { state: ChatCallItem['state'] }) {
+  const label = CALL_STATE[state];
+  return (
+    <span data-call-state={state} className="grid size-4 shrink-0 place-items-center" title={label}>
+      {state === 'running' ? (
+        <Spinner aria-hidden="true" role="presentation" className="size-3.5 text-mark-busy" />
+      ) : state === 'done' ? (
+        <Check aria-hidden="true" className="size-3.5 text-muted-foreground" />
+      ) : state === 'failed' ? (
+        <X aria-hidden="true" className="size-3.5 text-destructive" />
+      ) : (
+        <CircleSlash aria-hidden="true" className="size-3.5 text-muted-foreground" />
+      )}
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
+/** A call as the Activity panel words it. */
+const asToolCall = (call: ChatCallItem): ToolCall =>
+  ({ ...call, browser: null, input: '', child: null, agent: null, seq: 0 }) as unknown as ToolCall;
+
+function Pre({ text, className }: { text: string; className?: string }) {
+  return (
+    <pre
+      className={cn(
+        'max-h-80 min-w-0 overflow-auto whitespace-pre-wrap rounded-lg bg-fill px-2.5 py-2 font-mono text-[0.71875rem] leading-[1.45] [overflow-wrap:anywhere]',
+        className,
+      )}
+    >
+      {text}
+    </pre>
+  );
+}
+
+/** Output folded after FOLD_LINES lines, with the count of the whole. */
+function Output({ text, lines }: { text: string; lines: number }) {
+  const [all, setAll] = useState(false);
+  const shown = text.split('\n');
+  const long = shown.length > FOLD_LINES;
+  return (
+    <div className="grid min-w-0 gap-1">
+      <p className="text-muted-foreground text-xs">{CHAT.call.output}</p>
+      {text.trim() === '' ? (
+        <p className="text-muted-foreground text-xs">{CHAT.call.noOutput}</p>
+      ) : (
+        <Pre text={long && !all ? shown.slice(0, FOLD_LINES).join('\n') : text} />
+      )}
+      {long && (
+        <Button
+          variant="link"
+          size="xs"
+          className="h-auto justify-self-start p-0 text-xs"
+          onClick={() => setAll((a) => !a)}
+        >
+          {all ? CHAT.call.showLess : CHAT.call.showAll(Math.max(lines, shown.length))}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function Todos({ todos }: { todos: NonNullable<ChatCallItem['todos']> }) {
+  return (
+    <ul className="grid gap-1 text-[0.8125rem]">
+      {todos.map((todo, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a list as the call set it
+        <li key={i} className="flex min-w-0 items-start gap-2">
+          {todo.status === 'completed' ? (
+            <Check aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+          ) : todo.status === 'in_progress' ? (
+            <CircleDot aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-mark-busy" />
+          ) : (
+            <Circle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+          )}
+          <span className="sr-only">{CHAT.todo[todo.status] ?? todo.status}: </span>
+          <span
+            className={cn(
+              'min-w-0 [overflow-wrap:anywhere]',
+              todo.status === 'completed' && 'text-muted-foreground line-through',
+            )}
+          >
+            {todo.text}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Questions({ questions }: { questions: NonNullable<ChatCallItem['questions']> }) {
+  return (
+    <dl className="grid gap-2.5">
+      {questions.map((q) => (
+        <div key={q.question} className="grid gap-0.5">
+          <dt className="font-medium">{q.question}</dt>
+          <dd className={cn(q.answer ? 'text-foreground' : 'text-muted-foreground')}>
+            {q.answer ?? CHAT.call.notAnswered}
+            {q.notes && <span className="text-muted-foreground"> · {q.notes}</span>}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** A subagent's own steps, read from its transcript when opened. */
+function AgentSteps({
+  sessionId,
+  call,
+  cwd,
+}: {
+  sessionId: string;
+  call: ChatCallItem;
+  cwd: string | null;
+}) {
+  const steps = useConversation(sessionId, { busy: call.state === 'running', call: call.id });
+  const items = (steps.data?.items ?? []).filter((i) => i.kind === 'call' || i.kind === 'text');
+  return (
+    <div className="grid min-w-0 gap-1">
+      <p className="text-muted-foreground text-xs">{CHAT.call.steps}</p>
+      {steps.isPending ? (
+        <p className="text-muted-foreground text-xs">{CHAT.call.readingSteps}</p>
+      ) : items.length === 0 ? (
+        <p className="text-muted-foreground text-xs">{CHAT.call.noSteps}</p>
+      ) : (
+        <ol className="grid min-w-0 gap-0.5 border-fill border-l-2 pl-2">
+          {items.map((item) =>
+            item.kind === 'call' ? (
+              <li key={item.id}>
+                <CallRow item={item} sessionId={sessionId} cwd={cwd} now={Date.now()} nested />
+              </li>
+            ) : item.kind === 'text' ? (
+              <li key={item.id} className="py-1 text-[0.8125rem]">
+                <Markdown text={item.text} className="chat-prose-small" />
+              </li>
+            ) : null,
+          )}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+function CallDetails({
+  item,
+  sessionId,
+  cwd,
+}: {
+  item: ChatCallItem;
+  sessionId: string;
+  cwd: string | null;
+}) {
+  const out =
+    item.output !== null ? <Output key="out" text={item.output} lines={item.outputLines} /> : null;
+  const parts: ReactNode[] = [];
+  switch (item.tool) {
+    case 'bash':
+      if (item.target) parts.push(<Pre key="cmd" text={item.target} />);
+      parts.push(out);
+      break;
+    case 'edit':
+      if (item.diff) {
+        parts.push(
+          <Suspense key="diff" fallback={<Pre text={item.diff} />}>
+            <DiffViewer text={item.diff} path={item.target ?? ''} oldPath={null} mode="unified" />
+          </Suspense>,
+        );
+      }
+      if (item.state === 'failed') parts.push(out);
+      break;
+    case 'write':
+      if (item.body !== null) {
+        parts.push(
+          <div key="body" className="grid min-w-0 gap-1">
+            <p className="text-muted-foreground text-xs">{CHAT.call.fileText}</p>
+            <Pre text={item.body} />
+          </div>,
+        );
+      }
+      if (item.state === 'failed') parts.push(out);
+      break;
+    case 'fetch':
+      if (item.target && isHttpUrl(item.target)) {
+        parts.push(
+          <a
+            key="url"
+            href={item.target}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="justify-self-start text-[0.8125rem] underline decoration-foreground/30 underline-offset-2 [overflow-wrap:anywhere]"
+          >
+            {item.target}
+          </a>,
+        );
+      }
+      parts.push(out);
+      break;
+    case 'agent':
+      if (item.body) {
+        parts.push(
+          <div key="task" className="grid min-w-0 gap-1">
+            <p className="text-muted-foreground text-xs">{CHAT.call.task}</p>
+            <Pre text={item.body} className="max-h-40" />
+          </div>,
+        );
+      }
+      parts.push(<AgentSteps key="steps" sessionId={sessionId} call={item} cwd={cwd} />);
+      if (item.output) parts.push(out);
+      break;
+    case 'tasks':
+      if (item.todos) parts.push(<Todos key="todos" todos={item.todos} />);
+      else parts.push(out);
+      break;
+    case 'plan':
+      if (item.body) {
+        parts.push(<Markdown key="plan" text={item.body} />);
+      }
+      break;
+    case 'question':
+      if (item.questions) parts.push(<Questions key="q" questions={item.questions} />);
+      break;
+    case 'other':
+      if (item.body) {
+        parts.push(
+          <div key="input" className="grid min-w-0 gap-1">
+            <p className="text-muted-foreground text-xs">{CHAT.call.input}</p>
+            <Pre text={item.body} className="max-h-48" />
+          </div>,
+        );
+      }
+      parts.push(out);
+      break;
+    default:
+      parts.push(out);
+  }
+  return (
+    <div className="grid min-w-0 gap-2.5 pt-1 pb-2 pl-6">
+      {item.note && item.tool !== 'agent' && (
+        <p className="text-muted-foreground text-xs [overflow-wrap:anywhere]">{item.note}</p>
+      )}
+      {item.lines && (
+        <p className="text-muted-foreground text-xs">
+          {CHAT.call.lines(item.lines.from, item.lines.count)}
+        </p>
+      )}
+      {parts}
+      {item.images > 0 && item.resultPos !== null && (
+        <Images sessionId={sessionId} at={item.resultPos} count={item.images} call={item.id} />
+      )}
+    </div>
+  );
+}
+
+/** Calls whose details show at once: what they carry is the message itself. */
+export const OPEN_TOOLS = new Set(['plan', 'question']);
+
+export function CallRow({
+  item,
+  sessionId,
+  cwd,
+  now,
+  nested = false,
+  open: openProp,
+  onToggle,
+}: {
+  item: ChatCallItem;
+  sessionId: string;
+  cwd: string | null;
+  now: number;
+  nested?: boolean;
+  open?: boolean;
+  onToggle?: (open: boolean) => void;
+}) {
+  const [ownOpen, setOwnOpen] = useState(OPEN_TOOLS.has(item.tool));
+  const open = openProp ?? ownOpen;
+  const toggle = () => (onToggle ? onToggle(!open) : setOwnOpen(!open));
+  const line = callLine(asToolCall(item), cwd);
+  const time = took(asToolCall(item), now);
+  const full = [line.verb, line.what].filter(Boolean).join(' ');
+  return (
+    <div className="min-w-0" data-chat-call={item.id} data-tool={item.tool}>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={CHAT.call.open(full)}
+        onClick={toggle}
+        title={full}
+        className={cn(
+          'group/call flex w-full min-w-0 items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[0.8125rem] leading-5 outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50',
+          nested && 'text-xs',
+        )}
+      >
+        <StateMark state={item.state} />
+        <span className="min-w-0 flex-1 truncate">
+          <span className={cn('text-foreground/85', item.state === 'failed' && 'text-destructive')}>
+            {line.verb}
+          </span>
+          {line.what && (
+            <>
+              {' '}
+              {line.code ? (
+                <code className="font-mono text-[0.75rem] text-muted-foreground">{line.what}</code>
+              ) : (
+                <span className="text-muted-foreground">{line.what}</span>
+              )}
+            </>
+          )}
+        </span>
+        {item.tool === 'edit' && item.added !== null && (
+          <span
+            className="shrink-0 text-xs tabular-nums"
+            title={CHAT.call.changes(item.added, item.removed ?? 0)}
+          >
+            <span className="text-[#1c6b33] dark:text-[#7ee2a0]">
+              {CHAT.call.added(item.added)}
+            </span>{' '}
+            <span className="text-destructive">{CHAT.call.removed(item.removed ?? 0)}</span>
+          </span>
+        )}
+        {item.background && (
+          <span className="shrink-0 text-muted-foreground text-xs">{CHAT.call.background}</span>
+        )}
+        {time && (
+          <span
+            className={cn(
+              'shrink-0 text-xs tabular-nums',
+              item.state === 'running' ? 'font-medium text-mark-busy' : 'text-muted-foreground',
+            )}
+          >
+            {time}
+          </span>
+        )}
+        <ChevronRight
+          aria-hidden="true"
+          className={cn(
+            'size-3.5 shrink-0 text-muted-foreground opacity-0 transition-transform group-hover/call:opacity-100 group-focus-visible/call:opacity-100',
+            open && 'rotate-90 opacity-100',
+          )}
+        />
+      </button>
+      {open && <CallDetails item={item} sessionId={sessionId} cwd={cwd} />}
+    </div>
+  );
+}
+
+/** One item of the transcript. */
+export function ItemRow({
+  item,
+  sessionId,
+  cwd,
+  now,
+  open,
+  onToggle,
+}: {
+  item: ChatItem;
+  sessionId: string;
+  cwd: string | null;
+  now: number;
+  open?: boolean;
+  onToggle?: (open: boolean) => void;
+}) {
+  switch (item.kind) {
+    case 'prompt':
+      return <PromptBubble item={item} sessionId={sessionId} />;
+    case 'text':
+      return <TextBlock text={item.text} cut={item.cut} />;
+    case 'call':
+      return (
+        <CallRow
+          item={item}
+          sessionId={sessionId}
+          cwd={cwd}
+          now={now}
+          open={open}
+          onToggle={onToggle}
+        />
+      );
+    case 'note':
+      return <NoteLine item={item} />;
+    default:
+      return null;
+  }
+}

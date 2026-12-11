@@ -28,6 +28,8 @@ export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
  *   /compact F  compacts as Claude Code 2.1 does: busy, then a compact_boundary, the summary and
  *               the command line (focus F in <command-args>) in its transcript, the SessionStart
  *               hook with source compact, "Compacted", idle
+ *   work N      busy for N s (up to 25), reading keys as Claude Code's turn does: Esc ends it with
+ *               "Interrupted · What should Claude do instead?", else "done"
  *   other       busy 0.4 s, then "reply: <line>"
  * It prints its ready line (and the first prompt), and each turn its last line ("done",
  * "reply: ..."), before it reports idle, as Claude Code shows them before it goes idle: a read
@@ -198,6 +200,11 @@ while ask_line; IFS= read -r line; do
     /compact*) status busy; sleep 0.5; compact "\${line#/compact }"; hook compact; echo Compacted; status idle ;;
     keys) keys ;;
     'keys mouse') keys mouse ;;
+    # Working for N seconds, as Claude Code's turn: Esc interrupts it, as it does there.
+    work*) status busy; saved=$(stty -g); stty -icanon -echo min 0 time "\${line#work }0"
+      key=$(dd bs=1 count=1 2>/dev/null | od -An -tx1 | tr -d ' \\n'); stty "$saved"
+      if [ "$key" = 1b ]; then echo "Interrupted · What should Claude do instead?"; else echo done; fi
+      status idle ;;
     *) status busy; sleep 0.4; echo "reply: $line"; status idle ;;
   esac
 done

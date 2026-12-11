@@ -31,6 +31,8 @@ import { sweepTodo } from '../core/todo.ts';
 import { onWhereChange, refreshWhere } from '../core/where-running.ts';
 import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
 import { ChangeHub, createApp } from './app.ts';
+import { ChatLive } from './chat-live.ts';
+import { longRequest } from './chat-routes.ts';
 import { Helper, type HelperOptions, helperFolder } from './helper/service.ts';
 import { InboxEvents } from './inbox-events.ts';
 import { lifecycleSweep } from './lifecycle.ts';
@@ -171,7 +173,12 @@ export function serve({
   const hub = new ChangeHub();
   const indexer = new Indexer({ db, onChange: (ids) => hub.notify(ids) });
   const sync = new ProviderSync(db, { onChange: (ids) => hub.notify(ids) });
-  const app = createApp({ db, hub, indexer, sync });
+  // What sessions do now, from their hooks; a held request's session status from its live file.
+  const chat = new ChatLive({
+    notify: (ids) => hub.notify(ids),
+    status: (id) => readLive().get(id)?.status ?? null,
+  });
+  const app = createApp({ db, hub, indexer, sync, chat });
   // Hosted sessions' terminals: REST and a WebSocket relayed to the session daemon. The pages
   // hear through the hub when a starting session's dialog comes or goes.
   // The heavy slot: its routes on the bridge, its reaper on a timer (src/server/slot-routes.ts).
@@ -206,6 +213,7 @@ export function serve({
     github: new GitHubAccess(github),
     slot,
     helper,
+    chat,
   });
   const server = Bun.serve({
     hostname: host,
@@ -216,7 +224,7 @@ export function serve({
       // A provider sync of every record can take a minute before it answers.
       const path = new URL(req.url).pathname;
       if (terminals.handles(path)) return terminals.fetch(req, srv);
-      if (path === '/api/events') srv.timeout(req, 0);
+      if (path === '/api/events' || longRequest(path)) srv.timeout(req, 0);
       else if (path === '/api/providers/sync') srv.timeout(req, 600);
       // The server goes along as the app's env: the Skills page's changes check the peer's address.
       return app.fetch(req, srv);
@@ -323,6 +331,7 @@ export function serve({
     url,
     async stop() {
       clearInterval(purging);
+      chat.close();
       await helper.close();
       clearInterval(lifecycling);
       inbox.stop();

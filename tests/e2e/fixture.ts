@@ -1,6 +1,12 @@
 // What the seeded store holds, by name: seed.ts writes it, the spec looks for
 // it. Plain data with no imports, so the Playwright runner (Node) can load it.
 
+/**
+ * Settings the seed sets away from their defaults: the Sessions page's specs work in its terminal
+ * (the chat's own specs switch to the chat). A spec that resets settings puts these back after.
+ */
+export const SEEDED_SETTINGS = { sessionDefaultView: 'terminal' } as const;
+
 /** The sessions, one per board state, with and without evidence. */
 export const SESSIONS = {
   /** Working; the most evidence, every record kind, a transcript and a diff. */

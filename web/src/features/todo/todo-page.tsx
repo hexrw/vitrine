@@ -41,6 +41,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { QuestionAnswerBox } from '@/features/answers/answer-box';
 import { DialogAnswerBox, OpenSession, SessionDialogBox } from '@/features/answers/dialog-box';
 import { WaitingAnswers } from '@/features/answers/waiting-answers';
+import { HeldRequest } from '@/features/chat/held-request';
 import { Chips } from '@/features/session/insights/parts';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
@@ -423,22 +424,29 @@ function NativeDialogs({ dialogs }: { dialogs: readonly TodoDialog[] }) {
             <p className="text-muted-foreground text-xs">
               <Source session={d.session} />
             </p>
-            {d.kind === 'question' && d.asking ? (
-              <DialogAnswerBox
-                sessionId={d.session.id}
-                asking={d.asking}
-                target={d.session}
-                className="max-w-3xl"
-              />
-            ) : d.kind === 'other' && d.session.hostedState === 'running' ? (
-              <SessionDialogBox
-                sessionId={d.session.id}
-                className="max-w-3xl"
-                fallback={<DialogWait dialog={d} />}
-              />
-            ) : (
-              <DialogWait dialog={d} />
-            )}
+            {/* A held request's card (the chat view's), else the dialog read from the screen. */}
+            <HeldRequest
+              sessionId={d.session.id}
+              className="max-w-3xl"
+              fallback={
+                d.kind === 'question' && d.asking ? (
+                  <DialogAnswerBox
+                    sessionId={d.session.id}
+                    asking={d.asking}
+                    target={d.session}
+                    className="max-w-3xl"
+                  />
+                ) : d.kind === 'other' && d.session.hostedState === 'running' ? (
+                  <SessionDialogBox
+                    sessionId={d.session.id}
+                    className="max-w-3xl"
+                    fallback={<DialogWait dialog={d} />}
+                  />
+                ) : (
+                  <DialogWait dialog={d} />
+                )
+              }
+            />
           </li>
         ))}
       </ul>

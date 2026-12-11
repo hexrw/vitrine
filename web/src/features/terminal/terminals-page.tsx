@@ -30,7 +30,15 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useDeferredValue, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  lazy,
+  Suspense,
+  useDeferredValue,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { usePanelRef } from 'react-resizable-panels';
 import { toast } from 'sonner';
 import { ApiError } from '@/api/client';
@@ -76,12 +84,14 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/componen
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AnswersMark } from '@/features/answers/waiting-answers';
+import { PaneSwitch, usePaneView } from '@/features/chat/pane-switch';
 import { NoticeStrip } from '@/features/inbox/notice-strip';
 import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
 import { useDocumentTitle, usePageWaiting } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { readStored, useStored, writeStored } from '@/hooks/use-stored';
+import { loadChatView } from '@/lazy';
 import { SESSIONS_PAGE } from '@/lib/glossary';
 import { PANEL } from '@/lib/glossary-activity';
 import { COPY, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
@@ -134,6 +144,9 @@ import { TerminalView, type TerminalViewHandle } from './terminal-view';
 import { TOUCH_ITEM } from './touch';
 import { useSeen } from './use-seen';
 import { useWakeOnOpen } from './use-wake-on-open';
+
+/** The session's chat view (features/chat/), loaded the first time it shows. */
+const ChatView = lazy(loadChatView);
 
 /** Where the list and the terminal sit side by side (Tailwind's md). */
 const WIDE = '(min-width: 48rem)';
@@ -322,6 +335,10 @@ export function TerminalsPage({
   // The list as the owner set it up: filtered, ordered, grouped; folded groups stay folded.
   // A grouping and order this browser has not chosen follow the owner's settings.
   const settings = useQuery(settingsQuery).data?.settings;
+  // Chat | Terminal: two views of the open session (features/chat/pane-switch.tsx).
+  const [paneView, setPaneView] = usePaneView(settings?.sessionDefaultView);
+  const chat = paneView === 'chat';
+  const chatInput = useRef<HTMLTextAreaElement>(null);
   const listDefaults: ListDefaults = {
     group: settings?.sessionsGroup ?? DEFAULT_VIEW.group,
     order: settings?.sessionsOrder ?? DEFAULT_VIEW.order,
@@ -554,7 +571,8 @@ export function TerminalsPage({
     if (!id) return false;
     // Enter on a session only passed over with j or k asks for it: it wakes now.
     if (current && current.state !== 'running') wakeOnOpen.wakeNow();
-    terminal.current?.focus();
+    if (chat) chatInput.current?.focus();
+    else terminal.current?.focus();
   };
   useShortcuts('terminals', {
     'terminals.next': () => step(1),
@@ -571,6 +589,7 @@ export function TerminalsPage({
     'terminals.copyReply': () => copyReply(),
     'terminals.copyPieces': openCopy,
     'terminals.activity': () => (id ? setPanelOpen(!panelOpen) : false),
+    'terminals.view': () => (id ? setPaneView(chat ? 'terminal' : 'chat') : false),
     'terminals.choose': () => (current ? choose(current, 'toggle') : false),
     'terminals.done': () => doneWith(current),
   });
@@ -876,7 +895,7 @@ export function TerminalsPage({
                       data-copy-pieces=""
                       aria-haspopup="dialog"
                       aria-keyshortcuts="c"
-                      className="pointer-coarse:size-11"
+                      className="pointer-coarse:size-11 max-sm:hidden"
                       aria-label={COPY.pieces}
                       onClick={openCopy}
                     >
@@ -889,6 +908,7 @@ export function TerminalsPage({
                 </Tooltip>
               </>
             )}
+            <PaneSwitch view={paneView} onView={setPaneView} />
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -1042,21 +1062,41 @@ export function TerminalsPage({
             className="mx-2 mt-2"
           />
           <div className="flex min-h-0 min-w-0 flex-1">
-            <TerminalView
-              ref={terminal}
-              sessionId={id}
-              className="min-w-0"
-              autoFocus={focusOnAttach}
-              onSession={hear}
-              onLeave={leave}
-              onFocusChange={setFocused}
-              elsewhere={current.liveElsewhere === true}
-              where={current.liveWhere}
-              replies={() => replies.data?.replies.map((r) => r.text) ?? []}
-              copyPrefs={() => ({ mode: asShown ? 'shown' : 'clean', format: copyFormat })}
-              onCopyKey={copyKey}
-              asleep={current.state === 'running' ? null : sleepFacts(current, now, limits)}
-            />
+            {/* The terminal stays under the chat with its size, screen and scroll (no resize). */}
+            <div className="relative flex min-h-0 min-w-0 flex-1">
+              <div className={cn('flex min-h-0 min-w-0 flex-1', chat && 'invisible')} inert={chat}>
+                <TerminalView
+                  ref={terminal}
+                  sessionId={id}
+                  className="min-w-0"
+                  autoFocus={focusOnAttach && !chat}
+                  onSession={hear}
+                  onLeave={leave}
+                  onFocusChange={setFocused}
+                  elsewhere={current.liveElsewhere === true}
+                  where={current.liveWhere}
+                  replies={() => replies.data?.replies.map((r) => r.text) ?? []}
+                  copyPrefs={() => ({ mode: asShown ? 'shown' : 'clean', format: copyFormat })}
+                  onCopyKey={copyKey}
+                  asleep={current.state === 'running' ? null : sleepFacts(current, now, limits)}
+                />
+              </div>
+              {chat && (
+                <Suspense fallback={null}>
+                  <ChatView
+                    className="absolute inset-0"
+                    sessionId={current.claudeSessionId}
+                    hosted={current}
+                    daemon={daemon}
+                    status={current.state === 'running' ? (current.status ?? null) : null}
+                    cwd={current.cwd}
+                    doing={doing?.words ?? null}
+                    inputRef={chatInput}
+                    onTerminal={() => setPaneView('terminal')}
+                  />
+                </Suspense>
+              )}
+            </div>
             <ActivityDock
               open={panelOpen}
               onOpenChange={setPanelOpen}

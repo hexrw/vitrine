@@ -423,6 +423,11 @@ export function parseLine(text: string): Line | null {
   } catch {
     return null;
   }
+  return lineOf(raw);
+}
+
+/** Reads one transcript line already parsed from JSON. Null when it is not an object. */
+export function lineOf(raw: unknown): Line | null {
   const rec = obj(raw);
   if (!rec) return null;
   const type = str(rec.type);

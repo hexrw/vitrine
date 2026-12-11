@@ -1539,6 +1539,8 @@ export interface AppSettings {
   sessionsGroup?: SessionsGroupSetting;
   /** The Sessions list's order for a browser that has not chosen one. Default 'attention'. */
   sessionsOrder?: SessionsOrderSetting;
+  /** The view a session opens on in a browser that has not chosen one. Default 'chat'. */
+  sessionDefaultView?: SessionDefaultView;
   /** The helper (HelperState): its button, key and endpoints. Default true. */
   helper?: boolean;
   /** The helper's model, a Claude Code alias. Default 'haiku'. */
@@ -1628,6 +1630,8 @@ export type SidebarItem =
   | 'settings';
 export type BoardSortSetting = 'active' | 'evidence' | 'started';
 export type SessionsGroupSetting = 'project' | 'state' | 'none';
+/** The chat view or the terminal of a session (docs/chat.md). */
+export type SessionDefaultView = 'terminal' | 'chat';
 export type SessionsOrderSetting = 'attention' | 'active' | 'cache' | 'name' | 'created' | 'manual';
 export type HelperModel = 'haiku' | 'sonnet' | 'opus';
 /** new: an empty conversation; summary: one that starts with a few lines about the earlier one. */
@@ -5206,4 +5210,266 @@ export interface InboxSendResponse {
 
 export interface InboxChangeResponse {
   changed: number;
+}
+
+// --------------------------------------------------------------- chat view
+//
+// A session's conversation as a chat (docs/chat.md): what its transcript holds, read as the page
+// asks (src/core/conversation.ts), and what Claude Code's hooks say while it works (src/server/
+// chat-live.ts). Read endpoints, behind the Activity panel's checks (Host, Origin, Sec-Fetch-Site):
+//   GET /api/sessions/:id/conversation?after=SEQ      newest items, then what changed after SEQ
+//   GET /api/sessions/:id/conversation?before=POS     the items before a byte position (older)
+//   GET /api/sessions/:id/conversation?call=ID        a subagent's items (its Agent call's id)
+//   GET /api/sessions/:id/conversation/image?at=POS&n=N[&call=ID]   an image a line holds
+//   GET /api/sessions/:id/chat/events                 server-sent `live` events (ChatLive)
+// Writes, on the terminal bridge (the terminal token, src/server/terminals.ts):
+//   POST /api/hosted-sessions/:id/chat/prompt {text}  typed into the session as a prompt
+//   POST /api/hosted-sessions/:id/chat/stop           Esc
+//   GET  /api/hosted-sessions/:id/chat/draft          what is typed in its own input box
+//   POST /api/hosted-sessions/chat/requests/:request  answer a held request (ChatAnswer)
+// From Claude Code's hooks only (loopback, the hook secret): POST /api/hooks/:event.
+
+/** How a tool call is drawn. */
+export type ChatTool =
+  | 'bash'
+  | 'edit'
+  | 'write'
+  | 'read'
+  | 'search'
+  | 'fetch'
+  | 'agent'
+  | 'tasks'
+  | 'plan'
+  | 'question'
+  | 'other';
+
+interface ChatItemBase {
+  /** Stable across reads: a call's id, else the line's uuid and the block's place in it. */
+  id: string;
+  /** Byte position of its line in the transcript, and its block within the line: the order. */
+  pos: number;
+  sub: number;
+  at: number | null;
+}
+
+/** Something the owner sent: typed, queued while Claude worked, or a slash command. */
+export interface ChatPromptItem extends ChatItemBase {
+  kind: 'prompt';
+  text: string;
+  /** The slash command's name (without the slash), for a command. */
+  command: string | null;
+  queued: boolean;
+  /** Images the prompt holds (pasted): served by .../conversation/image?at=pos&n=. */
+  images: number;
+}
+
+/** A block of Claude's text, as Markdown. */
+export interface ChatTextItem extends ChatItemBase {
+  kind: 'text';
+  text: string;
+  /** The API message id; blocks of one message share it. */
+  messageId: string | null;
+  /** The text was longer and is cut. */
+  cut?: boolean;
+}
+
+export interface ChatTodo {
+  text: string;
+  /** pending, in_progress, completed. */
+  status: string;
+}
+
+/** A tool call with its result, drawn by kind. Text fields are clipped and redacted. */
+export interface ChatCallItem extends ChatItemBase {
+  kind: 'call';
+  /** The tool's name as Claude Code calls it. */
+  name: string;
+  tool: ChatTool;
+  state: ToolCallState;
+  endAt: number | null;
+  /** One line: the command, the file, the pattern, the address, the subagent's task. */
+  target: string | null;
+  /** What Claude said it does (a command's description, a subagent's type). */
+  note: string | null;
+  /** edit: the change as a unified diff; write: none (body holds the text). */
+  diff: string | null;
+  added: number | null;
+  removed: number | null;
+  /** write: the file's text; plan: the plan; agent: the task given; other: the input as JSON. */
+  body: string | null;
+  /** read: the lines asked for: the first, and how many (null: to the end). */
+  lines: { from: number; count: number | null } | null;
+  /** tasks: the list as the call set it. */
+  todos: ChatTodo[] | null;
+  /** question: what was asked, with the answers once given. */
+  questions: AskedQuestion[] | null;
+  /** The result's text, lines kept, clipped. Null while it runs. */
+  output: string | null;
+  /** How many lines the whole output had. */
+  outputLines: number;
+  /** Images the result holds: served by .../conversation/image?at=resultPos&n=&call=id. */
+  images: number;
+  resultPos: number | null;
+  /** agent: the subagent's id (its transcript), once known; and whether it went on in the background. */
+  agentId: string | null;
+  background: boolean;
+  /** Run by a subagent (only in a subagent's items). */
+  inAgent?: boolean;
+}
+
+/** A quiet line: compaction, /clear, a mode or model change, a stop. */
+export interface ChatNoteItem extends ChatItemBase {
+  kind: 'note';
+  note: 'compact' | 'clear' | 'mode' | 'model' | 'interrupt';
+  /** compact: tokens after it; mode: the new mode; model: the new model. */
+  value: string | null;
+}
+
+/**
+ * A result whose call came before the items read (an older page holds the call): the page puts
+ * it on that call. Never drawn by itself.
+ */
+export interface ChatResultItem extends ChatItemBase {
+  kind: 'result';
+  callId: string;
+  state: ToolCallState;
+  endAt: number | null;
+  output: string;
+  outputLines: number;
+  images: number;
+  agentId: string | null;
+}
+
+export type ChatItem = ChatPromptItem | ChatTextItem | ChatCallItem | ChatNoteItem | ChatResultItem;
+
+export interface ConversationResponse {
+  sessionId: string;
+  /** The cursor: ask again with after=seq for what changed. */
+  seq: number;
+  /** The items are all there is from `from` on (a cursor not this reader's, or the first read). */
+  reset: boolean;
+  /** New or changed items, by pos. */
+  items: ChatItem[];
+  /** Where the items read start; older ones come with before=from. Null at the transcript's start. */
+  from: number | null;
+  /** No transcript found for the session. */
+  missing: boolean;
+}
+
+/** One assistant message as Claude Code draws it (MessageDisplay), line batch by line batch. */
+export interface ChatLiveMessage {
+  /** Claude Code's message id (not the transcript's). */
+  id: string;
+  turnId: string | null;
+  text: string;
+  /** The last batch came. */
+  final: boolean;
+  at: number;
+  /** A batch was missed, or the text was longer and is cut at its start. */
+  cut?: boolean;
+  /** With cut: the text from this character on came whole (after the last batch missed). */
+  tail?: number;
+}
+
+/**
+ * A permission's "always" choice: one of Claude Code's own suggestions (its permission_suggestions),
+ * chosen by index; the page words it from these facts.
+ */
+export interface ChatSuggestion {
+  index: number;
+  /** addRules, replaceRules, removeRules, setMode, addDirectories, removeDirectories. */
+  type: string;
+  /** addRules: allow, deny or ask. */
+  behavior: string | null;
+  /** The rules as written in settings ("Bash(npm test *)"). */
+  rules: string[];
+  directories: string[];
+  /** setMode: the mode. */
+  mode: string | null;
+  /** Where it is saved: session, localSettings, projectSettings, userSettings. */
+  destination: string | null;
+}
+
+/** A PermissionRequest Claude Code's hook holds open until the owner answers (or the call goes on). */
+export interface ChatRequest {
+  id: string;
+  sessionId: string;
+  /** permission (a tool), question (AskUserQuestion) or plan (ExitPlanMode). */
+  kind: 'permission' | 'question' | 'plan';
+  tool: string;
+  /** One line: the command, the file, the address. */
+  target: string | null;
+  /** Claude's description of a command; the tool's input as JSON for others. */
+  detail: string | null;
+  suggestions: ChatSuggestion[];
+  questions: AskedQuestion[] | null;
+  plan: string | null;
+  /** The permission mode when asked. */
+  mode: string | null;
+  at: number;
+  /** When the hook gives up (its timeout). */
+  until: number;
+}
+
+/** What became of a held request, shown on its card for a while. */
+export interface ChatRequestEnd {
+  id: string;
+  kind: ChatRequest['kind'];
+  tool: string;
+  target: string | null;
+  /** answered here; went on (answered in the terminal, or the call ended); expired; lost (server restart, hook gone). */
+  how: 'answered' | 'elsewhere' | 'expired' | 'lost';
+  /** What was answered here. */
+  answer: ChatAnswer | null;
+  at: number;
+}
+
+/** What a session does now, from its hooks; pushed as `live` events. */
+export interface ChatLiveState {
+  sessionId: string;
+  /**
+   * A reply is being drawn (a message whose last batch has not come). Whether a turn runs is
+   * Claude's status (HostedSession.status, the board's session).
+   */
+  working: boolean;
+  /** When that message started. */
+  since: number | null;
+  /** The newest assistant messages drawn, oldest first. */
+  messages: ChatLiveMessage[];
+  /** The held request waiting on the owner, if any. */
+  request: ChatRequest | null;
+  /** The last request that ended, for a while. */
+  ended: ChatRequestEnd | null;
+  /** When a hook last came from the session; null when none came since the server started. */
+  heardAt: number | null;
+  /** Bumped on each change. */
+  version: number;
+}
+
+/** POST /api/hosted-sessions/chat/requests/:request */
+export type ChatAnswer =
+  | { kind: 'allow' }
+  /** One of the request's suggestions, by its index. */
+  | { kind: 'always'; suggestion: number }
+  | { kind: 'deny'; message?: string | null }
+  /** Question text -> the answer (labels joined by ", ", or the owner's words). */
+  | { kind: 'answers'; answers: Record<string, string> }
+  /** Plan: approve into a mode Claude Code offers (acceptEdits, auto, default). */
+  | { kind: 'approve'; mode: string }
+  /** Plan: keep planning, with what to change. */
+  | { kind: 'keep-planning'; message: string };
+
+export interface ChatAnswerResponse {
+  /** answered: the hook got it; gone: the request ended before the answer. */
+  outcome: 'answered' | 'gone';
+  ended: ChatRequestEnd | null;
+}
+
+export interface ChatPromptResponse {
+  session: HostedSession;
+}
+
+export interface ChatDraftResponse {
+  /** Text typed in Claude Code's own input box and not sent; null when empty or unknown. */
+  draft: string | null;
 }
