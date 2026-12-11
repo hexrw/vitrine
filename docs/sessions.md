@@ -161,6 +161,25 @@ It watches for 15 s. With an answer to give, it does not give up while the scree
 
 The fake `claude` in `tests/sessions-env.ts` draws both wordings (a folder holding `.untrusted` or `.untrusted-numbered`). Any change to how Vitrine reads Claude Code's screen is also checked with the real Claude Code in a throwaway session, with the version noted.
 
+## Answering questions from the board
+
+The owner answers a session's questions where they show (To do, the session's page, the Activity panel's Waiting group); the routes are the bridge's (`src/server/answer-routes.ts`, types under "answers" in `src/shared/types.ts`), so they get its checks, take a question's id or a dialog's call and the owner's text, and look the question and its session up themselves.
+
+**Questions a session recorded** (`vitrine question`; the record and its delivery: [data-and-sync.md](data-and-sync.md)). Which ways the box offers comes from `answerChoice` (`src/shared/answers.ts`): a live prompt cache, Answer, sent now (a sleeping session is woken first); an expired or unknown one, Send with the next prompt (the default) or Send now and wake, with the tokens it re-reads; a session Vitrine does not run, or whose Claude session runs in another terminal, the next prompt only. Sending now goes through the daemon's `prompt` call (`promptSender` in `src/daemon/client.ts`), which wakes a sleeping session in its turn in the wake queue ("Life cycle") and waits until Claude takes input; a session at work queues it as typed input, and the hook marks it delivered when Claude Code submits it. It runs in the background of the request; the pages hear the end as a change event. `vitrine answer ID TEXT [--now | --next]` does the same from a terminal. An archived session's question says so in the box: sending now brings the session back to the lists first (it runs again), and an answer for the next prompt waits, the session staying archived, until the owner brings it back and prompts it.
+
+**Claude Code's own question dialog** (`src/core/ask-dialog.ts`, `src/daemon/ask.ts`, checked with Claude Code 2.1.341):
+
+| What | Found |
+|---|---|
+| While the dialog shows | live file `status` waiting, `waitingFor` "input needed"; the AskUserQuestion call is often not in the transcript yet (it is written with its answer), so the screen is read, and the transcript's call is used when it asks the same |
+| The screen | "Ask · <header>" (several questions: "Ask  <tab>  <tab>  Submit"), the question, numbered options with the pointer and their descriptions under them, last "Type something else", then "↑/↓ to navigate · enter to select · esc to cancel"; long lines and the key line wrap on a narrow terminal |
+| Keys | an option's number chooses it and, for one question taking one answer, sends it; the last number opens the free-text answer ("enter to submit"), typed text replaces its words, Enter sends; a question taking several answers draws "[ ]" and a Next line |
+| After a sleep | the resumed session shows no dialog and its transcript has no call: the question is lost |
+
+`GET /api/hosted-sessions/dialogs/:session` reads the dialog a running hosted session waits on and remembers it (24 h, in the server's memory); only a dialog read there is answered. The answer route reads the screen again and presses nothing unless it shows that question with those options in that order, nothing typed, one question taking one answer (`refusal`); it then presses the option's number, or the free-text option's number, the words as text (one line, control characters dropped, checked on the screen), and Enter, and reads the screen after each key. Anything else answers 409 "Open the session: why". A dialog the session lost when it slept or ended since it was read is answered as a prompt that quotes the question and its options (`lostDialogPrompt`). Permission prompts are listed with the tool and what it wants, and a way to the session; they are not answered from the board.
+
+**A hook in place of the question dialog (not built).** A `PreToolUse` hook on `AskUserQuestion` may answer it: `permissionDecision: "allow"` with `updatedInput` holding the questions and `answers` (question text to answer) runs the tool with that answer and no dialog (checked with a project hook). A hook may run up to its `timeout` (600 s by default) while it waits for an answer from elsewhere; meanwhile the session shows as working ("running PreToolUse hook"), not waiting, and no dialog shows in its terminal. `"defer"` is honoured only with `claude -p`. A hook that only records the question and returns nothing would give Vitrine the dialog's question for every session, hosted or not.
+
 ## The Sessions page and New session
 
 `/sessions` (`/terminals` redirects there) lists the hosted sessions on the left, grouped, filtered and ordered as the owner chose, and shows the chosen one's terminal. Only the terminal on screen holds a connection.

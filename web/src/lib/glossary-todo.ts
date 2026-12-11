@@ -50,6 +50,8 @@ export const RECORD_FIELD = {
   draft: DRAFT,
   defaultAction: 'If nobody answers',
   answer: 'Answer',
+  options: 'Suggested answers',
+  delivery: 'Delivery',
 } as const;
 /** Opens a session's checks, from the To do page's "Waiting for your check". */
 export const OPEN_CHECKS = 'Look at the checks';
@@ -66,3 +68,63 @@ export const TODO_STATE: Record<string, string> = {
 };
 /** A To do item's state, open or closed, as its history names it. */
 export const STATE_LABEL: Record<string, string> = { open: TODO_VIEW.open, ...TODO_STATE };
+
+/** Answering a question from Vitrine: the box, its ways of sending, and answers on their way. */
+export const ANSWER = {
+  field: 'Your answer',
+  placeholder: 'Write your answer',
+  options: 'Its suggested answers',
+  answer: 'Answer',
+  next: 'Send with the next prompt',
+  wake: 'Send now and wake',
+  sendNow: 'Send now',
+  edit: 'Edit',
+  save: 'Save',
+  cancel: 'Cancel',
+  withdraw: 'Withdraw',
+  undo: 'Undo',
+  keys: 'Enter sends, Shift+Enter starts a new line.',
+  hintAnswer: 'Sends it to the session now, while its cache is warm.',
+  hintAnswerWakes:
+    'Sends it now. The session is asleep, so it is woken first; its cache is still warm.',
+  hintNext: 'Kept until your next prompt to this session, which carries it.',
+  hintWake: 'Sends it now, waking the session if it sleeps.',
+  rereads: (tokens: string) =>
+    `Its cache has expired: sending now re-reads about ${tokens} tokens.`,
+  rereadsUnknown: 'Its cache may have expired: sending now may re-read its whole context.',
+  notHosted: 'Vitrine does not run this session, so the answer goes with your next prompt to it.',
+  elsewhere:
+    'This session runs in another terminal, so the answer goes with your next prompt there.',
+  archived:
+    'This session is archived. Sending now brings it back; an answer for the next prompt waits until you bring it back and prompt it.',
+  archivedNext: 'This session is archived: the answer waits until you bring it back and prompt it.',
+  archivedSend: 'This session is archived: sending now brings it back.',
+  waiting: (n: number) =>
+    `${n} ${n === 1 ? 'answer' : 'answers'} waiting to be sent with the next prompt`,
+  waitingShort: (n: number) => `${n} ${n === 1 ? 'answer' : 'answers'} waiting`,
+  /** Where an answer is on its way (AnswerDelivery). */
+  state: {
+    waiting: 'Waits for your next prompt',
+    sending: 'Sending now…',
+    sent: 'Sent',
+    delivered: 'Delivered',
+  },
+  failed: (reason: string) => `Could not send it now: ${reason}`,
+  answered: 'Answered',
+  sentToast: 'Sending your answer to the session',
+  keptToast: 'Answer kept for the next prompt',
+  withdrawnToast: 'Answer withdrawn; the question is open again',
+  sendFailed: 'Could not send the answer',
+  /** Claude Code's own dialogs, answered in the session's terminal. */
+  dialogs: 'Claude Code asks',
+  hintDialog:
+    'Chooses or types it in the dialog on the session’s screen, after checking it is this question.',
+  dialogNotHere: 'Vitrine does not run this session here: answer it in its own terminal.',
+  dialogSeveral: 'This dialog asks several questions: answer them in the session.',
+  dialogMulti: 'This question takes several answers: pick them in the session.',
+  permission: 'Waits for your permission',
+  otherWait: 'Waits for you',
+  openSession: 'Open the session',
+  dialogSent: 'Answered in the session',
+  dialogFailed: 'Could not answer the dialog',
+} as const;

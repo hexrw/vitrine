@@ -15,7 +15,7 @@ import { CARD_SIZE, cardHeight, type RowSize, rem } from '@/lib/app';
 import { type BoardEntry, entryWords } from '@/lib/board';
 import { firstCache } from '@/lib/cache';
 import { ago } from '@/lib/format';
-import { CHECK_STATE, WAITING_FOR_CHECK } from '@/lib/glossary';
+import { ANSWERS_WAITING, CHECK_STATE, WAITING_FOR_CHECK } from '@/lib/glossary';
 import { displayTitle, lastActive } from '@/lib/names';
 import { NEEDS_TITLE, needsLine, waitedFor } from '@/lib/needs';
 import { cn } from '@/lib/utils';
@@ -377,6 +377,9 @@ function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 
           <span className="font-medium text-waiting-ink">
             {entry.openActions} {entry.openActions === 1 ? 'action item' : 'action items'}
           </span>
+        )}
+        {entry.answersWaiting > 0 && (
+          <span title={ANSWERS_WAITING.hint}>{ANSWERS_WAITING.count(entry.answersWaiting)}</span>
         )}
         {entry.checks && <CheckMark brief={entry.checks} />}
         {entry.newItems > 0 && (

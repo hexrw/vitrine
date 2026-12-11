@@ -8,9 +8,11 @@ import type {
   SessionCard,
   SessionWork,
 } from '@shared/types';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { GitBranch, GitPullRequest } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
+import { answersQuery } from '@/api/answers';
 import { CacheMark } from '@/components/cache-mark';
 import { DraftBlock } from '@/components/draft-block';
 import { PageTitle } from '@/components/page-frame';
@@ -20,6 +22,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { PullRequestChips, prNumber, RecordTitle } from '@/components/work-chips';
 import { PullRequestHover } from '@/components/work-hover';
 import { WorkItemBadge } from '@/components/work-line';
+import { QuestionAnswerBox } from '@/features/answers/answer-box';
+import { SessionWaitingAnswers } from '@/features/answers/waiting-answers';
 import { useNow } from '@/hooks/use-now';
 import { STATUS_LABEL } from '@/lib/board';
 import { ago, stamp } from '@/lib/format';
@@ -157,10 +161,20 @@ function WorkChips({
   );
 }
 
-/** The questions the session put to the owner that are still open, with what it does meanwhile. */
-function OpenQuestions({ questions }: { questions: readonly QuestionRecord[] }) {
+/**
+ * The questions the session put to the owner that are still open, with what it does meanwhile,
+ * each with its answer box once the page knows how this session can be answered.
+ */
+function OpenQuestions({
+  sessionId,
+  questions,
+}: {
+  sessionId: string;
+  questions: readonly QuestionRecord[];
+}) {
+  const target = useQuery(answersQuery(sessionId)).data?.session;
   return (
-    <ul className="grid gap-2">
+    <ul className="grid gap-3">
       {questions.map((q) => (
         <li key={q.id} className="grid gap-0.5">
           <a
@@ -171,6 +185,9 @@ function OpenQuestions({ questions }: { questions: readonly QuestionRecord[] }) 
           </a>
           {q.defaultAction && (
             <p className="text-xs opacity-85">If nobody answers: {q.defaultAction}</p>
+          )}
+          {target && (
+            <QuestionAnswerBox question={q} target={target} className="mt-1.5 text-foreground" />
           )}
         </li>
       ))}
@@ -296,6 +313,11 @@ export function Overview({
         />
       )}
 
+      <SessionWaitingAnswers
+        sessionId={session.id}
+        className="mt-4 rounded-xl bg-waiting-wash px-4 py-3 text-waiting-ink"
+      />
+
       <div className="mt-4">
         {summary ? (
           <Summary key={summary.source} summary={summary} />
@@ -344,7 +366,7 @@ function WaitingBlock({
         {counts.length > 0 && <span className="font-normal"> · {counts.join(', ')}</span>}
       </h2>
       {waiting && <NeedsDetail sessionId={sessionId} />}
-      {questions.length > 0 && <OpenQuestions questions={questions} />}
+      {questions.length > 0 && <OpenQuestions sessionId={sessionId} questions={questions} />}
       {actions.length > 0 && <OpenActions actions={actions} />}
       {actions.length > 0 && (
         <Link to="/todo" className="w-fit text-xs text-inherit underline-offset-2 hover:underline">

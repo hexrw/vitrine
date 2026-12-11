@@ -8,6 +8,7 @@ import { and, asc, desc, eq, inArray, isNull, max } from 'drizzle-orm';
 import {
   ACTION_KINDS,
   type ActionKind,
+  type AnswerDelivery,
   type CheckLabel,
   type HumanActionCategory,
   RECORD_KINDS,
@@ -49,6 +50,9 @@ const METHODS: readonly VerificationMethod[] = [
 ];
 /** Steps to reproduce a check: at most this many. */
 const STEPS_MAX = 20;
+/** The answers a question offers: at most this many, each this long. */
+const OPTIONS_MAX = 10;
+const OPTION_MAX = 200;
 const TARGETS: readonly UntrackedTarget[] = ['server', 'database', 'service', 'file', 'other'];
 const AUTHORS: readonly RecordAuthor[] = ['owner', 'agent', 'classifier', 'system'];
 export const HUMAN_CATEGORIES: readonly HumanActionCategory[] = [
@@ -81,7 +85,7 @@ const FIELDS: Record<RecordKind, readonly string[]> = {
     'meets',
   ],
   untracked: ['target', 'where', 'undo'],
-  question: ['defaultAction', 'answer'],
+  question: ['defaultAction', 'answer', 'options'],
   human: ['category', 'asked', 'relatesTo'],
   action: ['actionKind', 'where', 'to', 'draft', 'why', 'key'],
 };
@@ -146,6 +150,14 @@ function stepList(value: unknown): string[] {
     throw new RecordError(`steps: expected a list of steps (at most ${STEPS_MAX})`);
   }
   return value.map((step, n) => text(step, `steps[${n}]`));
+}
+
+/** The answers a question offers, in order; an empty list clears them. */
+function optionList(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length > OPTIONS_MAX) {
+    throw new RecordError(`options: expected a list of answers (at most ${OPTIONS_MAX})`);
+  }
+  return [...new Set(value.map((option, n) => text(option, `options[${n}]`, OPTION_MAX)))];
 }
 
 /** Record ids (criteria a check meets): checked against the session when stored. */
@@ -249,6 +261,7 @@ function check(kind: RecordKind, body: Record<string, unknown>, creating: boolea
   if (body.defaultAction !== undefined)
     d.defaultAction = optionalText(body.defaultAction, 'defaultAction');
   if (body.answer !== undefined) d.answer = optionalText(body.answer, 'answer');
+  if (body.options !== undefined) d.options = optionList(body.options);
   if (body.category !== undefined) d.category = oneOf(body.category, HUMAN_CATEGORIES, 'category');
   if (body.asked !== undefined) {
     if (typeof body.asked !== 'boolean') {
@@ -379,6 +392,24 @@ export function labelOf(check: Pick<VerificationRecord, 'method' | 'notVerified'
 const strList = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
 
+const VIAS = ['now', 'next'] as const;
+const DELIVERY_STATES = ['waiting', 'sending', 'sent', 'delivered'] as const;
+
+/** An answer's delivery as stored (AnswerDelivery); null when absent or unreadable. */
+export function deliveryOf(value: unknown): AnswerDelivery | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const d = value as Record<string, unknown>;
+  const via = VIAS.find((v) => v === d.via);
+  const state = DELIVERY_STATES.find((s) => s === d.state);
+  if (!via || !state || typeof d.at !== 'number') return null;
+  const f = d.failed as Record<string, unknown> | null | undefined;
+  const failed =
+    f && typeof f === 'object' && typeof f.at === 'number' && typeof f.reason === 'string'
+      ? { at: f.at, reason: f.reason }
+      : null;
+  return { via, state, at: d.at, failed };
+}
+
 function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
   if (!isKind(row.kind)) return null;
   const d = parseData(row.data);
@@ -459,6 +490,8 @@ function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
         state: stateOf('question', row.state),
         defaultAction: strOrNull(d.defaultAction),
         answer: strOrNull(d.answer),
+        options: strList(d.options),
+        delivery: deliveryOf(d.delivery),
       };
     case 'human':
       return {
@@ -556,6 +589,11 @@ export interface WriteOptions {
   writer?: string;
   /** The time of the write (tests); default now. */
   now?: number;
+  /**
+   * Fields of the record's data that no input sets, written as they are (an answer's
+   * delivery, set by Vitrine's own code); a null value clears one.
+   */
+  internal?: Record<string, unknown>;
 }
 
 /** Stores the record as it is now as its next version. */
@@ -670,7 +708,10 @@ export function updateRecord(
     const stillClosed = isClosing(kind, state) && isClosing(kind, row.state);
     const closedAt = isClosing(kind, state) ? (stillClosed ? row.closedAt : now) : null;
     const closedBy = isClosing(kind, state) ? (stillClosed ? row.closedBy : by) : null;
-    const data = { ...parseData(row.data), ...checked.data };
+    const data = { ...parseData(row.data), ...checked.data, ...options.internal };
+    for (const [key, value] of Object.entries(options.internal ?? {})) {
+      if (value === null) delete data[key];
+    }
     const next = {
       text: checked.text ?? row.text,
       state,

@@ -1,4 +1,4 @@
-import type { SessionCard, TodoItem, TodoView } from '@shared/types';
+import type { SessionCard, TodoDialog, TodoItem, TodoSession, TodoView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
@@ -38,13 +38,18 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { QuestionAnswerBox } from '@/features/answers/answer-box';
+import { DialogAnswerBox, OpenSession, SessionDialogBox } from '@/features/answers/dialog-box';
+import { WaitingAnswers } from '@/features/answers/waiting-answers';
 import { Chips } from '@/features/session/insights/parts';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
+import { deliveryWord, waitingBySession } from '@/lib/answers';
 import { ago } from '@/lib/format';
 import { CHECK_STATE, SESSIONS_PAGE, TODO_PAGE, WAITING_FOR_CHECK } from '@/lib/glossary';
 import {
   ACTION_KIND,
+  ANSWER,
   DROP,
   HISTORY,
   MARK_ANSWERED,
@@ -75,31 +80,31 @@ import { TodoHistory } from './todo-history';
 
 const DAY = 86_400_000;
 
-const sessionLabel = (item: TodoItem) =>
+const sessionLabel = (session: TodoSession) =>
   displayTitle({
-    id: item.session.id,
-    name: item.session.name ?? item.session.summary,
+    id: session.id,
+    name: session.name ?? session.summary,
     cwd: null,
-    ticket: item.session.ticket,
+    ticket: session.ticket,
   });
 
 /** Where the item comes from: its session's page and, when Vitrine runs it, its terminal. */
-function Source({ item }: { item: TodoItem }) {
-  const title = sessionLabel(item);
+function Source({ session }: { session: TodoSession }) {
+  const title = sessionLabel(session);
   return (
     <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
       <Link
         to="/s/$id"
-        params={{ id: item.session.id }}
+        params={{ id: session.id }}
         className="min-w-0 truncate text-foreground no-underline hover:underline"
       >
         {title.ticket && <span className="mr-1 font-medium">{title.ticket}</span>}
         {title.name}
       </Link>
-      {item.session.hostedId && (
+      {session.hostedId && (
         <Link
           to="/sessions/{-$id}"
-          params={{ id: item.session.hostedId }}
+          params={{ id: session.hostedId }}
           aria-label={`Open its terminal in ${SESSIONS_PAGE}`}
           title={`Open its terminal in ${SESSIONS_PAGE}`}
           className="inline-flex shrink-0 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
@@ -241,8 +246,14 @@ function TodoRow({
         {r.kind === 'question' && r.defaultAction && (
           <p className="text-muted-foreground text-sm">If nobody answers: {r.defaultAction}</p>
         )}
+        {r.kind === 'question' && r.state === 'open' && view === 'open' && (
+          <QuestionAnswerBox question={r} target={item.session} className="max-w-3xl" />
+        )}
+        {r.kind === 'question' && r.state === 'answered' && r.delivery && (
+          <p className="text-muted-foreground text-xs">{deliveryWord(r.delivery)}</p>
+        )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
-          <Source item={item} />
+          <Source session={item.session} />
           <span>
             {AUTHOR[r.updatedBy]}, {ago(r.updatedAt, now)}
           </span>
@@ -344,6 +355,92 @@ function WaitingForCheck({ sessions, now }: { sessions: readonly SessionCard[]; 
             </li>
           );
         })}
+      </ul>
+    </section>
+  );
+}
+
+/** Answers given here that wait for their session's next prompt (or are being sent), per session. */
+function AnswersOnTheirWay({ items }: { items: readonly TodoItem[] }) {
+  const groups = waitingBySession(items);
+  if (groups.length === 0) return null;
+  const total = groups.reduce((n, g) => n + g.items.length, 0);
+  return (
+    <section aria-label={ANSWER.waitingShort(total)} className="grid gap-2">
+      <h2 className="px-1 font-semibold text-muted-foreground text-sm">
+        {ANSWER.waitingShort(total)}
+      </h2>
+      <ul className="divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
+        {groups.map((group) => {
+          const first = group.items[0];
+          if (!first) return null;
+          return (
+            <li key={group.sessionId} className="grid gap-2 px-4 py-3.5 sm:px-5">
+              <p className="text-muted-foreground text-xs">
+                <Source session={first.session} />
+              </p>
+              <WaitingAnswers items={group.items} target={first.session} />
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/** What a dialog the board does not answer waits for, and the way to its session. */
+function DialogWait({ dialog: d }: { dialog: TodoDialog }) {
+  return (
+    <div className="grid gap-2">
+      <p className="font-medium text-waiting-ink">
+        {d.kind === 'permission' ? ANSWER.permission : ANSWER.otherWait}
+        {d.tool && <span className="text-foreground">: {d.tool}</span>}
+      </p>
+      {d.action && <p className="break-words text-muted-foreground text-sm">{d.action}</p>}
+      <OpenSession hostedId={d.session.hostedId} />
+    </div>
+  );
+}
+
+/**
+ * Claude Code's own dialogs that sessions wait on now: a question dialog with its answer box
+ * (answered in the session's terminal after a check of its screen), a permission prompt or
+ * anything else with a way to the session.
+ */
+function NativeDialogs({ dialogs }: { dialogs: readonly TodoDialog[] }) {
+  return (
+    <section aria-label={ANSWER.dialogs} className="grid gap-2">
+      <h2 className="px-1 font-semibold text-muted-foreground text-sm">
+        {ANSWER.dialogs} <span className="font-normal tabular-nums">{dialogs.length}</span>
+      </h2>
+      <ul className="divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
+        {dialogs.map((d) => (
+          <li
+            key={d.session.id}
+            data-native-dialog={d.session.id}
+            className="grid gap-2 px-4 py-3.5 sm:px-5"
+          >
+            <p className="text-muted-foreground text-xs">
+              <Source session={d.session} />
+            </p>
+            {d.kind === 'question' && d.asking ? (
+              <DialogAnswerBox
+                sessionId={d.session.id}
+                asking={d.asking}
+                target={d.session}
+                className="max-w-3xl"
+              />
+            ) : d.kind === 'other' && d.session.hostedState === 'running' ? (
+              <SessionDialogBox
+                sessionId={d.session.id}
+                className="max-w-3xl"
+                fallback={<DialogWait dialog={d} />}
+              />
+            ) : (
+              <DialogWait dialog={d} />
+            )}
+          </li>
+        ))}
       </ul>
     </section>
   );
@@ -562,6 +659,18 @@ export function TodoPage() {
       {showChecks && (
         <div className="mt-4">
           <WaitingForCheck sessions={toCheck} now={now} />
+        </div>
+      )}
+
+      {view === 'open' && (data?.dialogs?.length ?? 0) > 0 && (
+        <div className="mt-4">
+          <NativeDialogs dialogs={data?.dialogs ?? []} />
+        </div>
+      )}
+
+      {view === 'open' && (data?.waiting?.length ?? 0) > 0 && (
+        <div className="mt-4">
+          <AnswersOnTheirWay items={data?.waiting ?? []} />
         </div>
       )}
 

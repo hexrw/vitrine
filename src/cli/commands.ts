@@ -16,7 +16,7 @@ import { SLOT } from './slot.ts';
 const ORDER = [
   'add', 'shot', 'record', 'batch', 'diagram', 'link', 'note', 'summary', 'set',
   'goal', 'criterion', 'decision', 'verify', 'untracked', 'question', 'action', 'action list',
-  'action sweep', 'human', 'mark', 'type', 'verified', 'card',
+  'action sweep', 'answer', 'human', 'mark', 'type', 'verified', 'card',
   'ls', 'edit', 'rm', 'url', 'open', 'sql', 'issue-keys',
   'serve', 'sync', 'import-history', 'reindex', 'backup', 'restore', 'setup-browser', 'doctor',
   'settings', 'settings get', 'settings set', 'settings reset',

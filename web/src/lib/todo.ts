@@ -9,6 +9,7 @@ import type {
   TodoItem,
   WorkRecord,
 } from '@shared/types';
+import { deliveryWord } from './answers';
 import { QUESTIONS } from './glossary';
 import {
   ACTION_KIND,
@@ -158,7 +159,13 @@ function fieldsOf(r: WorkRecord): [string, string | null][] {
     ];
   }
   if (r.kind === 'question') {
-    return [...common, [f.defaultAction, r.defaultAction], [f.answer, r.answer]];
+    return [
+      ...common,
+      [f.defaultAction, r.defaultAction],
+      [f.options, r.options?.length ? r.options.join(', ') : null],
+      [f.answer, r.answer],
+      [f.delivery, deliveryWord(r.delivery)],
+    ];
   }
   return common;
 }

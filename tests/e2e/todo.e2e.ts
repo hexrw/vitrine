@@ -13,9 +13,9 @@ const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const badge = (page: Page) =>
   page.locator('[data-sidebar="menu-badge"]', { hasText: 'Open in To do' });
 
-/** An item of the list, by its title. */
+/** An item of the list, by its title (not a dialog of Claude Code's that asks the same). */
 const item = (page: Page, title: string): Locator =>
-  page.getByRole('main').getByRole('listitem').filter({ hasText: title });
+  page.getByRole('main').locator('li[data-todo]').filter({ hasText: title });
 
 test('to do: items from two sessions, a draft copied, its history, done, and the closed view', async ({
   page,

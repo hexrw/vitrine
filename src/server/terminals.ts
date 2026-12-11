@@ -37,7 +37,13 @@ import {
   startTickets,
 } from '../core/start.ts';
 import { withLifecycle } from '../daemon/archive.ts';
-import { call, DaemonConnection, DaemonError, DaemonUnavailable } from '../daemon/client.ts';
+import {
+  call,
+  DaemonConnection,
+  DaemonError,
+  DaemonUnavailable,
+  promptSender,
+} from '../daemon/client.ts';
 import { herdrPanes, importHerdr, importRowView } from '../daemon/herdr.ts';
 import { sameToken, socketPath, terminalToken } from '../daemon/paths.ts';
 import { watchTrust } from '../daemon/trust.ts';
@@ -58,6 +64,7 @@ import type {
   HostedTokenResponse,
   HostedWorktreeResponse,
 } from '../shared/types.ts';
+import { answerRoutes } from './answer-routes.ts';
 import { CLONES_PATH, cloneRoutes } from './clone-routes.ts';
 import { HELPER_PREFIX, HELPER_STREAM, helperRoutes } from './helper/routes.ts';
 import type { Helper } from './helper/service.ts';
@@ -508,6 +515,16 @@ export class TerminalBridge {
     // From GitHub: the account, its repositories, a repository typed, a folder to clone into, and
     // the clone, streamed (src/server/clone-routes.ts).
     cloneRoutes(app, db, this.#github, jsonBody);
+    answerRoutes(
+      app,
+      db,
+      {
+        sender: promptSender(socket),
+        socket,
+        notify: (ids) => this.#options.hub?.notify(ids),
+      },
+      jsonBody,
+    );
     if (this.#options.slot) {
       slotRoutes(app, db, this.#options.slot, jsonBody, () => this.#options.hub?.notify());
     }

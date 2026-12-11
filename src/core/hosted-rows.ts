@@ -5,6 +5,7 @@
 // answered as often as it is asked for.
 import { and, eq, inArray } from 'drizzle-orm';
 import type { HostedSession, ProjectRef, PullRequestRef } from '../shared/types.ts';
+import { waitingCounts } from './answers.ts';
 import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
 import type { Db } from './db.ts';
 import { deriveTicket } from './derive.ts';
@@ -140,6 +141,7 @@ export function withBoardFacts(
     ),
     now,
   );
+  const waiting = waitingCounts(db, claudeIds);
   const projectIds = [...new Set(rows.map((r) => r.projectId).filter((id): id is string => !!id))];
   const projects = new Map<string, ProjectRef>(
     (projectIds.length === 0
@@ -203,6 +205,7 @@ export function withBoardFacts(
       statusAt,
       liveElsewhere,
       cache: s.claudeSessionId ? (caches.get(s.claudeSessionId) ?? null) : null,
+      answersWaiting: s.claudeSessionId ? (waiting.get(s.claudeSessionId) ?? 0) : 0,
     };
   });
 }

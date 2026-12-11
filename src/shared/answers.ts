@@ -1,0 +1,54 @@
+// Which ways of answering a session's question the owner is offered, from what is known of the
+// session: whether Vitrine hosts it, the hosted session's state, and its prompt cache. The web
+// app shows these (web/src/lib/answers.ts); `vitrine answer` takes the first as its default.
+import type { CacheStatus, HostedState } from './types.ts';
+
+/**
+ * answer: send it now; the cache is alive, so the session reads its context cheaply (a sleeping
+ * session is woken first). next: keep it for the owner's next prompt to the session. wake: send
+ * it now although the cache has expired or is unknown, waking the session when it sleeps; the
+ * session reads its whole context again.
+ */
+export type AnswerAction = 'answer' | 'next' | 'wake';
+
+export interface AnswerChoice {
+  /** The actions offered, the default first. */
+  actions: AnswerAction[];
+  /** Why the answer can only go with the next prompt: Vitrine does not host the session, or it runs in another terminal. */
+  only: 'not-hosted' | 'elsewhere' | null;
+  /** Sending now wakes the session first (it sleeps or has ended). */
+  wakes: boolean;
+  /** Sending now with the cache expired or unknown: the tokens the session reads again, when known. */
+  tokens: number | null;
+}
+
+export interface AnswerTarget {
+  hostedId: string | null;
+  hostedState?: HostedState | null;
+  liveElsewhere?: boolean;
+  cache?: CacheStatus | null;
+  /** The session is archived: sending now brings it back. */
+  archived?: boolean;
+}
+
+/** Whether a cache still lives at `now`. */
+export const cacheAlive = (cache: CacheStatus | null | undefined, now: number): boolean =>
+  !!cache && cache.lifetimeMs > 0 && cache.expiresAt > now;
+
+export function answerChoice(target: AnswerTarget, now: number): AnswerChoice {
+  const state = target.hostedState ?? null;
+  if (!target.hostedId)
+    return { actions: ['next'], only: 'not-hosted', wakes: false, tokens: null };
+  if (target.liveElsewhere && state !== 'running') {
+    return { actions: ['next'], only: 'elsewhere', wakes: false, tokens: null };
+  }
+  const wakes = state !== null && state !== 'running';
+  if (cacheAlive(target.cache, now))
+    return { actions: ['answer'], only: null, wakes, tokens: null };
+  return {
+    actions: ['next', 'wake'],
+    only: null,
+    wakes,
+    tokens: target.cache && target.cache.tokens > 0 ? target.cache.tokens : null,
+  };
+}

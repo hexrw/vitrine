@@ -21,6 +21,7 @@ import { SqliteData } from '../core/data-sqlite.ts';
 import { dayView, MAX_RANGE_DAYS } from '../core/days.ts';
 import { atomic, type Db } from '../core/db.ts';
 import { needsYou, sessionDecisions } from '../core/decisions.ts';
+import { waitingDialogs } from '../core/dialogs.ts';
 import { sessionDiff, sessionFileDiff } from '../core/diff.ts';
 import { Indexer } from '../core/indexer.ts';
 import { claudeDir, HOST, homeDir, webDir } from '../core/paths.ts';
@@ -689,7 +690,10 @@ export function createApp({
     if (view !== 'open' && view !== 'closed') {
       return c.json({ error: 'view: open or closed' }, 400);
     }
-    return c.json(listTodo(db, view) satisfies TodoResponse);
+    return c.json({
+      ...listTodo(db, view),
+      ...(view === 'open' ? { dialogs: waitingDialogs(db) } : {}),
+    } satisfies TodoResponse);
   });
 
   app.post('/api/todo/close', async (c) => {

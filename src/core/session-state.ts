@@ -38,6 +38,7 @@ import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, join, sep } from 'node:path';
 import type {
   BackgroundKind,
+  SessionAsking,
   SessionBackgroundTask,
   SessionGoal,
   SessionPlan,
@@ -48,6 +49,7 @@ import type {
 } from '../shared/types.ts';
 import { claudeDir } from './paths.ts';
 import { clip, redact } from './redact.ts';
+import { questionsOf } from './transcript.ts';
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj | null =>
@@ -95,6 +97,7 @@ export const STATE_SYSTEM = new Set(['compact_boundary', 'scheduled_task_fire', 
 
 /** Tools whose calls change the state. */
 const STATE_TOOLS = new Set([
+  'AskUserQuestion',
   'ExitPlanMode',
   'Bash',
   'Monitor',
@@ -117,6 +120,8 @@ const REASON_CHARS = 1000;
 const PLAN_CHARS = 20_000;
 const PROMPT_CHARS = 300;
 const LABEL_CHARS = 200;
+/** A question dialog's words, clipped as the board's decisions clip them (AskedQuestion). */
+const ASK_CHARS = { question: 500, label: 120, description: 300 };
 const QUEUED_KEPT = 10;
 const LIST_KEPT = 40;
 const PLAN_FILE_BYTES = 256 << 10;
@@ -249,6 +254,8 @@ export class StateReader {
   private goal: SessionGoal | null = null;
   private plan: SessionPlan | null = null;
   private planCall: string | null = null;
+  /** The newest question dialog (AskUserQuestion) with no result yet. */
+  private asking: SessionAsking | null = null;
   /** The plan file named by plan mode, and what was read of it while drafting. */
   private planPath: string | null = null;
   private planRead: { mtimeMs: number; text: string } | null = null;
@@ -379,6 +386,25 @@ export class StateReader {
       if (path && this.planPath && basename(path) === this.planPath) this.dirty = true;
       return;
     }
+    if (name === 'AskUserQuestion') {
+      this.asking = {
+        callId: id,
+        at,
+        questions: questionsOf(input).map((q) => ({
+          question: text(q.question, ASK_CHARS.question) ?? '',
+          header: text(q.header, ASK_CHARS.label),
+          multiSelect: q.multiSelect,
+          options: q.options.map((o) => ({
+            label: text(o.label, ASK_CHARS.label) ?? '',
+            description: text(o.description, ASK_CHARS.description),
+          })),
+          answer: null,
+          notes: null,
+        })),
+      };
+      this.dirty = true;
+      return;
+    }
     if (name === 'ExitPlanMode') {
       this.plan = {
         state: 'proposed',
@@ -403,6 +429,11 @@ export class StateReader {
   ): void {
     const done = obj(rec.toolUseResult);
     const at = time(rec.timestamp);
+    if (id === this.asking?.callId) {
+      this.asking = null;
+      this.dirty = true;
+      return;
+    }
     if (name === 'ExitPlanMode' && id === this.planCall && this.plan) {
       const approved = result.state === 'done' && /^\s*User has approved/i.test(result.text);
       this.plan = { ...this.plan, state: approved ? 'approved' : 'rejected', at };
@@ -907,6 +938,7 @@ export class StateReader {
             .map((q) => clip(redact(q.content.trim()), 500))
         : [],
       waitingFor: live ? ctx.waitingFor : null,
+      asking: this.asking,
       environment: {
         cwd: ctx.cwd ?? this.cwd,
         worktree: this.worktree,
