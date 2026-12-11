@@ -333,6 +333,7 @@ describe('installing the hooks', () => {
     expect(Object.keys(off.hooks).sort()).toEqual([
       'PostToolUse',
       'SessionStart',
+      'Stop',
       'UserPromptSubmit',
     ]);
     await slot(cli, ['on'], 'setup');

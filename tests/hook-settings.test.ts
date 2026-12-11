@@ -59,12 +59,15 @@ type Settings = Record<string, unknown> & {
 const parsed = (text: string) => JSON.parse(text) as Settings;
 
 describe('the text edits', () => {
-  test('adds the three hooks and keeps everything else, in place', () => {
+  test('adds the four hooks and keeps everything else, in place', () => {
     const out = installHooks(USERS, BIN);
     const s = parsed(out);
     expect(s.model).toBe('opus');
     expect(s.statusLine).toEqual({ type: 'command', command: '~/bin/status' });
-    expect(s.hooks?.Stop).toEqual([{ hooks: [{ type: 'command', command: 'say done' }] }]);
+    expect(s.hooks?.Stop).toEqual([
+      { hooks: [{ type: 'command', command: 'say done' }] },
+      { hooks: [{ type: 'command', command: `${BIN} hook stop || true`, timeout: 10 }] },
+    ]);
     expect(s.hooks?.PostToolUse?.[0]?.matcher).toBe('Edit|Write');
     expect(s.hooks?.PostToolUse?.[1]).toEqual({
       matcher: 'Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*',
@@ -81,7 +84,12 @@ describe('the text edits', () => {
     expect(out).toContain(
       '"hooks": [{ "type": "command", "command": "prettier --write \\"$FILE\\"" }]',
     );
-    expect(installedHooks(out)).toEqual(['SessionStart', 'UserPromptSubmit', 'PostToolUse']);
+    expect(installedHooks(out)).toEqual([
+      'SessionStart',
+      'UserPromptSubmit',
+      'PostToolUse',
+      'Stop',
+    ]);
   });
 
   test('installing again changes nothing; a new binary path replaces the old entries', () => {
@@ -136,7 +144,8 @@ describe('the text edits', () => {
     const line =
       '{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}]}}';
     const added = installHooks(line, BIN);
-    expect(parsed(added).hooks?.Stop).toHaveLength(1);
+    // The user's own Stop hook, then Vitrine's.
+    expect(parsed(added).hooks?.Stop).toHaveLength(2);
     expect(uninstallHooks(added)).toBe(line);
   });
 
@@ -155,7 +164,13 @@ describe('the text edits', () => {
     expect(isVitrineCommand('vitrine hook post-tool')).toBe(true);
     expect(isVitrineCommand('myvitrine hook prompt')).toBe(false);
     expect(isVitrineCommand('vitrine add x')).toBe(false);
-    expect(HOOKS.map((h) => h.event)).toEqual(['SessionStart', 'UserPromptSubmit', 'PostToolUse']);
+    expect(isVitrineCommand('vitrine hook stop || true')).toBe(true);
+    expect(HOOKS.map((h) => h.event)).toEqual([
+      'SessionStart',
+      'UserPromptSubmit',
+      'PostToolUse',
+      'Stop',
+    ]);
   });
 });
 
@@ -175,6 +190,7 @@ describe('the heavy slot’s hooks', () => {
       'SessionStart',
       'UserPromptSubmit',
       'PostToolUse',
+      'Stop',
       'PreToolUse',
       'SessionEnd',
     ]);
@@ -189,7 +205,12 @@ describe('the heavy slot’s hooks', () => {
     expect(isVitrineCommand('/home/me/bin/check-command')).toBe(false);
     // Off again: an install takes the slot's two out and leaves the user's.
     const off = installHooks(on, BIN);
-    expect(installedHooks(off)).toEqual(['SessionStart', 'UserPromptSubmit', 'PostToolUse']);
+    expect(installedHooks(off)).toEqual([
+      'SessionStart',
+      'UserPromptSubmit',
+      'PostToolUse',
+      'Stop',
+    ]);
     expect(off).toContain('/home/me/bin/check-command');
     expect(uninstallHooks(on)).toBe(MINE);
   });
@@ -212,7 +233,7 @@ describe('vitrine hooks', () => {
     expect(readFileSync(`${settings}.vitrine-backup`, 'utf8')).toBe(USERS);
     expect(statSync(settings).mode & 0o777).toBe(0o600);
     expect((await cli.run(['hooks', 'show'])).out).toBe(
-      `installed in ${settings}: SessionStart, UserPromptSubmit, PostToolUse\n`,
+      `installed in ${settings}: SessionStart, UserPromptSubmit, PostToolUse, Stop\n`,
     );
     expect((await hooks('install')).out).toBe(`unchanged: ${settings}\n`);
     expect((await hooks('uninstall')).out).toBe(`changed: ${settings}\n`);
@@ -227,7 +248,7 @@ describe('vitrine hooks', () => {
     );
     expect(existsSync(fresh)).toBe(false);
     await cli.run(['hooks', 'install', '--settings', fresh, '--bin', BIN]);
-    expect(installedHooks(readFileSync(fresh, 'utf8'))).toHaveLength(3);
+    expect(installedHooks(readFileSync(fresh, 'utf8'))).toHaveLength(4);
     await cli.run(['hooks', 'uninstall', '--settings', fresh]);
     expect(JSON.parse(readFileSync(fresh, 'utf8'))).toEqual({});
   });
@@ -241,7 +262,7 @@ describe('vitrine hooks', () => {
     symlinkSync(real, link);
     await cli.run(['hooks', 'install', '--settings', link, '--bin', BIN]);
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
-    expect(installedHooks(readFileSync(real, 'utf8'))).toHaveLength(3);
+    expect(installedHooks(readFileSync(real, 'utf8'))).toHaveLength(4);
   });
 
   test('a broken file is left alone and the command says why', async () => {

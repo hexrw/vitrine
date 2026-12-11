@@ -49,6 +49,12 @@ export const SETTING_GROUPS: SettingGroup[] = [
     label: 'Inbox',
     description: 'What happened and is worth knowing: which kinds come in, how long they stay.',
   },
+  {
+    id: 'compaction',
+    label: 'Compaction',
+    description:
+      'Claude compacts a long session itself, at a good moment and after writing a handoff, instead of waiting for Claude Code to do it. Claude Code’s own compaction stays as the last resort.',
+  },
 ];
 
 const SIDEBAR_OPTIONS: SettingOption[] = [
@@ -589,6 +595,59 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     step: 1,
     unit: 'days',
     helper: 'never',
+  },
+
+  // ------------------------------------------------------------------ compaction
+  compactReminders: {
+    group: 'compaction',
+    type: 'boolean',
+    label: 'Self-compaction',
+    description:
+      'Once a session’s context passes the point below, Claude is reminded to finish what it is doing, write a handoff and compact the session itself. Off, no reminders.',
+    default: true,
+  },
+  compactRemindAt: {
+    group: 'compaction',
+    type: 'number',
+    label: 'Remind from',
+    description:
+      'How full the context is at the first reminder: a share of the size at which Claude Code compacts by itself (its auto-compact window, the percentage its status line shows).',
+    default: 60,
+    min: 20,
+    max: 95,
+    step: 5,
+    unit: '%',
+  },
+  compactRemindEvery: {
+    group: 'compaction',
+    type: 'number',
+    label: 'Remind again every',
+    description:
+      'After the first, one more reminder each time the context grows by this much more of that size; never on every prompt.',
+    default: 10,
+    min: 5,
+    max: 50,
+    step: 5,
+    unit: '%',
+  },
+  compactContinue: {
+    group: 'compaction',
+    type: 'boolean',
+    label: 'Continue after compacting',
+    description:
+      'When Claude says more of the work you approved is queued, the compacted session is told to continue from its handoff. Off, it waits for you.',
+    default: true,
+  },
+  compactHandoffDir: {
+    group: 'compaction',
+    type: 'text',
+    label: 'Handoffs folder',
+    description:
+      'Where handoffs are written. Empty: .claude/handoffs in the project’s main checkout; a relative path counts from that checkout. VITRINE_HANDOFF_DIR in a project’s Claude Code settings comes first.',
+    default: '',
+    pattern: '^[^\\u0000-\\u001f]+$',
+    maxLength: 512,
+    hint: 'a folder: an absolute path, one starting with ~, or one relative to the project, at most 512 characters',
   },
 };
 

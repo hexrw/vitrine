@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { forgetCalls, sessionCalls, sessionNow } from '../src/core/calls.ts';
+import { addReminder, createRequest, updateRequest } from '../src/core/compact-store.ts';
 import { open } from '../src/core/db.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
 import { forgetWindows } from '../src/core/session-state.ts';
@@ -455,6 +456,58 @@ describe('modes and context', () => {
   });
 });
 
+describe('compactions', () => {
+  const boundary = (s: number, trigger: string, pre: number, post: number) =>
+    system(s, 'compact_boundary', {
+      content: 'Conversation compacted',
+      compactMetadata: { trigger, preTokens: pre, postTokens: post },
+    });
+  const summary = (s: number) =>
+    prompt(s, 'This session is being continued from a previous conversation.', {
+      isCompactSummary: true,
+    });
+  const command = (s: number, args: string) =>
+    prompt(
+      s,
+      `<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args>${args}</command-args>`,
+    );
+
+  test('each kept with its trigger, sizes and the focus its /compact asked for', () => {
+    write(
+      reply(1, [{ type: 'text', text: 'Long work' }], { tokens: 380_000 }),
+      boundary(10, 'auto', 367_000, 31_000),
+      summary(10),
+      reply(20, [{ type: 'text', text: 'More' }], { tokens: 250_000 }),
+      boundary(30, 'manual', 250_000, 22_000),
+      summary(30),
+      prompt(30, '<local-command-caveat>Caveat: run locally.</local-command-caveat>', {
+        isMeta: true,
+      }),
+      command(30, 'coupon form:   PR open, review next'),
+      boundary(40, 'manual', 60_000, 18_000),
+      summary(40),
+      command(40, ''),
+    );
+    expect(state().context.history).toEqual([
+      { at: T0 + 10_000, trigger: 'auto', before: 367_000, after: 31_000, focus: null },
+      {
+        at: T0 + 30_000,
+        trigger: 'manual',
+        before: 250_000,
+        after: 22_000,
+        focus: 'coupon form: PR open, review next',
+      },
+      { at: T0 + 40_000, trigger: 'manual', before: 60_000, after: 18_000, focus: null },
+    ]);
+  });
+
+  test('a /compact line long after the compaction, or with no compaction, names none', () => {
+    write(boundary(10, 'manual', 250_000, 22_000), command(10 + 11 * 60, 'too late'));
+    write(command(10 + 12 * 60, 'no compaction'));
+    expect(state().context.history?.map((h) => h.focus)).toEqual([null]);
+  });
+});
+
 describe('background work, schedules and the queue', () => {
   test('a background command started, then finished; another stopped; a monitor', () => {
     write(
@@ -751,5 +804,67 @@ describe('the endpoints', () => {
       nextAt: null,
       background: 0,
     });
+  });
+
+  test('the calls carry self-compaction: who compacted, the reminders, where Claude Code compacts', async () => {
+    live();
+    const db = open();
+    const sent = T0 + 29_000;
+    const asked = createRequest(
+      db,
+      SID,
+      {
+        focus: 'coupon form',
+        continueAfter: true,
+        handoff: '/srv/bakery/.claude/handoffs/2026-12-11-1000-feed0000.md',
+        itemId: 7,
+        host: 'vitrine',
+        target: 'h1',
+        tokens: 250_000,
+      },
+      T0 + 20_000,
+    );
+    expect(asked).not.toBeNull();
+    updateRequest(db, asked?.id ?? '', {
+      state: 'continued',
+      sentAt: sent,
+      compactedAt: T0 + 30_000,
+    });
+    addReminder(db, SID, { tokens: 250_000, autoWindow: 400_000, late: false, at: T0 + 5_000 });
+    write(
+      reply(1, [{ type: 'text', text: 'Long work' }], { tokens: 250_000 }),
+      system(30, 'compact_boundary', {
+        content: 'Conversation compacted',
+        compactMetadata: { trigger: 'manual', preTokens: 250_000, postTokens: 22_000 },
+      }),
+      prompt(
+        30,
+        '<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args>coupon form</command-args>',
+      ),
+    );
+    const body = (await (await get(`/api/sessions/${SID}/calls`)).json()) as SessionCallsResponse;
+    expect(body.state?.context).toMatchObject({ autoWindow: 400_000, autoAt: 367_000 });
+    expect(body.selfCompact).toMatchObject({
+      on: true,
+      remindAt: 60,
+      reminders: [{ at: T0 + 5_000, tokens: 250_000, window: 400_000, late: false }],
+      requests: [{ id: asked?.id, state: 'continued', focus: 'coupon form' }],
+      compactions: [
+        {
+          at: T0 + 30_000,
+          by: 'claude',
+          focus: 'coupon form',
+          request: asked?.id,
+          handoff: '/srv/bakery/.claude/handoffs/2026-12-11-1000-feed0000.md',
+          itemId: 7,
+        },
+      ],
+    });
+    // Sent with every answer, the state only when it changed.
+    const again = (await (
+      await get(`/api/sessions/${SID}/calls?after=${body.seq}`)
+    ).json()) as SessionCallsResponse;
+    expect(again.state).toBeUndefined();
+    expect(again.selfCompact?.compactions).toHaveLength(1);
   });
 });

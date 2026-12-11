@@ -771,3 +771,55 @@ export const notificationRaises = sqliteTable(
   },
   (table) => [index('notification_raises_source').on(table.source, table.at)],
 );
+
+/** A reminder to compact that the hooks sent a session (src/core/compact-store.ts). */
+export const compactReminders = sqliteTable(
+  'compact_reminders',
+  {
+    id: text('id').primaryKey(),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    at: integer('at').notNull(),
+    /** The context's size then, and the auto-compact window it was measured against. */
+    tokens: integer('tokens').notNull(),
+    autoWindow: integer('auto_window').notNull(),
+    /** Claude Code's own compaction was near. */
+    late: integer('late', { mode: 'boolean' }).notNull().default(false),
+  },
+  (table) => [index('compact_reminders_session').on(table.sessionId, table.at)],
+);
+
+/**
+ * A compaction Claude asked for with `vitrine compact`: where it is typed (`host` vitrine, herdr,
+ * or none: the person was asked), and how far the detached run carried it (`state`).
+ */
+export const compactRequests = sqliteTable(
+  'compact_requests',
+  {
+    id: text('id').primaryKey(),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    createdAt: integer('created_at').notNull(),
+    focus: text('focus').notNull(),
+    continueAfter: integer('continue_after', { mode: 'boolean' }).notNull().default(false),
+    /** The handoff file, and the item that shows it on the session's page. */
+    handoff: text('handoff'),
+    itemId: integer('item_id'),
+    host: text('host').notNull(),
+    /** The hosted session's id or the herdr pane. */
+    target: text('target'),
+    /** waiting, compacting, compacted, continued, failed, cancelled, asked. */
+    state: text('state').notNull(),
+    reason: text('reason'),
+    /** The detached run's process while it runs. */
+    pid: integer('pid'),
+    /** The context's size when asked. */
+    tokens: integer('tokens'),
+    sentAt: integer('sent_at'),
+    compactedAt: integer('compacted_at'),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [index('compact_requests_session').on(table.sessionId, table.createdAt)],
+);

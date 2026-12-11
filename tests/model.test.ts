@@ -618,6 +618,39 @@ describe('upgrading to the Inbox', () => {
   });
 });
 
+describe('upgrading to self-compaction', () => {
+  test('a store gains the reminders and requests tables, empty, keeps its sessions, and a second run changes nothing', () => {
+    const path = join(HOME, 'before-compaction.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE compact_reminders;
+       DROP TABLE compact_requests;
+       INSERT INTO sessions (id, started_at, updated_at) VALUES ('s1', 1, 1);
+       PRAGMA user_version = ${VERSIONS_STEP + 7};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(up.sqlite.query('SELECT count(*) AS n FROM compact_requests').get()).toEqual({ n: 0 });
+    expect(up.sqlite.query('SELECT id FROM sessions').all()).toEqual([{ id: 's1' }]);
+    up.sqlite.exec(
+      `INSERT INTO compact_reminders (id, session_id, at, tokens, auto_window) VALUES ('r1', 's1', 1, 250000, 400000);
+       INSERT INTO compact_requests (id, session_id, created_at, focus, host, state, updated_at)
+         VALUES ('q1', 's1', 1, 'tests next', 'vitrine', 'waiting', 1);
+       PRAGMA user_version = ${VERSIONS_STEP + 7};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, late FROM compact_reminders').all()).toEqual([
+      { id: 'r1', late: 0 },
+    ]);
+    expect(again.sqlite.query('SELECT id, continue_after FROM compact_requests').all()).toEqual([
+      { id: 'q1', continue_after: 0 },
+    ]);
+    again.sqlite.close();
+  });
+});
+
 // ------------------------------------------------------------- foreign keys
 
 describe('foreign keys', () => {

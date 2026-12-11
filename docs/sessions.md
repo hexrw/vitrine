@@ -248,6 +248,7 @@ The State section opens the Activity panel and a session page's Activity row: wh
 - **Marks.** `GET /api/calls/now` adds `marks` to each live session: an active goal's condition, plan mode on, bypass permissions, how many things are scheduled and the soonest next time, how much runs in the background. Rows and the terminal bar on the Sessions page show them as small icons with their words on hover and for screen readers (`features/terminal/state-marks.tsx`, `lib/session-state.ts`). The everyday modes (manual, accept edits, auto), the model, effort and context stay in the section: on most rows they would always show.
 - **Files.** Two of Claude Code's own files are read, each confined: the plan file while plan mode drafts (its name comes from the transcript's `plan_mode` attachment; its real path must sit under `<claude dir>/plans`, 256 KB at most), and the context windows from its cached model list (`<claude dir>/cache/model-catalog/*.json`, `runtime.max_input_tokens` by model id, read at most once a minute; a `[1m]` model id is 1M). Goals, plans, prompts and labels are redacted and clipped (condition 4,000 characters, plan 20,000, prompts 300 to 500) and shown as text; a plan as sanitised Markdown.
 - **Tasks** come from the board's own reader (`GET /api/sessions/:id/plan`, `src/core/plan.ts`), not from these lines.
+- **Self-compaction.** Each compaction also shows among the tool calls, with who started it (Claude through `vitrine compact`, someone typing `/compact`, Claude Code by itself), its focus and a link to its handoff, and the Context group adds a scheduled compaction, where Claude Code compacts by itself and the reminders sent; `selfCompact` on every calls answer carries them. See [compaction.md](compaction.md).
 
 What Claude Code keeps, where Vitrine reads it (shapes as Claude Code 2.1.341 writes them), and what is built:
 
@@ -268,7 +269,7 @@ What Claude Code keeps, where Vitrine reads it (shapes as Claude Code 2.1.341 wr
 | Fast mode | the fast mode mark | each reply's `usage.speed` (`fast`); only `standard` was seen | each reply | yes |
 | Output style | `/output-style` | `output_style` attachment | each turn | yes |
 | Context | `/context`, the status line's percentage | the newest reply's input, cache-write and cache-read tokens; the window from Claude Code's model list | each reply | yes |
-| Compaction | `Conversation compacted` | `compact_boundary` with `trigger`, `preTokens`, `postTokens` | at once | yes |
+| Compaction | `Conversation compacted` | `compact_boundary` with `trigger`, `preTokens`, `postTokens`; after a manual one, the `/compact` line's `<command-args>` (its focus); who started it and its handoff from Vitrine's own records ([compaction.md](compaction.md)) | at once | yes |
 | Checkpoints (`/rewind`) | the rewind menu | `file-history-snapshot` lines that are not updates | at once | yes (a count) |
 | Cost | `/usage` | `cost-state` (total cost, lines added and removed), written when Claude Code saves it, mostly as the session stops | when saved | yes |
 | Working folder, added folders | the folder; `/add-dir` | `environment` attachment, the live file's `cwd` | at changes | yes |

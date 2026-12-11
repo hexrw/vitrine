@@ -19,7 +19,9 @@
 //                     instructions {files: [{path, type}], removed}, nested_memory {path, content.type}
 //                     environment {snapshot: {workingDirectory, additionalWorkingDirectories}}
 //                     invoked_skills {skills: [{name}]}, team_context {teamName}
-//   system            compact_boundary {compactMetadata: {trigger, preTokens, postTokens}}
+//   system            compact_boundary {compactMetadata: {trigger, preTokens, postTokens}}; after a
+//                     manual one, the user line "<command-name>/compact</command-name> …
+//                     <command-args>FOCUS</command-args>" (2.1.345)
 //                     scheduled_task_fire {taskId, cron, prompt}
 //   queue-operation   enqueue {content}, dequeue (the oldest), remove {content}, popAll
 //   worktree-state    {worktreeSession: {worktreeName, worktreePath, worktreeBranch} | null}
@@ -40,6 +42,7 @@ import type {
   BackgroundKind,
   SessionAsking,
   SessionBackgroundTask,
+  SessionCompactionMark,
   SessionGoal,
   SessionPlan,
   SessionSchedule,
@@ -116,6 +119,12 @@ export const ENDED_KEPT_MS = 10 * 60_000;
 /** A wakeup whose time passed this long ago without a fire is let go. */
 const WAKEUP_STALE_MS = 5 * 60_000;
 const GOAL_CHARS = 4000;
+/** Compactions the context keeps, with what each /compact asked to keep. */
+const COMPACTIONS_KEPT = 20;
+const FOCUS_CHARS = 500;
+/** How long after its compaction the /compact line may come. */
+const FOCUS_WITHIN_MS = 10 * 60_000;
+const COMPACT_COMMAND = '<command-name>/compact</command-name>';
 const REASON_CHARS = 1000;
 const PLAN_CHARS = 20_000;
 const PROMPT_CHARS = 300;
@@ -268,6 +277,8 @@ export class StateReader {
   private tokens: number | null = null;
   private compactions = 0;
   private lastCompaction: SessionState['context']['lastCompaction'] = null;
+  /** The newest compactions, oldest first, each with its /compact's focus once read. */
+  private history: SessionCompactionMark[] = [];
   private checkpoints = 0;
   private cost: SessionState['context']['cost'] = null;
   private background = new Map<string, Bg>();
@@ -343,6 +354,11 @@ export class StateReader {
         this.onUser(rec, at);
         return;
     }
+  }
+
+  /** The newest compactions read, oldest first. */
+  compactionHistory(): SessionCompactionMark[] {
+    return this.history;
   }
 
   /** A file-history-snapshot line (a rewind point), read without parsing it. */
@@ -730,6 +746,9 @@ export class StateReader {
           before: num(meta?.preTokens),
           after,
         };
+        this.history = [...this.history, { ...this.lastCompaction, focus: null }].slice(
+          -COMPACTIONS_KEPT,
+        );
         if (after !== null) this.tokens = after;
         this.dirty = true;
         return;
@@ -761,6 +780,20 @@ export class StateReader {
     if (typeof content === 'string' && /^\s*<task-notification>/.test(content)) {
       this.notified(content, at);
     }
+    if (typeof content === 'string' && content.includes(COMPACT_COMMAND))
+      this.compactArgs(content, at);
+  }
+
+  /** The /compact line Claude Code writes after the compaction it made: its focus. */
+  private compactArgs(content: string, at: number | null): void {
+    const last = this.history.at(-1);
+    if (!last || last.focus !== null || last.trigger !== 'manual') return;
+    if (at !== null && last.at !== null && at - last.at > FOCUS_WITHIN_MS) return;
+    const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(content)?.[1] ?? '';
+    const focus = text(args.replace(/\s+/g, ' '), FOCUS_CHARS);
+    if (!focus) return;
+    this.history = [...this.history.slice(0, -1), { ...last, focus }];
+    this.dirty = true;
   }
 
   private onQueue(rec: Obj, at: number | null): void {
@@ -926,6 +959,7 @@ export class StateReader {
         window: contextWindow(this.model, now),
         compactions: this.compactions,
         lastCompaction: this.lastCompaction,
+        history: this.history,
         checkpoints: this.checkpoints,
         cost: this.cost,
       },
@@ -1037,6 +1071,7 @@ export function replyMeta(line: Buffer, start: string): Parameters<StateReader['
 export function userLineMatters(line: Buffer): boolean {
   return (
     line.includes('<task-notification>') ||
+    line.includes(COMPACT_COMMAND) ||
     line.includes('"wakeupSource"') ||
     line.includes('"permissionMode"')
   );

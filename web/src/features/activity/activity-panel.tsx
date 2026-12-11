@@ -7,7 +7,8 @@
 // session page's Activity row. Loads on demand (lazy.ts). Inputs and results are the owner's
 // private text and are shown as text only, never as HTML.
 import type { CallAgent, ToolCall } from '@shared/types';
-import { Check, ChevronRight, CircleSlash, X } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
+import { Check, ChevronRight, CircleSlash, FoldVertical, X } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { imageUrl, useSessionCalls } from '@/api/calls';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -25,7 +26,8 @@ import {
   took,
 } from '@/lib/activity';
 import { isHttpUrl } from '@/lib/files';
-import { CALL_STATE, PANEL } from '@/lib/glossary-activity';
+import { CALL_STATE, COMPACT, PANEL } from '@/lib/glossary-activity';
+import { type CompactEntry, compactEntries, interleave } from '@/lib/self-compact';
 import { cn } from '@/lib/utils';
 import { StateSection } from './state-section';
 
@@ -226,14 +228,69 @@ function CallRow({
   );
 }
 
+/** A compaction, one Claude asked for, or a reminder to compact, among the calls. */
+function CompactRow({ entry }: { entry: CompactEntry }) {
+  const quiet = entry.kind === 'reminder';
+  return (
+    <li data-compact-entry={entry.kind} className="min-w-0">
+      <div
+        title={[entry.title, entry.detail, clock(entry.at)].filter(Boolean).join(' · ')}
+        className={cn(
+          'flex min-w-0 items-center gap-2 rounded-lg px-2 text-[0.8125rem] leading-5',
+          quiet ? 'py-1 text-muted-foreground text-xs' : 'py-1.5',
+        )}
+      >
+        <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center">
+          <FoldVertical
+            className={cn(
+              'size-3.5',
+              entry.failed
+                ? 'text-destructive'
+                : entry.kind === 'compaction'
+                  ? 'text-foreground'
+                  : 'text-muted-foreground',
+            )}
+          />
+        </span>
+        <span className="min-w-0 flex-1 truncate">
+          <span
+            className={cn(
+              entry.kind === 'compaction' && 'font-medium',
+              entry.failed && 'text-destructive',
+            )}
+          >
+            {entry.title}
+          </span>
+          {entry.detail && <span className="text-muted-foreground"> · {entry.detail}</span>}
+        </span>
+        {entry.link && (
+          <Link
+            to="/s/$id"
+            params={{ id: entry.link.sessionId }}
+            hash={entry.link.hash}
+            className="shrink-0 text-xs underline-offset-2 hover:underline"
+          >
+            {COMPACT.handoff}
+          </Link>
+        )}
+        <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
+          {clock(entry.at).slice(0, 5)}
+        </span>
+      </div>
+    </li>
+  );
+}
+
 function CallList({
   nodes,
+  entries,
   sessionId,
   cwd,
   now,
   onCapture,
 }: {
   nodes: CallNode[];
+  entries: CompactEntry[];
   sessionId: string;
   cwd: string | null;
   now: number;
@@ -262,7 +319,8 @@ function CallList({
   );
   return (
     <ol aria-label={PANEL.calls} className="grid min-w-0 gap-px">
-      {nodes.map((node) => {
+      {interleave(nodes, (n) => n.call?.at ?? n.at, entries).map(({ node, entry }) => {
+        if (entry) return <CompactRow key={entry.key} entry={entry} />;
         if (!node.agent) return node.call ? row(node.call) : null;
         const key = node.call?.id ?? `agent:${node.agent.id}`;
         const running = node.call?.state === 'running';
@@ -439,6 +497,10 @@ export default function ActivityPanel({
   // Elapsed times run on the server's clock, as the calls' times do.
   const now = held ? tick + (held.serverNow - held.receivedAt) : tick;
   const nodes = useMemo(() => (held ? callTree(held.calls, held.agents) : []), [held]);
+  const entries = useMemo(
+    () => (sessionId ? compactEntries(sessionId, held?.selfCompact) : []),
+    [sessionId, held],
+  );
   const browser = useMemo(() => browserView(held?.calls ?? [], cwd), [held, cwd]);
   const [large, setLarge] = useState<Capture | null>(null);
   const [tab, setTab] = useState('calls');
@@ -463,12 +525,19 @@ export default function ActivityPanel({
   } else if (held?.missing && !held.live) {
     // A session Claude runs writes its transcript with its first prompt: until then, no calls.
     calls = <p className="px-2 py-3 text-muted-foreground text-sm">{PANEL.missing}</p>;
-  } else if (!held || held.calls.length === 0) {
+  } else if (!held || (held.calls.length === 0 && entries.length === 0)) {
     calls = <p className="px-2 py-3 text-muted-foreground text-sm">{PANEL.none}</p>;
   } else {
     calls = (
       <>
-        <CallList nodes={nodes} sessionId={sessionId} cwd={cwd} now={now} onCapture={setLarge} />
+        <CallList
+          nodes={nodes}
+          entries={entries}
+          sessionId={sessionId}
+          cwd={cwd}
+          now={now}
+          onCapture={setLarge}
+        />
         <Notes held={held} />
       </>
     );
@@ -479,7 +548,13 @@ export default function ActivityPanel({
     ) : null;
   const browserCount = browser.steps.length;
   const stateSection = sessionId && held?.state && (
-    <StateSection sessionId={sessionId} state={held.state} cut={held.cut} now={now} />
+    <StateSection
+      sessionId={sessionId}
+      state={held.state}
+      selfCompact={held.selfCompact}
+      cut={held.cut}
+      now={now}
+    />
   );
 
   const viewer = sessionId && (

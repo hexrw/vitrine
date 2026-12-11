@@ -323,6 +323,23 @@ export const MIGRATIONS: readonly Migration[] = [
    CREATE INDEX IF NOT EXISTS notification_raises_source ON notification_raises (source, at);
    UPDATE settings SET value = replace(value, '"unread"', '"inbox"')
      WHERE key IN ('sidebarOrder', 'sidebarHidden');`,
+  // Self-compaction (src/core/compact-store.ts): the reminders the hooks sent a session, and each
+  // compaction Claude asked for with `vitrine compact`, as the detached run carries it out.
+  `CREATE TABLE IF NOT EXISTS compact_reminders (
+     id TEXT PRIMARY KEY,
+     session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+     at INTEGER NOT NULL, tokens INTEGER NOT NULL, auto_window INTEGER NOT NULL,
+     late INTEGER NOT NULL DEFAULT 0);
+   CREATE INDEX IF NOT EXISTS compact_reminders_session ON compact_reminders (session_id, at);
+   CREATE TABLE IF NOT EXISTS compact_requests (
+     id TEXT PRIMARY KEY,
+     session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+     created_at INTEGER NOT NULL,
+     focus TEXT NOT NULL, continue_after INTEGER NOT NULL DEFAULT 0, handoff TEXT, item_id INTEGER,
+     host TEXT NOT NULL, target TEXT, state TEXT NOT NULL, reason TEXT, pid INTEGER,
+     tokens INTEGER, sent_at INTEGER, compacted_at INTEGER, updated_at INTEGER NOT NULL);
+   CREATE INDEX IF NOT EXISTS compact_requests_session
+     ON compact_requests (session_id, created_at);`,
 ];
 
 /**

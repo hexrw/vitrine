@@ -371,9 +371,7 @@ describe('vitrine session', () => {
       `${vitrineSh} session prompt "$VITRINE_TERMINAL" "/compact keep the plan" --wait --timeout 900`,
     );
     expect([compacted.exitCode, compacted.stdout.toString().trim()]).toEqual([0, 'idle']);
-    expect((await run('session', 'read', s.id, '--lines', '3')).out).toContain(
-      'reply: /compact keep the plan',
-    );
+    expect((await run('session', 'read', s.id, '--lines', '3')).out).toContain('Compacted');
     const resumed = await inside(
       `${vitrineSh} session prompt "$VITRINE_TERMINAL" "Continue from the handoff."`,
     );

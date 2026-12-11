@@ -5,6 +5,7 @@ import { ADMIN } from './admin.ts';
 import { CliError, type CommandSpec, commandHelp, mainHelp, parse } from './args.ts';
 import { BATCH } from './batch.ts';
 import { CAPTURE } from './capture.ts';
+import { COMPACT } from './compact.ts';
 import { HOOK } from './hook.ts';
 import { NOTIFY } from './notify.ts';
 import { PUBLISH } from './publish.ts';
@@ -24,7 +25,7 @@ const ORDER = [
   'hooks', 'hook',
   'slot status', 'slot queue', 'slot acquire', 'slot release', 'slot keep', 'slot unkeep',
   'slot on', 'slot off',
-  'classify',
+  'classify', 'compact', 'compact path',
   'session list', 'session new', 'session attach', 'session prompt', 'session keys',
   'session wait', 'session read', 'session stop', 'session wake', 'session rename', 'session rm',
   'session import-herdr', 'session daemon',
@@ -32,7 +33,7 @@ const ORDER = [
 // biome-ignore format: a list
 const COMMANDS = [
   ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...SLOT,
-  ...SESSION, ...SETTINGS_COMMANDS,
+  ...SESSION, ...SETTINGS_COMMANDS, ...COMPACT,
 ].sort(
   (a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name),
 );

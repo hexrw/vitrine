@@ -361,6 +361,11 @@ const PLACED = new Set<string>([
   'inboxMuted',
   'inboxToasts',
   'inboxKeepDays',
+  'compactReminders',
+  'compactRemindAt',
+  'compactRemindEvery',
+  'compactContinue',
+  'compactHandoffDir',
 ]);
 
 /** A group of the registry: its title, description, aside and Reset all; hidden when nothing in it matches. */
@@ -726,6 +731,14 @@ function Groups({
         </Row>
         <Setting ctx={ctx} setting="inboxToasts" />
         <Setting ctx={ctx} setting="inboxKeepDays" />
+      </RegistryGroup>
+
+      <RegistryGroup ctx={ctx} id="compaction">
+        <Setting ctx={ctx} setting="compactReminders" />
+        <Setting ctx={ctx} setting="compactRemindAt" />
+        <Setting ctx={ctx} setting="compactRemindEvery" />
+        <Setting ctx={ctx} setting="compactContinue" />
+        <Setting ctx={ctx} setting="compactHandoffDir" />
       </RegistryGroup>
 
       <div hidden={!matchesText(SLOT_WORDS, query)}>

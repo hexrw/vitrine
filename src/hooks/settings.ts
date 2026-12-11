@@ -36,7 +36,7 @@ export interface HookSpec {
   /** Tool or source filter; null for none. */
   matcher: string | null;
   /** The argument of `vitrine hook`. */
-  arg: 'session-start' | 'prompt' | 'post-tool' | 'pre-tool' | 'session-end';
+  arg: 'session-start' | 'prompt' | 'post-tool' | 'stop' | 'pre-tool' | 'session-end';
 }
 
 /** The hooks Vitrine installs. */
@@ -48,6 +48,8 @@ export const HOOKS: readonly HookSpec[] = [
     matcher: 'Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*',
     arg: 'post-tool',
   },
+  // Self-compaction: the end of a turn, after a reminder that went unanswered (docs/compaction.md).
+  { event: 'Stop', matcher: null, arg: 'stop' },
 ];
 
 /** The heavy slot's hooks (src/core/slot.ts), installed while it is on. */
@@ -61,7 +63,7 @@ const TIMEOUT = 10;
 /** True for a command Vitrine installed: `<path>/vitrine hook <event>`. */
 export const isVitrineCommand = (command: unknown): boolean =>
   typeof command === 'string' &&
-  /(^|[/\s'"])vitrine['"]? hook (session-start|prompt|post-tool|pre-tool|session-end)\b/.test(
+  /(^|[/\s'"])vitrine['"]? hook (session-start|prompt|post-tool|stop|pre-tool|session-end)\b/.test(
     command,
   );
 
