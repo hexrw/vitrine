@@ -18,7 +18,7 @@ import {
   storageQuery,
   todoQuery,
   trashQuery,
-  usageRollupQuery,
+  usageHistoryQuery,
   workItemQuery,
 } from '@/api/queries';
 import { readStored } from '@/hooks/use-stored';
@@ -30,7 +30,6 @@ import { parseBoardSearch } from '@/lib/search';
 // Keeps the on-demand chunks' shared modules in the first load (see lazy.ts).
 import '@/lazy';
 import {
-  DEFAULT_USAGE_DAYS,
   parseDaysSearch,
   parseFindSearch,
   parseInboxSearch,
@@ -38,9 +37,8 @@ import {
   parseTerminalsSearch,
   parseTodoSearch,
   parseUsageSearch,
-  usageGroup,
-  usageRange,
 } from '@/lib/route-search';
+import { rangeOf } from '@/lib/usage-range';
 import { BoardPending, BoardRoute } from '@/routes/board-route';
 import { NotFoundPage, PendingPage, RootLayout, RouteError } from '@/routes/root';
 
@@ -176,18 +174,15 @@ const searchRoute = createRoute({
   component: lazyRouteComponent(() => import('@/routes/search-route'), 'SearchRoute'),
 });
 
-/** Usage rolled up: `/usage?by=project&days=7`. */
+/** What sessions used: `/usage?range=30&split=model&session=<id>` (docs/usage.md). */
 const usageRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/usage',
   validateSearch: parseUsageSearch,
-  loaderDeps: ({ search }) => ({
-    by: usageGroup(search.by),
-    days: search.days ?? DEFAULT_USAGE_DAYS,
-  }),
+  loaderDeps: ({ search }) => ({ range: search.range, from: search.from, to: search.to }),
   loader: ({ context, deps }) => {
-    const range = usageRange(deps.days, isoDay(Date.now()));
-    return context.queryClient.prefetchQuery(usageRollupQuery(deps.by, range.from, range.to));
+    const range = rangeOf(deps, isoDay(Date.now()));
+    return context.queryClient.prefetchQuery(usageHistoryQuery(range.from, range.to));
   },
   component: lazyRouteComponent(() => import('@/routes/usage-route'), 'UsageRoute'),
 });

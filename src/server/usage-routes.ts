@@ -1,0 +1,80 @@
+// The usage history's endpoints (src/shared/types.ts, "usage history"; docs/usage.md): a range of
+// days for the Usage page, and one session's spending for its page, its notice and the Activity
+// panel. A session's figures include what its transcripts hold beyond what the indexer has read.
+import type { Hono } from 'hono';
+import { daysBetween } from '../core/calendar.ts';
+import type { Db } from '../core/db.ts';
+import { Baselines, DEFAULT_FLOOR_USD, heavyOf, spendReasons } from '../core/heavy.ts';
+import { sessionCutoff } from '../core/history.ts';
+import type { Indexer } from '../core/indexer.ts';
+import { getSettings } from '../core/settings.ts';
+import { PRICES, readSessionSpend, usageHistory } from '../core/spend.ts';
+import * as store from '../core/store.ts';
+import { freshSpend } from '../core/usage-tail.ts';
+import type { SessionSpendResponse, UsageHistoryResponse } from '../shared/types.ts';
+
+/** The longest range a page may ask for. */
+export const MAX_HISTORY_DAYS = 400;
+const SESSION_ID = /^[\w.-]{1,128}$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export function usageRoutes(app: Hono, db: Db, options: { indexer: Pick<Indexer, 'request'> }) {
+  // The comparisons a session's page shows, kept as the server's check keeps its own.
+  let baselines: Baselines | null = null;
+  const baselinesFor = (floor: number): Baselines => {
+    const known = baselines;
+    const next = known && known.floor === floor ? known : new Baselines(db, floor);
+    baselines = next;
+    return next;
+  };
+
+  app.get('/api/usage/history', (c) => {
+    const from = c.req.query('from') ?? '';
+    const to = c.req.query('to') || from;
+    const days = DAY.test(from) && DAY.test(to) ? daysBetween(from, to, MAX_HISTORY_DAYS) : null;
+    if (!days || days.length > MAX_HISTORY_DAYS) {
+      return c.json(
+        { error: `from and to: YYYY-MM-DD, from first, at most ${MAX_HISTORY_DAYS} days` },
+        400,
+      );
+    }
+    return c.json(usageHistory(db, from, to) satisfies UsageHistoryResponse);
+  });
+
+  app.get('/api/sessions/:id/spend', (c) => {
+    const id = c.req.param('id') ?? '';
+    const session = SESSION_ID.test(id) ? store.getSession(db, id) : null;
+    if (!session) return c.json({ error: 'no such session' }, 404);
+    // A page asking reads on what the indexer has not read yet, as the other session endpoints do.
+    options.indexer.request(id, session.cwd);
+    const now = Date.now();
+    const tail = freshSpend(db, [id], now);
+    const spend = readSessionSpend(db, id, tail);
+    const settings = getSettings(db);
+    const floor = settings.usageFlagFloorUsd ?? DEFAULT_FLOOR_USD;
+    const usual = baselinesFor(floor).session(
+      { id, projectId: session.projectId ?? null, startedAt: session.startedAt ?? now },
+      now,
+    );
+    return c.json({
+      sessionId: id,
+      session: {
+        name: session.name,
+        cwd: session.cwd,
+        ticket: session.ticket,
+        project: session.project ?? null,
+        startedAt: session.startedAt ?? null,
+      },
+      ...spend,
+      reasons: spendReasons(spend),
+      heavy: heavyOf(db, id),
+      usual: usual
+        ? { cost: usual.cost, perHour: usual.perHour, sessions: usual.sessions, of: usual.of }
+        : null,
+      fresh: tail.length > 0,
+      sessionsFrom: sessionCutoff(db, now),
+      prices: PRICES,
+      now,
+    } satisfies SessionSpendResponse);
+  });
+}

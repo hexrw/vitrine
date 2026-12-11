@@ -41,6 +41,7 @@ import { getSettings } from '../core/settings.ts';
 import type { SkillPlaces } from '../core/skills.ts';
 import { patchConfig, readConfig, SlotConfigError, writeConfig } from '../core/slot-config.ts';
 import { configView } from '../core/slot-view.ts';
+import { heavyMarks } from '../core/spend.ts';
 import { storageReport } from '../core/storage.ts';
 import * as store from '../core/store.ts';
 import { ProviderSync } from '../core/sync.ts';
@@ -95,6 +96,7 @@ import { callRoutes } from './call-routes.ts';
 import { inboxRoutes } from './inbox-routes.ts';
 import { settingsRoutes } from './settings-routes.ts';
 import { skillRoutes } from './skill-routes.ts';
+import { usageRoutes } from './usage-routes.ts';
 
 /** `sessions`: the sessions that changed, or null when it may be anything. */
 type Listener = (at: number, sessions: string[] | null) => void;
@@ -425,7 +427,11 @@ export function createApp({
     const session = SESSION_ID.test(id) ? store.getSession(db, id) : null;
     if (!session) return c.json({ error: 'no such session' }, 404);
     return c.json({
-      session: { ...session, cache: sessionCaches(db, [id]).get(id) ?? null },
+      session: {
+        ...session,
+        cache: sessionCaches(db, [id]).get(id) ?? null,
+        heavy: heavyMarks(db, [id]).get(id) ?? null,
+      },
       items: store.sessionItems(db, id),
       now: Date.now(),
       work: browse.sessionWork(db, id),
@@ -616,6 +622,7 @@ export function createApp({
 
   settingsRoutes(app, db, { notify: () => hub.notify() });
   inboxRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
+  usageRoutes(app, db, { indexer });
 
   // -------------------------------------------------- heavy slot: what is heavy
 

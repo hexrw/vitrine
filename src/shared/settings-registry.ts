@@ -55,6 +55,12 @@ export const SETTING_GROUPS: SettingGroup[] = [
     description:
       'Claude compacts a long session itself, at a good moment and after writing a handoff, instead of waiting for Claude Code to do it. Claude Code’s own compaction stays as the last resort.',
   },
+  {
+    id: 'usage',
+    label: 'Usage',
+    description:
+      'Your Claude usage: how long Vitrine keeps it, whether it shows cost at list price, and when it flags a session that uses far more than usual.',
+  },
 ];
 
 const SIDEBAR_OPTIONS: SettingOption[] = [
@@ -660,6 +666,67 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     pattern: '^[^\\u0000-\\u001f]+$',
     maxLength: 512,
     hint: 'a folder: an absolute path, one starting with ~, or one relative to the project, at most 512 characters',
+  },
+  // ----------------------------------------------------------------------- usage
+  usageFlag: {
+    group: 'usage',
+    type: 'choice',
+    label: 'Flag heavy use',
+    description:
+      'Marks a session, or one of its subagents, that costs far more than your sessions usually do, and tells the Inbox once per step. Low flags at 5, 10 and 20 times usual; normal at 3, 6 and 12; high at 2, 4 and 8.',
+    default: 'normal',
+    options: [
+      { value: 'off', label: 'Off' },
+      { value: 'low', label: 'Low' },
+      { value: 'normal', label: 'Normal' },
+      { value: 'high', label: 'High' },
+    ],
+  },
+  usageFlagFloorUsd: {
+    group: 'usage',
+    type: 'number',
+    label: 'Never flag below',
+    description:
+      'Nothing that cost less than this so far is flagged, however cheap your usual session is: a quiet week does not make every session look heavy. US dollars at list price.',
+    default: 5,
+    min: 0,
+    max: 1000,
+    step: 0.5,
+    unit: 'USD',
+  },
+  usageShowCost: {
+    group: 'usage',
+    type: 'boolean',
+    label: 'Show cost',
+    description:
+      'Cost at list price (what the Claude API charges per token) beside the tokens. On a Claude plan it is not what you pay; off shows tokens only.',
+    default: true,
+  },
+  usageSessionKeepDays: {
+    group: 'usage',
+    type: 'number',
+    label: 'Keep each session’s usage for',
+    description:
+      'Usage per session and subagent goes after this many days; the totals per day stay. Kept even when Claude Code has cleaned up the transcripts.',
+    default: 365,
+    min: 30,
+    max: 3650,
+    step: 1,
+    unit: 'days',
+    helper: 'never',
+  },
+  usageDayKeepDays: {
+    group: 'usage',
+    type: 'number',
+    label: 'Keep daily totals for',
+    description: 'The usage added up per day, project, model and kind of subagent.',
+    default: null,
+    min: 30,
+    max: 3650,
+    step: 1,
+    unit: 'days',
+    nullable: 'keep them for good',
+    helper: 'never',
   },
 };
 

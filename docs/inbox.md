@@ -110,6 +110,7 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `cache` | Cache expiring | notice | no | `CacheWatch`: a session waiting on the owner with under ten minutes of prompt cache, each expiry once, folded by day per session; only while a page is open, every minute |
 | `store` | Store updated | info | yes | `noteSchema`: the store's schema moved on since this server last ran (`inboxSchemaSeen` in `settings`) |
 | `daemon` | Daemon restarted | notice | yes | `noteDaemon`: the daemon's start time differs from the one this server last saw (`inboxDaemonSeen`) |
+| `heavy-use` | Heavy use | notice at the first step, warning above | yes | `checkHeavy` in `src/core/heavy.ts`: a session working now, or one of its subagents, reached a step of its usual cost ([usage.md](usage.md)); once per step, folded by day per session (`heavy-use:<session>:<day>`); only while a page is open, every minute. Its test is in `tests/heavy.test.ts` |
 
 ### Adding a kind
 

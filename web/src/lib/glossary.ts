@@ -163,6 +163,13 @@ export const inboxMarkLabel = (n: number, warning: boolean) =>
  * The Claude Code skills this machine's sessions load: personal, each project's, each plugin's.
  * The rest of their words are in glossary-skills.ts, which loads with the Skills page.
  */
+/** The heavy-use mark on a session's card and row (docs/usage.md); the rest is in glossary-usage.ts. */
+export const HEAVY = {
+  factor: (times: string) => `${times}x usual`,
+  label: (factor: string) => `Heavy use: ${factor} for your sessions`,
+  agentLabel: (factor: string) => `Heavy use: a subagent at ${factor} for its kind`,
+};
+
 export const SKILLS_PAGE = 'Skills';
 export const SKILLS_ABOUT = 'the skills Claude Code loads in your sessions';
 

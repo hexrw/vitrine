@@ -381,6 +381,7 @@ const LAID_OUT = new Set<SettingGroupId>([
   'sessions',
   'inbox',
   'compaction',
+  'usage',
   'retention',
 ]);
 
@@ -755,6 +756,14 @@ function Groups({
         <Setting ctx={ctx} setting="compactRemindEvery" />
         <Setting ctx={ctx} setting="compactContinue" />
         <Setting ctx={ctx} setting="compactHandoffDir" />
+      </RegistryGroup>
+
+      <RegistryGroup ctx={ctx} id="usage">
+        <Setting ctx={ctx} setting="usageFlag" />
+        <Setting ctx={ctx} setting="usageFlagFloorUsd" />
+        <Setting ctx={ctx} setting="usageShowCost" />
+        <Setting ctx={ctx} setting="usageSessionKeepDays" />
+        <Setting ctx={ctx} setting="usageDayKeepDays" />
       </RegistryGroup>
 
       <div hidden={!matchesText(SLOT_WORDS, query)}>

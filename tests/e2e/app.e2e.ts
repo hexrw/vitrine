@@ -383,7 +383,7 @@ test('the day view, usage, projects and a work item', async ({ page }) => {
 
   await page.goto('/usage');
   await expect(page.getByRole('heading', { level: 1, name: 'Usage' })).toBeVisible();
-  await expect(page.getByText('tokens out', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Cost at list price', { exact: true }).first()).toBeVisible();
   await page.getByRole('radio', { name: 'By project' }).click();
   await expect(page).toHaveURL(/by=project/);
   await expect(

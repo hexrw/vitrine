@@ -51,6 +51,7 @@ import { AppHeader, ConnectionBanner } from '@/components/app-header';
 import { BrowserBadge } from '@/components/browser-badge';
 import { CacheMark } from '@/components/cache-mark';
 import { EmptyState, Phrase } from '@/components/empty-state';
+import { HeavyMark } from '@/components/heavy-mark';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -77,6 +78,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { AnswersMark } from '@/features/answers/waiting-answers';
 import { NoticeStrip } from '@/features/inbox/notice-strip';
 import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
+import { HeavyNotice } from '@/features/usage/heavy-notice';
 import { useDocumentTitle, usePageWaiting } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { readStored, useStored, writeStored } from '@/hooks/use-stored';
@@ -802,6 +804,7 @@ export function TerminalsPage({
             <StateMarks sessionId={current.state === 'running' ? current.claudeSessionId : null} />
             <AnswersMark count={current.answersWaiting} sessionId={current.claudeSessionId} />
             <CacheMark cache={current.cache} minutes="alive" focusable className="px-1" />
+            <HeavyMark heavy={current.heavy} className="px-1" />
             {focused && !screenless && (
               <span className="hidden items-center gap-1.5 text-muted-foreground text-xs lg:flex [&_kbd]:bg-fill">
                 <Keys keys={['Control+\\']} mac={mac} /> {TERMINAL.leaveKey}
@@ -1032,6 +1035,12 @@ export function TerminalsPage({
             </DropdownMenu>
           </div>
           <NoticeStrip sessionId={current.claudeSessionId} className="mx-2 mt-2" />
+          <HeavyNotice
+            sessionId={current.claudeSessionId}
+            heavy={current.heavy}
+            compact
+            className="mx-2 mt-2"
+          />
           <div className="flex min-h-0 min-w-0 flex-1">
             <TerminalView
               ref={terminal}

@@ -12,6 +12,7 @@
 import { existsSync, type FSWatcher, watch } from 'node:fs';
 import { join } from 'node:path';
 import { type Db, dataVersion, open, SCHEMA_VERSION } from '../core/db.ts';
+import { pruneHistory } from '../core/history.ts';
 import { listHosted, toHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
 import { sweepInbox } from '../core/inbox.ts';
@@ -261,6 +262,12 @@ export function serve({
     // The helper's conversations and transcripts past helperKeepDays go.
     try {
       helper.sweep();
+    } catch (error) {
+      console.error(error);
+    }
+    // Usage per session past usageSessionKeepDays goes; day totals past usageDayKeepDays.
+    try {
+      pruneHistory(db);
     } catch (error) {
       console.error(error);
     }

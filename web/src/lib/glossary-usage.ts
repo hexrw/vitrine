@@ -1,0 +1,127 @@
+// The words of the Usage page, the heavy-use mark on sessions and its notice, and the usage line of
+// the Activity panel (docs/usage.md). Cost is always "at list price": what the Claude API charges
+// per token, which on a Claude plan is not what anyone pays. A setting's own name and description
+// are in src/shared/settings-registry.ts.
+import { modelName } from './usage';
+
+export const USAGE = {
+  title: 'Usage',
+  intro:
+    'What your Claude sessions and their subagents used: tokens, and what they would cost at list price.',
+  listPrice: 'at list price',
+  listPriceNote: (checked: string) =>
+    `List price is what the Claude API charges per token (prices of ${checked}). On a Claude plan it is a measure of use, not what you pay.`,
+  tokensOnly: 'Tokens only: cost is turned off in Settings.',
+  range: 'Range',
+  ranges: { today: 'Today', '7d': '7 days', '30d': '30 days', custom: 'Custom' },
+  from: 'From',
+  to: 'To',
+  apply: 'Show',
+  tokens: (n: string) => `${n} tokens`,
+  // The headline figures.
+  cost: 'Cost at list price',
+  tokensTotal: 'Tokens',
+  sessions: 'Sessions',
+  work: 'Working time',
+  workNote: 'sessions and subagents added up',
+  sessionsUnknown: 'older days kept as totals only',
+  vsBefore: (days: number) => (days === 1 ? 'than the day before' : `than the ${days} days before`),
+  more: (pct: number) => `${pct}% more`,
+  less: (pct: number) => `${pct}% less`,
+  same: 'about the same',
+  nothingBefore: 'nothing before',
+  // The chart.
+  perDay: 'Per day',
+  perWeek: 'Per week',
+  chartLabel: (what: string) => `${what}, own conversations and subagents`,
+  ownConversations: 'Sessions',
+  subagentsPart: 'Subagents',
+  weekOf: (day: string) => `Week of ${day}`,
+  nothing: 'Nothing used in these days.',
+  loading: 'Loading the usage',
+  // What drives cost.
+  driversTitle: 'What the cost went on',
+  drivers: {
+    output: 'Output',
+    cacheWrite: 'Cache writes',
+    cacheRead: 'Cache reads',
+    input: 'Input',
+    webSearch: 'Web searches',
+    subagents: 'Of all of it, subagents',
+    rewriteNote: (pct: string) => `${pct} of them after the cache had expired`,
+  },
+  // Splits.
+  splitTitle: 'Split by',
+  splits: { project: 'Project', model: 'Model', kind: 'Kind' },
+  noProject: 'No project',
+  ownKind: 'Sessions themselves',
+  // Top lists.
+  topSessions: 'Most expensive sessions',
+  topSessionsTokens: 'Sessions using the most',
+  topAgents: 'Most expensive subagents',
+  topAgentsTokens: 'Subagents using the most',
+  agents: (n: number) => (n === 1 ? '1 subagent' : `${n} subagents`),
+  ofSession: (name: string) => `in ${name}`,
+  noSessions:
+    'No session kept for these days: per-session usage goes after the retention set in Settings.',
+  keptFrom: (day: string) =>
+    `Sessions and subagents are kept from ${day}; earlier days are totals only.`,
+  unpriced: (n: string) => `${n} tokens of models without a list price are counted, not priced.`,
+  // One session's part of the page (?session=).
+  sessionPart: 'This session',
+  sessionBack: 'All sessions',
+  sessionOwn: 'Its own conversation',
+  sessionAgents: 'Its subagents',
+  sessionModels: 'Models',
+  sessionWhy: 'Why it costs this',
+  sessionUsual: (usual: string, n: number, of: 'project' | 'all') =>
+    `Usual: up to ${usual}. Three in four of the last ${n} sessions ${of === 'project' ? 'of its project' : 'of all projects'} cost less.`,
+  sessionNoUsual: 'Too few earlier sessions to say what is usual.',
+  sessionRate: (own: string, usual: string) =>
+    `It has cost ${own} per working hour; usual is ${usual}.`,
+  openSession: 'Open the session',
+  // The heavy-use notice (the mark's words are HEAVY in glossary.ts).
+  notice: {
+    title: (factor: string) => `This session uses ${factor}`,
+    agentTitle: (factor: string, kind: string) => `One of its subagents (${kind}) uses ${factor}`,
+    figures: (cost: string, usual: string | null, n: number, of: 'project' | 'all') =>
+      usual
+        ? `${cost} at list price so far; usual is ${usual} (from ${n} earlier sessions ${of === 'project' ? 'of its project' : 'of all projects'}).`
+        : `${cost} at list price so far.`,
+    tokenFigures: (tokens: string) => `${tokens} tokens so far.`,
+    link: 'See its usage',
+    why: 'Why',
+    label: 'Heavy use',
+  },
+  reasons: {
+    subagent: (kind: string, label: string | null, share: string) =>
+      `One ${kind} subagent${label ? ` (“${label}”)` : ''} used ${share} of it.`,
+    rewrite: (share: string, tokens: string) =>
+      `${share} went on writing its context to the cache again after the cache expired (${tokens} tokens): it waited longer than the cache lives.`,
+    context: (tokens: string) =>
+      `It works with a huge context: ${tokens} tokens read on each reply on average.`,
+    loop: (replies: number, calls: number, hours: string) =>
+      `It kept going: ${replies.toLocaleString('en-US')} replies and ${calls.toLocaleString('en-US')} tool calls over ${hours} of work.`,
+    model: (share: string, model: string) =>
+      `${share} of it ran on ${modelName(model)}, a dearer model.`,
+    output: (share: string, tokens: string, cost: boolean) =>
+      cost
+        ? `${share} of the cost is output (${tokens} tokens).`
+        : `Much of it is output (${tokens} tokens).`,
+  },
+  // The time table below (GET /api/usage).
+  timeTitle: 'Working time and turns',
+  timeIntro:
+    'Per day, project or ticket: how long sessions worked, their turns and prompts, and their tokens.',
+  timeGroup: 'Group',
+  timeTooLong: (days: number) => `This table covers ${days} days at most: pick a shorter range.`,
+  timeCaption: (by: string) => `Working time and turns ${by}; the column headers sort it`,
+  timeAll: 'All',
+  timePages: 'Pages of the table',
+  failed: (message: string) => `The usage could not be loaded. The server said: ${message}`,
+  // The Activity panel's Context group.
+  soFar: 'Usage so far',
+  soFarValue: (figure: string, tokens: string) => `${figure} · ${tokens} tokens`,
+  subagentsValue: (n: number, figure: string) =>
+    `${n} ${n === 1 ? 'subagent' : 'subagents'}, ${figure}`,
+} as const;

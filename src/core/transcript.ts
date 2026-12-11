@@ -39,6 +39,16 @@
 //   interrupts  a user line whose text is "[Request interrupted by user]" or
 //               "... for tool use]": the person pressed Esc mid-turn.
 //
+// Usage history (Claude Code 2.1.33x; see src/core/history.ts):
+//   usage.server_tool_use {web_search_requests, web_fetch_requests}: the reply's server-side tool
+//               uses; searches cost per search, fetches nothing beyond their tokens.
+//   usage.speed "standard" or "fast" (fast mode, priced higher); usage.inference_geo "global",
+//               "not_available" or "us" (US-only inference, 1.1x); usage.service_tier "standard".
+//   <session>/subagents/agent-<id>.meta.json {agentType, description, toolUseId (the Agent call),
+//               name and spawnedAgentType for an agent team's member, whose agentType is its name}.
+//   cost-state  {totalCostUSD, modelUsage: {<model>: {..., costUSD}}}: Claude Code's own estimate
+//               for the process so far. Not read; src/core/prices.ts prices the tokens itself.
+//
 // The prompt cache (Claude Code 2.1.2xx-2.1.33x; see src/core/cache.ts):
 //   usage.cache_creation {ephemeral_5m_input_tokens, ephemeral_1h_input_tokens}: the reply's
 //               cache writes by lifetime (since 2.1.2xx; they add up to cache_creation_input_tokens).
@@ -82,6 +92,12 @@ export interface Usage {
   /** Of cacheWrite, written with a 5-minute and a 1-hour lifetime; absent when the line does not say. */
   cacheWrite5m?: number;
   cacheWrite1h?: number;
+  /** Web searches the reply ran (server_tool_use.web_search_requests); absent when none. */
+  webSearch?: number;
+  /** 'fast' when the reply ran in fast mode (usage.speed); absent otherwise. */
+  speed?: 'fast';
+  /** 'us' when it ran with US-only inference (usage.inference_geo); absent otherwise. */
+  geo?: 'us';
 }
 
 /** A prompt cache lifetime Claude Code asks for. */
@@ -251,6 +267,10 @@ function usageOf(v: unknown): Usage | null {
     usage.cacheWrite5m = nonNegative(byLifetime.ephemeral_5m_input_tokens);
     usage.cacheWrite1h = nonNegative(byLifetime.ephemeral_1h_input_tokens);
   }
+  const searches = nonNegative(obj(u.server_tool_use)?.web_search_requests);
+  if (searches > 0) usage.webSearch = searches;
+  if (u.speed === 'fast') usage.speed = 'fast';
+  if (u.inference_geo === 'us') usage.geo = 'us';
   return usage;
 }
 

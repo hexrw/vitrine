@@ -120,6 +120,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     on: true,
     from: 'vitrine',
   },
+  {
+    kind: 'heavy-use',
+    label: 'Heavy use',
+    description:
+      'A session, or one of its subagents, costs far more than yours usually do; once per step, a warning at the higher ones.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
 ];
 
 /** The kind's description, or undefined for a kind this build does not know. */

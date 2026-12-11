@@ -1,0 +1,35 @@
+// A heavy-use flag at a glance (src/core/heavy.ts): a small flame and the factor, "4x usual", on
+// a session's card, its row and its terminal's bar. In the notice colour at the first step and
+// the warning colour at the higher ones; the words say it too (hover and screen readers). Nothing
+// when the session is not flagged, so a calm session costs nothing.
+import type { HeavyMark as Mark } from '@shared/types';
+import { Flame } from 'lucide-react';
+import { heavyLabel, heavyText, heavyTone } from '@/lib/heavy-mark';
+import { cn } from '@/lib/utils';
+
+export function HeavyMark({
+  heavy,
+  className,
+}: {
+  heavy: Mark | null | undefined;
+  className?: string;
+}) {
+  if (!heavy || heavy.step < 1) return null;
+  const label = heavyLabel(heavy);
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      data-heavy-mark={heavy.step}
+      className={cn(
+        'inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-xs tabular-nums',
+        heavyTone(heavy) === 'warning' ? 'text-destructive' : 'text-waiting-ink',
+        className,
+      )}
+    >
+      <Flame aria-hidden="true" className="size-3.5 shrink-0" />
+      <span aria-hidden="true">{heavyText(heavy)}</span>
+    </span>
+  );
+}

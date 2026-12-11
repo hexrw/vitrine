@@ -138,6 +138,11 @@ export interface Session {
    * cards and the session page; absent from older servers.
    */
   cache?: CacheStatus | null;
+  /**
+   * Its heavy-use flag (HeavyMark): it, or one of its subagents, costs far more than usual. Null
+   * when not flagged. Sent on the board's cards and the session page; absent from older servers.
+   */
+  heavy?: HeavyMark | null;
 }
 
 /**
@@ -523,6 +528,8 @@ export interface TimelineEntry {
 //   GET /api/sessions/:id/diff                     -> DiffResponse
 //   GET /api/sessions/:id/diff/file?path=P[&uncommitted=1][&repository=R] -> FileDiffResponse (400 without path)
 //   GET /api/usage?from=YYYY-MM-DD&to=YYYY-MM-DD&by=day|project|workItem[&limit=N][&offset=M] -> UsageRollupResponse
+//   GET /api/usage/history?from=YYYY-MM-DD&to=YYYY-MM-DD -> UsageHistoryResponse (at most 400 days)
+//   GET /api/sessions/:id/spend                    -> SessionSpendResponse
 //   GET /api/days?from=YYYY-MM-DD&to=YYYY-MM-DD    -> DaysResponse
 //   GET /api/search?q=TEXT[&kind=K][&limit=N]      -> SearchResponse
 //
@@ -846,6 +853,217 @@ export interface UsageRollupResponse {
   offset?: number;
   /** The rows left out by limit and offset, added up (key 'rest'); null when none was left out. */
   rest?: UsageRow | null;
+}
+
+// ---------------------------------------------------------- usage history
+//
+// What sessions and their subagents spent, from the usage history Vitrine keeps (docs/usage.md):
+// tokens by kind with what they cost at list price, the Claude API's price per token. On a
+// Claude subscription nobody pays that per token: every screen says "at list price".
+
+/** Cost at list price in US dollars, by what it was paid for. */
+export interface SpendCosts {
+  input: number;
+  output: number;
+  cacheRead: number;
+  /** Cache writes of both lifetimes. */
+  cacheWrite: number;
+  /** Of `cacheWrite`, the writes made after the cache had expired (the context written again). */
+  cacheRewrite: number;
+  webSearch: number;
+}
+
+/** What some sessions or subagents spent. */
+export interface SpendTotals {
+  /** Replies (API responses). */
+  replies: number;
+  /** Tokens: input (neither read from nor written to the cache), output, cache reads and writes. */
+  input: number;
+  output: number;
+  cacheRead: number;
+  /** Cache writes with a five-minute and a one-hour lifetime. */
+  cacheWrite5m: number;
+  cacheWrite1h: number;
+  /** Of the cache writes, those made after the cache had expired. */
+  cacheRewrite: number;
+  /** Web searches. */
+  webSearch: number;
+  toolCalls: number;
+  /**
+   * Working time (UsageTime.workMs), of the session's own conversation and of each subagent
+   * added up: parallel subagents add to it, as UsageTime.agentMs.
+   */
+  workMs: number;
+  /** USD at list price of the tokens of models the price table knows. */
+  cost: number;
+  costs: SpendCosts;
+  /** Tokens of models the price table does not know: counted above, not in `cost`. */
+  unpriced: number;
+}
+
+/** One row of a split: a project, a model or a subagent kind. */
+export interface SpendGroup {
+  /**
+   * The project id ('' for none), the model id, or the kind: '' for the sessions' own
+   * conversations, else the subagent type ('subagent' when not known).
+   */
+  key: string;
+  /** The project's name or the model's; null for '' and kinds. */
+  label: string | null;
+  total: SpendTotals;
+  /** Sessions with spending in the range in this row; null for days before `sessionsFrom`. */
+  sessions: number | null;
+}
+
+export interface SpendDay {
+  day: string;
+  total: SpendTotals;
+  /** Of `total`, what subagents spent. */
+  subagents: SpendTotals;
+  sessions: number | null;
+}
+
+/** What a heavy-use flag says about a session or one of its subagents (src/core/heavy.ts). */
+export interface HeavyMark {
+  /** Its cost so far over the usual cost: 4 reads "4x usual". */
+  factor: number;
+  /** The step it reached: 1, 2 or 3 (each a higher multiple of usual). */
+  step: number;
+  /** The subagent flagged; null when the session as a whole was. */
+  agentId: string | null;
+}
+
+/** A session among the most expensive of a range. */
+export interface TopSession {
+  id: string;
+  name: string | null;
+  cwd: string | null;
+  ticket: string | null;
+  projectId: string | null;
+  project: string | null;
+  startedAt: number | null;
+  total: SpendTotals;
+  /** Of `total`, what its subagents spent, and how many there were. */
+  subagents: SpendTotals;
+  agents: number;
+  heavy: HeavyMark | null;
+}
+
+/** A subagent among the most expensive of a range. */
+export interface TopAgent {
+  sessionId: string;
+  agentId: string;
+  /** Its subagent type ('subagent' when not known). */
+  kind: string;
+  /** What it was asked to do (its description) or its team name. */
+  label: string | null;
+  /** Its session's name, folder and ticket, to name it. */
+  session: { name: string | null; cwd: string | null; ticket: string | null };
+  total: SpendTotals;
+}
+
+export interface UsageHistoryResponse {
+  from: string;
+  to: string;
+  total: SpendTotals;
+  /** Sessions with spending in the range; null when part of it is before `sessionsFrom`. */
+  sessions: number | null;
+  /** The same for the period of as many days just before. */
+  previous: { from: string; to: string; total: SpendTotals; sessions: number | null };
+  /** Every day of the range with spending, oldest first. */
+  days: SpendDay[];
+  /** Most expensive first. */
+  byProject: SpendGroup[];
+  byModel: SpendGroup[];
+  byKind: SpendGroup[];
+  /** The ten most expensive sessions and subagents of the range. */
+  topSessions: TopSession[];
+  topAgents: TopAgent[];
+  /**
+   * The first day per-session rows are kept for (usageSessionKeepDays): before it only day
+   * totals are left, so sessions, subagents and their counts leave those days out.
+   */
+  sessionsFrom: string;
+  /** The price table: where it comes from and when it was last checked against it. */
+  prices: { source: string; checked: string };
+  now: number;
+}
+
+/** One subagent of a session and what it spent. */
+export interface AgentSpend {
+  agentId: string;
+  kind: string;
+  label: string | null;
+  /** The Agent tool call that started it. */
+  callId: string | null;
+  startedAt: number | null;
+  total: SpendTotals;
+  heavy: HeavyMark | null;
+}
+
+/**
+ * Why a session or subagent costs what it does, most telling first (src/core/heavy.ts). Each
+ * kind carries its own figures:
+ *   subagent  one subagent spent `share` of it (agentId, kind, label, cost)
+ *   rewrite   `share` of it went on cache writes after the cache had expired (`tokens` written)
+ *   context   its replies read a large context: `tokens` on average per reply
+ *   loop      it kept working: `replies` replies and `toolCalls` tool calls over `workMs`
+ *   output    `share` of it is output (`tokens`)
+ *   model     `share` of it is `model` (a dear one)
+ */
+export interface SpendReason {
+  kind: 'subagent' | 'rewrite' | 'context' | 'loop' | 'output' | 'model';
+  /** Of the cost, 0 to 1, where it applies. */
+  share?: number;
+  tokens?: number;
+  agentId?: string;
+  agentKind?: string;
+  label?: string | null;
+  cost?: number;
+  replies?: number;
+  toolCalls?: number;
+  workMs?: number;
+  model?: string;
+}
+
+/** What the heavy-use rule compares a session with. */
+export interface HeavyUsual {
+  /** The usual cost of a session like it (USD at list price), the floor included. */
+  cost: number;
+  /** Its usual cost per working hour. */
+  perHour: number | null;
+  /** How many sessions that was worked out from, and of which kind: its project or all. */
+  sessions: number;
+  of: 'project' | 'all';
+}
+
+export interface SessionSpendResponse {
+  sessionId: string;
+  /** To name it: its name, folder, ticket and project. */
+  session: {
+    name: string | null;
+    cwd: string | null;
+    ticket: string | null;
+    project: string | null;
+    startedAt: number | null;
+  };
+  total: SpendTotals;
+  /** Its own conversation, and its subagents most expensive first. */
+  main: SpendTotals;
+  agents: AgentSpend[];
+  byModel: SpendGroup[];
+  days: SpendDay[];
+  /** Why it costs what it does, most telling first. */
+  reasons: SpendReason[];
+  /** Its flag, when it was flagged; what it was compared with, when there is enough history. */
+  heavy: HeavyMark | null;
+  usual: HeavyUsual | null;
+  /** The figures include what its transcripts hold beyond what the indexer has read. */
+  fresh: boolean;
+  /** Before this day its per-session rows are gone. */
+  sessionsFrom: string;
+  prices: { source: string; checked: string };
+  now: number;
 }
 
 // ---------------------------------------------------------------- diffs
@@ -1356,7 +1574,23 @@ export interface AppSettings {
    * relative to that checkout, or an absolute one (`~` allowed). Default ''.
    */
   compactHandoffDir?: string;
+  /**
+   * How readily a session or subagent that uses far more than usual is flagged (src/core/heavy.ts):
+   * off, low, normal or high. Default 'normal'.
+   */
+  usageFlag?: UsageFlagSensitivity;
+  /** Nothing costing less than this (USD at list price) is flagged, however usual is low. Default 5. */
+  usageFlagFloorUsd?: number;
+  /** Days each session's and subagent's usage is kept. Default 365. */
+  usageSessionKeepDays?: number;
+  /** Days the per-day usage totals are kept; null (the default) keeps them for good. */
+  usageDayKeepDays?: number | null;
+  /** Cost at list price shown beside tokens. Default true. */
+  usageShowCost?: boolean;
 }
+
+/** How readily the heavy-use flag is raised: off, or which multiples of usual count as steps. */
+export type UsageFlagSensitivity = 'off' | 'low' | 'normal' | 'high';
 
 export type Accent = 'blue' | 'teal' | 'pink' | 'graphite';
 export type Glass = 'full' | 'reduced' | 'solid';
@@ -1423,7 +1657,8 @@ export type SettingGroupId =
   | 'retention'
   | 'helper'
   | 'inbox'
-  | 'compaction';
+  | 'compaction'
+  | 'usage';
 
 export interface SettingGroup {
   id: SettingGroupId;
@@ -2859,6 +3094,11 @@ export interface HostedSession {
   liveElsewhere?: boolean;
   /** Its Claude session's prompt cache (see CacheStatus); null when nothing says. */
   cache?: CacheStatus | null;
+  /**
+   * Its Claude session's heavy-use flag (HeavyMark); null when not flagged. Added by the web
+   * server; absent from older builds.
+   */
+  heavy?: HeavyMark | null;
   // Its life cycle (docs/sessions.md, "Life cycle"). Read from the record by the daemon and,
   // for an older daemon's answers, added by the web server; absent from older builds.
   /** The owner's Keep awake switch: never put to sleep for being idle. */

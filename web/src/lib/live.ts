@@ -20,6 +20,8 @@ export const LIVE_KEYS = [
   'decisions',
   'usage',
   'usage-rollup',
+  'usage-history',
+  'spend',
   'days',
   'work-item',
   'work-items',
@@ -40,6 +42,7 @@ const SESSION_KEYS: readonly string[] = [
   'plan',
   'decisions',
   'usage',
+  'spend',
 ];
 
 /** A change event's data; a list that cannot be read stands for "anything may have changed". */
