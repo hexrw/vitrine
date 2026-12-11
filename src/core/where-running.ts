@@ -31,7 +31,7 @@ export interface LiveProcess {
 
 // ------------------------------------------------------------------ the table of programs
 
-interface Program {
+export interface Program {
   name: string;
   kind: Exclude<LiveWhereKind, 'background' | 'unknown'>;
 }
@@ -47,6 +47,7 @@ const PROGRAMS = new Map<string, Program>([
   ...entries('terminal', [
     ['Terminal', ['terminal']],
     ['iTerm2', ['iterm', 'iterm2']],
+    ['Ghostty', ['ghostty']],
     ['WezTerm', ['wezterm', 'wezterm-gui']],
     ['kitty', ['kitty']],
     ['Alacritty', ['alacritty']],
@@ -141,6 +142,9 @@ export function programName(comm: string): string {
 }
 
 const known = (program: string) => PROGRAMS.get(program.toLowerCase()) ?? null;
+
+/** The table, by each program's own name in lower case: for tests that go over every entry. */
+export const KNOWN_PROGRAMS: ReadonlyMap<string, Readonly<Program>> = PROGRAMS;
 
 // ------------------------------------------------------------------ reading ps
 
@@ -281,7 +285,7 @@ export function placeOf(table: ProcessTable, proc: LiveProcess): LiveWhere | nul
 export const RUNNING_ELSEWHERE = 'Running elsewhere';
 
 /**
- * Where, as commands and the helper say it: "in WezTerm", "in tmux inside iTerm2", "in tmux over
+ * Where, as commands and the helper say it: "in kitty", "in tmux inside iTerm2", "in tmux over
  * SSH", "over SSH", "in the background, with no terminal"; null when nothing names the place. The
  * Sessions page says the same with its glossary's words (web/src/lib/where-running.ts).
  */
@@ -309,7 +313,7 @@ function clockOf(ms: number, now: number): string {
 }
 
 /**
- * The whole line: "Running elsewhere: in WezTerm, since 10:02 (pid 4711, ttys003)"; only
+ * The whole line: "Running elsewhere: in Terminal, since 10:02 (pid 4711, ttys003)"; only
  * "Running elsewhere" when nothing was read.
  */
 export function whereLine(w: LiveWhere | null | undefined, now = Date.now()): string {

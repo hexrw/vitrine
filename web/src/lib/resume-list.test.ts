@@ -385,8 +385,8 @@ describe('what the note under the list says of the one chosen', () => {
       held: 'running',
       liveWhere: {
         kind: 'terminal',
-        program: 'WezTerm',
-        name: 'WezTerm',
+        program: 'kitty',
+        name: 'kitty',
         inside: null,
         tty: 'ttys003',
         pid: 4711,
@@ -394,7 +394,7 @@ describe('what the note under the list says of the one chosen', () => {
       },
     });
     expect(resumeNote(placed, resumeAction(placed))).toStartWith(
-      'Running elsewhere: in WezTerm (pid 4711, ttys003). Close it there',
+      'Running elsewhere: in kitty (pid 4711, ttys003). Close it there',
     );
     expect(note).toContain('does not wake it');
     expect(note).not.toContain('Enter opens it');

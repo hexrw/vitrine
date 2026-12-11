@@ -520,7 +520,7 @@ describe('vitrine session', () => {
       liveFile,
       JSON.stringify({ pid: process.pid, sessionId: sid, cwd: folder('iota'), startedAt: 1 }),
     );
-    // herdr still lists the pane it once ran in; ps shows the process in a WezTerm window.
+    // herdr still lists the pane it once ran in; ps shows the process in a Terminal window.
     const herdr = join(box.root, 'herdr-iota');
     const panes = {
       result: {
@@ -539,7 +539,7 @@ describe('vitrine session', () => {
     const ps = join(box.root, 'ps-iota');
     writeFileSync(
       ps,
-      `#!/bin/sh\ncat <<'EOF'\n  744     1 ??       /Applications/WezTerm.app/Contents/MacOS/wezterm-gui\n  910   744 ttys003  -zsh\n${process.pid}   910 ttys003  claude\nEOF\n`,
+      `#!/bin/sh\ncat <<'EOF'\n  744     1 ??       /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal\n  910   744 ttys003  -zsh\n${process.pid}   910 ttys003  claude\nEOF\n`,
     );
     chmodSync(herdr, 0o755);
     chmodSync(ps, 0o755);
@@ -547,11 +547,11 @@ describe('vitrine session', () => {
     try {
       const imported = await vitrine(box, ['session', 'import-herdr'], { env });
       expect(imported.out).toContain(
-        '(running elsewhere, in WezTerm: close it there before opening it here)',
+        '(running elsewhere, in Terminal: close it there before opening it here)',
       );
       expect(imported.out).not.toContain('running in herdr');
       const list = await vitrine(box, ['session', 'list'], { env });
-      expect(list.out).toMatch(/running elsewhere: in WezTerm, since .* \(pid \d+, ttys003\)/);
+      expect(list.out).toMatch(/running elsewhere: in Terminal, since .* \(pid \d+, ttys003\)/);
       const json = JSON.parse((await vitrine(box, ['session', 'list', '--json'], { env })).out) as {
         sessions: HostedSession[];
       };
@@ -560,7 +560,7 @@ describe('vitrine session', () => {
         origin: 'herdr',
         state: 'sleeping',
         liveElsewhere: true,
-        liveWhere: { kind: 'terminal', name: 'WezTerm', tty: 'ttys003', pid: process.pid },
+        liveWhere: { kind: 'terminal', name: 'Terminal', tty: 'ttys003', pid: process.pid },
       });
     } finally {
       rmSync(liveFile, { force: true });

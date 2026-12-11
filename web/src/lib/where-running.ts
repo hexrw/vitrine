@@ -9,7 +9,7 @@ import { TERMINAL } from './glossary-terminal';
 
 type Where = LiveWhere | null | undefined;
 
-/** "in WezTerm", "in tmux inside iTerm2", "in tmux over SSH", "over SSH"; null when not known. */
+/** "in kitty", "in tmux inside iTerm2", "in tmux over SSH", "over SSH"; null when not known. */
 export function wherePhrase(w: Where): string | null {
   if (!w) return null;
   if (w.kind === 'background') return TERMINAL.runsIn.background;
@@ -23,14 +23,14 @@ export function wherePhrase(w: Where): string | null {
   return [TERMINAL.runsIn.in(w.name), inside].filter(Boolean).join(' ');
 }
 
-/** A row's line: "Running elsewhere: in WezTerm"; with no place known, what to do first. */
+/** A row's line: "Running elsewhere: in Terminal"; with no place known, what to do first. */
 export function whereShort(w: Where): string {
   const phrase = wherePhrase(w);
   return phrase ? `${TERMINAL.elsewhere}: ${phrase}` : TERMINAL.elsewhereRow;
 }
 
 /**
- * The whole line: "Running elsewhere: in WezTerm, since 10:02 (pid 4711, ttys003)"; only
+ * The whole line: "Running elsewhere: in Terminal, since 10:02 (pid 4711, ttys003)"; only
  * "Running elsewhere" when nothing was read.
  */
 export function whereFull(w: Where, now = Date.now()): string {

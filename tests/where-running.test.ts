@@ -11,6 +11,7 @@ import { type Db, open } from '../src/core/db.ts';
 import { createHosted, toHosted } from '../src/core/hosted.ts';
 import { withBoardFacts } from '../src/core/hosted-rows.ts';
 import {
+  KNOWN_PROGRAMS,
   onWhereChange,
   type ProcessTable,
   parseProcessTable,
@@ -70,6 +71,25 @@ describe('reading ps', () => {
 });
 
 describe('the place', () => {
+  test('every program in the table names the place of a session run in it', () => {
+    expect(KNOWN_PROGRAMS.size).toBeGreaterThan(40);
+    for (const [key, program] of KNOWN_PROGRAMS) {
+      const where = placeOf(
+        table([
+          `  700     1 ??       /usr/bin/${key}`,
+          '  800   700 ttys001  -zsh',
+          ' 4711   800 ttys001  claude',
+        ]),
+        { pid: 4711 },
+      );
+      expect({ key, kind: where?.kind, name: where?.name }).toEqual({
+        key,
+        kind: program.kind,
+        name: program.name,
+      });
+    }
+  });
+
   test('a terminal app: the shell and login between are passed by', () => {
     const t = table([
       `  744     1 ??       ${WEZTERM}`,
