@@ -21,6 +21,7 @@ import { dirname, join } from 'node:path';
 import { isNull } from 'drizzle-orm';
 import type { SearchHit, SearchKind } from '../shared/types.ts';
 import { type Db, dataVersion } from './db.ts';
+import { givenTitles } from './given-titles.ts';
 import * as t from './schema.ts';
 import { objectPath } from './store.ts';
 
@@ -166,6 +167,8 @@ function collect(db: Db): Doc[] {
     });
   };
   const names = new Map<string, string | null>();
+  // Named as every page names it (src/shared/session-title.ts); Claude's title stays findable.
+  const given = givenTitles(db);
   for (const s of db
     .select({
       id: t.sessions.id,
@@ -178,9 +181,12 @@ function collect(db: Db): Doc[] {
     })
     .from(t.sessions)
     .all()) {
-    const title = s.name ?? s.project ?? s.id.slice(0, 8);
+    const own = given.get(s.id);
+    const title = own ?? s.name ?? s.project ?? s.id.slice(0, 8);
     names.set(s.id, title);
-    const body = [s.summary, s.ticket, s.project, s.branch].filter(Boolean).join('\n');
+    const body = [own ? s.name : null, s.summary, s.ticket, s.project, s.branch]
+      .filter(Boolean)
+      .join('\n');
     plain(
       { key: `session:${s.id}`, kind: 'session', sessionId: s.id, title, at: s.updatedAt },
       body,

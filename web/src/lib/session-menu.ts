@@ -178,7 +178,13 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
     },
     archived
       ? { id: 'bringBack', label: LIFECYCLE.bringBack, group: 'organise' }
-      : { id: 'done', label: LIFECYCLE.done, group: 'organise', shortcut: 'terminals.done' },
+      : {
+          id: 'done',
+          label: LIFECYCLE.done,
+          group: 'organise',
+          shortcut: 'terminals.done',
+          note: LIFECYCLE.doneNote,
+        },
     // copy
     {
       id: 'copyReply',
@@ -203,7 +209,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
     },
     { id: 'copyPath', label: ROW_MENU.copyPath, group: 'copy' },
     // destructive, last
-    { id: 'remove', label: TERMINAL.remove, group: 'danger' },
+    { id: 'remove', label: TERMINAL.remove, group: 'danger', note: TERMINAL.removeNote },
   ];
   return entries.filter((e): e is MenuEntry<SessionAction> => e !== null);
 }
@@ -229,20 +235,23 @@ function viewEntry(shown: SessionDefaultView): MenuEntry<SessionAction> {
 
 /**
  * The session's own switch, "Accept prompts by itself" (Settings, Permission prompts): absent
- * from a server that does not send it; disabled, saying why, until the owner chooses what to
- * accept, and ticked and disabled when the setting covers every session without the switch.
+ * from a server that does not send it; while the setting accepts nothing, not a switch but the
+ * way to that setting, saying so (a switch would be kept and do nothing); ticked and disabled when
+ * the setting covers every session without the switch.
  */
 function autoAcceptEntry(s: HostedSession): MenuEntry<SessionAction> | null {
   const auto = s.autoAccept;
   if (!auto) return null;
-  const off = auto.kinds === 'nothing';
-  const all = !off && auto.scope !== 'switched';
+  if (auto.kinds === 'nothing') {
+    return { id: 'autoAccept', label: AUTO.switchLabel, group: 'state', note: AUTO.switchOff };
+  }
+  const all = auto.scope !== 'switched';
   return {
     id: 'autoAccept',
     label: AUTO.switchLabel,
     group: 'state',
-    checked: all || (!off && auto.switch),
-    disabled: off ? AUTO.switchOff : all ? AUTO.switchAll : null,
+    checked: all || auto.switch,
+    disabled: all ? AUTO.switchAll : null,
   };
 }
 
@@ -330,6 +339,7 @@ export function choiceMenu(
           name: LIFECYCLE.done,
           group: 'organise',
           shortcut: 'terminals.done',
+          note: LIFECYCLE.doneNoteMany,
         }
       : null,
     archived > 0

@@ -522,3 +522,16 @@ export function markSeen(
   next[id] = at;
   return next;
 }
+
+/**
+ * What the list says when the filters let nothing through: one notice, and one way back (the quick
+ * filter alone: Show all; else Clear filters). The Archived view, empty, says what Done does.
+ */
+export function noneShown(filters: TerminalFilters): {
+  text: string;
+  quickOnly: QuickFilter | null;
+} {
+  const quickOnly =
+    filters.quick !== 'all' && !hasFilters({ ...filters, quick: 'all' }) ? filters.quick : null;
+  return { text: quickOnly ? TERMINAL.quickEmpty[quickOnly] : TERMINAL.noMatch, quickOnly };
+}

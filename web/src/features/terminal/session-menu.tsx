@@ -3,7 +3,8 @@
 // button), the menu for several rows chosen at once, and the terminal bar's. What each offers is
 // lib/session-menu.ts; every entry runs the page's own function for it (SessionListActions), the
 // one its key or button runs.
-import type { HostedSession, SessionDefaultView } from '@shared/types';
+import { settingOf } from '@shared/settings-registry';
+import type { AutoAcceptVia, HostedSession, SessionDefaultView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
@@ -107,6 +108,7 @@ const CHOICE_ICONS: Partial<Record<ChoiceAction, LucideIcon>> = {
 export function useSessionRunner(
   actions: SessionListActions,
   startRename: (session: HostedSession) => void,
+  via: AutoAcceptVia,
 ) {
   const navigate = useNavigate();
   return (s: HostedSession, id: SessionAction | BarAction): void => {
@@ -166,7 +168,10 @@ export function useSessionRunner(
         actions.keepAwake(s, s.keepAwake !== true);
         return;
       case 'autoAccept':
-        actions.autoAccept(s, s.autoAccept?.switch !== true);
+        // While the setting accepts nothing, the way to it: a switch would do nothing.
+        if (s.autoAccept?.kinds === 'nothing') {
+          void navigate({ to: '/settings', search: { q: settingOf('autoAccept')?.label ?? '' } });
+        } else actions.autoAccept(s, s.autoAccept?.switch !== true, via);
         return;
       case 'rename':
         startRename(s);
@@ -289,7 +294,7 @@ export function SessionRowMenu({
   actions,
   startRename,
 }: SessionMenuProps) {
-  const run = useSessionRunner(actions, startRename);
+  const run = useSessionRunner(actions, startRename, 'row');
   return (
     <RowMenu
       menu={menu}
@@ -384,7 +389,7 @@ export function BarMenuEntries({
   selection: boolean;
   asShown: boolean;
 }) {
-  const run = useSessionRunner(actions, startRename);
+  const run = useSessionRunner(actions, startRename, 'bar');
   return <SingleEntries session={session} ctx={ctx} run={run} bar={{ selection, asShown }} />;
 }
 
@@ -403,7 +408,7 @@ export function OfferSessionActions({
   actions: SessionListActions;
   startRename: (s: HostedSession) => void;
 }) {
-  const run = useSessionRunner(actions, startRename);
+  const run = useSessionRunner(actions, startRename, 'palette');
   const mac = onMac();
   useOfferActions(
     session
@@ -415,6 +420,7 @@ export function OfferSessionActions({
             hint: keyHint(entry, mac),
             disabled: entry.disabled ?? null,
             checked: entry.checked,
+            note: entry.note ?? null,
             run: () => run(session, entry.id),
           })),
         }

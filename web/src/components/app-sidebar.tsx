@@ -62,6 +62,7 @@ import {
   SESSIONS_PAGE,
   SKILLS_ABOUT,
   SKILLS_PAGE,
+  SKIP,
   TODO_ABOUT,
   TODO_PAGE,
 } from '@/lib/glossary';
@@ -69,6 +70,7 @@ import { displayTitle, lastActive } from '@/lib/names';
 import { needsLine, waitedFor } from '@/lib/needs';
 import { sidebarLayout } from '@/lib/sidebar';
 import { cn } from '@/lib/utils';
+import { oneTabStop } from './one-tab-stop';
 
 const PROJECTS_SHOWN = 6;
 
@@ -350,7 +352,18 @@ export function AppSidebar() {
   }, [isMobile, openMobile]);
 
   return (
-    <Sidebar collapsible="icon" variant="floating" aria-label="Vitrine">
+    // One Tab stop, a landmark of its own: Tab enters at the page in view and leaves; the arrows
+    // move inside (components/one-tab-stop.ts).
+    <Sidebar
+      collapsible="icon"
+      variant="floating"
+      role="navigation"
+      aria-label={SKIP.sidebar}
+      {...oneTabStop({
+        items: 'a[href], button:not([disabled])',
+        current: ['[data-active="true"]', 'a[href]'],
+      })}
+    >
       <SidebarHeader className="gap-2.5 pt-3">
         <SidebarMenu>
           <SidebarMenuItem>

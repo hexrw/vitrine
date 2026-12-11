@@ -11,6 +11,7 @@ import {
   type AutoAcceptPolicy,
   autoAcceptsOf,
   autoVerdict,
+  clientOf,
   hostedAutoAccept,
   setAutoAcceptSwitch,
   tellAccepted,
@@ -345,5 +346,24 @@ describe('the held request', () => {
     expect(told).toEqual([]);
     live.close();
     await reply;
+  });
+});
+
+describe('who switched it', () => {
+  test('the browser or program, short, from its user agent', () => {
+    const mac =
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)';
+    expect(clientOf(`${mac} Chrome/131.0.0.0 Safari/537.36`)).toBe('Chrome 131');
+    expect(clientOf(`${mac} Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0`)).toBe('Edge 131');
+    expect(clientOf(`${mac} Version/18.1 Safari/605.1.15`)).toBe('Safari 18');
+    expect(clientOf('Mozilla/5.0 (Macintosh; rv:133.0) Gecko/20100101 Firefox/133.0')).toBe(
+      'Firefox 133',
+    );
+    expect(clientOf(`${mac} HeadlessChrome/131.0.0.0 Safari/537.36`, true)).toBe(
+      'HeadlessChrome 131, automated',
+    );
+    expect(clientOf('curl/8.7.1')).toBe('curl/8.7.1');
+    expect(clientOf(null)).toBeNull();
+    expect(clientOf(null, true)).toBe('automated');
   });
 });

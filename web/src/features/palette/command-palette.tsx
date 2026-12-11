@@ -600,8 +600,11 @@ export default function CommandPalette({
                           · {action.checked ? PAGE_ACTION.on : PAGE_ACTION.off}
                         </span>
                       )}
-                      {action.disabled && (
-                        <span className="text-muted-foreground"> · {action.disabled}</span>
+                      {(action.disabled || action.note) && (
+                        <span className="text-muted-foreground">
+                          {' '}
+                          · {action.disabled ?? action.note}
+                        </span>
                       )}
                     </span>
                     {action.hint && (

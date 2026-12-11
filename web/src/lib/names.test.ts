@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import type { HostedSession } from '@shared/types';
+import { hostedTitle } from './hosted';
 import { displayTitle, lastActive, resumeCommand, sessionName, shellQuote } from './names';
 
 const base = { id: '584afb5b-1f49-44ac-8b58-92d177332603', name: null, cwd: null, ticket: null };
@@ -104,5 +106,31 @@ describe('shellQuote', () => {
     expect(shellQuote('a b')).toBe("'a b'");
     expect(shellQuote('$HOME')).toBe("'$HOME'");
     expect(shellQuote('')).toBe("''");
+  });
+});
+
+describe('one title', () => {
+  test('the board, To do, Usage and the Sessions list name the same session alike', () => {
+    const hosted = {
+      title: 'SHOP-7 Ship the parser',
+      claudeTitle: 'Fix tokenizer bugs',
+      cwd: '/srv/parser',
+      origin: 'new',
+    } satisfies Pick<HostedSession, 'title' | 'claudeTitle' | 'cwd' | 'origin'>;
+    const board = {
+      id: 'c0ffee00',
+      name: 'Fix tokenizer bugs',
+      givenTitle: 'SHOP-7 Ship the parser',
+      cwd: '/srv/parser',
+      ticket: 'SHOP-7',
+    };
+    const list = hostedTitle(hosted);
+    expect(list).toBe('SHOP-7 Ship the parser');
+    // The board's card, the sidebar, the palette, To do and Usage: the ticket shown on its own.
+    expect(displayTitle(board)).toEqual({ ticket: 'SHOP-7', name: 'Ship the parser' });
+    expect(`${displayTitle(board).ticket} ${displayTitle(board).name}`).toBe(list);
+    // None given: Claude's title in both; its folder's name is no title.
+    expect(hostedTitle({ ...hosted, title: 'parser' })).toBe('Fix tokenizer bugs');
+    expect(sessionName({ ...board, givenTitle: null })).toBe('Fix tokenizer bugs');
   });
 });

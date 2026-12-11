@@ -21,6 +21,7 @@ import {
 } from '../shared/types.ts';
 import { dayOf, daysBetween, nextDay, startOfDay } from './calendar.ts';
 import type { Db } from './db.ts';
+import { givenTitles } from './given-titles.ts';
 import { clip } from './redact.ts';
 import * as t from './schema.ts';
 
@@ -189,6 +190,7 @@ export function dayView(db: Db, from: string, to: string): DaysResponse {
   const perDay = new Map<string, { sessions: Map<string, DaySession>; milestones: Milestone[] }>(
     days.map((d) => [d, { sessions: new Map(), milestones: [] }]),
   );
+  const given = givenTitles(db, [...sessions.keys()]);
   const card = (day: string, sessionId: string): DaySession | null => {
     const bucket = perDay.get(day);
     const s = sessions.get(sessionId);
@@ -198,6 +200,7 @@ export function dayView(db: Db, from: string, to: string): DaysResponse {
       c = {
         sessionId,
         name: s.name,
+        givenTitle: given.get(sessionId) ?? null,
         projectId: s.projectId,
         project: s.project,
         status: (SESSION_STATUSES.has(s.status ?? '') ? s.status : 'idle') as SessionStatus,

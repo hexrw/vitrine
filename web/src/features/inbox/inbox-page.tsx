@@ -23,6 +23,7 @@ import { useDismiss, useMarkRead, useRestoreInbox } from '@/api/inbox';
 import { usePatchSettings } from '@/api/mutations';
 import { boardQuery, inboxQuery, settingsQuery } from '@/api/queries';
 import { EmptyState } from '@/components/empty-state';
+import { oneTabStop } from '@/components/one-tab-stop';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import {
   MenuEntries,
@@ -31,6 +32,7 @@ import {
   type RowMenuControl,
   useRowMenu,
 } from '@/components/row-menu';
+import { SkipTarget } from '@/components/skip-links';
 import { Button } from '@/components/ui/button';
 import {
   Select,
@@ -318,6 +320,13 @@ function Row({
   );
 }
 
+/** The notifications are one Tab stop: ↑ ↓ move between them, Tab walks the one in focus, then out. */
+const INBOX_KEYS = oneTabStop({
+  items: '[data-inbox-row]',
+  current: ['[data-inbox-row][aria-expanded="true"]', '[data-inbox-row]'],
+  keepTab: '[data-notification]',
+});
+
 export function InboxPage() {
   useDocumentTitle(INBOX_PAGE);
   const now = useNow();
@@ -595,7 +604,12 @@ export function InboxPage() {
           {!(filtered && all.length > 0) && <p>{INBOX.emptyBody}</p>}
         </EmptyState>
       ) : (
-        <div className="mt-4 grid max-w-4xl gap-6">
+        <div
+          className="mt-4 grid max-w-4xl gap-6"
+          data-page-list='[data-inbox-row][aria-expanded="true"]'
+          {...INBOX_KEYS}
+        >
+          <SkipTarget />
           {days.map((day) => (
             <section key={day.day} aria-labelledby={`inbox-day-${day.day}`} className="grid gap-2">
               <h2

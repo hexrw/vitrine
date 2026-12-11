@@ -59,7 +59,7 @@ const activity = (s: SessionCard) => lastActive(s);
 
 function matches(s: SessionCard, words: string[]): boolean {
   if (words.length === 0) return true;
-  const text = [s.name, s.ticket, s.project, s.cwd, s.id]
+  const text = [s.givenTitle, s.name, s.ticket, s.project, s.cwd, s.id]
     .filter((v): v is string => Boolean(v))
     .join('\n')
     .toLowerCase();

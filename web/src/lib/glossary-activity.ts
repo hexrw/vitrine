@@ -283,6 +283,19 @@ export const COMPACT = {
 } as const;
 
 /** A permission prompt accepted by itself (Settings, Permission prompts), among the calls. */
+/** "Accept prompts by itself" switched on or off: by whom, from where (docs/chat.md). */
+export const SWITCHED = {
+  title: (on: boolean) => `Accept prompts by itself: ${on ? 'switched on' : 'switched off'}`,
+  via: {
+    row: 'from its row’s menu',
+    bar: 'from the terminal bar’s menu',
+    palette: 'from the palette',
+    key: 'by a key',
+  } as Record<string, string>,
+  page: 'from the page',
+  request: 'by a request without a page (a script or a command)',
+} as const;
+
 export const ACCEPTED = {
   title: 'Accepted by itself',
   rule: {

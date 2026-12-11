@@ -43,6 +43,14 @@ export const SUMMARY_FROM: Record<SummarySource, string | null> = {
  * and, on a session's page, its request and its open questions.
  */
 export const NEEDS_YOU = 'Needs you';
+
+/** The links first in the page, shown on focus: past the sidebar to the page, or to its list. */
+export const SKIP = {
+  content: 'Skip to content',
+  list: 'Skip to the list',
+  /** The main sidebar, as a screen reader's landmarks name it. */
+  sidebar: 'Vitrine',
+} as const;
 export const QUESTIONS = 'Questions for you';
 /** Answers the owner gave that wait for the session's next prompt (a board card's line). */
 export const ANSWERS_WAITING = {

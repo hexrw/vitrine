@@ -1,9 +1,9 @@
 // How a session is named on screen.
+import { sessionTitle } from '@shared/session-title';
 import type { Session } from '@shared/types';
 
-type Named = Pick<Session, 'id' | 'name' | 'cwd' | 'ticket'>;
-
-const lastFolder = (cwd: string | null) => cwd?.split('/').filter(Boolean).pop() ?? '';
+/** What names a session: the title given where Vitrine runs it wins over Claude Code's. */
+type Named = Pick<Session, 'id' | 'name' | 'cwd' | 'ticket'> & { givenTitle?: string | null };
 
 /**
  * Claude Code cuts the titles it makes up for sessions at this many characters, often
@@ -20,10 +20,15 @@ export const markCut = (name: string, cut: number): string =>
 
 const marked = (name: string) => markCut(name, CLAUDE_TITLE_CUT);
 
-/** The session's name without its ticket in front: the ticket is shown on its own. */
+/**
+ * The session's name without its ticket in front (the ticket is shown on its own), by the one
+ * rule every page names a session by (src/shared/session-title.ts): the title given to it where
+ * Vitrine runs it, else Claude Code's (marked when cut), else its folder.
+ */
 export function sessionName(s: Named): string {
+  const given = s.givenTitle?.trim();
   const own = s.name?.trim();
-  const name = own ? marked(own) : lastFolder(s.cwd) || s.id.slice(0, 8);
+  const name = given || (own ? marked(own) : sessionTitle(s));
   const ticket = s.ticket?.trim();
   if (!ticket || !name.toUpperCase().startsWith(ticket.toUpperCase())) return name;
   const after = name.slice(ticket.length);

@@ -1,6 +1,7 @@
 // Hosted sessions (Claude Code in Vitrine's own terminals) as the pages show them: their names,
 // folders and states, the folders a new one may start in, and which changes are worth a
 // notification. Plain data in, plain data out.
+import { givenTitle } from '@shared/session-title';
 import type { HostedSession, SessionCard, SessionStatus } from '@shared/types';
 import { NEEDS_YOU } from './glossary';
 import { LIFECYCLE, TERMINAL } from './glossary-terminal';
@@ -22,17 +23,11 @@ export const HERDR_TITLE_CUT = 50;
 export function hostedTitle(
   s: Pick<HostedSession, 'title' | 'cwd' | 'claudeTitle' | 'origin'>,
 ): string {
-  const own = s.title?.trim();
-  const folder = folderName(s.cwd);
+  // The one rule (src/shared/session-title.ts), with the marks of a title known to be cut.
+  const given = givenTitle(s, s.claudeTitle);
+  if (given) return s.origin === 'herdr' ? markCut(given, HERDR_TITLE_CUT) : given;
   const claude = s.claudeTitle?.trim();
-  const fromClaude = claude ? markCut(claude, CLAUDE_TITLE_CUT) : '';
-  if (own && own !== folder) {
-    if (s.origin === 'herdr' && claude && claude.length > own.length && claude.startsWith(own)) {
-      return fromClaude;
-    }
-    return s.origin === 'herdr' ? markCut(own, HERDR_TITLE_CUT) : own;
-  }
-  return fromClaude || own || folder;
+  return (claude ? markCut(claude, CLAUDE_TITLE_CUT) : '') || s.title?.trim() || folderName(s.cwd);
 }
 
 /** A row's ticket and name: the first ticket on its own, the name without it in front. */

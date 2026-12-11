@@ -137,8 +137,9 @@ function Key({ className, label }: { className: string; label: string }) {
   );
 }
 
+/** The one rule's title (src/shared/session-title.ts), then what it was asked first. */
 const sessionLabel = (s: DaySession) =>
-  s.name?.trim() || s.firstPrompt?.trim() || s.sessionId.slice(0, 8);
+  s.givenTitle?.trim() || s.name?.trim() || s.firstPrompt?.trim() || s.sessionId.slice(0, 8);
 
 function milestoneWords(m: Milestone): { what: string; tone?: string } {
   switch (m.kind) {

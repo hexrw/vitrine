@@ -125,6 +125,23 @@ describe('a row’s menu, by state', () => {
     for (const gone of ['done', 'wake', 'stop', 'keepAwake']) expect(ids(menu)).not.toContain(gone);
   });
 
+  test('Done says that it archives, Remove what it deletes and what stays: never taken for each other', () => {
+    const menu = sessionMenu(hosted(), ctx());
+    expect(entry(menu, 'done')).toMatchObject({
+      label: 'Done',
+      note: 'Archives it: out of the list, nothing deleted. Bring back undoes it',
+    });
+    expect(entry(menu, 'remove')).toMatchObject({
+      label: 'Remove',
+      group: 'danger',
+      note: 'Deletes its terminal and record; Claude’s transcript stays. No undo',
+    });
+    const many = choiceMenu([hosted({ id: 'a' }), hosted({ id: 'b' })], { daemon: true });
+    expect(many.find((e) => e.id === 'doneAll')?.note).toBe(
+      'Archives them: out of the list, nothing deleted. Bring back undoes it',
+    );
+  });
+
   test('never run here: no full window; copying a reply says why it cannot yet', () => {
     const menu = sessionMenu(hosted({ state: 'sleeping', status: null, startedAt: null }), ctx());
     expect(ids(menu)).not.toContain('full');
@@ -198,7 +215,7 @@ describe('the chat view’s entries', () => {
     expect(entry(off, 'interrupt')?.disabled).toBe('The session daemon is not running');
   });
 
-  test('Accept prompts by itself: right after Keep awake, a switch, unavailable saying why', () => {
+  test('Accept prompts by itself: right after Keep awake, a switch, or the way to its setting', () => {
     const at = (a: HostedAutoAccept) =>
       entry(sessionMenu(hosted({ autoAccept: a }), ctx()), 'autoAccept');
     const menu = ids(sessionMenu(hosted({ autoAccept: auto() }), ctx()));
@@ -210,10 +227,14 @@ describe('the chat view’s entries', () => {
       disabled: null,
     });
     expect(at(auto({ switch: true, on: true }))?.checked).toBe(true);
-    expect(at(auto({ kinds: 'nothing' }))).toMatchObject({
-      checked: false,
-      disabled: 'Choose what to accept in Settings, Permission prompts',
+    // While the setting accepts nothing: no switch to store, the way to the setting, saying so.
+    const off = at(auto({ kinds: 'nothing' }));
+    expect(off).toMatchObject({
+      label: 'Accept prompts by itself',
+      note: 'Nothing is accepted yet: opens Settings, Permission prompts',
     });
+    expect(off?.checked).toBeUndefined();
+    expect(off?.disabled ?? null).toBeNull();
     expect(at(auto({ scope: 'hosted' }))).toMatchObject({
       checked: true,
       disabled: 'On for every session, in Settings',

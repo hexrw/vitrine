@@ -119,7 +119,8 @@ export const TERMINAL = {
     all: '',
     running: 'No session runs here now.',
     needs: 'Nothing needs you now.',
-    archived: 'Nothing is archived.',
+    archived:
+      'Nothing is archived. Done, in a session’s menu or with E, archives it: it leaves the list, the board and the counts, sleeps, and waits here until Bring back. Nothing is deleted.',
   },
   showAll: 'Show all',
   needCount: (n: number) => (n === 1 ? '1 needs you' : `${n} need you`),
@@ -252,7 +253,9 @@ export const TERMINAL = {
   // remove
   removeTitle: (name: string) => `Remove “${name}”?`,
   removeBody:
-    'Ends it when it runs and forgets its record and screen. Claude’s own transcript stays, so claude --resume still finds it.',
+    'Ends it when it runs and deletes its terminal and its record here, for good. Claude’s own transcript stays, so claude --resume still finds it. To put a finished session away instead, use Done: it archives it.',
+  /** Under Remove in a session's menu: what it destroys and what stays, so it is never taken for Done. */
+  removeNote: 'Deletes its terminal and record; Claude’s transcript stays. No undo',
   removeRunning: 'It is running now: removing it ends Claude in it.',
   cancel: 'Cancel',
   // the new session dialog
@@ -713,8 +716,14 @@ export const LIFECYCLE = {
   // Keep awake
   keepAwake: 'Keep awake',
   keepAwakeOn: 'Kept awake: never put to sleep for being idle',
+  /** The mark on its row and bar, its tooltip and its name for a screen reader. */
+  keptAwakeMark: (hours: number) =>
+    `Kept awake: not put to sleep after ${hours} h idle, as others are. Keep awake in its menu turns it off.`,
   // Done (archive)
   done: 'Done',
+  /** Under Done in a session's menu: that it archives, and how it comes back. */
+  doneNote: 'Archives it: out of the list, nothing deleted. Bring back undoes it',
+  doneNoteMany: 'Archives them: out of the list, nothing deleted. Bring back undoes it',
   doneMany: (n: number) => `Done with ${n}`,
   doneTitle: (name: string) => `Done with “${name}”?`,
   doneTitleMany: (n: number) => `Done with ${n} sessions?`,
@@ -745,6 +754,8 @@ export const LIFECYCLE = {
   archivedToastMany: (n: number) => `Archived ${n} sessions`,
   backToast: (name: string) => `Back: ${name}`,
   undo: 'Undo',
+  /** Beside Undo after Done: where it went. */
+  showArchived: 'Show archived',
   archiveFailed: 'Could not archive',
   bringBack: 'Bring back',
   backToastMany: (n: number) => `Back: ${n} sessions`,
@@ -786,7 +797,8 @@ export const COMPACT_NOW = {
 export const AUTO = {
   /** The session's own switch, in its row's menu and its bar's. */
   switchLabel: 'Accept prompts by itself',
-  switchOff: 'Choose what to accept in Settings, Permission prompts',
+  /** While the setting accepts nothing, the entry opens it instead. */
+  switchOff: 'Nothing is accepted yet: opens Settings, Permission prompts',
   switchAll: 'On for every session, in Settings',
   /** The mark on its row and bar while it is on. */
   mark: (count: number) =>
@@ -796,4 +808,10 @@ export const AUTO = {
   on: (title: string) => `${title} accepts prompts by itself`,
   off: (title: string) => `${title} asks you again`,
   failed: 'Could not change it',
+  /** Turning it on asks once, naming the session and what it will answer. */
+  confirmTitle: (title: string) => `Accept prompts by itself for “${title}”?`,
+  confirmBody: (what: string, seconds: number) =>
+    `It will answer: ${what.charAt(0).toLowerCase()}${what.slice(1)}, after ${seconds === 0 ? 'no wait' : `${seconds} s`}. Questions, plans and what the never list holds still wait for you.`,
+  confirm: 'Switch on',
+  cancel: 'Cancel',
 } as const;

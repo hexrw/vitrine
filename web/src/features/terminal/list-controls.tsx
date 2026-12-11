@@ -1,6 +1,7 @@
 // The Sessions list's controls: the quick filter over the top (All, Running, Needs you, with their
 // counts, each segment as wide as its words), the text filter (how many it shows, inside it) with
-// Archived beside it (an icon with its count, the only way to list archived sessions), the
+// Archived beside it (named, with its count, shown even when empty: the one way to list archived
+// sessions), the
 // Filters menu (states, sessions whose
 // cache is alive, and projects, several of each at once, with their counts), the View menu (group
 // and order), and a chip for
@@ -199,25 +200,20 @@ export function ListControls({
             {filtering ? TERMINAL.shown(shown, sessions.length) : ''}
           </span>
         </div>
-        {/* Archived: what left the list, the one way to list it; quiet, beside the filter. */}
-        {(counts.archived > 0 || filters.quick === 'archived') && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Toggle
-                size="sm"
-                data-quick="archived"
-                aria-label={`${TERMINAL.quick.archived}, ${counts.archived}`}
-                pressed={filters.quick === 'archived'}
-                onPressedChange={(on) => setFilters({ quick: on ? 'archived' : 'all' })}
-                className="h-8 shrink-0 gap-1 rounded-full bg-fill px-2.5 text-muted-foreground text-xs tabular-nums data-[state=on]:bg-foreground data-[state=on]:text-background pointer-coarse:h-11"
-              >
-                <Archive aria-hidden="true" className="size-3.5" />
-                {counts.archived}
-              </Toggle>
-            </TooltipTrigger>
-            <TooltipContent>{TERMINAL.quick.archived}</TooltipContent>
-          </Tooltip>
-        )}
+        {/* Archived: what Done put away, the one way to list it; beside the filter, named, and
+            there before anything is archived, so a person who pressed Done knows where to look. */}
+        <Toggle
+          size="sm"
+          data-quick="archived"
+          aria-label={`${TERMINAL.quick.archived}, ${counts.archived}`}
+          pressed={filters.quick === 'archived'}
+          onPressedChange={(on) => setFilters({ quick: on ? 'archived' : 'all' })}
+          className="h-8 shrink-0 gap-1 rounded-full bg-fill px-2.5 text-muted-foreground text-xs tabular-nums data-[state=on]:bg-foreground data-[state=on]:text-background pointer-coarse:h-11"
+        >
+          <Archive aria-hidden="true" className="size-3.5" />
+          <span aria-hidden="true">{TERMINAL.quick.archived}</span>
+          <span aria-hidden="true">{counts.archived}</span>
+        </Toggle>
 
         <DropdownMenu>
           <Tooltip>

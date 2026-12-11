@@ -62,6 +62,10 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     await expect(rowOf(one.id)).toBeVisible();
     const menu = page.getByRole('menu');
 
+    // Archived is there, named, before anything is archived: Done has a place to look.
+    const archived = nav.getByRole('button', { name: /^Archived, \d+$/ });
+    await expect(archived).toContainText('Archived');
+
     // A right-click on a running row: Done, with its key, opens the dialog; Archive archives.
     await rowOf(one.id).click({ button: 'right' });
     await expect(menu).toHaveAccessibleName('Actions for Menu one');
@@ -78,9 +82,12 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     await expect(nav.locator('[data-session-link]:focus')).toHaveCount(1);
     await expect.poll(async () => (await field(one.id))?.archivedAt ?? null).not.toBeNull();
 
-    // The Archived view lists it; its menu brings it back, asleep.
-    const archived = nav.getByRole('button', { name: /^Archived, \d+$/ });
-    await archived.click();
+    // The toast says where it went: Show archived, beside Undo, opens the Archived view, which
+    // lists it; its menu brings it back, asleep.
+    const toastItem = page.locator('[data-sonner-toast]', { hasText: 'Archived: Menu one' });
+    await expect(toastItem.getByRole('button', { name: 'Undo' })).toBeVisible();
+    await toastItem.getByRole('button', { name: 'Show archived' }).click();
+    await expect(archived).toHaveAttribute('aria-pressed', 'true');
     await rowOf(one.id).click({ button: 'right' });
     await expect(menu.getByRole('menuitem', { name: 'Done' })).toHaveCount(0);
     await menu.getByRole('menuitem', { name: 'Bring back' }).click();
@@ -88,10 +95,14 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     await archived.click();
     await expect(rowOf(one.id)).toBeVisible();
 
-    // Keep awake from the menu.
+    // Keep awake from the menu: the row says so with a mark, and its tooltip what it means.
+    await expect(rowOf(two.id).locator('[data-keep-awake-mark]')).toHaveCount(0);
     await rowOf(two.id).click({ button: 'right' });
     await menu.getByRole('menuitemcheckbox', { name: 'Keep awake' }).click();
     await expect.poll(async () => (await field(two.id))?.keepAwake).toBe(true);
+    await expect(
+      rowOf(two.id).getByRole('img', { name: /^Kept awake: not put to sleep after \d+ h idle/ }),
+    ).toHaveAttribute('title', /Keep awake in its menu turns it off\.$/);
 
     // Compact from the menu: a focus, then /compact typed into the idle session.
     await rowOf(two.id).click({ button: 'right' });

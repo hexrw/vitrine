@@ -5,7 +5,8 @@
 // phone, one at a time: the list, then the terminal. Only the terminal on screen holds a
 // connection. Opening a sleeping session wakes it (use-wake-on-open.ts); Done archives the open
 // session or the rows chosen, after the Done dialog's look at what they leave open.
-import type { HostedSession } from '@shared/types';
+import { settingOf } from '@shared/settings-registry';
+import type { AutoAcceptVia, HostedSession } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
@@ -109,6 +110,7 @@ import {
   chooseRows,
   chosenShown,
   isArchived,
+  keepAwakeMark,
   type LifecycleLimits,
   restartWords,
 } from '@/lib/lifecycle';
@@ -127,8 +129,8 @@ import {
   type TerminalView as ListView,
   NO_FILTERS,
   nextNeedingYou,
+  noneShown,
   parseView,
-  type QuickFilter,
   sleepFacts,
   sortSessions,
   stateOf,
@@ -144,6 +146,7 @@ import { CompactDialog } from './compact-dialog';
 import { CopyPanel } from './copy-panel';
 import { DoneDialog } from './done-dialog';
 import { HerdrDialog } from './herdr-dialog';
+import { KeepAwakeMark } from './keep-awake-mark';
 import { ListControls } from './list-controls';
 import { NewSessionDialog } from './new-session-dialog';
 import { RenameField } from './rename-field';
@@ -192,13 +195,6 @@ function storedListWidth(): number | null {
   return Number.isFinite(n) && n >= LIST_MIN && n <= 4000 ? Math.round(n) : null;
 }
 
-/** What the list says when the filters let nothing through: one notice, one way back. */
-function noneShown(filters: ListView['filters']): { text: string; quickOnly: QuickFilter | null } {
-  const quickOnly =
-    filters.quick !== 'all' && !hasFilters({ ...filters, quick: 'all' }) ? filters.quick : null;
-  return { text: quickOnly ? TERMINAL.quickEmpty[quickOnly] : TERMINAL.noMatch, quickOnly };
-}
-
 export function TerminalsPage({
   id,
   openNew,
@@ -227,7 +223,9 @@ export function TerminalsPage({
   // the bar's menu itself, in the same render that draws the field, so the field has the focus
   // from the first key; the menu, as it goes, must not give the focus back to its button.
   const [barRenaming, setBarRenaming] = useState<string | null>(null);
-  const [barMenu, setBarMenu] = useState(false);
+  // The bar's menu, open for the session it was opened on (its id): a session opened meanwhile
+  // (Back, a link) closes it, so it never acts on a session it was not opened for.
+  const [barMenu, setBarMenu] = useState<string | null>(null);
   const keepFocus = useRef(false);
 
   // The new session dialog, open with what the place it was opened from knows (null: closed), and
@@ -368,6 +366,12 @@ export function TerminalsPage({
   const [storedView, setStoredView] = useStored('vitrine.terminals.view', (raw) => raw);
   const view = parseView(storedView, listDefaults);
   const setView = (next: ListView) => setStoredView(viewWord(next, listDefaults));
+  // The Archived view, from a toast that outlives this render.
+  const showArchived = useRef(() => {});
+  useEffect(() => {
+    showArchived.current = () =>
+      setView({ ...view, filters: { ...view.filters, quick: 'archived' } });
+  });
   const query = useDeferredValue(view.filters.query);
   const filtered = filterSessions(sessions, { ...view.filters, query });
   const sorted = sortSessions(filtered, view.order);
@@ -444,6 +448,26 @@ export function TerminalsPage({
     chosen.length > 0,
   );
 
+  // Accept prompts by itself: the session whose switch asks to be turned on (null: no question).
+  const [accepting, setAccepting] = useState<{ session: HostedSession; via: AutoAcceptVia } | null>(
+    null,
+  );
+  const switchAccept = (s: HostedSession, on: boolean, via: AutoAcceptVia) =>
+    setAutoAccept(s.id, on, via).then(
+      () => {
+        void client.invalidateQueries({ queryKey: HOSTED_KEY });
+        toast.success(on ? AUTO.on(hostedTitle(s)) : AUTO.off(hostedTitle(s)));
+      },
+      fail(`${AUTO.failed}: ${hostedTitle(s)}`),
+    );
+  /** What the setting accepts, in its own words, and after how long. */
+  const acceptKinds = settings?.autoAccept ?? accepting?.session.autoAccept?.kinds ?? 'nothing';
+  const kindsSetting = settingOf('autoAccept');
+  const acceptWords =
+    (kindsSetting?.type === 'choice'
+      ? kindsSetting.options.find((o) => o.value === acceptKinds)?.label
+      : null) ?? acceptKinds;
+
   // Done: the dialog first (what each leaves open), then archive, with Undo in the toast.
   const [doneFor, setDoneFor] = useState<HostedSession[] | null>(null);
   /** Rows left the list: the next one takes the focus (the one before when they were last). */
@@ -476,6 +500,11 @@ export function TerminalsPage({
             action: undo
               ? { label: LIFECYCLE.undo, onClick: () => archive(targets, !archived, false) }
               : undefined,
+            // Where they went: the Archived view, beside Undo.
+            cancel:
+              undo && archived
+                ? { label: LIFECYCLE.showArchived, onClick: () => showArchived.current() }
+                : undefined,
           });
         },
         onError: fail(archived ? LIFECYCLE.archiveFailed : LIFECYCLE.bringBackFailed),
@@ -501,14 +530,9 @@ export function TerminalsPage({
     choose,
     done: (s) => setDoneFor([s]),
     bringBack: (s) => archive([s], false),
-    autoAccept: (s, on) =>
-      setAutoAccept(s.id, on).then(
-        () => {
-          void client.invalidateQueries({ queryKey: HOSTED_KEY });
-          toast.success(on ? AUTO.on(hostedTitle(s)) : AUTO.off(hostedTitle(s)));
-        },
-        fail(`${AUTO.failed}: ${hostedTitle(s)}`),
-      ),
+    // On lets the session act without being asked: it asks once, naming it. Off does not ask.
+    autoAccept: (s, on, via) =>
+      on ? setAccepting({ session: s, via }) : switchAccept(s, false, via),
     view: (s, view) => {
       setPaneView(view);
       if (s.id === id) return;
@@ -661,6 +685,21 @@ export function TerminalsPage({
     if (chat) chatInput.current?.focus();
     else terminal.current?.focus();
   };
+  /**
+   * What a key acts on: the session whose row has the focus (its menu shows the key), else the
+   * open one. A row reached by Tab or the arrows is the one in front of the person.
+   */
+  const keyTarget = (): HostedSession | undefined => {
+    const row = document.activeElement?.closest<HTMLElement>('[data-session-row]');
+    const focused = row ? sessions.find((s) => s.id === row.dataset.sessionRow) : undefined;
+    return focused ?? current;
+  };
+  /** Runs a key's action for its target: the open session's own way, else as its row's menu does. */
+  const onTarget = (run: (s: HostedSession) => unknown) => () => {
+    const s = keyTarget();
+    if (!s) return false;
+    run(s);
+  };
   useShortcuts('terminals', {
     'terminals.next': () => step(1),
     'terminals.prev': () => step(-1),
@@ -672,13 +711,17 @@ export function TerminalsPage({
     'terminals.toggleGroup': foldGroup,
     'terminals.focus': typeHere,
     'terminals.new': () => openNewSession({}),
-    'terminals.full': () => (id ? setFull((f) => !f) : false),
-    'terminals.copyReply': () => copyReply(),
-    'terminals.copyPieces': openCopy,
-    'terminals.activity': () => (id ? setPanelOpen(!panelOpen) : false),
-    'terminals.view': () => (id ? setPaneView(chat ? 'terminal' : 'chat') : false),
-    'terminals.choose': () => (current ? choose(current, 'toggle') : false),
-    'terminals.done': () => doneWith(current),
+    'terminals.full': onTarget((s) => actions.show(s, 'full')),
+    'terminals.copyReply': onTarget((s) => copyReply('markdown', s.id)),
+    'terminals.copyPieces': onTarget((s) => actions.show(s, 'copy')),
+    'terminals.activity': onTarget((s) => actions.show(s, 'activity')),
+    'terminals.view': onTarget((s) =>
+      s.id === id
+        ? setPaneView(chat ? 'terminal' : 'chat')
+        : actions.view(s, chat ? 'terminal' : 'chat'),
+    ),
+    'terminals.choose': onTarget((s) => choose(s, 'toggle')),
+    'terminals.done': () => doneWith(keyTarget()),
   });
 
   const refused = list.error instanceof ApiError && list.error.status === 403;
@@ -913,6 +956,7 @@ export function TerminalsPage({
             <AnswersMark count={current.answersWaiting} sessionId={current.claudeSessionId} />
             <CacheMark cache={current.cache} minutes="alive" focusable className="px-1" />
             <AutoAcceptMark auto={current.autoAccept} />
+            <KeepAwakeMark label={keepAwakeMark(current, limits)} className="px-1" />
             <HeavyMark heavy={current.heavy} className="px-1" />
             {focused && !screenless && (
               <span className="hidden items-center gap-1.5 text-muted-foreground text-xs lg:flex [&_kbd]:bg-fill">
@@ -1030,9 +1074,9 @@ export function TerminalsPage({
               </TooltipContent>
             </Tooltip>
             <DropdownMenu
-              open={barMenu}
+              open={barMenu === current.id}
               onOpenChange={(open) => {
-                setBarMenu(open);
+                setBarMenu(open ? current.id : null);
                 if (open) setSelected(terminal.current?.hasSelection() ?? false);
               }}
             >
@@ -1073,7 +1117,7 @@ export function TerminalsPage({
                   actions={actions}
                   startRename={(s) => {
                     keepFocus.current = true;
-                    setBarMenu(false);
+                    setBarMenu(null);
                     setBarRenaming(s.id);
                   }}
                   selection={selected}
@@ -1362,6 +1406,28 @@ export function TerminalsPage({
             : null
         }
       />
+      <AlertDialog open={accepting !== null} onOpenChange={(open) => !open && setAccepting(null)}>
+        <AlertDialogContent data-auto-accept-confirm="">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {accepting ? AUTO.confirmTitle(hostedTitle(accepting.session)) : ''}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {AUTO.confirmBody(acceptWords, settings?.autoAcceptWaitSeconds ?? 20)}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{AUTO.cancel}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (accepting) void switchAccept(accepting.session, true, accepting.via);
+              }}
+            >
+              {AUTO.confirm}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog open={removing !== null} onOpenChange={(open) => !open && setRemoving(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>

@@ -15,14 +15,15 @@
 //
 // The answer kind is raised where an answer fails (src/core/answers.ts), the helper's limit in
 // the helper (src/server/helper/service.ts).
-import { basename } from 'node:path';
 import { and, eq, gte, inArray, isNotNull } from 'drizzle-orm';
 import { sessionCaches } from '../core/cache.ts';
 import type { Db } from '../core/db.ts';
+import { givenTitles } from '../core/given-titles.ts';
 import { Baselines, checkHeavy, DEFAULT_FLOOR_USD } from '../core/heavy.ts';
 import { dayKey, type RaiseResult, raiseNotification } from '../core/inbox.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
+import { givenTitle, sessionTitle } from '../shared/session-title.ts';
 import type { ArchivedWhy, PluginSummary } from '../shared/types.ts';
 
 const DAY_MS = 86_400_000;
@@ -107,9 +108,6 @@ export function noteDaemon(db: Db, startedAt: number | null, now = Date.now()): 
 }
 
 /** A hosted session's name: its title, else its folder. */
-function hostedName(row: { title: string | null; cwd: string }): string {
-  return row.title?.trim() || basename(row.cwd) || 'A session';
-}
 
 /**
  * Sessions the daemon resumed by itself after a forced restart (`restart_resumed_at`) in the last
@@ -151,7 +149,7 @@ export function noteResumed(db: Db, now = Date.now()): string[] {
   for (const r of rows) {
     if (r.resumedAt === null || (r.startedAt !== null && r.resumedAt < r.startedAt)) continue;
     const cut = r.cutBusy === 1;
-    const name = hostedName(r);
+    const name = namesOf(db, [r.id])[0] ?? 'A session';
     const sid = r.claudeSessionId && board.has(r.claudeSessionId) ? r.claudeSessionId : null;
     const result = raise(
       db,
@@ -172,24 +170,43 @@ export function noteResumed(db: Db, now = Date.now()): string[] {
   return out;
 }
 
-/** Names of sessions by hosted or Claude session id, as the lists show them. */
+/**
+ * Names of sessions by hosted or Claude session id, as every page names them
+ * (src/shared/session-title.ts): the title given, else Claude's, else the folder.
+ */
 function namesOf(db: Db, ids: readonly string[]): string[] {
   if (ids.length === 0) return [];
   const hosted = new Map(
     db
-      .select({ id: t.hostedSessions.id, title: t.hostedSessions.title, cwd: t.hostedSessions.cwd })
+      .select({
+        id: t.hostedSessions.id,
+        title: t.hostedSessions.title,
+        cwd: t.hostedSessions.cwd,
+        origin: t.hostedSessions.origin,
+        claudeTitle: t.sessions.name,
+      })
       .from(t.hostedSessions)
+      .leftJoin(t.sessions, eq(t.sessions.id, t.hostedSessions.claudeSessionId))
       .where(inArray(t.hostedSessions.id, [...ids]))
       .all()
-      .map((r) => [r.id, hostedName(r)]),
+      .map((r) => [
+        r.id,
+        sessionTitle({
+          id: r.id,
+          givenTitle: givenTitle(r, r.claudeTitle),
+          name: r.claudeTitle,
+          cwd: r.cwd,
+        }),
+      ]),
   );
+  const given = givenTitles(db, ids);
   const board = new Map(
     db
       .select({ id: t.sessions.id, name: t.sessions.name, cwd: t.sessions.cwd })
       .from(t.sessions)
       .where(inArray(t.sessions.id, [...ids]))
       .all()
-      .map((r) => [r.id, r.name?.trim() || (r.cwd ? basename(r.cwd) : '') || r.id.slice(0, 8)]),
+      .map((r) => [r.id, sessionTitle({ ...r, givenTitle: given.get(r.id) })]),
   );
   return ids.map((id) => hosted.get(id) ?? board.get(id) ?? id.slice(0, 8));
 }
