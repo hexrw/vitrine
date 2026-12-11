@@ -1,0 +1,401 @@
+// The Sessions page's menus for a session (docs/web.md, "Where an action lives"): the row's (one
+// per list, opened by a right-click, the menu key, Shift+F10, a long press or the row's "more"
+// button), the menu for several rows chosen at once, and the terminal bar's. What each offers is
+// lib/session-menu.ts; every entry runs the page's own function for it (SessionListActions), the
+// one its key or button runs.
+import type { HostedSession } from '@shared/types';
+import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
+import {
+  Archive,
+  ArchiveRestore,
+  ClipboardCopy,
+  ClipboardType,
+  Copy,
+  Eye,
+  FolderKanban,
+  FolderOpen,
+  FoldVertical,
+  Keyboard,
+  LayoutGrid,
+  type LucideIcon,
+  Maximize2,
+  MessageSquareReply,
+  Pencil,
+  Play,
+  Plus,
+  ScanText,
+  Send,
+  Square,
+  SquareArrowOutUpRight,
+  SquareCheck,
+  SquareTerminal,
+  TextQuote,
+  Trash2,
+} from 'lucide-react';
+import { answersQuery } from '@/api/answers';
+import { MenuEntries, RowMenu, type RowMenuControl } from '@/components/row-menu';
+import { useNow } from '@/hooks/use-now';
+import { sendNowPlan } from '@/lib/answers';
+import { ROW_MENU } from '@/lib/glossary-menus';
+import { LIFECYCLE } from '@/lib/glossary-terminal';
+import { hostedTitle } from '@/lib/hosted';
+import { resumeCommand } from '@/lib/names';
+import { keyHint } from '@/lib/row-menu';
+import {
+  type BarAction,
+  barMenu,
+  type ChoiceAction,
+  choiceMenu,
+  type SessionAction,
+  type SessionMenuContext,
+  sessionMenu,
+} from '@/lib/session-menu';
+import { useOfferActions } from '../palette/page-actions';
+import { onMac } from '../shortcuts/keys-view';
+import { copyText } from './clipboard';
+import type { SessionListActions } from './session-list';
+
+export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
+  open: SquareTerminal,
+  focus: Keyboard,
+  openTab: SquareArrowOutUpRight,
+  full: Maximize2,
+  sessionPage: LayoutGrid,
+  project: FolderKanban,
+  answer: MessageSquareReply,
+  sendAnswers: Send,
+  wake: Play,
+  stop: Square,
+  continue: Play,
+  compact: FoldVertical,
+  rename: Pencil,
+  newHere: Plus,
+  choose: SquareCheck,
+  markRead: Eye,
+  done: Archive,
+  bringBack: ArchiveRestore,
+  copyReply: ClipboardCopy,
+  copyPlain: ClipboardType,
+  copyPieces: TextQuote,
+  copyShown: ScanText,
+  copyId: Copy,
+  copyResume: SquareTerminal,
+  copyPath: FolderOpen,
+  remove: Trash2,
+};
+
+const CHOICE_ICONS: Partial<Record<ChoiceAction, LucideIcon>> = {
+  wakeAll: Play,
+  stopAll: Square,
+  doneAll: Archive,
+  bringBackAll: ArchiveRestore,
+  leaveOut: SquareCheck,
+};
+
+/**
+ * What runs an entry for a session: the page's own function for it. `startRename` puts the title
+ * in a field where the menu was opened (the row, or the bar).
+ */
+export function useSessionRunner(
+  actions: SessionListActions,
+  startRename: (session: HostedSession) => void,
+) {
+  const navigate = useNavigate();
+  return (s: HostedSession, id: SessionAction | BarAction): void => {
+    switch (id) {
+      case 'open':
+        actions.show(s, null);
+        return;
+      case 'focus':
+        actions.show(s, 'type');
+        return;
+      case 'openTab':
+        window.open(`/sessions/${encodeURIComponent(s.id)}`, '_blank', 'noopener');
+        return;
+      case 'full':
+        actions.show(s, 'full');
+        return;
+      case 'activity':
+        actions.show(s, 'activity');
+        return;
+      case 'answer':
+        actions.show(s, 'answer');
+        return;
+      case 'copyPieces':
+        actions.show(s, 'copy');
+        return;
+      case 'sessionPage':
+        if (s.claudeSessionId) void navigate({ to: '/s/$id', params: { id: s.claudeSessionId } });
+        return;
+      case 'project':
+        if (s.project) void navigate({ to: '/p/$id', params: { id: s.project.id } });
+        return;
+      case 'sendAnswers':
+        actions.sendAnswers(s);
+        return;
+      case 'wake':
+        actions.wake(s);
+        return;
+      case 'stop':
+        actions.stop(s);
+        return;
+      case 'continue':
+        actions.continueSession(s);
+        return;
+      case 'compact':
+        actions.compact(s);
+        return;
+      case 'keepAwake':
+        actions.keepAwake(s, s.keepAwake !== true);
+        return;
+      case 'rename':
+        startRename(s);
+        return;
+      case 'newHere':
+        actions.newSession({ project: s.project?.id ?? null, folder: s.cwd });
+        return;
+      case 'choose':
+        actions.choose(s, 'toggle');
+        return;
+      case 'markRead':
+        actions.markRead(s);
+        return;
+      case 'done':
+        actions.done(s);
+        return;
+      case 'bringBack':
+        actions.bringBack(s);
+        return;
+      case 'copyReply':
+        actions.copyReply(s, 'markdown');
+        return;
+      case 'copyPlain':
+        actions.copyReply(s, 'plain');
+        return;
+      case 'copyShown':
+        actions.copySelection();
+        return;
+      case 'asShown':
+        actions.setAsShown();
+        return;
+      case 'copyId':
+        copyText(s.claudeSessionId ?? s.id, ROW_MENU.what.id);
+        return;
+      case 'copyResume':
+        if (s.claudeSessionId) {
+          copyText(resumeCommand({ id: s.claudeSessionId, cwd: s.cwd }), ROW_MENU.what.resume);
+        }
+        return;
+      case 'copyPath':
+        copyText(s.cwd, ROW_MENU.what.path);
+        return;
+      case 'remove':
+        actions.remove(s);
+        return;
+    }
+  };
+}
+
+/**
+ * Whether its answers can go now, read when its menu opens: null while not known, true, or why
+ * not.
+ */
+function useSendNow(s: HostedSession): true | string | null {
+  const now = useNow();
+  const waiting = (s.answersWaiting ?? 0) > 0;
+  const { data } = useQuery({
+    ...answersQuery(s.claudeSessionId),
+    enabled: waiting && s.claudeSessionId !== null,
+  });
+  if (!waiting || !data) return null;
+  const target = data.session ?? data.items[0]?.session;
+  if (!target) return null;
+  return sendNowPlan(target, now) ? true : ROW_MENU.notHere;
+}
+
+/** One session's entries, as its row's menu or the bar's shows them. */
+function SingleEntries({
+  session,
+  ctx,
+  run,
+  bar,
+}: {
+  session: HostedSession;
+  ctx: SessionMenuContext;
+  run: (s: HostedSession, id: SessionAction | BarAction) => void;
+  bar?: { selection: boolean; asShown: boolean };
+}) {
+  const sendNow = useSendNow(session);
+  const full = { ...ctx, sendNow };
+  const entries = bar ? barMenu(session, { ...full, ...bar }) : sessionMenu(session, full);
+  return (
+    <MenuEntries<SessionAction | BarAction>
+      entries={entries}
+      run={(id) => run(session, id)}
+      icons={SESSION_ICONS}
+    />
+  );
+}
+
+export interface SessionMenuProps {
+  menu: RowMenuControl<HostedSession>;
+  /** Every session the list shows, to find the rows chosen. */
+  shown: readonly HostedSession[];
+  chosen: readonly string[];
+  daemon: boolean;
+  selected: string | null;
+  /** How the open session's view stands: its Activity panel, full window. */
+  openView?: { activity: boolean; full: boolean };
+  isUnseen: (s: HostedSession) => boolean;
+  actions: SessionListActions;
+  startRename: (s: HostedSession) => void;
+}
+
+/**
+ * The list's menu: for the row it opened on, or for every row chosen when it opened on one of
+ * several chosen ("3 chosen").
+ */
+export function SessionRowMenu({
+  menu,
+  shown,
+  chosen,
+  daemon,
+  selected,
+  openView,
+  isUnseen,
+  actions,
+  startRename,
+}: SessionMenuProps) {
+  const run = useSessionRunner(actions, startRename);
+  return (
+    <RowMenu
+      menu={menu}
+      label={(s) =>
+        chosen.length > 1 && chosen.includes(s.id)
+          ? ROW_MENU.menuForMany(chosen.length)
+          : ROW_MENU.menuFor(hostedTitle(s))
+      }
+    >
+      {(opened) => {
+        // As the list has it now: a menu left open follows the session's changes.
+        const s = shown.find((x) => x.id === opened.id) ?? opened;
+        if (chosen.length > 1 && chosen.includes(s.id)) {
+          const many = shown.filter((x) => chosen.includes(x.id));
+          return (
+            <MenuEntries<ChoiceAction>
+              heading={LIFECYCLE.selected(many.length)}
+              entries={choiceMenu(many, { daemon })}
+              icons={CHOICE_ICONS}
+              run={(id) => runChoice(actions, s, many, id)}
+            />
+          );
+        }
+        const open = s.id === selected;
+        return (
+          <SingleEntries
+            session={s}
+            run={run}
+            ctx={{
+              daemon,
+              open,
+              chosen: chosen.includes(s.id),
+              unseen: isUnseen(s),
+              activityOpen: open ? openView?.activity : false,
+              full: open ? openView?.full : false,
+            }}
+          />
+        );
+      }}
+    </RowMenu>
+  );
+}
+
+function runChoice(
+  actions: SessionListActions,
+  at: HostedSession,
+  many: readonly HostedSession[],
+  id: ChoiceAction,
+): void {
+  const live = many.filter((s) => s.archivedAt == null);
+  switch (id) {
+    case 'wakeAll':
+      for (const s of live) if (s.state !== 'running' && !s.liveElsewhere) actions.wake(s);
+      return;
+    case 'stopAll':
+      for (const s of live) if (s.state === 'running') actions.stop(s);
+      return;
+    case 'keepAwakeAll': {
+      const on = !live.every((s) => s.keepAwake === true);
+      for (const s of live) if ((s.keepAwake === true) !== on) actions.keepAwake(s, on);
+      return;
+    }
+    case 'doneAll':
+      actions.doneMany(live);
+      return;
+    case 'bringBackAll':
+      actions.bringBackMany(many.filter((s) => s.archivedAt != null));
+      return;
+    case 'leaveOut':
+      actions.choose(at, 'toggle');
+      return;
+    case 'clear':
+      actions.clearChoice();
+      return;
+  }
+}
+
+/** The terminal bar's menu for the open session: the row's entries, and the bar's copy settings. */
+export function BarMenuEntries({
+  session,
+  ctx,
+  actions,
+  startRename,
+  selection,
+  asShown,
+}: {
+  session: HostedSession;
+  ctx: SessionMenuContext;
+  actions: SessionListActions;
+  startRename: (s: HostedSession) => void;
+  selection: boolean;
+  asShown: boolean;
+}) {
+  const run = useSessionRunner(actions, startRename);
+  return <SingleEntries session={session} ctx={ctx} run={run} bar={{ selection, asShown }} />;
+}
+
+/**
+ * Offers the open session's entries to the palette while it shows: the same names, keys and
+ * functions as its menus.
+ */
+export function OfferSessionActions({
+  session,
+  ctx,
+  actions,
+  startRename,
+}: {
+  session: HostedSession | null;
+  ctx: SessionMenuContext;
+  actions: SessionListActions;
+  startRename: (s: HostedSession) => void;
+}) {
+  const run = useSessionRunner(actions, startRename);
+  const mac = onMac();
+  useOfferActions(
+    session
+      ? {
+          title: hostedTitle(session),
+          actions: sessionMenu(session, ctx).map((entry) => ({
+            id: entry.id,
+            label: entry.label,
+            hint: keyHint(entry, mac),
+            disabled: entry.disabled ?? null,
+            checked: entry.checked,
+            run: () => run(session, entry.id),
+          })),
+        }
+      : null,
+  );
+  return null;
+}

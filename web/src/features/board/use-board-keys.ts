@@ -168,6 +168,10 @@ export interface BoardKeysOptions {
 export interface BoardKeysApi {
   /** Focuses the session's card once the board shows it. */
   focusLater: (session: string) => void;
+  /** h, and Archive or Bring back in a card's menu: the focus goes to its neighbour first. */
+  hide: (entry: BoardEntry) => void;
+  /** p, and Pin to the top or Unpin in a card's menu: the focus follows the card. */
+  pin: (entry: BoardEntry) => void;
 }
 
 export function useBoardKeys({
@@ -378,6 +382,33 @@ export function useBoardKeys({
     return { key, entry: entries.find((e) => e.key === key) };
   };
 
+  /** Archives the entry, or brings it back; the card is about to leave, so its neighbour takes the focus. */
+  const hide = (entry: BoardEntry) => {
+    const key = entry.key;
+    if (board) {
+      const map = grid();
+      const from = gridLocate(map, key);
+      const next = from && (gridStep(map, from, 'next') ?? gridStep(map, from, 'prev'));
+      if (next) focusGrid(map, next);
+    } else {
+      const lanesNow = defs();
+      const lanes = readLanes(lanesNow);
+      const from = locate(lanes, key);
+      const next = from && (move(lanes, from, 'down', null) ?? move(lanes, from, 'up', null));
+      if (next) focusPlace(lanesNow, next);
+    }
+    onHide(entry);
+  };
+
+  /** Pins the entry, or unpins it; it moves to (or out of) the pinned group, the focus with it. */
+  const pin = (entry: BoardEntry) => {
+    const session = sessionsOf(entry)[0];
+    if (session) {
+      pending.current = { session, grouping, until: Date.now() + 5000, pinned: !entry.pinned };
+    }
+    onPin(entry);
+  };
+
   useShortcuts('board', {
     'board.next': () => go('next'),
     'board.prev': () => go('prev'),
@@ -427,36 +458,17 @@ export function useBoardKeys({
     },
     'board.hide': (event) => {
       if (event.repeat) return;
-      const { key, entry } = focused();
-      if (!entry || !key) return false;
-      // The card is about to leave (to the archive, or out of the Archived view): hand the focus
-      // to its neighbour first.
-      if (board) {
-        const map = grid();
-        const from = gridLocate(map, key);
-        const next = from && (gridStep(map, from, 'next') ?? gridStep(map, from, 'prev'));
-        if (next) focusGrid(map, next);
-      } else {
-        const lanesNow = defs();
-        const lanes = readLanes(lanesNow);
-        const from = locate(lanes, key);
-        const next = from && (move(lanes, from, 'down', null) ?? move(lanes, from, 'up', null));
-        if (next) focusPlace(lanesNow, next);
-      }
-      onHide(entry);
+      const { entry } = focused();
+      if (!entry) return false;
+      hide(entry);
     },
     'board.pin': (event) => {
       if (event.repeat) return;
       const { entry } = focused();
       if (!entry) return false;
-      // The card moves to (or out of) the pinned group once the server agrees: keep the focus
-      // on it there.
-      const session = sessionsOf(entry)[0];
-      if (session) {
-        pending.current = { session, grouping, until: Date.now() + 5000, pinned: !entry.pinned };
-      }
-      onPin(entry);
+      pin(entry);
     },
+
     goBoard: () => {
       // With filters or a view in the URL, g b leads to the plain board, as everywhere else.
       if (window.location.search) {
@@ -510,5 +522,7 @@ export function useBoardKeys({
     focusLater: (session) => {
       pending.current = { session, grouping, until: Date.now() + 3000 };
     },
+    hide,
+    pin,
   };
 }

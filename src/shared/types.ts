@@ -2976,6 +2976,8 @@ export interface BackupManifest {
 //   PUT    /api/hosted-sessions/order        { ids }             -> HostedSessionsResponse
 //   POST   /api/hosted-sessions/:id/stop                         -> HostedSessionResponse
 //   POST   /api/hosted-sessions/:id/wake                         -> HostedSessionResponse
+//   POST   /api/hosted-sessions/:id/compact HostedCompactRequest -> HostedSessionResponse
+//            (`/compact <focus>` typed now; 409 unless it runs and Claude is idle)
 //   DELETE /api/hosted-sessions/:id                              -> { ok: true }
 //   GET    /api/hosted-sessions/herdr                            -> HerdrImportResponse
 //   POST   /api/hosted-sessions/herdr        HerdrImportRequest  -> HerdrImportResponse
@@ -3182,6 +3184,16 @@ export type HostedSleptWhy = 'idle' | 'archived';
  * touched it for sessionArchiveAfterDays; gone, it ran in a temporary folder that no longer exists.
  */
 export type ArchivedWhy = 'owner' | 'untouched' | 'gone';
+
+/**
+ * POST /api/hosted-sessions/:id/compact: the owner compacts a session from its menu. Typed through
+ * the daemon's prompt call as `/compact <focus>` (or `/compact` alone), only while it runs, its
+ * Claude is idle and no compaction of it is already scheduled (`vitrine compact`).
+ */
+export interface HostedCompactRequest {
+  /** One line the summary should keep in view, at most 500 characters; empty for none. */
+  focus?: string | null;
+}
 
 /** POST /api/hosted-sessions/archive: archive (or bring back) hosted sessions by id. */
 export interface HostedArchiveRequest {
@@ -5102,6 +5114,7 @@ export interface HelperUndo {
 //                                  board access token; rate-limited per session)
 //   POST /api/inbox/read           { ids, read } -> InboxChangeResponse
 //   POST /api/inbox/dismiss        { ids } or { read: true } (every read one) -> InboxChangeResponse
+//   POST /api/inbox/restore        InboxRestore -> InboxChangeResponse (Undo: marks put back)
 
 /** info never toasts; a warning toasts once and shows on its session's page. */
 export type InboxSeverity = 'info' | 'notice' | 'warning';
@@ -5477,4 +5490,9 @@ export interface ChatPromptResponse {
 export interface ChatDraftResponse {
   /** Text typed in Claude Code's own input box and not sent; null when empty or unknown. */
   draft: string | null;
+}
+
+/** Undo after Dismiss: each notification's read and dismissed marks as they were before. */
+export interface InboxRestore {
+  marks: { id: string; readAt: number | null; dismissedAt: number | null }[];
 }

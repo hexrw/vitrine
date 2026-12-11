@@ -1,0 +1,420 @@
+// A row's menu (docs/web.md, "Where an action lives"): one menu per list, opened on a row by a
+// right-click (at the pointer), the menu key or Shift+F10 (under the row) or a long press on a
+// touch screen (at the finger), as the stock context menu, or by the row's visible "more" button,
+// as the stock dropdown menu under it. Both draw the entries of lib/row-menu.ts the same way, in
+// their groups, each with the key that does the same at its right, a disabled one still reachable
+// and saying why, the destructive one last.
+import { Ellipsis, type LucideIcon } from 'lucide-react';
+import {
+  type ComponentProps,
+  createContext,
+  Fragment,
+  type ReactNode,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import { createPortal } from 'react-dom';
+import { Button } from '@/components/ui/button';
+import {
+  ContextMenu,
+  ContextMenuCheckboxItem,
+  ContextMenuContent,
+  ContextMenuGroup,
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuSeparator,
+  ContextMenuShortcut,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu';
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { ROW_MENU } from '@/lib/glossary-menus';
+import { opensMenu } from '@/lib/menu-keys';
+import { grouped, keyHint, keyShortcut, type MenuEntry } from '@/lib/row-menu';
+import { cn } from '@/lib/utils';
+import {
+  type MenuOpening,
+  type MenuPlace,
+  menuTriggers,
+  openingOf,
+  type RowMenuTriggers,
+} from './menu-triggers';
+
+const onMac = () => /Mac|iPhone|iPad/.test(navigator.userAgent);
+
+export interface RowMenuState<T> extends MenuOpening {
+  target: T;
+  /** Each opening anew, so a menu moved to another row is placed afresh. */
+  seq: number;
+}
+
+/** What a menu shows and where: a list's own (useRowMenu), or one kept in a store (the board's). */
+export interface RowMenuControl<T> {
+  state: RowMenuState<T> | null;
+  /** Opens it for `target`, at `place`, from `el` (a row or its button). */
+  openAt(target: T, el: HTMLElement | null, place: MenuPlace): void;
+  close(): void;
+  /** The handlers a row takes so every way of asking opens its menu. */
+  triggers(target: T): RowMenuTriggers;
+  /** Whether the menu is open for this target (for the "more" button's aria-expanded). */
+  isOpenFor(target: T): boolean;
+}
+
+/** A list's menu: which row it is open for and where. `same` tells two targets apart (by id). */
+export function useRowMenu<T>(same: (a: T, b: T) => boolean): RowMenuControl<T> {
+  const [state, setState] = useState<RowMenuState<T> | null>(null);
+  const seq = useRef(0);
+  const openAt: RowMenuControl<T>['openAt'] = (target, el, place) => {
+    seq.current += 1;
+    setState({ target, seq: seq.current, ...openingOf(el, place) });
+  };
+  return {
+    state,
+    openAt,
+    close: () => setState(null),
+    isOpenFor: (target) => state !== null && same(state.target, target),
+    triggers: (target) => menuTriggers((el, place) => openAt(target, el, place)),
+  };
+}
+
+/** The parts a menu is drawn with: the context menu's, or the dropdown menu's. */
+interface MenuKit {
+  Item: typeof DropdownMenuItem | typeof ContextMenuItem;
+  CheckboxItem: typeof DropdownMenuCheckboxItem | typeof ContextMenuCheckboxItem;
+  Group: typeof DropdownMenuGroup | typeof ContextMenuGroup;
+  Label: typeof DropdownMenuLabel | typeof ContextMenuLabel;
+  Separator: typeof DropdownMenuSeparator | typeof ContextMenuSeparator;
+  Shortcut: typeof DropdownMenuShortcut | typeof ContextMenuShortcut;
+}
+
+const DROPDOWN: MenuKit = {
+  Item: DropdownMenuItem,
+  CheckboxItem: DropdownMenuCheckboxItem,
+  Group: DropdownMenuGroup,
+  Label: DropdownMenuLabel,
+  Separator: DropdownMenuSeparator,
+  Shortcut: DropdownMenuShortcut,
+};
+
+const CONTEXT: MenuKit = {
+  Item: ContextMenuItem,
+  CheckboxItem: ContextMenuCheckboxItem,
+  Group: ContextMenuGroup,
+  Label: ContextMenuLabel,
+  Separator: ContextMenuSeparator,
+  Shortcut: ContextMenuShortcut,
+};
+
+/** Which menu the entries are drawn in; a dropdown menu unless a context menu says so. */
+const Kit = createContext<MenuKit>(DROPDOWN);
+
+/**
+ * When the menu closes, an entry that opened a dialog or a field, or a menu opened anew, keeps
+ * the focus where it went; only a focus left with nowhere to be goes back to what opened it.
+ */
+const returnFocus = (from: HTMLElement | null) => (event: Event) => {
+  event.preventDefault();
+  const active = document.activeElement;
+  if (active && active !== document.body) return;
+  if (from?.isConnected) from.focus();
+};
+
+const SIZE = 'min-w-56 max-w-[min(22rem,calc(100vw-1rem))]';
+
+/**
+ * The menu itself, for whichever row it is open on. `label` names it for a screen reader; the
+ * focus goes back to what opened it, unless an entry handed it on (a dialog, a field).
+ */
+export function RowMenu<T>({
+  menu,
+  label,
+  children,
+  className,
+}: {
+  menu: RowMenuControl<T>;
+  label: (target: T) => string;
+  children: (target: T) => ReactNode;
+  className?: string;
+}) {
+  const state = menu.state;
+  if (!state) return null;
+  const close = (open: boolean) => {
+    if (!open) menu.close();
+  };
+  if (state.kind === 'context') {
+    return (
+      <ContextAt
+        key={state.seq}
+        x={state.anchor.left}
+        y={state.anchor.top}
+        label={label(state.target)}
+        onOpenChange={close}
+        onCloseAutoFocus={returnFocus(state.from)}
+        className={className}
+      >
+        {children(state.target)}
+      </ContextAt>
+    );
+  }
+  const { anchor } = state;
+  return (
+    <DropdownMenu key={state.seq} open modal={false} onOpenChange={close}>
+      {createPortal(
+        <DropdownMenuTrigger asChild>
+          <span
+            aria-hidden="true"
+            data-row-menu-anchor=""
+            className="pointer-events-none fixed"
+            style={{
+              left: anchor.left,
+              top: anchor.top,
+              width: anchor.width,
+              height: anchor.height,
+            }}
+          >
+            <span className="sr-only">{label(state.target)}</span>
+          </span>
+        </DropdownMenuTrigger>,
+        document.body,
+      )}
+      <DropdownMenuContent
+        align={anchor.align}
+        side="bottom"
+        sideOffset={4}
+        collisionPadding={8}
+        data-row-menu=""
+        className={cn(SIZE, className)}
+        onCloseAutoFocus={returnFocus(state.from)}
+      >
+        {children(state.target)}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
+ * The stock context menu, opened at a point the way a right-click there opens it: its trigger is
+ * an invisible anchor that receives the contextmenu as soon as it is drawn, so the menu takes its
+ * place, its keys and its closing from the stock component.
+ */
+function ContextAt({
+  x,
+  y,
+  label,
+  onOpenChange,
+  onCloseAutoFocus,
+  className,
+  children,
+}: {
+  x: number;
+  y: number;
+  label: string;
+  onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus: (event: Event) => void;
+  className?: string;
+  children: ReactNode;
+}) {
+  const anchor = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    anchor.current?.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: x,
+        clientY: y,
+        button: 2,
+      }),
+    );
+  }, [x, y]);
+  return (
+    <ContextMenu modal={false} onOpenChange={onOpenChange}>
+      {createPortal(
+        <ContextMenuTrigger asChild>
+          <span
+            ref={anchor}
+            aria-hidden="true"
+            data-row-menu-anchor=""
+            className="pointer-events-none fixed top-0 left-0 size-0"
+          />
+        </ContextMenuTrigger>,
+        document.body,
+      )}
+      <ContextMenuContent
+        aria-label={label}
+        collisionPadding={8}
+        data-row-menu=""
+        className={cn(SIZE, className)}
+        onCloseAutoFocus={onCloseAutoFocus}
+        // The right button that opened it is let go over it: that release chooses nothing.
+        onPointerUpCapture={(event) => {
+          if (event.button === 2) event.stopPropagation();
+        }}
+      >
+        <Kit.Provider value={CONTEXT}>{children}</Kit.Provider>
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+/** A touch-sized item on a coarse pointer. */
+const ITEM = 'pointer-coarse:min-h-11';
+
+/**
+ * The entries in their groups, separated, each with its key at the right. A disabled entry stays
+ * reachable and says why; choosing it does nothing.
+ */
+export function MenuEntries<Id extends string>({
+  entries,
+  run,
+  heading,
+  icons,
+}: {
+  entries: readonly MenuEntry<Id>[];
+  run: (id: Id) => void;
+  /** Said above the entries: "3 chosen". */
+  heading?: string;
+  icons?: Partial<Record<Id, LucideIcon>>;
+}) {
+  const mac = onMac();
+  const kit = useContext(Kit);
+  const groups = grouped(entries);
+  return (
+    <>
+      {heading && <kit.Label className="text-muted-foreground text-xs">{heading}</kit.Label>}
+      {groups.map((group, i) => (
+        <Fragment key={group[0]?.group ?? i}>
+          {(i > 0 || heading) && <kit.Separator />}
+          <kit.Group>
+            {group.map((entry) => (
+              <Entry
+                key={entry.id}
+                entry={entry}
+                run={run}
+                icon={icons?.[entry.id]}
+                mac={mac}
+                kit={kit}
+              />
+            ))}
+          </kit.Group>
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+function Entry<Id extends string>({
+  entry,
+  run,
+  icon: Icon,
+  mac,
+  kit,
+}: {
+  entry: MenuEntry<Id>;
+  run: (id: Id) => void;
+  icon?: LucideIcon;
+  mac: boolean;
+  kit: MenuKit;
+}) {
+  const hint = keyHint(entry, mac);
+  const off = Boolean(entry.disabled);
+  const below = entry.disabled || entry.note;
+  const props: ComponentProps<typeof DropdownMenuItem> = {
+    className: cn(ITEM, below && 'items-start'),
+    'aria-keyshortcuts': hint ? keyShortcut(entry, mac) : undefined,
+    // Disabled the way a screen reader still reaches: dimmed, saying why, doing nothing.
+    'aria-disabled': off || undefined,
+    ...(off ? { 'data-disabled': '' } : {}),
+    onSelect: (event: Event) => {
+      if (off) {
+        event.preventDefault();
+        return;
+      }
+      run(entry.id);
+    },
+  };
+  const words = (
+    <span className="grid min-w-0 flex-1">
+      <span className="truncate">{entry.label}</span>
+      {below && (
+        <span className="text-muted-foreground text-xs leading-4">
+          {entry.disabled ?? entry.note}
+        </span>
+      )}
+    </span>
+  );
+  const shortcut = hint && (
+    <kit.Shortcut aria-hidden="true" className="pl-4 tracking-normal pointer-coarse:hidden">
+      {hint}
+    </kit.Shortcut>
+  );
+  if (entry.checked !== undefined) {
+    return (
+      <kit.CheckboxItem {...props} checked={entry.checked}>
+        {words}
+        {shortcut}
+      </kit.CheckboxItem>
+    );
+  }
+  return (
+    <kit.Item {...props} variant={entry.group === 'danger' ? 'destructive' : 'default'}>
+      {Icon ? (
+        <Icon aria-hidden="true" className={below ? 'mt-0.5' : undefined} />
+      ) : (
+        <span className="w-4" />
+      )}
+      {words}
+      {shortcut}
+    </kit.Item>
+  );
+}
+
+/**
+ * A row's visible "more" button: quiet until the row is hovered or has the focus, always there on
+ * a touch screen. It opens the same menu as a right-click.
+ */
+export function MoreButton({
+  name,
+  expanded,
+  onOpen,
+  className,
+}: {
+  name: string;
+  expanded: boolean;
+  onOpen: (button: HTMLElement) => void;
+  className?: string;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      aria-label={ROW_MENU.moreFor(name)}
+      title={ROW_MENU.moreFor(name)}
+      aria-haspopup="menu"
+      aria-expanded={expanded}
+      data-state={expanded ? 'open' : 'closed'}
+      data-row-more=""
+      onClick={(event) => onOpen(event.currentTarget)}
+      onKeyDown={(event) => {
+        // The menu key on the button itself opens it too.
+        if (!opensMenu(event)) return;
+        event.preventDefault();
+        onOpen(event.currentTarget);
+      }}
+      className={cn('text-muted-foreground', className)}
+    >
+      <Ellipsis aria-hidden="true" />
+    </Button>
+  );
+}

@@ -49,6 +49,7 @@ import {
 import { BoardFlow, useFirstScreen } from './board-flow';
 import { BoardToolbar } from './board-toolbar';
 import { CardGrid, preloadVirtualGrid, type Reveal } from './card-grid';
+import { CardMenuHost } from './card-menu-host';
 import { entryTitle } from './entry-title';
 import type { BoardKeysApi } from './use-board-keys';
 
@@ -290,6 +291,11 @@ export function BoardPage({
       <Suspense fallback={null}>
         <BoardKeys options={keyOptions} api={keys} />
       </Suspense>
+      {/* A card's menu: Archive and Pin do what h and p do, through the board's keys once loaded. */}
+      <CardMenuHost
+        onHide={(entry) => (keys.current ? keys.current.hide(entry) : keyOptions.onHide(entry))}
+        onPin={(entry) => (keys.current ? keys.current.pin(entry) : keyOptions.onPin(entry))}
+      />
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <PageTitle>{BOARD}</PageTitle>
         {data ? <Tally tally={tally} /> : !error && <Skeleton className="h-4 w-64 self-center" />}

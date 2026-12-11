@@ -7,7 +7,15 @@
 // `vitrine notify`. The owner's marks (read, dismiss) take the app's own write check, as To do's do.
 import type { Context, Hono } from 'hono';
 import type { Db } from '../core/db.ts';
-import { dismiss, InboxError, listInbox, markRead, sendNotification } from '../core/inbox.ts';
+import {
+  dismiss,
+  InboxError,
+  type InboxMarks,
+  listInbox,
+  markRead,
+  restoreMarks,
+  sendNotification,
+} from '../core/inbox.ts';
 import { secret } from '../core/secrets.ts';
 import type {
   InboxChangeResponse,
@@ -66,6 +74,27 @@ function idsOf(value: unknown): string[] | null {
     : null;
 }
 
+/** `marks`: 1 to 1000 notifications' marks to put back, or why not. */
+function marksOf(value: unknown): InboxMarks[] | null {
+  const when = (v: unknown) => v === null || (typeof v === 'number' && Number.isFinite(v) && v > 0);
+  return Array.isArray(value) &&
+    value.length > 0 &&
+    value.length <= 1000 &&
+    value.every(
+      (m): m is InboxMarks =>
+        typeof m === 'object' &&
+        m !== null &&
+        typeof m.id === 'string' &&
+        ID.test(m.id) &&
+        'readAt' in m &&
+        'dismissedAt' in m &&
+        when(m.readAt) &&
+        when(m.dismissedAt),
+    )
+    ? value.map((m: InboxMarks) => ({ id: m.id, readAt: m.readAt, dismissedAt: m.dismissedAt }))
+    : null;
+}
+
 export function inboxRoutes(
   app: Hono,
   db: Db,
@@ -118,6 +147,18 @@ export function inboxRoutes(
       return c.json({ error: 'expected { ids: [notification ids] } or { read: true }' }, 400);
     }
     const result = dismiss(db, allRead ? null : ids);
+    if (result.changed > 0) notify(result.sessions);
+    return c.json({ changed: result.changed } satisfies InboxChangeResponse);
+  });
+
+  // Undo after Dismiss: the marks as the page had them before.
+  app.post('/api/inbox/restore', async (c) => {
+    const body = await json(c);
+    const marks = marksOf(body?.marks);
+    if (!marks || Object.keys(body ?? {}).some((k) => k !== 'marks')) {
+      return c.json({ error: 'expected { marks: [{ id, readAt, dismissedAt }] }' }, 400);
+    }
+    const result = restoreMarks(db, marks);
     if (result.changed > 0) notify(result.sessions);
     return c.json({ changed: result.changed } satisfies InboxChangeResponse);
   });

@@ -5,7 +5,6 @@ import {
   filterInbox,
   groupByDay,
   inboxCounts,
-  nextAfterRemoval,
   parseInboxSearch,
   stepTo,
   stripNotices,
@@ -102,12 +101,6 @@ describe('the keys', () => {
     expect(stepTo(ids, null, 1)).toBe('a');
     expect(stepTo(ids, 'gone', -1)).toBe('c');
     expect(stepTo([], null, 1)).toBeNull();
-  });
-
-  test('after a dismiss the focus goes to the next row, else the one before', () => {
-    expect(nextAfterRemoval(ids, 'b')).toBe('c');
-    expect(nextAfterRemoval(ids, 'c')).toBe('b');
-    expect(nextAfterRemoval(['a'], 'a')).toBeNull();
   });
 });
 

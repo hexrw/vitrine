@@ -1,9 +1,9 @@
 // The sessions in Vitrine's terminals as the list shows them: under their group's heading (a
 // project, a state, or none), each row with its state mark, ticket and title, its pull request
 // (quiet: a failed check is a cross, never a red dot), how long since it last did something, a
-// mark when something happened since the owner last looked, and a menu (rename, stop or wake, Keep
-// awake, Done or Bring back, the session page, remove). Cmd or Ctrl click chooses a row, Shift
-// click the rows from the last one chosen, for Done on several at once. A row is one line unless
+// mark when something happened since the owner last looked, and its menu (session-menu.tsx: a
+// right-click, the menu key, Shift+F10, a long press or the row's "more" button). Cmd or Ctrl
+// click chooses a row, Shift click the rows from the last one chosen, for Done on several at once. A row is one line unless
 // it has something to tell it from its neighbours (or what it waits on, or what to do first): that
 // goes on a second line. Running rows are in full ink, the others quiet. In the owner's own order
 // (By hand) a row drags to a new place within its group (Space on the handle, then the arrows,
@@ -28,22 +28,14 @@ import { CSS } from '@dnd-kit/utilities';
 import type { HostedSession, PullRequestRef } from '@shared/types';
 import { Link } from '@tanstack/react-router';
 import {
-  Archive,
-  ArchiveRestore,
   Check,
   ChevronRight,
-  Ellipsis,
-  ExternalLink,
   GitMerge,
   GitPullRequest,
   GitPullRequestClosed,
   GitPullRequestDraft,
   GripVertical,
-  Pencil,
-  Play,
   Plus,
-  Square,
-  Trash2,
   X,
 } from 'lucide-react';
 import { useEffect, useRef } from 'react';
@@ -51,23 +43,17 @@ import type { Doing } from '@/api/now';
 import { BrowserBadge } from '@/components/browser-badge';
 import { CacheMark } from '@/components/cache-mark';
 import { HeavyMark } from '@/components/heavy-mark';
+import { MoreButton, type RowMenuControl, useRowMenu } from '@/components/row-menu';
 import { Button } from '@/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { AnswersMark } from '@/features/answers/waiting-answers';
 import { SessionInboxMark } from '@/features/inbox/inbox-mark';
 import { stamp } from '@/lib/format';
 import { LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
-import { isArchived, type LifecycleLimits } from '@/lib/lifecycle';
+import type { LifecycleLimits } from '@/lib/lifecycle';
 import type { NewSessionSeed } from '@/lib/new-session';
 import { moveId } from '@/lib/reorder';
+import type { CopyFormat } from '@/lib/reply-pieces';
 import type { SlotRole } from '@/lib/slot';
 import {
   activeAtOf,
@@ -82,10 +68,10 @@ import { cn } from '@/lib/utils';
 import { elsewhereNote } from '@/lib/where-running';
 import { pullRequestChips, pullRequestLabel, pullRequestSentence } from '@/lib/work-status';
 import { RenameField } from './rename-field';
+import { SessionRowMenu } from './session-menu';
 import { SlotRowMark } from './slot-indicator';
 import { StateMark } from './state-mark';
 import { StateMarks } from './state-marks';
-import { TOUCH_ITEM } from './touch';
 
 /** A row's link, by session id. */
 export const rowLink = (id: string) =>
@@ -105,6 +91,30 @@ export interface SessionListActions {
   wake(session: HostedSession): void;
   remove(session: HostedSession): void;
   reorder(ids: string[]): void;
+  /**
+   * Opens it as its row does (a sleeping one wakes), then: its terminal takes the keys (type),
+   * full window, the Activity panel (activity; answer, where what it waits on is answered) or the
+   * Copy panel (copy). On the open session full window and the Activity panel switch.
+   */
+  show(session: HostedSession, then: 'type' | 'full' | 'activity' | 'answer' | 'copy' | null): void;
+  /** Its last reply on the clipboard (y, Copy last reply). */
+  copyReply(session: HostedSession, format: CopyFormat): void;
+  /** The open terminal's selection, as the screen shows it. */
+  copySelection(): void;
+  /** Selections copy as shown, or clean again. */
+  setAsShown(): void;
+  /** Its answers waiting for the next prompt, sent now. */
+  sendAnswers(session: HostedSession): void;
+  /** Continue after a restart cut it off. */
+  continueSession(session: HostedSession): void;
+  /** Compact: its dialog for a focus, then `/compact <focus>`. */
+  compact(session: HostedSession): void;
+  /** Its row's "new since you last looked" mark goes. */
+  markRead(session: HostedSession): void;
+  /** Done on several: the dialog, then archive. */
+  doneMany(sessions: readonly HostedSession[]): void;
+  bringBackMany(sessions: readonly HostedSession[]): void;
+  clearChoice(): void;
   /**
    * Opens the new session dialog with what is known: a project, a folder. `from` takes the focus
    * back when it closes without a session (else what has the focus now).
@@ -138,14 +148,29 @@ export interface SessionListProps {
   chosen?: readonly string[];
   /** The owner's life-cycle limits, for the words that name them. */
   limits?: LifecycleLimits;
+  /** How the open session's view stands, for its menu's switches. */
+  openView?: { activity: boolean; full: boolean };
 }
 
 export function SessionList({ groups, ...props }: SessionListProps) {
+  const menu = useRowMenu<HostedSession>((a, b) => a.id === b.id);
+  const rows = { ...props, menu };
   return (
     <div className="grid gap-1">
+      <SessionRowMenu
+        menu={menu}
+        shown={groups.flatMap((g) => g.sessions)}
+        chosen={props.chosen ?? []}
+        daemon={props.daemon}
+        selected={props.selected}
+        openView={props.openView}
+        isUnseen={props.isUnseen}
+        actions={props.actions}
+        startRename={(s) => props.onRenaming(s.id)}
+      />
       {groups.map((group) =>
         group.key === 'all' ? (
-          <GroupRows key={group.key} group={group} label={TERMINAL.list} {...props} />
+          <GroupRows key={group.key} group={group} label={TERMINAL.list} {...rows} />
         ) : (
           <section key={group.key} aria-label={group.label} data-group={group.key}>
             <GroupHeading
@@ -156,7 +181,7 @@ export function SessionList({ groups, ...props }: SessionListProps) {
                 props.byProject ? (from) => props.actions.newSession(groupSeed(group), from) : null
               }
             />
-            {!group.collapsed && <GroupRows group={group} label={group.label} {...props} />}
+            {!group.collapsed && <GroupRows group={group} label={group.label} {...rows} />}
           </section>
         ),
       )}
@@ -254,7 +279,6 @@ function GroupRows({
   allIds,
   selected,
   actions,
-  daemon,
   renaming,
   onRenaming,
   dragOff,
@@ -265,7 +289,12 @@ function GroupRows({
   doingOf,
   chosen,
   limits,
-}: Omit<SessionListProps, 'groups' | 'onToggleGroup'> & { group: TerminalGroup; label: string }) {
+  menu,
+}: Omit<SessionListProps, 'groups' | 'onToggleGroup' | 'openView' | 'daemon'> & {
+  group: TerminalGroup;
+  label: string;
+  menu: RowMenuControl<HostedSession>;
+}) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -292,7 +321,6 @@ function GroupRows({
               renaming={renaming === s.id}
               setRenaming={(on) => onRenaming(on ? s.id : null)}
               actions={actions}
-              daemon={daemon}
               dragOff={dragOff}
               byProject={byProject}
               now={now}
@@ -301,6 +329,7 @@ function GroupRows({
               doing={doingOf?.(s) ?? null}
               chosen={chosen?.includes(s.id) ?? false}
               limits={limits}
+              menu={menu}
             />
           ))}
         </ul>
@@ -315,7 +344,6 @@ function Row({
   renaming,
   setRenaming,
   actions,
-  daemon,
   dragOff,
   byProject,
   now,
@@ -324,13 +352,13 @@ function Row({
   doing,
   chosen,
   limits,
+  menu,
 }: {
   session: HostedSession;
   active: boolean;
   renaming: boolean;
   setRenaming: (on: boolean) => void;
   actions: SessionListActions;
-  daemon: boolean;
   dragOff: string | null;
   byProject: boolean;
   now: number;
@@ -339,13 +367,12 @@ function Row({
   doing: Doing | null;
   chosen: boolean;
   limits?: LifecycleLimits;
+  menu: RowMenuControl<HostedSession>;
 }) {
   const sortable = useSortable({ id: session.id, disabled: dragOff !== null });
   // Saved or put back from the keyboard: the keys come back to this row once it shows again.
   const link = useRef<HTMLAnchorElement>(null);
   const refocus = useRef(false);
-  // New session here: the dialog has the focus, so the menu closing does not take it back.
-  const toDialog = useRef(false);
   useEffect(() => {
     if (renaming || !refocus.current) return;
     refocus.current = false;
@@ -362,7 +389,6 @@ function Row({
     transition: sortable.transition,
   };
   const place = rowDetail(session, byProject, now, limits);
-  const archived = isArchived(session);
   // While it works, the second line says what it does now, before where it runs.
   const busy = look.needsYou ? null : doing;
   const detail = busy?.words
@@ -402,6 +428,7 @@ function Row({
         data-needs={look.needsYou}
         data-chosen={chosen}
         data-lines={single ? 1 : 2}
+        {...(renaming ? {} : menu.triggers(session))}
         className={cn(
           'group/row relative flex items-center rounded-xl transition-colors',
           'hover:bg-fill/60 data-[active=true]:bg-fill',
@@ -449,6 +476,7 @@ function Row({
             to="/sessions/{-$id}"
             params={{ id: session.id }}
             data-session-link=""
+            data-row-focus=""
             data-active={active}
             aria-current={active ? 'page' : undefined}
             onClick={(event) => {
@@ -462,7 +490,7 @@ function Row({
             }}
             className={cn(
               // The right end is kept for the row's menu, so every row's facts end on one edge.
-              'flex min-w-0 flex-1 items-start gap-2.5 rounded-xl pr-8 pl-4 no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:pr-12',
+              'flex min-w-0 flex-1 items-start gap-2.5 rounded-xl pr-8 pl-4 no-underline outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:pr-12',
               single ? 'py-0.5 pointer-coarse:py-3' : 'py-0.5 pointer-coarse:py-1.5',
               running || active ? 'text-foreground' : 'text-muted-foreground',
             )}
@@ -531,109 +559,13 @@ function Row({
           </Link>
         )}
         {!renaming && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`${title}: more`}
-                className="absolute top-0 right-1 size-6 text-muted-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 group-data-[active=true]/row:opacity-100 max-md:opacity-100 pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:opacity-100"
-              >
-                <Ellipsis aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            {/* Rename takes the menu away with the row's other controls: the field has the focus
-                at once, and the menu has no button left to give it back to. */}
-            <DropdownMenuContent
-              align="end"
-              className="min-w-48"
-              onCloseAutoFocus={(event) => {
-                if (!toDialog.current) return;
-                toDialog.current = false;
-                event.preventDefault();
-              }}
-            >
-              <DropdownMenuItem className={TOUCH_ITEM} onSelect={() => setRenaming(true)}>
-                <Pencil aria-hidden="true" /> {TERMINAL.rename}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className={TOUCH_ITEM}
-                onSelect={() => {
-                  toDialog.current = true;
-                  actions.newSession(
-                    { project: session.project?.id ?? null, folder: session.cwd },
-                    link.current,
-                  );
-                }}
-              >
-                <Plus aria-hidden="true" /> {TERMINAL.newHere}
-              </DropdownMenuItem>
-              {running ? (
-                <DropdownMenuItem
-                  className={TOUCH_ITEM}
-                  disabled={!daemon}
-                  onSelect={() => actions.stop(session)}
-                >
-                  <Square aria-hidden="true" /> {TERMINAL.stop}
-                </DropdownMenuItem>
-              ) : archived ? null : (
-                <DropdownMenuItem
-                  className={TOUCH_ITEM}
-                  disabled={!daemon}
-                  onSelect={() => actions.wake(session)}
-                >
-                  <Play aria-hidden="true" /> {TERMINAL.wake}
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuCheckboxItem
-                className={TOUCH_ITEM}
-                checked={session.keepAwake === true}
-                onCheckedChange={(on) => actions.keepAwake(session, on === true)}
-              >
-                {LIFECYCLE.keepAwake}
-              </DropdownMenuCheckboxItem>
-              {session.claudeSessionId && (
-                <DropdownMenuItem asChild className={cn('text-popover-foreground', TOUCH_ITEM)}>
-                  <Link to="/s/$id" params={{ id: session.claudeSessionId }}>
-                    <ExternalLink aria-hidden="true" /> {TERMINAL.openSessionPage}
-                  </Link>
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuSeparator />
-              {archived ? (
-                <DropdownMenuItem
-                  className={TOUCH_ITEM}
-                  onSelect={() => actions.bringBack(session)}
-                >
-                  <ArchiveRestore aria-hidden="true" /> {LIFECYCLE.bringBack}
-                </DropdownMenuItem>
-              ) : (
-                <DropdownMenuItem
-                  className={TOUCH_ITEM}
-                  onSelect={() => {
-                    toDialog.current = true;
-                    actions.done(session);
-                  }}
-                >
-                  <Archive aria-hidden="true" /> {LIFECYCLE.done}
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuItem
-                className={TOUCH_ITEM}
-                onSelect={() => actions.choose(session, 'toggle')}
-              >
-                <Check aria-hidden="true" />{' '}
-                {chosen ? LIFECYCLE.unchooseRow : LIFECYCLE.chooseRowShort}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className={TOUCH_ITEM}
-                variant="destructive"
-                onSelect={() => actions.remove(session)}
-              >
-                <Trash2 aria-hidden="true" /> {TERMINAL.remove}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          // The row's menu, for a pointer that does not right-click and a finger.
+          <MoreButton
+            name={title}
+            expanded={menu.isOpenFor(session)}
+            onOpen={(button) => menu.openAt(session, button, 'button')}
+            className="absolute top-0 right-1 size-6 opacity-0 focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 group-data-[active=true]/row:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:opacity-100"
+          />
         )}
       </div>
     </li>

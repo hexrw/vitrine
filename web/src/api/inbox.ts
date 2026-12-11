@@ -1,7 +1,13 @@
-// The owner's marks on the Inbox (src/shared/types.ts, "the inbox"): read, unread, dismiss.
+// The owner's marks on the Inbox (src/shared/types.ts, "the inbox"): read, unread, dismiss, and
+// Undo after a dismiss.
 // Loaded with the pages that use them; the list is inboxQuery in queries.ts (the route's loader
 // prefetches it), and the sidebar's count and the new warnings come with the board's answer.
-import type { InboxChangeResponse, InboxNotification, InboxResponse } from '@shared/types';
+import type {
+  InboxChangeResponse,
+  InboxNotification,
+  InboxResponse,
+  InboxRestore,
+} from '@shared/types';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, jsonBody } from './client';
 
@@ -62,4 +68,20 @@ export function useDismiss() {
     (ids: readonly string[] | null) => (ids === null ? { read: true } : { ids }),
     (ids) => (n) => ((ids === null ? n.readAt !== null : ids.includes(n.id)) ? null : n),
   );
+}
+
+/** Undo after Dismiss: the notifications' marks put back as they were; the lists ask again. */
+export function useRestoreInbox() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (marks: InboxRestore['marks']) =>
+      api<InboxChangeResponse>('/api/inbox/restore', {
+        method: 'POST',
+        body: jsonBody({ marks } satisfies InboxRestore),
+      }),
+    onSettled: () =>
+      Promise.all(
+        ['inbox', 'board'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
+      ),
+  });
 }

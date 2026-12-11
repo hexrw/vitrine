@@ -7,22 +7,18 @@
 // session or the rows chosen, after the Done dialog's look at what they leave open.
 import type { HostedSession } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
 import {
   Activity as ActivityIcon,
   Archive,
   ArrowDownToLine,
   ChevronLeft,
   ClipboardCopy,
-  ClipboardType,
   Ellipsis,
-  ExternalLink,
   Maximize2,
   Minimize2,
-  Pencil,
   Play,
   Plus,
-  ScanText,
   ServerOff,
   Square,
   SquareTerminal,
@@ -41,6 +37,7 @@ import {
 } from 'react';
 import { usePanelRef } from 'react-resizable-panels';
 import { toast } from 'sonner';
+import { answersQuery, useSendAnswer } from '@/api/answers';
 import { ApiError } from '@/api/client';
 import {
   hostedSessionsQuery,
@@ -51,7 +48,13 @@ import {
   useRenameHosted,
   useReorderHosted,
 } from '@/api/hosted';
-import { useArchiveHosted, useContinueHosted, useKeepAwake, useOpenHosted } from '@/api/lifecycle';
+import {
+  useArchiveHosted,
+  useCompactHosted,
+  useContinueHosted,
+  useKeepAwake,
+  useOpenHosted,
+} from '@/api/lifecycle';
 import { doingFrom, useNowData, useNowPoller } from '@/api/now';
 import { settingsQuery } from '@/api/queries';
 import { slotQuery } from '@/api/slot';
@@ -73,17 +76,14 @@ import {
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Kbd } from '@/components/ui/kbd';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { AnswersMark } from '@/features/answers/waiting-answers';
+import { AnswersMark, sendWaitingNow } from '@/features/answers/waiting-answers';
 import { PaneSwitch, usePaneView } from '@/features/chat/pane-switch';
 import { NoticeStrip } from '@/features/inbox/notice-strip';
 import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
@@ -92,9 +92,11 @@ import { useDocumentTitle, usePageWaiting } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { readStored, useStored, writeStored } from '@/hooks/use-stored';
 import { loadChatView } from '@/lazy';
+import { canChange } from '@/lib/answers';
 import { SESSIONS_PAGE } from '@/lib/glossary';
 import { PANEL } from '@/lib/glossary-activity';
-import { COPY, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
+import { COMPACT_NOW, COPY, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
+import { ANSWER } from '@/lib/glossary-todo';
 import { hostedLook, hostedTitle, needsYouCount, shortPath, waitingWords } from '@/lib/hosted';
 import {
   chooseRows,
@@ -106,6 +108,7 @@ import {
 import type { NewSessionSeed } from '@/lib/new-session';
 import { type CopyFormat, plainText } from '@/lib/reply-pieces';
 import { takeFocus } from '@/lib/return-focus';
+import { focusAfter } from '@/lib/row-menu';
 import { slotRole } from '@/lib/slot';
 import {
   DEFAULT_VIEW,
@@ -130,6 +133,7 @@ import { cn } from '@/lib/utils';
 import { Keys, onMac } from '../shortcuts/keys-view';
 import { ACTIVITY_KEY, ActivityDock, DOCK_WIDTH, TERMINAL_MIN, useWidth } from './activity-dock';
 import { putOnClipboard } from './clipboard';
+import { CompactDialog } from './compact-dialog';
 import { CopyPanel } from './copy-panel';
 import { DoneDialog } from './done-dialog';
 import { HerdrDialog } from './herdr-dialog';
@@ -137,11 +141,11 @@ import { ListControls } from './list-controls';
 import { NewSessionDialog } from './new-session-dialog';
 import { RenameField } from './rename-field';
 import { rowLink, SessionList, type SessionListActions } from './session-list';
+import { BarMenuEntries, OfferSessionActions } from './session-menu';
 import { SlotIndicator } from './slot-indicator';
 import { StateMark } from './state-mark';
 import { StateMarks } from './state-marks';
 import { TerminalView, type TerminalViewHandle } from './terminal-view';
-import { TOUCH_ITEM } from './touch';
 import { useSeen } from './use-seen';
 import { useWakeOnOpen } from './use-wake-on-open';
 
@@ -287,12 +291,18 @@ export function TerminalsPage({
     void replies.refetch();
   };
   /** The last reply on the clipboard, as Markdown or plain text; the note over the terminal says so. */
-  const copyReply = (format: CopyFormat = 'markdown') => {
-    if (!id) return false;
-    const say = (text: string, error = false) => terminal.current?.say(text, error);
+  const copyReply = (format: CopyFormat = 'markdown', target: string | null = id) => {
+    if (!target) return false;
+    // Said over the terminal for the open session; for another row (its menu), in a toast.
+    const say = (text: string, error = false) =>
+      target === id
+        ? terminal.current?.say(text, error)
+        : error
+          ? toast.error(text)
+          : toast.success(text);
     const as = (text: string) => (format === 'plain' ? plainText(text) : text);
     const done = (ok: boolean) => say(ok ? COPY.copiedReply : COPY.refused, !ok);
-    if (replies.data && !replies.isFetching) {
+    if (target === id && replies.data && !replies.isFetching) {
       const latest = replies.data.replies[0];
       if (!latest) say(COPY.noReply, true);
       else void putOnClipboard(as(latest.text)).then(done);
@@ -300,7 +310,7 @@ export function TerminalsPage({
     }
     // Being read just now: the clipboard takes it once it is here.
     let none = false;
-    const text = client.fetchQuery(repliesQuery(id)).then((r) => {
+    const text = client.fetchQuery(repliesQuery(target)).then((r) => {
       const latest = r.replies[0];
       if (!latest) {
         none = true;
@@ -359,7 +369,7 @@ export function TerminalsPage({
   const filtering = hasFilters(view.filters);
   const needs = needsYouCount(sessions);
   usePageWaiting(list.data ? needs : null);
-  const isUnseen = useSeen(list.data?.sessions, current);
+  const { isUnseen, markRead } = useSeen(list.data?.sessions, current);
   const now = useNow();
   const filterInput = useRef<HTMLInputElement>(null);
   const setFilters = (filters: ListView['filters']) => setView({ ...view, filters });
@@ -395,6 +405,10 @@ export function TerminalsPage({
   const keepAwake = useKeepAwake();
   const continueHosted = useContinueHosted();
   const archiveHosted = useArchiveHosted();
+  const sendAnswer = useSendAnswer();
+  const compactHosted = useCompactHosted();
+  // Compact: the session whose dialog asks for a focus (null: closed).
+  const [compactFor, setCompactFor] = useState<HostedSession | null>(null);
 
   const go = (to: string | null, focus: boolean) => {
     setFocusOnAttach(focus);
@@ -426,6 +440,14 @@ export function TerminalsPage({
 
   // Done: the dialog first (what each leaves open), then archive, with Undo in the toast.
   const [doneFor, setDoneFor] = useState<HostedSession[] | null>(null);
+  /** Rows left the list: the next one takes the focus (the one before when they were last). */
+  const focusNext = (gone: readonly string[]) => {
+    const next = focusAfter(shownIds, gone);
+    requestAnimationFrame(() => {
+      const row = next ? rowLink(next) : null;
+      (row ?? document.querySelector<HTMLElement>('[data-new-session]'))?.focus();
+    });
+  };
   const archive = (targets: readonly HostedSession[], archived: boolean, undo = true) => {
     const ids = targets.map((s) => s.id);
     const one = targets.length === 1 ? targets[0] : undefined;
@@ -435,6 +457,8 @@ export function TerminalsPage({
         onSuccess: () => {
           setChosen((was) => was.filter((c) => !ids.includes(c)));
           if (archived && id && ids.includes(id)) go(null, false);
+          // Done leaves the list, Bring back the Archived view; Undo brings them back.
+          if (undo) focusNext(ids);
           const words = archived
             ? one
               ? LIFECYCLE.archivedToast(hostedTitle(one))
@@ -494,6 +518,46 @@ export function TerminalsPage({
     remove: (s) => setRemoving(s),
     reorder: (ids) => reorder.mutate(ids, { onError: fail(TERMINAL.reorder) }),
     newSession: (seed, from) => openNewSession(seed, from),
+    show: (s, then) => {
+      const here = s.id === id;
+      if (here && then === 'full') return setFull((f) => !f);
+      if (here && then === 'activity') return setPanelOpen(!panelOpen);
+      if (here && then === 'copy') return openCopy();
+      if (here && then === 'type') return typeHere();
+      // As a click on its row: it opens (a sleeping one wakes), its terminal taking the keys
+      // unless a panel opens beside it.
+      actions.open(s);
+      if (!here) go(s.id, then !== 'activity' && then !== 'copy');
+      if (then === 'full') setFull(true);
+      if (then === 'activity' || then === 'answer') setPanelOpen(true);
+      if (then === 'copy') setCopyOpen(true);
+    },
+    copyReply: (s, format) => copyReply(format, s.id),
+    copySelection: () => void terminal.current?.copySelection('shown'),
+    setAsShown: () => setAsShown(!asShown),
+    sendAnswers: (s) => {
+      if (!s.claudeSessionId) return;
+      client
+        .fetchQuery(answersQuery(s.claudeSessionId))
+        .then(
+          (data) => sendWaitingNow(data.items.filter(canChange), sendAnswer.mutateAsync),
+          fail(ANSWER.sendFailed),
+        );
+    },
+    continueSession: (s) =>
+      continueHosted.mutate(s.id, {
+        onSuccess: () => toast.success(LIFECYCLE.continued),
+        onError: fail(LIFECYCLE.continue),
+      }),
+    compact: (s) => setCompactFor(s),
+    markRead,
+    doneMany: (list) => {
+      if (list.length > 0) setDoneFor([...list]);
+    },
+    bringBackMany: (list) => {
+      if (list.length > 0) archive(list, false);
+    },
+    clearChoice: () => setChosen([]),
   };
 
   /** Ctrl+\ in the terminal: the keys go back to the page, at the chosen row (else the bar). */
@@ -726,6 +790,7 @@ export function TerminalsPage({
             doingOf={doingOf}
             chosen={chosen}
             limits={limits}
+            openView={{ activity: panelOpen, full }}
           />
         )}
       </div>
@@ -841,12 +906,7 @@ export function TerminalsPage({
                     data-continue=""
                     className="pointer-coarse:h-11"
                     disabled={!daemon || continueHosted.isPending}
-                    onClick={() =>
-                      continueHosted.mutate(current.id, {
-                        onSuccess: () => toast.success(LIFECYCLE.continued),
-                        onError: fail(LIFECYCLE.continue),
-                      })
-                    }
+                    onClick={() => actions.continueSession(current)}
                   >
                     <Play aria-hidden="true" />
                     <span className="max-sm:sr-only">{LIFECYCLE.continue}</span>
@@ -963,94 +1023,36 @@ export function TerminalsPage({
               </DropdownMenuTrigger>
               <DropdownMenuContent
                 align="end"
-                className="min-w-48"
+                className="min-w-56 max-w-[min(22rem,calc(100vw-1rem))]"
                 onCloseAutoFocus={(event) => {
-                  if (!keepFocus.current) return;
+                  // Rename's field, or a dialog an entry opened, keeps the focus.
+                  const active = document.activeElement;
+                  const away =
+                    active && active !== document.body && !active.closest('[role="menu"]');
+                  if (!keepFocus.current && !away) return;
                   keepFocus.current = false;
                   event.preventDefault();
                 }}
               >
-                <DropdownMenuItem
-                  className={TOUCH_ITEM}
-                  onSelect={(event) => {
-                    event.preventDefault();
+                <BarMenuEntries
+                  session={current}
+                  ctx={{
+                    daemon,
+                    open: true,
+                    chosen: chosen.includes(current.id),
+                    unseen: false,
+                    activityOpen: panelOpen,
+                    full,
+                  }}
+                  actions={actions}
+                  startRename={(s) => {
                     keepFocus.current = true;
                     setBarMenu(false);
-                    setBarRenaming(current.id);
+                    setBarRenaming(s.id);
                   }}
-                >
-                  <Pencil aria-hidden="true" /> {TERMINAL.rename}
-                </DropdownMenuItem>
-                {current.state !== 'running' && (
-                  <DropdownMenuItem
-                    className={TOUCH_ITEM}
-                    disabled={!daemon}
-                    onSelect={() => actions.wake(current)}
-                  >
-                    <Play aria-hidden="true" /> {TERMINAL.wake}
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuCheckboxItem
-                  className={TOUCH_ITEM}
-                  checked={current.keepAwake === true}
-                  onCheckedChange={(on) => actions.keepAwake(current, on === true)}
-                >
-                  {LIFECYCLE.keepAwake}
-                </DropdownMenuCheckboxItem>
-                {!isArchived(current) && (
-                  <DropdownMenuItem
-                    className={TOUCH_ITEM}
-                    onSelect={() => {
-                      keepFocus.current = true;
-                      setDoneFor([current]);
-                    }}
-                  >
-                    <Archive aria-hidden="true" /> {LIFECYCLE.done}
-                  </DropdownMenuItem>
-                )}
-                {current.claudeSessionId && (
-                  <DropdownMenuItem asChild className={cn('text-popover-foreground', TOUCH_ITEM)}>
-                    <Link to="/s/$id" params={{ id: current.claudeSessionId }}>
-                      <ExternalLink aria-hidden="true" /> {TERMINAL.openSessionPage}
-                    </Link>
-                  </DropdownMenuItem>
-                )}
-                {!screenless && (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem className={TOUCH_ITEM} onSelect={() => copyReply()}>
-                      <ClipboardCopy aria-hidden="true" /> {COPY.lastReply}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem className={TOUCH_ITEM} onSelect={() => copyReply('plain')}>
-                      <ClipboardType aria-hidden="true" /> {COPY.lastReplyAs('plain')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem className={TOUCH_ITEM} onSelect={openCopy}>
-                      <TextQuote aria-hidden="true" /> {COPY.pieces}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      className={TOUCH_ITEM}
-                      disabled={!selected}
-                      onSelect={() => void terminal.current?.copySelection('shown')}
-                    >
-                      <ScanText aria-hidden="true" /> {COPY.shownSelection}
-                    </DropdownMenuItem>
-                    <DropdownMenuCheckboxItem
-                      className={TOUCH_ITEM}
-                      checked={asShown}
-                      onCheckedChange={(on) => setAsShown(on === true)}
-                    >
-                      {COPY.asShownDefault}
-                    </DropdownMenuCheckboxItem>
-                  </>
-                )}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  className={TOUCH_ITEM}
-                  variant="destructive"
-                  onSelect={() => setRemoving(current)}
-                >
-                  <Trash2 aria-hidden="true" /> {TERMINAL.remove}
-                </DropdownMenuItem>
+                  selection={selected}
+                  asShown={asShown}
+                />
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -1278,6 +1280,33 @@ export function TerminalsPage({
         }}
       />
       <HerdrDialog open={herdrOpen} onOpenChange={setHerdrOpen} />
+      <CompactDialog
+        session={compactFor}
+        onOpenChange={(open) => !open && setCompactFor(null)}
+        onCompact={(s, focus) => {
+          setCompactFor(null);
+          compactHosted.mutate(
+            { id: s.id, focus },
+            {
+              onSuccess: () => toast.success(COMPACT_NOW.sent(hostedTitle(s))),
+              onError: fail(COMPACT_NOW.failed),
+            },
+          );
+        }}
+      />
+      <OfferSessionActions
+        session={current ?? null}
+        ctx={{
+          daemon,
+          open: true,
+          chosen: current ? chosen.includes(current.id) : false,
+          unseen: false,
+          activityOpen: panelOpen,
+          full,
+        }}
+        actions={actions}
+        startRename={(s) => setBarRenaming(s.id)}
+      />
       <DoneDialog
         sessions={doneFor}
         onOpenChange={(open) => !open && setDoneFor(null)}
@@ -1322,6 +1351,7 @@ export function TerminalsPage({
                 remove.mutate(target.id, {
                   onSuccess: () => {
                     if (target.id === id) go(null, false);
+                    focusNext([target.id]);
                   },
                   onError: (error) => {
                     setRemoved(null);

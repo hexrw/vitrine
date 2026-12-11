@@ -23,6 +23,7 @@ import {
   MessageCircle,
   Monitor,
   Moon,
+  MousePointerClick,
   PanelLeft,
   Plus,
   Search,
@@ -69,19 +70,23 @@ import {
   SKILLS_PAGE,
   TODO_PAGE,
 } from '@/lib/glossary';
+import { PAGE_ACTION } from '@/lib/glossary-menus';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { hitTarget, KIND_TITLE } from '@/lib/hits';
 import { hostedLook, hostedTitle, rowTitle, shortPath } from '@/lib/hosted';
+import type { ShortcutId } from '@/lib/keymap';
 import { titleText } from '@/lib/names';
 import { handFocus } from '@/lib/return-focus';
+import { keyHint } from '@/lib/row-menu';
 import type { BoardSearch } from '@/lib/search';
 import { findShortcuts } from '@/lib/shortcuts';
 import { entryTitle } from '../board/entry-title';
 import { lastBoardSearch } from '../board/last-search';
-import { helperOnMac, setHelperOpen } from '../helper/helper-store';
+import { setHelperOpen } from '../helper/helper-store';
 import { HitSnippet } from '../search/hit-snippet';
 import { setShortcutsOpen } from '../shortcuts/help-store';
 import { Keys, onMac } from '../shortcuts/keys-view';
+import { usePageActions } from './page-actions';
 
 const LIMIT = 40;
 /** Sessions running in Vitrine shown for a query. */
@@ -95,7 +100,8 @@ interface Action {
   /** Extra words it is found by. */
   words?: string;
   icon: LucideIcon;
-  hint?: string;
+  /** The key, as the key map has it; null when it has none. */
+  hint?: string | null;
   run: () => void;
 }
 
@@ -178,6 +184,18 @@ export default function CommandPalette({
   // Shortcuts whose description matches, after the sessions: "zoom", "frame", "hide".
   const keys = query.trim().length >= 2 ? findShortcuts(query).slice(0, 8) : [];
   const mac = onMac();
+  // What the page offers for what it shows (the open session): its menu's entries, by the same
+  // names and keys; a few with nothing typed, every one whose name has the words once typed.
+  const page = usePageActions();
+  const pageWords = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const pageShown = !page
+    ? []
+    : pageWords.length === 0
+      ? page.actions.slice(0, 6)
+      : page.actions.filter((a) => pageWords.every((w) => a.label.toLowerCase().includes(w)));
+  // A page action that handed the focus on (a dialog, a field) keeps it there as the palette goes.
+  const ranPageAction = useRef(false);
+  const content = useRef<HTMLDivElement>(null);
 
   const showShortcuts = () => {
     onOpenChange(false);
@@ -196,13 +214,15 @@ export default function CommandPalette({
       void navigate({ to: '/sessions/{-$id}', params: { id: undefined }, search });
     });
   const theme = (value: Theme) => then(() => settings.mutate({ theme: value }));
+  // A page's key, as the key map has it: the palette never says another key than the overlay.
+  const hintOf = (id: ShortcutId) => keyHint({ shortcut: id }, mac);
   const actions: Action[] = [
     {
       id: 'board',
       label: BOARD,
       words: 'sessions home',
       icon: LayoutGrid,
-      hint: 'G B',
+      hint: hintOf('goBoard'),
       run: then(() => void navigate({ to: '/' })),
     },
     ...(
@@ -263,7 +283,7 @@ export default function CommandPalette({
       label: SESSIONS_PAGE,
       words: 'terminals running live claude code herdr hosted console shell',
       icon: SquareTerminal,
-      hint: 'G C',
+      hint: hintOf('goTerminals'),
       run: then(() => void navigate({ to: '/sessions/{-$id}', params: { id: undefined } })),
     },
     {
@@ -285,7 +305,7 @@ export default function CommandPalette({
       label: INBOX_PAGE,
       words: 'notifications alerts warnings news messages bell',
       icon: Inbox,
-      hint: 'G N',
+      hint: hintOf('goInbox'),
       run: then(() => void navigate({ to: '/inbox' })),
     },
     {
@@ -293,7 +313,7 @@ export default function CommandPalette({
       label: 'Unread sessions',
       words: 'new',
       icon: CircleDot,
-      hint: 'G U',
+      hint: hintOf('goUnread'),
       run: then(() => void navigate({ to: '/', search: { unread: true } })),
     },
     {
@@ -301,7 +321,7 @@ export default function CommandPalette({
       label: 'Search everything',
       words: 'find full text reports prompts notes',
       icon: Search,
-      hint: '/',
+      hint: hintOf('search'),
       run: then(
         () => void navigate({ to: '/search', search: query.trim() ? { q: query.trim() } : {} }),
       ),
@@ -311,7 +331,7 @@ export default function CommandPalette({
       label: 'Day by day',
       words: 'today yesterday timeline calendar',
       icon: CalendarDays,
-      hint: 'G D',
+      hint: hintOf('goDays'),
       run: then(() => void navigate({ to: '/days' })),
     },
     {
@@ -319,7 +339,7 @@ export default function CommandPalette({
       label: 'Projects',
       words: 'repositories repos',
       icon: FolderKanban,
-      hint: 'G P',
+      hint: hintOf('goProjects'),
       run: then(() => void navigate({ to: '/projects' })),
     },
     {
@@ -327,7 +347,7 @@ export default function CommandPalette({
       label: 'Usage',
       words: 'tokens time turns models cost',
       icon: ChartColumn,
-      hint: 'G Y',
+      hint: hintOf('goUsage'),
       run: then(() => void navigate({ to: '/usage' })),
     },
     {
@@ -335,7 +355,7 @@ export default function CommandPalette({
       label: 'Data',
       words: 'database tables rows sql query browser',
       icon: Database,
-      hint: 'G A',
+      hint: hintOf('goData'),
       run: then(() => void navigate({ to: '/data' })),
     },
     {
@@ -343,7 +363,7 @@ export default function CommandPalette({
       label: 'Storage and backup',
       words: 'disk space size cleanup retention download archive restore',
       icon: HardDrive,
-      hint: 'G O',
+      hint: hintOf('goStorage'),
       run: then(() => void navigate({ to: '/storage' })),
     },
     {
@@ -351,7 +371,7 @@ export default function CommandPalette({
       label: 'Settings',
       words: 'preferences density theme',
       icon: Settings,
-      hint: 'G S',
+      hint: hintOf('goSettings'),
       run: then(() => void navigate({ to: '/settings' })),
     },
     ...(!helperOn
@@ -362,7 +382,7 @@ export default function CommandPalette({
             label: ASK_HELPER,
             words: 'assistant chat claude ask question find change settings help',
             icon: MessageCircle,
-            hint: helperOnMac() ? '⌘J' : 'Ctrl J',
+            hint: hintOf('helper'),
             run: then(() => setHelperOpen(true)),
           },
         ]),
@@ -371,7 +391,7 @@ export default function CommandPalette({
       label: TODO_PAGE,
       words: 'action items tasks questions inbox drafts comments messages',
       icon: ListChecks,
-      hint: 'G I',
+      hint: hintOf('goTodo'),
       run: then(() => void navigate({ to: '/todo' })),
     },
     {
@@ -379,7 +399,7 @@ export default function CommandPalette({
       label: SKILLS_PAGE,
       words: 'skill commands slash plugins instructions SKILL.md',
       icon: Library,
-      hint: 'G K',
+      hint: hintOf('goSkills'),
       run: then(() => void navigate({ to: '/skills/{-$id}', params: { id: undefined } })),
     },
     {
@@ -387,7 +407,7 @@ export default function CommandPalette({
       label: 'Trash',
       words: 'removed deleted restore',
       icon: Trash2,
-      hint: 'G X',
+      hint: hintOf('goTrash'),
       run: then(() => void navigate({ to: '/trash' })),
     },
     {
@@ -423,7 +443,7 @@ export default function CommandPalette({
       label: 'Keyboard shortcuts',
       words: 'keys help',
       icon: Keyboard,
-      hint: '?',
+      hint: hintOf('help'),
       run: showShortcuts,
     },
     ...projects.map((p) => ({
@@ -515,9 +535,18 @@ export default function CommandPalette({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        ref={content}
         showCloseButton={false}
         onOpenAutoFocus={() => {
           before.current = document.activeElement;
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!ranPageAction.current) return;
+          ranPageAction.current = false;
+          const active = document.activeElement;
+          if (active && active !== document.body && !content.current?.contains(active)) {
+            event.preventDefault();
+          }
         }}
         className="top-[18%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl"
       >
@@ -547,6 +576,40 @@ export default function CommandPalette({
             )}
             {waiting.length > 0 && (
               <CommandGroup heading={NEEDS_YOU}>{waiting.map(item)}</CommandGroup>
+            )}
+            {page && pageShown.length > 0 && (
+              <CommandGroup heading={page.title}>
+                {pageShown.map((action) => (
+                  <CommandItem
+                    key={`page:${action.id}`}
+                    value={`page:${action.id}`}
+                    disabled={action.disabled !== null}
+                    onSelect={() => {
+                      ranPageAction.current = true;
+                      onOpenChange(false);
+                      action.run();
+                    }}
+                    className="group gap-3 px-3 py-2"
+                  >
+                    <MousePointerClick aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate">
+                      {action.label}
+                      {action.checked !== undefined && (
+                        <span className="text-muted-foreground">
+                          {' '}
+                          · {action.checked ? PAGE_ACTION.on : PAGE_ACTION.off}
+                        </span>
+                      )}
+                      {action.disabled && (
+                        <span className="text-muted-foreground"> · {action.disabled}</span>
+                      )}
+                    </span>
+                    {action.hint && (
+                      <span className="shrink-0 text-muted-foreground text-xs">{action.hint}</span>
+                    )}
+                  </CommandItem>
+                ))}
+              </CommandGroup>
             )}
             {shownActions.length > 0 && (
               <CommandGroup heading="Pages and actions">

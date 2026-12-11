@@ -17,6 +17,7 @@
 import { inArray } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { sessionNow } from '../core/calls.ts';
+import { openRequest } from '../core/compact-store.ts';
 import type { Db } from '../core/db.ts';
 import { findHosted, getHosted, type HostedRow, listHosted, toHosted } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
@@ -47,6 +48,12 @@ import {
 } from '../daemon/archive.ts';
 import { call, DaemonError, DaemonUnavailable } from '../daemon/client.ts';
 import { CONTINUE_PROMPT } from '../daemon/restart.ts';
+import {
+  type CompactBlock,
+  compactBlock,
+  compactCommand,
+  compactFocus,
+} from '../shared/compact-now.ts';
 import type {
   ArchivedWhy,
   HostedArchiveResponse,
@@ -285,6 +292,14 @@ export async function lifecycleSweep(db: Db, options: IdleSweepOptions = {}): Pr
   return { slept: verdicts.filter((v) => v.verdict.sleep).map((v) => v.id), archived };
 }
 
+/** What the endpoint answers when a session cannot be compacted now. */
+const COMPACT_REFUSED: Record<CompactBlock, string> = {
+  asleep: 'it does not run: wake it first',
+  working: 'it is working: compact it once it is idle',
+  waits: 'it waits on you: answer it first',
+  scheduled: 'a compaction of it is already scheduled',
+};
+
 // ------------------------------------------------------------------ routes
 
 const PREFIX = '/api/hosted-sessions';
@@ -351,6 +366,28 @@ export function lifecycleRoutes(
   // Continue after a forced restart cut the session off in the middle of a turn.
   app.post(`${PREFIX}/:id/continue`, async (c) => {
     const session = await call('prompt', { id: c.req.param('id'), text: CONTINUE_PROMPT }, opts);
+    return c.json({ session: facts(withLifecycle(db, [session]))[0] } as HostedSessionResponse);
+  });
+
+  // Compact from the session's menu: `/compact <focus>` through the daemon's prompt call, as
+  // `vitrine compact` types it, but now, so only while Claude is idle (docs/compaction.md).
+  app.post(`${PREFIX}/:id/compact`, async (c) => {
+    const b = await body(c.req.raw).catch(() => ({}) as Record<string, unknown>);
+    if (b.focus !== undefined && b.focus !== null && typeof b.focus !== 'string') {
+      return c.json({ error: 'expected { focus?: string }' }, 400);
+    }
+    const focus = compactFocus(typeof b.focus === 'string' ? b.focus : '');
+    if (focus === null) {
+      return c.json({ error: 'the focus is one line of at most 500 characters' }, 400);
+    }
+    const row = getHosted(db, c.req.param('id'));
+    if (!row) return c.json({ error: 'no such session' }, 404);
+    const view = (await hostedViews(db, opts)).find((s) => s.id === row.id) ?? toHosted(row);
+    const sid = view.claudeSessionId;
+    const blocked = compactBlock(view, sid !== null && openRequest(db, sid) !== null);
+    if (blocked) return c.json({ error: COMPACT_REFUSED[blocked] }, 409);
+    const session = await call('prompt', { id: row.id, text: compactCommand(focus) }, opts);
+    if (session.claudeSessionId) notify([session.claudeSessionId]);
     return c.json({ session: facts(withLifecycle(db, [session]))[0] } as HostedSessionResponse);
   });
 }

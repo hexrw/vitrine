@@ -4,6 +4,9 @@
 // asynchronous Clipboard API takes over, still within the gesture. A text still being read (a
 // reply asked for just now) goes through a ClipboardItem that waits for it.
 
+import { toast } from 'sonner';
+import { ROW_MENU } from '@/lib/glossary-menus';
+
 let pending: string | null = null;
 let listening = false;
 
@@ -52,4 +55,13 @@ async function putLater(text: Promise<string>): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** Puts text on the clipboard from a menu and says so, or shows it to copy by hand when refused. */
+export function copyText(text: string, what: string): void {
+  void putOnClipboard(text).then((ok) =>
+    ok
+      ? toast.success(ROW_MENU.copied(what))
+      : toast.error(ROW_MENU.refused, { description: text }),
+  );
 }

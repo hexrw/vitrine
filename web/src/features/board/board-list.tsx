@@ -10,6 +10,8 @@ import { type BoardEntry, STATUS_LABEL } from '@/lib/board';
 import { ago } from '@/lib/format';
 import { needsLine } from '@/lib/needs';
 import type { Reveal } from './card-grid';
+import { CardMoreButton } from './card-menu-host';
+import { cardTriggers } from './card-menu-store';
 import { EntryLink } from './entry-link';
 import { entryTitle, sessionsLabel } from './entry-title';
 
@@ -89,7 +91,8 @@ export function BoardList({
                   key={row.key}
                   data-index={row.index}
                   ref={virtualizer.measureElement}
-                  className="hover:bg-muted/60 [&:last-child>td]:border-b-0"
+                  className="group hover:bg-muted/60 [&:last-child>td]:border-b-0"
+                  {...cardTriggers(entry)}
                 >
                   <td className={`${cell} whitespace-nowrap`}>
                     <span className="inline-flex items-center gap-1.5">
@@ -144,8 +147,12 @@ export function BoardList({
                   <td className={`${cell} whitespace-nowrap text-muted-foreground`}>
                     <KindCounts counts={entry.counts} className="flex-nowrap text-xs" />
                   </td>
-                  <td className={`${cell} whitespace-nowrap text-muted-foreground`}>
+                  <td className={`${cell} relative whitespace-nowrap pr-10 text-muted-foreground`}>
                     {ago(entry.lastActive, now)}
+                    <CardMoreButton
+                      entry={entry}
+                      className="top-1/2 right-1.5 -translate-y-1/2 hover:bg-accent pointer-coarse:right-0"
+                    />
                   </td>
                 </tr>
               );

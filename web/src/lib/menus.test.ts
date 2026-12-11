@@ -1,0 +1,177 @@
+// The rule of docs/web.md, "Where an action lives", checked by code: every action a row's key
+// does is in that row's menu, every key a menu shows is in the key map, and the ? overlay and the
+// palette call an action by the name its menu gives it. A new key fails here until it has a menu
+// entry, or a line below saying where it lives instead.
+import { describe, expect, test } from 'bun:test';
+import type { HostedSession } from '@shared/types';
+import type { BoardEntry } from './board';
+import { type CardAction, cardMenu } from './board-menu';
+import { inboxMenu } from './inbox-menu';
+import { KEYMAP, type ShortcutId, type ShortcutScope } from './keymap';
+import { bindingKeys, type MenuEntry } from './row-menu';
+import { barMenu, choiceMenu, type SessionMenuContext, sessionMenu } from './session-menu';
+import { findShortcuts, SHORTCUT_GROUPS } from './shortcuts';
+
+/** The screens whose rows have menus. */
+const ROW_SCOPES: readonly ShortcutScope[] = ['terminals', 'board', 'inbox', 'skills'];
+
+/** Keys of those screens that act on no single row, and where a person finds them instead. */
+const NOT_IN_MENUS: Partial<Record<ShortcutId, string>> = {
+  'terminals.next': 'moves the choice: a click on a row',
+  'terminals.prev': 'moves the choice: a click on a row',
+  'terminals.needsYou': 'moves the choice: the Needs you filter beside the list',
+  'terminals.search': 'the filter field over the list',
+  'terminals.toggleGroup': 'a group heading, clicked',
+  'terminals.new': 'the New session button over the list',
+  'terminals.leave': 'a click outside the terminal',
+  'terminals.paste': 'the browser’s Paste',
+  'terminals.copy': 'the browser’s Copy',
+  'terminals.view': 'the Chat | Terminal switch over the session',
+  'board.next': 'moves the focus: the cards themselves',
+  'board.prev': 'moves the focus: the cards themselves',
+  'board.down': 'moves the focus: the cards themselves',
+  'board.up': 'moves the focus: the cards themselves',
+  'board.left': 'moves the focus: the cards themselves',
+  'board.right': 'moves the focus: the cards themselves',
+  'board.nextSection': 'moves the focus: the section headings',
+  'board.prevSection': 'moves the focus: the section headings',
+  'board.toggleSection': 'a section heading, clicked',
+  'board.search': 'the Find a session field',
+  'board.group': 'the Tickets and Sessions switch in the toolbar',
+  'skills.next': 'moves the focus: the rows themselves',
+  'skills.prev': 'moves the focus: the rows themselves',
+  'skills.search': 'the filter field over the list',
+  'skills.toggleGroup': 'a group heading, clicked',
+  'inbox.next': 'moves the focus: the rows themselves',
+  'inbox.prev': 'moves the focus: the rows themselves',
+  'inbox.dismissRead': 'the Dismiss read button in the header',
+  'inbox.unread': 'the Show filter over the list',
+};
+
+const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
+  id: 'h1',
+  title: 'Notes',
+  cwd: '/Users/me/Work/shop',
+  claudeSessionId: 'c1',
+  backing: 'terminal',
+  state: 'running',
+  position: 0,
+  origin: 'new',
+  originRef: null,
+  pid: 1,
+  exitCode: null,
+  cols: 80,
+  rows: 24,
+  createdAt: 1,
+  updatedAt: 1,
+  startedAt: 1,
+  exitedAt: null,
+  lastAttachedAt: null,
+  status: 'idle',
+  waitingFor: null,
+  viewers: 0,
+  project: null,
+  ...over,
+});
+
+const ctx = (over: Partial<SessionMenuContext> = {}): SessionMenuContext => ({
+  daemon: true,
+  open: false,
+  chosen: false,
+  unseen: true,
+  ...over,
+});
+
+/** A card as the board's menu reads it; only what the menu looks at is filled in. */
+const card = (over: Record<string, unknown> = {}): BoardEntry =>
+  ({
+    kind: 'session',
+    key: 's:c1',
+    status: 'waiting',
+    archived: false,
+    pinned: false,
+    unread: true,
+    session: { id: 'c1', cwd: '/Users/me/Work/shop', projectId: 'p1' },
+    ...over,
+  }) as unknown as BoardEntry;
+
+/** Every entry each screen's menus can show, over the states a row can be in. */
+function menusOf(scope: ShortcutScope): MenuEntry[] {
+  switch (scope) {
+    case 'terminals':
+      return [
+        ...sessionMenu(hosted(), ctx()),
+        ...sessionMenu(hosted(), ctx({ open: true })),
+        ...sessionMenu(hosted({ state: 'sleeping', status: null }), ctx()),
+        ...sessionMenu(hosted({ state: 'sleeping', archivedAt: 1 }), ctx()),
+        ...barMenu(hosted(), { ...ctx({ open: true }), selection: true, asShown: false }),
+        ...choiceMenu([hosted(), hosted({ id: 'h2', archivedAt: 1 })], { daemon: true }),
+      ];
+    case 'board':
+      return [
+        ...cardMenu(card(), { hostedId: 'h1' }),
+        ...cardMenu(card({ kind: 'ticket', ticket: 'PRJ-1', sessions: [] }), { hostedId: null }),
+      ] satisfies MenuEntry<CardAction>[];
+    case 'inbox':
+      return inboxMenu(
+        { readAt: null, about: { type: 'session', id: 'c1', label: 'Notes', path: '/s/c1' } },
+        { open: false, path: '/s/c1', kind: 'Note' },
+      );
+    default:
+      return [];
+  }
+}
+
+const label = (id: ShortcutId) =>
+  SHORTCUT_GROUPS.flatMap((g) => g.shortcuts).find((s) => s.id === id)?.label ?? '';
+
+describe('every row action is offered where a person looks', () => {
+  for (const scope of ROW_SCOPES) {
+    test(`${scope}: each key is in a row's menu, or says where it lives instead`, () => {
+      const inMenus = new Set(menusOf(scope).flatMap((e) => (e.shortcut ? [e.shortcut] : [])));
+      const missing = KEYMAP[scope]
+        .map((b) => b.id)
+        .filter((id) => !inMenus.has(id) && NOT_IN_MENUS[id] === undefined);
+      expect(missing).toEqual([]);
+      const both = KEYMAP[scope]
+        .map((b) => b.id)
+        .filter((id) => inMenus.has(id) && NOT_IN_MENUS[id]);
+      expect(both).toEqual([]);
+    });
+  }
+
+  test('nothing is excused that no longer has a key', () => {
+    const keyed = new Set(Object.values(KEYMAP).flatMap((bindings) => bindings.map((b) => b.id)));
+    expect(Object.keys(NOT_IN_MENUS).filter((id) => !keyed.has(id as ShortcutId))).toEqual([]);
+  });
+});
+
+describe('one name for an action in its menu, the ? overlay and the palette', () => {
+  const keyed = ROW_SCOPES.flatMap(menusOf).filter((e) => e.shortcut);
+
+  test('every key a menu shows is in the key map', () => {
+    for (const entry of keyed) {
+      if (entry.shortcut) expect(bindingKeys(entry.shortcut).length).toBeGreaterThan(0);
+    }
+  });
+
+  test('the overlay calls it by the menu’s name', () => {
+    const differ = keyed
+      .filter((e) => e.shortcut)
+      .filter((e) => {
+        const name = (e.name ?? e.label).toLowerCase();
+        return !label(e.shortcut as ShortcutId)
+          .toLowerCase()
+          .startsWith(name);
+      })
+      .map((e) => `${e.shortcut}: “${label(e.shortcut as ShortcutId)}” for “${e.name ?? e.label}”`);
+    expect(differ).toEqual([]);
+  });
+
+  test('typing the menu’s name in the palette finds the key', () => {
+    for (const entry of keyed) {
+      const found = findShortcuts(entry.name ?? entry.label).map((f) => f.shortcut.id);
+      expect(found).toContain(entry.shortcut as ShortcutId);
+    }
+  });
+});

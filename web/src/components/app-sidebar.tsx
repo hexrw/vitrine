@@ -606,6 +606,7 @@ export function AppSidebar() {
                     key={t.value}
                     value={t.value}
                     aria-label={t.label}
+                    title={t.label}
                     className="h-7"
                   >
                     <t.icon aria-hidden="true" />

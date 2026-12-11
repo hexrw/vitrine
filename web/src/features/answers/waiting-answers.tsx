@@ -104,6 +104,22 @@ function AnswerLine({ item }: { item: TodoItem }) {
   );
 }
 
+/**
+ * Send now: every answer still waiting goes to its session at once (the button here, and Send
+ * answers now in a session's menu).
+ */
+export function sendWaitingNow(
+  items: readonly TodoItem[],
+  send: (question: string) => Promise<unknown>,
+): void {
+  for (const item of items) {
+    send(item.record.id).catch((error: Error) =>
+      toast.error(ANSWER.sendFailed, { description: error.message }),
+    );
+  }
+  toast.success(ANSWER.sentToast);
+}
+
 /** One session's answers on their way, with Send now when Vitrine can type into the session. */
 export function WaitingAnswers({
   items,
@@ -137,16 +153,7 @@ export function WaitingAnswers({
             variant="secondary"
             title={button.hint}
             disabled={send.isPending}
-            onClick={() => {
-              for (const item of waiting) {
-                send
-                  .mutateAsync(item.record.id)
-                  .catch((error: Error) =>
-                    toast.error(ANSWER.sendFailed, { description: error.message }),
-                  );
-              }
-              toast.success(ANSWER.sentToast);
-            }}
+            onClick={() => sendWaitingNow(waiting, send.mutateAsync)}
           >
             <Send aria-hidden="true" />
             {button.label}

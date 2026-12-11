@@ -1,0 +1,181 @@
+import { describe, expect, test } from 'bun:test';
+import type { SkillSummary, TodoItem } from '@shared/types';
+import type { BoardEntry } from './board';
+import { cardMenu } from './board-menu';
+import { inboxMenu } from './inbox-menu';
+import { focusAfter, grouped, keyHint, type MenuEntry } from './row-menu';
+import { skillMenu } from './skill-menu';
+import { todoMenu } from './todo-menu';
+
+const ids = (entries: readonly MenuEntry[]) => entries.map((e) => e.id);
+const find = (entries: readonly MenuEntry[], id: string) => entries.find((e) => e.id === id);
+
+/** A card as the board's menu reads it; only what the menu looks at is filled in. */
+const card = (over: Record<string, unknown> = {}): BoardEntry =>
+  ({
+    kind: 'session',
+    key: 's:c1',
+    status: 'idle',
+    archived: false,
+    pinned: false,
+    unread: false,
+    session: { id: 'c1', cwd: '/Users/me/Work/shop', projectId: 'p1' },
+    ...over,
+  }) as unknown as BoardEntry;
+
+describe('a board card’s menu', () => {
+  test('a session Vitrine runs: open it here, in a tab or in Sessions; pin, archive, copy', () => {
+    const menu = cardMenu(card(), { hostedId: 'h1' });
+    expect(ids(menu)).toEqual([
+      'open',
+      'openTab',
+      'openInSessions',
+      'project',
+      'pin',
+      'archive',
+      'copyId',
+      'copyResume',
+      'copyPath',
+    ]);
+    expect(keyHint(find(menu, 'pin') ?? { keys: [] })).toBe('P');
+    expect(keyHint(find(menu, 'archive') ?? { keys: [] })).toBe('H');
+    expect(keyHint(find(menu, 'open') ?? { keys: [] })).toBe('↵');
+  });
+
+  test('waiting and unread: Answer and Mark as read; not run here: no Open in Sessions', () => {
+    const menu = cardMenu(card({ status: 'waiting', unread: true }), { hostedId: null });
+    expect(ids(menu)).toContain('answer');
+    expect(ids(menu)).toContain('markRead');
+    expect(ids(menu)).not.toContain('openInSessions');
+  });
+
+  test('archived and pinned: Bring back and Unpin, under the names their keys have', () => {
+    const menu = cardMenu(card({ archived: true, pinned: true }), { hostedId: null });
+    expect(find(menu, 'archive')?.label).toBe('Bring back');
+    expect(find(menu, 'archive')?.name).toBe('Archive');
+    expect(find(menu, 'pin')?.label).toBe('Unpin');
+  });
+
+  test('a ticket: its key to copy, no session’s id or folder', () => {
+    const menu = cardMenu(card({ kind: 'ticket', ticket: 'PRJ-1', sessions: [] }), {
+      hostedId: null,
+    });
+    expect(ids(menu)).toEqual(['open', 'openTab', 'pin', 'archive', 'copyKey']);
+  });
+});
+
+describe('an Inbox row’s menu', () => {
+  const about = { type: 'session' as const, id: 'c1', label: 'Notes', path: '/s/c1' };
+
+  test('unread, about something still there: read here, open it, mark read, dismiss, mute last', () => {
+    const menu = inboxMenu({ readAt: null, about }, { open: false, path: '/s/c1', kind: 'Note' });
+    expect(ids(menu)).toEqual(['open', 'go', 'read', 'dismiss', 'copy', 'mute']);
+    expect(find(menu, 'go')?.label).toBe('Open Notes');
+    expect(find(menu, 'read')?.label).toBe('Mark read');
+    expect(
+      grouped(menu)
+        .at(-1)
+        ?.map((e) => e.id),
+    ).toEqual(['mute']);
+  });
+
+  test('read and open, about something gone: Mark unread, Close it, no way there', () => {
+    const menu = inboxMenu({ readAt: 5, about }, { open: true, path: null, kind: 'Note' });
+    expect(ids(menu)).not.toContain('go');
+    expect(find(menu, 'read')?.label).toBe('Mark unread');
+    expect(find(menu, 'open')?.label).toBe('Close it');
+  });
+});
+
+const todo = (record: Record<string, unknown>, hostedId: string | null = null): TodoItem =>
+  ({
+    record: { id: 'a1', kind: 'action', state: 'open', text: 'Post it', draft: null, ...record },
+    session: { id: 'c1', hostedId },
+  }) as unknown as TodoItem;
+
+describe('a To do row’s menu', () => {
+  test('an open action: its session, Mark done and Drop, Select, History, copy', () => {
+    const menu = todoMenu(todo({ draft: 'Hello' }, 'h1'), {
+      view: 'open',
+      selected: false,
+      history: false,
+      busy: false,
+    });
+    expect(ids(menu)).toEqual([
+      'session',
+      'terminal',
+      'close',
+      'drop',
+      'select',
+      'history',
+      'copyText',
+      'copyDraft',
+    ]);
+    expect(find(menu, 'close')?.label).toBe('Mark done');
+  });
+
+  test('a question is Mark answered; while saving, closing says why it waits', () => {
+    const menu = todoMenu(todo({ kind: 'question' }), {
+      view: 'open',
+      selected: true,
+      history: true,
+      busy: true,
+    });
+    expect(find(menu, 'close')?.label).toBe('Mark answered');
+    expect(find(menu, 'close')?.disabled).toBeTruthy();
+    expect(find(menu, 'select')?.label).toBe('Deselect');
+    expect(find(menu, 'history')?.checked).toBe(true);
+  });
+
+  test('closed: Reopen only', () => {
+    const menu = todoMenu(todo({ state: 'done' }), {
+      view: 'closed',
+      selected: false,
+      history: false,
+      busy: false,
+    });
+    expect(ids(menu)).toEqual(['session', 'reopen', 'history', 'copyText']);
+  });
+});
+
+const skill = (over: Partial<SkillSummary> = {}): SkillSummary =>
+  ({
+    id: 's1',
+    name: 'review',
+    invocation: '/review',
+    path: '/x',
+    switchable: 'skill',
+    ...over,
+  }) as unknown as SkillSummary;
+
+describe('a skill row’s menu', () => {
+  test('its switch, by what it turns; the name and path to copy', () => {
+    expect(skillMenu(skill(), { plugin: null, switchable: true }).map((e) => e.label)).toEqual([
+      'Open',
+      'Open in a new tab',
+      'Turn review off',
+      'Copy the name',
+      'Copy the path',
+    ]);
+    expect(
+      find(skillMenu(skill({ off: true }), { plugin: 'kit', switchable: true }), 'switch')?.label,
+    ).toBe('Turn the plugin kit on');
+    expect(ids(skillMenu(skill(), { plugin: null, switchable: false }))).not.toContain('switch');
+  });
+});
+
+describe('where the focus goes when rows leave a list', () => {
+  const ids = ['a', 'b', 'c', 'd'];
+  test('the next row; the one before when it was the last; none when none is left', () => {
+    expect(focusAfter(ids, ['b'])).toBe('c');
+    expect(focusAfter(ids, ['d'])).toBe('c');
+    expect(focusAfter(['a'], ['a'])).toBeNull();
+  });
+
+  test('several at once: the first row after them that stays, else the last before them', () => {
+    expect(focusAfter(ids, ['b', 'c'])).toBe('d');
+    expect(focusAfter(ids, ['a', 'c'])).toBe('d');
+    expect(focusAfter(ids, ['c', 'd'])).toBe('b');
+    expect(focusAfter(ids, ['x'])).toBeNull();
+  });
+});

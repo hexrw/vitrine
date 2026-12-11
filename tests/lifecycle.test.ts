@@ -4,11 +4,12 @@
 // what archiving leaves open, and the server's sweep and endpoints against a daemon running the
 // fake claude.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import { getHosted, promptDraft, updateHosted } from '../src/core/hosted.ts';
+import { locateTranscript } from '../src/core/indexer.ts';
 import {
   type ArchiveFacts,
   archive,
@@ -31,6 +32,7 @@ import { FrameReader, jsonFrame, parseMessage } from '../src/daemon/protocol.ts'
 import { CONTINUE_PROMPT } from '../src/daemon/restart.ts';
 import { archiveUntouched, openSession, sleepIdle } from '../src/server/lifecycle.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
+import { compactBlock, compactCommand, compactFocus } from '../src/shared/compact-now.ts';
 import type {
   HostedArchiveResponse,
   HostedSession,
@@ -541,6 +543,49 @@ describe('the server with a session daemon', () => {
       'the continue prompt answered',
     );
     await call('stop', { id: s.id });
+  });
+
+  test('Compact from the menu types /compact with its focus while idle; refused while it works', async () => {
+    const s = await started('compact-me');
+    const post = (body: unknown) =>
+      fetch(`${base}/${s.id}/compact`, {
+        method: 'POST',
+        headers: { 'X-Vitrine-Token': token, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    expect((await post({ focus: 'x'.repeat(501) })).status).toBe(400);
+    await call('prompt', { id: s.id, text: 'busy 4' });
+    await until(async () => (await call('get', { id: s.id })).status === 'busy', 'it working');
+    const working = await post({ focus: 'the cart fix' });
+    expect(working.status).toBe(409);
+    expect(((await working.json()) as { error: string }).error).toContain('working');
+    await until(async () => (await call('get', { id: s.id })).status === 'idle', 'idle again');
+    await api<HostedSessionResponse>(`/${s.id}/compact`, {
+      method: 'POST',
+      body: JSON.stringify({ focus: '  the cart\n fix ' }),
+    });
+    await until(
+      async () => (await call('read', { id: s.id })).text.includes('Compacted'),
+      'the compaction',
+    );
+    // The focus reached Claude as one line, as the transcript records the command.
+    const row = getHosted(db, s.id);
+    const transcript = locateTranscript(row?.claudeSessionId ?? '', row?.cwd ?? '');
+    expect(readFileSync(transcript ?? '', 'utf8')).toContain('<command-args>the cart fix<');
+    await call('stop', { id: s.id });
+  });
+
+  test('when a session can be compacted from its menu', () => {
+    const idle = { state: 'running', status: 'idle' };
+    expect(compactBlock(idle, false)).toBeNull();
+    expect(compactBlock(idle, true)).toBe('scheduled');
+    expect(compactBlock({ state: 'running', status: 'busy' }, false)).toBe('working');
+    expect(compactBlock({ state: 'running', status: 'waiting' }, false)).toBe('waits');
+    expect(compactBlock({ state: 'running', status: null, dialog: 'trust' }, false)).toBe('waits');
+    expect(compactBlock({ state: 'running', status: null }, false)).toBe('working');
+    expect(compactBlock({ state: 'sleeping', status: null }, false)).toBe('asleep');
+    expect(compactCommand(compactFocus(' a\n b ') ?? '')).toBe('/compact a b');
+    expect(compactCommand('')).toBe('/compact');
   });
 
   test("an older daemon's answers get the record's life cycle from the store", () => {
