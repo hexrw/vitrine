@@ -1347,6 +1347,8 @@ export interface SessionResponse {
   now: number;
   /** Project, work items, pull requests and work records. Always sent; optional for old fixtures. */
   work?: SessionWork;
+  /** While its Claude session runs on this machine: where, when read (see LiveWhere). */
+  liveWhere?: LiveWhere | null;
 }
 
 /**
@@ -3015,6 +3017,45 @@ export type HostedExitReason = 'stopped' | 'exited' | 'crashed' | 'untrusted';
  */
 export type HostedDialog = 'trust' | 'shell';
 
+/**
+ * What holds a process, as its ancestors show (src/core/where-running.ts):
+ * terminal     a terminal app (iTerm2, Terminal, WezTerm);
+ * multiplexer  tmux, screen, Zellij, herdr;
+ * editor       an editor's integrated terminal (VS Code, Cursor, a JetBrains IDE);
+ * ssh          an SSH login on this machine;
+ * background   no terminal at all, and nothing known holds it;
+ * unknown      a terminal, but no program the table knows (its own name is then given).
+ */
+export type LiveWhereKind =
+  | 'terminal'
+  | 'multiplexer'
+  | 'editor'
+  | 'ssh'
+  | 'background'
+  | 'unknown';
+
+/**
+ * Where a Claude session that runs outside Vitrine runs: read from its process (Claude Code's live
+ * session file names it) and that process's ancestors, once per process and kept while it lives.
+ * Absent while not read yet, or when `ps` could not be asked: then only "Running elsewhere" is
+ * known.
+ */
+export interface LiveWhere {
+  kind: LiveWhereKind;
+  /** The program's own name (an app's or an executable's, never a path); null when none holds it. */
+  program: string | null;
+  /** Its readable name ("WezTerm", "tmux", "VS Code"), else the program's own name; null with none. */
+  name: string | null;
+  /** What that program itself runs in, when known: the terminal a multiplexer is attached from, the terminal around an editor's. */
+  inside: { kind: LiveWhereKind; name: string } | null;
+  /** Its terminal device ("ttys003", "pts/2"); null with none. */
+  tty: string | null;
+  /** The Claude process. */
+  pid: number;
+  /** When that process started (Claude Code's live session file), ms; null when not said. */
+  since: number | null;
+}
+
 export interface HostedSession {
   id: string;
   title: string | null;
@@ -3092,6 +3133,8 @@ export interface HostedSession {
    * Waking it is refused until that one is closed. False otherwise.
    */
   liveElsewhere?: boolean;
+  /** With liveElsewhere: where that process runs, when read (see LiveWhere); else absent or null. */
+  liveWhere?: LiveWhere | null;
   /** Its Claude session's prompt cache (see CacheStatus); null when nothing says. */
   cache?: CacheStatus | null;
   /**
@@ -3241,8 +3284,10 @@ export interface HerdrImportRow {
   /** herdr's word for what the agent is doing (working, idle, ...). */
   agentStatus: string | null;
   action: HerdrImportAction;
-  /** Its Claude session still runs (in herdr): it wakes here only once closed there. */
+  /** Its Claude session still runs (in herdr or elsewhere): it wakes here only once closed there. */
   live: boolean;
+  /** With live: where that process runs, when read (see LiveWhere). */
+  liveWhere?: LiveWhere | null;
   /** The record made; null in a plan, or for a pane not chosen. */
   id: string | null;
 }
@@ -3471,6 +3516,8 @@ export interface HostedResumable {
   prompts: number | null;
   /** Why it is not offered to resume; null when it is. */
   held: HostedResumableHeld | null;
+  /** Held running: where its Claude runs, when read (see LiveWhere). */
+  liveWhere?: LiveWhere | null;
   /** The Vitrine terminal running it (held hosted). */
   hostedId: string | null;
   /** Its folder is gone: the branch checked out where it resumes, what the person finds there. */

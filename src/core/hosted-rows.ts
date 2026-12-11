@@ -1,7 +1,7 @@
 // What the board knows of hosted sessions, added to each record as the web server answers (see
 // HostedSession in src/shared/types.ts): the project its folder belongs to, its Claude session's
 // name, tickets and pull request, when it last did something, and whether its Claude session
-// runs somewhere else. Read only: nothing here makes a project or writes a row, so a list can be
+// runs somewhere else, and where. Read only: nothing here makes a project or writes a row, so a list can be
 // answered as often as it is asked for.
 import { and, eq, inArray } from 'drizzle-orm';
 import type { HostedSession, ProjectRef, PullRequestRef } from '../shared/types.ts';
@@ -15,9 +15,16 @@ import { type SessionRefs, sessionRefs, toProjectRef } from './refs.ts';
 import * as t from './schema.ts';
 import { readLive } from './sessions.ts';
 import { heavyMarks } from './spend.ts';
+import { type LiveProcess, whereSoon } from './where-running.ts';
 
 /** The Claude sessions whose process runs now, from Claude Code's live session files. */
 export type LiveSessions = () => ReadonlyMap<string, unknown>;
+
+/** A live file's process, when the value read has one. */
+const processOf = (value: unknown): LiveProcess | null =>
+  value && typeof value === 'object' && typeof (value as LiveProcess).pid === 'number'
+    ? (value as LiveProcess)
+    : null;
 
 type ProjectRow = typeof t.projects.$inferSelect;
 
@@ -206,6 +213,11 @@ export function withBoardFacts(
       activeAt,
       statusAt,
       liveElsewhere,
+      // Where it runs, as read once per process (src/core/where-running.ts); never waited for.
+      liveWhere:
+        liveElsewhere && s.claudeSessionId
+          ? whereSoon(processOf(elsewhere.get(s.claudeSessionId)))
+          : null,
       cache: s.claudeSessionId ? (caches.get(s.claudeSessionId) ?? null) : null,
       heavy: s.claudeSessionId ? (heavy.get(s.claudeSessionId) ?? null) : null,
       answersWaiting: s.claudeSessionId ? (waiting.get(s.claudeSessionId) ?? 0) : 0,

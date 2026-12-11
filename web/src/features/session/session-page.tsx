@@ -115,7 +115,7 @@ export function SessionPage({ id }: { id: string }) {
       <NoticeStrip sessionId={session.id} className="mb-3" />
       <HeavyNotice sessionId={session.id} heavy={session.heavy} className="mb-3" />
       <Overview session={session} card={card} work={work} activity={activity.data} />
-      <SessionTerminal session={session} />
+      <SessionTerminal session={session} liveWhere={data.liveWhere} />
       <SessionRows
         sessionId={session.id}
         cwd={session.cwd}

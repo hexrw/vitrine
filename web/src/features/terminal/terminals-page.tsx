@@ -1051,6 +1051,7 @@ export function TerminalsPage({
               onLeave={leave}
               onFocusChange={setFocused}
               elsewhere={current.liveElsewhere === true}
+              where={current.liveWhere}
               replies={() => replies.data?.replies.map((r) => r.text) ?? []}
               copyPrefs={() => ({ mode: asShown ? 'shown' : 'clean', format: copyFormat })}
               onCopyKey={copyKey}

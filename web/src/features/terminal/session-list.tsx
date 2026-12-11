@@ -79,6 +79,7 @@ import {
   type TerminalGroup,
 } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
+import { elsewhereNote } from '@/lib/where-running';
 import { pullRequestChips, pullRequestLabel, pullRequestSentence } from '@/lib/work-status';
 import { RenameField } from './rename-field';
 import { SlotRowMark } from './slot-indicator';
@@ -509,7 +510,11 @@ function Row({
                 <span className="flex min-w-0 items-center gap-2 text-xs leading-4">
                   {busy?.browser && <BrowserBadge compact={detail.text !== ''} />}
                   <span
-                    title={detail.tone === 'elsewhere' ? TERMINAL.elsewhereNote : undefined}
+                    title={
+                      detail.tone === 'elsewhere'
+                        ? elsewhereNote(session, session.liveWhere, now)
+                        : undefined
+                    }
                     className={cn(
                       'min-w-0 flex-1 truncate',
                       detail.tone === 'needs' && 'font-medium text-waiting-ink',

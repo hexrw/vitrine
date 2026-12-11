@@ -1,7 +1,7 @@
 // `vitrine session ...`, each command, against a daemon process and a fake claude.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import { getHosted, listHosted, liveRecordOf, statusOf, updateHosted } from '../src/core/hosted.ts';
 import { readLive } from '../src/core/sessions.ts';
@@ -503,6 +503,68 @@ describe('vitrine session', () => {
     const again = await vitrine(box, ['session', 'import-herdr'], { env });
     expect(again.out).toContain('skipped: hosted already');
     expect(Bun.file(join(box.root, 'herdr-writes')).size).toBe(0);
+  });
+
+  test('a herdr pane whose Claude session now runs in a terminal window: where it runs, never herdr', async () => {
+    const sid = 'herdr-session-0002';
+    const project = join(box.claudeDir, 'projects', '-work-iota');
+    mkdirSync(project, { recursive: true });
+    writeFileSync(
+      join(project, `${sid}.jsonl`),
+      `${JSON.stringify({ type: 'user', cwd: folder('iota'), sessionId: sid })}\n`,
+    );
+    // Claude Code's live file: the session runs, in this test's process.
+    const liveFile = join(box.claudeDir, 'sessions', 'iota.json');
+    mkdirSync(dirname(liveFile), { recursive: true });
+    writeFileSync(
+      liveFile,
+      JSON.stringify({ pid: process.pid, sessionId: sid, cwd: folder('iota'), startedAt: 1 }),
+    );
+    // herdr still lists the pane it once ran in; ps shows the process in a WezTerm window.
+    const herdr = join(box.root, 'herdr-iota');
+    const panes = {
+      result: {
+        panes: [
+          {
+            agent: 'claude',
+            agent_session: { agent: 'claude', value: sid },
+            cwd: folder('iota'),
+            label: 'Iota ticket',
+            pane_id: 'w2:p1',
+          },
+        ],
+      },
+    };
+    writeFileSync(herdr, `#!/bin/sh\ncat <<'EOF'\n${JSON.stringify(panes)}\nEOF\n`);
+    const ps = join(box.root, 'ps-iota');
+    writeFileSync(
+      ps,
+      `#!/bin/sh\ncat <<'EOF'\n  744     1 ??       /Applications/WezTerm.app/Contents/MacOS/wezterm-gui\n  910   744 ttys003  -zsh\n${process.pid}   910 ttys003  claude\nEOF\n`,
+    );
+    chmodSync(herdr, 0o755);
+    chmodSync(ps, 0o755);
+    const env = { VITRINE_HERDR_BIN: herdr, VITRINE_PS_BIN: ps };
+    try {
+      const imported = await vitrine(box, ['session', 'import-herdr'], { env });
+      expect(imported.out).toContain(
+        '(running elsewhere, in WezTerm: close it there before opening it here)',
+      );
+      expect(imported.out).not.toContain('running in herdr');
+      const list = await vitrine(box, ['session', 'list'], { env });
+      expect(list.out).toMatch(/running elsewhere: in WezTerm, since .* \(pid \d+, ttys003\)/);
+      const json = JSON.parse((await vitrine(box, ['session', 'list', '--json'], { env })).out) as {
+        sessions: HostedSession[];
+      };
+      const row = json.sessions.find((s) => s.claudeSessionId === sid);
+      expect(row).toMatchObject({
+        origin: 'herdr',
+        state: 'sleeping',
+        liveElsewhere: true,
+        liveWhere: { kind: 'terminal', name: 'WezTerm', tty: 'ttys003', pid: process.pid },
+      });
+    } finally {
+      rmSync(liveFile, { force: true });
+    }
   });
 
   test('archive puts a running session to sleep and out of the list; unarchive brings it back', async () => {

@@ -28,6 +28,13 @@ console.log(`vitrine e2e: seeded ${root}${seeded.videoMade ? '' : ' (stored clip
 // Hosted sessions: the daemon and the terminals it starts see this environment.
 const fakeClaude = join(root, 'fake-claude');
 writeFakeClaude(fakeClaude);
+writeFileSync(
+  join(root, 'fake-ps'),
+  `#!/bin/sh\nexec cat "${join(root, 'ps-table')}" 2>/dev/null\n`,
+  {
+    mode: 0o755,
+  },
+);
 for (const key of Object.keys(process.env)) {
   if (key.startsWith('HERDR_') || key === 'CLAUDECODE' || key.startsWith('CLAUDE_CODE_')) {
     delete process.env[key];
@@ -38,6 +45,9 @@ Object.assign(process.env, {
   VITRINE_SESSION_CLAUDE: fakeClaude,
   VITRINE_NOTIFY_LOG: join(root, 'notify.log'),
   VITRINE_HERDR_BIN: join(root, 'no-herdr'),
+  // Where a session that runs elsewhere runs: the process table a spec writes to ps-table, else
+  // none (only "Running elsewhere" is known), never this machine's own.
+  VITRINE_PS_BIN: join(root, 'fake-ps'),
   FAKE_BUN: process.execPath,
   FAKE_MAIN: MAIN,
 });

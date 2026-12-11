@@ -20,7 +20,7 @@ import { Indexer } from '../core/indexer.ts';
 import { claudeDir, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { readPlugins } from '../core/plugins.ts';
 import { GitHubAccess, type GitHubAccessOptions } from '../core/repositories.ts';
-import { liveSignature, syncLive } from '../core/sessions.ts';
+import { liveSignature, readLive, syncLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { skillPlaces } from '../core/skills.ts';
 import { sweepSkillsTrash } from '../core/skills-manage.ts';
@@ -28,6 +28,7 @@ import { applyVideoRetention } from '../core/storage.ts';
 import { purgeExpiredTrash } from '../core/store.ts';
 import { ProviderSync } from '../core/sync.ts';
 import { sweepTodo } from '../core/todo.ts';
+import { onWhereChange, refreshWhere } from '../core/where-running.ts';
 import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
 import { ChangeHub, createApp } from './app.ts';
 import { Helper, type HelperOptions, helperFolder } from './helper/service.ts';
@@ -71,6 +72,8 @@ export function watchChanges({
       if (signature === synced) return;
       synced = signature;
       if (syncLive(db)) hub.notify();
+      // Where each live session's process runs, read once per process; the pages hear when read.
+      void refreshWhere(readLive().values());
     } catch (error) {
       console.error('vitrine: session sync failed:', error);
     }
@@ -129,6 +132,7 @@ export function watchChanges({
   };
   const stopWatchingClients = hub.onClients(onClients);
   onClients(hub.clients);
+  const stopWhere = onWhereChange(() => hub.notify());
 
   return () => {
     clearInterval(sweep);
@@ -136,6 +140,7 @@ export function watchChanges({
     if (poll) clearInterval(poll);
     poll = null;
     stopWatchingClients();
+    stopWhere();
     watcher?.close();
     watcher = null;
   };

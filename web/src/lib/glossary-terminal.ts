@@ -8,8 +8,16 @@ import type { HostedResumableHeld, HostedResumableSource, HostedState } from '@s
 import { ARCHIVED, CACHE, NEEDS_YOU, NEW_SESSION, SESSIONS_ABOUT, SESSIONS_PAGE } from './glossary';
 import type { NewAction } from './new-session';
 
-/** Not running here, while its Claude session runs in herdr or another terminal. */
+/**
+ * Not running here, while its Claude session runs in another process: a terminal window, tmux,
+ * herdr, an editor's terminal. Followed by where, when its process shows it (where-running.ts).
+ */
 const ELSEWHERE = 'Running elsewhere';
+/** Closing it there comes first: two processes on one session would corrupt it. */
+const TWO_PROCESSES = 'two processes on one session would corrupt it.';
+/** Held back as running elsewhere: where (whereFull), then what to do. */
+const HELD_RUNNING = (where: string) =>
+  `${where}. Close it there to resume it here: ${TWO_PROCESSES}`;
 
 /** What Enter does in the New session dialog, said in its description. */
 const ENTER_DOES: Record<NewAction | 'resume' | 'reopen' | 'clone', string> = {
@@ -39,7 +47,7 @@ const HELD_SHORT: Record<HostedResumableHeld, string> = {
 /** How many found are held back, for each reason. */
 const HELD_COUNT: Record<HostedResumableHeld, (n: number) => string> = {
   hosted: (n) => `${n} open in Vitrine`,
-  running: (n) => `${n} running in another terminal`,
+  running: (n) => `${n} running elsewhere`,
   archived: (n) => `${n} archived`,
   temporary: (n) => plural(n, 'in a temporary folder', 'in temporary folders'),
   subagent: (n) => `${n} by subagents`,
@@ -66,8 +74,7 @@ const onBranch = (branch: string | null) => (branch ? `, on ${branch}` : '');
 const HELD_WHY: Record<HostedResumableHeld, string> = {
   // Its state there not known yet; IN_VITRINE says each.
   hosted: 'It is open in Vitrine. Enter opens it.',
-  running:
-    'Its Claude runs in another terminal now. Close it there to resume it here: two processes on one session would corrupt it.',
+  running: HELD_RUNNING(ELSEWHERE),
   archived: 'Archived on the board.',
   temporary: 'It ran in a temporary folder, which Vitrine does not resume in.',
   subagent: 'A subagent ran it, in a worktree of its own.',
@@ -200,13 +207,25 @@ export const TERMINAL = {
   /** The last screen of a sleeping session, with why and since when it sleeps. */
   sleepingSince: (why: string, when: string | null) =>
     `${when ? `${why}, ${when}` : why}: this is its last screen. Waking resumes the Claude session.`,
-  elsewhereNote:
-    'This Claude session is running somewhere else (herdr or another terminal). Close it there before waking it here: two processes on one session would corrupt it.',
+  /** The bar under it: where it runs (whereFull), then what to do. */
+  elsewhereNote: (where: string) =>
+    `${where}. Close it there before waking it here: ${TWO_PROCESSES}`,
   neverRanTitle: 'No screen yet',
   /** Running elsewhere and never run here: what to do comes first. */
   elsewhereTitle: 'Close it where it runs first',
-  elsewhereNeverRan:
-    'Its Claude session runs in herdr or another terminal, and it has not run in Vitrine yet. Close it there, then wake it here: two processes on one session would corrupt it.',
+  elsewhereNeverRan: (where: string) =>
+    `${where}. It has not run in Vitrine yet: close it there, then wake it here; ${TWO_PROCESSES}`,
+  /** Where a session that runs elsewhere runs, in pieces (web/src/lib/where-running.ts). */
+  runsIn: {
+    in: (name: string) => `in ${name}`,
+    inside: (name: string) => `inside ${name}`,
+    overSsh: 'over SSH',
+    background: 'in the background, with no terminal',
+    since: (time: string) => `since ${time}`,
+    pid: (pid: number) => `pid ${pid}`,
+  },
+  /** A record brought over from herdr: said apart from where its session runs now. */
+  importedFromHerdr: 'Imported from herdr',
   neverRan: (action: string) =>
     `It has not run in Vitrine yet, so there is no last screen to show. ${action} resumes its Claude conversation in this terminal.`,
   exitedNote: (how: string) =>
@@ -325,6 +344,8 @@ export const TERMINAL = {
   /** Why the one chosen is held back; for one open in Vitrine, by its state there when known. */
   heldWhy: (why: HostedResumableHeld, state: HostedState | null = null) =>
     why === 'hosted' && state ? IN_VITRINE[state] : HELD_WHY[why],
+  /** Held back as running elsewhere, with where it runs (whereFull). */
+  heldRunning: HELD_RUNNING,
   /** Running in another terminal, with a page in Vitrine too: what that page shows. */
   runningHostedNote:
     'Its page in Vitrine shows the last screen it had here and does not wake it while it runs there.',
@@ -437,7 +458,8 @@ export const TERMINAL = {
   herdrLoading: 'Asking herdr for its panes',
   herdrNone: 'herdr has no Claude pane to bring over.',
   herdrUnavailable: 'herdr could not be asked',
-  herdrLive: 'Still running in herdr: close the pane there before waking it here.',
+  /** A pane's Claude session runs (in herdr or elsewhere): where (whereFull), then what to do. */
+  herdrLive: (where: string) => `${where}. Close it there before waking it here.`,
   herdrChosen: (n: number, of: number) => `${n} of ${of} chosen`,
   selectAll: 'Select all',
   selectNone: 'Select none',
@@ -454,8 +476,8 @@ export const TERMINAL = {
   resumeInVitrine: 'Resume in Vitrine',
   resumeInVitrineNote:
     'This session has ended. Resuming it starts claude --resume in its folder, in a terminal Vitrine keeps.',
-  liveElsewhere:
-    'This session runs somewhere else (herdr or another terminal). Close it there to open it in Vitrine; two processes on one session would corrupt it.',
+  liveElsewhere: (where: string) =>
+    `${where}. Close it there to open it in Vitrine; ${TWO_PROCESSES}`,
   otherHost: (host: string) =>
     `This session ran on ${host}; Vitrine can resume only this machine’s.`,
   // notifications

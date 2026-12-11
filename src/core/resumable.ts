@@ -41,6 +41,7 @@ import {
   WORKTREES_DIR,
 } from './start.ts';
 import { sessionLine } from './transcript.ts';
+import { whereSoon } from './where-running.ts';
 
 const HEAD_STEPS = [64 << 10, 256 << 10, 1 << 20];
 const TAIL = 128 << 10;
@@ -598,6 +599,7 @@ async function catalogue(db: Db): Promise<CatalogueEntry[]> {
       prompts,
       held,
       hostedId: terminal?.id ?? null,
+      ...(held === 'running' ? { liveWhere: whereSoon(live.get(file.id)) } : {}),
     };
     list.push({
       session,

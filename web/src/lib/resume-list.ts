@@ -16,6 +16,7 @@ import type {
 import { TERMINAL } from './glossary-terminal';
 import { shortPath } from './hosted';
 import { folderSlug, startOf, worktreeNameOf, worktreePath } from './new-session';
+import { whereFull } from './where-running';
 
 /** The most matches the server's search sends at once (GET .../resumable/search). */
 export const SEARCH_MAX = 200;
@@ -350,7 +351,11 @@ export function resumeNote(
   if (action.kind === 'open') return TERMINAL.heldWhy('hosted', hosted);
   if (action.kind === 'none') {
     const facts = heldFacts(s);
-    const why = (facts.length > 0 ? facts : [action.why]).map((r) => TERMINAL.heldWhy(r)).join(' ');
+    const why = (facts.length > 0 ? facts : [action.why])
+      .map((r) =>
+        r === 'running' ? TERMINAL.heldRunning(whereFull(s.liveWhere)) : TERMINAL.heldWhy(r),
+      )
+      .join(' ');
     return s.held === 'running' && s.hostedId ? `${why} ${TERMINAL.runningHostedNote}` : why;
   }
   const branch = s.resumeBranch ?? null;
