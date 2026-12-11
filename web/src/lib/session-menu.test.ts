@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import type { HostedSession } from '@shared/types';
+import type { HostedAutoAccept, HostedSession } from '@shared/types';
 import { grouped, keyHint, MENU_GROUPS, type MenuEntry } from './row-menu';
-import { choiceMenu, type SessionMenuContext, sessionMenu } from './session-menu';
+import { barMenu, choiceMenu, type SessionMenuContext, sessionMenu } from './session-menu';
 
 const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
   id: 'h1',
@@ -45,6 +45,7 @@ describe('a row’s menu, by state', () => {
     const menu = sessionMenu(hosted(), ctx());
     expect(ids(menu)).toEqual([
       'open',
+      'showTerminal',
       'openTab',
       'full',
       'activity',
@@ -73,12 +74,15 @@ describe('a row’s menu, by state', () => {
     ]);
   });
 
-  test('working: the same as idle; the open one types in its terminal instead of opening', () => {
-    expect(ids(sessionMenu(hosted({ status: 'busy' }), ctx()))).toEqual(
-      ids(sessionMenu(hosted(), ctx())),
-    );
+  test('working: as idle, with Interrupt after Stop; the open one types in it instead of opening', () => {
+    const busy = ids(sessionMenu(hosted({ status: 'busy' }), ctx()));
+    expect(busy.filter((id) => id !== 'interrupt')).toEqual(ids(sessionMenu(hosted(), ctx())));
+    expect(busy.slice(busy.indexOf('stop'), busy.indexOf('stop') + 2)).toEqual([
+      'stop',
+      'interrupt',
+    ]);
     const open = sessionMenu(hosted({ status: 'busy' }), ctx({ open: true }));
-    expect(ids(open).slice(0, 2)).toEqual(['focus', 'openTab']);
+    expect(ids(open).slice(0, 3)).toEqual(['focus', 'showTerminal', 'openTab']);
   });
 
   test('waiting on the owner: Answer comes right after the ways to open it', () => {
@@ -152,6 +156,81 @@ describe('a row’s menu, by state', () => {
     expect(entry(menu, 'activity')?.checked).toBe(true);
     expect(entry(menu, 'keepAwake')?.checked).toBe(true);
     expect(entry(menu, 'full')?.label).toBe('Leave full window');
+  });
+});
+
+const auto = (over: Partial<HostedAutoAccept> = {}): HostedAutoAccept => ({
+  switch: false,
+  on: false,
+  kinds: 'edits',
+  scope: 'switched',
+  count: 0,
+  ...over,
+});
+
+describe('the chat view’s entries', () => {
+  test('the other view of the pane, under the ways to open it, with T', () => {
+    const chat = sessionMenu(hosted(), ctx({ view: 'chat' }));
+    expect(entry(chat, 'showTerminal')).toMatchObject({
+      label: 'Show the terminal',
+      name: 'Chat or terminal',
+      group: 'open',
+    });
+    expect(entry(chat, 'showChat')).toBeUndefined();
+    const terminal = sessionMenu(hosted(), ctx({ view: 'terminal' }));
+    expect(entry(terminal, 'showChat')?.label).toBe('Show the chat');
+    expect(keyHint(entry(terminal, 'showChat') ?? { shortcut: undefined })).toBe('T');
+  });
+
+  test('Interrupt only while Claude works, with Esc; without the daemon it says why', () => {
+    const busy = sessionMenu(hosted({ status: 'busy' }), ctx({ open: true }));
+    expect(entry(busy, 'interrupt')).toMatchObject({ label: 'Interrupt', group: 'state' });
+    expect(entry(busy, 'interrupt')?.disabled).toBeNull();
+    expect(keyHint(entry(busy, 'interrupt') ?? { shortcut: undefined })).toBe('Esc');
+    for (const s of [
+      hosted(),
+      hosted({ status: 'waiting', waitingFor: 'permission prompt' }),
+      hosted({ state: 'sleeping', status: null }),
+    ]) {
+      expect(entry(sessionMenu(s, ctx()), 'interrupt')).toBeUndefined();
+    }
+    const off = sessionMenu(hosted({ status: 'busy' }), ctx({ daemon: false }));
+    expect(entry(off, 'interrupt')?.disabled).toBe('The session daemon is not running');
+  });
+
+  test('Accept prompts by itself: right after Keep awake, a switch, unavailable saying why', () => {
+    const at = (a: HostedAutoAccept) =>
+      entry(sessionMenu(hosted({ autoAccept: a }), ctx()), 'autoAccept');
+    const menu = ids(sessionMenu(hosted({ autoAccept: auto() }), ctx()));
+    expect(menu[menu.indexOf('keepAwake') + 1]).toBe('autoAccept');
+    expect(at(auto())).toMatchObject({
+      label: 'Accept prompts by itself',
+      group: 'state',
+      checked: false,
+      disabled: null,
+    });
+    expect(at(auto({ switch: true, on: true }))?.checked).toBe(true);
+    expect(at(auto({ kinds: 'nothing' }))).toMatchObject({
+      checked: false,
+      disabled: 'Choose what to accept in Settings, Permission prompts',
+    });
+    expect(at(auto({ scope: 'hosted' }))).toMatchObject({
+      checked: true,
+      disabled: 'On for every session, in Settings',
+    });
+    // Absent from a server that does not send it, and on an archived session.
+    expect(entry(sessionMenu(hosted(), ctx()), 'autoAccept')).toBeUndefined();
+    const archived = hosted({ state: 'sleeping', status: null, archivedAt: 5, autoAccept: auto() });
+    expect(entry(sessionMenu(archived, ctx()), 'autoAccept')).toBeUndefined();
+  });
+
+  test('the bar’s menu has them too', () => {
+    const bar = barMenu(hosted({ status: 'busy', autoAccept: auto() }), {
+      ...ctx({ open: true, view: 'terminal' }),
+      selection: false,
+      asShown: false,
+    });
+    for (const id of ['showChat', 'interrupt', 'autoAccept']) expect(ids(bar)).toContain(id);
   });
 });
 

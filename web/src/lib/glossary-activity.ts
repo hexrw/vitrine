@@ -281,3 +281,13 @@ export const COMPACT = {
   scheduledLabel: 'Compaction',
   scheduled: 'scheduled',
 } as const;
+
+/** A permission prompt accepted by itself (Settings, Permission prompts), among the calls. */
+export const ACCEPTED = {
+  title: 'Accepted by itself',
+  rule: {
+    edits: 'file edits',
+    commands: 'commands',
+    everything: 'everything',
+  } as Record<string, string>,
+} as const;

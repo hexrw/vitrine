@@ -9,11 +9,13 @@
 // Bounded: at most MAX_SESSIONS sessions (the longest quiet first, never one holding a request),
 // MESSAGES messages per session, MESSAGE_CHARS characters per message (its end kept).
 
+import type { AutoVerdict } from '../core/auto-accept.ts';
 import { clip, redact } from '../core/redact.ts';
 import { questionsOf, toolAction } from '../core/transcript.ts';
 import { HOLD_MS } from '../hooks/chat-hooks.ts';
 import type {
   AskedQuestion,
+  AutoAcceptRule,
   ChatAnswer,
   ChatAnswerResponse,
   ChatLiveMessage,
@@ -57,6 +59,8 @@ export class ChatAnswerError extends Error {
 interface Held {
   request: ChatRequest;
   input: Obj;
+  /** The hook's whole input (its session, folder, tool and input). */
+  hookInput: Obj;
   suggestions: unknown[];
   settle: (reply: HookReply) => void;
   timer: ReturnType<typeof setTimeout>;
@@ -64,6 +68,8 @@ interface Held {
   sawWaiting: boolean;
   /** Polls in a row since then that it did not. */
   notWaiting: number;
+  /** Accepts it by itself when it fires (the setting), unless answered first. */
+  autoTimer: ReturnType<typeof setTimeout> | null;
 }
 
 interface Live {
@@ -90,6 +96,13 @@ export interface ChatLiveOptions {
   /** Tells the pages that what waits on the owner changed for these sessions. */
   notify?: (sessions: string[]) => void;
   now?: () => number;
+  /**
+   * Whether a permission request is accepted by itself, and after how long (the setting,
+   * src/core/auto-accept.ts); none when not given.
+   */
+  auto?: (input: Obj) => AutoVerdict | null;
+  /** A request was accepted by itself: keep it, say so (its hook input and the rule). */
+  onAuto?: (input: Obj, rule: AutoAcceptRule) => void;
 }
 
 let requestCounter = 0;
@@ -157,8 +170,8 @@ export class ChatLive {
   readonly #sessions = new Map<string, Live>();
   readonly #listeners = new Map<string, Set<(state: ChatLiveState) => void>>();
   readonly #pending = new Set<string>();
-  readonly #options: Required<Omit<ChatLiveOptions, 'notify' | 'status'>> &
-    Pick<ChatLiveOptions, 'notify' | 'status'>;
+  readonly #options: Required<Omit<ChatLiveOptions, 'notify' | 'status' | 'auto' | 'onAuto'>> &
+    Pick<ChatLiveOptions, 'notify' | 'status' | 'auto' | 'onAuto'>;
   #poll: ReturnType<typeof setInterval> | null = null;
   #closed = false;
 
@@ -169,6 +182,8 @@ export class ChatLive {
       now: options.now ?? Date.now,
       notify: options.notify,
       status: options.status,
+      auto: options.auto,
+      onAuto: options.onAuto,
     };
   }
 
@@ -269,11 +284,23 @@ export class ChatLive {
       until: at + this.#options.holdMs,
     };
     if (kind === 'question' && (request.questions?.length ?? 0) === 0) return null;
+    // Accepted by itself after a wait (the setting), or kept for a person by the never list.
+    let verdict: AutoVerdict | null = null;
+    try {
+      verdict = kind === 'permission' ? (this.#options.auto?.(input) ?? null) : null;
+    } catch (error) {
+      console.error('vitrine: accepting a prompt by itself could not be decided:', error);
+    }
+    if (verdict?.accept) {
+      const wait = Math.min(verdict.waitMs, Math.max(0, this.#options.holdMs - 1000));
+      request.auto = { at: at + wait, rule: verdict.rule };
+    } else if (verdict && verdict.why === 'never') request.autoNever = verdict.never ?? null;
     return new Promise<HookReply>((resolve) => {
       let settled = false;
       const held: Held = {
         request,
         input: toolInput,
+        hookInput: input,
         suggestions,
         settle: (reply) => {
           if (settled) return;
@@ -285,7 +312,12 @@ export class ChatLive {
         }, this.#options.holdMs),
         sawWaiting: false,
         notWaiting: 0,
+        autoTimer: null,
       };
+      if (request.auto) {
+        const delay = Math.max(0, request.auto.at - this.#options.now());
+        held.autoTimer = setTimeout(() => this.#accept(live, held), delay);
+      }
       live.held = held;
       this.#pending.add(live.id);
       // Claude Code gave up on the hook: the dialog was answered in the terminal, or it ended.
@@ -299,17 +331,49 @@ export class ChatLive {
     });
   }
 
+  /** The wait is over and nobody answered: the setting accepts it, once. */
+  #accept(live: Live, held: Held): void {
+    const auto = held.request.auto;
+    if (live.held !== held || !auto) return;
+    const input = held.hookInput;
+    this.#end(live, 'auto', { kind: 'allow' }, output({ behavior: 'allow' }), auto.rule);
+    try {
+      this.#options.onAuto?.(input, auto.rule);
+    } catch (error) {
+      console.error('vitrine: an automatic answer could not be kept:', error);
+    }
+  }
+
+  /** Not this prompt: it waits for a person, whatever the setting. */
+  keep(requestId: string): boolean {
+    const live = [...this.#sessions.values()].find((l) => l.held?.request.id === requestId);
+    const held = live?.held;
+    if (!live || !held) return false;
+    if (held.autoTimer) clearTimeout(held.autoTimer);
+    held.autoTimer = null;
+    held.request.auto = null;
+    this.#changed(live);
+    return true;
+  }
+
   /** A held request ends because the session moved on without the owner's answer here. */
   #over(live: Live, how: ChatRequestEnd['how']): void {
     if (live.held) this.#end(live, how, null);
   }
 
-  #end(live: Live, how: ChatRequestEnd['how'], answer: ChatAnswer | null, reply: HookReply = null) {
+  #end(
+    live: Live,
+    how: ChatRequestEnd['how'],
+    answer: ChatAnswer | null,
+    reply: HookReply = null,
+    rule: AutoAcceptRule | null = null,
+  ) {
     const held = live.held;
     if (!held) return null;
     live.held = null;
     this.#pending.delete(live.id);
     clearTimeout(held.timer);
+    if (held.autoTimer) clearTimeout(held.autoTimer);
     held.settle(reply);
     const { request } = held;
     const ended: ChatRequestEnd = {
@@ -320,6 +384,7 @@ export class ChatLive {
       how,
       answer,
       at: this.#options.now(),
+      ...(rule ? { rule } : {}),
     };
     live.ended = ended;
     if (live.endedTimer) clearTimeout(live.endedTimer);

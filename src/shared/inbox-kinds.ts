@@ -129,6 +129,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     on: true,
     from: 'vitrine',
   },
+  {
+    kind: 'auto-accepted',
+    label: 'Accepted by itself',
+    description:
+      'Vitrine accepted a session’s permission prompt for you (Settings, Permission prompts); one a day per session, counting them.',
+    severity: 'info',
+    on: true,
+    from: 'vitrine',
+  },
 ];
 
 /** The kind's description, or undefined for a kind this build does not know. */

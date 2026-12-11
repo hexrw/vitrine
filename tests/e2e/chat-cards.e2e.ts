@@ -174,6 +174,35 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await card.getByRole('button', { name: 'Keep planning', exact: true }).click();
     expect(await decision(answer)).toEqual({ behavior: 'deny', message: 'Add a test first.' });
 
+    // Accepted by itself (Settings, Permission prompts): a countdown with Accept now and Don't
+    // accept; once the wait is over, allow once, said on the card, the row and the Activity.
+    const settings = (data: Record<string, unknown>) =>
+      page.request.patch('/api/settings', { data });
+    expect((await settings({ autoAccept: 'edits', autoAcceptWaitSeconds: 3 })).ok()).toBe(true);
+    const writeIn = (file: string) =>
+      ask({ tool_name: 'Write', tool_input: { file_path: join(shop, file), content: 'x' } });
+    answer = writeIn('notes.md');
+    const countdown = card.locator('[data-auto-countdown]');
+    await expect(countdown).toContainText('Accepted by itself in');
+    await card.getByRole('button', { name: 'Don’t accept' }).click();
+    await expect(card).toContainText('This one waits for you.');
+    await expect(countdown).toHaveCount(0);
+    await card.getByRole('button', { name: 'Allow once' }).click();
+    expect(await decision(answer)).toEqual({ behavior: 'allow' });
+    answer = writeIn('todo.md');
+    await expect(countdown).toBeVisible();
+    expect(await decision(answer)).toEqual({ behavior: 'allow' });
+    await expect(chat.locator('[data-request-ended="auto"]')).toContainText('Accepted by itself');
+    await expect(page.locator('[data-auto-accept-mark="1"]').first()).toBeVisible();
+    // A command from the never list waits, saying why; commands are not chosen anyway.
+    expect((await settings({ autoAccept: 'edits-commands' })).ok()).toBe(true);
+    answer = bash('rm -rf build');
+    await expect(card.locator('[data-auto-never]')).toContainText('deletes a folder');
+    await expect(countdown).toHaveCount(0);
+    await card.getByRole('button', { name: 'Allow once' }).click();
+    expect(await decision(answer)).toEqual({ behavior: 'allow' });
+    expect((await settings({ autoAccept: 'nothing', autoAcceptWaitSeconds: 20 })).ok()).toBe(true);
+
     // Answered in the terminal: Claude Code gives up on the hook, and the card says so.
     const quick = ask({ tool_name: 'Bash', tool_input: { command: 'pwd' } }, sid, 2500).catch(
       () => null,
@@ -218,6 +247,9 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await allow.click();
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
   } finally {
+    await page.request.patch('/api/settings', {
+      data: { autoAccept: 'nothing', autoAcceptWaitSeconds: 20 },
+    });
     await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
   }
   expect(problems).toEqual([]);

@@ -195,6 +195,24 @@ export function waitingPrompts(
   });
 }
 
+/**
+ * The prompts sent from here that Claude Code put back in its own input box: it does on an
+ * interrupt before its turn answered, and the next prompt typed would then be added to them. The
+ * newest ones whose texts, joined, are the draft (white space aside); none when it holds something
+ * else.
+ */
+export function restoredPrompts(draft: string, sent: readonly SentPrompt[]): SentPrompt[] {
+  const bare = (text: string) => text.replace(/\s+/g, '');
+  const want = bare(draft);
+  if (!want) return [];
+  const out = sent.filter((s) => s.state === 'sent');
+  for (let k = 1; k <= out.length; k++) {
+    const newest = out.slice(-k);
+    if (bare(newest.map((s) => s.text).join('')) === want) return newest;
+  }
+  return [];
+}
+
 /** Prompts to step through with the up arrow, newest first: sent here, then the transcript's. */
 export function promptHistory(items: readonly ChatItem[], sent: readonly SentPrompt[]): string[] {
   const out: string[] = [];

@@ -934,3 +934,27 @@ export const usageFlags = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.sessionId, table.agentId] })],
 );
+
+/** A permission prompt the server accepted by itself (src/core/auto-accept.ts). */
+export const autoAccepts = sqliteTable(
+  'auto_accepts',
+  {
+    id: text('id').primaryKey(),
+    /** The Claude session; the hosted record when Vitrine runs it. */
+    sessionId: text('session_id').notNull(),
+    hostedId: text('hosted_id'),
+    at: integer('at').notNull(),
+    tool: text('tool').notNull(),
+    /** The command, the file, the address; clipped and redacted. */
+    target: text('target'),
+    /** edits, commands or everything: the kind the setting accepted. */
+    rule: text('rule').notNull(),
+  },
+  (table) => [index('auto_accepts_session').on(table.sessionId, table.at)],
+);
+
+/** Hosted sessions switched on for accepting prompts by themselves ("Accept prompts by itself"). */
+export const autoAcceptSwitches = sqliteTable('auto_accept_switches', {
+  hostedId: text('hosted_id').primaryKey(),
+  since: integer('since').notNull(),
+});

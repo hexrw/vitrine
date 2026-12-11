@@ -4,10 +4,11 @@
 // Which entries show follows what makes sense for the session's kind; which are disabled follows
 // what holds right now, with the reason. features/terminal/session-menu.tsx runs them.
 import { compactBlock } from '@shared/compact-now';
-import type { HostedSession } from '@shared/types';
+import type { HostedSession, SessionDefaultView } from '@shared/types';
 import { PANEL } from './glossary-activity';
+import { BOX, CHAT } from './glossary-chat';
 import { ROW_MENU } from './glossary-menus';
-import { COMPACT_NOW, COPY, LIFECYCLE, TERMINAL } from './glossary-terminal';
+import { AUTO, COMPACT_NOW, COPY, LIFECYCLE, TERMINAL } from './glossary-terminal';
 import { hostedLook } from './hosted';
 import { isArchived } from './lifecycle';
 import type { MenuEntry } from './row-menu';
@@ -15,6 +16,8 @@ import type { MenuEntry } from './row-menu';
 export type SessionAction =
   | 'open'
   | 'focus'
+  | 'showChat'
+  | 'showTerminal'
   | 'openTab'
   | 'activity'
   | 'full'
@@ -24,9 +27,11 @@ export type SessionAction =
   | 'sendAnswers'
   | 'wake'
   | 'stop'
+  | 'interrupt'
   | 'continue'
   | 'compact'
   | 'keepAwake'
+  | 'autoAccept'
   | 'rename'
   | 'newHere'
   | 'choose'
@@ -49,6 +54,8 @@ export interface SessionMenuContext {
   activityOpen?: boolean;
   /** Full window, for the open session. */
   full?: boolean;
+  /** The view the pane shows, chat or terminal (the page's switch): the menu offers the other. */
+  view?: SessionDefaultView;
   /** It is among the rows chosen for Done on several. */
   chosen: boolean;
   /** Something happened since the owner last looked. */
@@ -75,6 +82,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
     ctx.open && running
       ? { id: 'focus', label: ROW_MENU.typeHere, group: 'open', shortcut: 'terminals.focus' }
       : { id: 'open', label: ROW_MENU.open, group: 'open', keys: ['Enter'] },
+    viewEntry(ctx.view ?? 'chat'),
     { id: 'openTab', label: ROW_MENU.openTab, group: 'open' },
     noScreen
       ? null
@@ -128,6 +136,16 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
                 ? TERMINAL.elsewhereRow
                 : null,
           },
+    // Only while Claude works: Esc, as the chat's box's Interrupt.
+    running && s.status === 'busy'
+      ? {
+          id: 'interrupt',
+          label: BOX.interrupt,
+          group: 'state',
+          shortcut: 'terminals.interrupt',
+          disabled: ctx.daemon ? null : ROW_MENU.noDaemon,
+        }
+      : null,
     running && s.cutBusy
       ? {
           id: 'continue',
@@ -146,6 +164,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           group: 'state',
           checked: s.keepAwake === true,
         },
+    archived ? null : autoAcceptEntry(s),
     // organise
     { id: 'rename', label: TERMINAL.rename, group: 'organise' },
     { id: 'newHere', label: TERMINAL.newHere, group: 'organise' },
@@ -187,6 +206,44 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
     { id: 'remove', label: TERMINAL.remove, group: 'danger' },
   ];
   return entries.filter((e): e is MenuEntry<SessionAction> => e !== null);
+}
+
+/** The other view of the same session: Show the chat, or Show the terminal (the T key). */
+function viewEntry(shown: SessionDefaultView): MenuEntry<SessionAction> {
+  return shown === 'chat'
+    ? {
+        id: 'showTerminal',
+        label: CHAT.showTerminal,
+        name: CHAT.views,
+        group: 'open',
+        shortcut: 'terminals.view',
+      }
+    : {
+        id: 'showChat',
+        label: CHAT.showChat,
+        name: CHAT.views,
+        group: 'open',
+        shortcut: 'terminals.view',
+      };
+}
+
+/**
+ * The session's own switch, "Accept prompts by itself" (Settings, Permission prompts): absent
+ * from a server that does not send it; disabled, saying why, until the owner chooses what to
+ * accept, and ticked and disabled when the setting covers every session without the switch.
+ */
+function autoAcceptEntry(s: HostedSession): MenuEntry<SessionAction> | null {
+  const auto = s.autoAccept;
+  if (!auto) return null;
+  const off = auto.kinds === 'nothing';
+  const all = !off && auto.scope !== 'switched';
+  return {
+    id: 'autoAccept',
+    label: AUTO.switchLabel,
+    group: 'state',
+    checked: all || (!off && auto.switch),
+    disabled: off ? AUTO.switchOff : all ? AUTO.switchAll : null,
+  };
 }
 
 /** Compact: offered for a session that ran here, disabled with the reason when not now. */

@@ -205,6 +205,48 @@ test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 
     await views.getByRole('radio', { name: 'Terminal' }).click();
     await shows(page, 'Interrupted · What should Claude do instead?');
 
+    // The same in the session's menus, where a mouse looks for them: the other view (T) and
+    // Interrupt (Esc), in the bar's "more" menu and the row's; Interrupt only while Claude works.
+    const barMore = page.locator('[data-terminal-bar]').getByRole('button', { name: /: more$/ });
+    await barMore.click();
+    await page.getByRole('menuitem', { name: /Show the chat/ }).click();
+    await expect(views.getByRole('radio', { name: 'Chat' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await box.fill('work 20');
+    await box.press('Enter');
+    await expect(interrupt).toBeVisible({ timeout: 15_000 });
+    const row = page.locator('li', {
+      has: page.locator('[data-session-link][data-active="true"]'),
+    });
+    await row.hover();
+    await row.getByRole('button', { name: /: more$/ }).click();
+    await page.getByRole('menuitem', { name: /Interrupt/ }).click();
+    await expect(interrupt).toHaveCount(0, { timeout: 15_000 });
+    await barMore.click();
+    await expect(page.getByRole('menuitem', { name: /Show the terminal/ })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /Interrupt/ })).toHaveCount(0);
+    await page.getByRole('menuitem', { name: /Show the terminal/ }).click();
+    await expect(views.getByRole('radio', { name: 'Terminal' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    // By keys alone: Enter opens the menu, the arrows reach the entry, Enter runs it.
+    await barMore.focus();
+    await page.keyboard.press('Enter');
+    const showChat = page.getByRole('menuitem', { name: /Show the chat/ });
+    await expect(showChat).toBeVisible();
+    for (let i = 0; i < 6 && !(await showChat.evaluate((e) => e === document.activeElement)); i++) {
+      await page.keyboard.press('ArrowDown');
+    }
+    await page.keyboard.press('Enter');
+    await expect(views.getByRole('radio', { name: 'Chat' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await views.getByRole('radio', { name: 'Terminal' }).click();
+
     // A phone: one view at a time, the box in reach, nothing wider than the screen.
     await page.setViewportSize({ width: 390, height: 800 });
     await views.getByRole('radio', { name: 'Chat' }).click();

@@ -4,6 +4,7 @@
 // that are not settings of the server (this browser's notifications, the heavy slot, the
 // providers). A group of the registry this page does not lay out itself follows the others,
 // its settings drawn by their type, so a new group shows without a change here.
+import { NEVER_ACCEPT } from '@shared/never-accept';
 import { SETTINGS as REGISTRY, SETTING_GROUPS } from '@shared/settings-registry';
 import type {
   AppSettings,
@@ -59,6 +60,7 @@ import { PROVIDERS_WORDS, ProvidersSection } from './providers-section';
 import { Group, Row, type RowReset } from './settings-group';
 import { SidebarEditor } from './sidebar-editor';
 import { SlotSection } from './slot-section';
+import { WordsEditor } from './words-editor';
 
 const WORDS = { on: SETTINGS.on, off: SETTINGS.off, none: '—' };
 
@@ -350,6 +352,10 @@ const PLACED = new Set<string>([
   'sessionsGroup',
   'sessionsOrder',
   'sessionDefaultView',
+  'autoAccept',
+  'autoAcceptWaitSeconds',
+  'autoAcceptSessions',
+  'autoAcceptNever',
   'sessionNotifications',
   'sessionEagerResume',
   'sessionSleepAfterHours',
@@ -384,6 +390,7 @@ const LAID_OUT = new Set<SettingGroupId>([
   'compaction',
   'usage',
   'retention',
+  'permissions',
 ]);
 
 /** A group of the registry: its title, description, aside and Reset all; hidden when nothing in it matches. */
@@ -554,6 +561,7 @@ function Groups({
   const shownProjects = new Set(settings.hiddenProjects);
   const projectsDef = defOf('hiddenProjects');
   const mutedDef = defOf('inboxMuted');
+  const neverDef = defOf('autoAcceptNever');
 
   return (
     <>
@@ -775,6 +783,56 @@ function Groups({
       <div hidden={!matchesText(PROVIDERS_WORDS, query)}>
         <ProvidersSection />
       </div>
+
+      <RegistryGroup
+        ctx={ctx}
+        id="permissions"
+        extra={`${SETTINGS.autoAcceptWarning} ${SETTINGS.neverBuiltIn} ${NEVER_ACCEPT.map((n) => n.label).join(' ')}`}
+      >
+        <p
+          role="note"
+          data-auto-accept-warning=""
+          className="mx-5 mt-4 rounded-xl bg-waiting-wash px-3.5 py-2.5 text-sm text-waiting-ink"
+        >
+          {SETTINGS.autoAcceptWarning}
+        </p>
+        <Setting ctx={ctx} setting="autoAccept" />
+        <Setting ctx={ctx} setting="autoAcceptWaitSeconds" />
+        <Setting ctx={ctx} setting="autoAcceptSessions" />
+        <Row
+          title={SETTINGS.neverBuiltIn}
+          description={SETTINGS.neverBuiltInAbout}
+          wide
+          hidden={
+            !matchesText(
+              `${SETTINGS.neverBuiltIn} ${NEVER_ACCEPT.map((n) => n.label).join(' ')}`,
+              query,
+            )
+          }
+        >
+          <ul className="grid list-disc gap-1 pl-5 text-sm">
+            {NEVER_ACCEPT.map((n) => (
+              <li key={n.id}>{n.label}</li>
+            ))}
+          </ul>
+        </Row>
+        <Setting ctx={ctx} setting="autoAcceptNever">
+          {(id) => (
+            <WordsEditor
+              id={id}
+              label={neverDef.label}
+              words={settings.autoAcceptNever ?? []}
+              max={neverDef.type === 'list' ? neverDef.maxItems : 50}
+              onChange={(next, word, added) =>
+                ctx.save(
+                  { autoAcceptNever: next },
+                  added ? SETTINGS.wordAdded(word) : SETTINGS.wordRemoved(word),
+                )
+              }
+            />
+          )}
+        </Setting>
+      </RegistryGroup>
 
       <RegistryGroup ctx={ctx} id="retention">
         <Setting ctx={ctx} setting="trashRetentionDays" />

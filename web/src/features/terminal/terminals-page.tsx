@@ -38,8 +38,10 @@ import {
 import { usePanelRef } from 'react-resizable-panels';
 import { toast } from 'sonner';
 import { answersQuery, useSendAnswer } from '@/api/answers';
+import { interruptSession, setAutoAccept } from '@/api/chat';
 import { ApiError } from '@/api/client';
 import {
+  HOSTED_KEY,
   hostedSessionsQuery,
   patchList,
   repliesQuery,
@@ -84,6 +86,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/componen
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AnswersMark, sendWaitingNow } from '@/features/answers/waiting-answers';
+import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
 import { PaneSwitch, usePaneView } from '@/features/chat/pane-switch';
 import { NoticeStrip } from '@/features/inbox/notice-strip';
 import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
@@ -95,7 +98,8 @@ import { loadChatView } from '@/lazy';
 import { canChange } from '@/lib/answers';
 import { SESSIONS_PAGE } from '@/lib/glossary';
 import { PANEL } from '@/lib/glossary-activity';
-import { COMPACT_NOW, COPY, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
+import { BOX } from '@/lib/glossary-chat';
+import { AUTO, COMPACT_NOW, COPY, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
 import { ANSWER } from '@/lib/glossary-todo';
 import { hostedLook, hostedTitle, needsYouCount, shortPath, waitingWords } from '@/lib/hosted';
 import {
@@ -495,6 +499,23 @@ export function TerminalsPage({
     choose,
     done: (s) => setDoneFor([s]),
     bringBack: (s) => archive([s], false),
+    autoAccept: (s, on) =>
+      setAutoAccept(s.id, on).then(
+        () => {
+          void client.invalidateQueries({ queryKey: HOSTED_KEY });
+          toast.success(on ? AUTO.on(hostedTitle(s)) : AUTO.off(hostedTitle(s)));
+        },
+        fail(`${AUTO.failed}: ${hostedTitle(s)}`),
+      ),
+    view: (s, view) => {
+      setPaneView(view);
+      if (s.id === id) return;
+      wakeOnOpen.mark('click');
+      go(s.id, true);
+    },
+    interrupt: (s) => {
+      interruptSession(s.id).catch(fail(`${BOX.interruptFailed}: ${hostedTitle(s)}`));
+    },
     keepAwake: (s, on) =>
       keepAwake.mutate(
         { id: s.id, on },
@@ -791,6 +812,7 @@ export function TerminalsPage({
             chosen={chosen}
             limits={limits}
             openView={{ activity: panelOpen, full }}
+            paneView={paneView}
           />
         )}
       </div>
@@ -888,6 +910,7 @@ export function TerminalsPage({
             <StateMarks sessionId={current.state === 'running' ? current.claudeSessionId : null} />
             <AnswersMark count={current.answersWaiting} sessionId={current.claudeSessionId} />
             <CacheMark cache={current.cache} minutes="alive" focusable className="px-1" />
+            <AutoAcceptMark auto={current.autoAccept} />
             <HeavyMark heavy={current.heavy} className="px-1" />
             {focused && !screenless && (
               <span className="hidden items-center gap-1.5 text-muted-foreground text-xs lg:flex [&_kbd]:bg-fill">
@@ -1043,6 +1066,7 @@ export function TerminalsPage({
                     unseen: false,
                     activityOpen: panelOpen,
                     full,
+                    view: paneView,
                   }}
                   actions={actions}
                   startRename={(s) => {
@@ -1303,6 +1327,7 @@ export function TerminalsPage({
           unseen: false,
           activityOpen: panelOpen,
           full,
+          view: paneView,
         }}
         actions={actions}
         startRename={(s) => setBarRenaming(s.id)}

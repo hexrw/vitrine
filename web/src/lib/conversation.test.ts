@@ -17,6 +17,7 @@ import {
   mergeConversation,
   needsOlder,
   promptHistory,
+  restoredPrompts,
   type SentPrompt,
   WINDOW,
   WINDOW_MAX,
@@ -243,6 +244,24 @@ describe('the prompt box', () => {
     expect(historyStep(0, 1, 3)).toBeNull();
     expect(historyStep(null, 1, 3)).toBeNull();
     expect(historyStep(null, -1, 0)).toBeNull();
+  });
+
+  test('an interrupt put the prompts sent back in Claude Code’s input: they come back here', () => {
+    const sent: SentPrompt[] = [
+      { id: 1, text: 'Write the numbers\nas words.', at: T, queued: false, state: 'sent' },
+      { id: 2, text: 'and then stop', at: T + 10, queued: true, state: 'sent' },
+      { id: 3, text: 'not yet', at: T + 20, queued: true, state: 'sending' },
+    ];
+    const ids = (draft: string, list = sent) => restoredPrompts(draft, list).map((s) => s.id);
+    expect(ids('and then stop')).toEqual([2]);
+    // Claude Code joins what it puts back: the newest ones, white space aside.
+    expect(ids('Write the numbers as words.\nand then stop')).toEqual([1, 2]);
+    expect(ids('Write the numbers as words.', sent.slice(0, 1))).toEqual([1]);
+    // What the owner typed in the terminal, or only a part: it stays where it is.
+    expect(ids('and then')).toEqual([]);
+    expect(ids('my own words')).toEqual([]);
+    expect(ids('   ')).toEqual([]);
+    expect(ids('and then stop', [])).toEqual([]);
   });
 
   test('its states: where it can send, and why not', () => {

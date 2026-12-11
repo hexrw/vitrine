@@ -1591,6 +1591,14 @@ export interface AppSettings {
   usageDayKeepDays?: number | null;
   /** Cost at list price shown beside tokens. Default true. */
   usageShowCost?: boolean;
+  /** Which permission prompts are accepted by themselves (docs/chat.md). Default 'nothing'. */
+  autoAccept?: AutoAcceptKinds;
+  /** Seconds a prompt waits for the owner before it is accepted, 0 to 600. Default 20. */
+  autoAcceptWaitSeconds?: number;
+  /** Which sessions' prompts. Default 'hosted'. */
+  autoAcceptSessions?: AutoAcceptScope;
+  /** The owner's own patterns: a prompt whose command or file holds one is never accepted. Default []. */
+  autoAcceptNever?: string[];
 }
 
 /** How readily the heavy-use flag is raised: off, or which multiples of usual count as steps. */
@@ -1664,7 +1672,8 @@ export type SettingGroupId =
   | 'helper'
   | 'inbox'
   | 'compaction'
-  | 'usage';
+  | 'usage'
+  | 'permissions';
 
 export interface SettingGroup {
   id: SettingGroupId;
@@ -3171,6 +3180,11 @@ export interface HostedSession {
   inputAt?: number | null;
   /** Answers to its Claude session's questions kept for its next prompt (see AnswerDelivery). */
   answersWaiting?: number;
+  /**
+   * Whether its permission prompts are accepted by themselves (docs/chat.md), its switch and how
+   * many were. Added by the web server; absent from older ones.
+   */
+  autoAccept?: HostedAutoAccept | null;
 }
 
 /**
@@ -4401,6 +4415,8 @@ export interface SessionCallsResponse {
   state?: SessionState | null;
   /** Self-compaction's reminders and requests, with every answer. Absent from older servers. */
   selfCompact?: SessionSelfCompact | null;
+  /** Its permission prompts accepted by themselves, newest first (docs/chat.md). Absent from older servers. */
+  autoAccepts?: AutoAcceptRecord[];
 }
 
 /** What a live session does now, as its newest calls say. */
@@ -5244,6 +5260,7 @@ export interface InboxChangeResponse {
 //   POST /api/hosted-sessions/:id/chat/prompt {text}  typed into the session as a prompt
 //   POST /api/hosted-sessions/:id/chat/stop           Esc
 //   GET  /api/hosted-sessions/:id/chat/draft          what is typed in its own input box
+//   POST /api/hosted-sessions/:id/chat/draft/take     that text, taken out of its box (ChatDraftTakeResponse)
 //   POST /api/hosted-sessions/chat/requests/:request  answer a held request (ChatAnswer)
 // From Claude Code's hooks only (loopback, the hook secret): POST /api/hooks/:event.
 
@@ -5427,6 +5444,10 @@ export interface ChatRequest {
   at: number;
   /** When the hook gives up (its timeout). */
   until: number;
+  /** Accepted by itself at `at` unless answered first (the setting), and by which rule. */
+  auto?: { at: number; rule: AutoAcceptRule } | null;
+  /** Never accepted by itself: what the prompt does that the setting keeps for a person. */
+  autoNever?: string | null;
 }
 
 /** What became of a held request, shown on its card for a while. */
@@ -5436,7 +5457,10 @@ export interface ChatRequestEnd {
   tool: string;
   target: string | null;
   /** answered here; went on (answered in the terminal, or the call ended); expired; lost (server restart, hook gone). */
-  how: 'answered' | 'elsewhere' | 'expired' | 'lost';
+  /** auto: accepted by itself, by the setting (docs/chat.md). */
+  how: 'answered' | 'elsewhere' | 'expired' | 'lost' | 'auto';
+  /** auto: the kind of prompt the setting accepted. */
+  rule?: AutoAcceptRule | null;
   /** What was answered here. */
   answer: ChatAnswer | null;
   at: number;
@@ -5495,4 +5519,43 @@ export interface ChatDraftResponse {
 /** Undo after Dismiss: each notification's read and dismissed marks as they were before. */
 export interface InboxRestore {
   marks: { id: string; readAt: number | null; dismissedAt: number | null }[];
+}
+
+export interface ChatDraftTakeResponse {
+  /** What Claude Code's own input box held; null when it was empty. */
+  draft: string | null;
+  /** Whether the box is empty now (false: it could not be cleared, and still holds it). */
+  cleared: boolean;
+}
+
+// ---------------------------------------------- accepting prompts by itself
+//
+// The server may answer a held PermissionRequest "allow" for the owner after a wait (docs/chat.md):
+//   PUT  /api/hosted-sessions/:id/auto-accept {on}             a session's own switch
+//   POST /api/hosted-sessions/chat/requests/:request/keep     not this prompt: it waits for a person
+
+/** Which prompts: none, file edits and writes, those and commands, everything Claude Code asks. */
+export type AutoAcceptKinds = 'nothing' | 'edits' | 'edits-commands' | 'everything';
+/** Which sessions: those switched on, every session Vitrine runs, or every session. */
+export type AutoAcceptScope = 'switched' | 'hosted' | 'all';
+/** The kind of a prompt accepted: a file edit or write, a command, anything else. */
+export type AutoAcceptRule = 'edits' | 'commands' | 'everything';
+
+export interface AutoAcceptRecord {
+  at: number;
+  tool: string;
+  /** The command, the file, the address; clipped. */
+  target: string | null;
+  rule: AutoAcceptRule;
+}
+
+export interface HostedAutoAccept {
+  /** The session's own switch, "Accept prompts by itself". */
+  switch: boolean;
+  /** Its prompts are accepted by themselves now (the setting and the switch). */
+  on: boolean;
+  kinds: AutoAcceptKinds;
+  scope: AutoAcceptScope;
+  /** Prompts of its Claude session accepted so far. */
+  count: number;
 }

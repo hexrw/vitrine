@@ -5,6 +5,19 @@
 export const SETTINGS_PAGE = 'Settings';
 
 export const SETTINGS = {
+  /** Permission prompts accepted by themselves. */
+  autoAcceptWarning:
+    'This lets sessions act without asking you: what you choose runs after the wait unless you answer first. Questions, plans and the list below always wait for you.',
+  neverBuiltIn: 'Always waits for you',
+  neverBuiltInAbout:
+    'Whatever you choose above, a prompt that does one of these is never accepted by itself:',
+  wordAdd: 'Add',
+  wordAddLabel: (setting: string) => `Add to ${setting}`,
+  wordPlaceholder: 'Such as deploy or .env',
+  wordRemove: (word: string) => `Remove “${word}”`,
+  wordsNone: 'None yet.',
+  wordAdded: (word: string) => `“${word}” added`,
+  wordRemoved: (word: string) => `“${word}” removed`,
   lead: 'Saved for every browser that opens this Vitrine; a change shows in every open tab.',
   loading: 'Loading the settings',
   search: 'Search settings',

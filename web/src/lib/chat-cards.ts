@@ -50,6 +50,10 @@ export function suggestionWords(s: ChatSuggestion): { label: string; where: stri
 /** What became of a request, in a few words. */
 export function endWords(ended: ChatRequestEnd): string {
   const answer = ended.answer;
+  if (ended.how === 'auto') {
+    const rule = ended.rule ? CARD.auto.rule[ended.rule] : null;
+    return rule ? `${CARD.ended.auto}: ${rule}` : CARD.ended.auto;
+  }
   if (ended.how !== 'answered' || !answer) return CARD.ended[ended.how];
   switch (answer.kind) {
     case 'allow':
@@ -88,4 +92,10 @@ export function cardState(
   if (shown && waiting && live?.ended?.id !== shown.id) return { kind: 'lost', request: shown };
   if (live?.ended) return { kind: 'ended', ended: live.ended };
   return null;
+}
+
+/** Whole seconds left before a request is accepted by itself; null when it will not be. */
+export function autoSecondsLeft(request: ChatRequest, now: number): number | null {
+  if (!request.auto) return null;
+  return Math.max(0, Math.ceil((request.auto.at - now) / 1000));
 }

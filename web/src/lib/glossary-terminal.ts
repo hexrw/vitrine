@@ -757,3 +757,19 @@ export const COMPACT_NOW = {
     scheduled: 'A compaction of it is already scheduled',
   },
 } as const;
+
+/** A session's permission prompts accepted by themselves (Settings, Permission prompts). */
+export const AUTO = {
+  /** The session's own switch, in its row's menu and its bar's. */
+  switchLabel: 'Accept prompts by itself',
+  switchOff: 'Choose what to accept in Settings, Permission prompts',
+  switchAll: 'On for every session, in Settings',
+  /** The mark on its row and bar while it is on. */
+  mark: (count: number) =>
+    count > 0
+      ? `Accepts permission prompts by itself; ${count} accepted so far`
+      : 'Accepts permission prompts by itself',
+  on: (title: string) => `${title} accepts prompts by itself`,
+  off: (title: string) => `${title} asks you again`,
+  failed: 'Could not change it',
+} as const;

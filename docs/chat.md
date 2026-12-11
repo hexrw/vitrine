@@ -17,6 +17,16 @@ A session's conversation as a chat, beside its terminal. One process runs the se
 - To do and the Activity panel's Waiting group: the same card when a request is held (`features/chat/held-request.tsx`), the dialog read from the screen otherwise (`docs/sessions.md`, "Answering questions from the board").
 - The Inbox gets nothing: it holds what happened, never what waits (`docs/inbox.md`); To do already lists the dialogs sessions wait on.
 
+Every control has a visible label where a person looks for it, and works by mouse alone and by keys alone (Tab, the arrows, Space, Enter, Esc):
+
+| Control | Where |
+|---|---|
+| Chat \| Terminal | The session's bar (the words Chat and Terminal); "Show the chat" or "Show the terminal" in the session's menus (the row's right-click and "more" menus, the bar's menu, the palette), under the ways to open it, with its key `T` on the open session; `T` |
+| The prompt box | Under the chat, "Message Claude…", its keys written under it; a send button |
+| Interrupt | Beside the prompt box while Claude works, "Interrupt"; in the session's menus with its state actions, only while Claude works; Esc in the box |
+| A card's choices | Above the prompt box, each a labelled button (Allow once, Always…, Deny… with its reason field, the answers and Send answers, the plan's mode, Approve and Keep planning… with its field); the same card in To do and the Activity panel |
+| Accepting prompts by itself | Settings, Permission prompts; "Accept prompts by itself" in the session's menus next to Keep awake, with why it cannot be changed there when the setting decides; the card's countdown with Accept now and Don't accept; a shield on the row and the bar |
+
 ## The conversation from the transcript
 
 `src/core/conversation.ts` turns transcript lines into items through `transcript.ts`'s `lineOf` (the board's own reading) and draws each tool by kind: a command with its output (folded after 12 lines), an edit as a unified diff from the result's `structuredPatch` (the old and new strings until the result comes), a write's text, a read's lines, a search, a fetch, a subagent (its own steps read from `<session>/subagents/agent-<id>.jsonl` when opened, found by its Agent call's id in the meta file), a task list, a plan, questions and their answers. Images a prompt or a result holds are served from the session's own transcript by the line's byte position, checked to be a line start in a file under Claude Code's projects folder.
@@ -82,15 +92,54 @@ Checked with the real Claude Code: allow once ran the command ("Allowed by Permi
 
 In `auto` mode most calls never reach `PermissionRequest`: the classifier decides (a harmless command and `rm -rf` of a project folder both ran unasked; its refusals are `PermissionDenied` events, not installed). Questions and plan approval still come as cards.
 
+## Accepting prompts by itself
+
+So a session nobody watches does not stand still, the server can answer a held permission request itself with Allow once (`{ behavior: "allow" }`, never an Always rule). Off by default: Settings, Permission prompts (`src/core/auto-accept.ts`, `src/shared/never-accept.ts`).
+
+| Setting | Takes |
+|---|---|
+| `autoAccept` | `nothing` (default), `edits` (Edit, MultiEdit, Write, NotebookEdit), `edits-commands` (those and Bash, PowerShell), `everything` (any tool) |
+| `autoAcceptWaitSeconds` | 0 to 600, default 20: how long the card waits for the owner first |
+| `autoAcceptSessions` | `hosted` (default: every session Vitrine runs), `switched` (only those switched on), `all` (also sessions Vitrine does not run) |
+| `autoAcceptNever` | The owner's own words, up to 50: a request whose command (else file path, else input) holds one always waits |
+
+Never accepted, whatever the setting: questions (`AskUserQuestion`), plan approval (`ExitPlanMode`), and a request that matches the built-in list (`NEVER_ACCEPT`), checked on the command and on the file path:
+
+| Id | Waits when it |
+|---|---|
+| `delete-recursive` | deletes a folder and what it holds (`rm -r`/`-R`/`--recursive`, `find -delete`, `find -exec rm`, `git clean`, `Remove-Item -Recurse`) |
+| `force-push` | force-pushes (`git push --force`, `--force-with-lease`, `-f`, `+branch`) |
+| `remote-history` | deletes or rewrites branches on a remote (`git push --delete`, `-d`, `:branch`, `--mirror`, `--prune`) |
+| `sudo` | runs as another user (`sudo`, `doas`) |
+| `download-to-shell` | runs a download in a shell (`curl`/`wget` piped to `sh`, `bash`, `zsh`; `sh <(curl …)`; `eval "$(curl …)"`) |
+| `outside-home` | writes a file outside the home folder (an edit tool's path, resolved against the session's folder) |
+| `credentials` | touches credentials (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.netrc`, `~/.git-credentials`, `~/.config/gh`, `~/.docker/config.json`, `~/.kube/config`, `~/.npmrc`, `~/.pypirc`, keychains, the `security` command's writes and reads) |
+| `shell-profile` | changes the files every shell starts with (`~/.zshrc`, `~/.zprofile`, `~/.zshenv`, `~/.zlogin`, `~/.bashrc`, `~/.bash_profile`, `~/.bash_login`, `~/.profile`, fish's `config.fish`) |
+
+The patterns match the command's words, not look-alikes: `rm -f build.log`, `git push -u origin feat`, `git commit -m "force push later"`, `grep -rn "sudo" docs`, `curl -o x.tgz … && tar xzf x.tgz` and a `.zshrc` inside a project all pass. `tests/auto-accept.test.ts` holds each pattern and its look-alikes.
+
+How it runs:
+
+- The verdict is taken when the request arrives (`ChatLive` option `auto`), with the settings of that moment. An accepted one carries `auto: { at, rule }`; the card counts down ("Accepted by itself in 19 s", the rule in words) with Accept now (the owner's Allow once) and Don't accept (`POST /api/hosted-sessions/chat/requests/:request/keep`, bridge checks and terminal token: that request then waits for a person). One the list holds says why (`autoNever`). The owner answering first, in the card or the terminal, ends it as usual. A wait past the hold accepts 1 s before the hold ends.
+- The switch: `PUT /api/hosted-sessions/:id/auto-accept {on}` (bridge checks, terminal token), table `auto_accept_switches`. "Accept prompts by itself" in the session's menus, next to Keep awake, with what it does when the setting makes it moot; the row and bar show a shield while it is on, with how many the session had accepted.
+- The record: an answer accepted by itself ends `auto` with its rule, is kept in `auto_accepts` (session, hosted session, time, tool, target, rule), shows in the session's Activity ("Accepted by itself", "Wrote <path> · file edits") and counts on its row, and raises one Inbox notification per session per day, folded by key (`auto-accepted:<session>:<day>`, kind `auto-accepted`, info: "Accepted 2 permission prompts by itself today").
+- It runs in the server, so it works with no page open. With the server down nothing changes: the hook fails silently and Claude Code's dialog waits as before.
+- The helper cannot change these settings.
+
+Checked with the real Claude Code (accept file edits and commands, wait 5 s): a Write was accepted after 5.3 s ("Allowed by PermissionRequest hook") and the session went on; `rm -rf build-old` kept waiting with the list's reason and the folder stayed; a question kept waiting; the record, the count and the Inbox notification followed.
+
 ## Sending
 
 Hosted sessions only (`chatBridgeRoutes`, on the terminal bridge with its checks and the terminal token):
 
 - `POST /api/hosted-sessions/:id/chat/prompt {text}` types the text and Enter through the daemon's `prompt` call: a sleeping session wakes first (its life cycle's queue), one that works queues it as typing would ("Waits its turn" until the transcript shows it), one waiting on a dialog is refused. Slash commands go as typed.
-- `POST .../chat/stop` sends Esc (the box's Interrupt; "Stop" stays the session's own).
+- `POST .../chat/stop` sends Esc (the box's Interrupt and the menus'; "Stop" stays the session's own).
 - `GET .../chat/draft` reads what is typed in Claude Code's own input box from the screen (the daemon's `draft`), so the box can say that its text would be added to it.
+- `POST .../chat/draft/take` takes that text out of Claude Code's box: Ctrl+U a line at a time (it drops the line the cursor is on, or the break before it), reading the box after each press, until it is empty or three presses change nothing; `{draft, cleared}`.
 
 The box: Enter sends, Shift+Enter adds a line, the up arrow at the start steps through earlier prompts (sent here, then the transcript's), Esc interrupts while Claude works.
+
+Interrupted before it answered, Claude Code puts the prompt back in its own input box (measured with 2.1.345; it may have written the prompt to the transcript first), and the next prompt typed there is added to it. So when Claude stops working, or just after an Interrupt from the chat, the chat reads the draft; when it is what was sent from this box lately (the newest prompts joined, white space aside, `restoredPrompts` in `web/src/lib/conversation.ts`), it takes it back into the box: "Interrupted before Claude answered: your message is back here, to change or send again." Anything else in Claude Code's box stays there; the box's note about it carries Move it here, which takes it into the box. In the terminal view nothing is taken: the prompt waits in the terminal's input, as Claude Code leaves it.
 
 ## What this route cannot do
 
@@ -108,7 +157,10 @@ The box: Enter sends, Shift+Enter adds a line, the up arrow at the start steps t
 | `src/server/chat-routes.ts` | The reads, the hooks' intake, the bridge's writes |
 | `src/hooks/chat-hooks.ts` | The `http` hooks in `settings.json`, the hook secret |
 | `src/shared/chat.ts` | Which drawn messages the transcript does not hold yet |
+| `src/core/auto-accept.ts`, `src/shared/never-accept.ts` | Accepting prompts by itself: the verdict, the never list, the switch, the record and its Inbox notification |
 | `web/src/features/chat/` | The view, its rows, the prompt box, the cards, the switch, the session page's section |
+| `web/src/lib/session-menu.ts` | The chat's entries among a session's menu entries (`showChat`/`showTerminal` with `terminals.view` T, `interrupt` with `terminals.interrupt` Esc, `autoAccept`), drawn by every session menu and the palette; `features/terminal/session-menu.tsx` runs each one's function (`view`, `interrupt`, `autoAccept` of the Sessions page's actions) |
 | `web/src/lib/conversation.ts`, `chat-cards.ts`, `glossary-chat.ts`, `web/src/api/chat.ts` | The page's logic, words and calls |
+| `web/src/features/chat/auto-accept-mark.tsx`, `web/src/lib/auto-accept.ts`, `web/src/features/settings/words-editor.tsx` | The shield and count, the Activity entries, the Never accept list editor |
 
-Tests: `tests/conversation.test.ts`, `tests/chat-live.test.ts`, `tests/chat-routes.test.ts`, `tests/chat-hooks.test.ts`, `tests/chat-reconcile.test.ts`, `web/src/lib/conversation.test.ts`, `web/src/lib/chat-cards.test.ts`, `tests/e2e/chat.e2e.ts` (the switch, a streamed reply, send, queue, interrupt; the fake `claude`'s `work N` turn takes Esc) and `tests/e2e/chat-cards.e2e.ts` (each card, one resolved from the terminal's side, To do, a session Vitrine does not run), with the hooks posted by the test.
+Tests: `tests/conversation.test.ts`, `tests/chat-live.test.ts`, `tests/chat-routes.test.ts`, `tests/chat-hooks.test.ts`, `tests/chat-reconcile.test.ts`, `tests/auto-accept.test.ts`, `web/src/lib/auto-accept.test.ts`, `web/src/lib/conversation.test.ts`, `web/src/lib/session-menu.test.ts`, `web/src/lib/menus.test.ts`, `web/src/lib/chat-cards.test.ts`, `tests/e2e/chat.e2e.ts` (the switch, a streamed reply, send, queue, interrupt, the view and Interrupt from the bar's and the row's menus; the fake `claude`'s `work N` turn takes Esc, and puts nothing back in its input, so the take-back is checked with the real Claude Code) and `tests/e2e/chat-cards.e2e.ts` (each card, one resolved from the terminal's side, To do, a session Vitrine does not run, the countdown with Don't accept, one accepted by itself and one the never list keeps), with the hooks posted by the test.

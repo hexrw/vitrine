@@ -8,7 +8,7 @@
 // private text and are shown as text only, never as HTML.
 import type { CallAgent, ToolCall } from '@shared/types';
 import { Link } from '@tanstack/react-router';
-import { Check, ChevronRight, CircleSlash, FoldVertical, X } from 'lucide-react';
+import { Check, ChevronRight, CircleSlash, FoldVertical, ShieldCheck, X } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { imageUrl, useSessionCalls } from '@/api/calls';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -25,6 +25,7 @@ import {
   shortUrl,
   took,
 } from '@/lib/activity';
+import { acceptedEntries } from '@/lib/auto-accept';
 import { isHttpUrl } from '@/lib/files';
 import { CALL_STATE, COMPACT, PANEL } from '@/lib/glossary-activity';
 import { type CompactEntry, compactEntries, interleave } from '@/lib/self-compact';
@@ -241,16 +242,20 @@ function CompactRow({ entry }: { entry: CompactEntry }) {
         )}
       >
         <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center">
-          <FoldVertical
-            className={cn(
-              'size-3.5',
-              entry.failed
-                ? 'text-destructive'
-                : entry.kind === 'compaction'
-                  ? 'text-foreground'
-                  : 'text-muted-foreground',
-            )}
-          />
+          {entry.kind === 'accepted' ? (
+            <ShieldCheck className="size-3.5 text-waiting-ink" />
+          ) : (
+            <FoldVertical
+              className={cn(
+                'size-3.5',
+                entry.failed
+                  ? 'text-destructive'
+                  : entry.kind === 'compaction'
+                    ? 'text-foreground'
+                    : 'text-muted-foreground',
+              )}
+            />
+          )}
         </span>
         <span className="min-w-0 flex-1 truncate">
           <span
@@ -498,7 +503,13 @@ export default function ActivityPanel({
   const now = held ? tick + (held.serverNow - held.receivedAt) : tick;
   const nodes = useMemo(() => (held ? callTree(held.calls, held.agents) : []), [held]);
   const entries = useMemo(
-    () => (sessionId ? compactEntries(sessionId, held?.selfCompact) : []),
+    () =>
+      sessionId
+        ? [
+            ...compactEntries(sessionId, held?.selfCompact),
+            ...acceptedEntries(held?.autoAccepts),
+          ].sort((a, b) => b.at - a.at)
+        : [],
     [sessionId, held],
   );
   const browser = useMemo(() => browserView(held?.calls ?? [], cwd), [held, cwd]);

@@ -46,6 +46,8 @@ import { HeavyMark } from '@/components/heavy-mark';
 import { MoreButton, type RowMenuControl, useRowMenu } from '@/components/row-menu';
 import { Button } from '@/components/ui/button';
 import { AnswersMark } from '@/features/answers/waiting-answers';
+import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
+import type { PaneView } from '@/features/chat/pane-switch';
 import { SessionInboxMark } from '@/features/inbox/inbox-mark';
 import { stamp } from '@/lib/format';
 import { LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
@@ -86,6 +88,12 @@ export interface SessionListActions {
   /** Out of the archive, still asleep. */
   bringBack(session: HostedSession): void;
   keepAwake(session: HostedSession, on: boolean): void;
+  /** The session's own switch: its permission prompts accepted by themselves. */
+  autoAccept(session: HostedSession, on: boolean): void;
+  /** Opens the session on its chat or its terminal (the bar's Chat | Terminal). */
+  view(session: HostedSession, view: PaneView): void;
+  /** Esc, as the prompt box's Interrupt: stops what Claude is doing. */
+  interrupt(session: HostedSession): void;
   rename(session: HostedSession, title: string | null): void;
   stop(session: HostedSession): void;
   wake(session: HostedSession): void;
@@ -150,6 +158,8 @@ export interface SessionListProps {
   limits?: LifecycleLimits;
   /** How the open session's view stands, for its menu's switches. */
   openView?: { activity: boolean; full: boolean };
+  /** The view the open session's pane shows: the row's menu offers the other. */
+  paneView?: PaneView;
 }
 
 export function SessionList({ groups, ...props }: SessionListProps) {
@@ -164,6 +174,7 @@ export function SessionList({ groups, ...props }: SessionListProps) {
         daemon={props.daemon}
         selected={props.selected}
         openView={props.openView}
+        paneView={props.paneView}
         isUnseen={props.isUnseen}
         actions={props.actions}
         startRename={(s) => props.onRenaming(s.id)}
@@ -290,7 +301,7 @@ function GroupRows({
   chosen,
   limits,
   menu,
-}: Omit<SessionListProps, 'groups' | 'onToggleGroup' | 'openView' | 'daemon'> & {
+}: Omit<SessionListProps, 'groups' | 'onToggleGroup' | 'openView' | 'paneView' | 'daemon'> & {
   group: TerminalGroup;
   label: string;
   menu: RowMenuControl<HostedSession>;
@@ -406,6 +417,7 @@ function Row({
       <AnswersMark count={session.answersWaiting} />
       <CacheMark cache={session.cache} />
       <HeavyMark heavy={session.heavy} />
+      <AutoAcceptMark auto={session.autoAccept} />
       <SessionInboxMark sessionId={session.claudeSessionId} />
       <time
         dateTime={new Date(activeAt).toISOString()}

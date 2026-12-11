@@ -8,11 +8,13 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
+import { createHosted } from '../src/core/hosted.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
 import { HOOK_HEADER, hookSecret } from '../src/hooks/chat-hooks.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
+import { takeDraft } from '../src/server/chat-routes.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
 import type { ChatLiveState, ConversationResponse } from '../src/shared/types.ts';
 import { jsonl, lines } from './transcript-lines.ts';
@@ -85,6 +87,46 @@ const hook = (name: string, body: unknown, headers: Record<string, string> = {})
 
 const line = (index: number, delta: string, final = false) =>
   event('MessageDisplay', { turn_id: 't', message_id: 'm', index, final, delta });
+
+/** Claude Code's input box as Ctrl+U changes it: the line the cursor is on, or the break before. */
+function inputBox(text: string, { deaf = false } = {}) {
+  let now = text;
+  let presses = 0;
+  return {
+    presses: () => presses,
+    io: {
+      send: async (data: string) => {
+        presses++;
+        if (deaf || data !== '\x15') return;
+        const cut = now.lastIndexOf('\n');
+        now = cut < 0 ? '' : cut === now.length - 1 ? now.slice(0, -1) : now.slice(0, cut + 1);
+      },
+      read: async () => now,
+      pause: async () => {},
+    },
+  };
+}
+
+describe('taking Claude Code’s draft', () => {
+  test('a line at a time until the box is empty; what it held comes back', async () => {
+    const box = inputBox('Write the numbers\nas words\nslowly');
+    expect(await takeDraft(box.io)).toEqual({
+      draft: 'Write the numbers\nas words\nslowly',
+      cleared: true,
+    });
+    expect(await box.io.read()).toBe('');
+    expect(box.presses()).toBe(5);
+  });
+
+  test('an empty box: nothing pressed; one that does not change: it stops and says so', async () => {
+    const empty = inputBox('  ');
+    expect(await takeDraft(empty.io)).toEqual({ draft: null, cleared: true });
+    expect(empty.presses()).toBe(0);
+    const deaf = inputBox('stuck', { deaf: true });
+    expect(await takeDraft(deaf.io)).toEqual({ draft: 'stuck', cleared: false });
+    expect(deaf.presses()).toBe(3);
+  });
+});
 
 describe('the hooks intake', () => {
   test('takes a hook with the secret and answers at once with nothing', async () => {
@@ -249,11 +291,37 @@ describe('the reads', () => {
     abort.abort();
   });
 
+  test('a session’s own switch and Don’t accept, with the terminal token only', async () => {
+    const row = createHosted(db, {
+      cwd: CWD,
+      state: 'running',
+      origin: 'new',
+      claudeSessionId: SID,
+    });
+    const put = (headers: Record<string, string>) =>
+      fetch(`${base}/api/hosted-sessions/${row.id}/auto-accept`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify({ on: true }),
+      });
+    expect((await put({})).status).toBe(403);
+    const res = await put({ 'X-Vitrine-Token': terminalToken() });
+    expect(await res.json()).toEqual({
+      autoAccept: { switch: true, on: false, kinds: 'nothing', scope: 'hosted', count: 0 },
+    });
+    const keep = await fetch(`${base}/api/hosted-sessions/chat/requests/rnone1/keep`, {
+      method: 'POST',
+      headers: { 'X-Vitrine-Token': terminalToken() },
+    });
+    expect(await keep.json()).toEqual({ kept: false });
+  });
+
   test('the bridge’s writes refuse a request without the terminal token', async () => {
     for (const [method, path] of [
       ['POST', '/api/hosted-sessions/h1/chat/prompt'],
       ['POST', '/api/hosted-sessions/h1/chat/stop'],
       ['GET', '/api/hosted-sessions/h1/chat/draft'],
+      ['POST', '/api/hosted-sessions/h1/chat/draft/take'],
     ] as const) {
       const res = await fetch(`${base}${path}`, {
         method,

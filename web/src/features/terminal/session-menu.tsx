@@ -3,12 +3,13 @@
 // button), the menu for several rows chosen at once, and the terminal bar's. What each offers is
 // lib/session-menu.ts; every entry runs the page's own function for it (SessionListActions), the
 // one its key or button runs.
-import type { HostedSession } from '@shared/types';
+import type { HostedSession, SessionDefaultView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
   Archive,
   ArchiveRestore,
+  CircleStop,
   ClipboardCopy,
   ClipboardType,
   Copy,
@@ -20,12 +21,14 @@ import {
   LayoutGrid,
   type LucideIcon,
   Maximize2,
+  MessageSquare,
   MessageSquareReply,
   Pencil,
   Play,
   Plus,
   ScanText,
   Send,
+  ShieldCheck,
   Square,
   SquareArrowOutUpRight,
   SquareCheck,
@@ -59,6 +62,8 @@ import type { SessionListActions } from './session-list';
 export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
   open: SquareTerminal,
   focus: Keyboard,
+  showChat: MessageSquare,
+  showTerminal: SquareTerminal,
   openTab: SquareArrowOutUpRight,
   full: Maximize2,
   sessionPage: LayoutGrid,
@@ -67,8 +72,10 @@ export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
   sendAnswers: Send,
   wake: Play,
   stop: Square,
+  interrupt: CircleStop,
   continue: Play,
   compact: FoldVertical,
+  autoAccept: ShieldCheck,
   rename: Pencil,
   newHere: Plus,
   choose: SquareCheck,
@@ -110,6 +117,12 @@ export function useSessionRunner(
       case 'focus':
         actions.show(s, 'type');
         return;
+      case 'showChat':
+        actions.view(s, 'chat');
+        return;
+      case 'showTerminal':
+        actions.view(s, 'terminal');
+        return;
       case 'openTab':
         window.open(`/sessions/${encodeURIComponent(s.id)}`, '_blank', 'noopener');
         return;
@@ -140,6 +153,9 @@ export function useSessionRunner(
       case 'stop':
         actions.stop(s);
         return;
+      case 'interrupt':
+        actions.interrupt(s);
+        return;
       case 'continue':
         actions.continueSession(s);
         return;
@@ -148,6 +164,9 @@ export function useSessionRunner(
         return;
       case 'keepAwake':
         actions.keepAwake(s, s.keepAwake !== true);
+        return;
+      case 'autoAccept':
+        actions.autoAccept(s, s.autoAccept?.switch !== true);
         return;
       case 'rename':
         startRename(s);
@@ -247,6 +266,8 @@ export interface SessionMenuProps {
   selected: string | null;
   /** How the open session's view stands: its Activity panel, full window. */
   openView?: { activity: boolean; full: boolean };
+  /** The view the pane shows, chat or terminal: each row's menu offers the other. */
+  paneView?: SessionDefaultView;
   isUnseen: (s: HostedSession) => boolean;
   actions: SessionListActions;
   startRename: (s: HostedSession) => void;
@@ -263,6 +284,7 @@ export function SessionRowMenu({
   daemon,
   selected,
   openView,
+  paneView,
   isUnseen,
   actions,
   startRename,
@@ -303,6 +325,7 @@ export function SessionRowMenu({
               unseen: isUnseen(s),
               activityOpen: open ? openView?.activity : false,
               full: open ? openView?.full : false,
+              view: paneView,
             }}
           />
         );
