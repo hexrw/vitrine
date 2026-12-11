@@ -54,6 +54,7 @@ import {
   type TodoRecord,
   todoTimes,
 } from '../core/todo.ts';
+import { compactNote } from '../hooks/compact.ts';
 import { type Notice, notices, ruleContext } from '../hooks/rules.ts';
 import {
   editSettingsFile,
@@ -424,6 +425,8 @@ const EVENTS: Record<string, { name: string; run: (data: Data) => Promise<string
   'session-start': { name: 'SessionStart', run: sessionStart },
   prompt: { name: 'UserPromptSubmit', run: prompt },
   'post-tool': { name: 'PostToolUse', run: postTool },
+  // Self-compaction's alone (src/hooks/compact.ts).
+  stop: { name: 'Stop', run: async () => null },
 };
 
 async function hook(input: Input): Promise<void> {
@@ -437,7 +440,13 @@ async function hook(input: Input): Promise<void> {
     const raw = await Bun.stdin.text();
     const data: unknown = raw.trim() ? JSON.parse(raw) : {};
     if (!data || typeof data !== 'object' || Array.isArray(data)) return;
-    const context = await handler.run(data as Data);
+    const context = joined(
+      await handler.run(data as Data),
+      await compactNote(event, data as Data).catch((error: unknown) => {
+        logError('compact', error);
+        return null;
+      }),
+    );
     if (context) {
       process.stdout.write(
         `${JSON.stringify({ hookSpecificOutput: { hookEventName: handler.name, additionalContext: context } })}\n`,
@@ -502,12 +511,15 @@ export const HOOK: CommandSpec[] = [
     group: 'run',
     summary: "Add Vitrine's hooks to Claude Code's settings.json, or remove them",
     details: [
-      'install.sh runs this. Three command hooks call `vitrine hook`: SessionStart (a typed ' +
-        "session's card, also after compaction), UserPromptSubmit (the owner's answers " +
-        'that wait for the next prompt; the task-type classifier on a real prompt, until a run ' +
-        'finds a type) and PostToolUse on Bash, file edits and MCP tools (a ' +
-        'reminder to record changes outside version control; once, after a pull request is ' +
-        'opened, a word on how the work was confirmed). While "Coordinate heavy ' +
+      'install.sh runs this. Four command hooks call `vitrine hook`: SessionStart (a typed ' +
+        "session's card, also after compaction, with the session's handoff), UserPromptSubmit " +
+        "(the owner's answers that wait for the next prompt; the task-type classifier on a " +
+        'real prompt, until a run finds a type) and PostToolUse on Bash, file edits and MCP ' +
+        'tools (a reminder to record changes outside version control; once, after a pull ' +
+        'request is opened, a word on how the work was confirmed). UserPromptSubmit and ' +
+        'PostToolUse also remind Claude to compact the session itself once its context passes ' +
+        'the Remind from setting, and Stop asks once per step, at the end of a turn, when a ' +
+        'reminder went unanswered (docs/compaction.md). While "Coordinate heavy ' +
         'commands" is on (Settings, or vitrine slot on), two more: PreToolUse on Bash and ' +
         'SessionEnd, for the heavy slot; installing with it off takes them out. The marker is ' +
         'the command text itself: installing again changes nothing, uninstall (or remove) ' +
@@ -557,7 +569,9 @@ export const HOOK: CommandSpec[] = [
       'Called by Claude Code, not by hand. Never blocks and always exits 0; failures go to ' +
         '<data>/hooks/errors.log.',
     ],
-    args: [{ name: 'event', help: 'session-start, prompt, post-tool, pre-tool or session-end' }],
+    args: [
+      { name: 'event', help: 'session-start, prompt, post-tool, stop, pre-tool or session-end' },
+    ],
     run: hook,
   },
   {

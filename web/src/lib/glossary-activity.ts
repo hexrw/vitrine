@@ -234,3 +234,50 @@ export const STATE_MARK = {
   background: (n: number) =>
     n === 1 ? '1 task in the background' : `${n} tasks in the background`,
 } as const;
+
+/**
+ * Self-compaction (docs/compaction.md): a compaction, a compaction Claude asked for and a reminder
+ * as entries among the tool calls, and their lines in the State's Context group.
+ */
+export const COMPACT = {
+  compacted: {
+    claude: 'Compacted by Claude',
+    person: 'Compacted with /compact',
+    asked: 'Compacted with /compact, as Claude asked',
+    auto: 'Compacted by Claude Code',
+  },
+  /** Who started it, after the time in the Context group. */
+  by: {
+    claude: 'by Claude, through vitrine compact',
+    person: 'with /compact',
+    auto: 'Automatic',
+  },
+  request: {
+    waiting: 'Compaction scheduled',
+    compacting: 'Compacting',
+    failed: 'Compaction not done',
+    cancelled: 'Compaction cancelled',
+    asked: 'Claude asked for /compact',
+  },
+  waitsForTurn: 'once the turn ends',
+  typed: '/compact typed',
+  continued: 'continued from the handoff',
+  reminded: 'Reminded to compact',
+  remindedLate: "Reminded to compact: Claude Code's own compaction is near",
+  ofWindow: (pct: number, window: string) => `${pct}% of ${window}`,
+  sizes: (before: string, after: string) => `${before} → ${after}`,
+  handoff: 'Handoff',
+  /** The Context group. */
+  autoLabel: 'Compacts by itself',
+  autoAt: (at: string, window: string) => `at about ${at} of ${window}`,
+  autoOff: 'Off',
+  remindersLabel: 'Reminders',
+  remindFrom: (pct: number, tokens: string | null) => `from ${pct}%${tokens ? ` (${tokens})` : ''}`,
+  remindersSent: (n: number) => (n === 1 ? '1 sent' : `${n} sent`),
+  remindedLast: (when: string) => `last ${when}`,
+  remindersOff: 'Off',
+  handoffLabel: 'Handoff',
+  handoffOnPage: "On the session's page",
+  scheduledLabel: 'Compaction',
+  scheduled: 'scheduled',
+} as const;

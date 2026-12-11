@@ -5,12 +5,17 @@
 // command) shows in the panel's State section and as marks on its bar and row, and follows the
 // transcript without a reload; at 390 px the panel is a sheet and nothing is wider than the
 // screen. On a session's page, the Activity row opens with the State section and lists the calls
-// with a subagent's browser steps under its Agent call.
+// with a subagent's browser steps under its Agent call. Self-compaction: the Settings page's
+// Compaction group; a hosted session whose Claude runs `vitrine compact` compacts once its turn
+// has ended and continues, and its compaction shows among the calls, by Claude, with a link to
+// the handoff on the session's page, in the Context group, and at 390 px.
 //
 // Runs after terminal.e2e.ts and todo.e2e.ts: the hosted session it starts leaves an ended
 // session on the board.
-import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import type {
   HostedSessionResponse,
@@ -271,4 +276,113 @@ test("a session page's Activity: the calls, a subagent's browser steps under its
   await browser.locator('[data-capture]').first().click();
   const large = page.getByRole('dialog').getByRole('img');
   await expect.poll(() => loaded(large)).toBe(true);
+});
+
+test('self-compaction: its settings; Claude compacts its session, the panel and the page show it', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings');
+  const settings = page.getByRole('main').getByRole('region', { name: 'Compaction' });
+  for (const label of ['Self-compaction', 'Remind from', 'Continue after compacting']) {
+    await expect(settings.getByText(label, { exact: true })).toBeVisible();
+  }
+
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd: shop, title: 'Coupon work that grew long', cols: 100, rows: 30 },
+  });
+  expect(res.status()).toBe(201);
+  const { session } = (await res.json()) as HostedSessionResponse;
+  try {
+    let claudeId = '';
+    await expect
+      .poll(async () => {
+        const { sessions } = (await (
+          await page.request.get('/api/hosted-sessions', { headers })
+        ).json()) as HostedSessionsResponse;
+        claudeId = sessions.find((s) => s.id === session.id)?.claudeSessionId ?? '';
+        return claudeId;
+      })
+      .not.toBe('');
+    // `vitrine` as the session's Bash tool runs it: in its folder, with its environment.
+    const root = dirname(dirname(shop));
+    const vitrine = (args: string[]) =>
+      promisify(execFile)(
+        join(process.cwd(), 'scripts', 'pinned-bun'),
+        [join(process.cwd(), 'src', 'cli', 'main.ts'), ...args],
+        {
+          cwd: shop,
+          env: {
+            PATH: process.env.PATH ?? '',
+            // The daemon's socket may sit in the temporary folder, as the server's does.
+            ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
+            HOME: root,
+            VITRINE_HOME: join(root, 'vitrine'),
+            CLAUDE_CONFIG_DIR: join(root, 'claude'),
+            VITRINE_PROVIDER_SYNC: 'off',
+            VITRINE_TERMINAL: session.id,
+            CLAUDE_CODE_SESSION_ID: claudeId,
+            VITRINE_COMPACT_SETTLE_MS: '300',
+          },
+        },
+      );
+    const handoff = (await vitrine(['compact', 'path'])).stdout.trim();
+    writeFileSync(handoff, '# Handoff: coupon work\n\n## Next\n1. Review the pull request\n');
+    const FOCUS = 'coupon form: pull request open, review next';
+    const asked = await vitrine(['compact', FOCUS, '--continue']);
+    expect(asked.stdout).toContain('Compaction scheduled');
+
+    // Beside its terminal: the compaction among the calls, by Claude, and in the Context group.
+    await page.goto(`/sessions/${session.id}`);
+    await page.locator('[data-activity-toggle]').click();
+    const panel = page.getByRole('complementary', { name: 'Activity' });
+    const entry = panel.locator('[data-compact-entry="compaction"]');
+    await expect(entry).toContainText('Compacted by Claude', { timeout: 30_000 });
+    await expect(entry).toContainText(FOCUS);
+    await expect(entry).toContainText('continued from the handoff', { timeout: 30_000 });
+    const context = panel.locator('[data-state-group="context"]');
+    await expect(context).toContainText('1 compaction');
+    await context.getByRole('button').first().click();
+    await expect(context).toContainText('by Claude, through vitrine compact');
+
+    // A phone: the panel is a sheet, the entry fits the screen, and its link opens the handoff
+    // on the session's page.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('[data-activity-toggle]').click();
+    const sheet = page.getByRole('dialog', { name: 'Activity' });
+    const small = sheet.locator('[data-compact-entry="compaction"]');
+    await small.scrollIntoViewIfNeeded();
+    await expect(small).toBeVisible();
+    await expect
+      .poll(() =>
+        small.evaluate((el) => {
+          const root = document.scrollingElement;
+          return (
+            (root ? root.scrollWidth <= root.clientWidth : true) &&
+            el.getBoundingClientRect().right <= window.innerWidth
+          );
+        }),
+      )
+      .toBe(true);
+    await small.getByRole('link', { name: 'Handoff' }).click();
+    await expect(page).toHaveURL(new RegExp(`/s/${claudeId}#handoffs$`));
+    const handoffs = page.getByRole('main').getByRole('region', { name: 'Handoffs' });
+    await expect(handoffs).toBeVisible();
+    const open = handoffs.getByRole('button', { name: /^Handoffs/ });
+    if ((await open.getAttribute('aria-expanded')) === 'false') await open.click();
+    await expect(handoffs.getByText('Handoff before compaction').first()).toBeVisible();
+    expect(problems).toEqual([]);
+  } finally {
+    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+  }
 });

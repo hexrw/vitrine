@@ -5,6 +5,7 @@ import type {
   BrowserStep,
   CallAgent,
   SessionCallsResponse,
+  SessionSelfCompact,
   SessionState,
   ToolCall,
 } from '@shared/types';
@@ -26,6 +27,8 @@ export interface HeldCalls {
   receivedAt: number;
   /** What Claude Code keeps for the session; an answer without it keeps what was held. */
   state: SessionState | null;
+  /** Self-compaction's reminders, requests and compactions; null from an older server. */
+  selfCompact: SessionSelfCompact | null;
 }
 
 /** What was held, with an answer of `GET /api/sessions/:id/calls?after=<held.seq>` folded in. */
@@ -56,6 +59,7 @@ export function mergeCalls(
     serverNow: answer.now,
     receivedAt,
     state: answer.state ?? (answer.reset ? null : (held?.state ?? null)),
+    selfCompact: answer.selfCompact ?? null,
   };
 }
 

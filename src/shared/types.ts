@@ -1331,6 +1331,25 @@ export interface AppSettings {
   inboxKeepDays?: number;
   /** A new warning shows once as a toast on an open page. Default true. */
   inboxToasts?: boolean;
+  /**
+   * Self-compaction: past `compactRemindAt`, Vitrine's hooks remind Claude to finish the task at
+   * hand, write a handoff and compact the session itself (`vitrine compact`). Default true.
+   */
+  compactReminders?: boolean;
+  /**
+   * When the first reminder comes: the context's size as a percentage of its auto-compact window
+   * (the size at which Claude Code compacts by itself), 20 to 95. Default 60.
+   */
+  compactRemindAt?: number;
+  /** One more reminder each time the context grows by this many more points, 5 to 50. Default 10. */
+  compactRemindEvery?: number;
+  /** After compacting, prompt the session to continue from its handoff when Claude asked for it. Default true. */
+  compactContinue?: boolean;
+  /**
+   * Where handoffs are written: '' for `.claude/handoffs` in the project's main checkout, a path
+   * relative to that checkout, or an absolute one (`~` allowed). Default ''.
+   */
+  compactHandoffDir?: string;
 }
 
 export type Accent = 'blue' | 'teal' | 'pink' | 'graphite';
@@ -1397,7 +1416,8 @@ export type SettingGroupId =
   | 'sessions'
   | 'retention'
   | 'helper'
-  | 'inbox';
+  | 'inbox'
+  | 'compaction';
 
 export interface SettingGroup {
   id: SettingGroupId;
@@ -4056,6 +4076,8 @@ export interface SessionCallsResponse {
    * `after`, and with every reset; absent otherwise (keep what was held) and from older servers.
    */
   state?: SessionState | null;
+  /** Self-compaction's reminders and requests, with every answer. Absent from older servers. */
+  selfCompact?: SessionSelfCompact | null;
 }
 
 /** What a live session does now, as its newest calls say. */
@@ -4374,10 +4396,104 @@ export interface SessionContext {
     before: number | null;
     after: number | null;
   } | null;
+  /** The newest compactions in the part read, oldest first, at most 20. Absent from older servers. */
+  history?: SessionCompactionMark[];
+  /**
+   * The session's auto-compact window and about where in it Claude Code compacts by itself (null
+   * when its automatic compaction is off), as its model, settings files and Vitrine's environment
+   * say (src/core/compact.ts). Absent from older servers.
+   */
+  autoWindow?: number | null;
+  autoAt?: number | null;
   /** Rewind points (file checkpoints) in the part read. */
   checkpoints: number;
   /** Claude Code's own cost figures, as it last saved them. */
   cost: { usd: number; linesAdded: number | null; linesRemoved: number | null } | null;
+}
+
+/** A compaction, as the transcript records it. */
+export interface SessionCompactionMark {
+  at: number | null;
+  /** manual (`/compact`) or auto. */
+  trigger: string | null;
+  before: number | null;
+  after: number | null;
+  /** What the `/compact` asked the summary to keep; null for none, or an automatic one. */
+  focus: string | null;
+}
+
+/**
+ * Self-compaction (docs/compaction.md): the reminders Vitrine's hooks sent the session and the
+ * compactions Claude asked for with `vitrine compact`, from the store.
+ */
+export interface SessionSelfCompact {
+  /** The Self-compaction setting. */
+  on: boolean;
+  /** The Remind from setting: a percentage of the auto-compact window. */
+  remindAt: number;
+  /** The newest reminders, oldest first, at most 20. */
+  reminders: SelfCompactReminder[];
+  /** The newest requests, oldest first, at most 20. */
+  requests: SelfCompactRequest[];
+  /** The transcript's compactions (SessionContext.history), each with who started it, oldest first. */
+  compactions: SelfCompaction[];
+}
+
+/** A compaction and who started it. */
+export interface SelfCompaction {
+  at: number | null;
+  /**
+   * claude: Claude, through `vitrine compact`; person: someone typed `/compact` (perhaps because
+   * Claude asked them to: then `request` is set); auto: Claude Code by itself.
+   */
+  by: 'claude' | 'person' | 'auto';
+  focus: string | null;
+  before: number | null;
+  after: number | null;
+  /** The request it carried out, and that request's handoff and its item on the session's page. */
+  request: string | null;
+  handoff: string | null;
+  itemId: number | null;
+}
+
+export interface SelfCompactReminder {
+  at: number;
+  /** The context's size then, and the auto-compact window it was measured against. */
+  tokens: number;
+  window: number;
+  /** Claude Code's own compaction was near. */
+  late: boolean;
+}
+
+/**
+ * waiting: for the turn to end; compacting: /compact typed; compacted; continued: compacted and
+ * told to continue; failed (`reason` says why); cancelled; asked: Vitrine could not type into the
+ * session and Claude asked the person to.
+ */
+export type SelfCompactState =
+  | 'waiting'
+  | 'compacting'
+  | 'compacted'
+  | 'continued'
+  | 'failed'
+  | 'cancelled'
+  | 'asked';
+
+export interface SelfCompactRequest {
+  id: string;
+  at: number;
+  focus: string;
+  /** Claude asked to continue from the handoff afterwards. */
+  continueAfter: boolean;
+  /** Where Vitrine types the /compact: a Vitrine terminal, a herdr pane, or nowhere (asked). */
+  host: 'vitrine' | 'herdr' | 'none';
+  state: SelfCompactState;
+  reason: string | null;
+  sentAt: number | null;
+  compactedAt: number | null;
+  /** The handoff file, and the item on the session's page holding a copy of it. */
+  handoff: string | null;
+  itemId: number | null;
 }
 
 export type BackgroundKind = 'command' | 'monitor' | 'workflow' | 'subagent' | 'teammate';

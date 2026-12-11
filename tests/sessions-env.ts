@@ -25,6 +25,9 @@ export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
  *               "keys <n>: <bytes in hex>" (13 for Ctrl+S), until a lone "q" ("keys: off")
  *   keys mouse  the same with the mouse asked for as Claude Code's fullscreen view asks
  *               (modes 1000, 1002, 1003 and 1006: clicks, drags and moves, SGR reports)
+ *   /compact F  compacts as Claude Code 2.1 does: busy, then a compact_boundary, the summary and
+ *               the command line (focus F in <command-args>) in its transcript, the SessionStart
+ *               hook with source compact, "Compacted", idle
  *   other       busy 0.4 s, then "reply: <line>"
  * It prints its ready line (and the first prompt), and each turn its last line ("done",
  * "reply: ..."), before it reports idle, as Claude Code shows them before it goes idle: a read
@@ -139,6 +142,19 @@ reply_quote() {
   printf '{"type":"assistant","sessionId":"%s","timestamp":%s,"message":{"id":"msg_fake_%s","role":"assistant","model":"fake","content":[{"type":"text","text":"> %s\\\\n\\\\n\`\`\`sh\\\\necho \\\\"the lamp is lit\\\\"\\\\n\`\`\`\\\\n\\\\nThat is all."}]}}\\n' \\
     "$sid" "$now" "$now" '${FAKE_QUOTE}' >> "$tdir/$sid.jsonl"
 }
+# A compaction, written to the transcript as Claude Code 2.1 writes one.
+iso() { perl -MTime::HiRes=time -MPOSIX=strftime -e '$t = time; printf("%s.%03dZ", strftime("%Y-%m-%dT%H:%M:%S", gmtime($t)), ($t - int($t)) * 1000)'; }
+compact() {
+  tdir="$CLAUDE_CONFIG_DIR/projects/$(printf '%s' "$PWD" | sed 's/[^A-Za-z0-9-]/-/g')"
+  mkdir -p "$tdir"
+  at=$(iso)
+  printf '{"parentUuid":null,"isSidechain":false,"type":"system","subtype":"compact_boundary","content":"Conversation compacted","compactMetadata":{"trigger":"manual","preTokens":250000,"postTokens":30000},"timestamp":"%s","sessionId":"%s"}\n' \
+    "$at" "$sid" >> "$tdir/$sid.jsonl"
+  printf '{"type":"user","isSidechain":false,"isCompactSummary":true,"message":{"role":"user","content":"This session is being continued from a previous conversation."},"timestamp":"%s","sessionId":"%s"}\n' \
+    "$at" "$sid" >> "$tdir/$sid.jsonl"
+  printf '{"type":"user","isSidechain":false,"message":{"role":"user","content":"<command-name>/compact</command-name>\\\\n<command-message>compact</command-message>\\\\n<command-args>%s</command-args>"},"timestamp":"%s","sessionId":"%s"}\n' \
+    "$1" "$at" "$sid" >> "$tdir/$sid.jsonl"
+}
 # The keys as they arrive: raw mode (no echo, no signals, no flow control), one line per read.
 keys() {
   saved=$(stty -g)
@@ -179,6 +195,7 @@ while ask_line; IFS= read -r line; do
     crash) exit 3 ;;
     nested) status busy; "$0" -p hello; status idle ;;
     quote) status busy; reply_quote "$line"; status idle ;;
+    /compact*) status busy; sleep 0.5; compact "\${line#/compact }"; hook compact; echo Compacted; status idle ;;
     keys) keys ;;
     'keys mouse') keys mouse ;;
     *) status busy; sleep 0.4; echo "reply: $line"; status idle ;;

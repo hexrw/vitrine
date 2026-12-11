@@ -9,7 +9,7 @@ An install is a checkout of this repository with a built `dist/vitrine` and `web
 1. Builds when the sources changed since the last build: a SHA-256 of `package.json` (which holds the Bun pin), `bun.lock`, `tsconfig.json`, `scripts/`, `src/` and `web/` (without `node_modules` and `dist`), compared with `dist/.built-from`. A build runs the machine's Bun, started from `/`, for `bun install --frozen-lockfile` in the root and in `web/`; the root install fetches the pinned Bun. Then `scripts/pinned-bun run build` builds the UI, and `scripts/build-bin` compiles `dist/vitrine` with the pinned Bun and deletes it again unless `dist/vitrine --version` names that Bun. A missing or different pinned Bun fails the build; the machine's Bun never builds the binary.
 2. Writes `<data>/config.json` (host, port, URL, classifier model).
 3. Links `vitrine` into `~/.local/bin` and each folder of `skills/` into `~/.claude/skills`, and writes the marked block from `instructions.md` into `~/.claude/CLAUDE.md`.
-4. Adds Vitrine's three hooks to `~/.claude/settings.json`, keeping everything else in the file.
+4. Adds Vitrine's four hooks to `~/.claude/settings.json` (SessionStart, UserPromptSubmit, PostToolUse, Stop), keeping everything else in the file.
 5. Writes the services (launchd agents on macOS, systemd user units on Linux) and restarts what needs it (below).
 
 The skills are links into the checkout, so updating the checkout changes what every Claude Code session on the machine reads at once, before any build. The hooks call the installed binary, so a build changes what they do. Update the checkout and run the install together.

@@ -34,6 +34,7 @@ import type {
   CallAgent,
   SessionAsking,
   SessionCallsResponse,
+  SessionCompactionMark,
   SessionNow,
   SessionState,
   ToolCall,
@@ -791,6 +792,14 @@ export function sessionAsking(
   const state = stateOf(sessionId, locate, 700);
   if (!state) return null;
   return stateView(state, true, live.waitingFor ?? null, live.cwd ?? null).asking ?? null;
+}
+
+/** The compactions its transcript records, oldest first (the state's `context.history`). */
+export function sessionCompactions(
+  sessionId: string,
+  locate: () => string | null,
+): SessionCompactionMark[] {
+  return stateOf(sessionId, locate, 700)?.reader.compactionHistory() ?? [];
 }
 
 /** What a live session does now (see SessionNow), and the marks its row shows. */

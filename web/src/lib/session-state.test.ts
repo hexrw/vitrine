@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import type { SessionCallsResponse, SessionState, StateMarks } from '@shared/types';
+import type {
+  SelfCompactRequest,
+  SessionCallsResponse,
+  SessionSelfCompact,
+  SessionState,
+  StateMarks,
+} from '@shared/types';
 import { mergeCalls } from './activity';
 import { stamp } from './format';
 import {
@@ -252,6 +258,85 @@ describe('the groups', () => {
     expect(by.environment?.summary).toBe('Worktree rye · 3 MCP servers, 1 failed');
     expect(by.environment?.tone).toBe('plain');
     expect(by.environment?.items.find((i) => i.label === 'Folder')?.value).toBe('~/bakery');
+  });
+
+  test('the context with self-compaction: who compacted, the handoff, the point, the reminders', () => {
+    const s = base();
+    s.context = {
+      ...s.context,
+      tokens: 300_000,
+      window: 1_000_000,
+      compactions: 1,
+      lastCompaction: { at: NOW - 60_000, trigger: 'manual', before: 250_000, after: 22_000 },
+      autoWindow: 400_000,
+      autoAt: 367_000,
+    };
+    const request: SelfCompactRequest = {
+      id: 'r1',
+      at: NOW - 120_000,
+      focus: 'coupon form',
+      continueAfter: true,
+      host: 'vitrine',
+      state: 'continued',
+      reason: null,
+      sentAt: NOW - 70_000,
+      compactedAt: NOW - 60_000,
+      handoff: '/w/.claude/handoffs/h.md',
+      itemId: 3,
+    };
+    const selfCompact: SessionSelfCompact = {
+      on: true,
+      remindAt: 60,
+      reminders: [{ at: NOW - 600_000, tokens: 250_000, window: 400_000, late: false }],
+      requests: [request],
+      compactions: [
+        {
+          at: NOW - 60_000,
+          by: 'claude',
+          focus: 'coupon form',
+          before: 250_000,
+          after: 22_000,
+          request: 'r1',
+          handoff: '/w/.claude/handoffs/h.md',
+          itemId: 3,
+        },
+      ],
+    };
+    const context = (sc: SessionSelfCompact) =>
+      stateGroups(s, { now: NOW, cut: false, selfCompact: sc, sessionId: 'sid-1' }).find(
+        (g) => g.key === 'context',
+      );
+    const done = context(selfCompact);
+    expect(done?.summary).toBe('30% of 1M · 1 compaction');
+    expect(done?.items.map((i) => [i.label, i.value])).toEqual([
+      ['In context', '300k · 30% of 1M'],
+      [
+        'Last compaction',
+        `${stamp(NOW - 60_000, NOW)} · by Claude, through vitrine compact · 250k → 22k · coupon form`,
+      ],
+      ['Handoff', "On the session's page"],
+      ['Compacts by itself', 'at about 367k of 400k'],
+      ['Reminders', `from 60% (240k) · 1 sent · last ${stamp(NOW - 600_000, NOW)}`],
+    ]);
+    expect(done?.items.find((i) => i.label === 'Handoff')?.link).toEqual({
+      sessionId: 'sid-1',
+      hash: 'handoffs',
+    });
+    // A newer one scheduled: said in the summary, at work.
+    const waiting = context({
+      ...selfCompact,
+      on: false,
+      requests: [
+        request,
+        { ...request, id: 'r2', state: 'waiting', focus: 'tests next', compactedAt: null },
+      ],
+    });
+    expect(waiting?.summary).toBe('30% of 1M · 1 compaction · Compaction scheduled');
+    expect(waiting?.tone).toBe('active');
+    expect(waiting?.items.find((i) => i.label === 'Compaction')?.value).toBe(
+      'scheduled, once the turn ends · tests next',
+    );
+    expect(waiting?.items.find((i) => i.label === 'Reminders')?.value).toBe('Off');
   });
 
   test('a queued prompt and what Claude Code waits on', () => {

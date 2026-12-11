@@ -39,7 +39,7 @@ vitrine setup-browser       # once: Vitrine's own Playwright and Chromium, for r
 vitrine import-history      # optional: add the last 30 days of sessions
 ```
 
-`install.sh` builds when the sources changed since the last build (the packages, the UI into `web/dist`, the command into `dist/vitrine`), links `vitrine` into `~/.local/bin`, links the skills into `~/.claude/skills`, writes a marked block into `~/.claude/CLAUDE.md`, adds Vitrine's three hooks to `~/.claude/settings.json` (see [Records and hooks](#records-and-hooks)), and runs `dist/vitrine serve` and `dist/vitrine session daemon` as launchd agents (macOS) or systemd user units (Linux). It prints a `changed:` line for each change.
+`install.sh` builds when the sources changed since the last build (the packages, the UI into `web/dist`, the command into `dist/vitrine`), links `vitrine` into `~/.local/bin`, links the skills into `~/.claude/skills`, writes a marked block into `~/.claude/CLAUDE.md`, adds Vitrine's four hooks to `~/.claude/settings.json` (see [Records and hooks](#records-and-hooks)), and runs `dist/vitrine serve` and `dist/vitrine session daemon` as launchd agents (macOS) or systemd user units (Linux). It prints a `changed:` line for each change.
 
 | Flag | Does |
 |---|---|
@@ -133,6 +133,19 @@ Managing them:
 
 Every change has Undo in its toast. They only work from the machine the server runs on.
 
+## Self-compaction
+
+Claude compacts a long session itself, at a good moment, instead of waiting for Claude Code to do it. Past **Remind from** (Settings, Compaction: 60% of the session's auto-compact window by default, the share Claude Code's status line shows), Vitrine's hooks tell Claude how full the context is, again every further 10 points and once when Claude Code's own compaction is near (never on every prompt; a session working on its own hears them between tool calls), and once at the end of a turn when a reminder went unanswered. Once the task at hand is finished and verified, or before it waits on you, Claude writes a handoff and runs:
+
+```bash
+vitrine compact path                                     # the file the handoff goes to
+vitrine compact "coupon form: PR open, review next" --continue
+vitrine compact --cancel                                 # take back one not typed yet
+vitrine compact --status
+```
+
+In a Vitrine terminal (or a herdr pane), Vitrine waits until the turn has ended, types `/compact <focus>` itself, and with `--continue` prompts the compacted session to continue from its handoff; anywhere else the command tells Claude to ask you to run `/compact`. After the compaction the session gets its handoff back. Handoffs go to `.claude/handoffs` in the project's main checkout (kept out of git), or the Handoffs folder setting, or `$VITRINE_HANDOFF_DIR`; each also shows on the session's page. The Activity panel lists each compaction with who started it (Claude, you, or Claude Code's automatic one), its focus and its handoff, and the reminders sent. Claude Code's automatic compaction (about 33k tokens below the window) stays as the backstop. How it works: [docs/compaction.md](docs/compaction.md).
+
 ## Records and hooks
 
 Each session also keeps a card: structured records the owner reads instead of the transcript. The task list, status, messages, commits, pull requests and test runs are not records; they are read from Claude Code's own transcript.
@@ -182,13 +195,15 @@ The **To do** page (`/todo`, `G I`, with the count of open items beside it in th
 
 Open action items and open questions expire `todoExpiryDays` (Settings, default 30) after their last change, and leave the list for the closed view; closed action items and expired questions go for good after the trash's retention. The server sweeps at start and every hour; `vitrine action sweep` does the same by hand. Records of fact (decisions, checks, what the owner did, changes outside version control) never expire.
 
-`install.sh` adds three command hooks to `settings.json`, marked by their command (`<bin>/vitrine hook ...`), so running it again changes nothing and `--uninstall` removes only them; two more while "Coordinate heavy commands" is on ([Heavy commands](#heavy-commands)). The file keeps its formatting and every other setting; the first change keeps `settings.json.vitrine-backup`. `vitrine hooks` shows them, `vitrine hooks install|uninstall` (or `remove`) changes them by hand.
+`install.sh` adds four command hooks to `settings.json`, marked by their command (`<bin>/vitrine hook ...`), so running it again changes nothing and `--uninstall` removes only them; two more while "Coordinate heavy commands" is on ([Heavy commands](#heavy-commands)). The file keeps its formatting and every other setting; the first change keeps `settings.json.vitrine-backup`. `vitrine hooks` shows them, `vitrine hooks install|uninstall` (or `remove`) changes them by hand.
 
 | Event | Does | Adds to the session |
 |---|---|---|
-| `SessionStart` (start, resume, after compaction) | A typed session's short card: type, goal, what waits for the owner, what is still expected; once per session, the card's suggestions on how the work was confirmed; then, typed or not, the session's open action items and questions nobody changed for a week, to confirm with the owner | About 200 to 350 characters for the card, nothing for a session without a type; at most 300 each for the suggestions and the week-old items |
+| `SessionStart` (start, resume, after compaction) | A typed session's short card: type, goal, what waits for the owner, what is still expected; once per session, the card's suggestions on how the work was confirmed; then, typed or not, the session's open action items and questions nobody changed for a week, to confirm with the owner. After a compaction, the session's handoff ([Self-compaction](#self-compaction)) | About 200 to 350 characters for the card, nothing for a session without a type; at most 300 each for the suggestions and the week-old items; the handoff whole up to about 7,800 characters, else its start and its path |
 | `UserPromptSubmit` | Adds, once, the owner's answers that wait for this session's next prompt, and marks delivered an answer the prompt carries. On a real prompt, starts the classifier detached; again on later real prompts while no run found a type, three runs at most. Says once what the owner changed on the session's action items and questions in To do ("a2 done by the owner: ..."), once which expire within three days, and once each "Looks right" or "Not right" the owner gave its checks | The answers that waited, each with its question, in full, only when some wait. Otherwise nothing; the next prompt or tool call after a run found a type says so once, about 300 characters; at most 300 for each note, only when something changed |
+| `UserPromptSubmit` and `PostToolUse` past Remind from | Self-compaction's reminder, at each step ([Self-compaction](#self-compaction)) | About 300 characters, once per step |
 | `PostToolUse` on Bash, file edits and MCP tools | After a call that looks like a change outside git or Ansible (a local file in a place that matters, ssh or scp to a host, cloud CLIs with write verbs, database writes, `gh api` or `curl` writes, MCP tools that write), a reminder to record it, once per target. Once per session, after `gh pr create`, `gh pr ready` or `glab mr create`, the card's suggestions on how the work was confirmed, or how to record a check when there is none | About 200 characters per new target; at most 300 for the pull request note |
+| `Stop` | Past Remind from, when a reminder went unanswered (no `vitrine compact` since), once per step: compact now if the task at hand is done or the person is next, else end the turn as meant. Never while a stop hook already continued the turn, nor while background work runs | About 400 characters, once per step; nothing otherwise |
 | `PreToolUse` on Bash, while the heavy slot is on | A heavy command (a dev server, an end-to-end run, a test run, a build, an install) gets the slot when it is free and is refused, with what to do, while another session holds it ([Heavy commands](#heavy-commands)) | About 900 characters when it grants or refuses; nothing for a light command or the holder's next ones |
 | `SessionEnd`, while the heavy slot is on | Frees the slot the ending session held, unless kept | Nothing |
 
@@ -379,6 +394,7 @@ A value a setting does not take is refused, naming what it takes. The same throu
 | Retention | `trashRetentionDays`: 30, `videoRetentionDays`: keep for good, `todoExpiryDays`: 30, `skillsTrashDays`: 30 |
 | Helper | `helper`: on, `helperModel`: haiku (sonnet, opus), `helperQuietMinutes`: 15, `helperAfterQuiet`: empty (with a summary), `helperDailyBudgetUsd`: 1.00, `helperKeepDays`: 7 |
 | Inbox | `inboxMuted`: slept, cache (the kinds not kept), `inboxToasts`: on, `inboxKeepDays`: 30 |
+| Compaction | `compactReminders`: on, `compactRemindAt`: 60 (% of the auto-compact window), `compactRemindEvery`: 10 (%), `compactContinue`: on, `compactHandoffDir`: empty (`.claude/handoffs` in the project's main checkout) |
 
 The board's order and the Sessions list's grouping and order are the defaults for a browser that has not picked its own. Terminal changes reach open terminals without a reload.
 

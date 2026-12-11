@@ -6,12 +6,20 @@
 // header, come from this server's own pages when it says where it comes from (Origin), and not be
 // cross-site, as the Skills page's reads must (`refused` in skill-routes.ts).
 import type { Hono } from 'hono';
-import { CallImageError, callImage, sessionCalls, sessionNow } from '../core/calls.ts';
+import {
+  CallImageError,
+  callImage,
+  sessionCalls,
+  sessionCompactions,
+  sessionNow,
+} from '../core/calls.ts';
+import { cachedPoint } from '../core/compact.ts';
+import { selfCompactOf } from '../core/compact-store.ts';
 import type { Db } from '../core/db.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import { readLive } from '../core/sessions.ts';
 import * as store from '../core/store.ts';
-import type { SessionNow, SessionsNowResponse } from '../shared/types.ts';
+import type { SessionCallsResponse, SessionNow, SessionsNowResponse } from '../shared/types.ts';
 import { refused } from './skill-routes.ts';
 
 const SESSION_ID = /^[\w.-]{1,100}$/;
@@ -35,15 +43,44 @@ export function callRoutes(app: Hono, db: Db): void {
     if (!SESSION_ID.test(id)) return c.json({ error: 'no such session' }, 404);
     const after = Number(c.req.query('after') ?? 0);
     const live = readLive().get(id);
-    return c.json(
-      sessionCalls(id, Number.isFinite(after) ? after : 0, {
-        locate: locator(id, live?.cwd ?? null),
-        live: live !== undefined,
-        waitingFor: live?.status === 'waiting' ? live.waitingFor : null,
-        cwd: live?.cwd ?? null,
-      }),
-    );
+    const answer = sessionCalls(id, Number.isFinite(after) ? after : 0, {
+      locate: locator(id, live?.cwd ?? null),
+      live: live !== undefined,
+      waitingFor: live?.status === 'waiting' ? live.waitingFor : null,
+      cwd: live?.cwd ?? null,
+    });
+    return c.json(withSelfCompact(answer, live?.cwd ?? null, locator(id, live?.cwd ?? null)));
   });
+
+  /**
+   * Self-compaction's part (docs/compaction.md): where Claude Code compacts the session by itself,
+   * with the state when it is sent, and the reminders and requests from the store, always.
+   */
+  const withSelfCompact = (
+    answer: SessionCallsResponse,
+    cwd: string | null,
+    locate: () => string | null,
+  ): SessionCallsResponse => {
+    if (answer.missing) return answer;
+    let state = answer.state;
+    if (state) {
+      const where = state.environment.cwd ?? cwd ?? store.getSession(db, answer.sessionId)?.cwd;
+      const point = cachedPoint(state.modes.model, where ?? null);
+      state = {
+        ...state,
+        context: { ...state.context, autoWindow: point.window, autoAt: point.autoAt },
+      };
+    }
+    return {
+      ...answer,
+      ...(state ? { state } : {}),
+      selfCompact: selfCompactOf(
+        db,
+        answer.sessionId,
+        sessionCompactions(answer.sessionId, locate),
+      ),
+    };
+  };
 
   app.get('/api/sessions/:id/calls/:call/images/:n', (c) => {
     const id = c.req.param('id');

@@ -4,8 +4,9 @@
 // Comes with the calls (api/calls.ts), so it follows the session as they do; the task list is
 // the board's own reader (api/page-queries.ts, planQuery). Goals, plans and prompts are the
 // owner's private text: shown as text, a plan as sanitised Markdown.
-import type { PlanResponse, SessionState } from '@shared/types';
+import type { PlanResponse, SessionSelfCompact, SessionState } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
 import { lazy, Suspense, useId, useMemo, useState } from 'react';
 import { planQuery } from '@/api/page-queries';
@@ -94,7 +95,18 @@ function Details({
                   item.tone === 'waiting' && 'font-medium text-waiting-ink',
                 )}
               >
-                {item.value}
+                {item.link ? (
+                  <Link
+                    to="/s/$id"
+                    params={{ id: item.link.sessionId }}
+                    hash={item.link.hash}
+                    className="underline-offset-2 hover:underline"
+                  >
+                    {item.value}
+                  </Link>
+                ) : (
+                  item.value
+                )}
               </dd>
             </div>
           ))}
@@ -163,13 +175,22 @@ function GroupRow({
 export interface StateSectionProps {
   sessionId: string;
   state: SessionState | null | undefined;
+  /** Self-compaction's part of the calls' answer, for the Context group. */
+  selfCompact?: SessionSelfCompact | null;
   /** Earlier lines were left out: counts are of the part read. */
   cut: boolean;
   now: number;
   className?: string;
 }
 
-export function StateSection({ sessionId, state, cut, now, className }: StateSectionProps) {
+export function StateSection({
+  sessionId,
+  state,
+  selfCompact = null,
+  cut,
+  now,
+  className,
+}: StateSectionProps) {
   const [open, setOpen] = useStored(
     OPEN_KEY,
     (raw) => raw !== 'closed',
@@ -177,8 +198,11 @@ export function StateSection({ sessionId, state, cut, now, className }: StateSec
   );
   const plan = useQuery({ ...planQuery(sessionId), retry: false }).data;
   const groups = useMemo(
-    () => (state ? stateGroups(state, { now, cut, tasks: tasksBrief(plan) }) : []),
-    [state, now, cut, plan],
+    () =>
+      state
+        ? stateGroups(state, { now, cut, tasks: tasksBrief(plan), selfCompact, sessionId })
+        : [],
+    [state, now, cut, plan, selfCompact, sessionId],
   );
   const listId = useId();
   if (groups.length === 0) return null;

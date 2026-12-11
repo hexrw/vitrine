@@ -4,7 +4,9 @@
 // bar wear. Groups a session does not have are left out. Plain data in, plain data out.
 import type {
   BackgroundKind,
+  SelfCompactRequest,
   SessionBackgroundTask,
+  SessionSelfCompact,
   SessionState,
   StateMarks,
 } from '@shared/types';
@@ -12,6 +14,7 @@ import { stamp } from './format';
 import {
   BACKGROUND_KIND,
   BACKGROUND_STATE,
+  COMPACT,
   GOAL_STATE,
   PERMISSION_MODE,
   PLAN_STATE,
@@ -32,6 +35,8 @@ export interface StateItem {
   /** Shown as code (a path, a command, a model id). */
   code?: boolean;
   tone?: StateTone;
+  /** The value links to this place on a session's page. */
+  link?: PageLink;
 }
 
 export interface StateGroup {
@@ -64,6 +69,9 @@ export interface StateOptions {
   tasks?: TasksBrief | null;
   /** The owner's home folder, written as ~ in paths. */
   home?: string | null;
+  /** Self-compaction's reminders, requests and compactions (the calls' answer), and the session. */
+  selfCompact?: SessionSelfCompact | null;
+  sessionId?: string | null;
 }
 
 /** A count of tokens as people say it: 950, 12k, 1.2M. */
@@ -280,8 +288,36 @@ function modesGroup(state: SessionState): StateGroup | null {
   };
 }
 
-function contextGroup(state: SessionState, now: number, cut: boolean): StateGroup | null {
+/** A place on a session's page: its id and the anchor (a section's, `slugify` in anchors.ts). */
+export interface PageLink {
+  sessionId: string;
+  hash: string;
+}
+
+/** The Handoffs section's anchor: `vitrine compact` adds each handoff there. */
+export const HANDOFFS_ANCHOR = 'handoffs';
+
+/** The session's page, at its Handoffs section. */
+export const handoffLink = (sessionId: string): PageLink => ({ sessionId, hash: HANDOFFS_ANCHOR });
+
+/** The compaction Claude asked for that is still to happen (scheduled or typed), if any. */
+export function openRequest(sc: SessionSelfCompact | null | undefined): SelfCompactRequest | null {
+  if (!sc) return null;
+  const carried = new Set(sc.compactions.flatMap((c) => (c.request ? [c.request] : [])));
+  return (
+    [...sc.requests]
+      .reverse()
+      .find((r) => (r.state === 'waiting' || r.state === 'compacting') && !carried.has(r.id)) ??
+    null
+  );
+}
+
+const dotted = (parts: (string | null | false | undefined)[]) => parts.filter(Boolean).join(' · ');
+
+function contextGroup(state: SessionState, o: StateOptions): StateGroup | null {
+  const { now, cut } = o;
   const c = state.context;
+  const sc = o.selfCompact ?? null;
   if (c.tokens === null && c.compactions === 0 && c.cost === null && c.checkpoints === 0) {
     return null;
   }
@@ -301,20 +337,68 @@ function contextGroup(state: SessionState, now: number, cut: boolean): StateGrou
       value: c.window ? `${tokensWords(c.tokens)} · ${fill}` : tokensWords(c.tokens),
     });
   }
+  const pending = openRequest(sc);
+  if (pending) {
+    items.push({
+      label: COMPACT.scheduledLabel,
+      value: dotted([
+        pending.state === 'waiting'
+          ? `${COMPACT.scheduled}, ${COMPACT.waitsForTurn}`
+          : COMPACT.typed,
+        pending.focus,
+      ]),
+      tone: 'active',
+    });
+  }
   if (c.lastCompaction) {
     const l = c.lastCompaction;
+    const newest = sc?.compactions.at(-1);
+    const who = newest && newest.at === l.at ? newest : null;
     items.push({
       label: STATE.lastCompaction,
-      value: [
+      value: dotted([
         l.at !== null ? stamp(l.at, now) : null,
+        who ? COMPACT.by[who.by] : null,
         STATE.compacted(
-          l.trigger,
+          who ? null : l.trigger,
           l.before !== null ? tokensWords(l.before) : null,
           l.after !== null ? tokensWords(l.after) : null,
         ),
-      ]
-        .filter(Boolean)
-        .join(' · '),
+        who?.focus,
+      ]),
+    });
+  }
+  const handoff = pending?.handoff ?? sc?.compactions.at(-1)?.handoff ?? null;
+  if (handoff && o.sessionId) {
+    items.push({
+      label: COMPACT.handoffLabel,
+      value: COMPACT.handoffOnPage,
+      link: handoffLink(o.sessionId),
+    });
+  }
+  if (c.autoWindow) {
+    items.push({
+      label: COMPACT.autoLabel,
+      value:
+        c.autoAt !== null && c.autoAt !== undefined
+          ? COMPACT.autoAt(tokensWords(c.autoAt), tokensWords(c.autoWindow))
+          : COMPACT.autoOff,
+    });
+  }
+  if (sc) {
+    const last = sc.reminders.at(-1);
+    items.push({
+      label: COMPACT.remindersLabel,
+      value: sc.on
+        ? dotted([
+            COMPACT.remindFrom(
+              sc.remindAt,
+              c.autoWindow ? tokensWords(Math.round((c.autoWindow * sc.remindAt) / 100)) : null,
+            ),
+            sc.reminders.length > 0 ? COMPACT.remindersSent(sc.reminders.length) : null,
+            last ? COMPACT.remindedLast(stamp(last.at, now)) : null,
+          ])
+        : COMPACT.remindersOff,
     });
   }
   if (c.checkpoints > 0) items.push({ label: STATE.checkpoints, value: String(c.checkpoints) });
@@ -334,10 +418,12 @@ function contextGroup(state: SessionState, now: number, cut: boolean): StateGrou
   return {
     key: 'context',
     title: STATE.groups.context,
-    summary: [fill, c.compactions > 0 ? STATE.compactions(c.compactions, cut) : null]
-      .filter(Boolean)
-      .join(' · '),
-    tone: 'plain',
+    summary: dotted([
+      fill,
+      c.compactions > 0 ? STATE.compactions(c.compactions, cut) : null,
+      pending ? COMPACT.request.waiting : null,
+    ]),
+    tone: pending ? 'active' : 'plain',
     items,
   };
 }
@@ -406,7 +492,7 @@ export function stateGroups(state: SessionState, o: StateOptions): StateGroup[] 
     backgroundGroup(state, o.now),
     scheduledGroup(state, o.now),
     modesGroup(state),
-    contextGroup(state, o.now, o.cut),
+    contextGroup(state, o),
     environmentGroup(state, o.home),
   ].filter((g): g is StateGroup => g !== null);
 }
