@@ -113,6 +113,22 @@
   --mark-waiting: #c75c00;
   --mark-quiet: #86868b;
 
+  /* Code (components/code-block.tsx, lib/code.ts): its surface and its tokens' colours, each at
+     least 4.5:1 on --code-bg. */
+  --code-bg: #f4f4f7;
+  --code-plain: #1d1d1f;
+  --code-comment: #5f5f66;
+  --code-keyword: #a8236b;
+  --code-string: #11683a;
+  --code-constant: #0b57b0;
+  --code-function: #6b3fc0;
+  --code-type: #00667f;
+  --code-variable: #b0222f;
+  --code-property: #0b57b0;
+  --code-tag: #a8236b;
+  --code-inserted: #11683a;
+  --code-deleted: #b0222f;
+
   --chart-1: #0071e3;
   --chart-2: #34c759;
   --chart-3: #ff9500;
@@ -190,6 +206,20 @@
   --mark-busy: #30d158;
   --mark-waiting: #ff9f0a;
   --mark-quiet: #8e8e93;
+
+  --code-bg: #252528;
+  --code-plain: #ececf1;
+  --code-comment: #a0a0a8;
+  --code-keyword: #ff85c0;
+  --code-string: #86dc9a;
+  --code-constant: #80bdff;
+  --code-function: #c9a6ff;
+  --code-type: #62d2e6;
+  --code-variable: #ff9d94;
+  --code-property: #80bdff;
+  --code-tag: #ff85c0;
+  --code-inserted: #86dc9a;
+  --code-deleted: #ff9d94;
 
   --chart-1: #0a84ff;
   --chart-2: #30d158;
@@ -318,6 +348,24 @@
 }
 :root[data-text-size="largest"] {
   font-size: 125%;
+}
+
+/*
+ * Chat width: how wide the chat's column may grow (the chat view on the Sessions page and on a
+ * session's page). Its prose keeps a reading measure inside it (.chat-prose); code, output,
+ * diffs and tables take the column's whole width.
+ */
+:root {
+  --chat-width: 64rem;
+}
+:root[data-chat-width="narrow"] {
+  --chat-width: 46rem;
+}
+:root[data-chat-width="wider"] {
+  --chat-width: 84rem;
+}
+:root[data-chat-width="full"] {
+  --chat-width: 100%;
 }
 
 @theme inline {
@@ -966,6 +1014,8 @@
   overflow-x: auto;
 }
 .prose-report table {
+  /* Words stay whole in a cell: a wide table scrolls inside its frame instead of breaking them. */
+  overflow-wrap: normal;
   border-collapse: collapse;
   font-size: 14px;
   line-height: 1.45;
@@ -982,6 +1032,146 @@
 .prose-report input[type="checkbox"] {
   margin-right: 0.4em;
   vertical-align: -1px;
+}
+/*
+ * Claude's text in the chat: the column may be wide, the prose keeps its reading measure; code
+ * blocks and tables take the column's whole width.
+ */
+.prose-report.chat-prose {
+  max-width: none;
+}
+.prose-report.chat-prose > :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6, dl) {
+  max-width: 74ch;
+}
+
+/*
+ * A block of code (components/code-block.tsx): a line naming it with its Copy button, then the
+ * code, which scrolls inside the block, never the page. Colours come as classes, one per kind of
+ * token (lib/code.ts), each a token of the theme; until they come the code is plain, in the same
+ * font and lines, so nothing moves when they arrive.
+ */
+.code-block {
+  min-width: 0;
+  border-radius: 0.625rem;
+  background: var(--code-bg);
+  color: var(--code-plain);
+}
+.prose-report .code-block {
+  margin-block: 0.7em;
+}
+.code-head {
+  display: flex;
+  min-height: 1.75rem;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.125rem 0.25rem 0 0.75rem;
+  color: var(--muted-foreground);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+}
+.code-head > :first-child {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-scroll {
+  overflow: auto;
+  overscroll-behavior-x: contain;
+}
+.code-lines {
+  display: flex;
+  min-width: max-content;
+}
+.code-block pre {
+  margin: 0;
+  flex: 1;
+  border-radius: 0;
+  background: none;
+  padding: 0 0.75rem 0.625rem;
+  white-space: pre;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  tab-size: 4;
+}
+.prose-report .code-block pre {
+  padding: 0 0.875rem 0.75rem;
+  font-size: 0.8125rem;
+}
+.code-block pre code {
+  background: none;
+  padding: 0;
+  font: inherit;
+}
+/* A read's line numbers: they stay in view as the code scrolls sideways, and are never copied. */
+.code-gutter {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  padding: 0 0.625rem 0.625rem 0.75rem;
+  background: var(--code-bg);
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  text-align: right;
+  white-space: pre;
+  user-select: none;
+}
+.code-block .code-gutter + pre {
+  padding-left: 0;
+}
+/* Copy: shown on hover and keyboard focus, always on a touch screen and while it says Copied. */
+.code-copy {
+  opacity: 0;
+  transition: opacity var(--duration-press) var(--ease-out-soft);
+}
+.code-copy:focus-visible,
+.code-copy[data-copied] {
+  opacity: 1;
+}
+.code-block:hover .code-copy {
+  opacity: 1;
+}
+@media (hover: none) {
+  .code-copy {
+    opacity: 1;
+  }
+}
+.tok-comment {
+  color: var(--code-comment);
+}
+.tok-keyword {
+  color: var(--code-keyword);
+}
+.tok-string {
+  color: var(--code-string);
+}
+.tok-constant {
+  color: var(--code-constant);
+}
+.tok-function {
+  color: var(--code-function);
+}
+.tok-type {
+  color: var(--code-type);
+}
+.tok-variable {
+  color: var(--code-variable);
+}
+.tok-property {
+  color: var(--code-property);
+}
+.tok-tag {
+  color: var(--code-tag);
+}
+.tok-inserted {
+  color: var(--code-inserted);
+}
+.tok-deleted {
+  color: var(--code-deleted);
 }
 
 /* The diff viewer on the app's surfaces: the card, the fills and the tint, not its own greys. */

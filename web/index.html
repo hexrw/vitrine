@@ -33,7 +33,7 @@
         root.classList.toggle('dark', dark);
         try {
           var look = JSON.parse(localStorage.getItem('vitrine.appearance') || '{}') || {};
-          var names = ['data-accent', 'data-glass', 'data-density', 'data-text-size', 'data-motion', 'data-term-theme'];
+          var names = ['data-accent', 'data-glass', 'data-density', 'data-text-size', 'data-motion', 'data-term-theme', 'data-chat-width'];
           for (var i = 0; i < names.length; i++) {
             var value = look[names[i]];
             if (typeof value === 'string' && /^[a-z][a-z-]{0,23}$/.test(value)) root.setAttribute(names[i], value);

@@ -15,6 +15,7 @@ export const ROOT_ATTRIBUTES = [
   'data-text-size',
   'data-motion',
   'data-term-theme',
+  'data-chat-width',
 ] as const;
 export type RootAttribute = (typeof ROOT_ATTRIBUTES)[number];
 export type RootAttributes = Record<RootAttribute, string>;
@@ -28,6 +29,7 @@ export function rootAttributes(settings: Partial<AppSettings> | undefined): Root
     'data-text-size': settings?.textSize ?? 'default',
     'data-motion': settings?.reduceMotion ?? 'system',
     'data-term-theme': settings?.terminalTheme ?? 'app',
+    'data-chat-width': settings?.chatWidth ?? 'wide',
   };
 }
 

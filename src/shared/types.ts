@@ -1538,6 +1538,8 @@ export interface AppSettings {
   uiDensity?: Density;
   /** The interface's text size, and the spacing that grows with it. Default 'default'. */
   textSize?: TextSize;
+  /** How wide the chat's column may grow; its prose keeps a reading measure. Default 'wide'. */
+  chatWidth?: ChatWidth;
   /** Animations: as the system asks, always reduced, or always on. Default 'system'. */
   reduceMotion?: ReduceMotion;
   /** The browser terminal's font: a stack from the list, or 'custom' for terminalFontName. Default 'system'. */
@@ -1636,6 +1638,8 @@ export type UsageFlagSensitivity = 'off' | 'low' | 'normal' | 'high';
 export type Accent = 'blue' | 'teal' | 'pink' | 'graphite';
 export type Glass = 'full' | 'reduced' | 'solid';
 export type TextSize = 'small' | 'default' | 'large' | 'larger' | 'largest';
+/** The chat's column: 46rem, 64rem, 84rem, or the pane's whole width. */
+export type ChatWidth = 'narrow' | 'wide' | 'wider' | 'full';
 export type ReduceMotion = 'system' | 'on' | 'off';
 export type TerminalFont =
   | 'system'

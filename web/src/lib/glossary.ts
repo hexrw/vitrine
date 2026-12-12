@@ -6,6 +6,18 @@ import type { BoardGroup, BoardLayout } from './search';
 
 /** The page of every session's card, and the root of the breadcrumbs. */
 export const BOARD = 'Board';
+
+/** A block of code (components/code-block.tsx): in Markdown everywhere and in the chat's calls. */
+export const CODE = {
+  /** A fence with no language. */
+  code: 'Code',
+  theCode: 'the code',
+  copy: 'Copy',
+  /** Copy's name for a screen reader: what it copies. */
+  copyWhat: (what: string) => `Copy ${what}`,
+  copied: 'Copied',
+  refused: 'Could not copy',
+} as const;
 export const PROJECTS = 'Projects';
 
 /** The board's layouts: its sections top to bottom, a column per status, a table. */

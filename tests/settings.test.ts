@@ -90,6 +90,7 @@ describe('the registry', () => {
       glass: 'full',
       uiDensity: 'comfortable',
       textSize: 'default',
+      chatWidth: 'wide',
       reduceMotion: 'system',
       terminalFontSize: 13,
       terminalLineHeight: 1.15,
@@ -106,6 +107,7 @@ describe('each type is checked, and a refusal names what it takes', () => {
     expect(checkSetting(def('accent'), 'teal')).toBe('teal');
     expect(refusal('accent', 'purple')).toBe('accent: one of blue, teal, pink, graphite');
     expect(refusal('textSize', 3)).toContain('one of small, default, large, larger, largest');
+    expect(refusal('chatWidth', 'huge')).toBe('chatWidth: one of narrow, wide, wider, full');
   });
 
   test('a number: whole or in steps, in its range, null only where it may be', () => {

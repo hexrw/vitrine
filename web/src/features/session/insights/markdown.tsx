@@ -1,9 +1,38 @@
 import type { ReactNode } from 'react';
-import ReactMarkdown, { type Components } from 'react-markdown';
+import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
+import { CodeBlock } from '@/components/code-block';
+import { languageOfTag } from '@/lib/code';
 import { isHttpUrl } from '@/lib/files';
+import { CODE } from '@/lib/glossary';
 import { cn } from '@/lib/utils';
+
+type MdElement = NonNullable<ExtraProps['node']>;
+type MdContent = MdElement['children'][number];
+
+/** The text a node holds. */
+const textOf = (node: MdContent): string =>
+  node.type === 'text'
+    ? node.value
+    : node.type === 'element'
+      ? node.children.map(textOf).join('')
+      : '';
+
+/** A fence's code element and its tag (`language-ts`, as the sanitiser lets it through). */
+function fenceOf(node: MdElement | undefined): { text: string; tag: string | null } | null {
+  const code = node?.children.find(
+    (c): c is MdElement => c.type === 'element' && c.tagName === 'code',
+  );
+  if (!code) return null;
+  const classes = code.properties.className;
+  const tag = (Array.isArray(classes) ? classes : [])
+    .map(String)
+    .find((c) => c.startsWith('language-'))
+    ?.slice('language-'.length);
+  // A fence's text ends with the line break before its closing fence.
+  return { text: code.children.map(textOf).join('').replace(/\n$/, ''), tag: tag ?? null };
+}
 
 const components: Components = {
   // Links leave the app in a new tab; anything that is not http(s) stays plain text.
@@ -21,6 +50,20 @@ const components: Components = {
       <table>{children}</table>
     </div>
   ),
+  // A fence: coloured by its tag, with Copy; its text is set as text, never as markup.
+  pre: ({ node, children }) => {
+    const fence = fenceOf(node);
+    if (!fence) return <pre>{children}</pre>;
+    return (
+      <CodeBlock
+        code={fence.text}
+        language={languageOfTag(fence.tag)}
+        label={fence.tag ?? CODE.code}
+        copies={CODE.theCode}
+        scrollClassName="max-h-[32rem]"
+      />
+    );
+  },
 };
 
 /**

@@ -176,6 +176,20 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
       { value: 'largest', label: 'Largest' },
     ],
   },
+  chatWidth: {
+    group: 'appearance',
+    type: 'choice',
+    label: 'Chat width',
+    description:
+      'How wide a session’s chat may grow. Its text keeps a comfortable line length; code, output, diffs and tables use the width.',
+    default: 'wide',
+    options: [
+      { value: 'narrow', label: 'Narrow' },
+      { value: 'wide', label: 'Wide' },
+      { value: 'wider', label: 'Wider' },
+      { value: 'full', label: 'Full' },
+    ],
+  },
   reduceMotion: {
     group: 'appearance',
     type: 'choice',

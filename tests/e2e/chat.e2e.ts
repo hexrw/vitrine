@@ -510,3 +510,222 @@ test('a long conversation: an older page shows as it comes, the row being read s
   }
   expect(problems).toEqual([]);
 });
+
+test('code in the chat: colours by language, Copy by mouse and keys, markup kept as text, the width setting', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(90_000);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const claude = join(dirname(dirname(shop)), 'claude');
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd: shop, title: 'Crumb', cols: 100, rows: 30 },
+  });
+  expect(res.status()).toBe(201);
+  const { session } = (await res.json()) as HostedSessionResponse;
+  const claudeId = async () =>
+    (
+      (await (
+        await page.request.get('/api/hosted-sessions', { headers })
+      ).json()) as HostedSessionsResponse
+    ).sessions.find((s) => s.id === session.id)?.claudeSessionId ?? null;
+  await expect.poll(claudeId).not.toBeNull();
+  const sid = (await claudeId()) ?? '';
+  const folder = join(claude, 'projects', shop.replace(/[^A-Za-z0-9-]/g, '-'));
+  mkdirSync(folder, { recursive: true });
+  const base = { sessionId: sid, cwd: shop, isSidechain: false, parentUuid: null };
+  // A command and an output carrying markup, fences in three languages (one unknown), a long line.
+  const command = 'cd /tmp/shop && grep -n "rye" bread.txt | head -3';
+  const output = `1:<img src=x onerror="window.__xss=1">rye\n2:${'w'.repeat(400)}`;
+  const reply = [
+    'The loader:',
+    '',
+    '```ts',
+    'const greeting: string = "<script>window.__xss=2</script>";',
+    'export function load(n: number) {',
+    '  return n * 2; // twice',
+    '}',
+    '```',
+    '',
+    '```brainfuck',
+    '++++[>++<-]>.',
+    '```',
+  ].join('\n');
+  writeFileSync(
+    join(folder, `${sid}.jsonl`),
+    line({
+      ...base,
+      type: 'user',
+      uuid: 'c-1',
+      timestamp: iso(0),
+      promptSource: 'typed',
+      origin: { kind: 'human' },
+      message: { role: 'user', content: 'Find the rye.' },
+    }) +
+      line({
+        ...base,
+        type: 'assistant',
+        uuid: 'c-2',
+        timestamp: iso(1),
+        message: {
+          id: 'msg_c2',
+          role: 'assistant',
+          model: 'claude-haiku-5-5',
+          content: [
+            {
+              type: 'tool_use',
+              id: 'toolu_c1',
+              name: 'Bash',
+              input: { command, description: 'Find rye' },
+            },
+          ],
+        },
+      }) +
+      line({
+        ...base,
+        type: 'user',
+        uuid: 'c-3',
+        timestamp: iso(2),
+        message: {
+          role: 'user',
+          content: [{ type: 'tool_result', tool_use_id: 'toolu_c1', content: output }],
+        },
+        toolUseResult: { stdout: output, stderr: '', interrupted: false, isImage: false },
+      }) +
+      line({
+        ...base,
+        type: 'assistant',
+        uuid: 'c-4',
+        timestamp: iso(3),
+        message: {
+          id: 'msg_c4',
+          role: 'assistant',
+          model: 'claude-haiku-5-5',
+          content: [{ type: 'text', text: reply }],
+        },
+      }),
+  );
+  const xss = () => page.evaluate(() => (window as unknown as { __xss?: number }).__xss ?? null);
+
+  // The colours wait (the worker's script held back): the block shows plain first.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const worker = /\/assets\/code-colours\.worker-[^/]+\.js$/;
+  await page.route(worker, async (route) => {
+    await held;
+    await route.continue();
+  });
+
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${session.id}`);
+    const views = page.getByRole('radiogroup', { name: 'Chat or terminal' });
+    await views.getByRole('radio', { name: 'Chat' }).click();
+    const chat = page.locator('[data-chat-view]');
+    const row = chat.getByRole('button', { name: /^Show details: Ran cd \/tmp\/shop/ });
+    await row.click();
+    const commandBlock = chat.locator('[data-code-block]', { hasText: 'grep -n' }).first();
+    await expect(commandBlock).toBeVisible();
+    await expect(commandBlock).toHaveAttribute('data-language', 'shellscript');
+    await expect(commandBlock).not.toHaveAttribute('data-coloured');
+    const plain = (await commandBlock.boundingBox())?.height ?? 0;
+    release();
+    // Colours come without moving anything: the block keeps its height to the pixel.
+    await expect(commandBlock).toHaveAttribute('data-coloured', '', { timeout: 15_000 });
+    expect(Math.abs(((await commandBlock.boundingBox())?.height ?? 0) - plain)).toBeLessThanOrEqual(
+      1,
+    );
+    const colourOf = (selector: string) =>
+      commandBlock
+        .locator(selector)
+        .first()
+        .evaluate((el) => getComputedStyle(el).color);
+    const pipe = await colourOf('.tok-keyword');
+    const quoted = await colourOf('.tok-string');
+    const ink = await commandBlock.locator('pre').evaluate((el) => getComputedStyle(el).color);
+    expect(pipe).not.toBe(quoted);
+    expect(pipe).not.toBe(ink);
+    await expect(commandBlock.locator('code')).toHaveText(command);
+
+    // Copy: by Tab from the call's row, named for a screen reader, the exact text, "Copied".
+    await row.focus();
+    await page.keyboard.press('Tab');
+    const copy = commandBlock.getByRole('button', { name: 'Copy the command' });
+    await expect(copy).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(copy).toContainText('Copied');
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(command);
+    // Beside the block's name, above the code: it covers no line of it.
+    const button = await copy.boundingBox();
+    const code = await commandBlock.locator('pre').boundingBox();
+    expect((button?.y ?? 0) + (button?.height ?? 0)).toBeLessThanOrEqual((code?.y ?? 0) + 1);
+    // By mouse, the output's own.
+    const outputBlock = chat.locator('[data-code-block]', { hasText: 'onerror' }).first();
+    await outputBlock.hover();
+    await outputBlock.getByRole('button', { name: 'Copy the output' }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(output);
+
+    // Markup in a transcript stays text: in an output, in a fence; nothing ran.
+    await expect(outputBlock.locator('code')).toContainText('<img src=x onerror="window.__xss=1">');
+    await expect(chat.locator('img[src="x"]')).toHaveCount(0);
+    const fence = chat.locator('[data-code-block]', { hasText: 'greeting' }).first();
+    await expect(fence).toHaveAttribute('data-language', 'typescript');
+    await expect(fence).toHaveAttribute('data-coloured', '', { timeout: 15_000 });
+    await expect(fence.locator('code')).toContainText('"<script>window.__xss=2</script>"');
+    await expect(chat.locator('[data-chat-rows] script')).toHaveCount(0);
+    // An unknown language: plain, named as written, still copied.
+    const unknown = chat.locator('[data-code-block]', { hasText: '++++' }).first();
+    await expect(unknown).not.toHaveAttribute('data-language');
+    await expect(unknown.locator('figcaption')).toContainText('brainfuck');
+    expect(await xss()).toBeNull();
+
+    // A long line scrolls inside its block, never the page.
+    const scroll = outputBlock.locator('.code-scroll');
+    expect(await scroll.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    const pageScroll = () =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+    expect(await pageScroll()).toBeLessThanOrEqual(0);
+
+    // Chat width (Settings, Appearance): the column follows it; the prose keeps its measure.
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    const column = () =>
+      chat
+        .locator('[data-chat-rows]')
+        .evaluate((el) => Math.round(el.getBoundingClientRect().width));
+    const set = (chatWidth: string) => page.request.patch('/api/settings', { data: { chatWidth } });
+    expect((await set('narrow')).ok()).toBe(true);
+    await expect.poll(column).toBe(688);
+    expect((await set('wide')).ok()).toBe(true);
+    await expect.poll(column).toBeGreaterThan(900);
+    const wide = await column();
+    expect((await set('full')).ok()).toBe(true);
+    await expect.poll(column).toBeGreaterThan(wide);
+    const prose = await chat
+      .locator('[data-chat-text] .prose-report > p')
+      .first()
+      .evaluate((el) => el.getBoundingClientRect().width);
+    expect(prose).toBeLessThan(800);
+    expect(await pageScroll()).toBeLessThanOrEqual(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await pageScroll()).toBeLessThanOrEqual(0);
+  } finally {
+    await page.request.post('/api/settings/reset', { data: { keys: ['chatWidth'] } });
+    await page.unroute(worker);
+    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+  }
+  expect(problems).toEqual([]);
+});

@@ -16,11 +16,13 @@ import type {
 import { Check, ChevronRight, Circle, CircleDot, CircleSlash, X } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useState } from 'react';
 import { conversationImageUrl, useConversation } from '@/api/chat';
+import { CodeBlock } from '@/components/code-block';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import Markdown from '@/features/session/insights/markdown';
 import { loadDiffViewer } from '@/lazy';
 import { callLine, took } from '@/lib/activity';
+import { languageOfCall } from '@/lib/code';
 import { hardBreaks, type SentPrompt } from '@/lib/conversation';
 import { isHttpUrl } from '@/lib/files';
 import { CALL_STATE } from '@/lib/glossary-activity';
@@ -84,7 +86,7 @@ export function PromptBubble({ item, sessionId }: { item: ChatPromptItem; sessio
       <p className="sr-only">{CHAT.you}</p>
       <div
         className={cn(
-          'max-w-full whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-foreground/[0.07] px-3.5 py-2 [overflow-wrap:anywhere]',
+          'max-w-[min(100%,46rem)] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-foreground/[0.07] px-3.5 py-2 [overflow-wrap:anywhere]',
           item.command && 'font-mono text-[0.8125rem]',
         )}
       >
@@ -113,7 +115,7 @@ export function SentBubble({
     <div className="grid justify-items-end gap-1 pl-[12%]" data-chat-sent={sent.state}>
       <div
         className={cn(
-          'max-w-full whitespace-pre-wrap break-words rounded-2xl rounded-br-md px-3.5 py-2 [overflow-wrap:anywhere]',
+          'max-w-[min(100%,46rem)] whitespace-pre-wrap break-words rounded-2xl rounded-br-md px-3.5 py-2 [overflow-wrap:anywhere]',
           failed ? 'bg-destructive/10' : 'bg-foreground/[0.05] text-foreground/80',
         )}
       >
@@ -162,7 +164,7 @@ export function TextBlock({ text, cut }: { text: string; cut?: boolean }) {
   return (
     <div className="min-w-0" data-chat-text="">
       <p className="sr-only">{CHAT.claude}</p>
-      <Markdown text={hardBreaks(text)} />
+      <Markdown text={hardBreaks(text)} className="chat-prose" />
       {cut && <p className="mt-1 text-muted-foreground text-xs">{CHAT.cut}</p>}
     </div>
   );
@@ -173,7 +175,7 @@ export function LiveBlock({ message }: { message: ChatLiveMessage }) {
   return (
     <div className="min-w-0" data-chat-live={message.final ? 'final' : 'writing'}>
       <p className="sr-only">{CHAT.claude}</p>
-      <Markdown text={hardBreaks(message.text)} />
+      <Markdown text={hardBreaks(message.text)} className="chat-prose" />
       {!message.final && (
         <p className="mt-1 flex items-center gap-1.5 text-muted-foreground text-xs">
           <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-mark-busy" />
@@ -246,17 +248,26 @@ function Pre({ text, className }: { text: string; className?: string }) {
 }
 
 /** Output folded after FOLD_LINES lines, with the count of the whole. */
-function Output({ text, lines }: { text: string; lines: number }) {
+function Output({ item, text, lines }: { item: ChatCallItem; text: string; lines: number }) {
   const [all, setAll] = useState(false);
   const shown = text.split('\n');
   const long = shown.length > FOLD_LINES;
+  const read = item.tool === 'read';
+  const range = read && item.lines ? CHAT.call.lines(item.lines.from, item.lines.count) : null;
   return (
     <div className="grid min-w-0 gap-1">
-      <p className="text-muted-foreground text-xs">{CHAT.call.output}</p>
       {text.trim() === '' ? (
         <p className="text-muted-foreground text-xs">{CHAT.call.noOutput}</p>
       ) : (
-        <Pre text={long && !all ? shown.slice(0, FOLD_LINES).join('\n') : text} />
+        <CodeBlock
+          code={long && !all ? shown.slice(0, FOLD_LINES).join('\n') : text}
+          // Folded or whole, one language: the whole output decides it.
+          language={languageOfCall(item, 'output', text)}
+          label={range ?? CHAT.call.output}
+          copies={read ? CHAT.call.copies.lines : CHAT.call.copies.output}
+          numbered={read}
+          scrollClassName="max-h-80"
+        />
       )}
       {long && (
         <Button
@@ -344,7 +355,7 @@ function AgentSteps({
               </li>
             ) : item.kind === 'text' ? (
               <li key={item.id} className="py-1 text-[0.8125rem]">
-                <Markdown text={item.text} className="chat-prose-small" />
+                <Markdown text={item.text} className="chat-prose chat-prose-small" />
               </li>
             ) : null,
           )}
@@ -364,11 +375,24 @@ function CallDetails({
   cwd: string | null;
 }) {
   const out =
-    item.output !== null ? <Output key="out" text={item.output} lines={item.outputLines} /> : null;
+    item.output !== null ? (
+      <Output key="out" item={item} text={item.output} lines={item.outputLines} />
+    ) : null;
   const parts: ReactNode[] = [];
   switch (item.tool) {
     case 'bash':
-      if (item.target) parts.push(<Pre key="cmd" text={item.target} />);
+      if (item.target) {
+        parts.push(
+          <CodeBlock
+            key="cmd"
+            code={item.target}
+            language={languageOfCall(item, 'command')}
+            label={CHAT.call.command}
+            copies={CHAT.call.copies.command}
+            scrollClassName="max-h-80"
+          />,
+        );
+      }
       parts.push(out);
       break;
     case 'edit':
@@ -384,10 +408,14 @@ function CallDetails({
     case 'write':
       if (item.body !== null) {
         parts.push(
-          <div key="body" className="grid min-w-0 gap-1">
-            <p className="text-muted-foreground text-xs">{CHAT.call.fileText}</p>
-            <Pre text={item.body} />
-          </div>,
+          <CodeBlock
+            key="body"
+            code={item.body}
+            language={languageOfCall(item, 'body')}
+            label={CHAT.call.fileText}
+            copies={CHAT.call.copies.text}
+            scrollClassName="max-h-80"
+          />,
         );
       }
       if (item.state === 'failed') parts.push(out);
@@ -411,10 +439,14 @@ function CallDetails({
     case 'agent':
       if (item.body) {
         parts.push(
-          <div key="task" className="grid min-w-0 gap-1">
-            <p className="text-muted-foreground text-xs">{CHAT.call.task}</p>
-            <Pre text={item.body} className="max-h-40" />
-          </div>,
+          <CodeBlock
+            key="task"
+            code={item.body}
+            language={null}
+            label={CHAT.call.task}
+            copies={CHAT.call.copies.task}
+            scrollClassName="max-h-40"
+          />,
         );
       }
       parts.push(<AgentSteps key="steps" sessionId={sessionId} call={item} cwd={cwd} />);
@@ -426,7 +458,7 @@ function CallDetails({
       break;
     case 'plan':
       if (item.body) {
-        parts.push(<Markdown key="plan" text={item.body} />);
+        parts.push(<Markdown key="plan" text={item.body} className="chat-prose" />);
       }
       break;
     case 'question':
@@ -435,10 +467,14 @@ function CallDetails({
     case 'other':
       if (item.body) {
         parts.push(
-          <div key="input" className="grid min-w-0 gap-1">
-            <p className="text-muted-foreground text-xs">{CHAT.call.input}</p>
-            <Pre text={item.body} className="max-h-48" />
-          </div>,
+          <CodeBlock
+            key="input"
+            code={item.body}
+            language={languageOfCall(item, 'input')}
+            label={CHAT.call.input}
+            copies={CHAT.call.copies.input}
+            scrollClassName="max-h-48"
+          />,
         );
       }
       parts.push(out);
@@ -447,15 +483,17 @@ function CallDetails({
       parts.push(out);
   }
   return (
-    <div className="grid min-w-0 gap-2.5 pt-1 pb-2 pl-6">
+    <div className="grid min-w-0 gap-2.5 pt-1 pb-2 pl-2 sm:pl-6">
       {item.note && item.tool !== 'agent' && (
         <p className="text-muted-foreground text-xs [overflow-wrap:anywhere]">{item.note}</p>
       )}
-      {item.lines && (
-        <p className="text-muted-foreground text-xs">
-          {CHAT.call.lines(item.lines.from, item.lines.count)}
-        </p>
-      )}
+      {item.lines &&
+        item.tool === 'read' &&
+        (item.output === null || item.output.trim() === '') && (
+          <p className="text-muted-foreground text-xs">
+            {CHAT.call.lines(item.lines.from, item.lines.count)}
+          </p>
+        )}
       {parts}
       {item.images > 0 && item.resultPos !== null && (
         <Images sessionId={sessionId} at={item.resultPos} count={item.images} call={item.id} />
