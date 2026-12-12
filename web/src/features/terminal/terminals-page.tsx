@@ -20,6 +20,7 @@ import {
   Minimize2,
   Play,
   Plus,
+  SearchX,
   ServerOff,
   Square,
   SquareTerminal,
@@ -105,7 +106,15 @@ import { BOX } from '@/lib/glossary-chat';
 import { ERRORS } from '@/lib/glossary-errors';
 import { AUTO, COMPACT_NOW, COPY, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
 import { ANSWER } from '@/lib/glossary-todo';
-import { hostedLook, hostedTitle, needsYouCount, shortPath, waitingWords } from '@/lib/hosted';
+import {
+  hostedLook,
+  hostedTitle,
+  needsYouCount,
+  sawSession,
+  sawSessions,
+  shortPath,
+  waitingWords,
+} from '@/lib/hosted';
 import {
   chooseRows,
   chosenShown,
@@ -209,6 +218,7 @@ export function TerminalsPage({
   const sessions = list.data?.sessions ?? [];
   const daemon = list.data?.daemon ?? true;
   const known = id ? sessions.find((s) => s.id === id) : undefined;
+  useEffect(() => sawSessions(sessions.map((s) => s.id)), [sessions]);
   // The list follows every change; until it has the session, what its terminal said of it. What
   // the terminal hears goes into the list too: the daemon tells its viewers changes no event
   // reports, such as Claude Code's folder trust dialog showing.
@@ -910,9 +920,11 @@ export function TerminalsPage({
     >
       {id && current && look ? (
         <>
+          {/* On a phone the title keeps a good part of the first line and what follows it wraps
+              to a second one, rather than the title shrinking to a few letters. */}
           <div
             data-terminal-bar=""
-            className="flex h-12 shrink-0 items-center gap-2 border-b px-2 sm:px-3"
+            className="flex min-h-12 shrink-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 border-b px-2 py-1 sm:h-12 sm:flex-nowrap sm:justify-start sm:px-3 sm:py-0"
           >
             <Button
               variant="ghost"
@@ -926,7 +938,7 @@ export function TerminalsPage({
             <StateMark state={stateOf(current)} label={look.label} className="ml-1" />
             {barRenaming === current.id ? (
               <RenameField
-                className="min-w-0 flex-1"
+                className="min-w-0 flex-1 max-sm:min-w-[45%]"
                 title={current.title ?? ''}
                 placeholder={hostedTitle({ ...current, title: null })}
                 onDone={(next, how) => {
@@ -937,7 +949,7 @@ export function TerminalsPage({
                 }}
               />
             ) : (
-              <div className="grid min-w-0 flex-1 leading-tight">
+              <div className="grid min-w-0 flex-1 leading-tight max-sm:min-w-[45%]">
                 <p data-terminal-title="" className="truncate font-medium">
                   {hostedTitle(current)}
                 </p>
@@ -1189,12 +1201,13 @@ export function TerminalsPage({
           </div>
         </>
       ) : id && list.data && !known ? (
+        // Removed only when this page saw it listed; an id it never held was not found.
         <EmptyState
-          icon={Trash2}
-          title={TERMINAL.removedTitle}
+          icon={sawSession(id) ? Trash2 : SearchX}
+          title={sawSession(id) ? TERMINAL.removedTitle : TERMINAL.notFoundTitle}
           className="m-auto border-0 bg-transparent"
         >
-          <p>{TERMINAL.removedBody}</p>
+          <p>{sawSession(id) ? TERMINAL.removedBody : TERMINAL.notFoundBody}</p>
         </EmptyState>
       ) : id ? (
         <div className="grid flex-1 place-items-center">

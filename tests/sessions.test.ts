@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
 import { encodeCwd, indexSession } from '../src/core/indexer.ts';
-import { HOST } from '../src/core/paths.ts';
+import { dbPath, HOST } from '../src/core/paths.ts';
 import { CLASSIFIER_FOLDER, importHistory, syncLive } from '../src/core/sessions.ts';
 import * as store from '../src/core/store.ts';
+import { child } from './run-cli.ts';
 import { jsonl, T0, lines as transcript } from './transcript-lines.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-sessions-'));
@@ -206,6 +207,41 @@ describe('syncLive', () => {
     expect(project).toBeNull();
     const roots = db.sqlite.query('SELECT path FROM project_roots WHERE path = ?').all(folder);
     expect(roots).toEqual([]);
+  });
+
+  test('another writer adding the same new session meanwhile: no UNIQUE failure, its row is kept up to date', async () => {
+    const D = '9a9a9a9a-0000-0000-0000-000000000009';
+    live('raced.json', {
+      pid: process.pid,
+      sessionId: D,
+      name: 'raced',
+      cwd: '/Users/me/Work/acme/shop',
+      status: 'idle',
+      startedAt: 5000,
+      updatedAt: 6000,
+    });
+    const locked = join(HOME, 'other-writer.locked');
+    // The other writer (a second process on the store): takes the write lock, says so, and adds
+    // the session before it lets go, while this sync has begun.
+    const script = `
+      const { Database } = require('bun:sqlite');
+      const db = new Database(${JSON.stringify(dbPath())});
+      db.exec('PRAGMA busy_timeout = 15000');
+      db.exec('BEGIN IMMEDIATE');
+      require('node:fs').writeFileSync(${JSON.stringify(locked)}, '');
+      await Bun.sleep(400);
+      db.query("INSERT INTO sessions (id, cwd, status, host) VALUES (?, ?, 'idle', ?)")
+        .run(${JSON.stringify(D)}, '/Users/me/Work/acme/shop', ${JSON.stringify(HOST)});
+      db.exec('COMMIT');
+      db.close();
+    `;
+    const other = child([process.execPath, '-e', script]);
+    while (!existsSync(locked)) await Bun.sleep(5);
+    expect(() => syncLive(db)).not.toThrow();
+    expect((await other).code).toBe(0);
+    expect(store.getSession(db, D)).toMatchObject({ name: 'raced', updatedAt: 6000 });
+    rmSync(join(LIVE, 'raced.json'));
+    db.sqlite.query('DELETE FROM sessions WHERE id = ?').run(D);
   });
 
   test('ignores unreadable files and runs without a sessions folder', () => {

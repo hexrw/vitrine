@@ -62,7 +62,13 @@ export function callRoutes(app: Hono, db: Db): void {
     cwd: string | null,
     locate: () => string | null,
   ): SessionCallsResponse => {
-    if (answer.missing) return answer;
+    // A session's switch and the prompts it accepted are kept by Vitrine, not read from the
+    // transcript: they show before its first prompt has written one.
+    const accepted = {
+      autoAccepts: autoAcceptsOf(db, answer.sessionId),
+      autoAcceptSwitches: switchesOf(db, answer.sessionId),
+    };
+    if (answer.missing) return { ...answer, ...accepted };
     let state = answer.state;
     if (state) {
       const where = state.environment.cwd ?? cwd ?? store.getSession(db, answer.sessionId)?.cwd;
@@ -75,8 +81,7 @@ export function callRoutes(app: Hono, db: Db): void {
     return {
       ...answer,
       ...(state ? { state } : {}),
-      autoAccepts: autoAcceptsOf(db, answer.sessionId),
-      autoAcceptSwitches: switchesOf(db, answer.sessionId),
+      ...accepted,
       selfCompact: selfCompactOf(
         db,
         answer.sessionId,

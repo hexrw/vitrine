@@ -63,9 +63,13 @@ export function GroupIndex({
                   event.preventDefault();
                   onJump(g.id);
                 }}
+                // The current group as the sidebar marks its chosen row: the blue tint, a blue
+                // label and weight; a hovered one the grey fill (docs/web.md, design system).
                 className={cn(
-                  'block rounded-lg px-3 py-1.5 text-muted-foreground text-sm outline-none transition-colors hover:bg-fill hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50',
-                  g.id === at && 'bg-fill font-medium text-foreground',
+                  'block rounded-lg px-3 py-1.5 text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                  g.id === at
+                    ? 'bg-tint font-medium text-tint-ink'
+                    : 'text-muted-foreground hover:bg-fill hover:text-foreground',
                 )}
               >
                 {g.label}

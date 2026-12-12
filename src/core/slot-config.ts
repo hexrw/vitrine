@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { homeDir } from './paths.ts';
 import { isWrapperScript, runtimeOf } from './wrapper-script.ts';
 
-export const KIND_IDS = ['server', 'e2e', 'tests', 'build', 'install'] as const;
+export const KIND_IDS = ['server', 'e2e', 'tests', 'build', 'install', 'deploy'] as const;
 export type SlotKindId = (typeof KIND_IDS)[number];
 
 /** What a kind is called in messages ("this starts a build") and on the Settings page. */
@@ -29,10 +29,13 @@ export const KIND_NAMES: Record<SlotKindId, { title: string; phrase: string }> =
   tests: { title: 'Test runs', phrase: 'a test run' },
   build: { title: 'Builds', phrase: 'a build' },
   install: { title: 'Installs', phrase: 'an install' },
+  deploy: { title: 'Deploys', phrase: 'a deploy' },
 };
 
 const PM = '(npm|pnpm|yarn|bun)';
 const END = '( |$)';
+/** A script run through a shell by name: `sh install.sh`. */
+const SH = '((ba|z)?sh )?';
 
 /** Common tools' heavy commands. Anchored at the start of one simple command. */
 export const DEFAULT_PATTERNS: Record<SlotKindId, readonly string[]> = {
@@ -67,6 +70,19 @@ export const DEFAULT_PATTERNS: Record<SlotKindId, readonly string[]> = {
     `^uv sync${END}`,
     `^(poetry|bundle|bundler|composer|cargo) install${END}`,
     `^brew (install|upgrade|reinstall)${END}`,
+    // A project's own install script, by its common names (`./install.sh`, `script/bootstrap`);
+    // a bare `install` is the system's file copier.
+    `^${SH}(install|setup|bootstrap)\\.sh${END}`,
+    `^(setup|bootstrap)${END}`,
+    `^make install${END}`,
+  ],
+  // A project's own deploy, by its common names (`./deploy`, `scripts/deploy.sh`), its package
+  // script, make target or playbook: it builds, installs and restarts on this machine.
+  deploy: [
+    `^${SH}deploy(\\.sh)?${END}`,
+    `^${PM} (run )?deploy(:\\S+)?${END}`,
+    `^make deploy${END}`,
+    `^ansible-playbook${END}`,
   ],
 };
 

@@ -66,18 +66,24 @@ export async function answersNow(): Promise<boolean> {
   }
 }
 
+/** How long a route's chunk that failed waits for the server before the page says so. */
+export const CHUNK_WAIT_MS = 3000;
+
 /**
  * A route's chunk, loaded by `load`. A chunk that fails while the server is away (a deploy
- * restarts it) waits for the server before it fails, asking every 2 s for at most five minutes,
- * so the router's one reload for a missing chunk (lazyRouteComponent) lands on a server that
- * answers rather than on the browser's own error page.
+ * restarts it) waits for the server a moment, asking every 500 ms, so the router's one reload for
+ * a missing chunk (lazyRouteComponent) lands on a server that answers rather than on the
+ * browser's own error page. A server still away after CHUNK_WAIT_MS fails as the server not
+ * answering: the route's error page shows, with Try again and Reload, and tries again by itself
+ * once the server answers. Until then the page kept the one it was leaving, with nothing said.
  */
 export function chunk<T>(load: () => Promise<T>): () => Promise<T> {
   return () =>
     load().catch(async (error: unknown) => {
-      const until = Date.now() + 5 * 60_000;
-      while (Date.now() < until && !(await answersNow())) {
-        await new Promise((done) => window.setTimeout(done, 2000));
+      const until = Date.now() + CHUNK_WAIT_MS;
+      while (!(await answersNow())) {
+        if (Date.now() >= until) throw new TypeError('Failed to fetch');
+        await new Promise((done) => window.setTimeout(done, 500));
       }
       throw error;
     });

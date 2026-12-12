@@ -131,6 +131,13 @@ const returnFocus = (from: HTMLElement | null) => (event: Event) => {
 };
 
 const SIZE = 'min-w-56 max-w-[min(22rem,calc(100vw-1rem))]';
+/**
+ * As tall as the window, less room to spare, rather than the room below where it opened: a long
+ * menu then moves up to fit instead of scrolling its last entries (Remove) to the window's edge.
+ */
+const TALL = 'max-h-[calc(100dvh-2rem)]';
+/** Room to spare between a row's menu and the window's edges. */
+const EDGE = 16;
 
 /**
  * The menu itself, for whichever row it is open on. `label` names it for a screen reader; the
@@ -189,12 +196,14 @@ export function RowMenu<T>({
         document.body,
       )}
       <DropdownMenuContent
-        align={anchor.align}
-        side="bottom"
+        // Beside its button, from the button's top: there it can move up to fit (under the
+        // button it could only shrink and scroll), as the context menu does.
+        align="start"
+        side={anchor.align === 'end' ? 'left' : 'right'}
         sideOffset={4}
-        collisionPadding={8}
+        collisionPadding={EDGE}
         data-row-menu=""
-        className={cn(SIZE, className)}
+        className={cn(SIZE, TALL, className)}
         onCloseAutoFocus={returnFocus(state.from)}
       >
         {children(state.target)}
@@ -252,9 +261,9 @@ function ContextAt({
       )}
       <ContextMenuContent
         aria-label={label}
-        collisionPadding={8}
+        collisionPadding={EDGE}
         data-row-menu=""
-        className={cn(SIZE, className)}
+        className={cn(SIZE, TALL, className)}
         onCloseAutoFocus={onCloseAutoFocus}
         // The right button that opened it is let go over it: that release chooses nothing.
         onPointerUpCapture={(event) => {

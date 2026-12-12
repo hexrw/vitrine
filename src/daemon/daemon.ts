@@ -90,6 +90,8 @@ import {
   type Hello,
   jsonFrame,
   type Method,
+  MODEL_FEATURE,
+  MODEL_NAME,
   PROTOCOL,
   parseMessage,
   type ReadResult,
@@ -109,7 +111,7 @@ import { clampCols, clampRows, HostedTerminal, type Viewer } from './terminal.ts
 import { WakeQueue } from './wake-queue.ts';
 
 /** What this daemon does beyond protocol 1 (Hello.features). */
-export const FEATURES = ['wake-queue', 'restart-resume', 'draft'];
+export const FEATURES = ['wake-queue', 'restart-resume', 'draft', MODEL_FEATURE];
 
 export interface DaemonOptions {
   /** The store; opened from VITRINE_HOME when not given. */
@@ -645,6 +647,7 @@ export class SessionDaemon {
           title: str('title') ?? null,
           prompt: str('prompt') ?? null,
           resume: str('resume') ?? null,
+          model: str('model') ?? null,
           cols: num('cols'),
           rows: num('rows'),
           sshAuthSock: str('sshAuthSock') ?? null,
@@ -712,6 +715,10 @@ export class SessionDaemon {
     if (!cwd || !isAbsolute(cwd)) throw new HostedError('the folder must be an absolute path');
     if (!isDir(cwd)) throw new HostedError(`no such folder: ${cwd}`);
     const resume = params.resume?.trim() || null;
+    const model = params.model?.trim() || null;
+    if (model !== null && !MODEL_NAME.test(model)) {
+      throw new HostedError(`not a model name: ${model}`);
+    }
     if (resume !== null) {
       if (!/^[\w.-]+$/.test(resume)) throw new HostedError(`not a Claude session id: ${resume}`);
       const hosted = listHosted(this.db).find((r) => r.claudeSessionId === resume);
@@ -735,6 +742,7 @@ export class SessionDaemon {
         rows: params.rows,
         sshAuthSock: params.sshAuthSock,
         prompt: params.prompt ?? null,
+        model,
       });
     } catch (error) {
       if (error instanceof HostedError) deleteHosted(this.db, row.id);
@@ -754,6 +762,7 @@ export class SessionDaemon {
       rows?: number;
       sshAuthSock?: string | null;
       prompt?: string | null;
+      model?: string | null;
     } = {},
   ): Promise<HostedSession> {
     if (this.#stopping) throw new HostedError('the daemon is stopping', 409);
@@ -790,6 +799,7 @@ export class SessionDaemon {
       rows?: number;
       sshAuthSock?: string | null;
       prompt?: string | null;
+      model?: string | null;
     },
   ): Promise<HostedSession> {
     if (this.#stopping) throw new HostedError('the daemon is stopping', 409);
@@ -803,6 +813,7 @@ export class SessionDaemon {
     const plan = await this.#plan(row, agent, {
       resume: row.claudeSessionId,
       prompt: opts.prompt,
+      model: opts.model,
     });
     await rt.term.ended();
     // The screen it had is parsed: what the new process writes begins below it.

@@ -26,7 +26,7 @@ Automatic is **one slot per 16 GB of memory and per 4 performance cores, whichev
 - memory as sold: what the system reports (`os.totalmem()`), rounded up to an even number of GB, since Linux keeps a little for itself (a 32 GB machine reports about 31.3);
 - performance cores: on macOS `hw.perflevel0.physicalcpu` (every core, `hw.physicalcpu`, on an Intel Mac); on Linux the physical cores of `/sys/devices/system/cpu` (the processors sharing `core_cpus_list` are one core) that the kernel does not mark as efficiency cores (listed in `/sys/devices/cpu_atom/cpus` on Intel's hybrid processors, or of lower `cpu_capacity` on ARM); elsewhere every processor (`os.availableParallelism()`).
 
-The machine is measured once (one `sysctl` through `runCommand` on macOS, a few small files on Linux) and kept in the state's `meta` table: by the first heavy command's hook, again each time the server starts, and by `vitrine slot status` and `vitrine slot count`. Until something has measured it, automatic gives one. `VITRINE_SLOT_MACHINE=<GB>,<performance cores>,<efficiency cores>` stands for the machine in tests.
+The machine is measured once (one `sysctl` through `runCommand` on macOS, found by `systemCommand` in `src/core/run.ts` because the PATH launchd gives the server has no `/usr/sbin`; a few small files on Linux) and kept in the state's `meta` table: by the first heavy command's hook, again each time the server starts, and by `vitrine slot status` and `vitrine slot count`. Until something has measured it, automatic gives one. `VITRINE_SLOT_MACHINE=<GB>,<performance cores>,<efficiency cores>` stands for the machine in tests.
 
 | Memory | Performance cores | By memory | By cores | Slots |
 |---|---|---|---|---|
@@ -70,7 +70,7 @@ There is no guard on memory pressure. macOS has a pressure level of its own (`ke
 }
 ```
 
-Five kinds: dev servers, end-to-end runs, test runs, builds, installs. `patterns: null` means the defaults in `slot-config.ts` (common Node, Python, Ruby, Rust, Go, Swift, JVM and Docker commands), so a newer release's defaults reach a kind the owner never edited. Each pattern is a regular expression tested against each simple command of the shell line, after:
+Six kinds: dev servers, end-to-end runs, test runs, builds, installs, deploys. A project's own scripts count by their common names, wherever they live: an install script (`install.sh`, `setup.sh`, `bootstrap.sh`, `script/bootstrap`, `script/setup`, `make install`) is an install, a deploy script (`./deploy`, `deploy.sh`, `npm run deploy`, `make deploy`, `ansible-playbook`) a deploy. `patterns: null` means the defaults in `slot-config.ts` (common Node, Python, Ruby, Rust, Go, Swift, JVM and Docker commands), so a newer release's defaults reach a kind the owner never edited. Each pattern is a regular expression tested against each simple command of the shell line, after:
 
 - here-documents and quoted text are left out (`echo "npm run build"` is light), and `bash -c '...'` strings are looked into (not over `ssh`);
 - the line is split at `&&`, `||`, `;`, `|`, `&`, `$(`, backticks and parentheses;

@@ -103,6 +103,24 @@ describe('what counts as heavy', () => {
     expect(kind('pip install -r requirements.txt')).toBe('install');
   });
 
+  test("a project's own deploy and install scripts, by their common names", () => {
+    expect(kind('./deploy')).toBe('deploy');
+    expect(kind('./deploy --limit web')).toBe('deploy');
+    expect(kind('scripts/deploy.sh production')).toBe('deploy');
+    expect(kind('npm run deploy')).toBe('deploy');
+    expect(kind('make deploy')).toBe('deploy');
+    expect(kind('ansible-playbook -i inventory.yml site.yml')).toBe('deploy');
+    expect(kind('/opt/locks/one-at-a-time ./deploy')).toBe('deploy');
+    expect(kind('./install.sh')).toBe('install');
+    expect(kind('sh install.sh --yes')).toBe('install');
+    expect(kind('script/bootstrap')).toBe('install');
+    expect(kind('./setup.sh')).toBe('install');
+    expect(kind('make install')).toBe('install');
+    // The system's install(1) copies files; a deploy's own help is light.
+    expect(kind('install -m 755 build/tool ~/.local/bin/tool')).toBeNull();
+    expect(kind('./deploy --help')).toBeNull();
+  });
+
   test('light commands, help, quoted text and here-documents are not heavy', () => {
     for (const light of [
       'git status',

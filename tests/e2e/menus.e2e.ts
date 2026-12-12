@@ -113,6 +113,13 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     await expect(page.getByText('Compacting: Menu two')).toBeVisible();
     await expect(compact).toHaveCount(0);
 
+    // Copy last reply of a session that has none yet: the toast says so, nothing is logged.
+    await rowOf(one.id).click({ button: 'right' });
+    await menu.getByRole('menuitem', { name: /^Copy last reply/ }).click();
+    await expect(
+      page.locator('[data-sonner-toast]', { hasText: 'No reply to copy yet' }),
+    ).toBeVisible();
+
     // From the keyboard: Shift+F10 on the row opens the same menu; Esc gives the row the focus.
     await rowOf(two.id).focus();
     await page.keyboard.press('Shift+F10');
@@ -147,6 +154,28 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await nav.getByRole('button', { name: 'Clear the choice' }).click();
 
+    // 1440 by 900: the menu stays inside the window with room to spare, Remove included, from a
+    // right-click and from the "more" button.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const rowOne = nav.locator('li', {
+      has: page.locator(`[data-session-link][href$="/${one.id}"]`),
+    });
+    for (const open of [
+      () => rowOf(one.id).click({ button: 'right' }),
+      async () => {
+        await rowOne.hover();
+        await rowOne.getByRole('button', { name: 'Menu one: more' }).click();
+      },
+    ]) {
+      await open();
+      await expect(menu).toHaveAccessibleName('Actions for Menu one');
+      const shown = await menu.boundingBox();
+      const remove = await menu.getByRole('menuitem', { name: /^Remove/ }).boundingBox();
+      expect(shown && shown.y >= 8 && shown.y + shown.height <= 900 - 8).toBe(true);
+      expect(remove && remove.y >= 0 && remove.y + remove.height <= 900 - 8).toBe(true);
+      await page.keyboard.press('Escape');
+    }
+
     // 390 px: the "more" button shows without a hover and opens the menu.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/sessions');
@@ -158,6 +187,17 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     const box = await menu.boundingBox();
     expect(box && box.x >= 0 && box.x + box.width <= 390).toBe(true);
     await page.keyboard.press('Escape');
+
+    // 390 px, a session open: its title in the bar shows whole, not cut to a few letters.
+    await page.goto(`/sessions/${one.id}`);
+    const title = page.locator('[data-terminal-title]');
+    await expect(title).toHaveText('Menu one');
+    const fits = await title.evaluate((el) => ({
+      width: el.clientWidth,
+      whole: el.scrollWidth <= el.clientWidth,
+    }));
+    expect(fits).toMatchObject({ whole: true });
+    expect(fits.width).toBeGreaterThanOrEqual(96);
     expect(problems).toEqual([]);
   } finally {
     for (const m of made) await s.remove(m.id);

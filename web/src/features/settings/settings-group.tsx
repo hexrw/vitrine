@@ -6,7 +6,7 @@ import { markWords } from '@/lib/settings-page';
 import { cn } from '@/lib/utils';
 
 /** Text with the search's words marked in it. */
-function Marked({ text, query }: { text: string; query?: string }): ReactNode {
+export function Marked({ text, query }: { text: string; query?: string }): ReactNode {
   if (!query) return text;
   // Each piece is keyed by where it starts in the text.
   const starts: { at: number; text: string; hit: boolean }[] = [];

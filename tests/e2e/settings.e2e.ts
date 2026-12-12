@@ -455,6 +455,52 @@ test('the search shows a matching group whole, its matches marked; one clear but
   await expect(main.getByRole('heading', { level: 2, name: 'Appearance' })).toBeVisible();
 });
 
+test('the search finds the page’s own sections by their rows and common names, rows marked', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings');
+  const search = page.getByRole('searchbox', {
+    name: 'Search the settings by name or description',
+  });
+  const main = page.getByRole('main');
+  const heavy = main.getByRole('region', { name: 'Heavy commands' });
+  // What people call it, not only its title.
+  await search.fill('slot');
+  await expect(heavy.getByText('Coordinate heavy commands', { exact: true })).toBeVisible();
+  await expect(heavy.locator('[data-match]').first()).toBeVisible();
+  // One of its rows by its own words: that row is marked.
+  await search.fill('dev servers');
+  await expect(heavy).toBeVisible();
+  await expect(heavy.locator('[data-match]', { hasText: 'Dev servers' })).toBeVisible();
+  const providers = main.getByRole('region', { name: 'Pull requests and tickets' });
+  await search.fill('github cli');
+  await expect(providers).toBeVisible();
+  await expect(providers.locator('[data-match]', { hasText: 'GitHub CLI' })).toBeVisible();
+});
+
+test('the group index: hovering a group looks unlike the current one', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings');
+  const index = page.getByRole('navigation', { name: 'Groups of settings' });
+  const current = index.locator('[aria-current]');
+  await expect(current).toHaveCount(1);
+  const other = index.locator('a:not([aria-current])').nth(2);
+  await other.hover();
+  const look = (link: typeof other) =>
+    link.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { background: style.backgroundColor, color: style.color };
+    });
+  const chosen = await look(current);
+  // Once the hover's colour has come in (its transition), compared with the current group's.
+  await expect.poll(async () => (await look(other)).background).not.toBe('rgba(0, 0, 0, 0)');
+  await page.waitForTimeout(300);
+  const hovered = await look(other);
+  expect(hovered.background).not.toBe(chosen.background);
+  expect(hovered.color).not.toBe(chosen.color);
+});
+
 test('Settings stays in view at the sidebar’s foot at 1440 by 900', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');

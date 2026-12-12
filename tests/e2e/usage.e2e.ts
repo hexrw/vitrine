@@ -40,6 +40,37 @@ test('a slow cold load of /usage logs no console error', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test('a click on Usage while the server restarts: an error page within seconds, then the page', async ({
+  page,
+}) => {
+  // As a restart left a page: its chunk refused at the click, and the page's own "does the server
+  // answer" probe (HEAD /) refused on and on while everything else answered again. Before, the
+  // page waited on that probe for up to five minutes, showing the board, no note, no way on.
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1, name: 'Board' })).toBeVisible();
+  let away = true;
+  await page.route(/\/assets\/usage-route[^/]*\.js$/, (route) =>
+    away ? route.abort('connectionrefused') : route.continue(),
+  );
+  await page.route(
+    (url) => url.pathname === '/',
+    (route) =>
+      away && route.request().method() === 'HEAD'
+        ? route.abort('connectionrefused')
+        : route.continue(),
+  );
+  const clicked = Date.now();
+  await page.getByRole('link', { name: 'Usage', exact: true }).first().click();
+  const failed = page.getByRole('heading', { name: 'Vitrine’s server is not answering' });
+  await expect(failed).toBeVisible({ timeout: 8000 });
+  expect(Date.now() - clicked).toBeLessThan(8000);
+  await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible();
+  // The server answers again: the page comes by itself, or by Try again.
+  away = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Usage' })).toBeVisible();
+});
+
 test('the Usage page: ranges, the split, the most expensive sessions and one session', async ({
   page,
 }) => {

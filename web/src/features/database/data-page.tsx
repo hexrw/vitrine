@@ -1,11 +1,10 @@
 import type { DataRow, DataTable } from '@shared/types';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { Columns3, Database, RefreshCw, Search } from 'lucide-react';
+import { Columns3, RefreshCw, Search } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { dataRowsQuery } from '@/api/page-queries';
 import { dataTablesQuery } from '@/api/queries';
-import { EmptyState } from '@/components/empty-state';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { Pager } from '@/components/pager';
 import { Button } from '@/components/ui/button';
@@ -28,6 +27,7 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { InlineError } from '@/features/errors/error-box';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import {
   clampPage,
@@ -43,6 +43,7 @@ import {
   rowsSearch,
 } from '@/lib/data';
 import { bytes } from '@/lib/format';
+import { ERRORS } from '@/lib/glossary-errors';
 import { cn } from '@/lib/utils';
 import { ColumnFilter, FilterChips } from './column-filter';
 import { DataGrid, type GridColumn, type GridSort } from './data-grid';
@@ -161,7 +162,7 @@ function TableBrowser({
     q: search.q ?? '',
     filters,
   });
-  const { data, error, isFetching, isPlaceholderData } = useQuery({
+  const { data, error, isFetching, isPlaceholderData, refetch } = useQuery({
     ...dataRowsQuery(table.name, request),
     placeholderData: keepPreviousData,
   });
@@ -229,9 +230,12 @@ function TableBrowser({
       </div>
 
       {error ? (
-        <p role="alert" className="rounded-2xl bg-destructive/8 px-4 py-3 text-destructive text-sm">
-          The rows could not be read: {error.message}
-        </p>
+        <InlineError
+          error={error}
+          title={ERRORS.reads.dataRows}
+          onTryAgain={() => void refetch()}
+          retrying={isFetching}
+        />
       ) : !data ? (
         <div role="status" aria-label="Loading the rows" className="grid gap-1">
           <Skeleton className="h-10 w-full rounded-xl" />
@@ -321,7 +325,7 @@ export function DataPage() {
   const id = useId();
   const search = useSearch({ from: '/data' });
   const navigate = useNavigate({ from: '/data' });
-  const { data, error } = useQuery(dataTablesQuery);
+  const { data, error, refetch, isFetching } = useQuery(dataTablesQuery);
   const [trail, setTrail] = useState<RowTarget[]>([]);
 
   const setSearch: SetSearch = (patch) =>
@@ -364,9 +368,13 @@ export function DataPage() {
       </p>
 
       {error ? (
-        <EmptyState icon={Database} title="The database could not be read">
-          <p>The server said: {error.message}</p>
-        </EmptyState>
+        <InlineError
+          error={error}
+          title={ERRORS.reads.dataTables}
+          onTryAgain={() => void refetch()}
+          retrying={isFetching}
+          className="mt-6"
+        />
       ) : !data ? (
         <div role="status" aria-label="Loading the tables" className="mt-6 grid gap-3">
           <Skeleton className="h-9 w-48 rounded-full" />

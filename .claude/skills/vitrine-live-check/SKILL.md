@@ -54,6 +54,7 @@ Only when the change needs a running session, such as starting one, typing, the 
 - Title it so the owner can tell it apart, for example `live check: <what>`.
 - It runs the real Claude Code: keep its prompts tiny ("Reply with the word ready."). It leaves a transcript and a card on the board; say so in the report. Note `claude --version`.
 - Tick "Trust this folder" only for a folder the check made.
+- Never type `/model` into any session, the throwaway one included: Claude Code saves the choice in the owner's `~/.claude/settings.json` as the default for every new session on the machine. When the check needs another model, start the session with one (`vitrine session new --model <name>`, or `model` on `POST /api/hosted-sessions`): that passes `claude --model`, which applies to that one process and writes nothing.
 
 ## Real input
 

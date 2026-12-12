@@ -104,6 +104,12 @@ export interface CreateParams {
   prompt?: string | null;
   /** A Claude session id to resume instead of starting a new one. */
   resume?: string | null;
+  /**
+   * The model for this start only (`claude --model`): Claude Code's settings are not written, so
+   * other sessions keep their default, and a later wake starts with the default again. A daemon
+   * without the 'model' feature (Hello.features) ignores it: ask hello first (modelRefusal).
+   */
+  model?: string | null;
   cols?: number;
   rows?: number;
   /** The caller's SSH agent, used when the daemon has none that works. */
@@ -142,6 +148,28 @@ export interface Calls {
 }
 
 export type Method = keyof Calls;
+
+/** Hello.features of a daemon that starts claude with the model a create names. */
+export const MODEL_FEATURE = 'model';
+
+/** A model name or alias as `claude --model` takes it: `sonnet`, `claude-opus-5-5`, `opus[1m]`. */
+export const MODEL_NAME = /^[A-Za-z0-9][\w.:/@[\]-]{0,99}$/;
+
+/**
+ * Why a create naming `model` cannot go to this daemon, or null when it can: a name `claude
+ * --model` would not take, or a daemon too old to pass it on (it would start the default model).
+ */
+export function modelRefusal(model: string, hello: Pick<Hello, 'features'> | null): string | null {
+  if (!MODEL_NAME.test(model)) return `not a model name: ${model}`;
+  if (!hello) return null;
+  if (!hello.features?.includes(MODEL_FEATURE)) {
+    return (
+      'the session daemon runs an older build that cannot choose the model: start without one, ' +
+      'or restart the daemon first (vitrine session daemon --stop; running sessions go to sleep)'
+    );
+  }
+  return null;
+}
 
 export interface Hello {
   protocol: number;

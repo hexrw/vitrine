@@ -353,6 +353,10 @@ test('a session removed elsewhere while its page is open: the page says so, noth
   });
   expect(res.status()).toBe(201);
   const { session } = (await res.json()) as HostedSessionResponse;
+  // An id no session ever had: not found, never "removed".
+  await page.goto('/sessions/0190f0f0-0000-7000-8000-00000000abcd');
+  await expect(page.getByText('Session not found')).toBeVisible();
+  await expect(page.getByText('This session was removed')).toHaveCount(0);
   await page.goto(`/sessions/${session.id}`);
   await shows(page, /fake claude \S+ ready/);
   // Removed from another tab, the command or the helper: the change event makes the page ask for

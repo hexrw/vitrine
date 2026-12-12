@@ -158,7 +158,14 @@ describe('the configuration routes', () => {
   test('off by default, the defaults shown, the hook not installed', async () => {
     const { body } = await config();
     expect(body.enabled).toBe(false);
-    expect(body.kinds.map((k) => k.id)).toEqual(['server', 'e2e', 'tests', 'build', 'install']);
+    expect(body.kinds.map((k) => k.id)).toEqual([
+      'server',
+      'e2e',
+      'tests',
+      'build',
+      'install',
+      'deploy',
+    ]);
     expect(body.kinds.every((k) => !k.edited && k.patterns.length > 0)).toBe(true);
     expect(body.hooks).toEqual({
       settings: join(home, 'claude', 'settings.json'),

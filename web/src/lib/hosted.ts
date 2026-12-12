@@ -179,3 +179,15 @@ export function noticesBetween(
   }
   return notices;
 }
+
+// The hosted sessions this page has seen in the list since it loaded. An id that leaves the list
+// was removed; an id it never held was not found (the page cannot say it ever existed).
+const seen = new Set<string>();
+
+/** Notes the sessions a list answer holds. */
+export function sawSessions(ids: Iterable<string>): void {
+  for (const id of ids) seen.add(id);
+}
+
+/** Whether the list held this session at some point since the page loaded. */
+export const sawSession = (id: string): boolean => seen.has(id);

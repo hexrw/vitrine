@@ -222,16 +222,18 @@ function forgetOwnFolders(db: Db, known: Map<string, SessionRow>): boolean {
  */
 export function syncLive(db: Db): boolean {
   const live = readLive();
-  const known = new Map(
-    db
-      .select()
-      .from(t.sessions)
-      .all()
-      .map((row) => [row.id, row]),
-  );
   const ts = nowMs();
   let changed = false;
   atomic(db, () => {
+    // Read under the write lock: another writer (the server and a command both sync) may have
+    // added a session since this one last looked, and inserting it again would fail.
+    const known = new Map(
+      db
+        .select()
+        .from(t.sessions)
+        .all()
+        .map((row) => [row.id, row]),
+    );
     changed = forgetOwnFolders(db, known);
     for (const [id, rec] of live) {
       const status = liveStatus(rec.status);
