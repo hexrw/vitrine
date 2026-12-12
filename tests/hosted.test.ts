@@ -28,6 +28,7 @@ import {
 } from '../src/core/settings.ts';
 import { herdrPanes, parsePanes } from '../src/daemon/herdr.ts';
 import { planLaunch, terminalArgv, terminalEnv } from '../src/daemon/launch.ts';
+import { modelRefusal } from '../src/daemon/protocol.ts';
 import {
   captureScript,
   parseCapture,
@@ -288,6 +289,24 @@ describe('what a terminal runs', () => {
       'hi there',
     ]);
     expect(terminalArgv({}, '/bin/sh').slice(5)).toEqual(['claude']);
+    expect(terminalArgv({ model: 'opus', prompt: 'hi' }, '/bin/sh').slice(5)).toEqual([
+      'claude',
+      '--model',
+      'opus',
+      'hi',
+    ]);
+  });
+
+  test('a model is passed on only by a daemon that has the feature; an odd name never', () => {
+    expect(modelRefusal('claude-opus-5-5', { features: ['wake-queue', 'model'] })).toBeNull();
+    expect(modelRefusal('opus[1m]', { features: ['model'] })).toBeNull();
+    // An older daemon would ignore it and start the default model.
+    expect(modelRefusal('sonnet', { features: ['wake-queue', 'draft'] })).toContain('older build');
+    expect(modelRefusal('sonnet', {})).toContain('older build');
+    expect(modelRefusal('--dangerously-skip-permissions', { features: ['model'] })).toContain(
+      'not a model name',
+    );
+    expect(modelRefusal('sonnet; true', { features: ['model'] })).toContain('not a model name');
   });
 
   test("the environment drops another terminal's and Claude Code's own, and marks the record", () => {

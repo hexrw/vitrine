@@ -43,10 +43,12 @@ import {
   DaemonConnection,
   DaemonError,
   DaemonUnavailable,
+  hello,
   promptSender,
 } from '../daemon/client.ts';
 import { herdrPanes, importHerdr, importRowView } from '../daemon/herdr.ts';
 import { sameToken, socketPath, terminalToken } from '../daemon/paths.ts';
+import { MODEL_NAME, modelRefusal } from '../daemon/protocol.ts';
 import { watchTrust } from '../daemon/trust.ts';
 import type {
   HerdrImportResponse,
@@ -424,6 +426,12 @@ export class TerminalBridge {
       const text = (key: string) => (typeof body[key] === 'string' ? (body[key] as string) : null);
       const size = (key: string) =>
         typeof body[key] === 'number' ? (body[key] as number) : undefined;
+      const model = text('model')?.trim() || null;
+      if (model) {
+        // An older daemon ignores the model and would start the default one: asked first.
+        const refused = modelRefusal(model, await hello(socket));
+        if (refused) return c.json({ error: refused }, MODEL_NAME.test(model) ? 409 : 400);
+      }
       const session = await call(
         'create',
         {
@@ -431,6 +439,7 @@ export class TerminalBridge {
           title: text('title'),
           prompt: text('prompt'),
           resume: text('resume'),
+          ...(model ? { model } : {}),
           cols: size('cols'),
           rows: size('rows'),
         },

@@ -63,6 +63,18 @@ test('Tab reaches a session row, the terminal and a board card in a few presses'
     await expect(page.locator('[data-terminal-title]')).toHaveText('Reach one');
     const input = page.locator('[data-terminal] .xterm-helper-textarea, textarea[data-chat-input]');
     counts.terminal = await tabsTo(page, input.first());
+    // Reached by Tab, the terminal says over itself how to leave it (Tab now goes to the program),
+    // and its input says so to a screen reader; Tab stays in the terminal.
+    await page
+      .getByRole('radiogroup', { name: 'Chat or terminal' })
+      .getByRole('radio', { name: 'Terminal' })
+      .click();
+    const keys = page.locator('[data-terminal] .xterm-helper-textarea');
+    expect(await tabsTo(page, keys)).not.toBeNull();
+    await expect(page.locator('[data-copy-note]')).toContainText('leaves the terminal');
+    await expect(keys).toHaveAttribute('aria-description', /Ctrl\+\\ leaves the terminal/);
+    await page.keyboard.press('Tab');
+    await expect(keys).toBeFocused();
 
     await page.goto('/?group=sessions');
     const card = page.locator('main a[data-entry]').first();

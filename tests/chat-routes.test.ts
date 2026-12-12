@@ -18,7 +18,11 @@ import { ChangeHub, createApp } from '../src/server/app.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
 import { takeDraft } from '../src/server/chat-routes.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
-import type { ChatLiveState, ConversationResponse } from '../src/shared/types.ts';
+import type {
+  ChatLiveState,
+  ConversationResponse,
+  SessionCallsResponse,
+} from '../src/shared/types.ts';
 import { jsonl, lines } from './transcript-lines.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-chat-routes-')));
@@ -409,6 +413,12 @@ describe('the reads', () => {
         client: 'HeadlessChrome 131, automated',
       },
     ]);
+    // The Activity reads them with the calls, before the session has written a transcript too.
+    const calls = (await (
+      await fetch(`${base}/api/sessions/c0ffee00-0000-4000-8000-0000000000e3/calls`)
+    ).json()) as SessionCallsResponse;
+    expect(calls.missing).toBe(true);
+    expect(calls.autoAcceptSwitches?.map((s) => s.on)).toEqual([false, true]);
     expect(said).toEqual([
       `vitrine: Accept prompts by itself on for “Ship the parser” (${row.id}), asked by a page, its row’s menu (HeadlessChrome 131, automated)`,
       `vitrine: Accept prompts by itself off for “Ship the parser” (${row.id}), asked by a request without a page (curl/8.7.1)`,

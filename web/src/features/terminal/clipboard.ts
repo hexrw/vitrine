@@ -43,18 +43,31 @@ export async function putOnClipboard(text: string | Promise<string>): Promise<bo
   }
 }
 
+/**
+ * A text that never comes (it rejects: no reply yet) is false, as a refusal is, and is not left
+ * unhandled: the browser may refuse the write before it reads the item's text. Settles once the
+ * text has too, so the caller can tell the two apart.
+ */
 async function putLater(text: Promise<string>): Promise<boolean> {
+  const settled = text.then(
+    () => true,
+    () => false,
+  );
+  let done = false;
   try {
     if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
       const blob = text.then((t) => new Blob([t], { type: 'text/plain' }));
+      blob.catch(() => {});
       await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
-      return true;
+      done = true;
+    } else {
+      await navigator.clipboard.writeText(await text);
+      done = true;
     }
-    await navigator.clipboard.writeText(await text);
-    return true;
   } catch {
-    return false;
+    done = false;
   }
+  return (await settled) && done;
 }
 
 /** Puts text on the clipboard from a menu and says so, or shows it to copy by hand when refused. */

@@ -20,7 +20,9 @@ import {
   runSummary,
   setupGuidance,
 } from '@/lib/providers';
-import { Group } from './settings-group';
+import { matchesText } from '@/lib/settings-page';
+import { cn } from '@/lib/utils';
+import { Group, Marked } from './settings-group';
 
 const count = (n: number, one: string, many: string) =>
   `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
@@ -78,18 +80,24 @@ function Guidance({ providers }: { providers: readonly ProviderName[] }) {
   );
 }
 
-function HostRow({ host, now }: { host: ProviderHost; now: number }) {
+function HostRow({ host, now, query }: { host: ProviderHost; now: number; query: string }) {
+  const label = PROVIDER_LABEL[host.provider];
+  const match = query !== '' && matchesText(`${label} ${host.host} ${HOST_NAMES}`, query);
   const limited = rateLimitText(host.rateLimitedUntil, now);
   const records = [
     host.pullRequests > 0 ? count(host.pullRequests, 'pull request', 'pull requests') : null,
     host.workItems > 0 ? count(host.workItems, 'ticket', 'tickets') : null,
   ].filter((r) => r !== null);
   return (
-    <div className="px-5 py-4">
+    <div data-match={match || undefined} className={matchClass(match)}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <p className="min-w-0">
-          <span className="font-medium text-[0.9375rem]">{PROVIDER_LABEL[host.provider]}</span>{' '}
-          <span className="break-all text-muted-foreground">{host.host}</span>
+          <span className="font-medium text-[0.9375rem]">
+            <Marked text={label} query={query} />
+          </span>{' '}
+          <span className="break-all text-muted-foreground">
+            <Marked text={host.host} query={query} />
+          </span>
         </p>
         <p className="text-muted-foreground text-sm tabular-nums">
           {records.length > 0 ? records.join(', ') : 'No records yet'}
@@ -119,7 +127,9 @@ function HostRow({ host, now }: { host: ProviderHost; now: number }) {
  * The GitHub CLI, which new sessions from GitHub clone with: as whom it is logged in on each host,
  * or what to run (where Vitrine runs) when it is not. Vitrine never asks for a token itself.
  */
-function GitHubCliRow() {
+function GitHubCliRow({ query }: { query: string }) {
+  const match =
+    query !== '' && matchesText(`${TERMINAL.ghTitle} ${TERMINAL.ghAbout} ${GH_NAMES}`, query);
   const { data, error } = useQuery(githubQuery);
   const usable = data?.accounts.filter((a) => !a.problem) ?? [];
   const state = !data
@@ -135,11 +145,15 @@ function GitHubCliRow() {
     </>
   );
   return (
-    <div className="px-5 py-4">
+    <div data-match={match || undefined} className={matchClass(match)}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <p className="min-w-0">
-          <span className="font-medium text-[0.9375rem]">{TERMINAL.ghTitle}</span>{' '}
-          <span className="text-muted-foreground">{TERMINAL.ghAbout}</span>
+          <span className="font-medium text-[0.9375rem]">
+            <Marked text={TERMINAL.ghTitle} query={query} />
+          </span>{' '}
+          <span className="text-muted-foreground">
+            <Marked text={TERMINAL.ghAbout} query={query} />
+          </span>
         </p>
         {state && <p className="text-muted-foreground text-sm">{state}</p>}
       </div>
@@ -190,10 +204,30 @@ export const PROVIDERS_TITLE = 'Pull requests and tickets';
 const TITLE = PROVIDERS_TITLE;
 const ABOUT =
   'Titles, states, CI and reviews, read from GitHub, GitLab and Jira. Vitrine never writes to them.';
-/** Words the Settings page's search finds this section by. */
-export const PROVIDERS_WORDS = `${TITLE} ${ABOUT} providers sync tokens`;
+const SYNC = 'Provider sync';
+/** What people call the rows besides what they show, for the search. */
+const SYNC_NAMES = 'providers sync now refresh';
+const HOST_NAMES = 'host token login credentials';
+const GH_NAMES = 'gh github auth clone';
+/** Words the Settings page's search finds this section by: every row's, and their common names. */
+export const PROVIDERS_WORDS = [
+  TITLE,
+  ABOUT,
+  SYNC,
+  SYNC_NAMES,
+  ...Object.values(PROVIDER_LABEL),
+  HOST_NAMES,
+  TERMINAL.ghTitle,
+  TERMINAL.ghAbout,
+  GH_NAMES,
+].join(' ');
 
-export function ProvidersSection({ anchor }: { anchor?: string }) {
+/** A row the search found: tinted, as the settings' rows are. */
+const matchClass = (match: boolean) => cn('px-5 py-4', match && 'bg-[var(--accent-wash)]');
+
+/** `query`: the Settings page's search; the rows it finds are marked. */
+export function ProvidersSection({ anchor, query = '' }: { anchor?: string; query?: string }) {
+  const syncFound = query !== '' && matchesText(`${SYNC} ${SYNC_NAMES}`, query);
   const now = useNow();
   const queryClient = useQueryClient();
   const { data, error } = useQuery({
@@ -236,9 +270,17 @@ export function ProvidersSection({ anchor }: { anchor?: string }) {
         </div>
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-4">
+          <div
+            data-match={syncFound || undefined}
+            className={cn(
+              'flex flex-wrap items-center justify-between gap-x-8 gap-y-3',
+              matchClass(syncFound),
+            )}
+          >
             <div className="min-w-0 flex-[1_1_18rem]">
-              <p className="font-medium text-[0.9375rem]">Provider sync</p>
+              <p className="font-medium text-[0.9375rem]">
+                <Marked text={SYNC} query={query} />
+              </p>
               <p className="mt-0.5 text-muted-foreground text-sm" aria-live="polite">
                 {running
                   ? 'Syncing: reading titles, states, CI and reviews.'
@@ -270,9 +312,9 @@ export function ProvidersSection({ anchor }: { anchor?: string }) {
             </details>
           )}
           {data.hosts.map((host) => (
-            <HostRow key={`${host.provider}:${host.host}`} host={host} now={now} />
+            <HostRow key={`${host.provider}:${host.host}`} host={host} now={now} query={query} />
           ))}
-          <GitHubCliRow />
+          <GitHubCliRow query={query} />
           {unconfigured.length > 0 && <Guidance providers={unconfigured} />}
           {data.untouched > 0 && (
             <p className="px-5 py-3 text-muted-foreground text-sm">

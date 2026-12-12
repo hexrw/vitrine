@@ -25,7 +25,7 @@ import { call, DaemonConnection, DaemonError, DaemonUnavailable, hello } from '.
 import { SessionDaemon } from '../daemon/daemon.ts';
 import { herdrPanes, importHerdr } from '../daemon/herdr.ts';
 import { socketPath } from '../daemon/paths.ts';
-import { PROTOCOL } from '../daemon/protocol.ts';
+import { modelRefusal, PROTOCOL } from '../daemon/protocol.ts';
 import { writeIntent } from '../daemon/restart.ts';
 import { watchTrust } from '../daemon/trust.ts';
 import type { HostedSession, SessionStatus } from '../shared/types.ts';
@@ -253,12 +253,19 @@ async function newCommand(input: Input): Promise<void> {
     die(`no such folder: ${folder}`, 1);
   }
   const size = sizeOfTerminal();
+  const model = input.str('model')?.trim() || null;
+  if (model) {
+    // An older daemon ignores the model and would start the default one: asked first.
+    const refused = modelRefusal(model, await hello());
+    if (refused) die(refused, 1);
+  }
   const session = await daemon(() =>
     call('create', {
       cwd: folder,
       title: input.str('title') ?? null,
       prompt: input.str('prompt') ?? null,
       resume: input.str('resume') ?? null,
+      ...(model ? { model } : {}),
       ...size,
       sshAuthSock: process.env.SSH_AUTH_SOCK ?? null,
     }),
@@ -775,12 +782,23 @@ export const SESSION: CommandSpec[] = [
         'dialog only, recognised by its words and options; anything else is left to you). When ' +
         'the terminal had to start through your login shell and the shell waits on you before ' +
         'Claude is up, it says so; with --trust it goes on watching until Claude is up.',
+      '--model starts this one claude with that model (an alias such as sonnet or opus, or a ' +
+        'full name), as claude --model does: Claude Code writes nothing to its settings, so ' +
+        'other sessions keep the default. Typing /model in a session instead saves the choice ' +
+        'as the default for every new session. A later wake starts with the default again.',
     ],
     args: [{ name: 'folder', help: 'the folder claude works in' }],
     options: [
       { name: 'resume', type: 'string', metavar: 'ID', help: 'a Claude session to resume' },
       { name: 'title', type: 'string', short: 't', help: 'its title (default: the folder name)' },
       { name: 'prompt', type: 'string', short: 'p', help: 'the first prompt' },
+      {
+        name: 'model',
+        type: 'string',
+        short: 'm',
+        metavar: 'NAME',
+        help: "the model for this session only (claude --model); Claude Code's default stays",
+      },
       {
         name: 'trust',
         type: 'boolean',
@@ -790,6 +808,7 @@ export const SESSION: CommandSpec[] = [
     examples: [
       'vitrine session new ~/Work/shop -t "Coupon fix" -p "Fix the coupon total"',
       'vitrine session new ~/Work/new-repo --trust -p "Set the project up"',
+      'vitrine session new ~/Work/shop -m sonnet -p "Try the checkout on the cheaper model"',
       'vitrine session new ~/Work/shop --resume 2bbb1491-7803-4411-9eb1-f6966f81b562',
     ],
     run: newCommand,

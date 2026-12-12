@@ -7,8 +7,9 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { availableParallelism, tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { runCommand } from '../src/core/run.ts';
 import { type Proc, Slot, type SlotDeps, type Who } from '../src/core/slot.ts';
 import {
   type CountSetting,
@@ -29,6 +30,9 @@ import {
   memoryAsSold,
   slotCount,
 } from '../src/core/slot-count.ts';
+import { child } from './run-cli.ts';
+
+const SLOT_COUNT = resolve(import.meta.dir, '../src/core/slot-count.ts');
 
 const ROOT = mkdtempSync(join(tmpdir(), 'vitrine-slot-count-'));
 afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
@@ -136,6 +140,24 @@ describe('the automatic count', () => {
       efficiencyCores: 0,
     });
     expect(coresFromSysctl('', 12)).toEqual({ performanceCores: 12, efficiencyCores: 0 });
+  });
+
+  test('macOS: the cores are read under a service PATH without /usr/sbin, as launchd gives', async () => {
+    if (process.platform !== 'darwin') return;
+    const names = ['hw.nperflevels', 'hw.physicalcpu', 'hw.perflevel0.physicalcpu'];
+    const direct = await runCommand(['/usr/sbin/sysctl', ...names, 'hw.perflevel1.physicalcpu'], {
+      timeoutMs: 3000,
+    });
+    const expected = coresFromSysctl(direct.out, availableParallelism());
+    // A process started the way launchd starts the server: PATH as the install writes it.
+    const script = `const { measureMachine } = await import(${JSON.stringify(SLOT_COUNT)});
+      const m = await measureMachine();
+      console.log(JSON.stringify({ performanceCores: m.performanceCores, efficiencyCores: m.efficiencyCores }));`;
+    const ran = await child([process.execPath, '-e', script], {
+      env: { HOME: tmpdir(), PATH: '/usr/local/bin:/usr/bin:/bin' },
+    });
+    expect(ran.code).toBe(0);
+    expect(JSON.parse(ran.out)).toEqual(expected);
   });
 
   /** A Linux sysfs: each processor's core siblings, capacity, and Intel's cpu_atom list. */

@@ -3330,6 +3330,12 @@ export interface HostedSessionCreate {
   prompt?: string | null;
   /** A Claude session id to resume. */
   resume?: string | null;
+  /**
+   * The model for this session's start only (`claude --model`, as `vitrine session new --model`):
+   * Claude Code's settings keep their default. Refused (409) by a server whose session daemon
+   * runs a build that would ignore it; an older server ignores it.
+   */
+  model?: string | null;
   cols?: number;
   rows?: number;
   /**
@@ -3850,7 +3856,7 @@ export type HostedCloneEvent =
 // The slot's routes are the hosted sessions' (they carry the terminal token): releasing stops
 // processes. A change of holder, queue or history reaches the pages as a `change` event.
 
-export type SlotKindId = 'server' | 'e2e' | 'tests' | 'build' | 'install';
+export type SlotKindId = 'server' | 'e2e' | 'tests' | 'build' | 'install' | 'deploy';
 
 export interface SlotLimits {
   capMinutes: number;

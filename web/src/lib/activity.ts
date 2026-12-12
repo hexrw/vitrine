@@ -3,6 +3,7 @@
 // browser's part (pages, steps, captures). Plain data in, plain data out.
 import type {
   AutoAcceptRecord,
+  AutoAcceptSwitchRecord,
   BrowserStep,
   CallAgent,
   SessionCallsResponse,
@@ -32,6 +33,8 @@ export interface HeldCalls {
   selfCompact: SessionSelfCompact | null;
   /** Permission prompts accepted by themselves, newest first; absent from an older server. */
   autoAccepts?: AutoAcceptRecord[];
+  /** Who switched its "Accept prompts by itself" on or off, newest first; absent from an older server. */
+  autoAcceptSwitches?: AutoAcceptSwitchRecord[];
 }
 
 /** What was held, with an answer of `GET /api/sessions/:id/calls?after=<held.seq>` folded in. */
@@ -64,6 +67,7 @@ export function mergeCalls(
     state: answer.state ?? (answer.reset ? null : (held?.state ?? null)),
     selfCompact: answer.selfCompact ?? null,
     autoAccepts: answer.autoAccepts ?? [],
+    autoAcceptSwitches: answer.autoAcceptSwitches ?? [],
   };
 }
 

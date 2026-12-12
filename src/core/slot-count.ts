@@ -14,7 +14,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { availableParallelism, totalmem } from 'node:os';
 import { join } from 'node:path';
 import type { SlotCount } from '../shared/types.ts';
-import { runCommand } from './run.ts';
+import { runCommand, systemCommand } from './run.ts';
 import { type CountSetting, MAX_COUNT } from './slot-config.ts';
 
 export const GB_PER_SLOT = 16;
@@ -190,7 +190,7 @@ export async function measureMachine(): Promise<MachineFacts> {
     // An Intel Mac has no performance levels: sysctl says so on stderr and prints the rest.
     const ran = await runCommand(
       [
-        'sysctl',
+        systemCommand('sysctl'),
         'hw.nperflevels',
         'hw.physicalcpu',
         'hw.perflevel0.physicalcpu',

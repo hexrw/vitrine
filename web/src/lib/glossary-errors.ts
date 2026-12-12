@@ -134,4 +134,10 @@ export const ERRORS = {
     terminal: 'The terminal',
     section: 'This section',
   },
+
+  /** What a read that failed could not read, as the title of its box. */
+  reads: {
+    dataTables: 'The database could not be read',
+    dataRows: 'The rows could not be read',
+  },
 } as const;

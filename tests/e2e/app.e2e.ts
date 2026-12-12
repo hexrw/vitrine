@@ -490,6 +490,15 @@ test('the data page browses a table, runs a SELECT and refuses a write', async (
     sessions: unknown[];
   };
   expect(board.sessions).toHaveLength(Object.keys(SESSIONS).length);
+
+  // A read of the rows the server refuses (a sort by a column the table lacks): the error
+  // surface every failed read has, with Try again and the details.
+  guard.allow(/\/api\/data\/tables\/sessions\/rows/);
+  await page.goto('/data?table=sessions&sort=no_such_column');
+  const main = page.getByRole('main');
+  await expect(main.getByRole('alert')).toContainText('The rows could not be read');
+  await expect(main.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(main.getByText('Details', { exact: true })).toBeVisible();
 });
 
 test('the storage page and the trash', async ({ page }) => {

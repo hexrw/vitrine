@@ -61,10 +61,13 @@ export interface ClaudeStart {
   resume?: string | null;
   /** The first prompt. */
   prompt?: string | null;
+  /** The model for this process only (`--model`); Claude Code's settings keep their default. */
+  model?: string | null;
 }
 
 const claudeArgs = (start: ClaudeStart): string[] => [
   ...(start.resume ? ['--resume', start.resume] : []),
+  ...(start.model ? ['--model', start.model] : []),
   ...(start.prompt ? [start.prompt] : []),
 ];
 

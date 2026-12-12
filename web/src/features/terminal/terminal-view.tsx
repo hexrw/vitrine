@@ -14,6 +14,7 @@ import {
   AppWindow,
   Check,
   CircleAlert,
+  Keyboard,
   Moon,
   PlugZap,
   RotateCw,
@@ -242,12 +243,20 @@ export function TerminalView({
   const [painted, setPainted] = useState(false);
   const [shown, setShown] = useState<TerminalSize | null>(null);
   const [fits, setFits] = useState(true);
-  const [notice, setNotice] = useState<{ text: string; error: boolean; at: number } | null>(null);
+  const [notice, setNotice] = useState<{
+    text: string;
+    error: boolean;
+    at: number;
+    hint?: boolean;
+  } | null>(null);
   const action = useHostedAction();
 
   useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(null), notice.error ? 5000 : 2400);
+    const timer = window.setTimeout(
+      () => setNotice(null),
+      notice.error || notice.hint ? 5000 : 2400,
+    );
     return () => window.clearTimeout(timer);
   }, [notice]);
 
@@ -453,10 +462,22 @@ export function TerminalView({
     screen.addEventListener('copy', onCopy, true);
 
     const textarea = term.textarea;
-    const onFocus = () => {
+    // Tab into the terminal, and Tab no longer leaves it: said where a keyboard user looks, over
+    // the terminal they just entered, and to a screen reader on its input.
+    textarea?.setAttribute('aria-description', TERMINAL.keysHint);
+    let tabAt = 0;
+    const onTab = (event: KeyboardEvent) => {
+      if (event.key === 'Tab') tabAt = event.timeStamp;
+    };
+    document.addEventListener('keydown', onTab, true);
+    const onFocus = (event: FocusEvent) => {
       focusedRef.current = true;
       callbacks.current.onFocusChange?.(true);
       checkSize(true);
+      if (tabAt > 0 && event.timeStamp - tabAt < 1000) {
+        tabAt = 0;
+        setNotice({ text: TERMINAL.keysHint, error: false, at: Date.now(), hint: true });
+      }
     };
     const onBlur = () => {
       focusedRef.current = false;
@@ -494,6 +515,7 @@ export function TerminalView({
       binary.dispose();
       textarea?.removeEventListener('focus', onFocus);
       textarea?.removeEventListener('blur', onBlur);
+      document.removeEventListener('keydown', onTab, true);
       screen.removeEventListener('keydown', keepKeys);
       screen.removeEventListener('mousedown', onMouseDown, true);
       screen.removeEventListener('copy', onCopy, true);
@@ -698,6 +720,8 @@ export function TerminalView({
           >
             {notice.error ? (
               <CircleAlert aria-hidden="true" className="size-3.5 shrink-0 text-destructive" />
+            ) : notice.hint ? (
+              <Keyboard aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
             ) : (
               <Check aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
             )}

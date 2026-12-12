@@ -15,11 +15,28 @@ import { Textarea } from '@/components/ui/textarea';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { SlotCountSelect } from '@/features/terminal/slot-count';
 import { SLOT } from '@/lib/glossary-terminal';
+import { matchesText } from '@/lib/settings-page';
 import { countReason, patternLines, patternProblem } from '@/lib/slot';
 import { cn } from '@/lib/utils';
 import { Group, Row } from './settings-group';
 
-export function SlotSection({ anchor }: { anchor?: string }) {
+/** Every word the section shows, and what people call it, for the Settings page's search. */
+export const SLOT_WORDS = [
+  SLOT.settingsTitle,
+  SLOT.settingsAbout,
+  SLOT.coordinate,
+  SLOT.coordinateHint,
+  SLOT.countSetting,
+  SLOT.countRisk,
+  ...Object.values(SLOT.kinds),
+  SLOT.patterns,
+  SLOT.override,
+  SLOT.searchNames,
+].join(' ');
+
+/** `query`: the Settings page's search; the rows it finds are marked. */
+export function SlotSection({ anchor, query = '' }: { anchor?: string; query?: string }) {
+  const found = (...words: string[]) => query !== '' && matchesText(words.join(' '), query);
   const config = useQuery(slotConfigQuery).data;
   const patch = usePatchSlotConfig();
   const id = useId();
@@ -42,6 +59,8 @@ export function SlotSection({ anchor }: { anchor?: string }) {
           <Row
             title={SLOT.coordinate}
             htmlFor={id}
+            match={found(SLOT.coordinate, SLOT.coordinateHint, SLOT.searchNames)}
+            query={query}
             description={
               <>
                 {SLOT.coordinateHint}{' '}
@@ -74,12 +93,20 @@ export function SlotSection({ anchor }: { anchor?: string }) {
           <Row
             title={SLOT.countSetting}
             htmlFor={countId}
+            match={found(SLOT.countSetting, SLOT.countRisk, countReason(config.count))}
+            query={query}
             description={`${countReason(config.count)} ${SLOT.countRisk}`}
           >
             <SlotCountSelect id={countId} count={config.count} />
           </Row>
           {config.kinds.map((kind) => (
-            <KindRow key={kind.id} kind={kind} save={save} />
+            <KindRow
+              key={kind.id}
+              kind={kind}
+              save={save}
+              match={found(SLOT.kinds[kind.id])}
+              query={query}
+            />
           ))}
           <p className="px-5 py-3 text-muted-foreground text-xs">{SLOT.override}</p>
         </>
@@ -92,9 +119,13 @@ export function SlotSection({ anchor }: { anchor?: string }) {
 function KindRow({
   kind,
   save,
+  match,
+  query,
 }: {
   kind: SlotKindSetting;
   save: (change: SlotConfigPatch, done: string) => void;
+  match: boolean;
+  query: string;
 }) {
   const id = useId();
   const title = SLOT.kinds[kind.id];
@@ -116,6 +147,8 @@ function KindRow({
       <Row
         title={title}
         htmlFor={id}
+        match={match}
+        query={query}
         description={
           <>
             {SLOT.kindCount(kind.patterns.length)}, {kind.edited ? SLOT.edited : SLOT.defaults}.{' '}

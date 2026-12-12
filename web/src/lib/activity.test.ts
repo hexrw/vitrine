@@ -70,6 +70,16 @@ describe('holding the calls as answers come', () => {
     expect(again.calls.map((c) => c.id)).toEqual(['z']);
   });
 
+  test('who switched "Accept prompts by itself" is kept with the calls, for the panel', () => {
+    const switches = [
+      { at: 2, on: false, who: 'page' as const, via: 'row' as const, client: 'Chrome 131' },
+      { at: 1, on: true, who: 'request' as const, via: null, client: 'curl/8.7.1' },
+    ];
+    const held = mergeCalls(undefined, answer({ autoAcceptSwitches: switches }), 0);
+    expect(held.autoAcceptSwitches).toEqual(switches);
+    expect(mergeCalls(held, answer({ reset: false }), 0).autoAcceptSwitches).toEqual([]);
+  });
+
   test('the oldest go past the cap, and the panel says some are left out', () => {
     const many = Array.from({ length: 5 }, (_, i) => call(`c${i}`, { at: i }));
     const held = mergeCalls(undefined, answer({ calls: many }), 0, 3);

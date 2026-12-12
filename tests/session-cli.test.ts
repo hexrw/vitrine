@@ -1,6 +1,6 @@
 // `vitrine session ...`, each command, against a daemon process and a fake claude.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import { getHosted, listHosted, liveRecordOf, statusOf, updateHosted } from '../src/core/hosted.ts';
@@ -76,6 +76,15 @@ describe('vitrine session', () => {
     expect(table).toMatch(/idle\s+fake-/);
     const read = await run('session', 'read', s.id.slice(0, 6));
     expect(read.out).toContain('first prompt: first words');
+  });
+
+  test('new --model starts that one claude with --model; a name claude would not take is refused', async () => {
+    await started('modelled', '-m', 'sonnet');
+    const args = readFileSync(join(box.work, 'modelled', 'claude.args'), 'utf8').split('\n');
+    expect(args.slice(0, 2)).toEqual(['--model', 'sonnet']);
+    const bad = await run('session', 'new', folder('unmodelled'), '-m', 'sonnet; true');
+    expect(bad.code).toBe(1);
+    expect(bad.err).toContain('not a model name');
   });
 
   test('new refuses a folder that does not exist', async () => {

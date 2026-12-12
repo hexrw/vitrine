@@ -173,3 +173,11 @@ export function commandLine(argv: readonly string[]): string {
     .map((word) => (/^[\w@%+=:,./-]+$/.test(word) ? word : JSON.stringify(word)))
     .join(' ');
 }
+
+/** Where the system's own commands live. A service starts with a short PATH (launchd's, as the install writes it, has no sbin folder), so `sysctl` and the like are not found by name there. */
+export const SYSTEM_DIRS = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'] as const;
+
+/** A system command by its full path: from PATH first, else from the system's folders; the bare name when neither has it. */
+export function systemCommand(name: string, path = process.env.PATH ?? ''): string {
+  return Bun.which(name, { PATH: [path, ...SYSTEM_DIRS].filter(Boolean).join(':') }) ?? name;
+}

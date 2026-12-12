@@ -544,7 +544,7 @@ export default function ActivityPanel({
         className="m-2"
       />
     );
-  } else if (held?.missing && !held.live) {
+  } else if (held?.missing && !held.live && entries.length === 0) {
     // A session Claude runs writes its transcript with its first prompt: until then, no calls.
     calls = <p className="px-2 py-3 text-muted-foreground text-sm">{PANEL.missing}</p>;
   } else if (!held || (held.calls.length === 0 && entries.length === 0)) {

@@ -233,6 +233,9 @@ export const TERMINAL = {
     `${how}: this is its last screen. Resuming starts Claude again here.`,
   removedTitle: 'This session was removed',
   removedBody: 'Its terminal and record are gone; Claude’s own transcript stays.',
+  notFoundTitle: 'Session not found',
+  notFoundBody:
+    'No session in Vitrine has this id: the link may be cut short or mistyped. The list shows every session.',
   daemonTitle: 'The session daemon is not running',
   daemonBody:
     'Nothing runs and records cannot change until it is back. It runs as a service once ./install.sh has run; start it by hand with',
@@ -241,6 +244,8 @@ export const TERMINAL = {
   failedTitle: 'The terminal could not be opened',
   offTitle: 'Sessions are off on this server',
   leaveKey: 'leaves the terminal',
+  /** Said over the terminal when Tab brings the focus into it, and to a screen reader on it. */
+  keysHint: 'Ctrl+\\ leaves the terminal; every key here, Tab too, goes to Claude Code',
   /** Ctrl+Z pressed in the terminal: Claude Code would suspend itself for good there. */
   suspendHeld: 'Ctrl+Z not sent: no shell here could bring a suspended Claude back',
   /** The first plain drag a program that takes the mouse got (Claude Code's fullscreen view). */
@@ -672,6 +677,7 @@ export const SLOT = {
     tests: 'Test runs',
     build: 'Builds',
     install: 'Installs',
+    deploy: 'Deploys',
   },
   kindCount: (n: number) => (n === 1 ? '1 pattern' : `${n} patterns`),
   edited: 'your patterns',
@@ -683,6 +689,8 @@ export const SLOT = {
   resetPatterns: 'Back to the defaults',
   editPatterns: 'Edit',
   override: 'VITRINE_SLOT=light or VITRINE_SLOT=heavy in front of a command decides that one call.',
+  /** What people call it besides its title, for the Settings page's search. */
+  searchNames: 'heavy slot, lock, queue, concurrency, parallel, at once, wait',
   saved: 'Saved',
 } as const;
 

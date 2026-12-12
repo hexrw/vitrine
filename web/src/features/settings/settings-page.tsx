@@ -74,7 +74,7 @@ import { AppearancePreview, TerminalPreview } from './previews';
 import { PROVIDERS_TITLE, PROVIDERS_WORDS, ProvidersSection } from './providers-section';
 import { Group, Row, type RowReset } from './settings-group';
 import { SidebarEditor } from './sidebar-editor';
-import { SlotSection } from './slot-section';
+import { SLOT_WORDS, SlotSection } from './slot-section';
 import { WordsEditor } from './words-editor';
 
 const WORDS = { on: SETTINGS.on, off: SETTINGS.off, none: '—' };
@@ -411,7 +411,6 @@ const LAID_OUT = [
   'permissions',
   'retention',
 ];
-const SLOT_WORDS = `${SLOT.settingsTitle} ${SLOT.settingsAbout} ${SLOT.countSetting}`;
 /** The page's own sections: their title, and the words the search finds them by. */
 const OWN: Record<string, { label: string; words: string }> = {
   slot: { label: SLOT.settingsTitle, words: SLOT_WORDS },
@@ -947,12 +946,12 @@ function Groups({
     ),
     slot: (
       <div hidden={!groupShown('slot', query)}>
-        <SlotSection anchor={anchorOf('slot')} />
+        <SlotSection anchor={anchorOf('slot')} query={query} />
       </div>
     ),
     providers: (
       <div hidden={!groupShown('providers', query)}>
-        <ProvidersSection anchor={anchorOf('providers')} />
+        <ProvidersSection anchor={anchorOf('providers')} query={query} />
       </div>
     ),
     permissions: (
