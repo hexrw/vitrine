@@ -394,7 +394,7 @@ export default function ChatView({
         onScroll={onScroll}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]"
       >
-        <div className="mx-auto w-full max-w-[46rem] px-4 pt-4 pb-6 sm:px-6">
+        <div className="mx-auto w-full max-w-[var(--chat-width)] px-4 pt-4 pb-6 sm:px-6">
           <div ref={top} aria-hidden="true" />
           {older === 'reading' && (
             <p role="status" className="flex items-center gap-2 pb-3 text-muted-foreground text-xs">
@@ -486,7 +486,7 @@ export default function ChatView({
         </Button>
       )}
       <div className="border-t bg-card px-3 pt-2.5 pb-3 sm:px-4">
-        <div className="mx-auto grid w-full max-w-[46rem] gap-2.5">
+        <div className="mx-auto grid w-full max-w-[var(--chat-width)] gap-2.5">
           {card?.kind === 'request' && <RequestCard request={card.request} />}
           {card?.kind === 'lost' && (
             <div

@@ -145,6 +145,9 @@ export default defineConfig({
     },
     fs: { allow: [resolve(here, '..')] },
   },
+  // The code worker (components/code-colours.worker.ts) loads each grammar as a chunk of its own,
+  // which an ES module worker can and a classic one cannot.
+  worker: { format: 'es' },
   build: {
     rolldownOptions: {
       output: {

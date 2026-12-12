@@ -24,6 +24,7 @@ describe('settings to attributes on <html>', () => {
       'data-text-size': 'default',
       'data-motion': 'system',
       'data-term-theme': 'app',
+      'data-chat-width': 'wide',
     });
     expect(
       rootAttributes({
@@ -33,6 +34,7 @@ describe('settings to attributes on <html>', () => {
         textSize: 'largest',
         reduceMotion: 'on',
         terminalTheme: 'midnight',
+        chatWidth: 'full',
       }),
     ).toEqual({
       'data-accent': 'teal',
@@ -41,6 +43,7 @@ describe('settings to attributes on <html>', () => {
       'data-text-size': 'largest',
       'data-motion': 'on',
       'data-term-theme': 'midnight',
+      'data-chat-width': 'full',
     });
   });
 
@@ -52,6 +55,7 @@ describe('settings to attributes on <html>', () => {
       textSize: 'data-text-size',
       reduceMotion: 'data-motion',
       terminalTheme: 'data-term-theme',
+      chatWidth: 'data-chat-width',
     };
     for (const setting of SETTINGS) {
       const attribute = keyOf[setting.key];
@@ -166,6 +170,32 @@ describe('every accent holds its contrast in light and dark', () => {
       expect(contrast(hex(at('--link')), card)).toBeGreaterThanOrEqual(4.5);
       // The focus ring against the page.
       expect(contrast(hex(at('--ring')), page)).toBeGreaterThanOrEqual(3);
+    }
+  });
+});
+
+describe('code holds its contrast in light and dark', () => {
+  const kinds = [
+    'plain',
+    'comment',
+    'keyword',
+    'string',
+    'constant',
+    'function',
+    'type',
+    'variable',
+    'property',
+    'tag',
+    'inserted',
+    'deleted',
+  ];
+  test.each([':root', ':root.dark'])('%s: every token 4.5:1 on the code’s surface', (scheme) => {
+    const t = tokens(scheme);
+    const bg = hex(t['--code-bg'] ?? '');
+    for (const kind of kinds) {
+      const value = t[`--code-${kind}`];
+      expect(value, kind).toBeDefined();
+      expect(contrast(hex(value ?? ''), bg), kind).toBeGreaterThanOrEqual(4.5);
     }
   });
 });

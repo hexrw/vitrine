@@ -53,7 +53,17 @@ export const CHAT = {
   },
   /** A tool call, opened. */
   call: {
+    command: 'Command',
     output: 'Output',
+    /** What a block's Copy copies, for a screen reader. */
+    copies: {
+      command: 'the command',
+      output: 'the output',
+      input: 'the input',
+      text: 'the text written',
+      task: 'the task',
+      lines: 'the lines read',
+    },
     noOutput: 'No output',
     showAll: (n: number) => `Show all ${n} lines`,
     showLess: 'Show less',
