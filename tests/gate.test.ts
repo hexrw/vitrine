@@ -305,6 +305,12 @@ describe('the server', () => {
         },
         claude: async () => ({ ok: false, why: 'no claude in this test' }),
       },
+      master: {
+        sdk: async () => {
+          throw new Error('no master runs in this test');
+        },
+        claude: async () => ({ ok: false, why: 'no claude in this test' }),
+      },
     });
     port = Number(running.server.port);
     base = `http://127.0.0.1:${port}`;
@@ -356,6 +362,7 @@ describe('the server', () => {
       '/api/hooks/x',
       '/api/hosted-sessions/x/terminal',
       '/api/helper/stream',
+      '/api/master/stream',
       '/files/x',
       '/x',
     ]) {
@@ -457,7 +464,12 @@ describe('the server', () => {
   });
 
   test('the event streams: refused for a foreign name, open for this server', async () => {
-    for (const path of ['/api/events', '/api/sessions/x/chat/events', '/api/helper/stream']) {
+    for (const path of [
+      '/api/events',
+      '/api/sessions/x/chat/events',
+      '/api/helper/stream',
+      '/api/master/stream',
+    ]) {
       const res = await send('GET', path, { Host: `${REBOUND}:${port}` });
       if (res.status !== 421) await res.body?.cancel();
       expect(`${path} ${res.status}`).toBe(`${path} 421`);

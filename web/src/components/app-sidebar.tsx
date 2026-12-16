@@ -2,6 +2,7 @@ import type { SessionCard, SidebarItem, Theme } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from '@tanstack/react-router';
 import {
+  Bot,
   CalendarDays,
   ChartColumn,
   ChevronDown,
@@ -57,6 +58,7 @@ import {
   BOARD,
   INBOX_ABOUT,
   INBOX_PAGE,
+  MASTER,
   NEEDS_YOU,
   SESSIONS_ABOUT,
   SESSIONS_PAGE,
@@ -567,6 +569,16 @@ export function AppSidebar() {
         <SidebarMenu>
           {/* Settings stays in view however tall the lists above grow (lib/sidebar.ts). */}
           {layout.foot.map((id) => nav[id])}
+          {settings?.master !== false && (
+            <SidebarMenuItem>
+              <SidebarMenuButton asChild isActive={here('/master')} tooltip={`${MASTER} (G M)`}>
+                <Link to="/master" onClick={close} className="no-underline">
+                  <Bot aria-hidden="true" />
+                  <span>{MASTER}</span>
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          )}
           {settings?.helper !== false && (
             <SidebarMenuItem>
               <SidebarMenuButton

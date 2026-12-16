@@ -45,6 +45,12 @@ export const SETTING_GROUPS: SettingGroup[] = [
       'The small Claude conversation that finds sessions, opens pages and changes these settings for you.',
   },
   {
+    id: 'master',
+    label: 'Master',
+    description:
+      'One chat that knows every session and manages them: it starts, wakes, stops, puts to sleep, archives and renames sessions, at once when you picked the session with @ and asked, otherwise as a card you press.',
+  },
+  {
     id: 'inbox',
     label: 'Inbox',
     description: 'What happened and is worth knowing: which kinds come in, how long they stay.',
@@ -636,6 +642,72 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     default: 7,
     min: 1,
     max: 90,
+    step: 1,
+    unit: 'days',
+    helper: 'never',
+  },
+
+  // ---------------------------------------------------------------------- master
+  // What the master costs, whether it runs and what it keeps are the owner's alone: a planted
+  // instruction must not reach them.
+  master: {
+    group: 'master',
+    type: 'boolean',
+    label: 'Master',
+    description:
+      'The Master page, its key (G then M) and its answers. Off, the page goes and nothing of it runs.',
+    default: true,
+    helper: 'never',
+  },
+  masterModel: {
+    group: 'master',
+    type: 'choice',
+    label: 'Master model',
+    description:
+      'The Claude model that answers in the Master chat. Sonnet judges well across many sessions; Haiku costs least; Opus thinks most.',
+    default: 'sonnet',
+    helper: 'never',
+    options: [
+      { value: 'haiku', label: 'Haiku' },
+      { value: 'sonnet', label: 'Sonnet' },
+      { value: 'opus', label: 'Opus' },
+    ],
+  },
+  masterActs: {
+    group: 'master',
+    type: 'choice',
+    label: 'Master acts',
+    description:
+      'Off: the master answers nothing and its open cards go stale; Send as mine still types your own words. When spoken to: it runs only when you write to it.',
+    default: 'spoken',
+    helper: 'never',
+    options: [
+      { value: 'off', label: 'Off' },
+      { value: 'spoken', label: 'When spoken to' },
+    ],
+  },
+  masterDailyBudgetUsd: {
+    group: 'master',
+    type: 'number',
+    label: 'Master daily limit',
+    description:
+      'What the master may spend in a day, in US dollars at list price; past it, it waits for tomorrow. On a Claude plan it counts against the plan’s limits instead.',
+    default: 3,
+    min: 0.5,
+    max: 50,
+    step: 0.5,
+    unit: 'USD',
+    helper: 'never',
+  },
+  masterKeepDays: {
+    group: 'master',
+    type: 'number',
+    label: 'Keep earlier master conversations for',
+    description:
+      'An earlier conversation of the master, and its transcript, goes for good after this many days without use. The current one stays.',
+    default: 30,
+    min: 1,
+    max: 365,
     step: 1,
     unit: 'days',
     helper: 'never',

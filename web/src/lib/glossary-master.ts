@@ -1,0 +1,176 @@
+// The Master page: its words, loaded with the page. Its name, for the sidebar and the palette, is
+// in glossary.ts (MASTER). The settings' own words come from the settings registry.
+import type { MasterCardKind, MasterCardState } from '@shared/types';
+
+export const MASTER_TEXT = {
+  title: 'Master',
+  about: 'One chat that knows every session and manages them.',
+  /** Where a person looks for what it cannot do yet: under the box. */
+  cannotWrite:
+    'The master cannot write to sessions itself yet: pick a session with @ and press Send as mine to type your own words into it.',
+  label: 'Message the master',
+  placeholder: 'Ask about your sessions, or tell it what to do. @ picks a session.',
+  send: 'Send',
+  sendAsMine: 'Send as mine',
+  sendAsMineTo: (title: string) => `Send as mine to ${title}`,
+  sendAsMineHint: 'Types your own words into the picked session, as its own box would; no model.',
+  stop: 'Stop',
+  thinking: 'Thinking…',
+  newConversation: 'New conversation',
+  menu: 'More',
+  keys: 'Enter sends · Shift+Enter adds a line · @ picks a session · ⌥Enter sends as yours',
+  keysAnswering: 'Esc stops the answer',
+  pick: 'Pick a session',
+  pickSearch: 'Find a session…',
+  pickNone: 'No session Vitrine runs has that name.',
+  removePick: (title: string) => `Remove ${title}`,
+  picked: 'Picked',
+  empty: 'Ask about every session at once, start one, or pick one with @ and tell it what to do.',
+  suggestions: [
+    'What is waiting on me?',
+    'Which sessions are working?',
+    'Start a session in a project',
+    'What can you do?',
+  ],
+  today: (cost: string, cap: string) => `${cost} of ${cap} today`,
+  model: (name: string) => name.charAt(0).toUpperCase() + name.slice(1),
+  /** The stop switch in the header: Master acts. */
+  actsOn: 'Master acts',
+  actsOnHint: 'On: it answers when you write. Off: it answers nothing and open cards go stale.',
+  actsOff: 'Master acts is off: it answers nothing until you switch it on.',
+  watching: (n: number) => `Watching ${n === 1 ? '1 session' : `${n} sessions`} for a reply`,
+  cut: 'Cut off when the server restarted. Ask again.',
+  stopped: 'Stopped.',
+  failed: 'No answer',
+  offline: 'The master cannot be reached. It tries again by itself.',
+  limitWarning: 'Close to your Claude usage limit.',
+  limitReached: (at: string | null) =>
+    at
+      ? `Your Claude usage limit is reached; it resets at ${at}.`
+      : 'Your Claude usage limit is reached.',
+  capReached: (cap: string) =>
+    `Today's limit of ${cap} is used up; the master answers again tomorrow (Settings, Master).`,
+  directTo: (title: string) => `To ${title}, as yours`,
+  directRefused: 'Not sent',
+  openRow: (title: string) => `Open ${title}`,
+} as const;
+
+/** A card's title, by what it does. */
+export const CARD_TITLE: Record<MasterCardKind, (title: string) => string> = {
+  start: () => 'Start a session',
+  resume: (title) => `Resume ${title}`,
+  wake: (title) => `Wake ${title}`,
+  stop: (title) => `Stop ${title}`,
+  sleep: (title) => `Put ${title} to sleep`,
+  compact: (title) => `Compact ${title}`,
+  archive: (title) => `Archive ${title}`,
+  keep_awake: (title) => `Keep ${title} awake`,
+  rename: (title) => `Rename ${title}`,
+};
+
+export const CARD = {
+  /** The button that does it. */
+  press: {
+    start: 'Start it',
+    resume: 'Resume it',
+    wake: 'Wake it',
+    stop: 'Stop it',
+    sleep: 'Put to sleep',
+    compact: 'Compact it',
+    archive: 'Archive it',
+    keep_awake: 'Keep awake',
+    rename: 'Rename it',
+  } as Record<MasterCardKind, string>,
+  unarchive: 'Bring it back',
+  keepAwakeOff: 'Let it sleep',
+  bringBack: (title: string) => `Bring ${title} back`,
+  letSleep: (title: string) => `Let ${title} sleep when idle`,
+  dismiss: 'Dismiss',
+  openInNewSession: 'Edit in New session',
+  undo: 'Undo',
+  undone: 'Put back',
+  open: 'Open',
+  state: {
+    open: 'Waits for your press',
+    done: 'Done',
+    refused: 'Dismissed',
+    stale: 'Stale',
+    failed: 'Did not work',
+  } as Record<MasterCardState, string>,
+  doneNow: 'Done at once: you picked it with @ and asked',
+  why: (why: string) => `A card because ${why}.`,
+  project: 'Project',
+  where: 'Where',
+  ticket: 'Ticket',
+  titleField: 'Title',
+  prompt: 'First message',
+  model: 'Model',
+  modelDefault: 'Default',
+  focus: 'Focus',
+  from: 'Now',
+  to: 'New title',
+  cold: (tokens: string | null) =>
+    tokens ? `Its cache is gone: waking reads ${tokens} tokens again.` : 'Its cache is gone.',
+  started: 'Open the new session',
+  newWorktreeIn: (folder: string) => `A new worktree in ${folder}`,
+} as const;
+
+/** What a watch posted. */
+export const NOTE = {
+  reply: (title: string) => `${title} replied`,
+  question: (title: string) => `${title} waits on you`,
+  ended: (title: string) => `${title}`,
+  open: 'Open',
+  reply_: 'Reply',
+  replyLabel: (title: string) => `Reply to ${title}: pick it in the box`,
+} as const;
+
+/** What a tool did, as one quiet line. The helper's tools keep the helper's words. */
+export const MASTER_STEP = {
+  list_sessions: (count: number | null, view: string | null) =>
+    `Read ${count ?? 0} session ${count === 1 ? 'digest' : 'digests'}${view && view !== 'all' ? ` (${view})` : ''}`,
+  read_conversation: (subject: string | null) =>
+    `Read the end of ${subject ? `“${subject}”` : 'a conversation'}`,
+  search_conversation: (subject: string | null, count: number | null) =>
+    `Searched a conversation for “${subject ?? ''}”: ${count ?? 0} found`,
+  start_session: (subject: string | null) =>
+    `Proposed a new session${subject ? ` in ${subject}` : ''}`,
+  act: (kind: string, subject: string | null) => {
+    const verb: Record<string, string> = {
+      wake: 'Wake',
+      sleep: 'Sleep',
+      stop: 'Stop',
+      compact: 'Compact',
+      archive: 'Archive',
+      keep_awake: 'Keep awake',
+      rename: 'Rename',
+    };
+    return `${verb[kind] ?? kind}: ${subject ? `“${subject}”` : 'a session'}`;
+  },
+} as const;
+
+/** The master's acts in a session's Activity. */
+export const MASTER_ACTIVITY = {
+  title: (tool: string) => {
+    const words: Record<string, string> = {
+      start: 'Started by the master',
+      resume: 'Resumed by the master',
+      wake: 'Woken by the master',
+      stop: 'Stopped by the master (Esc)',
+      sleep: 'Put to sleep by the master',
+      compact: 'Compacted by the master',
+      archive: 'Archived or brought back by the master',
+      keep_awake: 'Keep awake changed by the master',
+      rename: 'Renamed by the master',
+      direct: 'Your words, sent from the master chat',
+    };
+    return words[tool] ?? `The master: ${tool}`;
+  },
+  by: {
+    press: 'you pressed its card',
+    'asked-now': 'you picked it with @ and asked',
+    owner: 'Send as mine',
+    undo: 'put back',
+  } as Record<string, string>,
+  undone: 'put back since',
+} as const;

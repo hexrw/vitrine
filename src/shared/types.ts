@@ -1618,6 +1618,16 @@ export interface AppSettings {
   helperDailyBudgetUsd?: number;
   /** Days the helper's conversations and transcripts are kept, 1 to 90. Default 7. */
   helperKeepDays?: number;
+  /** The master agent (MasterState): its page, key and endpoints. Default true. */
+  master?: boolean;
+  /** The master's model, a Claude Code alias. Default 'sonnet'. */
+  masterModel?: HelperModel;
+  /** Whether the master runs: off, or when the owner writes to it. Default 'spoken'. */
+  masterActs?: MasterActs;
+  /** What the master may spend in a day, in US dollars at list price, 0.5 to 50. Default 3. */
+  masterDailyBudgetUsd?: number;
+  /** Days the master's earlier conversations and their transcripts are kept, 1 to 365. Default 30. */
+  masterKeepDays?: number;
   /** Kinds of notification (src/shared/inbox-kinds.ts) not raised at all. Default: the kinds off by default. */
   inboxMuted?: string[];
   /** Days a notification is kept after it was last raised, 1 to 365. Default 30. */
@@ -1716,6 +1726,8 @@ export type SessionsGroupSetting = 'project' | 'state' | 'none';
 export type SessionDefaultView = 'terminal' | 'chat';
 export type SessionsOrderSetting = 'attention' | 'active' | 'cache' | 'name' | 'created' | 'manual';
 export type HelperModel = 'haiku' | 'sonnet' | 'opus';
+/** off: the master answers nothing and acts on nothing; spoken: it runs when the owner writes to it. */
+export type MasterActs = 'off' | 'spoken';
 /** new: an empty conversation; summary: one that starts with a few lines about the earlier one. */
 export type HelperAfterQuiet = 'new' | 'summary';
 
@@ -1744,6 +1756,7 @@ export type SettingGroupId =
   | 'sessions'
   | 'retention'
   | 'helper'
+  | 'master'
   | 'inbox'
   | 'compaction'
   | 'usage'
@@ -4997,6 +5010,8 @@ export interface SessionCallsResponse {
   autoAccepts?: AutoAcceptRecord[];
   /** Who switched its "Accept prompts by itself" on or off, newest first. Absent from older servers. */
   autoAcceptSwitches?: AutoAcceptSwitchRecord[];
+  /** What the master agent did to it, newest first (docs/master.md). Absent from older servers. */
+  masterActions?: MasterActionRecord[];
 }
 
 /** What a live session does now, as its newest calls say. */
@@ -5715,6 +5730,185 @@ export interface HelperContinue {
 export interface HelperUndo {
   /** The helper message whose changes to put back. */
   message: string;
+}
+
+// --------------------------------------------------------------- the master agent
+//
+// One long-lived chat that knows every session Vitrine can reach and manages them (src/server/
+// master/, docs/master.md). Its endpoints pass the hosted sessions' checks, as the helper's do.
+// While the `master` setting is off they answer 403 and do nothing.
+//
+//   GET    /api/master                 -> MasterState
+//   GET    /api/master/stream          NDJSON, one MasterEvent a line; a `state` first, a `ping`
+//                                      every 25 s; no idle timeout
+//   POST   /api/master/messages        MasterSend -> MasterState (the answer streams); 409 while
+//                                      it answers or while Master acts is off, 429 past the daily
+//                                      limit or the owner's usage limit, 503 without a usable claude
+//   POST   /api/master/stop            stops the answer -> MasterState
+//   POST   /api/master/new             a new, empty conversation -> MasterState
+//   POST   /api/master/cards/:id       MasterPress: the server runs the card's act, no model ->
+//                                      MasterState; 409 with why when done, dismissed or stale
+//   POST   /api/master/actions/:id/undo  puts a reversible act back -> MasterState; 409 with why
+//   POST   /api/master/direct          MasterDirect: the owner's own words typed into a session
+//                                      (Send as mine), by the chat's prompt path and refusals
+//   POST   /api/master/off             Master acts off: the answer stops, open cards go stale
+
+/** An act the master can propose or do on a session. */
+export type MasterCardKind =
+  | 'start'
+  | 'resume'
+  | 'wake'
+  | 'stop'
+  | 'sleep'
+  | 'compact'
+  | 'archive'
+  | 'keep_awake'
+  | 'rename';
+
+/** open: waits for a press; done; refused: dismissed; stale: the target changed; failed. */
+export type MasterCardState = 'open' | 'done' | 'refused' | 'stale' | 'failed';
+
+/** A session a card or a message names: the hosted id, its title then, its project. */
+export interface MasterTarget {
+  hosted: string;
+  title: string;
+  project: string | null;
+}
+
+/** A card: one act on one session, its exact target and what it will type or set. */
+export interface MasterCard {
+  id: string;
+  kind: MasterCardKind;
+  state: MasterCardState;
+  /** null for a new session. */
+  target: MasterTarget | null;
+  /** A new session (start) or one resumed: where, what, which model. */
+  start?: {
+    project: string | null;
+    projectName: string | null;
+    folder: string | null;
+    where?: StartWhere | null;
+    ticket: string | null;
+    title: string | null;
+    prompt: string | null;
+    model: string | null;
+    /** resume: the Claude session it continues. */
+    resume?: string | null;
+  } | null;
+  /** rename: the title before and after. */
+  rename?: { from: string | null; to: string } | null;
+  /** compact: the focus. */
+  focus?: string | null;
+  /** archive: true archives, false brings back; keep_awake: on or off. */
+  on?: boolean | null;
+  /** wake: what the next message reads again, when the cache is gone (src/shared/cold-send.ts). */
+  cold?: { tokens: number | null } | null;
+  /** Why it waits for a press, in words: "named in words, not picked with @", "it is working". */
+  why?: string | null;
+  /** What happened, or why it went stale or failed. */
+  outcome?: string | null;
+  decidedAt?: number | null;
+  /** press: the owner pressed it; asked-now: the server's rule let it act at once. */
+  decidedBy?: 'press' | 'asked-now' | null;
+  /** The act's record, with whether it can still be put back. */
+  action?: { id: string; undoable: boolean; undone: boolean } | null;
+  /** start and resume: the hosted session it started. */
+  started?: string | null;
+}
+
+/** What a session wrote or asked, posted into the chat by a watch, with no model call. */
+export interface MasterNote {
+  kind: 'reply' | 'question' | 'ended';
+  target: MasterTarget;
+  /** The reply's first 600 characters, the question, or why the watch ended. */
+  text: string;
+  at: number;
+}
+
+export interface MasterMessage {
+  id: string;
+  /** owner: the owner's words; master: an answer; event: a note a watch posted. */
+  role: 'owner' | 'master' | 'event';
+  text: string;
+  state: HelperMessageState;
+  at: number;
+  /** Who started the turn. */
+  startedBy: 'owner' | 'event' | 'schedule';
+  /** owner: the sessions picked with @, in order. */
+  picks: MasterTarget[];
+  /** owner: Send as mine, typed into this session with no model call; its outcome. */
+  direct?: { target: MasterTarget; sent: boolean; error?: string | null } | null;
+  steps: HelperStep[];
+  rows: HelperRow[];
+  links: HelperRow[];
+  cards: MasterCard[];
+  note?: MasterNote | null;
+  navigate?: string | null;
+  error?: string | null;
+  model?: string | null;
+  costUsd?: number | null;
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  firstWordMs?: number | null;
+}
+
+export interface MasterConversation {
+  id: string;
+  startedAt: number;
+  lastAt: number;
+  messages: MasterMessage[];
+}
+
+export interface MasterState {
+  enabled: boolean;
+  acts: MasterActs;
+  conversation: MasterConversation | null;
+  /** The master message being written, or null. */
+  answering: string | null;
+  model: HelperModel;
+  today: { costUsd: number; capUsd: number; messages: number };
+  limit: { status: 'warning' | 'reached'; resetsAt: number | null } | null;
+  /** Why it cannot answer now (no claude command, too old), in words; null when it can. */
+  problem: string | null;
+  /** Sessions watched for their reply. */
+  watching: { hosted: string; title: string; since: number }[];
+}
+
+export type MasterEvent =
+  | { t: 'state'; state: MasterState }
+  | { t: 'message'; message: MasterMessage }
+  | { t: 'text'; message: string; text: string }
+  | { t: 'navigate'; message: string; path: string }
+  | { t: 'ping' };
+
+export interface MasterSend {
+  text: string;
+  /** Hosted session ids picked with @, at most 10. */
+  picks?: string[];
+}
+
+export interface MasterPress {
+  /** Dismiss the card instead of acting. */
+  dismiss?: boolean;
+}
+
+export interface MasterDirect {
+  /** The hosted session's id. */
+  session: string;
+  text: string;
+}
+
+/** An act of the master's in a session's Activity. */
+export interface MasterActionRecord {
+  id: string;
+  at: number;
+  tool: string;
+  /** press, asked-now, owner or undo. */
+  approvedBy: string;
+  outcome: string;
+  /** What it typed or set, clipped. */
+  text: string | null;
+  undone: boolean;
 }
 
 // ------------------------------------------------------------------- the inbox

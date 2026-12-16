@@ -52,6 +52,7 @@ const LABEL: Record<ShortcutId, string> = {
   goTodo: 'Go to To do, what sessions need you to do outside the chat',
   goSkills: 'Go to Skills, the skills Claude Code loads in your sessions',
   goInbox: 'Go to the Inbox, what happened that is worth knowing',
+  goMaster: 'Go to the Master, one chat that knows and manages every session',
   search: 'Search everything (on the board and on Sessions: find a session)',
   'board.next': 'Next card, row by row and on into the next section',
   'board.prev': 'Previous card',

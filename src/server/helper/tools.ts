@@ -168,7 +168,8 @@ export function parseWhen(text: string, now: number, end = false): number | null
 
 // ------------------------------------------------------------------ sessions
 
-interface Found {
+/** A session as the tools see it (the master's tools share it). */
+export interface Found {
   row: HelperRow;
   /** The board's id (Claude's session id), when the board knows it. */
   board: string | null;
@@ -185,7 +186,7 @@ interface Found {
 const folderOf = (cwd: string | null | undefined) =>
   cwd ? basename(cwd.replace(/\/+$/, '')) || cwd : null;
 
-function hostedState(h: HostedSession): HelperSessionState {
+export function hostedState(h: HostedSession): HelperSessionState {
   if (h.state === 'running') {
     if (h.status === 'waiting' || (!h.status && (h.dialog === 'trust' || h.dialog === 'shell'))) {
       return 'needs-you';
@@ -225,7 +226,7 @@ function hostedTitle(h: HostedSession): string {
 }
 
 /** Every session the board or the Sessions page knows, each once, with its state and page. */
-async function knownSessions(ctx: HelperContext): Promise<Found[]> {
+export async function knownSessions(ctx: Pick<HelperContext, 'db' | 'hosted'>): Promise<Found[]> {
   const cards = listSessions(ctx.db);
   let hosted: HostedSession[] = [];
   try {
@@ -275,7 +276,10 @@ function foundOf(c: SessionCard | null, h: HostedSession | null): Found {
 }
 
 /** One session by its id, a hosted id or an id's start, or by its title when only one has it. */
-async function resolveSession(ctx: HelperContext, ref: string): Promise<Found> {
+export async function resolveSession(
+  ctx: Pick<HelperContext, 'db' | 'hosted'>,
+  ref: string,
+): Promise<Found> {
   const wanted = ref.trim();
   if (!wanted) throw new ToolRefusal('Name a session: its id, or call find_sessions first.');
   const all = await knownSessions(ctx);
@@ -310,7 +314,7 @@ async function resolveSession(ctx: HelperContext, ref: string): Promise<Found> {
   throw new ToolRefusal(`No session "${wanted}". Call find_sessions to find its id.`);
 }
 
-const forModel = (f: Found, now: number, match?: string | null) => ({
+export const forModel = (f: Found, now: number, match?: string | null) => ({
   id: f.row.id,
   title: f.row.title,
   project: f.project,
@@ -469,7 +473,7 @@ async function runGetSession(ctx: HelperContext, args: { id: string }) {
 // --------------------------------------------------------------------- pages
 
 /** The pages' names, as the sidebar calls them (the registry's sidebar choices). */
-function pageName(id: string): string {
+export function pageName(id: string): string {
   const def = settingOf('sidebarOrder');
   const options = def && 'options' in def ? (def.options ?? []) : [];
   return options.find((o) => o.value === id)?.label ?? id;

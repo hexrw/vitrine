@@ -238,6 +238,12 @@ export const ASK_HELPER = 'Ask the helper';
 export const HELPER_PART = 'The helper';
 
 /**
+ * The master agent's page: one chat that knows every session and manages them. Its sidebar entry
+ * and palette entry say this; the rest of its words are in glossary-master.ts, with its page.
+ */
+export const MASTER = 'Master';
+
+/**
  * The page when even the error page could not load (its chunk is away with the server): it loads
  * with the board. The other words of error surfaces are in glossary-errors.ts, which uses these.
  */

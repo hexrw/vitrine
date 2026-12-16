@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
   ArrowDownToLine,
+  Bot,
   CalendarDays,
   ChartColumn,
   CircleDot,
@@ -66,6 +67,7 @@ import {
   GROUP_LABEL,
   INBOX_PAGE,
   LAYOUT_LABEL,
+  MASTER,
   NEEDS_YOU,
   SESSIONS_PAGE,
   SKILLS_PAGE,
@@ -153,7 +155,9 @@ export default function CommandPalette({
   const projects = useQuery(projectsQuery).data?.projects ?? [];
   const sidebar = useSidebar();
   const settings = usePatchSettings();
-  const helperOn = useQuery(settingsQuery).data?.settings.helper !== false;
+  const appSettings = useQuery(settingsQuery).data?.settings;
+  const helperOn = appSettings?.helper !== false;
+  const masterOn = appSettings?.master !== false;
   // Sessions may be off on this server: the palette then simply has none.
   const hostedList = useQuery({ ...hostedSessionsQuery, retry: false }).data?.sessions ?? [];
   // herdr's import, only where herdr is on the machine (its row in Settings opens it).
@@ -400,6 +404,19 @@ export default function CommandPalette({
       hint: hintOf('goSettings'),
       run: then(() => void navigate({ to: '/settings' })),
     },
+    ...(!masterOn
+      ? []
+      : [
+          {
+            id: 'master',
+            label: MASTER,
+            words:
+              'master agent chat every session manage start wake stop sleep archive rename send',
+            icon: Bot,
+            hint: hintOf('goMaster'),
+            run: then(() => void navigate({ to: '/master' })),
+          },
+        ]),
     ...(!helperOn
       ? []
       : [

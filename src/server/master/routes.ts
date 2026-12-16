@@ -1,0 +1,117 @@
+// The master's endpoints (src/shared/types.ts, the master agent). Mounted on the terminal bridge's
+// app, so every request passes the hosted sessions' checks first (src/server/terminals.ts): a
+// message spends the owner's usage and a press acts on their sessions. While the `master` setting
+// is off they answer 403 and do nothing.
+import type { Context, Hono } from 'hono';
+import type { MasterEvent, MasterState } from '../../shared/types.ts';
+import { type Master, MasterError } from './service.ts';
+
+export const MASTER_PREFIX = '/api/master';
+export const MASTER_STREAM = `${MASTER_PREFIX}/stream`;
+
+const PING_MS = 25_000;
+const OFF = 'The master is off; turn it on in Settings, under Master.';
+
+const text = (body: Record<string, unknown>, key: string): string | null =>
+  typeof body[key] === 'string' ? (body[key] as string) : null;
+
+export function masterRoutes(
+  app: Hono,
+  master: Master,
+  body: (req: Request) => Promise<Record<string, unknown>>,
+): void {
+  const answer = async (c: Context, run: () => MasterState | Promise<MasterState>) => {
+    try {
+      return c.json(await run());
+    } catch (error) {
+      if (error instanceof MasterError) return c.json({ error: error.message }, error.status);
+      throw error;
+    }
+  };
+
+  for (const path of [MASTER_PREFIX, `${MASTER_PREFIX}/*`]) {
+    app.use(path, async (c, next) => {
+      if (!master.enabled()) return c.json({ error: OFF }, 403);
+      await next();
+    });
+  }
+
+  app.get(MASTER_PREFIX, (c) =>
+    answer(c, async () => {
+      await master.check();
+      return master.state();
+    }),
+  );
+
+  app.get(MASTER_STREAM, (c) => {
+    const encoder = new TextEncoder();
+    let stop = () => {};
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const send = (event: MasterEvent) => {
+          try {
+            controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+          } catch {
+            stop();
+          }
+        };
+        const off = master.subscribe(send);
+        const ping = setInterval(() => send({ t: 'ping' }), PING_MS);
+        stop = () => {
+          off();
+          clearInterval(ping);
+        };
+        send({ t: 'state', state: master.state() });
+      },
+      cancel() {
+        stop();
+      },
+    });
+    c.req.raw.signal.addEventListener('abort', () => stop());
+    return new Response(stream, {
+      headers: {
+        'Content-Type': 'application/x-ndjson; charset=utf-8',
+        'Cache-Control': 'no-store',
+      },
+    });
+  });
+
+  app.post(`${MASTER_PREFIX}/messages`, async (c) => {
+    const input = await body(c.req.raw);
+    const words = text(input, 'text');
+    const picks = input.picks;
+    const ids =
+      picks === undefined
+        ? []
+        : Array.isArray(picks) && picks.every((p) => typeof p === 'string' && p.length <= 200)
+          ? (picks as string[])
+          : null;
+    if (words === null || ids === null) {
+      return c.json({ error: 'expected { text, picks?: string[] }' }, 400);
+    }
+    return answer(c, () => master.send(words, ids));
+  });
+
+  app.post(`${MASTER_PREFIX}/stop`, (c) => answer(c, () => master.stop()));
+
+  app.post(`${MASTER_PREFIX}/new`, (c) => answer(c, () => master.newConversation()));
+
+  app.post(`${MASTER_PREFIX}/off`, (c) => answer(c, () => master.off()));
+
+  app.post(`${MASTER_PREFIX}/cards/:id`, async (c) => {
+    const input = await body(c.req.raw).catch(() => ({}) as Record<string, unknown>);
+    return answer(c, () => master.press(c.req.param('id'), input.dismiss === true));
+  });
+
+  app.post(`${MASTER_PREFIX}/actions/:id/undo`, (c) =>
+    answer(c, () => master.undo(c.req.param('id'))),
+  );
+
+  app.post(`${MASTER_PREFIX}/direct`, async (c) => {
+    const input = await body(c.req.raw);
+    const session = text(input, 'session');
+    const words = text(input, 'text');
+    if (!session || words === null) return c.json({ error: 'expected { session, text }' }, 400);
+    return answer(c, () => master.direct(session, words));
+  });
+}

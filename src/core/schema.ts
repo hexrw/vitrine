@@ -1127,3 +1127,164 @@ export const sessionGroupMembers = sqliteTable(
   },
   (table) => [index('session_group_members_group').on(table.groupId)],
 );
+/** The master agent's conversations (src/server/master/): one current, resumed by Claude session id. */
+export const masterConversations = sqliteTable(
+  'master_conversations',
+  {
+    id: text('id').primaryKey(),
+    claudeSessionId: text('claude_session_id'),
+    startedAt: integer('started_at').notNull(),
+    lastOwnerAt: integer('last_owner_at'),
+    activeAt: integer('active_at').notNull(),
+    model: text('model'),
+    /** The running total Claude Code reports for the session, list price. */
+    costUsd: real('cost_usd').notNull().default(0),
+    /** open, or closed once a newer one took its place. */
+    state: text('state').notNull().default('open'),
+    /** When the master's last turn began: the board note names the digests changed since. */
+    seenAt: integer('seen_at'),
+  },
+  (table) => [index('master_conversations_active').on(table.activeAt)],
+);
+
+/** One message of the master's chat: the owner's, the master's answer, or an event it posted. */
+export const masterMessages = sqliteTable(
+  'master_messages',
+  {
+    id: text('id').primaryKey(),
+    conversationId: text('conversation_id')
+      .notNull()
+      .references(() => masterConversations.id, { onDelete: 'cascade' }),
+    /** owner, master or event. */
+    role: text('role').notNull(),
+    text: text('text').notNull().default(''),
+    /** done, answering, cut, stopped or failed. */
+    state: text('state').notNull(),
+    /** Who started the turn: owner, event or schedule. */
+    startedBy: text('started_by').notNull().default('owner'),
+    /** Steps, rows, links, picks, a direct send, a posted note, as JSON. */
+    parts: text('parts'),
+    error: text('error'),
+    model: text('model'),
+    costUsd: real('cost_usd'),
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens'),
+    firstWordMs: integer('first_word_ms'),
+    createdAt: integer('created_at').notNull(),
+    endedAt: integer('ended_at'),
+  },
+  (table) => [
+    index('master_messages_conversation').on(table.conversationId, table.createdAt),
+    index('master_messages_created').on(table.createdAt),
+  ],
+);
+
+/** A card of the master's: an act on a session shown with its exact target, and how it was decided. */
+export const masterCards = sqliteTable(
+  'master_cards',
+  {
+    id: text('id').primaryKey(),
+    messageId: text('message_id')
+      .notNull()
+      .references(() => masterMessages.id, { onDelete: 'cascade' }),
+    /** start, resume, wake, stop, sleep, compact, archive, keep_awake, rename. */
+    kind: text('kind').notNull(),
+    /** The hosted session it acts on; null for a new session. */
+    target: text('target'),
+    /** What it does and what the target was when it was made, as JSON. */
+    payload: text('payload').notNull(),
+    /** open, done, refused (dismissed), stale or failed. */
+    state: text('state').notNull(),
+    /** Why it is a card and not done at once. */
+    why: text('why'),
+    /** What happened, or why it went stale or failed, in words. */
+    outcome: text('outcome'),
+    createdAt: integer('created_at').notNull(),
+    decidedAt: integer('decided_at'),
+    /** press (the owner pressed it) or asked-now (the server's rule let it act at once). */
+    decidedBy: text('decided_by'),
+  },
+  (table) => [
+    index('master_cards_message').on(table.messageId),
+    index('master_cards_state').on(table.state),
+  ],
+);
+
+/** What the master did to a session: shown in that session's Activity, with its Undo when it has one. */
+export const masterActions = sqliteTable(
+  'master_actions',
+  {
+    id: text('id').primaryKey(),
+    cardId: text('card_id'),
+    /** The act: start, wake, stop, sleep, compact, archive, keep_awake, rename, direct. */
+    tool: text('tool').notNull(),
+    hostedId: text('hosted_id'),
+    /** The Claude session it reached, when known. */
+    sessionId: text('session_id'),
+    title: text('title'),
+    /** Text typed or set: a first prompt, a new title, a compaction's focus, the owner's words. */
+    text: text('text'),
+    why: text('why'),
+    /** press, asked-now, owner (Send as mine) or undo. */
+    approvedBy: text('approved_by').notNull(),
+    outcome: text('outcome').notNull(),
+    /** How to put it back, as JSON, for the reversible ones. */
+    undo: text('undo'),
+    undoneAt: integer('undone_at'),
+    at: integer('at').notNull(),
+  },
+  (table) => [
+    index('master_actions_hosted').on(table.hostedId, table.at),
+    index('master_actions_session').on(table.sessionId, table.at),
+  ],
+);
+
+/** A message the master typed into a session, for the prompt hook to match once by its text's hash. */
+export const masterSends = sqliteTable(
+  'master_sends',
+  {
+    actionId: text('action_id').primaryKey(),
+    sessionId: text('session_id'),
+    hostedId: text('hosted_id').notNull(),
+    textHash: text('text_hash').notNull(),
+    createdAt: integer('created_at').notNull(),
+    matchedAt: integer('matched_at'),
+  },
+  (table) => [index('master_sends_hash').on(table.textHash, table.createdAt)],
+);
+
+/** A session the master chat watches until its turn ends, to post the reply. */
+export const masterWatches = sqliteTable(
+  'master_watches',
+  {
+    id: text('id').primaryKey(),
+    hostedId: text('hosted_id').notNull(),
+    title: text('title'),
+    actionId: text('action_id'),
+    /** The chat message that started it (a direct send, a pressed card). */
+    messageId: text('message_id'),
+    since: integer('since').notNull(),
+    until: integer('until').notNull(),
+    /** watching, replied, expired or gone. */
+    state: text('state').notNull(),
+    /** When it was first seen working after `since`. */
+    busyAt: integer('busy_at'),
+    /** When its last question to the owner was posted. */
+    askedAt: integer('asked_at'),
+    endedAt: integer('ended_at'),
+  },
+  (table) => [index('master_watches_state').on(table.state)],
+);
+
+/** One short digest per session, rebuilt with no model call when what it says changes. */
+export const masterDigests = sqliteTable('master_digests', {
+  /** The hosted id, else the Claude session id. */
+  key: text('key').primaryKey(),
+  sessionId: text('session_id'),
+  hostedId: text('hosted_id'),
+  json: text('json').notNull(),
+  /** What the digest was made from: when it differs, the digest is made again. */
+  signature: text('signature').notNull(),
+  version: integer('version').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});

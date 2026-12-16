@@ -13,7 +13,8 @@
 //   - carry the per-install terminal token (<data>/terminals/token), which only this server's
 //     own pages can read, from GET /api/hosted-sessions/token.
 // The helper's endpoints (/api/helper, src/server/helper/) live here too, for the same checks: a
-// message spends the owner's usage and can change their settings. So do Settings' Jira
+// message spends the owner's usage and can change their settings. So do the master agent's
+// (/api/master, src/server/master/), which act on sessions. So do Settings' Jira
 // connections (/api/connections, connection-routes.ts), which take an API token.
 import { isAbsolute, resolve } from 'node:path';
 import { type Context, Hono } from 'hono';
@@ -97,6 +98,8 @@ import { releaseHeadBody } from './head.ts';
 import { HELPER_PREFIX, HELPER_STREAM, helperRoutes } from './helper/routes.ts';
 import type { Helper } from './helper/service.ts';
 import { lifecycleRoutes } from './lifecycle.ts';
+import { MASTER_PREFIX, MASTER_STREAM, masterRoutes } from './master/routes.ts';
+import type { Master } from './master/service.ts';
 import { type ServerSlot, slotRoutes } from './slot-routes.ts';
 
 export const HOSTED_PREFIX = '/api/hosted-sessions';
@@ -138,6 +141,8 @@ export interface TerminalBridgeOptions {
   slot?: ServerSlot;
   /** The helper (src/server/helper/); its routes, under /api/helper, are left out when not given. */
   helper?: Helper;
+  /** The master agent (src/server/master/); its routes, under /api/master, are left out when not given. */
+  master?: Master;
   /** The chat view's live state (src/server/chat-live.ts); its writes are left out when not given. */
   chat?: ChatLive;
   /** The Ticket field's search (src/core/ticket-search.ts); one is made when not given. */
@@ -261,6 +266,12 @@ export class TerminalBridge {
   handles(path: string): boolean {
     if (path === HOSTED_PREFIX || path.startsWith(`${HOSTED_PREFIX}/`)) return true;
     if (path === CONNECTIONS_PREFIX || path.startsWith(`${CONNECTIONS_PREFIX}/`)) return true;
+    if (
+      this.#options.master !== undefined &&
+      (path === MASTER_PREFIX || path.startsWith(`${MASTER_PREFIX}/`))
+    ) {
+      return true;
+    }
     return (
       this.#options.helper !== undefined &&
       (path === HELPER_PREFIX || path.startsWith(`${HELPER_PREFIX}/`))
@@ -285,7 +296,7 @@ export class TerminalBridge {
     // A clone's stream is quiet while git works out a large repository: its own timeouts stop it.
     if (req.method === 'POST' && url.pathname === CLONES_PATH) server.timeout(req, 0);
     // The helper's stream is quiet between answers, and an answer's tools may take a while.
-    if (url.pathname === HELPER_STREAM) server.timeout(req, 0);
+    if (url.pathname === HELPER_STREAM || url.pathname === MASTER_STREAM) server.timeout(req, 0);
     const terminal = /^\/api\/hosted-sessions\/([^/]+)\/terminal$/.exec(url.pathname);
     if (terminal?.[1]) {
       if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
@@ -596,6 +607,8 @@ export class TerminalBridge {
     }
     // The helper: its conversation, answers streamed, its changes undone (src/server/helper/).
     if (this.#options.helper) helperRoutes(app, this.#options.helper, jsonBody);
+    // The master agent: its chat, cards pressed, Send as mine (src/server/master/).
+    if (this.#options.master) masterRoutes(app, this.#options.master, jsonBody);
     // Settings' Jira connections: they take an API token, so they sit behind these checks.
     connectionRoutes(app, this.#options.connections ?? {}, jsonBody);
     // Open (wake on open), Keep awake, Continue, archive and what it leaves open (lifecycle.ts).

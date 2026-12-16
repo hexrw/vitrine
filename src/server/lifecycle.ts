@@ -19,7 +19,14 @@ import type { Hono } from 'hono';
 import { sessionNow } from '../core/calls.ts';
 import { openRequest } from '../core/compact-store.ts';
 import type { Db } from '../core/db.ts';
-import { findHosted, getHosted, type HostedRow, listHosted, toHosted } from '../core/hosted.ts';
+import {
+  findHosted,
+  getHosted,
+  HostedError,
+  type HostedRow,
+  listHosted,
+  toHosted,
+} from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import {
   archive,
@@ -380,14 +387,28 @@ export function lifecycleRoutes(
     if (focus === null) {
       return c.json({ error: 'the focus is one line of at most 500 characters' }, 400);
     }
-    const row = getHosted(db, c.req.param('id'));
-    if (!row) return c.json({ error: 'no such session' }, 404);
-    const view = (await hostedViews(db, opts)).find((s) => s.id === row.id) ?? toHosted(row);
-    const sid = view.claudeSessionId;
-    const blocked = compactBlock(view, sid !== null && openRequest(db, sid) !== null);
-    if (blocked) return c.json({ error: COMPACT_REFUSED[blocked] }, 409);
-    const session = await call('prompt', { id: row.id, text: compactCommand(focus) }, opts);
+    const session = await compactSession(db, c.req.param('id'), focus, opts);
     if (session.claudeSessionId) notify([session.claudeSessionId]);
     return c.json({ session: facts(withLifecycle(db, [session]))[0] } as HostedSessionResponse);
   });
+}
+
+/**
+ * Compacts a hosted session now: `/compact <focus>` typed through the daemon's prompt call, only
+ * while Claude is idle and nothing else is scheduled (src/shared/compact-now.ts). Refused in words
+ * (HostedError 409) otherwise; 404 for no such session. Its menu and the master both come here.
+ */
+export async function compactSession(
+  db: Db,
+  id: string,
+  focus: string,
+  opts: LifecycleOptions,
+): Promise<HostedSession> {
+  const row = getHosted(db, id);
+  if (!row) throw new HostedError('no such session', 404);
+  const view = (await hostedViews(db, opts)).find((s) => s.id === row.id) ?? toHosted(row);
+  const sid = view.claudeSessionId;
+  const blocked = compactBlock(view, sid !== null && openRequest(db, sid) !== null);
+  if (blocked) throw new HostedError(COMPACT_REFUSED[blocked], 409);
+  return call('prompt', { id: row.id, text: compactCommand(focus) }, opts);
 }
