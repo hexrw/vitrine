@@ -272,6 +272,56 @@ describe('running elsewhere', () => {
   });
 });
 
+describe('the context', () => {
+  /** A Claude session's transcript as the indexer found it: these lines, in its own file. */
+  const transcriptFile = (sessionId: string, lines: unknown[]) => {
+    const path = join(ROOT, `${sessionId}.jsonl`);
+    writeFileSync(path, `${lines.map((l) => JSON.stringify(l)).join('\n')}\n`);
+    db.insert(t.transcripts).values({ path, sessionId }).run();
+    return path;
+  };
+  const reply = (tokens: number) => ({
+    type: 'assistant',
+    isSidechain: false,
+    message: {
+      model: 'claude-opus-5-5',
+      role: 'assistant',
+      content: [{ type: 'text', text: 'done' }],
+      usage: {
+        input_tokens: 4,
+        cache_creation_input_tokens: 1000,
+        cache_read_input_tokens: tokens - 1004,
+        output_tokens: 5,
+      },
+    },
+    timestamp: '2026-12-10T10:00:00.000Z',
+  });
+
+  test("is its transcript's newest reply in the window its reminders count in; unknown is null", async () => {
+    const path = transcriptFile('claude-big', [reply(120_000), reply(571_204)]);
+    const { sessionWindow } = await import('../src/core/compact.ts');
+    const [big, none] = withBoardFacts(db, [
+      record(SHOP, { state: 'running' }, 'claude-big'),
+      record(SHOP, {}, 'claude-no-transcript'),
+    ]);
+    expect(big?.context).toEqual({
+      tokens: 571_204,
+      window: sessionWindow('claude-big', 'claude-opus-5-5', SHOP).window,
+      at: expect.any(Number),
+    });
+    expect(none?.context).toBeNull();
+
+    // A compaction after it: its result. Read again because the file changed.
+    writeFileSync(
+      path,
+      `${JSON.stringify({ type: 'system', subtype: 'compact_boundary', isSidechain: false, compactMetadata: { trigger: 'manual', preTokens: 571_204, postTokens: 38_000 }, timestamp: '2026-12-10T10:05:00.000Z' })}\n`,
+      { flag: 'a' },
+    );
+    const [after] = withBoardFacts(db, [record(SHOP, {}, 'claude-big')]);
+    expect(after?.context?.tokens).toBe(38_000);
+  });
+});
+
 describe('the list endpoint', () => {
   test('answers every record with what the board knows, also without the daemon', async () => {
     const bridge = new TerminalBridge({

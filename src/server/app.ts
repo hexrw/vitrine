@@ -352,7 +352,7 @@ const NOW_FIELD = /"now":\d+/g;
  * again on every change event, and most answers have not changed. The page keeps what it read in
  * memory (web/src/api/client.ts); `no-store` keeps it out of the browser's cache.
  */
-async function versioned(c: Context): Promise<void> {
+export async function versioned(c: Context): Promise<void> {
   if (c.req.method !== 'GET' || c.res.status !== 200 || READS_NOW.test(c.req.path)) return;
   if (!(c.res.headers.get('Content-Type') ?? '').startsWith('application/json')) return;
   const text = await c.res.text();

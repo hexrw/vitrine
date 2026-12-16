@@ -149,7 +149,7 @@ test('answering questions from To do and from a session page, each way', async (
     // An expired cache: the next prompt by default, now and wake beside it, with what it costs.
     const regionRow = row(page, 'Which region hosts the coupon service?');
     await expect(box(regionRow)).toContainText(
-      'Its cache has expired: sending now re-reads about 412 k tokens.',
+      'Cache expired: all 412k tokens will be read again.',
     );
     const field = box(regionRow).getByRole('textbox');
     await field.fill('eu-west');
@@ -176,7 +176,7 @@ test('answering questions from To do and from a session page, each way', async (
     await line.getByRole('textbox').fill('eu-central-1');
     await line.getByRole('button', { name: 'Save' }).click();
     await expect(line).toContainText('eu-central-1');
-    await expect(waiting).toContainText('re-reads about 412 k tokens');
+    await expect(waiting).toContainText('all 412k tokens will be read again');
     await waiting.getByRole('button', { name: /^Send now/ }).click();
     await expect(line).toHaveCount(0, { timeout: 20_000 });
     await expect.poll(() => delivery(region), { timeout: 20_000 }).toMatch(/sent|delivered/);

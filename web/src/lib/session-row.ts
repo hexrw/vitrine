@@ -1,0 +1,68 @@
+// A row of the Sessions list, two lines: the title alone on the first; on the second its state in
+// words and everything else it shows, in the order a person looking for "which session needs me"
+// wants. The running state is the row's shade (rowShade), said in words on line 2 as well, so no
+// state rests on colour alone. Plain data in, plain data out.
+import type { HostedSession } from '@shared/types';
+import { hostedLook } from './hosted';
+import { DEFAULT_LIMITS, type LifecycleLimits, restartWords, wakeWords } from './lifecycle';
+import { type RowDetail, rowDetail, sleepFacts, stateOf } from './terminal-list';
+
+/**
+ * The row's shade: needs you (the waiting wash), works, or idles while it runs here; none for
+ * what does not run here (asleep, ended, archived, elsewhere), which reads quiet instead.
+ */
+export type RowShade = 'needs' | 'working' | 'idle' | null;
+
+export function rowShade(s: HostedSession): RowShade {
+  const state = stateOf(s);
+  if (state === 'needs') return 'needs';
+  if (state === 'working') return 'working';
+  if (state === 'idle') return 'idle';
+  return null;
+}
+
+/** What a running session does now (api/now.ts), as far as line 2 needs it. */
+export interface RowDoing {
+  words: string | null;
+  browser: boolean;
+}
+
+/**
+ * Line 2's words: its state first, then what tells it from its neighbours (rowDetail). Needs you
+ * says what it waits on; working says what it does now (else Working); idle says Idle; a session
+ * that does not run says why it sleeps, or Sleeping, or that it runs elsewhere.
+ */
+export function rowLine(
+  s: HostedSession,
+  doing: RowDoing | null,
+  byProject: boolean,
+  now = Date.now(),
+  limits: LifecycleLimits = DEFAULT_LIMITS,
+): RowDetail {
+  const detail = rowDetail(s, byProject, now, limits);
+  const join = (parts: readonly (string | null | undefined)[]) => parts.filter(Boolean).join(' · ');
+  const look = hostedLook(s);
+  const state = stateOf(s);
+  if (state === 'needs' || state === 'elsewhere') return detail;
+  if (state === 'working' || state === 'idle') {
+    // Starting reads as itself; working says what it does, when known.
+    const words = state === 'working' ? doing?.words || look.label : look.label;
+    return { text: join([words, detail.text]), tone: detail.tone };
+  }
+  // Asleep: the line says why and since when, a wake waiting its turn, or else that it sleeps.
+  if (wakeWords(s) || restartWords(s) || sleepFacts(s, now, limits)) return detail;
+  return { text: join([look.label, detail.text]), tone: detail.tone };
+}
+
+/**
+ * The facts after line 2's words, in the order they show. When the list is too narrow for all of
+ * them, the last ones go first: the Inbox's bell, kept awake, accepting prompts by itself, heavy
+ * use, the state marks, the slot, answers waiting. The cache, the context and the time are never
+ * cut: they end every row on one edge, so they read as columns.
+ */
+export const LINE_FACTS = ['answers', 'slot', 'marks', 'heavy', 'auto', 'awake', 'inbox'] as const;
+export const LINE_KEPT = ['cache', 'context', 'time'] as const;
+export type LineFact = (typeof LINE_FACTS)[number] | (typeof LINE_KEPT)[number];
+
+/** The facts in the order they go when the line is too narrow: first gone, first. */
+export const cutOrder = (): LineFact[] => [...LINE_FACTS].reverse();

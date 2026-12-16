@@ -1,13 +1,16 @@
 // The sessions in Vitrine's terminals as the list shows them: under their group's heading (a
-// project, a state, or none), each row with its state mark, ticket and title, its pull request
-// (quiet: a failed check is a cross, never a red dot), how long since it last did something, a
-// mark when something happened since the owner last looked, and its menu (session-menu.tsx: a
-// right-click, the menu key, Shift+F10, a long press or the row's "more" button). Cmd or Ctrl
-// click chooses a row, Shift click the rows from the last one chosen, for Done on several at once. A row is one line unless
-// it has something to tell it from its neighbours (or what it waits on, or what to do first): that
-// goes on a second line. Running rows are in full ink, the others quiet. In the owner's own order
-// (By hand) a row drags to a new place within its group (Space on the handle, then the arrows,
-// from the keyboard). On a touch screen every control is 44px tall.
+// project, a state, or none), each row two lines. The first is the title alone (its ticket and
+// name), cut with an ellipsis, the whole title and its pull request on hover. The second says its
+// state in words first (what it waits on, what it does now, Idle, why it sleeps), then the facts
+// (lib/session-row.ts): answers waiting, the slot, the state marks, heavy use, accepting prompts by
+// itself, kept awake, the Inbox's bell, and on its right edge the cache, the context and how long
+// since it last did something. Facts that do not fit go, the last ones first; the line never
+// wraps. A session that runs here is shaded (needs you, working, idle); the rest read quiet. Its
+// menu (session-menu.tsx: a right-click, the menu key, Shift+F10, a long press or the row's "more"
+// button). Cmd or Ctrl click chooses a row, Shift click the rows from the last one chosen, for Done
+// on several at once. In the owner's own order (By hand) a row drags to a new place within its
+// group (Space on the handle, then the arrows, from the keyboard). On a touch screen every control
+// is 44px tall.
 import {
   closestCenter,
   DndContext,
@@ -25,19 +28,9 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import type { AutoAcceptVia, HostedSession, PullRequestRef } from '@shared/types';
+import type { AutoAcceptVia, HostedSession } from '@shared/types';
 import { Link } from '@tanstack/react-router';
-import {
-  Check,
-  ChevronRight,
-  GitMerge,
-  GitPullRequest,
-  GitPullRequestClosed,
-  GitPullRequestDraft,
-  GripVertical,
-  Plus,
-  X,
-} from 'lucide-react';
+import { Check, ChevronRight, GripVertical, Plus } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { Doing } from '@/api/now';
 import { BrowserBadge } from '@/components/browser-badge';
@@ -58,24 +51,17 @@ import { keepAwakeMark, type LifecycleLimits } from '@/lib/lifecycle';
 import type { NewSessionSeed } from '@/lib/new-session';
 import { moveId } from '@/lib/reorder';
 import type { CopyFormat } from '@/lib/reply-pieces';
+import { type RowShade, rowLine, rowShade } from '@/lib/session-row';
 import type { SlotRole } from '@/lib/slot';
-import {
-  activeAtOf,
-  oneLine,
-  reorderRun,
-  rowDetail,
-  shortAgo,
-  stateOf,
-  type TerminalGroup,
-} from '@/lib/terminal-list';
+import { activeAtOf, reorderRun, shortAgo, type TerminalGroup } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
 import { elsewhereNote } from '@/lib/where-running';
-import { pullRequestChips, pullRequestLabel, pullRequestSentence } from '@/lib/work-status';
+import { pullRequestSentence } from '@/lib/work-status';
+import { ContextMeter } from './context-meter';
 import { KeepAwakeMark } from './keep-awake-mark';
 import { RenameField } from './rename-field';
 import { SessionRowMenu } from './session-menu';
 import { SlotRowMark } from './slot-indicator';
-import { StateMark } from './state-mark';
 import { StateMarks } from './state-marks';
 
 /** A row's link, by session id. */
@@ -352,7 +338,7 @@ function GroupRows({
       onDragEnd={onDragEnd}
     >
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-        <ul aria-label={label} className="grid">
+        <ul aria-label={label} className="grid gap-0.5">
           {group.sessions.map((s) => (
             <Row
               key={s.id}
@@ -419,7 +405,6 @@ function Row({
     link.current?.focus();
   }, [renaming]);
   const look = hostedLook(session);
-  const state = stateOf(session);
   const title = hostedTitle(session);
   const { ticket, name } = rowTitle(session);
   const running = session.state === 'running';
@@ -428,36 +413,15 @@ function Row({
     transform: CSS.Translate.toString(sortable.transform),
     transition: sortable.transition,
   };
-  const place = rowDetail(session, byProject, now, limits);
-  // While it works, the second line says what it does now, before where it runs.
+  // While it works, line 2 says what it does now; what it waits on comes first when it needs you.
   const busy = look.needsYou ? null : doing;
-  const detail = busy?.words
-    ? { ...place, text: [busy.words, place.text].filter(Boolean).join(' · ') }
-    : place;
-  const single = oneLine(detail) && !busy?.browser;
-  // The second line leaves these to the mark: a screen reader hears them with the title.
-  const unsaid = state === 'working' || state === 'idle' || state === 'sleeping';
-  // Its pull request and when it was last active: at the end of its one line, else of its second.
-  const facts = (
-    <>
-      <SlotRowMark role={slot} />
-      <StateMarks sessionId={running ? session.claudeSessionId : null} />
-      {session.pullRequest && <QuietPullRequest pr={session.pullRequest} />}
-      <AnswersMark count={session.answersWaiting} />
-      <CacheMark cache={session.cache} />
-      <HeavyMark heavy={session.heavy} />
-      <AutoAcceptMark auto={session.autoAccept} />
-      <KeepAwakeMark label={keepAwakeMark(session, limits)} />
-      <SessionInboxMark sessionId={session.claudeSessionId} />
-      <time
-        dateTime={new Date(activeAt).toISOString()}
-        title={TERMINAL.activeAgo(stamp(activeAt, now))}
-        className="shrink-0 text-muted-foreground text-xs tabular-nums"
-      >
-        {shortAgo(activeAt, now)}
-      </time>
-    </>
-  );
+  const line = rowLine(session, busy, byProject, now, limits);
+  const shade = rowShade(session);
+  // The whole title on hover, with the pull request the row no longer shows.
+  const pr = session.pullRequest;
+  const tooltip = pr
+    ? `${title}\n${pr.title ? `${pullRequestSentence(pr)}. ${pr.title}` : pullRequestSentence(pr)}`
+    : title;
 
   return (
     <li
@@ -469,13 +433,15 @@ function Row({
         data-active={active}
         data-needs={look.needsYou}
         data-chosen={chosen}
-        data-lines={single ? 1 : 2}
+        data-shade={shade ?? 'none'}
         data-session-row={session.id}
         {...(renaming ? {} : menu.triggers(session))}
         className={cn(
           'group/row relative flex items-center rounded-xl transition-colors',
-          'hover:bg-fill/60 data-[active=true]:bg-fill',
-          look.needsYou && !active && 'bg-waiting-wash/55 hover:bg-waiting-wash',
+          shade ? SHADE[shade] : 'hover:bg-fill/60',
+          // The open one: an inset ring, on its shade or on the plain fill.
+          active && 'ring-[1.5px] ring-foreground/25 ring-inset',
+          active && !shade && 'bg-fill hover:bg-fill',
           chosen && 'bg-primary/10 ring-1 ring-primary/40 ring-inset hover:bg-primary/15',
           sortable.isDragging && 'bg-card shadow-md',
         )}
@@ -533,72 +499,91 @@ function Row({
               actions.open(session);
             }}
             className={cn(
-              // The right end is kept for the row's menu, so every row's facts end on one edge.
-              'flex min-w-0 flex-1 items-start gap-2.5 rounded-xl pr-8 pl-4 no-underline outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:pr-12',
-              single ? 'py-0.5 pointer-coarse:py-3' : 'py-0.5 pointer-coarse:py-1.5',
+              // Line 1 keeps its right end for the row's menu; line 2 runs under it to the edge.
+              'grid min-w-0 flex-1 rounded-xl py-0.5 pr-2 pl-4 no-underline outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:py-1.5 pointer-coarse:pr-12',
               running || active ? 'text-foreground' : 'text-muted-foreground',
             )}
           >
-            {chosen ? (
-              <Check
-                aria-hidden="true"
-                strokeWidth={3}
-                className="mt-[3px] size-[13px] shrink-0 text-primary"
-              />
-            ) : (
-              <StateMark state={state} label={look.label} className="mt-[5.5px]" />
-            )}
-            <span className="grid min-w-0 flex-1">
-              <span className="flex min-w-0 items-baseline gap-1.5 text-[0.875rem] leading-5">
-                {ticket && (
-                  <span className="shrink-0 font-semibold tabular-nums tracking-[-0.01em]">
-                    {ticket}
-                  </span>
-                )}
-                {/* Relative: the state said to a screen reader sits after the whole title, and is
-                    clipped with it here instead of widening the list past its edge. */}
-                <span
-                  className={cn(
-                    'relative min-w-0 flex-1 truncate',
-                    running && 'font-medium',
-                    unseen && 'font-semibold',
-                  )}
-                >
-                  {name}
-                  {unsaid && <span className="sr-only">, {look.label}</span>}
-                  {chosen && <span className="sr-only">, {LIFECYCLE.chosen}</span>}
-                </span>
-                {unseen && (
-                  <span className="size-2 shrink-0 self-center rounded-full bg-primary">
-                    <span className="sr-only">{TERMINAL.unseen}</span>
-                  </span>
-                )}
-                {single && (
-                  // As tall as the title's line, whatever the pull request's icon: rows stay even.
-                  <span className="flex h-5 shrink-0 items-center gap-2 self-start">{facts}</span>
-                )}
-              </span>
-              {!single && (
-                <span className="flex min-w-0 items-center gap-2 text-xs leading-4">
-                  {busy?.browser && <BrowserBadge compact={detail.text !== ''} />}
-                  <span
-                    title={
-                      detail.tone === 'elsewhere'
-                        ? elsewhereNote(session, session.liveWhere, now)
-                        : undefined
-                    }
-                    className={cn(
-                      'min-w-0 flex-1 truncate',
-                      detail.tone === 'needs' && 'font-medium text-waiting-ink',
-                      detail.tone === 'elsewhere' && 'font-medium text-foreground',
-                      detail.tone === 'plain' && 'text-muted-foreground',
-                    )}
-                  >
-                    {detail.text}
-                  </span>
-                  {facts}
+            <span
+              data-row-title=""
+              title={tooltip}
+              className="flex min-w-0 items-baseline gap-1.5 pr-6 text-[0.875rem] leading-5 pointer-coarse:pr-0"
+            >
+              {ticket && (
+                <span className="shrink-0 font-semibold tabular-nums tracking-[-0.01em]">
+                  {ticket}
                 </span>
               )}
+              <span
+                className={cn(
+                  'min-w-0 flex-1 truncate',
+                  running && 'font-medium',
+                  unseen && 'font-semibold',
+                )}
+              >
+                {name}
+                {chosen && <span className="sr-only">, {LIFECYCLE.chosen}</span>}
+              </span>
+            </span>
+            <span
+              data-row-line=""
+              className="flex h-4.5 min-w-0 items-center gap-2 text-xs leading-4"
+            >
+              {chosen ? (
+                <Check
+                  aria-hidden="true"
+                  strokeWidth={3}
+                  className="size-3 shrink-0 text-primary"
+                />
+              ) : (
+                unseen && (
+                  <span className="size-1.5 shrink-0 rounded-full bg-primary">
+                    <span className="sr-only">{TERMINAL.unseen}</span>
+                  </span>
+                )
+              )}
+              {busy?.browser && <BrowserBadge compact={line.text !== ''} />}
+              <span
+                data-row-state={look.label}
+                title={
+                  line.tone === 'elsewhere'
+                    ? elsewhereNote(session, session.liveWhere, now)
+                    : undefined
+                }
+                className={cn(
+                  'min-w-[5rem] flex-1 truncate',
+                  line.tone === 'needs' && 'font-medium text-waiting-ink',
+                  line.tone === 'elsewhere' && 'font-medium text-foreground',
+                  line.tone === 'plain' && 'text-muted-foreground',
+                )}
+              >
+                {line.text}
+              </span>
+              {/* The facts that may go: one line, those that do not fit wrap out of sight, the
+                  last ones first (LINE_FACTS). */}
+              <span
+                data-row-facts=""
+                className="flex max-h-4 min-w-0 flex-[0_1_auto] flex-wrap items-center gap-x-2 overflow-hidden"
+              >
+                <AnswersMark count={session.answersWaiting} />
+                <SlotRowMark role={slot} />
+                <StateMarks sessionId={running ? session.claudeSessionId : null} />
+                <HeavyMark heavy={session.heavy} />
+                <AutoAcceptMark auto={session.autoAccept} />
+                <KeepAwakeMark label={keepAwakeMark(session, limits)} />
+                <SessionInboxMark sessionId={session.claudeSessionId} />
+              </span>
+              <span className="flex shrink-0 items-center gap-2">
+                <CacheMark cache={session.cache} />
+                <ContextMeter context={session.context} />
+                <time
+                  dateTime={new Date(activeAt).toISOString()}
+                  title={TERMINAL.activeAgo(stamp(activeAt, now))}
+                  className="min-w-[1.375rem] shrink-0 text-right text-muted-foreground tabular-nums"
+                >
+                  {shortAgo(activeAt, now)}
+                </time>
+              </span>
             </span>
           </Link>
         )}
@@ -608,7 +593,7 @@ function Row({
             name={title}
             expanded={menu.isOpenFor(session)}
             onOpen={(button) => menu.openAt(session, button, 'button')}
-            className="absolute top-0 right-1 size-6 opacity-0 focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 group-data-[active=true]/row:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:opacity-100"
+            className="absolute top-0.5 right-1 size-6 opacity-0 focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 group-data-[active=true]/row:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:opacity-100"
           />
         )}
       </div>
@@ -616,33 +601,9 @@ function Row({
   );
 }
 
-const PR_ICON = {
-  open: GitPullRequest,
-  draft: GitPullRequestDraft,
-  merged: GitMerge,
-  closed: GitPullRequestClosed,
-} as const;
-
-/**
- * A row's pull request, quiet: its state's icon and its number in the row's grey, and a cross
- * after them when its checks failed. Passing checks and the review say nothing here; the title
- * says it all in words, as does the screen reader's sentence.
- */
-function QuietPullRequest({ pr }: { pr: PullRequestRef }) {
-  const failed = pullRequestChips(pr).some((c) => c.key === 'ci' && c.tone === 'bad');
-  const Icon = pr.state ? PR_ICON[pr.state] : GitPullRequest;
-  const sentence = pullRequestSentence(pr);
-  return (
-    <span
-      data-pull-request=""
-      data-failed={failed}
-      className="inline-flex shrink-0 items-center gap-0.5 text-[0.6875rem] text-muted-foreground tabular-nums"
-      title={pr.title ? `${sentence}. ${pr.title}` : sentence}
-    >
-      <Icon aria-hidden="true" className="size-3" />
-      <span aria-hidden="true">{pullRequestLabel(pr)}</span>
-      {failed && <X aria-hidden="true" strokeWidth={3} className="size-3 text-foreground/75" />}
-      <span className="sr-only">{sentence}</span>
-    </span>
-  );
-}
+/** A shaded row's background and its hover: what runs here, by its state (lib/session-row.ts). */
+const SHADE: Record<NonNullable<RowShade>, string> = {
+  needs: 'bg-waiting-wash hover:bg-waiting-wash-hover',
+  working: 'bg-busy-wash hover:bg-busy-wash-hover',
+  idle: 'bg-idle-wash hover:bg-idle-wash-hover',
+};

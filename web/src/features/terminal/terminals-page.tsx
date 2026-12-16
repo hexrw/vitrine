@@ -155,7 +155,9 @@ import { cn } from '@/lib/utils';
 import { Keys, onMac } from '../shortcuts/keys-view';
 import { ACTIVITY_KEY, ActivityDock, DOCK_WIDTH, TERMINAL_MIN, useWidth } from './activity-dock';
 import { putOnClipboard } from './clipboard';
+import { ColdNotice } from './cold-notice';
 import { CompactDialog } from './compact-dialog';
+import { ContextMeter } from './context-meter';
 import { CopyPanel } from './copy-panel';
 import { DoneDialog } from './done-dialog';
 import { HerdrDialog } from './herdr-dialog';
@@ -1064,6 +1066,7 @@ export function TerminalsPage({
             <StateMarks sessionId={current.state === 'running' ? current.claudeSessionId : null} />
             <AnswersMark count={current.answersWaiting} sessionId={current.claudeSessionId} />
             <CacheMark cache={current.cache} minutes="alive" focusable className="px-1" />
+            <ContextMeter context={current.context} wide now={now} className="px-1" />
             <AutoAcceptMark auto={current.autoAccept} />
             <KeepAwakeMark label={keepAwakeMark(current, limits)} className="px-1" />
             <HeavyMark heavy={current.heavy} className="px-1" />
@@ -1283,6 +1286,7 @@ export function TerminalsPage({
               </Button>
             </div>
           )}
+          {!chat && <ColdNotice session={current} className="mx-2 mt-2" />}
           <div className="flex min-h-0 min-w-0 flex-1">
             {/* The terminal stays under the chat with its size, screen and scroll (no resize). */}
             <div className="relative flex min-h-0 min-w-0 flex-1">

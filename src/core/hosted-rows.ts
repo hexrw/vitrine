@@ -3,11 +3,12 @@
 // name, tickets and pull request, when it last did something, and whether its Claude session
 // runs somewhere else, and where. Read only: nothing here makes a project or writes a row, so a list can be
 // answered as often as it is asked for.
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { HostedSession, ProjectRef, PullRequestRef } from '../shared/types.ts';
 import { waitingCounts } from './answers.ts';
 import { hostedAutoAccept } from './auto-accept.ts';
 import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
+import { sessionContext } from './compact.ts';
 import type { Db } from './db.ts';
 import { deriveTicket } from './derive.ts';
 import { HOST } from './paths.ts';
@@ -153,6 +154,17 @@ export function withBoardFacts(
   );
   const waiting = waitingCounts(db, claudeIds);
   const accepting = hostedAutoAccept(db, sessions);
+  // Each Claude session's own transcript, for how full its context is (read again when it changed).
+  const transcriptOf = new Map(
+    (claudeIds.length === 0
+      ? []
+      : db
+          .select({ id: t.transcripts.sessionId, path: t.transcripts.path })
+          .from(t.transcripts)
+          .where(and(inArray(t.transcripts.sessionId, claudeIds), isNull(t.transcripts.agentId)))
+          .all()
+    ).map((r) => [r.id, r.path]),
+  );
   const projectIds = [...new Set(rows.map((r) => r.projectId).filter((id): id is string => !!id))];
   const projects = new Map<string, ProjectRef>(
     (projectIds.length === 0
@@ -222,6 +234,9 @@ export function withBoardFacts(
           : null,
       cache: s.claudeSessionId ? (caches.get(s.claudeSessionId) ?? null) : null,
       heavy: s.claudeSessionId ? (heavy.get(s.claudeSessionId) ?? null) : null,
+      context: s.claudeSessionId
+        ? sessionContext(s.claudeSessionId, transcriptOf.get(s.claudeSessionId) ?? null, s.cwd, now)
+        : null,
       answersWaiting: s.claudeSessionId ? (waiting.get(s.claudeSessionId) ?? 0) : 0,
       autoAccept: accepting.get(s.id) ?? null,
     };

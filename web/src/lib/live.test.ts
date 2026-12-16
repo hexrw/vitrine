@@ -32,6 +32,14 @@ describe('isStale', () => {
     for (const key of LIVE_KEYS) expect(isStale([key, 'x'], null)).toBe(true);
   });
 
+  test('the heavy slot: its own signal names no session, so only such a change asks again', () => {
+    // The hook and `vitrine slot` write the slot's file; the server says so with no session named.
+    expect(isStale(['slot'], null)).toBe(true);
+    // A busy session's transcript does not move the slot: no refetch on every such change.
+    expect(isStale(['slot'], ['a'])).toBe(false);
+    expect(refetchIn(['slot'], 0, 1000, { hidden: false })).toBe(0);
+  });
+
   test('never what is not live: diffs, searches, stored files, the data browser', () => {
     for (const key of ['diff', 'file-diff', 'search', 'file-head', 'data-rows', 'data-query']) {
       expect(isStale([key, 'a'], null)).toBe(false);

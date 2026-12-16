@@ -3,7 +3,11 @@
 // held; the panel lists each slot and the queue; the owner lowers the count (nobody is stopped),
 // releases one hold from its slot, asked once more first, puts the count back to automatic and
 // releases the other.
-import { expect, test } from '@playwright/test';
+import { execFile } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
+import { expect, type Page, test } from '@playwright/test';
+import type { ProjectsResponse } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
 
 test('the heavy slot: two held, the count changed, each hold released from its slot', async ({
@@ -72,4 +76,53 @@ test('the heavy slot: two held, the count changed, each hold released from its s
   await expect(
     page.getByRole('button', { name: /^Heavy slot: Slot free, 1 waiting$/ }),
   ).toBeVisible();
+});
+
+/** `vitrine slot ...` as another process runs it (the hook, a terminal), on the e2e store. */
+async function slotCommand(page: Page) {
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const root = dirname(dirname(shop));
+  return (args: string[]) =>
+    promisify(execFile)(
+      join(process.cwd(), 'scripts', 'pinned-bun'),
+      [join(process.cwd(), 'src', 'cli', 'main.ts'), 'slot', ...args],
+      {
+        cwd: shop,
+        env: {
+          PATH: process.env.PATH ?? '',
+          ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
+          HOME: root,
+          VITRINE_HOME: join(root, 'vitrine'),
+          CLAUDE_CONFIG_DIR: join(root, 'claude'),
+          VITRINE_PROVIDER_SYNC: 'off',
+          VITRINE_SLOT_MACHINE: '16,4,6',
+        },
+      },
+    );
+}
+
+test('a hold taken and released by another process shows within 2 s, with who holds it', async ({
+  page,
+}) => {
+  const slot = await slotCommand(page);
+  // Two slots, both free: the seed's waiter is not ahead of a free one.
+  await slot(['release', '--force']);
+  await slot(['count', '2']);
+  await page.goto('/sessions');
+  await expect(page.getByRole('button', { name: /^Heavy slots: 2 slots free/ })).toBeVisible();
+
+  await slot(['acquire', '--no-wait', '--session', SESSIONS.invoices.id]);
+  await expect(
+    page.getByRole('button', {
+      name: new RegExp(`^Heavy slots: 1 of 2 held: ${SESSIONS.invoices.name} for `),
+    }),
+  ).toBeVisible({ timeout: 2000 });
+
+  await slot(['release', '--session', SESSIONS.invoices.id]);
+  await expect(page.getByRole('button', { name: /^Heavy slots: 2 slots free/ })).toBeVisible({
+    timeout: 2000,
+  });
+  await slot(['count', 'auto']);
 });

@@ -1605,6 +1605,13 @@ export interface AppSettings {
   /** After compacting, prompt the session to continue from its handoff when Claude asked for it. Default true. */
   compactContinue?: boolean;
   /**
+   * Ask before a send that reads a large context again (src/shared/cold-send.ts): the chat's send
+   * turns into a confirm and the terminal shows a notice while the session's cache is gone and its
+   * context is larger than `coldSendAt` tokens (10,000 to 2,000,000). Defaults true and 500,000.
+   */
+  coldSendWarn?: boolean;
+  coldSendAt?: number;
+  /**
    * Where handoffs are written: '' for `.claude/handoffs` in the project's main checkout, a path
    * relative to that checkout, or an absolute one (`~` allowed). Default ''.
    */
@@ -3192,6 +3199,13 @@ export interface HostedSession {
    * server; absent from older builds.
    */
   heavy?: HeavyMark | null;
+  /**
+   * How full its Claude session's context is (sessionContext in src/core/compact.ts, the reading
+   * and window its compaction reminders use): tokens after the newest reply or compaction, the
+   * window they are counted in, and when the transcript was last written. Null when nothing says.
+   * Added by the web server; absent from older builds.
+   */
+  context?: { tokens: number; window: number | null; at: number | null } | null;
   // Its life cycle (docs/sessions.md, "Life cycle"). Read from the record by the daemon and,
   // for an older daemon's answers, added by the web server; absent from older builds.
   /** The owner's Keep awake switch: never put to sleep for being idle. */
