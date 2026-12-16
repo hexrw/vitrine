@@ -171,6 +171,49 @@ export const GITHUB = {
 } as const;
 
 /**
+ * What the New session dialog's Ticket field finds for the shop beyond its own tickets: issues and
+ * pull requests of example/shop on the fake GitHub, and issues of the fake Jira (tests/jira-stub.ts,
+ * connected in the store's connections.json). The shop's own tickets (SHOP-42, SHOP-51) suggest
+ * its Jira project key, SHOP. A search for "boom" makes the fake Jira fail.
+ */
+export const TICKET_SEARCH = {
+  github: [
+    { owner: 'example', name: 'shop', number: 31, title: 'Receipts as PDF', updatedHoursAgo: 4 },
+    {
+      owner: 'example',
+      name: 'shop',
+      number: 33,
+      title: 'Receipts keep the gift message',
+      pull: true,
+      updatedHoursAgo: 2,
+    },
+  ],
+  jira: {
+    email: 'me@example.com',
+    token: 'ATATT3xFfGF0e2eFakeJiraToken0123456789',
+    account: 'Mira Okafor',
+    issues: [
+      {
+        key: 'SHOP-77',
+        summary: 'Gift cards at checkout',
+        status: 'In Progress',
+        category: 'indeterminate' as const,
+        updatedHoursAgo: 1,
+      },
+      { key: 'SHOP-78', summary: 'Gift wrap option', updatedHoursAgo: 3 },
+      {
+        key: 'SHOP-12',
+        summary: 'Receipts sent twice',
+        status: 'Done',
+        category: 'done' as const,
+        type: 'Bug',
+        updatedHoursAgo: 30,
+      },
+    ],
+  },
+} as const;
+
+/**
  * Skills (the Skills page): personal ones in the seeded Claude folder (one reached through a link,
  * one with supporting files, one with no description), the shop's own, and a plugin's. The
  * shipping session used the shop's through the Skill tool; the invoices session typed /csv-export.

@@ -1792,9 +1792,11 @@ test('what the next prompt carries: the answers waiting for it above the box, wi
     await sentWith.first().getByRole('button', { name: 'Show what Claude read' }).click();
     await expect(sentWith.first()).toContainText('220 °C, with steam');
 
-    // Answered again for the next prompt: the box's prompt carries it.
+    // Answered again for the next prompt: the box's prompt carries it. Answered elsewhere, a
+    // session's answers are asked again at most every 10 s (LARGE_MS in web/src/lib/live.ts), and
+    // they were read just now.
     await answer(slash, 'Yes, once, lengthwise');
-    await expect(next).toContainText('Your next prompt carries 1 answer');
+    await expect(next).toContainText('Your next prompt carries 1 answer', { timeout: 20_000 });
     await box.fill('Start the dough');
     await box.press('Enter');
     await expect(sentWith.last()).toContainText('Sent with this prompt: your answer to q3', {

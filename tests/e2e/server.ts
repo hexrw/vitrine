@@ -1,6 +1,6 @@
 // The server the end-to-end test runs against: a freshly seeded store in a
 // temporary folder, Claude Code's folder and the home folder pointed inside
-// it, and no provider sync. Playwright's webServer starts it (see
+// it, and no provider sync. GitHub and Jira are fakes (tests/github-stub.ts, tests/jira-stub.ts). Playwright's webServer starts it (see
 // playwright.config.ts) with VITRINE_PORT set; it removes the folder on exit.
 //
 // The helper answers through a stand-in for the Agent SDK (tests/e2e/helper-sdk.ts).
@@ -12,8 +12,9 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bareRepository, stubCredentials, stubGitHub, writeFakeGh } from '../github-stub.ts';
+import { startFakeJira } from '../jira-stub.ts';
 import { MAIN, writeFakeClaude } from '../sessions-env.ts';
-import { GITHUB } from './fixture.ts';
+import { GITHUB, TICKET_SEARCH } from './fixture.ts';
 import { seed } from './seed.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-e2e-')));
@@ -72,7 +73,35 @@ const github = stubGitHub({
   organizations: [...GITHUB.organizations],
   repositories: [...GITHUB.repositories],
   others: [...GITHUB.others],
+  issues: [...TICKET_SEARCH.github],
 });
+
+// Jira, faked: a small server on this machine (tests/jira-stub.ts), connected as Settings connects
+// a site (connections.json, mode 0600). Nothing talks to a real Jira site.
+const jira = startFakeJira({
+  email: TICKET_SEARCH.jira.email,
+  token: TICKET_SEARCH.jira.token,
+  account: TICKET_SEARCH.jira.account,
+  issues: TICKET_SEARCH.jira.issues.map((i) => ({ ...i })),
+});
+// Settings' Test connection reaches it over plain http on this machine.
+process.env.VITRINE_TEST_JIRA_HTTP = '1';
+writeFileSync(
+  join(seeded.home, 'connections.json'),
+  `${JSON.stringify({
+    version: 1,
+    jira: [
+      {
+        url: jira.url,
+        email: TICKET_SEARCH.jira.email,
+        token: TICKET_SEARCH.jira.token,
+        account: TICKET_SEARCH.jira.account,
+        connectedAt: Date.now(),
+      },
+    ],
+  })}\n`,
+  { mode: 0o600 },
+);
 
 // Imported only now: the store's paths come from the environment set above.
 const { serve } = await import('../../src/server/serve.ts');
@@ -96,6 +125,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     if (stopping) return;
     stopping = true;
     daemon.kill('SIGTERM');
+    jira.stop();
     // Playwright waits 5 s. The server's stop does not settle while a terminal's WebSocket was
     // open, and the daemon ends its terminals first: neither is waited for longer than 3 s.
     Promise.all([atMost(running.stop(), 3000), atMost(daemon.exited, 3000)]).then(() => {

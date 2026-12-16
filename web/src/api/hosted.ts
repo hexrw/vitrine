@@ -15,10 +15,12 @@ import type {
   HostedSessionResponse,
   HostedSessionsResponse,
   HostedStartResponse,
+  HostedTicketSearchResponse,
   HostedTicketsResponse,
   HostedTokenResponse,
   HostedWorktreeCreate,
   HostedWorktreeResponse,
+  TicketSourceName,
 } from '@shared/types';
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api, jsonBody } from './client';
@@ -41,11 +43,19 @@ const wrongToken = (error: unknown) =>
   error instanceof ApiError && error.status === 403 && /terminal token/.test(error.message);
 
 /** A call to /api/hosted-sessions<path> with the token; a token the server no longer takes is asked for again once. */
-export async function hostedApi<T>(path: string, init: RequestInit = {}): Promise<T> {
+export function hostedApi<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return bridgeApi<T>(`/api/hosted-sessions${path}`, init);
+}
+
+/**
+ * A call to an endpoint behind the terminal bridge's checks (hosted sessions, the helper, Jira
+ * connections) with the token; a token the server no longer takes is asked for again once.
+ */
+export async function bridgeApi<T>(url: string, init: RequestInit = {}): Promise<T> {
   const call = async (fresh: boolean) => {
     const headers = new Headers(init.headers);
     headers.set('X-Vitrine-Token', await terminalToken(fresh));
-    return api<T>(`/api/hosted-sessions${path}`, { ...init, headers });
+    return api<T>(url, { ...init, headers });
   };
   try {
     return await call(false);
@@ -168,6 +178,23 @@ export const projectTicketsQuery = (project: string) =>
         signal,
       }),
     staleTime: 30_000,
+  });
+
+/**
+ * One ticket source of a project searched for what is typed (its recent open issues for nothing,
+ * that one issue for a key). A failure the source had is in the answer's `problem`, so it is not
+ * asked again by itself; a search typed further cancels this one.
+ */
+export const ticketSearchQuery = (project: string, source: TicketSourceName, text: string) =>
+  queryOptions({
+    queryKey: ['hosted-start', project, 'tickets', 'search', source, text],
+    queryFn: ({ signal }) =>
+      hostedApi<HostedTicketSearchResponse>(
+        `/start/${encodeURIComponent(project)}/tickets/search?source=${source}&q=${encodeURIComponent(text)}`,
+        { signal },
+      ),
+    staleTime: 60_000,
+    retry: false,
   });
 
 /** What the server finds of a folder typed: why no session starts there, else its repository. */

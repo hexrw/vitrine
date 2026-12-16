@@ -14,6 +14,8 @@ const TOKENS: RegExp[] = [
   /\bxox[abposr]-[A-Za-z0-9-]{10,}/g,
   /\bAIza[0-9A-Za-z_-]{35}/g,
   /\bnpm_[A-Za-z0-9]{36}\b/g,
+  // Atlassian API tokens (Jira, Confluence).
+  /\bAT[AC]TT[A-Za-z0-9_=-]{20,}/g,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
 ];
 

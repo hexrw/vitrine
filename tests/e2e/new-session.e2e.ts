@@ -640,3 +640,138 @@ test('resuming: keys typed right after choosing Resume go to its search; a sessi
   }
   expect(problems).toEqual([]);
 });
+
+test('the ticket field: GitHub and Jira searched as typed, chosen by mouse and by keys, cleared each way, its sources shown and one failing without blocking a key', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const projects = ((await (await page.request.get('/api/projects')).json()) as ProjectsResponse)
+    .projects;
+  const shop = projects.find((p) => p.name === 'shop');
+  if (!shop) throw new Error('no project shop');
+  await page.goto(`/sessions?new&project=${shop.id}`);
+  const dialog = page.getByRole('dialog', { name: 'New session' });
+  await expect(dialog.getByRole('combobox', { name: 'Project' })).toContainText('shop');
+  const ticket = dialog.getByRole('combobox', { name: 'Ticket' });
+  const title = dialog.getByRole('textbox', { name: 'Title' });
+  const clear = dialog.getByRole('button', { name: 'Clear the ticket' });
+  const search = page.getByPlaceholder('Search GitHub and Jira, or type a key');
+  const option = (name: RegExp) => page.getByRole('option', { name });
+  // Where it starts and what names it before any ticket, once the project's folders are read.
+  const where = dialog.getByRole('radio', { checked: true });
+  await expect(where).toHaveCount(1);
+  const whereBefore = await where.textContent();
+  const placeholder = await title.getAttribute('placeholder');
+
+  // Opened: the sources it searches, with their recent open issues, and where they are set.
+  await ticket.click();
+  const sources = page.locator('[data-source]');
+  await expect(sources.filter({ hasText: 'example/shop on GitHub' })).toContainText('2 found');
+  await expect(sources.filter({ hasText: /^SHOP on 127\.0\.0\.1:\d+/ })).toContainText('found');
+  await expect(page.getByRole('link', { name: 'Ticket sources' })).toHaveAttribute(
+    'href',
+    `/p/${shop.id}#ticket-sources`,
+  );
+
+  // By mouse: words find the Jira issue and the shop's own ticket; a click takes it.
+  await search.fill('gift');
+  await expect(option(/SHOP-51.*Gift message at checkout/)).toBeVisible();
+  await option(/SHOP-77.*Gift cards at checkout/).click();
+  await expect(ticket).toContainText('SHOP-77');
+  await expect(ticket).toContainText('Gift cards at checkout');
+  await expect(title).toHaveAttribute('placeholder', 'The ticket’s key and title');
+  // Cleared by its button: as before any ticket, the focus back on the field.
+  await clear.click();
+  await expect(ticket).toContainText('No ticket');
+  await expect(clear).toHaveCount(0);
+  await expect(title).toHaveAttribute('placeholder', placeholder ?? '');
+  await expect(where).toHaveText(whereBefore ?? '');
+  await expect(ticket).toBeFocused();
+
+  // By keys: typed on the field, a GitHub issue found, Enter takes it; Backspace clears it.
+  await page.keyboard.type('receipts pdf');
+  await expect(option(/#31.*Receipts as PDF/)).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(ticket).toContainText('#31');
+  await expect(ticket).toBeFocused();
+  await page.keyboard.press('Backspace');
+  await expect(ticket).toContainText('No ticket');
+
+  // No ticket in the list, by keys (End, Enter) and by mouse; Delete in the empty search.
+  await page.keyboard.type('gift wrap');
+  await expect(option(/SHOP-78/)).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(ticket).toContainText('SHOP-78');
+  await page.keyboard.press('ArrowDown');
+  await expect(option(/^No ticket$/)).toBeVisible();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await expect(ticket).toContainText('No ticket');
+  await ticket.click();
+  await option(/SHOP-77/).click();
+  await ticket.click();
+  await option(/^No ticket$/).click();
+  await expect(ticket).toContainText('No ticket');
+  await ticket.click();
+  await option(/SHOP-77/).click();
+  await ticket.press('ArrowDown');
+  await expect(search).toBeFocused();
+  await expect(option(/^No ticket$/)).toBeVisible();
+  // The list stays open for another search; its No ticket entry goes with the ticket.
+  await page.keyboard.press('Delete');
+  await expect(option(/^No ticket$/)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(ticket).toContainText('No ticket');
+
+  // One source failing: said under the list in words, the other's issues and a key typed by hand
+  // still there.
+  await ticket.click();
+  await search.fill('boom');
+  await expect(page.locator('[data-source="jira"]')).toHaveText(
+    /^Jira at 127\.0\.0\.1:\d+ had a problem \(HTTP 500\)\.$/,
+  );
+  await expect(page.locator('[data-source="github"]')).toHaveText(
+    'example/shop on GitHub: nothing found',
+  );
+  await search.fill('shop-90');
+  await expect(option(/^Use SHOP-90$/)).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(ticket).toContainText('SHOP-90');
+
+  // Where the sources are set: the project page's Ticket sources, reached from the list.
+  await ticket.click();
+  await page.getByRole('link', { name: 'Ticket sources' }).click();
+  await expect(page).toHaveURL(new RegExp(`/p/${shop.id}#ticket-sources$`));
+  const section = page.getByRole('region', { name: 'Ticket sources' });
+  await expect(section.getByRole('heading', { name: 'Ticket sources' })).toBeFocused();
+  const preview = (pattern: RegExp) => section.getByText(pattern);
+  await expect(
+    preview(/^The Ticket field searches: example\/shop on GitHub and SHOP on 127\.0\.0\.1:\d+\.$/),
+  ).toBeVisible();
+  await section
+    .getByRole('radiogroup', { name: 'GitHub' })
+    .getByRole('radio', { name: 'Off' })
+    .click();
+  await section.getByRole('button', { name: 'Save' }).click();
+  await expect(preview(/^The Ticket field searches: SHOP on 127\.0\.0\.1:\d+\.$/)).toBeVisible();
+  await section
+    .getByRole('radiogroup', { name: 'GitHub' })
+    .getByRole('radio', { name: 'Automatic' })
+    .click();
+  await section.getByRole('button', { name: 'Save' }).click();
+  await expect(
+    preview(/^The Ticket field searches: example\/shop on GitHub and SHOP/),
+  ).toBeVisible();
+
+  // The Jira site, in Settings: Test connection reads who the login is.
+  await page.goto('/settings#settings-providers');
+  const jira = page.locator('#jira-connection');
+  await expect(jira).toContainText(/127\.0\.0\.1:\d+/);
+  await jira.getByRole('button', { name: 'Test connection' }).click();
+  await expect(jira.getByRole('status')).toHaveText(
+    'Connected: Jira knows this login as Mira Okafor.',
+  );
+  expect(await page.content()).not.toContain('ATATT3xFfGF0e2eFakeJiraToken');
+  expect(problems).toEqual([]);
+});

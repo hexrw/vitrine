@@ -30,6 +30,7 @@ import { sweepSkillsTrash } from '../core/skills-manage.ts';
 import { applyVideoRetention } from '../core/storage.ts';
 import { purgeExpiredTrash } from '../core/store.ts';
 import { ProviderSync } from '../core/sync.ts';
+import { TicketSearch } from '../core/ticket-search.ts';
 import { sweepTodo } from '../core/todo.ts';
 import { onWhereChange, refreshWhere } from '../core/where-running.ts';
 import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
@@ -220,6 +221,8 @@ export function serve({
     host,
     hub,
     github: new GitHubAccess(github),
+    // The Ticket field's search reads GitHub as the dialog's clones do (tests hand their answers).
+    tickets: new TicketSearch({ credentials: github?.credentials, githubFetch: github?.fetch }),
     slot,
     helper,
     chat,

@@ -13,10 +13,12 @@
 //   - carry the per-install terminal token (<data>/terminals/token), which only this server's
 //     own pages can read, from GET /api/hosted-sessions/token.
 // The helper's endpoints (/api/helper, src/server/helper/) live here too, for the same checks: a
-// message spends the owner's usage and can change their settings.
+// message spends the owner's usage and can change their settings. So do Settings' Jira
+// connections (/api/connections, connection-routes.ts), which take an API token.
 import { isAbsolute, resolve } from 'node:path';
 import { Hono } from 'hono';
 import { CloneError } from '../core/clone.ts';
+import type { CheckOptions } from '../core/connections.ts';
 import type { Db } from '../core/db.ts';
 import { LOOPBACK_NAMES } from '../core/host-names.ts';
 import { findHosted, HostedError, listHosted, toHosted } from '../core/hosted.ts';
@@ -36,6 +38,7 @@ import {
   startInfo,
   startTickets,
 } from '../core/start.ts';
+import { TicketSearch } from '../core/ticket-search.ts';
 import { whereNow } from '../core/where-running.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import {
@@ -63,6 +66,7 @@ import type {
   HostedSessionResponse,
   HostedSessionsResponse,
   HostedStartResponse,
+  HostedTicketSearchResponse,
   HostedTicketsResponse,
   HostedTokenResponse,
   HostedWorktreeResponse,
@@ -71,6 +75,7 @@ import { answerRoutes } from './answer-routes.ts';
 import type { ChatLive } from './chat-live.ts';
 import { chatBridgeRoutes } from './chat-routes.ts';
 import { CLONES_PATH, cloneRoutes } from './clone-routes.ts';
+import { CONNECTIONS_PREFIX, connectionRoutes } from './connection-routes.ts';
 import { internalError } from './errors.ts';
 import { isLoopback, PROXY_HEADERS, sameOrigin } from './gate.ts';
 import { HELPER_PREFIX, HELPER_STREAM, helperRoutes } from './helper/routes.ts';
@@ -119,6 +124,10 @@ export interface TerminalBridgeOptions {
   helper?: Helper;
   /** The chat view's live state (src/server/chat-live.ts); its writes are left out when not given. */
   chat?: ChatLive;
+  /** The Ticket field's search (src/core/ticket-search.ts); one is made when not given. */
+  tickets?: TicketSearch;
+  /** How Settings' Jira connections check a login (tests hand their own fetch, DNS and log). */
+  connections?: CheckOptions & { log?: (line: string) => void };
 }
 
 /** What the bridge needs of the server's ChangeHub. */
@@ -235,6 +244,7 @@ export class TerminalBridge {
 
   handles(path: string): boolean {
     if (path === HOSTED_PREFIX || path.startsWith(`${HOSTED_PREFIX}/`)) return true;
+    if (path === CONNECTIONS_PREFIX || path.startsWith(`${CONNECTIONS_PREFIX}/`)) return true;
     return (
       this.#options.helper !== undefined &&
       (path === HELPER_PREFIX || path.startsWith(`${HELPER_PREFIX}/`))
@@ -448,10 +458,31 @@ export class TerminalBridge {
       return c.json(info satisfies HostedStartResponse);
     });
 
+    // The Ticket field: the project's own tickets with the sources it searches, and one source
+    // searched for what is typed (src/core/ticket-search.ts).
+    const tickets = this.#options.tickets ?? new TicketSearch();
     app.get(`${HOSTED_PREFIX}/start/:project/tickets`, (c) => {
-      const tickets = startTickets(db, c.req.param('project'));
-      if (!tickets) return c.json({ error: 'No such project.' }, 404);
-      return c.json(tickets satisfies HostedTicketsResponse);
+      const project = c.req.param('project');
+      const found = startTickets(db, project);
+      if (!found) return c.json({ error: 'No such project.' }, 404);
+      const sources = tickets.sources(db, project) ?? [];
+      return c.json({ ...found, sources } satisfies HostedTicketsResponse);
+    });
+
+    app.get(`${HOSTED_PREFIX}/start/:project/tickets/search`, async (c) => {
+      const source = c.req.query('source');
+      if (source !== 'github' && source !== 'jira') {
+        return c.json({ error: 'expected source=github or source=jira' }, 400);
+      }
+      const found = await tickets.search(
+        db,
+        c.req.param('project'),
+        source,
+        c.req.query('q') ?? '',
+        c.req.raw.signal,
+      );
+      if (!found) return c.json({ error: 'No such project.' }, 404);
+      return c.json(found satisfies HostedTicketSearchResponse);
     });
 
     app.get(`${HOSTED_PREFIX}/place`, async (c) =>
@@ -536,6 +567,8 @@ export class TerminalBridge {
     }
     // The helper: its conversation, answers streamed, its changes undone (src/server/helper/).
     if (this.#options.helper) helperRoutes(app, this.#options.helper, jsonBody);
+    // Settings' Jira connections: they take an API token, so they sit behind these checks.
+    connectionRoutes(app, this.#options.connections ?? {}, jsonBody);
     // Open (wake on open), Keep awake, Continue, archive and what it leaves open (lifecycle.ts).
     lifecycleRoutes(
       app,

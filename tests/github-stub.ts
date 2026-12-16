@@ -162,6 +162,18 @@ export const stubCredentials = (hosts: readonly string[] = ['github.com']): Cred
   jira: () => null,
 });
 
+/** An issue or pull request of a stubbed repository, as the Ticket field's search finds it. */
+export interface StubIssue {
+  owner: string;
+  name: string;
+  number: number;
+  title: string;
+  pull?: boolean;
+  state?: 'OPEN' | 'CLOSED' | 'MERGED';
+  /** Hours since it was last updated. */
+  updatedHoursAgo?: number;
+}
+
 export interface StubGitHub {
   fetch: FetchLike;
   /** The requests made: where, and whether the stub's token went with them. */
@@ -171,13 +183,15 @@ export interface StubGitHub {
 /**
  * GitHub's GraphQL API as the stub answers it: the viewer and its organisations, the viewer's
  * repositories `pageSize` at a time in the order given, and one repository by owner and name
- * (`others` are found that way too, but not listed). Refuses anything but a query.
+ * (`others` are found that way too, but not listed); `issues` found by a search (repo:, words in
+ * the title, is:open; the most recently updated first) or by number. Refuses anything but a query.
  */
 export function stubGitHub({
   login,
   organizations = [],
   repositories,
   others = [],
+  issues = [],
   pageSize = 100,
   now = Date.now(),
 }: {
@@ -185,6 +199,7 @@ export function stubGitHub({
   organizations?: string[];
   repositories: StubRepository[];
   others?: StubRepository[];
+  issues?: StubIssue[];
   pageSize?: number;
   now?: number;
 }): StubGitHub {
@@ -240,6 +255,43 @@ export function stubGitHub({
             },
           },
         },
+      });
+    }
+    const issueNode = (i: StubIssue) => ({
+      __typename: i.pull ? 'PullRequest' : 'Issue',
+      number: i.number,
+      title: i.title,
+      state: i.state === 'MERGED' ? 'MERGED' : (i.state ?? 'OPEN'),
+      ...(i.pull ? { merged: i.state === 'MERGED', isDraft: false } : {}),
+      url: `https://github.com/${i.owner}/${i.name}/${i.pull ? 'pull' : 'issues'}/${i.number}`,
+      updatedAt: new Date(now - (i.updatedHoursAgo ?? 1) * 3_600_000).toISOString(),
+    });
+    if (/\bsearch\(/.test(query)) {
+      const terms = String(body.variables?.q ?? '').split(/\s+/);
+      const repo = terms
+        .find((w) => w.startsWith('repo:'))
+        ?.slice(5)
+        .toLowerCase();
+      const open = terms.includes('is:open');
+      const words = terms.filter((w) => w && !/^[a-z]+:/.test(w)).map((w) => w.toLowerCase());
+      const found = issues
+        .filter((i) => `${i.owner}/${i.name}`.toLowerCase() === repo)
+        .filter((i) => !open || (i.state ?? 'OPEN') === 'OPEN')
+        .filter((i) => words.every((w) => i.title.toLowerCase().includes(w)))
+        .sort((a, b) => (a.updatedHoursAgo ?? 1) - (b.updatedHoursAgo ?? 1));
+      return answer({ data: { search: { nodes: found.map(issueNode) } } });
+    }
+    if (/issueOrPullRequest\(/.test(query)) {
+      const owner = String(body.variables?.owner ?? '').toLowerCase();
+      const name = String(body.variables?.name ?? '').toLowerCase();
+      const found = issues.find(
+        (i) =>
+          i.owner.toLowerCase() === owner &&
+          i.name.toLowerCase() === name &&
+          i.number === body.variables?.number,
+      );
+      return answer({
+        data: { repository: { issueOrPullRequest: found ? issueNode(found) : null } },
       });
     }
     if (/repository\(owner/.test(query)) {

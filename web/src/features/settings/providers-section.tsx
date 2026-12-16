@@ -22,6 +22,7 @@ import {
 } from '@/lib/providers';
 import { matchesText } from '@/lib/settings-page';
 import { cn } from '@/lib/utils';
+import { JIRA_WORDS, JiraConnectionRow } from './jira-connection';
 import { Group, Marked } from './settings-group';
 
 const count = (n: number, one: string, many: string) =>
@@ -71,7 +72,7 @@ function Guidance({ providers }: { providers: readonly ProviderName[] }) {
                   <Names names={guide.labelled} />
                 </>
               )}
-              .
+              {provider === 'jira' && ', or connect it under Jira above'}.
             </li>
           );
         })}
@@ -203,7 +204,7 @@ function GitHubCliRow({ query }: { query: string }) {
 export const PROVIDERS_TITLE = 'Pull requests and tickets';
 const TITLE = PROVIDERS_TITLE;
 const ABOUT =
-  'Titles, states, CI and reviews, read from GitHub, GitLab and Jira. Vitrine never writes to them.';
+  'Titles, states, CI and reviews, read from GitHub, GitLab and Jira, and the issues New session’s Ticket field searches. Vitrine never writes to them.';
 const SYNC = 'Provider sync';
 /** What people call the rows besides what they show, for the search. */
 const SYNC_NAMES = 'providers sync now refresh';
@@ -220,6 +221,7 @@ export const PROVIDERS_WORDS = [
   TERMINAL.ghTitle,
   TERMINAL.ghAbout,
   GH_NAMES,
+  JIRA_WORDS,
 ].join(' ');
 
 /** A row the search found: tinted, as the settings' rows are. */
@@ -315,6 +317,7 @@ export function ProvidersSection({ anchor, query = '' }: { anchor?: string; quer
             <HostRow key={`${host.provider}:${host.host}`} host={host} now={now} query={query} />
           ))}
           <GitHubCliRow query={query} />
+          <JiraConnectionRow query={query} rowClass={matchClass} />
           {unconfigured.length > 0 && <Guidance providers={unconfigured} />}
           {data.untouched > 0 && (
             <p className="px-5 py-3 text-muted-foreground text-sm">

@@ -333,6 +333,20 @@ export const TERMINAL = {
   takeKey: (key: string) => `Use ${key}`,
   takeAsTitle: (text: string) => `Use “${text}” as the title`,
   clearTicket: 'No ticket',
+  /** The field's clear button, and what Backspace or Delete on the field does. */
+  clearTheTicket: 'Clear the ticket',
+  /** The list's search, naming the sources it searches besides the project's own tickets. */
+  findTicketIn: (sources: readonly string[]) =>
+    sources.length === 0 ? 'A key or words' : `Search ${sources.join(' and ')}, or type a key`,
+  searchingTickets: 'Searching…',
+  /** Under the list: what each source is doing for the text typed. */
+  sourceSearching: (label: string) => `Searching ${label}`,
+  sourceFound: (label: string, n: number) =>
+    `${label}: ${n === 0 ? 'nothing found' : n === 1 ? '1 found' : `${n} found`}`,
+  /** The source's own words name it (Jira at example.atlassian.net had a problem). */
+  sourceFailed: (problem: string) => problem,
+  noTicketSource: 'Only the tickets its sessions named: no ticket source is set.',
+  pullRequest: 'Pull request',
   recentPrompts: 'Recent',
   takePrompt: (prompt: string) => `Use the prompt: ${prompt}`,
   makingWorktree: 'Making the worktree',

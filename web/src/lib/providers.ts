@@ -13,6 +13,7 @@ const CREDENTIAL: Record<CredentialSource, string> = {
   file: 'a Vitrine secret in secrets.env',
   gh: 'the gh login on this machine',
   glab: 'the glab login on this machine',
+  settings: 'the login connected in Settings',
 };
 
 export const credentialText = (source: CredentialSource) => CREDENTIAL[source];
