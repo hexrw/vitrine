@@ -13,20 +13,22 @@ import type {
   ChatPromptItem,
   ToolCall,
 } from '@shared/types';
-import { Check, ChevronRight, Circle, CircleDot, CircleSlash, X } from 'lucide-react';
+import { Check, ChevronRight, Circle, CircleDot, CircleSlash, FileText, X } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useState } from 'react';
-import { conversationImageUrl, useConversation } from '@/api/chat';
-import { CodeBlock } from '@/components/code-block';
+import { attachmentUrl, conversationImageUrl, useConversation } from '@/api/chat';
+import { CodeBlock, CopyButton } from '@/components/code-block';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import Markdown from '@/features/session/insights/markdown';
 import { loadDiffViewer } from '@/lazy';
 import { callLine, took } from '@/lib/activity';
-import { languageOfCall } from '@/lib/code';
+import { attachmentsIn } from '@/lib/attachments';
+import { languageOfCall, prettyJson, readParts } from '@/lib/code';
 import { hardBreaks, type SentPrompt } from '@/lib/conversation';
 import { isHttpUrl } from '@/lib/files';
 import { CALL_STATE } from '@/lib/glossary-activity';
-import { BOX, CHAT, MODE_WORDS } from '@/lib/glossary-chat';
+import { BOX, CHAT, MODE_WORDS, NEXT } from '@/lib/glossary-chat';
+import { contextParts } from '@/lib/next-prompt';
 import { cn } from '@/lib/utils';
 
 const DiffViewer = lazy(loadDiffViewer);
@@ -80,18 +82,64 @@ function Images({
   );
 }
 
+/** Files attached from the chat's box, named in the prompt as @path: an image's picture, a file's name. */
+function Attachments({ files }: { files: ReturnType<typeof attachmentsIn>['files'] }) {
+  if (files.length === 0) return null;
+  return (
+    <ul
+      aria-label={BOX.attach.sent}
+      className="flex flex-wrap justify-end gap-1.5"
+      data-attachments=""
+    >
+      {files.map((f) =>
+        f.image ? (
+          <li key={f.name}>
+            <a
+              href={attachmentUrl(f.hosted, f.name)}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={BOX.attach.image(f.name)}
+              className="block size-20 overflow-hidden rounded-lg bg-fill outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              <img
+                src={attachmentUrl(f.hosted, f.name)}
+                alt={BOX.attach.image(f.name)}
+                loading="lazy"
+                decoding="async"
+                className="size-full object-cover"
+              />
+            </a>
+          </li>
+        ) : (
+          <li
+            key={f.name}
+            className="flex items-center gap-1.5 rounded-lg bg-fill px-2 py-1 text-muted-foreground text-xs"
+          >
+            <FileText aria-hidden="true" className="size-3.5" />
+            {BOX.attach.file(f.name)}
+          </li>
+        ),
+      )}
+    </ul>
+  );
+}
+
 export function PromptBubble({ item, sessionId }: { item: ChatPromptItem; sessionId: string }) {
+  const { text, files } = attachmentsIn(item.text);
   return (
     <div className="grid justify-items-end gap-1.5 pl-[12%]" data-chat-prompt="">
       <p className="sr-only">{CHAT.you}</p>
-      <div
-        className={cn(
-          'max-w-[min(100%,46rem)] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-foreground/[0.07] px-3.5 py-2 [overflow-wrap:anywhere]',
-          item.command && 'font-mono text-[0.8125rem]',
-        )}
-      >
-        {item.text}
-      </div>
+      {text && (
+        <div
+          className={cn(
+            'max-w-[min(100%,46rem)] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-foreground/[0.07] px-3.5 py-2 [overflow-wrap:anywhere]',
+            item.command && 'font-mono text-[0.8125rem]',
+          )}
+        >
+          {text}
+        </div>
+      )}
+      <Attachments files={files} />
       {item.images > 0 && <Images sessionId={sessionId} at={item.pos} count={item.images} />}
       {item.at !== null && (
         <span className="text-muted-foreground text-xs tabular-nums">{clock(item.at)}</span>
@@ -111,16 +159,20 @@ export function SentBubble({
   onDismiss: () => void;
 }) {
   const failed = sent.state === 'failed';
+  const { text, files } = attachmentsIn(sent.text);
   return (
     <div className="grid justify-items-end gap-1 pl-[12%]" data-chat-sent={sent.state}>
-      <div
-        className={cn(
-          'max-w-[min(100%,46rem)] whitespace-pre-wrap break-words rounded-2xl rounded-br-md px-3.5 py-2 [overflow-wrap:anywhere]',
-          failed ? 'bg-destructive/10' : 'bg-foreground/[0.05] text-foreground/80',
-        )}
-      >
-        {sent.text}
-      </div>
+      {text && (
+        <div
+          className={cn(
+            'max-w-[min(100%,46rem)] whitespace-pre-wrap break-words rounded-2xl rounded-br-md px-3.5 py-2 [overflow-wrap:anywhere]',
+            failed ? 'bg-destructive/10' : 'bg-foreground/[0.05] text-foreground/80',
+          )}
+        >
+          {text}
+        </div>
+      )}
+      <Attachments files={files} />
       <p
         role={failed ? 'alert' : 'status'}
         className={cn(
@@ -188,7 +240,40 @@ export function LiveBlock({ message }: { message: ChatLiveMessage }) {
 
 // -------------------------------------------------------------------- notes
 
+/**
+ * Under a prompt: what a hook added to it (Vitrine's answers that waited for it, other notes), in
+ * one line, with what Claude read behind Show.
+ */
+function ContextLine({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const { answers, other } = contextParts(text);
+  const words =
+    answers.length > 0 ? `${NEXT.sentWith(answers)}${other ? NEXT.andMore : ''}` : NEXT.added;
+  return (
+    <div data-chat-context="" className="grid justify-items-end gap-1 pl-[12%] text-xs">
+      <p className="flex flex-wrap items-center justify-end gap-x-2 text-muted-foreground">
+        <span>{words}</span>
+        <Button
+          size="xs"
+          variant="link"
+          className="h-5 px-0"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? NEXT.hideText : NEXT.showText}
+        </Button>
+      </p>
+      {open && (
+        <p className="max-w-full whitespace-pre-wrap rounded-lg bg-fill px-3 py-2 text-foreground [overflow-wrap:anywhere]">
+          {text}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function NoteLine({ item }: { item: ChatNoteItem }) {
+  if (item.note === 'context') return <ContextLine text={item.value ?? ''} />;
   const words =
     item.note === 'compact'
       ? CHAT.note.compact(item.value)
@@ -248,14 +333,24 @@ function Pre({ text, className }: { text: string; className?: string }) {
 }
 
 /** Output folded after FOLD_LINES lines, with the count of the whole. */
-function Output({ item, text, lines }: { item: ChatCallItem; text: string; lines: number }) {
+function Output({ item, text: whole, lines }: { item: ChatCallItem; text: string; lines: number }) {
   const [all, setAll] = useState(false);
+  const read = item.tool === 'read';
+  // A read: Claude Code's notes to Claude (a memory's age) apart from the file's lines.
+  // Any other result that is JSON on one line: laid out, shown and copied so.
+  const { body: text, notes } = read
+    ? readParts(whole)
+    : { body: prettyJson(whole) ?? whole, notes: [] };
   const shown = text.split('\n');
   const long = shown.length > FOLD_LINES;
-  const read = item.tool === 'read';
   const range = read && item.lines ? CHAT.call.lines(item.lines.from, item.lines.count) : null;
   return (
     <div className="grid min-w-0 gap-1">
+      {notes.map((note) => (
+        <p key={note} className="text-muted-foreground text-xs [overflow-wrap:anywhere]">
+          {CHAT.call.reminder(note)}
+        </p>
+      ))}
       {text.trim() === '' ? (
         <p className="text-muted-foreground text-xs">{CHAT.call.noOutput}</p>
       ) : (
@@ -273,6 +368,7 @@ function Output({ item, text, lines }: { item: ChatCallItem; text: string; lines
         <Button
           variant="link"
           size="xs"
+          aria-expanded={all}
           className="h-auto justify-self-start p-0 text-xs"
           onClick={() => setAll((a) => !a)}
         >
@@ -397,10 +493,17 @@ function CallDetails({
       break;
     case 'edit':
       if (item.diff) {
+        // The diff viewer's own drawing, under a line like a code block's: its name and Copy.
         parts.push(
-          <Suspense key="diff" fallback={<Pre text={item.diff} />}>
-            <DiffViewer text={item.diff} path={item.target ?? ''} oldPath={null} mode="unified" />
-          </Suspense>,
+          <figure key="diff" className="code-block" data-code-block="" data-diff="">
+            <figcaption className="code-head">
+              <span>{CHAT.call.changes(item.added ?? 0, item.removed ?? 0)}</span>
+              <CopyButton text={item.diff} copies={CHAT.call.copies.diff} />
+            </figcaption>
+            <Suspense fallback={<Pre text={item.diff} />}>
+              <DiffViewer text={item.diff} path={item.target ?? ''} oldPath={null} mode="unified" />
+            </Suspense>
+          </figure>,
         );
       }
       if (item.state === 'failed') parts.push(out);
@@ -537,12 +640,12 @@ export function CallRow({
         onClick={toggle}
         title={full}
         className={cn(
-          'group/call flex w-full min-w-0 items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[0.8125rem] leading-5 outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50',
+          'group/call flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[0.8125rem] leading-5 outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50',
           nested && 'text-xs',
         )}
       >
         <StateMark state={item.state} />
-        <span className="min-w-0 flex-1 truncate">
+        <span className="min-w-0 truncate">
           <span className={cn('text-foreground/85', item.state === 'failed' && 'text-destructive')}>
             {line.verb}
           </span>
@@ -557,6 +660,16 @@ export function CallRow({
             </>
           )}
         </span>
+        {/* That it opens, at rest: a small chevron right after the line's words, turned when open. */}
+        <ChevronRight
+          aria-hidden="true"
+          data-call-opens=""
+          className={cn(
+            '-ml-1 size-3.5 shrink-0 text-muted-foreground transition-transform group-hover/call:text-foreground',
+            open && 'rotate-90',
+          )}
+        />
+        <span className="flex-1" />
         {item.tool === 'edit' && item.added !== null && (
           <span
             className="shrink-0 text-xs tabular-nums"
@@ -581,13 +694,6 @@ export function CallRow({
             {time}
           </span>
         )}
-        <ChevronRight
-          aria-hidden="true"
-          className={cn(
-            'size-3.5 shrink-0 text-muted-foreground opacity-0 transition-transform group-hover/call:opacity-100 group-focus-visible/call:opacity-100',
-            open && 'rotate-90 opacity-100',
-          )}
-        />
       </button>
       {open && <CallDetails item={item} sessionId={sessionId} cwd={cwd} />}
     </div>

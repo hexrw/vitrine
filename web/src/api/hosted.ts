@@ -122,6 +122,17 @@ export const foldersQuery = (path: string) =>
     staleTime: 30_000,
   });
 
+/** The files and folders a path typed after @ in the chat's box may go on to (names only). */
+export const entriesQuery = (path: string) =>
+  queryOptions({
+    queryKey: ['hosted-entries', path],
+    queryFn: ({ signal }) =>
+      hostedApi<HostedFoldersResponse>(`/folders?path=${encodeURIComponent(path)}&files=1`, {
+        signal,
+      }),
+    staleTime: 10_000,
+  });
+
 /** The folders sessions last ran in and the projects' own, those still there: offered before a path is typed. */
 export const recentFoldersQuery = queryOptions({
   queryKey: ['hosted-recent-folders'],

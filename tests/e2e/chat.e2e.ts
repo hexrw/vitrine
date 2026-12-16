@@ -6,7 +6,14 @@
 // Interrupt as Esc; a phone's width. Then a long conversation read back from its top: an older
 // page shows the moment it comes, with the row being read kept where it was; on the session's own
 // page, Show asks for it at once, its newest part only.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, type Response, test } from '@playwright/test';
 import type {
@@ -34,6 +41,107 @@ const shows = (page: Page, text: string | RegExp, timeout = 15_000) =>
 const T0 = Date.now();
 const iso = (s: number) => new Date(T0 + s * 1000).toISOString();
 const line = (value: unknown) => `${JSON.stringify(value)}\n`;
+
+/** A hosted session of the fake claude in the seeded shop folder, its transcript written here. */
+async function hostedWith(
+  page: Page,
+  title: string,
+  lines: (base: Record<string, unknown>) => string,
+) {
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd: shop, title, cols: 100, rows: 30 },
+  });
+  expect(res.status()).toBe(201);
+  const { session } = (await res.json()) as HostedSessionResponse;
+  const claudeId = async () =>
+    (
+      (await (
+        await page.request.get('/api/hosted-sessions', { headers })
+      ).json()) as HostedSessionsResponse
+    ).sessions.find((s) => s.id === session.id)?.claudeSessionId ?? null;
+  await expect.poll(claudeId).not.toBeNull();
+  const sid = (await claudeId()) ?? '';
+  const folder = join(
+    dirname(dirname(shop)),
+    'claude',
+    'projects',
+    shop.replace(/[^A-Za-z0-9-]/g, '-'),
+  );
+  mkdirSync(folder, { recursive: true });
+  const transcript = join(folder, `${sid}.jsonl`);
+  writeFileSync(
+    transcript,
+    lines({ sessionId: sid, cwd: shop, isSidechain: false, parentUuid: null }),
+  );
+  return {
+    session,
+    sid,
+    shop,
+    transcript,
+    headers,
+    remove: () => page.request.delete(`/api/hosted-sessions/${session.id}`, { headers }),
+  };
+}
+
+/** `count` commands, each with an output of `outputLines` lines, as transcript lines. */
+function commands(base: Record<string, unknown>, word: string, count: number, outputLines = 18) {
+  const output = Array.from({ length: outputLines }, (_, i) => `${word} line ${i}`).join('\n');
+  let text = '';
+  for (let n = 1; n <= count; n++) {
+    const step = String(n).padStart(4, '0');
+    text +=
+      line({
+        ...base,
+        type: 'assistant',
+        uuid: `${word}-a-${n}`,
+        timestamp: iso(n),
+        message: {
+          id: `msg_${word}_${n}`,
+          role: 'assistant',
+          model: 'claude-haiku-5-5',
+          content: [
+            {
+              type: 'tool_use',
+              id: `toolu_${word}_${step}`,
+              name: 'Bash',
+              input: { command: `echo ${word}-${step} | tr a-z A-Z` },
+            },
+          ],
+        },
+      }) +
+      line({
+        ...base,
+        type: 'user',
+        uuid: `${word}-r-${n}`,
+        timestamp: iso(n),
+        message: {
+          role: 'user',
+          content: [{ type: 'tool_result', tool_use_id: `toolu_${word}_${step}`, content: output }],
+        },
+        toolUseResult: { stdout: output, stderr: '', interrupted: false, isImage: false },
+      });
+  }
+  return text;
+}
+
+/** The chat of the open session, chosen with Chat | Terminal. */
+async function showChat(page: Page) {
+  const views = page.getByRole('radiogroup', { name: 'Chat or terminal' });
+  await expect(views.getByRole('radio', { name: 'Terminal' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await views.getByRole('radio', { name: 'Chat' }).click();
+  return page.locator('[data-chat-view]');
+}
 
 test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 390 px', async ({
   page,
@@ -726,6 +834,976 @@ test('code in the chat: colours by language, Copy by mouse and keys, markup kept
     await page.request.post('/api/settings/reset', { data: { keys: ['chatWidth'] } });
     await page.unroute(worker);
     await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+  }
+  expect(problems).toEqual([]);
+});
+
+test('opening a call at the end keeps its row where it was; Copy reply says when there is none', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const hosted = await hostedWith(page, 'Spelt', (base) => commands(base, 'spelt', 40));
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    await expect(chat.getByText('echo spelt-0040 | tr a-z A-Z')).toBeVisible();
+    const box = chat.locator(':scope > div').first();
+    // At the end: a call whose row is in the top third of the view.
+    const id = await box.evaluate((el) => {
+      const view = el.getBoundingClientRect();
+      const rows = [...el.querySelectorAll('[data-chat-call] > button')];
+      const row = rows.find((b) => {
+        const top = b.getBoundingClientRect().top - view.top;
+        return top > 40 && top < view.height / 3;
+      });
+      return row?.parentElement?.getAttribute('data-chat-call') ?? null;
+    });
+    expect(id).not.toBeNull();
+    const row = chat.locator(`[data-chat-call="${id}"] > button`);
+    const top = () =>
+      row.evaluate((el) => {
+        const view = el.closest('[data-chat-view] > div')?.getBoundingClientRect().top ?? 0;
+        return el.getBoundingClientRect().top - view;
+      });
+    const before = await top();
+    await row.click();
+    const opened = chat.locator(`[data-chat-call="${id}"] [data-code-block]`);
+    await expect(opened.first()).toHaveAttribute('data-coloured', '', { timeout: 15_000 });
+    // The row clicked has not moved, and what it opened shows under it, in view.
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+    await page.waitForTimeout(400);
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+    await expect(opened.last()).toBeInViewport();
+    // The end is out of view now: the way back to it shows.
+    await expect(chat.getByRole('button', { name: 'Jump to the end' })).toBeVisible();
+    // By keys: closing it with Enter leaves the row where it is too.
+    await row.focus();
+    const focusedTop = await top();
+    await page.keyboard.press('Enter');
+    await expect(row).toHaveAttribute('aria-expanded', 'false');
+    expect(Math.abs((await top()) - focusedTop)).toBeLessThanOrEqual(1);
+
+    // Copy reply from the bar, in the chat, with no reply yet: said where it can be seen.
+    await page.locator('[data-copy-reply]').click();
+    await expect(
+      page.locator('[data-sonner-toast]').filter({ hasText: 'No reply to copy yet' }),
+    ).toBeVisible();
+  } finally {
+    await hosted.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
+/** A conversation with a call whose result is JSON on one line and an edit, after `count` commands. */
+function reading(base: Record<string, unknown>, word: string, count: number) {
+  const json = JSON.stringify({
+    id: 7,
+    name: 'Rye',
+    tags: ['sour', 'dark'],
+    owner: { name: 'Ada' },
+  });
+  const at = 1000;
+  return (
+    commands(base, word, count) +
+    line({
+      ...base,
+      type: 'assistant',
+      uuid: `${word}-j1`,
+      timestamp: iso(at),
+      message: {
+        id: `msg_${word}_j`,
+        role: 'assistant',
+        model: 'claude-haiku-5-5',
+        content: [
+          {
+            type: 'tool_use',
+            id: `toolu_${word}_json`,
+            name: 'mcp__shop__get_item',
+            input: { id: 7 },
+          },
+        ],
+      },
+    }) +
+    line({
+      ...base,
+      type: 'user',
+      uuid: `${word}-j2`,
+      timestamp: iso(at + 1),
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: `toolu_${word}_json`, content: json }],
+      },
+      toolUseResult: json,
+    }) +
+    line({
+      ...base,
+      type: 'assistant',
+      uuid: `${word}-e1`,
+      timestamp: iso(at + 2),
+      message: {
+        id: `msg_${word}_e`,
+        role: 'assistant',
+        model: 'claude-haiku-5-5',
+        content: [
+          {
+            type: 'tool_use',
+            id: `toolu_${word}_edit`,
+            name: 'Edit',
+            input: {
+              file_path: 'src/cart.ts',
+              old_string: 'return a + b;',
+              new_string: 'return sum(a, b);',
+            },
+          },
+        ],
+      },
+    }) +
+    line({
+      ...base,
+      type: 'user',
+      uuid: `${word}-e2`,
+      timestamp: iso(at + 3),
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: `toolu_${word}_edit`, content: 'Updated.' }],
+      },
+      toolUseResult: {
+        filePath: 'src/cart.ts',
+        structuredPatch: [
+          {
+            oldStart: 10,
+            oldLines: 3,
+            newStart: 10,
+            newLines: 3,
+            lines: [
+              ' export function add(a: number, b: number) {',
+              '-  return a + b;',
+              '+  return sum(a, b);',
+              ' }',
+            ],
+          },
+        ],
+      },
+    })
+  );
+}
+
+/** Where the focus is: a row of the chat (its place, and the control inside it), else its name. */
+const focusAt = (page: Page) =>
+  page.evaluate(() => {
+    const at = document.activeElement;
+    const row = at?.closest('[data-chat-rows] > li > article');
+    if (row) {
+      const rows = [...document.querySelectorAll('[data-chat-rows] > li > article')];
+      return { row: rows.indexOf(row) + 1, of: rows.length, inside: at !== row };
+    }
+    return {
+      name: at?.getAttribute('aria-label') ?? at?.textContent?.trim() ?? '',
+      box: at?.hasAttribute('data-chat-input') ?? false,
+    };
+  });
+
+test('keys: Tab lands on the newest row, the arrows move between rows, a skip link reaches the box', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const hosted = await hostedWith(page, 'Emmer', (base) => commands(base, 'emmer', 30));
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    await expect(chat.getByText('echo emmer-0030 | tr a-z A-Z')).toBeVisible();
+    // From the switch just used: the bar's last buttons, then the newest row, not 80 rows up.
+    let presses = 0;
+    let at = await focusAt(page);
+    while (!('row' in at) && presses < 8) {
+      await page.keyboard.press('Tab');
+      presses++;
+      at = await focusAt(page);
+    }
+    expect(at).toMatchObject({ inside: false });
+    expect('row' in at && at.row === at.of).toBe(true);
+    expect(presses).toBeLessThanOrEqual(4);
+    // The arrows move between rows; Home and End reach the first and the newest drawn.
+    await page.keyboard.press('ArrowUp');
+    expect(await focusAt(page)).toMatchObject({
+      row: (at as { of: number }).of - 1,
+      inside: false,
+    });
+    await page.keyboard.press('End');
+    // Tab walks the row's own controls, then leaves for the box: the rows are one stop.
+    let toBox = 0;
+    do {
+      await page.keyboard.press('Tab');
+      toBox++;
+    } while (!(await focusAt(page)).box && toBox < 6);
+    expect(toBox).toBeLessThanOrEqual(3);
+    // Shift+Tab from the box comes back into the rows at the row read last.
+    await page.keyboard.press('Shift+Tab');
+    expect(await focusAt(page)).toMatchObject({ of: (at as { of: number }).of });
+    // A first stop of the page: Skip to the message box.
+    await page.goto(`/sessions/${hosted.session.id}`);
+    await expect(chat.getByText('echo emmer-0030 | tr a-z A-Z')).toBeVisible();
+    const skip = page.getByRole('button', { name: 'Skip to the message box' });
+    await skip.focus();
+    await page.keyboard.press('Enter');
+    await expect(chat.locator('[data-chat-input]')).toBeFocused();
+  } finally {
+    await hosted.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
+test('room: Hide the list gives the chat the pane at 1440, by the bar, the menu and L', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const hosted = await hostedWith(page, 'Einkorn', (base) => commands(base, 'einkorn', 10));
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    await expect(chat.getByText('echo einkorn-0010 | tr a-z A-Z')).toBeVisible();
+    const column = () =>
+      chat
+        .locator('[data-chat-rows]')
+        .evaluate((el) => Math.round(el.getBoundingClientRect().width));
+    const list = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    await expect(list).toBeVisible();
+    const beside = await column();
+    // Wide (64rem) does not fit beside the list at 1440: the pane is the limit.
+    expect(beside).toBeLessThan(800);
+    await page.getByRole('button', { name: 'Hide the list' }).click();
+    await expect(list).toHaveCount(0);
+    await expect.poll(column).toBeGreaterThan(900);
+    // The key brings it back, and the bar's menu has it too.
+    await page.keyboard.press('l');
+    await expect(list).toBeVisible();
+    await expect.poll(column).toBe(beside);
+    await page
+      .locator('[data-terminal-bar]')
+      .getByRole('button', { name: 'Einkorn: more' })
+      .click();
+    await page.getByRole('menuitem', { name: /Hide the list/ }).click();
+    await expect(list).toHaveCount(0);
+    // Kept in this browser.
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Show the list' })).toBeVisible();
+    await page.getByRole('button', { name: 'Show the list' }).click();
+    await expect(list).toBeVisible();
+  } finally {
+    await hosted.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
+test('reading: a call shows it opens, JSON laid out, a diff with Copy in the code colours, the way to the end at 390, an empty chat says where to write', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(90_000);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const hosted = await hostedWith(page, 'Kamut', (base) => reading(base, 'kamut', 30));
+  const empty = await hostedWith(page, 'Fresh', () => '');
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    const row = chat.getByRole('button', { name: 'Show details: shop: get item' });
+    // That a call opens shows at rest: its chevron, and the pointer.
+    const mark = row.locator('[data-call-opens]');
+    await expect(mark).toBeVisible();
+    expect(await mark.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+    expect(await row.evaluate((el) => getComputedStyle(el).cursor)).toBe('pointer');
+    // JSON on one line is laid out.
+    await row.click();
+    const json = chat.locator('[data-chat-call="toolu_kamut_json"] [data-code-block]', {
+      hasText: 'Ada',
+    });
+    await expect(json).toHaveAttribute('data-language', 'json');
+    expect(await json.locator('code').evaluate((el) => el.textContent)).toContain(
+      '"owner": {\n    "name": "Ada"\n  }',
+    );
+    // A diff: Copy on its line, and the code theme's colours.
+    await chat.getByRole('button', { name: /^Show details: Edited/ }).click();
+    const diff = chat.locator('[data-diff]');
+    await expect(diff.locator('.hljs-keyword').first()).toBeVisible({ timeout: 15_000 });
+    const keyword = await diff.evaluate((el) => {
+      const probe = document.createElement('span');
+      probe.className = 'tok-keyword';
+      el.append(probe);
+      const want = getComputedStyle(probe).color;
+      probe.remove();
+      return { want, got: getComputedStyle(el.querySelector('.hljs-keyword') as Element).color };
+    });
+    expect(keyword.got).toBe(keyword.want);
+    await diff.hover();
+    await diff.getByRole('button', { name: 'Copy the changes' }).click();
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toContain('+  return sum(a, b);');
+
+    // 390 px, scrolled up: the way to the end sits beside the box, over no text.
+    await page.setViewportSize({ width: 390, height: 844 });
+    // The pane is drawn again for a phone: once its rows are in, scrolled to the top.
+    await expect(chat.locator('[data-chat-rows] > li').first()).toBeVisible();
+    const scroller = chat.locator(':scope > div').first();
+    const jump = chat.getByRole('button', { name: 'Jump to the end' });
+    await expect
+      .poll(async () => {
+        await scroller.evaluate((el) => {
+          el.scrollTop = 0;
+        });
+        return jump.count();
+      })
+      .toBe(1);
+    await expect(jump).toBeVisible();
+    const button = await jump.boundingBox();
+    const view = await scroller.boundingBox();
+    expect((button?.y ?? 0) + 1).toBeGreaterThanOrEqual((view?.y ?? 0) + (view?.height ?? 0));
+    await jump.click();
+    await expect(jump).toHaveCount(0);
+
+    // A new session's chat, nothing written yet: where to write.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${empty.session.id}`);
+    await expect(page.locator('[data-chat-view]')).toContainText(
+      'Write to Claude in the box below',
+    );
+  } finally {
+    await hosted.remove();
+    await empty.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
+test('find in the conversation: past the rows drawn, by the bar and by keys, shown there or around it', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  // 300 commands: the first ones lie before what the first read holds.
+  const hosted = await hostedWith(page, 'Barley', (base) => commands(base, 'barley', 300, 200));
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    await expect(chat.getByText('echo barley-0300 | tr a-z A-Z')).toBeVisible();
+    // By mouse: the bar's button opens the field.
+    await page.getByRole('button', { name: 'Find in the conversation' }).click();
+    const field = chat.getByRole('textbox', { name: 'Find in the conversation' });
+    await expect(field).toBeFocused();
+    // A command far back, never drawn: found, and opened here with what came before it.
+    await field.fill('barley-0002');
+    await page.keyboard.press('Enter');
+    const results = chat.getByRole('list', { name: 'Found' });
+    const far = results.getByRole('button').filter({ hasText: 'barley-0002' }).first();
+    await expect(far).toBeVisible();
+    await page.keyboard.press('ArrowDown');
+    await expect(far).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(results.locator('[data-found-item]')).toContainText('echo barley-0002');
+    // A recent one: shown in the conversation itself, in view, with the focus.
+    await field.fill('barley-0299');
+    await page.keyboard.press('Enter');
+    await results.getByRole('button').filter({ hasText: 'barley-0299' }).first().click();
+    const row = chat.locator('[data-chat-rows] > li', { hasText: 'echo barley-0299' });
+    await expect(row.locator(':scope > article')).toBeFocused();
+    await expect(row).toBeInViewport();
+    // Esc closes; by keys alone: S on the page, ⌘F or Ctrl+F inside the chat.
+    await page.keyboard.press('Escape');
+    await expect(field).toHaveCount(0);
+    await page.keyboard.press('s');
+    await expect(field).toBeFocused();
+    await page.keyboard.press('Escape');
+    await row.locator(':scope > article').focus();
+    await page.keyboard.press('ControlOrMeta+f');
+    await expect(field).toBeFocused();
+  } finally {
+    await hosted.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
+test('writing: the / menu and @ files, chosen by keys and by mouse, put the right text in the box', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const hosted = await hostedWith(page, 'Malt', (base) => commands(base, 'malt', 2));
+  mkdirSync(join(hosted.shop, 'src'), { recursive: true });
+  for (const file of ['src/cart.ts', 'src/catalog.ts', 'README.md']) {
+    writeFileSync(join(hosted.shop, file), '');
+  }
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    const box = chat.locator('[data-chat-input]');
+    const commandsMenu = chat.getByRole('listbox', { name: 'Commands and skills' });
+    const filesMenu = chat.getByRole('listbox', { name: 'Files and folders' });
+    const inWindow = async () => {
+      const menu = await chat.locator('[data-composer-menu]').boundingBox();
+      expect(menu?.y ?? -1).toBeGreaterThanOrEqual(0);
+      expect((menu?.x ?? 0) + (menu?.width ?? 0)).toBeLessThanOrEqual(1440);
+    };
+
+    // / by keys: filtered as typed, Enter puts the command in, its arguments to follow.
+    await box.click();
+    await box.pressSequentially('/compa');
+    await expect(commandsMenu.getByRole('option').first()).toContainText('/compact');
+    await expect(commandsMenu.getByRole('option').first()).toContainText('summarizing');
+    await inWindow();
+    await page.keyboard.press('Enter');
+    await expect(box).toHaveValue('/compact ');
+    await expect(commandsMenu).toHaveCount(0);
+    // / by mouse.
+    await box.fill('');
+    await box.pressSequentially('/cont');
+    await commandsMenu.getByRole('option', { name: /\/context/ }).click();
+    await expect(box).toHaveValue('/context ');
+    await expect(box).toBeFocused();
+
+    // @ by keys: a folder goes on into it, the arrows choose, Tab puts a file in.
+    await box.fill('');
+    await box.pressSequentially('look at @sr');
+    await expect(filesMenu.getByRole('option')).toHaveText([/src/]);
+    await page.keyboard.press('Tab');
+    await expect(box).toHaveValue('look at @src/');
+    await expect(filesMenu.getByRole('option')).toHaveCount(2);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Tab');
+    await expect(box).toHaveValue('look at @src/catalog.ts ');
+    // @ by mouse.
+    await box.fill('');
+    await box.pressSequentially('@REA');
+    await filesMenu.getByRole('option', { name: /README\.md/ }).click();
+    await expect(box).toHaveValue('@README.md ');
+    // Esc closes the menu and interrupts nothing; the box keeps what is typed.
+    await box.pressSequentially('and @s');
+    await expect(filesMenu).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(filesMenu).toHaveCount(0);
+    await expect(box).toHaveValue('@README.md and @s');
+  } finally {
+    await hosted.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
+/** A one-pixel PNG. */
+const PNG = Buffer.from(
+  '89504e470d0a1a0a0000000d4948445200000001000000010806000000' +
+    '1f15c4890000000d49444154789c6360f8cfc0f01f0005000201a5e2d5b40000000049454e44ae426082',
+  'hex',
+);
+
+test('attachments: picked or pasted, shown above the box, removable, sent as @path and shown in the conversation', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const hosted = await hostedWith(page, 'Oats', (base) => commands(base, 'oats', 2));
+  const prompts: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/chat/prompt')) {
+      prompts.push(String((r.postDataJSON() as { text?: string }).text ?? ''));
+    }
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    const attached = chat.getByRole('list', { name: 'Attached to this message' });
+    // By mouse: Attach a file opens the picker.
+    const chooser = page.waitForEvent('filechooser');
+    await chat.getByRole('button', { name: 'Attach a file' }).click();
+    await (await chooser).setFiles([
+      { name: 'red.png', mimeType: 'image/png', buffer: PNG },
+      {
+        name: 'notes.md',
+        mimeType: 'text/markdown',
+        buffer: Buffer.from('# Notes\nThe fruit is a quince.'),
+      },
+    ]);
+    await expect(attached.locator('[data-attached="ready"]')).toHaveCount(2);
+    await expect(attached).toContainText('red.png');
+    // Removable: by its own button.
+    await attached.getByRole('button', { name: 'Remove notes.md' }).click();
+    await expect(attached.locator('[data-attached]')).toHaveCount(1);
+    // By keys: a pasted image is attached too.
+    const box = chat.locator('[data-chat-input]');
+    await box.focus();
+    await box.evaluate(
+      (el, bytes) => {
+        const data = new DataTransfer();
+        data.items.add(new File([new Uint8Array(bytes)], 'pasted.png', { type: 'image/png' }));
+        el.dispatchEvent(
+          new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+        );
+      },
+      [...PNG],
+    );
+    await expect(attached.locator('[data-attached="ready"]')).toHaveCount(2);
+    // A file of another kind is refused by the server, saying why.
+    const other = page.waitForEvent('filechooser');
+    await chat.getByRole('button', { name: 'Attach a file' }).click();
+    await (await other).setFiles([
+      {
+        name: 'tool',
+        mimeType: 'application/octet-stream',
+        buffer: Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 1]),
+      },
+    ]);
+    await expect(attached.locator('[data-attached="failed"]')).toContainText('Only images');
+    await attached.getByRole('button', { name: 'Remove tool' }).click();
+    // Sent as @path after the words; the box empties; the message shows its images.
+    await box.fill('What colour are these?');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => prompts.length).toBe(1);
+    expect(prompts[0]).toMatch(
+      /^What colour are these\? @\/\S+\/attachments\/[\w-]+\/\d{8}-\d{6}-[a-z0-9]{8}\.png @\/\S+\.png $/,
+    );
+    await expect(attached).toHaveCount(0);
+    const shown = chat.locator('[data-chat-rows] [data-attachments] img');
+    await expect(shown).toHaveCount(2);
+    await expect
+      .poll(() => shown.first().evaluate((img) => (img as HTMLImageElement).naturalWidth))
+      .toBe(1);
+  } finally {
+    await hosted.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
+test('a draft stays: its text, caret and files kept per session through Terminal, another session, Hide the list and a reload; gone once sent or cleared', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const rye = await hostedWith(page, 'Rye', (base) => commands(base, 'rye', 2));
+  const spelt = await hostedWith(page, 'Spelt', (base) => commands(base, 'spelt', 2));
+  const prompts: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/chat/prompt')) {
+      prompts.push(String((r.postDataJSON() as { text?: string }).text ?? ''));
+    }
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${rye.session.id}`);
+    const chat = await showChat(page);
+    const box = chat.locator('[data-chat-input]');
+    const attached = chat.getByRole('list', { name: 'Attached to this message' });
+    const caret = () => box.evaluate((el) => (el as HTMLTextAreaElement).selectionStart);
+    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    const open = (title: string) => nav.locator('[data-session-link]', { hasText: title }).click();
+    const views = page.getByRole('radiogroup', { name: 'Chat or terminal' });
+    const DRAFT = 'Half a thought about the mill';
+
+    await box.fill(DRAFT);
+    await box.evaluate((el) => (el as HTMLTextAreaElement).setSelectionRange(7, 7));
+    const chooser = page.waitForEvent('filechooser');
+    await chat.getByRole('button', { name: 'Attach a file' }).click();
+    await (await chooser).setFiles([{ name: 'mill.png', mimeType: 'image/png', buffer: PNG }]);
+    await expect(attached.locator('[data-attached="ready"]')).toHaveCount(1);
+    const kept = async () => {
+      await expect(box).toHaveValue(DRAFT);
+      await expect(attached.locator('[data-attached="ready"]')).toHaveCount(1);
+      await expect(attached).toContainText('mill.png');
+    };
+
+    // Chat -> Terminal -> Chat: the text, the caret and the file are where they were; the
+    // terminal's own input never got them.
+    await views.getByRole('radio', { name: 'Terminal' }).click();
+    await expect(chat).toHaveCount(0);
+    expect(await screen(page)).not.toContain(DRAFT);
+    await views.getByRole('radio', { name: 'Chat' }).click();
+    await kept();
+    expect(await caret()).toBe(7);
+
+    // Another session has its own box; coming back finds this one's.
+    await open('Spelt');
+    await expect(page).toHaveURL(new RegExp(`/sessions/${spelt.session.id}`));
+    await expect(box).toHaveValue('');
+    await expect(attached).toHaveCount(0);
+    await box.fill('Spelt only');
+    await open('Rye');
+    await expect(page).toHaveURL(new RegExp(`/sessions/${rye.session.id}`));
+    await kept();
+
+    // Hide the list and back.
+    await page.getByRole('button', { name: 'Hide the list' }).click();
+    await expect(nav).toHaveCount(0);
+    await kept();
+    await page.getByRole('button', { name: 'Show the list' }).click();
+    await expect(nav).toBeVisible();
+
+    // A reload: the same, the image's picture from the server.
+    await page.reload();
+    await kept();
+    expect(await caret()).toBe(7);
+    await expect
+      .poll(() => attached.locator('img').evaluate((img) => (img as HTMLImageElement).naturalWidth))
+      .toBe(1);
+
+    // Sent: gone from the box, after a switch and a reload too.
+    await box.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => prompts.length).toBe(1);
+    expect(prompts[0]).toMatch(/^Half a thought about the mill @\/\S+\.png $/);
+    await expect(box).toHaveValue('');
+    await expect(attached).toHaveCount(0);
+    await views.getByRole('radio', { name: 'Terminal' }).click();
+    await views.getByRole('radio', { name: 'Chat' }).click();
+    await expect(box).toHaveValue('');
+    await page.reload();
+    await expect(box).toHaveValue('');
+    await expect(attached).toHaveCount(0);
+
+    // Cleared by hand: gone too.
+    await open('Spelt');
+    await expect(box).toHaveValue('Spelt only');
+    await box.fill('');
+    await page.reload();
+    await expect(box).toHaveValue('');
+  } finally {
+    await rye.remove();
+    await spelt.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
+test('a screen of Claude Code’s own: marked in the / menu, the terminal shown for one sent from the chat and the chat back once it closes, the notice with Show the terminal and Close it, text written meanwhile kept', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const hosted = await hostedWith(page, 'Barley', (base) => commands(base, 'barley', 2));
+  const prompts: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/chat/prompt')) {
+      prompts.push(String((r.postDataJSON() as { text?: string }).text ?? ''));
+    }
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    const box = chat.locator('[data-chat-input]');
+    const commandsMenu = chat.getByRole('listbox', { name: 'Commands and skills' });
+    const views = page.getByRole('radiogroup', { name: 'Chat or terminal' });
+    const terminalShown = () =>
+      expect(views.getByRole('radio', { name: 'Terminal' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+    const chatShown = () =>
+      expect(views.getByRole('radio', { name: 'Chat' })).toHaveAttribute('aria-checked', 'true');
+    const notice = page.locator('[data-screen-notice]');
+    const shownFor = page.locator('[data-screen-shown]');
+
+    // The / menu marks a command that opens a screen of its own; one in no list still goes.
+    await box.click();
+    await box.pressSequentially('/stat');
+    const status = commandsMenu.getByRole('option').filter({ hasText: 'Show Claude Code status' });
+    await expect(status.locator('[data-opens-screen]')).toHaveText('Opens in the terminal');
+    await expect(
+      commandsMenu.getByRole('option', { name: /\/compact/ }).locator('[data-opens-screen]'),
+    ).toHaveCount(0);
+    await box.fill('/no-such-command');
+    await expect(chat.locator('[data-composer-menu]')).toContainText(
+      'Not in the list: Enter sends it to Claude Code as typed.',
+    );
+    await box.fill('');
+    await box.pressSequentially('/status');
+    await expect(commandsMenu.getByRole('option').first()).toContainText('/status');
+    await page.keyboard.press('Enter');
+    await expect(box).toHaveValue('/status ');
+
+    // Sent from the chat: the terminal shows by itself, saying why, with the way back.
+    const sentAt = Date.now();
+    await page.keyboard.press('Enter');
+    await expect(shownFor).toContainText('Shown for /status, sent from the chat');
+    test.info().annotations.push({
+      type: 'measure',
+      description: `sent to the terminal shown for it: ${Date.now() - sentAt} ms`,
+    });
+    await terminalShown();
+    await shows(page, /esc to close/);
+    await shownFor.getByRole('button', { name: 'Back to the chat' }).click();
+    await chatShown();
+
+    // The chat says what the terminal shows, by its name and keys; what is written waits.
+    await expect(notice).toContainText('“Settings” is open in the terminal');
+    await expect(notice).toContainText('←/→ to switch · esc to close');
+    await expect(notice.getByRole('button', { name: 'Show the terminal' })).toBeVisible();
+    await box.fill('After the screen');
+    await page.keyboard.press('Enter');
+    await expect(chat.locator('[data-chat-held]')).toContainText('Not sent');
+    await expect(box).toHaveValue('After the screen');
+    expect(prompts).toEqual(['/status ']);
+    // Sent anyway, the server refuses it: typed into the screen, it would choose or search there.
+    const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+      token: string;
+    };
+    const refused = await page.request.post(
+      `/api/hosted-sessions/${hosted.session.id}/chat/prompt`,
+      {
+        headers: { 'X-Vitrine-Token': token },
+        data: { text: 'typed into the screen' },
+      },
+    );
+    expect(refused.status()).toBe(409);
+    expect(((await refused.json()) as { error: string }).error).toContain(
+      'Claude Code shows “Settings” in the terminal, so the message was not typed',
+    );
+    // The notice's controls are reached by Tab from the box backwards.
+    await page.keyboard.press('Shift+Tab');
+    await expect(notice.getByRole('button', { name: 'Close it (Esc)' })).toBeFocused();
+
+    // Close it sends Esc: the screen and the notice go; the text waiting can go now.
+    await notice.getByRole('button', { name: 'Close it (Esc)' }).click();
+    await expect(notice).toHaveCount(0);
+    await box.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => prompts.length).toBe(2);
+    expect(prompts[1]).toBe('After the screen');
+    await expect(box).toHaveValue('');
+
+    // Opened in the terminal: the chat offers Show the terminal; Esc there closes it and the chat
+    // comes back by itself.
+    await views.getByRole('radio', { name: 'Terminal' }).click();
+    await shows(page, /reply: After the screen/);
+    await page.locator('[data-terminal] .xterm-helper-textarea').focus();
+    await page.keyboard.type('/model');
+    await page.keyboard.press('Enter');
+    await shows(page, /esc to cancel/);
+    await views.getByRole('radio', { name: 'Chat' }).click();
+    await expect(notice).toContainText('“Select model” is open in the terminal');
+    // Esc in the box closes it too.
+    await box.focus();
+    await page.keyboard.press('Escape');
+    await expect(notice).toHaveCount(0);
+    await views.getByRole('radio', { name: 'Terminal' }).click();
+    await shows(page, /Kept model as fake/);
+    await page.locator('[data-terminal] .xterm-helper-textarea').focus();
+    await page.keyboard.type('/status');
+    await page.keyboard.press('Enter');
+    await views.getByRole('radio', { name: 'Chat' }).click();
+    await notice.getByRole('button', { name: 'Show the terminal' }).click();
+    await terminalShown();
+    await expect(shownFor).toContainText('Shown for “Settings”');
+    await page.locator('[data-terminal] .xterm-helper-textarea').focus();
+    await page.keyboard.press('Escape');
+    await chatShown();
+    await expect(shownFor).toHaveCount(0);
+    await expect(notice).toHaveCount(0);
+  } finally {
+    await hosted.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
+test('the hooks note says why replies come a block at a time: not installed (Install), then a reply without a call, then nothing once a call comes; Settings says how', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  // Claude's text, written after the server started.
+  const hosted = await hostedWith(page, 'Rye', (base) =>
+    line({
+      ...base,
+      type: 'assistant',
+      uuid: 'rye-a-1',
+      timestamp: iso(1),
+      message: {
+        id: 'msg_rye_1',
+        role: 'assistant',
+        model: 'claude-haiku-5-5',
+        content: [{ type: 'text', text: 'Rye makes a dense loaf.' }],
+      },
+    }),
+  );
+  const root = dirname(dirname(hosted.shop));
+  const settings = join(root, 'claude', 'settings.json');
+  const before = readFileSync(settings, 'utf8');
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    const box = chat.locator('[data-chat-input]');
+    const note = chat.locator('[data-hooks-note]');
+
+    // Not in Claude Code's settings: said while Claude works, with Install and the way to Settings.
+    await box.fill('busy 6');
+    await box.press('Enter');
+    await expect(note).toHaveAttribute('data-hooks-note', 'missing');
+    await expect(note).toContainText('Vitrine’s chat hooks are not in Claude Code’s settings');
+    await note.getByRole('button', { name: 'Install the chat hooks' }).click();
+    await expect(page.getByText('The chat hooks are installed.')).toBeVisible();
+    expect(JSON.parse(readFileSync(settings, 'utf8')).hooks.MessageDisplay).toHaveLength(1);
+
+    // In place, yet Claude wrote since the server started and this session never called: said.
+    await expect(note).toHaveAttribute('data-hooks-note', 'silent', { timeout: 15_000 });
+    await expect(note).toContainText('Claude wrote its last reply without calling Vitrine’s hook');
+
+    // A call comes from the session: all is well, nothing is said.
+    const secret = readFileSync(join(root, 'vitrine', 'hooks', 'token'), 'utf8').trim();
+    const call = await page.request.post('/api/hooks/MessageDisplay', {
+      headers: { 'X-Vitrine-Hook': secret },
+      data: {
+        session_id: hosted.sid,
+        transcript_path: hosted.transcript,
+        cwd: hosted.shop,
+        hook_event_name: 'MessageDisplay',
+        turn_id: 't-rye',
+        message_id: 'm-rye',
+        index: 0,
+        final: true,
+        delta: 'Rye bread is dense.',
+      },
+    });
+    expect(call.status()).toBe(200);
+    await expect(note).toHaveCount(0);
+
+    // Settings: each hook in place, what was heard, how to set them up from a terminal.
+    await page.goto(`/settings?q=${encodeURIComponent('Chat hooks')}`);
+    const section = page.getByRole('region', { name: 'Chat hooks' });
+    await expect(section.locator('[data-chat-hook="MessageDisplay"]')).toHaveAttribute(
+      'data-state',
+      'here',
+    );
+    await expect(section).toContainText('In place, posting to this server.');
+    await expect(section).toContainText('A session last called them just now.');
+    await expect(section).toContainText('vitrine hooks install');
+  } finally {
+    writeFileSync(settings, before);
+    await hosted.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
+test('what the next prompt carries: the answers waiting for it above the box, withdrawn, edited by keys and sent now, then shown under the prompt that carried them', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const hosted = await hostedWith(page, 'Spelt', (base) => commands(base, 'spelt', 1));
+  const flag = join(hosted.shop, '.prompt-hook');
+  writeFileSync(flag, '');
+  /** A question on the session; with an answer, answered for its next prompt. */
+  const ask = async (text: string) => {
+    let id = '';
+    await expect
+      .poll(
+        async () => {
+          const res = await page.request.post(`/api/sessions/${hosted.sid}/records`, {
+            data: { kind: 'question', text },
+          });
+          if (res.status() === 201)
+            id = ((await res.json()) as { record: { id: string } }).record.id;
+          return res.status();
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(201);
+    return id;
+  };
+  const answer = async (id: string, text: string) => {
+    const res = await page.request.post('/api/hosted-sessions/answers', {
+      headers: hosted.headers,
+      data: { question: id, text, via: 'next' },
+    });
+    expect(res.status()).toBe(200);
+  };
+  try {
+    const long = `Use the rye starter. ${'Feed it twice a day and keep it warm. '.repeat(12)}`;
+    await answer(await ask('Which starter should the loaf use?'), long);
+    await answer(await ask('Bake at what temperature?'), '230 °C');
+    const slash = await ask('Slash the top?');
+    await answer(slash, 'Yes, once');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    const box = chat.locator('[data-chat-input]');
+    const next = chat.locator('[data-next-prompt]');
+    const line = (text: string) => next.locator('li[data-next-answer]').filter({ hasText: text });
+    const sentWith = chat.locator('[data-chat-context]');
+
+    // Above the box: what the next prompt carries, each question and answer, where it came from.
+    await expect(next).toContainText('Your next prompt carries 3 answers');
+    await expect(next).toContainText('Vitrine adds them to what you send next');
+    const starter = line('Which starter');
+    await expect(starter).toContainText('q1, asked');
+    await expect(starter).toContainText('answered in Vitrine');
+    // A long answer is folded; Show all opens it.
+    await starter.getByRole('button', { name: 'Show all' }).click();
+    await expect(starter.getByRole('button', { name: 'Show less' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    // Above the box, never over it.
+    const nextBox = await next.boundingBox();
+    const boxBox = await box.boundingBox();
+    expect((nextBox?.y ?? 0) + (nextBox?.height ?? 0)).toBeLessThanOrEqual((boxBox?.y ?? 0) + 1);
+
+    // By mouse: withdrawn, the question opens again.
+    await line('Slash the top?').getByRole('button', { name: 'Withdraw' }).click();
+    await expect(line('Slash the top?')).toHaveCount(0);
+    await expect(next).toContainText('Your next prompt carries 2 answers');
+
+    // By keys: from the box back to the last answer's Edit; Enter opens it, Enter saves.
+    await box.focus();
+    for (let n = 0; n < 3; n++) await page.keyboard.press('Shift+Tab');
+    const bake = line('Bake at what temperature?');
+    await expect(bake.getByRole('button', { name: 'Edit' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(bake.getByRole('textbox')).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type('220 °C, with steam');
+    await page.keyboard.press('Enter');
+    await expect(bake).toContainText('220 °C, with steam');
+
+    // Send now: typed as a prompt, and the other answer waiting goes with it, as its button says.
+    const send = starter.getByRole('button', { name: 'Send now' });
+    await expect(send).toHaveAttribute('title', /other answer waiting goes with it/);
+    await send.click();
+    await expect(next).toHaveCount(0, { timeout: 20_000 });
+    await expect(sentWith.first()).toContainText('Sent with this prompt: your answer to q2', {
+      timeout: 20_000,
+    });
+    await sentWith.first().getByRole('button', { name: 'Show what Claude read' }).click();
+    await expect(sentWith.first()).toContainText('220 °C, with steam');
+
+    // Answered again for the next prompt: the box's prompt carries it.
+    await answer(slash, 'Yes, once, lengthwise');
+    await expect(next).toContainText('Your next prompt carries 1 answer');
+    await box.fill('Start the dough');
+    await box.press('Enter');
+    await expect(sentWith.last()).toContainText('Sent with this prompt: your answer to q3', {
+      timeout: 20_000,
+    });
+    await expect(next).toHaveCount(0);
+  } finally {
+    rmSync(flag, { force: true });
+    await hosted.remove();
   }
   expect(problems).toEqual([]);
 });

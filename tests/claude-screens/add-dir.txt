@@ -1,0 +1,40 @@
+
+∷ /status checks your setup if Claude can't be reached
+
+∷ Interrupted · What should Claude do instead?
+
+❯ /agents                                                                                                               
+  ⎿  The /agents wizard has been removed.
+     
+     Ask Claude to create or update subagents for you (e.g. "create a code-reviewer subagent that ..."),
+     or edit the files directly:
+       • .claude/agents/       (this project)
+       • ~/.claude/agents/     (all projects)
+     
+     Docs: https://code.claude.com/docs/en/sub-agents
+
+❯ /export                                                                                                               
+  ⎿  Export cancelled
+
+❯ /memory 
+  ⎿  Closed memory
+
+❯ /ide 
+  ⎿  Kept IDE selection
+
+❯ /plugin                                                                                                               
+
+❯ /privacy-settings                                                                                                     
+  ⎿  Review and manage your privacy settings at https://claude.ai/settings/data-privacy-controls
+
+❯ /feedback                                                                                                             
+  ⎿  /feedback has been disabled via the DISABLE_BUG_COMMAND environment variable
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Add directory to workspace
+
+  Claude Code will be able to read files in this directory and make edits when auto-accept edits is on.
+  
+  Directory path
+  > ../other-project
+
+  enter to add

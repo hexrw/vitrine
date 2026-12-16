@@ -87,6 +87,10 @@ const LABEL: Record<ShortcutId, string> = {
   'terminals.focus': 'Type in the session: the chat’s box, or the terminal',
   'terminals.new': 'Start a new session',
   'terminals.full': 'Full window: the terminal alone, or the page again',
+  'terminals.find':
+    'Find in the conversation: the whole transcript, read back from its end (⌘F inside the chat)',
+  'terminals.list':
+    'List: hide the list of sessions for the chat’s and terminal’s room, or show it',
   'terminals.leave': 'Leave the terminal: the keys go back to the page',
   'terminals.paste': 'Paste into the terminal (Ctrl+Shift+V off a Mac)',
   'terminals.copy':

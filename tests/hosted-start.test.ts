@@ -821,6 +821,31 @@ describe('folders while a path is typed', () => {
     expect((await list('~/.')).folders.map((f) => f.name)).toEqual(['.cache']);
     expect(await error(await api('/folders?path=relative/path'), 400)).toMatch(/absolute path/);
   });
+
+  test('with files too, for the chat’s @: names only, marked, never read', async () => {
+    const list = async (path: string) =>
+      (await (
+        await api(`/folders?path=${encodeURIComponent(path)}&files=1`)
+      ).json()) as HostedFoldersResponse;
+    const kiosk = join(work, 'kiosk');
+    writeFileSync(join(kiosk, 'cart.ts'), 'export {};');
+    writeFileSync(join(kiosk, 'Cargo.toml'), '');
+    mkdirSync(join(kiosk, 'carts'), { recursive: true });
+    const found = await list(join(kiosk, 'car'));
+    expect(found.folders.map((f) => [f.name, f.file ?? false])).toEqual([
+      ['Cargo.toml', true],
+      ['cart.ts', true],
+      ['carts', false],
+    ]);
+    // Without it, as before: folders only.
+    expect(
+      (
+        (await (
+          await api(`/folders?path=${encodeURIComponent(join(kiosk, 'car'))}`)
+        ).json()) as HostedFoldersResponse
+      ).folders.map((f) => f.name),
+    ).toEqual(['carts']);
+  });
 });
 
 test('every one of them needs the terminal token', async () => {

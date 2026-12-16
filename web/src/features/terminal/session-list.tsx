@@ -110,7 +110,10 @@ export interface SessionListActions {
    * full window, the Activity panel (activity; answer, where what it waits on is answered) or the
    * Copy panel (copy). On the open session full window and the Activity panel switch.
    */
-  show(session: HostedSession, then: 'type' | 'full' | 'activity' | 'answer' | 'copy' | null): void;
+  show(
+    session: HostedSession,
+    then: 'type' | 'full' | 'list' | 'find' | 'activity' | 'answer' | 'copy' | null,
+  ): void;
   /** Its last reply on the clipboard (y, Copy last reply). */
   copyReply(session: HostedSession, format: CopyFormat): void;
   /** The open terminal's selection, as the screen shows it. */
@@ -163,7 +166,7 @@ export interface SessionListProps {
   /** The owner's life-cycle limits, for the words that name them. */
   limits?: LifecycleLimits;
   /** How the open session's view stands, for its menu's switches. */
-  openView?: { activity: boolean; full: boolean };
+  openView?: { activity: boolean; full: boolean; list?: 'shown' | 'hidden' | null };
   /** The view the open session's pane shows: the row's menu offers the other. */
   paneView?: PaneView;
 }

@@ -675,10 +675,10 @@ export function homeRelative(path: string): string {
 
 /**
  * The folders a typed path may go on to: the folders in it when it ends in /, else those beside
- * it whose names start with its last part. Directories only; hidden ones only when the part typed
- * starts with a dot. Never reads a file.
+ * it whose names start with its last part. Directories only (with `files`, files too, marked, for
+ * the chat's @); hidden ones only when the part typed starts with a dot. Never reads a file.
  */
-export function listFolders(typed: string): HostedFoldersResponse {
+export function listFolders(typed: string, { files = false } = {}): HostedFoldersResponse {
   const path = homeRelative(typed.trim());
   if (!isAbsolute(path)) throw new HostedError('Type an absolute path, or one starting with ~/.');
   // The last part as typed: ~/Work/. goes on to Work's hidden folders, not to Work beside it.
@@ -698,7 +698,12 @@ export function listFolders(typed: string): HostedFoldersResponse {
     if (name.startsWith('.') && !prefix.startsWith('.')) continue;
     if (!name.toLowerCase().startsWith(prefix)) continue;
     const full = join(folder, name);
-    if (!(entry.isDirectory() || (entry.isSymbolicLink() && isDir(full)))) continue;
+    if (!(entry.isDirectory() || (entry.isSymbolicLink() && isDir(full)))) {
+      if (files && (entry.isFile() || entry.isSymbolicLink())) {
+        folders.push({ path: full, name, git: false, file: true });
+      }
+      continue;
+    }
     folders.push({ path: full, name, git: exists(join(full, '.git')) });
   }
   folders.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));

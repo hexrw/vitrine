@@ -13,9 +13,14 @@ describe('the Sessions page search', () => {
   });
 
   test('anything else opens nothing', () => {
-    for (const search of ['', '?new=0', '?new=false', '?new=no', '?other']) {
+    for (const search of ['', '?new=0', '?new=false', '?new=no', '?other', '?pane=shell']) {
       expect(parseTerminalsSearch(read(search))).toEqual({});
     }
+  });
+
+  test('?pane shows the terminal or the chat of the open session', () => {
+    expect(parseTerminalsSearch(read('?pane=terminal'))).toEqual({ pane: 'terminal' });
+    expect(parseTerminalsSearch(read('?pane=chat&new=1'))).toEqual({ new: true, pane: 'chat' });
   });
 
   test('with ?new, what the dialog opens with; what does not fit is dropped', () => {

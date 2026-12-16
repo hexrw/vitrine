@@ -1,0 +1,40 @@
+
+  ⎿  Kept model as Haiku 5.5
+
+❯ /doctor                                                                                                               
+
+∷ /status checks your setup if Claude can't be reached
+
+∷ Interrupted · What should Claude do instead?
+
+❯ /agents                                                                                                               
+  ⎿  The /agents wizard has been removed.
+
+     Ask Claude to create or update subagents for you (e.g. "create a code-reviewer subagent that ..."),
+     or edit the files directly:
+       • .claude/agents/       (this project)
+       • ~/.claude/agents/     (all projects)
+
+     Docs: https://code.claude.com/docs/en/sub-agents
+
+❯ /export                                                                                                               
+  ⎿  Export cancelled
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Rewind
+       
+  Restore the code and/or conversation to the point before…
+
+    /doctor
+    No code changes
+
+    /agents
+    No code changes
+
+    /export
+    No code changes
+
+  ❯ (current)
+
+  
+
+  ↑/↓ to navigate · enter to continue · n to cancel

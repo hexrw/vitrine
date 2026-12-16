@@ -174,8 +174,15 @@ export class ChatLive {
     Pick<ChatLiveOptions, 'notify' | 'status' | 'auto' | 'onAuto'>;
   #poll: ReturnType<typeof setInterval> | null = null;
   #closed = false;
+  /** When this object began: what it heard is since then (the server's start). */
+  readonly #startedAt: number;
+  /** The last hook call taken, from any session. */
+  #heardAt: number | null = null;
+  /** The last hook call from this machine refused for its secret. */
+  #refused: { at: number; why: string } | null = null;
 
   constructor(options: ChatLiveOptions = {}) {
+    this.#startedAt = (options.now ?? Date.now)();
     this.#options = {
       holdMs: options.holdMs ?? HOLD_MS,
       pollMs: options.pollMs ?? 2000,
@@ -198,6 +205,7 @@ export class ChatLive {
     if (!id || this.#closed) return null;
     const live = this.#live(id);
     live.heardAt = this.#options.now();
+    this.#heardAt = live.heardAt;
     switch (event) {
       case 'MessageDisplay':
         this.#display(live, input);
@@ -481,6 +489,20 @@ export class ChatLive {
       default:
         return refuse('unknown answer');
     }
+  }
+
+  /** A hook call from this machine refused for a missing or wrong secret (chat-routes.ts). */
+  refusedHook(why: string): void {
+    this.#refused = { at: this.#options.now(), why };
+  }
+
+  /** What the hooks did since this server started, for GET /api/chat/hooks. */
+  heard(): {
+    startedAt: number;
+    heardAt: number | null;
+    refused: { at: number; why: string } | null;
+  } {
+    return { startedAt: this.#startedAt, heardAt: this.#heardAt, refused: this.#refused };
   }
 
   // ------------------------------------------------------------ the pages

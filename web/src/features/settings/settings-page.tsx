@@ -52,6 +52,7 @@ import { useOfferActions } from '@/features/palette/page-actions';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { GROUP_BY, GROUP_LABEL, LAYOUT_LABEL } from '@/lib/glossary';
+import { HOOKS } from '@/lib/glossary-chat';
 import { SETTINGS, SETTINGS_PAGE } from '@/lib/glossary-settings';
 import { SLOT } from '@/lib/glossary-terminal';
 import { type BoardView, defaultViewWord, parseDefaultView } from '@/lib/search';
@@ -67,6 +68,7 @@ import {
   valueText,
 } from '@/lib/settings-page';
 import { sidebarOrder } from '@/lib/sidebar';
+import { CHAT_HOOKS_WORDS, ChatHooksSection } from './chat-hooks-section';
 import { type Choice, ChoiceSelect, NumberField, Segmented, TextField } from './controls';
 import { anchorOf, GroupIndex, jumpToGroup } from './group-index';
 import { BROWSER_NOTIFICATIONS_WORDS, BrowserNotificationsRow } from './notifications-section';
@@ -408,6 +410,7 @@ const LAID_OUT = [
   'usage',
   'slot',
   'providers',
+  'chat-hooks',
   'permissions',
   'retention',
 ];
@@ -415,6 +418,7 @@ const LAID_OUT = [
 const OWN: Record<string, { label: string; words: string }> = {
   slot: { label: SLOT.settingsTitle, words: SLOT_WORDS },
   providers: { label: PROVIDERS_TITLE, words: PROVIDERS_WORDS },
+  'chat-hooks': { label: HOOKS.title, words: CHAT_HOOKS_WORDS },
 };
 const GROUPS = pageGroups(
   SETTING_GROUPS,
@@ -952,6 +956,11 @@ function Groups({
     providers: (
       <div hidden={!groupShown('providers', query)}>
         <ProvidersSection anchor={anchorOf('providers')} query={query} />
+      </div>
+    ),
+    'chat-hooks': (
+      <div hidden={!groupShown('chat-hooks', query)}>
+        <ChatHooksSection anchor={anchorOf('chat-hooks')} query={query} />
       </div>
     ),
     permissions: (

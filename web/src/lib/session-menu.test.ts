@@ -82,7 +82,7 @@ describe('a row’s menu, by state', () => {
       'interrupt',
     ]);
     const open = sessionMenu(hosted({ status: 'busy' }), ctx({ open: true }));
-    expect(ids(open).slice(0, 3)).toEqual(['focus', 'showTerminal', 'openTab']);
+    expect(ids(open).slice(0, 4)).toEqual(['focus', 'showTerminal', 'find', 'openTab']);
   });
 
   test('waiting on the owner: Answer comes right after the ways to open it', () => {
@@ -173,6 +173,34 @@ describe('a row’s menu, by state', () => {
     expect(entry(menu, 'activity')?.checked).toBe(true);
     expect(entry(menu, 'keepAwake')?.checked).toBe(true);
     expect(entry(menu, 'full')?.label).toBe('Leave full window');
+  });
+
+  test('the list: hidden or shown again from every menu, with L, where the page has it beside', () => {
+    const shown = sessionMenu(hosted(), ctx({ open: true, list: 'shown' }));
+    expect(ids(shown).slice(0, 7)).toEqual([
+      'focus',
+      'showTerminal',
+      'find',
+      'openTab',
+      'full',
+      'list',
+      'activity',
+    ]);
+    expect(entry(shown, 'list')).toMatchObject({
+      label: 'Hide the list',
+      name: 'List',
+      shortcut: 'terminals.list',
+    });
+    const hidden = sessionMenu(hosted(), ctx({ open: true, list: 'hidden' }));
+    expect(entry(hidden, 'list')?.label).toBe('Show the list');
+    // Another row's menu hides it as it opens that session; a phone has no list beside.
+    expect(entry(sessionMenu(hosted(), ctx({ list: 'shown' })), 'list')?.label).toBe(
+      'Hide the list',
+    );
+    expect(entry(sessionMenu(hosted(), ctx()), 'list')).toBeUndefined();
+    expect(
+      ids(barMenu(hosted(), { ...ctx({ list: 'hidden' }), selection: false, asShown: false })),
+    ).toContain('list');
   });
 });
 

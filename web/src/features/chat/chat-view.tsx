@@ -7,28 +7,42 @@
 // from further back slip in above without moving it), and more come in as the top is reached.
 // The view follows the end while it is there.
 import type { ChatRequest, HostedSession } from '@shared/types';
-import { useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, SquareTerminal } from 'lucide-react';
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowDown, Bot, Hourglass, SquareTerminal, Target } from 'lucide-react';
 import {
+  type MouseEvent,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import { useSessionCalls } from '@/api/calls';
+import {
+  chatHooksQuery,
   interruptSession,
   readDraft,
   readOlder,
   rereadConversation,
+  screenKey,
   sendPrompt,
   takeDraft,
   useChatLive,
   useConversation,
+  useTerminalScreen,
 } from '@/api/chat';
+import { oneTabStop } from '@/components/one-tab-stop';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { SessionDialogBox } from '@/features/answers/dialog-box';
 import { InlineError } from '@/features/errors/error-box';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { cardState } from '@/lib/chat-cards';
+import { chatStrips } from '@/lib/chat-strips';
 import {
   boxState,
   type ChatRow,
+  canSend,
   chatRows,
   growWindow,
   needsOlder,
@@ -39,10 +53,16 @@ import {
   windowStart,
 } from '@/lib/conversation';
 import { BOX, CARD, CHAT } from '@/lib/glossary-chat';
+import { hooksNote, lastTextAt, SILENT_AFTER_MS } from '@/lib/hooks-note';
+import { commandOf, FROM_HERE_MS, screenNotice } from '@/lib/screen-notice';
 import { cn } from '@/lib/utils';
+import { ChatFind } from './chat-find';
 import { ItemRow, LiveBlock, SentBubble } from './chat-items';
+import { HooksNote } from './hooks-note';
+import { NextPrompt } from './next-prompt';
 import { PromptBox } from './prompt-box';
 import { EndedNote, RequestCard } from './request-card';
+import { ScreenNoticeCard } from './screen-notice';
 
 export interface ChatViewProps {
   /** The Claude session whose conversation shows. */
@@ -62,8 +82,15 @@ export interface ChatViewProps {
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   /** Names itself a region (the Sessions page); in a section that names it already, not. */
   labelled?: boolean;
-  /** Shows the terminal (the Sessions page's switch), for a dialog only it can answer now. */
-  onTerminal?: () => void;
+  /**
+   * Shows the terminal (the Sessions page's switch), for a dialog only it can answer now. With
+   * `screen`, for a screen of Claude Code's own Claude waits on: the page shows the terminal until
+   * it closes, then the chat again (`command`: what opened it, or its name; `at`: when it was
+   * asked for, so the page acts once).
+   */
+  onTerminal?: (screen?: { name: string | null; at: number; auto: boolean }) => void;
+  /** A new number each time Find in the conversation is asked for from outside (a menu, a key). */
+  find?: number;
   className?: string;
 }
 
@@ -112,6 +139,19 @@ const LOG_MAX = 10;
 const LOG_MS = 15 * 60_000;
 const NO_ANCHOR = { key: null, owed: 0 };
 
+/**
+ * The rows are one Tab stop (docs/web.md, "Where an action lives"): Tab enters at the row last
+ * read with the keys, else the newest; ↑ ↓ Home End move between rows; Tab walks the row's own
+ * controls (a call's line, Copy, Show all) and then leaves for the prompt box.
+ */
+const ROWS = oneTabStop({
+  items: ':scope > li > article',
+  current: [':scope > li > article[data-chat-current]', ':scope > li:last-child > article'],
+  keepTab: '[data-chat-rows] > li',
+  itemsTakeFocus: true,
+});
+const CURRENT = 'data-chat-current';
+
 export default function ChatView({
   sessionId,
   hosted,
@@ -123,6 +163,7 @@ export default function ChatView({
   inputRef,
   labelled = true,
   onTerminal,
+  find = 0,
   className,
 }: ChatViewProps) {
   const client = useQueryClient();
@@ -156,8 +197,33 @@ export default function ChatView({
     };
   }, [lastFinal, status, sessionId, active, client]);
 
-  // Prompts sent from here go once the transcript shows them.
   const items = held?.items ?? [];
+
+  // Why replies would come a block at a time, from what the server knows of the hooks
+  // (lib/hooks-note.ts); nothing until both it and the session's live state are read.
+  const hooksRead = useQuery({ ...chatHooksQuery, enabled: active }).data;
+  const textAt = lastTextAt(items);
+  const heardAt = live?.heardAt ?? null;
+  const hookNote = hooksNote({
+    hooks: live ? hooksRead : undefined,
+    heardAt,
+    lastTextAt: textAt,
+    busy,
+    now,
+  });
+  // A reply that came without a call is told once the call had time to come.
+  useEffect(() => {
+    if (textAt === null || heardAt !== null) return;
+    const wait = textAt + SILENT_AFTER_MS - Date.now();
+    if (wait <= 0) {
+      setNow(Date.now());
+      return;
+    }
+    const timer = window.setTimeout(() => setNow(Date.now()), wait + 50);
+    return () => window.clearTimeout(timer);
+  }, [textAt, heardAt]);
+
+  // Prompts sent from here go once the transcript shows them.
   useEffect(() => {
     if (sent.length === 0) return;
     const waiting = new Set(waitingPrompts(sent, items).map((s) => s.id));
@@ -167,6 +233,9 @@ export default function ChatView({
   }, [sent, items]);
 
   const rows = chatRows(held, live?.messages ?? [], sent, { now, busy });
+  // What runs for the session now (the Activity panel's State, the same query): above the box.
+  const calls = useSessionCalls(active ? sessionId : null);
+  const strips = chatStrips(calls.data?.state ?? null);
 
   // What Claude asks the owner: the held request, one lost to a restart while Claude still waits
   // (answer it in the terminal), or how the last one ended.
@@ -176,12 +245,72 @@ export default function ChatView({
   if (!liveRequest && shownRequest && status !== 'waiting') setShownRequest(null);
   const card = cardState(shownRequest, live, status === 'waiting');
 
+  // A screen of Claude Code's own in the terminal, which the chat cannot draw (a slash command's
+  // panel, /login, a dialog no card holds): told by Claude's status and read from the screen.
+  const [sentCommand, setSentCommand] = useState<{ command: string; at: number } | null>(null);
+  const running = hosted?.state === 'running' ? hosted : null;
+  const cardHolds = card?.kind === 'request' || card?.kind === 'lost';
+  const screen = useTerminalScreen(active ? (running?.id ?? null) : null, {
+    // A card answers what Claude waits on: the screen is not read for it.
+    waiting: status === 'waiting' && !cardHolds,
+    sentAt: sentCommand?.at ?? null,
+    now,
+  });
+  const notice = running
+    ? screenNotice({
+        status,
+        waitingFor: running.waitingFor ?? null,
+        statusAt: running.statusAt ?? null,
+        card: cardHolds,
+        dialog: screen,
+        sent: sentCommand,
+        now,
+      })
+    : null;
+  // A command sent from this box opened it: the Sessions page shows the terminal by itself, and
+  // the chat again once it closes.
+  const autoShown = useRef<number | null>(null);
+  useEffect(() => {
+    if (!notice?.fromHere || !sentCommand || !onTerminal) return;
+    if (autoShown.current === sentCommand.at) return;
+    autoShown.current = sentCommand.at;
+    onTerminal({ name: notice.command, at: sentCommand.at, auto: true });
+  }, [notice?.fromHere, notice?.command, sentCommand, onTerminal]);
+  // The command's moment passes: the screen is read no more unless Claude waits.
+  useEffect(() => {
+    if (!sentCommand) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), FROM_HERE_MS + 500);
+    return () => window.clearTimeout(timer);
+  }, [sentCommand]);
+  const [closing, setClosing] = useState(false);
+  const closeScreen = () => {
+    if (!running) return;
+    setClosing(true);
+    interruptSession(running.id)
+      .then(
+        () => {
+          window.setTimeout(
+            () => void client.invalidateQueries({ queryKey: screenKey(running.id) }),
+            300,
+          );
+        },
+        (error: Error) => toastFailure(CHAT.screen.closeFailed, error),
+      )
+      .finally(() => setClosing(false));
+  };
+
   // ----------------------------------------------------------- the window
 
   const scroller = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const [showJump, setShowJump] = useState(false);
+  const jumpShown = useRef(false);
+  const jumpable = (on: boolean) => {
+    if (jumpShown.current === on) return;
+    jumpShown.current = on;
+    setShowJump(on);
+  };
   // The window's first row, by key, and the rows a grow at the top could not draw yet (owed):
   // they are drawn the moment the older page being read brings them.
   const [anchor, setAnchor] = useState<{ key: string | null; owed: number }>(NO_ANCHOR);
@@ -264,9 +393,12 @@ export default function ChatView({
       return;
     }
     const moved = at.row.getBoundingClientRect().top - box.getBoundingClientRect().top - at.top;
-    if (Math.abs(moved) < 1) return;
-    box.scrollTop += moved;
-    reading.current = { ...at, scrollTop: box.scrollTop };
+    if (Math.abs(moved) >= 1) {
+      box.scrollTop += moved;
+      reading.current = { ...at, scrollTop: box.scrollTop };
+    }
+    // What came below (a block opened, a new row) leaves the end out of view.
+    jumpable(box.scrollHeight - box.scrollTop - box.clientHeight >= AT_END_PX);
   };
   const holdRef = useRef(hold);
   holdRef.current = hold;
@@ -285,26 +417,85 @@ export default function ChatView({
   const onScroll = () => {
     const box = scroller.current;
     if (!box) return;
+    // The view's own move to hold the row being read (above): nothing the person did.
+    const at = reading.current;
+    if (at?.row.isConnected && Math.abs(box.scrollTop - at.scrollTop) < 1) return;
     const end = box.scrollHeight - box.scrollTop - box.clientHeight < AT_END_PX;
     atEnd.current = end;
-    setShowJump(!end);
+    jumpable(!end);
     reading.current = end ? null : rowAtTop(box);
+  };
+
+  // A call opened or closed, or an output shown whole (anything that says it expands): the row
+  // clicked stays where it is, also at the end, where following the end would push it up by what
+  // it opened.
+  const onClickCapture = (event: MouseEvent<HTMLDivElement>) => {
+    const box = scroller.current;
+    const target = event.target instanceof Element ? event.target : null;
+    const button = target?.closest('[data-chat-rows] button[aria-expanded]');
+    if (!box || !button) return;
+    atEnd.current = false;
+    reading.current = {
+      row: button,
+      top: button.getBoundingClientRect().top - box.getBoundingClientRect().top,
+      scrollTop: box.scrollTop,
+    };
   };
 
   const jump = () => {
     const box = scroller.current;
     atEnd.current = true;
-    setShowJump(false);
+    jumpable(false);
     setAnchor(NO_ANCHOR);
     if (box) box.scrollTop = box.scrollHeight;
   };
 
+  // ------------------------------------------------------------------ find
+
+  // Open while it has a number: a new one each time it is asked for (the field takes the focus).
+  const [findAsk, setFindAsk] = useState<number | null>(null);
+  const [findSeen, setFindSeen] = useState(find);
+  if (find !== findSeen) {
+    setFindSeen(find);
+    if (find > 0) setFindAsk(find);
+  }
+  const showing = useRef<string | null>(null);
+  /** A found item among the rows held: the window takes it in, the view goes to it. */
+  const showFound = (id: string): boolean => {
+    const at = rows.findIndex((r) => r.key === id);
+    if (at < 0) return false;
+    atEnd.current = false;
+    reading.current = null;
+    if (at < start) setAnchor({ key: rows[Math.max(0, at - 3)]?.key ?? null, owed: 0 });
+    showing.current = id;
+    setNow(Date.now());
+    return true;
+  };
+  useLayoutEffect(() => {
+    const id = showing.current;
+    const box = scroller.current;
+    if (!id || !box) return;
+    const row = [...box.querySelectorAll<HTMLElement>('[data-chat-rows] > li')].find(
+      (li) => li.dataset.rowKey === id,
+    );
+    const article = row?.querySelector<HTMLElement>(':scope > article');
+    if (!article) return;
+    showing.current = null;
+    article.scrollIntoView({ block: 'center' });
+    article.focus({ preventScroll: true });
+    article.setAttribute('data-flash', '');
+    window.setTimeout(() => article.removeAttribute('data-flash'), 1600);
+  });
+
   // ------------------------------------------------------- the prompt box
 
   const state = boxState(hosted, daemon);
+  const canType = Boolean(sessionId) && canSend(state);
   const history = promptHistory(items, sent);
   const send = (text: string, again?: SentPrompt) => {
     if (!hosted) return;
+    const command = commandOf(text);
+    if (command) setSentCommand({ command, at: Date.now() });
     const id = again?.id ?? ++sentCounter;
     const entry: SentPrompt = { id, text, at: Date.now(), queued: busy, state: 'sending' };
     setSent((list) => [...list.filter((s) => s.id !== id), entry]);
@@ -388,10 +579,44 @@ export default function ChatView({
       aria-label={labelled ? CHAT.conversation : undefined}
       data-chat-view=""
       className={cn('relative flex min-h-0 min-w-0 flex-1 flex-col bg-card', className)}
+      onKeyDown={(event) => {
+        // Find open: Esc closes it from anywhere in the chat but the box (where Esc interrupts).
+        if (event.key === 'Escape' && findAsk !== null) {
+          if ((event.target as Element).closest('[data-chat-input]')) return;
+          event.preventDefault();
+          setFindAsk(null);
+          return;
+        }
+        // The browser's find sees only the rows drawn: inside the chat, the whole transcript.
+        if (event.key.toLowerCase() !== 'f' || event.altKey || event.shiftKey) return;
+        if (!(event.metaKey || event.ctrlKey) || !sessionId) return;
+        event.preventDefault();
+        setFindAsk(Date.now());
+      }}
     >
+      {findAsk !== null && sessionId && (
+        <ChatFind
+          sessionId={sessionId}
+          cwd={cwd}
+          now={now}
+          ask={findAsk}
+          onClose={() => {
+            setFindAsk(null);
+            // From its field: back to the row read last (else the newest).
+            const rows = scroller.current?.querySelector('[data-chat-rows]');
+            const to =
+              rows?.querySelector<HTMLElement>(':scope > li > article[data-chat-current]') ??
+              rows?.querySelector<HTMLElement>(':scope > li:last-child > article');
+            to?.focus({ preventScroll: true });
+          }}
+          onShow={showFound}
+        />
+      )}
       <div
         ref={scroller}
         onScroll={onScroll}
+        onClickCapture={onClickCapture}
+        data-code-root=""
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]"
       >
         <div className="mx-auto w-full max-w-[var(--chat-width)] px-4 pt-4 pb-6 sm:px-6">
@@ -428,31 +653,67 @@ export default function ChatView({
               onTryAgain={() => void conversation.refetch()}
               retrying={conversation.isFetching}
             />
+          ) : (held?.missing || rows.length === 0) && canType ? (
+            // A new session: nothing written yet, and where to write.
+            <p data-chat-empty="" className="text-muted-foreground text-sm">
+              {CHAT.emptyHere}
+            </p>
           ) : held?.missing || !sessionId ? (
             <p className="text-muted-foreground text-sm">{CHAT.missing}</p>
           ) : rows.length === 0 ? (
             <p className="text-muted-foreground text-sm">{CHAT.empty}</p>
           ) : null}
-          <ol className="grid min-w-0" data-chat-rows="">
+          {/* The feed pattern (WAI-ARIA): each message an article that takes the focus. */}
+          <ol
+            className="grid min-w-0"
+            data-chat-rows=""
+            role="feed"
+            aria-label={CHAT.rows}
+            aria-busy={older === 'reading'}
+            onKeyDown={(event) => {
+              // A code block's own scroller keeps its arrows.
+              if ((event.target as Element).closest('.code-scroll')) return;
+              ROWS.onKeyDown(event);
+            }}
+            onFocusCapture={ROWS.onFocusCapture}
+            onFocus={(event) => {
+              // The row read with the keys is where Tab comes back in.
+              const row = (event.target as Element).closest('[data-chat-rows] > li > article');
+              if (!row || row.hasAttribute(CURRENT)) return;
+              event.currentTarget
+                .querySelector(`:scope > li > article[${CURRENT}]`)
+                ?.removeAttribute(CURRENT);
+              row.setAttribute(CURRENT, '');
+            }}
+          >
             {shown.map((row, i) => (
               <li
                 key={row.key}
+                data-row-key={row.key}
+                // In the feed only the article counts.
+                role="none"
                 className={cn(
                   'min-w-0 [contain-intrinsic-size:auto_4rem] [content-visibility:auto]',
                   spacing(row, shown[i - 1]),
                 )}
               >
-                {row.kind === 'item' && sessionId ? (
-                  <ItemRow item={row.item} sessionId={sessionId} cwd={cwd} now={now} />
-                ) : row.kind === 'live' ? (
-                  <LiveBlock message={row.message} />
-                ) : row.kind === 'sent' ? (
-                  <SentBubble
-                    sent={row.sent}
-                    onRetry={() => send(row.sent.text, row.sent)}
-                    onDismiss={() => setSent((list) => list.filter((s) => s.id !== row.sent.id))}
-                  />
-                ) : null}
+                <article
+                  // The newest message is the way in by Tab, the others are reached by the arrows.
+                  tabIndex={i === shown.length - 1 ? 0 : -1}
+                  className="min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-4 focus-visible:ring-offset-card"
+                >
+                  {row.kind === 'item' && sessionId ? (
+                    <ItemRow item={row.item} sessionId={sessionId} cwd={cwd} now={now} />
+                  ) : row.kind === 'live' ? (
+                    <LiveBlock message={row.message} />
+                  ) : row.kind === 'sent' ? (
+                    <SentBubble
+                      sent={row.sent}
+                      onRetry={() => send(row.sent.text, row.sent)}
+                      onDismiss={() => setSent((list) => list.filter((s) => s.id !== row.sent.id))}
+                    />
+                  ) : null}
+                </article>
               </li>
             ))}
           </ol>
@@ -468,9 +729,7 @@ export default function ChatView({
               </span>
             </p>
           )}
-          {busy && live && live.heardAt === null && held && !held.missing && (
-            <p className="mt-2 text-muted-foreground text-xs leading-5">{CHAT.noLines}</p>
-          )}
+          {hookNote && held && !held.missing && <HooksNote note={hookNote} />}
         </div>
       </div>
       {showJump && (
@@ -480,13 +739,43 @@ export default function ChatView({
           aria-label={CHAT.jumpToEnd}
           title={CHAT.jumpToEnd}
           onClick={jump}
-          className="absolute right-4 bottom-28 size-9 rounded-full shadow-md"
+          className="absolute right-4 bottom-28 size-9 rounded-full shadow-md max-sm:hidden"
         >
           <ArrowDown aria-hidden="true" />
         </Button>
       )}
       <div className="border-t bg-card px-3 pt-2.5 pb-3 sm:px-4">
         <div className="mx-auto grid w-full max-w-[var(--chat-width)] gap-2.5">
+          {strips.length > 0 && (
+            <ul aria-label={CHAT.strips.label} className="grid gap-0.5" data-chat-strips="">
+              {strips.map((strip) => {
+                const what = strip.labels.join(', ');
+                const words =
+                  strip.kind === 'background'
+                    ? CHAT.strips.background(strip.count, what)
+                    : strip.kind === 'subagents'
+                      ? CHAT.strips.subagents(strip.count, what)
+                      : CHAT.strips.goal(what);
+                const Icon =
+                  strip.kind === 'background'
+                    ? Hourglass
+                    : strip.kind === 'subagents'
+                      ? Bot
+                      : Target;
+                return (
+                  <li
+                    key={strip.kind}
+                    data-chat-strip={strip.kind}
+                    title={words}
+                    className="flex min-w-0 items-center gap-2 px-1 text-muted-foreground text-xs leading-5"
+                  >
+                    <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+                    <span className="min-w-0 truncate">{words}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           {card?.kind === 'request' && <RequestCard request={card.request} />}
           {card?.kind === 'lost' && (
             <div
@@ -499,14 +788,42 @@ export default function ChatView({
                 <SessionDialogBox sessionId={sessionId} className="text-[0.8125rem]" />
               )}
               {onTerminal && (
-                <Button variant="outline" size="sm" className="w-fit" onClick={onTerminal}>
+                <Button variant="outline" size="sm" className="w-fit" onClick={() => onTerminal()}>
                   <SquareTerminal aria-hidden="true" /> {CARD.openTerminal}
                 </Button>
               )}
             </div>
           )}
           {card?.kind === 'ended' && <EndedNote ended={card.ended} />}
+          {notice && (
+            <ScreenNoticeCard
+              notice={notice}
+              sessionId={sessionId}
+              hostedId={hosted?.id ?? null}
+              onTerminal={
+                onTerminal
+                  ? () =>
+                      onTerminal(
+                        status === 'waiting'
+                          ? {
+                              name: notice.command ?? (notice.name ? `“${notice.name}”` : null),
+                              at: Date.now(),
+                              auto: false,
+                            }
+                          : undefined,
+                      )
+                  : undefined
+              }
+              onClose={closeScreen}
+              closing={closing}
+            />
+          )}
+          {sessionId && <NextPrompt sessionId={sessionId} />}
           <PromptBox
+            // Its draft is the hosted session's (read as it is drawn).
+            key={hosted?.id ?? ''}
+            held={notice !== null}
+            onCloseScreen={notice?.escCloses ? closeScreen : null}
             state={state}
             hostedId={hosted?.id ?? null}
             history={history}
@@ -514,6 +831,10 @@ export default function ChatView({
             onInterrupt={interrupt}
             inputRef={inputRef}
             restore={restore}
+            // On a phone the column takes the width: the way to the end sits beside the box, over
+            // no text.
+            jump={showJump ? jump : null}
+            cwd={cwd}
           />
         </div>
       </div>

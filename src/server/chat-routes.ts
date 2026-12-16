@@ -13,9 +13,17 @@
 // Writes (a prompt typed, Esc, the input box's draft read, a held request answered) are on the
 // terminal bridge (chatBridgeRoutes): its checks, the terminal token; they take only ids the
 // server looks up and the answer itself.
-import { realpathSync } from 'node:fs';
-import { basename, dirname, resolve, sep } from 'node:path';
+
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import type { Context, Hono } from 'hono';
+import {
+  ATTACHMENT_MAX,
+  AttachmentError,
+  attachmentImage,
+  removeAttachment,
+  saveAttachment,
+} from '../core/attachments.ts';
 import {
   hostedAutoAccept,
   policyOf,
@@ -28,27 +36,41 @@ import {
   ConversationImageError,
   conversation,
   conversationImage,
+  findInConversation,
   olderConversation,
 } from '../core/conversation.ts';
 import type { Db } from '../core/db.ts';
 import { findHosted, getHosted, liveRecordOf } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import { unarchive } from '../core/lifecycle.ts';
-import { claudeDir } from '../core/paths.ts';
+import { claudeDir, listenHost, listenPort } from '../core/paths.ts';
+import { readScreenDialog } from '../core/screen-dialog.ts';
 import { isVitrineFolder, readLive } from '../core/sessions.ts';
 import * as store from '../core/store.ts';
 import { call } from '../daemon/client.ts';
 import { sameToken } from '../daemon/paths.ts';
-import { HOOK_HEADER } from '../hooks/chat-hooks.ts';
+import {
+  chatHooksEdit,
+  chatHooksState,
+  HOOK_HEADER,
+  hookBase,
+  hookSecret,
+} from '../hooks/chat-hooks.ts';
+import { editSettingsFile, SettingsError } from '../hooks/settings.ts';
 import type {
   ChatAnswer,
   ChatAnswerResponse,
+  ChatAttachment,
   ChatDraftResponse,
   ChatDraftTakeResponse,
+  ChatHooksInstallResponse,
+  ChatHooksResponse,
   ChatPromptResponse,
   ChatRequest,
+  ChatScreenResponse,
   HostedAutoAccept,
   HostedSession,
+  ScreenDialog,
 } from '../shared/types.ts';
 import { ChatAnswerError, type ChatLive } from './chat-live.ts';
 import { isLoopback, PROXY_HEADERS, peerOf, refused } from './skill-routes.ts';
@@ -92,6 +114,12 @@ export async function takeDraft(io: {
   return { draft, cleared: !now.trim() };
 }
 
+/** Why a prompt is not typed while Claude Code shows a screen of its own, in the owner's words. */
+export function screenRefusal(shows: ScreenDialog): string {
+  const what = shows.name ? `“${shows.name}”` : 'a screen of its own';
+  return `Claude Code shows ${what} in the terminal, so the message was not typed: it would go into that screen. Close it there (Esc) or answer it, then send again.`;
+}
+
 /** Requests that stay open: the server must not time them out (serve.ts). */
 export const longRequest = (path: string): boolean =>
   path === `${HOOKS_PREFIX}PermissionRequest` ||
@@ -105,6 +133,30 @@ function hostOf(header: string): string {
   const v6 = /^\[([^\]]+)\]/.exec(header);
   if (v6?.[1]) return v6[1].toLowerCase();
   return header.replace(/:\d+$/, '').toLowerCase();
+}
+
+/** Why a hook's call from this machine is refused when its secret is missing or wrong. */
+const WRONG_SECRET = 'missing or wrong hook secret';
+
+/** Claude Code's settings file, where the chat view's hooks are written. */
+const settingsFile = () => join(claudeDir(), 'settings.json');
+
+/**
+ * Whether the chat view's hooks reach this server, read from Claude Code's settings.json now, and
+ * what the server heard since it started (docs/chat.md, "Whether the hooks work").
+ */
+export function chatHooksNow(live: ChatLive): ChatHooksResponse {
+  const file = settingsFile();
+  const base = hookBase(listenHost(), listenPort());
+  let unreadable: string | null = null;
+  let hooks = chatHooksState('', { base, secret: '' });
+  try {
+    const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+    hooks = chatHooksState(text, { base, secret: hookSecret() });
+  } catch (error) {
+    unreadable = error instanceof Error ? error.message : String(error);
+  }
+  return { hooks, file, unreadable, base, ...live.heard(), command: 'vitrine hooks install' };
 }
 
 /** Why a hook's request is refused, or null. */
@@ -121,7 +173,7 @@ export function hookRefused(c: Context, secret: () => string): string | null {
     if (header === 'origin' || header.startsWith('sec-fetch-'))
       return 'hooks never come from a page';
   }
-  if (!sameToken(req.headers.get(HOOK_HEADER), secret())) return 'missing or wrong hook secret';
+  if (!sameToken(req.headers.get(HOOK_HEADER), secret())) return WRONG_SECRET;
   return null;
 }
 
@@ -203,6 +255,43 @@ export function chatRoutes(
     );
   });
 
+  // Where words are in the conversation, read back from the end (or from `before`).
+  app.get('/api/sessions/:id/conversation/find', (c) => {
+    const id = c.req.param('id');
+    if (!SESSION_ID.test(id)) return c.json({ error: 'no such session' }, 404);
+    const before = c.req.query('before');
+    return c.json(
+      findInConversation(
+        id,
+        c.req.query('q') ?? '',
+        before === undefined ? undefined : Number(before),
+        {
+          locate: locator(db, id),
+        },
+      ),
+    );
+  });
+
+  // An attached image, for the conversation's thumbnail: an image's own type only, sandboxed.
+  app.get('/api/chat/attachments/:hosted/:name', (c) => {
+    let image: ReturnType<typeof attachmentImage> = null;
+    try {
+      image = attachmentImage(c.req.param('hosted'), c.req.param('name'));
+    } catch {
+      image = null;
+    }
+    if (!image) return c.json({ error: 'no such image' }, 404);
+    return new Response(new Uint8Array(image.bytes), {
+      headers: {
+        'Content-Type': image.type,
+        'Content-Length': String(image.bytes.length),
+        'Cache-Control': 'private, max-age=3600',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+      },
+    });
+  });
+
   app.get('/api/sessions/:id/conversation/image', (c) => {
     const id = c.req.param('id');
     const at = Number(c.req.query('at'));
@@ -276,6 +365,9 @@ export function chatRoutes(
     });
   });
 
+  // Whether the chat view's hooks reach this server: the chat's note and Settings say so.
+  app.get('/api/chat/hooks', (c) => c.json(chatHooksNow(live)));
+
   // Every request held for the owner now (To do, the Activity panel's Waiting group, the rows).
   app.get('/api/chat/requests', (c) =>
     c.json({ requests: live.requests() } satisfies { requests: ChatRequest[] }),
@@ -283,7 +375,11 @@ export function chatRoutes(
 
   app.post(`${HOOKS_PREFIX}:event`, async (c) => {
     const why = hookRefused(c, secret);
-    if (why) return c.json({ error: why }, 403);
+    if (why) {
+      // From this machine with an old secret: the settings carry hooks of another install's.
+      if (why === WRONG_SECRET) live.refusedHook(why);
+      return c.json({ error: why }, 403);
+    }
     const event = c.req.param('event');
     const input = EVENT.test(event) ? await hookBody(c.req.raw) : null;
     // Anything else answers at once with nothing: Claude Code goes on as without the hook.
@@ -327,10 +423,51 @@ export function chatBridgeRoutes(
     if (row.state !== 'running' && row.claudeSessionId && readLive().has(row.claudeSessionId)) {
       return c.json({ error: 'This session runs in another terminal.' }, 409);
     }
+    // A screen of Claude Code's own in place of its input box (/config, /login, a question): the
+    // text would be typed into it, choosing or searching there. Refused; the page keeps the text.
+    if (row.state === 'running') {
+      const shows = readScreenDialog((await call('read', { id: row.id }, opts)).text);
+      if (shows) return c.json({ error: screenRefusal(shows) }, 409);
+    }
     unarchive(db, [row.id]);
     const session: HostedSession = await call('prompt', { id: row.id, text }, opts);
     notify(row.claudeSessionId ? [row.claudeSessionId] : []);
     return c.json({ session } satisfies ChatPromptResponse);
+  });
+
+  // A file attached in the box: kept under the data folder, named by the server, checked on its
+  // bytes; the page puts its path in the prompt after an @.
+  app.post('/api/hosted-sessions/:id/chat/attachments', async (c) => {
+    const row = findHosted(db, c.req.param('id'));
+    // Read to its end (a client still sending gets no answer), kept only up to the limit.
+    const kept: Uint8Array[] = [];
+    let size = 0;
+    const reader = c.req.raw.body?.getReader();
+    for (let part = await reader?.read(); part && !part.done; part = await reader?.read()) {
+      size += part.value.length;
+      if (size <= ATTACHMENT_MAX) kept.push(part.value);
+    }
+    if (size > ATTACHMENT_MAX) {
+      return c.json({ error: `Larger than ${ATTACHMENT_MAX >> 20} MB.` }, 413);
+    }
+    const bytes = new Uint8Array(Buffer.concat(kept));
+    let original = '';
+    try {
+      original = decodeURIComponent(c.req.header('x-vitrine-name') ?? '');
+    } catch {
+      original = '';
+    }
+    try {
+      return c.json(saveAttachment(row.id, bytes, original) satisfies ChatAttachment, 201);
+    } catch (error) {
+      if (error instanceof AttachmentError) return c.json({ error: error.message }, error.status);
+      throw error;
+    }
+  });
+
+  app.delete('/api/hosted-sessions/:id/chat/attachments/:name', (c) => {
+    const row = findHosted(db, c.req.param('id'));
+    return c.json({ removed: removeAttachment(row.id, c.req.param('name')) });
   });
 
   // Stop: Esc, as in the terminal.
@@ -339,6 +476,20 @@ export function chatBridgeRoutes(
     if (row.state !== 'running') return c.json({ error: 'The session is not running.' }, 409);
     await call('send', { id: row.id, data: '\x1b' }, opts);
     return c.json({ ok: true });
+  });
+
+  // A screen of Claude Code's own that the session shows in place of its input box, which the
+  // chat cannot draw: its name, its keys, whether Esc leaves it (src/core/screen-dialog.ts).
+  app.get('/api/hosted-sessions/:id/chat/screen', async (c) => {
+    const row = findHosted(db, c.req.param('id'));
+    if (row.state !== 'running') {
+      return c.json({ dialog: null, at: Date.now() } satisfies ChatScreenResponse);
+    }
+    const read = await call('read', { id: row.id }, opts);
+    return c.json({
+      dialog: readScreenDialog(read.text),
+      at: Date.now(),
+    } satisfies ChatScreenResponse);
   });
 
   // What is typed in Claude Code's own input box and not sent (the daemon reads its screen).
@@ -402,6 +553,33 @@ export function chatBridgeRoutes(
   });
 
   // The owner's answer to a held request (src/server/chat-live.ts), by the id the server gave it.
+  // The chat view's hooks written into Claude Code's settings.json, posting to this server with
+  // this install's secret (what `vitrine hooks install` writes for them; the rest is left as it is).
+  // A running session calls them from its next reply on.
+  app.post('/api/hosted-sessions/chat/hooks/install', (c) => {
+    if (hookBase(listenHost(), listenPort()) === null) {
+      return c.json(
+        {
+          error:
+            'This server listens beyond this machine only: Claude Code’s hooks cannot reach it.',
+        },
+        409,
+      );
+    }
+    try {
+      const { changed } = editSettingsFile(
+        settingsFile(),
+        chatHooksEdit(true, listenHost(), listenPort()),
+      );
+      return c.json({ ...chatHooksNow(live), changed } satisfies ChatHooksInstallResponse);
+    } catch (error) {
+      if (error instanceof SettingsError) {
+        return c.json({ error: `${settingsFile()}: ${error.message}` }, 409);
+      }
+      throw error;
+    }
+  });
+
   app.post('/api/hosted-sessions/chat/requests/:request', async (c) => {
     const id = c.req.param('request');
     const input = await body(c.req.raw);

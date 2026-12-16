@@ -28,6 +28,8 @@ export interface OneTabStop {
    * a To do item's buttons): Tab moves inside it, and out of the list from its last one.
    */
   keepTab?: string;
+  /** Items take the focus themselves (a chat's messages, tabindex -1), not their first control. */
+  itemsTakeFocus?: boolean;
 }
 
 const ACROSS: Record<string, string> = { ArrowRight: 'ArrowDown', ArrowLeft: 'ArrowUp' };
@@ -55,9 +57,9 @@ if (typeof window !== 'undefined') {
 }
 
 /** An item takes the focus itself, or gives it to its first control (a To do item's row). */
-function focusItem(el: HTMLElement | null | undefined): void {
+function focusItem(el: HTMLElement | null | undefined, itself = false): void {
   if (!el) return;
-  if (el.matches(TABBABLE)) el.focus();
+  if (itself || el.matches(TABBABLE)) el.focus();
   else [...el.querySelectorAll(TABBABLE)].find(shown)?.focus();
 }
 
@@ -117,7 +119,7 @@ export function oneTabStop(options: OneTabStop) {
             : null;
         if (!to || !shown(to)) return;
         event.preventDefault();
-        focusItem(to);
+        focusItem(to, options.itemsTakeFocus);
         return;
       }
       if (options.arrows === false) return;
@@ -129,7 +131,7 @@ export function oneTabStop(options: OneTabStop) {
       const next = listStep(list.length, at, key);
       if (next === null) return;
       event.preventDefault();
-      focusItem(list[next]);
+      focusItem(list[next], options.itemsTakeFocus);
     },
     // Tab into the box lands on its current item, not on whatever comes first in it.
     onFocusCapture: (event: FocusEvent<HTMLElement>) => {
@@ -145,7 +147,7 @@ export function oneTabStop(options: OneTabStop) {
           .find((el) => el !== undefined) ?? items(box)[0];
       if (!to || to === target || to.contains(target) || typing(target)) return;
       // Entering backwards from below with Shift+Tab still lands on the current item.
-      queueMicrotask(() => focusItem(to));
+      queueMicrotask(() => focusItem(to, options.itemsTakeFocus));
     },
   };
 }

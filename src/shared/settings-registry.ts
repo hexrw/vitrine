@@ -181,7 +181,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     type: 'choice',
     label: 'Chat width',
     description:
-      'How wide a session’s chat may grow. Its text keeps a comfortable line length; code, output, diffs and tables use the width.',
+      'How wide a session’s chat may grow. Its text keeps a comfortable line length; code, output, diffs and tables use the width. It never grows past its pane: on the Sessions page the list takes room beside it, and Hide the list (L) gives the chat that room.',
     default: 'wide',
     options: [
       { value: 'narrow', label: 'Narrow' },

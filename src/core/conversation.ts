@@ -27,17 +27,26 @@ import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type {
   AskedQuestion,
   ChatCallItem,
+  ChatFound,
   ChatItem,
   ChatNoteItem,
   ChatResultItem,
   ChatTodo,
   ChatTool,
+  ConversationFindResponse,
   ConversationResponse,
   ToolCallState,
 } from '../shared/types.ts';
 import { claudeDir } from './paths.ts';
 import { clip, redact } from './redact.ts';
-import { lineOf, questionsOf, type TranscriptRecord, todosOf, toolAction } from './transcript.ts';
+import {
+  lineOf,
+  questionsOf,
+  type TranscriptRecord,
+  time,
+  todosOf,
+  toolAction,
+} from './transcript.ts';
 
 type ResultRecord = Extract<TranscriptRecord, { kind: 'result' }>;
 
@@ -63,6 +72,8 @@ const IDLE_MS = 5 * 60_000;
 
 const TEXT_CHARS = 40_000;
 const PROMPT_CHARS = 20_000;
+/** The most of what a prompt hook added that a context note carries. */
+const CONTEXT_CHARS = 8000;
 const TARGET_CHARS = 2000;
 const NOTE_CHARS = 300;
 const BODY_CHARS = 12_000;
@@ -547,7 +558,10 @@ class Builder {
     }
     const rec = obj(raw);
     if (!rec) return;
-    if (rec.type === 'attachment' && obj(rec.attachment)?.type !== 'queued_command') return;
+    if (rec.type === 'attachment' && obj(rec.attachment)?.type !== 'queued_command') {
+      this.context(rec, offset);
+      return;
+    }
     const parsed = lineOf(rec);
     if (!parsed) return;
     if (parsed.sidechain && !this.agent) return;
@@ -632,6 +646,26 @@ class Builder {
           );
           break;
       }
+    });
+  }
+
+  /**
+   * What a UserPromptSubmit hook added to the prompt just before (Claude Code writes it as an
+   * attachment line right after the prompt's): a note under that prompt, so the conversation shows
+   * what went with it, Vitrine's answers among it. The main conversation's only.
+   */
+  context(rec: Obj, offset: number): void {
+    const a = obj(rec.attachment);
+    if (a?.type !== 'hook_additional_context' || a.hookEvent !== 'UserPromptSubmit') return;
+    if (rec.isSidechain === true || this.agent) return;
+    const parts = Array.isArray(a.content) ? a.content.filter((c) => typeof c === 'string') : [];
+    const text = parts.join('\n\n').trim();
+    if (!text) return;
+    const uuid = str(rec.uuid) ?? `c${offset}`;
+    this.note('context', clip(text, CONTEXT_CHARS), `${uuid}:context`, {
+      pos: offset,
+      sub: 0,
+      at: time(rec.timestamp),
     });
   }
 
@@ -1007,6 +1041,148 @@ export function olderConversation(
       from: start > 0 ? start : null,
       missing: false,
     };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+// -------------------------------------------------------------------- find
+
+/** Read back this much at a time, at most FIND_BUDGET an answer, until FIND_HITS are found. */
+const FIND_STEP = 4 << 20;
+export const FIND_BUDGET = 64 << 20;
+const FIND_HITS = 20;
+const SNIPPET = { before: 40, after: 80 };
+
+/** A copy with ASCII capitals made small: the file is searched as bytes, without decoding. */
+function asciiLower(bytes: Buffer): Buffer {
+  const out = Buffer.from(bytes);
+  for (let i = 0; i < out.length; i++) {
+    const b = out[i] as number;
+    if (b >= 65 && b <= 90) out[i] = b + 32;
+  }
+  return out;
+}
+
+/** The words around the first match in `text`, white space folded; null when it is not there. */
+function snippetOf(
+  text: string,
+  lower: string,
+): Pick<ChatFound, 'snippet' | 'from' | 'length'> | null {
+  const flat = text.replace(/\s+/g, ' ');
+  const i = flat.toLowerCase().indexOf(lower);
+  if (i < 0) return null;
+  const a = Math.max(0, i - SNIPPET.before);
+  const b = Math.min(flat.length, i + lower.length + SNIPPET.after);
+  const head = a > 0 ? '…' : '';
+  return {
+    snippet: `${head}${flat.slice(a, b)}${b < flat.length ? '…' : ''}`,
+    from: head.length + (i - a),
+    length: lower.length,
+  };
+}
+
+/** What a person reads of an item, and the kind of place it is. */
+function readOf(item: ChatItem): { kind: ChatFound['kind']; id: string; text: string } | null {
+  switch (item.kind) {
+    case 'prompt':
+      return { kind: 'prompt', id: item.id, text: item.text };
+    case 'text':
+      return { kind: 'text', id: item.id, text: item.text };
+    case 'call':
+      return {
+        kind: 'call',
+        id: item.id,
+        text: [item.target, item.note, item.body].filter(Boolean).join('\n'),
+      };
+    case 'result':
+      return { kind: 'output', id: item.callId, text: item.output };
+    default:
+      return null;
+  }
+}
+
+/**
+ * Where `query` is in the session's conversation, newest first: read back from `before` (else
+ * the end) FIND_STEP at a time, the bytes searched for the query as the transcript's JSON writes
+ * it (ASCII letters in either case), and each line that holds it read as items, of which those a
+ * person reads (a prompt, Claude's text, a call's line, an output) and that hold it are found. At
+ * most FIND_HITS and `budget` bytes an answer; `next` says where the next goes on. Not kept.
+ */
+export function findInConversation(
+  sessionId: string,
+  query: string,
+  before: number | undefined,
+  { locate, budget = FIND_BUDGET }: ConversationOptions & { budget?: number },
+): ConversationFindResponse {
+  const q = query.replace(/\s+/g, ' ').trim();
+  const none: ConversationFindResponse = { sessionId, query: q, found: [], next: null, scanned: 0 };
+  const path = SESSION_ID.test(sessionId) && q.length >= 2 && q.length <= 200 ? locate() : null;
+  if (!path) return none;
+  let fd: number;
+  try {
+    fd = openSync(path, 'r');
+  } catch {
+    return none;
+  }
+  try {
+    const size = fstatSync(fd).size;
+    let end =
+      before !== undefined && Number.isInteger(before) && before > 0
+        ? Math.min(before, size)
+        : size;
+    const needle = asciiLower(Buffer.from(JSON.stringify(q).slice(1, -1)));
+    const lower = q.toLowerCase();
+    const found: ChatFound[] = [];
+    let scanned = 0;
+    while (end > 0 && found.length < FIND_HITS && scanned < budget) {
+      const { start, partial } = lineStart(fd, Math.max(0, end - FIND_STEP));
+      const window = Buffer.alloc(end - start);
+      const got = readAt(fd, window, start);
+      scanned += got;
+      const low = asciiLower(window.subarray(0, got));
+      // The lines that hold it, newest first.
+      const starts: number[] = [];
+      for (let at = low.lastIndexOf(needle); at >= 0; ) {
+        const from = low.lastIndexOf(10, at) + 1;
+        starts.push(from);
+        at = from > 0 ? low.lastIndexOf(needle, from - 1) : -1;
+      }
+      let cut: number | null = null;
+      for (const from of starts) {
+        // The tail of a line too long to have its start found: left out.
+        if (partial && from === 0) continue;
+        const to = low.indexOf(10, from);
+        const lineEnd = start + (to < 0 ? got : to + 1);
+        const builder = new Builder(false, true);
+        builder.line(window.subarray(from, to < 0 ? got : to), start + from, false);
+        const items = [...builder.items.values()]
+          .sort(byPlace)
+          .reverse()
+          .map((held) => held.item);
+        for (const item of items) {
+          const read = readOf(item);
+          const near = read ? snippetOf(read.text, lower) : null;
+          if (!read || !near) continue;
+          found.push({
+            id: read.id,
+            kind: read.kind,
+            pos: item.pos,
+            sub: item.sub,
+            end: lineEnd,
+            at: item.at,
+            name: item.kind === 'call' ? item.name : null,
+            ...near,
+          });
+        }
+        if (found.length >= FIND_HITS) {
+          cut = start + from;
+          break;
+        }
+      }
+      end = cut ?? start;
+    }
+    return { sessionId, query: q, found, next: end > 0 ? end : null, scanned };
   } finally {
     closeSync(fd);
   }

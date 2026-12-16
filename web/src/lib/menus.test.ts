@@ -100,7 +100,7 @@ function menusOf(scope: ShortcutScope): MenuEntry[] {
     case 'terminals':
       return [
         ...sessionMenu(hosted(), ctx()),
-        ...sessionMenu(hosted(), ctx({ open: true })),
+        ...sessionMenu(hosted(), ctx({ open: true, list: 'shown' })),
         ...sessionMenu(hosted({ status: 'busy' }), ctx({ open: true, view: 'terminal' })),
         ...sessionMenu(hosted({ state: 'sleeping', status: null }), ctx()),
         ...sessionMenu(hosted({ state: 'sleeping', archivedAt: 1 }), ctx()),

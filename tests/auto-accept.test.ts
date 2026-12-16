@@ -13,7 +13,10 @@ import {
   autoVerdict,
   clientOf,
   hostedAutoAccept,
+  recordAutoAccept,
+  recordSwitch,
   setAutoAcceptSwitch,
+  switchesOf,
   tellAccepted,
   verdictFor,
 } from '../src/core/auto-accept.ts';
@@ -365,5 +368,42 @@ describe('who switched it', () => {
     expect(clientOf('curl/8.7.1')).toBe('curl/8.7.1');
     expect(clientOf(null)).toBeNull();
     expect(clientOf(null, true)).toBe('automated');
+  });
+
+  test('in the same millisecond: the later switch and answer come first', () => {
+    db.delete(t.autoAcceptChanges).run();
+    db.delete(t.autoAccepts).run();
+    const sid = 'c0ffee00-0000-4000-8000-0000000000a2';
+    ensureSession(db, sid, { cwd: CWD });
+    const row = createHosted(db, {
+      cwd: CWD,
+      state: 'running',
+      origin: 'new',
+      claudeSessionId: sid,
+    });
+    const at = Date.UTC(2026, 11, 12, 9);
+    for (const on of [true, false]) {
+      recordSwitch(db, {
+        hostedId: row.id,
+        sessionId: sid,
+        on,
+        who: 'request',
+        via: null,
+        client: null,
+        at,
+      });
+    }
+    expect(switchesOf(db, sid).map((s) => s.on)).toEqual([false, true]);
+    for (const file_path of ['a.ts', 'b.ts']) {
+      recordAutoAccept(db, {
+        sessionId: sid,
+        hostedId: row.id,
+        tool: 'Write',
+        input: { file_path },
+        rule: 'edits',
+        at,
+      });
+    }
+    expect(autoAcceptsOf(db, sid).map((r) => r.target)).toEqual(['b.ts', 'a.ts']);
   });
 });

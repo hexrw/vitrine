@@ -1,0 +1,40 @@
+
+     Docs: https://code.claude.com/docs/en/sub-agents
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Settings  Status   Config   Usage   Stats
+
+  Current session
+  █████████████████████████████████████████▌         83% used
+  Resets 8pm (Europe/Prague)
+
+  Current week (all models)
+  █████████████████████████████████████              74% used
+  Resets Dec 16 at 6am (Europe/Prague)
+
+  Current week (Fable)
+  ███████████▌                                       23% used
+  Resets Dec 16 at 6am (Europe/Prague)
+  
+  What's contributing to your usage?
+  Approximate · sessions on this computer only
+
+  Last 24h · shares overlap
+
+  86%  Start fresh when you switch tasks · run /clear
+  40%  Check which model "general-purpose" subagents use
+  20%  Run fewer sessions at once · up to 5 at once
+
+  Skills                  % of usage
+  /shop-start-item               1%
+  /humanizer                      1%
+  /vitrine-compact                1%
+
+  Subagents               % of usage
+  general-purpose                40%
+  pantry-sync                    12%
+  shop-review                     3%
+  
+  Usage credits
+  Usage credits are off · /usage-credits to turn them on
+
+  Session                                                                                                              ↓

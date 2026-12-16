@@ -15,12 +15,16 @@ export const CHAT = {
   showChat: 'Show the chat',
   showTerminal: 'Show the terminal',
   conversation: 'Conversation',
+  /** The rows of the conversation, one Tab stop with the arrows inside. */
+  rows: 'Messages and tool calls',
   conversationNote: 'What the session said, from its transcript',
   show: 'Show',
   hide: 'Hide',
   reading: 'Reading the conversation…',
   missing: 'No transcript yet: the conversation shows once Claude Code writes one.',
   empty: 'Nothing said yet.',
+  /** A session Vitrine runs, nothing said yet: where to write. */
+  emptyHere: 'Nothing said yet. Write to Claude in the box below; the conversation shows here.',
   earlier: 'Earlier messages',
   readingEarlier: 'Reading earlier messages…',
   start: 'Start of the transcript',
@@ -30,9 +34,6 @@ export const CHAT = {
   workingOn: (what: string) => `Working · ${what}`,
   /** The lines Claude Code draws while it writes, before the transcript has them. */
   writing: 'Writing',
-  /** No line has come from the hooks: the view follows the transcript alone. */
-  noLines:
-    'Replies show a block at a time. With Vitrine’s hooks installed (vitrine hooks install) they show line by line as Claude writes.',
   you: 'You',
   claude: 'Claude',
   images: (n: number) => plural(n, 'image', 'images'),
@@ -40,6 +41,58 @@ export const CHAT = {
   openImage: (n: number) => `Open image ${n}`,
   cut: 'Cut here: the text is longer.',
   jumpToEnd: 'Jump to the end',
+  /**
+   * A screen of Claude Code's own in the session's terminal (a slash command's panel, a dialog no
+   * card holds), which the chat cannot draw.
+   */
+  screen: {
+    named: (name: string) => `“${name}” is open in the terminal`,
+    unnamed: 'Claude Code shows a screen of its own in the terminal',
+    asks: 'Claude Code asks you something in the terminal',
+    why: 'The chat cannot show it. Answer it in the terminal, or close it there.',
+    whyAsks: 'The chat cannot show it: answer it in the terminal.',
+    keys: (keys: string) => `Its keys in the terminal: ${keys}`,
+    open: 'Open the terminal',
+    close: 'Close it (Esc)',
+    closeHint:
+      'Sends Esc to the terminal, which leaves it without choosing anything (Esc in the box does the same)',
+    closeFailed: 'Could not close it',
+    held: 'What you write here waits in this box until it closes.',
+    /** Shown above the terminal while the page shows it for a command sent from the chat. */
+    opened: (what: string | null, auto: boolean) =>
+      `Shown for ${what ?? 'Claude Code’s screen'}${auto ? ', sent from the chat' : ''}. The chat comes back once it closes.`,
+    back: 'Back to the chat',
+  },
+  /** The lines above the box: what runs for the session now. */
+  strips: {
+    label: 'Running now',
+    background: (n: number, what: string) => `${n} in the background: ${what}`,
+    subagents: (n: number, what: string) =>
+      `${n === 1 ? 'A subagent works' : `${n} subagents work`}: ${what}`,
+    goal: (condition: string) => `Goal: ${condition}`,
+  },
+  /** Find in the conversation: the whole transcript, read back from its end. */
+  find: {
+    action: 'Find in the conversation',
+    placeholder: 'Find in the conversation…',
+    close: 'Close find',
+    results: 'Found',
+    reading: 'Reading back…',
+    none: 'Not found.',
+    count: (n: number, more: boolean) =>
+      `${n === 0 ? 'None' : n} found${more ? ' so far' : ''}, newest first`,
+    earlier: 'Find earlier',
+    stillReading: (mb: number) => `Read ${mb} MB back: not to the start yet.`,
+    failed: 'Could not search the conversation',
+    kind: { prompt: 'You', text: 'Claude', call: 'Call', output: 'Output' } as Record<
+      string,
+      string
+    >,
+    around: 'Around it, earlier in the transcript',
+    readingAround: 'Reading around it…',
+    show: 'Show in the conversation',
+    hint: 'Enter finds · ↑ ↓ choose · Esc closes',
+  },
   /** Quiet lines between messages. */
   note: {
     compact: (tokens: string | null) =>
@@ -63,6 +116,7 @@ export const CHAT = {
       text: 'the text written',
       task: 'the task',
       lines: 'the lines read',
+      diff: 'the changes',
     },
     noOutput: 'No output',
     showAll: (n: number) => `Show all ${n} lines`,
@@ -83,6 +137,8 @@ export const CHAT = {
     notAnswered: 'Not answered yet',
     answered: 'Answer',
     open: (what: string) => `Show details: ${what}`,
+    /** What Claude Code added to a result for Claude (a memory's age), set apart from it. */
+    reminder: (text: string) => `Claude Code’s note to Claude: ${text}`,
   },
   todo: {
     completed: 'Done',
@@ -100,7 +156,7 @@ export const BOX = {
   /** Esc, as in the terminal: stops what Claude is doing. "Stop" is the session's own. */
   interrupt: 'Interrupt',
   interruptHint: 'Esc, as in the terminal',
-  keys: 'Enter sends · Shift+Enter adds a line · ↑ earlier prompts',
+  keys: 'Enter sends · Shift+Enter adds a line · ↑ earlier prompts · @ a file · / a command',
   sending: 'Sending…',
   waking: 'Waking the session…',
   sent: 'Sent',
@@ -112,6 +168,9 @@ export const BOX = {
     'Vitrine does not run this session, so it cannot type into it. Write in its own terminal; questions and permissions can be answered here.',
   noDaemon: 'The session daemon is not running: nothing can be sent.',
   waiting: 'Claude waits on a dialog: answer it first.',
+  /** A screen of Claude Code's own shows in the terminal (CHAT.screen): the box holds the text. */
+  placeholderHeld: 'A screen is open in the terminal: what you write waits here',
+  notSent: 'Not sent: your message stays here until the screen in the terminal closes.',
   draft: (text: string) =>
     `The terminal’s own input holds unsent text (“${text}”). Sending from here adds yours to it.`,
   /** Takes that text into this box, out of the terminal's. */
@@ -121,6 +180,35 @@ export const BOX = {
   restored:
     'Interrupted before Claude answered: your message is back here, to change or send again.',
   sendFailed: 'Could not send',
+  /** Files attached in the box, sent as @path. */
+  attach: {
+    action: 'Attach a file',
+    hint: 'Images, PDFs and text files up to 10 MB; or paste or drop one here',
+    remove: (name: string) => `Remove ${name}`,
+    adding: 'Attaching…',
+    failed: 'Not attached',
+    tooBig: 'Larger than 10 MB',
+    drop: 'Drop to attach',
+    file: (name: string) => `Attached: ${name}`,
+    image: (name: string) => `Attached image ${name}`,
+    list: 'Attached to this message',
+    /** A sent message's attachments, in the conversation. */
+    sent: 'Attached files',
+  },
+  /** The box's menus: a file after @, a slash command at the start. */
+  menu: {
+    files: 'Files and folders',
+    commands: 'Commands and skills',
+    noFiles: 'No file or folder starts so here.',
+    /** A command in no list, typed by hand: still sent as typed. */
+    unknownCommand: 'Not in the list: Enter sends it to Claude Code as typed.',
+    /** A command that, typed alone, opens a screen of its own in the terminal. */
+    screen: 'Opens in the terminal',
+    reading: 'Reading…',
+    folder: 'Folder',
+    skill: 'Skill',
+    hint: '↑ ↓ choose · Enter or Tab puts it in · Esc closes',
+  },
   interruptFailed: 'Could not interrupt',
 } as const;
 
@@ -224,4 +312,95 @@ export const CARD = {
   /** The request this page showed is gone without an answer: Vitrine restarted meanwhile. */
   lost: 'Vitrine restarted while this waited: answer it in the terminal.',
   openTerminal: 'Open the terminal',
+} as const;
+
+/**
+ * The chat view's hooks (docs/chat.md, "Whether the hooks work"): the chat's note when replies come
+ * a block at a time, and the Settings section that sets them up.
+ */
+export const HOOKS = {
+  /** The Settings section, and the link to it from the chat's note. */
+  title: 'Chat hooks',
+  about:
+    'Two hooks in Claude Code’s settings send the chat a reply’s lines as Claude writes them, and its permission prompts and questions as cards. Without them the chat shows a reply once Claude Code has written it to the transcript.',
+  howTo: 'How to set up the chat hooks',
+  install: 'Install the chat hooks',
+  installHint:
+    'Writes the two hooks into Claude Code’s settings.json, posting to this server; everything else in the file stays as it is.',
+  installed: 'The chat hooks are installed. Sessions use them from their next reply.',
+  unchanged: 'The chat hooks were already in place.',
+  installFailed: 'Could not install the chat hooks',
+  /** The chat's note: why a reply comes a block at a time, and the one step that fixes it. */
+  note: {
+    remote:
+      'Replies show a block at a time: this server listens beyond this machine only, where Claude Code’s hooks cannot reach it.',
+    unreadable: (why: string) =>
+      `Replies show a block at a time: Claude Code’s settings could not be read (${why}).`,
+    missing:
+      'Replies show a block at a time: Vitrine’s chat hooks are not in Claude Code’s settings.',
+    elsewhere: (url: string) =>
+      `Replies show a block at a time: the chat hooks post to ${url}, not to this server.`,
+    secret:
+      'Replies show a block at a time: the chat hooks carry another install’s secret, so this server refuses them.',
+    silent:
+      'Claude wrote its last reply without calling Vitrine’s hook, so replies show a block at a time.',
+  },
+  /** Each hook's row in Settings. */
+  events: {
+    MessageDisplay: 'Replies line by line (MessageDisplay)',
+    PermissionRequest: 'Prompts and questions as cards (PermissionRequest)',
+  } as Record<string, string>,
+  state: {
+    here: 'In place, posting to this server.',
+    missing: 'Not in Claude Code’s settings.',
+    elsewhere: (url: string | null) => `Posts to ${url ?? 'another address'}, not to this server.`,
+    secret: 'Carries another install’s secret: this server refuses it.',
+  },
+  file: (path: string) => `Read from ${path}.`,
+  heard: (when: string) => `A session last called them ${when}.`,
+  notHeard: (since: string) => `No session has called them since this server started (${since}).`,
+  refused: (when: string) => `A call with another install’s secret was refused ${when}.`,
+  /** From a terminal: every hook of Vitrine's, these two among them. */
+  terminal: 'Or, in a terminal on this machine (installs all of Vitrine’s hooks):',
+  copy: 'Copy the command',
+  copied: 'Command copied',
+  /** When a reply still comes whole although they are in place. */
+  stillWhole: 'If a reply still comes a block at a time',
+  causes: [
+    'An older Claude Code may lack the MessageDisplay hook (checked with 2.1.345 and later): update it.',
+    'Hooks turned off for the session’s folder ("disableAllHooks" in its .claude/settings.json) or only managed hooks allowed.',
+    'A session started with another settings folder (CLAUDE_CONFIG_DIR) or --settings reads other hooks.',
+    'A session already running picks the hooks up on its next reply; no restart is needed.',
+  ],
+} as const;
+
+/**
+ * What goes with the next prompt (above the box) and what went with a prompt (under it in the
+ * conversation): the owner's answers that wait for it. The actions keep To do's names (ANSWER in
+ * glossary-todo.ts: Edit, Withdraw, Send now).
+ */
+export const NEXT = {
+  carries: (n: number) => `Your next prompt carries ${plural(n, 'answer', 'answers')}`,
+  how: 'Vitrine adds them to what you send next, as context Claude reads once; then they show under your prompt in the conversation.',
+  hide: 'Hide them',
+  show: 'Show them',
+  showAll: 'Show all',
+  showLess: 'Show less',
+  /** Where an answer came from: its question's short name, when it was asked and answered. */
+  from: (ref: string, asked: string, answered: string) =>
+    `${ref}, asked ${asked}; answered in Vitrine ${answered}`,
+  /** Send now's hint when more wait: the prompt it types carries them too (the prompt hook). */
+  withOthers: (n: number) =>
+    n === 1
+      ? 'The other answer waiting goes with it.'
+      : `The other ${n} answers waiting go with it.`,
+  /** Under a prompt in the conversation: what a hook added to it. */
+  sentWith: (refs: readonly string[]) =>
+    refs.length === 1
+      ? `Sent with this prompt: your answer to ${refs[0]}`
+      : `Sent with this prompt: your answers to ${refs.join(', ')}`,
+  andMore: ' and notes from hooks',
+  added: 'Added to this prompt by a hook',
+  showText: 'Show what Claude read',
+  hideText: 'Hide what Claude read',
 } as const;

@@ -1,0 +1,40 @@
+
+ ▐▛███▛█   Claude Code v2.1.346
+▝▜██████▀  Haiku 5.5 · Claude Max
+ ▝▝   ▝▝   /Users/me/proj
+
+
+❯ /resume 
+  ⎿  Resume cancelled
+
+❯ /model 
+  ⎿  Kept model as Haiku 5.5
+
+❯ /doctor                                                                                                               
+
+∷ /status checks your setup if Claude can't be reached
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+✢ Bunning… (2s · ↓ 39 tokens · thinking)
+  ⎿  Tip: Share Claude Code and earn $10 in usage credits · /passes
+                                                                                          ctrl+y to paste deleted text
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯  
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [Haiku 5.5 ◔ medium] │ proj │ ⏱️   2m
+  Context ░░░░░░░░░░ 0% │
+  1 CLAUDE.md | 1 MCPs | 8 hooks
+  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt

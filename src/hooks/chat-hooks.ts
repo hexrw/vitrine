@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { type FormattingOptions, type ParseError, parse } from 'jsonc-parser';
 import { homeDir } from '../core/paths.ts';
 import { privateDir, writePrivate } from '../daemon/paths.ts';
+import type { ChatHookState } from '../shared/types.ts';
 import { formatOf, insertAt, removeAt, SettingsError } from './settings.ts';
 
 /** The header that carries the hook secret; also the marker of Vitrine's http hooks. */
@@ -197,6 +198,38 @@ export function installedChatHooks(text: string): string[] {
       (group) => isObject(group) && Array.isArray(group.hooks) && group.hooks.some(isChatHandler),
     ),
   ).map((spec) => spec.event);
+}
+
+/**
+ * Each of the chat view's hooks as `text` (settings.json) holds it, against the server they must
+ * reach (`base`, null when it listens beyond this machine) and this install's secret: here, missing,
+ * posting elsewhere, or carrying another secret. A hook written more than once counts as here when
+ * one of its handlers is. Throws SettingsError when the text is not settings.
+ */
+export function chatHooksState(
+  text: string,
+  { base, secret }: { base: string | null; secret: string },
+): ChatHookState[] {
+  const root = text.trim() === '' ? {} : read(text);
+  return CHAT_HOOKS.map((spec): ChatHookState => {
+    const handlers = (groupsOf(root, spec.event) ?? []).flatMap((group) =>
+      isObject(group) && Array.isArray(group.hooks) ? group.hooks.filter(isChatHandler) : [],
+    );
+    const want = base ? `${base}/api/hooks/${spec.event}` : null;
+    const states = handlers.map((handler): ChatHookState => {
+      const h = handler as HttpHandler;
+      const url = typeof h.url === 'string' ? h.url : null;
+      const value = Object.entries(h.headers).find(
+        ([key]) => key.toLowerCase() === HOOK_HEADER.toLowerCase(),
+      )?.[1];
+      const state = url !== want ? 'elsewhere' : value !== secret ? 'secret' : 'here';
+      return { event: spec.event, state, url };
+    });
+    return (
+      states.find((s) => s.state === 'here') ??
+      states[0] ?? { event: spec.event, state: 'missing', url: null }
+    );
+  });
 }
 
 /**

@@ -514,7 +514,11 @@ export class TerminalBridge {
     });
 
     app.get(`${HOSTED_PREFIX}/folders`, (c) =>
-      c.json(listFolders(c.req.query('path') ?? '') satisfies HostedFoldersResponse),
+      c.json(
+        listFolders(c.req.query('path') ?? '', {
+          files: c.req.query('files') === '1',
+        }) satisfies HostedFoldersResponse,
+      ),
     );
 
     app.get(`${HOSTED_PREFIX}/recent-folders`, (c) =>

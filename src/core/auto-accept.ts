@@ -322,7 +322,7 @@ export function switchesOf(db: Db, sessionId: string, limit = 50): AutoAcceptSwi
     .select()
     .from(t.autoAcceptChanges)
     .where(where)
-    .orderBy(desc(t.autoAcceptChanges.at))
+    .orderBy(desc(t.autoAcceptChanges.at), desc(sql`rowid`))
     .limit(limit)
     .all()
     .map(
@@ -411,7 +411,7 @@ export function autoAcceptsOf(db: Db, sessionId: string, limit = 100): AutoAccep
     .select()
     .from(t.autoAccepts)
     .where(eq(t.autoAccepts.sessionId, sessionId))
-    .orderBy(desc(t.autoAccepts.at))
+    .orderBy(desc(t.autoAccepts.at), desc(sql`rowid`))
     .limit(limit)
     .all()
     .map((r) => ({ at: r.at, tool: r.tool, target: r.target, rule: r.rule as AutoAcceptRule }));

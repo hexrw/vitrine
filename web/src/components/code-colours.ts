@@ -74,26 +74,39 @@ export function colours(code: string, lang: CodeLanguage): Promise<Run[][] | nul
 // ------------------------------------------------------------------ on screen
 
 const seen = new WeakMap<Element, () => void>();
-let observer: IntersectionObserver | null = null;
+/** One observer per scrolling box that marks itself (`data-code-root`), and one for the window. */
+let pageObserver: IntersectionObserver | null = null;
+const boxObservers = new WeakMap<Element, IntersectionObserver>();
 
-/** Calls `then` once the element comes within a screen's edge; returns how to stop waiting. */
-export function whenSeen(element: Element, then: () => void): () => void {
-  observer ??= new IntersectionObserver(
+function observerFor(root: Element | null): IntersectionObserver {
+  const existing = root ? boxObservers.get(root) : pageObserver;
+  if (existing) return existing;
+  const observer: IntersectionObserver = new IntersectionObserver(
     (entries) => {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
         const run = seen.get(entry.target);
-        observer?.unobserve(entry.target);
+        observer.unobserve(entry.target);
         seen.delete(entry.target);
         run?.();
       }
     },
-    { rootMargin: '200px 0px' },
+    // The margin reaches past the edge of the box the block scrolls in (the chat's scroller):
+    // a margin on the window alone stops at the box's clip, so a block colours only once seen.
+    { root, rootMargin: '200px 0px' },
   );
+  if (root) boxObservers.set(root, observer);
+  else pageObserver = observer;
+  return observer;
+}
+
+/** Calls `then` once the element comes within 200 px of its scrolling box's edge; returns how to stop. */
+export function whenSeen(element: Element, then: () => void): () => void {
+  const observer = observerFor(element.parentElement?.closest('[data-code-root]') ?? null);
   seen.set(element, then);
   observer.observe(element);
   return () => {
     seen.delete(element);
-    observer?.unobserve(element);
+    observer.unobserve(element);
   };
 }

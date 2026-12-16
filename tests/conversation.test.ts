@@ -21,6 +21,7 @@ import {
   ConversationImageError,
   conversation,
   conversationImage,
+  findInConversation,
   forgetConversations,
   MAX_ITEMS,
   olderConversation,
@@ -313,6 +314,37 @@ describe('items', () => {
   });
 });
 
+describe('what a prompt hook added', () => {
+  const context = (minute: number, hookEvent: string, content: string[], extra = {}) => ({
+    type: 'attachment',
+    uuid: `ctx-${minute}-${hookEvent}`,
+    sessionId: SID,
+    cwd: CWD,
+    isSidechain: false,
+    timestamp: `2026-12-16T10:${String(minute).padStart(2, '0')}:00.000Z`,
+    attachment: { type: 'hook_additional_context', content, hookName: hookEvent, hookEvent },
+    ...extra,
+  });
+
+  test('a UserPromptSubmit hook’s words are a context note right after the prompt; others are not', () => {
+    const words =
+      'Vitrine, from the owner: an answer to your question, sent with this prompt.\n- q1 (record r-1), "Ship it?": yes';
+    write([
+      context(0, 'SessionStart', ['A card for the session']),
+      L.typed(1, 'Carry on'),
+      context(1, 'UserPromptSubmit', [words]),
+      context(1, 'UserPromptSubmit', ['   ']),
+      context(1, 'UserPromptSubmit', ['In a subagent'], { isSidechain: true }),
+      L.said(2, 'msg_1', 'Shipping it.'),
+    ]);
+    const { items } = read();
+    expect(kinds(items)).toEqual(['prompt', 'note:context', 'text']);
+    const note = items[1];
+    expect(note?.kind === 'note' ? note.value : null).toBe(words);
+    expect(note?.at).toBe(Date.parse('2026-12-16T10:01:00.000Z'));
+  });
+});
+
 describe('the cursor', () => {
   test('answers only what is new or changed, and starts over for a cursor not its own', () => {
     write([L.typed(1, 'go'), L.tool(2, 't1', 'Bash', { command: 'sleep 1' })]);
@@ -442,6 +474,71 @@ describe('a long transcript', () => {
     }
     expect(big_).toMatchObject({ state: 'done', output: '' });
     expect(BUDGET).toBeGreaterThan(0);
+  });
+});
+
+describe('find', () => {
+  const filler = (n: number, from: number, size = 2000) =>
+    Array.from({ length: n }, (_, i) => [
+      L.typed(from + i, `prompt ${from + i}`),
+      L.said(from + i, `msg_${from + i}`, `reply ${from + i} ${'x'.repeat(size)}`),
+    ]).flat();
+  const find = (q: string, before?: number, budget?: number) =>
+    findInConversation(SID, q, before, { locate, budget });
+
+  test('words in prompts, replies, commands and outputs, newest first, with the words around them', () => {
+    write([
+      L.typed(0, 'Where is the Sourdough starter kept?'),
+      L.said(1, 'msg_a', 'The sourdough starter sits in "the fridge", top shelf.'),
+      L.tool(2, 't_grep', 'Bash', { command: 'grep -rn sourdough recipes/' }),
+      L.result(3, 't_grep', 'recipes/bread.md:12: feed the sourdough daily'),
+      ...filler(3, 10),
+    ]);
+    const found = find('SOURDOUGH');
+    expect(found.found.map((f) => [f.kind, f.id])).toEqual([
+      ['output', 't_grep'],
+      ['call', 't_grep'],
+      ['text', expect.any(String)],
+      ['prompt', expect.any(String)],
+    ]);
+    const text = found.found[2];
+    expect(text?.snippet.slice(text.from, text.from + text.length).toLowerCase()).toBe('sourdough');
+    expect(found.next).toBeNull();
+    // The page before a find's line end holds its item last: the words around it.
+    const around = olderConversation(SID, found.found[2]?.end ?? 0, { locate });
+    expect(around.items.at(-1)?.id).toBe(found.found[2]?.id);
+    // What JSON escapes in the file is found as written: a quote, a line break.
+    expect(find('"the fridge"').found.map((f) => f.kind)).toEqual(['text']);
+    // Bookkeeping and the JSON's own words are not the conversation.
+    expect(find('assistant').found).toEqual([]);
+    expect(find('x').found).toEqual([]);
+  });
+
+  test('a long transcript: read back from the end in steps, and on from where it stopped', () => {
+    // 12 MB, read back 4 MB an answer.
+    write([
+      L.typed(0, 'needle at the start'),
+      ...filler(400, 1, 30_000),
+      L.typed(9000, 'needle at the end'),
+    ]);
+    const budget = 4 << 20;
+    const t = performance.now();
+    const first = find('needle', undefined, budget);
+    expect(performance.now() - t).toBeLessThan(2000);
+    expect(first.scanned).toBeLessThanOrEqual(budget + (1 << 20));
+    expect(first.found.map((f) => f.kind)).toEqual(['prompt']);
+    expect(first.found[0]?.snippet).toContain('at the end');
+    // Not the whole file at once: a later ask goes on from where it stopped.
+    expect(first.next).not.toBeNull();
+    let next = first.next;
+    const later: string[] = [];
+    for (let i = 0; i < 10 && next !== null; i++) {
+      const more = find('needle', next, budget);
+      later.push(...more.found.map((f) => f.snippet));
+      next = more.next;
+    }
+    expect(next).toBeNull();
+    expect(later).toEqual([expect.stringContaining('at the start')]);
   });
 });
 

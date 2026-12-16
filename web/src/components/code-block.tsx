@@ -38,6 +38,43 @@ function nodesOf(lines: Run[][], text: string): DocumentFragment | null {
 
 const COPIED_MS = 1600;
 
+/**
+ * Copy on a block's line: the text as given, "Copied" for a moment (and to a screen reader),
+ * named by what it copies. Shown on hover and focus (always on a touch screen), by app.css.
+ */
+export function CopyButton({ text, copies }: { text: string; copies: string }) {
+  const [copy, setCopy] = useState<'idle' | 'copied' | 'refused'>('idle');
+  useEffect(() => {
+    if (copy === 'idle') return;
+    const timer = window.setTimeout(() => setCopy('idle'), COPIED_MS);
+    return () => window.clearTimeout(timer);
+  }, [copy]);
+  const onCopy = () => {
+    void putOnClipboard(text).then((ok) => setCopy(ok ? 'copied' : 'refused'));
+  };
+  return (
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size={copy === 'idle' ? 'icon-xs' : 'xs'}
+        className="code-copy text-muted-foreground hover:text-foreground"
+        aria-label={CODE.copyWhat(copies)}
+        title={CODE.copyWhat(copies)}
+        data-copied={copy === 'idle' ? undefined : copy}
+        onClick={onCopy}
+      >
+        {copy === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+        {copy === 'copied' && <span>{CODE.copied}</span>}
+        {copy === 'refused' && <span>{CODE.refused}</span>}
+      </Button>
+      <span role="status" className="sr-only">
+        {copy === 'copied' ? CODE.copied : copy === 'refused' ? CODE.refused : ''}
+      </span>
+    </>
+  );
+}
+
 export interface CodeBlockProps {
   /** The text as it came: shown, coloured and copied (a numbered read's numbers apart). */
   code: string;
@@ -98,16 +135,6 @@ export function CodeBlock({
     else element.textContent = text;
   }, [lines, text]);
 
-  const [copy, setCopy] = useState<'idle' | 'copied' | 'refused'>('idle');
-  useEffect(() => {
-    if (copy === 'idle') return;
-    const timer = window.setTimeout(() => setCopy('idle'), COPIED_MS);
-    return () => window.clearTimeout(timer);
-  }, [copy]);
-  const onCopy = () => {
-    void putOnClipboard(text).then((ok) => setCopy(ok ? 'copied' : 'refused'));
-  };
-
   return (
     <figure
       ref={box}
@@ -118,23 +145,7 @@ export function CodeBlock({
     >
       <figcaption className="code-head">
         <span>{label}</span>
-        <Button
-          type="button"
-          variant="ghost"
-          size={copy === 'idle' ? 'icon-xs' : 'xs'}
-          className="code-copy text-muted-foreground hover:text-foreground"
-          aria-label={CODE.copyWhat(copies)}
-          title={CODE.copyWhat(copies)}
-          data-copied={copy === 'idle' ? undefined : copy}
-          onClick={onCopy}
-        >
-          {copy === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-          {copy === 'copied' && <span>{CODE.copied}</span>}
-          {copy === 'refused' && <span>{CODE.refused}</span>}
-        </Button>
-        <span role="status" className="sr-only">
-          {copy === 'copied' ? CODE.copied : copy === 'refused' ? CODE.refused : ''}
-        </span>
+        <CopyButton text={text} copies={copies} />
       </figcaption>
       <div className={cn('code-scroll', scrollClassName)}>
         <div className="code-lines">

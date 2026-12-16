@@ -3030,7 +3030,7 @@ export interface BackupManifest {
 //   POST   /api/hosted-sessions/worktrees    HostedWorktreeCreate -> HostedWorktreeResponse (201)
 //   GET    /api/hosted-sessions/resumable                        -> HostedResumableResponse
 //   GET    /api/hosted-sessions/resumable/search?q=Q&limit=N     -> HostedResumableSearchResponse
-//   GET    /api/hosted-sessions/folders?path=P                   -> HostedFoldersResponse
+//   GET    /api/hosted-sessions/folders?path=P[&files=1]         -> HostedFoldersResponse (files=1: files too)
 //   GET    /api/hosted-sessions/place?path=P                     -> HostedPlaceResponse
 //   GET    /api/hosted-sessions/base?folder=F&base=B             -> HostedBaseResponse
 //   GET    /api/hosted-sessions/:id/replies?limit=N              -> HostedRepliesResponse (gone: no such session)
@@ -3475,6 +3475,8 @@ export interface HostedFolderChoice {
   name: string;
   /** It holds a git repository (.git). */
   git: boolean;
+  /** A file, listed only when asked for (`files=1`, the chat's @); absent for a folder. */
+  file?: boolean;
 }
 
 export interface HostedFoldersResponse {
@@ -5334,14 +5336,23 @@ export interface InboxChangeResponse {
 //   GET /api/sessions/:id/conversation?after=SEQ      newest items, then what changed after SEQ
 //   GET /api/sessions/:id/conversation?before=POS     the items before a byte position (older)
 //   GET /api/sessions/:id/conversation?call=ID        a subagent's items (its Agent call's id)
+//   GET /api/sessions/:id/conversation/find?q=TEXT[&before=POS]   where words are (ConversationFindResponse)
 //   GET /api/sessions/:id/conversation/image?at=POS&n=N[&call=ID]   an image a line holds
 //   GET /api/sessions/:id/chat/events                 server-sent `live` events (ChatLive)
 // Writes, on the terminal bridge (the terminal token, src/server/terminals.ts):
 //   POST /api/hosted-sessions/:id/chat/prompt {text}  typed into the session as a prompt
 //   POST /api/hosted-sessions/:id/chat/stop           Esc
+//   POST /api/hosted-sessions/:id/chat/attachments    a file's bytes (X-Vitrine-Name: its name) -> 201 ChatAttachment; 413 too big, 415 not kept
+//   DELETE /api/hosted-sessions/:id/chat/attachments/:name   taken out of the box before sending
+// Read like the conversation (the Activity panel's checks):
+//   GET /api/chat/attachments/:hostedId/:name         an attached image, for its thumbnail (images only)
 //   GET  /api/hosted-sessions/:id/chat/draft          what is typed in its own input box
 //   POST /api/hosted-sessions/:id/chat/draft/take     that text, taken out of its box (ChatDraftTakeResponse)
+//   GET  /api/hosted-sessions/:id/chat/screen         a screen of Claude Code's own it shows (ChatScreenResponse)
+//   (the prompt route answers 409 while such a screen shows: what is typed would go into it)
 //   POST /api/hosted-sessions/chat/requests/:request  answer a held request (ChatAnswer)
+//   POST /api/hosted-sessions/chat/hooks/install      the chat view's hooks into Claude Code's settings.json (ChatHooksInstallResponse)
+// Read like the conversation: GET /api/chat/hooks    whether those hooks reach this server (ChatHooksResponse)
 // From Claude Code's hooks only (loopback, the hook secret): POST /api/hooks/:event.
 
 /** How a tool call is drawn. */
@@ -5435,9 +5446,63 @@ export interface ChatCallItem extends ChatItemBase {
 /** A quiet line: compaction, /clear, a mode or model change, a stop. */
 export interface ChatNoteItem extends ChatItemBase {
   kind: 'note';
-  note: 'compact' | 'clear' | 'mode' | 'model' | 'interrupt';
-  /** compact: tokens after it; mode: the new mode; model: the new model. */
+  /**
+   * context: what a UserPromptSubmit hook added to the prompt before it (Vitrine's answers that
+   * waited for this prompt, its reminders, another hook's words), as Claude read it.
+   */
+  note: 'compact' | 'clear' | 'mode' | 'model' | 'interrupt' | 'context';
+  /** compact: tokens after it; mode: the new mode; model: the new model; context: its text. */
   value: string | null;
+}
+
+/**
+ * Where words were found in a conversation (`GET /api/sessions/:id/conversation/find?q=&before=`):
+ * a prompt, Claude's text, a call's line (its command, file or input) or a call's output, with the
+ * words around the match. Read back from the end of the transcript, newest first.
+ */
+export interface ChatFound {
+  /** The item: a prompt's or a text's id, or the call's id (also for its output). */
+  id: string;
+  kind: 'prompt' | 'text' | 'call' | 'output';
+  /** Byte position of the line it is in (the order), and its place in that line. */
+  pos: number;
+  sub: number;
+  /** Where that line ends: the items around it are the page before this (`?before=end`). */
+  end: number;
+  at: number | null;
+  /** For a call or its output: the tool's name as Claude Code calls it. */
+  name: string | null;
+  /** The words around the match, white space folded; the match is `length` characters from `from`. */
+  snippet: string;
+  from: number;
+  length: number;
+}
+
+/**
+ * A file attached in the chat's prompt box, kept under the data folder in the hosted session's
+ * own folder, under a name the server made; the prompt names it as `@path`.
+ */
+export interface ChatAttachment {
+  /** Where it is kept: what follows the @ in the prompt. */
+  path: string;
+  /** The name the server made (date, time, random letters, the kind's extension). */
+  name: string;
+  /** The name it had, shown beside it. */
+  original: string;
+  kind: 'image' | 'pdf' | 'text';
+  /** Told by its bytes. */
+  type: string;
+  bytes: number;
+}
+
+export interface ConversationFindResponse {
+  sessionId: string;
+  query: string;
+  found: ChatFound[];
+  /** Where to go on reading back (the next ask's `before`); null once the start was read. */
+  next: number | null;
+  /** Bytes read for this answer. */
+  scanned: number;
 }
 
 /**
@@ -5568,6 +5633,46 @@ export interface ChatLiveState {
   version: number;
 }
 
+/**
+ * One of the chat view's hooks as Claude Code's settings.json holds it (src/hooks/chat-hooks.ts).
+ * here: it posts to this server with this install's secret; missing: not in the file; elsewhere:
+ * it posts to another address (another port); secret: it carries a secret this server refuses.
+ */
+export interface ChatHookState {
+  event: string;
+  state: 'here' | 'missing' | 'elsewhere' | 'secret';
+  /** Where it posts, as written; null when missing. */
+  url: string | null;
+}
+
+/**
+ * GET /api/chat/hooks: whether the chat view's hooks can reach this server, read from Claude
+ * Code's settings.json each time, and what the server heard since it started. The page says from
+ * this why replies come a block at a time (docs/chat.md, "Whether the hooks work").
+ */
+export interface ChatHooksResponse {
+  hooks: ChatHookState[];
+  /** The settings file read. */
+  file: string;
+  /** Why the file could not be read as settings (not JSON...); null when it could or is absent. */
+  unreadable: string | null;
+  /** Where the hooks must post; null when this server listens beyond this machine only. */
+  base: string | null;
+  /** When this server started: what it heard is since then. */
+  startedAt: number;
+  /** The last hook call it took from any session; null when none came since it started. */
+  heardAt: number | null;
+  /** The last call from this machine it refused for a missing or wrong secret; null when none. */
+  refused: { at: number; why: string } | null;
+  /** What installs every Vitrine hook from a terminal on this machine. */
+  command: string;
+}
+
+/** POST /api/hosted-sessions/chat/hooks/install: the chat view's hooks written; the state after. */
+export interface ChatHooksInstallResponse extends ChatHooksResponse {
+  changed: boolean;
+}
+
 /** POST /api/hosted-sessions/chat/requests/:request */
 export type ChatAnswer =
   | { kind: 'allow' }
@@ -5606,6 +5711,33 @@ export interface ChatDraftTakeResponse {
   draft: string | null;
   /** Whether the box is empty now (false: it could not be cleared, and still holds it). */
   cleared: boolean;
+}
+
+/**
+ * A screen of Claude Code's own in place of its input box (src/core/screen-dialog.ts): a slash
+ * command's (/config, /model, /resume, /login...), the question dialog, the folder trust question,
+ * a "press Enter to continue" screen. Read from the session's terminal.
+ */
+export interface ScreenDialog {
+  kind: 'question' | 'trust' | 'continue' | 'other';
+  /** Its first line as Claude Code writes it: a title, or a row of tabs; null when it has none. */
+  title: string | null;
+  /** What to call it: the title, or a tabbed panel's first tab ("Settings"); null when unknown. */
+  name: string | null;
+  /** Its key line, as Claude Code writes it ("↑/↓ to navigate · enter to save · esc to cancel"). */
+  keys: string | null;
+  /** Esc leaves it without choosing anything (never for the trust question, where it exits). */
+  escCloses: boolean;
+}
+
+/**
+ * GET /api/hosted-sessions/:id/chat/screen: the screen of Claude Code's own a running session
+ * shows now, read through the daemon's `read` call; null while its input box shows, or when the
+ * session does not run.
+ */
+export interface ChatScreenResponse {
+  dialog: ScreenDialog | null;
+  at: number;
 }
 
 // ---------------------------------------------- accepting prompts by itself

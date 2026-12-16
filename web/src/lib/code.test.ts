@@ -11,6 +11,8 @@ import {
   languageOfTag,
   looksLikeJson,
   numberedLines,
+  prettyJson,
+  readParts,
   runsOf,
   THEME,
   TOKEN_KINDS,
@@ -100,6 +102,20 @@ describe('which language a block is', () => {
     expect(looksLikeJson(`[${'1,'.repeat(200_000)}1]`)).toBe(false);
   });
 
+  test('a result that is JSON on one line shows indented; anything else as it came', () => {
+    expect(prettyJson('{"id":7,"tags":["a","b"],"owner":{"name":"Ada"}}')).toBe(
+      '{\n  "id": 7,\n  "tags": [\n    "a",\n    "b"\n  ],\n  "owner": {\n    "name": "Ada"\n  }\n}',
+    );
+    expect(prettyJson('  [1,2]\n')).toBe('[\n  1,\n  2\n]');
+    // Already laid out, not JSON, too short to gain, or too long: left alone.
+    expect(prettyJson('{\n  "a": 1\n}')).toBeNull();
+    expect(prettyJson('{not json}')).toBeNull();
+    expect(prettyJson('{}')).toBeNull();
+    expect(prettyJson('[1]')).toBeNull();
+    expect(prettyJson('ok')).toBeNull();
+    expect(prettyJson(`[${'1,'.repeat(60_000)}1]`)).toBeNull();
+  });
+
   test('every language named has its grammar in the list the worker loads', () => {
     const named = new Set<string>();
     for (const tag of ['bash', 'console', 'ts', 'tsx', 'json', 'jsonc', 'yaml', 'docker', 'make']) {
@@ -128,6 +144,37 @@ describe('what a read’s output holds', () => {
     const trimmed = numberedLines('1\tfunction a() {\n2\n3\t}');
     expect(trimmed?.numbers).toEqual([1, 2, 3]);
     expect(trimmed?.code).toBe('function a() {\n\n}');
+  });
+
+  test('Claude Code’s note to Claude before or after the lines is set apart, never in the code', () => {
+    // A memory file's read starts with a one-line reminder of how old it is.
+    const memo =
+      '<system-reminder>This memory is 3 days old. Check it first.</system-reminder>\n1\t---\n2\tname: x\n3\t---';
+    expect(numberedLines(memo)?.numbers).toEqual([1, 2, 3]);
+    expect(numberedLines(memo)?.code).toBe('---\nname: x\n---');
+    expect(readParts(memo)).toEqual({
+      body: '1\t---\n2\tname: x\n3\t---',
+      notes: ['This memory is 3 days old. Check it first.'],
+    });
+    expect(copyOf(memo, 'numbered')).toBe('---\nname: x\n---');
+    // One at the end, over several lines, after an empty line.
+    const after = '1\ta\n2\tb\n\n<system-reminder>\nRead it with care.\n</system-reminder>\n';
+    expect(numberedLines(after)?.code).toBe('a\nb');
+    expect(readParts(after).notes).toEqual(['Read it with care.']);
+    // A reminder alone holds no lines; an output without one is left as it came.
+    expect(numberedLines('<system-reminder>Only this.</system-reminder>')).toBeNull();
+    expect(readParts('1\ta')).toEqual({ body: '1\ta', notes: [] });
+  });
+
+  test('a line the server cut into, or whose number a redaction took, keeps its place', () => {
+    // The server's cut can fall inside a long line: what follows it has no number.
+    const cut = numberedLines('1\ta\n…\nthe end of a long line\n90\ty');
+    expect(cut?.numbers).toEqual([1, null, null, 90]);
+    expect(cut?.code).toBe('a\n…\nthe end of a long line\ny');
+    // `auth:` at a line's end: the redaction takes the next line's number as its value.
+    const masked = numberedLines('3\tauth:\n[redacted]\t  value\n5\tz');
+    expect(masked?.numbers).toEqual([3, 4, 5]);
+    expect(masked?.code).toBe('auth:\n  value\nz');
   });
 
   test('anything else is not numbered', () => {

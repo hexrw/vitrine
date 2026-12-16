@@ -1189,6 +1189,88 @@
   --diff-hunk-content-color--: var(--muted-foreground);
 }
 
+/*
+ * The diff viewer's syntax colours in the code theme's kinds (lib/code.ts THEME, the --code-*
+ * tokens), so a diff reads like every other block, light and dark. Its own colours come as
+ * highlight.js classes, light and dark, which these outrank (the doubled attribute: their
+ * `.hljs-meta .hljs-keyword` rules weigh one class more than a plain one).
+ */
+.diff-host
+  .diff-tailwindcss-wrapper[data-theme][data-theme]
+  .diff-line-syntax-raw
+  :is(.hljs-comment, .hljs-quote) {
+  color: var(--code-comment);
+}
+.diff-host
+  .diff-tailwindcss-wrapper[data-theme][data-theme]
+  .diff-line-syntax-raw
+  :is(.hljs-keyword, .hljs-selector-tag, .hljs-meta, .hljs-doctag, .hljs-section, .hljs-built_in) {
+  color: var(--code-keyword);
+}
+.diff-host
+  .diff-tailwindcss-wrapper[data-theme][data-theme]
+  .diff-line-syntax-raw
+  :is(.hljs-string, .hljs-regexp, .hljs-template-tag, .hljs-char, .hljs-code) {
+  color: var(--code-string);
+}
+.diff-host
+  .diff-tailwindcss-wrapper[data-theme][data-theme]
+  .diff-line-syntax-raw
+  :is(.hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet, .hljs-link) {
+  color: var(--code-constant);
+}
+.diff-host
+  .diff-tailwindcss-wrapper[data-theme][data-theme]
+  .diff-line-syntax-raw
+  :is(.hljs-title, .hljs-title.function_) {
+  color: var(--code-function);
+}
+.diff-host
+  .diff-tailwindcss-wrapper[data-theme][data-theme]
+  .diff-line-syntax-raw
+  :is(.hljs-type, .hljs-title.class_, .hljs-title.class_.inherited__) {
+  color: var(--code-type);
+}
+.diff-host
+  .diff-tailwindcss-wrapper[data-theme][data-theme]
+  .diff-line-syntax-raw
+  :is(.hljs-variable, .hljs-template-variable, .hljs-params) {
+  color: var(--code-variable);
+}
+.diff-host
+  .diff-tailwindcss-wrapper[data-theme][data-theme]
+  .diff-line-syntax-raw
+  :is(.hljs-attr, .hljs-attribute, .hljs-property, .hljs-selector-attr) {
+  color: var(--code-property);
+}
+.diff-host
+  .diff-tailwindcss-wrapper[data-theme][data-theme]
+  .diff-line-syntax-raw
+  :is(.hljs-name, .hljs-tag, .hljs-selector-class, .hljs-selector-id) {
+  color: var(--code-tag);
+}
+.diff-host .diff-tailwindcss-wrapper[data-theme][data-theme] .diff-line-syntax-raw .hljs-addition {
+  color: var(--code-inserted);
+}
+.diff-host .diff-tailwindcss-wrapper[data-theme][data-theme] .diff-line-syntax-raw .hljs-deletion {
+  color: var(--code-deleted);
+}
+/* In the chat, under a block's line (its name and Copy): on the code's surface. */
+.code-block[data-diff] .diff-host {
+  padding: 0 0.25rem 0.25rem;
+}
+.code-block[data-diff] .diff-host .diff-tailwindcss-wrapper[data-theme] .diff-style-root {
+  --diff-plain-content--: var(--code-bg);
+  --diff-plain-lineNumber--: var(--code-bg);
+}
+
+/* A row the chat's find went to: ringed for a moment in the accent's tint. */
+[data-chat-rows] article[data-flash] {
+  box-shadow:
+    0 0 0 4px var(--card),
+    0 0 0 6px var(--tint);
+}
+
 /* Mermaid's SVG keeps to the width of its case. */
 .diagram-svg svg {
   max-width: 100%;
