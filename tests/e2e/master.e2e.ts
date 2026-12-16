@@ -1,9 +1,10 @@
 // The Master page against the e2e server, its model a few rules (tests/e2e/master-sdk.ts), its
 // tools and acts real on the seeded store and the e2e daemon: reached from the sidebar and by G M;
-// a question answered with its steps; a start card pressed with the mouse; a session picked with
-// @ by the keys and acted on at once, then put back with Undo; a session named in words giving a
-// card pressed by the keys; Send as mine; a send card to two sessions pressed, the replies under
-// it; a permission prompt answered by the master's card; a reload keeping the chat; 390 px.
+// a question answered with its steps; an answer in Markdown; a start card pressed with the mouse;
+// a session picked with @ by the keys and acted on at once, then put back with Undo; a session
+// named in words giving a card pressed by the keys; Send as mine; a send card to two sessions
+// pressed, the replies under it; a permission prompt answered by the master's card; a reload
+// keeping the chat; 390 px.
 
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -76,6 +77,16 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   await ask(page, 'what is waiting on me?');
   await expect(chat(page).getByText('Nothing waits on you right now.')).toBeVisible();
   await expect(chat(page).getByText(/^Read \d+ session digests? \(waiting\)$/)).toBeVisible();
+
+  // An answer in Markdown reads as a session's chat shows it: a heading, a list, code, a block.
+  await ask(page, 'reply in markdown');
+  const prose = chat(page).locator('.chat-prose').last();
+  await expect(prose.getByRole('heading', { name: 'Tax in the cart' })).toBeVisible();
+  await expect(prose.getByRole('listitem')).toHaveCount(2);
+  await expect(prose.locator('code', { hasText: 'taxRate()' }).first()).toBeVisible();
+  const block = prose.locator('[data-code-block]');
+  await expect(block).toContainText('const total = subtotal * (1 + taxRate());');
+  await expect(block.getByRole('button', { name: 'Copy the code' })).toHaveCount(1);
 
   // A new session: a card with where, what and the model; one press starts it.
   await ask(page, 'start a session in shop that adds tax');

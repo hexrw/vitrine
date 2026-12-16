@@ -28,12 +28,12 @@ import { attachmentUrl, conversationImageUrl, useConversation } from '@/api/chat
 import { CodeBlock, CopyButton } from '@/components/code-block';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
-import Markdown from '@/features/session/insights/markdown';
+import Markdown, { ReplyMarkdown } from '@/features/session/insights/markdown';
 import { loadDiffViewer } from '@/lazy';
 import { callLine, took } from '@/lib/activity';
 import { attachmentsIn } from '@/lib/attachments';
 import { languageOfCall, prettyJson, readParts } from '@/lib/code';
-import { hardBreaks, type SentPrompt } from '@/lib/conversation';
+import type { SentPrompt } from '@/lib/conversation';
 import { isHttpUrl } from '@/lib/files';
 import { CALL_STATE } from '@/lib/glossary-activity';
 import { BOX, CHAT, MODE_WORDS, NEXT } from '@/lib/glossary-chat';
@@ -239,7 +239,7 @@ export function TextBlock({ text, cut }: { text: string; cut?: boolean }) {
   return (
     <div className="min-w-0" data-chat-text="">
       <p className="sr-only">{CHAT.claude}</p>
-      <Markdown text={hardBreaks(text)} className="chat-prose" />
+      <ReplyMarkdown text={text} />
       {cut && <p className="mt-1 text-muted-foreground text-xs">{CHAT.cut}</p>}
     </div>
   );
@@ -250,7 +250,7 @@ export function LiveBlock({ message }: { message: ChatLiveMessage }) {
   return (
     <div className="min-w-0" data-chat-live={message.final ? 'final' : 'writing'}>
       <p className="sr-only">{CHAT.claude}</p>
-      <Markdown text={hardBreaks(message.text)} className="chat-prose" />
+      <ReplyMarkdown text={message.text} />
       {!message.final && (
         <p className="mt-1 flex items-center gap-1.5 text-muted-foreground text-xs">
           <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-mark-busy" />

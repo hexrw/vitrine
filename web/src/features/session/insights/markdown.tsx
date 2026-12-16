@@ -4,6 +4,7 @@ import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 import { CodeBlock } from '@/components/code-block';
 import { languageOfTag } from '@/lib/code';
+import { hardBreaks } from '@/lib/conversation';
 import { isHttpUrl } from '@/lib/files';
 import { CODE } from '@/lib/glossary';
 import { cn } from '@/lib/utils';
@@ -88,4 +89,13 @@ export default function Markdown({
       </ReactMarkdown>
     </div>
   );
+}
+
+/**
+ * Claude's reply in a conversation, a session's chat or the Master page: the same Markdown, its
+ * single line breaks kept as written, at the chat's reading measure. Text still streaming in
+ * renders the same way, an open fence as code up to the end.
+ */
+export function ReplyMarkdown({ text }: { text: string }): ReactNode {
+  return <Markdown text={hardBreaks(text)} className="chat-prose" />;
 }

@@ -59,6 +59,7 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { RequestCard } from '@/features/chat/request-card';
 import { RowLink } from '@/features/helper/helper-rows';
+import { ReplyMarkdown } from '@/features/session/insights/markdown';
 import { useNow } from '@/hooks/use-now';
 import { loadNewSessionDialog } from '@/lazy';
 import { answerPlan } from '@/lib/answers';
@@ -685,7 +686,7 @@ function Message({
         </ul>
       )}
       {message.text ? (
-        <p className="whitespace-pre-wrap">{message.text}</p>
+        <ReplyMarkdown text={message.text} />
       ) : (
         answering && (
           <p className="flex items-center gap-2 text-muted-foreground">

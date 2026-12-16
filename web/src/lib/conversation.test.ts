@@ -309,4 +309,9 @@ describe('text', () => {
     expect(hardBreaks('| a | b |\n|---|---|\n| 1 | 2 |')).toBe('| a | b |\n|---|---|\n| 1 | 2 |');
     expect(hardBreaks('# Title\nText')).toBe('# Title  \nText');
   });
+
+  test('a reply still streaming in: a fence not yet closed keeps its lines as written', () => {
+    expect(hardBreaks('Run:\n```sh\nls\npwd')).toBe('Run:\n```sh\nls\npwd');
+    expect(hardBreaks('## Plan\n- one\n- tw')).toBe('## Plan\n- one\n- tw');
+  });
 });

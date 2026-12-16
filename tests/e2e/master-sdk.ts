@@ -18,6 +18,18 @@ type Call = (tool: string, args: unknown) => Promise<unknown>;
 async function answer(prompt: string, call: Call): Promise<string> {
   const words = (prompt.split('\n').at(-1) ?? '').toLowerCase();
   const picked = /The owner picked with @: .*?\[([^\]]+)\]/.exec(prompt)?.[1] ?? null;
+  if (words.includes('markdown')) {
+    return [
+      '## Tax in the cart',
+      '',
+      '- Read the rate from `taxRate()`',
+      '- Add it to the total',
+      '',
+      '```ts',
+      'const total = subtotal * (1 + taxRate());',
+      '```',
+    ].join('\n');
+  }
   if (words.includes('tell both')) {
     await call('send_message', {
       sessions: ['Master notes', 'Docs pass'],
