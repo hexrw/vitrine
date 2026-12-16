@@ -1,0 +1,40 @@
+---
+name: vitrine-wake
+description: Use when this session must wait more than about ten minutes for something no command can watch (a CI run or deploy, a review, a limit that resets at a known time, a later check the person asked for) and should carry on by itself afterwards.
+---
+
+# Be woken later, with a note to yourself
+
+Vitrine can wake a session it runs at a time and type your note into it, marked as your own wake-up. Nothing else wakes a session once its turn ends.
+
+## When
+
+- **Use it** to wait more than about ten minutes for something no command can watch: a CI run or deploy, a review, a limit that resets at a known time, a later check the person asked for, a follow-up you promised.
+- **Not** to poll every few minutes (a background command or the Monitor tool waits for free), to wait for the person (ask a question or add an action item), for waits under ten minutes, to keep busy, or for a job that repeats (suggest one to the person instead).
+- **Never from a subagent**: only the main conversation can be woken.
+
+## Do it: one Bash command, then end the turn
+
+```bash
+vitrine wake --in 2h "Check whether the deploy of PR 412 finished; if green, run the smoke check"
+vitrine wake --at "tomorrow 9:00" "The API limit has reset: rerun the import"
+```
+
+Write the note as a sentence to yourself: what to check and what to do next. Then end your turn, saying in one line what you wait for and when you will be back.
+
+## Read the answer
+
+It says how large your context is, whether the prompt cache will still be alive at that time and what the wake will read again at list price. By default:
+
+- Inside the cache's life: the session stays up and the wake is cheap.
+- Beyond it: the session sleeps when your turn ends and the wake reads the context again.
+- A context over the person's costly-send threshold: Vitrine compacts it once your turn ends, your note kept in the handoff.
+
+Choose otherwise with `--as`: `same` (as it is), `compacted` (pass a handoff as a here-document, as `vitrine compact` takes, to keep more than the note), or `fresh` (a new session in this folder gets the note, the handoff and your card).
+
+A refusal names its cap and setting: leave it, or ask the person. In a session Vitrine does not run, `--remind-owner` passes your note to the person's Inbox instead.
+
+## Afterwards
+
+- One wake-up per wait. `vitrine wake --cancel ID` when the thing arrives early; `vitrine wake --list` shows yours.
+- When woken, the prompt says it is your own note and carries no approval of the person's: their rules still apply. Do what it says, then say in one line what you found.

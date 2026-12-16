@@ -1381,6 +1381,11 @@ export interface SessionResponse {
    * in the project's order, with what it filled; removed and turned-off ones only with content.
    */
   sections?: SessionSection[] | null;
+  /**
+   * The wake-ups its hosted session has pending (docs/scheduling.md), soonest first, for the
+   * Scheduled block; absent from older servers and for a session Vitrine does not run.
+   */
+  wakeUps?: WakeUpView[];
 }
 
 /**
@@ -1681,6 +1686,26 @@ export interface AppSettings {
   autoAcceptSessions?: AutoAcceptScope;
   /** The owner's own patterns: a prompt whose command or file holds one is never accepted. Default []. */
   autoAcceptNever?: string[];
+  // Scheduling (docs/scheduling.md): sessions' wake-ups and their caps.
+  /** Vitrine wakes sessions by itself at the times they asked for. Default true. */
+  schedulerRuns?: boolean;
+  /** Wake-ups one session may have pending. Default 3. */
+  wakePendingPerSession?: number;
+  /** Wake-ups one session may set a day, and all sessions together. Defaults 12 and 40. */
+  wakePerSessionDay?: number;
+  wakePerDay?: number;
+  /** The shortest delay, in minutes, and the furthest ahead, in days. Defaults 5 and 30. */
+  wakeMinMinutes?: number;
+  wakeMaxDays?: number;
+  /** Wake-ups in a row with no word from the owner. Default 5. */
+  wakeChainMax?: number;
+  /** Spend at list price one wake-up may draw (until the owner next touches the session). Default 5. */
+  wakeSpendUsd?: number;
+  /** Spend at list price all scheduled work may draw in a day. Default 25. */
+  scheduledSpendDayUsd?: number;
+  /** Woken sessions working at once, and wake-ups delivered per 10 minutes. Defaults 3 and 6. */
+  scheduledAtOnce?: number;
+  scheduledStartsPer10Min?: number;
 }
 
 /** How readily the heavy-use flag is raised: off, or which multiples of usual count as steps. */
@@ -1760,7 +1785,8 @@ export type SettingGroupId =
   | 'inbox'
   | 'compaction'
   | 'usage'
-  | 'permissions';
+  | 'permissions'
+  | 'scheduling';
 
 export interface SettingGroup {
   id: SettingGroupId;
@@ -3637,6 +3663,66 @@ export interface HostedSession {
   groupId?: string | null;
   /** Its Claude session's icon (Session.icon). Added by the web server; absent from older ones. */
   icon?: IconChoice | null;
+  /**
+   * The wake-ups it asked for that are pending, due or held (docs/scheduling.md), soonest first.
+   * Added by the web server; absent from older ones.
+   */
+  wakeUps?: WakeUpView[];
+}
+
+/**
+ * A wake-up a hosted session asked for (`vitrine wake`), as the pages show it: when, its note,
+ * how the session will be woken and what that will read again. docs/scheduling.md.
+ */
+export interface WakeUpView {
+  /** w- and eight hex digits. */
+  id: string;
+  /** When it is due (ms). */
+  at: number;
+  note: string;
+  /**
+   * How the session will be woken: same (as it is), compacted (compacted before it sleeps), fresh
+   * (a new session in the same folder). A later build may send another word: show it as same.
+   */
+  as: string;
+  /** Who chose how: the session with --as, or the context rule. */
+  by: 'session' | 'rule';
+  /**
+   * active: pending, or due and waiting (`why`: working, draft, starting, at-once, starts, clock);
+   * queued: due, and also rides on the session's next prompt (`why`: waits-on-you, working); held:
+   * waits for the owner (`why`: off, missed, elsewhere, day-spend, wake-spend, failed).
+   */
+  state: 'active' | 'queued' | 'held';
+  why: string | null;
+  /** Which wake-up this is in a row with no word from the owner (1 for the first). */
+  chain: number;
+  /** When it was set, and by whom: session (the session itself). */
+  setAt: number;
+  setBy: string;
+  /** The session sleeps until then (put to sleep once the turn that asked ended). */
+  sleeps: boolean;
+  /** What the wake will read again, as things stand now; null when nothing says. */
+  forecast?: WakeForecast | null;
+}
+
+export interface WakeForecast {
+  /** The context the wake reads again at full price: 0 when the cache will still be alive. */
+  tokens: number | null;
+  /** The cache will still be alive at the wake time. */
+  warm: boolean;
+  /** What that costs at list price; null when the model's price is not known. */
+  usd: number | null;
+}
+
+/**
+ * POST /api/hosted-sessions/wake-ups/:id/cancel (the owner cancels a wake-up) and .../:id/now (the
+ * owner wakes the session with its note now, whatever the caps). Bridge routes: they get its
+ * checks.
+ */
+export interface WakeUpResponse {
+  wakeUp: WakeUpView | null;
+  /** The session as it is after it, when it is hosted. */
+  session?: HostedSession | null;
 }
 
 /**
@@ -3700,9 +3786,10 @@ export interface SessionGroupRemoved {
 
 /**
  * Why a hosted session was put to sleep, when a rule or the owner did it: idle, the idle rule
- * (sessionSleepAfterHours); archived, archiving stopped it.
+ * (sessionSleepAfterHours); archived, archiving stopped it; wake-up, it sleeps until a wake-up it
+ * asked for (docs/scheduling.md). Older pages show an unknown reason as plain Sleeping.
  */
-export type HostedSleptWhy = 'idle' | 'archived';
+export type HostedSleptWhy = 'idle' | 'archived' | 'wake-up';
 
 /**
  * Why a session was archived: owner, the owner's Done (or the board's Archive); untouched, nobody
@@ -3749,6 +3836,8 @@ export interface SessionLeftovers {
   openRecords: { kind: 'question' | 'action'; text: string }[];
   /** Its prompt cache, while it is alive (archiving lets it expire). */
   cache: CacheStatus | null;
+  /** Its pending wake-ups: archiving cancels them. Absent from older servers. */
+  wakeUps?: { at: number; note: string }[];
 }
 
 /** GET /api/hosted-sessions/leftovers?ids=a,b (hosted ids or Claude session ids). */

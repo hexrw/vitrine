@@ -1,0 +1,239 @@
+// A session's wake-ups on the Sessions page (docs/scheduling.md), against the e2e server's session
+// daemon and its fake claude: the session asks with `vitrine wake` as its Bash tool would; the
+// pending wake-up shows on its row and in its bar with its time and what it will re-read at list
+// price; Cancel from the row's menu with the mouse and with the keys; and a due wake-up wakes the
+// session and types its note, marked as its own, the server's clock moved forward through its test
+// clock (clock-skew) rather than waited for.
+import { execFile } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
+import { expect, type Page, test } from '@playwright/test';
+import type {
+  HostedSessionResponse,
+  HostedSessionsResponse,
+  ProjectsResponse,
+} from '../../src/shared/types.ts';
+
+test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
+
+const run = promisify(execFile);
+
+async function api(page: Page) {
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const list = async () =>
+    (
+      (await (
+        await page.request.get('/api/hosted-sessions', { headers })
+      ).json()) as HostedSessionsResponse
+    ).sessions;
+  return {
+    shop,
+    list,
+    start: async (title: string, resume: string) => {
+      const res = await page.request.post('/api/hosted-sessions', {
+        headers,
+        data: { cwd: shop, title, resume, cols: 100, rows: 30 },
+      });
+      expect(res.status()).toBe(201);
+      return ((await res.json()) as HostedSessionResponse).session;
+    },
+    remove: (id: string) => page.request.delete(`/api/hosted-sessions/${id}`, { headers }),
+    keepAwake: (id: string) =>
+      page.request.post(`/api/hosted-sessions/${id}/keep-awake`, { headers, data: { on: true } }),
+    find: async (id: string) => (await list()).find((x) => x.id === id),
+  };
+}
+
+test('a wake-up on the row and the bar, Cancel by mouse and by keys, and a due one wakes the session', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const s = await api(page);
+  const root = dirname(dirname(s.shop));
+  const skew = join(root, 'clock-skew');
+  // A session resumed from an invented transcript (as Claude Code 2.1.33x writes one): its context
+  // 420,000 tokens on Opus 5.5, its one-hour cache written three hours ago.
+  const claudeId = 'e2ec0e7e-0000-4000-8000-0000000000a1';
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const sentAt = Date.now() - 3 * 3_600_000;
+  const folder = join(root, 'claude', 'projects', s.shop.replace(/[^A-Za-z0-9-]/g, '-'));
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(
+    join(folder, `${claudeId}.jsonl`),
+    [
+      {
+        type: 'user',
+        sessionId: claudeId,
+        cwd: s.shop,
+        isSidechain: false,
+        timestamp: iso(sentAt - 1000),
+        promptSource: 'typed',
+        origin: { kind: 'human' },
+        message: { role: 'user', content: 'Deploy PR 412' },
+      },
+      {
+        type: 'api-request',
+        sessionId: claudeId,
+        id: 'req-1',
+        timestamp: iso(sentAt),
+        querySource: 'repl_main_thread',
+      },
+      {
+        parentUuid: 'p',
+        isSidechain: false,
+        message: {
+          model: 'claude-opus-5-5',
+          id: 'msg-1',
+          type: 'message',
+          role: 'assistant',
+          content: [{ type: 'text', text: 'Deployed; waiting for it to finish.' }],
+          usage: {
+            input_tokens: 4,
+            output_tokens: 30,
+            cache_read_input_tokens: 420_000 - 1004,
+            cache_creation_input_tokens: 1000,
+            cache_creation: { ephemeral_1h_input_tokens: 1000, ephemeral_5m_input_tokens: 0 },
+          },
+        },
+        requestRef: 'req-1',
+        promptCacheRequested: '1h',
+        type: 'assistant',
+        timestamp: iso(sentAt + 20_000),
+        sessionId: claudeId,
+        cwd: s.shop,
+      },
+    ]
+      .map((l) => `${JSON.stringify(l)}\n`)
+      .join(''),
+  );
+  const made = await s.start('Deploy watch', claudeId);
+  // A page listening has the indexer read the transcript: then its context is known.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/sessions');
+  await expect
+    .poll(async () => {
+      const found = await s.find(made.id);
+      return found?.status === 'idle' ? (found.context?.tokens ?? 0) : 0;
+    })
+    .toBe(420_000);
+
+  // The fake claude never works a turn, so its turn has always ended: without Keep awake the
+  // clock would put it to sleep for its wake-up at the next tick, under the open menu.
+  await s.keepAwake(made.id);
+
+  // `vitrine wake` as the session's Bash tool runs it: in its folder, with its environment.
+  const wake = (args: string[]) =>
+    run(
+      join(process.cwd(), 'scripts', 'pinned-bun'),
+      [join(process.cwd(), 'src', 'cli', 'main.ts'), 'wake', ...args],
+      {
+        cwd: s.shop,
+        env: {
+          PATH: process.env.PATH ?? '',
+          ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
+          HOME: root,
+          VITRINE_HOME: join(root, 'vitrine'),
+          CLAUDE_CONFIG_DIR: join(root, 'claude'),
+          VITRINE_PROVIDER_SYNC: 'off',
+          VITRINE_TERMINAL: made.id,
+          CLAUDE_CODE_SESSION_ID: claudeId,
+        },
+      },
+    );
+
+  try {
+    const first = await wake(['--in', '2h', 'Check the deploy of PR 412']);
+    expect(first.stdout).toContain('set for');
+    expect(first.stdout).toContain('Context: 420k tokens');
+
+    await page.goto(`/sessions/${made.id}`);
+    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    const row = nav.locator(`[data-session-link][href$="/${made.id}"]`);
+    // The row: a quiet clock and the time, the rest in its name.
+    const mark = row.locator('[data-wake-up-mark]');
+    await expect(mark).toBeVisible();
+    await expect(mark).toHaveAccessibleName(
+      /^Wakes .+ \(in 2 h\), as it is, with its own note: “Check the deploy of PR 412”\./,
+    );
+    await expect(mark).toHaveAccessibleName(
+      /it re-reads 420k tokens, about \$3\.36 at list price\./,
+    );
+    // The bar: the time and what it re-reads.
+    const bar = page.locator('[data-terminal-bar]');
+    await expect(bar.locator('[data-wake-up-mark]')).toContainText('re-reads 420k ($3.36)');
+
+    // Cancel from the row's menu, with the mouse.
+    const menu = page.getByRole('menu');
+    await row.click({ button: 'right' });
+    await menu.getByRole('menuitem', { name: /^Cancel the wake-up at / }).click();
+    await expect(
+      page.locator('[data-sonner-toast]', { hasText: 'Wake-up cancelled' }),
+    ).toBeVisible();
+    await expect(mark).toHaveCount(0);
+
+    // Another, cancelled from the keys: Shift+F10 on the row, down to the entry, Enter.
+    await wake(['--in', '3h', 'Look at the review']);
+    await expect(mark).toBeVisible();
+    await row.focus();
+    await page.keyboard.press('Shift+F10');
+    await expect(menu).toBeVisible();
+    const cancel = menu.getByRole('menuitem', { name: /^Cancel the wake-up at / });
+    for (let i = 0; i < 40; i++) {
+      if ((await cancel.getAttribute('data-highlighted')) !== null) break;
+      await page.keyboard.press('ArrowDown');
+    }
+    await expect(cancel).toHaveAttribute('data-highlighted', '');
+    await page.keyboard.press('Enter');
+    await expect(mark).toHaveCount(0);
+
+    // A due one: set ten minutes ahead, then the server's clock moves eleven minutes on.
+    await wake(['--in', '10m', 'The deploy should be done: run the smoke check']);
+    await expect(mark).toBeVisible();
+    writeFileSync(skew, String(11 * 60_000));
+    // The session gets its note as a prompt that begins with the marker (the fake claude echoes it;
+    // the terminal wraps it at its width).
+    await expect(page.locator('[data-terminal-bar]')).toBeVisible();
+    await expect
+      .poll(
+        async () =>
+          (
+            await run(
+              join(process.cwd(), 'scripts', 'pinned-bun'),
+              [
+                join(process.cwd(), 'src', 'cli', 'main.ts'),
+                'session',
+                'read',
+                made.id,
+                '--lines',
+                '80',
+              ],
+              {
+                env: {
+                  PATH: process.env.PATH ?? '',
+                  HOME: root,
+                  VITRINE_HOME: join(root, 'vitrine'),
+                  ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
+                },
+              },
+            )
+          ).stdout.replace(/\n/g, ''),
+        { timeout: 30_000 },
+      )
+      .toMatch(
+        /reply: \[Vitrine wake-up w-[0-9a-f]{8} · asked by this session at \d\d:\d\d · due \d\d:\d\d\] The deploy should be done: run the smoke check/,
+      );
+    await expect(mark).toHaveCount(0);
+    expect(problems).toEqual([]);
+  } finally {
+    writeFileSync(skew, '0');
+    await s.remove(made.id);
+  }
+});

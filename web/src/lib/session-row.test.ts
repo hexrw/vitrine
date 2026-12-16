@@ -107,6 +107,7 @@ describe('line 2 facts', () => {
   test('in the order they show; cut from the end; the cache, context and time never', () => {
     expect([...LINE_FACTS]).toEqual([
       'answers',
+      'wake',
       'slot',
       'marks',
       'heavy',
@@ -114,7 +115,16 @@ describe('line 2 facts', () => {
       'awake',
       'inbox',
     ]);
-    expect(cutOrder()).toEqual(['inbox', 'awake', 'auto', 'heavy', 'marks', 'slot', 'answers']);
+    expect(cutOrder()).toEqual([
+      'inbox',
+      'awake',
+      'auto',
+      'heavy',
+      'marks',
+      'slot',
+      'wake',
+      'answers',
+    ]);
     expect([...LINE_KEPT]).toEqual(['cache', 'context', 'time']);
   });
 });

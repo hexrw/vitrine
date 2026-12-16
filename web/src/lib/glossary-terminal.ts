@@ -736,6 +736,7 @@ export const LIFECYCLE = {
   /** Why it sleeps or ended, said after the state. */
   sleptIdle: (hours: number) => `Slept after ${hours} h idle`,
   sleptArchived: 'Put to sleep when archived',
+  sleptWakeUp: 'Sleeps until its wake-up',
   sleptRestart: 'Slept when Vitrine restarted',
   stoppedByYou: 'Stopped',
   /** Why it was archived. */
@@ -896,4 +897,76 @@ export const GROUPS = {
   moved: (n: number, name: string | null) =>
     `${n === 1 ? '1 session' : `${n} sessions`} ${name ? `moved to ${name}` : 'taken out of the group'}`,
   failed: 'The groups could not be changed',
+} as const;
+
+/**
+ * A session's wake-ups (docs/scheduling.md): the times it asked to be woken with a note to itself
+ * (vitrine wake). The mark on its row and bar, the Scheduled block on its page, its menus' entries,
+ * the Done dialog's line.
+ */
+export const WAKE_UP = {
+  /** The block on the session's page and its words. */
+  scheduled: 'Scheduled',
+  /** The row's and the bar's mark, short: the time it wakes. */
+  wakes: (when: string) => `Wakes ${when}`,
+  due: 'Wake-up due',
+  /** Its state when due and not delivered. */
+  dueWaiting: 'Wake-up due, waiting for you',
+  dueWorking: 'Wake-up due, waiting for it to finish',
+  dueWaits: (what: string) => `Wake-up due, waiting: ${what}`,
+  held: (why: string) => `Wake-up held: ${why}`,
+  paused: 'Paused: scheduling is off',
+  /** Why it waits or is held, in words (ScheduleWhy). */
+  why: {
+    clock: 'the clock just started again',
+    starting: 'the session is starting',
+    working: 'it is working',
+    draft: 'your unsent text in its box',
+    'at-once': 'three woken sessions work already',
+    starts: 'enough wake-ups went out in the last ten minutes',
+    'waits-on-you': 'it waits on you',
+    off: 'scheduling is off',
+    missed: 'missed while this Mac slept for over a week',
+    elsewhere: 'it runs in another terminal',
+    'day-spend': 'today’s spend for scheduled work is reached',
+    'wake-spend': 're-reading it would cost more than a wake-up may',
+    failed: 'the note could not be typed',
+  } as Record<string, string>,
+  /** How it wakes. */
+  as: {
+    same: 'as it is',
+    compacted: 'compacted first',
+    fresh: 'as a fresh session',
+  } as Record<string, string>,
+  /** What the wake will read again. */
+  rereads: (tokens: string) => `re-reads ${tokens}`,
+  rereadsCost: (tokens: string, cost: string) => `re-reads ${tokens} (${cost})`,
+  warm: 'cache still alive then',
+  compactsFirst: 'compacts first',
+  fresh: 'starts fresh',
+  /** The full words: its tooltip and accessible name. */
+  detail: (o: { when: string; in: string; note: string; how: string; cost: string | null }) =>
+    `Wakes ${o.when} (${o.in}), ${o.how}, with its own note: “${o.note}”.${o.cost ? ` ${o.cost}` : ''}`,
+  coldCost: (tokens: string, cost: string | null) =>
+    `The cache will be gone by then: it re-reads ${tokens} tokens${cost ? `, ${cost} at list price` : ''}.`,
+  about: (usd: string) => `about ${usd}`,
+  underCent: 'less than $0.01',
+  warmCost: 'The cache will still be alive then: the wake is cheap.',
+  compactCost: 'It is compacted first, so the wake reads little.',
+  freshCost: 'A fresh session starts in its folder with the note and its handoff.',
+  more: (n: number) => (n === 1 ? '1 more wake-up' : `${n} more wake-ups`),
+  setBy: (who: string, when: string) =>
+    `Set by ${who === 'session' ? 'this session' : who} ${when}`,
+  chain: (n: number) => `wake-up ${n} in a row`,
+  /** The menus' entries. */
+  wakeNow: 'Wake now with its note',
+  wakeNowNote: 'Types its note into the session now, whatever the caps',
+  cancel: (when: string) => `Cancel the wake-up at ${when}`,
+  cancelName: 'Cancel the wake-up',
+  cancelled: 'Wake-up cancelled',
+  woken: 'Woken with its note',
+  failed: 'Could not do it',
+  /** The Done dialog: archiving cancels them. */
+  leftover: (n: number) =>
+    n === 1 ? '1 wake-up, cancelled when archived' : `${n} wake-ups, cancelled when archived`,
 } as const;

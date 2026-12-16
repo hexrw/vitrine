@@ -147,6 +147,33 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'wake-held',
+    label: 'Wake-up held',
+    description:
+      'A wake-up a session asked for was not delivered: a cap, scheduling turned off, missed while the Mac slept for over a week, or the session runs elsewhere. Its note is in it.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
+    kind: 'wake-limit',
+    label: 'Wake-up limit',
+    description:
+      'A woken session reached its spend limit for the wake-up: it was asked to stop and put to sleep.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
+    kind: 'wake-owner',
+    label: 'Wake-up for you',
+    description:
+      'A session Vitrine does not run asked to be woken; it cannot be, so its note comes to you at the time.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'auto-accepted',
     label: 'Accepted by itself',
     description:

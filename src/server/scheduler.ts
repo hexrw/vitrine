@@ -1,0 +1,832 @@
+// The scheduler's clock in the web server (docs/scheduling.md). Every 15 seconds and once at start
+// it reads what came due and acts on it through the session daemon's existing calls (list, read,
+// prompt, stop, create): no daemon change. It sets no long timers, which would not run while the
+// Mac sleeps; two ticks more than two minutes apart record a gap (the Mac asleep, or this server
+// down), and nothing is delivered until the clock has run steadily for one more tick.
+//
+// Besides delivering, each tick:
+//   - puts to sleep a session that asked for a wake-up past its cache's life, once the turn that
+//     asked has ended (and the compaction it asked for, if any): `putToSleep`, as the idle rule;
+//   - ends a delivered wake-up's run when the owner touches the session (a prompt of theirs,
+//     opening it, typing in it), which also starts the chain of wake-ups over;
+//   - follows each open run's spend at list price: 80% of the per-wake cap is noted for the hooks
+//     to tell the session, the whole of it ends the run, tells the Inbox and puts the session to
+//     sleep once its turn ends.
+//
+// The decisions are plain functions (src/core/schedule.ts); the clock, the daemon and the spend are
+// injected, so the tests drive ticks with a moved clock and a fake daemon, never by waiting.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { and, desc, eq, isNotNull } from 'drizzle-orm';
+import { DEFAULT_LIFETIME, transcriptCache } from '../core/cache.ts';
+import { readContext } from '../core/compact.ts';
+import { getRequest } from '../core/compact-store.ts';
+import type { Db } from '../core/db.ts';
+import { getHosted, type HostedRow, listHosted, liveRecordOf, toHosted } from '../core/hosted.ts';
+import { withBoardFacts } from '../core/hosted-rows.ts';
+import { raiseNotification } from '../core/inbox.ts';
+import { locateTranscript } from '../core/indexer.ts';
+import { markSlept } from '../core/lifecycle.ts';
+import { homeDir } from '../core/paths.ts';
+import {
+  clockGap,
+  coldCost,
+  decide,
+  MINUTE,
+  type ScheduleState,
+  type ScheduleWhy,
+  type WakePayload,
+  WHY_SETTING,
+  wakeLimits,
+  wakeMarker,
+} from '../core/schedule.ts';
+import {
+  addGap,
+  cancelEntry,
+  deliver,
+  endRuns,
+  gapAround,
+  getSchedule,
+  moveEntry,
+  noteWhy,
+  openRuns,
+  openWakes,
+  type RunRow,
+  runsSince,
+  type ScheduleRow,
+  setPayload,
+  updateRun,
+  wakePayload,
+} from '../core/schedule-store.ts';
+import * as t from '../core/schema.ts';
+import { readLive } from '../core/sessions.ts';
+import { getSettings } from '../core/settings.ts';
+import { readSessionSpend } from '../core/spend.ts';
+import { ensureSession, getSession } from '../core/store.ts';
+import { freshSpend } from '../core/usage-tail.ts';
+import { withLifecycle } from '../daemon/archive.ts';
+import { call, DaemonUnavailable } from '../daemon/client.ts';
+import type { CreateParams, ReadResult } from '../daemon/protocol.ts';
+import { coldSend } from '../shared/cold-send.ts';
+import type { HostedSession } from '../shared/types.ts';
+
+/** What the scheduler asks of the session daemon: calls every daemon has. */
+export interface SchedulerDaemon {
+  list(): Promise<HostedSession[]>;
+  prompt(id: string, text: string): Promise<HostedSession>;
+  stop(id: string): Promise<unknown>;
+  read(id: string): Promise<Pick<ReadResult, 'draft'>>;
+  create(params: CreateParams): Promise<HostedSession>;
+  /** Raw keys into a running session: Enter, when a note stayed unsent in its box. */
+  send(id: string, data: string): Promise<unknown>;
+}
+
+export function daemonCalls(socket?: string): SchedulerDaemon {
+  const opts = socket ? { socket } : {};
+  return {
+    list: () => call('list', {}, { ...opts, timeoutMs: 10_000 }),
+    // A sleeping session wakes first, in its turn in the wake queue.
+    prompt: (id, text) => call('prompt', { id, text }, { ...opts, timeoutMs: 300_000 }),
+    stop: (id) => call('stop', { id }, opts),
+    read: (id) => call('read', { id, lines: 1 }, opts),
+    create: (params) => call('create', params, { ...opts, timeoutMs: 120_000 }),
+    send: (id, data) => call('send', { id, data }, opts),
+  };
+}
+
+export interface SchedulerOptions {
+  db: Db;
+  /** Tells the pages something changed (the hub). */
+  notify: (sessions?: readonly string[]) => void;
+  daemon?: SchedulerDaemon;
+  /** The clock; tests move it. Default: Date.now plus the test clock's offset (VITRINE_TEST_CLOCK). */
+  now?: () => number;
+  /** A Claude session's spend so far at list price; default from the usage history and the transcript's unread end. */
+  spend?: (sessionId: string) => number;
+  /** Claude Code's live session files. */
+  live?: typeof readLive;
+  /** Where the last tick is kept between runs of the server. */
+  stateFile?: string;
+  /** VITRINE_SCHEDULER_TICK_MS, else 15 s. */
+  tickMs?: number;
+  /** How long to look again whether a typed note was submitted (1 s; tests shorten it). */
+  settleMs?: number;
+  /**
+   * Has the indexer read a session's transcript now (Indexer.request): it reads on its own only
+   * while a page listens, and a woken session's spend and context must be known at night too.
+   */
+  index?: (sessionId: string, cwd: string | null) => void;
+}
+
+/** How long a session must have been idle before it is put to sleep for its wake-up. */
+const SETTLE_MS = 10_000;
+/** A prompt this soon after a compaction Vitrine typed is that compaction, not the owner. */
+const AUTOMATED_SLACK_MS = 10_000;
+
+/**
+ * The test clock: a file holding milliseconds to add to the real time, read at each tick, so an
+ * end-to-end test moves the server's clock without waiting. Unset in every real install.
+ */
+export function testClock(): () => number {
+  const file = process.env.VITRINE_TEST_CLOCK;
+  if (!file) return Date.now;
+  return () => {
+    let skew = 0;
+    try {
+      skew = Number(readFileSync(file, 'utf8').trim()) || 0;
+    } catch {
+      skew = 0;
+    }
+    return Date.now() + skew;
+  };
+}
+
+/** A Claude session's spend at list price: the history plus the transcript's unread end. */
+export function sessionSpendUsd(db: Db, sessionId: string, now = Date.now()): number {
+  return readSessionSpend(db, sessionId, freshSpend(db, [sessionId], now)).total.cost;
+}
+
+/**
+ * The session's context and cache from its transcript's own end when the board has not read it
+ * (the indexer reads while a page listens): what the wake will read again is known either way.
+ */
+function withTranscript(view: HostedSession): HostedSession {
+  if ((view.context && view.cache) || !view.claudeSessionId) return view;
+  const path = locateTranscript(view.claudeSessionId, view.cwd);
+  const found = view.context ? null : readContext(path);
+  return {
+    ...view,
+    context: view.context ?? (found ? { tokens: found.tokens, window: null, at: null } : null),
+    cache: view.cache ?? transcriptCache(path),
+  };
+}
+
+const startOfDay = (now: number) => {
+  const d = new Date(now);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+};
+const two = (n: number) => String(n).padStart(2, '0');
+const clock = (ms: number) => {
+  const d = new Date(ms);
+  return `${two(d.getHours())}:${two(d.getMinutes())}`;
+};
+
+/** Words for why a wake-up was held, for the Inbox. */
+const HELD: Partial<Record<ScheduleWhy, string>> = {
+  off: 'Scheduling is turned off (Settings, Scheduling).',
+  missed: 'It came due more than a week ago, while this Mac slept or Vitrine was not running.',
+  elsewhere: 'The session runs in another terminal, so Vitrine cannot type into it.',
+  'day-spend': 'Scheduled work reached its spend for today (Settings, Scheduling).',
+  'wake-spend':
+    'Reading the session’s context again would cost more than a wake-up may spend (Settings, Scheduling).',
+  failed: 'The session daemon could not type the note.',
+};
+
+export interface TickReport {
+  gap: boolean;
+  fired: string[];
+  held: string[];
+  queued: string[];
+  slept: string[];
+}
+
+export class Scheduler {
+  readonly #db: Db;
+  readonly #notify: SchedulerOptions['notify'];
+  readonly #daemon: SchedulerDaemon;
+  readonly #now: () => number;
+  readonly #spend: (sessionId: string) => number;
+  readonly #live: typeof readLive;
+  readonly #stateFile: string;
+  readonly #tickMs: number;
+  readonly #startedAt: number;
+  readonly #index: (sessionId: string, cwd: string | null) => void;
+  readonly #settleMs: number;
+  #timer: ReturnType<typeof setInterval> | null = null;
+  #ticking = false;
+  #inflight = new Map<string, Promise<void>>();
+
+  constructor(options: SchedulerOptions) {
+    this.#db = options.db;
+    this.#notify = options.notify;
+    this.#daemon = options.daemon ?? daemonCalls();
+    this.#now = options.now ?? testClock();
+    this.#spend = options.spend ?? ((sid) => sessionSpendUsd(options.db, sid, this.#now()));
+    this.#live = options.live ?? readLive;
+    this.#stateFile = options.stateFile ?? join(homeDir(), 'scheduler.json');
+    this.#tickMs = options.tickMs ?? (Number(process.env.VITRINE_SCHEDULER_TICK_MS) || 15_000);
+    this.#startedAt = this.#now();
+    this.#index = options.index ?? (() => {});
+    this.#settleMs = options.settleMs ?? 1000;
+  }
+
+  start(): void {
+    void this.tick().catch((error: unknown) => console.error(error));
+    this.#timer = setInterval(() => {
+      void this.tick().catch((error: unknown) => console.error(error));
+    }, this.#tickMs);
+  }
+
+  async stop(): Promise<void> {
+    if (this.#timer) clearInterval(this.#timer);
+    this.#timer = null;
+    await this.settle();
+  }
+
+  /** Waits for the notes being typed now (tests, and stopping). */
+  async settle(): Promise<void> {
+    await Promise.allSettled([...this.#inflight.values()]);
+  }
+
+  #lastTick(): number | null {
+    try {
+      if (!existsSync(this.#stateFile)) return null;
+      const raw = JSON.parse(readFileSync(this.#stateFile, 'utf8')) as { lastTickAt?: unknown };
+      return typeof raw.lastTickAt === 'number' ? raw.lastTickAt : null;
+    } catch {
+      return null;
+    }
+  }
+
+  #saveTick(at: number): void {
+    try {
+      writeFileSync(this.#stateFile, `${JSON.stringify({ lastTickAt: at })}\n`, { mode: 0o600 });
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
+  /** One tick: the clock, the sleeps, the owner's touches, the spend, then what came due. */
+  async tick(): Promise<TickReport> {
+    const report: TickReport = { gap: false, fired: [], held: [], queued: [], slept: [] };
+    if (this.#ticking) return report;
+    this.#ticking = true;
+    try {
+      const now = this.#now();
+      const gap = clockGap(this.#lastTick(), now, this.#startedAt);
+      this.#saveTick(now);
+      if (gap) {
+        addGap(this.#db, gap);
+        report.gap = true;
+      }
+      // Nothing is delivered on the tick that saw a gap: after a dark wake the Mac may sleep again
+      // within seconds (docs/scheduling.md); the next tick, a normal interval on, delivers.
+      const settled = !gap;
+      const open = openWakes(this.#db, null);
+      if (open.length === 0 && openRuns(this.#db).length === 0) return report;
+      let views: HostedSession[];
+      let daemon = true;
+      try {
+        views = withLifecycle(this.#db, await this.#daemon.list());
+      } catch (error) {
+        if (!(error instanceof DaemonUnavailable)) throw error;
+        daemon = false;
+        views = listHosted(this.#db).map((r) => toHosted(r));
+      }
+      const byId = new Map(views.map((v) => [v.id, v]));
+      let changed = false;
+      // Entries whose session is gone are cancelled at once.
+      for (const entry of open) {
+        if (entry.action === 'wake' && entry.targetId && !getHosted(this.#db, entry.targetId)) {
+          changed = cancelEntry(this.#db, entry.id, 'vitrine', 'gone', now) || changed;
+        }
+      }
+      // The sessions woken and not touched since, and those due: read now, page or not.
+      for (const run of openRuns(this.#db)) {
+        if (run.sessionId)
+          this.#indexSafe(
+            run.sessionId,
+            run.hostedId ? (byId.get(run.hostedId)?.cwd ?? null) : null,
+          );
+      }
+      for (const entry of open) {
+        if ((entry.nextAt ?? Infinity) > now || !entry.targetId) continue;
+        const v = byId.get(entry.targetId);
+        if (v?.claudeSessionId) this.#indexSafe(v.claudeSessionId, v.cwd);
+      }
+      if (daemon) {
+        changed = (await this.#sleeps(open, byId, now, report)) || changed;
+        changed = this.#touches(byId, now) || changed;
+        changed = (await this.#spends(byId, now, report)) || changed;
+      }
+      changed = (await this.#due(now, settled, daemon, byId, report)) || changed;
+      if (changed) this.#notify();
+      return report;
+    } finally {
+      this.#ticking = false;
+    }
+  }
+
+  // ---------------------------------------------------------------- sleeping for a wake-up
+
+  /** Puts to sleep the sessions that asked for a wake-up past their cache's life, once idle. */
+  async #sleeps(
+    open: ScheduleRow[],
+    byId: Map<string, HostedSession>,
+    now: number,
+    report: TickReport,
+  ): Promise<boolean> {
+    let changed = false;
+    const live = this.#live();
+    for (const entry of open) {
+      if (entry.state !== 'active' || entry.action !== 'wake' || !entry.targetId) continue;
+      const p = wakePayload(entry);
+      if (!p.sleeps || p.slept) continue;
+      if ((entry.nextAt ?? 0) <= now) continue;
+      const view = byId.get(entry.targetId);
+      const row = getHosted(this.#db, entry.targetId);
+      if (!view || !row || view.state !== 'running' || view.status !== 'idle') continue;
+      const rec = liveRecordOf(row, live);
+      if (rec?.statusAt && now - rec.statusAt < SETTLE_MS) continue;
+      if (row.keepAwake === 1 || (view.viewers ?? 0) > 0) continue;
+      // The owner came back since it asked: they use it, it stays up.
+      if (Math.max(row.lastAttachedAt ?? 0, view.inputAt ?? 0) > entry.createdAt) continue;
+      if (p.compactRequest) {
+        const request = getRequest(this.#db, p.compactRequest);
+        if (request && (request.state === 'waiting' || request.state === 'compacting')) continue;
+      }
+      const read = await this.#daemon.read(row.id).catch(() => ({ draft: undefined }));
+      if (read.draft) continue;
+      try {
+        await this.#daemon.stop(row.id);
+      } catch (error) {
+        console.error(error);
+        continue;
+      }
+      markSlept(this.#db, row.id, 'wake-up', now);
+      setPayload(this.#db, entry.id, { ...p, slept: now }, now);
+      report.slept.push(row.id);
+      changed = true;
+    }
+    return changed;
+  }
+
+  // ---------------------------------------------------------------- the owner's touches
+
+  /** Ends a delivered run when the owner prompts, opens or types into its session. */
+  #touches(byId: Map<string, HostedSession>, now: number): boolean {
+    let changed = false;
+    for (const run of openRuns(this.#db)) {
+      if (!run.hostedId || run.startedAt === null) continue;
+      const row = getHosted(this.#db, run.hostedId);
+      if (!row) {
+        updateRun(this.#db, run.id, { endedAt: now, why: run.why ?? 'gone' });
+        changed = true;
+        continue;
+      }
+      const view = byId.get(row.id);
+      const at = this.#ownerTouch(row, view, run.startedAt);
+      if (at === null) continue;
+      endRuns(this.#db, row.id, at, 'owner', this.#spendOf(run));
+      changed = true;
+    }
+    return changed;
+  }
+
+  /** When the owner last touched the session after `since`, or null. */
+  #ownerTouch(row: HostedRow, view: HostedSession | undefined, since: number): number | null {
+    const opened = row.lastAttachedAt ?? 0;
+    const typed = view?.inputAt ?? 0;
+    let prompted = row.promptedAt ?? 0;
+    // A /compact Vitrine typed for the session (vitrine compact, a compacted wake-up) is not the owner.
+    if (prompted > since && row.claudeSessionId) {
+      const sent = this.#db
+        .select({ sentAt: t.compactRequests.sentAt })
+        .from(t.compactRequests)
+        .where(
+          and(
+            eq(t.compactRequests.sessionId, row.claudeSessionId),
+            isNotNull(t.compactRequests.sentAt),
+          ),
+        )
+        .orderBy(desc(t.compactRequests.sentAt))
+        .get()?.sentAt;
+      if (sent && Math.abs(prompted - sent) < AUTOMATED_SLACK_MS) prompted = 0;
+    }
+    const at = Math.max(opened, typed, prompted);
+    return at > since ? at : null;
+  }
+
+  // ---------------------------------------------------------------- spend
+
+  #spendOf(run: RunRow): number | null {
+    if (!run.sessionId || run.spendBase === null) return null;
+    try {
+      return this.#spend(run.sessionId);
+    } catch {
+      return null;
+    }
+  }
+
+  /** What an open run has spent so far, at list price. */
+  #spent(run: RunRow): number {
+    const total = this.#spendOf(run);
+    return total === null || run.spendBase === null ? 0 : Math.max(0, total - run.spendBase);
+  }
+
+  /** The per-wake cap: noted at 80%, the run ended and the session put to sleep at all of it. */
+  async #spends(
+    byId: Map<string, HostedSession>,
+    now: number,
+    report: TickReport,
+  ): Promise<boolean> {
+    const limits = wakeLimits(getSettings(this.#db));
+    let changed = false;
+    for (const run of openRuns(this.#db)) {
+      const spent = this.#spent(run);
+      if (run.warnedAt === null && spent >= limits.spendUsd * 0.8) {
+        updateRun(this.#db, run.id, { warnedAt: now });
+        changed = true;
+      }
+      if (run.limitedAt === null && spent >= limits.spendUsd) {
+        updateRun(this.#db, run.id, { limitedAt: now });
+        const entry = getSchedule(this.#db, run.scheduleId);
+        const title = run.hostedId
+          ? (getHosted(this.#db, run.hostedId)?.title ?? 'A session')
+          : 'A session';
+        this.#raise({
+          kind: 'wake-limit',
+          title: `Wake-up limit reached: ${title}`,
+          body: `Since its wake-up at ${clock(run.startedAt ?? now)} it spent $${spent.toFixed(2)} at list price, the most a wake-up may (Settings, Scheduling: Spend per wake-up). It was asked to stop and is put to sleep once its turn ends.${entry?.note ? `\n\nIts note: ${entry.note}` : ''}`,
+          sessionId: run.sessionId,
+          key: `wake-limit:${run.id}`,
+        });
+        changed = true;
+      }
+      // Limited: once its turn has ended, it sleeps and the run ends.
+      if ((run.limitedAt !== null || spent >= limits.spendUsd) && run.hostedId) {
+        const view = byId.get(run.hostedId);
+        if (view?.state === 'running' && view.status === 'idle') {
+          try {
+            await this.#daemon.stop(run.hostedId);
+            markSlept(this.#db, run.hostedId, 'wake-up', now);
+            report.slept.push(run.hostedId);
+          } catch (error) {
+            console.error(error);
+          }
+          updateRun(this.#db, run.id, { endedAt: now, why: 'limit', spendEnd: this.#spendOf(run) });
+          changed = true;
+        }
+      }
+    }
+    return changed;
+  }
+
+  /** Scheduled spend today at list price: every run delivered since midnight. */
+  #daySpent(now: number): number {
+    let sum = 0;
+    for (const run of runsSince(this.#db, startOfDay(now))) {
+      if (run.spendBase === null) continue;
+      const end = run.endedAt !== null ? run.spendEnd : this.#spendOf(run);
+      if (end !== null) sum += Math.max(0, end - run.spendBase);
+    }
+    return sum;
+  }
+
+  // ---------------------------------------------------------------- what came due
+
+  async #due(
+    now: number,
+    settled: boolean,
+    daemon: boolean,
+    byId: Map<string, HostedSession>,
+    report: TickReport,
+  ): Promise<boolean> {
+    const due = openWakes(this.#db, null).filter(
+      (e) => (e.state === 'active' || e.state === 'queued') && (e.nextAt ?? Infinity) <= now,
+    );
+    if (due.length === 0) return false;
+    const settings = getSettings(this.#db);
+    const limits = wakeLimits(settings);
+    let changed = false;
+    // The facts the caps need, read once.
+    const recent = runsSince(this.#db, now - 10 * MINUTE).length;
+    let started = 0;
+    const daySpent = this.#daySpent(now);
+    const working = new Set(
+      openRuns(this.#db)
+        .filter((r) => r.hostedId && byId.get(r.hostedId)?.status === 'busy')
+        .map((r) => r.hostedId),
+    );
+    const wanted = due.flatMap((e) =>
+      e.targetId && byId.get(e.targetId) ? [byId.get(e.targetId) as HostedSession] : [],
+    );
+    const facts = new Map(withBoardFacts(this.#db, wanted, now, this.#live).map((v) => [v.id, v]));
+    for (const entry of due) {
+      if (this.#inflight.has(entry.id)) continue;
+      if (entry.action === 'notify') {
+        changed = this.#notifyOwner(entry, now, settled) || changed;
+        continue;
+      }
+      if (!daemon) {
+        noteWhy(this.#db, entry.id, 'starting', now);
+        continue;
+      }
+      const row = entry.targetId ? getHosted(this.#db, entry.targetId) : null;
+      const seen = row ? (facts.get(row.id) ?? byId.get(row.id) ?? toHosted(row)) : null;
+      const view = seen ? withTranscript(seen) : null;
+      const running = view?.state === 'running';
+      const status = view?.status ?? null;
+      let draft: boolean | null = null;
+      if (running && view?.status === 'idle') {
+        draft = !!(await this.#daemon.read(view.id).catch(() => ({ draft: null }))).draft;
+      }
+      const p = wakePayload(entry);
+      const send = view ? coldSend(view, now) : null;
+      const cold =
+        p.as === 'fresh' || !view || send?.cache === 'warm' || !view.context
+          ? null
+          : coldCost(
+              view.context.tokens,
+              p.model ?? null,
+              view.cache?.lifetimeMs || p.lifetimeMs || DEFAULT_LIFETIME,
+            );
+      const verdict = decide({
+        dueAt: entry.nextAt ?? now,
+        now,
+        lateMs: entry.lateMs,
+        limits,
+        session: {
+          gone: !row,
+          archived: row ? row.archivedAt !== null : false,
+          elsewhere: view?.liveElsewhere === true,
+          running,
+          status: running && status && status !== 'ended' ? status : null,
+          draft,
+        },
+        settled,
+        daySpent,
+        runningNow: working.size,
+        startedLast10: recent + started,
+        coldUsd: cold,
+      });
+      if (verdict.do === 'wait') {
+        if (entry.why !== verdict.why) {
+          noteWhy(this.#db, entry.id, verdict.why, now);
+          changed = true;
+        }
+      } else if (verdict.do === 'queue') {
+        if (entry.state !== 'queued' || entry.why !== verdict.why) {
+          moveEntry(this.#db, entry.id, ['active', 'queued'], 'queued', { why: verdict.why }, now);
+          report.queued.push(entry.id);
+          changed = true;
+        }
+      } else if (verdict.do === 'hold') {
+        this.#hold(entry, verdict.why, now);
+        report.held.push(entry.id);
+        changed = true;
+      } else if (verdict.do === 'cancel') {
+        cancelEntry(this.#db, entry.id, 'vitrine', verdict.why, now);
+        changed = true;
+      } else if (row && view) {
+        started++;
+        report.fired.push(entry.id);
+        changed = true;
+        this.#track(
+          entry.id,
+          this.#deliver(entry, row, view, now, verdict.late, ['active', 'queued']),
+        );
+      }
+    }
+    return changed;
+  }
+
+  #track(id: string, work: Promise<unknown>): void {
+    const done = work
+      .then(() => undefined)
+      .catch((error: unknown) => console.error(error))
+      .finally(() => {
+        this.#inflight.delete(id);
+        this.#notify();
+      });
+    this.#inflight.set(id, done);
+  }
+
+  #hold(entry: ScheduleRow, why: ScheduleWhy, now: number): void {
+    if (!moveEntry(this.#db, entry.id, ['active', 'queued'], 'held', { why }, now)) return;
+    const title = entry.targetId
+      ? (getHosted(this.#db, entry.targetId)?.title ?? 'a session')
+      : 'a session';
+    const setting = WHY_SETTING[why];
+    this.#raise({
+      kind: 'wake-held',
+      title: `Wake-up held: ${title}`,
+      body: `${HELD[why] ?? why} Due ${clock(entry.nextAt ?? now)}.${setting ? ` (${setting})` : ''}\n\nIts note: ${entry.note ?? ''}\n\nWake now or Cancel from the session’s menu.`,
+      sessionId: entry.sessionId,
+      key: `wake-held:${entry.id}`,
+    });
+  }
+
+  #raise(n: { kind: string; title: string; body: string; sessionId: string | null; key: string }) {
+    try {
+      const about =
+        n.sessionId && getSession(this.#db, n.sessionId)
+          ? { type: 'session' as const, id: n.sessionId }
+          : null;
+      raiseNotification(this.#db, {
+        kind: n.kind,
+        title: n.title,
+        body: n.body,
+        key: n.key,
+        about,
+      });
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
+  /** A session Vitrine does not run asked to be woken: its note goes to the owner's Inbox. */
+  #notifyOwner(entry: ScheduleRow, now: number, settled: boolean): boolean {
+    if (!settled) return false;
+    const run = deliver(
+      this.#db,
+      entry,
+      { firedAt: now, outcome: 'fired', chain: entry.chain },
+      ['active', 'queued'],
+      now,
+    );
+    if (!run) return false;
+    if (entry.sessionId) ensureSession(this.#db, entry.sessionId, {});
+    const title = entry.sessionId ? (getSession(this.#db, entry.sessionId)?.name ?? null) : null;
+    this.#raise({
+      kind: 'wake-owner',
+      title: `${title ? `Session ${title}` : 'A session'} asked to be woken now`,
+      body: `It does not run in Vitrine, so nothing can wake it: pass its note on, or open it and type.\n\nIts note: ${entry.note ?? ''}\n\nAsked at ${clock(entry.createdAt)}, due ${clock(entry.nextAt ?? now)}.`,
+      sessionId: entry.sessionId,
+      key: `wake-owner:${entry.id}`,
+    });
+    return true;
+  }
+
+  /**
+   * Types the note (or starts the fresh session) once the entry is claimed; a failure holds it for
+   * the owner. Records the run: what it read again, the cache then, the spend baseline.
+   */
+  async #deliver(
+    entry: ScheduleRow,
+    row: HostedRow,
+    seen: HostedSession,
+    now: number,
+    late: boolean,
+    from: readonly ScheduleState[],
+    by: 'clock' | 'owner' = 'clock',
+  ): Promise<HostedSession | null> {
+    const p: WakePayload = wakePayload(entry);
+    const view = withTranscript(seen);
+    const sid = view.claudeSessionId ?? row.claudeSessionId;
+    const gap = late ? gapAround(this.#db, entry.nextAt ?? now) : null;
+    const send = coldSend(view, now);
+    const fresh = p.as === 'fresh';
+    const run = deliver(
+      this.#db,
+      entry,
+      {
+        firedAt: now,
+        outcome: fresh ? 'fresh' : late ? 'late' : 'fired',
+        why: by === 'owner' ? 'owner' : gap ? gap.why : null,
+        chain: entry.chain,
+        hostedId: row.id,
+        sessionId: fresh ? null : sid,
+        tokens: fresh ? 0 : (view.context?.tokens ?? null),
+        cache: fresh ? null : send.cache,
+        spendBase: !fresh && sid ? this.#spendSafe(sid) : null,
+      },
+      from,
+      now,
+    );
+    if (!run) return null;
+    const marker = wakeMarker(
+      { id: entry.id, createdAt: entry.createdAt, dueAt: entry.nextAt ?? now },
+      fresh,
+    );
+    try {
+      if (fresh) {
+        const lines = [
+          `${marker} ${entry.note ?? ''}`,
+          `You start fresh in place of session "${row.title ?? row.cwd}"${sid ? ` (${sid})` : ''}, which asked for this wake-up and stays as it was.`,
+          p.handoff ? `Its handoff: ${p.handoff}: read it first.` : null,
+          sid ? `Its card: vitrine card --session ${sid}` : null,
+        ].filter((l): l is string => l !== null);
+        const made = await this.#daemon.create({
+          cwd: row.cwd,
+          title: `${row.title ?? 'Session'} (woken fresh)`,
+          prompt: lines.join(' '),
+        });
+        updateRun(this.#db, run.id, { hostedId: made.id, startedAt: this.#now() });
+        return made;
+      }
+      const after = await this.#daemon.prompt(row.id, `${marker} ${entry.note ?? ''}`);
+      updateRun(this.#db, run.id, { startedAt: this.#now() });
+      await this.#submitted(row.id, entry.id);
+      return after;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      updateRun(this.#db, run.id, { outcome: 'failed', why: message.slice(0, 300) });
+      moveEntry(this.#db, entry.id, ['done'], 'held', { why: 'failed', nextAt: entry.nextAt }, now);
+      this.#raise({
+        kind: 'wake-held',
+        title: `Wake-up held: ${row.title ?? 'a session'}`,
+        body: `${HELD.failed} ${message.slice(0, 200)}\n\nIts note: ${entry.note ?? ''}\n\nWake now or Cancel from the session’s menu.`,
+        sessionId: sid,
+        key: `wake-held:${entry.id}`,
+      });
+      if (by === 'owner') throw error;
+      return null;
+    }
+  }
+
+  #indexSafe(sid: string, cwd: string | null): void {
+    try {
+      this.#index(sid, cwd);
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
+  /**
+   * Right after a resume Claude Code may take the prompt's Enter as part of the typed text: the
+   * note then sits unsent in its box (seen with Claude Code 2.1.348 after a compacted session
+   * woke). When the box still holds this wake-up's marker a moment later, Enter is pressed once.
+   */
+  async #submitted(id: string, wakeId: string): Promise<void> {
+    for (let i = 0; i < 4; i++) {
+      await Bun.sleep(this.#settleMs);
+      const draft = (await this.#daemon.read(id).catch(() => ({ draft: null }))).draft;
+      if (!draft?.includes(wakeId)) return;
+      if (i === 1) await this.#daemon.send(id, '\r').catch(() => undefined);
+    }
+  }
+
+  #spendSafe(sid: string): number | null {
+    try {
+      return this.#spend(sid);
+    } catch {
+      return null;
+    }
+  }
+
+  // ---------------------------------------------------------------- the owner's actions
+
+  /**
+   * The owner's Wake now: the note is typed now, whatever the caps and the switch, unless the
+   * session cannot take it (working, waiting on them, elsewhere, gone). Returns why not, or the
+   * session after it.
+   */
+  async wakeNow(
+    id: string,
+  ): Promise<{ refused: string } | { session: HostedSession | null; entry: ScheduleRow | null }> {
+    const entry = getSchedule(this.#db, id);
+    if (!entry || !['active', 'queued', 'held'].includes(entry.state))
+      return { refused: 'no such wake-up pending' };
+    if (entry.action !== 'wake' || !entry.targetId)
+      return { refused: 'this wake-up is for a session Vitrine does not run' };
+    const row = getHosted(this.#db, entry.targetId);
+    if (!row) return { refused: 'its session is gone' };
+    let view: HostedSession = toHosted(row);
+    try {
+      view =
+        withLifecycle(this.#db, await this.#daemon.list()).find((v) => v.id === row.id) ?? view;
+    } catch (error) {
+      if (error instanceof DaemonUnavailable)
+        return { refused: 'the session daemon is not running' };
+      throw error;
+    }
+    const [faceted] = withBoardFacts(this.#db, [view], this.#now(), this.#live);
+    if (faceted?.liveElsewhere)
+      return { refused: 'it runs in another terminal: close it there first' };
+    if (view.state === 'running' && view.status === 'busy')
+      return { refused: 'it is working: wake it once it is idle' };
+    if (view.state === 'running' && view.status === 'waiting')
+      return { refused: 'it waits on you: answer it first' };
+    const now = this.#now();
+    const session = await this.#deliver(
+      entry,
+      row,
+      faceted ?? view,
+      now,
+      false,
+      ['active', 'queued', 'held'],
+      'owner',
+    );
+    this.#notify();
+    return { session, entry: getSchedule(this.#db, id) };
+  }
+
+  /** The owner's Cancel; its compaction, when not started, goes with it. */
+  cancel(id: string): ScheduleRow | null {
+    const entry = getSchedule(this.#db, id);
+    if (!entry || !cancelEntry(this.#db, id, 'owner', 'owner', this.#now())) return null;
+    const p = wakePayload(entry);
+    if (p.compactRequest) {
+      this.#db
+        .update(t.compactRequests)
+        .set({ state: 'cancelled', reason: 'cancelled', updatedAt: this.#now() })
+        .where(
+          and(eq(t.compactRequests.id, p.compactRequest), eq(t.compactRequests.state, 'waiting')),
+        )
+        .run();
+    }
+    this.#notify();
+    return getSchedule(this.#db, id);
+  }
+}

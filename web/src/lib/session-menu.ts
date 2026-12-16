@@ -8,11 +8,12 @@ import type { HostedSession, SessionDefaultView } from '@shared/types';
 import { PANEL } from './glossary-activity';
 import { BOX, CHAT } from './glossary-chat';
 import { ROW_MENU } from './glossary-menus';
-import { AUTO, COMPACT_NOW, COPY, GROUPS, LIFECYCLE, TERMINAL } from './glossary-terminal';
+import { AUTO, COMPACT_NOW, COPY, GROUPS, LIFECYCLE, TERMINAL, WAKE_UP } from './glossary-terminal';
 import { hostedLook } from './hosted';
 import { isArchived } from './lifecycle';
 import type { MenuEntry } from './row-menu';
 import type { GroupChoices } from './session-groups';
+import { nextWakeUp, whenWords } from './wake-ups';
 
 export type SessionAction =
   | 'open'
@@ -34,6 +35,8 @@ export type SessionAction =
   | 'interrupt'
   | 'continue'
   | 'compact'
+  | 'wakeUpNow'
+  | 'cancelWakeUp'
   | 'keepAwake'
   | 'autoAccept'
   | 'rename'
@@ -81,6 +84,8 @@ export interface SessionMenuContext {
   sendNow?: true | string | null;
   /** The groups of its project it can move to (lib/session-groups.ts); absent: none offered. */
   groups?: GroupChoices;
+  /** The page's clock, for the wake-up's time in its entry. */
+  now?: number;
 }
 
 /** Brought over and never run here: no screen, no reply to copy, nothing to type into. */
@@ -181,6 +186,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
         }
       : null,
     archived || noScreen ? null : compactEntry(s),
+    ...wakeUpEntries(s, ctx),
     archived
       ? null
       : {
@@ -368,6 +374,41 @@ function autoAcceptEntry(s: HostedSession): MenuEntry<SessionAction> | null {
     checked: all || auto.switch,
     disabled: all ? AUTO.switchAll : null,
   };
+}
+
+/**
+ * Its next wake-up (docs/scheduling.md): Wake now types its note at once, whatever the caps;
+ * Cancel takes it back. None when it has none.
+ */
+function wakeUpEntries(s: HostedSession, ctx: SessionMenuContext): MenuEntry<SessionAction>[] {
+  const w = nextWakeUp(s);
+  if (!w) return [];
+  const running = s.state === 'running';
+  const busy = running && s.status === 'busy';
+  const waits = running && s.status === 'waiting';
+  return [
+    {
+      id: 'wakeUpNow',
+      label: WAKE_UP.wakeNow,
+      group: 'state',
+      note: WAKE_UP.wakeNowNote,
+      disabled: !ctx.daemon
+        ? ROW_MENU.noDaemon
+        : s.liveElsewhere
+          ? TERMINAL.elsewhereRow
+          : busy
+            ? (WAKE_UP.why.working ?? null)
+            : waits
+              ? (WAKE_UP.why['waits-on-you'] ?? null)
+              : null,
+    },
+    {
+      id: 'cancelWakeUp',
+      label: WAKE_UP.cancel(whenWords(w.at, ctx.now ?? Date.now())),
+      name: WAKE_UP.cancelName,
+      group: 'state',
+    },
+  ];
 }
 
 /** Compact: offered for a session that ran here, disabled with the reason when not now. */

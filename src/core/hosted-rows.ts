@@ -15,6 +15,7 @@ import { iconField } from './icon-store.ts';
 import { HOST } from './paths.ts';
 import { type Location, locate, throwawayFolder } from './projects.ts';
 import { type SessionRefs, sessionRefs, toProjectRef } from './refs.ts';
+import { openWakes, type ScheduleRow, wakeForecast, wakeView } from './schedule-store.ts';
 import * as t from './schema.ts';
 import { groupMembership } from './session-groups.ts';
 import { readLive } from './sessions.ts';
@@ -191,6 +192,15 @@ export function withBoardFacts(
     return byFolder.get(cwd) ?? null;
   };
 
+  // The wake-ups each asked for that are still pending (docs/scheduling.md).
+  const wakes = new Map<string, ScheduleRow[]>();
+  for (const w of openWakes(
+    db,
+    sessions.map((s) => s.id),
+  )) {
+    if (w.targetId) wakes.set(w.targetId, [...(wakes.get(w.targetId) ?? []), w]);
+  }
+
   return sessions.map((s): HostedSession => {
     const row = s.claudeSessionId ? boardRow.get(s.claudeSessionId) : undefined;
     const ref = s.claudeSessionId ? refs.get(s.claudeSessionId) : undefined;
@@ -214,6 +224,10 @@ export function withBoardFacts(
       s.state === 'running' || liveElsewhere || transcript === null ? (row?.updatedAt ?? 0) : 0;
     // The daemon stopping puts what ran to sleep: that end says nothing of the work.
     const ended = s.state === 'exited' ? s.exitedAt : null;
+    const cache = s.claudeSessionId ? (caches.get(s.claudeSessionId) ?? null) : null;
+    const context = s.claudeSessionId
+      ? sessionContext(s.claudeSessionId, transcriptOf.get(s.claudeSessionId) ?? null, s.cwd, now)
+      : null;
     const activeAt =
       Math.max(
         transcript ?? 0,
@@ -242,15 +256,17 @@ export function withBoardFacts(
         liveElsewhere && s.claudeSessionId
           ? whereSoon(processOf(elsewhere.get(s.claudeSessionId)))
           : null,
-      cache: s.claudeSessionId ? (caches.get(s.claudeSessionId) ?? null) : null,
+      cache,
       heavy: s.claudeSessionId ? (heavy.get(s.claudeSessionId) ?? null) : null,
-      context: s.claudeSessionId
-        ? sessionContext(s.claudeSessionId, transcriptOf.get(s.claudeSessionId) ?? null, s.cwd, now)
-        : null,
+      context,
       answersWaiting: s.claudeSessionId ? (waiting.get(s.claudeSessionId) ?? 0) : 0,
       groupId: groupOf.get(s.id) ?? null,
       autoAccept: accepting.get(s.id) ?? null,
       ...iconField(row?.icon),
+      wakeUps: (wakes.get(s.id) ?? []).map((w) => ({
+        ...wakeView(w),
+        forecast: wakeForecast(w, { state: s.state, cache, context }),
+      })),
     };
   });
 }

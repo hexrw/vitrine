@@ -80,10 +80,12 @@ describe('the text edits', () => {
       { hooks: [{ type: 'command', command: `${BIN} hook session-start || true`, timeout: 10 }] },
     ]);
     expect(s.hooks?.UserPromptSubmit?.[0]?.hooks[0]?.command).toBe(`${BIN} hook prompt || true`);
-    // The compaction command's rule joins the user's own, which stay as they were.
-    expect(s.permissions).toEqual({ allow: ['Bash(git status)', 'Bash(vitrine compact *)'] });
+    // The compaction and wake-up commands' rules join the user's own, which stay as they were.
+    expect(s.permissions).toEqual({
+      allow: ['Bash(git status)', 'Bash(vitrine compact *)', 'Bash(vitrine wake *)'],
+    });
     expect(out).toStartWith(
-      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)","Bash(vitrine compact *)"] },',
+      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)","Bash(vitrine compact *)","Bash(vitrine wake *)"] },',
     );
     expect(out).toContain(
       '"hooks": [{ "type": "command", "command": "prettier --write \\"$FILE\\"" }]',
@@ -115,11 +117,13 @@ describe('the text edits', () => {
     expect(uninstallHooks(installHooks(bare, BIN))).toBe(bare);
   });
 
-  test('the allow rule for vitrine compact: added once, removed by uninstall, nothing else touched', () => {
-    expect(ALLOW_RULES).toEqual(['Bash(vitrine compact *)']);
+  test('the allow rules for vitrine compact and vitrine wake: added once, removed by uninstall, nothing else touched', () => {
+    expect(ALLOW_RULES).toEqual(['Bash(vitrine compact *)', 'Bash(vitrine wake *)']);
     const bare = '{\n  "model": "opus"\n}\n';
     const once = installHooks(bare, BIN);
-    expect(parsed(once).permissions).toEqual({ allow: ['Bash(vitrine compact *)'] });
+    expect(parsed(once).permissions).toEqual({
+      allow: ['Bash(vitrine compact *)', 'Bash(vitrine wake *)'],
+    });
     expect(installHooks(once, BIN)).toBe(once);
     expect(uninstallHooks(once)).toBe(bare);
     // Beside the user's own rules: theirs keep their place, deny and ask are not touched.
@@ -135,10 +139,10 @@ describe('the text edits', () => {
 `;
     const mixed = installHooks(own, BIN);
     expect(mixed).toContain(
-      '"allow": [\n      "Bash(npm test)",\n      "Bash(vitrine compact *)"\n    ],',
+      '"allow": [\n      "Bash(npm test)",\n      "Bash(vitrine compact *)",\n      "Bash(vitrine wake *)"\n    ],',
     );
     expect(parsed(mixed).permissions).toEqual({
-      allow: ['Bash(npm test)', 'Bash(vitrine compact *)'],
+      allow: ['Bash(npm test)', 'Bash(vitrine compact *)', 'Bash(vitrine wake *)'],
       deny: ['Bash(vitrine compact --run *)'],
       defaultMode: 'default',
     });
@@ -146,7 +150,7 @@ describe('the text edits', () => {
     // A rule the user already has is not written twice.
     const had = '{"permissions":{"allow":["Bash(vitrine compact *)"]}}';
     expect(parsed(installHooks(had, BIN)).permissions).toEqual({
-      allow: ['Bash(vitrine compact *)'],
+      allow: ['Bash(vitrine compact *)', 'Bash(vitrine wake *)'],
     });
     expect(() => installHooks('{"permissions": []}', BIN)).toThrow(
       /"permissions" is not an object/,

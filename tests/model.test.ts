@@ -1054,6 +1054,49 @@ describe("upgrading to the master agent's tables", () => {
   });
 });
 
+describe('upgrading to the scheduler', () => {
+  test('a store gains the schedules, runs and clock gaps tables, empty, keeps its hosted sessions, and a second run changes nothing; an entry takes its runs with it', () => {
+    // Found by what it makes, so another migration added before or after it moves nothing here.
+    const step = MIGRATIONS.findIndex(
+      (m) => typeof m === 'string' && m.includes('CREATE TABLE IF NOT EXISTS schedules'),
+    );
+    expect(step).toBeGreaterThan(0);
+    const path = join(HOME, 'before-scheduler.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE schedule_runs; DROP TABLE schedules; DROP TABLE clock_gaps;
+       INSERT INTO hosted_sessions (id, cwd, state, origin, created_at, updated_at)
+         VALUES ('h1', '/Users/me/Work/shop', 'sleeping', 'new', 1, 1);
+       PRAGMA user_version = ${step};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    for (const table of ['schedules', 'schedule_runs', 'clock_gaps']) {
+      expect(up.sqlite.query(`SELECT count(*) AS n FROM ${table}`).get()).toEqual({ n: 0 });
+    }
+    expect(up.sqlite.query('SELECT id, state FROM hosted_sessions').all()).toEqual([
+      { id: 'h1', state: 'sleeping' },
+    ]);
+    up.sqlite.exec(
+      `INSERT INTO schedules (id, kind, action, target_kind, target_id, rule_kind, rule, next_at,
+         state, missed, late_ms, note, chain, created_by, created_via, created_at, updated_at)
+         VALUES ('w-1', 'wake', 'wake', 'hosted', 'h1', 'once', '100', 100, 'active',
+           'late-once', 900000, 'check the deploy', 1, 'session', 'command', 1, 1);
+       INSERT INTO schedule_runs (id, schedule_id, due_at, outcome) VALUES ('r1', 'w-1', 100, 'fired');
+       PRAGMA user_version = ${step};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, note, chain FROM schedules').all()).toEqual([
+      { id: 'w-1', note: 'check the deploy', chain: 1 },
+    ]);
+    again.sqlite.exec(`DELETE FROM schedules WHERE id = 'w-1'`);
+    expect(again.sqlite.query('SELECT count(*) AS n FROM schedule_runs').get()).toEqual({ n: 0 });
+    again.sqlite.close();
+  });
+});
+
 // ------------------------------------------------------------- foreign keys
 
 describe('foreign keys', () => {

@@ -120,6 +120,28 @@ function shownIn(scope: ShortcutScope): MenuEntry[] {
             groups: { shown: true, to: [{ id: 'g1', name: 'Release' }], inGroup: true, off: null },
           }),
         ),
+        // A wake-up pending: Wake now and Cancel join the menu (docs/scheduling.md).
+        ...sessionMenu(
+          hosted({
+            state: 'sleeping',
+            wakeUps: [
+              {
+                id: 'w-3f2a9c1d',
+                at: 2,
+                note: 'Check the deploy',
+                as: 'same',
+                by: 'rule',
+                state: 'active',
+                why: null,
+                chain: 1,
+                setAt: 1,
+                setBy: 'session',
+                sleeps: true,
+              },
+            ],
+          }),
+          ctx(),
+        ),
         ...barMenu(hosted(), { ...ctx({ open: true }), selection: true, asShown: false }),
         ...choiceMenu([hosted(), hosted({ id: 'h2', archivedAt: 1 })], { daemon: true }),
         ...headingMenu({

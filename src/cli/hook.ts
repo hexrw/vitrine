@@ -16,13 +16,15 @@
 //                  session's action items and questions, which expire soon, what the
 //                  owner said of its checks ("Looks right", "Not right"), and once a day
 //                  how many of its open items waited unchanged for todoRemindAfterDays;
-//                  the icon's word on a later prompt when its due turn used no tool
+//                  the icon's word on a later prompt when its due turn used no tool; and
+//                  the session's own wake-ups (src/hooks/wake.ts): a wake-up's prompt said
+//                  for what it is, notes that came due while it worked or waited, its spend
 //   post-tool      a reminder, once per target, to record a change made
 //                  outside version control; once, after a pull request is opened,
 //                  a word on recording how the work was confirmed; once the project's
 //                  sections the session still owes; once, at the first tool call of its
 //                  second real prompt's turn or after it set its goal, a word asking it
-//                  to pick its icon
+//                  to pick its icon; a woken session's spend
 //   pre-tool, session-end
 //                  the heavy slot's (src/cli/slot-hook.ts, which main.ts loads on its own)
 // The next prompt or tool call after the classifier finished says once which
@@ -84,6 +86,7 @@ import {
   readState,
   writeState,
 } from '../hooks/state.ts';
+import { wakePromptNote, wakeToolNote } from '../hooks/wake.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { sessionId } from './common.ts';
 import { runSlotHook } from './slot-hook.ts';
@@ -250,6 +253,28 @@ function todoNews(sid: string, now = Date.now()): string | null {
  */
 function answersNews(sid: string, text: string): string | null {
   return takeForPrompt(open(), sid, text);
+}
+
+/**
+ * The session's own wake-ups (src/hooks/wake.ts): a wake-up's prompt said for what it is, notes
+ * that came due while it worked or waited, its spend after a wake-up. Never fails the prompt.
+ */
+function wakeNews(sid: string, text: string): string | null {
+  try {
+    return wakePromptNote(open(), sid, text);
+  } catch (error) {
+    logError('wake', error);
+    return null;
+  }
+}
+
+function wakeSpend(sid: string): string | null {
+  try {
+    return wakeToolNote(open(), sid);
+  } catch (error) {
+    logError('wake', error);
+    return null;
+  }
 }
 
 /** The card's suggestions on how the work was confirmed, in one note; null when none. */
@@ -458,6 +483,7 @@ async function prompt(data: Data): Promise<string | null> {
     pendingAnnouncement(sid),
     todoNews(sid),
     iconNews(sid, { prompt: str(data.prompt) ?? '' }),
+    wakeNews(sid, str(data.prompt) ?? ''),
   );
   const { started, running, typed } = attempts(sid);
   if (typed || running || started >= MAX_ATTEMPTS) return told;
@@ -524,6 +550,7 @@ async function postTool(data: Data): Promise<string | null> {
     pullRequestSaid(sid, data),
     sectionsAfterPullRequest(sid, data),
     str(data.agent_id) ? null : iconNews(sid, goalSet(data) ? 'goal' : 'tool'),
+    str(data.agent_id) ? null : wakeSpend(sid),
   ]
     .filter(Boolean)
     .join('\n');
@@ -658,8 +685,9 @@ export const HOOK: CommandSpec[] = [
         'session without an icon to pick one (vitrine icon). UserPromptSubmit and ' +
         'PostToolUse also remind Claude to compact the session itself once its context passes ' +
         'the Remind from setting, and Stop asks once per step, at the end of a turn, when a ' +
-        'reminder went unanswered (docs/compaction.md); with them goes one allow rule, ' +
-        'Bash(vitrine compact *), so that command runs without a permission prompt. While "Coordinate heavy ' +
+        'reminder went unanswered (docs/compaction.md); with them go two allow rules, ' +
+        'Bash(vitrine compact *) and Bash(vitrine wake *), so those commands run without a ' +
+        'permission prompt (docs/scheduling.md). While "Coordinate heavy ' +
         'commands" is on (Settings, or vitrine slot on), two more: PreToolUse on Bash and ' +
         'SessionEnd, for the heavy slot; installing with it off takes them out. The marker is ' +
         "the command text itself (the rule's own string): installing again changes nothing, uninstall (or remove) " +

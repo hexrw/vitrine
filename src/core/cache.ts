@@ -352,6 +352,24 @@ function readLines(
 }
 
 /**
+ * A transcript's prompt cache read from its own end, with nothing stored: for a command running in
+ * the session (`vitrine wake`) before the indexer has read it. Null when it holds no request.
+ */
+export function transcriptCache(path: string | null): CacheStatus | null {
+  if (!path) return null;
+  let size: number;
+  try {
+    ({ size } = statSync(path));
+  } catch {
+    return null;
+  }
+  const start = Math.max(0, size - TAIL_BYTES);
+  const tracker = new CacheTracker();
+  readLines(path, start, size, start !== 0, (line) => tracker.raw(line));
+  return cacheStatus(tracker.mark);
+}
+
+/**
  * The prompt cache of each session, by id: the mark the indexer stored, brought up to date from
  * the unread end of the transcripts of the sessions in `fresh` (those that may be working now).
  * Sessions with nothing to go on are left out. `ids` null: every session with a mark.

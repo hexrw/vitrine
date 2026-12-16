@@ -111,6 +111,9 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `store` | Store updated | info | yes | `noteSchema`: the store's schema moved on since this server last ran (`inboxSchemaSeen` in `settings`) |
 | `daemon` | Daemon restarted | notice | yes | `noteDaemon`: the daemon's start time differs from the one this server last saw (`inboxDaemonSeen`) |
 | `import` | Sessions to import | info | yes | `noteHerdr`: herdr runs Claude sessions the import would bring over; once, the first time (`inboxHerdrOffered` in `settings`), never where a session came from herdr already; points at the import's row in Settings (`page:herdr-import`); at start and hourly, only where herdr is on the machine |
+| `wake-held` | Wake-up held | notice | yes | The scheduler (`src/server/scheduler.ts`): a due wake-up not delivered (a cap, scheduling off, missed over a week, running elsewhere, the daemon refused), with its note, once per wake-up (`wake-held:<id>`) ([scheduling.md](scheduling.md)) |
+| `wake-limit` | Wake-up limit | notice | yes | The scheduler: a woken session reached `wakeSpendUsd`, once per run (`wake-limit:<run>`) |
+| `wake-owner` | Wake-up for you | notice | yes | The scheduler: a session Vitrine does not run asked with `vitrine wake --remind-owner`; its note at the time (`wake-owner:<id>`) |
 | `heavy-use` | Heavy use | notice at the first step, warning above | yes | `checkHeavy` in `src/core/heavy.ts`: a session working now, or one of its subagents, reached a step of its usual cost ([usage.md](usage.md)); one per session and day (`heavy-use:<session>:<day>`), raised again on each sweep that passes a step and rewritten from every flag of the session, its own first; only while a page is open, every minute. Its test is in `tests/heavy.test.ts` |
 
 ### Adding a kind

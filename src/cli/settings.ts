@@ -76,9 +76,24 @@ function get(input: Input): void {
   else console.log(settingText(valueAt(settings, def.key)));
 }
 
+/**
+ * Inside a Claude Code session the Scheduling group's settings are refused: the caps and the switch
+ * that bound what sessions may schedule are the owner's (docs/scheduling.md).
+ */
+const insideSession = () => !!(process.env.CLAUDE_CODE_SESSION_ID || process.env.VITRINE_TERMINAL);
+function ownersOnly(def: SettingDefinition): void {
+  if (def.group === 'scheduling' && insideSession()) {
+    throw new CliError(
+      `${def.key} is one of the Scheduling settings, which only the owner changes: in Settings, or with vitrine settings outside a Claude Code session`,
+      2,
+    );
+  }
+}
+
 function set(input: Input): void {
   const settings = checked((db) => {
     const def = definitionOf(input.str('key') ?? '');
+    ownersOnly(def);
     const value = parseSettingText(def, input.str('value') ?? '');
     return { def, all: setSettings(db, { [def.key]: value } as SettingsPatch) };
   });
@@ -90,14 +105,28 @@ function set(input: Input): void {
 function reset(input: Input): void {
   const key = input.str('key');
   const done = checked((db) => {
-    const keys = key === undefined ? null : [definitionOf(key).key];
+    if (key !== undefined) ownersOnly(definitionOf(key));
+    // Every setting, from inside a session: every one but the owner's Scheduling group.
+    const keys =
+      key !== undefined
+        ? [definitionOf(key).key]
+        : insideSession()
+          ? SETTINGS.filter((d) => d.group !== 'scheduling').map((d) => d.key)
+          : null;
     return { keys, all: resetSettings(db, keys) };
   });
   if (input.flag('json')) {
     console.log(JSON.stringify({ settings: done.all }, null, 2));
     return;
   }
-  if (done.keys === null) console.log('every setting is back to its default');
+  if (key === undefined) {
+    console.log(
+      done.keys === null
+        ? 'every setting is back to its default'
+        : 'every setting but the Scheduling group’s is back to its default',
+    );
+    return;
+  }
   for (const k of done.keys ?? []) console.log(`${k} = ${settingText(valueAt(done.all, k))}`);
 }
 

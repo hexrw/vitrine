@@ -1,0 +1,437 @@
+// The scheduler's rows (docs/scheduling.md): entries (`schedules`), what happened each time one
+// came due (`schedule_runs`) and the clock's gaps (`clock_gaps`). Written by `vitrine wake` (the
+// command writes its row itself, as `vitrine notify` does), by the server's clock
+// (src/server/scheduler.ts) and by the prompt hook; every change of state goes through one
+// conditional update, so a tick and a hook never both deliver a note.
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte } from 'drizzle-orm';
+import type { WakeForecast, WakeUpView } from '../shared/types.ts';
+import { DEFAULT_LIFETIME } from './cache.ts';
+import { atomic, type Db, newId } from './db.ts';
+import {
+  coldCost,
+  type Gap,
+  isWakeAs,
+  NOTE_MAX,
+  type ScheduleState,
+  type ScheduleWhy,
+  WAKE_LATE_MS,
+  type WakePayload,
+  warmCost,
+} from './schedule.ts';
+import * as t from './schema.ts';
+
+export type ScheduleRow = typeof t.schedules.$inferSelect;
+export type RunRow = typeof t.scheduleRuns.$inferSelect;
+
+/** Pending, due or held: what still shows and counts toward a session's pending cap. */
+export const OPEN_STATES: readonly ScheduleState[] = ['active', 'queued', 'held'];
+
+/** The note as kept: one paragraph of plain text, control characters out, capped. */
+export function cleanNote(text: string): string {
+  return (
+    text
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what goes
+      .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ')
+      .replace(/\s*\n\s*/g, ' ')
+      .replace(/ {2,}/g, ' ')
+      .trim()
+      .slice(0, NOTE_MAX)
+  );
+}
+
+/** A wake-up's payload, read back; anything unusable reads as woken as it is. */
+export function wakePayload(row: Pick<ScheduleRow, 'payload'>): WakePayload {
+  let raw: unknown = null;
+  try {
+    raw = row.payload ? JSON.parse(row.payload) : null;
+  } catch {
+    raw = null;
+  }
+  const p = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const str = (v: unknown) => (typeof v === 'string' ? v : null);
+  return {
+    as: isWakeAs(p.as) ? p.as : 'same',
+    by: p.by === 'session' ? 'session' : 'rule',
+    sleeps: p.sleeps === true,
+    slept: num(p.slept),
+    focus: str(p.focus),
+    compactRequest: str(p.compactRequest),
+    handoff: str(p.handoff),
+    tokens: num(p.tokens),
+    lifetimeMs: num(p.lifetimeMs),
+    model: str(p.model),
+  };
+}
+
+export interface NewWake {
+  id: string;
+  /** wake (a hosted session) or notify (the owner, for a session Vitrine does not run). */
+  action: 'wake' | 'notify';
+  hostedId: string | null;
+  sessionId: string;
+  at: number;
+  note: string;
+  chain: number;
+  payload: WakePayload | null;
+  createdVia?: 'command' | 'page' | 'api';
+}
+
+export function createWake(db: Db, w: NewWake, now = Date.now()): ScheduleRow {
+  const row = {
+    id: w.id,
+    kind: 'wake',
+    action: w.action,
+    payload: w.payload ? JSON.stringify(w.payload) : null,
+    targetKind: w.action === 'wake' ? 'hosted' : 'owner',
+    targetId: w.hostedId,
+    sessionId: w.sessionId,
+    ruleKind: 'once',
+    rule: String(w.at),
+    tz: null,
+    followMacTz: 0,
+    nextAt: w.at,
+    lastAt: null,
+    state: 'active',
+    why: null,
+    missed: 'late-once',
+    lateMs: WAKE_LATE_MS,
+    note: cleanNote(w.note),
+    chain: w.chain,
+    condition: null,
+    machine: '',
+    createdBy: 'session',
+    createdByRef: w.sessionId,
+    createdVia: w.createdVia ?? 'command',
+    createdAt: now,
+    updatedAt: now,
+    cancelledAt: null,
+    cancelledBy: null,
+  } satisfies ScheduleRow;
+  db.insert(t.schedules).values(row).run();
+  return row;
+}
+
+export function getSchedule(db: Db, id: string): ScheduleRow | null {
+  return db.select().from(t.schedules).where(eq(t.schedules.id, id)).get() ?? null;
+}
+
+/** Changes the payload (a wake-up's sleep, its compaction request). */
+export function setPayload(db: Db, id: string, payload: WakePayload, now = Date.now()): void {
+  db.update(t.schedules)
+    .set({ payload: JSON.stringify(payload), updatedAt: now })
+    .where(eq(t.schedules.id, id))
+    .run();
+}
+
+/** A hosted session's wake-ups that are pending, due or held, soonest first. */
+export function openWakes(db: Db, hostedIds: readonly string[] | null): ScheduleRow[] {
+  if (hostedIds !== null && hostedIds.length === 0) return [];
+  return db
+    .select()
+    .from(t.schedules)
+    .where(
+      and(
+        eq(t.schedules.kind, 'wake'),
+        inArray(t.schedules.state, [...OPEN_STATES]),
+        hostedIds === null ? undefined : inArray(t.schedules.targetId, [...hostedIds]),
+      ),
+    )
+    .orderBy(asc(t.schedules.nextAt))
+    .all();
+}
+
+/** A Claude session's own open wake-ups (those it set, hosted or not), soonest first. */
+export function openWakesOf(db: Db, sessionId: string): ScheduleRow[] {
+  return db
+    .select()
+    .from(t.schedules)
+    .where(
+      and(
+        eq(t.schedules.kind, 'wake'),
+        eq(t.schedules.createdByRef, sessionId),
+        inArray(t.schedules.state, [...OPEN_STATES]),
+      ),
+    )
+    .orderBy(asc(t.schedules.nextAt))
+    .all();
+}
+
+/** Wake-ups set since `since`: by this hosted session (or Claude session), and by all. */
+export function setSince(
+  db: Db,
+  since: number,
+  mine: { hostedId: string | null; sessionId: string },
+): { mine: number; all: number } {
+  const rows = db
+    .select({ targetId: t.schedules.targetId, ref: t.schedules.createdByRef })
+    .from(t.schedules)
+    .where(and(eq(t.schedules.kind, 'wake'), gte(t.schedules.createdAt, since)))
+    .all();
+  return {
+    mine: rows.filter((r) =>
+      mine.hostedId ? r.targetId === mine.hostedId : r.ref === mine.sessionId,
+    ).length,
+    all: rows.length,
+  };
+}
+
+/**
+ * The chain number a new wake-up of this hosted session has: one more than the last wake-up
+ * delivered to it, while the owner has not touched it since (its run still open); else 1.
+ */
+export function chainFor(db: Db, hostedId: string | null): number {
+  if (!hostedId) return 1;
+  const last = db
+    .select()
+    .from(t.scheduleRuns)
+    .where(and(eq(t.scheduleRuns.hostedId, hostedId), isNotNull(t.scheduleRuns.startedAt)))
+    .orderBy(desc(t.scheduleRuns.startedAt))
+    .get();
+  if (!last || last.endedAt !== null) return 1;
+  return Math.max(1, last.chain) + 1;
+}
+
+/**
+ * Moves an entry from one of `from` to `to`, only if it is still in one of them: the one way a
+ * state changes, so two deliverers never both win. Returns whether it moved.
+ */
+export function moveEntry(
+  db: Db,
+  id: string,
+  from: readonly ScheduleState[],
+  to: ScheduleState,
+  fields: Partial<
+    Pick<ScheduleRow, 'why' | 'lastAt' | 'nextAt' | 'cancelledAt' | 'cancelledBy'>
+  > = {},
+  now = Date.now(),
+): boolean {
+  const done = to === 'done' || to === 'cancelled';
+  const result = db
+    .update(t.schedules)
+    .set({ state: to, updatedAt: now, ...(done ? { nextAt: null } : {}), ...fields })
+    .where(and(eq(t.schedules.id, id), inArray(t.schedules.state, [...from])))
+    .run();
+  return result.changes > 0;
+}
+
+/** Sets why an active entry waits, without changing its state. */
+export function noteWhy(db: Db, id: string, why: ScheduleWhy | null, now = Date.now()): void {
+  db.update(t.schedules)
+    .set({ why, updatedAt: now })
+    .where(and(eq(t.schedules.id, id), inArray(t.schedules.state, ['active', 'queued'])))
+    .run();
+}
+
+/** Cancels an open entry; false when it was not open. */
+export function cancelEntry(
+  db: Db,
+  id: string,
+  by: 'session' | 'owner' | 'vitrine',
+  why: ScheduleWhy,
+  now = Date.now(),
+): boolean {
+  return moveEntry(
+    db,
+    id,
+    OPEN_STATES,
+    'cancelled',
+    {
+      why,
+      cancelledAt: now,
+      cancelledBy: by,
+    },
+    now,
+  );
+}
+
+/** Cancels every open wake-up of these hosted sessions (archived, removed); returns them. */
+export function cancelForHosted(
+  db: Db,
+  hostedIds: readonly string[],
+  why: ScheduleWhy,
+  now = Date.now(),
+): ScheduleRow[] {
+  const open = openWakes(db, hostedIds);
+  return open.filter((row) => cancelEntry(db, row.id, 'vitrine', why, now));
+}
+
+/** Entries whose time has come and that are still to deliver, oldest due first. */
+export function dueEntries(db: Db, now: number): ScheduleRow[] {
+  return db
+    .select()
+    .from(t.schedules)
+    .where(
+      and(
+        inArray(t.schedules.state, ['active', 'queued']),
+        isNotNull(t.schedules.nextAt),
+        lte(t.schedules.nextAt, now),
+      ),
+    )
+    .orderBy(asc(t.schedules.nextAt))
+    .all();
+}
+
+/** Queued entries of a Claude session, for its next prompt. */
+export function queuedFor(db: Db, sessionId: string, hostedId: string | null): ScheduleRow[] {
+  return db
+    .select()
+    .from(t.schedules)
+    .where(
+      and(
+        eq(t.schedules.state, 'queued'),
+        hostedId ? eq(t.schedules.targetId, hostedId) : eq(t.schedules.createdByRef, sessionId),
+      ),
+    )
+    .orderBy(asc(t.schedules.nextAt))
+    .all();
+}
+
+// ------------------------------------------------------------------ runs
+
+export type NewRun = Omit<Partial<RunRow>, 'id' | 'scheduleId' | 'dueAt' | 'outcome'> &
+  Pick<RunRow, 'scheduleId' | 'dueAt' | 'outcome'>;
+
+export function addRun(db: Db, run: NewRun): RunRow {
+  const row = { id: newId(), ...run };
+  db.insert(t.scheduleRuns).values(row).run();
+  return db.select().from(t.scheduleRuns).where(eq(t.scheduleRuns.id, row.id)).get() as RunRow;
+}
+
+export function updateRun(db: Db, id: string, patch: Partial<Omit<RunRow, 'id'>>): void {
+  db.update(t.scheduleRuns).set(patch).where(eq(t.scheduleRuns.id, id)).run();
+}
+
+/** Delivered runs the owner has not touched since: their spend still counts. */
+export function openRuns(db: Db): RunRow[] {
+  return db
+    .select()
+    .from(t.scheduleRuns)
+    .where(and(isNotNull(t.scheduleRuns.startedAt), isNull(t.scheduleRuns.endedAt)))
+    .all();
+}
+
+/** The runs delivered since `since` (today's, for the day's spend and the starts per 10 minutes). */
+export function runsSince(db: Db, since: number): RunRow[] {
+  return db.select().from(t.scheduleRuns).where(gte(t.scheduleRuns.startedAt, since)).all();
+}
+
+/** Ends the open runs of a hosted session (the owner touched it, the next wake-up came). */
+export function endRuns(
+  db: Db,
+  hostedId: string,
+  at: number,
+  why: string,
+  spendEnd: number | null,
+) {
+  for (const run of db
+    .select()
+    .from(t.scheduleRuns)
+    .where(
+      and(
+        eq(t.scheduleRuns.hostedId, hostedId),
+        isNotNull(t.scheduleRuns.startedAt),
+        isNull(t.scheduleRuns.endedAt),
+      ),
+    )
+    .all()) {
+    updateRun(db, run.id, { endedAt: at, why: run.why ?? why, spendEnd });
+  }
+}
+
+/**
+ * Delivers a due entry in one transaction: moves it to done, ends the session's open runs and
+ * writes the run. Null when something else delivered or cancelled it first.
+ */
+export function deliver(
+  db: Db,
+  entry: ScheduleRow,
+  run: Omit<NewRun, 'scheduleId' | 'dueAt'>,
+  from: readonly ScheduleState[],
+  now = Date.now(),
+): RunRow | null {
+  return atomic(db, () => {
+    if (!moveEntry(db, entry.id, from, 'done', { lastAt: now, why: null }, now)) return null;
+    if (entry.targetId) endRuns(db, entry.targetId, now, 'next wake-up', run.spendBase ?? null);
+    return addRun(db, { ...run, scheduleId: entry.id, dueAt: entry.nextAt ?? now });
+  });
+}
+
+// ------------------------------------------------------------------ the clock
+
+export function addGap(db: Db, gap: Gap): void {
+  db.insert(t.clockGaps)
+    .values({ id: newId(), fromAt: gap.from, toAt: gap.to, why: gap.why })
+    .run();
+}
+
+/** The gap that holds `at`, when the clock had stopped then. */
+export function gapAround(db: Db, at: number): Gap | null {
+  const row = db
+    .select()
+    .from(t.clockGaps)
+    .where(and(lte(t.clockGaps.fromAt, at), gte(t.clockGaps.toAt, at)))
+    .orderBy(desc(t.clockGaps.toAt))
+    .get();
+  return row
+    ? { from: row.fromAt, to: row.toAt, why: row.why === 'down' ? 'down' : 'asleep' }
+    : null;
+}
+
+// ------------------------------------------------------------------ views
+
+/** An open entry as the pages show it (the forecast is the server's). */
+export function wakeView(row: ScheduleRow): WakeUpView {
+  const p = wakePayload(row);
+  return {
+    id: row.id,
+    at: row.nextAt ?? Number(row.rule),
+    note: row.note ?? '',
+    as: p.as,
+    by: p.by,
+    state: row.state === 'queued' || row.state === 'held' ? row.state : 'active',
+    why: row.why,
+    chain: row.chain,
+    setAt: row.createdAt,
+    setBy: row.createdBy,
+    sleeps: p.sleeps,
+  };
+}
+
+/** A wake-up named by its id or the start of it (four characters at least), among `rows`. */
+export function findWake(rows: readonly ScheduleRow[], ref: string): ScheduleRow | 'none' | 'many' {
+  const r = ref.trim().toLowerCase();
+  const exact = rows.find((row) => row.id === r || row.id === `w-${r}`);
+  if (exact) return exact;
+  const bare = r.replace(/^w-/, '');
+  if (bare.length < 4) return 'none';
+  const found = rows.filter((row) => row.id.slice(2).startsWith(bare));
+  if (found.length === 1 && found[0]) return found[0];
+  return found.length === 0 ? 'none' : 'many';
+}
+
+/**
+ * What a pending wake-up will read again, as things stand now: nothing for a fresh session; the
+ * context cheaply while the cache will still be alive at the time and the session stays up; else
+ * all of it at a cache write's price. A compaction not done yet leaves it unknown.
+ */
+export function wakeForecast(
+  row: ScheduleRow,
+  s: {
+    state: string;
+    cache?: { expiresAt: number; lifetimeMs: number } | null;
+    context?: { tokens: number } | null;
+  },
+): WakeForecast | null {
+  const p = wakePayload(row);
+  if (p.as === 'fresh') return { tokens: 0, warm: false, usd: 0 };
+  const at = row.nextAt ?? Number(row.rule);
+  const tokens = s.context?.tokens ?? null;
+  const staysUp = s.state === 'running' && !(p.sleeps && !p.slept);
+  const warm = staysUp && !!s.cache && s.cache.lifetimeMs > 0 && s.cache.expiresAt > at;
+  if (p.as === 'compacted' && !p.slept) return { tokens: null, warm, usd: null };
+  if (tokens === null) return null;
+  if (warm) return { tokens: 0, warm: true, usd: warmCost(tokens, p.model ?? null) };
+  const lifetime = s.cache?.lifetimeMs || p.lifetimeMs || DEFAULT_LIFETIME;
+  return { tokens, warm: false, usd: coldCost(tokens, p.model ?? null, lifetime) };
+}

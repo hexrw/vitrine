@@ -500,6 +500,36 @@ export const MIGRATIONS: readonly Migration[] = [
    CREATE TABLE IF NOT EXISTS master_digests (
      key TEXT PRIMARY KEY, session_id TEXT, hosted_id TEXT, json TEXT NOT NULL,
      signature TEXT NOT NULL, version INTEGER NOT NULL, updated_at INTEGER NOT NULL);`,
+  // The scheduler (src/core/schedule-store.ts, docs/scheduling.md): what is due when (a session's
+  // wake-up now; reminders and routines later, through the same rows), each time an entry came due
+  // and what happened, and the times the clock stopped (the Mac asleep, the server down). An
+  // entry's action says what it does when due (wake a hosted session with a note, notify the
+  // owner; later start a session or run a command), its payload the action's details.
+  `CREATE TABLE IF NOT EXISTS schedules (
+     id TEXT PRIMARY KEY, kind TEXT NOT NULL, action TEXT NOT NULL, payload TEXT,
+     target_kind TEXT NOT NULL, target_id TEXT, session_id TEXT,
+     rule_kind TEXT NOT NULL, rule TEXT NOT NULL, tz TEXT,
+     follow_mac_tz INTEGER NOT NULL DEFAULT 0, next_at INTEGER, last_at INTEGER,
+     state TEXT NOT NULL, why TEXT, missed TEXT NOT NULL, late_ms INTEGER NOT NULL, note TEXT,
+     chain INTEGER NOT NULL DEFAULT 0, condition TEXT, machine TEXT NOT NULL DEFAULT '',
+     created_by TEXT NOT NULL, created_by_ref TEXT, created_via TEXT NOT NULL,
+     created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+     cancelled_at INTEGER, cancelled_by TEXT);
+   CREATE INDEX IF NOT EXISTS schedules_due ON schedules (state, next_at);
+   CREATE INDEX IF NOT EXISTS schedules_target ON schedules (target_kind, target_id);
+   CREATE TABLE IF NOT EXISTS schedule_runs (
+     id TEXT PRIMARY KEY,
+     schedule_id TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+     due_at INTEGER NOT NULL, fired_at INTEGER, outcome TEXT NOT NULL, why TEXT,
+     attempt INTEGER NOT NULL DEFAULT 1, chain INTEGER NOT NULL DEFAULT 0,
+     hosted_id TEXT, session_id TEXT, tokens INTEGER, cache TEXT,
+     spend_base REAL, spend_end REAL, warned_at INTEGER, limited_at INTEGER,
+     started_at INTEGER, ended_at INTEGER, snoozed_until INTEGER);
+   CREATE INDEX IF NOT EXISTS schedule_runs_schedule ON schedule_runs (schedule_id, due_at);
+   CREATE INDEX IF NOT EXISTS schedule_runs_hosted ON schedule_runs (hosted_id, fired_at);
+   CREATE TABLE IF NOT EXISTS clock_gaps (
+     id TEXT PRIMARY KEY, from_at INTEGER NOT NULL, to_at INTEGER NOT NULL, why TEXT NOT NULL);
+   CREATE INDEX IF NOT EXISTS clock_gaps_to ON clock_gaps (to_at);`,
 ];
 
 /**

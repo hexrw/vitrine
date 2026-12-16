@@ -35,6 +35,8 @@ export const CHAT = {
   /** The lines Claude Code draws while it writes, before the transcript has them. */
   writing: 'Writing',
   you: 'You',
+  /** A prompt Vitrine typed for the session's own wake-up (docs/scheduling.md), not the owner's. */
+  wakeUp: (asked: string, due: string) => `Its own wake-up, asked for at ${asked}, due ${due}`,
   claude: 'Claude',
   images: (n: number) => plural(n, 'image', 'images'),
   image: (n: number) => `Image ${n}`,

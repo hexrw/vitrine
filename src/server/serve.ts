@@ -45,6 +45,7 @@ import { Helper, type HelperOptions, helperFolder } from './helper/service.ts';
 import { InboxEvents } from './inbox-events.ts';
 import { lifecycleSweep } from './lifecycle.ts';
 import { Master, type MasterOptions, masterFolder } from './master/service.ts';
+import { Scheduler } from './scheduler.ts';
 import { ServerSlot } from './slot-routes.ts';
 import { TerminalBridge } from './terminals.ts';
 
@@ -270,10 +271,18 @@ export function serve({
       if (process.env.VITRINE_MASTER_DEBUG) console.error(`master: ${line.trimEnd()}`);
     },
   });
+  // The scheduler's clock (src/server/scheduler.ts): sessions' wake-ups, delivered through the
+  // session daemon's calls; every 15 s (VITRINE_SCHEDULER_TICK_MS for tests) and once at start.
+  const scheduler = new Scheduler({
+    db,
+    notify: (ids) => hub.notify(ids),
+    index: (sid, cwd) => void indexer.request(sid, cwd),
+  });
   const terminals = new TerminalBridge({
     db,
     host,
     hub,
+    scheduler,
     github: new GitHubAccess(github),
     // The Ticket field's search reads GitHub as the dialog's clones do (tests hand their answers).
     tickets: new TicketSearch({ credentials: github?.credentials, githubFetch: github?.fetch }),
@@ -419,6 +428,7 @@ export function serve({
     () => void lifecycle(),
     Number(process.env.VITRINE_LIFECYCLE_SWEEP_MS) || 10 * 60_000,
   );
+  scheduler.start();
   const url = `http://${host}:${server.port}`;
   console.log(`vitrine on ${url}  data: ${homeDir()}`);
   return {
@@ -431,6 +441,7 @@ export function serve({
       await helper.close();
       await master.close();
       clearInterval(lifecycling);
+      await scheduler.stop();
       inbox.stop();
       slot.close();
       terminals.close();

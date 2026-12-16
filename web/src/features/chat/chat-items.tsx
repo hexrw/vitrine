@@ -13,7 +13,16 @@ import type {
   ChatPromptItem,
   ToolCall,
 } from '@shared/types';
-import { Check, ChevronRight, Circle, CircleDot, CircleSlash, FileText, X } from 'lucide-react';
+import {
+  AlarmClock,
+  Check,
+  ChevronRight,
+  Circle,
+  CircleDot,
+  CircleSlash,
+  FileText,
+  X,
+} from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useState } from 'react';
 import { attachmentUrl, conversationImageUrl, useConversation } from '@/api/chat';
 import { CodeBlock, CopyButton } from '@/components/code-block';
@@ -30,6 +39,7 @@ import { CALL_STATE } from '@/lib/glossary-activity';
 import { BOX, CHAT, MODE_WORDS, NEXT } from '@/lib/glossary-chat';
 import { contextParts } from '@/lib/next-prompt';
 import { cn } from '@/lib/utils';
+import { wakeUpPrompt } from '@/lib/wake-ups';
 
 const DiffViewer = lazy(loadDiffViewer);
 
@@ -125,10 +135,23 @@ function Attachments({ files }: { files: ReturnType<typeof attachmentsIn>['files
 }
 
 export function PromptBubble({ item, sessionId }: { item: ChatPromptItem; sessionId: string }) {
-  const { text, files } = attachmentsIn(item.text);
+  // A prompt Vitrine typed for the session's own wake-up: said for what it is, without its marker.
+  const wakeUp = wakeUpPrompt(item.text);
+  const { text, files } = attachmentsIn(wakeUp ? wakeUp.note : item.text);
   return (
-    <div className="grid justify-items-end gap-1.5 pl-[12%]" data-chat-prompt="">
-      <p className="sr-only">{CHAT.you}</p>
+    <div
+      className="grid justify-items-end gap-1.5 pl-[12%]"
+      data-chat-prompt=""
+      data-chat-wake-up={wakeUp ? '' : undefined}
+    >
+      {wakeUp ? (
+        <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
+          <AlarmClock aria-hidden="true" className="size-3.5" />
+          {CHAT.wakeUp(wakeUp.asked, wakeUp.due)}
+        </p>
+      ) : (
+        <p className="sr-only">{CHAT.you}</p>
+      )}
       {text && (
         <div
           className={cn(
