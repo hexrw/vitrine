@@ -1085,6 +1085,32 @@ describe('Send as mine', () => {
     await expect(master.direct('h-idle', '   ')).rejects.toThrow('Write a message first.');
   });
 
+  test('a reply that comes and goes between two checks is posted on the next one', async () => {
+    const master = masterWith();
+    await master.direct('h-idle', 'reply with PONG');
+    const sent = clock;
+    // Busy and idle again 1.1 s after the send: the watch never saw it busy.
+    patch('h-idle', { status: 'idle', statusAt: sent + 1100 });
+    replyText = { text: 'PONG', at: sent + 1100 };
+    clock += 3000;
+    await master.watchTick();
+    const notes = master.state().conversation?.messages.filter((m) => m.role === 'event') ?? [];
+    expect(notes.map((m) => [m.note?.kind, m.note?.text])).toEqual([['reply', 'PONG']]);
+    expect(master.state().watching).toEqual([]);
+  });
+
+  test('a session idle with only a reply older than the send gets nothing posted', async () => {
+    const master = masterWith();
+    await master.direct('h-idle', 'reply with PONG');
+    const sent = clock;
+    patch('h-idle', { status: 'idle', statusAt: sent });
+    replyText = { text: 'an earlier answer', at: sent - 10_000 };
+    clock += 3000;
+    await master.watchTick();
+    expect(master.state().conversation?.messages.filter((m) => m.role === 'event')).toEqual([]);
+    expect(master.state().watching.map((w) => w.hosted)).toEqual(['h-idle']);
+  });
+
   test('the watch posts a question once, and ends after two hours', async () => {
     const master = masterWith();
     await master.direct('h-working', 'go on');
