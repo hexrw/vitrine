@@ -1,0 +1,51 @@
+// The words of the icon picker (features/icons/icon-picker.tsx), loaded with it. "Change icon…",
+// which menus and pages show, is ROW_MENU.changeIcon in glossary-menus.ts.
+import type { IconColor } from '@shared/icons';
+
+export const ICONS = {
+  title: 'Change icon',
+  description: (label: string) => `The mark of ${label} in lists, on the board and in pickers.`,
+  search: 'Search icons',
+  searchPlaceholder: 'Search icons, such as cart or rocket',
+  allSets: 'All sets',
+  set: 'Set',
+  results: 'Icons',
+  suggested: 'Suggested for it',
+  found: (n: number) => (n === 1 ? '1 icon' : `${n} icons`),
+  nothing: (q: string) => `No icon matches “${q}”.`,
+  searching: 'Searching…',
+  partial: (searched: number, sets: number) =>
+    `Searched ${searched} of ${sets} sets; the rest are being fetched.`,
+  offline: 'Fetching icons is off (Settings, Sessions): only sets already here are searched.',
+  color: 'Colour',
+  colorNamed: (c: IconColor) => COLOR_NAMES[c],
+  preview: 'Preview',
+  save: 'Save',
+  cancel: 'Cancel',
+  letSessionChoose: 'Let the session choose',
+  letSessionChooseNote: 'Its own pick shows again, or its letter.',
+  useLetter: 'Use its letter',
+  chosenByOwner: 'You chose this icon.',
+  chosenBySession: 'The session chose this icon.',
+  noneYet: 'No icon yet: its letter shows.',
+  saved: (label: string) => `Icon changed: ${label}`,
+  failed: 'Change icon',
+  credit: (set: string, author: string, license: string) => `${set} by ${author}, ${license}`,
+  keys: 'Type to search, ↓ to the icons, arrows to move, Enter to choose.',
+};
+
+export const COLOR_NAMES: Record<IconColor, string> = {
+  red: 'Red',
+  pink: 'Pink',
+  magenta: 'Magenta',
+  violet: 'Violet',
+  indigo: 'Indigo',
+  blue: 'Blue',
+  cyan: 'Cyan',
+  teal: 'Teal',
+  green: 'Green',
+  olive: 'Olive',
+  gold: 'Gold',
+  brown: 'Brown',
+  slate: 'Slate',
+};

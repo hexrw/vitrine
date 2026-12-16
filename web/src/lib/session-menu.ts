@@ -37,6 +37,7 @@ export type SessionAction =
   | 'keepAwake'
   | 'autoAccept'
   | 'rename'
+  | 'changeIcon'
   | 'newHere'
   | 'moveToGroup'
   | 'newGroup'
@@ -191,6 +192,13 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
     archived ? null : autoAcceptEntry(s),
     // organise
     { id: 'rename', label: TERMINAL.rename, group: 'organise' },
+    // Its icon belongs to its Claude session, which a record not started yet does not have.
+    {
+      id: 'changeIcon',
+      label: ROW_MENU.changeIcon,
+      group: 'organise',
+      disabled: s.claudeSessionId ? null : ROW_MENU.noClaudeSession,
+    },
     { id: 'newHere', label: TERMINAL.newHere, group: 'organise' },
     ...groupEntries(ctx.groups),
     ctx.unseen ? { id: 'markRead', label: ROW_MENU.markRead, group: 'organise' } : null,
@@ -482,6 +490,7 @@ export type HeadingAction =
   | 'newHere'
   | 'newGroup'
   | 'openProject'
+  | 'changeIcon'
   | 'rename'
   | 'moveUp'
   | 'moveDown'
@@ -502,8 +511,9 @@ export type HeadingMenuTarget =
 
 /**
  * A heading's menu (its right-click, the menu key, its "more" button). A project's: fold it, a new
- * session in it, a new group in it, its page. A group's: fold it, rename it, move it among its
- * project's groups, and Remove last (its sessions go back to the project).
+ * session in it, a new group in it, its page, and a known project's icon (a folder keeps none). A
+ * group's: fold it, rename it, move it among its project's groups, and Remove last (its sessions
+ * go back to the project).
  */
 export function headingMenu(h: HeadingMenuTarget): MenuEntry<HeadingAction>[] {
   const fold: MenuEntry<HeadingAction> = {
@@ -519,6 +529,7 @@ export function headingMenu(h: HeadingMenuTarget): MenuEntry<HeadingAction>[] {
       h.project ? { id: 'openProject', label: ROW_MENU.openProject, group: 'open' } : null,
       { id: 'newHere', label: TERMINAL.newIn(h.label), group: 'organise' },
       h.groups ? { id: 'newGroup', label: GROUPS.newGroup, group: 'organise' } : null,
+      h.project ? { id: 'changeIcon', label: ROW_MENU.changeIcon, group: 'organise' } : null,
     ];
     return entries.filter((e): e is MenuEntry<HeadingAction> => e !== null);
   }

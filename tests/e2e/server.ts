@@ -5,12 +5,15 @@
 //
 // The helper answers through a stand-in for the Agent SDK (tests/e2e/helper-sdk.ts).
 //
+// Icons are fetched from a stand-in for the npm CDN on a port of its own, never from esm.sh.
+//
 // It also runs a session daemon on that store, whose terminals run a fake
 // `claude` (tests/sessions-env.ts), with /bin/sh as the login shell, so the Sessions page has
 // real terminals; its notifications go to a file, never to the desktop.
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fakeIconCdn } from '../fake-icon-cdn.ts';
 import { bareRepository, stubCredentials, stubGitHub, writeFakeGh } from '../github-stub.ts';
 import { startFakeJira } from '../jira-stub.ts';
 import { MAIN, writeFakeClaude } from '../sessions-env.ts';
@@ -102,6 +105,9 @@ writeFileSync(
   })}\n`,
   { mode: 0o600 },
 );
+// Icons come from a stand-in for the npm CDN (tests/fake-icon-cdn.ts): nothing reaches esm.sh.
+const iconCdn = fakeIconCdn();
+process.env.VITRINE_ICON_CDN = iconCdn.url;
 
 // Imported only now: the store's paths come from the environment set above.
 const { serve } = await import('../../src/server/serve.ts');

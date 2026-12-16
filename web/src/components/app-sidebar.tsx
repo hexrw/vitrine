@@ -6,7 +6,6 @@ import {
   ChartColumn,
   ChevronDown,
   Database,
-  Folder,
   FolderKanban,
   HardDrive,
   Inbox,
@@ -28,6 +27,7 @@ import { lazy, type ReactNode, Suspense, useEffect, useState } from 'react';
 import { usePatchSettings } from '@/api/mutations';
 import { boardQuery, projectsQuery, settingsQuery } from '@/api/queries';
 import { Wordmark } from '@/components/brand';
+import { IconMark } from '@/components/icon-mark';
 import { StatusDot } from '@/components/status-dot';
 import {
   Sidebar,
@@ -501,7 +501,7 @@ export function AppSidebar() {
                           onClick={close}
                           className="no-underline"
                         >
-                          <Folder aria-hidden="true" />
+                          <IconMark icon={p.icon} label={p.name} seed={p.name} size="xs" />
                           <span>{p.name}</span>
                         </Link>
                       </SidebarMenuButton>

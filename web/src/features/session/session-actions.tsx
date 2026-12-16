@@ -8,6 +8,7 @@ import {
   GitPullRequest,
   Link as LinkIcon,
   Pin,
+  Shapes,
   SquareTerminal,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -24,9 +25,11 @@ import {
 import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { openIconPicker } from '@/features/icons/picker-host';
 import { useTabVisible } from '@/hooks/use-tab-visible';
 import { isHttpUrl } from '@/lib/files';
-import { resumeCommand } from '@/lib/names';
+import { ROW_MENU } from '@/lib/glossary-menus';
+import { displayTitle, resumeCommand } from '@/lib/names';
 
 type CopyState = 'idle' | 'copied' | 'failed';
 
@@ -222,6 +225,20 @@ export function SessionMenu({
             </a>
           </DropdownMenuItem>
         )}
+        <DropdownMenuItem
+          onSelect={() =>
+            openIconPicker({
+              kind: 'session',
+              id: session.id,
+              label: displayTitle(session).name,
+              seed: session.id,
+              icon: session.icon ?? null,
+            })
+          }
+        >
+          <Shapes aria-hidden="true" />
+          {ROW_MENU.changeIcon}
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={hide.pending} onSelect={hide.toggle}>
           {hidden ? <ArchiveRestore aria-hidden="true" /> : <Archive aria-hidden="true" />}

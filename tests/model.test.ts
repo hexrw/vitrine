@@ -577,6 +577,32 @@ describe("upgrading to the sessions' life cycle", () => {
   });
 });
 
+describe('upgrading to icons', () => {
+  test('sessions and projects gain an empty icon, keep their rows, and nothing else changes', () => {
+    const path = join(HOME, 'before-icons.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `ALTER TABLE sessions DROP COLUMN icon;
+       ALTER TABLE projects DROP COLUMN icon;
+       INSERT INTO sessions (id, name, status) VALUES ('s1', 'Fix the cart', 'idle');
+       INSERT INTO projects (id, name, created_at, updated_at) VALUES ('p1', 'shop', 1, 1);
+       PRAGMA user_version = ${SCHEMA_VERSION - 1};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(up.sqlite.query('SELECT name, icon FROM sessions').get()).toEqual({
+      name: 'Fix the cart',
+      icon: null,
+    });
+    expect(up.sqlite.query('SELECT name, icon FROM projects').get()).toEqual({
+      name: 'shop',
+      icon: null,
+    });
+    up.sqlite.close();
+  });
+});
+
 describe('upgrading to the Inbox', () => {
   test('a store gains the two Inbox tables, its sidebar says inbox where it said unread, and a second run changes nothing', () => {
     const path = join(HOME, 'before-inbox.db');

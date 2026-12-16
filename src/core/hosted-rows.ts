@@ -11,6 +11,7 @@ import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
 import { sessionContext } from './compact.ts';
 import type { Db } from './db.ts';
 import { deriveTicket } from './derive.ts';
+import { iconField } from './icon-store.ts';
 import { HOST } from './paths.ts';
 import { type Location, locate, throwawayFolder } from './projects.ts';
 import { type SessionRefs, sessionRefs, toProjectRef } from './refs.ts';
@@ -116,6 +117,7 @@ export function withBoardFacts(
             projectId: t.sessions.projectId,
             updatedAt: t.sessions.updatedAt,
             statusAt: t.sessions.statusAt,
+            icon: t.sessions.icon,
           })
           .from(t.sessions)
           .where(inArray(t.sessions.id, claudeIds))
@@ -246,6 +248,7 @@ export function withBoardFacts(
       answersWaiting: s.claudeSessionId ? (waiting.get(s.claudeSessionId) ?? 0) : 0,
       groupId: groupOf.get(s.id) ?? null,
       autoAccept: accepting.get(s.id) ?? null,
+      ...iconField(row?.icon),
     };
   });
 }

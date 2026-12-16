@@ -26,6 +26,7 @@ import { PullRequestHover } from '@/components/work-hover';
 import { WorkItemBadge } from '@/components/work-line';
 import { QuestionAnswerBox } from '@/features/answers/answer-box';
 import { SessionWaitingAnswers } from '@/features/answers/waiting-answers';
+import { ChangeIconButton } from '@/features/icons/change-icon-button';
 import { useNow } from '@/hooks/use-now';
 import { archivedNote } from '@/lib/archived';
 import { STATUS_LABEL } from '@/lib/board';
@@ -275,12 +276,23 @@ export function Overview({
       aria-labelledby="overview-title"
       className="rounded-2xl border border-black/[0.06] bg-card p-5 sm:px-6 dark:border-white/[0.08]"
     >
-      <PageTitle>
-        <span id="overview-title">
-          {title.ticket && <span className="mr-2 text-muted-foreground">{title.ticket}</span>}
-          {title.name}
-        </span>
-      </PageTitle>
+      <div className="flex items-center gap-3">
+        <ChangeIconButton
+          target={{
+            kind: 'session',
+            id: session.id,
+            label: title.name,
+            seed: session.id,
+            icon: session.icon,
+          }}
+        />
+        <PageTitle className="min-w-0">
+          <span id="overview-title">
+            {title.ticket && <span className="mr-2 text-muted-foreground">{title.ticket}</span>}
+            {title.name}
+          </span>
+        </PageTitle>
+      </div>
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-muted-foreground text-sm">
         {waiting ? (
           <NeedsBadge

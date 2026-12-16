@@ -158,6 +158,8 @@ Each session also keeps a card: structured records the owner reads instead of th
 
 ```bash
 vitrine type bugfix                                   # or let the classifier pick it
+vitrine icon --suggest                                # icons that fit, and the colours least used
+vitrine icon lucide:shopping-cart --color teal        # its mark in lists, on the board, in pickers
 vitrine goal "Removing a coupon updates the cart total"
 vitrine criterion "The total drops" "Checkout shows the new total" --done-when "bun test tests/cart.test.ts passes"
 vitrine verify "Cart test" --how test --result failed --cmd "bun test tests/cart.test.ts"
@@ -185,7 +187,7 @@ vitrine card                                          # the records and what the
 vitrine section "Release notes" --summary "..."             # fill one of the project's sections
 ```
 
-The task types and what each expects live in `src/core/task-types.ts`; the `vitrine-records` skill explains them to sessions. `vitrine ls` and `vitrine card` end with the same `missing:` line.
+The task types and what each expects live in `src/core/task-types.ts`; the `vitrine-records` skill explains them to sessions. Each session and project has a mark: the icon the session picks for itself (the hooks ask once), or the owner chose with Change icon…, else its letter; sources, cache, the setting that turns fetching off and the sets' licences are in [docs/icons.md](docs/icons.md). `vitrine ls` and `vitrine card` end with the same `missing:` line.
 
 ### Project sections
 
@@ -415,7 +417,7 @@ A value a setting does not take is refused, naming what it takes. The same throu
 | Terminal | `terminalFont`: system (SF Mono, Menlo, JetBrains Mono, Fira Code, Cascadia Code, Source Code Pro, IBM Plex Mono, custom), `terminalFontName`: none, `terminalFontSize`: 13 px, `terminalLineHeight`: 1.15, `terminalCursor`: block (bar, underline), `terminalCursorBlink`: on, `terminalScrollback`: 10,000 lines, `terminalTheme`: app (paper, graphite, midnight) |
 | Layout | `startPage`: board (sessions, todo), `sidebarOrder`: the usual order (Inbox where Unread was), `sidebarHidden`: none (Settings always shows, at the sidebar's foot) |
 | Board | `defaultView`: board by ticket, `boardSort`: last active, `density`: comfortable cards, `hiddenProjects`: none |
-| Sessions | `sessionsGroup`: project, `sessionsOrder`: needs you first, `sessionNotifications`: on, `sessionSleepAfterHours`: 6, `sessionArchiveAfterDays`: 30, `sessionEagerResume`: 3, `sessionRestartWithinHours`: 12, `sessionContinueAfterRestart`: off, `sessionDefaultView`: chat (terminal), `coldSendWarn`: on (ask before a send that reads a context larger than `coldSendAt`, 500,000 tokens, again because its cache is gone) |
+| Sessions | `sessionsGroup`: project, `sessionsOrder`: needs you first, `iconFetch`: on (fetch icon sets from esm.sh; [docs/icons.md](docs/icons.md)), `sessionNotifications`: on, `sessionSleepAfterHours`: 6, `sessionArchiveAfterDays`: 30, `sessionEagerResume`: 3, `sessionRestartWithinHours`: 12, `sessionContinueAfterRestart`: off, `sessionDefaultView`: chat (terminal), `coldSendWarn`: on (ask before a send that reads a context larger than `coldSendAt`, 500,000 tokens, again because its cache is gone) |
 | Permission prompts | `autoAccept`: nothing (edits, edits-commands, everything), `autoAcceptWaitSeconds`: 20 (0 to 600), `autoAcceptSessions`: hosted (switched, all), `autoAcceptNever`: none (your own words). See [Accepting prompts by itself](docs/chat.md#accepting-prompts-by-itself) |
 | Retention | `trashRetentionDays`: 30, `videoRetentionDays`: keep for good, `todoExpiryDays`: 30, `todoRemindAfterDays`: 3, `skillsTrashDays`: 30 |
 | Helper | `helper`: on, `helperModel`: haiku (sonnet, opus), `helperQuietMinutes`: 15, `helperAfterQuiet`: empty (with a summary), `helperDailyBudgetUsd`: 1.00, `helperKeepDays`: 7 |

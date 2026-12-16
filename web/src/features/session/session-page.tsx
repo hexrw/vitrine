@@ -15,6 +15,7 @@ import { ERRORS } from '@/lib/glossary-errors';
 import { displayTitle, titleText } from '@/lib/names';
 import { PageSkeleton } from '@/routes/root';
 import { rememberVisit } from '../board/last-search';
+import { IconPickerHost } from '../icons/picker-host';
 import { SessionTerminal } from '../terminal/session-terminal';
 import { useInsights } from './insights/use-insights';
 import { Overview } from './overview';
@@ -83,6 +84,7 @@ export function SessionPage({ id }: { id: string }) {
         </>
       }
     >
+      <IconPickerHost />
       <BringBackOnOpen session={session} />
       <NoticeStrip sessionId={session.id} className="mb-3" />
       <HeavyNotice sessionId={session.id} heavy={session.heavy} className="mb-3" />

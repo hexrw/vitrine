@@ -7,6 +7,7 @@ import { BATCH } from './batch.ts';
 import { CAPTURE } from './capture.ts';
 import { COMPACT } from './compact.ts';
 import { HOOK } from './hook.ts';
+import { ICON } from './icon.ts';
 import { NOTIFY } from './notify.ts';
 import { PUBLISH } from './publish.ts';
 import { RECORDS } from './records.ts';
@@ -19,7 +20,7 @@ import { SLOT } from './slot.ts';
 const ORDER = [
   'add', 'shot', 'record', 'batch', 'diagram', 'link', 'note', 'summary', 'set',
   'goal', 'criterion', 'decision', 'verify', 'untracked', 'question', 'action', 'action list',
-  'action sweep', 'answer', 'notify', 'human', 'mark', 'type', 'verified', 'section', 'card',
+  'action sweep', 'answer', 'notify', 'human', 'mark', 'type', 'icon', 'verified', 'section', 'card',
   'ls', 'edit', 'rm', 'url', 'open', 'sql', 'issue-keys',
   'serve', 'sync', 'import-history', 'reindex', 'backup', 'restore', 'setup-browser', 'doctor',
   'settings', 'settings get', 'settings set', 'settings reset',
@@ -34,7 +35,7 @@ const ORDER = [
 // biome-ignore format: a list
 const COMMANDS = [
   ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...SLOT,
-  ...SESSION, ...SETTINGS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS,
+  ...SESSION, ...SETTINGS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON,
 ].sort(
   (a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name),
 );

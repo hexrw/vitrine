@@ -68,6 +68,7 @@ The e2e specs end in `.e2e.ts`, not `.spec.ts`, because `bun test tests` would p
 - points `HOME` into that folder and turns off the provider sync, the token helpers and the classifier, so nothing reads the real `~/.claude`, git settings or logins;
 - runs a session daemon on that store whose terminals run the fake `claude`, with `/bin/sh` as the login shell, with notifications written to a file and herdr pointed at a missing binary;
 - puts the fake `gh` first on `PATH` and stubs GitHub's API answers;
+- serves icon sets from the stand-in CDN of `tests/fake-icon-cdn.ts` (`VITRINE_ICON_CDN`), so no spec reaches esm.sh;
 - hands the helper the stand-in Agent SDK of `tests/e2e/helper-sdk.ts` (`serve({ helper })`), so no `claude` runs for it;
 - on SIGTERM stops the server and the daemon, waiting at most 3 s for each (the server's stop does not settle after a terminal WebSocket was open), and removes the folder.
 

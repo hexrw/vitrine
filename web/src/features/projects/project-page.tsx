@@ -1,7 +1,7 @@
 import type { ProjectResponse, PullRequestSummary, WorkItemSummary } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ExternalLink, GitPullRequest, LayoutGrid } from 'lucide-react';
+import { ExternalLink, GitPullRequest, LayoutGrid, Shapes } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { projectQuery } from '@/api/queries';
@@ -18,12 +18,15 @@ import {
 import { PullRequestHover, WorkItemHover } from '@/components/work-hover';
 import { PageError } from '@/features/errors/error-page';
 import { GoneWays } from '@/features/errors/gone-ways';
+import { ChangeIconButton } from '@/features/icons/change-icon-button';
+import { IconPickerHost, openIconPicker } from '@/features/icons/picker-host';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { fileUrl } from '@/lib/files';
 import { ago } from '@/lib/format';
 import { PROJECTS } from '@/lib/glossary';
 import { ERRORS } from '@/lib/glossary-errors';
+import { ROW_MENU } from '@/lib/glossary-menus';
 import { lastActive, sessionName } from '@/lib/names';
 import { PageSkeleton } from '@/routes/root';
 import { ProjectSectionsPart } from './project-sections';
@@ -212,6 +215,13 @@ export function ProjectPage({ id }: { id: string }) {
   );
   const shown = allSessions ? sessions : sessions.slice(0, SESSIONS_SHOWN);
 
+  const iconTarget = {
+    kind: 'project' as const,
+    id: project.id,
+    label: project.name,
+    seed: project.name,
+    icon: project.icon ?? null,
+  };
   return (
     <PageFrame
       crumb={project.name}
@@ -235,10 +245,18 @@ export function ProjectPage({ id }: { id: string }) {
               <span className="max-sm:sr-only">Show on the board</span>
             </Link>
           </Button>
+          <Button variant="outline" size="sm" onClick={() => openIconPicker(iconTarget)}>
+            <Shapes aria-hidden="true" />
+            <span className="max-sm:sr-only">{ROW_MENU.changeIcon}</span>
+          </Button>
         </>
       }
     >
-      <PageTitle>{project.name}</PageTitle>
+      <IconPickerHost />
+      <div className="flex items-center gap-3">
+        <ChangeIconButton target={iconTarget} />
+        <PageTitle className="min-w-0">{project.name}</PageTitle>
+      </div>
       <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-sm">
         <span className="break-all">{projectPlace(project)}</span>
         <span className="font-medium text-foreground">

@@ -121,7 +121,11 @@ export function BoardPage({
     cols: first.cols,
     density,
   });
-  const projects = projectCounts(sessions, filters.archivedOnly === true);
+  const refs = new Map((data?.projects ?? []).map((p) => [p.name, p]));
+  const projects = projectCounts(sessions, filters.archivedOnly === true).map((p) => ({
+    ...p,
+    ref: refs.get(p.project),
+  }));
   const tally = boardTally(sessions);
   const [reveal] = useState<Reveal>(() => new Map());
   const setHidden = useSetHidden();

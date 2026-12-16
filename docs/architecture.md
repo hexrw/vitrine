@@ -99,6 +99,7 @@ A new route needs nothing for the gate: it sits in front of the app and the brid
 | `secrets.env` | Provider tokens and the board access token, mode 0600, written by the Ansible role |
 | `terminals/` | The daemon's socket, pid file, terminal token, SSH agent link and saved screens (see [sessions.md](sessions.md)) |
 | `hooks/<session-id>/` | What the hooks remember per session; `hooks/errors.log` |
+| `icons/` | The icon sets fetched: each set's names and its drawings in a file per first character ([icons.md](icons.md)) |
 | `slot/` | The heavy slot: `config.json` (on or off, what counts as heavy) and `slot.db`, its state, a SQLite file of its own ([slot.md](slot.md)) |
 | `vitrine-helper/` | Where the helper's `claude` runs; its runs are never board rows, projects or sessions to resume ([helper.md](helper.md)) |
 | `clones/` | Clones in progress, so the next server start cleans up after one that stopped mid-way |

@@ -11,7 +11,6 @@ import {
   CornerDownLeft,
   Database,
   FileText,
-  Folder,
   FolderKanban,
   HardDrive,
   Inbox,
@@ -39,6 +38,7 @@ import { herdrStatusQuery, hostedSessionsQuery } from '@/api/hosted';
 import { usePatchSettings } from '@/api/mutations';
 import { searchQuery } from '@/api/page-queries';
 import { boardQuery, projectsQuery, settingsQuery } from '@/api/queries';
+import { IconMark } from '@/components/icon-mark';
 import { StatusDot } from '@/components/status-dot';
 import {
   Command,
@@ -75,12 +75,14 @@ import { PAGE_ACTION } from '@/lib/glossary-menus';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { hitTarget, KIND_TITLE } from '@/lib/hits';
 import { hostedLook, hostedTitle, rowTitle, shortPath } from '@/lib/hosted';
+import { cardMark, hitMark, type MarkOf, projectMark } from '@/lib/icons';
 import type { ShortcutId } from '@/lib/keymap';
 import { titleText } from '@/lib/names';
 import { handFocus } from '@/lib/return-focus';
 import { keyHint } from '@/lib/row-menu';
 import type { BoardSearch } from '@/lib/search';
 import { findShortcuts } from '@/lib/shortcuts';
+import { cn } from '@/lib/utils';
 import { entryTitle } from '../board/entry-title';
 import { lastBoardSearch } from '../board/last-search';
 import { setHelperOpen } from '../helper/helper-store';
@@ -100,10 +102,16 @@ interface Action {
   label: string;
   /** Extra words it is found by. */
   words?: string;
-  icon: LucideIcon;
+  /** Its icon; a project's entry shows the project's mark. */
+  icon: LucideIcon | MarkOf;
   /** The key, as the key map has it; null when it has none. */
   hint?: string | null;
   run: () => void;
+}
+
+/** An action's icon, or a project's mark for a project's entry. */
+function ActionIcon({ icon: Icon }: { icon: Action['icon'] }) {
+  return 'seed' in Icon ? <IconMark {...Icon} size="xs" /> : <Icon aria-hidden="true" />;
 }
 
 const found = (action: Action, query: string, labelOnly = false) => {
@@ -164,6 +172,7 @@ export default function CommandPalette({
     placeholderData: keepPreviousData,
   });
   const hits = searching ? (finding.data?.hits ?? []) : [];
+  const cardsById = new Map((data?.sessions ?? []).map((c) => [c.id, c]));
 
   // The board's own search decides what matches and in what order; cmdk only moves the selection.
   const sessions = filterSessions(data?.sessions ?? [], {
@@ -467,7 +476,7 @@ export default function CommandPalette({
       id: `project:${p.id}`,
       label: `Project ${p.name}`,
       words: p.repoPath ?? '',
-      icon: Folder,
+      icon: projectMark(p),
       run: then(() => void navigate({ to: '/p/$id', params: { id: p.id } })),
     })),
     // A session in each project that has a folder on this machine.
@@ -535,6 +544,7 @@ export default function CommandPalette({
       className="group gap-3 px-3 py-2.5"
     >
       <StatusDot status={entry.status} />
+      {entry.kind === 'session' && <IconMark {...cardMark(entry.session)} size="xs" />}
       <span className="min-w-0 flex-1 truncate">
         {entry.kind === 'session' ? titleText(entry.session) : label(entry)}
       </span>
@@ -640,7 +650,7 @@ export default function CommandPalette({
                     onSelect={action.run}
                     className="group gap-3 px-3 py-2"
                   >
-                    <action.icon aria-hidden="true" />
+                    <ActionIcon icon={action.icon} />
                     <span className="min-w-0 flex-1 truncate">{action.label}</span>
                     {action.hint && (
                       <span className="shrink-0 text-muted-foreground text-xs">{action.hint}</span>
@@ -663,6 +673,12 @@ export default function CommandPalette({
                       className="group gap-3 px-3 py-2.5"
                     >
                       <StatusDot status={hostedLook(h).dot} />
+                      <IconMark
+                        icon={h.icon}
+                        label={name}
+                        seed={h.claudeSessionId ?? h.id}
+                        size="xs"
+                      />
                       <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
                         {ticket && (
                           <span className="shrink-0 font-semibold tabular-nums">{ticket}</span>
@@ -686,30 +702,42 @@ export default function CommandPalette({
             )}
             {searching && (hits.length > 0 || finding.data) && (
               <CommandGroup heading="Found in everything">
-                {hits.map((hit, i) => (
-                  <CommandItem
-                    // biome-ignore lint/suspicious/noArrayIndexKey: hits of one query keep their order
-                    key={`hit:${i}`}
-                    value={`hit:${i}:${hit.kind}:${hit.sessionId}:${hit.itemId}:${hit.recordId}`}
-                    onSelect={() => openHit(hit)}
-                    className="grid gap-0.5 px-3 py-2"
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <FileText aria-hidden="true" className="size-3.5 shrink-0" />
-                      <span className="min-w-0 flex-1 truncate">{hit.title ?? 'Untitled'}</span>
-                      <span className="shrink-0 text-muted-foreground text-xs">
-                        {KIND_TITLE[hit.kind]}
+                {hits.map((hit, i) => {
+                  // A hit that is a session shows its mark, as the board draws it.
+                  const card = hit.sessionId ? cardsById.get(hit.sessionId) : undefined;
+                  const mark = hitMark(hit, card && cardMark(card));
+                  return (
+                    <CommandItem
+                      // biome-ignore lint/suspicious/noArrayIndexKey: hits of one query keep their order
+                      key={`hit:${i}`}
+                      value={`hit:${i}:${hit.kind}:${hit.sessionId}:${hit.itemId}:${hit.recordId}`}
+                      onSelect={() => openHit(hit)}
+                      className="grid gap-0.5 px-3 py-2"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        {mark ? (
+                          <IconMark {...mark} size="xs" />
+                        ) : (
+                          <FileText aria-hidden="true" className="size-3.5 shrink-0" />
+                        )}
+                        <span className="min-w-0 flex-1 truncate">{hit.title ?? 'Untitled'}</span>
+                        <span className="shrink-0 text-muted-foreground text-xs">
+                          {KIND_TITLE[hit.kind]}
+                        </span>
                       </span>
-                    </span>
-                    {hit.snippet && !hit.inTitle && (
-                      <HitSnippet
-                        snippet={hit.snippet}
-                        highlights={hit.highlights}
-                        className="line-clamp-1 pl-5.5 text-muted-foreground text-xs"
-                      />
-                    )}
-                  </CommandItem>
-                ))}
+                      {hit.snippet && !hit.inTitle && (
+                        <HitSnippet
+                          snippet={hit.snippet}
+                          highlights={hit.highlights}
+                          className={cn(
+                            'line-clamp-1 text-muted-foreground text-xs',
+                            mark ? 'pl-6' : 'pl-5.5',
+                          )}
+                        />
+                      )}
+                    </CommandItem>
+                  );
+                })}
                 <CommandItem
                   value="search:all"
                   onSelect={then(

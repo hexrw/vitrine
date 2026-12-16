@@ -306,6 +306,45 @@
   --accent-selection: #aeaeb24d;
 }
 
+/*
+ * The icon palette (ICON_COLORS in src/shared/icons.ts), by name: the colour of a session's or a
+ * project's mark. A chosen icon sits on a tile of its own colour (--icon-tile of it over the row);
+ * a default's letter on the row itself. Each holds 3:1 both ways on the card, the page and every
+ * row shade, hovered, open and chosen with each accent (web/src/lib/icons.test.ts).
+ */
+:root {
+  --icon-tile: 14%;
+  --icon-red: #c81e1e;
+  --icon-pink: #be185d;
+  --icon-magenta: #a21caf;
+  --icon-violet: #7c3aed;
+  --icon-indigo: #4f46e5;
+  --icon-blue: #1d5ed8;
+  --icon-cyan: #0e7490;
+  --icon-teal: #0f766e;
+  --icon-green: #15803d;
+  --icon-olive: #4d7c0f;
+  --icon-gold: #a16207;
+  --icon-brown: #8b5e3c;
+  --icon-slate: #475569;
+}
+:root.dark {
+  --icon-tile: 22%;
+  --icon-red: #fb8585;
+  --icon-pink: #f78cc4;
+  --icon-magenta: #ec8ef9;
+  --icon-violet: #b39dfb;
+  --icon-indigo: #9aa5fb;
+  --icon-blue: #6eaefb;
+  --icon-cyan: #22d3ee;
+  --icon-teal: #2dd4bf;
+  --icon-green: #4ade80;
+  --icon-olive: #a3e635;
+  --icon-gold: #facc15;
+  --icon-brown: #d2a679;
+  --icon-slate: #a3b0c2;
+}
+
 /* Glass, reduced: the same panes, denser and less blurred, so what passes behind barely shows. */
 :root[data-glass="reduced"] {
   --glass: rgb(250 250 252 / 0.92);
@@ -743,6 +782,30 @@
 }
 
 @layer components {
+  /* A session's or a project's mark (components/icon-mark.tsx): a chosen icon on its tile, or the
+     default's letter inside a thin ring, quieter. Its colour is the palette's, set as `color`. */
+  [data-icon-mark] {
+    display: inline-grid;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 28%;
+    line-height: 1;
+  }
+  [data-icon-mark="icon"] {
+    background: color-mix(in srgb, currentColor var(--icon-tile), transparent);
+  }
+  [data-icon-mark="default"] {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 38%, transparent);
+  }
+  /* The drawing (an icon, or a default's letter), as a mask: an SVG drawn as an image can neither
+     run nor load anything. */
+  [data-icon-mark] > [data-icon-glyph] {
+    width: 62%;
+    height: 62%;
+    background: currentColor;
+    -webkit-mask: var(--glyph) center / contain no-repeat;
+    mask: var(--glyph) center / contain no-repeat;
+  }
   /* Dark glass over media. */
   .glass-dark {
     background: rgb(44 44 46 / 0.62);

@@ -59,6 +59,8 @@ export const sessions = sqliteTable('sessions', {
   statusAt: integer('status_at'),
   /** When the Claude Code process running it now started (a resume starts a new one); null when none runs. */
   processStartedAt: integer('process_started_at'),
+  /** Its icon as JSON, the session's own pick and the owner's (src/core/icon-store.ts); null: none. */
+  icon: text('icon'),
 });
 
 export const objects = sqliteTable('objects', {
@@ -365,6 +367,8 @@ export const projects = sqliteTable(
     issueKeyPrefix: text('issue_key_prefix'),
     /** Who set issueKeyPrefix: 'inferred' (from the sessions' evidence) or 'owner'; null: nobody yet. */
     issueKeyBy: text('issue_key_by'),
+    /** The icon the owner chose for it, as JSON (src/core/icon-store.ts); null: the default. */
+    icon: text('icon'),
   },
   (table) => [uniqueIndex('projects_repo').on(table.forgeHost, table.repoPath)],
 );
