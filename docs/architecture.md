@@ -58,6 +58,8 @@ A page of another site whose name was re-pointed at 127.0.0.1 (DNS rebinding) se
 
 The port does not count: a browser cannot put this machine's name in Host for a page of another site, whatever the port, and a development proxy (Vite's, `web/vite.config.ts`) forwards its page's own port. The names are read once, as the server starts (`allowedNames` in `src/core/host-names.ts`): after changing them, restart it (`install.sh` does when `config.json` changed). `vitrine doctor` lists them, with the extra ones and any entry it ignored. An install behind a proxy of its own that passes the browser's Host through adds that name (`VITRINE_ALLOWED_HOSTS=board.example.com ./install.sh`, which remembers it in `config.json`); one that sets Host to `127.0.0.1:<port>` needs nothing. A server listening on `0.0.0.0` answers only to the names above, not to every address of the machine.
 
+Every refusal goes to the server's log (`server.log` under launchd) as one line, so a bookmark, a proxy or a tool calling under another name shows up: `vitrine: gate refused GET /api/backup: 421 host "rebound.example:4747"`. The line holds the method, the path without its query, the status, the check (`host` or `origin`) and the value it refused, with control and format characters removed and clipped to 64 characters (`(none)` when the header is absent); never the body, a cookie or a token. A value gets at most 3 lines a minute and all values together 30, so a page or a tool in a loop cannot fill the log; the next line for a value says how many like it were held back. Every refusal is also counted by name since the server started (`GateLog`, the first 50 names one by one), `GET /api/gate` answers the count, and `vitrine doctor` says it in its `gate` line: `153 refused since the server started 2 h ago: rebound.example:4747 (Host, 150), http://evil.example (Origin, 3)`.
+
 What each caller sends:
 
 | Caller | Host | Origin |
@@ -102,6 +104,7 @@ A new route needs nothing for the gate: it sits in front of the app and the brid
 | `clones/` | Clones in progress, so the next server start cleans up after one that stopped mid-way |
 | `server.log`, `sessions.log` | The server's and the daemon's output under launchd (macOS) |
 | `before-restore-<time>/` | What `vitrine restore --force` replaced |
+| `.backup-<time>-<pid>.db`, `.restore-<time>-<pid>/` | A backup's database snapshot (mode 0600) and a restore's staging, each only while it is made; one left by a process that stopped mid-way goes as the server starts |
 
 ## The store and migrations
 

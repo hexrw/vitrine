@@ -3181,11 +3181,42 @@ export interface DataQueryResponse {
   now: number;
 }
 
+// ---------------------------------------------------------------- the gate
+//
+//   GET /api/gate      -> GateResponse: the requests the gate (src/server/gate.ts) refused since
+//                         the server started, by the Host or Origin they gave; `vitrine doctor`
+//                         says it in one line
+
+/** One name the gate refused: a Host or Origin value, counted per check and status. */
+export interface GateRefusedName {
+  /** The header whose check refused: Host (400 missing or malformed, 421 not this server) or Origin (403). */
+  check: 'host' | 'origin';
+  status: 400 | 403 | 421;
+  /** The value as the log shows it: control characters removed, clipped; "(none)" when absent. */
+  value: string;
+  count: number;
+  /** When the last one came (ms since 1970). */
+  lastAt: number;
+}
+
+export interface GateResponse {
+  /** When the server started counting (ms since 1970). */
+  since: number;
+  /** Every refusal since then. */
+  refused: number;
+  /** The most refused first; the first 50 names only, the rest counted in `others`. */
+  names: GateRefusedName[];
+  /** Refusals of names past the first 50. */
+  others: number;
+  now: number;
+}
+
 // --------------------------------------------------------- storage and backup
 //
 //   GET /api/storage   -> StorageResponse
 //   GET /api/backup    -> a backup archive (application/x-tar, as `vitrine backup`
-//                         writes it) as a download; refused from another site
+//                         writes it) as a download; refused from another site.
+//                         HEAD: the type and file name only, no snapshot taken
 //
 // Sizes are bytes. An item's size counts all its files: the file, its poster
 // and its thumbnail.

@@ -2,8 +2,17 @@
 // round trip into an empty store, refusing a store in use, migrating an older
 // archive, the download, and the two commands.
 import { Database } from 'bun:sqlite';
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -12,6 +21,7 @@ import {
   backupManifest,
   restoreBackup,
   storeInUse,
+  vacuumInto,
   writeBackup,
 } from '../src/core/backup.ts';
 import { type Db, MIGRATIONS, open, SCHEMA_VERSION } from '../src/core/db.ts';
@@ -21,6 +31,7 @@ import { applyVideoRetention, storageReport } from '../src/core/storage.ts';
 import * as store from '../src/core/store.ts';
 import { tarChunks } from '../src/core/tar.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
+import { serve } from '../src/server/serve.ts';
 import type { StorageResponse } from '../src/shared/types.ts';
 import { child, makeCli } from './run-cli.ts';
 
@@ -29,6 +40,7 @@ const HOME = join(ROOT, 'home');
 mkdirSync(HOME, { recursive: true });
 process.env.VITRINE_HOME = HOME;
 process.env.CLAUDE_CONFIG_DIR = join(ROOT, 'claude');
+process.env.VITRINE_PROVIDER_SYNC = 'off';
 
 const DAY = 86_400_000;
 /** Long, so its stored names pass the hundred bytes a plain tar header holds. */
@@ -178,6 +190,9 @@ describe('storage', () => {
 
 describe('backup and restore', () => {
   const archive = join(ROOT, 'out', 'backup.tar');
+  const LOCAL = { requestIP: () => ({ address: '127.0.0.1' }) };
+  /** Snapshots left in the data folder. */
+  const leftovers = () => readdirSync(HOME).filter((name) => name.startsWith('.backup-'));
 
   test('an archive holds the manifest, the database and every stored file', async () => {
     const manifest = await writeBackup(db, HOME, archive);
@@ -280,7 +295,6 @@ describe('backup and restore', () => {
   });
 
   test('GET /api/backup streams the archive, refused from another site or machine', async () => {
-    const LOCAL = { requestIP: () => ({ address: '127.0.0.1' }) };
     const res = await app.request('/api/backup', {}, LOCAL);
     expect(res.status).toBe(200);
     expect(res.headers.get('Content-Type')).toBe('application/x-tar');
@@ -293,8 +307,7 @@ describe('backup and restore', () => {
     writeFileSync(file, body);
     expect(backupManifest(file).counts.items).toBe(5);
     expect(existsSync(join(HOME, 'files', 'stray.bin'))).toBe(true);
-    const leftovers = (await child(['ls', '-a', HOME])).out;
-    expect(leftovers).not.toContain('.backup-');
+    expect(leftovers()).toEqual([]);
     const evil = await app.request(
       '/api/backup',
       { headers: { Origin: 'http://evil.example', Host: 'localhost:4747' } },
@@ -304,6 +317,85 @@ describe('backup and restore', () => {
     const away = { requestIP: () => ({ address: '192.168.1.20' }) };
     expect((await app.request('/api/backup', {}, away)).status).toBe(403);
     expect((await app.request('/api/backup')).status).toBe(403);
+  });
+
+  test('HEAD /api/backup answers the headers and takes no snapshot', async () => {
+    const queries = spyOn(db.sqlite, 'query');
+    try {
+      const res = await app.request('/api/backup', { method: 'HEAD' }, LOCAL);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('Content-Type')).toBe('application/x-tar');
+      expect(res.headers.get('Content-Disposition')).toMatch(
+        /^attachment; filename="vitrine-backup-.+\.tar"$/,
+      );
+      expect(queries.mock.calls.filter(([sql]) => sql.includes('VACUUM'))).toEqual([]);
+    } finally {
+      queries.mockRestore();
+    }
+    expect(leftovers()).toEqual([]);
+  });
+
+  test('a download given up before or during its body leaves no snapshot behind', async () => {
+    const asked = (signal: AbortSignal) =>
+      app.request(new Request('http://localhost/api/backup', { signal }), undefined, LOCAL);
+    // Gone before the body: nothing reads it, nothing cancels it.
+    const gone = new AbortController();
+    gone.abort();
+    await asked(gone.signal);
+    expect(leftovers()).toEqual([]);
+    // Gone during the body: the stream ends with the request.
+    const during = new AbortController();
+    const res = await asked(during.signal);
+    const reader = res.body?.getReader();
+    expect(reader).toBeDefined();
+    expect((await reader?.read())?.done).toBe(false);
+    during.abort();
+    expect(leftovers()).toEqual([]);
+    let more = 0;
+    while (reader && !(await reader.read()).done) more++;
+    // At most the chunk read ahead before the abort.
+    expect(more).toBeLessThanOrEqual(1);
+  });
+
+  test('the snapshot is written with mode 0600, and stale ones go as the server starts', async () => {
+    const copy = join(ROOT, 'copy.db');
+    vacuumInto(db, copy);
+    expect(statSync(copy).mode & 0o777).toBe(0o600);
+    const rows = new Database(copy, { readonly: true });
+    expect(rows.query('SELECT count(*) AS n FROM items').get()).toEqual({ n: 5 });
+    rows.close();
+    // Left by a process that is gone (a crash mid-snapshot), and one still running.
+    const gonePid = 99_999_999;
+    const stale = [
+      `.backup-20260101T000000-${gonePid}.db`,
+      `.backup-20260101T000000-${gonePid}.db-journal`,
+      `.restore-20260101T000000-${gonePid}`,
+    ];
+    const live = `.backup-20260101T000000-${process.pid}.db`;
+    for (const name of stale.slice(0, 2)) writeFileSync(join(HOME, name), 'x');
+    mkdirSync(join(HOME, stale[2] ?? '', 'files'), { recursive: true });
+    writeFileSync(join(HOME, live), 'x');
+    writeFileSync(join(HOME, '.backup-notes.txt'), 'not a snapshot');
+    const running = serve({
+      host: '127.0.0.1',
+      port: 0,
+      helper: {
+        sdk: async () => {
+          throw new Error('no helper runs in this test');
+        },
+        claude: async () => ({ ok: false, why: 'no claude in this test' }),
+      },
+    });
+    try {
+      const left = readdirSync(HOME).filter(
+        (n) => n.startsWith('.backup-') || n.startsWith('.restore-'),
+      );
+      expect(left.sort()).toEqual([live, '.backup-notes.txt'].sort());
+    } finally {
+      await running.stop();
+      rmSync(join(HOME, live), { force: true });
+      rmSync(join(HOME, '.backup-notes.txt'), { force: true });
+    }
   });
 });
 

@@ -78,6 +78,7 @@ import { CLONES_PATH, cloneRoutes } from './clone-routes.ts';
 import { CONNECTIONS_PREFIX, connectionRoutes } from './connection-routes.ts';
 import { internalError } from './errors.ts';
 import { isLoopback, PROXY_HEADERS, sameOrigin } from './gate.ts';
+import { releaseHeadBody } from './head.ts';
 import { HELPER_PREFIX, HELPER_STREAM, helperRoutes } from './helper/routes.ts';
 import type { Helper } from './helper/service.ts';
 import { lifecycleRoutes } from './lifecycle.ts';
@@ -359,6 +360,8 @@ export class TerminalBridge {
     const db = this.#options.db;
     const socket = this.#options.socket ?? socketPath();
     const opts = { socket };
+    // The helper's stream holds a subscription and a timer until it is cancelled (head.ts).
+    app.use('*', releaseHeadBody);
     app.use('*', async (c, next) => {
       await next();
       c.res.headers.set('Cache-Control', 'no-store');

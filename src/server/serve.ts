@@ -13,6 +13,7 @@ import { existsSync, type FSWatcher, watch } from 'node:fs';
 import { join } from 'node:path';
 import { sweepAttachments } from '../core/attachments.ts';
 import { tellAccepted, verdictFor } from '../core/auto-accept.ts';
+import { sweepTemporary } from '../core/backup.ts';
 import { type Db, dataVersion, open, SCHEMA_VERSION } from '../core/db.ts';
 import { pruneHistory } from '../core/history.ts';
 import { allowedNames, serverNames } from '../core/host-names.ts';
@@ -37,7 +38,7 @@ import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
 import { ChangeHub, createApp } from './app.ts';
 import { ChatLive } from './chat-live.ts';
 import { longRequest } from './chat-routes.ts';
-import { gate } from './gate.ts';
+import { GateLog, gate } from './gate.ts';
 import { Helper, type HelperOptions, helperFolder } from './helper/service.ts';
 import { InboxEvents } from './inbox-events.ts';
 import { lifecycleSweep } from './lifecycle.ts';
@@ -197,6 +198,9 @@ export function serve({
   helper: helperOptions,
 }: ServeOptions = {}): Running {
   const db = open();
+  // A backup's snapshot or a restore's staging left by a process stopped midway: a copy of the store.
+  for (const name of sweepTemporary(homeDir()))
+    console.warn(`vitrine: removed ${name}, left by a stopped backup or restore`);
   const hub = new ChangeHub();
   const indexer = new Indexer({ db, onChange: (ids) => hub.notify(ids) });
   const sync = new ProviderSync(db, { onChange: (ids) => hub.notify(ids) });
@@ -208,7 +212,9 @@ export function serve({
     auto: (input) => verdictFor(db, input),
     onAuto: (input, rule) => tellAccepted(db, input, rule, (ids) => hub.notify(ids)),
   });
-  const app = createApp({ db, hub, indexer, sync, chat });
+  // The gate's refusals: a line each in the log, within its caps, and a count for the doctor.
+  const gateLog = new GateLog();
+  const app = createApp({ db, hub, indexer, sync, chat, gateLog });
   // Hosted sessions' terminals: REST and a WebSocket relayed to the session daemon. The pages
   // hear through the hub when a starting session's dialog comes or goes.
   // The heavy slot: its routes on the bridge, its reaper on a timer (src/server/slot-routes.ts).
@@ -256,7 +262,7 @@ export function serve({
     websocket: terminals.websocket,
     fetch(req, srv) {
       // Every request meets the gate first, whatever it asks for (src/server/gate.ts).
-      const refused = gate(req, { names });
+      const refused = gate(req, { names, log: gateLog });
       if (refused) return refused;
       // The event stream is quiet between changes; keep Bun from closing it.
       // A provider sync of every record can take a minute before it answers.

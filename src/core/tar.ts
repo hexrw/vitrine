@@ -11,8 +11,11 @@ export interface TarEntry {
   path: string;
   size: number;
   mtime: number;
-  /** A file to copy in, or the bytes themselves. */
-  source: { file: string } | { bytes: Uint8Array };
+  /**
+   * A file to copy in, a file already open (read from its start; whoever opened it closes it),
+   * or the bytes themselves.
+   */
+  source: { file: string } | { fd: number } | { bytes: Uint8Array };
 }
 
 const encoder = new TextEncoder();
@@ -101,12 +104,13 @@ export async function* tarChunks(entries: Iterable<TarEntry>): AsyncGenerator<Ui
       yield entry.source.bytes.subarray(0, entry.size);
       left -= Math.min(entry.size, entry.source.bytes.length);
     } else {
+      const own = 'file' in entry.source;
       let fd: number | null = null;
       try {
-        fd = openSync(entry.source.file, 'r');
+        fd = 'fd' in entry.source ? entry.source.fd : openSync(entry.source.file, 'r');
         const buffer = Buffer.alloc(Math.min(CHUNK, Math.max(left, 1)));
         while (left > 0) {
-          const n = readSync(fd, buffer, 0, Math.min(buffer.length, left), null);
+          const n = readSync(fd, buffer, 0, Math.min(buffer.length, left), entry.size - left);
           if (n <= 0) break;
           yield Uint8Array.from(buffer.subarray(0, n));
           left -= n;
@@ -114,7 +118,7 @@ export async function* tarChunks(entries: Iterable<TarEntry>): AsyncGenerator<Ui
       } catch {
         // gone since its size was taken: zeros below
       } finally {
-        if (fd !== null) closeSync(fd);
+        if (own && fd !== null) closeSync(fd);
       }
     }
     while (left > 0) {

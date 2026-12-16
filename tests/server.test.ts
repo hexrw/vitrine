@@ -382,6 +382,13 @@ describe('live updates', () => {
     expect(hub.clients).toBe(0);
   });
 
+  test('HEAD /api/events answers its headers and keeps no listener (head.ts)', async () => {
+    const res = await app.request('/api/events', { method: 'HEAD' });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toContain('text/event-stream');
+    expect(hub.clients).toBe(0);
+  });
+
   test('bursts of changes are folded into one event', async () => {
     const seen: number[] = [];
     const stop = hub.subscribe((at) => seen.push(at));

@@ -45,6 +45,8 @@ import { PROTOCOL } from '../daemon/protocol.ts';
 import { hookBase } from '../hooks/chat-hooks.ts';
 import { installCheck } from '../hooks/install-check.ts';
 import { installedHooks } from '../hooks/settings.ts';
+import { refusalSummary } from '../server/gate.ts';
+import type { GateResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { isFile, missingLine, warn } from './common.ts';
 
@@ -293,6 +295,18 @@ function hostNameLines(): string[] {
   return lines;
 }
 
+/** What the server's gate refused since it started, and for which names (src/server/gate.ts). */
+async function gateLine(): Promise<string> {
+  try {
+    const res = await fetch(`${baseUrl()}/api/gate`, { signal: AbortSignal.timeout(3000) });
+    if (res.status === 404) return 'the server does not count refusals (an older build)';
+    if (!res.ok) return `cannot read what it refused (${res.status})`;
+    return refusalSummary((await res.json()) as GateResponse);
+  } catch (error) {
+    return `cannot read what it refused: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
 function hooksLine(): string {
   const file = join(claudeDir(), 'settings.json');
   try {
@@ -385,6 +399,7 @@ async function doctor(input: Input): Promise<void> {
     'server',
     up ? `up at ${baseUrl()}` : `NOT reachable at ${baseUrl()} (start: vitrine serve)`,
   );
+  if (up) line('gate', await gateLine());
   hostNameLines().forEach((text, i) => {
     line(i === 0 ? 'host names' : '', text);
   });

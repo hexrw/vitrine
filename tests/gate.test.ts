@@ -10,7 +10,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { allowedNames, extraHostNames, parseHost } from '../src/core/host-names.ts';
 import { HOOK_HEADER, hookSecret } from '../src/hooks/chat-hooks.ts';
-import { gate } from '../src/server/gate.ts';
+import {
+  clip,
+  GateLog,
+  gate,
+  LINES_IN_ALL,
+  LINES_PER_VALUE,
+  refusalSummary,
+} from '../src/server/gate.ts';
 import { type Running, serve } from '../src/server/serve.ts';
 import { makeCli } from './run-cli.ts';
 
@@ -174,6 +181,111 @@ describe('the gate, in order', () => {
     const ws = { Host: 'localhost:4747', Upgrade: 'websocket', Connection: 'Upgrade' };
     expect(await answer(ws)).toBe(`403 text/plain; charset=utf-8 ${NO_ORIGIN}`);
     expect(await answer({ ...ws, Origin: 'http://localhost:4747' })).toBe('through');
+  });
+});
+
+describe('refusals in the log', () => {
+  const names = allowedNames({ listen: '127.0.0.1' });
+  /** A gate with its own log, a clock the test moves, and the lines it wrote. */
+  const logged = () => {
+    const lines: string[] = [];
+    let now = 1_000_000;
+    const log = new GateLog({ write: (line) => lines.push(line), now: () => now });
+    const ask = (url: string, headers: Record<string, string>, init: RequestInit = {}) =>
+      gate(new Request(url, { ...init, headers }), { names, log });
+    return { lines, log, ask, wait: (ms: number) => (now += ms) };
+  };
+
+  test('one line each: the request without its query, the status, the check and the value', () => {
+    const { lines, ask } = logged();
+    ask(
+      'http://127.0.0.1/api/backup?token=QUERY-TOKEN',
+      {
+        Host: `${REBOUND}:4747`,
+        Cookie: 'sid=COOKIE-VALUE',
+        Authorization: 'Bearer HEADER-TOKEN',
+        'Content-Type': 'text/plain',
+      },
+      { method: 'POST', body: 'BODY-SECRET' },
+    );
+    ask('http://127.0.0.1/api/sessions', { Host: 'localhost:4747', Origin: 'http://evil.example' });
+    ask('http://127.0.0.1/', {});
+    ask('http://127.0.0.1/api/hosted-sessions/x/terminal', {
+      Host: 'localhost:4747',
+      Upgrade: 'websocket',
+      Connection: 'Upgrade',
+    });
+    ask('http://127.0.0.1/api/sessions', { Host: 'localhost:4747' });
+    expect(lines).toEqual([
+      `vitrine: gate refused POST /api/backup: 421 host "${REBOUND}:4747"`,
+      'vitrine: gate refused GET /api/sessions: 403 origin "http://evil.example"',
+      'vitrine: gate refused GET /: 400 host (none)',
+      'vitrine: gate refused GET /api/hosted-sessions/x/terminal: 403 origin (none)',
+    ]);
+    expect(lines.join('\n')).not.toMatch(/QUERY-TOKEN|COOKIE-VALUE|HEADER-TOKEN|BODY-SECRET/);
+  });
+
+  test('a value is clipped and loses control and format characters; so is the path', () => {
+    const { lines, ask } = logged();
+    const long = `${'a'.repeat(100)}.example`;
+    ask(`http://127.0.0.1/${'p'.repeat(200)}`, { Host: long });
+    ask('http://127.0.0.1/x', { Host: 'localhost:4747', Origin: 'http://a\u001b[31mb\tc.example' });
+    expect(lines[0]).toBe(
+      `vitrine: gate refused GET /${'p'.repeat(119)}…: 421 host "${'a'.repeat(64)}…"`,
+    );
+    expect(lines[1]).toBe('vitrine: gate refused GET /x: 403 origin "http://a[31mbc.example"');
+    expect(clip('a\u202eb\u2028c\u0000d', 10)).toBe('abcd');
+    expect(clip('😀'.repeat(5), 2)).toBe('😀😀…');
+  });
+
+  test(`at most ${LINES_PER_VALUE} lines a minute for one value, then how many were held`, () => {
+    const { lines, ask, wait } = logged();
+    for (let i = 0; i < 50; i++) ask('http://127.0.0.1/api/events', { Host: `${REBOUND}:4747` });
+    ask('http://127.0.0.1/api/events', { Host: 'other.example' });
+    expect(lines).toHaveLength(LINES_PER_VALUE + 1);
+    wait(60_000);
+    ask('http://127.0.0.1/api/events', { Host: `${REBOUND}:4747` });
+    expect(lines.at(-1)).toBe(
+      `vitrine: gate refused GET /api/events: 421 host "${REBOUND}:4747" (47 more like it not logged)`,
+    );
+  });
+
+  test(`at most ${LINES_IN_ALL} lines a minute in all, however many values`, () => {
+    const { lines, ask, log } = logged();
+    for (let i = 0; i < 200; i++) ask('http://127.0.0.1/', { Host: `n${i}.example` });
+    expect(lines).toHaveLength(LINES_IN_ALL);
+    // Every one counted all the same: the first 50 names by name, the rest together.
+    const summary = log.summary();
+    expect(summary.refused).toBe(200);
+    expect(summary.names).toHaveLength(50);
+    expect(summary.others).toBe(150);
+  });
+
+  test('the count since the server started, by name, the most refused first, and in words', () => {
+    const { ask, log, wait } = logged();
+    expect(refusalSummary(log.summary())).toBe(
+      'none refused since the server started under a minute ago',
+    );
+    for (let i = 0; i < 4; i++) ask('http://127.0.0.1/', { Host: `${REBOUND}:4747` });
+    ask('http://127.0.0.1/', { Host: 'localhost:4747', Origin: 'http://evil.example' });
+    ask('http://127.0.0.1/', {});
+    wait(2 * 3_600_000);
+    const summary = log.summary();
+    expect(summary).toEqual({
+      since: 1_000_000,
+      refused: 6,
+      names: [
+        { check: 'host', status: 421, value: `${REBOUND}:4747`, count: 4, lastAt: 1_000_000 },
+        { check: 'origin', status: 403, value: 'http://evil.example', count: 1, lastAt: 1_000_000 },
+        { check: 'host', status: 400, value: '(none)', count: 1, lastAt: 1_000_000 },
+      ],
+      others: 0,
+      now: 1_000_000 + 2 * 3_600_000,
+    });
+    expect(refusalSummary(summary)).toBe(
+      `6 refused since the server started 2 h ago: ${REBOUND}:4747 (Host, 4), ` +
+        'http://evil.example (Origin, 1), no Host (1)',
+    );
   });
 });
 
@@ -408,6 +520,12 @@ describe('the server', () => {
         /host names +localhost, 127\.0\.0\.1, \[::1\]; extra: proxy\.example/,
       );
       expect(ran.out).toContain('ignored in allowed hosts: Bad/Entry');
+      // The requests the tests above sent under a foreign name, counted since the server started.
+      expect(ran.out).toMatch(
+        new RegExp(
+          `gate +\\d+ refused since the server started .+ ago: ${REBOUND}:\\d+ \\(Host, \\d+\\)`,
+        ),
+      );
     } finally {
       rmSync(cli.home, { recursive: true, force: true });
     }
