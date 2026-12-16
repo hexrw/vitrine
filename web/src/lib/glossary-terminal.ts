@@ -479,6 +479,10 @@ export const TERMINAL = {
   ghPrivateFix: 'Private repositories are not listed until its login has the repo scope:',
   ghUnreadable: (why: string) => `Could not ask: ${why}`,
   // herdr
+  /** Its row in Settings (Sessions), shown only where herdr is on the machine. */
+  herdrRow: 'Sessions in herdr',
+  herdrRowHint:
+    'Bring the Claude sessions that run in herdr over: each becomes a sleeping session here, to wake once it is closed there. herdr itself is only read.',
   herdrDescription:
     'Each Claude pane in herdr becomes a sleeping session here. herdr itself is only read, never changed.',
   herdrLoading: 'Asking herdr for its panes',
@@ -537,6 +541,13 @@ export const COPY = {
   shownSelection: 'Copy selection as shown',
   /** The setting: a selection copies as the screen shows it, not clean. */
   asShownDefault: 'Selections copy as shown',
+  /** The same entries in a menu's Copy submenu, which names the verb. */
+  inMenu: {
+    lastReply: 'Last reply',
+    pieces: 'From a reply',
+    plain: 'Last reply as plain text',
+    shown: 'Selection as shown',
+  },
   format: 'Copy as',
   markdown: 'Markdown',
   plain: 'Plain text',
@@ -840,4 +851,49 @@ export const AUTO = {
     `It will answer: ${what.charAt(0).toLowerCase()}${what.slice(1)}, after ${seconds === 0 ? 'no wait' : `${seconds} s`}. Questions, plans and what the never list holds still wait for you.`,
   confirm: 'Switch on',
   cancel: 'Cancel',
+} as const;
+
+/**
+ * Groups the owner makes inside a project on the Sessions list, to put sessions in and fold
+ * (lib/session-groups.ts). "Group" is the one word for them, as for the list's headings: both fold.
+ */
+export const GROUPS = {
+  /** A new group's name until the owner types one. */
+  newName: 'New group',
+  /** The row's menu: into one of its project's groups (a submenu), a new one, out of its group. */
+  moveTo: 'Move to group',
+  newGroup: 'New group…',
+  leave: 'Out of the group',
+  /** A group's own menu (its heading's right-click and "more" button). */
+  menuFor: (name: string) => `Group ${name}`,
+  rename: 'Rename group',
+  moveUp: 'Move up',
+  moveDown: 'Move down',
+  remove: 'Remove group',
+  removeNote: 'Its sessions go back to the project; nothing else changes',
+  removed: (name: string) => `Removed the group ${name}`,
+  undo: 'Undo',
+  /** A project heading's menu. */
+  projectMenuFor: (name: string) => `Project ${name}`,
+  /** Folding a heading, its project's or a group's (the key o): its menu entry's name. */
+  foldName: 'Collapse or expand',
+  fold: 'Collapse',
+  unfold: 'Expand',
+  /** Why a group cannot move further. */
+  first: 'It is the first group already',
+  last: 'It is the last group already',
+  /** Why moving waits. */
+  offProjects: 'The chosen sessions are in different projects',
+  /** An open group with nothing in it. */
+  empty: 'Empty. Drag a session here, or choose Move to group in its menu.',
+  /** A folded group's marks, beside its count. */
+  working: (n: number) => (n === 1 ? '1 working' : `${n} working`),
+  /** A row's handle outside the owner's own order, in a project with groups. */
+  drag: 'Drag into a group',
+  /** While a row is dragged: where it may go. */
+  dropInto: (name: string) => `Move into ${name}`,
+  dropOut: 'Take out of its group',
+  moved: (n: number, name: string | null) =>
+    `${n === 1 ? '1 session' : `${n} sessions`} ${name ? `moved to ${name}` : 'taken out of the group'}`,
+  failed: 'The groups could not be changed',
 } as const;

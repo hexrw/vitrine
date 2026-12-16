@@ -72,4 +72,13 @@ describe('the Settings page’s address', () => {
     expect(parseSettingsSearch({ q: 3, other: 'x' })).toEqual({});
     expect(parseSettingsSearch({ q: 'x'.repeat(300) }).q?.length).toBe(100);
   });
+
+  test('the dialog it opens with: the herdr import (the palette’s entry), nothing else', () => {
+    expect(parseSettingsSearch({ q: 'herdr', open: 'herdr' })).toEqual({
+      q: 'herdr',
+      open: 'herdr',
+    });
+    expect(parseSettingsSearch({ open: 'herdr' })).toEqual({ open: 'herdr' });
+    expect(parseSettingsSearch({ q: 'herdr', open: 'other' })).toEqual({ q: 'herdr' });
+  });
 });

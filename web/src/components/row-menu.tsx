@@ -24,8 +24,12 @@ import {
   ContextMenuGroup,
   ContextMenuItem,
   ContextMenuLabel,
+  ContextMenuPortal,
   ContextMenuSeparator,
   ContextMenuShortcut,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
 import {
@@ -35,8 +39,12 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuPortal,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ROW_MENU } from '@/lib/glossary-menus';
@@ -96,6 +104,10 @@ interface MenuKit {
   Label: typeof DropdownMenuLabel | typeof ContextMenuLabel;
   Separator: typeof DropdownMenuSeparator | typeof ContextMenuSeparator;
   Shortcut: typeof DropdownMenuShortcut | typeof ContextMenuShortcut;
+  Sub: typeof DropdownMenuSub | typeof ContextMenuSub;
+  SubTrigger: typeof DropdownMenuSubTrigger | typeof ContextMenuSubTrigger;
+  SubContent: typeof DropdownMenuSubContent | typeof ContextMenuSubContent;
+  Portal: typeof DropdownMenuPortal | typeof ContextMenuPortal;
 }
 
 const DROPDOWN: MenuKit = {
@@ -105,6 +117,10 @@ const DROPDOWN: MenuKit = {
   Label: DropdownMenuLabel,
   Separator: DropdownMenuSeparator,
   Shortcut: DropdownMenuShortcut,
+  Sub: DropdownMenuSub,
+  SubTrigger: DropdownMenuSubTrigger,
+  SubContent: DropdownMenuSubContent,
+  Portal: DropdownMenuPortal,
 };
 
 const CONTEXT: MenuKit = {
@@ -114,6 +130,10 @@ const CONTEXT: MenuKit = {
   Label: ContextMenuLabel,
   Separator: ContextMenuSeparator,
   Shortcut: ContextMenuShortcut,
+  Sub: ContextMenuSub,
+  SubTrigger: ContextMenuSubTrigger,
+  SubContent: ContextMenuSubContent,
+  Portal: ContextMenuPortal,
 };
 
 /** Which menu the entries are drawn in; a dropdown menu unless a context menu says so. */
@@ -136,6 +156,9 @@ const SIZE = 'min-w-56 max-w-[min(22rem,calc(100vw-1rem))]';
  * menu then moves up to fit instead of scrolling its last entries (Remove) to the window's edge.
  */
 const TALL = 'max-h-[calc(100dvh-2rem)]';
+/** The dropdown's width, capped by the room Radix finds beside its anchor. */
+const FITS =
+  'max-w-[min(22rem,calc(100vw-1rem),var(--radix-dropdown-menu-content-available-width))]';
 /** Room to spare between a row's menu and the window's edges. */
 const EDGE = 16;
 
@@ -203,7 +226,9 @@ export function RowMenu<T>({
         sideOffset={4}
         collisionPadding={EDGE}
         data-row-menu=""
-        className={cn(SIZE, TALL, className)}
+        // Never wider than the room beside its button: on a phone the "more" button sits at the
+        // right edge and a menu as wide as SIZE allows would start past the left one.
+        className={cn(SIZE, TALL, FITS, className)}
         onCloseAutoFocus={returnFocus(state.from)}
       >
         {children(state.target)}
@@ -281,7 +306,8 @@ const ITEM = 'pointer-coarse:min-h-11';
 
 /**
  * The entries in their groups, separated, each with its key at the right. A disabled entry stays
- * reachable and says why; choosing it does nothing.
+ * reachable and says why; choosing it does nothing. An entry with `sub` opens a submenu of its
+ * own entries (Move to group's groups), each run with its `arg`.
  */
 export function MenuEntries<Id extends string>({
   entries,
@@ -290,7 +316,7 @@ export function MenuEntries<Id extends string>({
   icons,
 }: {
   entries: readonly MenuEntry<Id>[];
-  run: (id: Id) => void;
+  run: (id: Id, arg?: string) => void;
   /** Said above the entries: "3 chosen". */
   heading?: string;
   icons?: Partial<Record<Id, LucideIcon>>;
@@ -307,10 +333,11 @@ export function MenuEntries<Id extends string>({
           <kit.Group>
             {group.map((entry) => (
               <Entry
-                key={entry.id}
+                key={`${entry.id}:${entry.arg ?? ''}`}
                 entry={entry}
                 run={run}
                 icon={icons?.[entry.id]}
+                icons={icons}
                 mac={mac}
                 kit={kit}
               />
@@ -326,12 +353,15 @@ function Entry<Id extends string>({
   entry,
   run,
   icon: Icon,
+  icons,
   mac,
   kit,
 }: {
   entry: MenuEntry<Id>;
-  run: (id: Id) => void;
+  run: (id: Id, arg?: string) => void;
   icon?: LucideIcon;
+  /** For a submenu's entries. */
+  icons?: Partial<Record<Id, LucideIcon>>;
   mac: boolean;
   kit: MenuKit;
 }) {
@@ -349,7 +379,7 @@ function Entry<Id extends string>({
         event.preventDefault();
         return;
       }
-      run(entry.id);
+      run(entry.id, entry.arg);
     },
   };
   const words = (
@@ -367,6 +397,36 @@ function Entry<Id extends string>({
       {hint}
     </kit.Shortcut>
   );
+  // A submenu, unless the entry cannot run now: then it is an entry saying why, like any other.
+  if (entry.sub && !off) {
+    return (
+      <kit.Sub>
+        {/* gap-2 as every other entry has it (the stock context menu's trigger lacks one). */}
+        <kit.SubTrigger className={cn(ITEM, 'gap-2')}>
+          {Icon ? <Icon aria-hidden="true" /> : <span className="w-4" />}
+          <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+        </kit.SubTrigger>
+        <kit.Portal>
+          <kit.SubContent data-row-menu="" className={cn(SIZE, TALL, 'overflow-y-auto')}>
+            {entry.sub.map((sub, i) => (
+              <Fragment key={`${sub.id}:${sub.arg ?? ''}`}>
+                {/* Entries run with an argument (the groups by name), then the rest. */}
+                {i > 0 && !sub.arg && entry.sub?.[i - 1]?.arg !== undefined && <kit.Separator />}
+                <Entry
+                  entry={sub}
+                  run={run}
+                  // A group by name needs no icon; what makes a new one has its own.
+                  icon={sub.arg ? undefined : icons?.[sub.id]}
+                  mac={mac}
+                  kit={kit}
+                />
+              </Fragment>
+            ))}
+          </kit.SubContent>
+        </kit.Portal>
+      </kit.Sub>
+    );
+  }
   if (entry.checked !== undefined) {
     return (
       <kit.CheckboxItem {...props} checked={entry.checked}>

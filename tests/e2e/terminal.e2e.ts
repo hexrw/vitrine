@@ -7,7 +7,7 @@
 //
 // WebGL is off here, so xterm draws with its DOM renderer and the screen can be read as text
 // (the WebGL renderer and its fallback are the same terminal otherwise).
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import type {
@@ -36,6 +36,51 @@ const screen = (page: Page) =>
 const shows = async (page: Page, text: string | RegExp, timeout = 15_000) =>
   expect.poll(() => screen(page), { timeout }).toMatch(text);
 
+/** Settings searched for herdr: its import's row shows only where herdr is on the machine. */
+async function expectHerdrInSettings(page: Page, installed: boolean) {
+  await page.goto('/settings?q=herdr');
+  const main = page.getByRole('main');
+  const button = main.getByRole('button', { name: 'Import from herdr' });
+  if (installed) {
+    await expect(button).toBeVisible();
+    return;
+  }
+  await expect(main.getByText('No setting matches')).toBeVisible();
+  await expect(button).toHaveCount(0);
+}
+
+test('herdr on the machine: its import is in Settings and the palette, not over the list', async ({
+  page,
+}) => {
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  // The e2e server's herdr: a stand-in that answers `pane list` with no pane.
+  const herdr = join(dirname(dirname(shop)), 'no-herdr');
+  writeFileSync(herdr, `#!/bin/sh\necho '{"result":{"panes":[]}}'\n`, { mode: 0o755 });
+  try {
+    await page.goto('/sessions');
+    await expect(page.getByRole('heading', { level: 1, name: 'Sessions' })).toBeAttached();
+    await expect(page.locator('header').getByRole('button', { name: /herdr/ })).toHaveCount(0);
+    await expectHerdrInSettings(page, true);
+    await page.getByRole('main').getByRole('button', { name: 'Import from herdr' }).click();
+    await expect(
+      page.getByRole('dialog').getByText('herdr has no Claude pane to bring over.'),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    // The palette offers it too, by its name: it opens the same dialog.
+    await page.keyboard.press(mac ? 'Meta+k' : 'Control+k');
+    const palette = page.getByRole('dialog');
+    await expect(palette.getByRole('combobox')).toBeFocused();
+    await page.keyboard.type('import from herdr');
+    await palette.getByRole('option', { name: /Import from herdr/ }).click();
+    await expect(page.getByRole('dialog', { name: 'Import from herdr' })).toBeVisible();
+  } finally {
+    rmSync(herdr, { force: true });
+  }
+});
+
 test('a session in a browser terminal: start, type, reload, copy, paste, stop, resume, remove', async ({
   page,
 }) => {
@@ -51,10 +96,10 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   await expect(page.getByRole('heading', { level: 1, name: 'Sessions' })).toBeVisible();
   await expect(page.getByText('No session runs in Vitrine yet')).toBeVisible();
 
-  // herdr is not there on this server: the import says so.
-  await page.getByRole('button', { name: 'Import from herdr' }).first().click();
-  await expect(page.getByRole('dialog').getByText('herdr could not be asked')).toBeVisible();
-  await page.keyboard.press('Escape');
+  // herdr is not on this machine: nothing offers its import, here or in Settings.
+  await expect(page.getByRole('button', { name: 'Import from herdr' })).toHaveCount(0);
+  await expectHerdrInSettings(page, false);
+  await page.goto('/sessions');
 
   // Start one from the dialog, in the seeded shop repository's folder.
   await page.getByRole('button', { name: 'New session', exact: true }).first().click();

@@ -113,9 +113,19 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     await expect(page.getByText('Compacting: Menu two')).toBeVisible();
     await expect(compact).toHaveCount(0);
 
-    // Copy last reply of a session that has none yet: the toast says so, nothing is logged.
+    // Copy last reply of a session that has none yet, from the Copy submenu by the mouse: the
+    // toast says so, nothing is logged.
+    const copy = page.getByRole('menuitem', { name: 'Copy', exact: true });
+    const lastReply = page.getByRole('menuitem', { name: /^Last reply/ });
     await rowOf(one.id).click({ button: 'right' });
-    await menu.getByRole('menuitem', { name: /^Copy last reply/ }).click();
+    // The menu grows in from its corner: hovered while it still does, Copy slides out from under
+    // a still pointer and its submenu never opens.
+    await menu.evaluate((el) =>
+      Promise.all(el.getAnimations().map((a) => a.finished)).then(() => {}),
+    );
+    await copy.hover();
+    await expect(lastReply).toHaveAttribute('aria-keyshortcuts', 'y');
+    await lastReply.click();
     await expect(
       page.locator('[data-sonner-toast]', { hasText: 'No reply to copy yet' }),
     ).toBeVisible();
@@ -125,6 +135,13 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     await page.keyboard.press('Shift+F10');
     await expect(menu).toHaveAccessibleName('Actions for Menu two');
     await expect(menu.getByRole('menuitemcheckbox', { name: 'Keep awake' })).toBeChecked();
+    // A submenu by the keys: → opens Copy's at its first entry, ← closes it back onto Copy.
+    await copy.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(lastReply).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    await expect(lastReply).toHaveCount(0);
+    await expect(copy).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
     await expect(rowOf(two.id)).toBeFocused();
@@ -139,7 +156,12 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     await expect(menu).toHaveAccessibleName('Actions for Menu two');
     await expect(menu).toHaveAttribute('data-slot', 'dropdown-menu-content');
     await expect(more).toHaveAttribute('aria-expanded', 'true');
+    // Its submenu opens on a click too.
+    await copy.click();
+    await expect(page.getByRole('menuitem', { name: 'Folder path' })).toBeVisible();
     await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
     await expect(more).toBeFocused();
 
     // Two rows chosen: the menu on one of them acts on both, and says so.
@@ -175,6 +197,31 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
       expect(remove && remove.y >= 0 && remove.y + remove.height <= 900 - 8).toBe(true);
       await page.keyboard.press('Escape');
     }
+    // A running session's menu, Claude idle in it, leaves room for four more entries of 32 px in
+    // the 868 px it may take (the window less 2rem).
+    await expect.poll(async () => (await field(two.id))?.status, { timeout: 15_000 }).toBe('idle');
+    await rowOf(two.id).click({ button: 'right' });
+    await expect(menu).toHaveAccessibleName('Actions for Menu two');
+    const height = Math.round((await menu.boundingBox())?.height ?? 900);
+    console.log(`row menu of a running session at 1440×900: ${height} px of 868`);
+
+    expect(868 - height).toBeGreaterThanOrEqual(4 * 32);
+    await page.keyboard.press('Escape');
+
+    // The terminal bar's menu has the same Copy submenu, with what copying from its terminal adds.
+    await page.goto(`/sessions/${two.id}`);
+    await page
+      .locator('[data-terminal-bar]')
+      .getByRole('button', { name: /: more$/ })
+      .click();
+    await copy.click();
+    await expect(page.getByRole('menuitem', { name: /^Selection as shown/ })).toBeVisible();
+    await expect(
+      page.getByRole('menuitemcheckbox', { name: 'Selections copy as shown' }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.goto('/sessions');
 
     // 390 px: the "more" button shows without a hover and opens the menu.
     await page.setViewportSize({ width: 390, height: 844 });
@@ -202,6 +249,33 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
   } finally {
     for (const m of made) await s.remove(m.id);
   }
+});
+
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true });
+
+  test('a row’s submenu opens on a tap, and its entry runs on a tap', async ({ page }) => {
+    const s = await api(page);
+    const made = await s.start('Touch row');
+    try {
+      await page.goto('/sessions');
+      const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+      const item = nav.locator('li', {
+        has: page.locator(`[data-session-link][href$="/${made.id}"]`),
+      });
+      await item.getByRole('button', { name: 'Touch row: more' }).tap();
+      await page.getByRole('menuitem', { name: 'Copy', exact: true }).tap();
+      const last = page.getByRole('menuitem', { name: /^Last reply/ });
+      await expect(last).toBeVisible();
+      await last.tap();
+      await expect(
+        page.locator('[data-sonner-toast]', { hasText: 'No reply to copy yet' }),
+      ).toBeVisible();
+      await expect(page.getByRole('menu')).toHaveCount(0);
+    } finally {
+      await s.remove(made.id);
+    }
+  });
 });
 
 test('a card’s menu on the board: right-click, Shift+F10 and its "more" button; Pin and Archive with their keys', async ({

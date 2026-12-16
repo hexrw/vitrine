@@ -48,6 +48,7 @@ import { interruptSession, setAutoAccept } from '@/api/chat';
 import { ApiError } from '@/api/client';
 import {
   HOSTED_KEY,
+  herdrStatusQuery,
   hostedSessionsQuery,
   patchList,
   repliesQuery,
@@ -65,6 +66,7 @@ import {
 } from '@/api/lifecycle';
 import { doingFrom, useNowData, useNowPoller } from '@/api/now';
 import { settingsQuery } from '@/api/queries';
+import { useGroupWrites } from '@/api/session-groups';
 import { slotQuery } from '@/api/slot';
 import { AppHeader } from '@/components/app-header';
 import { BrowserBadge } from '@/components/browser-badge';
@@ -108,7 +110,7 @@ import { SESSIONS_PAGE } from '@/lib/glossary';
 import { PANEL } from '@/lib/glossary-activity';
 import { BOX, CHAT } from '@/lib/glossary-chat';
 import { ERRORS } from '@/lib/glossary-errors';
-import { AUTO, COMPACT_NOW, COPY, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
+import { AUTO, COMPACT_NOW, COPY, GROUPS, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
 import { ANSWER } from '@/lib/glossary-todo';
 import {
   hostedLook,
@@ -131,6 +133,14 @@ import type { NewSessionSeed } from '@/lib/new-session';
 import { type CopyFormat, plainText } from '@/lib/reply-pieces';
 import { takeFocus } from '@/lib/return-focus';
 import { focusAfter } from '@/lib/row-menu';
+import {
+  groupChoices,
+  innerKey,
+  keysAround,
+  moveGroup,
+  newGroupName,
+  withFolders,
+} from '@/lib/session-groups';
 import { slotRole } from '@/lib/slot';
 import {
   DEFAULT_VIEW,
@@ -144,6 +154,7 @@ import {
   nextNeedingYou,
   noneShown,
   parseView,
+  projectKey,
   sleepFacts,
   sortSessions,
   stateOf,
@@ -165,7 +176,7 @@ import { KeepAwakeMark } from './keep-awake-mark';
 import { ListControls } from './list-controls';
 import { NewSessionDialog } from './new-session-dialog';
 import { RenameField } from './rename-field';
-import { rowLink, SessionList, type SessionListActions } from './session-list';
+import { type GroupActions, rowLink, SessionList, type SessionListActions } from './session-list';
 import { BarMenuEntries, OfferSessionActions } from './session-menu';
 import { SlotIndicator } from './slot-indicator';
 import { StateMark } from './state-mark';
@@ -258,6 +269,7 @@ export function TerminalsPage({
     setNewSeed(seed);
   };
   const [herdrOpen, setHerdrOpen] = useState(false);
+  const herdr = useQuery({ ...herdrStatusQuery, enabled: list.data?.sessions.length === 0 });
   const [removing, setRemoving] = useState<HostedSession | null>(null);
   const [full, setFull] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -434,9 +446,19 @@ export function TerminalsPage({
   const query = useDeferredValue(view.filters.query);
   const filtered = filterSessions(sessions, { ...view.filters, query });
   const sorted = sortSessions(filtered, view.order);
-  const groups = groupSessions(sorted, view.group, view.order, view.collapsed, TERMINAL.state);
-  const shownIds = visibleIds(groups);
   const filtering = hasFilters(view.filters);
+  // By project, the owner's groups inside each project (lib/session-groups.ts).
+  const sessionGroups = list.data?.groups;
+  const headings = groupSessions(sorted, view.group, view.order, view.collapsed, TERMINAL.state);
+  const groups =
+    view.group === 'project' && sessionGroups
+      ? withFolders(headings, sessionGroups, {
+          order: view.order,
+          collapsed: view.collapsed,
+          filtering,
+        })
+      : headings;
+  const shownIds = visibleIds(groups);
   const needs = needsYouCount(sessions);
   usePageWaiting(list.data ? needs : null);
   const { isUnseen, markRead } = useSeen(list.data?.sessions, current);
@@ -485,6 +507,14 @@ export function TerminalsPage({
   const rename = useRenameHosted();
   const remove = useRemoveHosted();
   const reorder = useReorderHosted();
+  const groupWrites = useGroupWrites();
+  // The group whose name is edited in place (a new one, or Rename group).
+  const [renamingGroup, setRenamingGroup] = useState<string | null>(null);
+  /** What the open session's menus offer to move it between its project's groups. */
+  const groupsOf = (s: HostedSession) =>
+    sessionGroups
+      ? groupChoices([s], [projectKey(s)], sessionGroups, view.group === 'project')
+      : undefined;
   const openHosted = useOpenHosted();
   const keepAwake = useKeepAwake();
   const continueHosted = useContinueHosted();
@@ -687,6 +717,74 @@ export function TerminalsPage({
       if (list.length > 0) archive(list, false);
     },
     clearChoice: () => setChosen([]),
+    moveToGroup: (list, group) => {
+      const sessions = list.map((s) => s.id);
+      if (sessions.length === 0) return;
+      const name = group ? (sessionGroups?.find((g) => g.id === group)?.name ?? null) : null;
+      groupWrites.move.mutate(
+        { sessions, group },
+        {
+          onSuccess: () => toast.success(GROUPS.moved(sessions.length, name)),
+          onError: fail(GROUPS.failed),
+        },
+      );
+    },
+    newGroup: (list, key) => {
+      const project = key ?? (list[0] ? projectKey(list[0]) : null);
+      if (!project) return;
+      const taken = (sessionGroups ?? [])
+        .filter((g) => g.projectKey === project)
+        .map((g) => g.name);
+      groupWrites.create.mutate(
+        { projectKey: project, name: newGroupName(taken), sessions: list.map((s) => s.id) },
+        {
+          // Shown where it was made, its name ready to be typed over.
+          onSuccess: ({ group }) => {
+            if (view.collapsed.includes(project)) toggleGroup(project);
+            setRenamingGroup(group.id);
+          },
+          onError: fail(GROUPS.failed),
+        },
+      );
+    },
+  };
+
+  /** What a group's heading menu does: rename it, move it among its project's, remove it. */
+  const groupActions: GroupActions = {
+    rename: (group, name) =>
+      groupWrites.rename.mutate({ id: group.id, name }, { onError: fail(GROUPS.failed) }),
+    move: (group, project, ids, by) => {
+      const next = moveGroup(ids, group.id, by);
+      if (!next) return;
+      groupWrites.reorder.mutate(
+        { projectKey: project, ids: next },
+        {
+          onError: fail(GROUPS.failed),
+          // The heading's menu stays on it as it moves: the focus follows.
+          onSettled: () =>
+            requestAnimationFrame(() =>
+              document
+                .querySelector<HTMLElement>(`[data-group-heading="${CSS.escape(group.key)}"]`)
+                ?.focus(),
+            ),
+        },
+      );
+    },
+    remove: (group) =>
+      groupWrites.remove.mutate(group.id, {
+        onSuccess: (removed) =>
+          toast.success(GROUPS.removed(removed.group.name), {
+            action: {
+              label: GROUPS.undo,
+              onClick: () =>
+                groupWrites.create.mutate(
+                  { ...removed.group, sessions: removed.sessions },
+                  { onError: fail(GROUPS.failed) },
+                ),
+            },
+          }),
+        onError: fail(GROUPS.failed),
+      }),
   };
 
   /** Ctrl+\ in the terminal: the keys go back to the page, at the chosen row (else the bar). */
@@ -732,8 +830,12 @@ export function TerminalsPage({
       : sortSessions(sessions, view.order);
     const next = nextNeedingYou(pool, id);
     if (!next) return false;
-    const key = groupKeyOf(next, view.group);
-    if (view.collapsed.includes(key)) toggleGroup(key);
+    // Its heading, and its group's when it is in one, unfold so its row shows.
+    const around = keysAround(groups, next.id);
+    const keys = around.length > 0 ? around : [groupKeyOf(next, view.group)];
+    if (keys.some((k) => view.collapsed.includes(k))) {
+      setView({ ...view, collapsed: view.collapsed.filter((k) => !keys.includes(k)) });
+    }
     wakeOnOpen.mark('step');
     chooseSession(next.id, inList());
   };
@@ -741,7 +843,10 @@ export function TerminalsPage({
   const foldGroup = () => {
     if (view.group === 'none') return false;
     const heading = document.activeElement?.getAttribute('data-group-heading');
-    const key = heading ?? (current ? groupKeyOf(current, view.group) : null);
+    // The innermost: the chosen session's group when it is in one, else its heading.
+    const key =
+      heading ??
+      (current ? (innerKey(groups, current.id) ?? groupKeyOf(current, view.group)) : null);
     if (!key) return false;
     toggleGroup(key);
     if (!heading && current && !view.collapsed.includes(key)) {
@@ -878,7 +983,11 @@ export function TerminalsPage({
           view={view}
           onView={setView}
           sessions={sessions}
-          groupKeys={view.group === 'none' ? [] : groups.map((g) => g.key)}
+          groupKeys={
+            view.group === 'none'
+              ? []
+              : groups.flatMap((g) => [g.key, ...(g.folders ?? []).map((f) => f.key)])
+          }
           inputRef={filterInput}
           openHidden={Boolean(id && current && filtering && !filtered.some((s) => s.id === id))}
           matches={filtered.length > 0}
@@ -951,6 +1060,11 @@ export function TerminalsPage({
             limits={limits}
             openView={{ activity: panelOpen, full, list: listState }}
             paneView={paneView}
+            sessionGroups={sessionGroups}
+            groupActions={groupActions}
+            renamingGroup={renamingGroup}
+            onRenamingGroup={setRenamingGroup}
+            openProject={(project) => void navigate({ to: '/p/$id', params: { id: project } })}
           />
         )}
       </div>
@@ -1277,6 +1391,7 @@ export function TerminalsPage({
                     full,
                     list: listState,
                     view: paneView,
+                    groups: groupsOf(current),
                   }}
                   actions={actions}
                   startRename={(s) => {
@@ -1408,7 +1523,8 @@ export function TerminalsPage({
                 <Button onClick={(event) => openNewSession({}, event.currentTarget)}>
                   <Plus aria-hidden="true" /> {TERMINAL.newSession}
                 </Button>
-                {list.data && sessions.length === 0 && (
+                {/* A first start where herdr is on the machine: its import, here as in Settings. */}
+                {list.data && sessions.length === 0 && herdr.data?.installed && (
                   <Button variant="outline" onClick={() => setHerdrOpen(true)}>
                     <ArrowDownToLine aria-hidden="true" /> {TERMINAL.importHerdr}
                   </Button>
@@ -1435,15 +1551,6 @@ export function TerminalsPage({
         actions={
           <>
             <SlotIndicator view={slot.data} now={now} />
-            <Button
-              variant="outline"
-              size="sm"
-              className="pointer-coarse:h-11 pointer-coarse:min-w-11"
-              onClick={() => setHerdrOpen(true)}
-            >
-              <ArrowDownToLine aria-hidden="true" />
-              <span className="max-md:sr-only">{TERMINAL.importHerdr}</span>
-            </Button>
             {/* Beside the list on a wide screen; here for a phone, whose list is hidden while a
                 session is open. */}
             <Button
@@ -1577,6 +1684,7 @@ export function TerminalsPage({
           full,
           list: listState,
           view: paneView,
+          groups: current ? groupsOf(current) : undefined,
         }}
         actions={actions}
         startRename={(s) => setBarRenaming(s.id)}

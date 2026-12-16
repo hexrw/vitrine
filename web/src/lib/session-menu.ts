@@ -8,10 +8,11 @@ import type { HostedSession, SessionDefaultView } from '@shared/types';
 import { PANEL } from './glossary-activity';
 import { BOX, CHAT } from './glossary-chat';
 import { ROW_MENU } from './glossary-menus';
-import { AUTO, COMPACT_NOW, COPY, LIFECYCLE, TERMINAL } from './glossary-terminal';
+import { AUTO, COMPACT_NOW, COPY, GROUPS, LIFECYCLE, TERMINAL } from './glossary-terminal';
 import { hostedLook } from './hosted';
 import { isArchived } from './lifecycle';
 import type { MenuEntry } from './row-menu';
+import type { GroupChoices } from './session-groups';
 
 export type SessionAction =
   | 'open'
@@ -19,6 +20,7 @@ export type SessionAction =
   | 'showChat'
   | 'showTerminal'
   | 'find'
+  | 'openElsewhere'
   | 'openTab'
   | 'activity'
   | 'full'
@@ -36,10 +38,14 @@ export type SessionAction =
   | 'autoAccept'
   | 'rename'
   | 'newHere'
+  | 'moveToGroup'
+  | 'newGroup'
+  | 'leaveGroup'
   | 'choose'
   | 'markRead'
   | 'done'
   | 'bringBack'
+  | 'copy'
   | 'copyReply'
   | 'copyPieces'
   | 'copyId'
@@ -72,6 +78,8 @@ export interface SessionMenuContext {
    * not ("Vitrine does not run it"), or true.
    */
   sendNow?: true | string | null;
+  /** The groups of its project it can move to (lib/session-groups.ts); absent: none offered. */
+  groups?: GroupChoices;
 }
 
 /** Brought over and never run here: no screen, no reply to copy, nothing to type into. */
@@ -94,7 +102,6 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
     ctx.open && s.claudeSessionId
       ? { id: 'find', label: CHAT.find.action, group: 'open', shortcut: 'terminals.find' }
       : null,
-    { id: 'openTab', label: ROW_MENU.openTab, group: 'open' },
     noScreen
       ? null
       : {
@@ -120,10 +127,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
       shortcut: 'terminals.activity',
       checked: ctx.open ? ctx.activityOpen === true : false,
     },
-    s.claudeSessionId
-      ? { id: 'sessionPage', label: TERMINAL.openSessionPage, group: 'open' }
-      : null,
-    s.project ? { id: 'project', label: ROW_MENU.openProject, group: 'open' } : null,
+    openElsewhere(s),
     // what it waits on
     look.needsYou
       ? { id: 'answer', label: ROW_MENU.answer, group: 'answer', note: ROW_MENU.answerNote }
@@ -188,6 +192,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
     // organise
     { id: 'rename', label: TERMINAL.rename, group: 'organise' },
     { id: 'newHere', label: TERMINAL.newHere, group: 'organise' },
+    ...groupEntries(ctx.groups),
     ctx.unseen ? { id: 'markRead', label: ROW_MENU.markRead, group: 'organise' } : null,
     {
       id: 'choose',
@@ -205,33 +210,115 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           shortcut: 'terminals.done',
           note: LIFECYCLE.doneNote,
         },
-    // copy
+    // copy: one entry, its ways in a submenu (the last reply first; its key Y and the bar's own
+    // button reach it in one step)
+    // In the organise group: a separator fewer, as the menu is near the window's height.
     {
-      id: 'copyReply',
-      label: COPY.lastReply,
-      group: 'copy',
-      shortcut: 'terminals.copyReply',
-      disabled: noScreen ? ROW_MENU.neverRan : null,
+      id: 'copy',
+      label: ROW_MENU.copyMenu,
+      group: 'organise',
+      sub: [
+        {
+          id: 'copyReply',
+          label: COPY.inMenu.lastReply,
+          name: COPY.lastReply,
+          group: 'copy',
+          shortcut: 'terminals.copyReply',
+          disabled: noScreen ? ROW_MENU.neverRan : null,
+        },
+        {
+          id: 'copyPieces',
+          label: COPY.inMenu.pieces,
+          name: COPY.pieces,
+          group: 'copy',
+          shortcut: 'terminals.copyPieces',
+          disabled: noScreen ? ROW_MENU.neverRan : null,
+        },
+        { id: 'copyId', label: ROW_MENU.copyIn.id, name: ROW_MENU.copyId, group: 'copy' },
+        {
+          id: 'copyResume',
+          label: ROW_MENU.copyIn.resume,
+          name: ROW_MENU.copyResume,
+          group: 'copy',
+          disabled: s.claudeSessionId ? null : ROW_MENU.noClaudeSession,
+        },
+        { id: 'copyPath', label: ROW_MENU.copyIn.path, name: ROW_MENU.copyPath, group: 'copy' },
+      ],
     },
-    {
-      id: 'copyPieces',
-      label: COPY.pieces,
-      group: 'copy',
-      shortcut: 'terminals.copyPieces',
-      disabled: noScreen ? ROW_MENU.neverRan : null,
-    },
-    { id: 'copyId', label: ROW_MENU.copyId, group: 'copy' },
-    {
-      id: 'copyResume',
-      label: ROW_MENU.copyResume,
-      group: 'copy',
-      disabled: s.claudeSessionId ? null : ROW_MENU.noClaudeSession,
-    },
-    { id: 'copyPath', label: ROW_MENU.copyPath, group: 'copy' },
     // destructive, last
     { id: 'remove', label: TERMINAL.remove, group: 'danger', note: TERMINAL.removeNote },
   ];
   return entries.filter((e): e is MenuEntry<SessionAction> => e !== null);
+}
+
+type GroupAction = 'moveToGroup' | 'newGroup' | 'leaveGroup';
+
+/**
+ * Moving rows between their project's groups, wherever the list is grouped by project (groups
+ * show only there): Move to group, a submenu of the groups they may go to, New group… (so a group
+ * is found from a row, where a person looks) and, for a row in a group, Out of the group. Disabled,
+ * saying why, for rows chosen in different projects.
+ */
+export function groupEntries(groups: GroupChoices | undefined): MenuEntry<GroupAction>[] {
+  if (!groups?.shown) return [];
+  const sub: MenuEntry<GroupAction>[] = [
+    ...groups.to.map(
+      (g): MenuEntry<GroupAction> => ({
+        id: 'moveToGroup',
+        arg: g.id,
+        label: g.name,
+        group: 'organise',
+      }),
+    ),
+    { id: 'newGroup', label: GROUPS.newGroup, group: 'organise' },
+  ];
+  if (groups.inGroup) sub.push({ id: 'leaveGroup', label: GROUPS.leave, group: 'organise' });
+  return [
+    { id: 'moveToGroup', label: GROUPS.moveTo, group: 'organise', disabled: groups.off, sub },
+  ];
+}
+
+/**
+ * The entries as the palette lists them: a submenu's entries each on their own, its name before
+ * theirs ("Copy: Last reply", "Move to group: Release"), with the argument they run with.
+ */
+export function flatEntries<Id extends string>(entries: readonly MenuEntry<Id>[]): MenuEntry<Id>[] {
+  return entries.flatMap((e) =>
+    e.sub
+      ? e.sub.map((s) => ({
+          ...s,
+          label: `${e.label}: ${s.label}`,
+          disabled: e.disabled ?? s.disabled,
+        }))
+      : [e],
+  );
+}
+
+/**
+ * The places a session opens in other than here, in one submenu (the menu is near the window's
+ * height): a new tab, its session page (once its Claude session is known), its project's page.
+ */
+function openElsewhere(s: HostedSession): MenuEntry<SessionAction> {
+  const sub: (MenuEntry<SessionAction> | null)[] = [
+    { id: 'openTab', label: ROW_MENU.openIn.tab, name: ROW_MENU.openTab, group: 'open' },
+    s.claudeSessionId
+      ? {
+          id: 'sessionPage',
+          label: ROW_MENU.openIn.page,
+          name: TERMINAL.openSessionPage,
+          group: 'open',
+        }
+      : null,
+    s.project
+      ? { id: 'project', label: ROW_MENU.openIn.project, name: ROW_MENU.openProject, group: 'open' }
+      : null,
+  ];
+  return {
+    id: 'openElsewhere',
+    label: ROW_MENU.openElsewhere,
+    group: 'open',
+    sub: sub.filter((e): e is MenuEntry<SessionAction> => e !== null),
+  };
 }
 
 /** The other view of the same session: Show the chat, or Show the terminal (the T key). */
@@ -298,21 +385,32 @@ export function barMenu(
 ): MenuEntry<BarAction>[] {
   const entries: MenuEntry<BarAction>[] = sessionMenu(s, { ...ctx, open: true });
   if (screenless(s)) return entries;
-  const at = entries.findIndex((e) => e.id === 'copyPieces');
-  entries.splice(
-    at + 1,
-    0,
-    { id: 'copyPlain', label: COPY.lastReplyAs('plain'), group: 'copy' },
-    {
-      id: 'copyShown',
-      label: COPY.shownSelection,
-      group: 'copy',
-      shortcut: 'terminals.copyShown',
-      disabled: ctx.selection ? null : ROW_MENU.noSelection,
-    },
-    { id: 'asShown', label: COPY.asShownDefault, group: 'copy', checked: ctx.asShown },
-  );
-  return entries;
+  // Into its Copy submenu, after a piece of a reply.
+  return entries.map((e) => {
+    if (e.id !== 'copy' || !e.sub) return e;
+    const sub: MenuEntry<BarAction>[] = [...e.sub];
+    const at = sub.findIndex((x) => x.id === 'copyPieces');
+    sub.splice(
+      at + 1,
+      0,
+      {
+        id: 'copyPlain',
+        label: COPY.inMenu.plain,
+        name: COPY.lastReplyAs('plain'),
+        group: 'copy',
+      },
+      {
+        id: 'copyShown',
+        label: COPY.inMenu.shown,
+        name: COPY.shownSelection,
+        group: 'copy',
+        shortcut: 'terminals.copyShown',
+        disabled: ctx.selection ? null : ROW_MENU.noSelection,
+      },
+      { id: 'asShown', label: COPY.asShownDefault, group: 'copy', checked: ctx.asShown },
+    );
+    return { ...e, sub };
+  });
 }
 
 export type ChoiceAction =
@@ -321,6 +419,7 @@ export type ChoiceAction =
   | 'keepAwakeAll'
   | 'doneAll'
   | 'bringBackAll'
+  | GroupAction
   | 'leaveOut'
   | 'clear';
 
@@ -330,7 +429,7 @@ export type ChoiceAction =
  */
 export function choiceMenu(
   sessions: readonly HostedSession[],
-  ctx: { daemon: boolean },
+  ctx: { daemon: boolean; groups?: GroupChoices },
 ): MenuEntry<ChoiceAction>[] {
   const live = sessions.filter((s) => !isArchived(s));
   const archived = sessions.length - live.length;
@@ -365,6 +464,7 @@ export function choiceMenu(
     archived > 0
       ? { id: 'bringBackAll', label: ROW_MENU.bringBackMany(archived), group: 'organise' }
       : null,
+    ...groupEntries(ctx.groups),
     {
       id: 'leaveOut',
       label: LIFECYCLE.unchooseRow,
@@ -375,4 +475,68 @@ export function choiceMenu(
     { id: 'clear', label: LIFECYCLE.clearSelection, group: 'organise' },
   ];
   return entries.filter((e): e is MenuEntry<ChoiceAction> => e !== null);
+}
+
+export type HeadingAction =
+  | 'fold'
+  | 'newHere'
+  | 'newGroup'
+  | 'openProject'
+  | 'rename'
+  | 'moveUp'
+  | 'moveDown'
+  | 'remove';
+
+/** What a heading's menu needs to know: a project's (or a folder's), or one of its groups. */
+export type HeadingMenuTarget =
+  | {
+      kind: 'project';
+      label: string;
+      collapsed: boolean;
+      /** It is a known project (it has a page); a folder no project holds has none. */
+      project: boolean;
+      /** Groups can be made: the list is grouped by project and the server keeps them. */
+      groups: boolean;
+    }
+  | { kind: 'group'; collapsed: boolean; first: boolean; last: boolean };
+
+/**
+ * A heading's menu (its right-click, the menu key, its "more" button). A project's: fold it, a new
+ * session in it, a new group in it, its page. A group's: fold it, rename it, move it among its
+ * project's groups, and Remove last (its sessions go back to the project).
+ */
+export function headingMenu(h: HeadingMenuTarget): MenuEntry<HeadingAction>[] {
+  const fold: MenuEntry<HeadingAction> = {
+    id: 'fold',
+    label: h.collapsed ? GROUPS.unfold : GROUPS.fold,
+    name: GROUPS.foldName,
+    group: 'open',
+    shortcut: 'terminals.toggleGroup',
+  };
+  if (h.kind === 'project') {
+    const entries: (MenuEntry<HeadingAction> | null)[] = [
+      fold,
+      h.project ? { id: 'openProject', label: ROW_MENU.openProject, group: 'open' } : null,
+      { id: 'newHere', label: TERMINAL.newIn(h.label), group: 'organise' },
+      h.groups ? { id: 'newGroup', label: GROUPS.newGroup, group: 'organise' } : null,
+    ];
+    return entries.filter((e): e is MenuEntry<HeadingAction> => e !== null);
+  }
+  return [
+    fold,
+    { id: 'rename', label: GROUPS.rename, group: 'organise' },
+    {
+      id: 'moveUp',
+      label: GROUPS.moveUp,
+      group: 'organise',
+      disabled: h.first ? GROUPS.first : null,
+    },
+    {
+      id: 'moveDown',
+      label: GROUPS.moveDown,
+      group: 'organise',
+      disabled: h.last ? GROUPS.last : null,
+    },
+    { id: 'remove', label: GROUPS.remove, group: 'danger', note: GROUPS.removeNote },
+  ];
 }

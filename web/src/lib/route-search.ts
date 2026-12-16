@@ -57,12 +57,17 @@ export function parseInboxSearch(search: Record<string, unknown>): InboxSearch {
 export interface SettingsSearch {
   /** Words for the Settings page's search: a link to one setting (the helper's). */
   q?: string;
+  /** A dialog of the page to open at once, then forgotten: the herdr import (the palette's). */
+  open?: 'herdr';
 }
 
-/** The Settings page's address: the search it opens with; anything else is dropped. */
+/** The Settings page's address: the search it opens with, a dialog; anything else is dropped. */
 export function parseSettingsSearch(raw: Record<string, unknown>): SettingsSearch {
   const q = typeof raw.q === 'string' ? raw.q.slice(0, 100) : '';
-  return q.trim() ? { q } : {};
+  return {
+    ...(q.trim() ? { q } : {}),
+    ...(raw.open === 'herdr' ? { open: 'herdr' as const } : {}),
+  };
 }
 
 export type UsageSort =

@@ -7,7 +7,7 @@ What happened and is worth knowing, as notifications the owner reads, dismisses 
 | `src/core/inbox.ts` | The notification: raising (`raiseNotification`, `raiseQuietly`), what sessions and the API send (`sendNotification`), the list, the counts, the marks, the hourly expiry |
 | `src/shared/inbox-kinds.ts` | Every kind: its label, default severity, on or off by default, who raises it; the pages a notification may point at |
 | `src/server/inbox-routes.ts` | `/api/inbox`: the list, sending from outside, read and dismiss |
-| `src/server/inbox-events.ts` | What the web server notices itself (a new schema, the daemon started anew, a session resumed, the life cycle sweep, plugins behind, caches running out) |
+| `src/server/inbox-events.ts` | What the web server notices itself (a new schema, the daemon started anew, a session resumed, the life cycle sweep, plugins behind, caches running out, sessions in herdr to import) |
 | `src/cli/notify.ts` | `vitrine notify` |
 | `web/src/features/inbox/`, `web/src/lib/inbox.ts`, `web/src/lib/glossary-inbox.ts`, `web/src/api/inbox.ts` | The page, the mark on sessions, the notice strip, the toasts, the kinds in Settings; the list as plain data; their words; the owner's marks |
 
@@ -110,6 +110,7 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `cache` | Cache expiring | notice | no | `CacheWatch`: a session waiting on the owner with under ten minutes of prompt cache, each expiry once, folded by day per session; only while a page is open, every minute |
 | `store` | Store updated | info | yes | `noteSchema`: the store's schema moved on since this server last ran (`inboxSchemaSeen` in `settings`) |
 | `daemon` | Daemon restarted | notice | yes | `noteDaemon`: the daemon's start time differs from the one this server last saw (`inboxDaemonSeen`) |
+| `import` | Sessions to import | info | yes | `noteHerdr`: herdr runs Claude sessions the import would bring over; once, the first time (`inboxHerdrOffered` in `settings`), never where a session came from herdr already; points at the import's row in Settings (`page:herdr-import`); at start and hourly, only where herdr is on the machine |
 | `heavy-use` | Heavy use | notice at the first step, warning above | yes | `checkHeavy` in `src/core/heavy.ts`: a session working now, or one of its subagents, reached a step of its usual cost ([usage.md](usage.md)); one per session and day (`heavy-use:<session>:<day>`), raised again on each sweep that passes a step and rewritten from every flag of the session, its own first; only while a page is open, every minute. Its test is in `tests/heavy.test.ts` |
 
 ### Adding a kind

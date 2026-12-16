@@ -1,0 +1,264 @@
+// Groups inside a project on the Sessions list: a list without groups is the list as before; a
+// group made from a row's menu and named in place, rows moved into it by the menu (mouse and
+// keys) and by a drag onto its heading, which shows where the row goes; folded and unfolded by a
+// click and by keys, saying what it holds; the arrows walking through it; removed, its rows back
+// under the project, and Undo; the list at 390 px.
+import { expect, type Locator, type Page, test } from '@playwright/test';
+import type {
+  HostedSessionResponse,
+  HostedSessionsResponse,
+  ProjectsResponse,
+} from '../../src/shared/types.ts';
+
+const TITLES = ['Group alpha: the cart', 'Group bravo: the search', 'Group charlie: the tax'];
+const MORE = 'Group delta: the invoices';
+const GROUP = 'Release';
+
+const list = (page: Page) => page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+const row = (page: Page, title: string) =>
+  list(page).locator('[data-session-row]', {
+    has: page.locator('[data-row-title]', { hasText: title }),
+  });
+const group = (page: Page) =>
+  list(page).locator('section[data-folder]', {
+    has: page.getByRole('button', { name: new RegExp(`^${GROUP} ?, \\d+ sessions?`) }),
+  });
+const groupHeading = (page: Page) =>
+  list(page).getByRole('button', { name: new RegExp(`^${GROUP} ?, \\d+ sessions?`) });
+
+async function setup(page: Page, titles: readonly string[] = TITLES) {
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const made: string[] = [];
+  for (const title of titles) {
+    const res = await page.request.post('/api/hosted-sessions', {
+      headers,
+      data: { cwd: shop, title, cols: 100, rows: 30 },
+    });
+    expect(res.status()).toBe(201);
+    made.push(((await res.json()) as HostedSessionResponse).session.id);
+  }
+  return {
+    ids: made,
+    headers,
+    cleanup: async () => {
+      const body = (await (
+        await page.request.get('/api/hosted-sessions', { headers })
+      ).json()) as HostedSessionsResponse;
+      for (const g of body.groups ?? []) {
+        await page.request.delete(`/api/hosted-sessions/groups/${g.id}`, { headers });
+      }
+      for (const id of made) await page.request.delete(`/api/hosted-sessions/${id}`, { headers });
+    },
+  };
+}
+
+test('groups inside a project: made, filled by menu and drag, folded, walked, removed', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') problems.push(`console error: ${m.text()}`);
+  });
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const s = await setup(page);
+  try {
+    await page.goto('/sessions');
+    const [alpha, bravo, charlie] = TITLES.map((t) => row(page, t));
+    if (!alpha || !bravo || !charlie) throw new Error('three rows');
+    await expect(charlie).toBeVisible({ timeout: 30_000 });
+    // No group made: the rows sit right under their project, as before.
+    await expect(list(page).locator('section[data-folder]')).toHaveCount(0);
+
+    await test.step('a group made from a row’s menu, named in place', async () => {
+      // Grouped by project, a row's menu has Move to group from the start, New group… in it.
+      await alpha.click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Move to group' }).hover();
+      await page.getByRole('menuitem', { name: 'New group…' }).click();
+      const name = list(page).getByRole('textbox', { name: 'Rename group' });
+      await expect(name).toBeFocused();
+      await expect(name).toHaveValue('New group');
+      await name.fill(GROUP);
+      await name.press('Enter');
+      await expect(groupHeading(page)).toBeVisible();
+      await expect(group(page).locator('[data-session-row]')).toHaveCount(1);
+      await expect(group(page)).toContainText(TITLES[0] as string);
+    });
+
+    await test.step('a row moved by its menu, from the keys', async () => {
+      await bravo.locator('[data-session-link]').focus();
+      await page.keyboard.press('Shift+F10');
+      await page.getByRole('menuitem', { name: 'Move to group' }).focus();
+      await page.keyboard.press('ArrowRight');
+      await expect(page.getByRole('menuitem', { name: GROUP, exact: true })).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(page.getByText(`1 session moved to ${GROUP}`)).toBeVisible();
+      await expect(group(page).locator('[data-session-row]')).toHaveCount(2);
+    });
+
+    await test.step('a row dragged onto the group’s heading, which shows where it goes', async () => {
+      await charlie.hover();
+      const handle = charlie.locator('[data-reorder-handle]');
+      await expect(handle).toHaveAttribute('aria-label', /^Drag into a group: /);
+      const from = await handle.boundingBox();
+      const to = await groupHeading(page).boundingBox();
+      if (!from || !to) throw new Error('no handle or heading');
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2 - 8, { steps: 4 });
+      await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+      await expect(list(page).locator('h3[data-drop="over"]')).toContainText(GROUP);
+      await page.mouse.up();
+      await expect(group(page).locator('[data-session-row]')).toHaveCount(3);
+      await expect(list(page).locator('[data-drop]')).toHaveCount(0);
+    });
+
+    await test.step('folded and unfolded by a click, then by keys; folded, it says what it holds', async () => {
+      await groupHeading(page).click();
+      await expect(groupHeading(page)).toHaveAttribute('aria-expanded', 'false');
+      await expect(group(page).locator('[data-session-row]')).toHaveCount(0);
+      await expect(groupHeading(page)).toHaveAccessibleName(new RegExp(`^${GROUP} ?, 3 sessions`));
+      await groupHeading(page).click();
+      await expect(group(page).locator('[data-session-row]')).toHaveCount(3);
+      // From the first row in it, ↑ reaches its heading; o folds it and o unfolds it.
+      await group(page).locator('[data-session-link]').first().focus();
+      await page.keyboard.press('ArrowUp');
+      await expect(groupHeading(page)).toBeFocused();
+      await page.keyboard.press('o');
+      await expect(groupHeading(page)).toHaveAttribute('aria-expanded', 'false');
+      await page.keyboard.press('o');
+      await expect(groupHeading(page)).toHaveAttribute('aria-expanded', 'true');
+      // ↓ from the heading walks into its rows.
+      await page.keyboard.press('ArrowDown');
+      await expect(group(page).locator('[data-session-link]').first()).toBeFocused();
+    });
+
+    await test.step('the list at 390 px: the group and its menu button show, nothing sideways', async () => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(groupHeading(page)).toBeVisible();
+      await expect(group(page).getByRole('button', { name: `Group ${GROUP}: more` })).toBeVisible();
+      const sideways = await list(page).evaluate((nav) => nav.scrollWidth - nav.clientWidth);
+      expect(sideways).toBe(0);
+      await page.setViewportSize({ width: 1280, height: 720 });
+    });
+
+    await test.step('removed from its menu: its rows go back to the project; Undo puts it back', async () => {
+      await group(page).hover();
+      await group(page)
+        .getByRole('button', { name: `Group ${GROUP}: more` })
+        .click();
+      await page.getByRole('menuitem', { name: /^Remove group/ }).click();
+      await expect(list(page).locator('section[data-folder]')).toHaveCount(0);
+      for (const r of [alpha, bravo, charlie]) await expect(r).toBeVisible();
+      await page.getByRole('button', { name: 'Undo' }).click();
+      await expect(group(page).locator('[data-session-row]')).toHaveCount(3);
+    });
+    expect(problems).toEqual([]);
+  } finally {
+    await s.cleanup();
+  }
+});
+
+/** Drags a row by its handle onto another row, as a mouse does, a few frames between moves. */
+async function dragOnto(page: Page, from: Locator, to: Locator) {
+  await from.hover();
+  const handle = from.locator('[data-reorder-handle]');
+  const a = await handle.boundingBox();
+  const b = await to.boundingBox();
+  if (!a || !b) throw new Error('no handle or target');
+  const frames = () =>
+    page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2 - 6, { steps: 3 });
+  await frames();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 });
+  await frames();
+  await page.mouse.up();
+}
+
+test('by hand: a row dragged to a new place shows there at once and keeps it after a reload, in a group and out', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const s = await setup(page, [...TITLES, MORE]);
+  const [a, b, c, d] = [...TITLES, MORE].map((t) => row(page, t));
+  if (!a || !b || !c || !d) throw new Error('four rows');
+  const shop = () => list(page).locator('section[data-group]').filter({ hasText: /^shop/ });
+  /** The titles in a place, top to bottom: the project's rows in no group, or a group's. */
+  const titles = (place: Locator) =>
+    place
+      .locator(':scope > ul [data-row-title], :scope > div > ul [data-row-title]')
+      .allTextContents();
+  try {
+    await page.goto('/sessions');
+    await expect(d).toBeVisible({ timeout: 30_000 });
+    await list(page)
+      .getByRole('button', { name: /^Group and order/ })
+      .click();
+    await page.getByRole('menuitemradio', { name: 'By hand' }).click();
+    await page.keyboard.press('Escape');
+    const before = await titles(shop());
+    expect(before).toHaveLength(4);
+    const [first, , , last] = before as [string, string, string, string];
+
+    // The last row dragged onto the first: it takes the first place at once, the others move
+    // down, while the server takes 3 s to answer, as a busy machine may.
+    await page.route('**/api/hosted-sessions/order', async (route) => {
+      await new Promise((done) => setTimeout(done, 3000));
+      await route.continue();
+    });
+    const answered = page.waitForResponse((r) => r.url().endsWith('/api/hosted-sessions/order'));
+    await dragOnto(page, row(page, last), row(page, first));
+    const moved = [last, ...before.filter((t) => t !== last)];
+    await expect.poll(() => titles(shop()), { timeout: 1500 }).toEqual(moved);
+    await answered;
+    await page.unroute('**/api/hosted-sessions/order');
+    await expect.poll(() => titles(shop())).toEqual(moved);
+    await page.reload();
+    await expect.poll(() => titles(shop())).toEqual(moved);
+
+    // With a group: rows reorder inside it, and outside it, each kept after a reload.
+    const res = await page.request.post('/api/hosted-sessions/groups', {
+      headers: s.headers,
+      data: {
+        projectKey: await shopKey(page),
+        name: GROUP,
+        sessions: [s.ids[0], s.ids[1]],
+      },
+    });
+    expect(res.status()).toBe(201);
+    await page.reload();
+    await expect(group(page).locator('[data-session-row]')).toHaveCount(2, { timeout: 15_000 });
+    const inGroup = await titles(group(page));
+    const outside = await titles(shop());
+    expect(inGroup).toHaveLength(2);
+    expect(outside).toHaveLength(2);
+    await dragOnto(page, row(page, inGroup[1] as string), row(page, inGroup[0] as string));
+    await dragOnto(page, row(page, outside[1] as string), row(page, outside[0] as string));
+    await expect.poll(() => titles(group(page))).toEqual([inGroup[1], inGroup[0]]);
+    await expect.poll(() => titles(shop())).toEqual([outside[1], outside[0]]);
+    await page.reload();
+    await expect.poll(() => titles(group(page))).toEqual([inGroup[1], inGroup[0]]);
+    await expect.poll(() => titles(shop())).toEqual([outside[1], outside[0]]);
+    expect(problems).toEqual([]);
+  } finally {
+    await s.cleanup();
+  }
+});
+
+/** The shop project's key on the list. */
+async function shopKey(page: Page): Promise<string> {
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop');
+  if (!shop) throw new Error('no shop');
+  return `p:${shop.id}`;
+}

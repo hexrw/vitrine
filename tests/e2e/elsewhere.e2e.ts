@@ -66,8 +66,9 @@ test('a herdr record whose session runs in a terminal window: where it runs, not
   };
   const headers = { 'X-Vitrine-Token': token };
   try {
-    await page.goto('/sessions');
-    await page.getByRole('button', { name: 'Import from herdr' }).first().click();
+    // herdr is on the machine now: its import is in Settings.
+    await page.goto('/settings?q=herdr');
+    await page.getByRole('main').getByRole('button', { name: 'Import from herdr' }).click();
     const dialog = page.getByRole('dialog');
     await expect(
       dialog.getByText(
@@ -79,6 +80,7 @@ test('a herdr record whose session runs in a terminal window: where it runs, not
     await dialog.getByRole('button', { name: 'Import 1 session' }).click();
     await expect(dialog).toBeHidden();
 
+    await page.goto('/sessions');
     const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
     const row = nav.locator('[data-session-link]', { hasText: 'Invoice export' });
     await expect(row).toContainText('Running elsewhere: in kitty');

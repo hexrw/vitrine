@@ -1082,3 +1082,42 @@ export const sessionSections = sqliteTable(
     index('session_sections_section').on(table.sectionId),
   ],
 );
+
+/**
+ * A group the owner made inside a project on the Sessions list, to put sessions in and fold. By
+ * the list's project key (`p:<project id>`, or `f:<folder name>` for a folder no project holds).
+ * One level today: `parentId` is null; it is there for nesting later.
+ */
+export const sessionGroups = sqliteTable(
+  'session_groups',
+  {
+    id: text('id').primaryKey(),
+    projectKey: text('project_key').notNull(),
+    parentId: text('parent_id').references((): AnySQLiteColumn => sessionGroups.id, {
+      onDelete: 'cascade',
+    }),
+    name: text('name').notNull(),
+    /** Its place among its project's groups, from 0. */
+    position: integer('position').notNull().default(0),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [index('session_groups_project').on(table.projectKey, table.position)],
+);
+
+/**
+ * The group a hosted session is in (one at most). No reference to hosted_sessions, which the daemon
+ * reads: removing a session drops its row here (src/core/session-groups.ts), and a row whose
+ * session is gone is never read.
+ */
+export const sessionGroupMembers = sqliteTable(
+  'session_group_members',
+  {
+    hostedId: text('hosted_id').primaryKey(),
+    groupId: text('group_id')
+      .notNull()
+      .references(() => sessionGroups.id, { onDelete: 'cascade' }),
+    addedAt: integer('added_at').notNull(),
+  },
+  (table) => [index('session_group_members_group').on(table.groupId)],
+);

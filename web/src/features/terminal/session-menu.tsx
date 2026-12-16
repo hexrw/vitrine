@@ -10,13 +10,19 @@ import { useNavigate } from '@tanstack/react-router';
 import {
   Archive,
   ArchiveRestore,
+  ArrowDown,
+  ArrowUp,
+  ChevronsDownUp,
   CircleStop,
   ClipboardCopy,
   ClipboardType,
   Copy,
   Eye,
+  FolderInput,
   FolderKanban,
   FolderOpen,
+  FolderOutput,
+  FolderPlus,
   FoldVertical,
   Keyboard,
   LayoutGrid,
@@ -48,11 +54,16 @@ import { LIFECYCLE } from '@/lib/glossary-terminal';
 import { hostedTitle } from '@/lib/hosted';
 import { resumeCommand } from '@/lib/names';
 import { keyHint } from '@/lib/row-menu';
+import type { GroupChoices } from '@/lib/session-groups';
 import {
   type BarAction,
   barMenu,
   type ChoiceAction,
   choiceMenu,
+  flatEntries,
+  type HeadingAction,
+  type HeadingMenuTarget,
+  headingMenu,
   type SessionAction,
   type SessionMenuContext,
   sessionMenu,
@@ -67,6 +78,7 @@ export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
   focus: Keyboard,
   showChat: MessageSquare,
   showTerminal: SquareTerminal,
+  openElsewhere: SquareArrowOutUpRight,
   openTab: SquareArrowOutUpRight,
   full: Maximize2,
   list: PanelLeftClose,
@@ -83,10 +95,14 @@ export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
   autoAccept: ShieldCheck,
   rename: Pencil,
   newHere: Plus,
+  moveToGroup: FolderInput,
+  newGroup: FolderPlus,
+  leaveGroup: FolderOutput,
   choose: SquareCheck,
   markRead: Eye,
   done: Archive,
   bringBack: ArchiveRestore,
+  copy: Copy,
   copyReply: ClipboardCopy,
   copyPlain: ClipboardType,
   copyPieces: TextQuote,
@@ -102,7 +118,21 @@ const CHOICE_ICONS: Partial<Record<ChoiceAction, LucideIcon>> = {
   stopAll: Square,
   doneAll: Archive,
   bringBackAll: ArchiveRestore,
+  moveToGroup: FolderInput,
+  newGroup: FolderPlus,
+  leaveGroup: FolderOutput,
   leaveOut: SquareCheck,
+};
+
+const HEADING_ICONS: Partial<Record<HeadingAction, LucideIcon>> = {
+  fold: ChevronsDownUp,
+  newHere: Plus,
+  newGroup: FolderPlus,
+  openProject: FolderKanban,
+  rename: Pencil,
+  moveUp: ArrowUp,
+  moveDown: ArrowDown,
+  remove: Trash2,
 };
 
 /**
@@ -115,7 +145,7 @@ export function useSessionRunner(
   via: AutoAcceptVia,
 ) {
   const navigate = useNavigate();
-  return (s: HostedSession, id: SessionAction | BarAction): void => {
+  return (s: HostedSession, id: SessionAction | BarAction, arg?: string): void => {
     switch (id) {
       case 'open':
         actions.show(s, null);
@@ -189,6 +219,15 @@ export function useSessionRunner(
       case 'newHere':
         actions.newSession({ project: s.project?.id ?? null, folder: s.cwd });
         return;
+      case 'moveToGroup':
+        if (arg) actions.moveToGroup([s], arg);
+        return;
+      case 'leaveGroup':
+        actions.moveToGroup([s], null);
+        return;
+      case 'newGroup':
+        actions.newGroup([s]);
+        return;
       case 'choose':
         actions.choose(s, 'toggle');
         return;
@@ -257,7 +296,7 @@ function SingleEntries({
 }: {
   session: HostedSession;
   ctx: SessionMenuContext;
-  run: (s: HostedSession, id: SessionAction | BarAction) => void;
+  run: (s: HostedSession, id: SessionAction | BarAction, arg?: string) => void;
   bar?: { selection: boolean; asShown: boolean };
 }) {
   const sendNow = useSendNow(session);
@@ -266,7 +305,7 @@ function SingleEntries({
   return (
     <MenuEntries<SessionAction | BarAction>
       entries={entries}
-      run={(id) => run(session, id)}
+      run={(id, arg) => run(session, id, arg)}
       icons={SESSION_ICONS}
     />
   );
@@ -286,6 +325,8 @@ export interface SessionMenuProps {
   isUnseen: (s: HostedSession) => boolean;
   actions: SessionListActions;
   startRename: (s: HostedSession) => void;
+  /** The groups the rows can move to (lib/session-groups.ts); absent: none offered. */
+  groupsFor?: (sessions: readonly HostedSession[]) => GroupChoices | undefined;
 }
 
 /**
@@ -303,6 +344,7 @@ export function SessionRowMenu({
   isUnseen,
   actions,
   startRename,
+  groupsFor,
 }: SessionMenuProps) {
   const run = useSessionRunner(actions, startRename, 'row');
   return (
@@ -322,9 +364,9 @@ export function SessionRowMenu({
           return (
             <MenuEntries<ChoiceAction>
               heading={LIFECYCLE.selected(many.length)}
-              entries={choiceMenu(many, { daemon })}
+              entries={choiceMenu(many, { daemon, groups: groupsFor?.(many) })}
               icons={CHOICE_ICONS}
-              run={(id) => runChoice(actions, s, many, id)}
+              run={(id, arg) => runChoice(actions, s, many, id, arg)}
             />
           );
         }
@@ -342,6 +384,7 @@ export function SessionRowMenu({
               full: open ? openView?.full : false,
               list: openView?.list ?? null,
               view: paneView,
+              groups: groupsFor?.([s]),
             }}
           />
         );
@@ -355,9 +398,19 @@ function runChoice(
   at: HostedSession,
   many: readonly HostedSession[],
   id: ChoiceAction,
+  arg?: string,
 ): void {
   const live = many.filter((s) => s.archivedAt == null);
   switch (id) {
+    case 'moveToGroup':
+      if (arg) actions.moveToGroup(many, arg);
+      return;
+    case 'leaveGroup':
+      actions.moveToGroup(many, null);
+      return;
+    case 'newGroup':
+      actions.newGroup(many);
+      return;
     case 'wakeAll':
       for (const s of live) if (s.state !== 'running' && !s.liveElsewhere) actions.wake(s);
       return;
@@ -425,17 +478,47 @@ export function OfferSessionActions({
     session
       ? {
           title: hostedTitle(session),
-          actions: sessionMenu(session, ctx).map((entry) => ({
-            id: entry.id,
+          // A submenu's entries each on their own ("Copy: Last reply", "Move to group: Release").
+          actions: flatEntries(sessionMenu(session, ctx)).map((entry) => ({
+            id: entry.arg ? `${entry.id}:${entry.arg}` : entry.id,
             label: entry.label,
             hint: keyHint(entry, mac),
             disabled: entry.disabled ?? null,
             checked: entry.checked,
             note: entry.note ?? null,
-            run: () => run(session, entry.id),
+            run: () => run(session, entry.id, entry.arg),
           })),
         }
       : null,
   );
   return null;
+}
+
+/**
+ * The menu of the list's headings (a right-click on one, the menu key, its "more" button): a
+ * project's or a group's (lib/session-menu.ts, headingMenu). `run` is the list's own function for
+ * each entry, the one its button or key runs.
+ */
+export function HeadingRowMenu<T>({
+  menu,
+  of,
+  label,
+  run,
+}: {
+  menu: RowMenuControl<T>;
+  of: (target: T) => HeadingMenuTarget;
+  label: (target: T) => string;
+  run: (target: T, id: HeadingAction) => void;
+}) {
+  return (
+    <RowMenu menu={menu} label={label}>
+      {(target) => (
+        <MenuEntries<HeadingAction>
+          entries={headingMenu(of(target))}
+          icons={HEADING_ICONS}
+          run={(id) => run(target, id)}
+        />
+      )}
+    </RowMenu>
+  );
 }

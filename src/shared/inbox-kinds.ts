@@ -130,6 +130,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'import',
+    label: 'Sessions to import',
+    description:
+      'Claude sessions running in another tool that Vitrine could bring over; said once, the first time it sees them.',
+    severity: 'info',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'auto-accepted',
     label: 'Accepted by itself',
     description:
@@ -169,6 +178,8 @@ export const INBOX_PAGES: Record<InboxPage, { label: string; path: string }> = {
   storage: { label: 'Storage and backup', path: '/storage' },
   trash: { label: 'Trash', path: '/trash' },
   settings: { label: 'Settings', path: '/settings' },
+  /** The import's row in Settings (Sessions), found by its search. */
+  'herdr-import': { label: 'Import from herdr', path: '/settings?q=herdr' },
 };
 
 export const isInboxPage = (value: string): value is InboxPage => Object.hasOwn(INBOX_PAGES, value);

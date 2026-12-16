@@ -15,6 +15,7 @@ import { HOST } from './paths.ts';
 import { type Location, locate, throwawayFolder } from './projects.ts';
 import { type SessionRefs, sessionRefs, toProjectRef } from './refs.ts';
 import * as t from './schema.ts';
+import { groupMembership } from './session-groups.ts';
 import { readLive } from './sessions.ts';
 import { heavyMarks } from './spend.ts';
 import { type LiveProcess, whereSoon } from './where-running.ts';
@@ -153,6 +154,11 @@ export function withBoardFacts(
     now,
   );
   const waiting = waitingCounts(db, claudeIds);
+  // The group the owner put each in on the Sessions list.
+  const groupOf = groupMembership(
+    db,
+    sessions.map((s) => s.id),
+  );
   const accepting = hostedAutoAccept(db, sessions);
   // Each Claude session's own transcript, for how full its context is (read again when it changed).
   const transcriptOf = new Map(
@@ -238,6 +244,7 @@ export function withBoardFacts(
         ? sessionContext(s.claudeSessionId, transcriptOf.get(s.claudeSessionId) ?? null, s.cwd, now)
         : null,
       answersWaiting: s.claudeSessionId ? (waiting.get(s.claudeSessionId) ?? 0) : 0,
+      groupId: groupOf.get(s.id) ?? null,
       autoAccept: accepting.get(s.id) ?? null,
     };
   });
