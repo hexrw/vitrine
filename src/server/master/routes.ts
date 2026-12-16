@@ -3,7 +3,15 @@
 // message spends the owner's usage and a press acts on their sessions. While the `master` setting
 // is off they answer 403 and do nothing.
 import type { Context, Hono } from 'hono';
-import type { ChatAnswer, MasterEvent, MasterPress, MasterState } from '../../shared/types.ts';
+import type {
+  ChatAnswer,
+  MasterEvent,
+  MasterMemoryEdit,
+  MasterMemoryState,
+  MasterPress,
+  MasterState,
+} from '../../shared/types.ts';
+import { MEMORY_KINDS, MEMORY_MAX } from './memory.ts';
 import { type Master, MasterError } from './service.ts';
 
 export const MASTER_PREFIX = '/api/master';
@@ -49,12 +57,34 @@ export function pressChoice(input: Record<string, unknown>): MasterPress | null 
   return choice;
 }
 
+/** A Memory page edit from a request's body, or null when it is not one. */
+export function memoryEdit(input: Record<string, unknown>): MasterMemoryEdit | null {
+  const edit: MasterMemoryEdit = {};
+  if (input.text !== undefined) {
+    if (typeof input.text !== 'string' || input.text.length > 2 * MEMORY_MAX) return null;
+    edit.text = input.text;
+  }
+  if (input.kind !== undefined) {
+    const kind = MEMORY_KINDS.find((k) => k === input.kind);
+    if (!kind) return null;
+    edit.kind = kind;
+  }
+  if (input.pinned !== undefined) {
+    if (typeof input.pinned !== 'boolean') return null;
+    edit.pinned = input.pinned;
+  }
+  return Object.keys(edit).length > 0 ? edit : null;
+}
+
 export function masterRoutes(
   app: Hono,
   master: Master,
   body: (req: Request) => Promise<Record<string, unknown>>,
 ): void {
-  const answer = async (c: Context, run: () => MasterState | Promise<MasterState>) => {
+  const answer = async <T extends MasterState | MasterMemoryState>(
+    c: Context,
+    run: () => T | Promise<T>,
+  ) => {
     try {
       return c.json(await run());
     } catch (error) {
@@ -148,6 +178,35 @@ export function masterRoutes(
 
   app.post(`${MASTER_PREFIX}/actions/:id/undo`, (c) =>
     answer(c, () => master.undo(c.req.param('id'))),
+  );
+
+  // The Memory page (MasterMemoryState).
+  app.get(`${MASTER_PREFIX}/memory`, (c) => answer(c, () => master.memoryState()));
+
+  app.post(`${MASTER_PREFIX}/memory/forget-project`, async (c) => {
+    const project = text(
+      await body(c.req.raw).catch(() => ({}) as Record<string, unknown>),
+      'project',
+    );
+    if (!project) return c.json({ error: 'expected { project }' }, 400);
+    return answer(c, () => master.forgetProject(project));
+  });
+
+  app.patch(`${MASTER_PREFIX}/memory/:id`, async (c) => {
+    const edit = memoryEdit(await body(c.req.raw).catch(() => ({}) as Record<string, unknown>));
+    if (!edit) {
+      return c.json(
+        {
+          error: `expected { text?: string, kind?: ${MEMORY_KINDS.join(' | ')}, pinned?: boolean }`,
+        },
+        400,
+      );
+    }
+    return answer(c, () => master.editMemory(c.req.param('id'), edit));
+  });
+
+  app.delete(`${MASTER_PREFIX}/memory/:id`, (c) =>
+    answer(c, () => master.forgetMemory(c.req.param('id'))),
   );
 
   app.post(`${MASTER_PREFIX}/direct`, async (c) => {

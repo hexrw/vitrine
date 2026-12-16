@@ -32,6 +32,8 @@ import type {
   HostedSession,
   MasterActs as MasterActsSetting,
   MasterEvent,
+  MasterMemoryEdit,
+  MasterMemoryState,
   MasterMessage,
   MasterNote,
   MasterPress,
@@ -41,7 +43,20 @@ import type {
 import { knownSessions } from '../helper/tools.ts';
 import { daemonActs, type MasterActs, type MasterAnswers } from './acts.ts';
 import { type CardDeps, runCard } from './cards.ts';
-import { boardNote, refreshDigests } from './digests.ts';
+import { boardNote, digestable, refreshDigests } from './digests.ts';
+import {
+  deleteMemory,
+  editMemory,
+  forgetProjectMemories,
+  keepRule,
+  listMemories,
+  MEMORY_OFF,
+  memoryIndex,
+  memoryOn,
+  memoryRefusal,
+  sessionKey,
+} from './memory.ts';
+import { closedUnread, closingPass } from './memory-pass.ts';
 import { ownerPrompt, sinceNote, systemPrompt } from './prompt.ts';
 import { type StartedBy, sendCap, type TurnFacts } from './rules.ts';
 import {
@@ -175,6 +190,8 @@ export class Master {
   readonly #listeners = new Set<(event: MasterEvent) => void>();
   #running: Running | null = null;
   #done: Promise<void> = Promise.resolve();
+  /** Closing passes under way, one after another. */
+  #passes: Promise<void> = Promise.resolve();
   #limit: MasterState['limit'] = null;
   #limitAt = 0;
   #problem: string | null = null;
@@ -399,7 +416,29 @@ export class Master {
   }
 
   settled(): Promise<void> {
-    return this.#done;
+    return Promise.all([this.#done, this.#passes]).then(() => {});
+  }
+
+  /** The closing pass over a conversation that closed, one at a time, after the others. */
+  #pass(conversationId: string): void {
+    this.#passes = this.#passes
+      .then(() =>
+        closingPass(
+          {
+            db: this.#o.db,
+            sdk: this.#o.sdk ?? loadSdk,
+            claude: this.#o.claude ?? checkClaude,
+            folder: this.folder(),
+            now: () => this.#now(),
+            ...(this.#o.log ? { log: this.#o.log } : {}),
+          },
+          conversationId,
+        ),
+      )
+      .then(
+        () => {},
+        (error) => console.warn('vitrine: master notes:', error),
+      );
   }
 
   #transcript(claudeSession: string): string[] {
@@ -480,12 +519,21 @@ export class Master {
     // The board and what happened since the last turn, with no model call.
     let board: string | null = null;
     let since: string | null = null;
+    let memory: string | null = null;
     try {
-      const digests = refreshDigests(
-        db,
-        await knownSessions({ db, hosted: this.#o.hosted }),
-        started,
-      );
+      const found = await knownSessions({ db, hosted: this.#o.hosted });
+      // A conversation's first message: what the master remembers for the projects in view.
+      if (!resume && memoryOn(db)) {
+        const inView = [
+          ...digestable(found, started),
+          ...found.filter((f) => f.hosted && turnFacts.picks.includes(f.hosted.id)),
+        ];
+        memory = memoryIndex(db, {
+          projects: inView.flatMap((f) => (f.projectId ? [f.projectId] : [])),
+          sessions: inView.flatMap((f) => sessionKey(f) ?? []),
+        });
+      }
+      const digests = refreshDigests(db, found, started);
       board = boardNote(digests, resume ? (conversation?.seenAt ?? null) : null);
       // What the chat saw since the last turn (or since it began): not this message and answer.
       since = sinceNote(
@@ -516,7 +564,7 @@ export class Master {
         sdk,
         claude: claude.path,
         cwd: folder,
-        prompt: ownerPrompt(turnFacts.text, picks, since, board),
+        prompt: ownerPrompt(turnFacts.text, picks, since, board, memory),
         resume,
         systemPrompt: systemPrompt(tools, started),
         model: s.model,
@@ -692,6 +740,7 @@ export class Master {
     const row = currentConversation(db);
     if (row && toConversation(db, row).messages.length === 0) return this.state();
     createConversation(db, this.#now(), this.#settings().model);
+    if (row) this.#pass(row.id);
     this.#emitState();
     return this.state();
   }
@@ -785,6 +834,13 @@ export class Master {
     }
     const taken = takeCard(db, id);
     if (!taken) throw new MasterError(refusal(), 409);
+    if (taken.kind === 'remember') {
+      const kept = keepRule(db, taken, this.#now());
+      this.#emitState();
+      if (kept.state === 'stale') throw new MasterError(`This card is stale: ${kept.outcome}`, 409);
+      if (kept.state === 'failed') throw new MasterError(kept.outcome, 409);
+      return this.state();
+    }
     const run = await runCard(this.#deps(), taken, 'press', choice);
     this.#emitState();
     if (run.state === 'stale') {
@@ -835,6 +891,38 @@ export class Master {
     });
     this.#emitState();
     return this.state();
+  }
+
+  /** The Memory page: every memory, and whether masterMemory is on. */
+  memoryState(): MasterMemoryState {
+    return { enabled: memoryOn(this.#o.db), memories: listMemories(this.#o.db) };
+  }
+
+  /** The owner's edit on the Memory page: text or kind (keeping a version), or the pin. */
+  editMemory(id: string, edit: MasterMemoryEdit): MasterMemoryState {
+    const { db } = this.#o;
+    if (!memoryOn(db)) throw new MasterError(MEMORY_OFF, 409);
+    const refusal = edit.text === undefined ? null : memoryRefusal(edit.text);
+    if (refusal) throw new MasterError(refusal, 400);
+    if (!editMemory(db, id, edit, this.#now())) throw new MasterError('No such memory.', 404);
+    this.#emitState();
+    return this.memoryState();
+  }
+
+  /** Delete on the Memory page, or Undo under "Remembered" in the chat; works with memory off. */
+  forgetMemory(id: string): MasterMemoryState {
+    if (!deleteMemory(this.#o.db, id)) {
+      throw new MasterError('No such memory; it was forgotten already.', 404);
+    }
+    this.#emitState();
+    return this.memoryState();
+  }
+
+  /** "Forget everything about this project". */
+  forgetProject(projectId: string): MasterMemoryState {
+    forgetProjectMemories(this.#o.db, projectId);
+    this.#emitState();
+    return this.memoryState();
   }
 
   /**
@@ -926,6 +1014,8 @@ export class Master {
   sweep(): { conversations: number; transcripts: number } {
     const before = this.#now() - this.#settings().keepDays * DAY_MS;
     const forgotten = forgetConversations(this.#o.db, before);
+    // A conversation closed but not read by the closing pass (a restart cut it): read it now.
+    for (const id of closedUnread(this.#o.db, this.#now() - DAY_MS, 3)) this.#pass(id);
     const current = currentConversation(this.#o.db)?.claudeSessionId ?? null;
     let transcripts = 0;
     for (const dir of this.transcriptFolders()) {

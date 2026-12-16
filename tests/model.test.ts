@@ -1097,6 +1097,49 @@ describe('upgrading to the scheduler', () => {
   });
 });
 
+describe("upgrading to the master's memory", () => {
+  test('a store gains the memory tables, empty, keeps the master and its sessions, and a second run changes nothing; a memory takes its versions with it', () => {
+    // Found by what it makes, so another migration added before or after it moves nothing here.
+    const step = MIGRATIONS.findIndex(
+      (m) => typeof m === 'string' && m.includes('CREATE TABLE IF NOT EXISTS master_memories'),
+    );
+    expect(step).toBeGreaterThan(0);
+    const path = join(HOME, 'before-memory.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE master_memory_versions; DROP TABLE master_memories;
+       INSERT INTO sessions (id, started_at, updated_at) VALUES ('s1', 1, 1);
+       INSERT INTO master_conversations (id, started_at, active_at) VALUES ('m1', 1, 1);
+       PRAGMA user_version = ${step};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    for (const table of ['master_memories', 'master_memory_versions']) {
+      expect(up.sqlite.query(`SELECT count(*) AS n FROM ${table}`).get()).toEqual({ n: 0 });
+    }
+    expect(up.sqlite.query('SELECT id FROM sessions').all()).toEqual([{ id: 's1' }]);
+    expect(up.sqlite.query('SELECT id FROM master_conversations').all()).toEqual([{ id: 'm1' }]);
+    up.sqlite.exec(
+      `INSERT INTO master_memories (id, kind, scope, text, source, created_at, updated_at)
+         VALUES ('m-1', 'preference', 'install', 'Short answers', 'chat', 1, 1);
+       INSERT INTO master_memory_versions (id, memory_id, kind, text, at)
+         VALUES ('v1', 'm-1', 'preference', 'Short', 1);
+       PRAGMA user_version = ${step};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, uses, pinned, state FROM master_memories').all()).toEqual(
+      [{ id: 'm-1', uses: 0, pinned: 0, state: 'kept' }],
+    );
+    again.sqlite.exec(`DELETE FROM master_memories WHERE id = 'm-1'`);
+    expect(again.sqlite.query('SELECT count(*) AS n FROM master_memory_versions').get()).toEqual({
+      n: 0,
+    });
+    again.sqlite.close();
+  });
+});
+
 // ------------------------------------------------------------- foreign keys
 
 describe('foreign keys', () => {

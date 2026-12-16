@@ -3,6 +3,8 @@
 import type {
   MasterDirect,
   MasterEvent,
+  MasterMemoryEdit,
+  MasterMemoryState,
   MasterPress,
   MasterSend,
   MasterState,
@@ -44,6 +46,18 @@ export const pressCard = (id: string, body: MasterPress = {}) =>
 export const undoAct = (id: string) =>
   masterApi<MasterState>(`/actions/${encodeURIComponent(id)}/undo`, post());
 export const sendAsMine = (body: MasterDirect) => masterApi<MasterState>('/direct', post(body));
+
+// The Memory page.
+export const masterMemory = () => masterApi<MasterMemoryState>('/memory');
+export const editMemory = (id: string, body: MasterMemoryEdit) =>
+  masterApi<MasterMemoryState>(`/memory/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: jsonBody(body),
+  });
+export const forgetMemory = (id: string) =>
+  masterApi<MasterMemoryState>(`/memory/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const forgetProjectMemory = (project: string) =>
+  masterApi<MasterMemoryState>('/memory/forget-project', post({ project }));
 
 /**
  * Follows the master's stream until `signal` aborts or the server ends it: one event a line, the

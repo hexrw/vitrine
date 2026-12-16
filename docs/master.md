@@ -13,9 +13,11 @@ One long-lived chat, on its own page (**Master**: the sidebar's foot, the palett
 | `src/server/master/digests.ts` | A short digest per session and the note in front of each turn |
 | `src/server/master/watches.ts` | The watch that posts a session's reply or question |
 | `src/server/master/prompt.ts` | The system prompt and what goes in front of the owner's words |
-| `src/server/master/store.ts` | The tables (`master_conversations`, `master_messages`, `master_cards`, `master_actions`, `master_sends`, `master_watches`, `master_digests`) |
+| `src/server/master/memory.ts` | Its memory: the tables' rows and versions, what is refused, recall, the index, `remember`, `recall`, `forget`, a rule's Keep |
+| `src/server/master/memory-pass.ts` | The closing pass: up to three notes from a conversation that closed |
+| `src/server/master/store.ts` | The tables (`master_conversations`, `master_messages`, `master_cards`, `master_actions`, `master_sends`, `master_watches`, `master_digests`); the memory's (`master_memories`, `master_memory_versions`) are read and written in `memory.ts` |
 | `src/server/master/routes.ts` | `/api/master`, mounted on the terminal bridge for its checks |
-| `web/src/features/master/`, `web/src/lib/master.ts`, `web/src/lib/master-activity.ts`, `web/src/lib/glossary-master.ts`, `web/src/api/master.ts` | The page, its logic as plain data, its acts in a session's Activity, its words, its calls |
+| `web/src/features/master/`, `web/src/lib/master.ts`, `web/src/lib/master-memory.ts`, `web/src/lib/master-activity.ts`, `web/src/lib/glossary-master.ts`, `web/src/api/master.ts` | The page and the Memory page, their logic as plain data, its acts in a session's Activity, its words, its calls |
 
 ## How it runs
 
@@ -75,6 +77,18 @@ With one session picked, **Send as mine** (⌥Enter) types the owner's own words
 
 After Send as mine or a start card with a first prompt, the chat follows that session until its turn ends, then posts its reply (the first 600 characters) as a note with Open and Reply, with no model call. A question it asks the owner meanwhile is posted once each time it starts waiting. A watch ends at the turn's end, when the session goes, or after two hours; watches are rows and go on after a restart. The watch reads the session every 3 seconds, so it counts the turn as begun when it saw the session busy, when the session's status changed more than 1.5 seconds after the send, or when the session wrote a reply dated after the send (a turn that began and ended between two reads). A reply from before the send never ends the watch.
 
+## Memory
+
+What the master remembers about the owner: short texts in the store (so a backup holds them), each at most 500 characters, with a **kind** (preference, fact, decision, rule, note), a **scope** (the install, a project, a session), where it came from (the chat, a conversation's notes, a session, the Memory page), when recall last used it and how often, whether it is pinned, and its earlier versions. It is only the master's: a session hears of it only in a message the master sends.
+
+- **Kept in a turn**: when the owner states a preference, a decision or a correction, the master calls `remember { kind, scope, of?, text ≤ 500, from? }` (`of`: the project's name or id, or the session). It is kept at once and the chat shows "Remembered: … · Undo" (Undo forgets it). A **rule**, a standing instruction about how the master works, is kept only when the owner presses **Keep** on its card; nothing is stored before the press.
+- **Refused**, in words the master repeats: a text the redaction rules (`src/core/redact.ts`) would change ("That looks like a secret (a key, a token or a password), so it was not kept: keep it in the vault."); what a session wrote as anything but a note naming that session (`from`), which a text repeating what the read tools returned in the turn is taken to be; a rule that names the never list or asks to act without a card ("A rule cannot widen what the master may do: the never list and the cards are Vitrine's code, not memories."). Whatever a memory says, the never list, "asked now" and the cards stay code.
+- **Recall at the start**: a conversation's first message (a new Claude session) carries an index in front of the board note, so the system prompt stays the same: the install's memories and those of the projects and sessions in view (the digests' sessions and the picks), pinned first, then the most used, at most 60 lines and 6,000 characters (about 1,500 tokens), each text clipped to 200 characters, the rest counted (`(12 more: recall finds them)`). A line reads `- [m-3fa9c1d2] preference · project Shop · pinned: Never wake the big sessions after 22:00`.
+- **Recall later**: `recall { query ≤ 200, scope?, of? }` returns at most ten, ranked by how many of the query's words the text holds, then pinned, then the most used, and marks those it returned as used. `forget { id }` forgets one with its versions: "forget that" in the chat.
+- **The closing pass**: when New conversation closes a conversation (or the sweep finds one closed but not read, after a restart), one turn on Haiku with no tools reads the owner's words and the master's answers (not what sessions wrote, at most 8,000 characters) and keeps up to three notes, source "conversation", leaving out what the owner asked to forget and that they asked. About $0.001; its cost is added to the conversation's. Once per conversation.
+- **The Memory page** (`/master/memory`; the Master page's menu, the palette's "Master memory"): grouped by scope (Everywhere, each project, each session), each memory with its kind, source and last use. Edit (text and kind; the earlier one is kept as a version), Pin and Delete in each memory's menu (its "more" button, a right-click, Shift+F10 or the menu key), "Forget everything about this project" on a project's group, Export as Markdown in the header (made in the browser).
+- **Off** (`masterMemory`): the tools are not offered, no index is loaded, no pass runs, edits are refused and the page says so; reading, Delete and Export still work.
+
 ## Never through the master
 
 Refused in the tools, in words that say what and where the owner does it: what accepts permission prompts by itself (settings, a session's switch, `/permissions`), hooks, remote access, the heavy slot's configuration, skills, plugins, MCP servers and agents, settings that are the owner's alone and Claude Code's own config, signing in or out and changing a model by typing it, any stored secret, deleting sessions, files or worktrees, and raw keys into a terminal. Text a tool would type or set (a first prompt, a title, a focus) is checked for these; no tool exists for the rest.
@@ -95,16 +109,20 @@ Refused in the tools, in words that say what and where the owner does it: what a
 | `masterDailyBudgetUsd` | 3.00 (0.50 to 50) | |
 | `masterSendsPerSessionHour` | 3 (1 to 20) | Messages the master may type into one session in an hour; 20 a day in all is fixed |
 | `masterKeepDays` | 30 (1 to 365) | Earlier conversations and their transcripts go after this many days without use |
+| `masterMemory` | on | Off: nothing is kept in its memory or read from it; the Memory page says so |
+| `masterMemoryNotes` | on | The closing pass's up to three notes when a conversation closes |
 
 None of them can be changed by the helper or the master.
 
 ## Endpoints
 
-`/api/master` (`GET` the state, `GET /stream`, `POST /messages`, `/stop`, `/new`, `/off`, `/cards/:id` with what the owner chose: `ticks`, `via`, `answer`, `/actions/:id/undo`, `/direct`; shapes in `src/shared/types.ts`) sits on the terminal bridge, so every request passes the hosted sessions' checks, as the helper's do.
+`/api/master` (`GET` the state, `GET /stream`, `POST /messages`, `/stop`, `/new`, `/off`, `/cards/:id` with what the owner chose: `ticks`, `via`, `answer`, `/actions/:id/undo`, `/direct`, and the Memory page's `GET /memory`, `PATCH` and `DELETE /memory/:id`, `POST /memory/forget-project`; shapes in `src/shared/types.ts`) sits on the terminal bridge, so every request passes the hosted sessions' checks, as the helper's do.
 
 ## Tests
 
 - `tests/master.test.ts`: the asked-now table, each send path (at once, a card, ticks), the first line and the quoting, the forward rule, a session not run, the `master_sends` row, the caps and their words, the three answer cards through To do's functions, stale cards after the stop switch, the never list's words, the digests, the tools on a temporary store, each act against a fake of what reaches the daemon (working, idle, sleeping, archived, gone and not hosted sessions), cards (pressed, twice, stale, dismissed, after a restart), Undo, Send as mine and its refusals, the watch, the limits, the stop switch, the endpoints and `master` off, and the driver's per-turn tool list.
+- `tests/master-memory.test.ts`: the memory tools and their limits, a secret refused, a rule kept only by Keep, a session's words only as a note, versions, recall's ranking, cap and last use, the index (pinned first, the projects in view, its caps), the first message carrying it, the closing pass (three at most, its cost, its setting), `masterMemory` off, the Memory page's endpoints.
 - `tests/hook.test.ts`: the prompt hook's two notes (matched once, a claim with no record, no match after ten minutes).
 - `web/src/lib/master.test.ts`: the chat as plain data, send and answer cards' words, replies under their card, the @ pick, Send as mine's question, cards' words, the Activity lines.
-- `tests/e2e/master.e2e.ts`: the page against the e2e server, its model a few rules (`tests/e2e/master-sdk.ts`).
+- `web/src/lib/master-memory.test.ts`: the Memory page's groups, lines, menu and Markdown, the remember card's words.
+- `tests/e2e/master.e2e.ts`: the page against the e2e server, its model a few rules (`tests/e2e/master-sdk.ts`); `tests/e2e/master-memory.e2e.ts`: Remembered with Undo, a rule's Keep, the Memory page by mouse and keys, a pinned memory in a new conversation's first answer.

@@ -4,6 +4,7 @@ import { useNavigate } from '@tanstack/react-router';
 import {
   ArrowDownToLine,
   Bot,
+  Brain,
   CalendarDays,
   ChartColumn,
   CircleDot,
@@ -68,6 +69,7 @@ import {
   INBOX_PAGE,
   LAYOUT_LABEL,
   MASTER,
+  MASTER_MEMORY,
   NEEDS_YOU,
   SESSIONS_PAGE,
   SKILLS_PAGE,
@@ -415,6 +417,13 @@ export default function CommandPalette({
             icon: Bot,
             hint: hintOf('goMaster'),
             run: then(() => void navigate({ to: '/master' })),
+          },
+          {
+            id: 'master-memory',
+            label: MASTER_MEMORY,
+            words: 'master memory remember forget preferences decisions rules notes pin export',
+            icon: Brain,
+            run: then(() => void navigate({ to: '/master/memory' })),
           },
         ]),
     ...(!helperOn

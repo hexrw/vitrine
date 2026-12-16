@@ -214,6 +214,16 @@ const masterRoute = createRoute({
   ),
 });
 
+/** What the master remembers: `/master/memory` (docs/master.md, "Memory"). */
+const masterMemoryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/master/memory',
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/master-memory-route')),
+    'MasterMemoryRoute',
+  ),
+});
+
 /** What sessions used: `/usage?range=30&split=model&session=<id>` (docs/usage.md). */
 const usageRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -357,6 +367,7 @@ const routeTree = rootRoute.addChildren([
   searchRoute,
   usageRoute,
   masterRoute,
+  masterMemoryRoute,
   projectsRoute,
   projectRoute,
   workItemRoute,

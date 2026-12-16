@@ -1400,3 +1400,57 @@ export const clockGaps = sqliteTable(
   },
   (table) => [index('clock_gaps_to').on(table.toAt)],
 );
+
+/**
+ * The master's memory (src/server/master/memory.ts): one short text each, kept by the master or
+ * the owner, for the install, a project or a session.
+ */
+export const masterMemories = sqliteTable(
+  'master_memories',
+  {
+    /** 'm-' and eight hex digits: short, as the index in front of a conversation names it. */
+    id: text('id').primaryKey(),
+    /** preference, fact, decision, rule or note. */
+    kind: text('kind').notNull(),
+    /** install, project or session. */
+    scope: text('scope').notNull(),
+    /** The project's id or the session's id; null for the install. */
+    scopeId: text('scope_id'),
+    /** The project's name or the session's title when it was kept. */
+    scopeName: text('scope_name'),
+    /** At most 500 characters, passed through the redaction rules unchanged. */
+    text: text('text').notNull(),
+    /** chat, conversation (the closing pass), session (a note only) or page. */
+    source: text('source').notNull(),
+    /** The session or the conversation it came from. */
+    sourceId: text('source_id'),
+    sourceTitle: text('source_title'),
+    /** The master's answer that kept it. */
+    fromMessageId: text('from_message_id'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    /** When recall last returned it. */
+    lastUsedAt: integer('last_used_at'),
+    /** How many times recall returned it. */
+    uses: integer('uses').notNull().default(0),
+    pinned: integer('pinned', { mode: 'boolean' }).notNull().default(false),
+    /** kept. */
+    state: text('state').notNull().default('kept'),
+  },
+  (table) => [index('master_memories_scope').on(table.scope, table.scopeId)],
+);
+
+/** A memory's earlier text and kind, kept by each edit. */
+export const masterMemoryVersions = sqliteTable(
+  'master_memory_versions',
+  {
+    id: text('id').primaryKey(),
+    memoryId: text('memory_id')
+      .notNull()
+      .references((): AnySQLiteColumn => masterMemories.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    text: text('text').notNull(),
+    at: integer('at').notNull(),
+  },
+  (table) => [index('master_memory_versions_memory').on(table.memoryId, table.at)],
+);

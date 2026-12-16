@@ -731,6 +731,24 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     unit: 'days',
     helper: 'never',
   },
+  masterMemory: {
+    group: 'master',
+    type: 'boolean',
+    label: 'Master memory',
+    description:
+      'The master keeps short notes of your preferences and decisions and reads them when a conversation starts; you read, edit and delete them on its Memory page. Off: nothing is kept or read.',
+    default: true,
+    helper: 'never',
+  },
+  masterMemoryNotes: {
+    group: 'master',
+    type: 'boolean',
+    label: 'Notes when a conversation closes',
+    description:
+      'When you start a new conversation, the one before is read once by the cheapest model, which keeps up to three notes from it (about $0.001).',
+    default: true,
+    helper: 'never',
+  },
 
   // ----------------------------------------------------------------------- inbox
   inboxMuted: {

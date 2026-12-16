@@ -80,6 +80,12 @@ export function stepLabel(step: HelperStep): string {
     case 'read_conversation':
       line = MASTER_STEP.read_conversation(subject);
       break;
+    case 'recall':
+      line = MASTER_STEP.recall(subject, count);
+      break;
+    case 'forget':
+      line = MASTER_STEP.forget(subject);
+      break;
     case 'search_conversation':
       line = MASTER_STEP.search_conversation(subject, count);
       break;
