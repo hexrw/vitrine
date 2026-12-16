@@ -62,6 +62,7 @@ import {
 import { herdrInstalled, herdrPanes, importHerdr, importRowView } from '../daemon/herdr.ts';
 import { sameToken, socketPath, terminalToken } from '../daemon/paths.ts';
 import { MODEL_NAME, modelRefusal } from '../daemon/protocol.ts';
+import { renameSession } from '../daemon/rename.ts';
 import { watchTrust } from '../daemon/trust.ts';
 import type {
   HerdrImportResponse,
@@ -706,7 +707,11 @@ export class TerminalBridge {
       if (title !== null && typeof title !== 'string') {
         return c.json({ error: 'expected { title: string | null }' }, 400);
       }
-      const session = await call('rename', { id: c.req.param('id'), title }, opts);
+      // Its Claude session is named with it (src/daemon/rename.ts): the board says the same.
+      const done = await renameSession(db, c.req.param('id'), title, opts);
+      const session = done?.hosted[0];
+      if (!done || !session) return c.json({ error: 'no such session' }, 404);
+      if (done.sessionId) this.#options.hub?.notify([done.sessionId]);
       return c.json({ session: facts(session) } satisfies HostedSessionResponse);
     });
 

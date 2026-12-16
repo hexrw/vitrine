@@ -40,6 +40,15 @@ describe('bindingsFor', () => {
     expect(page.has('Enter')).toBe(false);
   });
 
+  test('r renames: on the session page and on Sessions, where the Inbox’s r reads', () => {
+    expect(bindingsFor(['everywhere', 'session']).get('r')).toBe('session.rename');
+    expect(bindingsFor(['everywhere', 'terminals']).get('r')).toBe('terminals.rename');
+    expect(findShortcuts('rename').map((f) => f.shortcut.id)).toEqual([
+      'session.rename',
+      'terminals.rename',
+    ]);
+  });
+
   test('lists the keys the app listens for on a screen, sequences included', () => {
     const board = bindingsFor(['everywhere', 'board']);
     expect(board.get('g b')).toBe('goBoard');

@@ -7,6 +7,7 @@ import {
   Ellipsis,
   GitPullRequest,
   Link as LinkIcon,
+  Pencil,
   Pin,
   Shapes,
   SquareTerminal,
@@ -20,6 +21,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
@@ -29,7 +31,10 @@ import { openIconPicker } from '@/features/icons/picker-host';
 import { useTabVisible } from '@/hooks/use-tab-visible';
 import { isHttpUrl } from '@/lib/files';
 import { ROW_MENU } from '@/lib/glossary-menus';
+import { TERMINAL } from '@/lib/glossary-terminal';
 import { displayTitle, resumeCommand } from '@/lib/names';
+import { keyHint, keyShortcut } from '@/lib/row-menu';
+import { onMac } from '../shortcuts/keys-view';
 
 type CopyState = 'idle' | 'copied' | 'failed';
 
@@ -177,21 +182,27 @@ export function BringBackOnOpen({ session }: { session: Session }) {
 }
 
 /**
- * A session's other actions, in a menu: copy its link or resume command, open
+ * A session's other actions, in a menu: rename it, copy its link or resume command, open
  * its pull request, archive it or bring it back.
  */
 export function SessionMenu({
   session,
   resume = false,
+  onRename,
 }: {
   session: Session;
   /** Offers the resume command too, where no button beside the menu does. */
   resume?: boolean;
+  /** Offers Rename, where the page can rename the title in place (its R key). */
+  onRename?: () => void;
 }) {
   const hide = useHideSession(session);
   const hidden = session.archived;
+  // Rename closes the menu itself, in the same render that draws the field (an entry's select
+  // renders at once): the menu's focus trap is gone before the field takes the focus.
+  const [open, setOpen] = useState(false);
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
       <Tooltip>
         <TooltipTrigger asChild>
           <DropdownMenuTrigger asChild>
@@ -202,7 +213,35 @@ export function SessionMenu({
         </TooltipTrigger>
         <TooltipContent>More</TooltipContent>
       </Tooltip>
-      <DropdownMenuContent align="end" className="min-w-56 p-1.5">
+      <DropdownMenuContent
+        align="end"
+        className="min-w-56 p-1.5"
+        onCloseAutoFocus={(event) => {
+          // Rename's field keeps the focus it took as the menu closed.
+          const active = document.activeElement;
+          if (active && active !== document.body && !active.closest('[role="menu"]')) {
+            event.preventDefault();
+          }
+        }}
+      >
+        {onRename && (
+          <DropdownMenuItem
+            aria-keyshortcuts={keyShortcut({ shortcut: 'session.rename' }, onMac())}
+            onSelect={() => {
+              setOpen(false);
+              onRename();
+            }}
+          >
+            <Pencil aria-hidden="true" />
+            {TERMINAL.rename}
+            <DropdownMenuShortcut
+              aria-hidden="true"
+              className="pl-4 tracking-normal pointer-coarse:hidden"
+            >
+              {keyHint({ shortcut: 'session.rename' }, onMac())}
+            </DropdownMenuShortcut>
+          </DropdownMenuItem>
+        )}
         {resume && (
           <DropdownMenuItem
             onSelect={() => void copy(resumeCommand(session), 'the resume command')}

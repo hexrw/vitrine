@@ -86,8 +86,9 @@ export interface Session {
   /** Claude Code's title for the session. */
   name: string | null;
   /**
-   * The title given to it where Vitrine runs it (Rename, New session's title), which every page
-   * names it by before `name` (src/shared/session-title.ts). Absent from older servers.
+   * The title given to it: where Vitrine runs it (Rename, New session's title), else by the owner
+   * with Rename on its page; every page names it by this before `name`
+   * (src/shared/session-title.ts). Absent from older servers.
    */
   givenTitle?: string | null;
   cwd: string | null;
@@ -1425,6 +1426,7 @@ export interface ErrorResponse {
 //   PATCH  /api/sessions/:id            SessionPatch                  -> { ok: true }
 //   POST   /api/sessions/:id/viewed     (no body)                     -> ViewedResponse
 //   PUT    /api/sessions/:id/order      ItemOrder                     -> { ok: true }   409 when stale
+//   PUT    /api/sessions/:id/title      SessionTitle                  -> SessionTitleResponse
 //   POST   /api/items/:id/move          ItemMove                      -> { ok: true }
 //   DELETE /api/items/:id               moves the item to the trash   -> { ok: boolean }
 //   POST   /api/items/:id/restore       back from the trash           -> { ok: true }
@@ -1444,6 +1446,23 @@ export interface ErrorResponse {
 export interface ViewedResponse {
   ok: true;
   viewedAt: number;
+}
+
+/**
+ * Rename (src/daemon/rename.ts): the owner's name for the session, a Claude session id or a hosted
+ * record's id; empty or null goes back to the automatic title.
+ */
+export interface SessionTitle {
+  title: string | null;
+}
+
+export interface SessionTitleResponse {
+  /** The board's session named, when the board knows it (a record's may have no Claude session yet). */
+  sessionId: string | null;
+  /** The name as stored (spaces folded, at most 200 characters); null: the automatic title. */
+  givenTitle: string | null;
+  /** The records that run it, renamed with it, as the daemon (or the store without one) answered. */
+  hosted: HostedSession[];
 }
 
 /** Every item on the session's page (not trashed), each once, in the new order. */
@@ -3526,6 +3545,12 @@ export interface HostedSession {
   project?: ProjectRef | null;
   /** Its Claude session's name as the board shows it (Claude Code's title for it); null when not known. */
   claudeTitle?: string | null;
+  /**
+   * The name the owner gave its Claude session with Rename (sessions.given_title), which the one
+   * title rule reads after the record's own title (titleGiven in src/shared/session-title.ts).
+   * Null when none; absent from older servers.
+   */
+  boardTitle?: string | null;
   /** Ticket keys the board knows for it: its Claude session's own ticket first, each once. */
   tickets?: string[];
   /** Its Claude session's own pull request, else the one it opened (as on its board card). */

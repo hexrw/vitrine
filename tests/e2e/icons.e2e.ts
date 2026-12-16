@@ -85,6 +85,20 @@ const rowOf = (page: Page, id: string) =>
   });
 const mark = (row: Locator) => row.locator('[data-icon-mark]');
 
+/**
+ * ↓ through the open menu until `item` has the focus, each press waited for: the menu moves the
+ * focus a moment after the key (Radix's roving focus, on a timer), so a press sent before that
+ * would start from the same entry and land where the last one did.
+ */
+async function downTo(page: Page, item: Locator): Promise<void> {
+  for (let i = 0; i < 40 && !(await item.evaluate((el) => el === document.activeElement)); i++) {
+    const before = await page.evaluateHandle(() => document.activeElement);
+    await page.keyboard.press('ArrowDown');
+    await page.waitForFunction((was) => document.activeElement !== was, before);
+    await before.dispose();
+  }
+}
+
 /** The palette colour's value as the page computes it. */
 const tokenColor = (page: Page, name: string) =>
   page.evaluate((n) => {
@@ -164,13 +178,7 @@ test('marks on the rows, Change icon… by mouse and by keys, the session kept f
     await two.locator('[data-session-link]').focus();
     await page.keyboard.press('Shift+F10');
     const change = menu.getByRole('menuitem', { name: 'Change icon…' });
-    for (
-      let i = 0;
-      i < 40 && !(await change.evaluate((el) => el === document.activeElement));
-      i++
-    ) {
-      await page.keyboard.press('ArrowDown');
-    }
+    await downTo(page, change);
     await expect(change).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(dialog).toBeVisible();
@@ -284,13 +292,7 @@ test('a project’s icon: chosen on its page, shown and changed on its heading i
     await heading.focus();
     await page.keyboard.press('Shift+F10');
     const change = menu.getByRole('menuitem', { name: 'Change icon…' });
-    for (
-      let i = 0;
-      i < 12 && !(await change.evaluate((el) => el === document.activeElement));
-      i++
-    ) {
-      await page.keyboard.press('ArrowDown');
-    }
+    await downTo(page, change);
     await expect(change).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(dialog.getByRole('searchbox', { name: 'Search icons' })).toBeFocused();

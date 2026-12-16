@@ -113,6 +113,7 @@ export function withBoardFacts(
           .select({
             id: t.sessions.id,
             name: t.sessions.name,
+            givenTitle: t.sessions.givenTitle,
             ticket: t.sessions.ticket,
             projectId: t.sessions.projectId,
             updatedAt: t.sessions.updatedAt,
@@ -226,6 +227,7 @@ export function withBoardFacts(
       ...s,
       project,
       claudeTitle: row?.name?.trim() || null,
+      boardTitle: row?.givenTitle?.trim() || null,
       tickets: uniqueKeys([
         row?.ticket,
         ...(ref?.workItems ?? []).map((w) => w.key),

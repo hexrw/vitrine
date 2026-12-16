@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { HostedSession } from '@shared/types';
 import {
+  automaticTitle,
   endedLabel,
   folderName,
   folderSuggestions,
@@ -47,6 +48,25 @@ describe('names and paths', () => {
     expect(hostedTitle(hosted({ title: '  ' }))).toBe('shop');
     expect(folderName('/a/b/')).toBe('b');
     expect(folderName('/')).toBe('/');
+  });
+
+  test('the name given with Rename: after the record’s own title, before Claude’s; emptied, Claude’s', () => {
+    const claude = { claudeTitle: 'Fix the cart total', claudeSessionId: 'c1' };
+    // A record without a title of its own (its folder's name) shows the owner's name for its session.
+    expect(hostedTitle(hosted({ ...claude, title: 'shop', boardTitle: 'Cart, by hand' }))).toBe(
+      'Cart, by hand',
+    );
+    expect(
+      hostedTitle(hosted({ ...claude, title: 'Coupon fix', boardTitle: 'Cart, by hand' })),
+    ).toBe('Coupon fix');
+    expect(hostedTitle(hosted({ ...claude, title: null, boardTitle: '  ' }))).toBe(
+      'Fix the cart total',
+    );
+    // What the field says an empty name brings back: never the name being replaced.
+    expect(
+      automaticTitle(hosted({ ...claude, title: 'Cart, by hand', boardTitle: 'Cart, by hand' })),
+    ).toBe('Fix the cart total');
+    expect(automaticTitle(hosted({ title: 'Cart, by hand' }))).toBe('shop');
   });
 
   test('home folders read as ~', () => {

@@ -61,6 +61,8 @@ export const sessions = sqliteTable('sessions', {
   processStartedAt: integer('process_started_at'),
   /** Its icon as JSON, the session's own pick and the owner's (src/core/icon-store.ts); null: none. */
   icon: text('icon'),
+  /** The name the owner gave it with Rename (src/daemon/rename.ts); null for the automatic title. */
+  givenTitle: text('given_title'),
 });
 
 export const objects = sqliteTable('objects', {

@@ -453,6 +453,9 @@ export const MIGRATIONS: readonly Migration[] = [
   // LATER_COLUMNS, added only where missing (step 4's backfill writes projects with today's
   // schema, so an older store gains them before it).
   (db) => addLaterColumns(db.sqlite),
+  // The name the owner gave a session with Rename (src/daemon/rename.ts), which no title of Claude
+  // Code's replaces: sessions.given_title, from LATER_COLUMNS, added only where missing.
+  (db) => addLaterColumns(db.sqlite),
 ];
 
 /**
@@ -496,6 +499,7 @@ const LATER_COLUMNS: readonly (readonly [table: string, column: string, type: st
   ['sessions', 'archived_why', 'TEXT'],
   ['sessions', 'icon', 'TEXT'],
   ['projects', 'icon', 'TEXT'],
+  ['sessions', 'given_title', 'TEXT'],
 ];
 const LATER_COLUMNS_STEP = 6;
 

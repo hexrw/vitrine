@@ -191,7 +191,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
         },
     archived ? null : autoAcceptEntry(s),
     // organise
-    { id: 'rename', label: TERMINAL.rename, group: 'organise' },
+    { id: 'rename', label: TERMINAL.rename, group: 'organise', shortcut: 'terminals.rename' },
     // Its icon belongs to its Claude session, which a record not started yet does not have.
     {
       id: 'changeIcon',

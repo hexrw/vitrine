@@ -55,6 +55,7 @@ export type ShortcutId =
   | 'session.open'
   | 'session.edit'
   | 'session.pin'
+  | 'session.rename'
   | 'session.back'
   | 'terminals.next'
   | 'terminals.prev'
@@ -77,6 +78,7 @@ export type ShortcutId =
   | 'terminals.interrupt'
   | 'terminals.choose'
   | 'terminals.done'
+  | 'terminals.rename'
   | 'skills.next'
   | 'skills.prev'
   | 'skills.search'
@@ -185,6 +187,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'session.open', keys: ['Enter'] },
     { id: 'session.edit', keys: ['e'] },
     { id: 'session.pin', keys: ['p'] },
+    { id: 'session.rename', keys: ['r'] },
     { id: 'session.back', keys: ['u', 'Backspace'] },
   ],
   terminals: [
@@ -210,6 +213,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'terminals.interrupt', keys: ['Escape'], listed: true },
     { id: 'terminals.choose', keys: ['x'] },
     { id: 'terminals.done', keys: ['e'] },
+    { id: 'terminals.rename', keys: ['r'] },
   ],
   skills: [
     { id: 'skills.next', keys: ['j'] },

@@ -186,7 +186,7 @@ function click(selector: string): boolean {
 /**
  * The session page's keys: j/k (or ] and [) between rows, o opens or closes
  * one, x opens or closes them all, v switches a row between strip and grid,
- * h/l step through the exhibits of the open rows, Enter, e, p and u.
+ * h/l step through the exhibits of the open rows, Enter, e, p, r and u.
  */
 export function useExhibitKeys(): void {
   const navigate = useNavigate();
@@ -207,6 +207,7 @@ export function useExhibitKeys(): void {
     'session.open': openFocused,
     'session.edit': editFocused,
     'session.pin': () => click('[data-pin-session]'),
+    'session.rename': () => click('[data-rename-session]'),
     'session.back': () => void navigate({ to: '/', search: lastBoardSearch() }),
   });
 }

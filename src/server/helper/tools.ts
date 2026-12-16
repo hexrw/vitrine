@@ -61,7 +61,7 @@ import {
   optionsProblem,
   titleProblem,
 } from '../../shared/project-sections.ts';
-import { givenTitle, sessionTitle } from '../../shared/session-title.ts';
+import { sessionTitle, titleGiven } from '../../shared/session-title.ts';
 import { SETTING_GROUPS, SETTINGS, settingOf } from '../../shared/settings-registry.ts';
 import { defaultWhere } from '../../shared/start-where.ts';
 import type {
@@ -217,7 +217,7 @@ function cardTitle(c: SessionCard): string {
 function hostedTitle(h: HostedSession): string {
   const title = sessionTitle({
     id: h.id,
-    givenTitle: givenTitle(h, h.claudeTitle),
+    givenTitle: titleGiven(h, h.boardTitle, h.claudeTitle),
     name: h.claudeTitle,
     cwd: h.cwd,
   });

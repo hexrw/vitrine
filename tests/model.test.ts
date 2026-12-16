@@ -579,6 +579,10 @@ describe("upgrading to the sessions' life cycle", () => {
 
 describe('upgrading to icons', () => {
   test('sessions and projects gain an empty icon, keep their rows, and nothing else changes', () => {
+    // Its step comes right after the one that makes the groups' tables.
+    const step =
+      MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('session_group_members')) + 1;
+    expect(step).toBeGreaterThan(1);
     const path = join(HOME, 'before-icons.db');
     const before = open(path);
     before.sqlite.exec(
@@ -586,7 +590,7 @@ describe('upgrading to icons', () => {
        ALTER TABLE projects DROP COLUMN icon;
        INSERT INTO sessions (id, name, status) VALUES ('s1', 'Fix the cart', 'idle');
        INSERT INTO projects (id, name, created_at, updated_at) VALUES ('p1', 'shop', 1, 1);
-       PRAGMA user_version = ${SCHEMA_VERSION - 1};`,
+       PRAGMA user_version = ${step};`,
     );
     before.sqlite.close();
     const up = open(path);
@@ -600,6 +604,34 @@ describe('upgrading to icons', () => {
       icon: null,
     });
     up.sqlite.close();
+  });
+});
+
+describe('upgrading to names given with Rename', () => {
+  test('sessions gain given_title, empty, keep their rows, and a second run changes nothing', () => {
+    const path = join(HOME, 'before-given-title.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `ALTER TABLE sessions DROP COLUMN given_title;
+       INSERT INTO sessions (id, name, status) VALUES ('s1', 'Fix the cart', 'ended');
+       PRAGMA user_version = ${SCHEMA_VERSION - 1};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(up.sqlite.query('SELECT id, name, given_title FROM sessions').all()).toEqual([
+      { id: 's1', name: 'Fix the cart', given_title: null },
+    ]);
+    up.sqlite.exec(
+      `UPDATE sessions SET given_title = 'Cart, by hand';
+       PRAGMA user_version = ${SCHEMA_VERSION - 1};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT given_title FROM sessions').get()).toEqual({
+      given_title: 'Cart, by hand',
+    });
+    again.sqlite.close();
   });
 });
 
