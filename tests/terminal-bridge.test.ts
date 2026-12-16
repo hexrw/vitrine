@@ -1,5 +1,6 @@
-// The web server's bridge to the session daemon: who may use it (loopback, Host, Origin, proxy
-// headers, the terminal token, a non-loopback bind), the REST endpoints and the WebSocket relay.
+// The web server's bridge to the session daemon: who may use it (loopback, Origin, proxy headers,
+// the terminal token, a non-loopback bind), the REST endpoints and the WebSocket relay. A name
+// that is not this server's in Host is the gate's, before the bridge (tests/gate.test.ts).
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -34,7 +35,6 @@ function serveBridge(host: string): Bun.Server<BridgeSocket> {
     db,
     host,
     boardToken: () => board,
-    url: () => 'http://vitrine.test',
   });
   return Bun.serve({
     hostname: '127.0.0.1',
@@ -91,17 +91,6 @@ describe('who may use terminals', () => {
       headers: { 'Sec-Fetch-Site': 'cross-site' },
     });
     expect(await refusal(cross)).toContain('cross-site');
-  });
-
-  test("a name that is not this server's is refused (DNS rebinding)", async () => {
-    const res = await fetch(`${base}/api/hosted-sessions/token`, {
-      headers: { Host: `rebound.evil.test:${server.port}` },
-    });
-    expect(await refusal(res)).toContain("not this server's name");
-    const named = await fetch(`${base}/api/hosted-sessions/token`, {
-      headers: { Host: 'vitrine.test' },
-    });
-    expect(named.status).toBe(200);
   });
 
   test('through a proxy, only with the board access token', async () => {

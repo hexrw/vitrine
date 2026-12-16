@@ -273,15 +273,13 @@ describe('the API', () => {
     });
   });
 
-  test('a write from another site, another name or another machine is refused', async () => {
+  // A name that is not this server's in Host: the gate refuses it first (tests/gate.test.ts).
+  test('a write from another site or another machine is refused', async () => {
     const write = (headers: Record<string, string>, env: object = LOCAL) =>
       send<{ error: string }>('PATCH', '/api/settings', { accent: 'pink' }, headers, env);
     expect((await write({ Origin: 'http://evil.example', Host: 'localhost:4747' })).status).toBe(
       403,
     );
-    expect(
-      (await write({ Host: 'evil.example:4747', Origin: 'http://evil.example:4747' })).status,
-    ).toBe(403);
     expect((await write({ 'Sec-Fetch-Site': 'cross-site' })).status).toBe(403);
     const away = { requestIP: () => ({ address: '192.168.1.20' }) };
     expect((await write({}, away)).status).toBe(403);

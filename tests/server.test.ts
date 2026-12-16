@@ -195,7 +195,8 @@ describe('writes from other sites', () => {
     expect((await page()).session.archived).toBe(false);
   });
 
-  test('a same-origin write and a cross-origin read are allowed', async () => {
+  // A read from another site's page: the gate refuses it before the app (tests/gate.test.ts).
+  test('a same-origin write is allowed', async () => {
     const write = await send(
       'PATCH',
       `/api/sessions/${SID}`,
@@ -203,7 +204,6 @@ describe('writes from other sites', () => {
       { Origin: 'http://localhost:4747', Host: 'localhost:4747' },
     );
     expect(write.status).toBe(200);
-    expect((await get('/api/sessions', { Origin: 'http://evil.example' })).status).toBe(200);
   });
 });
 

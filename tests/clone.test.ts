@@ -93,7 +93,6 @@ function serveBridge(github: GitHubAccess): string {
     socket: join(root, 'no-daemon.sock'),
     token: () => TOKEN,
     boardToken: () => undefined,
-    url: () => 'http://vitrine.test',
     github,
   });
   const server = Bun.serve({

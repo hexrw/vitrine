@@ -27,6 +27,7 @@ interface Config {
   host?: string;
   port?: number;
   url?: string;
+  allowedHosts?: unknown;
 }
 
 /** Settings written by install.sh; the environment wins over the file. */
@@ -43,6 +44,17 @@ function config(): Config {
 
 export const listenPort = () => Number(process.env.VITRINE_PORT || config().port || 4747);
 export const listenHost = () => process.env.VITRINE_HOST || config().host || '127.0.0.1';
+
+/**
+ * More host names the server answers to, as written (src/core/host-names.ts reads them):
+ * VITRINE_ALLOWED_HOSTS, separated by commas or spaces, or `allowedHosts` in config.json, a list
+ * or such a string. None by default.
+ */
+export function allowedHostsSetting(): unknown[] {
+  const saved = process.env.VITRINE_ALLOWED_HOSTS || config().allowedHosts;
+  if (typeof saved === 'string') return saved.split(/[\s,]+/).filter(Boolean);
+  return Array.isArray(saved) ? saved : [];
+}
 
 /** The address a person opens, as printed after every command. */
 export function baseUrl(): string {

@@ -2,10 +2,10 @@
 // WebSocket per open terminal, relayed to the daemon's socket. The contract is documented in
 // src/shared/types.ts (hosted sessions).
 //
-// Typing into a terminal runs commands as the owner, so every request must:
+// Typing into a terminal runs commands as the owner, so every request, past the server's gate
+// (src/server/gate.ts: Host names this server; Origin, when sent, is this server), must:
 //   - reach a server bound to loopback, or one with a board access token configured (otherwise
 //     the feature is off);
-//   - name this server in its Host header (a page that rebinds its own name to 127.0.0.1 cannot);
 //   - come from this server's own pages: Origin, when sent, is this server (always required on
 //     the WebSocket), and a browser's Sec-Fetch-Site is same-origin or none;
 //   - come from this machine directly (a loopback peer, no proxy headers), or carry the board
@@ -18,9 +18,9 @@ import { isAbsolute, resolve } from 'node:path';
 import { Hono } from 'hono';
 import { CloneError } from '../core/clone.ts';
 import type { Db } from '../core/db.ts';
+import { LOOPBACK_NAMES } from '../core/host-names.ts';
 import { findHosted, HostedError, listHosted, toHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
-import { baseUrl } from '../core/paths.ts';
 import { repliesOf } from '../core/replies.ts';
 import { GitHubAccess } from '../core/repositories.ts';
 import { resumableList } from '../core/resumable.ts';
@@ -72,12 +72,15 @@ import type { ChatLive } from './chat-live.ts';
 import { chatBridgeRoutes } from './chat-routes.ts';
 import { CLONES_PATH, cloneRoutes } from './clone-routes.ts';
 import { internalError } from './errors.ts';
+import { isLoopback, PROXY_HEADERS, sameOrigin } from './gate.ts';
 import { HELPER_PREFIX, HELPER_STREAM, helperRoutes } from './helper/routes.ts';
 import type { Helper } from './helper/service.ts';
 import { lifecycleRoutes } from './lifecycle.ts';
 import { type ServerSlot, slotRoutes } from './slot-routes.ts';
 
 export const HOSTED_PREFIX = '/api/hosted-sessions';
+/** A hosted session's terminal: a WebSocket, upgraded in `fetch` rather than by a route. */
+const TERMINAL_PATH = `${HOSTED_PREFIX}/:id/terminal`;
 
 /** A browser's buffered bytes past which it gets no output until it drains. */
 const BROWSER_HIGH = 1024 * 1024;
@@ -104,8 +107,6 @@ export interface TerminalBridgeOptions {
   boardToken?: () => string | undefined;
   /** The terminal token. */
   token?: () => string;
-  /** The address people open (VITRINE_URL): its host name is accepted in Host. */
-  url?: () => string;
   /** The pages' change stream (/api/events): told when a starting session's dialog comes or goes. */
   hub?: ChangeStream;
   /** How often the list is read while a session starts up and pages listen (StartupWatch). */
@@ -182,23 +183,6 @@ export class StartupWatch {
   }
 }
 
-const LOOPBACK_NAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
-
-export const isLoopbackAddress = (address: string): boolean =>
-  address === '::1' ||
-  address.startsWith('127.') ||
-  address.startsWith('::ffff:127.') ||
-  address === 'localhost';
-
-/** The host name of a Host header, without the port. */
-function hostName(header: string): string {
-  const v6 = /^\[([^\]]+)\]/.exec(header);
-  if (v6?.[1]) return v6[1].toLowerCase();
-  return header.replace(/:\d+$/, '').toLowerCase();
-}
-
-const PROXY_HEADERS = ['forwarded', 'x-forwarded-for', 'x-real-ip', 'tailscale-user-login'];
-
 function statusOf(error: unknown): 400 | 403 | 404 | 409 | 500 | 503 {
   if (error instanceof DaemonUnavailable) return 503;
   const status =
@@ -243,6 +227,12 @@ export class TerminalBridge {
     if (off) console.warn(`vitrine: ${off}`);
   }
 
+  /** Every route the bridge answers, its terminal WebSocket included (the gate's inventory test). */
+  get routes(): { method: string; path: string }[] {
+    const routes = this.#app.routes.map(({ method, path }) => ({ method, path }));
+    return [...routes, { method: 'GET', path: TERMINAL_PATH }];
+  }
+
   handles(path: string): boolean {
     if (path === HOSTED_PREFIX || path.startsWith(`${HOSTED_PREFIX}/`)) return true;
     return (
@@ -254,7 +244,7 @@ export class TerminalBridge {
   /** Why the feature is off, or null when it is on. */
   disabled(): string | null {
     const host = this.#options.host;
-    if (isLoopbackAddress(host) || LOOPBACK_NAMES.has(host)) return null;
+    if (isLoopback(host) || LOOPBACK_NAMES.has(host.replace(/^\[|\]$/g, ''))) return null;
     if (this.#boardToken()) return null;
     return (
       `terminals are off: the server listens on ${host}, beyond this machine, and no board ` +
@@ -318,43 +308,23 @@ export class TerminalBridge {
     return (this.#options.token ?? terminalToken)();
   }
 
-  #allowedHost(name: string): boolean {
-    if (LOOPBACK_NAMES.has(name)) return true;
-    const { host } = this.#options;
-    if (name === host.toLowerCase()) return true;
-    try {
-      return (
-        new URL((this.#options.url ?? baseUrl)()).hostname.toLowerCase().replace(/^\[|\]$/g, '') ===
-        name
-      );
-    } catch {
-      return false;
-    }
-  }
-
   /** Why a request is refused, or null. */
   #refuse(req: Request, server: Bun.Server<BridgeSocket>, url: URL): string | null {
     const off = this.disabled();
     if (off) return off;
+    // Host names this server: the gate checked it before this (src/server/gate.ts).
     const host = req.headers.get('host') ?? url.host;
-    if (!this.#allowedHost(hostName(host))) return `not this server's name: ${hostName(host)}`;
     const websocket = req.headers.get('upgrade')?.toLowerCase() === 'websocket';
     const origin = req.headers.get('origin');
-    if (origin !== null || websocket) {
-      let same = false;
-      try {
-        same = origin !== null && new URL(origin).host.toLowerCase() === host.toLowerCase();
-      } catch {
-        same = false;
-      }
-      if (!same) return 'only this board may open terminals (cross-origin request refused)';
+    if (origin === null ? websocket : !sameOrigin(origin, host)) {
+      return 'only this board may open terminals (cross-origin request refused)';
     }
     const site = req.headers.get('sec-fetch-site');
     if (site !== null && site !== 'same-origin' && site !== 'none') {
       return 'only this board may open terminals (cross-site request refused)';
     }
     const peer = server.requestIP(req)?.address ?? '';
-    const local = isLoopbackAddress(peer) && !PROXY_HEADERS.some((h) => req.headers.has(h));
+    const local = isLoopback(peer) && !PROXY_HEADERS.some((h) => req.headers.has(h));
     if (!local) {
       const board = this.#boardToken();
       const given =

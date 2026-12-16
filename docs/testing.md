@@ -33,7 +33,7 @@ The e2e specs end in `.e2e.ts`, not `.spec.ts`, because `bun test tests` would p
 | Store, migration | `tests/model.test.ts` (schema drift, upgrades), `tests/store.test.ts` |
 | Transcript reading | `tests/transcript.test.ts`, `activity.test.ts`, `work-time.test.ts`, with lines from `tests/transcript-lines.ts` |
 | Work model, providers | `tests/projects.test.ts`, `backfill.test.ts`, `providers.test.ts`, `sync.test.ts`, `issue-keys.test.ts` |
-| API | `tests/api.test.ts`, `server.test.ts`, `data.test.ts`, `backup.test.ts`; an unexpected failure's answer and log line: `server-errors.test.ts` |
+| API | `tests/api.test.ts`, `server.test.ts`, `data.test.ts`, `backup.test.ts`; an unexpected failure's answer and log line: `server-errors.test.ts`; the gate every request meets first, through the real server, every registered route with a foreign Host: `gate.test.ts` |
 | App settings (the registry's checks, the API and who may write, `vitrine settings`) | `tests/settings.test.ts`; the web side in `web/src/lib/appearance.test.ts`, `sidebar.test.ts`, `terminal-settings.test.ts`, `settings-page.test.ts` |
 | Records, action items, To do (versions, keys, expiry on a set clock, the API) | `tests/records.test.ts`, `human-records.test.ts`, `todo.test.ts` |
 | Tool calls (`src/core/calls.ts`: a growing transcript, running, failed and stopped calls, subagents, the cursor, a tail read; the browser rule on browser calls and look-alikes; the endpoints and the confined image read) | `tests/calls.test.ts` |

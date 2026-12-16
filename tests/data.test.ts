@@ -52,17 +52,25 @@ afterAll(() => {
   rmSync(HOME, { recursive: true, force: true });
 });
 
-async function get<T>(path: string, headers: Record<string, string> = {}) {
-  const res = await app.request(path, { headers });
+/** The peer the server sees (Bun's requestIP): this machine, or one on the network. */
+const LOCAL = { requestIP: () => ({ address: '127.0.0.1' }) };
+const AWAY = { requestIP: () => ({ address: '192.168.1.20' }) };
+
+async function get<T>(path: string, headers: Record<string, string> = {}, env: object = LOCAL) {
+  const res = await app.request(path, { headers }, env);
   return { status: res.status, body: (await res.json()) as T };
 }
 
 async function query(sql: string, limit?: number, headers: Record<string, string> = {}) {
-  const res = await app.request('/api/data/query', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...headers },
-    body: JSON.stringify(limit === undefined ? { sql } : { sql, limit }),
-  });
+  const res = await app.request(
+    '/api/data/query',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(limit === undefined ? { sql } : { sql, limit }),
+    },
+    LOCAL,
+  );
   return { status: res.status, body: (await res.json()) as DataQueryResponse & { error?: string } };
 }
 
@@ -312,12 +320,16 @@ describe('protection', () => {
     data.close();
   });
 
-  test('every data endpoint is refused from another site', async () => {
+  test('every data endpoint is refused from another site, another machine or a proxy', async () => {
     const evil = { Origin: 'http://evil.example', Host: 'localhost:4747' };
     expect((await get('/api/data/tables', evil)).status).toBe(403);
     expect((await get('/api/data/tables', { 'Sec-Fetch-Site': 'cross-site' })).status).toBe(403);
     expect((await get('/api/data/tables/items/rows', evil)).status).toBe(403);
     expect((await query('SELECT 1', undefined, evil)).status).toBe(403);
     expect((await get('/api/data/tables', { 'Sec-Fetch-Site': 'same-origin' })).status).toBe(200);
+    const away = await get<{ error: string }>('/api/data/tables', {}, AWAY);
+    expect(away.status).toBe(403);
+    expect(away.body.error).toContain('only from this machine');
+    expect((await get('/api/data/tables', { 'X-Forwarded-For': '10.0.0.2' })).status).toBe(403);
   });
 });

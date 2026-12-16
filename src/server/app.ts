@@ -37,6 +37,7 @@ import {
 import { allProjectRefs } from '../core/refs.ts';
 import { sessionReport } from '../core/reports.ts';
 import { searchEngine } from '../core/search.ts';
+import { secret } from '../core/secrets.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import type { SkillPlaces } from '../core/skills.ts';
@@ -100,8 +101,9 @@ import { callRoutes } from './call-routes.ts';
 import { ChatLive } from './chat-live.ts';
 import { chatRoutes } from './chat-routes.ts';
 import { internalError } from './errors.ts';
+import { sameOrigin } from './gate.ts';
 import { inboxRoutes } from './inbox-routes.ts';
-import { settingsRoutes } from './settings-routes.ts';
+import { settingsRoutes, writeRefused } from './settings-routes.ts';
 import { skillRoutes } from './skill-routes.ts';
 import { usageRoutes } from './usage-routes.ts';
 
@@ -181,6 +183,8 @@ export interface AppOptions {
   skillToken?: () => string;
   /** What sessions do now, from their hooks (src/server/chat-live.ts); one is made when not given. */
   chat?: ChatLive;
+  /** The board access token, which opens the data and the backup from elsewhere; the secrets'. */
+  boardToken?: () => string | undefined;
 }
 
 const SESSION_ID = /^[\w.-]+$/;
@@ -201,15 +205,10 @@ async function readBody(c: Context): Promise<Body | null> {
   }
 }
 
-function sameOrigin(req: Request): boolean {
+/** Whether the request's Origin, when it sends one, is this server ("null" never is). */
+function fromOwnPage(req: Request): boolean {
   const origin = req.headers.get('Origin');
-  if (!origin) return true;
-  const host = req.headers.get('Host') ?? new URL(req.url).host;
-  try {
-    return new URL(origin).host === host;
-  } catch {
-    return false; // "null" and other opaque origins
-  }
+  return !origin || sameOrigin(origin, req.headers.get('Host') ?? new URL(req.url).host);
 }
 
 /** A ProviderSyncRequest from a request body, or null when it is not one. */
@@ -228,15 +227,6 @@ function parseSyncRequest(body: unknown): ProviderSyncRequest | null {
     } else return null;
   }
   return request;
-}
-
-/**
- * A request another site made the browser send: its Origin is not this
- * server, or the browser says it is cross-site. Reads of the database and
- * backups refuse these, as writes do.
- */
-function crossSite(req: Request): boolean {
-  return !sameOrigin(req) || req.headers.get('Sec-Fetch-Site') === 'cross-site';
 }
 
 function contentType(path: string): string {
@@ -422,6 +412,7 @@ export function createApp({
   skillPlaces,
   skillToken,
   chat = new ChatLive(),
+  boardToken = () => secret('boardToken'),
 }: AppOptions) {
   const app = new Hono();
 
@@ -433,7 +424,7 @@ export function createApp({
 
   app.use('*', async (c, next) => {
     const { method } = c.req;
-    if (method !== 'GET' && method !== 'HEAD' && !sameOrigin(c.req.raw)) {
+    if (method !== 'GET' && method !== 'HEAD' && !fromOwnPage(c.req.raw)) {
       return c.json({ error: 'cross-origin write refused' }, 403);
     }
     await next();
@@ -855,9 +846,12 @@ export function createApp({
 
   const data: DataSource = new SqliteData(db.sqlite.filename);
 
+  // The whole store, every row of it: never for a page of another site, and only from this
+  // machine (a loopback peer without proxy headers) or with the board access token.
   for (const path of ['/api/data/*', '/api/backup']) {
     app.use(path, async (c, next) => {
-      if (crossSite(c.req.raw)) return c.json({ error: 'cross-site request refused' }, 403);
+      const no = writeRefused(c, boardToken, 'the data and the backup open');
+      if (no) return c.json({ error: no }, 403);
       await next();
     });
   }

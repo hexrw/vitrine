@@ -1177,7 +1177,6 @@ describe('the endpoints', () => {
     host: '127.0.0.1',
     socket: join(root, 'no-daemon.sock'),
     boardToken: () => undefined,
-    url: () => 'http://vitrine.test',
     helper,
   });
   const server = Bun.serve({

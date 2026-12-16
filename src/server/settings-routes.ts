@@ -19,7 +19,8 @@ import {
 import { sameToken } from '../daemon/paths.ts';
 import { SETTING_GROUPS, SETTINGS } from '../shared/settings-registry.ts';
 import type { SettingsRegistryResponse, SettingsResponse } from '../shared/types.ts';
-import { isLoopback, PROXY_HEADERS, peerOf, refused } from './skill-routes.ts';
+import { isLoopback, PROXY_HEADERS } from './gate.ts';
+import { peerOf, refused } from './skill-routes.ts';
 
 export interface SettingsRouteOptions {
   /** Tells every open page that something changed. */
@@ -29,8 +30,9 @@ export interface SettingsRouteOptions {
 }
 
 /**
- * Why a change is refused, or null: this server's name, its own pages or no browser, and this
- * machine or the board access token. The Inbox's raise route takes the same check.
+ * Why a change is refused, or null: its own pages or no browser (Host is the gate's,
+ * src/server/gate.ts), and this machine or the board access token. The Inbox's raise route takes
+ * the same check, and so do the data and the backup (app.ts).
  */
 export function writeRefused(
   c: Context,
