@@ -1,16 +1,28 @@
 // What the master does to a session, through the same functions the pages' endpoints use: the
 // daemon's existing calls (create, wake or queueWake, send, stop, rename, prompt) and the store's
 // life-cycle marks. No new daemon call. Tests hand the master a fake of this interface.
+//
+// MasterAnswers: how a card answers what a session asks, through the functions To do's own
+// presses use (the chat view's held requests, src/server/chat-live.ts; a recorded question's
+// delivery, src/core/answers.ts).
+import { deliverNow } from '../../core/answers.ts';
 import type { Db } from '../../core/db.ts';
 import { setKeepAwake } from '../../core/lifecycle.ts';
+import { readLive } from '../../core/sessions.ts';
 import { createWorktree } from '../../core/start.ts';
 import { archiveSessions, putToSleep } from '../../daemon/archive.ts';
-import { call, hello } from '../../daemon/client.ts';
+import { call, hello, promptSender } from '../../daemon/client.ts';
 import { socketPath } from '../../daemon/paths.ts';
 import { modelRefusal } from '../../daemon/protocol.ts';
 import { renameSession } from '../../daemon/rename.ts';
 import { watchTrust } from '../../daemon/trust.ts';
-import type { HostedSession } from '../../shared/types.ts';
+import type {
+  ChatAnswer,
+  ChatAnswerResponse,
+  ChatRequest,
+  HostedSession,
+} from '../../shared/types.ts';
+import type { ChatLive } from '../chat-live.ts';
 import { promptSession } from '../chat-routes.ts';
 import { compactSession, openSession } from '../lifecycle.ts';
 
@@ -117,6 +129,38 @@ export function daemonActs(
       const session = await promptSession(db, id, text, opts);
       told(session);
       return session;
+    },
+  };
+}
+
+export interface MasterAnswers {
+  /** The requests held for the owner now (permissions, plans, question dialogs). */
+  requests(): ChatRequest[];
+  /** Answers a held request, as To do's card does; throws when the answer does not fit it. */
+  answer(id: string, answer: ChatAnswer): ChatAnswerResponse;
+  /** Types a recorded question's answer given now into its session, as To do's box does. */
+  deliver(question: string): Promise<void>;
+}
+
+/** The real answers: the chat view's held requests, and the answers' own delivery. */
+export function serverAnswers(
+  db: Db,
+  chat: ChatLive | null,
+  notify: (sessions?: readonly string[]) => void,
+  socket = socketPath(),
+): MasterAnswers {
+  const sender = promptSender(socket);
+  return {
+    requests: () => chat?.requests() ?? [],
+    answer(id, answer) {
+      if (!chat) throw new Error('the chat view is not running in this server');
+      return chat.answer(id, answer);
+    },
+    async deliver(question) {
+      const record = await deliverNow(db, question, sender, {
+        liveElsewhere: (id) => readLive().has(id),
+      });
+      notify([record.sessionId]);
     },
   };
 }

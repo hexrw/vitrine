@@ -5,6 +5,12 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join, resolve } from 'node:path';
 import { ICON_NOTE, TODO_NOTE_MAX } from '../src/cli/hook.ts';
 import { type Db, open } from '../src/core/db.ts';
+import {
+  MASTER_CLAIMED_NOTE,
+  MASTER_FIRST_LINE,
+  MASTER_NOTE,
+  recordSend,
+} from '../src/core/master-sends.ts';
 import { closeRecord, createRecord, updateRecord } from '../src/core/records.ts';
 import * as store from '../src/core/store.ts';
 import { DAY_MS } from '../src/core/todo.ts';
@@ -464,5 +470,46 @@ describe('prompt and the classifier', () => {
     );
     expect(r.out).toBe('');
     expect(existsSync(join(cli.home, 'hooks', 'sub', 'classify'))).toBe(false);
+  });
+});
+
+describe('the master’s messages', () => {
+  const said = (r: { context: { additionalContext: string } | null }) =>
+    r.context?.additionalContext ?? '';
+  const sid = '0193c000-0000-7000-8000-00000000aa01';
+  const send = (prompt: string) =>
+    hook(
+      'prompt',
+      { ...base(sid, 'UserPromptSubmit'), prompt },
+      { VITRINE_CLASSIFIER_MODEL: 'off' },
+    );
+
+  test('a prompt the master typed gets the note once; one that claims it with no record gets the other', async () => {
+    const text = `${MASTER_FIRST_LINE}\nPlease rebase on main.`;
+    recordSend(store$(), {
+      actionId: 'hk1',
+      sessionId: null,
+      hostedId: 'h1',
+      text,
+      now: Date.now(),
+    });
+    const first = said(await send(text));
+    expect(first).toContain(MASTER_NOTE);
+    expect(first).not.toContain(MASTER_CLAIMED_NOTE);
+    // Matched once: the same text again has no record left.
+    const replay = said(await send(text));
+    expect(replay).toContain(MASTER_CLAIMED_NOTE);
+    expect(replay).not.toContain(MASTER_NOTE);
+    // A row older than ten minutes matches nothing.
+    const old = `${MASTER_FIRST_LINE}\nAn older one.`;
+    recordSend(store$(), {
+      actionId: 'hk2',
+      sessionId: null,
+      hostedId: 'h1',
+      text: old,
+      now: Date.now() - 11 * 60_000,
+    });
+    expect(said(await send(old))).toContain(MASTER_CLAIMED_NOTE);
+    expect(said(await send('just the owner typing here'))).not.toContain('master agent');
   });
 });

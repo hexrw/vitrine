@@ -2,8 +2,11 @@
 // tools and acts real on the seeded store and the e2e daemon: reached from the sidebar and by G M;
 // a question answered with its steps; a start card pressed with the mouse; a session picked with
 // @ by the keys and acted on at once, then put back with Undo; a session named in words giving a
-// card pressed by the keys; Send as mine; a reload keeping the chat; the page at 390 px.
+// card pressed by the keys; Send as mine; a send card to two sessions pressed, the replies under
+// it; a permission prompt answered by the master's card; a reload keeping the chat; 390 px.
 
+import { mkdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, HostedSessionsResponse } from '@shared/types';
 
@@ -28,7 +31,7 @@ async function ask(page: Page, words: string) {
 test('the master: ask, a start card, @ and an act with Undo, a card by keys, Send as mine, a reload, a phone', async ({
   page,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(150_000);
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(e.message));
   await page.goto('/');
@@ -44,12 +47,18 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   });
   expect(made.status()).toBe(201);
   const notes = ((await made.json()) as HostedSessionResponse).session;
+  const madeDocs = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd: shop, title: 'Docs pass', cols: 100, rows: 30 },
+  });
+  expect(madeDocs.status()).toBe(201);
+  const docs = ((await madeDocs.json()) as HostedSessionResponse).session;
 
   // The sidebar's entry opens the page; G then M does too.
   await page.getByRole('link', { name: 'Master' }).click();
   await expect(page).toHaveURL(/\/master$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Master' })).toBeVisible();
-  await expect(page.getByText(/cannot write to sessions itself yet/)).toBeVisible();
+  await expect(page.getByText(/writes to sessions marked as its own, never as you/)).toBeVisible();
   await page.goto('/');
   // The shortcuts' module loads after the first paint: wait until ? answers.
   const overlay = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
@@ -122,6 +131,67 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   await page.getByRole('button', { name: 'Send as mine to Master notes' }).click();
   await expect(chat(page).getByText('To Master notes, as yours')).toBeVisible();
 
+  // A message to two sessions: one card, each target ticked, the exact text; one press sends to
+  // both, and their replies come back under the card.
+  await ask(page, 'tell both sessions to rebase on main');
+  const send = chat(page).locator('[data-master-card="send"]');
+  await expect(send).toContainText('Send to 2 sessions');
+  await expect(send).toContainText('[Vitrine master agent, not the owner]');
+  await expect(send.getByRole('checkbox', { name: 'Send to Master notes' })).toBeChecked();
+  await expect(send.getByRole('checkbox', { name: 'Send to Docs pass' })).toBeChecked();
+  await send.getByRole('button', { name: 'Send to 2' }).click();
+  await expect(send).toHaveAttribute('data-state', 'done');
+  await expect(send.locator('[data-send-target]')).toHaveText([/Sent\./, /Sent\./]);
+  const replies = send.getByRole('list', { name: 'Replies' });
+  // The e2e claude writes no reply to its transcript: the watch's note on its turn's end is what
+  // comes back, under the card and not on its own.
+  await expect(replies.locator('[data-master-note]').first()).toContainText(
+    /^(Master notes|Docs pass)/,
+    { timeout: 60_000 },
+  );
+  await expect(chat(page).locator(':scope > li[data-master-note]')).toHaveCount(0);
+
+  // A permission prompt the notes session waits on: the master's card shows To do's own card
+  // with its suggestion; one press answers it through the same function.
+  await expect.poll(async () => (await list())?.claudeSessionId ?? null).not.toBeNull();
+  const sid = (await list())?.claudeSessionId ?? '';
+  const root = dirname(dirname(shop));
+  const folder = join(root, 'claude', 'projects', shop.replace(/[^A-Za-z0-9-]/g, '-'));
+  mkdirSync(folder, { recursive: true });
+  // Without the hook secret the intake refuses (and makes the secret on first use).
+  expect((await page.request.post('/api/hooks/PermissionRequest', { data: {} })).status()).toBe(
+    403,
+  );
+  const secret = readFileSync(join(root, 'vitrine', 'hooks', 'token'), 'utf8').trim();
+  const held = page.request.post('/api/hooks/PermissionRequest', {
+    headers: { 'X-Vitrine-Hook': secret },
+    timeout: 60_000,
+    data: {
+      session_id: sid,
+      transcript_path: join(folder, `${sid}.jsonl`),
+      cwd: shop,
+      hook_event_name: 'PermissionRequest',
+      permission_mode: 'default',
+      tool_name: 'Bash',
+      tool_input: { command: 'rm -rf build' },
+    },
+  });
+  await expect
+    .poll(async () => {
+      const r = await page.request.get('/api/chat/requests', { headers });
+      return ((await r.json()) as { requests: unknown[] }).requests.length;
+    })
+    .toBe(1);
+  await ask(page, 'answer the permission prompt of the notes session');
+  const answer = chat(page).locator('[data-master-card="answer_permission"]');
+  await expect(answer.locator('[data-request-card="permission"]')).toContainText(
+    'The master suggests: Allow once, because the build folder is made again.',
+  );
+  await answer.getByRole('button', { name: 'Allow once' }).last().click();
+  await expect(answer).toHaveAttribute('data-state', 'done');
+  const decided = (await (await held).json()) as { hookSpecificOutput: { decision: unknown } };
+  expect(decided.hookSpecificOutput.decision).toEqual({ behavior: 'allow' });
+
   // A reload keeps the chat.
   await page.reload();
   await expect(chat(page).getByText('Nothing waits on you right now.')).toBeVisible();
@@ -137,5 +207,6 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   expect(wide).toBeLessThanOrEqual(390);
 
   await page.request.delete(`/api/hosted-sessions/${notes.id}`, { headers });
+  await page.request.delete(`/api/hosted-sessions/${docs.id}`, { headers });
   expect(problems).toEqual([]);
 });

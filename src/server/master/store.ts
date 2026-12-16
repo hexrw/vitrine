@@ -304,6 +304,10 @@ export interface CardPayload {
   seen?: TargetFacts | null;
   /** start and resume: the hosted session started. */
   started?: string | null;
+  /** send: the exact text and each target; `why` is the master's reason, recorded with each act. */
+  send?: (NonNullable<MasterCard['send']> & { why: string }) | null;
+  /** answer_*: what it answers and the answer suggested. */
+  answer?: MasterCard['answer'];
 }
 
 /** What decides whether a card still means what it said. */
@@ -475,6 +479,8 @@ export function toCard(stored: StoredCard, action: ActionRow | null): MasterCard
     ...(p.focus !== undefined ? { focus: p.focus } : {}),
     ...(p.on !== undefined ? { on: p.on } : {}),
     ...(p.cold ? { cold: p.cold } : {}),
+    ...(p.send ? { send: { text: p.send.text, targets: p.send.targets } } : {}),
+    ...(p.answer ? { answer: p.answer } : {}),
     why: stored.why,
     outcome: stored.outcome,
     decidedAt: stored.decidedAt,
@@ -501,6 +507,8 @@ export type Undo =
 export function addAction(
   db: Db,
   input: {
+    /** Given when the act's id must be known before it is done (a send's record). */
+    id?: string;
     cardId?: string | null;
     tool: string;
     hostedId: string | null;
@@ -515,7 +523,7 @@ export function addAction(
   },
 ): ActionRow {
   const row: ActionRow = {
-    id: newId(),
+    id: input.id ?? newId(),
     cardId: input.cardId ?? null,
     tool: input.tool,
     hostedId: input.hostedId,

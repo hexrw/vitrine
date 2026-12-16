@@ -9,9 +9,17 @@
 //     4. the act's cheap rule holds: a wake reads nothing large again (the cold-send rule asks
 //        nothing), a sleep finds the session idle, a stop finds it working;
 //     5. the turn's caps hold: each act on each session once, ACTS_PER_TURN in all.
-//   Anything else is a card the owner presses. Starting a session and compacting are always cards.
+//   Anything else is a card the owner presses. Starting a session, compacting and answering for
+//   the owner (a question, a permission, a plan) are always cards. A send is at once only to one
+//   session, idle and warm (the cold-send rule asks nothing), asked with "tell", "ask", "send" or
+//   "reply"; one to several sessions, or a forward of a session's words, is a card.
+//
+//   The send caps: SENDS_PER_DAY in all, and masterSendsPerSessionHour to one session, whether
+//   at once or pressed; the owner's own Send as mine is not counted.
 //
 //   The never list: what no tool of the master's may do or type, refused in the tool itself.
+import type { Db } from '../../core/db.ts';
+import { sendsSince } from '../../core/master-sends.ts';
 import { type ColdRule, coldSend, DEFAULT_COLD_RULE } from '../../shared/cold-send.ts';
 import type { AppSettings, HostedSession, MasterCardKind } from '../../shared/types.ts';
 
@@ -40,9 +48,13 @@ const VERBS: Record<MasterCardKind, RegExp | null> = {
   archive: /\b(archive|unarchive|bring (it |them )?back|restore)\b/i,
   keep_awake: /\b(awake|keep[- ]awake)\b/i,
   rename: /\b(rename|retitle|name|call|title)\b/i,
+  send: /\b(tell|ask|send|reply)\b/i,
   compact: null,
   start: null,
   resume: null,
+  answer_question: null,
+  answer_permission: null,
+  answer_plan: null,
 };
 
 export interface Verdict {
@@ -75,6 +87,9 @@ export function askedNow(
   if (kind === 'start' || kind === 'resume')
     return card('a new session always waits for your press');
   if (kind === 'compact') return card('compacting always waits for your press');
+  if (kind === 'answer_question' || kind === 'answer_permission' || kind === 'answer_plan') {
+    return card('an answer for you always waits for your press');
+  }
   if (turn.startedBy !== 'owner') return card('this turn was not started by your message');
   if (!turn.picks.includes(target.id)) {
     return card('the session was named in words, not picked with @');
@@ -88,6 +103,21 @@ export function askedNow(
       if (cold.confirm) {
         return card(
           `waking it reads ${cold.tokens ? `${Math.round(cold.tokens / 1000)}k tokens` : 'its whole conversation'} again: its cache is gone`,
+        );
+      }
+      break;
+    }
+    case 'send': {
+      if (target.state !== 'running') return card('it is asleep: the message would wake it');
+      if (target.status !== 'idle') {
+        return card(
+          target.status === 'busy' ? 'it is working' : 'it is not idle (it waits on you)',
+        );
+      }
+      const cold = coldSend(target, now, rule);
+      if (cold.confirm) {
+        return card(
+          `it reads ${cold.tokens ? `${Math.round(cold.tokens / 1000)}k tokens` : 'its whole conversation'} again: its cache is gone`,
         );
       }
       break;
@@ -109,6 +139,56 @@ export function askedNow(
     return card(`${ACTS_PER_TURN} acts at once in one answer is the most`);
   }
   return { now: true, why: null };
+}
+
+// ------------------------------------------------------------------ send caps
+
+/** The most messages the master types into sessions in a day, in all (fixed). */
+export const SENDS_PER_DAY = 20;
+const HOUR_MS = 3_600_000;
+
+/**
+ * Why a send to `hosted` would pass a cap now, in words that name the cap and where it is
+ * changed, or null. `perHour` is masterSendsPerSessionHour; `dayStart` the start of today.
+ */
+export function sendCap(
+  db: Db,
+  hosted: { id: string; title: string },
+  now: number,
+  perHour: number,
+  dayStart: number,
+): string | null {
+  const today = sendsSince(db, dayStart);
+  if (today >= SENDS_PER_DAY) {
+    return `The master may send ${SENDS_PER_DAY} messages a day to sessions (fixed) and sent ${today} today; it sends again tomorrow. Send as mine is not capped.`;
+  }
+  const hour = sendsSince(db, now - HOUR_MS, hosted.id);
+  if (hour >= perHour) {
+    return `The master may send ${perHour} messages an hour to one session (Master sends per session an hour, in Settings, under Master) and sent ${hour} to "${hosted.title}" in the last hour. Send as mine is not capped.`;
+  }
+  return null;
+}
+
+// ------------------------------------------------------------------- forwards
+
+const REPEAT_WINDOW = 48;
+const REPEAT_STRIDE = 8;
+const plain = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
+
+/**
+ * Whether `text` repeats what the read tools returned in this turn (any run of about 55
+ * characters or more): then it carries a session's words, which go to another session only as a
+ * forward, quoted with their source and pressed by the owner.
+ */
+export function repeatsRead(text: string, read: readonly string[]): boolean {
+  const words = plain(text);
+  if (words.length < REPEAT_WINDOW || read.length === 0) return false;
+  const seen = read.map(plain);
+  for (let i = 0; i + REPEAT_WINDOW <= words.length; i += REPEAT_STRIDE) {
+    const piece = words.slice(i, i + REPEAT_WINDOW);
+    if (seen.some((s) => s.includes(piece))) return true;
+  }
+  return false;
 }
 
 // ------------------------------------------------------------------ never list

@@ -34,6 +34,7 @@ export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
  *               input box (a line of ▔, its title, its key line at the foot), waiting for
  *               "dialog open" until Esc closes it (the panel goes, a line says so, idle)
  *   other       busy 0.4 s, then "reply: <line>"
+ * A line that starts with the master agent's first line does what follows it.
  * It prints its ready line (and the first prompt), and each turn its last line ("done",
  * "reply: ..."), before it reports idle, as Claude Code shows them before it goes idle: a read
  * right after a wait for idle finds them.
@@ -210,6 +211,10 @@ while ask_line; IFS= read -r line; do
   # The box's lower part goes before the answer is written where it was.
   [ -f "$PWD/.input-box" ] && printf '\\033[J'
   [ -f "$PWD/.deaf" ] && continue
+  # A message from Vitrine's master agent: its first line arrives on the same line as what follows
+  # (this fake asks for no bracketed paste, so the daemon types the lines as one), and what follows
+  # is what it does.
+  line=\${line#"[Vitrine master agent, not the owner] "}
   case "$line" in
     /exit) echo bye; exit 0 ;;
     /clear) sid="fake-clear-$$"; hook clear; status idle; echo cleared ;;

@@ -44,6 +44,7 @@ import { GateLog, gate } from './gate.ts';
 import { Helper, type HelperOptions, helperFolder } from './helper/service.ts';
 import { InboxEvents } from './inbox-events.ts';
 import { lifecycleSweep } from './lifecycle.ts';
+import { serverAnswers } from './master/acts.ts';
 import { Master, type MasterOptions, masterFolder } from './master/service.ts';
 import { Scheduler } from './scheduler.ts';
 import { ServerSlot } from './slot-routes.ts';
@@ -266,6 +267,8 @@ export function serve({
       }
     },
     folder: masterFolder(),
+    // Answer cards go through To do's own functions: the held requests, the answers' delivery.
+    answers: serverAnswers(db, chat, (ids) => hub.notify(ids)),
     ...masterOptions,
     log: (line) => {
       if (process.env.VITRINE_MASTER_DEBUG) console.error(`master: ${line.trimEnd()}`);

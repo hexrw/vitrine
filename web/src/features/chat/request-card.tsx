@@ -3,11 +3,12 @@
 // to four, single or multi-select, with the owner's own words), or a plan to approve into a mode
 // or send back with what to change. It answers the PermissionRequest hook the server holds; the
 // terminal shows the same dialog meanwhile and the first answer counts. One card for the chat,
-// To do and the Activity panel.
+// To do and the Activity panel. The Master page shows it on an answer card with the master's
+// suggestion as a note, and routes the owner's choice through its own press (onAnswer).
 import type { ChatAnswer, ChatRequest, ChatRequestEnd } from '@shared/types';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { createContext, type ReactNode, useContext, useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import { answerRequest, chatRequestsQuery, keepRequest } from '@/api/chat';
 import { Button } from '@/components/ui/button';
@@ -33,12 +34,24 @@ const PLAN_MODES = ['auto', 'acceptEdits', 'default'] as const;
 const CHOICE =
   'h-auto min-h-8 whitespace-normal bg-card px-2.5 py-1 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground';
 
+/** Where a card's answer goes instead of the request's own endpoint, and a note under its title. */
+interface AnswerRoute {
+  onAnswer?: ((answer: ChatAnswer) => Promise<void>) | null;
+  note?: ReactNode;
+}
+const ROUTE = createContext<AnswerRoute>({});
+
 function useAnswer(request: ChatRequest) {
   const client = useQueryClient();
+  const route = useContext(ROUTE);
   const [pending, setPending] = useState(false);
   const send = async (answer: ChatAnswer) => {
     setPending(true);
     try {
+      if (route.onAnswer) {
+        await route.onAnswer(answer);
+        return;
+      }
       const result = await answerRequest(request.id, answer);
       if (result.outcome === 'gone') toast(CARD.gone);
     } catch (error) {
@@ -62,6 +75,7 @@ function Frame({
   request: ChatRequest;
   className?: string;
 }) {
+  const { note } = useContext(ROUTE);
   return (
     <section
       aria-label={title}
@@ -73,6 +87,7 @@ function Frame({
       )}
     >
       <p className="font-semibold text-waiting-ink">{title}</p>
+      {note && <p className="text-sm">{note}</p>}
       {children}
       <p className="text-muted-foreground text-xs">{CARD.terminalToo}</p>
     </section>
@@ -420,14 +435,32 @@ function PlanCard({ request }: { request: ChatRequest }) {
   );
 }
 
-export function RequestCard({ request, className }: { request: ChatRequest; className?: string }) {
-  const card =
+export function RequestCard({
+  request,
+  className,
+  onAnswer,
+  note,
+}: {
+  request: ChatRequest;
+  className?: string;
+  /** Answers through the caller (the Master page's press) instead of the request's endpoint. */
+  onAnswer?: (answer: ChatAnswer) => Promise<void>;
+  /** A line under the card's title (the master's suggestion and reason). */
+  note?: ReactNode;
+}) {
+  const inner =
     request.kind === 'question' ? (
       <QuestionCard key={request.id} request={request} />
     ) : request.kind === 'plan' ? (
       <PlanCard key={request.id} request={request} />
     ) : (
       <PermissionCard key={request.id} request={request} />
+    );
+  const card =
+    onAnswer || note ? (
+      <ROUTE.Provider value={{ onAnswer: onAnswer ?? null, note }}>{inner}</ROUTE.Provider>
+    ) : (
+      inner
     );
   return className ? <div className={className}>{card}</div> : card;
 }

@@ -10,6 +10,8 @@ import {
   directCold,
   mentionAt,
   pickMatches,
+  repliesUnder,
+  sendTicks,
   stepLabel,
   submitOf,
   withoutMention,
@@ -242,6 +244,142 @@ describe('the Activity', () => {
         false,
       ],
       ['master', 'Woken by the master', 'you pressed its card · failed: no daemon', true],
+    ]);
+  });
+});
+
+describe('stage B: sends and answers', () => {
+  const target = (hosted: string, title: string) => ({ hosted, title, project: 'shop' });
+  const send = (fields: Partial<MasterCard> = {}): MasterCard => ({
+    id: 's1',
+    kind: 'send',
+    state: 'open',
+    target: null,
+    send: {
+      text: '[Vitrine master agent, not the owner]\nRebase on main.',
+      targets: [
+        { target: target('h1', 'Billing'), ticked: true, refused: null, outcome: null },
+        { target: target('h2', 'Docs'), ticked: true, refused: null, outcome: null },
+        {
+          target: target('c3', 'Old import'),
+          ticked: false,
+          refused: 'Vitrine does not run it',
+          outcome: null,
+        },
+      ],
+    },
+    ...fields,
+  });
+
+  test('a send card names its targets; the press says how many it sends to; refused ones never tick', () => {
+    expect(cardTitle(send())).toBe('Send to 3 sessions');
+    expect(
+      cardTitle(
+        send({
+          target: target('h1', 'Billing'),
+          send: { text: 'x', targets: [send().send?.targets[0] ?? ({} as never)] },
+        }),
+      ),
+    ).toBe('Send to Billing');
+    expect(sendTicks(send())).toEqual(['h1', 'h2']);
+    expect(cardPress(send(), 2)).toBe('Send to 2');
+    expect(cardPress(send(), 1)).toBe('Send');
+  });
+
+  test('answer cards: what it asks, the answer, the reason; the press says the decision', () => {
+    const permission: MasterCard = {
+      id: 'p1',
+      kind: 'answer_permission',
+      state: 'open',
+      target: target('h1', 'Billing'),
+      answer: {
+        sessionId: 's',
+        question: null,
+        request: 'r1',
+        asks: 'Bash: npm test',
+        answer: { kind: 'allow' },
+        text: null,
+        reason: 'it only runs the tests',
+      },
+    };
+    expect(cardTitle(permission)).toBe('Answer Billing’s permission prompt');
+    expect(cardPress(permission)).toBe('Allow once');
+    expect(cardLines(permission)).toEqual([
+      ['Project', 'shop'],
+      ['Asks', 'Bash: npm test'],
+      ['Suggests', 'Allow once'],
+      ['Because', 'it only runs the tests'],
+    ]);
+    const plan: MasterCard = {
+      ...permission,
+      kind: 'answer_plan',
+      answer: { ...(permission.answer as never), answer: { kind: 'approve', mode: 'acceptEdits' } },
+    };
+    expect(cardTitle(plan)).toBe('Answer Billing’s plan');
+    expect(cardPress(plan)).toBe('Approve');
+    const question: MasterCard = {
+      ...permission,
+      kind: 'answer_question',
+      answer: {
+        ...(permission.answer as never),
+        answer: null,
+        text: 'main',
+        asks: 'Which branch?',
+      },
+    };
+    expect(cardTitle(question)).toBe('Answer Billing');
+    expect(cardLines(question)).toContainEqual(['Answer', 'main']);
+  });
+
+  test('replies come back grouped under the card that sent them', () => {
+    const sent = message({ id: 'm1', cards: [send()] });
+    const reply = message({
+      id: 'm2',
+      role: 'event',
+      startedBy: 'event',
+      note: {
+        kind: 'reply',
+        target: target('h1', 'Billing'),
+        text: 'Rebased.',
+        at: NOW,
+        card: 's1',
+      },
+    });
+    const other = message({
+      id: 'm3',
+      role: 'event',
+      startedBy: 'event',
+      note: { kind: 'reply', target: target('h9', 'X'), text: 'Hi.', at: NOW, card: 'gone' },
+    });
+    const under = repliesUnder([sent, reply, other]);
+    expect(under.get('s1')?.map((m) => m.id)).toEqual(['m2']);
+    expect([...under.values()].flat().map((m) => m.id)).not.toContain('m3');
+  });
+
+  test('the Activity names a send and an answer', () => {
+    const lines = masterEntries([
+      {
+        id: 'a3',
+        at: NOW,
+        tool: 'send',
+        approvedBy: 'press',
+        outcome: 'Sent.',
+        text: 'Rebase on main.',
+        undone: false,
+      },
+      {
+        id: 'a4',
+        at: NOW,
+        tool: 'answer_permission',
+        approvedBy: 'press',
+        outcome: 'Answered.',
+        text: 'Allow once',
+        undone: false,
+      },
+    ]);
+    expect(lines.map((l) => l.title)).toEqual([
+      'A message from the master',
+      'Permission answered through the master',
     ]);
   });
 });
