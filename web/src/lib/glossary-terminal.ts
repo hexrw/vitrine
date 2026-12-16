@@ -195,6 +195,10 @@ export const TERMINAL = {
   retry: 'Try again',
   fullWindow: 'Full window',
   leaveFullWindow: 'Leave full window',
+  /** The list of sessions beside the pane, folded away for the pane's room and back. */
+  listName: 'List',
+  hideList: 'Hide the list',
+  showList: 'Show the list',
   openSessionPage: 'Open the session page',
   openInSessions: `Open in ${SESSIONS_PAGE}`,
   showHere: 'Show the terminal here',

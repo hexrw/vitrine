@@ -4,9 +4,18 @@
 // the terminal token, and not without it; the conversation and its events behind the Activity
 // panel's checks; the bridge's writes refused without the token.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { ATTACHMENT_MAX } from '../src/core/attachments.ts';
 import { switchesOf } from '../src/core/auto-accept.ts';
 import { open } from '../src/core/db.ts';
 import { createHosted } from '../src/core/hosted.ts';
@@ -19,7 +28,11 @@ import { ChatLive } from '../src/server/chat-live.ts';
 import { takeDraft } from '../src/server/chat-routes.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
 import type {
+  ChatAttachment,
+  ChatHooksInstallResponse,
+  ChatHooksResponse,
   ChatLiveState,
+  ConversationFindResponse,
   ConversationResponse,
   SessionCallsResponse,
 } from '../src/shared/types.ts';
@@ -262,6 +275,26 @@ describe('the reads', () => {
     expect(named.status).toBe(403);
   });
 
+  test('find: where words are, behind the same checks', async () => {
+    const text = (await (
+      await fetch(`${base}/api/sessions/${SID}/conversation`)
+    ).json()) as ConversationResponse;
+    const word = (text.items.find((i) => i.kind === 'text') as { text: string }).text
+      .split(/\s+/)
+      .find((w) => w.length > 3) as string;
+    const res = await fetch(
+      `${base}/api/sessions/${SID}/conversation/find?q=${encodeURIComponent(word)}`,
+    );
+    const body = (await res.json()) as ConversationFindResponse;
+    expect(body.found.map((f) => f.kind)).toContain('text');
+    expect(body.next).toBeNull();
+    const cross = await fetch(`${base}/api/sessions/${SID}/conversation/find?q=${word}`, {
+      headers: { Origin: 'https://evil.example' },
+    });
+    expect(cross.status).toBe(403);
+    expect((await fetch(`${base}/api/sessions/..%2Fx/conversation/find?q=ab`)).status).toBe(404);
+  });
+
   test('the events: the state now, then each change', async () => {
     const abort = new AbortController();
     const res = await fetch(`${base}/api/sessions/${SID}/chat/events`, { signal: abort.signal });
@@ -425,11 +458,81 @@ describe('the reads', () => {
     ]);
   });
 
+  test('attachments: kept under the data folder by a name the server makes, checked on their bytes', async () => {
+    const row = createHosted(db, {
+      cwd: CWD,
+      state: 'running',
+      origin: 'new',
+      claudeSessionId: SID,
+    });
+    const PNG = Buffer.from(
+      '89504e470d0a1a0a0000000d4948445200000001000000010806000000' +
+        '1f15c4890000000d49444154789c6360f8cfc0f01f0005000201a5e2d5b40000000049454e44ae426082',
+      'hex',
+    );
+    const upload = (bytes: Uint8Array | string, name: string, token = terminalToken()) =>
+      fetch(`${base}/api/hosted-sessions/${row.id}/chat/attachments`, {
+        method: 'POST',
+        headers: { 'X-Vitrine-Token': token, 'X-Vitrine-Name': encodeURIComponent(name) },
+        body: bytes,
+      });
+    const folder = join(root, 'data', 'attachments', row.id);
+    // An image, told by its bytes whatever its name says; the name it had is only shown.
+    const image = await upload(PNG, '../../../etc/passwd.png');
+    expect(image.status).toBe(201);
+    const kept = (await image.json()) as ChatAttachment;
+    expect(kept).toMatchObject({
+      kind: 'image',
+      type: 'image/png',
+      bytes: PNG.length,
+      original: '../../../etc/passwd.png',
+    });
+    expect(kept.name).toMatch(/^\d{8}-\d{6}-[a-z0-9]{8}\.png$/);
+    expect(kept.path).toBe(join(folder, kept.name));
+    expect(readFileSync(kept.path)).toEqual(PNG);
+    // Text keeps a known extension; a name with .. goes nowhere but the folder.
+    const text = (await (
+      await upload('# Notes\nrye', '..%2F..%2Fnotes.md')
+    ).json()) as ChatAttachment;
+    expect(text).toMatchObject({ kind: 'text', type: 'text/plain' });
+    expect(text.path.startsWith(`${folder}/`)).toBe(true);
+    expect(text.name.endsWith('.md')).toBe(true);
+    // Not kept: bytes of another kind, nothing, too much; and never without the token.
+    expect((await upload(new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 0, 1]), 'tool')).status).toBe(415);
+    expect((await upload('', 'empty.txt')).status).toBe(400);
+    expect((await upload(new Uint8Array(ATTACHMENT_MAX + 1).fill(0x61), 'big.txt')).status).toBe(
+      413,
+    );
+    expect((await upload(PNG, 'x.png', 'nope')).status).toBe(403);
+    // The image is served back as an image, sandboxed; text never is; a name not the server's is not.
+    const served = await fetch(`${base}/api/chat/attachments/${row.id}/${kept.name}`);
+    expect(served.headers.get('content-type')).toBe('image/png');
+    expect(served.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(served.headers.get('content-security-policy')).toContain('sandbox');
+    expect((await fetch(`${base}/api/chat/attachments/${row.id}/${text.name}`)).status).toBe(404);
+    expect(
+      (await fetch(`${base}/api/chat/attachments/${row.id}/..%2F..%2Fvitrine.db`)).status,
+    ).toBe(404);
+    expect((await fetch(`${base}/api/chat/attachments/..%2F/${kept.name}`)).status).toBe(404);
+    // Taken out of the box before sending: the file goes.
+    const gone = await fetch(
+      `${base}/api/hosted-sessions/${row.id}/chat/attachments/${text.name}`,
+      {
+        method: 'DELETE',
+        headers: { 'X-Vitrine-Token': terminalToken() },
+      },
+    );
+    expect(await gone.json()).toEqual({ removed: true });
+    expect(existsSync(text.path)).toBe(false);
+  });
+
   test('the bridge’s writes refuse a request without the terminal token', async () => {
     for (const [method, path] of [
+      ['POST', '/api/hosted-sessions/chat/hooks/install'],
       ['POST', '/api/hosted-sessions/h1/chat/prompt'],
       ['POST', '/api/hosted-sessions/h1/chat/stop'],
       ['GET', '/api/hosted-sessions/h1/chat/draft'],
+      ['GET', '/api/hosted-sessions/h1/chat/screen'],
       ['POST', '/api/hosted-sessions/h1/chat/draft/take'],
     ] as const) {
       const res = await fetch(`${base}${path}`, {
@@ -445,5 +548,85 @@ describe('the reads', () => {
       body: JSON.stringify({ text: 'hi' }),
     });
     expect(unknown.status).toBe(404);
+  });
+});
+
+describe('whether the hooks reach this server', () => {
+  const settings = () => join(claude, 'settings.json');
+  const state = async () =>
+    (await (await fetch(`${base}/api/chat/hooks`)).json()) as ChatHooksResponse;
+
+  test('not in the settings: missing; Install writes them here; a call is heard', async () => {
+    rmSync(settings(), { force: true });
+    const before = await state();
+    expect(before.hooks.map((h) => [h.event, h.state])).toEqual([
+      ['MessageDisplay', 'missing'],
+      ['PermissionRequest', 'missing'],
+    ]);
+    expect(before).toMatchObject({
+      file: settings(),
+      unreadable: null,
+      command: 'vitrine hooks install',
+    });
+    expect(before.base).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(before.startedAt).toBeLessThanOrEqual(Date.now());
+
+    writeFileSync(settings(), '{ "model": "opus" }\n');
+    const install = await fetch(`${base}/api/hosted-sessions/chat/hooks/install`, {
+      method: 'POST',
+      headers: { 'X-Vitrine-Token': terminalToken() },
+    });
+    const installed = (await install.json()) as ChatHooksInstallResponse;
+    expect(installed.changed).toBe(true);
+    expect(installed.hooks.map((h) => h.state)).toEqual(['here', 'here']);
+    expect(JSON.parse(readFileSync(settings(), 'utf8')).model).toBe('opus');
+    const again = await fetch(`${base}/api/hosted-sessions/chat/hooks/install`, {
+      method: 'POST',
+      headers: { 'X-Vitrine-Token': terminalToken() },
+    });
+    expect(((await again.json()) as ChatHooksInstallResponse).changed).toBe(false);
+
+    expect((await hook('MessageDisplay', line(0, 'Hello\n'))).status).toBe(200);
+    expect((await state()).heardAt).toBeGreaterThanOrEqual(before.startedAt);
+  });
+
+  test('another port or an old secret is said; a call with an old secret is refused and kept', async () => {
+    const other = (await state()).base?.replace(/:\d+$/, ':1') ?? '';
+    writeFileSync(
+      settings(),
+      JSON.stringify({
+        hooks: {
+          MessageDisplay: [
+            {
+              hooks: [
+                {
+                  type: 'http',
+                  url: `${other}/api/hooks/MessageDisplay`,
+                  headers: { [HOOK_HEADER]: secret },
+                },
+              ],
+            },
+          ],
+          PermissionRequest: [
+            {
+              hooks: [
+                {
+                  type: 'http',
+                  url: `${(await state()).base}/api/hooks/PermissionRequest`,
+                  headers: { [HOOK_HEADER]: 'f'.repeat(64) },
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    expect((await state()).hooks.map((h) => h.state)).toEqual(['elsewhere', 'secret']);
+    expect(
+      (await hook('MessageDisplay', line(1, 'x\n'), { [HOOK_HEADER]: 'f'.repeat(64) })).status,
+    ).toBe(403);
+    expect((await state()).refused).toMatchObject({ why: 'missing or wrong hook secret' });
+    writeFileSync(settings(), '{ not json');
+    expect((await state()).unreadable).toBeTruthy();
   });
 });

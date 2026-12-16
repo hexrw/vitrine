@@ -30,6 +30,9 @@ export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
  *               hook with source compact, "Compacted", idle
  *   work N      busy for N s (up to 25), reading keys as Claude Code's turn does: Esc ends it with
  *               "Interrupted · What should Claude do instead?", else "done"
+ *   /status, /model  a slash command's screen as Claude Code 2.1.346 draws one in place of its
+ *               input box (a line of ▔, its title, its key line at the foot), waiting for
+ *               "dialog open" until Esc closes it (the panel goes, a line says so, idle)
  *   other       busy 0.4 s, then "reply: <line>"
  * It prints its ready line (and the first prompt), and each turn its last line ("done",
  * "reply: ..."), before it reports idle, as Claude Code shows them before it goes idle: a read
@@ -42,7 +45,9 @@ export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
  * first waits as many seconds as the file says, as a Claude Code that is slow to start (its dialog
  * then shows after the record's last write). In a folder holding .box it draws
  * an input box and status line under each reply, as Claude Code does; in one holding .deaf it
- * ignores every line. Times are in ms. `claude plugin ...` goes to tests/fake-claude-plugin.ts.
+ * ignores every line; in one holding .prompt-hook a prompt ("other" above) runs Vitrine's prompt
+ * hook and goes to the transcript with what the hook added and its reply
+ * (tests/fake-claude-prompt.ts). Times are in ms. `claude plugin ...` goes to tests/fake-claude-plugin.ts.
  */
 export const FAKE_QUOTE =
   'Lighthouses have guided sailors along dangerous coastlines for centuries, warning them away ' +
@@ -54,6 +59,8 @@ export const FAKE_REPLY = `> ${FAKE_QUOTE}\n\n\`\`\`sh\necho "the lamp is lit"\n
 
 /** What the fake claude hands `claude plugin ...` to (tests/fake-claude-plugin.ts). */
 const FAKE_PLUGIN_CLI = resolve(import.meta.dir, 'fake-claude-plugin.ts');
+/** What runs Vitrine's prompt hook and writes the turn, in a folder holding .prompt-hook. */
+const FAKE_PROMPT_CLI = resolve(import.meta.dir, 'fake-claude-prompt.ts');
 
 const FAKE_CLAUDE = `#!/bin/sh
 if [ "\${1:-}" = "plugin" ]; then exec "$FAKE_BUN" "${FAKE_PLUGIN_CLI}" "$@"; fi
@@ -124,6 +131,22 @@ echo "fake claude $sid ready"
 [ -n "\${1:-}" ] && echo "first prompt: $1"
 status idle
 rule=────────────────────────────────────────
+top=▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+# A slash command's screen: $1 its title, $2 its key line, $3 the line left when Esc closes it.
+panel() {
+  status waiting '"dialog open"'
+  printf '%s\n  %s\n\n\n  %s\n' "$top" "$1" "$2"
+  saved=$(stty -g)
+  stty raw -echo
+  while :; do
+    key=$(dd bs=1 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')
+    [ "$key" = 1b ] && break
+  done
+  stty "$saved"
+  printf '\033[5A\033[J'
+  echo "$3"
+  status idle
+}
 # The quote reply: drawn as Claude Code draws it (the content 4 columns in from the left edge, the
 # quote wrapped at the terminal's width, each line under the bar), then written to the transcript.
 reply_quote() {
@@ -198,6 +221,8 @@ while ask_line; IFS= read -r line; do
     nested) status busy; "$0" -p hello; status idle ;;
     quote) status busy; reply_quote "$line"; status idle ;;
     /compact*) status busy; sleep 0.5; compact "\${line#/compact }"; hook compact; echo Compacted; status idle ;;
+    /status*) panel 'Settings  Status   Config   Usage   Stats' '←/→ to switch · esc to close' 'Status dialog dismissed' ;;
+    /model*) panel 'Select model' '↑/↓ to navigate · enter to save · esc to cancel' 'Kept model as fake' ;;
     keys) keys ;;
     'keys mouse') keys mouse ;;
     # Working for N seconds, as Claude Code's turn: Esc interrupts it, as it does there.
@@ -205,7 +230,9 @@ while ask_line; IFS= read -r line; do
       key=$(dd bs=1 count=1 2>/dev/null | od -An -tx1 | tr -d ' \\n'); stty "$saved"
       if [ "$key" = 1b ]; then echo "Interrupted · What should Claude do instead?"; else echo done; fi
       status idle ;;
-    *) status busy; sleep 0.4; echo "reply: $line"; status idle ;;
+    *) status busy; sleep 0.4
+      if [ -f "$PWD/.prompt-hook" ]; then "$FAKE_BUN" "${FAKE_PROMPT_CLI}" "$sid" "$line"; fi
+      echo "reply: $line"; status idle ;;
   esac
 done
 `;

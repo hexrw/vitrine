@@ -182,6 +182,8 @@ export interface TerminalsSearch {
   resume?: string;
   /** github: open on a repository to clone from GitHub. */
   from?: 'github';
+  /** Show the open session's terminal (or chat): a link from a chat that cannot draw its screen. */
+  pane?: 'terminal' | 'chat';
 }
 
 const text = (value: unknown, valid: RegExp, max: number): string | undefined =>
@@ -192,13 +194,15 @@ const text = (value: unknown, valid: RegExp, max: number): string | undefined =>
  * router reads a key without a value as an empty string), as do `?new=1` and `?new=true`. With
  * it, what the dialog opens with: a project id, a folder (an absolute path), a ticket key, a
  * title, a Claude session id to resume, or from=github (a repository to clone first); anything
- * else is dropped.
+ * else is dropped. `pane=terminal` (or chat) shows that view of the open session.
  */
 export function parseTerminalsSearch(raw: Record<string, unknown>): TerminalsSearch {
+  const pane: Pick<TerminalsSearch, 'pane'> =
+    raw.pane === 'terminal' || raw.pane === 'chat' ? { pane: raw.pane } : {};
   const value = raw.new;
   const open = value === true || value === 'true' || value === 1 || value === '1' || value === '';
-  if (!open) return {};
-  const seed: TerminalsSearch = { new: true };
+  if (!open) return pane;
+  const seed: TerminalsSearch = { new: true, ...pane };
   const project = text(raw.project, /^[A-Za-z0-9_-]+$/, 64);
   const folder = text(raw.folder, /^\/[^\0]*$/, 4096);
   const ticket = text(raw.ticket, /^[A-Za-z][A-Za-z0-9]{0,15}-\d{1,9}$/, 32);

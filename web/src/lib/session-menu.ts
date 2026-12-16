@@ -18,9 +18,11 @@ export type SessionAction =
   | 'focus'
   | 'showChat'
   | 'showTerminal'
+  | 'find'
   | 'openTab'
   | 'activity'
   | 'full'
+  | 'list'
   | 'sessionPage'
   | 'project'
   | 'answer'
@@ -54,6 +56,11 @@ export interface SessionMenuContext {
   activityOpen?: boolean;
   /** Full window, for the open session. */
   full?: boolean;
+  /**
+   * The list of sessions beside the pane: shown or hidden (the page's L); absent where the page
+   * has no list beside the pane (a phone).
+   */
+  list?: 'shown' | 'hidden' | null;
   /** The view the pane shows, chat or terminal (the page's switch): the menu offers the other. */
   view?: SessionDefaultView;
   /** It is among the rows chosen for Done on several. */
@@ -83,6 +90,10 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
       ? { id: 'focus', label: ROW_MENU.typeHere, group: 'open', shortcut: 'terminals.focus' }
       : { id: 'open', label: ROW_MENU.open, group: 'open', keys: ['Enter'] },
     viewEntry(ctx.view ?? 'chat'),
+    // The open session's conversation, the whole transcript read back from its end.
+    ctx.open && s.claudeSessionId
+      ? { id: 'find', label: CHAT.find.action, group: 'open', shortcut: 'terminals.find' }
+      : null,
     { id: 'openTab', label: ROW_MENU.openTab, group: 'open' },
     noScreen
       ? null
@@ -93,6 +104,15 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           group: 'open',
           shortcut: 'terminals.full',
         },
+    ctx.list
+      ? {
+          id: 'list',
+          label: ctx.list === 'hidden' ? TERMINAL.showList : TERMINAL.hideList,
+          name: TERMINAL.listName,
+          group: 'open',
+          shortcut: 'terminals.list',
+        }
+      : null,
     {
       id: 'activity',
       label: PANEL.title,

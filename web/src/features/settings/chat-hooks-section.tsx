@@ -1,0 +1,122 @@
+// Settings: the chat view's hooks (docs/chat.md, "Whether the hooks work"). Each hook as Claude
+// Code's settings.json holds it, read by the server now; Install the chat hooks when one is not in
+// place; the command for a terminal; what the server heard since it started; and what else keeps a
+// reply from coming line by line. The chat's note links here.
+import { useQuery } from '@tanstack/react-query';
+import { CircleAlert, CircleCheck, Copy, Download } from 'lucide-react';
+import { toast } from 'sonner';
+import { chatHooksQuery } from '@/api/chat';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useInstallHooks } from '@/features/chat/hooks-note';
+import { useNow } from '@/hooks/use-now';
+import { ago, stamp } from '@/lib/format';
+import { HOOKS } from '@/lib/glossary-chat';
+import { matchesText } from '@/lib/settings-page';
+import { Group, Row } from './settings-group';
+
+/** Every word the section shows, for the Settings page's search. */
+export const CHAT_HOOKS_WORDS = [
+  HOOKS.title,
+  HOOKS.about,
+  HOOKS.install,
+  ...Object.values(HOOKS.events),
+  HOOKS.stillWhole,
+  'MessageDisplay PermissionRequest hooks install line by line',
+].join(' ');
+
+export function ChatHooksSection({ anchor, query = '' }: { anchor?: string; query?: string }) {
+  const found = (...words: string[]) => query !== '' && matchesText(words.join(' '), query);
+  const state = useQuery(chatHooksQuery).data;
+  const install = useInstallHooks();
+  const now = useNow();
+  const copy = () =>
+    navigator.clipboard.writeText(state?.command ?? 'vitrine hooks install').then(
+      () => toast.success(HOOKS.copied),
+      () => undefined,
+    );
+  return (
+    <Group title={HOOKS.title} description={HOOKS.about} anchor={anchor}>
+      {!state ? (
+        <div className="p-5">
+          <Skeleton className="h-5 w-48" />
+        </div>
+      ) : (
+        <>
+          {state.hooks.map((hook) => {
+            const title = HOOKS.events[hook.event] ?? hook.event;
+            const words =
+              hook.state === 'elsewhere'
+                ? HOOKS.state.elsewhere(hook.url)
+                : HOOKS.state[hook.state];
+            return (
+              <Row
+                key={hook.event}
+                title={title}
+                description={words}
+                match={found(title)}
+                query={query}
+              >
+                <span data-chat-hook={hook.event} data-state={hook.state} className="shrink-0">
+                  {hook.state === 'here' ? (
+                    <CircleCheck aria-hidden="true" className="size-4 text-idle" />
+                  ) : (
+                    <CircleAlert aria-hidden="true" className="size-4 text-waiting-ink" />
+                  )}
+                </span>
+              </Row>
+            );
+          })}
+          <Row
+            title={HOOKS.install}
+            description={
+              <>
+                {HOOKS.installHint} {state.unreadable ? `${state.unreadable}. ` : ''}
+                {HOOKS.file(state.file)}
+              </>
+            }
+            match={found(HOOKS.install)}
+            query={query}
+          >
+            <Button
+              variant={state.hooks.every((h) => h.state === 'here') ? 'outline' : 'default'}
+              size="sm"
+              disabled={install.pending || state.base === null}
+              onClick={install.run}
+            >
+              <Download aria-hidden="true" />
+              {HOOKS.install}
+            </Button>
+          </Row>
+          <Row title={state.command} description={HOOKS.terminal}>
+            <Button variant="outline" size="sm" onClick={copy}>
+              <Copy aria-hidden="true" />
+              {HOOKS.copy}
+            </Button>
+          </Row>
+          <div className="grid gap-1 px-5 py-4 text-muted-foreground text-sm" data-hooks-heard="">
+            <p>
+              {state.heardAt !== null
+                ? HOOKS.heard(ago(state.heardAt, now))
+                : HOOKS.notHeard(stamp(state.startedAt, now))}
+            </p>
+            {state.refused && (
+              <p className="text-waiting-ink">{HOOKS.refused(ago(state.refused.at, now))}</p>
+            )}
+          </div>
+          <div
+            className="grid gap-1.5 px-5 py-4 text-sm"
+            data-match={found(HOOKS.stillWhole) || undefined}
+          >
+            <p className="font-medium">{HOOKS.stillWhole}</p>
+            <ul className="grid list-disc gap-1 pl-5 text-muted-foreground">
+              {HOOKS.causes.map((cause) => (
+                <li key={cause}>{cause}</li>
+              ))}
+            </ul>
+          </div>
+        </>
+      )}
+    </Group>
+  );
+}

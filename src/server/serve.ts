@@ -11,13 +11,14 @@
 // refresh pull requests and work items from their providers (src/core/sync.ts).
 import { existsSync, type FSWatcher, watch } from 'node:fs';
 import { join } from 'node:path';
+import { sweepAttachments } from '../core/attachments.ts';
 import { tellAccepted, verdictFor } from '../core/auto-accept.ts';
 import { type Db, dataVersion, open, SCHEMA_VERSION } from '../core/db.ts';
 import { pruneHistory } from '../core/history.ts';
-import { listHosted, toHosted } from '../core/hosted.ts';
+import { getHosted, listHosted, toHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
 import { sweepInbox } from '../core/inbox.ts';
-import { Indexer } from '../core/indexer.ts';
+import { Indexer, locateTranscript } from '../core/indexer.ts';
 import { claudeDir, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { readPlugins } from '../core/plugins.ts';
 import { GitHubAccess, type GitHubAccessOptions } from '../core/repositories.ts';
@@ -285,6 +286,16 @@ export function serve({
     // Usage per session past usageSessionKeepDays goes; day totals past usageDayKeepDays.
     try {
       pruneHistory(db);
+    } catch (error) {
+      console.error(error);
+    }
+    // Files attached in the chat 30 days ago that no conversation shows any more go.
+    try {
+      sweepAttachments((id) => {
+        const row = getHosted(db, id);
+        const path = row?.claudeSessionId ? locateTranscript(row.claudeSessionId, row.cwd) : null;
+        return path ? [path] : [];
+      });
     } catch (error) {
       console.error(error);
     }

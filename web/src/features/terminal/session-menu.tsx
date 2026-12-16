@@ -24,10 +24,12 @@ import {
   Maximize2,
   MessageSquare,
   MessageSquareReply,
+  PanelLeftClose,
   Pencil,
   Play,
   Plus,
   ScanText,
+  Search,
   Send,
   ShieldCheck,
   Square,
@@ -67,6 +69,8 @@ export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
   showTerminal: SquareTerminal,
   openTab: SquareArrowOutUpRight,
   full: Maximize2,
+  list: PanelLeftClose,
+  find: Search,
   sessionPage: LayoutGrid,
   project: FolderKanban,
   answer: MessageSquareReply,
@@ -130,6 +134,12 @@ export function useSessionRunner(
         return;
       case 'full':
         actions.show(s, 'full');
+        return;
+      case 'list':
+        actions.show(s, 'list');
+        return;
+      case 'find':
+        actions.show(s, 'find');
         return;
       case 'activity':
         actions.show(s, 'activity');
@@ -270,7 +280,7 @@ export interface SessionMenuProps {
   daemon: boolean;
   selected: string | null;
   /** How the open session's view stands: its Activity panel, full window. */
-  openView?: { activity: boolean; full: boolean };
+  openView?: { activity: boolean; full: boolean; list?: 'shown' | 'hidden' | null };
   /** The view the pane shows, chat or terminal: each row's menu offers the other. */
   paneView?: SessionDefaultView;
   isUnseen: (s: HostedSession) => boolean;
@@ -330,6 +340,7 @@ export function SessionRowMenu({
               unseen: isUnseen(s),
               activityOpen: open ? openView?.activity : false,
               full: open ? openView?.full : false,
+              list: openView?.list ?? null,
               view: paneView,
             }}
           />

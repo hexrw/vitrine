@@ -60,6 +60,8 @@ export const NEEDS_YOU = 'Needs you';
 export const SKIP = {
   content: 'Skip to content',
   list: 'Skip to the list',
+  /** A chat's prompt box (the chat view), past its conversation. */
+  box: 'Skip to the message box',
   /** The main sidebar, as a screen reader's landmarks name it. */
   sidebar: 'Vitrine',
 } as const;

@@ -191,6 +191,20 @@ export function looksLikeJson(text: string): boolean {
   }
 }
 
+/** JSON on one line is laid out up to this size (the server sends 40,000 characters at most). */
+const PRETTY_CHARS = 100_000;
+
+/**
+ * A result that is an object or an array of JSON on one line, laid out with two spaces; null when
+ * it is laid out already, is not JSON, holds too little to gain (`{}`, `[1]`) or is too long.
+ */
+export function prettyJson(text: string): string | null {
+  const body = text.trim();
+  if (body.includes('\n') || body.length > PRETTY_CHARS || !looksLikeJson(body)) return null;
+  const laid = JSON.stringify(JSON.parse(body), null, 2);
+  return laid.includes('\n') && laid.split('\n').length > 3 ? laid : null;
+}
+
 /** A part of a tool call that the chat shows as a block. */
 export type CallPart = 'command' | 'input' | 'body' | 'output';
 
@@ -222,26 +236,87 @@ export interface NumberedLines {
 /** An empty line of a read: the server trims the tab after its number (src/core/conversation.ts). */
 const NUMBER_ONLY = /^ *(\d+)$/;
 
+/** A line whose number the server's redaction took (`auth:` ending the line before). */
+const NUMBER_REDACTED = /^\[redacted\](?:\t|→)(.*)$/;
+
+const OPEN = '<system-reminder>';
+const CLOSE = '</system-reminder>';
+const blank = (line: string | undefined) => line !== undefined && line.trim() === '';
+const noteOf = (lines: string[]) =>
+  lines.join('\n').replace(OPEN, '').replace(CLOSE, '').replace(/\s+/g, ' ').trim();
+
+/**
+ * A result's own lines and the notes Claude Code adds for Claude at its start or end
+ * (`<system-reminder>…</system-reminder>`, one line or several; a memory file's read starts with
+ * one saying how old it is). The body is the rest as it came; without notes, the text itself.
+ */
+export function readParts(text: string): { body: string; notes: string[] } {
+  const lines = text.split('\n');
+  let start = 0;
+  let end = lines.length;
+  const notes: string[] = [];
+  for (;;) {
+    while (start < end && blank(lines[start])) start++;
+    if (!lines[start]?.trimStart().startsWith(OPEN)) break;
+    let close = start;
+    while (close < end && !lines[close]?.includes(CLOSE)) close++;
+    if (close >= end) break;
+    notes.push(noteOf(lines.slice(start, close + 1)));
+    start = close + 1;
+  }
+  const tail: string[] = [];
+  for (;;) {
+    while (end > start && blank(lines[end - 1])) end--;
+    if (!lines[end - 1]?.trimEnd().endsWith(CLOSE)) break;
+    let open = end - 1;
+    while (open >= start && !lines[open]?.trimStart().startsWith(OPEN)) open--;
+    if (open < start) break;
+    tail.unshift(noteOf(lines.slice(open, end)));
+    end = open;
+  }
+  if (notes.length === 0 && tail.length === 0) return { body: text, notes: [] };
+  return { body: lines.slice(start, end).join('\n'), notes: [...notes, ...tail] };
+}
+
 /**
  * A read's output as numbers and the file's text; null when it is not numbered lines: every line
- * numbered, one after another (but across the server's cut), at least one with its text.
+ * numbered, one after another (but across the server's cut), at least one with its text. Claude
+ * Code's notes at its start or end are left out (`readParts`); the first line after the server's
+ * cut may have lost its number to the cut, and a line its number to a redaction.
  */
 export function numberedLines(text: string): NumberedLines | null {
-  const lines = text.replace(/\n+$/, '').split('\n');
+  const lines = readParts(text).body.replace(/\n+$/, '').split('\n');
   if (lines.length === 0 || lines[0] === '') return null;
   const numbers: (number | null)[] = [];
   const code: string[] = [];
   let texts = 0;
   let previous: number | null = null;
+  let afterCut = false;
   for (const line of lines) {
     if (line === CUT) {
       numbers.push(null);
       code.push(line);
       previous = null;
+      afterCut = true;
       continue;
     }
     const match = NUMBERED.exec(line) ?? NUMBER_ONLY.exec(line);
-    if (!match) return null;
+    const masked = match ? null : NUMBER_REDACTED.exec(line);
+    if (!match && masked && previous !== null) {
+      texts++;
+      numbers.push(++previous);
+      code.push(masked[1] ?? '');
+      afterCut = false;
+      continue;
+    }
+    if (!match) {
+      if (!afterCut) return null;
+      numbers.push(null);
+      code.push(line);
+      afterCut = false;
+      continue;
+    }
+    afterCut = false;
     const n = Number(match[1]);
     if (previous !== null && n !== previous + 1) return null;
     if (match[2] !== undefined) texts++;

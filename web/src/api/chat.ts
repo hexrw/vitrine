@@ -8,15 +8,27 @@ import type {
   AutoAcceptVia,
   ChatAnswer,
   ChatAnswerResponse,
+  ChatAttachment,
   ChatDraftResponse,
   ChatDraftTakeResponse,
+  ChatHooksInstallResponse,
+  ChatHooksResponse,
   ChatLiveState,
   ChatPromptResponse,
   ChatRequest,
+  ChatScreenResponse,
+  ConversationFindResponse,
   ConversationResponse,
   HostedAutoAccept,
+  ScreenDialog,
 } from '@shared/types';
-import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  type QueryClient,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { addOlder, type HeldConversation, mergeConversation } from '@/lib/conversation';
 import { api, jsonBody } from './client';
@@ -81,6 +93,34 @@ export async function readOlder(client: QueryClient, id: string): Promise<void> 
   );
 }
 
+/** Where words are in the conversation, read back from the end, or on from `before`. */
+export const findInConversation = (id: string, q: string, before: number | null) =>
+  api<ConversationFindResponse>(
+    `${conversationPath(id)}/find?q=${enc(q)}${before === null ? '' : `&before=${before}`}`,
+  );
+
+/** The items before a byte position (the page that ends with a find's line), not kept. */
+export const readAround = (id: string, end: number) =>
+  api<ConversationResponse>(`${conversationPath(id)}?before=${end}`);
+
+/** A file attached in the prompt box, kept by the server for the prompt's @path. */
+export const attachFile = (hostedId: string, file: File) =>
+  hostedApi<ChatAttachment>(`/${enc(hostedId)}/chat/attachments`, {
+    method: 'POST',
+    body: file,
+    headers: { 'X-Vitrine-Name': enc(file.name) },
+  });
+
+/** Taken out of the box before sending. */
+export const dropAttachment = (hostedId: string, name: string) =>
+  hostedApi<{ removed: boolean }>(`/${enc(hostedId)}/chat/attachments/${enc(name)}`, {
+    method: 'DELETE',
+  });
+
+/** An attached image, for its thumbnail in the conversation. */
+export const attachmentUrl = (hosted: string, name: string) =>
+  `/api/chat/attachments/${enc(hosted)}/${enc(name)}`;
+
 /** Asks the conversation again now (a message ended, a prompt went). */
 export const rereadConversation = (client: QueryClient, id: string) =>
   client.invalidateQueries({ queryKey: conversationKey(id), exact: true });
@@ -136,6 +176,39 @@ export const interruptSession = (hostedId: string) =>
 export const readDraft = (hostedId: string) =>
   hostedApi<ChatDraftResponse>(`/${enc(hostedId)}/chat/draft`);
 
+export const screenKey = (hostedId: string) => ['chat-screen', hostedId] as const;
+
+/**
+ * The screen of Claude Code's own the session's terminal shows (a slash command's panel, a
+ * dialog), read while there may be one: Claude waits (every 1.5 s, to follow it), or a slash
+ * command went from the box lately (every 0.5 s). Nothing is read otherwise, and an answer read
+ * before this stretch of reading began is not used: it says nothing about the screen now.
+ * Undefined while not read; null when the input box shows.
+ */
+export function useTerminalScreen(
+  hostedId: string | null,
+  { waiting, sentAt, now }: { waiting: boolean; sentAt: number | null; now: number },
+): ScreenDialog | null | undefined {
+  const fresh = sentAt !== null && now - sentAt < 8000;
+  const enabled = hostedId !== null && (waiting || fresh);
+  const [since, setSince] = useState<number | null>(null);
+  if (enabled && since === null) setSince(Date.now());
+  if (!enabled && since !== null) setSince(null);
+  const query = useQuery({
+    queryKey: screenKey(hostedId ?? ''),
+    enabled,
+    queryFn: ({ signal }) =>
+      hostedApi<ChatScreenResponse>(`/${enc(hostedId ?? '')}/chat/screen`, { signal }),
+    refetchInterval: fresh ? 500 : 1500,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+  return since !== null && query.data && query.dataUpdatedAt >= since
+    ? query.data.dialog
+    : undefined;
+}
+
 /** What the terminal's own input box holds, taken out of it (it is empty after). */
 export const takeDraft = (hostedId: string) =>
   hostedApi<ChatDraftTakeResponse>(`/${enc(hostedId)}/chat/draft/take`, { method: 'POST' });
@@ -162,5 +235,26 @@ export function setAutoAccept(hostedId: string, on: boolean, via: AutoAcceptVia 
     method: 'PUT',
     body: jsonBody({ on }),
     headers,
+  });
+}
+
+/**
+ * Whether the chat view's hooks reach this server (Claude Code's settings.json, read by the server
+ * each time) and what it heard: read when a chat shows and again every 30 s, and by Settings.
+ */
+export const chatHooksQuery = queryOptions({
+  queryKey: ['chat-hooks'] as const,
+  queryFn: ({ signal }) => api<ChatHooksResponse>('/api/chat/hooks', { signal }),
+  staleTime: 15_000,
+  refetchInterval: 30_000,
+});
+
+/** Writes the chat view's hooks into Claude Code's settings.json (the bridge, the terminal token). */
+export function useInstallChatHooks() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      hostedApi<ChatHooksInstallResponse>('/chat/hooks/install', { method: 'POST' }),
+    onSuccess: (answer) => client.setQueryData(chatHooksQuery.queryKey, answer),
   });
 }

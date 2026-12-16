@@ -1,7 +1,8 @@
 // The Sessions page (`/sessions`): the Claude Code sessions Vitrine runs itself on the left,
 // grouped, filtered and ordered as the owner chose (remembered in this browser, under the keys it
 // had as the Terminals page), the chosen one's terminal filling the rest. The split between them
-// drags (or moves with the arrow keys), its width remembered; a double click puts it back. On a
+// drags (or moves with the arrow keys), its width remembered; a double click puts it back; the
+// list folds away for the pane's room (L, the bar's button) and comes back the same way. On a
 // phone, one at a time: the list, then the terminal. Only the terminal on screen holds a
 // connection. Opening a sleeping session wakes it (use-wake-on-open.ts); Done archives the open
 // session or the rows chosen, after the Done dialog's look at what they leave open.
@@ -18,8 +19,11 @@ import {
   Ellipsis,
   Maximize2,
   Minimize2,
+  PanelLeftClose,
+  PanelLeftOpen,
   Play,
   Plus,
+  Search,
   SearchX,
   ServerOff,
   Square,
@@ -89,7 +93,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AnswersMark, sendWaitingNow } from '@/features/answers/waiting-answers';
 import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
-import { PaneSwitch, usePaneView } from '@/features/chat/pane-switch';
+import { PaneSwitch, type PaneView, usePaneView } from '@/features/chat/pane-switch';
 import { PartBoundary } from '@/features/errors/error-host';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { NoticeStrip } from '@/features/inbox/notice-strip';
@@ -102,7 +106,7 @@ import { loadChatView } from '@/lazy';
 import { canChange } from '@/lib/answers';
 import { SESSIONS_PAGE } from '@/lib/glossary';
 import { PANEL } from '@/lib/glossary-activity';
-import { BOX } from '@/lib/glossary-chat';
+import { BOX, CHAT } from '@/lib/glossary-chat';
 import { ERRORS } from '@/lib/glossary-errors';
 import { AUTO, COMPACT_NOW, COPY, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
 import { ANSWER } from '@/lib/glossary-todo';
@@ -207,10 +211,13 @@ function storedListWidth(): number | null {
 export function TerminalsPage({
   id,
   openNew,
+  pane = null,
 }: {
   id: string | null;
   /** Open the new session dialog with this (the address's ?new and what came with it). */
   openNew: NewSessionSeed | null;
+  /** Show this view of the open session (the address's ?pane, from a chat elsewhere). */
+  pane?: PaneView | null;
 }) {
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -264,6 +271,14 @@ export function TerminalsPage({
     (on) => (on ? '1' : '0'),
   );
   const [sheetOpen, setSheetOpen] = useState(false);
+  // Find in the conversation, asked for from the bar, a menu or S: a new number each time.
+  const [findAsk, setFindAsk] = useState(0);
+  // The list folded away, for the pane's room (this browser); it shows whenever no session is open.
+  const [listHidden, setListHidden] = useStored(
+    'vitrine.sessions.listHidden',
+    (raw) => raw === '1',
+    (on) => (on ? '1' : ''),
+  );
 
   // Copying what Claude wrote: its latest replies, kept fresh while the session shows (every
   // change event marks them stale; Claude's status changing reads them again at once, and once
@@ -308,9 +323,10 @@ export function TerminalsPage({
   /** The last reply on the clipboard, as Markdown or plain text; the note over the terminal says so. */
   const copyReply = (format: CopyFormat = 'markdown', target: string | null = id) => {
     if (!target) return false;
-    // Said over the terminal for the open session; for another row (its menu), in a toast.
+    // Said over the terminal for the open session while it shows; for the chat, or another row
+    // (its menu), in a toast.
     const say = (text: string, error = false) =>
-      target === id
+      target === id && !chat
         ? terminal.current?.say(text, error)
         : error
           ? toast.error(text)
@@ -361,9 +377,40 @@ export function TerminalsPage({
   // A grouping and order this browser has not chosen follow the owner's settings.
   const settings = useQuery(settingsQuery).data?.settings;
   // Chat | Terminal: two views of the open session (features/chat/pane-switch.tsx).
-  const [paneView, setPaneView] = usePaneView(settings?.sessionDefaultView);
-  const chat = paneView === 'chat';
   const chatInput = useRef<HTMLTextAreaElement>(null);
+  const [storedPane, setStoredPane] = usePaneView(settings?.sessionDefaultView);
+  // A screen of Claude Code's own the chat cannot draw (/model, /login...): the terminal shows for
+  // it, not stored, and the chat again once Claude no longer waits on it (docs/chat.md).
+  const [screenFor, setScreenFor] = useState<{
+    id: string;
+    name: string | null;
+    auto: boolean;
+  } | null>(null);
+  const screenAsked = useRef<number | null>(null);
+  const setPaneView = (next: PaneView) => {
+    setScreenFor(null);
+    setStoredPane(next);
+  };
+  const forScreen = screenFor !== null && screenFor.id === id;
+  const paneView: PaneView = forScreen ? 'terminal' : storedPane;
+  const chat = paneView === 'chat';
+  const screenGone =
+    screenFor !== null &&
+    (screenFor.id !== id || current?.state !== 'running' || current.status !== 'waiting');
+  useEffect(() => {
+    if (!screenGone) return;
+    const back = screenFor?.id === id;
+    setScreenFor(null);
+    if (back) window.setTimeout(() => chatInput.current?.focus(), 50);
+  }, [screenGone, screenFor, id]);
+  const showForScreen = (screen?: { name: string | null; at: number; auto: boolean }) => {
+    if (!screen || !current) return setPaneView('terminal');
+    if (screenAsked.current === screen.at) return;
+    screenAsked.current = screen.at;
+    setScreenFor({ id: current.id, name: screen.name, auto: screen.auto });
+    // Its keys go to the screen at once.
+    window.setTimeout(() => terminal.current?.focus(), 50);
+  };
   const listDefaults: ListDefaults = {
     group: settings?.sessionsGroup ?? DEFAULT_VIEW.group,
     order: settings?.sessionsOrder ?? DEFAULT_VIEW.order,
@@ -417,6 +464,20 @@ export function TerminalsPage({
       replace: true,
     });
   }, [openKey, id, navigate]);
+
+  // ?pane=terminal (a chat elsewhere that cannot draw what the terminal shows): that view, then the
+  // address forgets it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per address that asks
+  useEffect(() => {
+    if (!pane) return;
+    setPaneView(pane);
+    void navigate({
+      to: '/sessions/{-$id}',
+      params: { id: id ?? undefined },
+      search: {},
+      replace: true,
+    });
+  }, [pane, id]);
 
   const action = useHostedAction();
   const rename = useRenameHosted();
@@ -578,6 +639,14 @@ export function TerminalsPage({
     show: (s, then) => {
       const here = s.id === id;
       if (here && then === 'full') return setFull((f) => !f);
+      if (here && then === 'list') return setListHidden(!listHidden);
+      // The chat's find: the chat shows, its field takes the focus.
+      if (then === 'find') {
+        if (!here) go(s.id, false);
+        setPaneView('chat');
+        setFindAsk((n) => n + 1);
+        return;
+      }
       if (here && then === 'activity') return setPanelOpen(!panelOpen);
       if (here && then === 'copy') return openCopy();
       if (here && then === 'type') return typeHere();
@@ -586,6 +655,7 @@ export function TerminalsPage({
       actions.open(s);
       if (!here) go(s.id, then !== 'activity' && then !== 'copy');
       if (then === 'full') setFull(true);
+      if (then === 'list') setListHidden(true);
       if (then === 'activity' || then === 'answer') setPanelOpen(true);
       if (then === 'copy') setCopyOpen(true);
     },
@@ -722,6 +792,8 @@ export function TerminalsPage({
     'terminals.focus': typeHere,
     'terminals.new': () => openNewSession({}),
     'terminals.full': onTarget((s) => actions.show(s, 'full')),
+    'terminals.list': onTarget((s) => (listState ? actions.show(s, 'list') : false)),
+    'terminals.find': () => (current?.claudeSessionId ? actions.show(current, 'find') : false),
     'terminals.copyReply': onTarget((s) => copyReply('markdown', s.id)),
     'terminals.copyPieces': onTarget((s) => actions.show(s, 'copy')),
     'terminals.activity': onTarget((s) => actions.show(s, 'activity')),
@@ -747,6 +819,8 @@ export function TerminalsPage({
   // The split: the list's width as the owner left it (else the window's default), kept in px as
   // the window changes; the terminal takes the rest.
   const wide = useWide();
+  // Folded away only beside an open session, where the page has the list beside the pane.
+  const listState = wide ? (id && listHidden ? 'hidden' : 'shown') : null;
   const listPanel = usePanelRef();
   const [listWidth] = useState(() => storedListWidth() ?? listDefault());
   // The Activity panel sits beside the terminal while the terminal keeps a usable width.
@@ -866,7 +940,7 @@ export function TerminalsPage({
             doingOf={doingOf}
             chosen={chosen}
             limits={limits}
-            openView={{ activity: panelOpen, full }}
+            openView={{ activity: panelOpen, full, list: listState }}
             paneView={paneView}
           />
         )}
@@ -935,6 +1009,29 @@ export function TerminalsPage({
             >
               <ChevronLeft aria-hidden="true" />
             </Button>
+            {listState && !full && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    data-list-toggle=""
+                    aria-keyshortcuts="l"
+                    aria-label={listState === 'hidden' ? TERMINAL.showList : TERMINAL.hideList}
+                    onClick={() => actions.show(current, 'list')}
+                  >
+                    {listState === 'hidden' ? (
+                      <PanelLeftOpen aria-hidden="true" />
+                    ) : (
+                      <PanelLeftClose aria-hidden="true" />
+                    )}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  {listState === 'hidden' ? TERMINAL.showList : TERMINAL.hideList} (L)
+                </TooltipContent>
+              </Tooltip>
+            )}
             <StateMark state={stateOf(current)} label={look.label} className="ml-1" />
             {barRenaming === current.id ? (
               <RenameField
@@ -1049,6 +1146,24 @@ export function TerminalsPage({
                 </Tooltip>
               </>
             )}
+            {chat && current.claudeSessionId && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    data-chat-find-open=""
+                    aria-keyshortcuts="s"
+                    className="pointer-coarse:size-11"
+                    aria-label={CHAT.find.action}
+                    onClick={() => actions.show(current, 'find')}
+                  >
+                    <Search aria-hidden="true" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{CHAT.find.action} (S)</TooltipContent>
+              </Tooltip>
+            )}
             <PaneSwitch view={paneView} onView={setPaneView} />
             <Tooltip>
               <TooltipTrigger asChild>
@@ -1124,6 +1239,7 @@ export function TerminalsPage({
                     unseen: false,
                     activityOpen: panelOpen,
                     full,
+                    list: listState,
                     view: paneView,
                   }}
                   actions={actions}
@@ -1145,6 +1261,28 @@ export function TerminalsPage({
             compact
             className="mx-2 mt-2"
           />
+          {forScreen && (
+            <div
+              role="status"
+              data-screen-shown=""
+              className="mx-2 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-waiting-wash px-3 py-1.5 text-sm text-waiting-ink"
+            >
+              <span className="min-w-0 flex-1">
+                {CHAT.screen.opened(screenFor?.name ?? null, screenFor?.auto === true)}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 bg-card"
+                onClick={() => {
+                  setPaneView('chat');
+                  window.setTimeout(() => chatInput.current?.focus(), 50);
+                }}
+              >
+                {CHAT.screen.back}
+              </Button>
+            </div>
+          )}
           <div className="flex min-h-0 min-w-0 flex-1">
             {/* The terminal stays under the chat with its size, screen and scroll (no resize). */}
             <div className="relative flex min-h-0 min-w-0 flex-1">
@@ -1175,6 +1313,8 @@ export function TerminalsPage({
                 >
                   <Suspense fallback={null}>
                     <ChatView
+                      // Each session its own view: what is sent, put back and written in the box.
+                      key={current.id}
                       className="absolute inset-0"
                       sessionId={current.claudeSessionId}
                       hosted={current}
@@ -1183,7 +1323,8 @@ export function TerminalsPage({
                       cwd={current.cwd}
                       doing={doing?.words ?? null}
                       inputRef={chatInput}
-                      onTerminal={() => setPaneView('terminal')}
+                      onTerminal={showForScreen}
+                      find={findAsk}
                     />
                   </Suspense>
                 </PartBoundary>
@@ -1305,39 +1446,44 @@ export function TerminalsPage({
               if (meta.isUserInteraction && px) writeStored(LIST_WIDTH_KEY, String(Math.round(px)));
             }}
           >
-            <ResizablePanel
-              id="list"
-              panelRef={listPanel}
-              defaultSize={`${listWidth}px`}
-              minSize={`${LIST_MIN}px`}
-              maxSize="50%"
-              groupResizeBehavior="preserve-pixel-size"
-            >
-              {nav}
-            </ResizablePanel>
-            {/* Dragging it takes the focus from the terminal: given back once the drag ends, the
-                terminal takes its new size as it does after a window resize. */}
-            <ResizableHandle
-              aria-label={TERMINAL.resizeList}
-              title={TERMINAL.resizeListHint}
-              disableDoubleClick
-              // The separator sets its own onFocus; the capture phase is left to the page.
-              onFocusCapture={(event) => {
-                // Only a pointer takes the focus here from the terminal (it keeps Tab).
-                const from = event.relatedTarget;
-                if (!(from instanceof Element) || !from.closest('[data-terminal]')) return;
-                window.addEventListener(
-                  'pointerup',
-                  () => requestAnimationFrame(() => terminal.current?.focus()),
-                  { once: true, capture: true },
-                );
-              }}
-              onDoubleClick={() => {
-                writeStored(LIST_WIDTH_KEY, '');
-                listPanel.current?.resize(`${listDefault()}px`);
-              }}
-              className="w-3 bg-transparent before:absolute before:top-1/2 before:left-1/2 before:h-10 before:w-1 before:-translate-x-1/2 before:-translate-y-1/2 before:rounded-full before:bg-foreground/20 before:opacity-0 before:transition-[opacity,background-color] after:w-3 focus-visible:ring-0 focus-visible:ring-offset-0 data-[separator=active]:before:bg-primary data-[separator=active]:before:opacity-100 data-[separator=focus]:before:bg-ring data-[separator=focus]:before:opacity-100 data-[separator=hover]:before:opacity-100"
-            />
+            {listState !== 'hidden' && (
+              <>
+                <ResizablePanel
+                  id="list"
+                  panelRef={listPanel}
+                  // Shown again: at the width it was dragged to since.
+                  defaultSize={`${storedListWidth() ?? listWidth}px`}
+                  minSize={`${LIST_MIN}px`}
+                  maxSize="50%"
+                  groupResizeBehavior="preserve-pixel-size"
+                >
+                  {nav}
+                </ResizablePanel>
+                {/* Dragging it takes the focus from the terminal: given back once the drag ends, the
+                  terminal takes its new size as it does after a window resize. */}
+                <ResizableHandle
+                  aria-label={TERMINAL.resizeList}
+                  title={TERMINAL.resizeListHint}
+                  disableDoubleClick
+                  // The separator sets its own onFocus; the capture phase is left to the page.
+                  onFocusCapture={(event) => {
+                    // Only a pointer takes the focus here from the terminal (it keeps Tab).
+                    const from = event.relatedTarget;
+                    if (!(from instanceof Element) || !from.closest('[data-terminal]')) return;
+                    window.addEventListener(
+                      'pointerup',
+                      () => requestAnimationFrame(() => terminal.current?.focus()),
+                      { once: true, capture: true },
+                    );
+                  }}
+                  onDoubleClick={() => {
+                    writeStored(LIST_WIDTH_KEY, '');
+                    listPanel.current?.resize(`${listDefault()}px`);
+                  }}
+                  className="w-3 bg-transparent before:absolute before:top-1/2 before:left-1/2 before:h-10 before:w-1 before:-translate-x-1/2 before:-translate-y-1/2 before:rounded-full before:bg-foreground/20 before:opacity-0 before:transition-[opacity,background-color] after:w-3 focus-visible:ring-0 focus-visible:ring-offset-0 data-[separator=active]:before:bg-primary data-[separator=active]:before:opacity-100 data-[separator=focus]:before:bg-ring data-[separator=focus]:before:opacity-100 data-[separator=hover]:before:opacity-100"
+                />
+              </>
+            )}
             <ResizablePanel id="terminal" minSize="320px" className="flex h-full min-h-0">
               {box}
             </ResizablePanel>
@@ -1392,6 +1538,7 @@ export function TerminalsPage({
           unseen: false,
           activityOpen: panelOpen,
           full,
+          list: listState,
           view: paneView,
         }}
         actions={actions}

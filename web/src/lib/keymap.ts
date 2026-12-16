@@ -64,6 +64,8 @@ export type ShortcutId =
   | 'terminals.focus'
   | 'terminals.new'
   | 'terminals.full'
+  | 'terminals.list'
+  | 'terminals.find'
   | 'terminals.leave'
   | 'terminals.paste'
   | 'terminals.copy'
@@ -194,6 +196,8 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'terminals.focus', keys: ['Enter', 'i'] },
     { id: 'terminals.new', keys: ['n'] },
     { id: 'terminals.full', keys: ['f'] },
+    { id: 'terminals.list', keys: ['l'] },
+    { id: 'terminals.find', keys: ['s'] },
     { id: 'terminals.leave', keys: ['Control+\\'], listed: true },
     { id: 'terminals.paste', keys: ['Mod+v'], listed: true },
     { id: 'terminals.copy', keys: ['Mod+c'], listed: true },

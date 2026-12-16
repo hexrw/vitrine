@@ -1,0 +1,40 @@
+
+ ▐▛███▛█   Claude Code v2.1.346
+▝▜██████▀  Haiku 5.5 · Claude Max
+ ▝▝   ▝▝   /Users/me/proj
+
+
+❯ /resume 
+  ⎿  Resume cancelled
+
+❯ /model 
+  ⎿  Kept model as Haiku 5.5
+
+❯ /doctor                                                                                                               
+
+∷ /status checks your setup if Claude can't be reached
+
+∷ Interrupted · What should Claude do instead?
+
+
+
+
+
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ↓ to navigate · ←/→ to switch · / to search · n to close

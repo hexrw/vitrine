@@ -1,0 +1,40 @@
+
+ ▐▛███▛█   Claude Code v2.1.346
+▝▜██████▀  Haiku 5.5 · Claude Max
+ ▝▝   ▝▝   /Users/me/proj
+
+
+❯ /resume 
+  ⎿  Resume cancelled
+
+❯ /model 
+  ⎿  Kept model as Haiku 5.5
+
+❯ /doctor                                                                                                               
+
+∷ /status checks your setup if Claude can't be reached
+
+∷ Interrupted · What should Claude do instead?
+
+❯ /agents                                                                                                               
+  ⎿  The /agents wizard has been removed.
+
+     Ask Claude to create or update subagents for you (e.g. "create a code-reviewer subagent that ..."),
+     or edit the files directly:
+       • .claude/agents/       (this project)
+       • ~/.claude/agents/     (all projects)
+
+     Docs: https://code.claude.com/docs/en/sub-agents
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯  
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [Haiku 5.5 ◔ medium] │ proj │ ⏱️   2m
+  Context █░░░░░░░░░ 7% │
+  Cache ⏱ at 06:27 PM
+  1 CLAUDE.md | 1 MCPs | 8 hooks
+  Tokens 65k (in: 2, out: 4, cache: 65k)
+  ⏵⏵ auto mode on (shift+tab to cycle)

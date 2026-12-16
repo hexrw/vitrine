@@ -8,7 +8,7 @@
 // conversation was asked for only once the view was drawn.
 import type { Session } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, MessageSquare } from 'lucide-react';
+import { ChevronDown, MessageSquare, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { askConversation } from '@/api/chat';
 import { hostedSessionsQuery } from '@/api/hosted';
@@ -30,6 +30,7 @@ const load = () =>
 export function ConversationSection({ session }: { session: Session }) {
   const client = useQueryClient();
   const [shown, setShown] = useState(false);
+  const [find, setFind] = useState(0);
   const [chat, setChat] = useState(loaded);
   const list = useQuery({ ...hostedSessionsQuery, retry: false, enabled: shown });
   useEffect(() => {
@@ -70,6 +71,12 @@ export function ConversationSection({ session }: { session: Session }) {
           </h2>
           <p className="text-muted-foreground text-sm">{CHAT.conversationNote}</p>
         </div>
+        {shown && ChatView && (
+          <Button variant="ghost" size="sm" onClick={() => setFind((n) => n + 1)}>
+            <Search aria-hidden="true" />
+            <span className="max-sm:sr-only">{CHAT.find.action}</span>
+          </Button>
+        )}
         <Button
           variant="secondary"
           size="sm"
@@ -96,6 +103,7 @@ export function ConversationSection({ session }: { session: Session }) {
               }
               cwd={session.cwd}
               labelled={false}
+              find={find}
             />
           ) : (
             <p className="m-auto flex items-center gap-2 text-muted-foreground text-sm">
