@@ -86,6 +86,7 @@ import { RenameField } from './rename-field';
 import { HeadingRowMenu, SessionRowMenu } from './session-menu';
 import { SlotRowMark } from './slot-indicator';
 import { StateMarks } from './state-marks';
+import { WakeUpMark } from './wake-up-mark';
 
 /** A row's link, by session id. */
 export const rowLink = (id: string) =>
@@ -135,6 +136,8 @@ export interface SessionListActions {
   continueSession(session: HostedSession): void;
   /** Compact: its dialog for a focus, then `/compact <focus>`. */
   compact(session: HostedSession): void;
+  /** Its next wake-up: typed now with its note, or cancelled (docs/scheduling.md). */
+  wakeUp(session: HostedSession, action: 'now' | 'cancel'): void;
   /** Its row's "new since you last looked" mark goes. */
   markRead(session: HostedSession): void;
   /** Done on several: the dialog, then archive. */
@@ -960,6 +963,7 @@ function Row({
                 className="flex max-h-4 min-w-0 flex-[0_1_auto] flex-wrap items-center gap-x-2 overflow-hidden"
               >
                 <AnswersMark count={session.answersWaiting} />
+                <WakeUpMark session={session} now={now} />
                 <SlotRowMark role={slot} />
                 <StateMarks sessionId={running ? session.claudeSessionId : null} />
                 <HeavyMark heavy={session.heavy} />

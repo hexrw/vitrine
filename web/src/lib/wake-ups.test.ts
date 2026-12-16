@@ -1,0 +1,115 @@
+import { describe, expect, test } from 'bun:test';
+import type { WakeUpView } from '@shared/types';
+import {
+  costSentence,
+  costShort,
+  inWords,
+  nextWakeUp,
+  stateWords,
+  wakeUpMark,
+  wakeUpPrompt,
+} from './wake-ups';
+
+const NOW = new Date(2026, 11, 16, 12, 2).getTime();
+const HOUR = 3_600_000;
+
+const wake = (over: Partial<WakeUpView> = {}): WakeUpView => ({
+  id: 'w-3f2a9c1d',
+  at: NOW + 2 * HOUR,
+  note: 'Check the deploy',
+  as: 'same',
+  by: 'rule',
+  state: 'active',
+  why: null,
+  chain: 1,
+  setAt: NOW,
+  setBy: 'session',
+  sleeps: true,
+  forecast: { tokens: 420_000, warm: false, usd: 1.68 },
+  ...over,
+});
+
+describe('a session’s wake-up as the pages say it', () => {
+  test('the next one, soonest first; none without any', () => {
+    const later = wake({ id: 'w-2', at: NOW + 5 * HOUR });
+    expect(nextWakeUp({ wakeUps: [later, wake()] })?.id).toBe('w-3f2a9c1d');
+    expect(nextWakeUp({})).toBeNull();
+    expect(wakeUpMark({ wakeUps: [] }, NOW)).toBeNull();
+  });
+
+  test('what the wake re-reads, short: cold with its cost, warm, compacted first, fresh', () => {
+    expect(costShort(wake())).toBe('re-reads 420k ($1.68)');
+    expect(costShort(wake({ forecast: { tokens: 420_000, warm: false, usd: null } }))).toBe(
+      're-reads 420k',
+    );
+    expect(costShort(wake({ forecast: { tokens: 0, warm: true, usd: 0.08 } }))).toBe(
+      'cache still alive then',
+    );
+    expect(
+      costShort(wake({ as: 'compacted', forecast: { tokens: null, warm: false, usd: null } })),
+    ).toBe('compacts first');
+    expect(costShort(wake({ as: 'fresh' }))).toBe('starts fresh');
+    expect(costShort(wake({ forecast: null }))).toBeNull();
+    expect(costSentence(wake({ forecast: { tokens: 33_000, warm: false, usd: 0.007 } }))).toBe(
+      'The cache will be gone by then: it re-reads 33k tokens, less than $0.01 at list price.',
+    );
+  });
+
+  test('its state: due and waiting, riding on the next prompt, held with why', () => {
+    expect(stateWords(wake(), NOW)).toBeNull();
+    expect(stateWords(wake(), NOW, false)).toBe('Paused: scheduling is off');
+    expect(stateWords(wake({ at: NOW - 1000, why: 'draft' }), NOW)).toBe(
+      'Wake-up due, waiting: your unsent text in its box',
+    );
+    expect(stateWords(wake({ state: 'queued', why: 'waits-on-you', at: NOW - 1000 }), NOW)).toBe(
+      'Wake-up due, waiting for you',
+    );
+    expect(stateWords(wake({ state: 'held', why: 'day-spend' }), NOW)).toBe(
+      'Wake-up held: today’s spend for scheduled work is reached',
+    );
+  });
+
+  test('the mark: the time short, the full words for its tooltip and name, the cost for the bar', () => {
+    const mark = wakeUpMark({ wakeUps: [wake(), wake({ id: 'w-2', at: NOW + 30 * HOUR })] }, NOW);
+    expect(mark?.short).toMatch(/^2:02|^14:02/);
+    expect(mark?.cost).toBe('re-reads 420k ($1.68)');
+    expect(mark?.attention).toBe(false);
+    expect(mark?.label).toContain('(in 2 h), as it is, with its own note: “Check the deploy”.');
+    expect(mark?.label).toContain(
+      'The cache will be gone by then: it re-reads 420k tokens, about $1.68 at list price.',
+    );
+    expect(mark?.label).toEndWith('1 more wake-up');
+    const held = wakeUpMark(
+      { wakeUps: [wake({ at: NOW - HOUR, state: 'held', why: 'off' })] },
+      NOW,
+    );
+    expect(held?.short).toBe('Wake-up due');
+    expect(held?.attention).toBe(true);
+    expect(held?.label).toStartWith('Wake-up held: scheduling is off');
+  });
+
+  test('in words', () => {
+    expect(inWords(NOW + 45 * 60_000, NOW)).toBe('in 45 min');
+    expect(inWords(NOW + 3 * HOUR, NOW)).toBe('in 3 h');
+    expect(inWords(NOW + 72 * HOUR, NOW)).toBe('in 3 d');
+    expect(inWords(NOW - 1, NOW)).toBe('now');
+  });
+});
+
+describe('a wake-up’s prompt in the chat', () => {
+  test('its note without the marker, with when it was asked and due; any other prompt is not one', () => {
+    expect(
+      wakeUpPrompt(
+        '[Vitrine wake-up w-3f2a9c1d · asked by this session at 12:02 · due 14:00] Check the deploy',
+      ),
+    ).toEqual({ asked: '12:02', due: '14:00', note: 'Check the deploy' });
+    expect(
+      wakeUpPrompt(
+        '[Vitrine wake-up w-3f2a9c1d · asked by the session this one continues at 09:10 · due 11:00] Go',
+      ),
+    ).toEqual({ asked: '09:10', due: '11:00', note: 'Go' });
+    expect(
+      wakeUpPrompt('Check the deploy [Vitrine wake-up w-3f2a9c1d · x at 1:00 · due 2:00]'),
+    ).toBeNull();
+  });
+});

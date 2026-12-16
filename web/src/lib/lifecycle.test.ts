@@ -150,6 +150,7 @@ describe('what archiving leaves open', () => {
           lifetimeFrom: 'written',
           tokens: 1000,
         },
+        wakeUps: [{ at: now + 3_600_000, note: 'Check the deploy' }],
       },
       now,
     );
@@ -159,6 +160,7 @@ describe('what archiving leaves open', () => {
       '2 uncommitted changes in its folder',
       '1 open question and 2 open action items',
       'Its prompt cache is alive for 5 more min; a resume after that reads it all again',
+      '1 wake-up, cancelled when archived',
     ]);
     // A cache that has expired by now is left out.
     const expired = {

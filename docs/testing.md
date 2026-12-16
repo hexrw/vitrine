@@ -41,7 +41,8 @@ The e2e specs end in `.e2e.ts`, not `.spec.ts`, because `bun test tests` would p
 | Skills (finding them in a temporary Claude folder, projects and a plugin, the hints, the confined file read, uses from a transcript, the API's checks) | `tests/skills.test.ts` |
 | Command | `tests/cli.test.ts`, `records-cli.test.ts`, `actions-cli.test.ts`, `batch.test.ts`, `capture.test.ts` (against a fake runner) |
 | What a recording shows (the band, the marks, callouts, the off switches; the real runner and Chromium on pages the test serves, frames read back with ffmpeg) | `tests/capture-video.test.ts`, skipped without node, ffmpeg or Playwright's Chromium |
-| Hooks | `tests/hook.test.ts`, `rules.test.ts`, `hook-settings.test.ts`, `classify.test.ts`, `card.test.ts` |
+| Hooks | `tests/hook.test.ts`, `rules.test.ts`, `hook-settings.test.ts`, `classify.test.ts`, `card.test.ts`, `wake-hook.test.ts` |
+| Scheduling and wake-ups (the rules and the time parser, the command, the clock against a fake daemon and a moved clock, the routes; [scheduling.md](scheduling.md)) | `tests/schedule.test.ts`, `wake-command.test.ts`, `scheduler.test.ts`; the pages' words in `web/src/lib/wake-ups.test.ts` |
 | The heavy slot (what is heavy, one slot's rules on a test clock; the hook, the command and real processes; the routes; several slots and the count: the automatic rule on a table of machines, sysctl and sysfs read, grants up to N, the queue, a lowered count, the state's upgrade and an older build on it) | `tests/slot.test.ts`, `slot-cli.test.ts`, `slot-server.test.ts`, `slot-count.test.ts`, `slot-count-cli.test.ts`; the page's words in `web/src/lib/slot.test.ts` |
 | Hosted sessions | `tests/session-daemon.test.ts`, `session-launch.test.ts`, `session-cli.test.ts`, `terminal.test.ts`, `hosted.test.ts`, `hosted-rows.test.ts`, `hosted-start.test.ts`, `terminal-bridge.test.ts`, `clone.test.ts` |
 | The Inbox (raising, folding, expiry, what sessions and the API send, the rate limit, each kind raised by its event, the routes' checks, `vitrine notify`) | `tests/inbox.test.ts`; the list's logic in `web/src/lib/inbox.test.ts` |
@@ -67,6 +68,7 @@ The e2e specs end in `.e2e.ts`, not `.spec.ts`, because `bun test tests` would p
 - seeds a store in a temporary folder with `tests/e2e/seed.ts`: sessions in every board state, every item and record kind, tickets and pull requests, transcripts and a git repository, and invented skills (personal ones in the seeded Claude folder, one reached through a link, the shop's own, a plugin's, two of them used); the names the specs look for are in `tests/e2e/fixture.ts`;
 - points `HOME` into that folder and turns off the provider sync, the token helpers and the classifier, so nothing reads the real `~/.claude`, git settings or logins;
 - runs a session daemon on that store whose terminals run the fake `claude`, with `/bin/sh` as the login shell, with notifications written to a file and herdr pointed at a missing binary;
+- ticks the scheduler every 500 ms (`VITRINE_SCHEDULER_TICK_MS`) on a clock a spec moves forward by writing milliseconds to `clock-skew` in its folder (`VITRINE_TEST_CLOCK`), so a due wake-up is reached without waiting (`wake-ups.e2e.ts` writes it back to 0);
 - puts the fake `gh` first on `PATH` and stubs GitHub's API answers;
 - serves icon sets from the stand-in CDN of `tests/fake-icon-cdn.ts` (`VITRINE_ICON_CDN`), so no spec reaches esm.sh;
 - hands the helper the stand-in Agent SDK of `tests/e2e/helper-sdk.ts` (`serve({ helper })`), so no `claude` runs for it;

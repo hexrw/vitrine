@@ -66,7 +66,7 @@ export const SLOT_HOOKS: readonly HookSpec[] = [
  * the compaction, which a session must be able to do by itself (Claude Code asks before any
  * unlisted command in Manual and accept-edits mode).
  */
-export const ALLOW_RULES: readonly string[] = ['Bash(vitrine compact *)'];
+export const ALLOW_RULES: readonly string[] = ['Bash(vitrine compact *)', 'Bash(vitrine wake *)'];
 
 const TIMEOUT = 10;
 

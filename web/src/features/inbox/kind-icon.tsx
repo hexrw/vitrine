@@ -1,11 +1,14 @@
 // Each kind of notification's icon (the kinds: src/shared/inbox-kinds.ts); a kind this build does
 // not know shows a bell.
 import {
+  AlarmClock,
+  AlarmClockOff,
   Archive,
   ArrowDownToLine,
   Bell,
   CircleAlert,
   CircleCheck,
+  CircleDollarSign,
   Database,
   Flame,
   Gauge,
@@ -37,6 +40,9 @@ const ICONS: Record<string, LucideIcon> = {
   'heavy-use': Flame,
   'auto-accepted': ShieldCheck,
   import: ArrowDownToLine,
+  'wake-held': AlarmClockOff,
+  'wake-limit': CircleDollarSign,
+  'wake-owner': AlarmClock,
 };
 
 export const kindIcon = (kind: string): LucideIcon => ICONS[kind] ?? Bell;

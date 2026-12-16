@@ -100,6 +100,8 @@ import type { Helper } from './helper/service.ts';
 import { lifecycleRoutes } from './lifecycle.ts';
 import { MASTER_PREFIX, MASTER_STREAM, masterRoutes } from './master/routes.ts';
 import type { Master } from './master/service.ts';
+import { scheduleRoutes } from './schedule-routes.ts';
+import type { Scheduler } from './scheduler.ts';
 import { type ServerSlot, slotRoutes } from './slot-routes.ts';
 
 export const HOSTED_PREFIX = '/api/hosted-sessions';
@@ -145,6 +147,8 @@ export interface TerminalBridgeOptions {
   master?: Master;
   /** The chat view's live state (src/server/chat-live.ts); its writes are left out when not given. */
   chat?: ChatLive;
+  /** The scheduler (src/server/scheduler.ts); the wake-up routes are left out when not given. */
+  scheduler?: Scheduler;
   /** The Ticket field's search (src/core/ticket-search.ts); one is made when not given. */
   tickets?: TicketSearch;
   /** How Settings' Jira connections check a login (tests hand their own fetch, DNS and log). */
@@ -620,6 +624,8 @@ export class TerminalBridge {
       (sessions) => withBoardFacts(db, sessions),
       (ids) => this.#options.hub?.notify(ids),
     );
+    // A session's wake-ups: the owner's Wake now and Cancel (src/server/schedule-routes.ts).
+    if (this.#options.scheduler) scheduleRoutes(app, db, this.#options.scheduler, facts);
 
     app.put(`${HOSTED_PREFIX}/order`, async (c) => {
       const body = await jsonBody(c.req.raw);

@@ -8,6 +8,7 @@ import type {
   HostedSession,
   HostedSessionResponse,
   SessionLeftoversResponse,
+  WakeUpResponse,
 } from '@shared/types';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { jsonBody } from './client';
@@ -111,3 +112,22 @@ export const leftoversQuery = (ids: readonly string[]) =>
     staleTime: 0,
     gcTime: 0,
   });
+
+/**
+ * A session's wake-up: Cancel takes it back, Wake now types its note at once (POST
+ * .../wake-ups/:id/cancel and .../now; docs/scheduling.md). The list hears of it at once.
+ */
+export function useWakeUpAction() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action }: { id: string; action: 'cancel' | 'now' }) =>
+      hostedApi<WakeUpResponse>(`/wake-ups/${encodeURIComponent(id)}/${action}`, post()),
+    onSuccess: (r) => {
+      if (r.session) patchList(client, r.session);
+    },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: HOSTED_KEY });
+      void client.invalidateQueries({ queryKey: ['session'] });
+    },
+  });
+}

@@ -63,6 +63,7 @@ import {
   useContinueHosted,
   useKeepAwake,
   useOpenHosted,
+  useWakeUpAction,
 } from '@/api/lifecycle';
 import { doingFrom, useNowData, useNowPoller } from '@/api/now';
 import { settingsQuery } from '@/api/queries';
@@ -112,7 +113,15 @@ import { SESSIONS_PAGE } from '@/lib/glossary';
 import { PANEL } from '@/lib/glossary-activity';
 import { BOX, CHAT } from '@/lib/glossary-chat';
 import { ERRORS } from '@/lib/glossary-errors';
-import { AUTO, COMPACT_NOW, COPY, GROUPS, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
+import {
+  AUTO,
+  COMPACT_NOW,
+  COPY,
+  GROUPS,
+  LIFECYCLE,
+  TERMINAL,
+  WAKE_UP,
+} from '@/lib/glossary-terminal';
 import { ANSWER } from '@/lib/glossary-todo';
 import {
   automaticTitle,
@@ -167,6 +176,7 @@ import {
   visibleIds,
 } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
+import { nextWakeUp } from '@/lib/wake-ups';
 import { Keys, onMac } from '../shortcuts/keys-view';
 import { ACTIVITY_KEY, ActivityDock, DOCK_WIDTH, TERMINAL_MIN, useWidth } from './activity-dock';
 import { putOnClipboard } from './clipboard';
@@ -188,6 +198,7 @@ import { StateMarks } from './state-marks';
 import { TerminalView, type TerminalViewHandle } from './terminal-view';
 import { useSeen } from './use-seen';
 import { useWakeOnOpen } from './use-wake-on-open';
+import { WakeUpMark } from './wake-up-mark';
 
 /** The session's chat view (features/chat/), loaded the first time it shows. */
 const ChatView = lazy(loadChatView);
@@ -525,6 +536,7 @@ export function TerminalsPage({
   const archiveHosted = useArchiveHosted();
   const sendAnswer = useSendAnswer();
   const compactHosted = useCompactHosted();
+  const wakeUpAction = useWakeUpAction();
   // Compact: the session whose dialog asks for a focus (null: closed).
   const [compactFor, setCompactFor] = useState<HostedSession | null>(null);
 
@@ -713,6 +725,17 @@ export function TerminalsPage({
         onError: fail(LIFECYCLE.continue),
       }),
     compact: (s) => setCompactFor(s),
+    wakeUp: (s, what) => {
+      const next = nextWakeUp(s);
+      if (!next) return;
+      wakeUpAction.mutate(
+        { id: next.id, action: what },
+        {
+          onSuccess: () => toast.success(what === 'now' ? WAKE_UP.woken : WAKE_UP.cancelled),
+          onError: fail(`${WAKE_UP.failed}: ${hostedTitle(s)}`),
+        },
+      );
+    },
     markRead,
     doneMany: (list) => {
       if (list.length > 0) setDoneFor([...list]);
@@ -1229,6 +1252,7 @@ export function TerminalsPage({
               />
               <AutoAcceptMark auto={current.autoAccept} />
               <KeepAwakeMark label={keepAwakeMark(current, limits)} className="px-1" />
+              <WakeUpMark session={current} now={now} wide className="px-1" />
               <HeavyMark heavy={current.heavy} className="px-1" />
             </div>
             {/* Kept: a button (it opens the answers waiting), then the cache and the context. */}

@@ -1288,3 +1288,115 @@ export const masterDigests = sqliteTable('master_digests', {
   version: integer('version').notNull(),
   updatedAt: integer('updated_at').notNull(),
 });
+
+/**
+ * What the scheduler does when (src/core/schedule-store.ts, docs/scheduling.md): one row per
+ * entry, whatever made it. Phase one writes self wake-ups (kind wake) only.
+ */
+export const schedules = sqliteTable(
+  'schedules',
+  {
+    /** 'w-' and eight hex digits for a wake-up. */
+    id: text('id').primaryKey(),
+    /** What made it: wake (a session's own wake-up); routine, reminder, event, chase, master later. */
+    kind: text('kind').notNull(),
+    /**
+     * What it does when due: wake (prompt a hosted session with the note), notify (an Inbox
+     * notification for the owner); later start (start a session with a prompt) and run (a command).
+     */
+    action: text('action').notNull(),
+    /** The action's details as JSON (a wake-up's way of waking, its focus, its handoff). */
+    payload: text('payload'),
+    /** hosted (a hosted session), owner (the owner's Inbox); routine, server later. */
+    targetKind: text('target_kind').notNull(),
+    /** The hosted session's record id, for target hosted. */
+    targetId: text('target_id'),
+    /** The Claude session that asked, as it was then. */
+    sessionId: text('session_id'),
+    /** once (cron and every later). */
+    ruleKind: text('rule_kind').notNull(),
+    /** For once: the instant, epoch ms, as text. */
+    rule: text('rule').notNull(),
+    tz: text('tz'),
+    followMacTz: integer('follow_mac_tz').notNull().default(0),
+    /** When it is next due; null once done or cancelled. */
+    nextAt: integer('next_at'),
+    lastAt: integer('last_at'),
+    /** active, queued (rides on the next prompt), held (waits for the owner), done, cancelled. */
+    state: text('state').notNull(),
+    /** Why it waits, is held or was cancelled: a word of ScheduleWhy. */
+    why: text('why'),
+    /** late-once, skip or ask: what a time missed while the Mac slept does. */
+    missed: text('missed').notNull(),
+    /** How late still counts as on time. */
+    lateMs: integer('late_ms').notNull(),
+    note: text('note'),
+    /** Which wake-up this is in a chain the owner has not touched (1 for the first). */
+    chain: integer('chain').notNull().default(0),
+    condition: text('condition'),
+    machine: text('machine').notNull().default(''),
+    /** session, owner, vitrine (helper, routine, master later). */
+    createdBy: text('created_by').notNull(),
+    createdByRef: text('created_by_ref'),
+    /** command, page, api. */
+    createdVia: text('created_via').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    cancelledAt: integer('cancelled_at'),
+    cancelledBy: text('cancelled_by'),
+  },
+  (table) => [
+    index('schedules_due').on(table.state, table.nextAt),
+    index('schedules_target').on(table.targetKind, table.targetId),
+  ],
+);
+
+/** Each time an entry came due, and what happened then (no dollars but two baselines). */
+export const scheduleRuns = sqliteTable(
+  'schedule_runs',
+  {
+    id: text('id').primaryKey(),
+    scheduleId: text('schedule_id')
+      .notNull()
+      .references(() => schedules.id, { onDelete: 'cascade' }),
+    dueAt: integer('due_at').notNull(),
+    firedAt: integer('fired_at'),
+    /** fired, late, delivered (on the next prompt), held, missed, failed, fresh. */
+    outcome: text('outcome').notNull(),
+    why: text('why'),
+    attempt: integer('attempt').notNull().default(1),
+    chain: integer('chain').notNull().default(0),
+    hostedId: text('hosted_id'),
+    sessionId: text('session_id'),
+    /** The context it read again and whether the cache was still warm (warm, gone, unknown). */
+    tokens: integer('tokens'),
+    cache: text('cache'),
+    /** The session's spend at list price when it fired and when the run ended: its own is the difference. */
+    spendBase: real('spend_base'),
+    spendEnd: real('spend_end'),
+    /** When 80% and all of the per-wake spend were reached. */
+    warnedAt: integer('warned_at'),
+    limitedAt: integer('limited_at'),
+    startedAt: integer('started_at'),
+    /** When the owner next touched the session, or the next wake-up came: the run's spend stops there. */
+    endedAt: integer('ended_at'),
+    snoozedUntil: integer('snoozed_until'),
+  },
+  (table) => [
+    index('schedule_runs_schedule').on(table.scheduleId, table.dueAt),
+    index('schedule_runs_hosted').on(table.hostedId, table.firedAt),
+  ],
+);
+
+/** When the scheduler's clock stopped: the Mac asleep, or the server down (a deploy, a crash). */
+export const clockGaps = sqliteTable(
+  'clock_gaps',
+  {
+    id: text('id').primaryKey(),
+    fromAt: integer('from_at').notNull(),
+    toAt: integer('to_at').notNull(),
+    /** asleep or down. */
+    why: text('why').notNull(),
+  },
+  (table) => [index('clock_gaps_to').on(table.toAt)],
+);

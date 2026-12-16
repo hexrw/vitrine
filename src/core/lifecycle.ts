@@ -26,6 +26,7 @@ import { getHosted, type HostedRow, listHosted } from './hosted.ts';
 import { throwawayFolder } from './projects.ts';
 import { sessionRefs } from './refs.ts';
 import { runCommand } from './run.ts';
+import { cancelForHosted, openWakes } from './schedule-store.ts';
 import * as t from './schema.ts';
 
 export const HOUR_MS = 3_600_000;
@@ -165,6 +166,13 @@ export function archive(
         .where(and(inArray(t.sessions.id, claude), eq(t.sessions.archived, 0)))
         .run();
     }
+    // Archiving cancels what the sessions asked to be woken for (docs/scheduling.md).
+    cancelForHosted(
+      db,
+      hosted.map((r) => r.id),
+      'archived',
+      now,
+    );
     return {
       hosted: hosted.map((r) => r.id),
       claude,
@@ -428,6 +436,8 @@ export async function leftovers(
           .filter((r) => r.sessionId === id)
           .map((r) => ({ kind: r.kind === 'question' ? 'question' : 'action', text: r.text })),
         cache: cache && cache.expiresAt > now && cache.lifetimeMs > 0 ? cache : null,
+        // A hosted session's pending wake-ups (by its record id): archiving cancels them.
+        wakeUps: openWakes(db, [s.id]).map((w) => ({ at: w.nextAt ?? 0, note: w.note ?? '' })),
       };
     }),
   );

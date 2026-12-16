@@ -135,7 +135,7 @@ function pathCommand(input: Input): void {
  * empty input (Claude Code's Bash tool gives /dev/null), and for one left open with nothing on it
  * for stdinWaitMs. Reads at most one byte past the limit, so an oversized one is told apart.
  */
-async function readStdin(): Promise<Uint8Array | null> {
+export async function readStdin(): Promise<Uint8Array | null> {
   if (process.stdin.isTTY) return null;
   const reader = Bun.stdin.stream().getReader();
   const chunks: Uint8Array[] = [];

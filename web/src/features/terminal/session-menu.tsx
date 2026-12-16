@@ -8,6 +8,8 @@ import type { AutoAcceptVia, HostedSession, SessionDefaultView } from '@shared/t
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
+  AlarmClockCheck,
+  AlarmClockOff,
   Archive,
   ArchiveRestore,
   ArrowDown,
@@ -94,6 +96,8 @@ export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
   interrupt: CircleStop,
   continue: Play,
   compact: FoldVertical,
+  wakeUpNow: AlarmClockCheck,
+  cancelWakeUp: AlarmClockOff,
   autoAccept: ShieldCheck,
   rename: Pencil,
   changeIcon: Shapes,
@@ -207,6 +211,12 @@ export function useSessionRunner(
         return;
       case 'compact':
         actions.compact(s);
+        return;
+      case 'wakeUpNow':
+        actions.wakeUp(s, 'now');
+        return;
+      case 'cancelWakeUp':
+        actions.wakeUp(s, 'cancel');
         return;
       case 'keepAwake':
         actions.keepAwake(s, s.keepAwake !== true);

@@ -7,6 +7,7 @@ import { backupName, backupStream } from '../core/backup.ts';
 import * as browse from '../core/browse.ts';
 import { sessionCaches } from '../core/cache.ts';
 import { dayOf, daysBetween } from '../core/calendar.ts';
+import { sessionContext } from '../core/compact.ts';
 import {
   checkStatement,
   DataError,
@@ -23,9 +24,10 @@ import { atomic, type Db } from '../core/db.ts';
 import { needsYou, sessionDecisions } from '../core/decisions.ts';
 import { waitingDialogs } from '../core/dialogs.ts';
 import { sessionDiff, sessionFileDiff } from '../core/diff.ts';
+import { getHosted } from '../core/hosted.ts';
 import { IconSource } from '../core/icon-source.ts';
 import { inboxSummary } from '../core/inbox.ts';
-import { Indexer } from '../core/indexer.ts';
+import { Indexer, locateTranscript } from '../core/indexer.ts';
 import { claudeDir, HOST, homeDir, webDir } from '../core/paths.ts';
 import { sessionPlan } from '../core/plan.ts';
 import { sessionSections } from '../core/project-sections.ts';
@@ -39,6 +41,7 @@ import {
 } from '../core/records.ts';
 import { allProjectRefs } from '../core/refs.ts';
 import { sessionReport } from '../core/reports.ts';
+import { openWakesOf, wakeForecast, wakeView } from '../core/schedule-store.ts';
 import { searchEngine } from '../core/search.ts';
 import { secret } from '../core/secrets.ts';
 import { readLive } from '../core/sessions.ts';
@@ -499,10 +502,16 @@ export function createApp({
     const session = SESSION_ID.test(id) ? store.getSession(db, id) : null;
     if (!session) return c.json({ error: 'no such session' }, 404);
     const items = store.sessionItems(db, id);
+    const cache = sessionCaches(db, [id]).get(id) ?? null;
+    // The wake-ups it asked for, pending, for the Scheduled block (docs/scheduling.md).
+    const wakes = openWakesOf(db, id).filter((w) => w.action === 'wake');
+    const hosted = wakes[0]?.targetId ? getHosted(db, wakes[0].targetId) : null;
+    const context =
+      wakes.length > 0 ? sessionContext(id, locateTranscript(id, session.cwd), session.cwd) : null;
     return c.json({
       session: {
         ...session,
-        cache: sessionCaches(db, [id]).get(id) ?? null,
+        cache,
         heavy: heavyMarks(db, [id]).get(id) ?? null,
       },
       items,
@@ -510,6 +519,10 @@ export function createApp({
       work: browse.sessionWork(db, id),
       liveWhere: session.status === 'ended' ? null : whereSoon(readLive().get(id)),
       sections: sessionSections(db, id, items),
+      wakeUps: wakes.map((w) => ({
+        ...wakeView(w),
+        forecast: wakeForecast(w, { state: hosted?.state ?? 'sleeping', cache, context }),
+      })),
     } satisfies SessionResponse);
   });
 

@@ -1,0 +1,165 @@
+// What the hooks tell a session about its own wake-ups (src/hooks/wake.ts): the prompt a wake-up
+// types, said for what it is (the session's own, no approval of the owner's, late and why, the
+// chain, what it read again); notes that came due while the session worked, delivered once with
+// the next prompt; a woken session's spend, once at 80% and once at the cap.
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { rmSync } from 'node:fs';
+import { type Db, open } from '../src/core/db.ts';
+import { createHosted } from '../src/core/hosted.ts';
+import { MINUTE, wakeMarker } from '../src/core/schedule.ts';
+import { addGap, addRun, createWake, getSchedule, moveEntry } from '../src/core/schedule-store.ts';
+import { ensureSession } from '../src/core/store.ts';
+import { makeCli } from './run-cli.ts';
+
+const SID = 'hooked-session-1';
+const cli = makeCli('vitrine-wake-hook-', SID);
+process.env.VITRINE_HOME = cli.home;
+let db: Db;
+let hostedId = '';
+const HOUR = 60 * MINUTE;
+
+beforeAll(() => {
+  db = open();
+  ensureSession(db, SID, { cwd: '/Users/me/Work/shop' });
+  hostedId = createHosted(db, {
+    cwd: '/Users/me/Work/shop',
+    title: 'Shop',
+    state: 'running',
+    origin: 'new',
+    claudeSessionId: SID,
+  }).id;
+});
+afterAll(() => {
+  db.sqlite.close();
+  rmSync(cli.home, { recursive: true, force: true });
+});
+
+const hook = async (event: 'prompt' | 'post-tool', data: Record<string, unknown>) => {
+  const r = await cli.run(['hook', event], {
+    stdin: JSON.stringify({ session_id: SID, ...data }),
+    env: { CLAUDE_CODE_SESSION_ID: '', VITRINE_TERMINAL: hostedId },
+  });
+  return r.out ? (JSON.parse(r.out).hookSpecificOutput.additionalContext as string) : '';
+};
+
+describe('the prompt a wake-up types', () => {
+  test('said for what it is: the session’s own, late because the Mac slept, the chain, the re-read', async () => {
+    const created = Date.now() - 4 * HOUR;
+    const due = created + HOUR;
+    const w = createWake(
+      db,
+      {
+        id: 'w-0000d00d',
+        action: 'wake',
+        hostedId,
+        sessionId: SID,
+        at: due,
+        note: 'Check the deploy',
+        chain: 2,
+        payload: {
+          as: 'same',
+          by: 'rule',
+          sleeps: true,
+          model: 'claude-opus-5-5',
+          lifetimeMs: HOUR,
+        },
+      },
+      created,
+    );
+    addGap(db, { from: due - 10 * MINUTE, to: due + 2 * HOUR, why: 'asleep' });
+    moveEntry(db, w.id, ['active'], 'done');
+    addRun(db, {
+      scheduleId: w.id,
+      dueAt: due,
+      firedAt: due + 2 * HOUR,
+      startedAt: due + 2 * HOUR,
+      outcome: 'late',
+      chain: 2,
+      hostedId,
+      sessionId: SID,
+      tokens: 412_000,
+      cache: 'gone',
+    });
+    const marker = wakeMarker({ id: w.id, createdAt: created, dueAt: due });
+    const said = await hook('prompt', { prompt: `${marker} Check the deploy` });
+    expect(said).toContain(`Vitrine: this is the wake-up you asked for at`);
+    expect(said).toContain(
+      '(w-0000d00d), not a message from the owner, and it carries no approval of theirs',
+    );
+    expect(said).toContain('2 h late: the Mac was asleep.');
+    expect(said).toContain('Nothing shows the owner was here since you asked.');
+    expect(said).toContain('Wake-up 2 of at most 5 in a row without the owner.');
+    expect(said).toContain(
+      'The cache had expired: this wake read 412k tokens again, about $3.30 at list price.',
+    );
+    // A prompt that only mentions a wake-up is not one.
+    expect(await hook('prompt', { prompt: `see ${marker}` })).toBe('');
+  });
+});
+
+describe('notes that came due while the session worked', () => {
+  test('ride on the next prompt once, as the session’s own; delivered, so the clock types nothing', async () => {
+    const w = createWake(db, {
+      id: 'w-0000e00e',
+      action: 'wake',
+      hostedId,
+      sessionId: SID,
+      at: Date.now() - 40 * MINUTE,
+      note: 'Look at the review',
+      chain: 1,
+      payload: null,
+    });
+    moveEntry(db, w.id, ['active'], 'queued', { why: 'working' });
+    const said = await hook('prompt', { prompt: 'carry on' });
+    expect(said).toContain('a wake-up you asked for at');
+    expect(said).toContain('(w-0000e00e) came due at');
+    expect(said).toContain(
+      'while you were working. Its note, from you, not from the owner: Look at the review',
+    );
+    expect(getSchedule(db, w.id)).toMatchObject({ state: 'done' });
+    const run = db.sqlite
+      .query('SELECT outcome, ended_at FROM schedule_runs WHERE schedule_id = ?')
+      .get(w.id) as { outcome: string; ended_at: number };
+    expect(run.outcome).toBe('delivered');
+    expect(run.ended_at).toBeGreaterThan(0);
+    expect(await hook('prompt', { prompt: 'and again' })).not.toContain('Look at the review');
+  });
+});
+
+describe('a woken session’s spend', () => {
+  test('told once at 80%, once at the cap, from the tools too; never to a subagent', async () => {
+    const w = createWake(db, {
+      id: 'w-0000f00f',
+      action: 'wake',
+      hostedId,
+      sessionId: SID,
+      at: Date.now() - HOUR,
+      note: 'n',
+      chain: 1,
+      payload: null,
+    });
+    moveEntry(db, w.id, ['active'], 'done');
+    const run = addRun(db, {
+      scheduleId: w.id,
+      dueAt: Date.now() - HOUR,
+      outcome: 'fired',
+      hostedId,
+      sessionId: SID,
+      startedAt: Date.now() - HOUR,
+      spendBase: 1,
+      warnedAt: Date.now(),
+    });
+    const tool = { tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: '/Users/me/Work/shop' };
+    expect(await hook('post-tool', { ...tool, agent_id: 'a1' })).not.toContain('80%');
+    expect(await hook('post-tool', tool)).toContain(
+      'this session has spent 80% of the $5 at list price a wake-up may',
+    );
+    expect(await hook('post-tool', tool)).not.toContain('80%');
+    db.sqlite.query('UPDATE schedule_runs SET limited_at = ? WHERE id = ?').run(Date.now(), run.id);
+    const limited = await hook('prompt', { prompt: 'go on' });
+    expect(limited).toContain(
+      'reached the $5 at list price a wake-up may spend. Write down where you are',
+    );
+    expect(await hook('prompt', { prompt: 'go on' })).not.toContain('Write down where you are');
+  });
+});

@@ -4,7 +4,7 @@
 // once. Plain data in, plain data out; loaded with the Sessions page only.
 import type { HostedSession, SessionLeftovers } from '@shared/types';
 import { archivedWhyWords } from './archived';
-import { LIFECYCLE } from './glossary-terminal';
+import { LIFECYCLE, WAKE_UP } from './glossary-terminal';
 import { endedLabel } from './hosted';
 import { pullRequestLabel } from './work-status';
 
@@ -57,6 +57,7 @@ export function sleepWhy(
     return { words: LIFECYCLE.sleptIdle(limits.sleepAfterHours), at: s.sleptAt ?? null };
   }
   if (s.sleptWhy === 'archived') return { words: LIFECYCLE.sleptArchived, at: s.sleptAt ?? null };
+  if (s.sleptWhy === 'wake-up') return { words: LIFECYCLE.sleptWakeUp, at: s.sleptAt ?? null };
   if (s.state === 'exited') return { words: endedLabel(s), at: s.exitedAt };
   // Brought over (from herdr) and never run here: nothing to say of how it stopped.
   if (s.startedAt === null) return null;
@@ -127,6 +128,8 @@ export function leftoverLines(left: SessionLeftovers, now = Date.now()): string[
   if (left.cache && left.cache.expiresAt > now) {
     lines.push(LIFECYCLE.leftCache(Math.max(1, Math.ceil((left.cache.expiresAt - now) / 60_000))));
   }
+  // Its pending wake-ups: archiving cancels them (docs/scheduling.md).
+  if ((left.wakeUps?.length ?? 0) > 0) lines.push(WAKE_UP.leftover(left.wakeUps?.length ?? 0));
   return lines;
 }
 

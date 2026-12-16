@@ -130,6 +130,39 @@ describe('a row’s menu, by state', () => {
     expect(entry(menu, 'wake')?.disabled).toBe('Running elsewhere: close it there first');
   });
 
+  test('a wake-up pending: Wake now with its note and Cancel at its time, after Compact; disabled with the reason while it works', () => {
+    const at = new Date(2026, 11, 16, 14, 0).getTime();
+    const wakeUp = {
+      id: 'w-3f2a9c1d',
+      at,
+      note: 'Check the deploy',
+      as: 'same',
+      by: 'rule' as const,
+      state: 'active' as const,
+      why: null,
+      chain: 1,
+      setAt: at - 7_200_000,
+      setBy: 'session',
+      sleeps: true,
+    };
+    const menu = sessionMenu(hosted({ wakeUps: [wakeUp] }), ctx({ now: at - 3_600_000 }));
+    expect(ids(menu).slice(ids(menu).indexOf('compact'), ids(menu).indexOf('keepAwake'))).toEqual([
+      'compact',
+      'wakeUpNow',
+      'cancelWakeUp',
+    ]);
+    expect(entry(menu, 'wakeUpNow')).toMatchObject({
+      label: 'Wake now with its note',
+      note: 'Types its note into the session now, whatever the caps',
+      disabled: null,
+    });
+    expect(entry(menu, 'cancelWakeUp')?.label).toMatch(/^Cancel the wake-up at 2(:00 PM|:00)/);
+    expect(entry(menu, 'cancelWakeUp')?.name).toBe('Cancel the wake-up');
+    const busy = sessionMenu(hosted({ status: 'busy', wakeUps: [wakeUp] }), ctx());
+    expect(entry(busy, 'wakeUpNow')?.disabled).toBe('it is working');
+    expect(ids(sessionMenu(hosted(), ctx()))).not.toContain('cancelWakeUp');
+  });
+
   test('archived: Bring back instead of Done; no Wake and no Keep awake', () => {
     const menu = sessionMenu(hosted({ state: 'sleeping', status: null, archivedAt: 5 }), ctx());
     expect(ids(menu)).toContain('bringBack');

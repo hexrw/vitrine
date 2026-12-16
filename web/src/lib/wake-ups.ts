@@ -1,0 +1,122 @@
+// A session's wake-ups as the pages say them (docs/scheduling.md): the mark on its row and bar
+// ("Wakes 14:00", what the wake will re-read and cost), its state when due and not delivered, the
+// Scheduled block's lines, the menus' entries. Plain data, no DOM. Words: WAKE_UP in
+// glossary-terminal.ts.
+import type { HostedSession, WakeUpView } from '@shared/types';
+import { clockTime, stamp, tokensWords } from './format';
+import { WAKE_UP } from './glossary-terminal';
+
+/** The wake-ups a session has pending, soonest first; none when the server sends none. */
+export const wakeUpsOf = (s: Pick<HostedSession, 'wakeUps'>): WakeUpView[] =>
+  [...(s.wakeUps ?? [])].sort((a, b) => a.at - b.at);
+
+/** The next one: what its row, bar and menus speak of. */
+export const nextWakeUp = (s: Pick<HostedSession, 'wakeUps'>): WakeUpView | null =>
+  wakeUpsOf(s)[0] ?? null;
+
+/** $0.42, $3.30; under a cent "<$0.01". */
+export const usd = (n: number): string => (n > 0 && n < 0.01 ? '<$0.01' : `$${n.toFixed(2)}`);
+
+/** In 2 h, in 45 min, in 3 d; "now" once due. */
+export function inWords(at: number, now: number): string {
+  const m = Math.round((at - now) / 60_000);
+  if (m <= 0) return 'now';
+  if (m < 60) return `in ${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `in ${h} h`;
+  return `in ${Math.round(h / 24)} d`;
+}
+
+/** The time, with its day when not today: "14:00", "Dec 17, 9:00 AM". */
+export const whenWords = (at: number, now: number, locale?: string): string =>
+  new Date(at).toDateString() === new Date(now).toDateString()
+    ? clockTime(at, locale)
+    : stamp(at, now, locale);
+
+/** What the wake will read again, short ("re-reads 420k ($1.70)", "compacts first"); null when unknown. */
+export function costShort(w: WakeUpView): string | null {
+  if (w.as === 'fresh') return WAKE_UP.fresh;
+  const f = w.forecast;
+  if (w.as === 'compacted' && (!f || f.tokens === null)) return WAKE_UP.compactsFirst;
+  if (!f || f.tokens === null) return null;
+  if (f.warm) return WAKE_UP.warm;
+  const tokens = tokensWords(f.tokens);
+  return f.usd !== null ? WAKE_UP.rereadsCost(tokens, usd(f.usd)) : WAKE_UP.rereads(tokens);
+}
+
+/** The same in a sentence, for the tooltip and the page. */
+export function costSentence(w: WakeUpView): string | null {
+  if (w.as === 'fresh') return WAKE_UP.freshCost;
+  const f = w.forecast;
+  if (w.as === 'compacted' && (!f || f.tokens === null)) return WAKE_UP.compactCost;
+  if (!f || f.tokens === null) return null;
+  if (f.warm) return WAKE_UP.warmCost;
+  const cost = f.usd === null ? null : f.usd < 0.01 ? WAKE_UP.underCent : WAKE_UP.about(usd(f.usd));
+  return WAKE_UP.coldCost(tokensWords(f.tokens), cost);
+}
+
+/** Its state when it is not simply pending: due and waiting, riding on the next prompt, held. */
+export function stateWords(w: WakeUpView, now: number, schedulerOn = true): string | null {
+  const why = (w.why && WAKE_UP.why[w.why]) || w.why || '';
+  if (w.state === 'held') return WAKE_UP.held(why);
+  if (w.state === 'queued') return w.why === 'working' ? WAKE_UP.dueWorking : WAKE_UP.dueWaiting;
+  if (w.at <= now) return w.why ? WAKE_UP.dueWaits(why) : WAKE_UP.due;
+  if (!schedulerOn) return WAKE_UP.paused;
+  return null;
+}
+
+export interface WakeUpMark {
+  /** Shown on the row: the time, short. */
+  short: string;
+  /** Its tooltip and accessible name: when, how, the note, what it re-reads, its state. */
+  label: string;
+  /** Shown beside it in the bar: what it re-reads, short. */
+  cost: string | null;
+  /** Due and not delivered, or held: drawn with the warning tone. */
+  attention: boolean;
+}
+
+/** The mark of a session's next wake-up; null when it has none. */
+export function wakeUpMark(
+  s: Pick<HostedSession, 'wakeUps'>,
+  now: number,
+  locale?: string,
+): WakeUpMark | null {
+  const w = nextWakeUp(s);
+  if (!w) return null;
+  const when = whenWords(w.at, now, locale);
+  const state = stateWords(w, now);
+  const more = wakeUpsOf(s).length - 1;
+  const label = [
+    state,
+    WAKE_UP.detail({
+      when,
+      in: inWords(w.at, now),
+      note: w.note,
+      how: WAKE_UP.as[w.as] ?? WAKE_UP.as.same ?? '',
+      cost: costSentence(w),
+    }),
+    more > 0 ? WAKE_UP.more(more) : null,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return {
+    short: state && w.at <= now ? WAKE_UP.due : when,
+    label,
+    cost: costShort(w),
+    attention: state !== null && (w.state !== 'active' || w.at <= now),
+  };
+}
+
+/**
+ * A prompt that is a wake-up's, as the chat draws it: its words without the marker, and when it
+ * was asked for and due; null for any other prompt. The marker: src/core/schedule.ts, wakeMarker.
+ */
+export function wakeUpPrompt(text: string): { asked: string; due: string; note: string } | null {
+  const found =
+    /^\s*\[Vitrine wake-up w-[0-9a-f]{8} · [^\]]*? at (\d{2}:\d{2}) · due (\d{2}:\d{2})\]\s*/.exec(
+      text,
+    );
+  if (!found) return null;
+  return { asked: found[1] ?? '', due: found[2] ?? '', note: text.slice(found[0].length) };
+}

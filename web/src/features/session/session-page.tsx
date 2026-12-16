@@ -23,6 +23,7 @@ import { onMac } from '../shortcuts/keys-view';
 import { SessionTerminal } from '../terminal/session-terminal';
 import { useInsights } from './insights/use-insights';
 import { Overview } from './overview';
+import { ScheduledBlock } from './scheduled-block';
 import { BringBackOnOpen, CopyResumeButton, PinButton, SessionMenu } from './session-actions';
 import { SessionRows } from './session-rows';
 import { useExhibitKeys } from './use-exhibit-keys';
@@ -120,6 +121,7 @@ export function SessionPage({ id }: { id: string }) {
         onRenaming={setRenaming}
       />
       <SessionTerminal session={session} liveWhere={data.liveWhere} />
+      <ScheduledBlock wakeUps={data.wakeUps} />
       <ConversationSection session={session} />
       <SessionRows
         sessionId={session.id}
