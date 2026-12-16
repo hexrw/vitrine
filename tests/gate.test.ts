@@ -363,6 +363,7 @@ describe('the server', () => {
       '/api/hosted-sessions/x/terminal',
       '/api/helper/stream',
       '/api/master/stream',
+      '/api/master/memory',
       '/files/x',
       '/x',
     ]) {

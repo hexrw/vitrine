@@ -13,7 +13,7 @@ import type {
   MasterState,
 } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRouter } from '@tanstack/react-router';
+import { Link, useRouter } from '@tanstack/react-router';
 import { ArrowUp, AtSign, MoreHorizontal, Square, X } from 'lucide-react';
 import {
   type KeyboardEvent,
@@ -32,6 +32,7 @@ import { useChatRequests } from '@/api/chat';
 import { hostedSessionsQuery } from '@/api/hosted';
 import {
   followMaster,
+  forgetMemory,
   masterOff,
   masterState,
   newMasterConversation,
@@ -65,7 +66,7 @@ import { loadNewSessionDialog } from '@/lazy';
 import { answerPlan } from '@/lib/answers';
 import { MASTER } from '@/lib/glossary';
 import { COLD } from '@/lib/glossary-context';
-import { CARD, MASTER_TEXT, NOTE } from '@/lib/glossary-master';
+import { CARD, MASTER_TEXT, MEMORY_TEXT, NOTE } from '@/lib/glossary-master';
 import {
   answerWords,
   applyEvent,
@@ -87,6 +88,7 @@ import {
   submitOf,
   withoutMention,
 } from '@/lib/master';
+import { memoryCardWords } from '@/lib/master-memory';
 import type { NewSessionSeed } from '@/lib/new-session';
 import { cn } from '@/lib/utils';
 
@@ -383,6 +385,9 @@ export function MasterPage(): ReactNode {
                 onSelect={() => void run(newMasterConversation)}
               >
                 {MASTER_TEXT.newConversation}
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to="/master/memory">{MEMORY_TEXT.title}</Link>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -695,18 +700,22 @@ function Message({
           </p>
         )
       )}
-      {message.cards.map((card) => (
-        <Card
-          key={card.id}
-          card={card}
-          now={now}
-          go={go}
-          run={run}
-          onReply={onReply}
-          replies={under.get(card.id) ?? []}
-          hosted={card.target ? hostedOf(card.target.hosted) : undefined}
-        />
-      ))}
+      {message.cards.map((card) =>
+        card.kind === 'remember' ? (
+          <RememberCard key={card.id} card={card} now={now} run={run} />
+        ) : (
+          <Card
+            key={card.id}
+            card={card}
+            now={now}
+            go={go}
+            run={run}
+            onReply={onReply}
+            replies={under.get(card.id) ?? []}
+            hosted={card.target ? hostedOf(card.target.hosted) : undefined}
+          />
+        ),
+      )}
       {(message.rows.length > 0 || message.links.length > 0) && (
         <ul className="grid gap-px overflow-hidden rounded-xl bg-card shadow-card">
           {[...message.rows, ...message.links].map((row) => (
@@ -869,6 +878,73 @@ function HeldAnswer({
         await run(() => pressCard(card.id, { answer }));
       }}
     />
+  );
+}
+
+/** A memory in the chat: "Remembered: … · Undo", or a rule that waits for Keep. */
+function RememberCard({
+  card,
+  now,
+  run,
+}: {
+  card: MasterCard;
+  now: number;
+  run: (call: () => Promise<MasterState>) => Promise<boolean>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const words = memoryCardWords(card);
+  const open = pressable(card);
+  const act = async (call: () => Promise<MasterState>) => {
+    setBusy(true);
+    await run(call);
+    setBusy(false);
+  };
+  const id = card.memory?.id ?? null;
+  return (
+    <div
+      className="flex flex-wrap items-center gap-2 rounded-xl bg-card px-3 py-2 text-sm shadow-card"
+      data-master-card={card.kind}
+      data-card-id={card.id}
+      data-state={card.state}
+    >
+      <p className="min-w-0 grow basis-48 whitespace-pre-wrap break-words">{words.line}</p>
+      {open && (
+        <>
+          <Button
+            size="sm"
+            className="h-7"
+            disabled={busy}
+            onClick={() => void act(() => pressCard(card.id))}
+          >
+            {busy && <Spinner className="size-3.5" />}
+            {MEMORY_TEXT.keep}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7"
+            disabled={busy}
+            onClick={() => void act(() => pressCard(card.id, { dismiss: true }))}
+          >
+            {CARD.dismiss}
+          </Button>
+        </>
+      )}
+      {words.undo && id && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-7"
+          disabled={busy}
+          onClick={() => void act(() => forgetMemory(id).then(() => masterState()))}
+        >
+          {MEMORY_TEXT.undo}
+        </Button>
+      )}
+      {!words.undo && !open && (
+        <span className="text-muted-foreground text-xs">{cardStatus(card, now)}</span>
+      )}
+    </div>
   );
 }
 

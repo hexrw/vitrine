@@ -242,6 +242,8 @@ export const HELPER_PART = 'The helper';
  * and palette entry say this; the rest of its words are in glossary-master.ts, with its page.
  */
 export const MASTER = 'Master';
+/** The master's Memory page, as the palette names it; its own words are in glossary-master.ts. */
+export const MASTER_MEMORY = 'Master memory';
 
 /**
  * The page when even the error page could not load (its chunk is away with the server): it loads

@@ -1635,6 +1635,10 @@ export interface AppSettings {
   masterSendsPerSessionHour?: number;
   /** Days the master's earlier conversations and their transcripts are kept, 1 to 365. Default 30. */
   masterKeepDays?: number;
+  /** The master's memory: off, nothing is written to it or loaded from it. Default true. */
+  masterMemory?: boolean;
+  /** Up to three notes from a conversation when it closes, on the cheapest model. Default true. */
+  masterMemoryNotes?: boolean;
   /** Kinds of notification (src/shared/inbox-kinds.ts) not raised at all. Default: the kinds off by default. */
   inboxMuted?: string[];
   /** Days a notification is kept after it was last raised, 1 to 365. Default 30. */
@@ -5862,7 +5866,9 @@ export type MasterCardKind =
   /** An answer to a held permission prompt: allow, deny, always. */
   | 'answer_permission'
   /** An answer to a held plan: approve into a mode, or keep planning. */
-  | 'answer_plan';
+  | 'answer_plan'
+  /** A memory kept at once (done, with Undo), or a rule kept only when the owner presses Keep. */
+  | 'remember';
 
 /** open: waits for a press; done; refused: dismissed; stale: the target changed; failed. */
 export type MasterCardState = 'open' | 'done' | 'refused' | 'stale' | 'failed';
@@ -5917,6 +5923,18 @@ export interface MasterCard {
   send?: { text: string; targets: MasterSendTarget[] } | null;
   /** answer_question, answer_permission, answer_plan: what it answers and the master's suggestion. */
   answer?: MasterAnswer | null;
+  /** remember: what is kept; id null while a rule waits for Keep; gone once forgotten. */
+  memory?: MasterCardMemory | null;
+}
+
+/** The memory a remember card shows. */
+export interface MasterCardMemory {
+  id: string | null;
+  kind: MasterMemoryKind;
+  scope: MasterMemoryScope;
+  scopeName: string | null;
+  text: string;
+  gone: boolean;
 }
 
 /** One target of a send card. */
@@ -6036,6 +6054,59 @@ export interface MasterDirect {
   /** The hosted session's id. */
   session: string;
   text: string;
+}
+
+// ---------------------------------------------------------- the master's memory
+//
+// What the master keeps about the owner (docs/master.md, "Memory"), shown on the Memory page:
+//   GET    /api/master/memory                 -> MasterMemoryState
+//   PATCH  /api/master/memory/:id             MasterMemoryEdit -> MasterMemoryState (an edit of
+//                                             the text or kind keeps the earlier one as a version)
+//   DELETE /api/master/memory/:id             -> MasterMemoryState
+//   POST   /api/master/memory/forget-project  { project } -> MasterMemoryState
+// With masterMemory off, edits answer 409 with why; reading and deleting still work.
+
+/** A rule is a standing instruction to the master, kept only when the owner presses Keep. */
+export type MasterMemoryKind = 'preference' | 'fact' | 'decision' | 'rule' | 'note';
+/** What a memory is about: the install (everything), one project, one session. */
+export type MasterMemoryScope = 'install' | 'project' | 'session';
+/** chat: kept in a turn; conversation: the closing pass; session: a session's words, a note only; page. */
+export type MasterMemorySource = 'chat' | 'conversation' | 'session' | 'page';
+
+export interface MasterMemory {
+  id: string;
+  kind: MasterMemoryKind;
+  scope: MasterMemoryScope;
+  /** The project's or session's id; null for the install. */
+  scopeId: string | null;
+  /** The project's name or the session's title when it was kept. */
+  scopeName: string | null;
+  text: string;
+  source: MasterMemorySource;
+  /** The session or conversation it came from. */
+  sourceId: string | null;
+  sourceTitle: string | null;
+  fromMessageId: string | null;
+  createdAt: number;
+  updatedAt: number;
+  /** When recall last returned it. */
+  lastUsedAt: number | null;
+  uses: number;
+  pinned: boolean;
+  /** Earlier versions kept by Edit. */
+  versions: number;
+}
+
+export interface MasterMemoryState {
+  /** The masterMemory setting. */
+  enabled: boolean;
+  memories: MasterMemory[];
+}
+
+export interface MasterMemoryEdit {
+  text?: string;
+  kind?: MasterMemoryKind;
+  pinned?: boolean;
 }
 
 /** An act of the master's in a session's Activity. */

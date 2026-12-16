@@ -530,6 +530,24 @@ export const MIGRATIONS: readonly Migration[] = [
    CREATE TABLE IF NOT EXISTS clock_gaps (
      id TEXT PRIMARY KEY, from_at INTEGER NOT NULL, to_at INTEGER NOT NULL, why TEXT NOT NULL);
    CREATE INDEX IF NOT EXISTS clock_gaps_to ON clock_gaps (to_at);`,
+  // The master's memory (src/server/master/memory.ts, docs/master.md "Memory"): short texts the
+  // master and the owner keep about the owner's preferences, facts, decisions, rules and notes,
+  // each for the install, a project or a session, with where it came from, how often recall used
+  // it and whether it is pinned; Edit keeps the earlier text as a version. Tables of their own:
+  // nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS master_memories (
+     id TEXT PRIMARY KEY, kind TEXT NOT NULL, scope TEXT NOT NULL, scope_id TEXT,
+     scope_name TEXT, text TEXT NOT NULL, source TEXT NOT NULL, source_id TEXT,
+     source_title TEXT, from_message_id TEXT, created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL, last_used_at INTEGER, uses INTEGER NOT NULL DEFAULT 0,
+     pinned INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'kept');
+   CREATE INDEX IF NOT EXISTS master_memories_scope ON master_memories (scope, scope_id);
+   CREATE TABLE IF NOT EXISTS master_memory_versions (
+     id TEXT PRIMARY KEY,
+     memory_id TEXT NOT NULL REFERENCES master_memories(id) ON DELETE CASCADE,
+     kind TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL);
+   CREATE INDEX IF NOT EXISTS master_memory_versions_memory
+     ON master_memory_versions (memory_id, at);`,
 ];
 
 /**

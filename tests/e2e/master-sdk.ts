@@ -30,6 +30,30 @@ async function answer(prompt: string, call: Call): Promise<string> {
       '```',
     ].join('\n');
   }
+  // The memory (tests/e2e/master-memory.e2e.ts): the owner's words after a phrase, as written.
+  const said = (prompt.split('\n').at(-1) ?? '').replace(/^The owner writes: /, '');
+  const after = (phrase: string) =>
+    said.slice(said.toLowerCase().indexOf(phrase) + phrase.length).replace(/^[\s:,]+/, '');
+  if (words.includes('remember that')) {
+    await call('remember', { kind: 'preference', scope: 'install', text: after('remember that') });
+    return 'I will remember that.';
+  }
+  if (words.includes('as a rule')) {
+    await call('remember', { kind: 'rule', scope: 'install', text: after('as a rule') });
+    return 'Press Keep to keep it as a rule.';
+  }
+  if (words.includes('forget that')) {
+    const found = (await call('recall', { query: after('forget that') })) as {
+      memories?: { id: string }[];
+    } | null;
+    const id = found?.memories?.[0]?.id;
+    if (id) await call('forget', { id });
+    return id ? 'Forgotten.' : 'I remember nothing like that.';
+  }
+  if (words.includes('how should you answer')) {
+    const pinned = /^- \[[^\]]+\] [a-z]+ · [^\n]*?· pinned: (.+)$/m.exec(prompt)?.[1];
+    return pinned ? `As you asked: ${pinned}` : 'Nothing is pinned.';
+  }
   if (words.includes('tell both')) {
     await call('send_message', {
       sessions: ['Master notes', 'Docs pass'],
@@ -102,6 +126,7 @@ export const fakeMasterSdk = {
     options: {
       cwd: string;
       resume?: string;
+      systemPrompt?: string;
       mcpServers: Record<string, { instance: { tools: FakeTool[] } }>;
     };
   }) {
@@ -128,7 +153,10 @@ export const fakeMasterSdk = {
           return null;
         }
       };
-      const said = await answer(first.value?.message.content ?? '', call);
+      // The closing pass over a conversation (src/server/master/memory-pass.ts) keeps nothing here.
+      const said = String(options.systemPrompt ?? '').includes('at most three')
+        ? 'NONE'
+        : await answer(first.value?.message.content ?? '', call);
       for (const [name, args] of calls) {
         yield {
           type: 'assistant',

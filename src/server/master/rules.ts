@@ -55,6 +55,8 @@ const VERBS: Record<MasterCardKind, RegExp | null> = {
   answer_question: null,
   answer_permission: null,
   answer_plan: null,
+  // Not an act on a session: a rule is kept only by its card's Keep.
+  remember: null,
 };
 
 export interface Verdict {

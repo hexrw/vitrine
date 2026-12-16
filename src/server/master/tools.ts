@@ -6,6 +6,7 @@
 // Writing: send_message types a marked message into sessions Vitrine runs (at once only when
 // asked now and cheap, else a card with a tick per target); answer_question, answer_permission
 // and answer_plan are always prefilled cards answered through To do's own functions.
+// Remembering: remember, recall and forget (memory.ts), while masterMemory is on.
 //
 // Text these tools hand back (titles, replies, prompts, digests) was written by others: it goes
 // out in fields, as data, and the system prompt says so. What a tool would type or set into a
@@ -46,6 +47,7 @@ import {
 import type { MasterActs, MasterAnswers } from './acts.ts';
 import { type CardDeps, factsOf, runCard } from './cards.ts';
 import { digestLine, refreshDigests } from './digests.ts';
+import { memoryTools } from './memory.ts';
 import { askedNow, coldRuleOf, neverInText, repeatsRead, type TurnFacts } from './rules.ts';
 import { addCard, type CardPayload } from './store.ts';
 
@@ -272,6 +274,7 @@ const ACT_VERB: Record<MasterCardKind, string> = {
   answer_question: 'answer',
   answer_permission: 'answer',
   answer_plan: 'answer',
+  remember: 'remember',
 };
 
 /** A session Vitrine runs, by the tools' id or title, as the daemon sees it now; refused otherwise. */
@@ -1062,5 +1065,6 @@ export function masterTools(ctx: MasterContext): MasterTool[] {
         });
       },
     },
+    ...memoryTools(ctx),
   ];
 }

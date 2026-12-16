@@ -1,6 +1,6 @@
 // The Master page: its words, loaded with the page. Its name, for the sidebar and the palette, is
 // in glossary.ts (MASTER). The settings' own words come from the settings registry.
-import type { MasterCardKind, MasterCardState } from '@shared/types';
+import type { MasterCardKind, MasterCardState, MasterMemoryKind } from '@shared/types';
 
 export const MASTER_TEXT = {
   title: 'Master',
@@ -55,6 +55,64 @@ export const MASTER_TEXT = {
   openRow: (title: string) => `Open ${title}`,
 } as const;
 
+/** The Memory page, and the remember card in the chat. */
+export const MEMORY_TEXT = {
+  /** The page's title and the Master page's menu entry; the palette says MASTER_MEMORY (glossary.ts). */
+  title: 'Memory',
+  about:
+    'What the master remembers about how you work. It reads the pinned and most used when a conversation starts, and finds the rest when it needs them.',
+  off: 'Master memory is off: the master keeps nothing and reads nothing. Turn it on in Settings, under Master.',
+  offShort: 'Master memory is off',
+  empty:
+    'Nothing is remembered yet. Tell the master a preference or a decision in its chat and it keeps it here.',
+  back: 'Master',
+  everywhere: 'Everywhere',
+  project: (name: string) => `Project ${name}`,
+  session: (title: string) => `Session “${title}”`,
+  kind: {
+    preference: 'Preference',
+    fact: 'Fact',
+    decision: 'Decision',
+    rule: 'Rule',
+    note: 'Note',
+  } as Record<MasterMemoryKind, string>,
+  fromChat: 'From the chat',
+  fromConversation: 'From a conversation’s notes',
+  fromSession: (title: string) => `From the session “${title}”`,
+  fromPage: 'From this page',
+  used: (when: string) => `Used ${when}`,
+  neverUsed: 'Never used',
+  earlier: (n: number) => `${n} earlier ${n === 1 ? 'version' : 'versions'}`,
+  pinned: 'pinned',
+  edit: 'Edit',
+  editTitle: 'Edit memory',
+  editAbout: 'The text it had before is kept as an earlier version.',
+  text: 'Text',
+  kindLabel: 'Kind',
+  count: (n: number, max: number) => `${n} of ${max}`,
+  save: 'Save',
+  cancel: 'Cancel',
+  pin: 'Pin',
+  unpin: 'Unpin',
+  delete: 'Delete',
+  deleteTitle: 'Delete this memory?',
+  deleteBody: 'The master forgets it for good, with its earlier versions.',
+  forgetProject: 'Forget everything about this project',
+  forgetProjectTitle: (name: string) => `Forget everything about ${name}?`,
+  forgetProjectBody: (n: number) =>
+    `The master forgets ${n === 1 ? 'its one memory' : `all ${n} memories`} about this project, for good.`,
+  forget: 'Forget',
+  export: 'Export as Markdown',
+  markdownTitle: 'Master memory',
+  remembered: (text: string) => `Remembered: ${text}`,
+  forgotten: (text: string) => `Forgotten: ${text}`,
+  keepRule: (text: string) => `Keep this rule? ${text}`,
+  ruleTitle: 'Keep a rule',
+  keep: 'Keep',
+  undo: 'Undo',
+  keys: 'Right-click a memory, or Shift+F10 or the menu key on it, for Edit, Pin and Delete',
+} as const;
+
 /** A card's title, by what it does. */
 export const CARD_TITLE: Record<MasterCardKind, (title: string) => string> = {
   start: () => 'Start a session',
@@ -70,6 +128,7 @@ export const CARD_TITLE: Record<MasterCardKind, (title: string) => string> = {
   answer_question: (title) => `Answer ${title}`,
   answer_permission: (title) => `Answer ${title}’s permission prompt`,
   answer_plan: (title) => `Answer ${title}’s plan`,
+  remember: () => MEMORY_TEXT.ruleTitle,
 };
 
 export const CARD = {
@@ -88,6 +147,7 @@ export const CARD = {
     answer_question: 'Answer',
     answer_permission: 'Answer',
     answer_plan: 'Answer',
+    remember: MEMORY_TEXT.keep,
   } as Record<MasterCardKind, string>,
   sendTo: (n: number) => `Send to ${n}`,
   sendSeveral: (n: number) => `Send to ${n} sessions`,
@@ -167,6 +227,9 @@ export const MASTER_STEP = {
     `Searched a conversation for “${subject ?? ''}”: ${count ?? 0} found`,
   start_session: (subject: string | null) =>
     `Proposed a new session${subject ? ` in ${subject}` : ''}`,
+  recall: (subject: string | null, count: number | null) =>
+    `Recalled “${subject ?? ''}”: ${count ?? 0} found`,
+  forget: (subject: string | null) => `Forgot “${subject ?? ''}”`,
   act: (kind: string, subject: string | null) => {
     const verb: Record<string, string> = {
       wake: 'Wake',

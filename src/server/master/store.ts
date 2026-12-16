@@ -17,6 +17,7 @@ import type {
   MasterNote,
   MasterTarget,
 } from '../../shared/types.ts';
+import type { CardMemory } from './memory.ts';
 
 type ConversationRow = typeof t.masterConversations.$inferSelect;
 type MessageRow = typeof t.masterMessages.$inferSelect;
@@ -308,6 +309,8 @@ export interface CardPayload {
   send?: (NonNullable<MasterCard['send']> & { why: string }) | null;
   /** answer_*: what it answers and the answer suggested. */
   answer?: MasterCard['answer'];
+  /** remember: the memory kept, or the rule a press keeps. */
+  memory?: CardMemory | null;
 }
 
 /** What decides whether a card still means what it said. */
@@ -457,8 +460,20 @@ function cardsOf(db: Db, messageIds: string[]): Map<string, MasterCard[]> {
       if (a.cardId && a.approvedBy !== 'undo') actions.set(a.cardId, a);
     }
   }
-  for (const row of rows) {
-    const card = toCard(toStored(row), actions.get(row.id) ?? null);
+  const stored = rows.map(toStored);
+  const memoryIds = stored.flatMap((c) => (c.payload.memory?.id ? [c.payload.memory.id] : []));
+  const kept = new Set(
+    memoryIds.length > 0
+      ? db
+          .select({ id: t.masterMemories.id })
+          .from(t.masterMemories)
+          .where(inArray(t.masterMemories.id, memoryIds))
+          .all()
+          .map((m) => m.id)
+      : [],
+  );
+  for (const [i, row] of rows.entries()) {
+    const card = toCard(stored[i] ?? toStored(row), actions.get(row.id) ?? null, kept);
     const list = out.get(row.messageId) ?? [];
     list.push(card);
     out.set(row.messageId, list);
@@ -466,8 +481,13 @@ function cardsOf(db: Db, messageIds: string[]): Map<string, MasterCard[]> {
   return out;
 }
 
-export function toCard(stored: StoredCard, action: ActionRow | null): MasterCard {
+export function toCard(
+  stored: StoredCard,
+  action: ActionRow | null,
+  kept: ReadonlySet<string> = new Set(),
+): MasterCard {
   const p = stored.payload;
+  const m = p.memory;
   return {
     id: stored.id,
     kind: stored.kind,
@@ -481,6 +501,18 @@ export function toCard(stored: StoredCard, action: ActionRow | null): MasterCard
     ...(p.cold ? { cold: p.cold } : {}),
     ...(p.send ? { send: { text: p.send.text, targets: p.send.targets } } : {}),
     ...(p.answer ? { answer: p.answer } : {}),
+    ...(m
+      ? {
+          memory: {
+            id: m.id,
+            kind: m.kind,
+            scope: m.scope,
+            scopeName: m.scopeName,
+            text: m.text,
+            gone: m.id !== null && !kept.has(m.id),
+          },
+        }
+      : {}),
     why: stored.why,
     outcome: stored.outcome,
     decidedAt: stored.decidedAt,
