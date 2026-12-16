@@ -28,6 +28,7 @@ import { raiseNotification } from '../core/inbox.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import { markSlept } from '../core/lifecycle.ts';
 import { homeDir } from '../core/paths.ts';
+import { fireReminders, type Raised, timePrefs } from '../core/reminders.ts';
 import {
   clockGap,
   coldCost,
@@ -272,6 +273,15 @@ export class Scheduler {
       // Nothing is delivered on the tick that saw a gap: after a dark wake the Mac may sleep again
       // within seconds (docs/scheduling.md); the next tick, a normal interval on, delivers.
       const settled = !gap;
+      // Reminders and events: fired by the same clock, whatever the daemon is doing.
+      const fired = fireReminders(
+        this.#db,
+        now,
+        settled,
+        (n) => this.#raiseAbout(n),
+        timePrefs(getSettings(this.#db)),
+      );
+      if (fired > 0) this.#notify();
       const open = openWakes(this.#db, null);
       if (open.length === 0 && openRuns(this.#db).length === 0) return report;
       let views: HostedSession[];
@@ -623,6 +633,23 @@ export class Scheduler {
         n.sessionId && getSession(this.#db, n.sessionId)
           ? { type: 'session' as const, id: n.sessionId }
           : null;
+      raiseNotification(this.#db, {
+        kind: n.kind,
+        title: n.title,
+        body: n.body,
+        key: n.key,
+        about,
+      });
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
+  /** A reminder's or event's notification, about the page or session it names. */
+  #raiseAbout(n: Raised) {
+    try {
+      const about =
+        n.about?.type === 'session' && !getSession(this.#db, n.about.id) ? null : n.about;
       raiseNotification(this.#db, {
         kind: n.kind,
         title: n.title,

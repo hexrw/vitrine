@@ -117,6 +117,7 @@ import { GateLog, sameOrigin } from './gate.ts';
 import { releaseHeadBody } from './head.ts';
 import { iconRoutes } from './icon-routes.ts';
 import { inboxRoutes } from './inbox-routes.ts';
+import { reminderRoutes } from './reminder-routes.ts';
 import { sectionRoutes } from './section-routes.ts';
 import { settingsRoutes, writeRefused } from './settings-routes.ts';
 import { skillRoutes } from './skill-routes.ts';
@@ -732,6 +733,7 @@ export function createApp({
 
   settingsRoutes(app, db, { notify: () => hub.notify() });
   inboxRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
+  reminderRoutes(app, db, { notify: () => hub.notify() });
   usageRoutes(app, db, { indexer });
   iconRoutes(app, db, icons, { notify: (sessions) => hub.notify(sessions) });
 

@@ -31,6 +31,13 @@ import {
 import { readPlugins } from '../../core/plugins.ts';
 import { modelLabel } from '../../core/prices.ts';
 import { EXPECTED_WORDS, listSections, sectionsResponse } from '../../core/project-sections.ts';
+import {
+  cancelReminder,
+  createReminder,
+  type NewReminder,
+  reminderRefusal,
+  timePrefs,
+} from '../../core/reminders.ts';
 import { hostedReplies } from '../../core/replies.ts';
 import { sessionReport } from '../../core/reports.ts';
 import { resumableCatalogue } from '../../core/resumable.ts';
@@ -61,9 +68,11 @@ import {
   optionsProblem,
   titleProblem,
 } from '../../shared/project-sections.ts';
+import { localZone, parseRepeat, parseTimePhrase, repeatWords } from '../../shared/repeat.ts';
 import { sessionTitle, titleGiven } from '../../shared/session-title.ts';
 import { SETTING_GROUPS, SETTINGS, settingOf } from '../../shared/settings-registry.ts';
 import { defaultWhere } from '../../shared/start-where.ts';
+import { whenText } from '../../shared/time-format.ts';
 import type {
   AppSettings,
   HelperCard,
@@ -105,6 +114,8 @@ export interface HelperTool extends AgentTool {
 const MAX_ROWS = 20;
 /** The key of a change line that holds Inbox marks (mark_inbox), not a setting. */
 const INBOX_CHANGE = 'inbox';
+/** The key of a change line that holds a reminder the helper made (create_reminder): Undo cancels it. */
+const REMINDER_CHANGE = 'reminder';
 const DEFAULT_ROWS = 8;
 const SUMMARY_MAX = 600;
 
@@ -752,6 +763,22 @@ export function revertChanges(
     // Inbox marks (mark_inbox): put back as they were.
     if (change.key === INBOX_CHANGE) {
       if (Array.isArray(change.before)) restoreMarks(db, change.before as InboxMarks[]);
+      change.undone = true;
+      reverted.push({
+        ...change,
+        before: change.after,
+        after: change.before,
+        beforeText: change.afterText,
+        afterText: change.beforeText,
+        undone: false,
+        revert: true,
+      });
+      notify();
+      continue;
+    }
+    // A reminder it made (create_reminder): cancelled, unless it is gone already.
+    if (change.key === REMINDER_CHANGE) {
+      if (typeof change.after === 'string') cancelReminder(db, change.after, 'owner');
       change.undone = true;
       reverted.push({
         ...change,
@@ -1523,6 +1550,80 @@ async function runListPlugins(ctx: HelperContext, args: { text?: string }) {
 const VALUE = z.union([z.string(), z.number(), z.boolean(), z.array(z.string()), z.null()]);
 
 /** The helper's tools, bound to one answer. Descriptions carry what the registry allows now. */
+/**
+ * A reminder (something for the owner to do; it lands in To do) or an event (it happens; the
+ * Inbox notes it), made at once since it only notifies, with Undo in the answer.
+ */
+async function runCreateReminder(
+  ctx: HelperContext,
+  args: {
+    title: string;
+    when: string;
+    kind?: 'reminder' | 'event';
+    until?: string;
+    repeat?: string;
+    notes?: string;
+    session?: string;
+  },
+) {
+  const now = ctx.now();
+  const kind = args.kind ?? 'reminder';
+  ctx.message.steps.push({ tool: 'create_reminder', subject: kind });
+  const parsed = parseTimePhrase(args.when, now);
+  if ('error' in parsed) {
+    throw new ToolRefusal(
+      `${parsed.error}. Give the time as a phrase such as "17:00", "tomorrow 9", "fri 14:00", "17 dec 10:00", "in 2h" or "every weekday 9".`,
+    );
+  }
+  let repeat = parsed.repeat;
+  if (args.repeat) {
+    const r = parseRepeat(args.repeat);
+    if ('error' in r) throw new ToolRefusal(r.error);
+    repeat = r.repeat;
+  }
+  let end: number | null = null;
+  if (args.until) {
+    const u = parseTimePhrase(args.until, parsed.at - 1);
+    if ('error' in u) throw new ToolRefusal(`until: ${u.error}`);
+    end = u.at;
+  }
+  const found = args.session ? await resolveSession(ctx, args.session) : null;
+  const input: NewReminder = {
+    kind,
+    title: args.title,
+    notes: args.notes ?? null,
+    at: parsed.at,
+    end,
+    repeat,
+    tz: localZone(),
+    hostedId: found?.hosted?.id ?? null,
+    sessionId: found?.board ?? found?.hosted?.claudeSessionId ?? null,
+    createdBy: 'helper',
+    createdVia: 'helper',
+  };
+  const refused = reminderRefusal(input, now);
+  if (refused) throw new ToolRefusal(`${refused.charAt(0).toUpperCase()}${refused.slice(1)}.`);
+  const row = createReminder(ctx.db, input, now);
+  ctx.notify();
+  const at = whenText(row.startAt ?? parsed.at, timePrefs(getSettings(ctx.db)), now);
+  const afterText = `${at}${repeat ? `, ${repeatWords(repeat)}` : ''}: ${row.title}`;
+  ctx.message.changes.push({
+    key: REMINDER_CHANGE,
+    label: kind === 'event' ? 'Event' : 'Reminder',
+    before: null,
+    after: row.id,
+    beforeText: 'none',
+    afterText,
+  });
+  return {
+    made: { id: row.id, kind, title: row.title, at, repeat: repeat ? repeatWords(repeat) : null },
+    note:
+      kind === 'event'
+        ? 'Made now: the Inbox notes it at its start. The owner can undo it from this answer.'
+        : 'Made now: it shows in To do at that time. The owner can undo it from this answer.',
+  };
+}
+
 export function helperTools(ctx: HelperContext): HelperTool[] {
   const groups = SETTING_GROUPS.map((g) => g.id).join(', ');
   return [
@@ -1761,6 +1862,23 @@ export function helperTools(ctx: HelperContext): HelperTool[] {
         every_read: z.boolean().optional(),
       },
       run: (args) => runMarkInbox(ctx, args as never),
+    },
+    {
+      name: 'create_reminder',
+      summary: 'set a reminder or an event for you (with Undo)',
+      description:
+        'Make a reminder (kind reminder: something the owner should do; it shows in To do at the time) or an event (kind event: something that happens; the Inbox notes it at its start) at once; the owner gets Undo. title: what to do, in the owner\'s words ("Check the deploy"); when: the time as a phrase, "17:00", "5pm", "tomorrow 9", "fri 14:00", "17 dec 10:00", "in 2h", "every weekday 9" (for "at 5" in the afternoon say "17:00"); until: an event\'s end; repeat: daily, weekdays, weekly, monthly, "every mon,thu"; session: a session it is about (id, from find_sessions).',
+      readOnly: false,
+      input: {
+        title: z.string().min(1).max(200),
+        when: z.string().min(1).max(80),
+        kind: z.enum(['reminder', 'event']).optional(),
+        until: z.string().max(80).optional(),
+        repeat: z.string().max(60).optional(),
+        notes: z.string().max(1000).optional(),
+        session: z.string().max(100).optional(),
+      },
+      run: (args) => runCreateReminder(ctx, args as never),
     },
   ];
 }

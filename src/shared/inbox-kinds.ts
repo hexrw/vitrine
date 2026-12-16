@@ -174,6 +174,23 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'reminder-due',
+    label: 'Reminder',
+    description:
+      'A reminder came due: it waits in To do until you mark it done or snooze it. Said once per time it comes.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
+    kind: 'event-start',
+    label: 'Event',
+    description: 'An event starts now, or soon when it gives a notice ahead.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'auto-accepted',
     label: 'Accepted by itself',
     description:
@@ -215,6 +232,7 @@ export const INBOX_PAGES: Record<InboxPage, { label: string; path: string }> = {
   settings: { label: 'Settings', path: '/settings' },
   /** The import's row in Settings (Sessions), found by its search. */
   'herdr-import': { label: 'Import from herdr', path: '/settings?q=herdr' },
+  agenda: { label: 'Agenda', path: '/agenda' },
 };
 
 export const isInboxPage = (value: string): value is InboxPage => Object.hasOwn(INBOX_PAGES, value);

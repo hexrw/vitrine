@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { HostedAutoAccept, HostedSession } from '@shared/types';
+import type { HostedAutoAccept, HostedSession, Session } from '@shared/types';
 import { grouped, keyHint, MENU_GROUPS, type MenuEntry } from './row-menu';
 import type { GroupChoices } from './session-groups';
 import {
@@ -7,6 +7,7 @@ import {
   choiceMenu,
   flatEntries,
   headingMenu,
+  pageMenu,
   type SessionMenuContext,
   sessionMenu,
 } from './session-menu';
@@ -64,6 +65,7 @@ describe('a row’s menu, by state', () => {
       'keepAwake',
       'rename',
       'changeIcon',
+      'remind',
       'newHere',
       'choose',
       'done',
@@ -601,5 +603,46 @@ describe('key hints', () => {
 
   test('groups keep their order, destructive last', () => {
     expect(MENU_GROUPS.at(-1)).toBe('danger');
+  });
+});
+
+describe('the session page’s menu (/s/$id)', () => {
+  const page: Pick<Session, 'archived' | 'prUrl'> = { archived: false, prUrl: null };
+  const ids = (
+    offer: { rename: boolean; resume: boolean } = { rename: true, resume: false },
+    s = page,
+  ) => pageMenu(s, offer).map((e) => e.id);
+
+  test('Remind me… is the row’s own entry, after Change icon…', () => {
+    const row = sessionMenu(hosted(), ctx()).find((e) => e.id === 'remind');
+    const menu = pageMenu(page, { rename: true, resume: false });
+    expect(row).toBeDefined();
+    expect(menu.find((e) => e.id === 'remind')).toEqual(row);
+    expect(menu[menu.findIndex((e) => e.id === 'changeIcon') + 1]?.id).toBe('remind');
+  });
+
+  test('Rename with its key where the page renames in place, the resume command where asked', () => {
+    expect(ids()).toEqual(['rename', 'copyLink', 'changeIcon', 'remind', 'archive']);
+    expect(pageMenu(page, { rename: true, resume: false })[0]).toMatchObject({
+      label: 'Rename',
+      shortcut: 'session.rename',
+    });
+    expect(ids({ rename: false, resume: true })).toEqual([
+      'copyResume',
+      'copyLink',
+      'changeIcon',
+      'remind',
+      'archive',
+    ]);
+  });
+
+  test('its pull request only for a web address; an archived one is brought back', () => {
+    expect(ids(undefined, { archived: false, prUrl: 'https://example.com/pr/1' })).toContain(
+      'openPr',
+    );
+    expect(ids(undefined, { archived: false, prUrl: 'javascript:alert(1)' })).not.toContain(
+      'openPr',
+    );
+    expect(ids(undefined, { archived: true, prUrl: null }).at(-1)).toBe('bringBack');
   });
 });

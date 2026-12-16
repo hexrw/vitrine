@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
   ArrowDownToLine,
+  BellPlus,
   Bot,
   Brain,
   CalendarDays,
@@ -76,6 +77,7 @@ import {
   TODO_PAGE,
 } from '@/lib/glossary';
 import { PAGE_ACTION } from '@/lib/glossary-menus';
+import { AGENDA_PAGE, REMIND_ME, REMINDER_PALETTE_WORDS } from '@/lib/glossary-reminders';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { hitTarget, KIND_TITLE } from '@/lib/hits';
 import { hostedLook, hostedTitle, rowTitle, shortPath } from '@/lib/hosted';
@@ -90,6 +92,7 @@ import { cn } from '@/lib/utils';
 import { entryTitle } from '../board/entry-title';
 import { lastBoardSearch } from '../board/last-search';
 import { setHelperOpen } from '../helper/helper-store';
+import { openRemind } from '../reminders/remind-store';
 import { HitSnippet } from '../search/hit-snippet';
 import { setShortcutsOpen } from '../shortcuts/help-store';
 import { Keys, onMac } from '../shortcuts/keys-view';
@@ -438,6 +441,20 @@ export default function CommandPalette({
             run: then(() => setHelperOpen(true)),
           },
         ]),
+    {
+      id: 'remind',
+      label: REMIND_ME,
+      words: REMINDER_PALETTE_WORDS.remindMe,
+      icon: BellPlus,
+      run: then(() => openRemind()),
+    },
+    {
+      id: 'agenda',
+      label: AGENDA_PAGE,
+      words: REMINDER_PALETTE_WORDS.agenda,
+      icon: CalendarDays,
+      run: then(() => void navigate({ to: '/agenda' })),
+    },
     {
       id: 'todo',
       label: TODO_PAGE,

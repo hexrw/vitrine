@@ -1712,7 +1712,21 @@ export interface AppSettings {
   /** Woken sessions working at once, and wake-ups delivered per 10 minutes. Defaults 3 and 6. */
   scheduledAtOnce?: number;
   scheduledStartsPer10Min?: number;
+  /** Reminders one session may make for the owner a day, and all sessions together. Defaults 10 and 30. */
+  reminderPerSessionDay?: number;
+  reminderPerDay?: number;
+  /** How the app writes a clock time: by the browser's language, 24 hour or 12 hour. Default 'auto'. */
+  timeFormat?: TimeFormat;
+  /** How the app writes a date. Default 'auto' (the browser's language). */
+  dateFormat?: DateFormat;
+  /** The week's first day, for the agenda's "this week" and the calendar. Default 'auto'. */
+  weekStart?: WeekStart;
 }
+
+export type TimeFormat = 'auto' | '24h' | '12h';
+/** auto, "16 Dec 2026", "Dec 16, 2026", "2026-12-16". */
+export type DateFormat = 'auto' | 'd MMM yyyy' | 'MMM d, yyyy' | 'yyyy-MM-dd';
+export type WeekStart = 'auto' | 'monday' | 'sunday';
 
 /** How readily the heavy-use flag is raised: off, or which multiples of usual count as steps. */
 export type UsageFlagSensitivity = 'off' | 'low' | 'normal' | 'high';
@@ -2875,6 +2889,11 @@ export interface TodoResponse {
    * prompt), newest first. Absent from older servers and from the closed view.
    */
   dialogs?: TodoDialog[];
+  /**
+   * The open view: reminders that came due and are not done (docs/scheduling.md, "Reminders and
+   * events"), overdue first (the oldest due first). Absent from older servers and the closed view.
+   */
+  reminders?: ReminderEntry[];
   expiryDays: number;
   retentionDays: number;
   now: number;
@@ -6159,7 +6178,8 @@ export type InboxPage =
   | 'storage'
   | 'trash'
   | 'settings'
-  | 'herdr-import';
+  | 'herdr-import'
+  | 'agenda';
 
 /** What a notification is about, as the server found it. */
 export interface InboxAbout {
@@ -6715,4 +6735,126 @@ export interface HostedAutoAccept {
   scope: AutoAcceptScope;
   /** Prompts of its Claude session accepted so far. */
   count: number;
+}
+
+// ------------------------------------------------------------- reminders and events
+//
+// What the owner should do at a time (a reminder: it lands in To do until done) and what happens
+// at a time or over a span (an event: noted in the Inbox at its start or ahead of it); each
+// occurrence fires through the scheduler's entries (docs/scheduling.md, "Reminders and events").
+//
+//   GET   /api/reminders                   -> RemindersResponse (the agenda: what is coming)
+//   POST  /api/reminders        ReminderCreate -> ReminderSaved
+//   PATCH /api/reminders/:id    ReminderEdit   -> ReminderSaved
+//   POST  /api/reminders/:id/done              -> ReminderSaved
+//   POST  /api/reminders/:id/snooze ReminderSnooze -> ReminderSaved
+//   POST  /api/reminders/:id/cancel            -> ReminderSaved
+// `:id` is a reminder's id (m-3f2a9c1d) or one occurrence's (m-3f2a9c1d:<ms>).
+
+export type ReminderKind = 'reminder' | 'event';
+
+/**
+ * Where an occurrence stands: upcoming (its time is ahead), due (a reminder that came and is not
+ * done: in To do), snoozed (put off, due again later), started (an event under way or begun today),
+ * done, cancelled.
+ */
+export type ReminderState = 'upcoming' | 'due' | 'snoozed' | 'started' | 'done' | 'cancelled';
+
+/** How it comes again (src/shared/repeat.ts). */
+export interface ReminderRepeat {
+  unit: 'day' | 'week' | 'month' | 'year';
+  n: number;
+  /** For week: weekdays, 0 Sunday to 6 Saturday. */
+  days?: number[];
+}
+
+export interface ReminderLinks {
+  /** The Claude session and the hosted session it is about. */
+  sessionId: string | null;
+  hostedId: string | null;
+  /** That session's title now. */
+  sessionTitle: string | null;
+  projectId: string | null;
+  url: string | null;
+}
+
+/** One occurrence of a reminder or event, as To do and the agenda show it. */
+export interface ReminderEntry {
+  /** The occurrence: the reminder's id and its time (m-3f2a9c1d:1765890000000). */
+  id: string;
+  reminderId: string;
+  kind: ReminderKind;
+  title: string;
+  notes: string | null;
+  /** When it happens (a reminder's due time, an event's start). */
+  at: number;
+  /** An event's end; null for a moment. */
+  end: number | null;
+  allDay: boolean;
+  state: ReminderState;
+  /** When it fires next (an event's notice ahead, a snooze's end); null once fired. */
+  nextAt: number | null;
+  snoozedUntil: number | null;
+  /** It came due while the clock had stopped, and why: the Mac asleep or the server down. */
+  late: 'asleep' | 'down' | null;
+  /** When it came due (fired); null while upcoming. */
+  firedAt: number | null;
+  repeat: ReminderRepeat | null;
+  notifyBeforeMs: number | null;
+  links: ReminderLinks;
+  /** Who made it, and the session's title when a session did. */
+  createdBy: 'owner' | 'session' | 'helper';
+  createdByTitle: string | null;
+}
+
+export interface RemindersResponse {
+  /** Soonest first; reminders due (overdue) come first. */
+  items: ReminderEntry[];
+  now: number;
+}
+
+/**
+ * A new reminder or event. The time is `at` (epoch ms) or `when` (the quick entry's grammar,
+ * src/shared/repeat.ts); an event's end is `end` or `until`. Links name a hosted session (its
+ * Claude session is found), a URL or a project.
+ */
+export interface ReminderCreate {
+  kind?: ReminderKind;
+  title: string;
+  notes?: string | null;
+  at?: number;
+  when?: string;
+  end?: number | null;
+  until?: string;
+  allDay?: boolean;
+  repeat?: ReminderRepeat | null;
+  notifyBeforeMs?: number | null;
+  hostedId?: string | null;
+  sessionId?: string | null;
+  projectId?: string | null;
+  url?: string | null;
+  via?: 'page' | 'palette' | 'menu' | 'api';
+}
+
+/** What Edit changes; absent fields stay. A new time moves the occurrence still to come. */
+export interface ReminderEdit {
+  title?: string;
+  notes?: string | null;
+  at?: number;
+  end?: number | null;
+  allDay?: boolean;
+  repeat?: ReminderRepeat | null;
+  notifyBeforeMs?: number | null;
+  url?: string | null;
+}
+
+/** Snooze: 10 minutes, an hour, this evening, tomorrow morning, or until a picked time. */
+export interface ReminderSnooze {
+  choice: '10m' | '1h' | 'evening' | 'morning' | 'pick';
+  until?: number;
+}
+
+export interface ReminderSaved {
+  /** The occurrence as it now stands (the next one, after Done on a repeating reminder). */
+  reminder: ReminderEntry | null;
 }

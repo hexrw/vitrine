@@ -1,16 +1,26 @@
-// Times, durations and sizes as people read them.
+// Times, durations and sizes as people read them. Times and dates follow the settings timeFormat,
+// dateFormat and weekStart (Settings, Scheduling) through the one formatter they share with the
+// server (src/shared/time-format.ts); the root sets them as the settings load (setTimePrefs).
+import { clockText, dateText, type TimePrefs } from '@shared/time-format';
 
 type Stamp = number | null | undefined;
+
+let prefs: TimePrefs = {};
+/** The settings that write times; the root passes them in as they load and change. */
+export function setTimePrefs(next: TimePrefs): void {
+  prefs = next;
+}
+/** The language times are written in when a caller names none: the browser's. */
+export const language = (): string => Intl.DateTimeFormat().resolvedOptions().locale;
 
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 
 function day(date: Date, now: Date, locale?: string): string {
-  return date.toLocaleDateString(locale, {
-    day: 'numeric',
-    month: 'short',
-    ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
-  });
+  return dateText(date.getTime(), prefs, { now: now.getTime() }, locale ?? language());
 }
+
+/** The settings that write times now (lib/format-when.ts reads them). */
+export const timePrefsNow = (): TimePrefs => prefs;
 
 /** How long ago, in the largest unit that reads naturally ("3 h ago"). */
 export function ago(ms: Stamp, now: number, locale?: string): string {
@@ -28,7 +38,7 @@ export function ago(ms: Stamp, now: number, locale?: string): string {
 
 /** A clock time, the one way the app writes it: "1:20 PM", "11:31 AM" (or "13:20"). */
 export function clockTime(ms: number, locale?: string): string {
-  return new Date(ms).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
+  return clockText(ms, prefs, locale ?? language());
 }
 
 /** A point in time: the clock time today, with the day before that. */

@@ -548,6 +548,21 @@ export const MIGRATIONS: readonly Migration[] = [
      kind TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL);
    CREATE INDEX IF NOT EXISTS master_memory_versions_memory
      ON master_memory_versions (memory_id, at);`,
+  // Reminders and events (src/core/reminders.ts, docs/scheduling.md "Reminders and events"): what
+  // the owner should do at a time (it lands in To do until done) and what happens at a time or
+  // over a span (noted in the Inbox), each with its repeat, zone and links. Each occurrence fires
+  // through a `schedules` entry (kind reminder or event, action notify); a table of its own,
+  // nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS reminders (
+     id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, notes TEXT,
+     start_at INTEGER, end_at INTEGER, all_day INTEGER NOT NULL DEFAULT 0,
+     start_day TEXT, end_day TEXT, repeat TEXT, tz TEXT, notify_before_ms INTEGER,
+     link_session_id TEXT, link_hosted_id TEXT, link_project_id TEXT, link_ticket TEXT,
+     link_todo_id TEXT, link_url TEXT, created_by TEXT NOT NULL, created_by_ref TEXT,
+     created_via TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+     deleted_at INTEGER);
+   CREATE INDEX IF NOT EXISTS reminders_start ON reminders (start_at);
+   CREATE INDEX IF NOT EXISTS reminders_made_by ON reminders (created_by_ref, created_at);`,
 ];
 
 /**

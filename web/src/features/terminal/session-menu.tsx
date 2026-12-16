@@ -14,6 +14,7 @@ import {
   ArchiveRestore,
   ArrowDown,
   ArrowUp,
+  BellPlus,
   ChevronsDownUp,
   CircleStop,
   ClipboardCopy,
@@ -73,6 +74,7 @@ import {
 } from '@/lib/session-menu';
 import { openIconPicker } from '../icons/picker-host';
 import { useOfferActions } from '../palette/page-actions';
+import { openRemind } from '../reminders/remind-store';
 import { onMac } from '../shortcuts/keys-view';
 import { copyText } from './clipboard';
 import type { SessionListActions } from './session-list';
@@ -102,6 +104,7 @@ export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
   rename: Pencil,
   changeIcon: Shapes,
   newHere: Plus,
+  remind: BellPlus,
   moveToGroup: FolderInput,
   newGroup: FolderPlus,
   leaveGroup: FolderOutput,
@@ -134,6 +137,7 @@ const CHOICE_ICONS: Partial<Record<ChoiceAction, LucideIcon>> = {
 const HEADING_ICONS: Partial<Record<HeadingAction, LucideIcon>> = {
   fold: ChevronsDownUp,
   newHere: Plus,
+  remind: BellPlus,
   newGroup: FolderPlus,
   openProject: FolderKanban,
   changeIcon: Shapes,
@@ -243,6 +247,9 @@ export function useSessionRunner(
         return;
       case 'newHere':
         actions.newSession({ project: s.project?.id ?? null, folder: s.cwd });
+        return;
+      case 'remind':
+        openRemind({ hostedId: s.id, sessionTitle: hostedTitle(s) });
         return;
       case 'moveToGroup':
         if (arg) actions.moveToGroup([s], arg);

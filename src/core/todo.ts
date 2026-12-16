@@ -29,6 +29,7 @@ import {
   versionCounts,
   type WriteOptions,
 } from './records.ts';
+import { dueReminders } from './reminders.ts';
 import * as t from './schema.ts';
 import { readLive } from './sessions.ts';
 import { getSettings } from './settings.ts';
@@ -206,7 +207,9 @@ export function listTodo(db: Db, view: TodoView, now = Date.now()): TodoResponse
   return {
     view,
     items,
-    ...(view === 'open' ? { waiting: todoItems(db, waiting, times, now), waitingGone } : {}),
+    ...(view === 'open'
+      ? { waiting: todoItems(db, waiting, times, now), waitingGone, reminders: dueReminders(db) }
+      : {}),
     ...times,
     now,
   };
