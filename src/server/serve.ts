@@ -53,10 +53,15 @@ export interface WatchOptions {
   sync?: ProviderSync;
   /** How often to check for writes by other processes while a client listens. */
   pollMs?: number;
-  /** How often to look for sessions whose process died without a file change. */
+  /**
+   * How often to read the live sessions folder whatever its watch said: a session whose process
+   * died without a file change, and a change the watch missed.
+   */
   sweepMs?: number;
   /** How long the sessions folder must be quiet before it is read. */
   debounceMs?: number;
+  /** However often the folder changes, it is read at most this long after a change. */
+  maxWaitMs?: number;
   /** The heavy slot: asked on every poll whether what the pages show of it changed. */
   slot?: { changed(): boolean };
 }
@@ -66,8 +71,9 @@ export function watchChanges({
   db,
   hub,
   pollMs = 1000,
-  sweepMs = 15_000,
+  sweepMs = 2000,
   debounceMs = 250,
+  maxWaitMs = 1000,
   indexer,
   sync: providers,
   slot,
@@ -77,8 +83,11 @@ export function watchChanges({
     try {
       const signature = `${dataVersion(db)}\n${liveSignature()}`;
       if (signature === synced) return;
+      const changed = syncLive(db);
+      // Read only once it worked: a read that failed (the store locked by another process past
+      // its wait) is made again by the next sweep, where the files no longer change.
       synced = signature;
-      if (syncLive(db)) hub.notify();
+      if (changed) hub.notify();
       // Where each live session's process runs, read once per process; the pages hear when read.
       void refreshWhere(readLive().values());
     } catch (error) {
@@ -89,16 +98,24 @@ export function watchChanges({
 
   let watcher: FSWatcher | null = null;
   let pending: ReturnType<typeof setTimeout> | null = null;
+  // When the changes being folded began: another session's file that changes all the time must
+  // not hold back this one's status (a fold that waited for quiet alone left it to the sweep).
+  let since = 0;
   const watchSessions = () => {
     const dir = join(claudeDir(), 'sessions');
     if (watcher || !existsSync(dir)) return;
     try {
       watcher = watch(dir, () => {
+        const now = Date.now();
         if (pending) clearTimeout(pending);
-        pending = setTimeout(() => {
-          pending = null;
-          sync();
-        }, debounceMs);
+        else since = now;
+        pending = setTimeout(
+          () => {
+            pending = null;
+            sync();
+          },
+          Math.max(0, Math.min(debounceMs, since + maxWaitMs - now)),
+        );
       });
       watcher.on('error', () => {
         watcher?.close();

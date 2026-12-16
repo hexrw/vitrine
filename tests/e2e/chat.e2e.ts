@@ -22,6 +22,9 @@ import type {
   HostedSessionsResponse,
   InboxResponse,
   ProjectsResponse,
+  SkillSource,
+  SkillSummary,
+  SkillsResponse,
 } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
 import { pillOnChosen } from './segmented.ts';
@@ -1302,6 +1305,220 @@ test('writing: the / menu and @ files, chosen by keys and by mouse, put the righ
   expect(problems).toEqual([]);
 });
 
+test('the menus at full speed: Enter right after the last key takes what is typed, never an entry worked out for older text', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const hosted = await hostedWith(page, 'Emmer', (base) => commands(base, 'emmer', 2));
+  mkdirSync(join(hosted.shop, 'src'), { recursive: true });
+  for (const file of ['src/cart.ts', 'src/catalog.ts', 'README.md']) {
+    writeFileSync(join(hosted.shop, file), '');
+  }
+  // What the box sends, kept here: none of these commands reaches the session.
+  const prompts: string[] = [];
+  await page.route('**/chat/prompt', async (route) => {
+    prompts.push(String((route.request().postDataJSON() as { text?: string }).text ?? ''));
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    const box = chat.locator('[data-chat-input]');
+    // Twenty commands typed with no delay and Enter at once: each goes in as typed, and the second
+    // Enter sends exactly it. `plugin` is listed after `plugin-authoring`: the typed one wins.
+    const typed = [
+      'help',
+      'status',
+      'clear',
+      'compact',
+      'context',
+      'config',
+      'model',
+      'resume',
+      'rename',
+      'recap',
+      'init',
+      'doctor',
+      'memory',
+      'hooks',
+      'theme',
+      'export',
+      'rewind',
+      'usage',
+      'plugin',
+      'stats',
+    ];
+    for (const [i, name] of typed.entries()) {
+      await box.fill('');
+      await box.focus();
+      await page.keyboard.type(`/${name}`, { delay: 0 });
+      await page.keyboard.press('Enter');
+      await expect(box).toHaveValue(`/${name} `);
+      await page.keyboard.press('Enter');
+      await expect.poll(() => prompts.length).toBe(i + 1);
+      expect(prompts[i]).toBe(`/${name} `);
+    }
+    // The arrows moved the highlight after the last key: Enter takes the entry moved to. Not
+    // moved: the command typed.
+    await box.fill('');
+    await page.keyboard.type('/help', { delay: 0 });
+    await page.keyboard.press('ArrowDown');
+    const below = await box.evaluate(
+      (el) =>
+        document
+          .getElementById(el.getAttribute('aria-activedescendant') ?? '')
+          ?.querySelector('.font-mono')?.textContent ?? '',
+    );
+    expect(below).toMatch(/^\/\S+$/);
+    expect(below).not.toBe('/help');
+    await page.keyboard.press('Enter');
+    await expect(box).toHaveValue(`${below} `);
+    await box.fill('');
+    await page.keyboard.type('/help', { delay: 0 });
+    await page.keyboard.press('Enter');
+    await expect(box).toHaveValue('/help ');
+    // The @ menu: Enter and Tab right after the last key take the file named for that text.
+    await box.fill('');
+    await box.focus();
+    await page.keyboard.type('read @README.md', { delay: 0 });
+    await page.keyboard.press('Enter');
+    await expect(box).toHaveValue('read @README.md ');
+    await box.fill('');
+    await page.keyboard.type('see @src/cat', { delay: 0 });
+    await page.keyboard.press('Tab');
+    await expect(box).toHaveValue('see @src/catalog.ts ');
+    await expect(box).toBeFocused();
+  } finally {
+    await page.unroute('**/chat/prompt');
+    await hosted.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
+test('the / menu reaches every skill and command, the session’s skills first, quickly with 300', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const hosted = await hostedWith(page, 'Spelt wheat', (base) => commands(base, 'spw', 2));
+  // 244 skills of the owner's own and Claude Code's 56 commands: 300 entries.
+  await page.route('**/api/skills', async (route) => {
+    const real = (await (await route.fetch()).json()) as SkillsResponse;
+    const personal: SkillSource = {
+      key: 'personal',
+      kind: 'personal',
+      name: null,
+      path: '/Users/me/.claude/skills',
+    };
+    const skills = Array.from(
+      { length: 244 },
+      (_, i): SkillSummary => ({
+        id: `personal/made-up-${i}`,
+        name: `made-up-${String(i).padStart(3, '0')}`,
+        invocation: `made-up-${String(i).padStart(3, '0')}`,
+        format: 'skill',
+        source: 'personal',
+        description: `A skill made up for the test, number ${i}`,
+        whenToUse: null,
+        fallback: null,
+        listingChars: 40,
+        model: true,
+        user: true,
+        path: `/Users/me/.claude/skills/made-up-${i}`,
+        target: null,
+        vitrine: false,
+        changedAt: null,
+        bytes: 100,
+        uses: 0,
+        lastUsedAt: null,
+        sessions: 0,
+        problems: [],
+      }),
+    );
+    await route.fulfill({ json: { ...real, skills, sources: [personal] } });
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    const box = chat.locator('[data-chat-input]');
+    const menu = chat.getByRole('listbox', { name: 'Commands and skills' });
+    // Read once, so the measurement below is the menu's own drawing.
+    await box.click();
+    await page.keyboard.type('/');
+    await expect(menu.getByRole('option')).toHaveCount(300);
+    await expect(
+      menu.getByRole('group', { name: 'This session’s skills' }).getByRole('option'),
+    ).toHaveCount(244);
+    await expect(
+      menu.getByRole('group', { name: 'Claude Code’s commands' }).getByRole('option'),
+    ).toHaveCount(56);
+    await expect(menu.getByRole('option').first()).toContainText('/made-up-000');
+    await expect(menu.getByRole('option').last()).toContainText('/stats');
+
+    // From the / key to the 300 entries drawn, and from ↓ to the next one highlighted: five times.
+    const timings: { open: number; arrow: number }[] = [];
+    for (let n = 0; n < 5; n++) {
+      await box.fill('');
+      await page.evaluate(() => {
+        const w = window as unknown as { __menu: { key: number; drawn: number } };
+        w.__menu = { key: 0, drawn: 0 };
+        document.addEventListener(
+          'keydown',
+          () => {
+            w.__menu.key = performance.now();
+          },
+          { capture: true, once: true },
+        );
+        const look = () => {
+          const count = document.querySelectorAll('[data-composer-menu] [role="option"]').length;
+          if (w.__menu.key && count === 300) {
+            requestAnimationFrame(() => {
+              w.__menu.drawn = performance.now();
+            });
+            return;
+          }
+          requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      });
+      await page.keyboard.press('/');
+      await expect
+        .poll(() =>
+          page.evaluate(() => (window as unknown as { __menu: { drawn: number } }).__menu.drawn),
+        )
+        .toBeGreaterThan(0);
+      const open = await page.evaluate(() => {
+        const m = (window as unknown as { __menu: { key: number; drawn: number } }).__menu;
+        return m.drawn - m.key;
+      });
+      const arrow = await page.evaluate(
+        () =>
+          new Promise<number>((done) => {
+            const box = document.querySelector<HTMLTextAreaElement>('[data-chat-input]');
+            const from = performance.now();
+            box?.dispatchEvent(
+              new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+            );
+            requestAnimationFrame(() => done(performance.now() - from));
+          }),
+      );
+      timings.push({ open: Math.round(open), arrow: Math.round(arrow) });
+    }
+    console.log(`/ menu with 300 entries: ${JSON.stringify(timings)}`);
+    expect(Math.max(...timings.map((t) => t.open))).toBeLessThan(250);
+    expect(Math.max(...timings.map((t) => t.arrow))).toBeLessThan(100);
+  } finally {
+    await page.unroute('**/api/skills');
+    await hosted.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
 /** A one-pixel PNG. */
 const PNG = Buffer.from(
   '89504e470d0a1a0a0000000d4948445200000001000000010806000000' +
@@ -1388,6 +1605,82 @@ test('attachments: picked or pasted, shown above the box, removable, sent as @pa
   expect(problems).toEqual([]);
 });
 
+/**
+ * The contrast of an element's text with what lies behind it: its own background and its
+ * ancestors', laid over one another down to the first opaque one (the page's white or black
+ * below all).
+ */
+function inkContrast(el: Element): number {
+  const parse = (value: string): [number, number, number, number] => {
+    const srgb = value.startsWith('color(srgb');
+    const n = (value.match(/[\d.]+/g) ?? []).map(Number);
+    const k = srgb ? 255 : 1;
+    return [(n[0] ?? 0) * k, (n[1] ?? 0) * k, (n[2] ?? 0) * k, n[3] ?? 1];
+  };
+  const layers: [number, number, number, number][] = [];
+  for (let at: Element | null = el; at; at = at.parentElement) {
+    const bg = parse(getComputedStyle(at).backgroundColor);
+    if (bg[3] > 0) layers.push(bg);
+    if (bg[3] >= 1) break;
+  }
+  const dark = document.documentElement.classList.contains('dark');
+  let under: [number, number, number] = dark ? [0, 0, 0] : [255, 255, 255];
+  for (const [r, g, b, a] of layers.reverse()) {
+    under = [r * a + under[0] * (1 - a), g * a + under[1] * (1 - a), b * a + under[2] * (1 - a)];
+  }
+  const lum = ([r, g, b]: [number, number, number]) => {
+    const f = (v: number) => {
+      const c = v / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  const [r, g, b] = parse(getComputedStyle(el).color);
+  const [hi, lo] = [lum([r, g, b]), lum(under)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** What the box showed on each frame after a click (`watchBox`). */
+interface BoxWatch {
+  __frames: { at: number; text: string | null }[];
+}
+
+/** In the page: from the next click on, what the prompt box shows on each of the next 30 frames. */
+function watchBox() {
+  const w = window as unknown as BoxWatch;
+  w.__frames = [];
+  document.addEventListener(
+    'click',
+    () => {
+      const from = performance.now();
+      const tick = () => {
+        const box = document.querySelector<HTMLTextAreaElement>('[data-chat-input]');
+        w.__frames.push({ at: Math.round(performance.now() - from), text: box ? box.value : null });
+        if (w.__frames.length < 30) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    },
+    { capture: true, once: true },
+  );
+}
+
+/** In the page: another session's row clicked, and Enter in the box `when` (at once, or on the next frame). */
+function switchAndEnter([title, when]: [string, 'now' | 'frame']) {
+  const enter = () => {
+    const box = document.querySelector<HTMLTextAreaElement>('[data-chat-input]');
+    box?.focus();
+    box?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    );
+  };
+  const link = [...document.querySelectorAll<HTMLElement>('[data-session-link]')].find((a) =>
+    a.textContent?.includes(title),
+  );
+  link?.click();
+  if (when === 'now') enter();
+  else requestAnimationFrame(enter);
+}
+
 test('a draft stays: its text, caret and files kept per session through Terminal, another session, Hide the list and a reload; gone once sent or cleared', async ({
   page,
 }) => {
@@ -1397,9 +1690,11 @@ test('a draft stays: its text, caret and files kept per session through Terminal
   const rye = await hostedWith(page, 'Rye', (base) => commands(base, 'rye', 2));
   const spelt = await hostedWith(page, 'Spelt', (base) => commands(base, 'spelt', 2));
   const prompts: string[] = [];
+  const sentTo: string[] = [];
   page.on('request', (r) => {
     if (r.method() === 'POST' && r.url().endsWith('/chat/prompt')) {
       prompts.push(String((r.postDataJSON() as { text?: string }).text ?? ''));
+      sentTo.push(r.url());
     }
   });
   try {
@@ -1441,9 +1736,15 @@ test('a draft stays: its text, caret and files kept per session through Terminal
     await expect(box).toHaveValue('');
     await expect(attached).toHaveCount(0);
     await box.fill('Spelt only');
+    // Coming back, the box shows this session's draft from the first frame after the click,
+    // never the other one's (a cross-fade once showed it for about 55 ms).
+    await page.evaluate(watchBox);
     await open('Rye');
     await expect(page).toHaveURL(new RegExp(`/sessions/${rye.session.id}`));
     await kept();
+    const frames = () => page.evaluate(() => (window as unknown as BoxWatch).__frames);
+    await expect.poll(async () => (await frames()).length).toBeGreaterThan(5);
+    expect((await frames()).filter((f) => f.text !== DRAFT)).toEqual([]);
 
     // Hide the list and back.
     await page.getByRole('button', { name: 'Hide the list' }).click();
@@ -1480,6 +1781,28 @@ test('a draft stays: its text, caret and files kept per session through Terminal
     await box.fill('');
     await page.reload();
     await expect(box).toHaveValue('');
+
+    // Enter at the very moment of a switch (in the click's own task, and on the next frame): what
+    // is sent and where it goes always belong together, since each box is its session's own.
+    await box.fill('Spelt last');
+    await open('Rye');
+    await expect(box).toHaveValue('');
+    await box.fill('Rye last');
+    await page.evaluate(switchAndEnter, ['Spelt', 'now'] as [string, 'now' | 'frame']);
+    await expect(page).toHaveURL(new RegExp(`/sessions/${spelt.session.id}`));
+    await page.evaluate(switchAndEnter, ['Rye', 'frame'] as [string, 'now' | 'frame']);
+    await expect(page).toHaveURL(new RegExp(`/sessions/${rye.session.id}`));
+    await expect.poll(() => prompts.length).toBeGreaterThan(1);
+    const pairs = prompts.slice(1).map((text, i) => [text, sentTo[i + 1] ?? ''] as const);
+    for (const [text, url] of pairs) {
+      expect(
+        url.includes(rye.session.id)
+          ? 'Rye last'
+          : url.includes(spelt.session.id)
+            ? 'Spelt last'
+            : url,
+      ).toBe(text);
+    }
   } finally {
     await rye.remove();
     await spelt.remove();
@@ -1759,6 +2082,19 @@ test('what the next prompt carries: the answers waiting for it above the box, wi
       'aria-expanded',
       'true',
     );
+    // A link-style button on the list's tint reads at 4.5:1 or more, in light and in dark.
+    for (const scheme of ['dark', 'light'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await expect(page.locator('html')).toHaveClass(
+        scheme === 'dark' ? /\bdark\b/ : /^(?!.*\bdark\b)/,
+      );
+      // Polled: the colour moves to the new scheme's over a short transition.
+      await expect
+        .poll(() => starter.getByRole('button', { name: 'Show less' }).evaluate(inkContrast), {
+          message: scheme,
+        })
+        .toBeGreaterThanOrEqual(4.5);
+    }
     // Above the box, never over it.
     const nextBox = await next.boundingBox();
     const boxBox = await box.boundingBox();
@@ -1789,6 +2125,14 @@ test('what the next prompt carries: the answers waiting for it above the box, wi
     await expect(sentWith.first()).toContainText('Sent with this prompt: your answer to q2', {
       timeout: 20_000,
     });
+    // On the conversation's card, in light and in dark.
+    const showRead = sentWith.first().getByRole('button', { name: 'Show what Claude read' });
+    for (const scheme of ['dark', 'light'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await expect
+        .poll(() => showRead.evaluate(inkContrast), { message: scheme })
+        .toBeGreaterThanOrEqual(4.5);
+    }
     await sentWith.first().getByRole('button', { name: 'Show what Claude read' }).click();
     await expect(sentWith.first()).toContainText('220 °C, with steam');
 

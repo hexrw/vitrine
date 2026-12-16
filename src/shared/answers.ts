@@ -9,6 +9,10 @@ import type { CacheStatus, HostedState } from './types.ts';
  * for the owner's next prompt to the session. wake: send it now although the cache is gone or
  * unknown, waking the session when it sleeps; the session reads its whole context again. Whether
  * the cache is warm is the one rule of src/shared/cold-send.ts: a sleeping session's is not.
+ *
+ * With the cache warm, Answer is the default and the next prompt the second choice: sending now
+ * is cheap, but it is a prompt of its own, a turn queued after the one Claude works on, one turn
+ * per answer when several are given, and the owner may want it to go with what they write next.
  */
 export type AnswerAction = 'answer' | 'next' | 'wake';
 
@@ -47,6 +51,7 @@ export function answerChoice(target: AnswerTarget, now: number): AnswerChoice {
   }
   const wakes = state !== null && state !== 'running';
   const cold = coldSend({ state, cache: target.cache, context: target.context }, now);
-  if (cold.cache === 'warm') return { actions: ['answer'], only: null, wakes, tokens: null };
+  if (cold.cache === 'warm')
+    return { actions: ['answer', 'next'], only: null, wakes, tokens: null };
   return { actions: ['next', 'wake'], only: null, wakes, tokens: cold.tokens };
 }

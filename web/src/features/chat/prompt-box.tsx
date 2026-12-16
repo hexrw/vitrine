@@ -30,7 +30,7 @@ import { toastFailure } from '@/features/errors/toast-failure';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { closesMenu, isImageName, sizeWords, tooBig, withAttachments } from '@/lib/attachments';
 import { type ChatDraft, DRAFTS_KEY, keepDraft, parseDrafts } from '@/lib/chat-draft';
-import { insertToken, tokenAt } from '@/lib/composer';
+import { defaultActive, insertToken, menuFor, menuPick, tokenAt } from '@/lib/composer';
 import { type BoxState, canSend, historyStep } from '@/lib/conversation';
 import { BOX, CHAT } from '@/lib/glossary-chat';
 import { cn } from '@/lib/utils';
@@ -223,21 +223,44 @@ export function PromptBox({
   const cold = useColdConfirm(hostedId, own, held || !canSend(state));
   const [caret, setCaret] = useState(initial?.caret ?? 0);
   const [closed, setClosed] = useState<string | null>(null);
-  const [active, setActive] = useState(0);
+  // The entry the arrows moved to, for the word it was moved for: a key typed after puts the
+  // highlight back on its start (the entry named as typed, else the first).
+  const [picked, setPicked] = useState<{ for: string; key: string } | null>(null);
   const placeCaret = useRef<number | null>(initial ? initial.caret : null);
   const menuId = useId();
   const token = focused ? tokenAt(text, caret) : null;
   // Closed with Esc: until another word is typed.
   const tokenKey = token ? `${token.kind}:${token.start}:${text.slice(0, token.start)}` : null;
   const menuToken = token && tokenKey !== closed ? token : null;
-  const choices = useMenuChoices(menuToken, cwd);
+  // Worked out for the text as it is: Enter, Tab and a click never take an entry worked out for
+  // older text (lib/composer.ts, menuPick; docs/chat.md, "Writing").
+  const menu = useMenuChoices(menuToken, cwd);
+  const now = menuToken ? menuFor(menuToken) : '';
+  const choices = menu.for === now ? menu.choices : null;
   const offered = menuToken && choices && choices.length > 0 ? choices : null;
-  const sig = menuToken ? `${menuToken.kind}:${menuToken.query}` : '';
-  const [shownSig, setShownSig] = useState(sig);
-  if (sig !== shownSig) {
-    setShownSig(sig);
-    setActive(0);
-  }
+  // What is typed to name an entry: the command, or a file's name after the path's last /.
+  const typedName = menuToken
+    ? menuToken.query.slice(menuToken.kind === 'file' ? menuToken.query.lastIndexOf('/') + 1 : 0)
+    : null;
+  const pickedAt =
+    picked?.for === now ? (offered?.findIndex((c) => c.key === picked.key) ?? -1) : -1;
+  const active =
+    pickedAt >= 0 ? pickedAt : defaultActive(offered?.map((c) => c.name) ?? [], typedName);
+  const pick = (key: 'Enter' | 'Tab') =>
+    menuPick({
+      key,
+      now,
+      menu: { for: menu.for, names: menu.choices?.map((c) => c.name) ?? null },
+      active,
+      typed: typedName,
+      // Moved by hand since the last key typed (a key typed clears it).
+      moved: pickedAt >= 0,
+    });
+  // Enter or Tab pressed while the menu for the word as it is was still being read acts once that
+  // menu is in, as it would have then; a key typed meanwhile drops it.
+  const [pending, setPending] = useState<{ key: 'Enter' | 'Tab'; for: string } | null>(null);
+  const actPending = useRef(() => {});
+  useEffect(() => actPending.current());
   useLayoutEffect(() => {
     const at = placeCaret.current;
     if (at === null || !own.current) return;
@@ -319,6 +342,17 @@ export function PromptBox({
     typed.current = '';
   };
 
+  actPending.current = () => {
+    if (!pending) return;
+    if (pending.for !== now) return setPending(null);
+    const take = pick(pending.key);
+    if (take === 'wait') return;
+    setPending(null);
+    const choice = take ? offered?.[take.take] : undefined;
+    if (choice) choose(choice);
+    else if (pending.key === 'Enter') send();
+  };
+
   const moveHere = () => {
     if (!hostedId) return;
     setMoving(true);
@@ -347,19 +381,29 @@ export function PromptBox({
       setClosed(tokenKey);
       return;
     }
-    if (offered && !event.altKey && !event.metaKey && !event.ctrlKey) {
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    const plain = !event.altKey && !event.metaKey && !event.ctrlKey;
+    if (offered && plain && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      event.preventDefault();
+      const by = event.key === 'ArrowDown' ? 1 : -1;
+      const next = offered[(active + by + offered.length) % offered.length];
+      if (next) setPicked({ for: now, key: next.key });
+      return;
+    }
+    if (menuToken && plain && !event.shiftKey && (event.key === 'Enter' || event.key === 'Tab')) {
+      const key = event.key === 'Tab' ? 'Tab' : 'Enter';
+      const take = pick(key);
+      if (take === 'wait') {
         event.preventDefault();
-        const by = event.key === 'ArrowDown' ? 1 : -1;
-        setActive((n) => (n + by + offered.length) % offered.length);
+        setPending({ key, for: now });
         return;
       }
-      if ((event.key === 'Enter' && !event.shiftKey) || (event.key === 'Tab' && !event.shiftKey)) {
+      const choice = take ? offered?.[take.take] : undefined;
+      if (choice) {
         event.preventDefault();
-        const choice = offered[Math.min(active, offered.length - 1)];
-        if (choice) choose(choice);
+        choose(choice);
         return;
       }
+      // Nothing offered: Enter sends what is typed, Tab moves on.
     }
     if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
       event.preventDefault();
@@ -431,7 +475,6 @@ export function PromptBox({
           choices={choices}
           active={active}
           onChoose={choose}
-          onHover={setActive}
         />
       )}
       {heldBack ? (
@@ -514,6 +557,7 @@ export function PromptBox({
           onChange={(event) => {
             setCaret(event.target.selectionStart);
             setText(event.target.value);
+            setPicked(null);
             if (at !== null) setAt(null);
             if (!event.target.value.trim()) setRestored(false);
           }}

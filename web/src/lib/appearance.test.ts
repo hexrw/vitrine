@@ -174,6 +174,50 @@ describe('every accent holds its contrast in light and dark', () => {
   });
 });
 
+describe('link-style buttons hold 4.5:1 in light and dark', () => {
+  // The stock Button's link variant colours its text with --primary (text-primary); on a link
+  // button that token is --link, the colour links are meant to reach 4.5:1 with.
+  test('a link-style button takes --link', () => {
+    expect(APP_CSS).toMatch(/\[data-variant="link"\]\s*\{[^}]*--primary:\s*var\(--link\);/);
+  });
+
+  const accents = SETTINGS.find((s) => s.key === 'accent');
+  const values = accents?.type === 'choice' ? accents.options.map((o) => o.value) : [];
+  test.each(values)('%s: on every surface one sits on', (accent) => {
+    for (const [scheme, page, card] of [
+      ['', '#f2f2f7', '#ffffff'],
+      ['.dark', '#000000', '#1c1c1e'],
+    ] as const) {
+      const base = tokens(`:root${scheme}`);
+      const own = accent === 'blue' ? {} : tokens(`:root${scheme}[data-accent="${accent}"]`);
+      const t: Record<string, string> = { ...base, ...own };
+      const at = (name: string) => t[name] ?? '';
+      const link = hex(at('--link'));
+      const glassOnPage = rgba(at('--glass-thick'), hex(page));
+      const surfaces: Record<string, [number, number, number]> = {
+        // The Sessions page's chat, the session's page, Settings.
+        page: hex(page),
+        card: hex(card),
+        // The next prompt's list of answers (Show all).
+        'tint over a card': rgba(at('--tint'), hex(card)),
+        // Dialogs, sheets and the helper's panel, over the page or a card.
+        'glass over the page': glassOnPage,
+        'glass over a card': rgba(at('--glass-thick'), hex(card)),
+        // The helper's waiting message (foreground at 5% on its glass).
+        'the helper’s waiting row': rgba(
+          `rgb(${hex(at('--foreground'))
+            .map((v) => Math.round(v * 255))
+            .join(' ')} / 0.05)`,
+          glassOnPage,
+        ),
+      };
+      for (const [where, under] of Object.entries(surfaces)) {
+        expect(contrast(link, under), `${accent}${scheme} ${where}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+});
+
 describe('code holds its contrast in light and dark', () => {
   const kinds = [
     'plain',

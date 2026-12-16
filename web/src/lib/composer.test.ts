@@ -2,10 +2,14 @@ import { describe, expect, test } from 'bun:test';
 import type { SkillSource, SkillSummary } from '@shared/types';
 import {
   commandInsert,
+  defaultActive,
   fileInsert,
   fileQuery,
   filterCommands,
   insertToken,
+  menuCommands,
+  menuFor,
+  menuPick,
   sessionCommands,
   tokenAt,
 } from './composer';
@@ -149,5 +153,147 @@ describe('the / menu', () => {
       ['ship', 'Ship the shop'],
       ['x:lint', ''],
     ]);
+  });
+});
+
+describe('what Enter and Tab take from the menu', () => {
+  const ALL = ['compact', 'clear', 'context', 'help', 'hooks', 'review', 'security-review'];
+  const at = (text: string) => {
+    const token = tokenAt(text, text.length);
+    if (!token) throw new Error('no token');
+    return menuFor(token);
+  };
+
+  test('never an entry worked out for older text: the key waits for the menu of the text as it is', () => {
+    // /help typed fast: the menu drawn is still the one for "/" (its first entry /compact).
+    expect(
+      menuPick({
+        key: 'Enter',
+        now: at('/help'),
+        menu: { for: at('/'), names: ALL },
+        active: 0,
+        typed: 'help',
+        moved: false,
+      }),
+    ).toBe('wait');
+    expect(
+      menuPick({
+        key: 'Tab',
+        now: at('look at @src/ca'),
+        menu: { for: at('look at @src/'), names: ['cart.ts', 'catalog.ts', 'app.ts'] },
+        active: 2,
+        typed: null,
+        moved: true,
+      }),
+    ).toBe('wait');
+    // Still being read for this word.
+    expect(
+      menuPick({
+        key: 'Enter',
+        now: at('@REA'),
+        menu: { for: at('@REA'), names: null },
+        active: 0,
+        typed: null,
+        moved: false,
+      }),
+    ).toBe('wait');
+  });
+
+  test('a whole name typed wins Enter over a highlight not moved by hand; the arrows moved since the last key win; Tab takes the highlighted one', () => {
+    const menu = { for: at('/review'), names: ['review', 'security-review'] };
+    const enter = (active: number, moved: boolean) =>
+      menuPick({ key: 'Enter', now: at('/review'), menu, active, typed: 'review', moved });
+    // Highlighted otherwise, never by the person: the typed command.
+    expect(enter(1, false)).toEqual({ take: 0 });
+    // Moved there with the arrows since the last key typed: the entry moved to.
+    expect(enter(1, true)).toEqual({ take: 1 });
+    expect(
+      menuPick({ key: 'Tab', now: at('/review'), menu, active: 1, typed: 'review', moved: false }),
+    ).toEqual({ take: 1 });
+    // Case aside.
+    expect(
+      menuPick({
+        key: 'Enter',
+        now: at('/Review'),
+        menu: { ...menu, for: at('/Review') },
+        active: 1,
+        typed: 'Review',
+        moved: false,
+      }),
+    ).toEqual({ take: 0 });
+    // Not whole: the highlighted one.
+    const co = { for: at('/co'), names: ['compact', 'context'] };
+    expect(
+      menuPick({ key: 'Enter', now: at('/co'), menu: co, active: 1, typed: 'co', moved: false }),
+    ).toEqual({ take: 1 });
+    // The @ menu alike: a file's whole name after the path's last /.
+    const files = { for: at('@src/cart'), names: ['cart.ts', 'cart'] };
+    expect(
+      menuPick({
+        key: 'Enter',
+        now: at('@src/cart'),
+        menu: files,
+        active: 0,
+        typed: 'cart',
+        moved: false,
+      }),
+    ).toEqual({ take: 1 });
+    expect(
+      menuPick({
+        key: 'Enter',
+        now: at('@src/cart'),
+        menu: files,
+        active: 0,
+        typed: 'cart',
+        moved: true,
+      }),
+    ).toEqual({ take: 0 });
+  });
+
+  test('nothing offered: Enter sends what is typed (null)', () => {
+    expect(
+      menuPick({
+        key: 'Enter',
+        now: at('/mine'),
+        menu: { for: at('/mine'), names: [] },
+        active: 0,
+        typed: 'mine',
+        moved: false,
+      }),
+    ).toBeNull();
+  });
+
+  test('highlighted first: the command named exactly as typed, else the first entry', () => {
+    expect(defaultActive(['hooks', 'help'], 'help')).toBe(1);
+    expect(defaultActive(['hooks', 'help'], 'HELP')).toBe(1);
+    expect(defaultActive(['hooks', 'help'], 'h')).toBe(0);
+    expect(defaultActive(['hooks', 'help'], null)).toBe(0);
+  });
+});
+
+describe('everything the / menu reaches', () => {
+  const builtIn = Array.from({ length: 56 }, (_, i) => cmd(`built-${i}`, `Built-in ${i}`));
+  const skills = Array.from({ length: 244 }, (_, i) => cmd(`skill-${i}`, `A skill ${i}`));
+  const isBuiltIn = new Set(builtIn.map((c) => c.name));
+
+  test('/ alone: every skill of the session first, then every command of Claude Code, none cut', () => {
+    const listed = menuCommands([...builtIn, ...skills], '', isBuiltIn);
+    expect(listed).toHaveLength(300);
+    expect(listed.slice(0, 244).every((c) => !isBuiltIn.has(c.name))).toBe(true);
+    expect(listed.slice(244).map((c) => c.name)).toEqual(builtIn.map((c) => c.name));
+  });
+
+  test('filtered: the same two groups, each ranked as typed (names that start with it first)', () => {
+    const list = [
+      cmd('compact'),
+      cmd('context'),
+      cmd('review-pr'),
+      cmd('commit'),
+      cmd('my-context'),
+    ];
+    const names = menuCommands(list, 'co', new Set(['compact', 'context', 'review-pr'])).map(
+      (c) => c.name,
+    );
+    expect(names).toEqual(['commit', 'my-context', 'compact', 'context']);
   });
 });

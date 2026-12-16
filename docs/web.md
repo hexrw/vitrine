@@ -127,7 +127,7 @@ The owner's settings (Settings; every one is described in `src/shared/settings-r
 
 A new component follows them with nothing extra when it:
 
-- takes its colour of action from the tokens (`bg-primary`, `text-link`, `ring`, `bg-tint text-tint-ink` for a chosen row), never a literal blue;
+- takes its colour of action from the tokens (`bg-primary`, `text-link`, `ring`, `bg-tint text-tint-ink` for a chosen row), never a literal blue; a link-style button (`<Button variant="link">`) reads `--link` with nothing added: on it `app.css` sets `--primary` (the stock variant's `text-primary`) to `--link`, which holds 4.5:1 on the page, a card, a tint over a card and the glass, in light and dark and every accent (`lib/appearance.test.ts`); `--primary` itself is a filled button's colour and read 3.7:1 on a card and 2.8:1 on a tint in dark;
 - sizes paddings, gaps and fixed heights with Tailwind's spacing utilities (`p-4`, `h-8`, `gap-2`), which multiply `--spacing`, so compact tightens them; a px value (`h-[44px]`) stays as it is in both;
 - sets text in rem (`text-sm`, `text-[0.9375rem]`), never px, so Text size reaches it (`lib/appearance.test.ts` fails on a `text-[Npx]`);
 - when it computes sizes in JavaScript, gives them in rem (`rem()` in `lib/app.ts`) or multiplies px by `useRootScale()` (`hooks/use-root-scale.ts`), as the board's cards and the Sessions list's width do.

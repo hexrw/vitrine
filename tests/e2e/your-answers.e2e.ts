@@ -1,5 +1,5 @@
-// Answering sessions' questions from the board: on To do, a session with a warm cache gets one
-// action, Answer, sent at once; one whose cache expired gets Send with the next prompt (the
+// Answering sessions' questions from the board: on To do, a session with a warm cache gets
+// Answer, sent at once (the default), with Send with the next prompt beside it; one whose cache expired gets Send with the next prompt (the
 // default, undone from its toast, then edited and sent from the waiting line) and Send now and
 // wake; a session Vitrine does not run gets the next prompt only, and its waiting answer is
 // withdrawn. The session's page has the same box and the waiting line with Send now, and at 390 px
@@ -131,14 +131,18 @@ test('answering questions from To do and from a session page, each way', async (
     await page.clock.install({ time: now });
     await page.goto('/todo');
 
-    // A warm cache: one action, Answer. The suggested answer fills the field; Enter sends it.
+    // A warm cache: Answer, the default, and the next prompt beside it. The suggested answer
+    // fills the field; Enter sends it now.
     const warmRow = row(page, 'Which port should the preview use?');
     await expect(box(warmRow).getByRole('button', { name: /^Answer/ })).toBeVisible({
       timeout: 30_000,
     });
     await expect(
       box(warmRow).getByRole('button', { name: /^Send with the next prompt/ }),
-    ).toHaveCount(0);
+    ).toBeVisible();
+    await expect(box(warmRow).getByRole('button').last()).toHaveAccessibleName(
+      /^Send with the next prompt/,
+    );
     await box(warmRow).getByRole('button', { name: '8080' }).click();
     await expect(box(warmRow).getByRole('textbox')).toHaveValue('8080');
     await box(warmRow).getByRole('textbox').press('Enter');
