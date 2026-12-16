@@ -14,6 +14,7 @@ import { readConfig, slotDir } from '../core/slot-config.ts';
 import { lastMeasured, machine, slotCount } from '../core/slot-count.ts';
 import { slotNames, slotView, viewSessions } from '../core/slot-view.ts';
 import type { SlotCount, SlotResponse } from '../shared/types.ts';
+import { versioned } from './app.ts';
 
 export const SLOT_PATH = '/api/hosted-sessions/slot';
 
@@ -91,13 +92,15 @@ export class ServerSlot {
     );
   }
 
-  /** What the page shows changed since the last call (false the first time). */
+  /**
+   * What the page shows changed since the last call (false the first time). No state file is a
+   * state too: the hold that makes it is a change.
+   */
   changed(): boolean {
     const slot = this.get(false);
-    if (!slot) return false;
-    let now = '';
+    let now = 'no state file';
     try {
-      now = slot.signature();
+      if (slot) now = slot.signature();
     } catch {
       return false;
     }
@@ -152,6 +155,11 @@ export function slotRoutes(
   const which = (data: Record<string, unknown>): Which =>
     typeof data.session === 'string' && data.session ? { session: data.session } : null;
 
+  // The pages ask again on every change that names no session: unchanged, 304 and no body.
+  app.use(SLOT_PATH, async (c, next) => {
+    await next();
+    await versioned(c);
+  });
   app.get(SLOT_PATH, (c) => answer(c));
 
   app.post(`${SLOT_PATH}/release`, async (c) => {

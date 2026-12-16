@@ -479,6 +479,26 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
       'A session resumed after a forced restart that was cut off while working gets a short prompt to continue, without waiting for Continue.',
     default: false,
   },
+  coldSendWarn: {
+    group: 'sessions',
+    type: 'boolean',
+    label: 'Ask before a costly send',
+    description:
+      'Claude reads a conversation cheaply only for a while after its last message (its prompt cache). Once that has passed, or the session sleeps, the next message reads all of it again at full price: the chat asks before sending and the terminal shows a notice, when the context is larger than the size below.',
+    default: true,
+  },
+  coldSendAt: {
+    group: 'sessions',
+    type: 'number',
+    label: 'Ask from',
+    description:
+      'How large the context must be, in tokens, before Vitrine asks. The Sessions list shows each session’s context.',
+    default: 500_000,
+    min: 10_000,
+    max: 2_000_000,
+    step: 10_000,
+    unit: 'tokens',
+  },
   sessionArchiveAfterDays: {
     group: 'sessions',
     type: 'number',

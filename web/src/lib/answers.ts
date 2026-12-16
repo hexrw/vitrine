@@ -2,9 +2,16 @@
 // each says (from src/shared/answers.ts), where an answer is on its way, and the answers that
 // wait for a session's next prompt. Plain data, no DOM.
 import { type AnswerAction, type AnswerTarget, answerChoice } from '@shared/answers';
+import { coldSend } from '@shared/cold-send';
 import type { AnswerDelivery, AnswerVia, SessionAsking, TodoItem } from '@shared/types';
-import { tokens } from './format';
+import { coldWords } from './context';
 import { ANSWER } from './glossary-todo';
+
+/** What sending now costs, as the chat's confirm and the terminal's notice say it. */
+const cost = (target: AnswerTarget, now: number): string | null =>
+  coldWords(
+    coldSend({ state: target.hostedState, cache: target.cache, context: target.context }, now),
+  );
 
 export interface AnswerButton {
   action: AnswerAction;
@@ -46,9 +53,7 @@ export function answerPlan(target: AnswerTarget, now: number): AnswerPlan {
   let note: string | null = null;
   if (choice.only === 'not-hosted') note = ANSWER.notHosted;
   else if (choice.only === 'elsewhere') note = ANSWER.elsewhere;
-  else if (choice.actions.includes('wake')) {
-    note = choice.tokens !== null ? ANSWER.rereads(tokens(choice.tokens)) : ANSWER.rereadsUnknown;
-  }
+  else if (choice.actions.includes('wake')) note = cost(target, now);
   if (target.archived) {
     note = join(choice.only === null ? ANSWER.archived : ANSWER.archivedNext, note);
   }
@@ -74,14 +79,7 @@ export function sendNowPlan(target: AnswerTarget, now: number): AnswerPlan | nul
         primary: true,
       },
     ],
-    note: noteFor(
-      target,
-      warm
-        ? null
-        : choice.tokens !== null
-          ? ANSWER.rereads(tokens(choice.tokens))
-          : ANSWER.rereadsUnknown,
-    ),
+    note: noteFor(target, warm ? null : cost(target, now)),
   };
 }
 
@@ -154,10 +152,6 @@ export function dialogPlan(
         primary: true,
       },
     ],
-    note: warm
-      ? null
-      : choice.tokens !== null
-        ? ANSWER.rereads(tokens(choice.tokens))
-        : ANSWER.rereadsUnknown,
+    note: warm ? null : cost(target, now),
   };
 }

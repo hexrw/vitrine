@@ -326,6 +326,43 @@ export function readContext(path: string | null): ContextNow | null {
   return more ? (scan(more.text, more.whole) ?? found) : found;
 }
 
+/** Each transcript's reading, kept until the file changes. */
+const readings = new Map<string, { size: number; mtime: number; found: ContextNow | null }>();
+
+/**
+ * How full a session's context is, as every place shows it (the Sessions list's rows, the bar,
+ * the send confirm): the newest reply's tokens or a newer compaction's result (readContext, as the
+ * reminders read it) in the window its reminders count in (sessionWindow), as of the transcript's
+ * last write. The file is read again only when its size or time changed. Null when nothing says.
+ */
+export function sessionContext(
+  sessionId: string,
+  path: string | null,
+  cwd: string | null,
+  now = Date.now(),
+): { tokens: number; window: number | null; at: number | null } | null {
+  if (!path) return null;
+  let size = 0;
+  let mtime = 0;
+  try {
+    const stat = statSync(path);
+    size = stat.size;
+    mtime = Math.round(stat.mtimeMs);
+  } catch {
+    return null;
+  }
+  let kept = readings.get(path);
+  if (!kept || kept.size !== size || kept.mtime !== mtime) {
+    if (readings.size > 500) readings.clear();
+    kept = { size, mtime, found: readContext(path) };
+    readings.set(path, kept);
+  }
+  const found = kept.found;
+  if (!found || !(found.tokens > 0)) return null;
+  const { window } = sessionWindow(sessionId, found.model, cwd, now);
+  return { tokens: found.tokens, window: window > 0 ? window : null, at: mtime || null };
+}
+
 // ------------------------------------------------------------ the reminders
 
 /** Points before where Claude Code compacts at which the reminder says it is near. */

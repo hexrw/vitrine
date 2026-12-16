@@ -1,13 +1,14 @@
 // Which ways of answering a session's question the owner is offered, from what is known of the
 // session: whether Vitrine hosts it, the hosted session's state, and its prompt cache. The web
 // app shows these (web/src/lib/answers.ts); `vitrine answer` takes the first as its default.
+import { coldSend } from './cold-send.ts';
 import type { CacheStatus, HostedState } from './types.ts';
 
 /**
- * answer: send it now; the cache is alive, so the session reads its context cheaply (a sleeping
- * session is woken first). next: keep it for the owner's next prompt to the session. wake: send
- * it now although the cache has expired or is unknown, waking the session when it sleeps; the
- * session reads its whole context again.
+ * answer: send it now; the cache is alive, so the session reads its context cheaply. next: keep it
+ * for the owner's next prompt to the session. wake: send it now although the cache is gone or
+ * unknown, waking the session when it sleeps; the session reads its whole context again. Whether
+ * the cache is warm is the one rule of src/shared/cold-send.ts: a sleeping session's is not.
  */
 export type AnswerAction = 'answer' | 'next' | 'wake';
 
@@ -29,6 +30,8 @@ export interface AnswerTarget {
   cache?: CacheStatus | null;
   /** The session is archived: sending now brings it back. */
   archived?: boolean;
+  /** How full its context is, when known: what a cold send reads again. */
+  context?: { tokens: number } | null;
 }
 
 /** Whether a cache still lives at `now`. */
@@ -43,12 +46,7 @@ export function answerChoice(target: AnswerTarget, now: number): AnswerChoice {
     return { actions: ['next'], only: 'elsewhere', wakes: false, tokens: null };
   }
   const wakes = state !== null && state !== 'running';
-  if (cacheAlive(target.cache, now))
-    return { actions: ['answer'], only: null, wakes, tokens: null };
-  return {
-    actions: ['next', 'wake'],
-    only: null,
-    wakes,
-    tokens: target.cache && target.cache.tokens > 0 ? target.cache.tokens : null,
-  };
+  const cold = coldSend({ state, cache: target.cache, context: target.context }, now);
+  if (cold.cache === 'warm') return { actions: ['answer'], only: null, wakes, tokens: null };
+  return { actions: ['next', 'wake'], only: null, wakes, tokens: cold.tokens };
 }

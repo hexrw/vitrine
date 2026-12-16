@@ -10,7 +10,8 @@ import type {
   SessionState,
   StateMarks,
 } from '@shared/types';
-import { stamp } from './format';
+import { contextPercent } from './context';
+import { stamp, tokensWords } from './format';
 import {
   BACKGROUND_KIND,
   BACKGROUND_STATE,
@@ -83,14 +84,8 @@ export interface UsageBrief {
   heavy: string | null;
 }
 
-/** A count of tokens as people say it: 950, 12k, 1.2M. */
-export function tokensWords(n: number): string {
-  if (n < 1000) return String(n);
-  if (n < 1_000_000)
-    return `${n < 10_000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') : Math.round(n / 1000)}k`;
-  const m = n / 1_000_000;
-  return `${m < 10 ? m.toFixed(1).replace(/\.0$/, '') : Math.round(m)}M`;
-}
+/** A count of tokens as people say it: 950, 12k, 1.2M (lib/format.ts). */
+export { tokensWords } from './format';
 
 /** A length of time as people say it: 40 s, 12 min, 2 h 05 min. */
 export function spanWords(ms: number): string {
@@ -342,7 +337,7 @@ function contextGroup(state: SessionState, o: StateOptions): StateGroup | null {
   const fill =
     c.tokens !== null
       ? window
-        ? STATE.ofWindow(Math.min(100, Math.round((c.tokens / window) * 100)), tokensWords(window))
+        ? STATE.ofWindow(contextPercent(c.tokens, window) ?? 0, tokensWords(window))
         : tokensWords(c.tokens)
       : null;
   const items: StateItem[] = [];

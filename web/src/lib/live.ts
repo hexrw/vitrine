@@ -33,7 +33,15 @@ export const LIVE_KEYS = [
   'record-versions',
   'inbox',
   'chat-requests',
+  'slot',
 ] as const;
+
+/**
+ * Keys only a change that names no session makes stale: the heavy slot, whose file the hook and
+ * `vitrine slot` write and whose change the server tells without naming a session. A busy
+ * session's transcript changes every second or two and never moves it.
+ */
+const UNNAMED_KEYS: readonly string[] = ['slot'];
 
 /** Keys of one session's answers: [key, sessionId]. */
 const SESSION_KEYS: readonly string[] = [
@@ -64,12 +72,15 @@ export function parseChange(data: string): { at: number; sessions: string[] | nu
 /**
  * Whether a cached answer is stale after a change. `sessions` names the
  * sessions that changed (null: anything may have): their own answers go
- * stale, other sessions' stay; the board and every list go stale either way.
+ * stale, other sessions' stay; the board and every list go stale either way,
+ * the heavy slot only when no session is named.
  */
 export function isStale(queryKey: readonly unknown[], sessions: readonly string[] | null): boolean {
   const [kind, id] = queryKey;
   if (typeof kind !== 'string' || !(LIVE_KEYS as readonly string[]).includes(kind)) return false;
-  if (sessions === null || !SESSION_KEYS.includes(kind)) return true;
+  if (sessions === null) return true;
+  if (UNNAMED_KEYS.includes(kind)) return false;
+  if (!SESSION_KEYS.includes(kind)) return true;
   return typeof id === 'string' && sessions.includes(id);
 }
 

@@ -72,6 +72,15 @@ export function tokens(n: number): string {
   return `${three(n / 1_000_000_000)} B`;
 }
 
+/** A count of tokens as people say it: 950, 12k, 1.2M (a context's size, the State section). */
+export function tokensWords(n: number): string {
+  if (n < 1000) return String(n);
+  if (n < 1_000_000)
+    return `${n < 10_000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') : Math.round(n / 1000)}k`;
+  const m = n / 1_000_000;
+  return `${m < 10 ? m.toFixed(1).replace(/\.0$/, '') : Math.round(m)}M`;
+}
+
 /** Pixel dimensions, "1440 × 900". */
 export function dimensions(width: number | null, height: number | null): string {
   return width && height ? `${width} × ${height}` : '';

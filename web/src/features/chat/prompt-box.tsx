@@ -34,6 +34,7 @@ import { insertToken, tokenAt } from '@/lib/composer';
 import { type BoxState, canSend, historyStep } from '@/lib/conversation';
 import { BOX, CHAT } from '@/lib/glossary-chat';
 import { cn } from '@/lib/utils';
+import { useColdConfirm } from './cold-confirm';
 import { ComposerMenu, type MenuChoice, useMenuChoices } from './composer-menu';
 
 const DRAFT_MS = 4000;
@@ -217,6 +218,9 @@ export function PromptBox({
 
   // The menu for the word at the caret: a file after @, a command after a / at the start.
   const own = useRef<HTMLTextAreaElement | null>(null);
+  // A cache gone and a large context: the send asks first, in place (cold-confirm.tsx); never
+  // while the box refuses to send (a screen of Claude Code's own is open, or it cannot send now).
+  const cold = useColdConfirm(hostedId, own, held || !canSend(state));
   const [caret, setCaret] = useState(initial?.caret ?? 0);
   const [closed, setClosed] = useState<string | null>(null);
   const [active, setActive] = useState(0);
@@ -298,7 +302,8 @@ export function PromptBox({
   const sendable = canSend(state) && !held;
   const send = () => {
     if (held && (text.trim() || ready.length > 0)) setHeldBack(true);
-    if ((!text.trim() && ready.length === 0) || adding || !sendable) return;
+    // The cold confirm arms last: only a send the box would make asks first.
+    if ((!text.trim() && ready.length === 0) || adding || !sendable || cold.stop()) return;
     const value = closesMenu(
       withAttachments(
         text,
@@ -557,19 +562,31 @@ export function PromptBox({
         >
           <Paperclip aria-hidden="true" />
         </Button>
-        <Button
-          size="icon"
-          className="size-10 shrink-0 rounded-xl"
-          aria-label={BOX.send}
-          title={BOX.send}
-          disabled={(!text.trim() && ready.length === 0) || adding || !sendable}
-          onClick={send}
-        >
-          <ArrowUp aria-hidden="true" />
-        </Button>
+        {cold.armed ? (
+          cold.control(send)
+        ) : (
+          <Button
+            size="icon"
+            className="size-10 shrink-0 rounded-xl"
+            aria-label={BOX.send}
+            title={BOX.send}
+            disabled={(!text.trim() && ready.length === 0) || adding || !sendable}
+            onClick={send}
+          >
+            <ArrowUp aria-hidden="true" />
+          </Button>
+        )}
       </div>
-      <p id={hint} className="px-1 text-muted-foreground text-[0.6875rem] max-sm:sr-only">
-        {BOX.keys}
+      <p
+        id={hint}
+        className={cn(
+          'px-1 text-muted-foreground text-[0.6875rem]',
+          cold.armed
+            ? 'truncate max-sm:absolute max-sm:inset-x-0 max-sm:bottom-full max-sm:mb-1 max-sm:rounded-md max-sm:bg-card max-sm:py-1'
+            : 'max-sm:sr-only',
+        )}
+      >
+        {cold.line ?? BOX.keys}
       </p>
     </div>
   );

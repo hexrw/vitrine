@@ -92,9 +92,6 @@ export const ANSWER = {
     'Sends it now. The session is asleep, so it is woken first; its cache is still warm.',
   hintNext: 'Kept until your next prompt to this session, which carries it.',
   hintWake: 'Sends it now, waking the session if it sleeps.',
-  rereads: (tokens: string) =>
-    `Its cache has expired: sending now re-reads about ${tokens} tokens.`,
-  rereadsUnknown: 'Its cache may have expired: sending now may re-read its whole context.',
   notHosted: 'Vitrine does not run this session, so the answer goes with your next prompt to it.',
   elsewhere:
     'This session runs in another terminal, so the answer goes with your next prompt there.',

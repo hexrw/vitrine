@@ -138,6 +138,40 @@ describe('the slot routes', () => {
     expect(serverSlot.changed()).toBe(false);
     other.close();
   });
+
+  test('the state file made while a page listens: its first hold is a change too', () => {
+    const fresh = join(home, 'slot-fresh');
+    const first = new ServerSlot(
+      () => new Slot({ dir: fresh, config: on }),
+      () => existsSync(join(fresh, 'slot.db')),
+    );
+    // No file yet: nothing to tell, and nothing made by asking.
+    expect(first.changed()).toBe(false);
+    expect(existsSync(join(fresh, 'slot.db'))).toBe(false);
+    const other = new Slot({ dir: fresh, config: on });
+    other.request(
+      { session: 'claude-e', label: 'e', cwd: null, pid: process.pid },
+      { kind: 'build', phrase: 'a build' },
+      'npm run build',
+    );
+    expect(first.changed()).toBe(true);
+    expect(first.changed()).toBe(false);
+    other.close();
+    first.close();
+  });
+
+  test('the answer carries its version: asked again unchanged, 304 and no body', async () => {
+    const res = await fetch(`${base}/api/hosted-sessions/slot`, {
+      headers: { 'X-Vitrine-Token': TOKEN },
+    });
+    const etag = res.headers.get('ETag');
+    expect(etag).toBeTruthy();
+    const again = await fetch(`${base}/api/hosted-sessions/slot`, {
+      headers: { 'X-Vitrine-Token': TOKEN, 'If-None-Match': etag ?? '' },
+    });
+    expect(again.status).toBe(304);
+    expect(await again.text()).toBe('');
+  });
 });
 
 describe('the configuration routes', () => {

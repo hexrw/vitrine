@@ -15,6 +15,7 @@ import {
   sendNowPlan,
   waitingBySession,
 } from './answers';
+import { COLD } from './glossary-context';
 import { ANSWER } from './glossary-todo';
 import { versionChanges } from './todo';
 
@@ -84,9 +85,10 @@ describe('the answer box', () => {
     expect(plan.note).toBeNull();
   });
 
-  test('a sleeping session with a live cache: Answer says it wakes it first', () => {
+  test('a sleeping session reads everything again, live cache or not: the next prompt first', () => {
     const plan = answerPlan(session({ hostedState: 'sleeping', cache: cache(NOW + 60_000) }), NOW);
-    expect(plan.buttons[0]?.hint).toBe(ANSWER.hintAnswerWakes);
+    expect(plan.buttons.map((b) => b.label)).toEqual([ANSWER.next, ANSWER.wake]);
+    expect(plan.note).toBe('It sleeps: waking it reads all 412k tokens again.');
   });
 
   test('an expired cache: the next prompt first, then now and wake, with the tokens re-read', () => {
@@ -95,8 +97,10 @@ describe('the answer box', () => {
       [ANSWER.next, 'next', true],
       [ANSWER.wake, 'now', false],
     ]);
-    expect(plan.note).toBe('Its cache has expired: sending now re-reads about 412 k tokens.');
-    expect(answerPlan(session({ cache: null }), NOW).note).toBe(ANSWER.rereadsUnknown);
+    expect(plan.note).toBe('It sleeps: waking it reads all 412k tokens again.');
+    const running = answerPlan(session({ hostedState: 'running', cache: cache(NOW - 1) }), NOW);
+    expect(running.note).toBe('Cache expired: all 412k tokens will be read again.');
+    expect(answerPlan(session({ cache: null }), NOW).note).toBe(COLD.unknown);
   });
 
   test('a session Vitrine does not run, or one running elsewhere: the next prompt only, and why', () => {
@@ -113,7 +117,7 @@ describe('the answer box', () => {
     expect(warm.buttons.map((b) => b.label)).toEqual([ANSWER.answer]);
     expect(warm.note).toBe(ANSWER.archived);
     const cold = answerPlan(session({ archived: true, hostedState: 'sleeping', cache: null }), NOW);
-    expect(cold.note).toBe(`${ANSWER.archived} ${ANSWER.rereadsUnknown}`);
+    expect(cold.note).toBe(`${ANSWER.archived} ${COLD.asleepNoSize}`);
     const plain = answerPlan(session({ archived: true, hostedId: null, hostedState: null }), NOW);
     expect(plain.note).toBe(`${ANSWER.archivedNext} ${ANSWER.notHosted}`);
     expect(sendNowPlan(session({ archived: true, cache: cache(NOW + 1) }), NOW)?.note).toBe(
@@ -128,7 +132,7 @@ describe('the answer box', () => {
       NOW,
     );
     expect(cold?.buttons[0]).toMatchObject({ label: ANSWER.sendNow, hint: ANSWER.hintWake });
-    expect(cold?.note).toBe('Its cache has expired: sending now re-reads about 9,000 tokens.');
+    expect(cold?.note).toBe('It sleeps: waking it reads all 9k tokens again.');
   });
 
   test('Enter sends, Shift+Enter or Alt+Enter is a new line, composing text is left alone', () => {
@@ -230,7 +234,7 @@ describe("Claude Code's own question dialog", () => {
     ]);
     const cold = dialogPlan(session({ cache: cache(NOW - 1) }), asking(q('Colour?')), NOW);
     expect('refused' in cold ? null : cold.note).toBe(
-      'Its cache has expired: sending now re-reads about 412 k tokens.',
+      'Cache expired: all 412k tokens will be read again.',
     );
   });
 

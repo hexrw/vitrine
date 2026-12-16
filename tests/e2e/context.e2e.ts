@@ -1,0 +1,338 @@
+// How full each session's context is, and the Sessions list's two-line rows that show it: sessions
+// resumed from invented transcripts (shaped as Claude Code 2.1.33x writes them) of chosen sizes,
+// one with its cache expired long ago, one alive, and one with nothing to go on. Each row has its
+// title alone on line 1 and its state in words, its facts, its context and its time on line 2; no
+// pull request number (its sentence is in the title's tooltip); a running row is shaded; the
+// context figure says its exact numbers in its accessible name; facts that do not fit go, line 2
+// never wraps.
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { expect, type Page, test } from '@playwright/test';
+import type {
+  HostedSession,
+  HostedSessionResponse,
+  HostedSessionsResponse,
+  ProjectsResponse,
+} from '../../src/shared/types.ts';
+
+const MIN = 60_000;
+const encode = (cwd: string) => cwd.replace(/[^A-Za-z0-9-]/g, '-');
+
+/** A transcript whose one request was sent at `sentAt`, its context `tokens`, cached for an hour. */
+function transcript(id: string, cwd: string, sentAt: number, tokens: number): string {
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const lines = [
+    {
+      type: 'user',
+      sessionId: id,
+      cwd,
+      isSidechain: false,
+      timestamp: iso(sentAt - 1000),
+      promptSource: 'typed',
+      origin: { kind: 'human' },
+      message: { role: 'user', content: 'Round the totals once' },
+    },
+    {
+      type: 'api-request',
+      sessionId: id,
+      id: `req-${id}`,
+      timestamp: iso(sentAt),
+      querySource: 'repl_main_thread',
+    },
+    {
+      parentUuid: 'p',
+      isSidechain: false,
+      message: {
+        model: 'claude-opus-5-5',
+        id: `msg-${id}`,
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'text', text: 'Done: the totals are rounded once.' }],
+        usage: {
+          input_tokens: 4,
+          output_tokens: 30,
+          cache_read_input_tokens: tokens - 1004,
+          cache_creation_input_tokens: 1000,
+          cache_creation: { ephemeral_1h_input_tokens: 1000, ephemeral_5m_input_tokens: 0 },
+        },
+      },
+      requestRef: `req-${id}`,
+      promptCacheRequested: '1h',
+      type: 'assistant',
+      timestamp: iso(sentAt + 20_000),
+      sessionId: id,
+      cwd,
+    },
+  ];
+  return lines.map((l) => `${JSON.stringify(l)}\n`).join('');
+}
+
+const SESSIONS = {
+  big: {
+    title: 'Coupon totals: round once, at the end of the cart, never per line',
+    id: 'e2ec0e7e-0000-4000-8000-000000000001',
+    tokens: 571_204,
+    sentAgo: 180 * MIN,
+  },
+  small: {
+    title: 'Search ranking',
+    id: 'e2ec0e7e-0000-4000-8000-000000000002',
+    tokens: 42_000,
+    sentAgo: 5 * MIN,
+  },
+  other: {
+    title: 'Tax report by region',
+    id: 'e2ec0e7e-0000-4000-8000-000000000003',
+    tokens: 520_000,
+    sentAgo: 240 * MIN,
+  },
+} as const;
+const FRESH = 'Fresh start';
+
+const list = (page: Page) => page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+const row = (page: Page, title: string) =>
+  list(page).locator('[data-session-row]', {
+    has: page.locator('[data-row-title]', { hasText: title }),
+  });
+
+async function setup(page: Page) {
+  const now = Date.now();
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const folder = join(dirname(dirname(shop)), 'claude', 'projects', encode(shop));
+  mkdirSync(folder, { recursive: true });
+  for (const s of Object.values(SESSIONS)) {
+    writeFileSync(join(folder, `${s.id}.jsonl`), transcript(s.id, shop, now - s.sentAgo, s.tokens));
+  }
+  const made: HostedSession[] = [];
+  const start = async (title: string, resume: string | null) => {
+    const res = await page.request.post('/api/hosted-sessions', {
+      headers,
+      data: { cwd: shop, title, resume, cols: 100, rows: 30 },
+    });
+    expect(res.status()).toBe(201);
+    const { session } = (await res.json()) as HostedSessionResponse;
+    made.push(session);
+    return session;
+  };
+  const big = await start(SESSIONS.big.title, SESSIONS.big.id);
+  const small = await start(SESSIONS.small.title, SESSIONS.small.id);
+  const other = await start(SESSIONS.other.title, SESSIONS.other.id);
+  const fresh = await start(FRESH, null);
+  // A page listening has the indexer read the transcripts: then each session's context is known.
+  await page.goto('/sessions');
+  await expect
+    .poll(
+      async () => {
+        const body = (await (
+          await page.request.get('/api/hosted-sessions', { headers })
+        ).json()) as HostedSessionsResponse;
+        return body.sessions.filter((s) => s.context).length;
+      },
+      { timeout: 30_000 },
+    )
+    .toBeGreaterThanOrEqual(3);
+  return {
+    headers,
+    big,
+    small,
+    other,
+    fresh,
+    cleanup: async () => {
+      for (const s of made) {
+        await page.request.delete(`/api/hosted-sessions/${s.id}`, { headers });
+      }
+      for (const s of Object.values(SESSIONS)) {
+        rmSync(join(folder, `${s.id}.jsonl`), { force: true });
+      }
+    },
+  };
+}
+
+test('two-line rows: the title alone, the state in words, the context, no pull request number', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  // A pull request on the big one's row, as the list would carry it from the board.
+  await page.route('**/api/hosted-sessions', async (route) => {
+    const res = await route.fetch();
+    const body = (await res.json()) as HostedSessionsResponse;
+    for (const one of body.sessions) {
+      if (one.title !== SESSIONS.big.title) continue;
+      one.pullRequest = {
+        id: 'pr-42',
+        forge: 'github',
+        repoPath: 'example/shop',
+        number: 42,
+        url: 'https://github.com/example/shop/pull/42',
+        title: 'Round coupons once',
+        state: 'open',
+        ciState: null,
+        reviewState: null,
+      };
+    }
+    await route.fulfill({ response: res, json: body });
+  });
+  const s = await setup(page);
+  try {
+    const big = row(page, SESSIONS.big.title);
+    await expect(big).toBeVisible({ timeout: 30_000 });
+
+    // Line 1: the title alone, cut with an ellipsis; the whole of it and the pull request on hover.
+    const title = big.locator('[data-row-title]');
+    await expect(title).toHaveText(SESSIONS.big.title);
+    await expect(title).toHaveAttribute('title', /Pull request #42/);
+    await expect(big).not.toContainText('#42');
+
+    // Line 2: the state in words, then the context figure with its exact numbers.
+    const line = big.locator('[data-row-line]');
+    await expect(line.locator('[data-row-state]')).toHaveText(/^(Idle|Working|Starting)/);
+    const meter = big.getByRole('img', { name: /^Context 571,204 of [\d,]+ tokens, \d+%$/ });
+    await expect(meter).toBeVisible();
+    await expect(meter).toHaveText('571k');
+    // Unknown: nothing, never a zero.
+    await expect(row(page, FRESH).locator('[data-context-meter]')).toHaveCount(0);
+    await expect(row(page, SESSIONS.small.title).locator('[data-context-meter]')).toHaveText('42k');
+
+    // Two lines, the title's alone on the first; running rows are shaded.
+    const [titleBox, lineBox] = [await title.boundingBox(), await line.boundingBox()];
+    expect(titleBox && lineBox && lineBox.y >= titleBox.y + titleBox.height - 1).toBe(true);
+    await expect(big).toHaveAttribute('data-shade', /^(working|idle)$/);
+    const shade = await big.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(shade).not.toBe('rgba(0, 0, 0, 0)');
+
+    // Facts that do not fit go out of sight; line 2 stays one line with its right edge kept.
+    const before = (await line.boundingBox())?.height ?? 0;
+    await big.locator('[data-row-facts]').evaluate((facts) => {
+      for (let i = 0; i < 12; i++) {
+        const extra = document.createElement('span');
+        extra.textContent = 'filler mark';
+        extra.style.flexShrink = '0';
+        facts.append(extra);
+      }
+    });
+    expect((await line.boundingBox())?.height).toBe(before);
+    const rowBox = await big.boundingBox();
+    const timeBox = await big.locator('time').boundingBox();
+    expect(rowBox && timeBox && timeBox.x + timeBox.width <= rowBox.x + rowBox.width).toBe(true);
+    await expect(meter).toBeInViewport();
+
+    // A phone: one line each, nothing sideways.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/sessions');
+    await expect(row(page, SESSIONS.big.title).locator('[data-context-meter]')).toBeVisible();
+    const sideways = await list(page).evaluate((nav) => nav.scrollWidth - nav.clientWidth);
+    expect(sideways).toBe(0);
+    expect(problems).toEqual([]);
+  } finally {
+    await page.unroute('**/api/hosted-sessions');
+    await s.cleanup();
+  }
+});
+
+/** The chat of the open session, chosen with Chat | Terminal. */
+async function showChat(page: Page) {
+  const views = page.getByRole('radiogroup', { name: 'Chat or terminal' });
+  await views.getByRole('radio', { name: 'Chat' }).click();
+  return page.locator('[data-chat-view]');
+}
+
+test('the bar says the exact context; a costly send asks first, in place, by click and by Enter', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const s = await setup(page);
+  try {
+    await page.goto(`/sessions/${s.big.id}`);
+    // The bar, in both views: tokens, window, share and how fresh.
+    const bar = page.locator('[data-terminal-bar]');
+    const figure = bar.getByRole('img', {
+      name: /^Context 571,204 of [\d,]+ tokens, \d+%, as of (now|\d+[mhdw] ago)$/,
+    });
+    await expect(figure).toBeVisible({ timeout: 30_000 });
+    await expect(figure).toHaveText(/^571k of \S+ · \d+%as of/);
+
+    // The terminal: a notice with Compact and Dismiss; dismissed, it goes.
+    const notice = page.getByRole('region', { name: 'The cache has expired' });
+    await expect(notice).toContainText('Cache expired: all 571k tokens will be read again.');
+    await expect(notice.getByRole('button', { name: 'Compact' })).toBeVisible();
+    await notice.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(notice).toHaveCount(0);
+
+    // The chat: the figure stays in the bar; the send asks first.
+    const chat = await showChat(page);
+    await expect(figure).toBeVisible();
+    const box = chat.getByRole('textbox', { name: 'Message Claude' });
+    const prompt = page.locator('[data-chat-view] [data-cold-confirm]');
+    const footprint = page.locator('[data-chat-input]').locator('xpath=../..');
+    await box.fill('Is the rounding done?');
+    const before = await footprint.boundingBox();
+
+    // By Enter: the confirm takes the send button's place; the box keeps its height and text.
+    await box.press('Enter');
+    const ask = chat.getByRole('group', { name: 'Send with the cache expired?' });
+    await expect(ask).toBeVisible();
+    await expect(chat.getByRole('alert')).toHaveText(
+      'Cache expired: all 571k tokens will be read again. Enter again sends it.',
+    );
+    await expect(chat.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0);
+    const during = await footprint.boundingBox();
+    expect(during?.height).toBe(before?.height);
+    expect(during?.y).toBe(before?.y);
+    await expect(box).toBeFocused();
+    // Esc goes back; nothing was sent, the text is still there.
+    await box.press('Escape');
+    await expect(ask).toHaveCount(0);
+    await expect(box).toHaveValue('Is the rounding done?');
+
+    // By click: the same, the focus on Send anyway; Back keeps the text.
+    await chat.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(ask).toBeVisible();
+    await expect(ask.getByRole('button', { name: 'Send anyway' })).toBeFocused();
+    await expect(ask.getByRole('button', { name: 'Compact first' })).toBeVisible();
+    await ask.getByRole('button', { name: 'Back' }).click();
+    await expect(prompt).toHaveCount(0);
+    await expect(box).toHaveValue('Is the rounding done?');
+    await expect(box).toBeFocused();
+
+    // Send anyway sends it.
+    await chat.getByRole('button', { name: 'Send', exact: true }).click();
+    await ask.getByRole('button', { name: 'Send anyway' }).click();
+    await expect(box).toHaveValue('');
+    await expect(
+      chat.locator('[data-chat-sent]', { hasText: 'Is the rounding done?' }),
+    ).toBeVisible();
+
+    // A second Enter sends too.
+    await box.fill('And the tax lines?');
+    await box.press('Enter');
+    await expect(ask).toBeVisible();
+    await box.press('Enter');
+    await expect(box).toHaveValue('');
+    await expect(chat.locator('[data-chat-sent]', { hasText: 'And the tax lines?' })).toBeVisible();
+
+    // The terminal's notice goes once a message is sent there.
+    await page.goto(`/sessions/${s.other.id}`);
+    const views = page.getByRole('radiogroup', { name: 'Chat or terminal' });
+    await views.getByRole('radio', { name: 'Terminal' }).click();
+    await expect(notice).toContainText('Cache expired: all 520k tokens will be read again.');
+    await page.locator('.xterm-helper-textarea').focus();
+    // The fake claude works for 3 s on "busy 3", as a turn would.
+    await page.keyboard.type('busy 3');
+    await page.keyboard.press('Enter');
+    await expect(notice).toHaveCount(0);
+    // Back to idle, it stays gone: that message was sent.
+    await page.waitForTimeout(4000);
+    await expect(notice).toHaveCount(0);
+    expect(problems).toEqual([]);
+  } finally {
+    await s.cleanup();
+  }
+});
