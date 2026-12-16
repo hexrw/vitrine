@@ -17,7 +17,7 @@ One long-lived chat, on its own page (**Master**: the sidebar's foot, the palett
 | `src/server/master/memory-pass.ts` | The closing pass: up to three notes from a conversation that closed |
 | `src/server/master/store.ts` | The tables (`master_conversations`, `master_messages`, `master_cards`, `master_actions`, `master_sends`, `master_watches`, `master_digests`); the memory's (`master_memories`, `master_memory_versions`) are read and written in `memory.ts` |
 | `src/server/master/routes.ts` | `/api/master`, mounted on the terminal bridge for its checks |
-| `web/src/features/master/`, `web/src/lib/master.ts`, `web/src/lib/master-memory.ts`, `web/src/lib/master-activity.ts`, `web/src/lib/glossary-master.ts`, `web/src/api/master.ts` | The page and the Memory page, their logic as plain data, its acts in a session's Activity, its words, its calls |
+| `web/src/features/master/` (with the parts it shares with a session's chat in `web/src/features/conversation/`), `web/src/lib/master.ts`, `web/src/lib/master-memory.ts`, `web/src/lib/master-activity.ts`, `web/src/lib/glossary-master.ts`, `web/src/api/master.ts` | The page and the Memory page, their logic as plain data, its acts in a session's Activity, its words, its calls |
 
 ## How it runs
 
@@ -71,7 +71,7 @@ Please rebase on main.
 
 ## Send as mine
 
-With one session picked, **Send as mine** (⌥Enter) types the owner's own words into it, by the chat's own prompt path with its refusals (a session running in another terminal, a screen of Claude Code's own in place of its box), with no model call. It asks first, as the chat's box does, when the send would read a large context again. It is the owner's message and is marked as nothing else; the line under the box says how the master's own messages differ.
+With one session picked, **Send as mine** (⌥Enter) types the owner's own words into it, by the chat's own prompt path with its refusals (a session running in another terminal, a screen of Claude Code's own in place of its box), with no model call. It asks first, with the chat's own confirm, when the send would read a large context again: the page's box is a session chat's box (`web/src/features/conversation/prompt-box.tsx`, configured by `masterBox` in `web/src/lib/prompt-box.ts`), with sessions after @ in place of files, no / menu and no attachments, and the costly-send confirm guarding Send as mine instead of the send. What is written there and the sessions picked stay a draft in this browser, as a session chat's does (`MASTER_DRAFT` in `web/src/lib/chat-draft.ts`'s store). It is the owner's message and is marked as nothing else; the line under the box says how the master's own messages differ.
 
 ## The watch
 

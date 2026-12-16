@@ -5,30 +5,17 @@
 // compaction, /clear, a mode or model change and a stop. Text from the transcript is untrusted:
 // Markdown goes through the sanitising renderer, everything else is text, images come only from
 // the session's own transcript by position.
-import type {
-  ChatCallItem,
-  ChatItem,
-  ChatLiveMessage,
-  ChatNoteItem,
-  ChatPromptItem,
-  ToolCall,
-} from '@shared/types';
-import {
-  AlarmClock,
-  Check,
-  ChevronRight,
-  Circle,
-  CircleDot,
-  CircleSlash,
-  FileText,
-  X,
-} from 'lucide-react';
+import type { ChatCallItem, ChatItem, ChatNoteItem, ChatPromptItem, ToolCall } from '@shared/types';
+import { AlarmClock, Check, Circle, CircleDot, CircleSlash, FileText, X } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useState } from 'react';
 import { attachmentUrl, conversationImageUrl, useConversation } from '@/api/chat';
 import { CodeBlock, CopyButton } from '@/components/code-block';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
-import Markdown, { ReplyMarkdown } from '@/features/session/insights/markdown';
+import { OwnerBubble } from '@/features/conversation/owner-bubble';
+import { EndNote, ReplyBlock } from '@/features/conversation/reply-block';
+import { StepLine } from '@/features/conversation/step-line';
+import Markdown from '@/features/session/insights/markdown';
 import { loadDiffViewer } from '@/lazy';
 import { callLine, took } from '@/lib/activity';
 import { attachmentsIn } from '@/lib/attachments';
@@ -139,35 +126,28 @@ export function PromptBubble({ item, sessionId }: { item: ChatPromptItem; sessio
   const wakeUp = wakeUpPrompt(item.text);
   const { text, files } = attachmentsIn(wakeUp ? wakeUp.note : item.text);
   return (
-    <div
-      className="grid justify-items-end gap-1.5 pl-[12%]"
+    <OwnerBubble
+      text={text}
+      mono={Boolean(item.command)}
       data-chat-prompt=""
       data-chat-wake-up={wakeUp ? '' : undefined}
+      above={
+        wakeUp ? (
+          <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
+            <AlarmClock aria-hidden="true" className="size-3.5" />
+            {CHAT.wakeUp(wakeUp.asked, wakeUp.due)}
+          </p>
+        ) : (
+          <p className="sr-only">{CHAT.you}</p>
+        )
+      }
     >
-      {wakeUp ? (
-        <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
-          <AlarmClock aria-hidden="true" className="size-3.5" />
-          {CHAT.wakeUp(wakeUp.asked, wakeUp.due)}
-        </p>
-      ) : (
-        <p className="sr-only">{CHAT.you}</p>
-      )}
-      {text && (
-        <div
-          className={cn(
-            'max-w-[min(100%,46rem)] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-foreground/[0.07] px-3.5 py-2 [overflow-wrap:anywhere]',
-            item.command && 'font-mono text-[0.8125rem]',
-          )}
-        >
-          {text}
-        </div>
-      )}
       <Attachments files={files} />
       {item.images > 0 && <Images sessionId={sessionId} at={item.pos} count={item.images} />}
       {item.at !== null && (
         <span className="text-muted-foreground text-xs tabular-nums">{clock(item.at)}</span>
       )}
-    </div>
+    </OwnerBubble>
   );
 }
 
@@ -184,17 +164,12 @@ export function SentBubble({
   const failed = sent.state === 'failed';
   const { text, files } = attachmentsIn(sent.text);
   return (
-    <div className="grid justify-items-end gap-1 pl-[12%]" data-chat-sent={sent.state}>
-      {text && (
-        <div
-          className={cn(
-            'max-w-[min(100%,46rem)] whitespace-pre-wrap break-words rounded-2xl rounded-br-md px-3.5 py-2 [overflow-wrap:anywhere]',
-            failed ? 'bg-destructive/10' : 'bg-foreground/[0.05] text-foreground/80',
-          )}
-        >
-          {text}
-        </div>
-      )}
+    <OwnerBubble
+      text={text}
+      tone={failed ? 'failed' : 'sent'}
+      className="gap-1"
+      data-chat-sent={sent.state}
+    >
       <Attachments files={files} />
       <p
         role={failed ? 'alert' : 'status'}
@@ -229,37 +204,11 @@ export function SentBubble({
           </>
         )}
       </p>
-    </div>
+    </OwnerBubble>
   );
 }
 
 // --------------------------------------------------------------------- text
-
-export function TextBlock({ text, cut }: { text: string; cut?: boolean }) {
-  return (
-    <div className="min-w-0" data-chat-text="">
-      <p className="sr-only">{CHAT.claude}</p>
-      <ReplyMarkdown text={text} />
-      {cut && <p className="mt-1 text-muted-foreground text-xs">{CHAT.cut}</p>}
-    </div>
-  );
-}
-
-/** A message Claude Code is drawing (or drew), before the transcript holds it. */
-export function LiveBlock({ message }: { message: ChatLiveMessage }) {
-  return (
-    <div className="min-w-0" data-chat-live={message.final ? 'final' : 'writing'}>
-      <p className="sr-only">{CHAT.claude}</p>
-      <ReplyMarkdown text={message.text} />
-      {!message.final && (
-        <p className="mt-1 flex items-center gap-1.5 text-muted-foreground text-xs">
-          <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-mark-busy" />
-          {CHAT.writing}
-        </p>
-      )}
-    </div>
-  );
-}
 
 // -------------------------------------------------------------------- notes
 
@@ -656,68 +605,45 @@ export function CallRow({
   const full = [line.verb, line.what].filter(Boolean).join(' ');
   return (
     <div className="min-w-0" data-chat-call={item.id} data-tool={item.tool}>
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-label={CHAT.call.open(full)}
-        onClick={toggle}
-        title={full}
-        className={cn(
-          'group/call flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[0.8125rem] leading-5 outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50',
-          nested && 'text-xs',
-        )}
-      >
-        <StateMark state={item.state} />
-        <span className="min-w-0 truncate">
-          <span className={cn('text-foreground/85', item.state === 'failed' && 'text-destructive')}>
-            {line.verb}
-          </span>
-          {line.what && (
-            <>
-              {' '}
-              {line.code ? (
-                <code className="font-mono text-[0.75rem] text-muted-foreground">{line.what}</code>
-              ) : (
-                <span className="text-muted-foreground">{line.what}</span>
-              )}
-            </>
-          )}
-        </span>
-        {/* That it opens, at rest: a small chevron right after the line's words, turned when open. */}
-        <ChevronRight
-          aria-hidden="true"
-          data-call-opens=""
-          className={cn(
-            '-ml-1 size-3.5 shrink-0 text-muted-foreground transition-transform group-hover/call:text-foreground',
-            open && 'rotate-90',
-          )}
-        />
-        <span className="flex-1" />
-        {item.tool === 'edit' && item.added !== null && (
-          <span
-            className="shrink-0 text-xs tabular-nums"
-            title={CHAT.call.changes(item.added, item.removed ?? 0)}
-          >
-            <span className="text-[#1c6b33] dark:text-[#7ee2a0]">
-              {CHAT.call.added(item.added)}
-            </span>{' '}
-            <span className="text-destructive">{CHAT.call.removed(item.removed ?? 0)}</span>
-          </span>
-        )}
-        {item.background && (
-          <span className="shrink-0 text-muted-foreground text-xs">{CHAT.call.background}</span>
-        )}
-        {time && (
-          <span
-            className={cn(
-              'shrink-0 text-xs tabular-nums',
-              item.state === 'running' ? 'font-medium text-mark-busy' : 'text-muted-foreground',
+      <StepLine
+        verb={line.verb}
+        what={line.what || null}
+        code={line.code}
+        failed={item.state === 'failed'}
+        mark={<StateMark state={item.state} />}
+        nested={nested}
+        open={open}
+        onToggle={toggle}
+        label={CHAT.call.open(full)}
+        trailing={
+          <>
+            {item.tool === 'edit' && item.added !== null && (
+              <span
+                className="shrink-0 text-xs tabular-nums"
+                title={CHAT.call.changes(item.added, item.removed ?? 0)}
+              >
+                <span className="text-[#1c6b33] dark:text-[#7ee2a0]">
+                  {CHAT.call.added(item.added)}
+                </span>{' '}
+                <span className="text-destructive">{CHAT.call.removed(item.removed ?? 0)}</span>
+              </span>
             )}
-          >
-            {time}
-          </span>
-        )}
-      </button>
+            {item.background && (
+              <span className="shrink-0 text-muted-foreground text-xs">{CHAT.call.background}</span>
+            )}
+            {time && (
+              <span
+                className={cn(
+                  'shrink-0 text-xs tabular-nums',
+                  item.state === 'running' ? 'font-medium text-mark-busy' : 'text-muted-foreground',
+                )}
+              >
+                {time}
+              </span>
+            )}
+          </>
+        }
+      />
       {open && <CallDetails item={item} sessionId={sessionId} cwd={cwd} />}
     </div>
   );
@@ -743,7 +669,11 @@ export function ItemRow({
     case 'prompt':
       return <PromptBubble item={item} sessionId={sessionId} />;
     case 'text':
-      return <TextBlock text={item.text} cut={item.cut} />;
+      return (
+        <ReplyBlock text={item.text} speaker={CHAT.claude} data-chat-text="">
+          {item.cut && <EndNote text={CHAT.cut} className="mt-1" />}
+        </ReplyBlock>
+      );
     case 'call':
       return (
         <CallRow

@@ -10,7 +10,6 @@ export const MASTER_TEXT = {
     'The master writes to sessions marked as its own, never as you; Send as mine types your own words into the session picked with @.',
   label: 'Message the master',
   placeholder: 'Ask about your sessions, or tell it what to do. @ picks a session.',
-  send: 'Send',
   sendAsMine: 'Send as mine',
   sendAsMineTo: (title: string) => `Send as mine to ${title}`,
   sendAsMineHint: 'Types your own words into the picked session, as its own box would; no model.',

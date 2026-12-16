@@ -2,7 +2,9 @@
 // (docs/chat.md, "The draft"): its text, where the caret was, and the files attached and kept by
 // the server. The box reads it when it is drawn (back from the terminal, another session, a
 // reload) and writes it on every change; an empty box (sent or cleared) leaves nothing. Only the
-// chat's own box: the terminal's input is never read or written for it. Plain data.
+// chat's own box: the terminal's input is never read or written for it. The Master page's box
+// keeps its draft here too (lib/prompt-box.ts, MASTER_DRAFT), with the sessions picked with @.
+// Plain data.
 
 /** Where this browser keeps them (localStorage). */
 export const DRAFTS_KEY = 'vitrine.chat.drafts';
@@ -24,6 +26,8 @@ export interface ChatDraft {
   /** Where the caret was, within the text. */
   caret: number;
   files: DraftFile[];
+  /** The sessions picked with @ on the Master page (hosted ids); absent elsewhere. */
+  picks?: string[];
   /** When it last changed (ms). */
   at: number;
 }
@@ -62,12 +66,17 @@ export function parseDrafts(raw: string | null, now: number): ChatDrafts {
     const v = value as Record<string, unknown>;
     const text = typeof v.text === 'string' ? v.text : '';
     const files = Array.isArray(v.files) ? v.files.filter(isFile) : [];
+    const picks = Array.isArray(v.picks)
+      ? v.picks.filter((p): p is string => typeof p === 'string' && p !== '')
+      : [];
     const at = typeof v.at === 'number' ? v.at : 0;
-    if ((text === '' && files.length === 0) || at < now - DRAFT_DAYS * DAY_MS) continue;
+    if (text === '' && files.length === 0 && picks.length === 0) continue;
+    if (at < now - DRAFT_DAYS * DAY_MS) continue;
     out[id] = {
       text,
       caret: clamp(typeof v.caret === 'number' ? v.caret : text.length, text),
       files,
+      ...(picks.length > 0 ? { picks } : {}),
       at,
     };
   }
@@ -75,18 +84,19 @@ export function parseDrafts(raw: string | null, now: number): ChatDrafts {
 }
 
 /**
- * The drafts with one session's changed: an empty one (no text, no file) removed, and only the
- * `max` most recently changed kept.
+ * The drafts with one session's changed: an empty one (no text, no file, no pick) removed, and
+ * only the `max` most recently changed kept.
  */
 export function keepDraft(
   all: ChatDrafts,
   id: string,
-  draft: { text: string; caret: number; files: readonly DraftFile[] },
+  draft: { text: string; caret: number; files: readonly DraftFile[]; picks?: readonly string[] },
   now: number,
   max = 50,
 ): ChatDrafts {
   const { [id]: _was, ...rest } = all;
-  if (draft.text === '' && draft.files.length === 0) return rest;
+  const picks = draft.picks ?? [];
+  if (draft.text === '' && draft.files.length === 0 && picks.length === 0) return rest;
   const next: ChatDrafts = {
     ...rest,
     [id]: {
@@ -98,6 +108,7 @@ export function keepDraft(
         original,
         bytes,
       })),
+      ...(picks.length > 0 ? { picks: [...picks] } : {}),
       at: now,
     },
   };

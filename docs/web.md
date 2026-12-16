@@ -35,6 +35,7 @@ Every route but the board is a `lazyRouteComponent`. The root route's loader pre
 |---|---|
 | `routes/` | Thin route components: read params, render a feature |
 | `features/<area>/` | The components of one area |
+| `features/conversation/` | The parts a session's chat and the Master page share: the owner's bubble, the assistant's text and its end note, a step line, the card frame, following the end with Jump to the end, the empty state, the Chat width column, and the prompt box (`prompt-box.tsx`, with its session picker for the Master page; what each page turns on is `lib/prompt-box.ts`) |
 | `lib/` | Logic as plain data in, plain data out, each module with its `*.test.ts`. No DOM types here |
 | `api/` | `client.ts` (fetch, `ApiError`), `queries.ts` (what the first load needs), `page-queries.ts` (what later pages need), mutations, `live.ts` (server-sent events), `hosted.ts` and `clone.ts` (hosted sessions, with the terminal token; `bridgeApi` for any endpoint behind the bridge's checks), `tickets.ts` (a project's ticket sources, and the Jira connections, behind the bridge), `chat.ts` (the chat view: its conversation by cursor, its `live` event stream, its writes) |
 | `components/` | Shared app components; `components/ui/` is stock shadcn |

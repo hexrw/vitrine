@@ -8,15 +8,8 @@
 // The view follows the end while it is there.
 import type { ChatRequest, HostedSession } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, Bot, Hourglass, SquareTerminal, Target } from 'lucide-react';
-import {
-  type MouseEvent,
-  type RefObject,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { Bot, Hourglass, SquareTerminal, Target } from 'lucide-react';
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSessionCalls } from '@/api/calls';
 import {
   chatHooksQuery,
@@ -35,6 +28,12 @@ import { oneTabStop } from '@/components/one-tab-stop';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { SessionDialogBox } from '@/features/answers/dialog-box';
+import { CardFrame } from '@/features/conversation/card-frame';
+import { ConversationColumn } from '@/features/conversation/column';
+import { EmptyState } from '@/features/conversation/empty-state';
+import { JumpToEnd, useFollowEnd } from '@/features/conversation/follow-end';
+import { PromptBox } from '@/features/conversation/prompt-box';
+import { ReplyBlock } from '@/features/conversation/reply-block';
 import { InlineError } from '@/features/errors/error-box';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { cardState } from '@/lib/chat-cards';
@@ -54,13 +53,13 @@ import {
 } from '@/lib/conversation';
 import { BOX, CARD, CHAT } from '@/lib/glossary-chat';
 import { hooksNote, lastTextAt, SILENT_AFTER_MS } from '@/lib/hooks-note';
+import { sessionBox } from '@/lib/prompt-box';
 import { commandOf, FROM_HERE_MS, screenNotice } from '@/lib/screen-notice';
 import { cn } from '@/lib/utils';
 import { ChatFind } from './chat-find';
-import { ItemRow, LiveBlock, SentBubble } from './chat-items';
+import { ItemRow, SentBubble } from './chat-items';
 import { HooksNote } from './hooks-note';
 import { NextPrompt } from './next-prompt';
-import { PromptBox } from './prompt-box';
 import { EndedNote, RequestCard } from './request-card';
 import { ScreenNoticeCard } from './screen-notice';
 
@@ -94,45 +93,7 @@ export interface ChatViewProps {
   className?: string;
 }
 
-interface Reading {
-  row: Element;
-  /** How far below the view's top the row starts. */
-  top: number;
-  /** The view's scroll position then. */
-  scrollTop: number;
-}
-
-/**
- * The row being read: the first that starts inside the view, or the one cut by its top when that
- * one fills the view. Not a row cut by the top that ends inside it: such a row may never have been
- * drawn (rows just drawn above), and drawing it changes its height.
- */
-function rowAtTop(box: HTMLElement): Reading | null {
-  const rows = box.querySelector('[data-chat-rows]')?.children;
-  if (!rows || rows.length === 0) return null;
-  const view = box.getBoundingClientRect();
-  let low = 0;
-  let high = rows.length - 1;
-  while (low < high) {
-    const mid = (low + high) >> 1;
-    if ((rows[mid]?.getBoundingClientRect().bottom ?? 0) > view.top) high = mid;
-    else low = mid + 1;
-  }
-  const cut = rows[low];
-  const next = rows[low + 1];
-  const row =
-    cut && cut.getBoundingClientRect().top < view.top && next
-      ? next.getBoundingClientRect().top < view.bottom
-        ? next
-        : cut
-      : cut;
-  return row
-    ? { row, top: row.getBoundingClientRect().top - view.top, scrollTop: box.scrollTop }
-    : null;
-}
-
 let sentCounter = 0;
-const AT_END_PX = 48;
 /** After an interrupt, how long Claude Code takes to put the prompt back in its box, about. */
 const RESTORE_MS = 700;
 const LOG_MAX = 10;
@@ -303,20 +264,16 @@ export default function ChatView({
 
   const scroller = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
-  const atEnd = useRef(true);
-  const [showJump, setShowJump] = useState(false);
-  const jumpShown = useRef(false);
-  const jumpable = (on: boolean) => {
-    if (jumpShown.current === on) return;
-    jumpShown.current = on;
-    setShowJump(on);
-  };
+  const list = useRef<HTMLOListElement>(null);
   // The window's first row, by key, and the rows a grow at the top could not draw yet (owed):
   // they are drawn the moment the older page being read brings them.
   const [anchor, setAnchor] = useState<{ key: string | null; owed: number }>(NO_ANCHOR);
   const [older, setOlder] = useState<'idle' | 'reading' | 'failed'>('idle');
-  // The row being read while the view does not follow the end, and how far below the top it is.
-  const reading = useRef<Reading | null>(null);
+  const { atEnd, reading, showJump, jump, onClickCapture } = useFollowEnd({
+    box: scroller,
+    list,
+    onJump: () => setAnchor(NO_ANCHOR),
+  });
   const found = anchor.key === null ? -1 : rows.findIndex((r) => r.key === anchor.key);
   const start = windowStart(found < 0 ? null : found, rows.length, {
     atEnd: atEnd.current,
@@ -360,6 +317,7 @@ export default function ChatView({
   growRef.current = grow;
 
   // The top reached: draw more (and read older pages).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: atEnd is a ref (the end followed)
   useEffect(() => {
     const box = scroller.current;
     const sentinel = top.current;
@@ -373,82 +331,6 @@ export default function ChatView({
     observer.observe(sentinel);
     return () => observer.disconnect();
   }, []);
-
-  // At the end, the end stays in view. Elsewhere the row being read stays where it is, whatever
-  // changes above it: rows drawn above (a grow, an older page), a row drawn for the first time at
-  // its real height in place of `contain-intrinsic-size`'s guess, a status line. The page does this
-  // itself because the browser's scroll anchoring is off here (`overflow-anchor: none`), and off
-  // at the very top anyway.
-  const hold = () => {
-    const box = scroller.current;
-    if (!box) return;
-    if (atEnd.current) {
-      box.scrollTop = box.scrollHeight;
-      return;
-    }
-    const at = reading.current;
-    // Scrolled since (its event not handled yet): what is read now is another row.
-    if (!at?.row.isConnected || Math.abs(box.scrollTop - at.scrollTop) >= 1) {
-      reading.current = rowAtTop(box);
-      return;
-    }
-    const moved = at.row.getBoundingClientRect().top - box.getBoundingClientRect().top - at.top;
-    if (Math.abs(moved) >= 1) {
-      box.scrollTop += moved;
-      reading.current = { ...at, scrollTop: box.scrollTop };
-    }
-    // What came below (a block opened, a new row) leaves the end out of view.
-    jumpable(box.scrollHeight - box.scrollTop - box.clientHeight >= AT_END_PX);
-  };
-  const holdRef = useRef(hold);
-  holdRef.current = hold;
-  useLayoutEffect(() => hold());
-
-  // Content that grows or shrinks after drawing (Markdown, images, a diff, rows drawn at last).
-  useEffect(() => {
-    const box = scroller.current;
-    const list = box?.firstElementChild;
-    if (!box || !list) return;
-    const observer = new ResizeObserver(() => holdRef.current());
-    observer.observe(list);
-    return () => observer.disconnect();
-  }, []);
-
-  const onScroll = () => {
-    const box = scroller.current;
-    if (!box) return;
-    // The view's own move to hold the row being read (above): nothing the person did.
-    const at = reading.current;
-    if (at?.row.isConnected && Math.abs(box.scrollTop - at.scrollTop) < 1) return;
-    const end = box.scrollHeight - box.scrollTop - box.clientHeight < AT_END_PX;
-    atEnd.current = end;
-    jumpable(!end);
-    reading.current = end ? null : rowAtTop(box);
-  };
-
-  // A call opened or closed, or an output shown whole (anything that says it expands): the row
-  // clicked stays where it is, also at the end, where following the end would push it up by what
-  // it opened.
-  const onClickCapture = (event: MouseEvent<HTMLDivElement>) => {
-    const box = scroller.current;
-    const target = event.target instanceof Element ? event.target : null;
-    const button = target?.closest('[data-chat-rows] button[aria-expanded]');
-    if (!box || !button) return;
-    atEnd.current = false;
-    reading.current = {
-      row: button,
-      top: button.getBoundingClientRect().top - box.getBoundingClientRect().top,
-      scrollTop: box.scrollTop,
-    };
-  };
-
-  const jump = () => {
-    const box = scroller.current;
-    atEnd.current = true;
-    jumpable(false);
-    setAnchor(NO_ANCHOR);
-    if (box) box.scrollTop = box.scrollHeight;
-  };
 
   // ------------------------------------------------------------------ find
 
@@ -614,12 +496,11 @@ export default function ChatView({
       )}
       <div
         ref={scroller}
-        onScroll={onScroll}
         onClickCapture={onClickCapture}
         data-code-root=""
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]"
       >
-        <div className="mx-auto w-full max-w-[var(--chat-width)] px-4 pt-4 pb-6 sm:px-6">
+        <ConversationColumn className="px-4 pt-4 pb-6 sm:px-6">
           <div ref={top} aria-hidden="true" />
           {older === 'reading' && (
             <p role="status" className="flex items-center gap-2 pb-3 text-muted-foreground text-xs">
@@ -655,16 +536,15 @@ export default function ChatView({
             />
           ) : (held?.missing || rows.length === 0) && canType ? (
             // A new session: nothing written yet, and where to write.
-            <p data-chat-empty="" className="text-muted-foreground text-sm">
-              {CHAT.emptyHere}
-            </p>
+            <EmptyState data-chat-empty="" text={CHAT.emptyHere} />
           ) : held?.missing || !sessionId ? (
-            <p className="text-muted-foreground text-sm">{CHAT.missing}</p>
+            <EmptyState text={CHAT.missing} />
           ) : rows.length === 0 ? (
-            <p className="text-muted-foreground text-sm">{CHAT.empty}</p>
+            <EmptyState text={CHAT.empty} />
           ) : null}
           {/* The feed pattern (WAI-ARIA): each message an article that takes the focus. */}
           <ol
+            ref={list}
             className="grid min-w-0"
             data-chat-rows=""
             role="feed"
@@ -705,7 +585,12 @@ export default function ChatView({
                   {row.kind === 'item' && sessionId ? (
                     <ItemRow item={row.item} sessionId={sessionId} cwd={cwd} now={now} />
                   ) : row.kind === 'live' ? (
-                    <LiveBlock message={row.message} />
+                    <ReplyBlock
+                      text={row.message.text}
+                      speaker={CHAT.claude}
+                      writing={row.message.final ? null : CHAT.writing}
+                      data-chat-live={row.message.final ? 'final' : 'writing'}
+                    />
                   ) : row.kind === 'sent' ? (
                     <SentBubble
                       sent={row.sent}
@@ -730,22 +615,11 @@ export default function ChatView({
             </p>
           )}
           {hookNote && held && !held.missing && <HooksNote note={hookNote} />}
-        </div>
+        </ConversationColumn>
       </div>
-      {showJump && (
-        <Button
-          variant="secondary"
-          size="icon"
-          aria-label={CHAT.jumpToEnd}
-          title={CHAT.jumpToEnd}
-          onClick={jump}
-          className="absolute right-4 bottom-28 size-9 rounded-full shadow-md max-sm:hidden"
-        >
-          <ArrowDown aria-hidden="true" />
-        </Button>
-      )}
+      {showJump && <JumpToEnd onJump={jump} className="absolute right-4 bottom-28 max-sm:hidden" />}
       <div className="border-t bg-card px-3 pt-2.5 pb-3 sm:px-4">
-        <div className="mx-auto grid w-full max-w-[var(--chat-width)] gap-2.5">
+        <ConversationColumn className="grid gap-2.5">
           {strips.length > 0 && (
             <ul aria-label={CHAT.strips.label} className="grid gap-0.5" data-chat-strips="">
               {strips.map((strip) => {
@@ -778,11 +652,7 @@ export default function ChatView({
           )}
           {card?.kind === 'request' && <RequestCard request={card.request} />}
           {card?.kind === 'lost' && (
-            <div
-              role="status"
-              data-request-lost=""
-              className="grid gap-2 rounded-xl bg-waiting-wash px-3.5 py-3 text-sm"
-            >
+            <CardFrame tone="waiting" role="status" data-request-lost="" className="text-sm">
               <p className="text-waiting-ink">{CARD.lost}</p>
               {card.request.kind === 'question' && hosted && sessionId && (
                 <SessionDialogBox sessionId={sessionId} className="text-[0.8125rem]" />
@@ -792,7 +662,7 @@ export default function ChatView({
                   <SquareTerminal aria-hidden="true" /> {CARD.openTerminal}
                 </Button>
               )}
-            </div>
+            </CardFrame>
           )}
           {card?.kind === 'ended' && <EndedNote ended={card.ended} />}
           {notice && (
@@ -822,6 +692,7 @@ export default function ChatView({
           <PromptBox
             // Its draft is the hosted session's (read as it is drawn).
             key={hosted?.id ?? ''}
+            box={sessionBox(hosted?.id ?? null)}
             held={notice !== null}
             onCloseScreen={notice?.escCloses ? closeScreen : null}
             state={state}
@@ -836,7 +707,7 @@ export default function ChatView({
             jump={showJump ? jump : null}
             cwd={cwd}
           />
-        </div>
+        </ConversationColumn>
       </div>
     </section>
   );
