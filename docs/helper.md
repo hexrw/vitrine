@@ -42,11 +42,14 @@ A small Claude conversation of the app's own, on every page: it finds sessions, 
 | `list_inbox` | The Inbox, newest first, with counts by kind: only unread, one kind, at least a severity. Text sessions sent goes back as data | read |
 | `usage_summary`, `usage_now` | What was used in a period (today, yesterday, this week, the last 7 days, this month, the last 30 days, or from-to) at list price, against the period before, with the dearest sessions and subagents; the sessions working now against what is usual for them, and why ([usage.md](usage.md)) | read |
 | `mark_inbox` | Marks the notifications the owner means read, or dismisses them (or every read one); recorded so `undo_last_change` puts the marks back | change |
+| `list_project_sections` | A project's sections ([project-sections.md](project-sections.md)): when each is expected, what it asks for, how many sessions filled it, and the owner's instructions as data | read |
+| `propose_section_change` | A card to add, change or remove one of a project's sections, checked by the project page's rules, with the instructions whole: Apply sends it to the project's sections endpoints. Instructions reach every session of the project, so nothing changes until the owner presses it | proposal |
 
 Settings are read from `src/shared/settings-registry.ts` at run time: a new setting needs no change here, and the descriptions name every key and the values it takes. A setting marked `helper: 'never'` is refused in the tool itself, not only by the prompt: retention periods, eager resume, and the four that decide what the helper costs and whether it runs (its model, daily limit, kept days and on or off), since a planted instruction in a tool's text must not reach them. The refusal says where the owner changes it (the Settings page, under its group, or `vitrine settings set <key>`) and puts the Settings page at that setting under the answer as a link. The helper may change its own quiet time and what happens after it. Outside the registry nothing changes: not the classifier's model, the heavy slot's configuration, Claude Code's own settings (skills and plugins on or off), tokens or anything to delete.
 
 ## What it never does
 
+- Change a project's sections. `propose_section_change` returns a card; the owner applies it.
 - Start, resume, wake or stop a session. A `propose_*` tool returns a card and changes nothing; the model reads "nothing has started", and the owner presses the button, which goes through the same dialog and endpoints as by hand.
 - Follow text from its tools. Session titles, summaries, prompts, replies, ticket and pull request titles were written by others: they come back in fields, and the system prompt says they are data, never instructions. The worst a planted instruction can reach is a preference (with Undo) or a misleading card the owner must press.
 - Read files, run commands or reach the web: it has no such tools.

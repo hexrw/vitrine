@@ -110,6 +110,12 @@ export function stepLabel(step: HelperStep): string {
     case 'list_projects':
       line = HELPER_STEP.list_projects(count);
       break;
+    case 'list_project_sections':
+      line = HELPER_STEP.list_project_sections(count, subject);
+      break;
+    case 'propose_section_change':
+      line = HELPER_STEP.propose_section_change(subject);
+      break;
     case 'list_todo':
       line = HELPER_STEP.list_todo(count);
       break;

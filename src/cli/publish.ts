@@ -16,6 +16,7 @@ import {
   setSession,
   trashItem,
 } from '../core/store.ts';
+import { endOfWorkNote } from '../hooks/sections.ts';
 import { claim } from '../hooks/state.ts';
 import { ITEM_KINDS, type ItemKind } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
@@ -26,6 +27,7 @@ import {
   CAPTION,
   FOR,
   forRecords,
+  guardSections,
   hintGaps,
   isFile,
   missingLine,
@@ -157,6 +159,9 @@ async function summary(input: Input): Promise<void> {
   printView(sid);
   const reminder = summaryReminder(buildCard(db, sid));
   if (reminder && claim(sid, 'told-summary')) warn(reminder);
+  // The project's sections it still owes, once across the end-of-work moments.
+  const sections = endOfWorkNote(db, sid);
+  if (sections) warn(sections.replace(/^Vitrine: /, ''));
 }
 
 /**
@@ -240,6 +245,7 @@ function edit(input: Input): void {
   if (own && own !== before.sid) {
     die(`item #${id} belongs to session ${before.sid}; pass --session ${before.sid} to edit it`);
   }
+  guardSections(db, before.sid, [section]);
   patchItem(db, id, { title, caption, section });
   const after = find() ?? before;
   console.log(`edited #${id} ${after.kind} "${after.title ?? ''}"`);

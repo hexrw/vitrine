@@ -81,6 +81,26 @@ export const HELPER_TEXT = {
     prompt: 'First message',
     nothingYet: 'Nothing has started; you decide.',
   },
+  /** A proposed change to a project's sections. */
+  sectionCard: {
+    title: {
+      add: (name: string, project: string) => `Add the section ${name} to ${project}`,
+      change: (name: string, project: string) => `Change the section ${name} of ${project}`,
+      remove: (name: string, project: string) => `Remove the section ${name} from ${project}`,
+    },
+    label: {
+      Section: 'Section',
+      Title: 'Title',
+      Asks: 'It asks',
+      On: 'On',
+      Instructions: 'Instructions',
+    } as Record<string, string>,
+    reach: 'Once applied, every session of the project is told these at its start.',
+    button: { add: 'Add section', change: 'Apply the change', remove: 'Remove section' },
+    open: 'Open the project’s sections',
+    nothingYet: 'Nothing has changed; you decide.',
+    failed: 'Could not change the section',
+  },
   openRow: (title: string) => `Open ${title}`,
 } as const;
 
@@ -119,6 +139,10 @@ export const HELPER_STEP = {
     `Looked through ${plural(count ?? 0, 'plugin', 'plugins')}`,
   usage_summary: (count: number | null) =>
     `Read the usage: ${plural(count ?? 0, 'session', 'sessions')} used the most`,
+  list_project_sections: (count: number | null, subject: string | null) =>
+    `Read ${plural(count ?? 0, 'section', 'sections')}${subject ? ` of ${subject}` : ''}`,
+  propose_section_change: (subject: string | null) =>
+    `Proposed a change to ${subject ? `“${subject}”` : 'a section'}`,
   usage_now: (count: number | null) =>
     `Looked at what ${plural(count ?? 0, 'working session', 'working sessions')} use`,
   other: (tool: string) => `Used ${tool}`,

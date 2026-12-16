@@ -15,6 +15,7 @@ import {
   uiChanged,
 } from './checks.ts';
 import type { Db } from './db.ts';
+import { sectionGaps } from './project-sections.ts';
 import { listRecords } from './records.ts';
 import * as t from './schema.ts';
 import { getSession } from './store.ts';
@@ -48,6 +49,8 @@ export function parseRef(ref: string): { kind: RecordKind; position: number } | 
 export interface Gap {
   text: string;
   fix: string;
+  /** One of its project's sections (said in a block of its own at session start). */
+  section?: boolean;
 }
 
 export interface Card {
@@ -221,7 +224,10 @@ export function buildCard(db: Db, sessionId: string): Card {
   const records = listRecords(db, sessionId);
   const noticed = readNoticed(sessionId);
   const untracked = records.filter((r) => r.kind === 'untracked');
-  const gaps = cardGaps({ type, records, noticed, lastEditAt: lastEditAt(db, sessionId) });
+  const gaps: Gap[] = [
+    ...cardGaps({ type, records, noticed, lastEditAt: lastEditAt(db, sessionId) }),
+    ...sectionGaps(db, sessionId).map((g) => ({ ...g, section: true })),
+  ];
   const gated = isGated(session?.startedAt, checksSince(db));
   const hints = gated
     ? checkHints({
@@ -269,7 +275,7 @@ export function briefCard(card: Card): string | null {
   if (questions.length > 0) parts.push(`Waiting on the owner: ${refs(questions)}.`);
   const actions = card.records.filter((r) => r.kind === 'action' && r.state === 'open');
   if (actions.length > 0) parts.push(`Open actions for the owner: ${refs(actions)}.`);
-  const gaps = card.gaps.map((g) => g.text);
+  const gaps = card.gaps.filter((g) => !g.section).map((g) => g.text);
   parts.push(
     gaps.length > 0
       ? `Still expected: ${clip(gaps.join('; '), 160)}.`

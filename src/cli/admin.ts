@@ -31,6 +31,7 @@ import {
   rootDir,
   webDir,
 } from '../core/paths.ts';
+import { sectionsDoctor } from '../core/project-sections.ts';
 import { jiraSites } from '../core/providers/credentials.ts';
 import { commandLine, runCommand } from '../core/run.ts';
 import { secretStatus, secretsFile, secretsFileMode, siteStatus } from '../core/secrets.ts';
@@ -426,6 +427,9 @@ async function doctor(input: Input): Promise<void> {
     line('page', `${n} item${n === 1 ? '' : 's'}, ${missingLine(db, sid)}`);
   }
   line('hooks', hooksLine());
+  sectionsDoctor(db).forEach((text, i) => {
+    line(i === 0 ? 'sections' : '', text);
+  });
   slotLines().forEach((text, i) => {
     line(i === 0 ? 'heavy slot' : '', text);
   });

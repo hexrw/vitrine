@@ -100,6 +100,7 @@ export function SessionPage({ id }: { id: string }) {
         insights={insights}
         seenAt={seenAt ?? null}
         coverId={session.coverItemId ?? null}
+        sections={data.sections ?? []}
       />
     </PageFrame>
   );

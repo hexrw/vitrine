@@ -72,6 +72,7 @@ import type { NewSessionSeed } from '@/lib/new-session';
 import { valueText } from '@/lib/settings-page';
 import { cn } from '@/lib/utils';
 import { helperOnMac, helperOpener } from './helper-store';
+import { SectionCard } from './section-card';
 
 const NewSessionDialog = lazy(() =>
   loadNewSessionDialog().then((m) => ({ default: m.NewSessionDialog })),
@@ -597,10 +598,15 @@ function Message({
           ))}
         </ul>
       )}
-      {message.cards.map((card, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: an answer's cards never move
-        <Card key={i} card={card} go={go} />
-      ))}
+      {message.cards.map((card, i) =>
+        card.kind === 'project-section' ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: an answer's cards never move
+          <SectionCard key={i} card={card} go={go} />
+        ) : (
+          // biome-ignore lint/suspicious/noArrayIndexKey: an answer's cards never move
+          <Card key={i} card={card} go={go} />
+        ),
+      )}
       {message.changes.length > 0 && (
         <Changes changes={message.changes} undo={undoable(message) ? onUndo : null} />
       )}
@@ -688,7 +694,13 @@ function Changes({ changes, undo }: { changes: HelperChange[]; undo: (() => void
   );
 }
 
-function Card({ card, go }: { card: HelperCard; go: (path: string) => void }) {
+function Card({
+  card,
+  go,
+}: {
+  card: Exclude<HelperCard, { kind: 'project-section' }>;
+  go: (path: string) => void;
+}) {
   const [seed, setSeed] = useState<NewSessionSeed | null>(null);
   const [wanted, setWanted] = useState(false);
   const button = useRef<HTMLButtonElement>(null);

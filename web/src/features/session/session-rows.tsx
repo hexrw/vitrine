@@ -3,6 +3,7 @@ import type {
   Item,
   LinkedPullRequest,
   LinkedWorkItem,
+  SessionSection,
   WorkRecord,
 } from '@shared/types';
 import { useQueryClient } from '@tanstack/react-query';
@@ -36,9 +37,11 @@ import { toastFailure } from '@/features/errors/toast-failure';
 import { useNow } from '@/hooks/use-now';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { loadActivityPanel, loadArrange, loadMarkdown } from '@/lazy';
+import { slugify } from '@/lib/anchors';
 import { ago } from '@/lib/format';
 import { EVIDENCE } from '@/lib/glossary';
 import { ERRORS } from '@/lib/glossary-errors';
+import { SECTIONS } from '@/lib/glossary-sections';
 import { countItems, groupCounts } from '@/lib/kinds';
 import { stepId } from '@/lib/reorder';
 import {
@@ -68,6 +71,7 @@ import { YouDidBody } from './insights/you-did-row';
 import { ItemViewer } from './item-viewer';
 import { KindFilter } from './kind-filter';
 import { Lightbox, type Shot } from './lightbox';
+import { ProjectSectionBlock } from './project-section-block';
 import { RecordList } from './record-list';
 import { VerifiedBlock } from './verified-block';
 
@@ -349,7 +353,7 @@ function InsightBody({
 export function SessionRows({
   sessionId,
   cwd = null,
-  items,
+  items: pageItems,
   records,
   workItems,
   pullRequests,
@@ -357,6 +361,7 @@ export function SessionRows({
   insights,
   seenAt,
   coverId,
+  sections = [],
 }: {
   sessionId: string;
   /** The session's folder: the tool calls show paths inside it from there. */
@@ -372,9 +377,15 @@ export function SessionRows({
   seenAt: number | null;
   /** The item the owner chose as the session's picture; null for automatic. */
   coverId: number | null;
+  /** Its project's sections that apply to it, each a block of its own beside Verified. */
+  sections?: readonly SessionSection[];
 }) {
   const queryClient = useQueryClient();
   const [chosen, setChosen] = useState<Filter>('all');
+  // Items in a project section show in its block, not among the evidence.
+  const inSection = new Set(sections.flatMap((s) => s.itemIds));
+  const allItems = pageItems;
+  const items = allItems.filter((i) => !inSection.has(i.id));
   const groups = groupCounts(countItems(items));
   // A filter whose kind is gone (removed, or moved) falls back to everything.
   const filter: Filter = groups.some((g) => g.key === chosen) ? chosen : 'all';
@@ -397,6 +408,15 @@ export function SessionRows({
   const verifiedKey = everyRow.some((r) => r.key === 'verified' || r.aliases.includes('verified'))
     ? 'verified-checks'
     : 'verified';
+  // Each project section's anchor: its title, made unique among the rows'.
+  const taken = new Set([verifiedKey, ...everyRow.flatMap((r) => [r.key, ...r.aliases])]);
+  const sectionKeys = sections.map((section) => {
+    const base = slugify(section.title);
+    let key = taken.has(base) ? `${base}-section` : base;
+    for (let n = 2; taken.has(key); n++) key = `${base}-section-${n}`;
+    taken.add(key);
+    return key;
+  });
   const isCheck = (anchor: string) => {
     const id = /^record-(.+)$/.exec(anchor)?.[1];
     return !!id && records.some((r) => r.id === id && r.kind === 'verification');
@@ -406,7 +426,11 @@ export function SessionRows({
     const memory = readMemory(sessionId);
     const hash = hashOf();
     const named =
-      hash === verifiedKey || isCheck(hash) ? verifiedKey : rowForTarget(everyRow, hash)?.row.key;
+      hash === verifiedKey || isCheck(hash) || sectionKeys.includes(hash)
+        ? sectionKeys.includes(hash)
+          ? hash
+          : verifiedKey
+        : rowForTarget(everyRow, hash)?.row.key;
     return named && !memory.open.includes(named)
       ? { ...memory, open: [...memory.open, named] }
       : memory;
@@ -456,8 +480,9 @@ export function SessionRows({
       return;
     }
     const check = isCheck(hash);
-    const found =
-      hash === verifiedKey || check
+    const found = sectionKeys.includes(hash)
+      ? { row: { key: hash }, focus: null }
+      : hash === verifiedKey || check
         ? { row: { key: verifiedKey }, focus: check ? `[data-record="${hash.slice(7)}"]` : null }
         : rowForTarget(everyRow, hash);
     if (!found) return;
@@ -475,17 +500,26 @@ export function SessionRows({
     requestAnimationFrame(() => requestAnimationFrame(reveal));
   });
 
-  // The lightbox steps through every screenshot on the page, in row order.
-  const shots: Shot[] = everyRow.flatMap((r) =>
-    r.type === 'evidence'
-      ? r.parts.flatMap((p) =>
-          p.items.filter((i) => i.kind === 'image').map((item) => ({ item, section: p.label })),
-        )
-      : [],
-  );
+  // The lightbox steps through every screenshot on the page, in order: the project sections'
+  // first, then the evidence rows'.
+  const byId = new Map(allItems.map((i) => [i.id, i]));
+  const shots: Shot[] = [
+    ...sections.flatMap((section) =>
+      section.itemIds.flatMap((id) => {
+        const item = byId.get(id);
+        return item?.kind === 'image' ? [{ item, section: section.title }] : [];
+      }),
+    ),
+    ...everyRow.flatMap((r) =>
+      r.type === 'evidence'
+        ? r.parts.flatMap((p) =>
+            p.items.filter((i) => i.kind === 'image').map((item) => ({ item, section: p.label })),
+          )
+        : [],
+    ),
+  ];
   const [shot, setShot] = useState({ index: 0, open: false });
   const [viewing, setViewing] = useState<number | null>(null);
-  const byId = new Map(items.map((i) => [i.id, i]));
   const openShot = (id: number) => {
     const index = shots.findIndex((s) => s.item.id === id);
     if (index >= 0) setShot({ index, open: true });
@@ -496,10 +530,10 @@ export function SessionRows({
   const reorder = useReorderItems(sessionId);
   const move = useMoveItem(sessionId);
   const patch = usePatchSession(sessionId);
-  const allIds = items.map((i) => i.id);
+  const allIds = allItems.map((i) => i.id);
   const runOf = (item: Item) => {
     const section = item.section?.trim() || null;
-    return items
+    return allItems
       .filter((i) => (i.section?.trim() || null) === section && rank(i) === rank(item))
       .map((i) => i.id);
   };
@@ -549,7 +583,13 @@ export function SessionRows({
   };
 
   const context = {
-    sections: [...new Set(items.flatMap((i) => (i.section?.trim() ? [i.section.trim()] : [])))],
+    // The project's own sections are places an item can be moved to, even while empty.
+    sections: [
+      ...new Set([
+        ...sections.filter((s) => s.enabled && !s.removed).map((s) => s.title),
+        ...allItems.flatMap((i) => (i.section?.trim() ? [i.section.trim()] : [])),
+      ]),
+    ],
     openShot,
     openItem: (id: number) => {
       if (byId.get(id)?.kind === 'image') openShot(id);
@@ -658,6 +698,19 @@ export function SessionRows({
         open={state.open.includes(verifiedKey)}
         onOpenChange={(open) => setOpen(verifiedKey, open)}
       />
+      {sections.map((section, i) => {
+        const key = sectionKeys[i] ?? section.id;
+        return (
+          <ProjectSectionBlock
+            key={section.id}
+            id={key}
+            section={section}
+            items={byId}
+            open={state.open.includes(key)}
+            onOpenChange={(open) => setOpen(key, open)}
+          />
+        );
+      })}
       <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3">
         <h2 className="font-semibold text-[0.9375rem] tracking-[-0.01em]">
           {EVIDENCE}{' '}
@@ -693,6 +746,8 @@ export function SessionRows({
           <p className="px-4 py-3.5 text-muted-foreground">
             {items.length > 0 ? (
               'Nothing of this kind.'
+            ) : allItems.length > 0 ? (
+              SECTIONS.allInSections
             ) : (
               <>
                 Nothing shown yet. Ask the session: <Phrase>show me this with vitrine</Phrase>.

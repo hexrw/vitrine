@@ -4,6 +4,7 @@ import { basename } from 'node:path';
 import { buildCard, type Card, parseRef, refOf } from '../core/card.ts';
 import { type Db, open } from '../core/db.ts';
 import { sessionUrl } from '../core/paths.ts';
+import { sectionNamed } from '../core/project-sections.ts';
 import { addEvidence, findRecord, getRecord } from '../core/records.ts';
 import { ensureSession, getSession, sessionItems, setSession } from '../core/store.ts';
 import type { Item, WorkRecord } from '../shared/types.ts';
@@ -26,7 +27,29 @@ export function openSession(input: Input): { db: Db; sid: string } {
   const sid = sessionId(input);
   const db = open();
   ensureSession(db, sid, { cwd: process.cwd() });
+  guardSections(db, sid, [input.str('section')]);
   return { db, sid };
+}
+
+/**
+ * Inside a Claude Code session, a project section is filled only by its own session: a section
+ * named for another session that is one of its project's sections is refused.
+ */
+export function guardSections(
+  db: Db,
+  sid: string,
+  names: readonly (string | null | undefined)[],
+): void {
+  const own = process.env.CLAUDE_CODE_SESSION_ID;
+  if (!own || own === sid) return;
+  const project = getSession(db, sid)?.projectId ?? null;
+  for (const name of names) {
+    if (name && sectionNamed(db, project, name)) {
+      die(
+        `--section ${name}: that is a project section of session ${sid}; a session fills only its own`,
+      );
+    }
+  }
 }
 
 export function printView(sid: string): void {
@@ -78,7 +101,9 @@ export const SECTION: OptionSpec = {
   name: 'section',
   type: 'string',
   metavar: 'NAME',
-  help: 'heading to group the item under on the page, such as "Before", "After" or "Staging"',
+  help:
+    'heading to group the item under on the page, such as "Before", "After" or "Staging"; ' +
+    "the title of one of the project's sections puts it in that section (vitrine section lists them)",
 };
 
 // ---------------------------------------------------------------- page check

@@ -412,6 +412,28 @@ export const MIGRATIONS: readonly Migration[] = [
      project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
      github INTEGER, jira INTEGER, jira_site TEXT, jira_project TEXT, jira_jql TEXT,
      updated_at INTEGER NOT NULL);`,
+  // Project sections (src/core/project-sections.ts, docs/project-sections.md): each project's
+  // folder in the data folder, the sections a project defines (their instructions are Markdown
+  // files in that folder), and each session's part in them. Tables of their own: nothing else is
+  // rebuilt.
+  `CREATE TABLE IF NOT EXISTS project_folders (
+     project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+     folder TEXT NOT NULL, created_at INTEGER NOT NULL);
+   CREATE UNIQUE INDEX IF NOT EXISTS project_folders_folder ON project_folders (folder);
+   CREATE TABLE IF NOT EXISTS project_sections (
+     id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+     title TEXT NOT NULL, file TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0,
+     enabled INTEGER NOT NULL DEFAULT 1, expected TEXT NOT NULL DEFAULT 'always',
+     summary_required INTEGER NOT NULL DEFAULT 0, summary_min INTEGER, summary_max INTEGER,
+     item_required INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL, removed_at INTEGER);
+   CREATE INDEX IF NOT EXISTS project_sections_project ON project_sections (project_id, position);
+   CREATE TABLE IF NOT EXISTS session_sections (
+     session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+     section_id TEXT NOT NULL REFERENCES project_sections(id) ON DELETE CASCADE,
+     told_at INTEGER, summary TEXT, na TEXT, steps TEXT, filled_by TEXT, filled_at INTEGER,
+     updated_at INTEGER NOT NULL, PRIMARY KEY (session_id, section_id));
+   CREATE INDEX IF NOT EXISTS session_sections_section ON session_sections (section_id);`,
 ];
 
 /**

@@ -26,6 +26,7 @@ import { PROJECTS } from '@/lib/glossary';
 import { ERRORS } from '@/lib/glossary-errors';
 import { lastActive, sessionName } from '@/lib/names';
 import { PageSkeleton } from '@/routes/root';
+import { ProjectSectionsPart } from './project-sections';
 import { projectPlace } from './projects-page';
 import { TicketSourcesSection } from './ticket-sources';
 
@@ -319,6 +320,7 @@ export function ProjectPage({ id }: { id: string }) {
       </div>
 
       <TicketSourcesSection project={project.id} />
+      <ProjectSectionsPart project={project.id} name={project.name} />
     </PageFrame>
   );
 }
