@@ -22,11 +22,14 @@
 #   ./install.sh --uninstall     remove the links, the instructions, the hooks, the server and
 #                                the session daemon of this folder (data is kept)
 #
-# Settings (environment; host, port, url and the classifier model are remembered in
-# data/config.json):
+# Settings (environment; host, port, url, the allowed hosts and the classifier model are
+# remembered in data/config.json):
 #   VITRINE_HOST       address to listen on        default 127.0.0.1
 #   VITRINE_PORT       port                        default 4747
 #   VITRINE_URL        address you browse to       default http://localhost:<port>
+#   VITRINE_ALLOWED_HOSTS
+#                      more host names the server answers to, comma separated (behind a
+#                      proxy of your own)          default none
 #   VITRINE_HOME       database, files, secrets    default <this folder>/data
 #   VITRINE_BIN_DIR    where `vitrine` is linked   default ~/.local/bin
 #   VITRINE_CLASSIFIER_MODEL
@@ -444,6 +447,10 @@ CONFIG=$(cd / && VITRINE_CONFIG=$DATA/config.json DRY=$DRY "$BUN" -e '
   };
   const url = env.VITRINE_URL || saved.url;
   if (url) config.url = url;
+  const hosts = env.VITRINE_ALLOWED_HOSTS
+    ? env.VITRINE_ALLOWED_HOSTS.split(/[\s,]+/).filter(Boolean)
+    : saved.allowedHosts;
+  if (hosts && hosts.length > 0) config.allowedHosts = hosts;
   const model = env.VITRINE_CLASSIFIER_MODEL || saved.classifierModel;
   if (model) config.classifierModel = model;
   const text = `${JSON.stringify(config, null, 2)}\n`;

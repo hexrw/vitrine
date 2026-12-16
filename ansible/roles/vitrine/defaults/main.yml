@@ -20,6 +20,7 @@ vitrine_claude_dir: "{{ vitrine_user_home }}/.claude" # Claude Code's folder: sk
 vitrine_host: 127.0.0.1 # keep it on loopback; the board has no login yet
 vitrine_port: 4747
 vitrine_url: "" # address agents print and you open; "" = http://localhost:<port>, or the tailnet one
+vitrine_allowed_hosts: [] # more host names the server answers to, behind a proxy of your own
 
 # What install.sh does
 vitrine_build: true # build when the sources changed since the last build; false = --no-build

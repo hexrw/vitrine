@@ -279,8 +279,9 @@ describe('backup and restore', () => {
     expect(() => restoreBackup(join(ROOT, 'junk.tar'), join(ROOT, 'never'))).toThrow(BackupError);
   });
 
-  test('GET /api/backup streams the archive, refused from another site', async () => {
-    const res = await app.request('/api/backup');
+  test('GET /api/backup streams the archive, refused from another site or machine', async () => {
+    const LOCAL = { requestIP: () => ({ address: '127.0.0.1' }) };
+    const res = await app.request('/api/backup', {}, LOCAL);
     expect(res.status).toBe(200);
     expect(res.headers.get('Content-Type')).toBe('application/x-tar');
     expect(res.headers.get('Content-Disposition')).toMatch(
@@ -294,10 +295,15 @@ describe('backup and restore', () => {
     expect(existsSync(join(HOME, 'files', 'stray.bin'))).toBe(true);
     const leftovers = (await child(['ls', '-a', HOME])).out;
     expect(leftovers).not.toContain('.backup-');
-    const evil = await app.request('/api/backup', {
-      headers: { Origin: 'http://evil.example', Host: 'localhost:4747' },
-    });
+    const evil = await app.request(
+      '/api/backup',
+      { headers: { Origin: 'http://evil.example', Host: 'localhost:4747' } },
+      LOCAL,
+    );
     expect(evil.status).toBe(403);
+    const away = { requestIP: () => ({ address: '192.168.1.20' }) };
+    expect((await app.request('/api/backup', {}, away)).status).toBe(403);
+    expect((await app.request('/api/backup')).status).toBe(403);
   });
 });
 

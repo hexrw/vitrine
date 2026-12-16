@@ -45,6 +45,44 @@ What talks to what:
 - The command also reads Claude Code's folder: `vitrine sync` and `import-history`, and `vitrine session wait` and `prompt --wait` for Claude's status.
 - No process waits on a synchronous spawn. A command the server, the daemon, a hook or the `vitrine` command waits for (git, `ffmpeg`, a token helper, `ps`, the installed binary) runs through `runCommand` in `src/core/run.ts`: an awaited child in a process group of its own, stopped with that group when its deadline passes. A few older call sites still call `Bun.spawn` and handle the wait themselves: `git()` in `src/core/diff.ts`, the classifier, the Data page's query, the capture runner. `tests/no-blocking-spawn.test.ts` fails on any synchronous spawn.
 
+## How a request is checked
+
+Every request to the web server meets the gate first (`gate` in `src/server/gate.ts`, the first line of `fetch` in `src/server/serve.ts`), whatever it asks for: the app's routes, the terminal bridge and the helper, the hooks' intake, the built UI and `/files`, the event streams and the terminal WebSocket's upgrade. Its checks run in order, and the first refusal answers with a status and one plain line saying why, never anything about the install:
+
+| # | Check | Refused with |
+|---|---|---|
+| 1 | Host names this server: `localhost`, `127.0.0.1`, `[::1]`, the address it listens on, the host of `VITRINE_URL`, and the extra names in `VITRINE_ALLOWED_HOSTS` or `allowedHosts` in `config.json` (none by default). Case, one trailing dot and the port do not count | 400 when Host is missing (only HTTP/1.0 can omit it), given twice or not one host name; 421 for a name this server does not answer to |
+| 2 | Origin, when sent, is this server's own (the same host and port as Host), on reads as on writes; a WebSocket upgrade must carry one | 403 |
+
+A page of another site whose name was re-pointed at 127.0.0.1 (DNS rebinding) sends its own name in Host and, to its browser, is that site: before the gate it could read the board, the search, `/files`, the data and SQL routes and the backup, and write To do, records and the Inbox's marks. Check 1 stops it. A page of another origin that reaches this server under its right name (another port of `localhost`) sends its own Origin; no route sends a CORS header, so its browser never hands it an answer, and check 2 refuses before anything runs. 421 Misdirected Request is the status RFC 9110 gives a request "directed at a server that is unable or unwilling to produce an authoritative response for the target URI": the name is wrong, whoever asks. 403 stays the answer of the checks behind the gate, which understood the request and refuse it.
+
+The port does not count: a browser cannot put this machine's name in Host for a page of another site, whatever the port, and a development proxy (Vite's, `web/vite.config.ts`) forwards its page's own port. The names are read once, as the server starts (`allowedNames` in `src/core/host-names.ts`): after changing them, restart it (`install.sh` does when `config.json` changed). `vitrine doctor` lists them, with the extra ones and any entry it ignored. An install behind a proxy of its own that passes the browser's Host through adds that name (`VITRINE_ALLOWED_HOSTS=board.example.com ./install.sh`, which remembers it in `config.json`); one that sets Host to `127.0.0.1:<port>` needs nothing. A server listening on `0.0.0.0` answers only to the names above, not to every address of the machine.
+
+What each caller sends:
+
+| Caller | Host | Origin |
+|---|---|---|
+| The board in a browser | `localhost:<port>` or `127.0.0.1:<port>`, as opened, or the host of `VITRINE_URL` | none on its reads, its own on writes, always on the WebSocket |
+| The `vitrine` command (`doctor`, `restore`'s check that the server is down) | the host of `VITRINE_URL`, else `localhost:<port>` | none |
+| Claude Code's chat hooks | `127.0.0.1:<port>` | none |
+| `tailscale serve` | the tailnet name the browser opened, passed through: allowed as `VITRINE_URL`'s host (the Ansible role sets it), else add it to the extra names | the page's |
+| Vite's dev server | the page's, `localhost:5173` | the page's |
+
+The session daemon and the command hooks never call the server over HTTP: they use the store and the daemon's socket.
+
+Behind the gate each area keeps its own checks; the gate only comes first:
+
+| Routes | Then also |
+|---|---|
+| Every write of the app | Origin, when sent, is this server (also when the app runs without the gate, as in its tests) |
+| Skills and Plugins, chat reads, Activity calls (`refused` in `src/server/skill-routes.ts`) | Origin, and a browser's `Sec-Fetch-Site` is not `cross-site` |
+| Settings changes, the Inbox's raise, `/api/data/*` (the Data page and its SQL) and `/api/backup` (the whole store as a tar) (`writeRefused` in `src/server/settings-routes.ts`) | The above, and a loopback peer without proxy headers (`Forwarded`, `X-Forwarded-For`, `X-Real-IP`, Tailscale's), or the board access token |
+| Skills and plugin changes | A loopback peer without proxy headers and the terminal token |
+| The terminal bridge and the helper | The feature on, Origin (required on the WebSocket), `Sec-Fetch-Site` same-origin or none, a loopback peer or the board access token, the terminal token ([sessions.md](sessions.md#the-browser-bridge)) |
+| The hooks' intake | A loopback peer, a loopback name in Host, no Origin and no `Sec-Fetch-*`, the hook secret ([chat.md](chat.md)) |
+
+A new route needs nothing for the gate: it sits in front of the app and the bridge, and `tests/gate.test.ts` requests every route the server registers (`Running.routes`) with a foreign name, expecting 421, and with this server's, expecting the route's own answer. A new check goes into `CHECKS` in its place, with its case in that file.
+
 ## Data folder
 
 `VITRINE_HOME`, by default `data/` in the checkout, mode 0700. Paths are built in `src/core/paths.ts`, `src/daemon/paths.ts` and `src/hooks/state.ts`.
@@ -54,7 +92,7 @@ What talks to what:
 | `vitrine.db` (with `-wal`, `-shm`) | The store |
 | `files/<session-id>/` | Stored files; the `objects` table indexes them |
 | `search.db` | The full-text index. A cache: rebuilt when its version changes, never migrated, safe to delete |
-| `config.json` | Host, port, URL and classifier model, written by `install.sh` |
+| `config.json` | Host, port, URL, extra host names (`allowedHosts`) and classifier model, written by `install.sh` |
 | `secrets.env` | Provider tokens and the board access token, mode 0600, written by the Ansible role |
 | `terminals/` | The daemon's socket, pid file, terminal token, SSH agent link and saved screens (see [sessions.md](sessions.md)) |
 | `hooks/<session-id>/` | What the hooks remember per session; `hooks/errors.log` |

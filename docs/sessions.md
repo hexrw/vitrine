@@ -133,7 +133,7 @@ Tests: `tests/session-daemon.test.ts` (the daemon as a process), `tests/session-
 The endpoints and frames are documented in `src/shared/types.ts` under "hosted sessions". Typing into a terminal runs commands as the owner, so `TerminalBridge` refuses any request that fails one of these checks (`#refuse` in `src/server/terminals.ts`, tested in `tests/terminal-bridge.test.ts`):
 
 1. The feature is off when the server listens beyond loopback and no board access token (`VITRINE_BOARD_TOKEN`) is configured.
-2. The Host header names this server: a loopback name, the address it listens on, or the host of `VITRINE_URL`. This stops DNS rebinding.
+2. The Host header names this server: the server's gate checks it, before the bridge, for every request ([architecture.md](architecture.md#how-a-request-is-checked)). This stops DNS rebinding.
 3. Origin, when sent, is this server, and it is required on the WebSocket; a browser's `Sec-Fetch-Site` is `same-origin` or `none`.
 4. The peer is loopback without proxy headers (`Forwarded`, `X-Forwarded-For`, `X-Real-IP`, Tailscale's), or the request carries the board access token.
 5. The request carries the per-install terminal token (`X-Vitrine-Token`, or `?token=` on the WebSocket) from `<data>/terminals/token`, which only `GET /api/hosted-sessions/token` hands out.
@@ -257,7 +257,7 @@ The Activity panel shows a session's tool calls as they happen, for any session 
 - **What a line says.** One line per call: what it did and on what (the command, the file from the session's folder, the address, the search, the subagent's task), never its raw input; its input as indented JSON and the start of its result open under it. Inputs and results are redacted as the index's text is (`src/core/redact.ts`), clipped (input 3,000 characters, result 2,000) and shown as text, never as HTML.
 - **Now.** From the session's own newest call still running, else its newest call for 15 s after it ended: running a command, editing files, reading files, searching the code, searching the web, reading a web page, waiting for a subagent, using a browser, planning, asking you, using a skill, using a tool (`DOING` in `glossary.ts`, `lib/now.ts`). Between calls (thinking, writing) it says nothing.
 - **Images.** `GET /api/sessions/:id/calls/:call/images/:n` serves the n-th image of a call's result: the request names only the session, the call and the number. The reader noted which of the session's own transcript files and which byte range holds the result; that file's real path must be under `<claude dir>/projects`, the line is read again, and only a base64 PNG, JPEG, GIF or WebP is sent, with `nosniff` and a sandboxing Content-Security-Policy.
-- **Checks.** Every endpoint is a GET and refuses a request whose Host is not this server's name, whose Origin is another site, or that the browser marks cross-site, as the Skills page's reads do.
+- **Checks.** Every endpoint is a GET; past the server's gate (Host and Origin), it refuses a request whose Origin is another site or that the browser marks cross-site, as the Skills page's reads do.
 
 **What counts as using a browser** (`src/core/browser-use.ts`, tested in `tests/calls.test.ts`):
 

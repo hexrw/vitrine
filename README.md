@@ -95,7 +95,7 @@ sudo loginctl enable-linger "$USER"         # keep the server up while logged ou
 sudo tailscale serve --bg 4747              # the board on the tailnet, over HTTPS
 ```
 
-The board has no login. Keep it on `127.0.0.1`, the default, and let something that decides who gets in sit in front of it: `tailscale serve` on a tailnet, or a reverse proxy (Caddy, nginx) with authentication. Never set `VITRINE_HOST` to `0.0.0.0` or a LAN address. `VITRINE_URL` is the address printed to agents and opened by you. Everything is headless; `vitrine open` prints the address when there is no display.
+The board has no login. Keep it on `127.0.0.1`, the default, and let something that decides who gets in sit in front of it: `tailscale serve` on a tailnet, or a reverse proxy (Caddy, nginx) with authentication. Never set `VITRINE_HOST` to `0.0.0.0` or a LAN address. `VITRINE_URL` is the address printed to agents and opened by you. The server answers only to its own names (`localhost`, `127.0.0.1`, `[::1]`, the host of `VITRINE_URL`) and 421 to any other: a proxy that passes another name through adds it with `VITRINE_ALLOWED_HOSTS=board.example.com ./install.sh` (kept in `config.json` as `allowedHosts`); `vitrine doctor` lists them. Everything is headless; `vitrine open` prints the address when there is no display.
 
 The systemd user unit restarts the server when it fails (`Restart=on-failure`, after 5 s) and gets a `PATH` with the folders `bun`, `node` and `ffmpeg` were found in at install time.
 
@@ -319,7 +319,7 @@ The web server relays: REST under `/api/hosted-sessions` and a WebSocket per ope
 |---|---|
 | Use it at all | The server listens on loopback, or a board access token (`VITRINE_BOARD_TOKEN`) is configured; otherwise every terminal endpoint answers 403 and the server says so when it starts |
 | Reach it | The request comes from this machine (a loopback peer without proxy headers such as `X-Forwarded-For` or Tailscale's), or carries the board access token (`Authorization: Bearer`). Through `tailscale serve` or a reverse proxy, terminals stay closed without it |
-| Name it | The Host header is `localhost`, `127.0.0.1`, `[::1]` or the host of `VITRINE_URL`, so a page that rebinds its own name to 127.0.0.1 is refused |
+| Name it | The Host header is `localhost`, `127.0.0.1`, `[::1]`, the host of `VITRINE_URL` or a name in `VITRINE_ALLOWED_HOSTS`, so a page that rebinds its own name to 127.0.0.1 is refused. The server checks this for every request, not only these ([docs/architecture.md](docs/architecture.md#how-a-request-is-checked)) |
 | Be this board | Origin, when sent, is this server (required on the WebSocket); a browser's `Sec-Fetch-Site` is `same-origin` or `none` |
 | Hold the token | `X-Vitrine-Token` (or `?token=` on the WebSocket) is the per-install terminal token in `<data>/terminals/token` (0600), which only `GET /api/hosted-sessions/token` hands out, under the checks above |
 

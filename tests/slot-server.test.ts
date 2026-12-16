@@ -36,7 +36,6 @@ beforeAll(() => {
     db,
     host: '127.0.0.1',
     token: () => TOKEN,
-    url: () => 'http://vitrine.test',
     slot: serverSlot,
   });
   server = Bun.serve({

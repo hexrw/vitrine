@@ -41,6 +41,7 @@ vitrine_install_env:
   VITRINE_HOST: "{{ vitrine_host }}"
   VITRINE_PORT: "{{ vitrine_port | string }}"
   VITRINE_URL: "{{ vitrine_board_url }}"
+  VITRINE_ALLOWED_HOSTS: "{{ vitrine_allowed_hosts | join(',') }}"
   VITRINE_CLASSIFIER_MODEL: "{{ vitrine_classifier_model }}"
 # systemctl --user needs the user's bus, which a become_user session does not set
 vitrine_systemd_env:

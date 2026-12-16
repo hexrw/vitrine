@@ -528,11 +528,11 @@ describe('the endpoints', () => {
     expect((await get(`/api/sessions/${SID}/calls/x1/images/0`)).status).toBe(404);
   });
 
-  test('another site, or a page that renamed itself to this server, is refused', async () => {
+  // A name that is not this server's in Host: the gate refuses it first (tests/gate.test.ts).
+  test("another site's page is refused", async () => {
     const path = `/api/sessions/${SID}/calls`;
     expect((await get(path, { Origin: 'https://evil.example' })).status).toBe(403);
     expect((await get(path, { 'Sec-Fetch-Site': 'cross-site' })).status).toBe(403);
-    expect((await app.request(`http://evil.example${path}`)).status).toBe(403);
     expect((await get('/api/calls/now', { Origin: 'https://evil.example' })).status).toBe(403);
     expect((await get(`${path}/p1/images/0`, { Origin: 'https://evil.example' })).status).toBe(403);
     expect((await get(path, { Origin: 'http://localhost' })).status).toBe(200);

@@ -247,7 +247,6 @@ beforeAll(() => {
     socket: join(root, 'no-daemon.sock'),
     token: () => TOKEN,
     boardToken: () => undefined,
-    url: () => 'http://vitrine.test',
   });
   server = Bun.serve({
     hostname: '127.0.0.1',

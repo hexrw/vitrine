@@ -63,7 +63,6 @@ beforeAll(() => {
     db,
     host: '127.0.0.1',
     boardToken: () => undefined,
-    url: () => 'http://vitrine.test',
     chat: live,
   });
   server = Bun.serve({
@@ -269,10 +268,7 @@ describe('the reads', () => {
       headers: { Origin: 'https://evil.example' },
     });
     expect(cross.status).toBe(403);
-    const named = await fetch(`${base}/api/sessions/${SID}/chat/events`, {
-      headers: { Host: 'evil.example' },
-    });
-    expect(named.status).toBe(403);
+    // A name that is not this server's in Host: the gate refuses it first (tests/gate.test.ts).
   });
 
   test('find: where words are, behind the same checks', async () => {

@@ -497,10 +497,10 @@ describe('the API', () => {
     expect((await get('/api/skills/0123456789abcdef')).status).toBe(404);
   });
 
-  test('another site, or a page that renamed itself to this server, is refused', async () => {
+  // A name that is not this server's in Host: the gate refuses it first (tests/gate.test.ts).
+  test("another site's page is refused", async () => {
     expect((await get('/api/skills', { 'Sec-Fetch-Site': 'cross-site' })).status).toBe(403);
     expect((await get('/api/skills', { Origin: 'https://evil.example' })).status).toBe(403);
-    expect((await get('/api/skills', { Host: 'evil.example:4747' })).status).toBe(403);
     expect((await get('/api/skills', { Host: 'localhost:4747' })).status).toBe(200);
     expect(
       (await get('/api/skills', { Host: '127.0.0.1:4747', Origin: 'http://127.0.0.1:4747' }))

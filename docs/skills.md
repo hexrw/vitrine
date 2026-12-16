@@ -50,7 +50,7 @@ Counted from transcripts as the indexer reads them (`docs/data-and-sync.md`), st
 
 - `GET /api/skills/:id/file?path=` reads one file inside the skill's folder as it really is on disk (links resolved). A path that is absolute or holds `..` is refused (400); a path whose real location leaves the folder, through a link or otherwise, is not found (404). Files over 256 kB, and files that are not UTF-8 text, are described and not shown. `SKILL.md` and command files are read up to 512 kB.
 - The folder's tree lists links, marking those that lead out of it, and never follows them. `.git`, `node_modules` and `.DS_Store` are left out, and the tree stops at 500 entries.
-- Every `/api/skills` request must name this server in its Host header (loopback names, the address it listens on, `VITRINE_URL`'s host), carry no Origin from another site, and not be a cross-site request; the rest of the API refuses cross-origin writes only.
+- Every `/api/skills` request passes the server's gate (Host names this server, Origin when sent is this server: [architecture.md](architecture.md#how-a-request-is-checked)) and must not be a cross-site request (`Sec-Fetch-Site`).
 - The body is rendered through the app's sanitising Markdown renderer; links that are not http(s) show as text.
 
 ## Ids

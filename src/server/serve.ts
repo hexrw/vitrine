@@ -15,6 +15,7 @@ import { sweepAttachments } from '../core/attachments.ts';
 import { tellAccepted, verdictFor } from '../core/auto-accept.ts';
 import { type Db, dataVersion, open, SCHEMA_VERSION } from '../core/db.ts';
 import { pruneHistory } from '../core/history.ts';
+import { allowedNames, serverNames } from '../core/host-names.ts';
 import { getHosted, listHosted, toHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
 import { sweepInbox } from '../core/inbox.ts';
@@ -35,6 +36,7 @@ import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
 import { ChangeHub, createApp } from './app.ts';
 import { ChatLive } from './chat-live.ts';
 import { longRequest } from './chat-routes.ts';
+import { gate } from './gate.ts';
 import { Helper, type HelperOptions, helperFolder } from './helper/service.ts';
 import { InboxEvents } from './inbox-events.ts';
 import { lifecycleSweep } from './lifecycle.ts';
@@ -162,6 +164,8 @@ export interface ServeOptions {
 export interface Running {
   server: ReturnType<typeof Bun.serve>;
   url: string;
+  /** Every route the server answers, the app's and the bridge's (tests/gate.test.ts requests each). */
+  routes: readonly { method: string; path: string }[];
   stop(): Promise<void>;
 }
 
@@ -220,11 +224,17 @@ export function serve({
     helper,
     chat,
   });
+  // The names Host may give, read once as the server starts: a change to config.json or the
+  // environment takes a restart, as the address and port do.
+  const names = allowedNames(serverNames(host));
   const server = Bun.serve({
     hostname: host,
     port,
     websocket: terminals.websocket,
     fetch(req, srv) {
+      // Every request meets the gate first, whatever it asks for (src/server/gate.ts).
+      const refused = gate(req, { names });
+      if (refused) return refused;
       // The event stream is quiet between changes; keep Bun from closing it.
       // A provider sync of every record can take a minute before it answers.
       const path = new URL(req.url).pathname;
@@ -344,6 +354,7 @@ export function serve({
   return {
     server,
     url,
+    routes: [...app.routes.map(({ method, path }) => ({ method, path })), ...terminals.routes],
     async stop() {
       clearInterval(purging);
       chat.close();

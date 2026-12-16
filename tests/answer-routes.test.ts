@@ -42,7 +42,6 @@ beforeAll(async () => {
     db,
     host: '127.0.0.1',
     boardToken: () => undefined,
-    url: () => 'http://vitrine.test',
     hub: { clients: 1, notify: (ids) => told.push([...(ids ?? [])]) },
   });
   server = Bun.serve({

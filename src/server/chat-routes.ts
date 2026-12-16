@@ -40,6 +40,7 @@ import {
   olderConversation,
 } from '../core/conversation.ts';
 import type { Db } from '../core/db.ts';
+import { LOOPBACK_NAMES, parseHost } from '../core/host-names.ts';
 import { findHosted, getHosted, liveRecordOf } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import { unarchive } from '../core/lifecycle.ts';
@@ -73,7 +74,8 @@ import type {
   ScreenDialog,
 } from '../shared/types.ts';
 import { ChatAnswerError, type ChatLive } from './chat-live.ts';
-import { isLoopback, PROXY_HEADERS, peerOf, refused } from './skill-routes.ts';
+import { isLoopback, PROXY_HEADERS } from './gate.ts';
+import { peerOf, refused } from './skill-routes.ts';
 
 export const HOOKS_PREFIX = '/api/hooks/';
 const SESSION_ID = /^[\w.-]{1,100}$/;
@@ -83,7 +85,6 @@ const EVENT = /^[A-Za-z]{1,40}$/;
 export const HOOK_BODY_MAX = 4 << 20;
 const PROMPT_MAX = 100_000;
 const HEARTBEAT_MS = 25_000;
-const LOOPBACK_NAMES = new Set(['localhost', '127.0.0.1', '::1']);
 
 /** Ctrl+U: Claude Code's input box drops the line the cursor is on, or the break before it. */
 const KILL_LINE = '\x15';
@@ -129,12 +130,6 @@ export const longRequest = (path: string): boolean =>
 const locator = (db: Db, id: string) => () =>
   locateTranscript(id, readLive().get(id)?.cwd ?? store.getSession(db, id)?.cwd ?? null);
 
-function hostOf(header: string): string {
-  const v6 = /^\[([^\]]+)\]/.exec(header);
-  if (v6?.[1]) return v6[1].toLowerCase();
-  return header.replace(/:\d+$/, '').toLowerCase();
-}
-
 /** Why a hook's call from this machine is refused when its secret is missing or wrong. */
 const WRONG_SECRET = 'missing or wrong hook secret';
 
@@ -166,7 +161,8 @@ export function hookRefused(c: Context, secret: () => string): string | null {
   if (peer === null || !isLoopback(peer) || PROXY_HEADERS.some((h) => req.headers.has(h))) {
     return 'hooks come from this machine only';
   }
-  if (!LOOPBACK_NAMES.has(hostOf(req.headers.get('host') ?? ''))) {
+  const host = parseHost(req.headers.get('host'));
+  if (!host || !LOOPBACK_NAMES.has(host.name)) {
     return 'hooks name this machine in Host';
   }
   for (const header of req.headers.keys()) {

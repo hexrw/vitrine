@@ -12,7 +12,6 @@
 // X-Vitrine-Token, as the hosted sessions' endpoints require. Without them nothing changes.
 import type { Context, Hono } from 'hono';
 import type { Db } from '../core/db.ts';
-import { baseUrl, listenHost } from '../core/paths.ts';
 import { getSettings } from '../core/settings.ts';
 import {
   OVERRIDES,
@@ -52,56 +51,23 @@ import type {
   SkillsResponse,
   SkillTrashResponse,
 } from '../shared/types.ts';
+import { isLoopback, PROXY_HEADERS, sameOrigin } from './gate.ts';
 import { pluginRoutes } from './plugin-routes.ts';
 
-const LOOPBACK_NAMES = new Set(['localhost', '127.0.0.1', '::1']);
 const SKILL_ID = /^[0-9a-f]{16}$/;
 const ENTRY_ID = /^\d{13}-[0-9a-f]{8}$/;
-/** Headers a proxy adds: a request carrying one did not come from this machine directly. */
-export const PROXY_HEADERS = ['forwarded', 'x-forwarded-for', 'x-real-ip', 'tailscale-user-login'];
-
-/** The host name of a Host header, without the port or an IPv6 address's brackets. */
-function hostName(header: string): string {
-  const v6 = /^\[([^\]]+)\]/.exec(header);
-  if (v6?.[1]) return v6[1].toLowerCase();
-  return header.replace(/:\d+$/, '').toLowerCase();
-}
-
-/** The names this server answers to: loopback, the address it listens on, the one people open. */
-function ownName(name: string): boolean {
-  if (LOOPBACK_NAMES.has(name)) return true;
-  if (name === listenHost().toLowerCase()) return true;
-  try {
-    return new URL(baseUrl()).hostname.toLowerCase().replace(/^\[|\]$/g, '') === name;
-  } catch {
-    return false;
-  }
-}
-
 /**
- * Why a read of private text is refused, or null: not this server's name in Host, another
- * Origin, or a cross-site request. The Activity panel's reads use it too (call-routes.ts).
+ * Why a read of private text is refused, or null: another Origin, or a cross-site request. That
+ * Host names this server, the gate checked before (src/server/gate.ts). The Activity panel's reads
+ * use it too (call-routes.ts).
  */
 export function refused(req: Request): string | null {
-  const url = new URL(req.url);
-  const host = req.headers.get('Host') ?? url.host;
-  if (!ownName(hostName(host))) return `not this server's name: ${hostName(host)}`;
+  const host = req.headers.get('Host') ?? new URL(req.url).host;
   const origin = req.headers.get('Origin');
-  if (origin !== null) {
-    let same = false;
-    try {
-      same = new URL(origin).host.toLowerCase() === host.toLowerCase();
-    } catch {
-      same = false;
-    }
-    if (!same) return 'cross-origin request refused';
-  }
+  if (origin !== null && !sameOrigin(origin, host)) return 'cross-origin request refused';
   if (req.headers.get('Sec-Fetch-Site') === 'cross-site') return 'cross-site request refused';
   return null;
 }
-
-export const isLoopback = (address: string): boolean =>
-  address === '::1' || address.startsWith('127.') || address.startsWith('::ffff:127.');
 
 /** The peer's address, from the Bun server the app is fetched with (`app.fetch(req, server)`). */
 export function peerOf(c: Context): string | null {

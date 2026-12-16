@@ -537,7 +537,8 @@ describe('the API', () => {
     expect(list.body.unread).toBe(1);
   });
 
-  test('another site, another name, another machine or a proxy is refused; bad input is 400', async () => {
+  // A name that is not this server's in Host: the gate refuses it first (tests/gate.test.ts).
+  test('another site, another machine or a proxy is refused; bad input is 400', async () => {
     clear();
     const write = (
       headers: Record<string, string>,
@@ -547,7 +548,6 @@ describe('the API', () => {
     expect((await write({ Origin: 'http://evil.example', Host: 'localhost:4747' })).status).toBe(
       403,
     );
-    expect((await write({ Host: 'evil.example:4747' })).status).toBe(403);
     expect((await write({ 'Sec-Fetch-Site': 'cross-site' })).status).toBe(403);
     expect((await write({}, { requestIP: () => ({ address: '192.168.1.20' }) })).status).toBe(403);
     expect((await write({ 'X-Forwarded-For': '10.0.0.2' })).status).toBe(403);

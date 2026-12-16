@@ -13,6 +13,7 @@ import { classifierModel, claudeBinary } from '../core/classify.ts';
 import { checkStatement, QUERY_ROWS_DEFAULT, QUERY_ROWS_MAX } from '../core/data.ts';
 import { SqliteData, sqliteSyntaxError } from '../core/data-sqlite.ts';
 import { open } from '../core/db.ts';
+import { allowedNames, extraHostNames, shownName } from '../core/host-names.ts';
 import {
   cleanPrefix,
   inferIssueKeys,
@@ -273,6 +274,22 @@ async function setupBrowser(input: Input): Promise<void> {
 
 const line = (label: string, value: string) => console.log(`${label.padEnd(10)} ${value}`);
 
+/** The names the server answers to in Host (src/server/gate.ts), and the extra ones set. */
+function hostNameLines(): string[] {
+  const own = [...allowedNames({ listen: listenHost(), url: baseUrl() })].map(shownName);
+  const { names, ignored } = extraHostNames();
+  const from = process.env.VITRINE_ALLOWED_HOSTS
+    ? 'VITRINE_ALLOWED_HOSTS'
+    : 'allowedHosts in config.json';
+  const extra =
+    names.length > 0 ? `; extra: ${names.map(shownName).join(', ')} (${from})` : '; no extra names';
+  const lines = [`${own.join(', ')}${extra}`];
+  if (ignored.length > 0) {
+    lines.push(`ignored in allowed hosts: ${ignored.join(', ')} (not host names)`);
+  }
+  return lines;
+}
+
 function hooksLine(): string {
   const file = join(claudeDir(), 'settings.json');
   try {
@@ -365,6 +382,9 @@ async function doctor(input: Input): Promise<void> {
     'server',
     up ? `up at ${baseUrl()}` : `NOT reachable at ${baseUrl()} (start: vitrine serve)`,
   );
+  hostNameLines().forEach((text, i) => {
+    line(i === 0 ? 'host names' : '', text);
+  });
   line(
     'web ui',
     existsSync(join(webDir(), 'index.html'))
