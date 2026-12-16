@@ -9,6 +9,7 @@ import { Database } from 'bun:sqlite';
 import {
   closeSync,
   existsSync,
+  fstatSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -40,41 +41,87 @@ export interface Snapshot {
   entries: TarEntry[];
   /** The archive's size in bytes. */
   size: number;
-  /** Removes the database snapshot; call it once the archive is written. */
+  /** Closes the database snapshot; call it once the archive is written. Safe to call twice. */
   dispose(): void;
 }
 
+/** A snapshot's temporary copy in the data folder, or a restore's staging folder: `<stamp>-<pid>`. */
+const TEMPORARY = /^\.(backup|restore)-\d{8}T\d{6}-(\d+)(\.db(-journal|-wal|-shm)?)?$/;
+
+/** The copy and the files SQLite may keep beside it. */
+const removeCopy = (copy: string) => {
+  for (const suffix of ['', '-journal', '-wal', '-shm'])
+    rmSync(`${copy}${suffix}`, { force: true });
+};
+
 /**
- * Takes a snapshot of the store for an archive: the database copied with
- * VACUUM INTO next to it, and the files its objects table lists (those still
- * on disk).
+ * Copies the database into `copy` with VACUUM INTO (one read transaction: writers are never
+ * blocked), readable by its owner only. SQLite makes a new database 0644 less the umask, and
+ * refuses a file that already exists, even an empty one made 0600 first; so the umask is narrowed
+ * for the statement, which runs synchronously.
  */
-export function snapshot(db: Db, home: string): Snapshot {
-  const at = Date.now();
-  const copy = join(home, `.backup-${stamp(at)}-${process.pid}.db`);
-  rmSync(copy, { force: true });
-  db.sqlite.query('VACUUM INTO ?').run(copy);
-  const dispose = () => rmSync(copy, { force: true });
+export function vacuumInto(db: Db, copy: string): void {
+  const umask = process.umask(0o077);
   try {
-    const snap = new Database(copy, { readonly: true });
+    db.sqlite.query('VACUUM INTO ?').run(copy);
+  } finally {
+    process.umask(umask);
+  }
+}
+
+/** What a snapshot's database holds, read from its copy. */
+function readCopy(copy: string) {
+  const snap = new Database(copy, { readonly: true });
+  try {
     const count = (table: string) =>
       (snap.query(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
     const keys = (
       snap.query('SELECT key FROM objects ORDER BY key').all() as { key: string }[]
     ).map((r) => r.key);
-    const counts = {
-      sessions: count('sessions'),
-      items: count('items'),
-      objects: keys.length,
-      files: 0,
-      fileBytes: 0,
-      databaseBytes: statSync(copy).size,
-    };
     const schemaVersion = (snap.query('PRAGMA user_version').get() as { user_version: number })
       .user_version;
+    return { sessions: count('sessions'), items: count('items'), keys, schemaVersion };
+  } finally {
     snap.close();
+  }
+}
+
+/**
+ * Takes a snapshot of the store for an archive: the database copied with VACUUM INTO, and the
+ * files its objects table lists (those still on disk). The copy is opened and removed from the
+ * data folder at once: the open file keeps its bytes until dispose(), and nothing is left behind
+ * however the archive ends (a download given up, a HEAD request, the process stopped).
+ */
+export function snapshot(db: Db, home: string): Snapshot {
+  const at = Date.now();
+  const copy = join(home, `.backup-${stamp(at)}-${process.pid}.db`);
+  removeCopy(copy);
+  let fd: number;
+  let read: ReturnType<typeof readCopy>;
+  try {
+    vacuumInto(db, copy);
+    read = readCopy(copy);
+    fd = openSync(copy, 'r');
+  } finally {
+    removeCopy(copy);
+  }
+  let open = true;
+  const dispose = () => {
+    if (!open) return;
+    open = false;
+    closeSync(fd);
+  };
+  try {
+    const counts = {
+      sessions: read.sessions,
+      items: read.items,
+      objects: read.keys.length,
+      files: 0,
+      fileBytes: 0,
+      databaseBytes: fstatSync(fd).size,
+    };
     const files: TarEntry[] = [];
-    for (const key of keys) {
+    for (const key of read.keys) {
       const path = join(home, 'files', key);
       if (normalize(key).startsWith('..') || key.includes('\0')) continue;
       try {
@@ -110,19 +157,50 @@ export function snapshot(db: Db, home: string): Snapshot {
       createdAt: at,
       host: HOST,
       vitrineVersion: packageJson.version,
-      schemaVersion,
+      schemaVersion: read.schemaVersion,
       counts: { ...counts, projectFiles: projectCount },
     };
     const bytes = new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`);
     const entries: TarEntry[] = [
       { path: BACKUP_MANIFEST, size: bytes.length, mtime: at, source: { bytes } },
-      { path: BACKUP_DB, size: counts.databaseBytes, mtime: at, source: { file: copy } },
+      { path: BACKUP_DB, size: counts.databaseBytes, mtime: at, source: { fd } },
       ...files,
     ];
     return { manifest, entries, size: tarSize(entries), dispose };
   } catch (error) {
     dispose();
     throw error;
+  }
+}
+
+/**
+ * Removes what a snapshot or a restore left in the data folder when its process stopped before
+ * cleaning up (the server calls it as it starts). A process that still runs keeps its own.
+ */
+export function sweepTemporary(home: string): string[] {
+  let names: string[];
+  try {
+    names = readdirSync(home);
+  } catch {
+    return [];
+  }
+  const removed: string[] = [];
+  for (const name of names) {
+    const pid = Number(TEMPORARY.exec(name)?.[2]);
+    if (!pid || alive(pid)) continue;
+    rmSync(join(home, name), { recursive: true, force: true });
+    removed.push(name);
+  }
+  return removed;
+}
+
+/** Whether a process runs by this id (one of another user's counts). */
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
 }
 
@@ -146,10 +224,15 @@ export async function writeBackup(db: Db, home: string, out: string): Promise<Ba
   }
 }
 
-/** The archive as a stream, for a download; the snapshot is removed when it ends or is cancelled. */
+/**
+ * The archive as a stream, for a download. The snapshot is closed when the stream ends, when it
+ * is cancelled, or when `signal` aborts (the client went away: Bun does not always cancel a body
+ * it has stopped sending).
+ */
 export function backupStream(
   db: Db,
   home: string,
+  signal?: AbortSignal,
 ): { snap: Snapshot; stream: ReadableStream<Uint8Array> } {
   const snap = snapshot(db, home);
   const chunks = tarChunks(snap.entries);
@@ -157,8 +240,13 @@ export function backupStream(
   const finish = () => {
     if (done) return;
     done = true;
+    signal?.removeEventListener('abort', finish);
+    // The archive ends before its file is closed, so nothing reads the closed descriptor.
+    void chunks.return(undefined);
     snap.dispose();
   };
+  if (signal?.aborted) finish();
+  else signal?.addEventListener('abort', finish, { once: true });
   const stream = new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
@@ -172,9 +260,8 @@ export function backupStream(
         controller.error(error);
       }
     },
-    async cancel() {
+    cancel() {
       finish();
-      await chunks.return(undefined);
     },
   });
   return { snap, stream };

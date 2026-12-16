@@ -69,6 +69,7 @@ import type {
   DecisionsResponse,
   DiffResponse,
   FileDiffResponse,
+  GateResponse,
   ItemMove,
   ItemPatch,
   PlanResponse,
@@ -105,7 +106,8 @@ import { callRoutes } from './call-routes.ts';
 import { ChatLive } from './chat-live.ts';
 import { chatRoutes } from './chat-routes.ts';
 import { internalError } from './errors.ts';
-import { sameOrigin } from './gate.ts';
+import { GateLog, sameOrigin } from './gate.ts';
+import { releaseHeadBody } from './head.ts';
 import { inboxRoutes } from './inbox-routes.ts';
 import { sectionRoutes } from './section-routes.ts';
 import { settingsRoutes, writeRefused } from './settings-routes.ts';
@@ -212,6 +214,8 @@ export interface AppOptions {
   chat?: ChatLive;
   /** The board access token, which opens the data and the backup from elsewhere; the secrets'. */
   boardToken?: () => string | undefined;
+  /** The gate's refusals (src/server/gate.ts), for GET /api/gate; the server passes its own. */
+  gateLog?: GateLog;
 }
 
 const SESSION_ID = /^[\w.-]+$/;
@@ -442,8 +446,10 @@ export function createApp({
   skillToken,
   chat = new ChatLive(),
   boardToken = () => secret('boardToken'),
+  gateLog = new GateLog(),
 }: AppOptions) {
   const app = new Hono();
+  app.use('*', releaseHeadBody);
 
   /** Tells the pages of the item's session. */
   const notifyItem = (itemId: number) => {
@@ -985,17 +991,25 @@ export function createApp({
 
   // -------------------------------------------------------- storage and backup
 
+  // What the gate refused since the server started, by name (`vitrine doctor`).
+  app.get('/api/gate', (c) => c.json(gateLog.summary() satisfies GateResponse));
+
   app.get('/api/storage', (c) => c.json(storageReport(db) satisfies StorageResponse));
 
-  app.get('/api/backup', () => {
-    const { snap, stream } = backupStream(db, homeDir());
+  app.get('/api/backup', (c) => {
+    const headers = (at: number) => ({
+      'Content-Type': 'application/x-tar',
+      'Content-Disposition': `attachment; filename="${backupName(at)}"`,
+      'X-Content-Type-Options': 'nosniff',
+    });
+    // A HEAD gets the headers alone (its length is known only once a snapshot is taken), and a
+    // request already given up gets nothing: neither takes a snapshot.
+    const { signal } = c.req.raw;
+    if (c.req.method === 'HEAD' || signal.aborted)
+      return new Response(null, { headers: headers(Date.now()) });
+    const { snap, stream } = backupStream(db, homeDir(), signal);
     return new Response(stream, {
-      headers: {
-        'Content-Type': 'application/x-tar',
-        'Content-Length': String(snap.size),
-        'Content-Disposition': `attachment; filename="${backupName(snap.manifest.createdAt)}"`,
-        'X-Content-Type-Options': 'nosniff',
-      },
+      headers: { ...headers(snap.manifest.createdAt), 'Content-Length': String(snap.size) },
     });
   });
 
