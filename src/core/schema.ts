@@ -999,3 +999,86 @@ export const projectTicketSources = sqliteTable('project_ticket_sources', {
   jiraJql: text('jira_jql'),
   updatedAt: integer('updated_at').notNull(),
 });
+
+// ------------------------------------------------------------ project sections
+
+/**
+ * A project's own folder in Vitrine's data folder, `<data>/projects/<folder>`, made the first time
+ * something of the project is kept there (src/core/project-sections.ts). Named after the project,
+ * with -2, -3... when the name is taken; never renamed.
+ */
+export const projectFolders = sqliteTable(
+  'project_folders',
+  {
+    projectId: text('project_id')
+      .primaryKey()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    folder: text('folder').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [uniqueIndex('project_folders_folder').on(table.folder)],
+);
+
+/**
+ * A section every session of a project fills on its page (docs/project-sections.md). Its
+ * instructions are the Markdown file `file` in the project's folder (`sections/`, or `removed/`
+ * once removed); the rest is here. Removed sections stay, so what sessions filled still shows.
+ */
+export const projectSections = sqliteTable(
+  'project_sections',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    /** The instructions' file name in the project's folder, chosen once: qa-report.md. */
+    file: text('file').notNull(),
+    position: integer('position').notNull().default(0),
+    /** Off: sessions are not told about it and it is not expected; what was filled still shows. */
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    /** always, or done: once the session reports its work done. */
+    expected: text('expected').notNull().default('always'),
+    summaryRequired: integer('summary_required', { mode: 'boolean' }).notNull().default(false),
+    /** A summary's length in characters, when given; null: no bound. */
+    summaryMin: integer('summary_min'),
+    summaryMax: integer('summary_max'),
+    itemRequired: integer('item_required', { mode: 'boolean' }).notNull().default(false),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    removedAt: integer('removed_at'),
+  },
+  (table) => [index('project_sections_project').on(table.projectId, table.position)],
+);
+
+/**
+ * A session's part in a project section: when it was told about it, and what it filled (a
+ * summary, steps, or why it does not apply). Its items are the session's items whose section is
+ * the section's title.
+ */
+export const sessionSections = sqliteTable(
+  'session_sections',
+  {
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    sectionId: text('section_id')
+      .notNull()
+      .references(() => projectSections.id, { onDelete: 'cascade' }),
+    /** When the session was first told about the section (session start, or vitrine section). */
+    toldAt: integer('told_at'),
+    summary: text('summary'),
+    /** Why the section does not apply to this session; null when it does. */
+    na: text('na'),
+    /** JSON list of steps, in order. */
+    steps: text('steps'),
+    /** agent or owner. */
+    filledBy: text('filled_by'),
+    filledAt: integer('filled_at'),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.sectionId] }),
+    index('session_sections_section').on(table.sectionId),
+  ],
+);

@@ -27,6 +27,7 @@ import { inboxSummary } from '../core/inbox.ts';
 import { Indexer } from '../core/indexer.ts';
 import { claudeDir, HOST, homeDir, webDir } from '../core/paths.ts';
 import { sessionPlan } from '../core/plan.ts';
+import { sessionSections } from '../core/project-sections.ts';
 import { jiraSites } from '../core/providers/credentials.ts';
 import {
   closeRecord,
@@ -106,6 +107,7 @@ import { chatRoutes } from './chat-routes.ts';
 import { internalError } from './errors.ts';
 import { sameOrigin } from './gate.ts';
 import { inboxRoutes } from './inbox-routes.ts';
+import { sectionRoutes } from './section-routes.ts';
 import { settingsRoutes, writeRefused } from './settings-routes.ts';
 import { skillRoutes } from './skill-routes.ts';
 import { usageRoutes } from './usage-routes.ts';
@@ -479,16 +481,18 @@ export function createApp({
     const id = c.req.param('id');
     const session = SESSION_ID.test(id) ? store.getSession(db, id) : null;
     if (!session) return c.json({ error: 'no such session' }, 404);
+    const items = store.sessionItems(db, id);
     return c.json({
       session: {
         ...session,
         cache: sessionCaches(db, [id]).get(id) ?? null,
         heavy: heavyMarks(db, [id]).get(id) ?? null,
       },
-      items: store.sessionItems(db, id),
+      items,
       now: Date.now(),
       work: browse.sessionWork(db, id),
       liveWhere: session.status === 'ended' ? null : whereSoon(readLive().get(id)),
+      sections: sessionSections(db, id, items),
     } satisfies SessionResponse);
   });
 
@@ -1142,6 +1146,10 @@ export function createApp({
   // ------------------------------------------------------------------ skills
 
   skillRoutes(app, db, skillPlaces, { token: skillToken });
+
+  // ------------------------------------------------------- project sections
+
+  sectionRoutes(app, db, { token: skillToken, notify: () => hub.notify() });
 
   app.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
 

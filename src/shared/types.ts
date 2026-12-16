@@ -1373,6 +1373,11 @@ export interface SessionResponse {
   work?: SessionWork;
   /** While its Claude session runs on this machine: where, when read (see LiveWhere). */
   liveWhere?: LiveWhere | null;
+  /**
+   * Its project's sections that apply to it (it was told about them, or put something in them),
+   * in the project's order, with what it filled; removed and turned-off ones only with content.
+   */
+  sections?: SessionSection[] | null;
 }
 
 /**
@@ -2128,6 +2133,118 @@ export interface PullRequestResponse {
   sessions: LinkedSessionCard[];
   workItems: WorkItem[];
   now: number;
+}
+
+// --------------------------------------------------------- project sections
+//
+// A project section is a section of every session's page that a project defines: a title, the
+// owner's instructions (Markdown), when it is expected and what it needs. Each session of the
+// project is told about it and fills it: a summary, steps, items put in it with
+// `--section "<title>"`, or why it does not apply (docs/project-sections.md). The definitions are
+// in the store; each one's instructions are a Markdown file in Vitrine's data folder
+// (`<data>/projects/<folder>/sections/`), never in the project's repository. The rules every side
+// applies are in `project-sections.ts` beside this file.
+//
+//   GET    /api/projects/:id/sections                              -> ProjectSectionsResponse
+//   POST   /api/projects/:id/sections           ProjectSectionInput -> ProjectSectionsResponse
+//   PATCH  /api/projects/:id/sections/:section  ProjectSectionPatch -> ProjectSectionsResponse
+//          (409 when `base` is not the version of the instructions on disk)
+//   PUT    /api/projects/:id/sections/order     { ids: string[] }   -> ProjectSectionsResponse
+//   DELETE /api/projects/:id/sections/:section                      -> ProjectSectionsResponse
+//
+// Reads take the Skills page's read check (Origin, Sec-Fetch-Site). Changes steer every session
+// of the project, so they take the Skills page's change check: this machine directly, this
+// server's own page, and the terminal token in X-Vitrine-Token.
+
+/** When a section is expected of a session: always, or once it reports its work done. */
+export type SectionExpected = 'always' | 'done';
+
+/** What a section asks for besides its instructions. */
+export interface ProjectSectionOptions {
+  expected: SectionExpected;
+  /** A summary must be given (its length is checked whenever one is). */
+  summaryRequired: boolean;
+  /** A summary's length in characters; null: no bound. */
+  summaryMin: number | null;
+  summaryMax: number | null;
+  /** At least one item must be put in it. */
+  itemRequired: boolean;
+}
+
+export interface ProjectSection extends ProjectSectionOptions {
+  id: string;
+  projectId: string;
+  title: string;
+  /** The owner's Markdown, as its file holds it now ('' when the file is missing). */
+  instructions: string;
+  /** The version of the instructions read (a hash of the text), sent back with a change to them. */
+  version: string;
+  /** Its file in the data folder: projects/shop/sections/qa-report.md. */
+  file: string;
+  /** The file was missing or unreadable. */
+  missing?: boolean;
+  /** Off: sessions are not told about it and it is not expected. */
+  enabled: boolean;
+  position: number;
+  createdAt: number;
+  updatedAt: number;
+  /** Removed: what sessions filled stays on their pages, marked as from a removed section. */
+  removedAt: number | null;
+}
+
+export interface ProjectSectionsResponse {
+  projectId: string;
+  /** Its sections, in order; removed ones are not listed. */
+  sections: ProjectSection[];
+  /** The project's folder in the data folder, as a path; null until a section made it. */
+  folder: string | null;
+  /** How many sessions filled each section, or said it does not apply, by its id. */
+  filled: Record<string, number>;
+  limits: { titleMax: number; instructionsMax: number; summaryLimit: number };
+}
+
+/** A new section: its title and instructions, with options (the defaults when left out). */
+export interface ProjectSectionInput extends Partial<ProjectSectionOptions> {
+  title: string;
+  instructions: string;
+  enabled?: boolean;
+}
+
+/** A change to a section. `base` must be the version read when `instructions` is given. */
+export interface ProjectSectionPatch extends Partial<ProjectSectionOptions> {
+  title?: string;
+  instructions?: string;
+  base?: string;
+  enabled?: boolean;
+}
+
+/** Where a session stands in a section: nothing yet, some of it, all it needs, or not applicable. */
+export type SectionState = 'empty' | 'incomplete' | 'filled' | 'na';
+
+/** What a section still needs from a session. */
+export type SectionMissing = 'summary' | 'item';
+
+/** A project section on a session's page, with what the session filled. */
+export interface SessionSection extends ProjectSectionOptions {
+  id: string;
+  projectId: string;
+  title: string;
+  instructions: string;
+  enabled: boolean;
+  removed: boolean;
+  /** Expected of this session now (always, or its work is reported done). */
+  expectedNow: boolean;
+  state: SectionState;
+  missing: SectionMissing[];
+  summary: string | null;
+  steps: string[];
+  /** Why it does not apply, when the session said so. */
+  na: string | null;
+  /** The session's items in it, in page order. */
+  itemIds: number[];
+  /** Who filled it (agent: the session) and when; null while nothing is filled. */
+  filledBy: 'agent' | 'owner' | null;
+  filledAt: number | null;
 }
 
 // ------------------------------------------------------------- work records
@@ -3146,6 +3263,8 @@ export interface BackupManifest {
     files: number;
     fileBytes: number;
     databaseBytes: number;
+    /** Files of the projects' folders (`projects/`: section instructions); absent before them. */
+    projectFiles?: number;
   };
 }
 
@@ -5298,6 +5417,25 @@ export type HelperCard =
       hosted: string;
       title: string;
       project: string | null;
+    }
+  | {
+      /**
+       * A change to a project's sections (docs/project-sections.md): nothing changes until the
+       * owner presses Apply, which sends `input` to the project's sections endpoints as the
+       * project page does. Absent from an older server.
+       */
+      kind: 'project-section';
+      action: 'add' | 'change' | 'remove';
+      project: string;
+      projectName: string;
+      /** The section changed or removed; null when adding. */
+      section: string | null;
+      /** Its title before the change; null when adding. */
+      current: string | null;
+      /** What adding or changing sends (instructions with the version they were read at). */
+      input: ProjectSectionPatch | null;
+      /** Each field that changes, in words, the instructions whole. */
+      lines: { label: string; text: string }[];
     };
 
 export interface HelperMessage {

@@ -5,6 +5,7 @@ import { buildCard, type Card, refOf } from '../core/card.ts';
 import { verifiedText } from '../core/checks.ts';
 import type { Db } from '../core/db.ts';
 import { sessionUrl } from '../core/paths.ts';
+import { sectionsForSession } from '../core/project-sections.ts';
 import {
   closeRecord,
   createRecord,
@@ -33,6 +34,7 @@ import {
   resolveRef,
   warn,
 } from './common.ts';
+import { sectionLines } from './sections.ts';
 
 const METHODS: readonly VerificationMethod[] = [
   'test',
@@ -483,6 +485,11 @@ function card(input: Input): void {
     console.log(
       `${(i === 0 ? 'noticed' : '').padEnd(10)}${n.what}: no untracked record names ${n.where}`,
     );
+  });
+  // The project's sections and where this session stands in each (vitrine section).
+  const sections = sectionsForSession(db, sid, c.session?.projectId ?? null);
+  sectionLines(sections).forEach((line, i) => {
+    console.log(`${(i === 0 ? 'sections' : '').padEnd(10)}${line}`);
   });
   printHints(c);
   printView(sid);

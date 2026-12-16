@@ -838,6 +838,64 @@ describe("upgrading to projects' ticket sources", () => {
   });
 });
 
+describe('upgrading to project sections', () => {
+  test('a store gains the folders, sections and sessions’ parts, empty, keeps its projects, and a second run changes nothing', () => {
+    // Found by what it makes, so the case holds when the step is renumbered at a release.
+    const step = MIGRATIONS.findIndex(
+      (m) => typeof m === 'string' && m.includes('CREATE TABLE IF NOT EXISTS project_folders'),
+    );
+    expect(step).toBeGreaterThan(VERSIONS_STEP);
+    const path = join(HOME, 'before-project-sections.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE session_sections;
+       DROP TABLE project_sections;
+       DROP TABLE project_folders;
+       INSERT INTO projects (id, name, created_at, updated_at) VALUES ('p1', 'shop', 1, 1);
+       INSERT INTO sessions (id, project_id) VALUES ('s1', 'p1');
+       PRAGMA user_version = ${step};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    for (const table of ['project_folders', 'project_sections', 'session_sections']) {
+      expect(up.sqlite.query(`SELECT count(*) AS n FROM ${table}`).get()).toEqual({ n: 0 });
+    }
+    expect(up.sqlite.query('SELECT id, name FROM projects').all()).toEqual([
+      { id: 'p1', name: 'shop' },
+    ]);
+    up.sqlite.exec(
+      `INSERT INTO project_folders (project_id, folder, created_at) VALUES ('p1', 'shop', 1);
+       INSERT INTO project_sections (id, project_id, title, file, created_at, updated_at)
+         VALUES ('x1', 'p1', 'Release notes', 'release-notes.md', 1, 1);
+       INSERT INTO session_sections (session_id, section_id, summary, updated_at)
+         VALUES ('s1', 'x1', 'Adds a coupon field.', 1);
+       PRAGMA user_version = ${step};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(
+      again.sqlite
+        .query(
+          'SELECT title, enabled, expected, summary_required, item_required FROM project_sections',
+        )
+        .all(),
+    ).toEqual([
+      {
+        title: 'Release notes',
+        enabled: 1,
+        expected: 'always',
+        summary_required: 0,
+        item_required: 0,
+      },
+    ]);
+    expect(again.sqlite.query('SELECT summary FROM session_sections').all()).toEqual([
+      { summary: 'Adds a coupon field.' },
+    ]);
+    again.sqlite.close();
+  });
+});
+
 // ------------------------------------------------------------- foreign keys
 
 describe('foreign keys', () => {

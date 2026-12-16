@@ -1,6 +1,7 @@
 // Backups: one tar archive holding manifest.json, a consistent snapshot of the
-// database (VACUUM INTO: one read transaction, so writers are never blocked)
-// and every file the snapshot's objects table lists. Restore refuses a store
+// database (VACUUM INTO: one read transaction, so writers are never blocked),
+// every file the snapshot's objects table lists and the projects' folders
+// (projects/: the project sections' instructions). Restore refuses a store
 // that already holds sessions or files unless told to, keeps what it replaces
 // in before-restore-<time>/, and migrates an older archive's database by
 // opening it.
@@ -21,6 +22,7 @@ import packageJson from '../../package.json' with { type: 'json' };
 import type { BackupManifest } from '../shared/types.ts';
 import { type Db, open, SCHEMA_VERSION } from './db.ts';
 import { HOST } from './paths.ts';
+import { projectFiles } from './project-sections.ts';
 import { copyEntry, type TarEntry, TarError, tarChunks, tarEntries, tarSize } from './tar.ts';
 
 export const BACKUP_DB = 'vitrine.db';
@@ -90,6 +92,18 @@ export function snapshot(db: Db, home: string): Snapshot {
         // listed but gone: left out
       }
     }
+    // The projects' folders: the owner's section instructions, read as they are now.
+    let projectCount = 0;
+    for (const rel of projectFiles(home)) {
+      const path = join(home, rel);
+      try {
+        const st = statSync(path);
+        files.push({ path: rel, size: st.size, mtime: st.mtimeMs, source: { file: path } });
+        projectCount++;
+      } catch {
+        // gone meanwhile: left out
+      }
+    }
     const manifest: BackupManifest = {
       format: 'vitrine-backup',
       formatVersion: 1,
@@ -97,7 +111,7 @@ export function snapshot(db: Db, home: string): Snapshot {
       host: HOST,
       vitrineVersion: packageJson.version,
       schemaVersion,
-      counts,
+      counts: { ...counts, projectFiles: projectCount },
     };
     const bytes = new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`);
     const entries: TarEntry[] = [
@@ -170,8 +184,10 @@ export function backupStream(
 
 /** True when the store holds a session, an item or any stored file. */
 export function storeInUse(home: string): boolean {
-  const files = join(home, 'files');
-  if (existsSync(files) && readdirSync(files).length > 0) return true;
+  for (const folder of ['files', 'projects']) {
+    const path = join(home, folder);
+    if (existsSync(path) && readdirSync(path).length > 0) return true;
+  }
   const path = join(home, BACKUP_DB);
   if (!existsSync(path)) return false;
   const db = new Database(path, { readonly: true });
@@ -267,7 +283,9 @@ export function restoreBackup(file: string, home: string, { force = false } = {}
       if (entry.path === BACKUP_MANIFEST) continue;
       const clean = normalize(entry.path);
       const allowed =
-        clean === BACKUP_DB || (clean.startsWith('files/') && !clean.split('/').includes('..'));
+        clean === BACKUP_DB ||
+        ((clean.startsWith('files/') || clean.startsWith('projects/')) &&
+          !clean.split('/').includes('..'));
       if (!allowed || clean.includes('\0')) {
         throw new BackupError(`not a Vitrine backup: unexpected entry ${entry.path}`);
       }
@@ -280,13 +298,13 @@ export function restoreBackup(file: string, home: string, { force = false } = {}
         closeSync(out);
       }
       if (clean === BACKUP_DB) sawDb = true;
-      else files++;
+      else if (clean.startsWith('files/')) files++;
     }
     if (!sawDb) throw new BackupError(`not a Vitrine backup: no ${BACKUP_DB} in it`);
 
     let keptIn: string | null = null;
-    const current = [BACKUP_DB, `${BACKUP_DB}-wal`, `${BACKUP_DB}-shm`, 'files'].filter((name) =>
-      existsSync(join(home, name)),
+    const current = [BACKUP_DB, `${BACKUP_DB}-wal`, `${BACKUP_DB}-shm`, 'files', 'projects'].filter(
+      (name) => existsSync(join(home, name)),
     );
     if (current.length > 0) {
       keptIn = join(home, `before-restore-${stamp(at)}`);
@@ -295,6 +313,9 @@ export function restoreBackup(file: string, home: string, { force = false } = {}
     }
     renameSync(join(staging, BACKUP_DB), join(home, BACKUP_DB));
     renameSync(join(staging, 'files'), join(home, 'files'));
+    if (existsSync(join(staging, 'projects'))) {
+      renameSync(join(staging, 'projects'), join(home, 'projects'));
+    }
     // Opening runs the migrations an older archive lacks.
     const db = open(join(home, BACKUP_DB));
     const schemaTo = (db.sqlite.query('PRAGMA user_version').get() as { user_version: number })

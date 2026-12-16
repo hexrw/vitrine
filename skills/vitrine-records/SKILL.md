@@ -95,6 +95,10 @@ Every type also needs a record for each change the hooks noticed outside version
 
 Link the items that prove a record. `-e 12` on `verify`, `untracked`, `human` and `mark`; on the publishing commands (`add`, `shot`, `record`, `batch`, `diagram`, `link`, `note`), `--for v2` makes what they publish evidence of that record in the same call; in a batch manifest, `"for": "c1"` per item or at the top.
 
+## Project sections
+
+When the session-start note lists this project's sections, they are the owner's instructions for every session of the project: fill each as it asks when it is expected, with `vitrine section "<title>" --summary "..."` (a `--step` per step when asked), items published with `--section "<title>"`, or `--na "<why>"` when it does not apply. `vitrine section` shows what is still missing.
+
 ## Worked example: a bugfix
 
 The user asks: "Removing a coupon doesn't change the cart total, fix it."

@@ -3,7 +3,8 @@
 // exits 0; what it has to say goes back as additionalContext:
 //   session-start  a typed session's short card (after compaction too), once its suggestions
 //                  on how the work was confirmed, and the session's
-//                  open action items and questions unchanged for a week; in a terminal the
+//                  open action items and questions unchanged for a week; its project's sections
+//                  with the owner's instructions (src/hooks/sections.ts); in a terminal the
 //                  session daemon runs ($VITRINE_TERMINAL), tells its record the Claude
 //                  session id
 // A claude started from inside another session (a `claude -p` that a tool call or a subagent
@@ -17,7 +18,8 @@
 //                  how many of its open items waited unchanged for todoRemindAfterDays
 //   post-tool      a reminder, once per target, to record a change made
 //                  outside version control; once, after a pull request is opened,
-//                  a word on recording how the work was confirmed
+//                  a word on recording how the work was confirmed, and once the
+//                  project's sections the session still owes
 //   pre-tool, session-end
 //                  the heavy slot's (src/cli/slot-hook.ts, which main.ts loads on its own)
 // The next prompt or tool call after the classifier finished says once which
@@ -60,6 +62,7 @@ import {
 import { chatHooksEdit, installedChatHooks } from '../hooks/chat-hooks.ts';
 import { compactNote } from '../hooks/compact.ts';
 import { type Notice, notices, ruleContext } from '../hooks/rules.ts';
+import { endOfWorkNote, noteTold, sectionsBlock } from '../hooks/sections.ts';
 import {
   editSettingsFile,
   installedHooks,
@@ -292,9 +295,40 @@ async function sessionStart(data: Data): Promise<string | null> {
   const hints =
     built && built.hints.length > 0 && claim(sid, 'told-start') ? hintNote(built) : null;
   const now = Date.now();
-  const said = joined(card, hints, staleNote(staleOf(db, sid, now), now));
+  const sections = projectSections(db, sid, data);
+  const said = joined(card, hints, staleNote(staleOf(db, sid, now), now), sections?.text ?? null);
   if (!said || (await nested())) return null;
+  if (sections) noteTold(db, sid, str(data.cwd), sections.ids);
   return said;
+}
+
+// --------------------------------------------------------- project sections
+// The session's project's sections with the owner's instructions (src/hooks/sections.ts), at
+// session start and after a compaction; never to a subagent. Once, at the end of the work (the
+// pull request below, `vitrine summary`), the sections it still owes.
+
+function projectSections(db: Db, sid: string, data: Data) {
+  if (str(data.agent_id)) return null;
+  try {
+    return sectionsBlock(db, sid, str(data.cwd));
+  } catch (error) {
+    logError('sections', error);
+    return null;
+  }
+}
+
+/** After a pull request is opened, once per session: the project's sections it still owes. */
+function sectionsAfterPullRequest(sid: string, data: Data): string | null {
+  if (data.tool_name !== 'Bash' || str(data.agent_id)) return null;
+  const input = data.tool_input;
+  const command = input && typeof input === 'object' ? (input as Data).command : null;
+  if (typeof command !== 'string' || !PULL_REQUEST_OPENED.test(command)) return null;
+  try {
+    return endOfWorkNote(open(), sid, true);
+  } catch (error) {
+    logError('sections', error);
+    return null;
+  }
 }
 
 /** Classifier runs per session at most; a later real prompt tries again while none found a type. */
@@ -441,7 +475,12 @@ async function postTool(data: Data): Promise<string | null> {
   const fresh = notices(data, ctx).filter((n) => claimNotice(sid, n));
   // A subagent's context is not the session's: the type is told to the main conversation.
   const told = str(data.agent_id) ? null : pendingAnnouncement(sid);
-  const said = [told, fresh.length > 0 ? reminder(fresh) : null, pullRequestSaid(sid, data)]
+  const said = [
+    told,
+    fresh.length > 0 ? reminder(fresh) : null,
+    pullRequestSaid(sid, data),
+    sectionsAfterPullRequest(sid, data),
+  ]
     .filter(Boolean)
     .join('\n');
   // Nothing for a claude started inside another session: that session records its own work.

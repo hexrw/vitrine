@@ -9,6 +9,7 @@ import { ITEM_KINDS, type ItemKind, type WorkRecord } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import {
   adoptPullRequest,
+  guardSections,
   hintGaps,
   isFile,
   openSession,
@@ -184,6 +185,11 @@ async function batch(input: Input): Promise<void> {
   const { items, summary, pr } = plan(raw, base);
 
   const { db, sid } = openSession(input);
+  guardSections(
+    db,
+    sid,
+    items.map((p) => p.item.section),
+  );
   // Every record named is checked before anything is published.
   const records = new Map<string, WorkRecord>();
   for (const ref of new Set(items.flatMap((p) => p.for)))

@@ -62,7 +62,7 @@ The store holds what exists nowhere else (see [data-and-sync.md](data-and-sync.m
 sqlite3 data/vitrine.db ".backup '<backup folder>/vitrine-before-<what>-<date>.db'"
 ```
 
-`.backup` uses SQLite's backup API and is safe while the server and the daemon run. `vitrine backup <file>` writes a full archive (database and every stored file) when the files matter too, such as before moving an install.
+`.backup` uses SQLite's backup API and is safe while the server and the daemon run. `vitrine backup <file>` writes a full archive (database, every stored file and the projects' folders with the project sections' instructions) when the files matter too, such as before moving an install. The `.backup` above copies the database only: the instructions in `data/projects/` are files, kept by the archive or a copy of the folder.
 
 ## Checking afterwards
 
