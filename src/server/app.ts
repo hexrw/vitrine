@@ -27,6 +27,7 @@ import { inboxSummary } from '../core/inbox.ts';
 import { Indexer } from '../core/indexer.ts';
 import { claudeDir, HOST, homeDir, webDir } from '../core/paths.ts';
 import { sessionPlan } from '../core/plan.ts';
+import { jiraSites } from '../core/providers/credentials.ts';
 import {
   closeRecord,
   createRecord,
@@ -48,6 +49,7 @@ import { heavyMarks } from '../core/spend.ts';
 import { storageReport } from '../core/storage.ts';
 import * as store from '../core/store.ts';
 import { ProviderSync } from '../core/sync.ts';
+import { parseSources, saveSources, sourcePlan } from '../core/ticket-sources.ts';
 import { closeOlder, closeTodo, listTodo } from '../core/todo.ts';
 import { sessionUsage, USAGE_ROWS_MAX, usageRollup } from '../core/usage.ts';
 import { whereSoon } from '../core/where-running.ts';
@@ -71,6 +73,7 @@ import type {
   PlanResponse,
   ProjectResponse,
   ProjectsResponse,
+  ProjectTicketSourcesResponse,
   ProviderSyncRequest,
   ProviderSyncResponse,
   ProvidersResponse,
@@ -788,6 +791,24 @@ export function createApp({
     const found = RECORD_ID.test(id) ? browse.getProject(db, id) : null;
     if (!found) return c.json({ error: 'no such project' }, 404);
     return c.json({ ...found, now: Date.now() } satisfies ProjectResponse);
+  });
+
+  // Where the New session dialog's Ticket field searches for the project (ticket-sources.ts).
+  const ticketSources = (id: string) =>
+    RECORD_ID.test(id) ? (sourcePlan(db, id, jiraSites())?.view ?? null) : null;
+  app.get('/api/projects/:id/ticket-sources', (c) => {
+    const view = ticketSources(c.req.param('id'));
+    if (!view) return c.json({ error: 'no such project' }, 404);
+    return c.json(view satisfies ProjectTicketSourcesResponse);
+  });
+
+  app.put('/api/projects/:id/ticket-sources', async (c) => {
+    const id = c.req.param('id');
+    if (!ticketSources(id)) return c.json({ error: 'no such project' }, 404);
+    const settings = parseSources((await readBody(c)) ?? {});
+    if (typeof settings === 'string') return c.json({ error: settings }, 400);
+    saveSources(db, id, settings);
+    return c.json(ticketSources(id) satisfies ProjectTicketSourcesResponse | null);
   });
 
   app.get('/api/work-items', (c) =>

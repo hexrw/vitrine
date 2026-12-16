@@ -405,6 +405,13 @@ export const MIGRATIONS: readonly Migration[] = [
      id TEXT PRIMARY KEY, hosted_id TEXT NOT NULL, session_id TEXT, at INTEGER NOT NULL,
      turned_on INTEGER NOT NULL, who TEXT NOT NULL, via TEXT, client TEXT);
    CREATE INDEX IF NOT EXISTS auto_accept_changes_hosted ON auto_accept_changes (hosted_id, at);`,
+  // Where the New session dialog's Ticket field searches for a project (src/core/ticket-sources.ts):
+  // GitHub, Jira with a project key or a JQL filter; a project without a row, or a null, follows
+  // the automatic default. A table of its own, so nothing else is rebuilt.
+  `CREATE TABLE IF NOT EXISTS project_ticket_sources (
+     project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+     github INTEGER, jira INTEGER, jira_site TEXT, jira_project TEXT, jira_jql TEXT,
+     updated_at INTEGER NOT NULL);`,
 ];
 
 /**

@@ -796,6 +796,48 @@ describe('upgrading to keeping who switched accepting prompts by itself', () => 
   });
 });
 
+describe("upgrading to projects' ticket sources", () => {
+  test('a store gains the ticket sources table, empty, keeps its projects, and a second run changes nothing; a removed project takes its row', () => {
+    // Found by what it makes, so another migration added before or after it moves nothing here.
+    const step = MIGRATIONS.findIndex(
+      (m) => typeof m === 'string' && m.includes('project_ticket_sources'),
+    );
+    expect(step).toBeGreaterThan(0);
+    const path = join(HOME, 'before-ticket-sources.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE project_ticket_sources;
+       INSERT INTO projects (id, name, forge, forge_host, repo_path, created_at, updated_at)
+         VALUES ('p1', 'shop', 'github', 'github.com', 'example/shop', 1, 1);
+       PRAGMA user_version = ${step};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(up.sqlite.query('SELECT count(*) AS n FROM project_ticket_sources').get()).toEqual({
+      n: 0,
+    });
+    expect(up.sqlite.query('SELECT name FROM projects').all()).toEqual([{ name: 'shop' }]);
+    up.sqlite.exec(
+      `INSERT INTO project_ticket_sources (project_id, github, jira, jira_project, updated_at)
+         VALUES ('p1', 0, 1, 'PRJ', 2);
+       PRAGMA user_version = ${step};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(
+      again.sqlite
+        .query('SELECT project_id, github, jira, jira_project FROM project_ticket_sources')
+        .all(),
+    ).toEqual([{ project_id: 'p1', github: 0, jira: 1, jira_project: 'PRJ' }]);
+    again.sqlite.exec(`DELETE FROM projects WHERE id = 'p1'`);
+    expect(again.sqlite.query('SELECT count(*) AS n FROM project_ticket_sources').get()).toEqual({
+      n: 0,
+    });
+    again.sqlite.close();
+  });
+});
+
 // ------------------------------------------------------------- foreign keys
 
 describe('foreign keys', () => {

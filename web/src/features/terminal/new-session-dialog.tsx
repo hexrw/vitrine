@@ -11,9 +11,11 @@
 //            the fields only a new session takes show then, or once anything is typed in them),
 //            or a new worktree made as `claude --worktree <name>` makes one, from a base the server
 //            checks as it is typed;
-//   What     a ticket of the project (open ones first where states are known, else most recently
-//            active; by key or words; an unknown key typed is taken), which names the session and
-//            the worktree, and picks the worktree it already has; or a title; a first prompt, with
+//   What     a ticket: the project's own (open ones first where states are known, else most
+//            recently active) and what its ticket sources (GitHub, Jira) find as it is typed
+//            (ticket-field.tsx; an unknown key typed is taken; cleared with its button, Backspace or
+//            No ticket), which names the session and the worktree, and picks the worktree it
+//            already has; or a title; a first prompt, with
 //            the project's recent first prompts one click away; whether to trust the folder.
 // Where and What are the New tab's. The Resume tab lists this machine's Claude Code sessions
 // (src/core/resumable.ts): the project's, every project's grouped by project (All projects, a
@@ -34,7 +36,6 @@ import type {
   HostedResumableSearchResponse,
   HostedSession,
   HostedStartFolder,
-  HostedTicket,
   HostedWorktree,
   ProjectSummary,
 } from '@shared/types';
@@ -123,14 +124,11 @@ import {
   projectOfFolder,
   sessionToOpen,
   startableProjects,
-  type TicketGroup,
-  ticketGroups,
   ticketTitle,
   ticketWhere,
   ticketWorktrees,
   trustByDefault,
   typedForNew,
-  typedTicketKey,
   type WhereChoice,
   type WhereKind,
   worktreeBranch,
@@ -149,6 +147,7 @@ import {
   searchSize,
   stillChosen,
 } from '@/lib/resume-list';
+import { whereAfterTicket } from '@/lib/ticket-search';
 import { cn } from '@/lib/utils';
 import { HitSnippet } from '../search/hit-snippet';
 import {
@@ -162,6 +161,7 @@ import {
   TEXT_FIELD,
 } from './dialog-parts';
 import { type Cloned, GitHubSource, useGitHubSource } from './github-source';
+import { type Ticket, TicketField } from './ticket-field';
 
 /** How long typing rests before the server checks a folder or a base. */
 const CHECK_MS = 300;
@@ -379,7 +379,6 @@ function NewSessionForm({ onDoes, ...props }: FormProps & { onDoes: (does: Does)
  * first, for a new session), or every project (the Resume tab's list).
  */
 type Mode = 'project' | 'other' | 'github' | 'all';
-type Ticket = { key: string; title: string | null };
 
 /** What a choice in the Project part resets on the New tab; counted, so the tab sees each one. */
 interface Picked {
@@ -624,10 +623,13 @@ function NewTab({
     ...startQuery(projectId ?? ''),
     enabled: mode === 'project' && !!projectId,
   });
-  const tickets = useQuery({
+  const ticketsAnswer = useQuery({
     ...projectTicketsQuery(projectId ?? ''),
     enabled: mode === 'project' && !!projectId,
-  }).data?.tickets;
+  }).data;
+  const tickets = ticketsAnswer?.tickets;
+  // The sources its Ticket field searches (an older server sends none: its own tickets only).
+  const ticketSources = mode === 'project' ? (ticketsAnswer?.sources ?? []) : [];
 
   // The seed's folder counts for the project it was found in (or given with) only.
   const seedFolder = seed.folder && !projectChosen ? seed.folder : null;
@@ -653,6 +655,8 @@ function NewTab({
     : null;
 
   const [whereChosen, setWhere] = useState<WhereChoice | null>(null);
+  // The place a ticket's worktree took over, given back when that ticket is cleared.
+  const [whereBefore, setWhereBefore] = useState<WhereChoice | null | undefined>(undefined);
   const whereDefault: WhereChoice | null =
     mode === 'project'
       ? info.data
@@ -689,6 +693,7 @@ function NewTab({
     const picked = choice.picked;
     setPickSeen(picked.n);
     setWhere(picked.where);
+    setWhereBefore(undefined);
     setMade(null);
     if (picked.base) setBase(null);
     if (picked.trust) setTrust(null);
@@ -826,19 +831,21 @@ function NewTab({
       (s) => s.state === 'running' && (s.cwd === tree.path || s.cwd.startsWith(`${tree.path}/`)),
     );
 
-  // A ticket picked takes the worktree it already has; another ticket, or none, lets it go.
+  // A ticket picked takes the worktree it already has; another ticket, or none, lets it go and
+  // gives back the place it took over: cleared, the dialog is as it was before the ticket.
   const pickTicket = (next: Ticket | null) => {
     const match = next ? ticketWhere(folders, next.key) : null;
     const tree = whereChosen?.kind === 'worktree' ? whereChosen.worktree : null;
-    const wasTickets =
+    const ticketsOwn =
       !!tree &&
       !!ticket &&
       ticketWorktrees(
         ticket.key,
         allWorktrees.map((w) => w.tree).filter((w) => w.path === tree),
       ).length > 0;
-    if (match && whereChosen) setWhere(match);
-    else if (!match && wasTickets) setWhere(null);
+    const after = whereAfterTicket({ chosen: whereChosen, before: whereBefore, match, ticketsOwn });
+    setWhere(after.chosen);
+    setWhereBefore(after.before);
     setMade(null);
     setTicket(next);
   };
@@ -908,6 +915,7 @@ function NewTab({
               onEnter={enter}
               onWhere={(next) => {
                 setWhere(next);
+                setWhereBefore(undefined);
                 setMade(null);
               }}
               onName={setName}
@@ -939,6 +947,7 @@ function NewTab({
             onEnter={enter}
             onWhere={(next) => {
               setWhere(next);
+              setWhereBefore(undefined);
               setMade(null);
             }}
             onName={setName}
@@ -953,9 +962,11 @@ function NewTab({
         <Part label={TERMINAL.what} as="group">
           <div className="grid min-w-0 gap-3.5">
             <Field id={ids.ticket} label={TERMINAL.ticket}>
-              <TicketCombo
+              <TicketField
                 id={ids.ticket}
                 autoFocus={!seed.resume}
+                projectId={mode === 'project' ? projectId : null}
+                sources={ticketSources}
                 tickets={ticketList}
                 value={ticket}
                 chosenId={ticketKnown?.id ?? null}
@@ -2188,136 +2199,6 @@ function WorktreeCombo({
                 className="opacity-80 [&_[cmdk-group-heading]]:font-normal"
               >
                 {agentsShown.map(item)}
-              </CommandGroup>
-            )}
-          </>
-        );
-      }}
-    </Combo>
-  );
-}
-
-const GROUP_HEADING: Record<Exclude<TicketGroup, null>, string> = {
-  open: TERMINAL.openTickets,
-  unknown: TERMINAL.unknownTickets,
-  done: TERMINAL.doneTickets,
-};
-
-function TicketCombo({
-  id,
-  autoFocus,
-  tickets,
-  value,
-  chosenId,
-  onPick,
-  onTitle,
-  onEnter,
-}: {
-  id: string;
-  autoFocus: boolean;
-  tickets: HostedTicket[];
-  value: Ticket | null;
-  /** The project's entry for the ticket chosen; null when it has none (a key typed). */
-  chosenId: string | null;
-  onPick: (ticket: Ticket | null) => void;
-  onTitle: (title: string) => void;
-  onEnter: () => void;
-}) {
-  return (
-    <Combo
-      id={id}
-      autoFocus={autoFocus}
-      firstFocus={autoFocus}
-      display={
-        value ? (
-          // The ticket as the tracker names it; the session's own title is the Title field's.
-          <>
-            <span className="shrink-0 font-semibold tabular-nums">{value.key}</span>
-            {value.title && (
-              <span className="min-w-0 truncate text-muted-foreground">{value.title}</span>
-            )}
-          </>
-        ) : null
-      }
-      placeholder={TERMINAL.noTicket}
-      search={TERMINAL.findTicket}
-      selected={chosenId ? `ticket:${chosenId}` : undefined}
-      wide
-      onEnter={onEnter}
-    >
-      {(query, close) => {
-        const typed = query.trim();
-        const key = typedTicketKey(typed);
-        const known = key ? tickets.some((t) => t.key.toUpperCase() === key) : false;
-        const pick = (next: Ticket | null) => {
-          onPick(next);
-          close();
-        };
-        const groups = ticketGroups(tickets.filter((t) => matches(query, t.key, t.title)));
-        const item = (t: HostedTicket, heading: string | null) => (
-          <CommandItem
-            key={t.id}
-            value={`ticket:${t.id}`}
-            onSelect={() => pick({ key: t.key, title: t.title })}
-            className="items-start gap-2 pointer-coarse:py-3 [&>svg]:mt-0.5"
-          >
-            <Chosen on={t.id === chosenId} />
-            <span className="shrink-0 font-semibold tabular-nums">{t.key}</span>
-            {/* The whole title, the subject after " > " too: two lines before it is cut. */}
-            <span title={t.title ?? undefined} className="line-clamp-2 min-w-0 flex-1 break-words">
-              {t.title}
-            </span>
-            {/* Said once: not "open" again under Open. */}
-            {t.state && t.state.toLowerCase() !== heading?.toLowerCase() && (
-              <span className="mt-0.5 shrink-0 text-muted-foreground text-xs">{t.state}</span>
-            )}
-          </CommandItem>
-        );
-        return (
-          <>
-            <CommandEmpty>{TERMINAL.noTicketMatch}</CommandEmpty>
-            {key && !known && (
-              <CommandGroup>
-                <CommandItem
-                  value={`key:${key}`}
-                  onSelect={() => pick({ key, title: null })}
-                  className="pointer-coarse:py-3"
-                >
-                  {TERMINAL.takeKey(key)}
-                </CommandItem>
-              </CommandGroup>
-            )}
-            {groups.map((g) => {
-              const heading = g.group ? GROUP_HEADING[g.group] : null;
-              return (
-                <CommandGroup key={g.group ?? 'all'} heading={heading ?? undefined}>
-                  {g.tickets.map((t) => item(t, heading))}
-                </CommandGroup>
-              );
-            })}
-            {typed && !key && (
-              <CommandGroup>
-                <CommandItem
-                  value={`title:${typed}`}
-                  onSelect={() => {
-                    onTitle(typed);
-                    close();
-                  }}
-                  className="pointer-coarse:py-3"
-                >
-                  {TERMINAL.takeAsTitle(typed)}
-                </CommandItem>
-              </CommandGroup>
-            )}
-            {value && !typed && (
-              <CommandGroup>
-                <CommandItem
-                  value="no-ticket"
-                  onSelect={() => pick(null)}
-                  className="pointer-coarse:py-3"
-                >
-                  {TERMINAL.clearTicket}
-                </CommandItem>
               </CommandGroup>
             )}
           </>

@@ -56,6 +56,8 @@ export class HttpError extends Error {
     readonly kind: 'rate-limited' | 'network' | 'refused',
     /** rate-limited: when calls may resume. */
     readonly until: number | null = null,
+    /** network: the request ran out of time (rather than failing to connect or being cancelled). */
+    readonly timedOut = false,
   ) {
     super(message);
   }
@@ -103,6 +105,8 @@ export interface ClientOptions {
   fetch?: FetchLike;
   limits?: RateLimits;
   timeoutMs?: number;
+  /** manual: a redirect is answered as it is (3xx with Location), so a login is never sent on. */
+  redirect?: 'follow' | 'manual';
 }
 
 /** Counts the calls it makes; every call is a GET, or a GraphQL query (never a mutation). */
@@ -111,28 +115,43 @@ export class HttpClient {
   readonly limits: RateLimits;
   readonly #fetch: FetchLike;
   readonly #timeoutMs: number;
+  readonly #redirect: 'follow' | 'manual';
 
   constructor({
     fetch: f = fetch,
     limits = new RateLimits(),
     timeoutMs = TIMEOUT_MS,
+    redirect = 'follow',
   }: ClientOptions) {
     this.#fetch = f;
     this.limits = limits;
     this.#timeoutMs = timeoutMs;
+    this.#redirect = redirect;
   }
 
-  get(url: string, headers: Record<string, string>, etag: string | null = null) {
-    return this.#send(url, 'GET', headers, null, etag);
+  /** `signal`: the caller's own cancel (a search typed further), besides the client's deadline. */
+  get(
+    url: string,
+    headers: Record<string, string>,
+    etag: string | null = null,
+    signal?: AbortSignal,
+  ) {
+    return this.#send(url, 'GET', headers, null, etag, signal);
   }
 
   /** A GraphQL read. Refuses anything but a query document. */
-  graphql(url: string, headers: Record<string, string>, query: string, variables: object) {
+  graphql(
+    url: string,
+    headers: Record<string, string>,
+    query: string,
+    variables: object,
+    signal?: AbortSignal,
+  ) {
     const document = query.replace(/#[^\n]*/g, '').trim();
     if (!/^(query\b|\{)/.test(document) || /\b(mutation|subscription)\b/.test(document)) {
       throw new HttpError('only GraphQL queries are sent', 'refused');
     }
-    return this.#send(url, 'POST', headers, JSON.stringify({ query, variables }), null);
+    return this.#send(url, 'POST', headers, JSON.stringify({ query, variables }), null, signal);
   }
 
   async #send(
@@ -141,6 +160,7 @@ export class HttpClient {
     headers: Record<string, string>,
     body: string | null,
     etag: string | null,
+    signal?: AbortSignal,
   ): Promise<HttpResult> {
     const host = new URL(url).host;
     const until = this.limits.blockedUntil(host);
@@ -165,12 +185,15 @@ export class HttpClient {
         method,
         headers: all,
         body,
-        redirect: 'follow',
-        signal: AbortSignal.timeout(this.#timeoutMs),
+        redirect: this.#redirect,
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(this.#timeoutMs)])
+          : AbortSignal.timeout(this.#timeoutMs),
       });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
-      throw new HttpError(`${method} ${redactUrl(url)}: ${why}`, 'network');
+      const timedOut = error instanceof Error && error.name === 'TimeoutError';
+      throw new HttpError(`${method} ${redactUrl(url)}: ${why}`, 'network', null, timedOut);
     }
     const now = this.limits.now();
     const left = remaining(res.headers);

@@ -1,0 +1,390 @@
+// The Ticket field's search: each provider against its fake (GitHub's GraphQL answers, a small
+// Jira server on this machine), what a project searches by default and as set, and that one
+// source's trouble comes back in words without stopping the other. Nothing reaches the network.
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { type Db, open } from '../src/core/db.ts';
+import type { Credentials, JiraCredential } from '../src/core/providers/credentials.ts';
+import { githubQuery } from '../src/core/providers/github-search.ts';
+import { jiraJql, jiraKey, jiraWords } from '../src/core/providers/jira-search.ts';
+import * as t from '../src/core/schema.ts';
+import { TicketSearch } from '../src/core/ticket-search.ts';
+import { parseSources, saveSources, sourcePlan } from '../src/core/ticket-sources.ts';
+import { STUB_TOKEN, stubGitHub } from './github-stub.ts';
+import { type FakeJira, startFakeJira } from './jira-stub.ts';
+
+const HOME = mkdtempSync(join(tmpdir(), 'vitrine-tickets-'));
+process.env.VITRINE_HOME = HOME;
+process.env.CLAUDE_CONFIG_DIR = join(HOME, 'claude');
+
+const JIRA_TOKEN = 'ATATT3xFfGF0_fakeTokenForTests_0123456789abcdef';
+const EMAIL = 'me@example.com';
+const SHOP = '0190a000-0000-7000-8000-000000000001';
+const NOTES = '0190a000-0000-7000-8000-000000000002';
+
+let db: Db;
+let jira: FakeJira;
+let site: JiraCredential;
+
+const github = stubGitHub({
+  login: 'me',
+  repositories: [],
+  issues: [
+    { owner: 'example', name: 'shop', number: 12, title: 'Invoices as CSV', updatedHoursAgo: 2 },
+    {
+      owner: 'example',
+      name: 'shop',
+      number: 7,
+      title: 'Export invoices faster',
+      pull: true,
+      state: 'MERGED',
+      updatedHoursAgo: 1,
+    },
+    { owner: 'example', name: 'shop', number: 3, title: 'Coupons vanish', state: 'CLOSED' },
+    { owner: 'example', name: 'other', number: 4, title: 'Invoices elsewhere' },
+  ],
+});
+const githubLogin: Credentials = {
+  github: (host) => (host === 'github.com' ? { token: STUB_TOKEN, source: 'gh' } : null),
+  gitlab: () => null,
+  jira: () => null,
+};
+
+const search = (options: { sites?: JiraCredential[]; timeoutMs?: number; login?: boolean } = {}) =>
+  new TicketSearch({
+    credentials: options.login === false ? { ...githubLogin, github: () => null } : githubLogin,
+    githubFetch: github.fetch,
+    jiraSites: () => options.sites ?? [site],
+    ...(options.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
+  });
+
+const workItem = (
+  n: number,
+  key: string,
+  tracker: string,
+  host: string | null,
+  project: string,
+) => ({
+  id: `0190a000-0000-7000-8000-0000000001${String(n).padStart(2, '0')}`,
+  ref: key,
+  tracker,
+  host,
+  scope: null,
+  key,
+  number: null,
+  url: null,
+  projectId: project,
+  title: null,
+  state: null,
+  stateCategory: null,
+  type: null,
+  fetchedAt: null,
+  createdAt: 1,
+  updatedAt: 1,
+});
+
+beforeAll(() => {
+  db = open();
+  jira = startFakeJira({
+    email: EMAIL,
+    token: JIRA_TOKEN,
+    issues: [
+      {
+        key: 'PRJ-1',
+        summary: 'Login page times out',
+        status: 'In Progress',
+        category: 'indeterminate',
+        updatedHoursAgo: 3,
+      },
+      { key: 'PRJ-2', summary: 'Export invoices', status: 'Done', category: 'done', type: 'Bug' },
+      { key: 'PRJ-3', summary: 'Login with a passkey', updatedHoursAgo: 1 },
+      { key: 'OPS-9', summary: 'Login alerts' },
+    ],
+  });
+  site = {
+    base: jira.url,
+    host: jira.host,
+    email: EMAIL,
+    token: JIRA_TOKEN,
+    source: 'settings',
+  };
+  db.insert(t.projects)
+    .values([
+      {
+        id: SHOP,
+        name: 'shop',
+        forge: 'github',
+        forgeHost: 'github.com',
+        repoPath: 'example/shop',
+        remoteUrl: 'https://github.com/example/shop.git',
+        createdAt: 1,
+        updatedAt: 1,
+        // WEB-12 is the repository's own issue #12: not a Jira project.
+        issueKeyPrefix: 'WEB',
+        issueKeyBy: 'owner',
+      },
+      { id: NOTES, name: 'notes', createdAt: 1, updatedAt: 1 },
+    ])
+    .run();
+  db.insert(t.workItems)
+    .values([
+      workItem(1, 'PRJ-1', 'jira', jira.host, SHOP),
+      workItem(2, 'PRJ-2', 'unknown', null, SHOP),
+      workItem(3, 'WEB-12', 'unknown', null, SHOP),
+      workItem(4, 'WEB-13', 'unknown', null, SHOP),
+      workItem(5, 'WEB-14', 'unknown', null, SHOP),
+      workItem(6, 'ENG-4', 'linear', 'linear.app', SHOP),
+      workItem(7, 'ENG-5', 'linear', 'linear.app', SHOP),
+      workItem(8, 'ENG-6', 'linear', 'linear.app', SHOP),
+    ])
+    .run();
+});
+
+afterAll(() => {
+  jira.stop();
+  db.sqlite.close();
+  rmSync(HOME, { recursive: true, force: true });
+});
+
+describe("a project's ticket sources", () => {
+  test('a GitHub remote gives GitHub; the keys its tickets share suggest the Jira project, not Linear’s or the repository’s own', () => {
+    const plan = sourcePlan(db, SHOP, [site]);
+    expect(plan?.view.suggested).toEqual({
+      githubRepo: 'example/shop',
+      jiraProject: 'PRJ',
+      jiraSites: [jira.host],
+    });
+    expect(plan?.view.sources).toEqual([
+      {
+        source: 'github',
+        on: true,
+        set: false,
+        label: 'example/shop on GitHub',
+        problem: null,
+      },
+      { source: 'jira', on: true, set: false, label: `PRJ on ${jira.host}`, problem: null },
+    ]);
+  });
+
+  test('no Jira site connected: Jira stays off and says where to connect one; no remote: GitHub says so', () => {
+    expect(sourcePlan(db, SHOP, [])?.view.sources[1]).toMatchObject({
+      on: false,
+      problem: 'No Jira site is connected: connect one in Settings, Pull requests and tickets.',
+    });
+    const notes = sourcePlan(db, NOTES, [site])?.view.sources;
+    expect(notes?.[0]).toMatchObject({
+      on: false,
+      problem: 'Its folder has no GitHub remote (origin).',
+    });
+    expect(notes?.[1]).toMatchObject({
+      on: false,
+      problem: 'No Jira project key is known for it: set one in its Ticket sources.',
+    });
+    expect(sourcePlan(db, 'no-such-project', [site])).toBeNull();
+  });
+
+  test('what the owner set wins, and a value that is not one is refused', () => {
+    expect(parseSources({ github: 'yes' })).toBe('github and jira are true, false or null.');
+    expect(parseSources({ jiraProject: '12-AB' })).toMatch(/A Jira project key is a letter/);
+    const set = parseSources({ github: false, jira: true, jiraProject: 'ops', jiraJql: '' });
+    expect(set).toEqual({
+      github: false,
+      jira: true,
+      jiraSite: null,
+      jiraProject: 'OPS',
+      jiraJql: null,
+    });
+    if (typeof set === 'string') throw new Error(set);
+    saveSources(db, SHOP, set);
+    const plan = sourcePlan(db, SHOP, [site]);
+    expect(plan?.view.sources.map((s) => [s.source, s.on, s.set, s.label])).toEqual([
+      ['github', false, true, 'example/shop on GitHub'],
+      ['jira', true, true, `OPS on ${jira.host}`],
+    ]);
+    saveSources(db, SHOP, {
+      github: null,
+      jira: null,
+      jiraSite: null,
+      jiraProject: null,
+      jiraJql: null,
+    });
+    expect(sourcePlan(db, SHOP, [site])?.view.sources.every((s) => s.on && !s.set)).toBe(true);
+  });
+});
+
+describe('the GitHub provider', () => {
+  test('words search the repository’s issues and pull requests, the most recently updated first', async () => {
+    github.requests.length = 0;
+    const answer = await search().search(db, SHOP, 'github', 'invoices');
+    expect(answer).toMatchObject({
+      source: 'github',
+      label: 'example/shop on GitHub',
+      problem: null,
+    });
+    expect(answer?.hits.map((h) => [h.key, h.title, h.state, h.stateCategory, h.kind])).toEqual([
+      ['#7', 'Export invoices faster', 'merged', 'done', 'Pull request'],
+      ['#12', 'Invoices as CSV', 'open', 'todo', 'Issue'],
+    ]);
+    expect(answer?.hits[1]?.url).toBe('https://github.com/example/shop/issues/12');
+    expect(answer?.hits[1]?.updatedAt).toBeGreaterThan(0);
+    expect(github.requests.map((r) => [r.url, r.token])).toEqual([
+      ['https://api.github.com/graphql', true],
+    ]);
+    expect(JSON.stringify(answer)).not.toContain(STUB_TOKEN);
+  });
+
+  test('the search sent stays in the repository; no words: the open ones', () => {
+    expect(githubQuery('example/shop', '')).toBe('repo:example/shop is:open sort:updated-desc');
+    expect(githubQuery('example/shop', 'repo:other/x org:y csv  export')).toBe(
+      'repo:example/shop csv export sort:updated-desc',
+    );
+  });
+
+  test('a number typed (#12, 12) is that issue; one the repository does not have is no hit', async () => {
+    const one = await search().search(db, SHOP, 'github', '#12');
+    expect(one?.hits.map((h) => h.key)).toEqual(['#12']);
+    expect((await search().search(db, SHOP, 'github', '404'))?.hits).toEqual([]);
+    expect(github.requests.at(-1)?.query).toContain('issueOrPullRequest(number: $number)');
+  });
+
+  test('no login on this machine: said in words, with what to run', async () => {
+    expect(await search({ login: false }).search(db, SHOP, 'github', 'csv')).toEqual({
+      source: 'github',
+      label: null,
+      hits: [],
+      problem: 'GitHub is not logged in on this machine: run gh auth login where Vitrine runs.',
+    });
+  });
+});
+
+describe('the Jira provider', () => {
+  test('words search the project as JQL with the site’s login, the most recently updated first', async () => {
+    jira.requests.length = 0;
+    const answer = await search().search(db, SHOP, 'jira', 'login');
+    expect(answer).toMatchObject({ source: 'jira', label: `PRJ on ${jira.host}`, problem: null });
+    expect(answer?.hits.map((h) => [h.key, h.title, h.state, h.stateCategory, h.kind])).toEqual([
+      ['PRJ-3', 'Login with a passkey', 'To Do', 'todo', 'Story'],
+      ['PRJ-1', 'Login page times out', 'In Progress', 'in_progress', 'Story'],
+    ]);
+    expect(answer?.hits[0]?.url).toBe(`${jira.url}/browse/PRJ-3`);
+    expect(answer?.hits[0]?.updatedAt).toBeGreaterThan(Date.now() - 2 * 3_600_000);
+    expect(jira.requests.map((r) => [r.path, r.jql, r.login])).toEqual([
+      ['/rest/api/3/search/jql', 'project = "PRJ" AND text ~ "login*" ORDER BY updated DESC', true],
+    ]);
+  });
+
+  test('a key typed, or a number with the project key, is that one issue; one Jira lacks is no hit and no problem', async () => {
+    jira.requests.length = 0;
+    expect((await search().search(db, SHOP, 'jira', 'prj-2'))?.hits).toMatchObject([
+      { key: 'PRJ-2', title: 'Export invoices', state: 'Done', stateCategory: 'done', kind: 'Bug' },
+    ]);
+    expect(await search().search(db, SHOP, 'jira', '40')).toMatchObject({
+      hits: [],
+      problem: null,
+    });
+    expect(jira.requests.map((r) => r.path)).toEqual([
+      '/rest/api/3/issue/PRJ-2',
+      '/rest/api/3/issue/PRJ-40',
+    ]);
+  });
+
+  test('nothing typed: the project’s unfinished issues', async () => {
+    const answer = await search().search(db, SHOP, 'jira', '  ');
+    expect(answer?.hits.map((h) => h.key)).toEqual(['PRJ-3', 'PRJ-1']);
+    expect(jira.requests.at(-1)?.jql).toBe(
+      'project = "PRJ" AND statusCategory != Done ORDER BY updated DESC',
+    );
+  });
+
+  test('a login Jira refuses says to test the connection, and no answer carries the token', async () => {
+    jira.fail = '401';
+    try {
+      const answer = await search().search(db, SHOP, 'jira', 'login');
+      expect(answer).toEqual({
+        source: 'jira',
+        label: `PRJ on ${jira.host}`,
+        hits: [],
+        problem: `Jira did not accept the login for ${jira.host} (HTTP 401): test the connection in Settings.`,
+      });
+      expect(JSON.stringify(answer)).not.toContain(JIRA_TOKEN);
+    } finally {
+      jira.fail = null;
+    }
+  });
+
+  test('a site that does not answer in time says so, and the search ends', async () => {
+    jira.fail = 'slow';
+    jira.slowMs = 1500;
+    try {
+      const started = Date.now();
+      const answer = await search({ timeoutMs: 200 }).search(db, SHOP, 'jira', 'login');
+      expect(answer?.problem).toBe(`${jira.host} did not answer in time.`);
+      expect(Date.now() - started).toBeLessThan(1200);
+    } finally {
+      jira.fail = null;
+    }
+  });
+
+  test('a search cancelled (typed further) stops its request', async () => {
+    jira.fail = 'slow';
+    jira.slowMs = 1500;
+    try {
+      const cancel = new AbortController();
+      const started = Date.now();
+      const asked = search().search(db, SHOP, 'jira', 'login', cancel.signal);
+      setTimeout(() => cancel.abort(), 50);
+      await asked;
+      expect(Date.now() - started).toBeLessThan(1000);
+    } finally {
+      jira.fail = null;
+    }
+  });
+
+  test('JQL: a filter is searched in place of the project key, its own order left out; words lose Jira’s operators', () => {
+    expect(jiraJql({ project: 'PRJ', jql: 'labels = web ORDER BY rank' }, 'fix "csv"')).toBe(
+      '(labels = web) AND text ~ "fix csv*" ORDER BY updated DESC',
+    );
+    expect(jiraJql({ project: null, jql: null }, 'a+b (c)')).toBe(
+      'text ~ "a b c" ORDER BY updated DESC',
+    );
+    expect(jiraWords('-login? "page"')).toBe('login page*');
+    expect(jiraKey('prj-12', null)).toBe('PRJ-12');
+    expect(jiraKey('#12', 'OPS')).toBe('OPS-12');
+    expect(jiraKey('12', null)).toBeNull();
+  });
+});
+
+describe('the search layer', () => {
+  test('a source the project does not search answers why, with no hits; GitHub still answers', async () => {
+    const both = search({ sites: [] });
+    expect(await both.search(db, SHOP, 'jira', 'login')).toEqual({
+      source: 'jira',
+      label: null,
+      hits: [],
+      problem: 'No Jira site is connected: connect one in Settings, Pull requests and tickets.',
+    });
+    expect((await both.search(db, SHOP, 'github', 'csv'))?.hits.map((h) => h.key)).toEqual(['#12']);
+    // Jira, on Automatic with no site, is listed off with why; GitHub is searched.
+    expect(both.sources(db, SHOP)?.map((s) => [s.source, s.on, s.problem])).toEqual([
+      ['github', true, null],
+      [
+        'jira',
+        false,
+        'No Jira site is connected: connect one in Settings, Pull requests and tickets.',
+      ],
+    ]);
+    expect(await both.search(db, 'no-such-project', 'github', 'csv')).toBeNull();
+  });
+
+  test('a source failing on the provider’s side is a problem in words, the other source unaffected', async () => {
+    const layer = search();
+    const [broken, fine] = await Promise.all([
+      layer.search(db, SHOP, 'jira', 'boom'),
+      layer.search(db, SHOP, 'github', 'invoices'),
+    ]);
+    expect(broken?.problem).toBe(`Jira at ${jira.host} had a problem (HTTP 500).`);
+    expect(fine?.hits.length).toBe(2);
+  });
+});

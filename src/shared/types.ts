@@ -1813,6 +1813,9 @@ export interface SettingsRegistryResponse {
 //
 //   GET /api/projects                      -> ProjectsResponse
 //   GET /api/projects/:id                  -> ProjectResponse
+//   GET /api/projects/:id/ticket-sources   -> ProjectTicketSourcesResponse
+//   PUT /api/projects/:id/ticket-sources   TicketSourceSettings -> ProjectTicketSourcesResponse
+//                                          (400 when a value is not one; refused from another site)
 //   GET /api/work-items[?project=ID]       -> WorkItemsResponse
 //   GET /api/work-items/:id                -> WorkItemResponse
 //   GET /api/pull-requests[?project=ID]    -> PullRequestsResponse
@@ -2010,6 +2013,57 @@ export interface ProjectResponse {
   workItems: WorkItemSummary[];
   pullRequests: PullRequestSummary[];
   now: number;
+}
+
+// ------------------------------------------------------ a project's ticket sources
+//
+// Where the New session dialog's Ticket field searches for a project: none, GitHub (the
+// repository's issues and pull requests), Jira (a project key or a JQL filter on a connected
+// site), or both. Kept per project (project_ticket_sources); a project nobody set follows the
+// automatic default: GitHub when its repository is on GitHub, Jira when a site is connected and
+// its sessions' ticket keys suggest a Jira project key.
+
+export type TicketSourceName = 'github' | 'jira';
+
+/** What the owner set for a project; null in a field: the automatic default. */
+export interface TicketSourceSettings {
+  /** Search GitHub; null: when the project's repository is on GitHub. */
+  github: boolean | null;
+  /** Search Jira; null: when a site is connected and a project key is known. */
+  jira: boolean | null;
+  /** The Jira site's host (example.atlassian.net); null: the site the key suggests, else the first. */
+  jiraSite: string | null;
+  /** The Jira project key searched (PRJ); null: the one suggested. */
+  jiraProject: string | null;
+  /** A JQL filter searched instead of the project key (project = PRJ AND labels = web); null: none. */
+  jiraJql: string | null;
+}
+
+/** One source as the dialog will search it with the settings, and why not when it cannot. */
+export interface TicketSourceState {
+  source: TicketSourceName;
+  /** Searched by the dialog. */
+  on: boolean;
+  /** Whether the owner set it (false: the automatic default). */
+  set: boolean;
+  /** What it searches, in words: example/shop on GitHub; PRJ on example.atlassian.net. */
+  label: string | null;
+  /** Why it cannot be searched (on), or why the default leaves it off; null when nothing is wrong. */
+  problem: string | null;
+}
+
+export interface ProjectTicketSourcesResponse {
+  settings: TicketSourceSettings;
+  /** GitHub first, then Jira. */
+  sources: TicketSourceState[];
+  suggested: {
+    /** owner/repo when the project's repository is on GitHub. */
+    githubRepo: string | null;
+    /** The Jira project key the keys its sessions name suggest (PRJ). */
+    jiraProject: string | null;
+    /** The hosts of the Jira sites connected, the one suggested first. */
+    jiraSites: string[];
+  };
 }
 
 export interface WorkItemsResponse {
@@ -2687,8 +2741,11 @@ export interface AnswersResponse {
 //                              (refused from another site; 409 while a run is going)
 
 export type ProviderName = 'github' | 'gitlab' | 'jira';
-/** env/file: Vitrine's own secret (README: Secrets); gh/glab: that tool's login on this machine. */
-export type CredentialSource = 'env' | 'file' | 'gh' | 'glab';
+/**
+ * env/file: Vitrine's own secret (README: Secrets); gh/glab: that tool's login on this machine;
+ * settings: a Jira site connected in Settings (Jira connections below).
+ */
+export type CredentialSource = 'env' | 'file' | 'gh' | 'glab' | 'settings';
 
 export interface ProviderHost {
   provider: ProviderName;
@@ -2751,6 +2808,72 @@ export interface ProviderSyncRequest {
 
 export interface ProviderSyncResponse {
   run: ProviderRun;
+}
+
+// ---------------------------------------------------------- Jira connections
+//
+// A Jira site Vitrine reads tickets from: its address, an account's email and an API token, from
+// the environment or secrets.env (README: Secrets), or connected in Settings and kept in
+// <data>/connections.json (mode 0600, src/core/connections.ts), never in the database. A site in
+// both is read with the environment's or secrets.env's login. Test connection asks the site who
+// the login is (GET /rest/api/3/myself, read-only); saving checks the same first and keeps nothing
+// when it fails. The API token goes one way: no answer carries it, and no message or log line does.
+// Behind the same checks as every hosted-sessions endpoint (loopback, Host, Origin, the
+// per-install token).
+//
+//   GET    /api/connections/jira                     -> JiraConnectionsResponse
+//   POST   /api/connections/jira/test JiraConnectRequest -> JiraTestResponse; 400 (input) or 422
+//          (the site did not accept the login) with JiraConnectError. An empty token tests the
+//          login kept for that site.
+//   PUT    /api/connections/jira      JiraConnectRequest -> 201 JiraConnectResponse; 400, 422 as
+//          above; 409 when the site comes from the environment or secrets.env
+//   DELETE /api/connections/jira/:host               -> { ok: true }; 404 none, 409 not from here
+
+export type JiraSiteSource = 'env' | 'file' | 'settings';
+
+export interface JiraConnection {
+  /** example.atlassian.net */
+  host: string;
+  /** https://example.atlassian.net */
+  url: string;
+  /** The account's email; never its token. */
+  email: string;
+  /** The name Jira answered with when it was connected here; null for one from env or file. */
+  account: string | null;
+  /** env: the server's environment; file: secrets.env; settings: connected in Settings. */
+  source: JiraSiteSource;
+  /** Only a site connected in Settings is changed or removed there. */
+  removable: boolean;
+  connectedAt: number | null;
+}
+
+export interface JiraConnectionsResponse {
+  sites: JiraConnection[];
+  /** Where sites connected in Settings are kept. */
+  file: string;
+}
+
+export interface JiraConnectRequest {
+  /** example.atlassian.net, https://example.atlassian.net, or any page of the site. */
+  site: string;
+  email: string;
+  /** Empty in a test: the token kept for that site. */
+  token: string;
+}
+
+export interface JiraTestResponse {
+  /** The name Jira knows the login by. */
+  account: string;
+}
+
+export interface JiraConnectResponse {
+  site: JiraConnection;
+}
+
+/** Why a login was not accepted, and the field to fix when one is to blame. */
+export interface JiraConnectError {
+  error: string;
+  field: 'site' | 'email' | 'token' | null;
 }
 
 // ------------------------------------------------------------- data browser
@@ -3034,6 +3157,9 @@ export interface BackupManifest {
 //   POST   /api/hosted-sessions/herdr        HerdrImportRequest  -> HerdrImportResponse
 //   GET    /api/hosted-sessions/start/:project                   -> HostedStartResponse
 //   GET    /api/hosted-sessions/start/:project/tickets           -> HostedTicketsResponse
+//   GET    /api/hosted-sessions/start/:project/tickets/search?source=S&q=Q
+//                                                                -> HostedTicketSearchResponse
+//            (S: github or jira; Q empty: its recent open ones; Q a key: that one issue)
 //   POST   /api/hosted-sessions/worktrees    HostedWorktreeCreate -> HostedWorktreeResponse (201)
 //   GET    /api/hosted-sessions/resumable                        -> HostedResumableResponse
 //   GET    /api/hosted-sessions/resumable/search?q=Q&limit=N     -> HostedResumableSearchResponse
@@ -3692,6 +3818,36 @@ export interface HostedTicketsResponse {
    * number (WEB-1614 and #1614) is one entry, in the key form.
    */
   tickets: HostedTicket[];
+  /**
+   * The project's ticket sources for the Ticket field (GitHub, Jira): those it searches (`on`),
+   * and those left on Automatic that cannot be searched, with why. Absent from an older server.
+   */
+  sources?: TicketSourceState[];
+}
+
+/** An issue or pull request a ticket source found. */
+export interface TicketHit {
+  /** As people write it: PRJ-1501 (Jira), #12 (GitHub). */
+  key: string;
+  title: string | null;
+  /** The tracker's own word: In Progress, open, merged. */
+  state: string | null;
+  stateCategory: StateCategory | null;
+  /** Bug, Story, Issue, Pull request. */
+  kind: string | null;
+  url: string | null;
+  /** When it last changed (ms); null when not known. */
+  updatedAt: number | null;
+}
+
+export interface HostedTicketSearchResponse {
+  source: TicketSourceName;
+  /** What was searched, in words: example/shop on GitHub. */
+  label: string | null;
+  /** The most recently changed first, at most 20. */
+  hits: TicketHit[];
+  /** Why the source could not be searched this time, in words; null when it was. */
+  problem: string | null;
 }
 
 export type HostedTerminalServerMessage =

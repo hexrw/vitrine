@@ -27,6 +27,7 @@ import { ERRORS } from '@/lib/glossary-errors';
 import { lastActive, sessionName } from '@/lib/names';
 import { PageSkeleton } from '@/routes/root';
 import { projectPlace } from './projects-page';
+import { TicketSourcesSection } from './ticket-sources';
 
 const LIST =
   'divide-y overflow-hidden rounded-2xl bg-card border border-black/[0.06] dark:border-white/[0.08]';
@@ -316,6 +317,8 @@ export function ProjectPage({ id }: { id: string }) {
           )}
         </section>
       </div>
+
+      <TicketSourcesSection project={project.id} />
     </PageFrame>
   );
 }

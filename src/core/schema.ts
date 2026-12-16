@@ -978,3 +978,24 @@ export const autoAcceptChanges = sqliteTable(
   },
   (table) => [index('auto_accept_changes_hosted').on(table.hostedId, table.at)],
 );
+
+/**
+ * Where the New session dialog's Ticket field searches for a project (src/core/ticket-sources.ts).
+ * No row, or a null, is the automatic default.
+ */
+export const projectTicketSources = sqliteTable('project_ticket_sources', {
+  projectId: text('project_id')
+    .primaryKey()
+    .references(() => projects.id, { onDelete: 'cascade' }),
+  /** 1 on, 0 off, null automatic: on when the repository is on GitHub. */
+  github: integer('github'),
+  /** 1 on, 0 off, null automatic: on when a site is connected and a project key is known. */
+  jira: integer('jira'),
+  /** The Jira site's host; null: the site suggested, else the first connected. */
+  jiraSite: text('jira_site'),
+  /** The Jira project key (PRJ); null: the one suggested. */
+  jiraProject: text('jira_project'),
+  /** A JQL filter searched instead of the project key. */
+  jiraJql: text('jira_jql'),
+  updatedAt: integer('updated_at').notNull(),
+});

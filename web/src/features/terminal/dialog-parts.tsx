@@ -1,13 +1,21 @@
 // The New session dialog's building blocks, shared by its parts (src/features/terminal/
 // new-session-dialog.tsx, github-source.tsx): control sizes, a labelled field, a path and a note
 // line, and the combobox every list of the dialog opens in.
-import { Check, ChevronsUpDown, type LucideIcon } from 'lucide-react';
-import { type KeyboardEvent, type ReactNode, useRef, useState } from 'react';
+import { Check, ChevronsUpDown, type LucideIcon, X } from 'lucide-react';
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { Command, CommandInput, CommandList } from '@/components/ui/command';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { shortPath } from '@/lib/hosted';
 import { cn } from '@/lib/utils';
 
@@ -83,7 +91,10 @@ export function Chosen({ on }: { on: boolean }) {
  * name where the focus goes next (else back to the button). That field takes the focus at once,
  * not when the list has faded out, so keys typed right after choosing land in it. Opened, the
  * list's highlight starts on the entry chosen (`selected`, its item value), scrolled into view; a
- * search typed moves it to the first match.
+ * search typed moves it to the first match. With `onClear`, a choice made can be cleared: a button
+ * on the field, and Backspace or Delete on the field or in an empty search. `footer` sits under the
+ * list, outside it (what the list comes from, a link); `onSearch` and `onOpen` tell the owner what
+ * is typed and whether the list is open, for a list it fetches as it is typed.
  */
 export function Combo({
   id,
@@ -96,6 +107,12 @@ export function Combo({
   selected,
   wide,
   onEnter,
+  onClear,
+  clearLabel,
+  footer,
+  onSearch,
+  onOpen,
+  first,
   children,
 }: {
   id?: string;
@@ -111,10 +128,58 @@ export function Combo({
   /** Its list wider than the button (28rem at most): room for whole titles. */
   wide?: boolean;
   onEnter: () => void;
+  /** Clears the choice; given, a choice shows a clear button and Backspace or Delete clear it. */
+  onClear?: () => void;
+  /** The clear button's name. */
+  clearLabel?: string;
+  /** Under the list, outside it. */
+  footer?: ReactNode;
+  onSearch?: (query: string) => void;
+  onOpen?: (open: boolean) => void;
+  /**
+   * For a list whose entries arrive after the search is typed: the item value of its first entry
+   * now. The highlight follows it until the person moves it (keys, pointer) or opens on the entry
+   * chosen, so Enter takes the first entry shown, not the one first before the answers came.
+   */
+  first?: string;
   children: (query: string, close: (focusNext?: () => void) => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const trigger = useRef<HTMLButtonElement>(null);
+  const clearable = !!onClear && !!display;
+  const clear = (event: KeyboardEvent) => {
+    if (!clearable || (event.key !== 'Backspace' && event.key !== 'Delete')) return false;
+    event.preventDefault();
+    onClear?.();
+    return true;
+  };
+  useEffect(() => onSearch?.(query), [query, onSearch]);
+  useEffect(() => onOpen?.(open), [open, onOpen]);
+  // The highlight, held by the list (`first` given) or left to cmdk; `held`: the person put it
+  // where it is (or it starts on the entry chosen), so arriving entries do not move it.
+  const following = first !== undefined;
+  const [active, setActive] = useState('');
+  const held = useRef(false);
+  /** Where the pointer last was over the list: only a real move holds the highlight. */
+  const pointer = useRef<{ x: number; y: number } | null>(null);
+  const typed = useRef(query);
+  typed.current = query;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what it starts on, read as it opens
+  useLayoutEffect(() => {
+    if (!open || !following) return;
+    pointer.current = null;
+    held.current = !typed.current && !!selected;
+    setActive(held.current && selected ? selected : '');
+  }, [open, following]);
+  useEffect(() => {
+    if (query) held.current = false;
+  }, [query]);
+  // Before the entries are painted, so a key pressed as they show takes the one highlighted.
+  useLayoutEffect(() => {
+    if (open && following && !held.current && first) setActive(first);
+  }, [open, following, first]);
+
   // Opened by typing, until its search has the focus: later keys add to what was typed.
   const opening = useRef(false);
   const input = useRef<HTMLInputElement>(null);
@@ -129,6 +194,7 @@ export function Combo({
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (open && !opening.current) return;
+    if (!open && clear(event)) return;
     if (event.key === 'Enter' && !open) {
       event.preventDefault();
       onEnter();
@@ -146,31 +212,59 @@ export function Combo({
   };
   return (
     <Popover open={open} onOpenChange={show} modal>
-      <PopoverTrigger asChild>
-        <Button
-          id={id}
-          type="button"
-          variant="outline"
-          role="combobox"
-          aria-expanded={open}
-          aria-label={label}
-          autoFocus={autoFocus}
-          data-first-focus={firstFocus ? '' : undefined}
-          onKeyDown={onKeyDown}
-          onClick={() => setQuery('')}
-          className={cn('w-full min-w-0 justify-between gap-2 px-3 font-normal', FIELD)}
-        >
-          <span
-            className={cn(
-              'flex min-w-0 flex-1 items-center gap-2 text-left',
-              !display && 'text-muted-foreground',
-            )}
+      {/* The clear button sits over the field's right end, beside the chevron, not inside it: a
+          button holds no button. */}
+      <div className="relative min-w-0">
+        <PopoverTrigger asChild>
+          <Button
+            ref={trigger}
+            id={id}
+            type="button"
+            variant="outline"
+            role="combobox"
+            aria-expanded={open}
+            aria-label={label}
+            autoFocus={autoFocus}
+            data-first-focus={firstFocus ? '' : undefined}
+            onKeyDown={onKeyDown}
+            onClick={() => setQuery('')}
+            className={cn('w-full min-w-0 justify-between gap-2 px-3 font-normal', FIELD)}
           >
-            {display || placeholder}
-          </span>
-          <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 opacity-50" />
-        </Button>
-      </PopoverTrigger>
+            {/* Its text stops short of the clear button, which sits before the chevron. */}
+            <span
+              className={cn(
+                'flex min-w-0 flex-1 items-center gap-2 text-left',
+                !display && 'text-muted-foreground',
+                clearable && 'mr-6 pointer-coarse:mr-10',
+              )}
+            >
+              {display || placeholder}
+            </span>
+            <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 opacity-50" />
+          </Button>
+        </PopoverTrigger>
+        {clearable && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label={clearLabel}
+                data-combo-clear=""
+                onClick={() => {
+                  onClear?.();
+                  trigger.current?.focus();
+                }}
+                className="absolute top-1/2 right-8 -translate-y-1/2 text-muted-foreground hover:text-foreground pointer-coarse:right-9 pointer-coarse:size-9"
+              >
+                <X aria-hidden="true" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{clearLabel}</TooltipContent>
+          </Tooltip>
+        )}
+      </div>
       <PopoverContent
         ref={content}
         align="start"
@@ -205,7 +299,17 @@ export function Combo({
         <Command
           loop
           shouldFilter={false}
-          defaultValue={query ? undefined : selected}
+          {...(following
+            ? { value: active, onValueChange: setActive }
+            : { defaultValue: query ? undefined : selected })}
+          onKeyDownCapture={(event) => {
+            if (/^(Arrow(Up|Down)|Home|End|Page(Up|Down))$/.test(event.key)) held.current = true;
+          }}
+          onPointerMove={(event) => {
+            const was = pointer.current;
+            pointer.current = { x: event.clientX, y: event.clientY };
+            if (was && (was.x !== event.clientX || was.y !== event.clientY)) held.current = true;
+          }}
           className="min-h-0 pointer-coarse:**:data-[slot=command-input-wrapper]:h-11"
         >
           <CommandInput
@@ -215,6 +319,9 @@ export function Combo({
             className={SEARCH_FIELD}
             onFocus={() => {
               opening.current = false;
+            }}
+            onKeyDown={(event) => {
+              if (query === '') clear(event);
             }}
             placeholder={search}
           />
@@ -237,6 +344,7 @@ export function Combo({
               }
             })}
           </CommandList>
+          {footer}
         </Command>
       </PopoverContent>
     </Popover>

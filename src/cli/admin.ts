@@ -10,6 +10,7 @@ import {
   pinnedBun,
 } from '../core/bun-version.ts';
 import { classifierModel, claudeBinary } from '../core/classify.ts';
+import { connectionsFile, connectionsFileMode } from '../core/connections.ts';
 import { checkStatement, QUERY_ROWS_DEFAULT, QUERY_ROWS_MAX } from '../core/data.ts';
 import { SqliteData, sqliteSyntaxError } from '../core/data-sqlite.ts';
 import { open } from '../core/db.ts';
@@ -30,6 +31,7 @@ import {
   rootDir,
   webDir,
 } from '../core/paths.ts';
+import { jiraSites } from '../core/providers/credentials.ts';
 import { commandLine, runCommand } from '../core/run.ts';
 import { secretStatus, secretsFile, secretsFileMode, siteStatus } from '../core/secrets.ts';
 import { importHistory, readLive, syncLive } from '../core/sessions.ts';
@@ -406,6 +408,16 @@ async function doctor(input: Input): Promise<void> {
     (s) => `${s.kind} ${s.host ?? '(no host)'} (${s.label}, ${s.source})`,
   );
   if (sites.length > 0) line('', `more sites: ${sites.join(', ')}`);
+  // Which Jira sites are read and where each login comes from; never a token.
+  const from = (source: string) =>
+    source === 'env' ? 'environment' : source === 'file' ? 'secrets.env' : 'connected in Settings';
+  const jira = jiraSites().map((s) => `${s.host} (${from(s.source)})`);
+  line('jira', jira.length > 0 ? jira.join(', ') : 'no site (Settings, Pull requests and tickets)');
+  const kept = connectionsFileMode();
+  if (kept !== null) {
+    const others = (kept & 0o077) !== 0 ? ', readable by others: chmod 600 it' : '';
+    line('', `${connectionsFile()} (mode ${kept.toString(8)}${others})`);
+  }
   const sid =
     input.str('session') || process.env.VITRINE_SESSION || process.env.CLAUDE_CODE_SESSION_ID;
   line('session', sid || 'none in env');
