@@ -115,6 +115,7 @@ import { ERRORS } from '@/lib/glossary-errors';
 import { AUTO, COMPACT_NOW, COPY, GROUPS, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
 import { ANSWER } from '@/lib/glossary-todo';
 import {
+  automaticTitle,
   hostedLook,
   hostedTitle,
   needsYouCount,
@@ -914,6 +915,14 @@ export function TerminalsPage({
     ),
     'terminals.choose': onTarget((s) => choose(s, 'toggle')),
     'terminals.done': () => doneWith(keyTarget()),
+    // In the row that has the focus, else in the open session's bar.
+    'terminals.rename': () => {
+      const row = document.activeElement?.closest<HTMLElement>('[data-session-row]');
+      const focused = row ? sessions.find((s) => s.id === row.dataset.sessionRow) : undefined;
+      if (focused) setRenaming(focused.id);
+      else if (current) setBarRenaming(current.id);
+      else return false;
+    },
   });
 
   const refused = list.error instanceof ApiError && list.error.status === 403;
@@ -1172,7 +1181,7 @@ export function TerminalsPage({
               <RenameField
                 className="min-w-24 flex-1 @max-xl/pane:min-w-[45%]"
                 title={current.title ?? ''}
-                placeholder={hostedTitle({ ...current, title: null })}
+                placeholder={automaticTitle(current)}
                 onDone={(next, how) => {
                   setBarRenaming(null);
                   if (next !== null) actions.rename(current, next.trim() || null);

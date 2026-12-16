@@ -78,6 +78,7 @@ const LABEL: Record<ShortcutId, string> = {
   'session.open': 'Open the exhibit, or play the video',
   'session.edit': 'Edit the placard',
   'session.pin': 'Pin the session, or unpin it',
+  'session.rename': 'Rename the session; an empty name brings back the automatic title',
   'session.back': 'Back to the board',
   'terminals.next': 'Next session in the list, on into the next group',
   'terminals.prev': 'Previous session in the list',
@@ -106,6 +107,8 @@ const LABEL: Record<ShortcutId, string> = {
     'Choose the open session too, or leave it out (Cmd or Ctrl and Shift click choose rows)',
   'terminals.done':
     'Done: archive the chosen sessions, or the open one, after a look at what they leave open',
+  'terminals.rename':
+    'Rename the session whose row has the focus, else the open one; an empty name brings back the automatic title',
   'skills.next': 'Next skill in the list, on into the next group',
   'skills.prev': 'Previous skill in the list',
   'skills.search': 'Filter the skills',

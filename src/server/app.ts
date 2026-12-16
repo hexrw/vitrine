@@ -56,6 +56,8 @@ import { closeOlder, closeTodo, listTodo } from '../core/todo.ts';
 import { sessionUsage, USAGE_ROWS_MAX, usageRollup } from '../core/usage.ts';
 import { whereSoon } from '../core/where-running.ts';
 import { archiveSessions } from '../daemon/archive.ts';
+import { DaemonError } from '../daemon/client.ts';
+import { renameSession } from '../daemon/rename.ts';
 import { hookSecret } from '../hooks/chat-hooks.ts';
 import { slotHookStatus } from '../hooks/settings.ts';
 import type {
@@ -90,6 +92,7 @@ import type {
   Session,
   SessionPatch,
   SessionResponse,
+  SessionTitleResponse,
   SessionUsageResponse,
   SessionWorkResponse,
   SlotConfigResponse,
@@ -601,6 +604,28 @@ export function createApp({
     }
     hub.notify([id]);
     return c.json({ ok: true });
+  });
+
+  // Rename, for a session Vitrine runs and one only on the board (src/daemon/rename.ts).
+  app.put('/api/sessions/:id/title', async (c) => {
+    const id = c.req.param('id');
+    if (!SESSION_ID.test(id)) return c.json({ error: 'no such session' }, 404);
+    const title = (await readBody(c))?.title;
+    if (title !== null && typeof title !== 'string') {
+      return c.json({ error: 'expected { title: string | null }' }, 400);
+    }
+    let done: SessionTitleResponse | null;
+    try {
+      done = await renameSession(db, id, title);
+    } catch (error) {
+      // The daemon's refusal says why in words, as the Sessions page's own endpoints answer it.
+      const status = error instanceof DaemonError ? error.status : 500;
+      if (status !== 400 && status !== 404 && status !== 409 && status !== 503) throw error;
+      return c.json({ error: (error as Error).message }, status);
+    }
+    if (!done) return c.json({ error: 'no such session' }, 404);
+    hub.notify(done.sessionId ? [done.sessionId] : undefined);
+    return c.json(done satisfies SessionTitleResponse);
   });
 
   app.patch('/api/items/:id', async (c) => {

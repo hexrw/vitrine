@@ -17,7 +17,6 @@ import { settingsQuery } from '@/api/queries';
 import { CacheMark } from '@/components/cache-mark';
 import { DraftBlock } from '@/components/draft-block';
 import { HeavyMark } from '@/components/heavy-mark';
-import { PageTitle } from '@/components/page-frame';
 import { StatusDot } from '@/components/status-dot';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -38,6 +37,7 @@ import { type OverviewSummary, overviewSummary } from '@/lib/overview';
 import { sessionStart } from '@/lib/timeline';
 import { cn } from '@/lib/utils';
 import { NeedsBadge, NeedsDetail } from './needs-panel';
+import { SessionHeading } from './session-heading';
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -246,15 +246,19 @@ export function Overview({
   card,
   work,
   activity,
+  renaming,
+  onRenaming,
 }: {
   session: Session;
   /** The session's board card: what it waits on. */
   card: SessionCard | undefined;
   work: SessionWork | undefined;
   activity: ActivityResponse | undefined;
+  /** Its title is being renamed in place (SessionHeading). */
+  renaming: boolean;
+  onRenaming: (on: boolean) => void;
 }) {
   const now = useNow();
-  const title = displayTitle(session);
   const waiting = session.status === 'waiting';
   const started = sessionStart(session.startedAt, activity);
   const branch =
@@ -281,17 +285,19 @@ export function Overview({
           target={{
             kind: 'session',
             id: session.id,
-            label: title.name,
+            label: displayTitle(session).name,
             seed: session.id,
             icon: session.icon,
           }}
         />
-        <PageTitle className="min-w-0">
-          <span id="overview-title">
-            {title.ticket && <span className="mr-2 text-muted-foreground">{title.ticket}</span>}
-            {title.name}
-          </span>
-        </PageTitle>
+        <div className="min-w-0 flex-1">
+          <SessionHeading
+            session={session}
+            renaming={renaming}
+            onRenaming={onRenaming}
+            labelId="overview-title"
+          />
+        </div>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-muted-foreground text-sm">
         {waiting ? (

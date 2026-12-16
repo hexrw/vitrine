@@ -9,13 +9,17 @@ import { ConversationSection } from '@/features/chat/conversation-section';
 import { PageError } from '@/features/errors/error-page';
 import { GoneWays } from '@/features/errors/gone-ways';
 import { NoticeStrip } from '@/features/inbox/notice-strip';
+import { useOfferActions } from '@/features/palette/page-actions';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { ERRORS } from '@/lib/glossary-errors';
+import { TERMINAL } from '@/lib/glossary-terminal';
 import { displayTitle, titleText } from '@/lib/names';
+import { keyHint } from '@/lib/row-menu';
 import { PageSkeleton } from '@/routes/root';
 import { rememberVisit } from '../board/last-search';
 import { IconPickerHost } from '../icons/picker-host';
+import { onMac } from '../shortcuts/keys-view';
 import { SessionTerminal } from '../terminal/session-terminal';
 import { useInsights } from './insights/use-insights';
 import { Overview } from './overview';
@@ -42,6 +46,25 @@ export function SessionPage({ id }: { id: string }) {
   useDocumentTitle(data ? titleText(data.session) : gone ? ERRORS.gone.session.title : null);
   useExhibitKeys();
   useEffect(() => rememberVisit(id), [id]);
+
+  // Its title, renamed in place: the button beside it, R, the page's menu and the palette.
+  const [renaming, setRenaming] = useState(false);
+  useOfferActions(
+    data
+      ? {
+          title: titleText(data.session),
+          actions: [
+            {
+              id: 'rename',
+              label: TERMINAL.rename,
+              hint: keyHint({ shortcut: 'session.rename' }, onMac()),
+              disabled: null,
+              run: () => setRenaming(true),
+            },
+          ],
+        }
+      : null,
+  );
 
   // When the owner last looked, before this visit: what is newer is marked new on the rows.
   const [seenAt, setSeenAt] = useState<number | null | undefined>(undefined);
@@ -80,7 +103,7 @@ export function SessionPage({ id }: { id: string }) {
         <>
           <PinButton session={session} />
           <CopyResumeButton session={session} />
-          <SessionMenu session={session} />
+          <SessionMenu session={session} onRename={() => setRenaming(true)} />
         </>
       }
     >
@@ -88,7 +111,14 @@ export function SessionPage({ id }: { id: string }) {
       <BringBackOnOpen session={session} />
       <NoticeStrip sessionId={session.id} className="mb-3" />
       <HeavyNotice sessionId={session.id} heavy={session.heavy} className="mb-3" />
-      <Overview session={session} card={card} work={work} activity={activity.data} />
+      <Overview
+        session={session}
+        card={card}
+        work={work}
+        activity={activity.data}
+        renaming={renaming}
+        onRenaming={setRenaming}
+      />
       <SessionTerminal session={session} liveWhere={data.liveWhere} />
       <ConversationSection session={session} />
       <SessionRows

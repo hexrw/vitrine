@@ -7,6 +7,10 @@
 export const folderOf = (cwd: string | null | undefined): string =>
   cwd?.replace(/\/+$/, '').split('/').pop() ?? '';
 
+/** A title as Rename stores it: spaces folded, at most 200 characters; nothing left is none. */
+export const cleanTitle = (title: string | null | undefined): string | null =>
+  title?.replace(/\s+/g, ' ').trim().slice(0, 200) || null;
+
 /**
  * The title given to a session Vitrine runs, when it has one: its record's title, unless that is
  * only its folder's name (what a session started without one gets), or a title brought over from
@@ -23,6 +27,19 @@ export function givenTitle(
     return null;
   }
   return own;
+}
+
+/**
+ * The title given to a session: its record's when Vitrine runs it under one (givenTitle), else the
+ * name the owner gave it with Rename (`named`, kept on the board's row for the session, which no
+ * title of Claude Code's replaces). Null when neither: the automatic title then.
+ */
+export function titleGiven(
+  hosted: { title: string | null; cwd: string; origin?: string | null } | null | undefined,
+  named: string | null | undefined,
+  claudeTitle: string | null | undefined,
+): string | null {
+  return (hosted ? givenTitle(hosted, claudeTitle) : null) ?? (named?.trim() || null);
 }
 
 /** A session's title: given, else Claude Code's, else its folder, else the start of its id. */

@@ -1,7 +1,7 @@
 // Hosted sessions (Claude Code in Vitrine's own terminals) as the pages show them: their names,
 // folders and states, the folders a new one may start in, and which changes are worth a
 // notification. Plain data in, plain data out.
-import { givenTitle } from '@shared/session-title';
+import { givenTitle, titleGiven } from '@shared/session-title';
 import type { HostedSession, SessionCard, SessionStatus } from '@shared/types';
 import { NEEDS_YOU } from './glossary';
 import { LIFECYCLE, TERMINAL } from './glossary-terminal';
@@ -15,20 +15,27 @@ export const HERDR_TITLE_CUT = 50;
 
 /**
  * A hosted session's name: its title; when that is only its folder's name (what a session
- * started without one gets), Claude's own title for its session, when the board knows it. A
- * title brought over from herdr, which cuts its pane titles, gives way to Claude's title when it
- * is only the start of it; a title given in Vitrine always wins. A title known to be cut (herdr's
- * at its length, Claude Code's at its own) ends with an ellipsis, as the board shows Claude's.
+ * started without one gets), the name the owner gave its Claude session with Rename, else Claude's
+ * own title for it, when the board knows it. A title brought over from herdr, which cuts its pane
+ * titles, gives way to Claude's title when it is only the start of it; a title given in Vitrine
+ * always wins. A title known to be cut (herdr's at its length, Claude Code's at its own) ends with
+ * an ellipsis, as the board shows Claude's.
  */
 export function hostedTitle(
-  s: Pick<HostedSession, 'title' | 'cwd' | 'claudeTitle' | 'origin'>,
+  s: Pick<HostedSession, 'title' | 'cwd' | 'claudeTitle' | 'origin' | 'boardTitle'>,
 ): string {
   // The one rule (src/shared/session-title.ts), with the marks of a title known to be cut.
   const given = givenTitle(s, s.claudeTitle);
   if (given) return s.origin === 'herdr' ? markCut(given, HERDR_TITLE_CUT) : given;
+  const named = titleGiven(null, s.boardTitle, s.claudeTitle);
+  if (named) return named;
   const claude = s.claudeTitle?.trim();
   return (claude ? markCut(claude, CLAUDE_TITLE_CUT) : '') || s.title?.trim() || folderName(s.cwd);
 }
+
+/** What Rename puts back when the name is emptied: Claude's own title, else the folder's name. */
+export const automaticTitle = (s: Pick<HostedSession, 'cwd' | 'claudeTitle' | 'origin'>): string =>
+  hostedTitle({ ...s, title: null, boardTitle: null });
 
 /** A row's ticket and name: the first ticket on its own, the name without it in front. */
 export function rowTitle(s: HostedSession): { ticket: string | null; name: string } {

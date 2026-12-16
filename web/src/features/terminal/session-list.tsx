@@ -53,7 +53,7 @@ import { openIconPicker } from '@/features/icons/picker-host';
 import { SessionInboxMark } from '@/features/inbox/inbox-mark';
 import { stamp } from '@/lib/format';
 import { GROUPS, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
-import { hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
+import { automaticTitle, hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
 import { projectMark } from '@/lib/icons';
 import { keepAwakeMark, type LifecycleLimits } from '@/lib/lifecycle';
 import type { NewSessionSeed } from '@/lib/new-session';
@@ -862,7 +862,7 @@ function Row({
           <RenameField
             className="flex-1 py-1 pr-1.5 pl-3"
             title={session.title ?? ''}
-            placeholder={hostedTitle({ ...session, title: null })}
+            placeholder={automaticTitle(session)}
             onDone={(next, how) => {
               refocus.current = how !== 'blur';
               setRenaming(false);

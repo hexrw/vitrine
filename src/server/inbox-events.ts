@@ -25,7 +25,7 @@ import { Baselines, checkHeavy, DEFAULT_FLOOR_USD } from '../core/heavy.ts';
 import { dayKey, type RaiseResult, raiseNotification } from '../core/inbox.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
-import { givenTitle, sessionTitle } from '../shared/session-title.ts';
+import { sessionTitle, titleGiven } from '../shared/session-title.ts';
 import type { ArchivedWhy, PluginSummary } from '../shared/types.ts';
 
 const DAY_MS = 86_400_000;
@@ -190,6 +190,7 @@ function namesOf(db: Db, ids: readonly string[]): string[] {
         cwd: t.hostedSessions.cwd,
         origin: t.hostedSessions.origin,
         claudeTitle: t.sessions.name,
+        named: t.sessions.givenTitle,
       })
       .from(t.hostedSessions)
       .leftJoin(t.sessions, eq(t.sessions.id, t.hostedSessions.claudeSessionId))
@@ -199,7 +200,7 @@ function namesOf(db: Db, ids: readonly string[]): string[] {
         r.id,
         sessionTitle({
           id: r.id,
-          givenTitle: givenTitle(r, r.claudeTitle),
+          givenTitle: titleGiven(r, r.named, r.claudeTitle),
           name: r.claudeTitle,
           cwd: r.cwd,
         }),
