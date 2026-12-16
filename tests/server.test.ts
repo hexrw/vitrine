@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite';
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -422,6 +422,83 @@ describe('live updates', () => {
     } finally {
       unsubscribe();
       stop();
+    }
+  });
+
+  test('a session whose live file changes is read soon even while another one changes all the time', async () => {
+    const dir = join(CLAUDE, 'sessions');
+    mkdirSync(dir, { recursive: true });
+    // Folded for 100 ms of quiet; the files are read at most 300 ms after a change however busy.
+    const stop = watchChanges({
+      db,
+      hub,
+      pollMs: 60_000,
+      sweepMs: 60_000,
+      debounceMs: 100,
+      maxWaitMs: 300,
+    });
+    const busy = '99999999-0000-0000-0000-00000000000a';
+    const quiet = '99999999-0000-0000-0000-00000000000b';
+    const write = (name: string, sid: string, status: string, n = 0) =>
+      writeFileSync(
+        join(dir, name),
+        JSON.stringify({ pid: process.pid, sessionId: sid, status, cwd: '/w/live', updatedAt: n }),
+      );
+    let writing = true;
+    const writer = (async () => {
+      for (let n = 1; writing; n++) {
+        write('busy.json', busy, 'busy', n);
+        await Bun.sleep(30);
+      }
+    })();
+    try {
+      await Bun.sleep(300);
+      const from = Date.now();
+      write('quiet.json', quiet, 'waiting');
+      const deadline = from + 2500;
+      while (store.getSession(db, quiet)?.status !== 'waiting' && Date.now() < deadline) {
+        await Bun.sleep(20);
+      }
+      expect(store.getSession(db, quiet)?.status).toBe('waiting');
+      // Read while the other file still changed every 30 ms, not once it stopped.
+      expect(Date.now() - from).toBeLessThan(1500);
+    } finally {
+      writing = false;
+      await writer;
+      stop();
+    }
+  });
+
+  test('a read of the live sessions folder that failed is made again by the next sweep', async () => {
+    const dir = join(CLAUDE, 'sessions');
+    mkdirSync(dir, { recursive: true });
+    const sid = '99999999-0000-0000-0000-00000000000c';
+    // Another process holds the store's write lock: the read waits 50 ms for it, then fails.
+    db.sqlite.exec('PRAGMA busy_timeout = 50');
+    const other = new Database(dbPath());
+    other.exec('BEGIN IMMEDIATE');
+    const errors = spyOn(console, 'error').mockImplementation(() => {});
+    const stop = watchChanges({ db, hub, pollMs: 60_000, sweepMs: 150, debounceMs: 20 });
+    try {
+      writeFileSync(
+        join(dir, 'locked.json'),
+        JSON.stringify({ pid: process.pid, sessionId: sid, status: 'waiting', cwd: '/w/live' }),
+      );
+      const failed = Date.now() + 1500;
+      while (errors.mock.calls.length < 2 && Date.now() < failed) await Bun.sleep(20);
+      expect(errors.mock.calls.length).toBeGreaterThan(1);
+      other.exec('COMMIT');
+      // Nothing in the folder changes again: only the sweep can bring the status in.
+      const deadline = Date.now() + 2000;
+      while (store.getSession(db, sid)?.status !== 'waiting' && Date.now() < deadline) {
+        await Bun.sleep(20);
+      }
+      expect(store.getSession(db, sid)?.status).toBe('waiting');
+    } finally {
+      stop();
+      errors.mockRestore();
+      other.close();
+      db.sqlite.exec('PRAGMA busy_timeout = 15000');
     }
   });
 

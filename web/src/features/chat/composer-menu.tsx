@@ -1,12 +1,14 @@
 // The prompt box's menu (docs/chat.md, "Writing"): files and folders after @, listed from the
 // session's folder through the folder completion New session uses (files too, names only), and
-// Claude Code's commands with the session's skills after a / at the start, filtered as typed. The
+// the session's skills and Claude Code's commands after a / at the start, in two labelled groups
+// (the skills first), every one of them, filtered as typed. The
 // box keeps the focus: the arrows choose, Enter or Tab puts the choice in, Esc closes, a click
 // puts it in too. A command that opens a screen of its own in the terminal says so; a command in
-// no list goes as typed.
+// no list goes as typed. The menu is worked out for the text as it is, in the same render (never
+// deferred): what Enter takes is never an entry worked out for older text (lib/composer.ts,
+// menuPick).
 import { useQuery } from '@tanstack/react-query';
 import { File, Folder, Slash, Sparkles, SquareTerminal } from 'lucide-react';
-import { useDeferredValue } from 'react';
 import { entriesQuery } from '@/api/hosted';
 import { skillsQuery } from '@/api/skills';
 import {
@@ -14,7 +16,8 @@ import {
   commandInsert,
   fileInsert,
   fileQuery,
-  filterCommands,
+  menuCommands,
+  menuFor,
   sessionCommands,
 } from '@/lib/composer';
 import { BOX } from '@/lib/glossary-chat';
@@ -23,6 +26,8 @@ import { cn } from '@/lib/utils';
 
 export interface MenuChoice {
   key: string;
+  /** What is typed to reach it: a command's name, a file's or folder's own name. */
+  name: string;
   label: string;
   /** What a command takes after its name. */
   hint?: string;
@@ -33,43 +38,50 @@ export interface MenuChoice {
   screen?: boolean;
 }
 
-const MAX = 50;
+/** Files and folders the server lists at most (`HostedFoldersResponse`); commands are never cut. */
+const MAX_FILES = 50;
 const BUILT_IN = new Set(BUILT_IN_COMMANDS.map((c) => c.name));
 
-/** What the menu offers for the word at the caret; null while it is being read. */
+/**
+ * What the menu offers for the word at the caret, and the word it was worked out for (`menuFor`);
+ * its choices are null while they are being read.
+ */
 export function useMenuChoices(
   token: ComposerToken | null,
   cwd: string | null,
-): MenuChoice[] | null {
-  const query = useDeferredValue(token?.query ?? '');
+): { for: string; choices: MenuChoice[] | null } {
+  const query = token?.query ?? '';
   const files = token?.kind === 'file' ? fileQuery(cwd, query) : null;
+  // Asked for the path as typed: until its answer comes, the choices are being read (never the
+  // answer for an earlier path).
   const entries = useQuery({ ...entriesQuery(files?.path ?? ''), enabled: files !== null });
   const skills = useQuery({ ...skillsQuery, enabled: token?.kind === 'command' });
-  if (!token) return [];
-  if (token.kind === 'file') {
-    if (!files) return [];
-    if (!entries.data) return entries.isError ? [] : null;
-    return entries.data.folders.slice(0, MAX).map(
-      (entry): MenuChoice => ({
-        key: entry.path,
-        label: entry.name,
-        detail: entry.file ? '' : BOX.menu.folder,
-        kind: entry.file ? 'file' : 'folder',
-        insert: fileInsert(files.dir, { name: entry.name, file: entry.file === true }),
-      }),
+  const choicesFor = (): MenuChoice[] | null => {
+    if (!token) return [];
+    if (token.kind === 'file') {
+      if (!files) return [];
+      if (!entries.data) return entries.isError ? [] : null;
+      return entries.data.folders.slice(0, MAX_FILES).map(
+        (entry): MenuChoice => ({
+          key: entry.path,
+          name: entry.name,
+          label: entry.name,
+          detail: entry.file ? '' : BOX.menu.folder,
+          kind: entry.file ? 'file' : 'folder',
+          insert: fileInsert(files.dir, { name: entry.name, file: entry.file === true }),
+        }),
+      );
+    }
+    const list = sessionCommands(
+      skills.data?.skills ?? [],
+      skills.data?.sources ?? [],
+      cwd,
+      BUILT_IN_COMMANDS,
     );
-  }
-  const list = sessionCommands(
-    skills.data?.skills ?? [],
-    skills.data?.sources ?? [],
-    cwd,
-    BUILT_IN_COMMANDS,
-  );
-  return filterCommands(list, query)
-    .slice(0, MAX)
-    .map(
+    return menuCommands(list, query, BUILT_IN).map(
       (command): MenuChoice => ({
         key: command.name,
+        name: command.name,
         label: `/${command.name}`,
         hint: command.hint,
         detail: command.description,
@@ -78,9 +90,29 @@ export function useMenuChoices(
         screen: command.screen === true,
       }),
     );
+  };
+  return { for: token ? menuFor(token) : '', choices: choicesFor() };
 }
 
 const ICONS = { file: File, folder: Folder, command: Slash, skill: Sparkles } as const;
+
+/**
+ * The / menu's two named groups, the session's skills, then Claude Code's commands (the order
+ * `menuCommands` gives). Each group's entries keep their place in the whole list, which the arrows
+ * and `aria-activedescendant` count in.
+ */
+function groupsOf(
+  choices: readonly MenuChoice[],
+): { kind: 'skill' | 'command'; from: number; to: number }[] {
+  const out: { kind: 'skill' | 'command'; from: number; to: number }[] = [];
+  choices.forEach((choice, i) => {
+    const kind = choice.kind === 'skill' ? 'skill' : 'command';
+    const last = out.at(-1);
+    if (last && last.kind === kind) last.to = i + 1;
+    else out.push({ kind, from: i, to: i + 1 });
+  });
+  return out;
+}
 
 export function ComposerMenu({
   id,
@@ -88,16 +120,61 @@ export function ComposerMenu({
   choices,
   active,
   onChoose,
-  onHover,
 }: {
   id: string;
   token: ComposerToken;
   choices: MenuChoice[] | null;
+  /** The entry highlighted: moved by the arrows only, so the pointer never changes what Enter takes. */
   active: number;
   onChoose: (choice: MenuChoice) => void;
-  onHover: (index: number) => void;
 }) {
   const label = token.kind === 'file' ? BOX.menu.files : BOX.menu.commands;
+  const option = (choice: MenuChoice, i: number) => {
+    const Icon = ICONS[choice.kind];
+    return (
+      <div
+        key={choice.key}
+        id={`${id}-${i}`}
+        role="option"
+        // Chosen by keys in the box, which keeps the focus (aria-activedescendant).
+        tabIndex={-1}
+        aria-selected={i === active}
+        data-active={i === active ? '' : undefined}
+        // Pressed from the box: the box keeps the focus.
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => onChoose(choice)}
+        // Focus never rests here, but Enter on it does what a click does.
+        onKeyDown={(event) => event.key === 'Enter' && onChoose(choice)}
+        ref={(el) => {
+          if (el && i === active) el.scrollIntoView({ block: 'nearest' });
+        }}
+        className={cn(
+          'flex min-w-0 cursor-pointer items-baseline gap-2 rounded-lg px-2 py-1.5 text-[0.8125rem] leading-5 pointer-coarse:py-2.5',
+          i === active ? 'bg-fill' : 'hover:bg-fill/50',
+        )}
+      >
+        <Icon aria-hidden="true" className="size-3.5 shrink-0 self-center text-muted-foreground" />
+        <span className="shrink-0 font-mono text-[0.75rem]">{choice.label}</span>
+        {choice.screen && (
+          <span
+            data-opens-screen=""
+            className="inline-flex shrink-0 items-center gap-1 self-center rounded-md bg-fill px-1.5 text-[0.6875rem] text-muted-foreground leading-4"
+          >
+            <SquareTerminal aria-hidden="true" className="size-3" />
+            {BOX.menu.screen}
+          </span>
+        )}
+        {choice.hint && (
+          <span className="min-w-0 max-w-[35%] shrink truncate font-mono text-[0.6875rem] text-muted-foreground">
+            {choice.hint}
+          </span>
+        )}
+        {choice.detail && (
+          <span className="min-w-0 truncate text-muted-foreground text-xs">{choice.detail}</span>
+        )}
+      </div>
+    );
+  };
   return (
     <div
       data-composer-menu={token.kind}
@@ -115,60 +192,24 @@ export function ComposerMenu({
         </p>
       ) : (
         <div id={id} role="listbox" aria-label={label} className="min-h-0 overflow-y-auto p-1">
-          {choices.map((choice, i) => {
-            const Icon = ICONS[choice.kind];
-            return (
-              <div
-                key={choice.key}
-                id={`${id}-${i}`}
-                role="option"
-                // Chosen by keys in the box, which keeps the focus (aria-activedescendant).
-                tabIndex={-1}
-                aria-selected={i === active}
-                data-active={i === active ? '' : undefined}
-                // Pressed from the box: the box keeps the focus.
-                onMouseDown={(event) => event.preventDefault()}
-                onMouseMove={() => i !== active && onHover(i)}
-                onClick={() => onChoose(choice)}
-                // Focus never rests here, but Enter on it does what a click does.
-                onKeyDown={(event) => event.key === 'Enter' && onChoose(choice)}
-                ref={(el) => {
-                  if (el && i === active) el.scrollIntoView({ block: 'nearest' });
-                }}
-                className={cn(
-                  'flex min-w-0 cursor-pointer items-baseline gap-2 rounded-lg px-2 py-1.5 text-[0.8125rem] leading-5 pointer-coarse:py-2.5',
-                  i === active && 'bg-fill',
-                )}
-              >
-                <Icon
-                  aria-hidden="true"
-                  className="size-3.5 shrink-0 self-center text-muted-foreground"
-                />
-                <span className="shrink-0 font-mono text-[0.75rem]">{choice.label}</span>
-                {choice.screen && (
-                  <span
-                    data-opens-screen=""
-                    className="inline-flex shrink-0 items-center gap-1 self-center rounded-md bg-fill px-1.5 text-[0.6875rem] text-muted-foreground leading-4"
+          {token.kind === 'file'
+            ? choices.map((choice, i) => option(choice, i))
+            : groupsOf(choices).map((group) => (
+                // biome-ignore lint/a11y/useSemanticElements: a listbox's group of options (WAI-ARIA), not a form's fieldset
+                <div key={group.kind} role="group" aria-labelledby={`${id}-${group.kind}`}>
+                  <div
+                    id={`${id}-${group.kind}`}
+                    role="presentation"
+                    data-menu-group={group.kind}
+                    className="px-2 pt-2 pb-1 font-medium text-[0.6875rem] text-muted-foreground"
                   >
-                    <SquareTerminal aria-hidden="true" className="size-3" />
-                    {BOX.menu.screen}
-                  </span>
-                )}
-                {choice.hint && (
-                  <span className="min-w-0 max-w-[35%] shrink truncate font-mono text-[0.6875rem] text-muted-foreground">
-                    {choice.hint}
-                  </span>
-                )}
-                {choice.detail && (
-                  <span className="min-w-0 truncate text-muted-foreground text-xs">
-                    {choice.kind === 'skill'
-                      ? `${BOX.menu.skill} · ${choice.detail}`
-                      : choice.detail}
-                  </span>
-                )}
-              </div>
-            );
-          })}
+                    {BOX.menu.groups[group.kind]}
+                  </div>
+                  {choices
+                    .slice(group.from, group.to)
+                    .map((choice, n) => option(choice, group.from + n))}
+                </div>
+              ))}
         </div>
       )}
       <p className="border-t px-3 py-1 text-[0.6875rem] text-muted-foreground max-sm:hidden">

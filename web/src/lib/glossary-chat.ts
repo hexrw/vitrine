@@ -206,7 +206,8 @@ export const BOX = {
     screen: 'Opens in the terminal',
     reading: 'Reading…',
     folder: 'Folder',
-    skill: 'Skill',
+    /** The / menu's two groups, the session's skills first. */
+    groups: { skill: 'This session’s skills', command: 'Claude Code’s commands' },
     hint: '↑ ↓ choose · Enter or Tab puts it in · Esc closes',
   },
   interruptFailed: 'Could not interrupt',

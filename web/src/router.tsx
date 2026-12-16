@@ -25,6 +25,7 @@ import { chunk, NotFoundPage, RootError, RouteError } from '@/features/errors/er
 import { readStored } from '@/hooks/use-stored';
 import { parseStartPage, START_KEY, startRedirect } from '@/lib/appearance';
 import { sessionsOfTicket } from '@/lib/board';
+import { crossFades } from '@/lib/cross-fade';
 import { parseDataSearch } from '@/lib/data-search';
 import { addDays, isoDay } from '@/lib/days';
 import { parseBoardSearch } from '@/lib/search';
@@ -381,7 +382,7 @@ function handleSkippedTransitions(): void {
 
 export function createAppRouter(queryClient: QueryClient) {
   handleSkippedTransitions();
-  return createRouter({
+  const router = createRouter({
     routeTree,
     context: { queryClient },
     defaultPreload: 'intent',
@@ -393,6 +394,14 @@ export function createAppRouter(queryClient: QueryClient) {
     // A cross-fade between pages where the browser has view transitions; CSS turns it off for reduced motion.
     defaultViewTransition: true,
   });
+  // None within one page (lib/cross-fade.ts): another session on the Sessions page showed the one
+  // left behind, its draft in the box, for the length of the fade.
+  router.subscribe('onBeforeNavigate', ({ fromLocation, toLocation }) => {
+    if (!crossFades(fromLocation?.pathname ?? null, toLocation.pathname)) {
+      router.shouldViewTransition = false;
+    }
+  });
+  return router;
 }
 
 declare module '@tanstack/react-router' {

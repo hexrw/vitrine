@@ -254,8 +254,8 @@
  * Accents. Blue is the tokens above. Each other one keeps white text at 4.5:1 on --primary,
  * --tint-ink at 4.5:1 on --tint over a card or glass, --link at 4.5:1 on the page and a card,
  * and --ring at 3:1 on the page, in light and in dark. None is orange (waiting on you), green
- * (working), red (deleting) or violet. Graphite keeps the blue links: a grey link would read
- * as text.
+ * (working), red (deleting) or violet. Graphite keeps blue links: a grey link would read as
+ * text (in dark a lighter blue, which holds 4.5:1 on its grey tint too).
  */
 :root[data-accent="teal"] {
   --primary: #00788c;
@@ -306,6 +306,7 @@
   --ring: #aeaeb2;
   --tint: rgb(174 174 178 / 0.22);
   --tint-ink: #e5e5ea;
+  --link: #64b0ff;
   --accent-wash: rgb(174 174 178 / 0.08);
   --accent-selection: #aeaeb24d;
 }
@@ -603,6 +604,15 @@
   [data-slot="input"],
   [data-slot="textarea"] {
     --radius: 1rem;
+  }
+  /*
+   * A link-style button (the Button's link variant, whose text is --primary) takes the links'
+   * colour, which holds 4.5:1 on the page, a card, a tint and the glass in both themes
+   * (lib/appearance.test.ts). --primary is a filled button's colour: on a card in dark it read
+   * 3.7:1, on a tint 2.8:1.
+   */
+  [data-variant="link"] {
+    --primary: var(--link);
   }
   [data-slot="tooltip-content"] {
     --radius: 0.75rem;

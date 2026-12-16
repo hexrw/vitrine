@@ -129,10 +129,10 @@ describe('the ways offered', () => {
     ).toMatchObject({ actions: ['next'], only: 'elsewhere' });
   });
 
-  test('a live cache: Answer, waking a sleeping session first', () => {
+  test('a live cache: Answer (waking a sleeping session first), or kept for the next prompt', () => {
     expect(
       answerChoice({ hostedId: 'h', hostedState: 'running', cache: cache(now + 60_000) }, now),
-    ).toEqual({ actions: ['answer'], only: null, wakes: false, tokens: null });
+    ).toEqual({ actions: ['answer', 'next'], only: null, wakes: false, tokens: null });
     expect(
       answerChoice({ hostedId: 'h', hostedState: 'sleeping', cache: cache(now + 60_000) }, now)
         .wakes,

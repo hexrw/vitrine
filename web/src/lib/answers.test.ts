@@ -76,10 +76,11 @@ const item = (record: QuestionRecord, s = session()): TodoItem => ({
 });
 
 describe('the answer box', () => {
-  test('a live cache: one action, Answer', () => {
+  test('a live cache: Answer, the default, and the next prompt beside it', () => {
     const plan = answerPlan(session({ cache: cache(NOW + 60_000) }), NOW);
     expect(plan.buttons.map((b) => [b.label, b.via, b.primary])).toEqual([
       [ANSWER.answer, 'now', true],
+      [ANSWER.next, 'next', false],
     ]);
     expect(plan.buttons[0]?.hint).toBe(ANSWER.hintAnswer);
     expect(plan.note).toBeNull();
@@ -114,7 +115,7 @@ describe('the answer box', () => {
 
   test('an archived session: the line says sending now brings it back, and the next prompt waits', () => {
     const warm = answerPlan(session({ archived: true, cache: cache(NOW + 60_000) }), NOW);
-    expect(warm.buttons.map((b) => b.label)).toEqual([ANSWER.answer]);
+    expect(warm.buttons.map((b) => b.label)).toEqual([ANSWER.answer, ANSWER.next]);
     expect(warm.note).toBe(ANSWER.archived);
     const cold = answerPlan(session({ archived: true, hostedState: 'sleeping', cache: null }), NOW);
     expect(cold.note).toBe(`${ANSWER.archived} ${COLD.asleepNoSize}`);

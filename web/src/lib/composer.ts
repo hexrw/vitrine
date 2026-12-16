@@ -68,6 +68,53 @@ export const commandInsert = (command: SlashCommand): { text: string; space: boo
   space: true,
 });
 
+/** The word a menu is worked out for: its kind and what is typed after the / or @. */
+export const menuFor = (token: ComposerToken): string => `${token.kind}:${token.query}`;
+
+/**
+ * The entry highlighted when nothing was chosen with the arrows for the word as it is: the entry
+ * named exactly as typed (a command, or a file's or folder's name after the last /; case aside),
+ * else the first.
+ */
+export function defaultActive(names: readonly string[], typed: string | null): number {
+  if (typed === null || typed === '') return 0;
+  const whole = names.findIndex((n) => n.toLowerCase() === typed.toLowerCase());
+  return Math.max(whole, 0);
+}
+
+/**
+ * What Enter or Tab takes from the open menu (docs/chat.md, "Writing"): never an entry worked out
+ * for other text than the box holds now.
+ * - The menu is still being read for the word as it is now, or was worked out for an older one:
+ *   `wait`, and the key acts once the menu for this word is known.
+ * - Nothing to offer: null (Enter sends what is typed, Tab moves on).
+ * - Enter with a whole name typed (a command, a file or folder): that entry, unless the person
+ *   moved the highlight with the arrows since the last key typed; then the entry moved to. A
+ *   highlight never moved by hand never beats the typed text.
+ * - Otherwise the highlighted entry.
+ */
+export function menuPick(p: {
+  key: 'Enter' | 'Tab';
+  /** The word at the caret now (`menuFor`). */
+  now: string;
+  /** The menu as drawn: the word it was worked out for, its entries' names (null while read). */
+  menu: { for: string; names: readonly string[] | null };
+  active: number;
+  /** What is typed: after the / for commands, after the last / of the path for files. */
+  typed: string | null;
+  /** The arrows moved the highlight since the last key typed. */
+  moved: boolean;
+}): { take: number } | 'wait' | null {
+  const { names } = p.menu;
+  if (p.menu.for !== p.now || names === null) return 'wait';
+  if (names.length === 0) return null;
+  if (p.key === 'Enter' && p.typed && !p.moved) {
+    const whole = names.findIndex((n) => n.toLowerCase() === p.typed?.toLowerCase());
+    if (whole >= 0) return { take: whole };
+  }
+  return { take: Math.min(Math.max(p.active, 0), names.length - 1) };
+}
+
 /** Descriptions are searched from this many characters typed; fewer find names only. */
 const IN_DESCRIPTIONS = 3;
 
@@ -87,6 +134,24 @@ export function filterCommands(list: readonly SlashCommand[], query: string): Sl
       holds.push(command);
   }
   return [...starts, ...holds];
+}
+
+/**
+ * Everything the / menu reaches for what is typed, none cut: the session's skills first, then
+ * Claude Code's own commands, each group ranked as `filterCommands` ranks. Skills first: a
+ * command of Claude Code's is typed from memory, while / alone is how a person looks for one of
+ * the session's skills.
+ */
+export function menuCommands(
+  list: readonly SlashCommand[],
+  query: string,
+  builtIn: ReadonlySet<string>,
+): SlashCommand[] {
+  const found = filterCommands(list, query);
+  return [
+    ...found.filter((c) => !builtIn.has(c.name)),
+    ...found.filter((c) => builtIn.has(c.name)),
+  ];
 }
 
 const within = (folder: string | null, root: string) =>

@@ -6,7 +6,7 @@ Most of what the board shows is read from somewhere else: Claude Code's own file
 
 | Source | Read by | Into |
 |---|---|---|
-| Live session files, `<claude dir>/sessions/*.json` (name, folder, status, pid) | `src/core/sessions.ts` | `sessions`. The server watches the folder, waits until it is quiet for 250 ms, and sweeps every 15 s for processes that died |
+| Live session files, `<claude dir>/sessions/*.json` (name, folder, status, pid) | `src/core/sessions.ts` | `sessions`. The server watches the folder and reads it once it is quiet for 250 ms, but at most 1 s after a change however often others change it; it also sweeps it every 2 s, for processes that died, changes the watch missed and a read that failed |
 | Transcripts, `<claude dir>/projects/<encoded folder>/<session>.jsonl`, with subagents' transcripts beside them | `src/core/indexer.ts`, `transcript.ts`, `extract.ts`, `activity.ts` | The `activity*` tables |
 | Claude Code's task folders, `<claude dir>/tasks/` | `src/core/plan.ts` | Nothing; a fallback for a running session whose transcript shows no task list |
 | Skills: `<claude dir>/skills/`, `commands/`, `plugins/installed_plugins.json` and the installs it names, each project checkout's `.claude/skills/` and `.claude/commands/`, the managed settings' folder | `src/core/skills.ts` | Nothing; read on each request of the Skills page ([skills.md](skills.md)) |
