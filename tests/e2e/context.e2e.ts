@@ -139,6 +139,7 @@ async function setup(page: Page) {
     .toBeGreaterThanOrEqual(3);
   return {
     headers,
+    shop,
     big,
     small,
     other,
@@ -275,7 +276,8 @@ test('the bar says the exact context; a costly send asks first, in place, by cli
     await box.fill('Is the rounding done?');
     const before = await footprint.boundingBox();
 
-    // By Enter: the confirm takes the send button's place; the box keeps its height and text.
+    // By Enter: the send button turns into Send anyway, the rest floats over the box's top edge;
+    // the box keeps its size and text.
     await box.press('Enter');
     const ask = chat.getByRole('group', { name: 'Send with the cache expired?' });
     await expect(ask).toBeVisible();
@@ -295,7 +297,7 @@ test('the bar says the exact context; a costly send asks first, in place, by cli
     // By click: the same, the focus on Send anyway; Back keeps the text.
     await chat.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(ask).toBeVisible();
-    await expect(ask.getByRole('button', { name: 'Send anyway' })).toBeFocused();
+    await expect(chat.getByRole('button', { name: 'Send anyway' })).toBeFocused();
     await expect(ask.getByRole('button', { name: 'Compact first' })).toBeVisible();
     await ask.getByRole('button', { name: 'Back' }).click();
     await expect(prompt).toHaveCount(0);
@@ -304,7 +306,7 @@ test('the bar says the exact context; a costly send asks first, in place, by cli
 
     // Send anyway sends it.
     await chat.getByRole('button', { name: 'Send', exact: true }).click();
-    await ask.getByRole('button', { name: 'Send anyway' }).click();
+    await chat.getByRole('button', { name: 'Send anyway' }).click();
     await expect(box).toHaveValue('');
     await expect(
       chat.locator('[data-chat-sent]', { hasText: 'Is the rounding done?' }),
@@ -317,6 +319,34 @@ test('the bar says the exact context; a costly send asks first, in place, by cli
     await box.press('Enter');
     await expect(box).toHaveValue('');
     await expect(chat.locator('[data-chat-sent]', { hasText: 'And the tax lines?' })).toBeVisible();
+
+    // A phone, 390 and 430 wide: asking takes nothing from the box, which keeps its width and its
+    // height (three buttons beside it narrowed it, and one line wrapped to two).
+    const jumpBack = chat
+      .getByRole('button', { name: 'Jump to the end' })
+      .filter({ visible: true });
+    for (const width of [390, 430]) {
+      await page.setViewportSize({ width, height: 844 });
+      await box.fill('Is the rounding done in the cart, once?');
+      // A new width can leave the conversation short of its end for a moment, and the way back
+      // to it beside the box: measured at the end, where the box has its own width.
+      if ((await jumpBack.count()) > 0) await jumpBack.first().click();
+      await expect(jumpBack).toHaveCount(0);
+      const rest = await box.boundingBox();
+      await box.press('Enter');
+      await expect(ask).toBeVisible();
+      await expect(chat.getByRole('button', { name: 'Send anyway' })).toBeVisible();
+      await expect(ask.getByRole('button', { name: 'Back' })).toBeInViewport();
+      if ((await jumpBack.count()) > 0) await jumpBack.first().click();
+      await expect(jumpBack).toHaveCount(0);
+      await expect(ask).toBeVisible();
+      const asking = await box.boundingBox();
+      expect([asking?.width, asking?.height]).toEqual([rest?.width, rest?.height]);
+      await box.press('Escape');
+      await expect(ask).toHaveCount(0);
+    }
+    await box.fill('');
+    await page.setViewportSize({ width: 1280, height: 720 });
 
     // The terminal's notice goes once a message is sent there.
     await page.goto(`/sessions/${s.other.id}`);
@@ -333,6 +363,157 @@ test('the bar says the exact context; a costly send asks first, in place, by cli
     await expect(notice).toHaveCount(0);
     expect(problems).toEqual([]);
   } finally {
+    await s.cleanup();
+  }
+});
+
+test('the send confirm: never beside Not sent or for a screen, one for a prompt carrying answers, and Compact first compacts and keeps the text', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const prompts: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/chat/prompt')) {
+      prompts.push(String((r.postDataJSON() as { text?: string }).text ?? ''));
+    }
+  });
+  const s = await setup(page);
+  const flag = join(s.shop, '.prompt-hook');
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${s.big.id}`);
+    const bar = page.locator('[data-terminal-bar]');
+    await expect(bar.locator('[data-context-meter]')).toBeVisible({ timeout: 30_000 });
+    const chat = await showChat(page);
+    const box = chat.getByRole('textbox', { name: 'Message Claude' });
+    const ask = chat.getByRole('group', { name: 'Send with the cache expired?' });
+    const notice = page.locator('[data-screen-notice]');
+
+    // A command that opens a screen of its own reaches no model: it goes without asking, and the
+    // terminal shows for it.
+    await box.fill('/status');
+    const commands = chat.getByRole('listbox', { name: 'Commands and skills' });
+    await expect(commands.getByRole('option').first()).toContainText('/status');
+    await box.press('Enter');
+    await expect(box).toHaveValue('/status ');
+    await box.press('Enter');
+    await expect(page.locator('[data-screen-shown]')).toContainText('Shown for /status');
+    await expect(page.locator('[data-cold-confirm]')).toHaveCount(0);
+    expect(prompts).toEqual(['/status ']);
+    await page
+      .locator('[data-screen-shown]')
+      .getByRole('button', { name: 'Back to the chat' })
+      .click();
+
+    // A screen open: Enter says Not sent, and the confirm does not arm beside it.
+    await expect(notice).toContainText('is open in the terminal');
+    await box.fill('Is the rounding done?');
+    await box.press('Enter');
+    await expect(chat.locator('[data-chat-held]')).toContainText('Not sent');
+    await expect(ask).toHaveCount(0);
+    await expect(chat.getByRole('button', { name: 'Send anyway' })).toHaveCount(0);
+    await box.press('Enter');
+    await expect(ask).toHaveCount(0);
+    // Closed, the screen goes and the same send asks first, once.
+    await notice.getByRole('button', { name: 'Close it (Esc)' }).click();
+    await expect(notice).toHaveCount(0);
+    await expect(ask).toHaveCount(0);
+    await box.focus();
+    await box.press('Enter');
+    await expect(ask).toHaveCount(1);
+    await expect(chat.locator('[data-chat-held]')).toHaveCount(0);
+    // A screen opened while it asks (from elsewhere): the question goes, and does not come back
+    // by itself once the screen closes.
+    const typed = await page.request.post(`/api/hosted-sessions/${s.big.id}/chat/prompt`, {
+      headers: s.headers,
+      data: { text: '/status' },
+    });
+    expect(typed.status()).toBe(200);
+    await expect(notice).toContainText('is open in the terminal');
+    await expect(ask).toHaveCount(0);
+    await notice.getByRole('button', { name: 'Close it (Esc)' }).click();
+    await expect(notice).toHaveCount(0);
+    await page.waitForTimeout(500);
+    await expect(ask).toHaveCount(0);
+    await box.focus();
+    await box.press('Enter');
+    await expect(ask).toHaveCount(1);
+
+    // Compact first: the session's Compact (its dialog for a focus) runs, the text stays in the box.
+    await ask.getByRole('button', { name: 'Compact first' }).click();
+    const compact = page.getByRole('dialog', { name: /^Compact “/ });
+    await compact.getByRole('textbox', { name: 'Focus' }).fill('the totals');
+    await compact.getByRole('button', { name: 'Compact' }).click();
+    await expect(compact).toHaveCount(0);
+    await expect(ask).toHaveCount(0);
+    await expect(box).toHaveValue('Is the rounding done?');
+    // Really compacted: the session's context is the compaction's result now.
+    await expect
+      .poll(
+        async () => {
+          const body = (await (
+            await page.request.get('/api/hosted-sessions', { headers: s.headers })
+          ).json()) as HostedSessionsResponse;
+          return body.sessions.find((x) => x.id === s.big.id)?.context?.tokens ?? 0;
+        },
+        { timeout: 30_000 },
+      )
+      .toBeLessThan(100_000);
+    await expect(box).toHaveValue('Is the rounding done?');
+    expect(prompts).toEqual(['/status ']);
+
+    // Answers waiting for the next prompt, on another cold session: one confirm, one send, and the
+    // prompt carries them.
+    writeFileSync(flag, '');
+    const other = (
+      (await (
+        await page.request.get('/api/hosted-sessions', { headers: s.headers })
+      ).json()) as HostedSessionsResponse
+    ).sessions.find((x) => x.id === s.other.id);
+    const sid = other?.claudeSessionId ?? '';
+    let question = '';
+    await expect
+      .poll(
+        async () => {
+          const res = await page.request.post(`/api/sessions/${sid}/records`, {
+            data: { kind: 'question', text: 'Round per region or once?' },
+          });
+          if (res.status() === 201)
+            question = ((await res.json()) as { record: { id: string } }).record.id;
+          return res.status();
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(201);
+    const answered = await page.request.post('/api/hosted-sessions/answers', {
+      headers: s.headers,
+      data: { question, text: 'Once, at the end', via: 'next' },
+    });
+    expect(answered.status()).toBe(200);
+    await page.goto(`/sessions/${s.other.id}`);
+    await expect(chat.locator('[data-next-prompt]')).toContainText(
+      'Your next prompt carries 1 answer',
+    );
+    await box.fill('And the tax lines?');
+    await box.press('Enter');
+    await expect(page.locator('[data-cold-confirm]')).toHaveCount(1);
+    await box.press('Enter');
+    await expect(box).toHaveValue('');
+    await expect.poll(() => prompts.length).toBe(2);
+    expect(prompts[1]).toBe('And the tax lines?');
+    await expect(page.locator('[data-cold-confirm]')).toHaveCount(0);
+    await expect(chat.locator('[data-next-prompt]')).toHaveCount(0, { timeout: 20_000 });
+    await expect(chat.locator('[data-chat-context]').last()).toContainText(
+      'Sent with this prompt: your answer to',
+      { timeout: 20_000 },
+    );
+    await page.waitForTimeout(1000);
+    expect(prompts).toHaveLength(2);
+    expect(problems).toEqual([]);
+  } finally {
+    rmSync(flag, { force: true });
     await s.cleanup();
   }
 });

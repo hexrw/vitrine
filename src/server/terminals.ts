@@ -563,7 +563,9 @@ export class TerminalBridge {
         jsonBody,
       );
     if (this.#options.slot) {
-      slotRoutes(app, db, this.#options.slot, jsonBody, () => this.#options.hub?.notify());
+      slotRoutes(app, db, this.#options.slot, jsonBody, () =>
+        this.#options.hub?.notify(undefined, ['slot']),
+      );
     }
     // The helper: its conversation, answers streamed, its changes undone (src/server/helper/).
     if (this.#options.helper) helperRoutes(app, this.#options.helper, jsonBody);

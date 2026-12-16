@@ -54,8 +54,18 @@ const SESSION_KEYS: readonly string[] = [
   'spend',
 ];
 
-/** A change event's data; a list that cannot be read stands for "anything may have changed". */
-export function parseChange(data: string): { at: number; sessions: string[] | null } {
+const strings = (value: unknown): string[] | null =>
+  Array.isArray(value) && value.every((s): s is string => typeof s === 'string') ? value : null;
+
+/**
+ * A change event's data; a list that cannot be read stands for "anything may have changed".
+ * `only`: the kinds of answers that alone changed (the heavy slot's), else null.
+ */
+export function parseChange(data: string): {
+  at: number;
+  sessions: string[] | null;
+  only: string[] | null;
+} {
   let parsed: Partial<ChangeEvent> | null = null;
   try {
     parsed = JSON.parse(data) as Partial<ChangeEvent>;
@@ -63,21 +73,24 @@ export function parseChange(data: string): { at: number; sessions: string[] | nu
     parsed = null;
   }
   const at = typeof parsed?.at === 'number' ? parsed.at : 0;
-  const list = parsed?.sessions;
-  const sessions =
-    Array.isArray(list) && list.every((s): s is string => typeof s === 'string') ? list : null;
-  return { at, sessions };
+  return { at, sessions: strings(parsed?.sessions), only: strings(parsed?.only) };
 }
 
 /**
  * Whether a cached answer is stale after a change. `sessions` names the
  * sessions that changed (null: anything may have): their own answers go
  * stale, other sessions' stay; the board and every list go stale either way,
- * the heavy slot only when no session is named.
+ * the heavy slot only when no session is named. `only` names the kinds that
+ * alone changed (a change of the heavy slot): those, and nothing else.
  */
-export function isStale(queryKey: readonly unknown[], sessions: readonly string[] | null): boolean {
+export function isStale(
+  queryKey: readonly unknown[],
+  sessions: readonly string[] | null,
+  only: readonly string[] | null = null,
+): boolean {
   const [kind, id] = queryKey;
   if (typeof kind !== 'string' || !(LIVE_KEYS as readonly string[]).includes(kind)) return false;
+  if (only) return only.includes(kind);
   if (sessions === null) return true;
   if (UNNAMED_KEYS.includes(kind)) return false;
   if (!SESSION_KEYS.includes(kind)) return true;

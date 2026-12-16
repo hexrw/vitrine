@@ -109,9 +109,13 @@ export class ServerSlot {
     return before !== '' && before !== now;
   }
 
-  /** The reaper on a timer, while the slot is on or held; `notify` when a pass changed something. */
+  /**
+   * The reaper on a timer, while the slot is on or held; `notify` when a pass changed something.
+   * It first takes a look, so a change made before any page asked is a change at the next look.
+   */
   start(notify: () => void, everyMs = REAP_EVERY_MS): void {
     if (this.#timer) return;
+    this.changed();
     void this.measure();
     this.#timer = setInterval(async () => {
       const slot = this.get(false);

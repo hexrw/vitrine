@@ -2,7 +2,14 @@
 // comment, send a message, do something by hand), kept as one item per thing. A later call
 // with the item's short name (a1) or its --key changes it, as a new version; `action list`
 // and `action sweep` show what is open and what has gone stale.
-import { AnswerError, deliverNow, giveAnswer, undeliveredAnswers } from '../core/answers.ts';
+import {
+  AnswerError,
+  deliverNow,
+  giveAnswer,
+  goneSessions,
+  undeliveredAnswers,
+  withdrawAnswer,
+} from '../core/answers.ts';
 import { parseRef, refOf } from '../core/card.ts';
 import { type Db, open } from '../core/db.ts';
 import { getRecord, RecordError, updateRecord, versionCounts } from '../core/records.ts';
@@ -203,16 +210,21 @@ async function action(input: Input): Promise<void> {
 
 // ------------------------------------------------------------- list, sweep
 
-/** One line for an answer that has not reached its session yet. */
-function answerLine(db: Db, q: QuestionRecord, withSession: boolean): string {
+/** One line for an answer that has not reached its session yet (how it travels, unless not). */
+function answerLine(db: Db, q: QuestionRecord, withSession: boolean, travels = true): string {
   const session = withSession
     ? `[${clip(getSession(db, q.sessionId)?.name ?? q.sessionId.slice(0, 8), 24)}] `
     : '';
-  const how = q.delivery?.state === 'sending' ? 'being sent now' : 'waits for the next prompt';
-  const failed = q.delivery?.failed
-    ? ` (sending now failed: ${clip(q.delivery.failed.reason, 60)})`
-    : '';
-  return `  ${session}${refOf(q).padEnd(4)}${clip(q.text, 50)}: "${clip(q.answer ?? '', 50)}" ${how}${failed}`;
+  const how = !travels
+    ? ''
+    : q.delivery?.state === 'sending'
+      ? ' being sent now'
+      : ' waits for the next prompt';
+  const failed =
+    travels && q.delivery?.failed
+      ? ` (sending now failed: ${clip(q.delivery.failed.reason, 60)})`
+      : '';
+  return `  ${session}${refOf(q).padEnd(4)}${clip(q.text, 50)}: "${clip(q.answer ?? '', 50)}"${how}${failed}`;
 }
 
 function list(input: Input): void {
@@ -220,7 +232,14 @@ function list(input: Input): void {
   const all = input.flag('all');
   const now = Date.now();
   const open = all ? allOpen(db) : openOf(db, sid);
-  const answers = undeliveredAnswers(db, all ? undefined : sid);
+  const undelivered = undeliveredAnswers(db, all ? undefined : sid);
+  // An answer for a session that is gone waits for no prompt: apart, with the way to withdraw it.
+  const gone = goneSessions(
+    db,
+    undelivered.map((q) => q.sessionId),
+  );
+  const answers = undelivered.filter((q) => !gone.has(q.sessionId));
+  const left = undelivered.filter((q) => gone.has(q.sessionId));
   if (open.length === 0) {
     console.log(all ? 'nothing open for the owner' : 'nothing open for the owner in this session');
   } else {
@@ -235,6 +254,15 @@ function list(input: Input): void {
     );
     for (const q of answers) console.log(answerLine(db, q, all));
   }
+  if (left.length > 0) {
+    console.log(
+      `${left.length} ${left.length === 1 ? 'answer' : 'answers'} left for a session that is gone (archived, or its folder removed); not open:`,
+    );
+    for (const q of left) {
+      const why = gone.get(q.sessionId) === 'archived' ? 'archived' : 'its folder is gone';
+      console.log(`${answerLine(db, q, true, false)} (${why}; vitrine answer --withdraw ${q.id})`);
+    }
+  }
 }
 
 // ------------------------------------------------------------------ answer
@@ -247,8 +275,26 @@ function questionOf(db: Db, input: Input, ref: string): QuestionRecord {
   return record;
 }
 
+/** `vitrine answer --withdraw REF`: the answer goes, and the question is open again. */
+function withdraw(input: Input, ref: string): void {
+  if (input.str('text') !== undefined) {
+    die('answer: --withdraw takes the question only, no answer text');
+  }
+  if (input.flag('now') || input.flag('next')) die('answer: --withdraw, or --now or --next');
+  const db = open();
+  const q = questionOf(db, input, ref);
+  try {
+    withdrawAnswer(db, q.id);
+  } catch (error) {
+    if (error instanceof AnswerError) die(`answer: ${error.message}`);
+    throw error;
+  }
+  console.log(`withdrew the answer to ${refOf(q)}: the question is open again`);
+}
+
 async function answer(input: Input): Promise<void> {
   const ref = input.str('question') ?? '';
+  if (input.flag('withdraw')) return withdraw(input, ref);
   const text = (await textOrStdin(input.str('text') ?? '')).trim();
   if (!text) die('answer: give the answer as text (or - to read it from standard input)');
   if (input.flag('now') && input.flag('next')) die('answer: --now or --next, not both');
@@ -392,7 +438,7 @@ export const ACTIONS: CommandSpec[] = [
   {
     name: 'answer',
     group: 'records',
-    summary: "Answer a session's question as the owner: now, or with the next prompt",
+    summary: "Answer a session's question as the owner: now, or with the next prompt; or withdraw",
     details: [
       'Closes the question as answered with your words and sends them to its session: --now ' +
         "types them into the session's terminal as a prompt (a Vitrine-hosted session; a " +
@@ -400,20 +446,32 @@ export const ACTIONS: CommandSpec[] = [
         "next prompt to that session, which carries them once (Vitrine's prompt hook). Without " +
         'either: now while its prompt cache is alive, else with the next prompt. An answer that ' +
         'cannot be sent now waits for the next prompt, with the reason. vitrine action list ' +
-        'shows the answers not delivered yet.',
+        'shows the answers not delivered yet. --withdraw takes an answer that still waits ' +
+        'back: the question is open again (as Withdraw in the chat and on To do); an answer ' +
+        'left for a session that is gone (archived, or its folder removed) is withdrawn so.',
     ],
     session: true,
     args: [
       { name: 'question', help: "the question's record id, or its short name (q1) with --session" },
-      { name: 'text', help: 'the answer; - reads it from standard input' },
+      {
+        name: 'text',
+        count: '?',
+        help: 'the answer (none with --withdraw); - reads it from standard input',
+      },
     ],
     options: [
       { name: 'now', type: 'boolean', help: 'send it now (waking the session when asleep)' },
       { name: 'next', type: 'boolean', help: 'send it with your next prompt to the session' },
+      {
+        name: 'withdraw',
+        type: 'boolean',
+        help: 'take back an answer that still waits (no text): the question opens again',
+      },
     ],
     examples: [
       'vitrine answer 0193c2d4-5e6f-7a8b-9c0d-1e2f3a4b5c6d "Keep it for one release" --next',
       'vitrine answer q1 "Remove it now" --session 4f2a9c1e-0b7d-4e8a-9f3c-2d1e0a9b8c7f --now',
+      'vitrine answer --withdraw 0193c2d4-5e6f-7a8b-9c0d-1e2f3a4b5c6d',
     ],
     run: answer,
   },

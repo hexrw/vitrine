@@ -3,14 +3,27 @@ import { isStale, LARGE_MS, LIVE_KEYS, parseChange, refetchIn } from './live';
 
 describe('parseChange', () => {
   test('reads the sessions a change names', () => {
-    expect(parseChange('{"at":5,"sessions":["a","b"]}')).toEqual({ at: 5, sessions: ['a', 'b'] });
+    expect(parseChange('{"at":5,"sessions":["a","b"]}')).toEqual({
+      at: 5,
+      sessions: ['a', 'b'],
+      only: null,
+    });
   });
 
   test('null, a missing list or anything unreadable means anything may have changed', () => {
-    expect(parseChange('{"at":5,"sessions":null}')).toEqual({ at: 5, sessions: null });
-    expect(parseChange('{"at":5}')).toEqual({ at: 5, sessions: null });
-    expect(parseChange('not json')).toEqual({ at: 0, sessions: null });
-    expect(parseChange('{"at":5,"sessions":[1]}')).toEqual({ at: 5, sessions: null });
+    expect(parseChange('{"at":5,"sessions":null}')).toEqual({ at: 5, sessions: null, only: null });
+    expect(parseChange('{"at":5}')).toEqual({ at: 5, sessions: null, only: null });
+    expect(parseChange('not json')).toEqual({ at: 0, sessions: null, only: null });
+    expect(parseChange('{"at":5,"sessions":[1]}')).toEqual({ at: 5, sessions: null, only: null });
+  });
+
+  test('only: the kinds of answers that alone changed (the heavy slot)', () => {
+    expect(parseChange('{"at":5,"sessions":null,"only":["slot"]}')).toEqual({
+      at: 5,
+      sessions: null,
+      only: ['slot'],
+    });
+    expect(parseChange('{"at":5,"only":[2]}').only).toBeNull();
   });
 });
 
@@ -38,6 +51,13 @@ describe('isStale', () => {
     // A busy session's transcript does not move the slot: no refetch on every such change.
     expect(isStale(['slot'], ['a'])).toBe(false);
     expect(refetchIn(['slot'], 0, 1000, { hidden: false })).toBe(0);
+  });
+
+  test('a change of the slot alone asks the slot again and nothing else', () => {
+    expect(isStale(['slot'], null, ['slot'])).toBe(true);
+    for (const key of LIVE_KEYS.filter((k) => k !== 'slot')) {
+      expect(isStale([key, 'x'], null, ['slot'])).toBe(false);
+    }
   });
 
   test('never what is not live: diffs, searches, stored files, the data browser', () => {

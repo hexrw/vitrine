@@ -8,10 +8,13 @@
 //   next  kept as `waiting` until the owner's next prompt to that session: Vitrine's prompt hook
 //         adds it to that prompt as context, once, and marks it `delivered`.
 // The prompt hook also marks a `sent` answer delivered when it sees the prompt that carries it.
-// An answer still waiting can be edited, sent now, or withdrawn (the question opens again).
-import { and, asc, desc, eq, isNotNull, sql } from 'drizzle-orm';
+// An answer still waiting can be edited, sent now, or withdrawn (the question opens again). One
+// waiting for a session that is gone (archived, or the folder it ran in removed) waits for no
+// prompt: it is no open item, and To do and `vitrine action list` show it apart (goneSessions).
+import { existsSync } from 'node:fs';
+import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { claim } from '../hooks/state.ts';
-import type { AnswerDelivery, AnswerVia, QuestionRecord } from '../shared/types.ts';
+import type { AnswerDelivery, AnswerGone, AnswerVia, QuestionRecord } from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
 import type { HostedRow } from './hosted.ts';
 import { raiseQuietly } from './inbox.ts';
@@ -224,6 +227,41 @@ export function undeliveredAnswers(db: Db, sessionId?: string): QuestionRecord[]
     .all()
     .map((r) => getRecord(db, r.id))
     .filter((r): r is QuestionRecord => r?.kind === 'question' && undelivered(r));
+}
+
+/**
+ * The sessions among these that answers can no longer reach: archived (the session or the hosted
+ * session that runs it last), or the folder it ran in is gone (a worktree removed, a temporary
+ * folder cleared). A session whose folder is not known is not gone.
+ */
+export function goneSessions(db: Db, sessionIds: readonly string[]): Map<string, AnswerGone> {
+  const out = new Map<string, AnswerGone>();
+  const ids = [...new Set(sessionIds)];
+  if (ids.length === 0) return out;
+  const hosted = new Map<string, { archivedAt: number | null; cwd: string }>();
+  for (const h of db
+    .select({
+      claude: t.hostedSessions.claudeSessionId,
+      archivedAt: t.hostedSessions.archivedAt,
+      cwd: t.hostedSessions.cwd,
+    })
+    .from(t.hostedSessions)
+    .where(inArray(t.hostedSessions.claudeSessionId, ids))
+    .orderBy(asc(t.hostedSessions.updatedAt))
+    .all()) {
+    if (h.claude) hosted.set(h.claude, { archivedAt: h.archivedAt, cwd: h.cwd });
+  }
+  for (const r of db
+    .select({ id: t.sessions.id, archived: t.sessions.archived, cwd: t.sessions.cwd })
+    .from(t.sessions)
+    .where(inArray(t.sessions.id, ids))
+    .all()) {
+    const h = hosted.get(r.id);
+    const cwd = r.cwd ?? h?.cwd ?? null;
+    if (r.archived !== 0 || (h?.archivedAt ?? null) !== null) out.set(r.id, 'archived');
+    else if (cwd && !existsSync(cwd)) out.set(r.id, 'folder');
+  }
+  return out;
 }
 
 /** How many answers wait for each session's next prompt (or are being sent). */

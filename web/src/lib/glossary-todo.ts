@@ -102,6 +102,13 @@ export const ANSWER = {
   waiting: (n: number) =>
     `${n} ${n === 1 ? 'answer' : 'answers'} waiting to be sent with the next prompt`,
   waitingShort: (n: number) => `${n} ${n === 1 ? 'answer' : 'answers'} waiting`,
+  /** Answers waiting for a session that is gone (TodoResponse.waitingGone): apart, not open. */
+  left: (n: number) => `${n} ${n === 1 ? 'answer' : 'answers'} left for sessions that are gone`,
+  leftNote: 'These wait for no prompt. Withdraw takes one back and opens its question again.',
+  gone: {
+    archived: 'The session is archived',
+    folder: 'The folder the session ran in is gone',
+  },
   /** Where an answer is on its way (AnswerDelivery). */
   state: {
     waiting: 'Waits for your next prompt',

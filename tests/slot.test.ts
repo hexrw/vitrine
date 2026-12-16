@@ -179,6 +179,41 @@ describe('what counts as heavy', () => {
     expect(normalise('scripts/pinned-bun run build')).toBe('bun run build');
   });
 
+  test('through what a shell would expand: variables, env, wrappers, sh -c', () => {
+    // A variable the line sets itself, for the program's folder, by $S and ${S}, quoted or not.
+    expect(kind('S=/opt/locks; $S/one-at-a-time bun run build:web')).toBe('build');
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a shell line, not a template
+    expect(kind('export S=/opt/locks && ${S}/one-at-a-time bunx playwright test')).toBe('e2e');
+    expect(kind('S=/opt/locks; "$S/one-at-a-time" ./deploy')).toBe('deploy');
+    expect(kind('S=/opt/locks; "$S"/one-at-a-time npm ci')).toBe('install');
+    // A variable set elsewhere: the program cannot be known, what follows it decides.
+    expect(kind('$S/one-at-a-time bun run build:web')).toBe('build');
+    expect(kind('"$LOCK" --wait 30 npm run dev')).toBe('server');
+    expect(kind('$RUNNER bun test tests/integration/orders.test.ts')).toBe('tests');
+    // env, its options and assignments; common wrappers and their options.
+    expect(kind('env NODE_ENV=production bun run build')).toBe('build');
+    expect(kind('env -i PATH=/usr/bin npm ci')).toBe('install');
+    expect(kind('time nice -n 10 caffeinate -i bun run build')).toBe('build');
+    expect(kind('nice ./deploy')).toBe('deploy');
+    expect(kind('find . -name "*.ts" | xargs -n 1 bun run build')).toBe('build');
+    // sh -c and eval strings, single or double quoted, a variable inside resolved the same way.
+    expect(kind(`sh -c "bun run build"`)).toBe('build');
+    expect(kind(`S=/opt/locks; bash -c "$S/one-at-a-time bun run build"`)).toBe('build');
+    expect(kind(`eval 'npm run dev'`)).toBe('server');
+    // Never a grant for words that only name a heavy command.
+    for (const light of [
+      'echo "bun test"',
+      'echo "bun run build"',
+      "S=/opt/locks; echo '$S/one-at-a-time bun run build'",
+      'S=/opt/locks; $S/check git status',
+      '$EDITOR notes.md',
+      'printf "%s\\n" "npm ci"',
+      'git commit -m "bun run build"',
+    ]) {
+      expect(kind(light)).toBeNull();
+    }
+  });
+
   test('normalise drops wrappers, env, the folder and --prefix', () => {
     expect(normalise(' FOO=1 nohup /usr/local/bin/npm --prefix web run dev ')).toBe('npm run dev');
     expect(normalise('timeout 600 bun run build')).toBe('bun run build');

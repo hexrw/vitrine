@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { contextFigure, contextPercent, contextStep } from './context';
+import { contextFigure, contextPercent, contextStep, sendReadsContext } from './context';
 
 describe('contextFigure', () => {
   test('short in tokens, exact in the long words, the share of its own window', () => {
@@ -45,5 +45,21 @@ describe('contextStep', () => {
     expect(contextPercent(599_499, 1_000_000)).toBe(60);
     expect(contextPercent(5, null)).toBeNull();
     expect(contextPercent(5, 0)).toBeNull();
+  });
+});
+
+describe('sendReadsContext: what the send confirm asks about', () => {
+  test('a prompt and a skill’s command read the conversation', () => {
+    expect(sendReadsContext('Is the rounding done?')).toBe(true);
+    expect(sendReadsContext('/review the cart')).toBe(true);
+    expect(sendReadsContext('/statusline')).toBe(true);
+    expect(sendReadsContext('see /status')).toBe(true);
+  });
+  test('a command Claude Code runs itself does not; nor /compact, the confirm’s own offer', () => {
+    expect(sendReadsContext('/status ')).toBe(false);
+    expect(sendReadsContext('/model opus')).toBe(false);
+    expect(sendReadsContext('/config')).toBe(false);
+    expect(sendReadsContext('/clear')).toBe(false);
+    expect(sendReadsContext('/compact the totals')).toBe(false);
   });
 });

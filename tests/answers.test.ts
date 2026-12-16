@@ -3,7 +3,8 @@
 // daemon, the prompt hook carrying waiting answers once, editing and withdrawing, and `vitrine
 // answer` and `vitrine action list` as the owner runs them.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
-import { rmSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   AnswerError,
   answerPrompt,
@@ -11,6 +12,7 @@ import {
   deliverNow,
   editAnswer,
   giveAnswer,
+  goneSessions,
   promptAnswers,
   sendFailed,
   startSending,
@@ -40,11 +42,15 @@ process.env.CLAUDE_CONFIG_DIR = cli.claude;
 let db: Db;
 const T0 = Date.UTC(2026, 0, 1);
 
+/** A folder that exists, for the sessions whose folder must be there. */
+const SHOP = join(cli.home, 'shop');
+
 beforeAll(() => {
   db = open();
+  mkdirSync(SHOP, { recursive: true });
   for (const id of ['plain', 'hosted', 'cli', 'hook']) store.ensureSession(db, id, { name: id });
   createHosted(db, {
-    cwd: '/Users/me/shop',
+    cwd: SHOP,
     claudeSessionId: 'hosted',
     state: 'running',
     origin: 'new',
@@ -201,23 +207,26 @@ describe('sending now', () => {
     expect((await deliverNow(db, q.id, ok)).delivery?.state).toBe('sent');
   });
 
-  test('an archived session: the To do list says so; sent now, it is brought back first', async () => {
+  test('an archived session: its answer waits apart from the open items; sent now, it is brought back first', async () => {
     store.ensureSession(db, 'shelved', { name: 'shelved' });
     const row = createHosted(db, {
-      cwd: '/Users/me/shelf',
+      cwd: SHOP,
       claudeSessionId: 'shelved',
       state: 'sleeping',
       origin: 'new',
     });
     archive(db, [row.id], 'owner');
     const q = ask('shelved', 'Keep the old API?');
-    // For the next prompt: it waits, and the session stays archived.
+    // For the next prompt: it waits, and the session stays archived; not among the open items.
     giveAnswer(db, q.id, 'Yes', 'next', T0);
-    const listed = listTodo(db, 'open', T0).waiting?.find((i) => i.record.id === q.id);
+    const todo = listTodo(db, 'open', T0);
+    expect(todo.waiting?.some((i) => i.record.id === q.id)).toBe(false);
+    const listed = todo.waitingGone?.find((i) => i.record.id === q.id);
     expect(listed?.session).toMatchObject({
       id: 'shelved',
       archived: true,
       hostedState: 'sleeping',
+      gone: 'archived',
     });
     expect(getHosted(db, row.id)?.archivedAt).not.toBeNull();
     // Sent now: back in the lists, then typed in (the daemon wakes it in its turn).
@@ -282,6 +291,23 @@ describe('with the next prompt', () => {
     expect(todo.items.some((i) => i.record.id === q.id)).toBe(false);
   });
 
+  test('a session whose folder is gone: its answer waits apart, and withdrawn it is no answer at all', () => {
+    const temp = join(cli.home, 'tmp-session');
+    mkdirSync(temp, { recursive: true });
+    store.ensureSession(db, 'temp', { name: 'temp', cwd: temp });
+    const q = ask('temp', 'Which size?');
+    giveAnswer(db, q.id, 'Large, please', 'next', T0);
+    expect(listTodo(db, 'open', T0).waiting?.some((i) => i.record.id === q.id)).toBe(true);
+    rmSync(temp, { recursive: true, force: true });
+    const todo = listTodo(db, 'open', T0);
+    expect(todo.waiting?.some((i) => i.record.id === q.id)).toBe(false);
+    expect(todo.waitingGone?.find((i) => i.record.id === q.id)?.session.gone).toBe('folder');
+    expect(goneSessions(db, ['temp', 'hosted', 'nobody'])).toEqual(new Map([['temp', 'folder']]));
+    withdrawAnswer(db, q.id);
+    const after = listTodo(db, 'open', T0);
+    expect(after.waitingGone?.some((i) => i.record.id === q.id)).toBe(false);
+  });
+
   test('the words for several answers', () => {
     expect(answersContext([])).toBeNull();
   });
@@ -321,6 +347,45 @@ describe('the command and the hook', () => {
     expect(again.code).not.toBe(0);
     expect(again.err).toContain('is answered already');
     expect((await cli.run(['answer', q.id, 'x', '--now', '--next'])).err).toContain('not both');
+  });
+
+  test('vitrine answer --withdraw takes an answer back; action list shows a gone session’s answers apart', async () => {
+    const q = ask('cli', 'Ship on Friday?');
+    await cli.run(['answer', q.id, 'Monday', '--next']);
+    const back = await cli.run(['answer', '--withdraw', `q${q.position}`, '--session', 'cli']);
+    expect(back.err).toBe('');
+    expect(back.out.trim()).toBe(
+      `withdrew the answer to q${q.position}: the question is open again`,
+    );
+    expect(reread(q.id)).toMatchObject({ state: 'open', answer: null, delivery: null });
+    const twice = await cli.run(['answer', '--withdraw', q.id]);
+    expect(twice.code).not.toBe(0);
+    expect(twice.err).toContain('does not wait any more');
+    expect((await cli.run(['answer', '--withdraw', q.id, 'text'])).err).toContain('no answer text');
+
+    // A session that is gone (archived): its answer is apart, with the way to withdraw it.
+    store.ensureSession(db, 'gone-cli', { name: 'Old test session' });
+    const shelf = createHosted(db, {
+      cwd: SHOP,
+      claudeSessionId: 'gone-cli',
+      state: 'exited',
+      origin: 'new',
+    });
+    archive(db, [shelf.id], 'owner');
+    const left = ask('gone-cli', 'Which size?');
+    giveAnswer(db, left.id, 'Large, please', 'next', T0);
+    const listed = await cli.run(['action', 'list', '--all', '--session', 'cli']);
+    expect(listed.out).not.toMatch(/not delivered yet:[^\n]*\n(?: {2}.*\n)*.*Large, please/);
+    expect(listed.out).toContain(
+      '1 answer left for a session that is gone (archived, or its folder removed); not open:',
+    );
+    expect(listed.out).toContain(
+      `"Large, please" (archived; vitrine answer --withdraw ${left.id})`,
+    );
+    expect((await cli.run(['answer', '--withdraw', left.id])).code).toBe(0);
+    expect((await cli.run(['action', 'list', '--all', '--session', 'cli'])).out).not.toContain(
+      'Large, please',
+    );
   });
 
   test('the prompt hook says nothing, quickly, when nothing waits', () => {

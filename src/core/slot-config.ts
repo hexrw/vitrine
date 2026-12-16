@@ -328,6 +328,7 @@ const WRAPPERS = new Set([
   'nice',
   'timeout',
   'gtimeout',
+  'xargs',
   '--',
 ]);
 
@@ -363,25 +364,65 @@ function shape(words: readonly string[]): string {
   return out.join(' ');
 }
 
+/** A word the shell expands from a variable the line does not set: its program is unknown. */
+const UNRESOLVED = /\$(\w|\{)/;
+
 /**
  * The forms one simple command takes for the patterns: the command as it stands, then, while
  * its program is a script given by path (`/opt/x/with-lock scripts/pinned-bun run build`), what
  * that script runs. Each form has leading `VAR=value` words, wrappers and their options dropped,
  * the program's folder dropped, a program named for a runtime read as it (`pinned-bun` is `bun`)
  * and `--prefix DIR` / `-C DIR` / `--cwd DIR` taken out (`npm --prefix web run dev` is
- * `npm run dev`).
+ * `npm run dev`). A program the shell takes from a variable the line does not set (`$LOCK`,
+ * `$S/one-at-a-time`) cannot be known: each run of words after it is a form of its own, so the
+ * command it may run decides (`$LOCK --wait 30 npm run dev` is `npm run dev`).
  */
-export function normalisations(segment: string): string[] {
+export function normalisations(segment: string, depth = 0): string[] {
   const forms: string[] = [];
   let words = segment.trim().split(/\s+/).filter(Boolean);
   for (let guard = 0; guard < 4; guard++) {
     words = dropLeading(words);
-    if (words.length === 0) break;
+    const program = words[0];
+    if (program === undefined) break;
+    if (UNRESOLVED.test(program)) {
+      if (depth < 3) {
+        for (let i = 1; i < Math.min(words.length, 32); i++) {
+          forms.push(...normalisations(words.slice(i).join(' '), depth + 1));
+        }
+      }
+      break;
+    }
     forms.push(shape(words));
-    if (words.length < 2 || !isWrapperScript(words[0] ?? '')) break;
+    if (words.length < 2 || !isWrapperScript(program)) break;
     words = words.slice(1);
   }
   return forms;
+}
+
+/** Words that set variables for what follows them: `export S=/opt/x`, a bare `S=/opt/x`. */
+const DECLARE = new Set(['export', 'local', 'declare', 'typeset', 'readonly']);
+
+/**
+ * A simple command that only sets variables (`S=/opt/x`, `export S=/opt/x`) records them and
+ * gives null; any other has the variables recorded so far put in where it uses them (`$S`,
+ * `${S}`), as the shell would expand them.
+ */
+function expandVariables(segment: string, vars: Map<string, string>): string | null {
+  const words = segment.trim().split(/\s+/).filter(Boolean);
+  const put = (word: string) =>
+    word.replace(/\$(?:\{(\w+)\}|(\w+))/g, (whole, braced?: string, bare?: string) => {
+      const value = vars.get(braced ?? bare ?? '');
+      return value ?? whole;
+    });
+  const sets = words.filter((w, i) => !(i === 0 && DECLARE.has(w)) && !w.startsWith('-'));
+  if (words.length > 0 && sets.length > 0 && sets.every((w) => /^\w+=/.test(w))) {
+    for (const word of sets) {
+      const at = word.indexOf('=');
+      vars.set(word.slice(0, at), put(word.slice(at + 1)));
+    }
+    return null;
+  }
+  return words.map(put).join(' ');
 }
 
 /** One simple command as the patterns see it first (see `normalisations`). */
@@ -417,11 +458,17 @@ export interface Heavy {
 
 const HELP = /(^| )(--help|-h|--version|-V)( |$)/;
 
+/** Quoted text with a space in it is left out (`echo "npm run dev"`); one quoted word is a word. */
+const unquote = (quoted: string) => {
+  const inner = quoted.slice(1, -1);
+  return /\s/.test(inner) || inner === '' ? ' Q ' : inner;
+};
+
 /**
- * Whether a shell command line starts heavy work, and what kind. Looks into `sh -c '...'`
- * strings (not over ssh), leaves quoted text and here-documents out, and checks each simple
- * command of the line. `VITRINE_SLOT=light` anywhere makes the line light, `VITRINE_SLOT=heavy`
- * heavy.
+ * Whether a shell command line starts heavy work, and what kind. Looks into `sh -c '...'` and
+ * `eval '...'` strings (not over ssh), leaves quoted text and here-documents out, puts in the
+ * variables the line sets itself, and checks each simple command of the line.
+ * `VITRINE_SLOT=light` anywhere makes the line light, `VITRINE_SLOT=heavy` heavy.
  */
 export function classify(command: string, kinds: readonly Compiled[]): Heavy | null {
   if (new RegExp(`(^|\\s)${OVERRIDE}=(light|off|0)(\\s|$)`).test(command)) return null;
@@ -429,15 +476,18 @@ export function classify(command: string, kinds: readonly Compiled[]): Heavy | n
     return { kind: null, phrase: 'a command marked heavy' };
   }
   if (!/\bssh\b/.test(command)) {
-    for (const m of command.matchAll(/\b(?:bash|zsh|sh)\s+-\w*c\s+(['"])([\s\S]*?)\1/g)) {
+    for (const m of command.matchAll(/\b(?:(?:bash|zsh|sh)\s+-\w*c|eval)\s+(['"])([\s\S]*?)\1/g)) {
       const inner = classify(m[2] ?? '', kinds);
       if (inner) return inner;
     }
   }
   let text = command.replace(/<<-?\s*['"]?(\w+)['"]?[\s\S]*?\n\1\b/g, ' ');
-  text = text.replace(/'[^']*'/g, ' Q ');
-  text = text.replace(/"(?:\\.|[^"\\])*"/g, ' Q ');
-  for (const segment of text.split(/&&|\|\||[;|&\n]|\$\(|`|\(|\)/)) {
+  text = text.replace(/'[^']*'/g, unquote);
+  text = text.replace(/"(?:\\.|[^"\\])*"/g, unquote);
+  const vars = new Map<string, string>();
+  for (const part of text.split(/&&|\|\||[;|&\n]|\$\(|`|\(|\)/)) {
+    const segment = expandVariables(part, vars);
+    if (segment === null) continue;
     for (const seg of normalisations(segment)) {
       if (HELP.test(seg)) break;
       for (const kind of kinds) {

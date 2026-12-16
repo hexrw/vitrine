@@ -701,6 +701,129 @@ test('the list narrows with the split and never scrolls sideways', async ({ page
   }
 });
 
+test('the bar holds still as the terminal takes and loses the focus: one click on Chat switches', async ({
+  page,
+}) => {
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  // Resumed from a transcript, so the bar carries the cache and the context as well: a full bar.
+  const resume = 'e2eba7ba-0000-4000-8000-000000000001';
+  const folder = join(
+    dirname(dirname(shop)),
+    'claude',
+    'projects',
+    shop.replace(/[^A-Za-z0-9-]/g, '-'),
+  );
+  mkdirSync(folder, { recursive: true });
+  const at = (ms: number) => new Date(Date.now() - 10 * 60_000 + ms).toISOString();
+  writeFileSync(
+    join(folder, `${resume}.jsonl`),
+    [
+      {
+        type: 'user',
+        sessionId: resume,
+        cwd: shop,
+        isSidechain: false,
+        timestamp: at(-1000),
+        promptSource: 'typed',
+        origin: { kind: 'human' },
+        message: { role: 'user', content: 'Round the totals once' },
+      },
+      {
+        type: 'api-request',
+        sessionId: resume,
+        id: `req-${resume}`,
+        timestamp: at(0),
+        querySource: 'repl_main_thread',
+      },
+      {
+        parentUuid: 'p',
+        isSidechain: false,
+        message: {
+          model: 'claude-opus-5-5',
+          id: `msg-${resume}`,
+          type: 'message',
+          role: 'assistant',
+          content: [{ type: 'text', text: 'Done: the totals are rounded once.' }],
+          usage: {
+            input_tokens: 4,
+            output_tokens: 30,
+            cache_read_input_tokens: 570_200,
+            cache_creation_input_tokens: 1000,
+            cache_creation: { ephemeral_1h_input_tokens: 1000, ephemeral_5m_input_tokens: 0 },
+          },
+        },
+        requestRef: `req-${resume}`,
+        promptCacheRequested: '1h',
+        type: 'assistant',
+        timestamp: at(20_000),
+        sessionId: resume,
+        cwd: shop,
+      },
+    ]
+      .map((l) => `${JSON.stringify(l)}\n`)
+      .join(''),
+  );
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd: shop, title: 'Coupon totals, rounded once', resume, cols: 100, rows: 30 },
+  });
+  expect(res.status()).toBe(201);
+  const { session } = (await res.json()) as HostedSessionResponse;
+
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/sessions');
+    await page.evaluate(() => localStorage.setItem('vitrine.sessions.pane', 'terminal'));
+    await page.goto(`/sessions/${session.id}`);
+    await shows(page, /fake claude \S+ ready/);
+    const bar = page.locator('[data-terminal-bar]');
+    await expect(bar.locator('[data-context-meter]')).toBeVisible({ timeout: 30_000 });
+    const input = page.locator('.xterm-helper-textarea');
+    /** Every box of the bar that is there focused or not: its parts, the title's lines, the switch's. */
+    const boxes = () =>
+      bar.evaluate((el) =>
+        [
+          ...el.children,
+          ...el.querySelectorAll('[data-terminal-title] ~ p, [data-terminal-title]'),
+          ...el.querySelectorAll('[data-pane-switch] > *'),
+        ].map((part) => {
+          const r = part.getBoundingClientRect();
+          return `${part.tagName} ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)}`;
+        }),
+      );
+    const overflow = () => bar.evaluate((el) => el.scrollWidth - el.clientWidth);
+    const chat = bar.getByRole('radio', { name: 'Chat' });
+
+    // One real click on Chat, the terminal focused: the chat shows at once.
+    await input.focus();
+    await expect(bar.getByText('leaves the terminal')).toBeVisible();
+    const box = await chat.boundingBox();
+    if (!box) throw new Error('no Chat');
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(chat).toHaveAttribute('aria-checked', 'true');
+
+    // Back to the terminal. It has the focus, then loses it: nothing in the bar moves, and
+    // nothing runs past its end (a control past it would scroll the pane as it takes the focus).
+    await bar.getByRole('radio', { name: 'Terminal' }).click();
+    await input.focus();
+    await expect(bar.getByText('leaves the terminal')).toBeVisible();
+    const focused = await boxes();
+    expect(await overflow()).toBeLessThanOrEqual(0);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await expect(bar.getByText('leaves the terminal')).toBeHidden();
+    expect(await boxes()).toEqual(focused);
+    expect(await overflow()).toBeLessThanOrEqual(0);
+  } finally {
+    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+  }
+});
+
 test('a list of sessions: grouped by project, filtered, ordered, folded, and live', async ({
   page,
   context,

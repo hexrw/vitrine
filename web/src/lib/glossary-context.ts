@@ -8,9 +8,8 @@ export const CONTEXT = {
   long: (tokens: string, window: string, percent: number) =>
     `Context ${tokens} of ${window} tokens, ${percent}%`,
   longNoWindow: (tokens: string) => `Context ${tokens} tokens`,
-  /** The bar's figure: "571k of 1M · 57%". */
-  ofWindow: (tokens: string, window: string, percent: number) =>
-    `${tokens} of ${window} · ${percent}%`,
+  /** What the bar's figure adds to the tokens ("571k of 1M · 57%"); a narrow bar leaves it out. */
+  windowShare: (window: string, percent: number) => ` of ${window} · ${percent}%`,
   /** How fresh it is: the transcript's last write. */
   asOf: (ago: string) => `as of ${ago} ago`,
   asOfNow: 'as of now',

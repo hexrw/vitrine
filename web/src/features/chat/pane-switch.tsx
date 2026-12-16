@@ -3,6 +3,7 @@
 // choice is remembered in this browser; one this browser has not made follows the setting
 // sessionDefaultView. On a phone only the other view's button shows, to leave the bar room (the
 // chosen one, which carries the thumb, is hidden). The two segments are equal (`auto-cols-fr`).
+// Their words show where the session's pane (the container `pane`) is wide enough for them.
 import type { SessionDefaultView } from '@shared/types';
 import { MessageSquare, SquareTerminal } from 'lucide-react';
 import type { KeyboardEvent } from 'react';
@@ -66,7 +67,7 @@ export function PaneSwitch({ view, onView }: { view: PaneView; onView: (view: Pa
         className="h-7.5 gap-1.5 px-2.5 pointer-coarse:h-11 max-sm:data-[state=on]:hidden"
       >
         <MessageSquare aria-hidden="true" />
-        <span className="max-lg:sr-only">{CHAT.chat}</span>
+        <span className="@max-6xl/pane:sr-only">{CHAT.chat}</span>
       </ToggleGroupItem>
       <ToggleGroupItem
         value="terminal"
@@ -76,7 +77,7 @@ export function PaneSwitch({ view, onView }: { view: PaneView; onView: (view: Pa
         className="h-7.5 gap-1.5 px-2.5 pointer-coarse:h-11 max-sm:data-[state=on]:hidden"
       >
         <SquareTerminal aria-hidden="true" />
-        <span className="max-lg:sr-only">{CHAT.terminal}</span>
+        <span className="@max-6xl/pane:sr-only">{CHAT.terminal}</span>
       </ToggleGroupItem>
     </ToggleGroup>
   );
