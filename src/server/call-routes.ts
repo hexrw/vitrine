@@ -17,10 +17,12 @@ import {
 import { sessionWindow } from '../core/compact.ts';
 import { selfCompactOf } from '../core/compact-store.ts';
 import type { Db } from '../core/db.ts';
+import { listHosted } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import { readLive } from '../core/sessions.ts';
 import * as store from '../core/store.ts';
 import type { SessionCallsResponse, SessionNow, SessionsNowResponse } from '../shared/types.ts';
+import { actionsOf } from './master/store.ts';
 import { refused } from './skill-routes.ts';
 
 const SESSION_ID = /^[\w.-]{1,100}$/;
@@ -64,9 +66,14 @@ export function callRoutes(app: Hono, db: Db): void {
   ): SessionCallsResponse => {
     // A session's switch and the prompts it accepted are kept by Vitrine, not read from the
     // transcript: they show before its first prompt has written one.
+    // So are the master agent's acts on it, by its Claude session or its terminal's record.
+    const hostedIds = listHosted(db)
+      .filter((r) => r.claudeSessionId === answer.sessionId)
+      .map((r) => r.id);
     const accepted = {
       autoAccepts: autoAcceptsOf(db, answer.sessionId),
       autoAcceptSwitches: switchesOf(db, answer.sessionId),
+      masterActions: actionsOf(db, answer.sessionId, hostedIds),
     };
     if (answer.missing) return { ...answer, ...accepted };
     let state = answer.state;

@@ -88,6 +88,14 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'master-limit',
+    label: 'Master limit',
+    description: 'The master used its daily limit and waits for tomorrow.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'plugin-update',
     label: 'Plugin update',
     description: 'A newer version of an installed plugin is in its marketplace.',

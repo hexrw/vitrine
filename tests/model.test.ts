@@ -609,12 +609,16 @@ describe('upgrading to icons', () => {
 
 describe('upgrading to names given with Rename', () => {
   test('sessions gain given_title, empty, keep their rows, and a second run changes nothing', () => {
+    // Its step is the last that adds LATER_COLUMNS, so the case holds when a step of plain tables
+    // lands after it.
+    const step = MIGRATIONS.findLastIndex((m) => typeof m === 'function');
+    expect(step).toBeGreaterThan(VERSIONS_STEP);
     const path = join(HOME, 'before-given-title.db');
     const before = open(path);
     before.sqlite.exec(
       `ALTER TABLE sessions DROP COLUMN given_title;
        INSERT INTO sessions (id, name, status) VALUES ('s1', 'Fix the cart', 'ended');
-       PRAGMA user_version = ${SCHEMA_VERSION - 1};`,
+       PRAGMA user_version = ${step};`,
     );
     before.sqlite.close();
     const up = open(path);
@@ -624,7 +628,7 @@ describe('upgrading to names given with Rename', () => {
     ]);
     up.sqlite.exec(
       `UPDATE sessions SET given_title = 'Cart, by hand';
-       PRAGMA user_version = ${SCHEMA_VERSION - 1};`,
+       PRAGMA user_version = ${step};`,
     );
     up.sqlite.close();
     const again = open(path);
@@ -994,6 +998,58 @@ describe('upgrading to groups on the Sessions list', () => {
       n: 0,
     });
     expect(again.sqlite.query('SELECT id FROM hosted_sessions').all()).toEqual([{ id: 'h1' }]);
+    again.sqlite.close();
+  });
+});
+
+describe("upgrading to the master agent's tables", () => {
+  test('a store gains the master tables, empty, keeps its sessions and the helper, and a second run changes nothing', () => {
+    // Found by what it makes, so another migration added before or after it moves nothing here.
+    const step = MIGRATIONS.findIndex(
+      (m) => typeof m === 'string' && m.includes('master_conversations'),
+    );
+    expect(step).toBeGreaterThan(0);
+    const tables = [
+      'master_cards',
+      'master_actions',
+      'master_sends',
+      'master_watches',
+      'master_digests',
+      'master_messages',
+      'master_conversations',
+    ];
+    const path = join(HOME, 'before-master.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `${tables.map((name) => `DROP TABLE ${name};`).join('\n')}
+       INSERT INTO sessions (id, started_at, updated_at) VALUES ('s1', 1, 1);
+       INSERT INTO helper_conversations (id, start, started_at, active_at) VALUES ('c1', 'first', 1, 1);
+       PRAGMA user_version = ${step};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    for (const name of tables) {
+      expect(up.sqlite.query(`SELECT count(*) AS n FROM ${name}`).get()).toEqual({ n: 0 });
+    }
+    expect(up.sqlite.query('SELECT id FROM sessions').all()).toEqual([{ id: 's1' }]);
+    expect(up.sqlite.query('SELECT id FROM helper_conversations').all()).toEqual([{ id: 'c1' }]);
+    up.sqlite.exec(
+      `INSERT INTO master_conversations (id, started_at, active_at) VALUES ('m1', 1, 1);
+       INSERT INTO master_messages (id, conversation_id, role, state, created_at)
+         VALUES ('mm1', 'm1', 'owner', 'done', 1);
+       INSERT INTO master_cards (id, message_id, kind, target, payload, state, created_at)
+         VALUES ('k1', 'mm1', 'wake', 'h1', '{}', 'open', 1);
+       PRAGMA user_version = ${step};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, state FROM master_cards').all()).toEqual([
+      { id: 'k1', state: 'open' },
+    ]);
+    expect(again.sqlite.query('SELECT started_by FROM master_messages').all()).toEqual([
+      { started_by: 'owner' },
+    ]);
     again.sqlite.close();
   });
 });

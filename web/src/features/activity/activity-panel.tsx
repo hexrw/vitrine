@@ -8,7 +8,7 @@
 // private text and are shown as text only, never as HTML.
 import type { CallAgent, ToolCall } from '@shared/types';
 import { Link } from '@tanstack/react-router';
-import { Check, ChevronRight, CircleSlash, FoldVertical, ShieldCheck, X } from 'lucide-react';
+import { Bot, Check, ChevronRight, CircleSlash, FoldVertical, ShieldCheck, X } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { imageUrl, useSessionCalls } from '@/api/calls';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -29,6 +29,7 @@ import {
 import { acceptedEntries, switchEntries } from '@/lib/auto-accept';
 import { isHttpUrl } from '@/lib/files';
 import { CALL_STATE, COMPACT, PANEL } from '@/lib/glossary-activity';
+import { masterEntries } from '@/lib/master-activity';
 import { type CompactEntry, compactEntries, interleave } from '@/lib/self-compact';
 import { cn } from '@/lib/utils';
 import { StateSection } from './state-section';
@@ -243,7 +244,9 @@ function CompactRow({ entry }: { entry: CompactEntry }) {
         )}
       >
         <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center">
-          {entry.kind === 'accepted' || entry.kind === 'switch' ? (
+          {entry.kind === 'master' ? (
+            <Bot className="size-3.5 text-muted-foreground" />
+          ) : entry.kind === 'accepted' || entry.kind === 'switch' ? (
             <ShieldCheck
               className={cn(
                 'size-3.5',
@@ -515,6 +518,7 @@ export default function ActivityPanel({
             ...compactEntries(sessionId, held?.selfCompact),
             ...acceptedEntries(held?.autoAccepts),
             ...switchEntries(held?.autoAcceptSwitches),
+            ...masterEntries(held?.masterActions),
           ].sort((a, b) => b.at - a.at)
         : [],
     [sessionId, held],

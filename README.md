@@ -19,6 +19,7 @@ A local board of Claude Code sessions and what each one produced: videos, screen
 | Agent instructions | `instructions.md`, `skills/` | Installed into `~/.claude` by `install.sh` |
 | Hooks | `src/hooks/`, run by `vitrine hook` | Claude Code hooks `install.sh` adds to `~/.claude/settings.json`: the card after compaction, the task-type classifier, reminders to record changes outside version control and how the work was confirmed, what the owner did with the session's action items and said of its checks; and two `http` hooks to the server for the chat view (the reply's lines, the cards) |
 | Helper | `src/server/helper/`, `src/core/agent/` | A small Claude conversation in the web server that finds sessions, opens pages, changes settings and proposes sessions. See [The helper](#the-helper) |
+| Master agent | `src/server/master/`, `src/core/agent/` | One chat in the web server that knows every session and manages them: starts, wakes, stops, puts to sleep, compacts, archives, keeps awake and renames, as cards you press or at once when you pick the session with @. See [The master agent](#the-master-agent) |
 | Ansible | `ansible/`, run by `./deploy` | Installs on this or other machines, with secrets from an encrypted vault |
 
 ## Install on a machine
@@ -376,6 +377,12 @@ A small Claude conversation on every page: ⌘J (Ctrl+J), Ask the helper at the 
 
 It runs in the web server through the Agent SDK with the machine's own `claude` and login (or `ANTHROPIC_API_KEY`), Haiku by default, with no tools but Vitrine's and none of the machine's Claude Code set-up, so a message costs a few hundredths of a cent. One `claude` process per message, closed when the answer ends. After `helperQuietMinutes` without a message from you the next one starts a new conversation (empty, or with a short summary); earlier ones stay in the panel's menu and conversations go after `helperKeepDays`. Its endpoints take the same checks as the hosted sessions'; past `helperDailyBudgetUsd` or your Claude usage limit it says so and waits. Its runs in `data/vitrine-helper` never show on the board. How it works: [docs/helper.md](docs/helper.md).
 
+## The master agent
+
+One long-lived chat on its own page: Master at the sidebar's foot, G then M, or the palette. It knows every session through short digests and its tools (what waits on you, what works, what one said last), and manages the sessions Vitrine runs: start a new one or resume an ended one, wake, stop a turn, put to sleep, compact, archive or bring back, keep awake, rename. Pick a session with @ and ask ("@Billing stop", "@Docs rename to Docs v2") and it acts at once when the server's rule allows (a cheap wake, an idle session to sleep, a reversible mark with Undo); anything else, and any session named only in words, is a card you press, showing the exact target and what will be typed. A new session is always a card: one press starts it, on the model it names. Send as mine types your own words into the picked session with no model call; its reply comes back into the chat. It cannot yet write to sessions in its own words. Every act shows in that session's Activity. It never changes what accepts permission prompts, hooks, skills, settings that are yours alone, logins, secrets, or deletes anything.
+
+It runs in the web server through the Agent SDK beside the helper, Sonnet by default, with no shell, files or web. Per message at most 12 model turns, 20 tool calls and $0.30; per day `masterDailyBudgetUsd`. The switch in its header (Master acts) stops it at once and makes open cards stale. Off (`master`), the page and its endpoints go. How it works: [docs/master.md](docs/master.md).
+
 ## Pull requests and tickets
 
 The provider sync fills in what the work model only knows by address: a pull request's title, state, CI, review and branches; a work item's title, state and type. GitHub (and Enterprise) through GraphQL, 25 records a query; GitLab (gitlab.com and self-hosted, nested groups too) through REST v4; Jira Cloud through one JQL search per 50 keys. Requests are reads only: Vitrine never writes to a provider. It also links the issues a pull request closes, and the tickets whose keys its title or branch names.
@@ -423,6 +430,7 @@ A value a setting does not take is refused, naming what it takes. The same throu
 | Permission prompts | `autoAccept`: nothing (edits, edits-commands, everything), `autoAcceptWaitSeconds`: 20 (0 to 600), `autoAcceptSessions`: hosted (switched, all), `autoAcceptNever`: none (your own words). See [Accepting prompts by itself](docs/chat.md#accepting-prompts-by-itself) |
 | Retention | `trashRetentionDays`: 30, `videoRetentionDays`: keep for good, `todoExpiryDays`: 30, `todoRemindAfterDays`: 3, `skillsTrashDays`: 30 |
 | Helper | `helper`: on, `helperModel`: haiku (sonnet, opus), `helperQuietMinutes`: 15, `helperAfterQuiet`: empty (with a summary), `helperDailyBudgetUsd`: 1.00, `helperKeepDays`: 7 |
+| Master | `master`: on, `masterModel`: sonnet (haiku, opus), `masterActs`: when spoken to (off), `masterDailyBudgetUsd`: 3.00, `masterKeepDays`: 30 |
 | Inbox | `inboxMuted`: slept, cache (the kinds not kept), `inboxToasts`: on, `inboxKeepDays`: 30 |
 | Compaction | `compactReminders`: on, `compactRemindAt`: 60 (% of the auto-compact window), `compactRemindEvery`: 10 (%), `compactContinue`: on, `compactHandoffDir`: empty (`.claude/handoffs` in the project's main checkout) |
 | Usage | `usageFlag`: normal (off, low, high), `usageFlagFloorUsd`: 5.00, `usageShowCost`: on, `usageSessionKeepDays`: 365, `usageDayKeepDays`: keep for good |

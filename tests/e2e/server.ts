@@ -3,7 +3,8 @@
 // it, and no provider sync. GitHub and Jira are fakes (tests/github-stub.ts, tests/jira-stub.ts). Playwright's webServer starts it (see
 // playwright.config.ts) with VITRINE_PORT set; it removes the folder on exit.
 //
-// The helper answers through a stand-in for the Agent SDK (tests/e2e/helper-sdk.ts).
+// The helper and the master answer through stand-ins for the Agent SDK (tests/e2e/helper-sdk.ts,
+// tests/e2e/master-sdk.ts).
 //
 // Icons are fetched from a stand-in for the npm CDN on a port of its own, never from esm.sh.
 //
@@ -112,11 +113,17 @@ process.env.VITRINE_ICON_CDN = iconCdn.url;
 // Imported only now: the store's paths come from the environment set above.
 const { serve } = await import('../../src/server/serve.ts');
 const { fakeHelperSdk } = await import('./helper-sdk.ts');
+const { fakeMasterSdk } = await import('./master-sdk.ts');
 const running = serve({
   github: { credentials: stubCredentials(), fetch: github.fetch, gh: () => fakeGh.path },
   // The helper's model is a few rules (tests/e2e/helper-sdk.ts); no claude runs for it.
   helper: {
     sdk: async () => fakeHelperSdk,
+    claude: async () => ({ ok: true, path: '/bin/false', version: '9.9.9' }),
+  },
+  // The master's too (tests/e2e/master-sdk.ts); its acts reach the e2e daemon for real.
+  master: {
+    sdk: async () => fakeMasterSdk,
     claude: async () => ({ ok: true, path: '/bin/false', version: '9.9.9' }),
   },
 });

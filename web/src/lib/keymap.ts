@@ -30,6 +30,7 @@ export type ShortcutId =
   | 'goTodo'
   | 'goSkills'
   | 'goInbox'
+  | 'goMaster'
   | 'search'
   | 'board.next'
   | 'board.prev'
@@ -158,6 +159,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'goTodo', keys: ['g i'] },
     { id: 'goSkills', keys: ['g k'] },
     { id: 'goInbox', keys: ['g n'] },
+    { id: 'goMaster', keys: ['g m'] },
     { id: 'search', keys: ['/'] },
   ],
   board: [

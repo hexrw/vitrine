@@ -11,9 +11,10 @@ export interface CompactEntry {
   at: number;
   /**
    * accepted: a permission prompt accepted by itself; switch: "Accept prompts by itself" switched
-   * on or off, by whom (lib/auto-accept.ts), among the same lines.
+   * on or off, by whom (lib/auto-accept.ts), among the same lines; master: an act of the master
+   * agent's on the session (lib/master.ts).
    */
-  kind: 'compaction' | 'request' | 'reminder' | 'accepted' | 'switch';
+  kind: 'compaction' | 'request' | 'reminder' | 'accepted' | 'switch' | 'master';
   title: string;
   /** What follows the title, quieter: the focus, the sizes, why it was not done. */
   detail: string | null;

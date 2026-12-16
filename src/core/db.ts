@@ -456,6 +456,50 @@ export const MIGRATIONS: readonly Migration[] = [
   // The name the owner gave a session with Rename (src/daemon/rename.ts), which no title of Claude
   // Code's replaces: sessions.given_title, from LATER_COLUMNS, added only where missing.
   (db) => addLaterColumns(db.sqlite),
+  // The master agent (src/server/master/): its conversations and messages, the cards it proposed
+  // and how each was decided, what it did to a session (shown in that session's Activity), the
+  // messages it typed into sessions (matched by the prompt hook), the sessions it watches for a
+  // reply, and one short digest per session. Tables of their own: nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS master_conversations (
+     id TEXT PRIMARY KEY, claude_session_id TEXT, started_at INTEGER NOT NULL,
+     last_owner_at INTEGER, active_at INTEGER NOT NULL, model TEXT,
+     cost_usd REAL NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'open', seen_at INTEGER);
+   CREATE INDEX IF NOT EXISTS master_conversations_active ON master_conversations (active_at);
+   CREATE TABLE IF NOT EXISTS master_messages (
+     id TEXT PRIMARY KEY,
+     conversation_id TEXT NOT NULL REFERENCES master_conversations(id) ON DELETE CASCADE,
+     role TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', state TEXT NOT NULL,
+     started_by TEXT NOT NULL DEFAULT 'owner', parts TEXT, error TEXT, model TEXT, cost_usd REAL,
+     input_tokens INTEGER, output_tokens INTEGER, first_word_ms INTEGER,
+     created_at INTEGER NOT NULL, ended_at INTEGER);
+   CREATE INDEX IF NOT EXISTS master_messages_conversation
+     ON master_messages (conversation_id, created_at);
+   CREATE INDEX IF NOT EXISTS master_messages_created ON master_messages (created_at);
+   CREATE TABLE IF NOT EXISTS master_cards (
+     id TEXT PRIMARY KEY,
+     message_id TEXT NOT NULL REFERENCES master_messages(id) ON DELETE CASCADE,
+     kind TEXT NOT NULL, target TEXT, payload TEXT NOT NULL, state TEXT NOT NULL,
+     why TEXT, outcome TEXT, created_at INTEGER NOT NULL, decided_at INTEGER, decided_by TEXT);
+   CREATE INDEX IF NOT EXISTS master_cards_message ON master_cards (message_id);
+   CREATE INDEX IF NOT EXISTS master_cards_state ON master_cards (state);
+   CREATE TABLE IF NOT EXISTS master_actions (
+     id TEXT PRIMARY KEY, card_id TEXT, tool TEXT NOT NULL, hosted_id TEXT, session_id TEXT,
+     title TEXT, text TEXT, why TEXT, approved_by TEXT NOT NULL, outcome TEXT NOT NULL,
+     undo TEXT, undone_at INTEGER, at INTEGER NOT NULL);
+   CREATE INDEX IF NOT EXISTS master_actions_hosted ON master_actions (hosted_id, at);
+   CREATE INDEX IF NOT EXISTS master_actions_session ON master_actions (session_id, at);
+   CREATE TABLE IF NOT EXISTS master_sends (
+     action_id TEXT PRIMARY KEY, session_id TEXT, hosted_id TEXT NOT NULL,
+     text_hash TEXT NOT NULL, created_at INTEGER NOT NULL, matched_at INTEGER);
+   CREATE INDEX IF NOT EXISTS master_sends_hash ON master_sends (text_hash, created_at);
+   CREATE TABLE IF NOT EXISTS master_watches (
+     id TEXT PRIMARY KEY, hosted_id TEXT NOT NULL, title TEXT, action_id TEXT,
+     message_id TEXT, since INTEGER NOT NULL, until INTEGER NOT NULL, state TEXT NOT NULL,
+     busy_at INTEGER, asked_at INTEGER, ended_at INTEGER);
+   CREATE INDEX IF NOT EXISTS master_watches_state ON master_watches (state);
+   CREATE TABLE IF NOT EXISTS master_digests (
+     key TEXT PRIMARY KEY, session_id TEXT, hosted_id TEXT, json TEXT NOT NULL,
+     signature TEXT NOT NULL, version INTEGER NOT NULL, updated_at INTEGER NOT NULL);`,
 ];
 
 /**

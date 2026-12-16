@@ -204,6 +204,16 @@ const searchRoute = createRoute({
   ),
 });
 
+/** The master agent's chat: `/master` (docs/master.md). */
+const masterRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/master',
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/master-route')),
+    'MasterRoute',
+  ),
+});
+
 /** What sessions used: `/usage?range=30&split=model&session=<id>` (docs/usage.md). */
 const usageRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -346,6 +356,7 @@ const routeTree = rootRoute.addChildren([
   daysRoute,
   searchRoute,
   usageRoute,
+  masterRoute,
   projectsRoute,
   projectRoute,
   workItemRoute,

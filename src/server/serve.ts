@@ -34,6 +34,7 @@ import { ProviderSync } from '../core/sync.ts';
 import { TicketSearch } from '../core/ticket-search.ts';
 import { sweepTodo } from '../core/todo.ts';
 import { onWhereChange, refreshWhere } from '../core/where-running.ts';
+import { withLifecycle } from '../daemon/archive.ts';
 import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
 import { herdrInstalled, herdrPanes, importHerdr } from '../daemon/herdr.ts';
 import { ChangeHub, createApp } from './app.ts';
@@ -43,6 +44,7 @@ import { GateLog, gate } from './gate.ts';
 import { Helper, type HelperOptions, helperFolder } from './helper/service.ts';
 import { InboxEvents } from './inbox-events.ts';
 import { lifecycleSweep } from './lifecycle.ts';
+import { Master, type MasterOptions, masterFolder } from './master/service.ts';
 import { ServerSlot } from './slot-routes.ts';
 import { TerminalBridge } from './terminals.ts';
 
@@ -182,6 +184,8 @@ export interface ServeOptions {
   github?: GitHubAccessOptions;
   /** The helper's Agent SDK and claude (tests hand it a fake). */
   helper?: Pick<HelperOptions, 'sdk' | 'claude'>;
+  /** The master agent's Agent SDK and claude (tests hand it a fake). */
+  master?: Pick<MasterOptions, 'sdk' | 'claude'>;
 }
 
 export interface Running {
@@ -197,6 +201,7 @@ export function serve({
   port = listenPort(),
   github,
   helper: helperOptions,
+  master: masterOptions,
 }: ServeOptions = {}): Running {
   const db = open();
   // A backup's snapshot or a restore's staging left by a process stopped midway: a copy of the store.
@@ -243,6 +248,28 @@ export function serve({
       if (process.env.VITRINE_HELPER_DEBUG) console.error(`helper: ${line.trimEnd()}`);
     },
   });
+  // The master agent: one chat that knows every session and manages them, behind the bridge's
+  // checks (src/server/master/). It sees the hosted sessions with their life-cycle marks.
+  const master = new Master({
+    db,
+    notify: (ids) => hub.notify(ids),
+    hosted: async () => {
+      try {
+        return withBoardFacts(db, withLifecycle(db, await call('list', {}, { timeoutMs: 5000 })));
+      } catch (error) {
+        if (!(error instanceof DaemonUnavailable)) throw error;
+        return withBoardFacts(
+          db,
+          listHosted(db).map((row) => toHosted(row)),
+        );
+      }
+    },
+    folder: masterFolder(),
+    ...masterOptions,
+    log: (line) => {
+      if (process.env.VITRINE_MASTER_DEBUG) console.error(`master: ${line.trimEnd()}`);
+    },
+  });
   const terminals = new TerminalBridge({
     db,
     host,
@@ -252,6 +279,7 @@ export function serve({
     tickets: new TicketSearch({ credentials: github?.credentials, githubFetch: github?.fetch }),
     slot,
     helper,
+    master,
     chat,
   });
   // The names Host may give, read once as the server starts: a change to config.json or the
@@ -329,6 +357,12 @@ export function serve({
     } catch (error) {
       console.error(error);
     }
+    // The master's earlier conversations and transcripts past masterKeepDays go.
+    try {
+      master.sweep();
+    } catch (error) {
+      console.error(error);
+    }
     // Usage per session past usageSessionKeepDays goes; day totals past usageDayKeepDays.
     try {
       pruneHistory(db);
@@ -395,6 +429,7 @@ export function serve({
       clearInterval(purging);
       chat.close();
       await helper.close();
+      await master.close();
       clearInterval(lifecycling);
       inbox.stop();
       slot.close();

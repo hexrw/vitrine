@@ -1,0 +1,944 @@
+// The master agent, owned by the web server: one long-lived chat per install, shown alike in every
+// tab. Each owner message is one turn of the Agent SDK (src/core/agent/driver.ts, shared with the
+// helper) in its own claude process, resumed by the conversation's Claude session id and closed
+// when the answer ends, so nothing runs while the owner is away. One answer at a time.
+//
+// Besides answers: cards pressed (the server runs the act, no model), Undo of a reversible act,
+// "Send as mine" (the owner's own words typed into a session, no model), the watch that posts a
+// session's reply, and the stop switch (Master acts off). Limits per message (model turns, tool
+// calls, tool output read, cost, time) and per day (masterDailyBudgetUsd); an answer a restart cut
+// off is marked so and the next message resumes.
+import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { type ClaudeCheck, checkClaude, loginTrouble } from '../../core/agent/claude.ts';
+import {
+  type AgentSdk,
+  agentEnv,
+  loadSdk,
+  startTurn,
+  ToolRefusal,
+  type Turn,
+} from '../../core/agent/driver.ts';
+import type { Db } from '../../core/db.ts';
+import { HostedError } from '../../core/hosted.ts';
+import { dayKey, raiseQuietly } from '../../core/inbox.ts';
+import { encodeCwd } from '../../core/indexer.ts';
+import { claudeDir, homeDir } from '../../core/paths.ts';
+import { secret, secretsFile } from '../../core/secrets.ts';
+import { MASTER_FOLDER } from '../../core/sessions.ts';
+import { getSettings, setSettings } from '../../core/settings.ts';
+import type {
+  HelperModel,
+  HostedSession,
+  MasterActs as MasterActsSetting,
+  MasterEvent,
+  MasterMessage,
+  MasterNote,
+  MasterState,
+  MasterTarget,
+} from '../../shared/types.ts';
+import { knownSessions } from '../helper/tools.ts';
+import { daemonActs, type MasterActs } from './acts.ts';
+import { type CardDeps, runCard } from './cards.ts';
+import { boardNote, refreshDigests } from './digests.ts';
+import { ownerPrompt, sinceNote, systemPrompt } from './prompt.ts';
+import type { StartedBy, TurnFacts } from './rules.ts';
+import {
+  addAction,
+  addMessage,
+  cardsOfMessage,
+  createConversation,
+  currentConversation,
+  forgetConversations,
+  getAction,
+  getCard,
+  markCut,
+  markUndone,
+  messagesSince,
+  reopenDeciding,
+  saveMessage,
+  spentSince,
+  staleOpenCards,
+  takeCard,
+  toConversation,
+  updateCard,
+  updateConversation,
+} from './store.ts';
+import { type MasterTool, masterTools } from './tools.ts';
+import { Watches } from './watches.ts';
+
+export class MasterError extends Error {
+  constructor(
+    message: string,
+    readonly status: 400 | 403 | 404 | 409 | 429 | 503,
+  ) {
+    super(message);
+  }
+}
+
+const DAY_MS = 86_400_000;
+
+/** Where the master works: <data>/vitrine-master, a name kept off the board (isVitrineFolder). */
+export function masterFolder(): string {
+  return join(homeDir(), MASTER_FOLDER);
+}
+
+/** The longest owner message to the master. */
+export const TEXT_MAX = 4000;
+/** The longest text "Send as mine" types into a session. */
+export const DIRECT_MAX = 20_000;
+/** The most sessions one message picks with @. */
+export const PICKS_MAX = 10;
+
+export interface MasterLimits {
+  /** Model turns (calls) in one answer. */
+  turns: number;
+  /** Tool calls in one answer. */
+  toolCalls: number;
+  /** What one answer may cost, list price. */
+  messageUsd: number;
+  /** How long one answer may take. */
+  deadlineMs: number;
+  /** How long an answer told to stop may take to end before its claude is closed. */
+  stopGraceMs: number;
+  /** Tool output read in one answer, in tokens (about four characters each). */
+  readTokens: number;
+}
+
+export const LIMITS: MasterLimits = {
+  turns: 12,
+  toolCalls: 20,
+  messageUsd: 0.3,
+  deadlineMs: 180_000,
+  stopGraceMs: 10_000,
+  readTokens: 40_000,
+};
+
+export interface MasterOptions {
+  db: Db;
+  /** Tells every open page that something changed. */
+  notify: (sessions?: readonly string[]) => void;
+  /** The hosted sessions as the Sessions page lists them. */
+  hosted: () => Promise<HostedSession[]>;
+  /** What acts on sessions; the daemon's own calls unless a test hands a fake. */
+  acts?: MasterActs;
+  sdk?: () => Promise<AgentSdk>;
+  claude?: () => Promise<ClaudeCheck>;
+  now?: () => number;
+  folder?: string;
+  limits?: Partial<MasterLimits>;
+  log?: (line: string) => void;
+  /** The watch: how often it reads, and the reply it finds (tests). */
+  watchEveryMs?: number;
+  reply?: (hostedId: string, since: number) => { text: string; at: number } | null;
+}
+
+const startOfDay = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
+const pad = (n: number) => String(n).padStart(2, '0');
+const clock = (ms: number) => {
+  const d = new Date(ms);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+const LIMIT_WAIT_MS = 5 * 60_000;
+const SAVE_EVERY_MS = 1000;
+
+/** Where the owner changes the daily limit, in the words of the Settings page. */
+const DAILY_WHERE = 'Settings, Master, Master daily limit';
+const ACTS_WHERE = 'the switch in the Master page’s header, or Settings, Master, Master acts';
+
+interface Running {
+  message: MasterMessage;
+  /** The owner's message this answer is for. */
+  ownerId: string;
+  conversationId: string;
+  turn: Turn | null;
+  why: 'stopped' | 'deadline' | 'tools' | 'closed' | 'off' | null;
+  savedAt: number;
+  hardStop: ReturnType<typeof setTimeout> | null;
+}
+
+function paragraphAfter(before: string, text: string): string {
+  if (before.trim() === '' || /\n\s*\n\s*$/.test(before) || /^\s*\n\s*\n/.test(text)) return text;
+  const end = before.endsWith('\n') ? '\n' : '\n\n';
+  return `${end}${text.replace(/^[ \t]+/, '')}`;
+}
+
+export class Master {
+  readonly #o: MasterOptions;
+  readonly #limits: MasterLimits;
+  readonly #acts: MasterActs;
+  readonly #watches: Watches;
+  readonly #listeners = new Set<(event: MasterEvent) => void>();
+  #running: Running | null = null;
+  #done: Promise<void> = Promise.resolve();
+  #limit: MasterState['limit'] = null;
+  #limitAt = 0;
+  #problem: string | null = null;
+  #checked = false;
+
+  constructor(options: MasterOptions) {
+    this.#o = options;
+    this.#limits = { ...LIMITS, ...options.limits };
+    this.#acts = options.acts ?? daemonActs(options.db, options.notify);
+    const cut = markCut(options.db, this.#now());
+    if (cut > 0) console.warn(`vitrine: ${cut} master answer(s) were cut off by a restart`);
+    reopenDeciding(options.db);
+    this.#watches = new Watches({
+      db: options.db,
+      now: () => this.#now(),
+      hosted: options.hosted,
+      reply: options.reply,
+      post: (note) => this.#post(note),
+      everyMs: options.watchEveryMs,
+    });
+    this.#watches.resume();
+  }
+
+  #now(): number {
+    return (this.#o.now ?? Date.now)();
+  }
+
+  folder(): string {
+    return this.#o.folder ?? masterFolder();
+  }
+
+  enabled(): boolean {
+    return getSettings(this.#o.db).master !== false;
+  }
+
+  #settings() {
+    const s = getSettings(this.#o.db);
+    return {
+      model: (s.masterModel ?? 'sonnet') as HelperModel,
+      acts: (s.masterActs ?? 'spoken') as MasterActsSetting,
+      cap: s.masterDailyBudgetUsd ?? 3,
+      keepDays: s.masterKeepDays ?? 30,
+    };
+  }
+
+  subscribe(listener: (event: MasterEvent) => void): () => void {
+    this.#listeners.add(listener);
+    return () => {
+      this.#listeners.delete(listener);
+    };
+  }
+
+  #emit(event: MasterEvent): void {
+    for (const listener of this.#listeners) {
+      try {
+        listener(event);
+      } catch {
+        // a closed stream
+      }
+    }
+  }
+
+  #emitState(): void {
+    if (this.#listeners.size > 0) this.#emit({ t: 'state', state: this.state() });
+  }
+
+  async check(): Promise<void> {
+    if (this.#checked && this.#problem === null) return;
+    const found = await (this.#o.claude ?? checkClaude)();
+    this.#checked = true;
+    this.#problem = found.ok ? null : found.why;
+  }
+
+  #limitNow(): MasterState['limit'] {
+    const limit = this.#limit;
+    if (!limit) return null;
+    const until = limit.resetsAt ?? this.#limitAt + LIMIT_WAIT_MS;
+    if (limit.status === 'reached' && until <= this.#now()) return null;
+    return limit;
+  }
+
+  /** The running answer as it stands, with its cards. */
+  #live(message: MasterMessage): MasterMessage {
+    return { ...message, cards: cardsOfMessage(this.#o.db, message.id) };
+  }
+
+  state(): MasterState {
+    const { db } = this.#o;
+    const s = this.#settings();
+    const row = currentConversation(db);
+    const conversation = row ? toConversation(db, row) : null;
+    const running = this.#running;
+    if (conversation && running?.conversationId === conversation.id) {
+      conversation.messages = conversation.messages.map((m) =>
+        m.id === running.message.id ? this.#live(running.message) : m,
+      );
+    }
+    const spent = spentSince(db, startOfDay(this.#now()));
+    return {
+      enabled: this.enabled(),
+      acts: s.acts,
+      conversation,
+      answering: running?.message.id ?? null,
+      model: s.model,
+      today: { costUsd: spent.costUsd, capUsd: s.cap, messages: spent.messages },
+      limit: this.#limitNow(),
+      problem: this.#problem,
+      watching: this.#watches.watching(),
+    };
+  }
+
+  #refuseIfOff(): void {
+    if (!this.enabled()) {
+      throw new MasterError('The master is off; turn it on in Settings, under Master.', 403);
+    }
+  }
+
+  #refuseIfBusy(): void {
+    if (this.#running) throw new MasterError('The master is answering; wait, or stop it.', 409);
+  }
+
+  /** The sessions picked with @, as targets; refused when one is not a session Vitrine runs. */
+  async #picks(ids: readonly string[]): Promise<MasterTarget[]> {
+    if (ids.length > PICKS_MAX) {
+      throw new MasterError(`A message picks at most ${PICKS_MAX} sessions.`, 400);
+    }
+    if (ids.length === 0) return [];
+    const found = await knownSessions({ db: this.#o.db, hosted: this.#o.hosted });
+    const out: MasterTarget[] = [];
+    for (const id of ids) {
+      const f = found.find((x) => x.hosted?.id === id);
+      if (!f?.hosted) throw new MasterError(`No session ${id} to pick.`, 400);
+      if (!out.some((t) => t.hosted === id)) {
+        out.push({ hosted: id, title: f.row.title, project: f.project });
+      }
+    }
+    return out;
+  }
+
+  #conversationId(): string {
+    const { db } = this.#o;
+    return (currentConversation(db) ?? createConversation(db, this.#now(), this.#settings().model))
+      .id;
+  }
+
+  /** Takes an owner message and starts the answer; the state comes back at once. */
+  async send(text: string, pickIds: readonly string[] = []): Promise<MasterState> {
+    this.#refuseIfOff();
+    const words = text.trim();
+    if (!words) throw new MasterError('Write a message first.', 400);
+    if (words.length > TEXT_MAX) {
+      throw new MasterError(`A message holds at most ${TEXT_MAX} characters.`, 400);
+    }
+    const s = this.#settings();
+    if (s.acts === 'off') {
+      throw new MasterError(`Master acts is off: switch it on with ${ACTS_WHERE}.`, 409);
+    }
+    this.#refuseIfBusy();
+    const { db } = this.#o;
+    const now = this.#now();
+    if (spentSince(db, startOfDay(now)).costUsd >= s.cap) {
+      this.#noteCap(now);
+      throw new MasterError(
+        `Today's limit of $${s.cap.toFixed(2)} is used up; the master answers again tomorrow. Change it in ${DAILY_WHERE}.`,
+        429,
+      );
+    }
+    const limit = this.#limitNow();
+    if (limit?.status === 'reached') {
+      throw new MasterError(
+        limit.resetsAt
+          ? `Your Claude usage limit is reached; it resets at ${clock(limit.resetsAt)}.`
+          : 'Your Claude usage limit is reached; try again in a few minutes.',
+        429,
+      );
+    }
+    const picks = await this.#picks(pickIds);
+    this.#checked = false;
+    await this.check();
+    if (this.#problem) throw new MasterError(this.#problem, 503);
+    this.#refuseIfBusy();
+
+    const conversationId = this.#conversationId();
+    const owner = addMessage(db, {
+      conversationId,
+      role: 'owner',
+      text: words,
+      state: 'done',
+      picks,
+      now,
+    });
+    updateConversation(db, conversationId, { lastOwnerAt: now, activeAt: now });
+    const message = addMessage(db, {
+      conversationId,
+      role: 'master',
+      text: '',
+      state: 'answering',
+      model: s.model,
+      now: now + 1,
+    });
+    this.#running = {
+      message,
+      ownerId: owner.id,
+      conversationId,
+      turn: null,
+      why: null,
+      savedAt: now,
+      hardStop: null,
+    };
+    const turn: TurnFacts = {
+      startedBy: 'owner',
+      text: words,
+      picks: picks.map((p) => p.hosted),
+      done: new Set(),
+    };
+    this.#done = this.#answer(turn, picks).catch((error: unknown) => {
+      console.error('vitrine: master answer failed:', error);
+    });
+    this.#emitState();
+    return this.state();
+  }
+
+  settled(): Promise<void> {
+    return this.#done;
+  }
+
+  #transcript(claudeSession: string): string[] {
+    return this.transcriptFolders().map((dir) => join(dir, `${claudeSession}.jsonl`));
+  }
+
+  /** A turn's tools: all of them for the owner's; without acts for one an event started. */
+  static only(tools: readonly MasterTool[], startedBy: StartedBy): string[] {
+    return tools.filter((t) => startedBy === 'owner' || !t.acts).map((t) => t.name);
+  }
+
+  async #answer(turnFacts: TurnFacts, picks: MasterTarget[]): Promise<void> {
+    const running = this.#running;
+    if (!running) return;
+    const { db } = this.#o;
+    const { message } = running;
+    const started = this.#now();
+    const s = this.#settings();
+    const row = currentConversation(db);
+    const conversation = row?.id === running.conversationId ? row : null;
+    let resume = conversation?.claudeSessionId ?? null;
+    if (resume && !this.#transcript(resume).some((p) => existsSync(p))) resume = null;
+    let costBefore = resume ? (conversation?.costUsd ?? 0) : 0;
+
+    let calls = 0;
+    let read = 0;
+    const readMax = this.#limits.readTokens * 4;
+    const ctx = {
+      db,
+      now: () => this.#now(),
+      hosted: this.#o.hosted,
+      notify: () => this.#o.notify(),
+      message,
+      turn: turnFacts,
+      acts: this.#acts,
+      changed: () => this.#changed(),
+      watch: (target: MasterTarget, actionId: string | null, messageId: string | null) =>
+        this.#watches.start(target, actionId, messageId),
+    };
+    const all = masterTools(ctx);
+    const tools: MasterTool[] = all.map((tool) => ({
+      ...tool,
+      run: async (args: unknown) => {
+        calls++;
+        if (calls > this.#limits.toolCalls) {
+          running.why ??= 'tools';
+          this.#halt(running);
+          throw new ToolRefusal(
+            `No more tool calls in this message (${this.#limits.toolCalls} at most, fixed per message); answer with what you have.`,
+          );
+        }
+        if (this.#settings().acts === 'off') {
+          running.why ??= 'off';
+          this.#halt(running);
+          throw new ToolRefusal('Master acts was switched off; stop here.');
+        }
+        if (tool.readOnly && read >= readMax) {
+          throw new ToolRefusal(
+            `The reading allowance for this question is spent (about ${this.#limits.readTokens.toLocaleString('en-US')} tokens of tool output, fixed per message); answer with what you have.`,
+          );
+        }
+        try {
+          const value = await tool.run(args as never);
+          read += JSON.stringify(value ?? null).length;
+          return value;
+        } finally {
+          this.#changed();
+        }
+      },
+    }));
+
+    // The board and what happened since the last turn, with no model call.
+    let board: string | null = null;
+    let since: string | null = null;
+    try {
+      const digests = refreshDigests(
+        db,
+        await knownSessions({ db, hosted: this.#o.hosted }),
+        started,
+      );
+      board = boardNote(digests, resume ? (conversation?.seenAt ?? null) : null);
+      // What the chat saw since the last turn (or since it began): not this message and answer.
+      since = sinceNote(
+        messagesSince(db, running.conversationId, conversation?.seenAt ?? 0).filter(
+          (m) => m.id !== message.id && m.id !== running.ownerId,
+        ),
+      );
+    } catch (error) {
+      console.warn('vitrine: master digests:', error);
+    }
+    updateConversation(db, running.conversationId, { seenAt: started });
+
+    const deadline = setTimeout(() => {
+      running.why ??= 'deadline';
+      this.#halt(running);
+    }, this.#limits.deadlineMs);
+    let ended = false;
+    let afterTool = false;
+    const env = agentEnv(process.env, secret('anthropicApiKey') ?? null);
+    try {
+      const claude = await (this.#o.claude ?? checkClaude)();
+      if (!claude.ok) throw new Error(claude.why);
+      const sdk = await (this.#o.sdk ?? loadSdk)();
+      const folder = this.folder();
+      mkdirSync(folder, { recursive: true, mode: 0o700 });
+      const spent = spentSince(db, startOfDay(started)).costUsd;
+      const turn = startTurn({
+        sdk,
+        claude: claude.path,
+        cwd: folder,
+        prompt: ownerPrompt(turnFacts.text, picks, since, board),
+        resume,
+        systemPrompt: systemPrompt(tools, started),
+        model: s.model,
+        effort: 'medium',
+        server: 'vitrine',
+        tools,
+        only: Master.only(tools, turnFacts.startedBy),
+        maxTurns: this.#limits.turns,
+        maxBudgetUsd: Math.max(0.01, Math.min(this.#limits.messageUsd, s.cap - spent)),
+        env,
+        stderr: this.#o.log,
+      });
+      running.turn = turn;
+      if (running.why) this.#halt(running);
+      for await (const event of turn) {
+        switch (event.t) {
+          case 'session':
+            if (conversation && conversation.claudeSessionId !== event.id) {
+              updateConversation(db, running.conversationId, { claudeSessionId: event.id });
+              if (resume !== event.id) costBefore = 0;
+            }
+            break;
+          case 'text': {
+            const text = afterTool ? paragraphAfter(message.text, event.text) : event.text;
+            afterTool = false;
+            message.text += text;
+            message.firstWordMs ??= this.#now() - started;
+            this.#emit({ t: 'text', message: message.id, text });
+            if (this.#now() - running.savedAt >= SAVE_EVERY_MS) {
+              running.savedAt = this.#now();
+              saveMessage(db, message);
+            }
+            break;
+          }
+          case 'tool':
+            afterTool = true;
+            break;
+          case 'limit':
+            this.#limitAt = this.#now();
+            this.#limit =
+              event.status === 'allowed'
+                ? null
+                : {
+                    status: event.status === 'rejected' ? 'reached' : 'warning',
+                    resetsAt: event.resetsAt,
+                  };
+            break;
+          case 'result': {
+            ended = true;
+            const total = event.totalCostUsd ?? 0;
+            message.costUsd = total >= costBefore ? total - costBefore : total;
+            updateConversation(db, running.conversationId, { costUsd: total });
+            message.inputTokens = event.inputTokens;
+            message.outputTokens = event.outputTokens;
+            if (event.ok) {
+              if (!message.text.trim() && event.text) message.text = event.text;
+              message.state = 'done';
+            } else {
+              const said = [event.text, ...event.errors].join(' ');
+              if (/usage limit|rate limit|limit reached|out of extra usage/i.test(said)) {
+                this.#limitAt = this.#now();
+                this.#limit = { status: 'reached', resetsAt: this.#limit?.resetsAt ?? null };
+              }
+              const login = running.why ? null : loginTrouble(said, env, secretsFile());
+              if (login) {
+                message.state = 'failed';
+                message.error = login;
+              } else this.#endEarly(message, running.why, event.subtype, said, s.cap);
+            }
+            break;
+          }
+        }
+      }
+      if (!ended) this.#endEarly(message, running.why, 'no result', '', s.cap);
+    } catch (error) {
+      if (!ended) {
+        const said = error instanceof Error ? error.message : String(error);
+        if (running.why) this.#endEarly(message, running.why, 'aborted', said, s.cap);
+        else {
+          message.state = 'failed';
+          message.error = loginTrouble(said, env, secretsFile()) ?? said;
+        }
+      }
+    } finally {
+      clearTimeout(deadline);
+      if (running.hardStop) clearTimeout(running.hardStop);
+      running.turn?.close();
+      saveMessage(db, message, this.#now());
+      this.#running = null;
+      this.#emit({ t: 'message', message: this.#live(message) });
+      this.#emitState();
+      this.#noteCap(this.#now());
+    }
+  }
+
+  #noteCap(now: number): void {
+    const { db } = this.#o;
+    const { cap } = this.#settings();
+    if (spentSince(db, startOfDay(now)).costUsd < cap) return;
+    raiseQuietly(
+      db,
+      {
+        kind: 'master-limit',
+        title: `The master used today’s limit of $${cap.toFixed(2)}`,
+        body: `It answers again tomorrow. The limit is in ${DAILY_WHERE}.`,
+        about: { type: 'setting', id: 'masterDailyBudgetUsd' },
+        key: `master-limit:${dayKey(now)}`,
+      },
+      { now, once: true },
+      () => this.#o.notify(),
+    );
+  }
+
+  #endEarly(
+    message: MasterMessage,
+    why: Running['why'],
+    subtype: string,
+    said: string,
+    cap: number,
+  ): void {
+    if (why === 'stopped' || why === 'closed' || why === 'off') {
+      message.state = why === 'closed' ? 'cut' : 'stopped';
+      if (why === 'off') message.error = 'Stopped: Master acts was switched off.';
+      return;
+    }
+    const L = this.#limits;
+    message.state = 'failed';
+    if (why === 'deadline') {
+      message.error = `It took longer than ${Math.round(L.deadlineMs / 1000)} s, the master's limit per message (fixed), and was stopped.`;
+    } else if (why === 'tools') {
+      message.error = `It needed more than ${L.toolCalls} tool calls, the master's limit per message (fixed), and was stopped; ask for less at once.`;
+    } else if (subtype === 'error_max_turns') {
+      message.error = `It needed more than ${L.turns} model turns, the master's limit per message (fixed); ask for less at once.`;
+    } else if (subtype === 'error_max_budget_usd') {
+      message.error = `It reached what one message may cost: $${L.messageUsd.toFixed(2)} (fixed), or what is left of today's $${cap.toFixed(2)} (${DAILY_WHERE}).`;
+    } else {
+      message.error = said.trim().slice(0, 300) || `It ended early (${subtype}).`;
+    }
+  }
+
+  #halt(running: Running): void {
+    void running.turn?.interrupt();
+    running.hardStop ??= setTimeout(() => running.turn?.close(), this.#limits.stopGraceMs);
+  }
+
+  #navigated = new Set<string>();
+
+  #changed(): void {
+    const running = this.#running;
+    if (!running) return;
+    const { message } = running;
+    this.#emit({ t: 'message', message: this.#live(message) });
+    if (message.navigate && !this.#navigated.has(message.id)) {
+      this.#navigated.add(message.id);
+      this.#emit({ t: 'navigate', message: message.id, path: message.navigate });
+    }
+  }
+
+  async stop(): Promise<MasterState> {
+    this.#refuseIfOff();
+    const running = this.#running;
+    if (running) {
+      running.why = 'stopped';
+      this.#halt(running);
+    }
+    return this.state();
+  }
+
+  newConversation(): MasterState {
+    this.#refuseIfOff();
+    this.#refuseIfBusy();
+    const { db } = this.#o;
+    const row = currentConversation(db);
+    if (row && toConversation(db, row).messages.length === 0) return this.state();
+    createConversation(db, this.#now(), this.#settings().model);
+    this.#emitState();
+    return this.state();
+  }
+
+  /** The stop switch: Master acts off, the answer stops, open cards go stale. */
+  off(): MasterState {
+    this.#refuseIfOff();
+    const { db } = this.#o;
+    setSettings(db, { masterActs: 'off' });
+    const running = this.#running;
+    if (running) {
+      running.why = 'off';
+      this.#halt(running);
+    }
+    staleOpenCards(db, 'the master was switched off', this.#now());
+    this.#o.notify();
+    this.#emitState();
+    return this.state();
+  }
+
+  #deps(): CardDeps {
+    return {
+      db: this.#o.db,
+      acts: this.#acts,
+      now: () => this.#now(),
+      hosted: this.#o.hosted,
+      watch: (target, actionId, messageId) => this.#watches.start(target, actionId, messageId),
+    };
+  }
+
+  /** A card pressed (or dismissed): the server runs its act, with no model. */
+  async press(id: string, dismiss = false): Promise<MasterState> {
+    this.#refuseIfOff();
+    const { db } = this.#o;
+    const card = getCard(db, id);
+    if (!card) throw new MasterError('No such card.', 404);
+    const refusal = (): string => {
+      const at = card.decidedAt ? ` at ${clock(card.decidedAt)}` : '';
+      switch (card.state as string) {
+        case 'done':
+          return `Already done${at}: ${card.outcome ?? ''}`.trim();
+        case 'refused':
+          return 'Dismissed already; nothing was done.';
+        case 'stale':
+          return `This card is stale: ${card.outcome ?? 'the session changed'}. Nothing was done.`;
+        case 'deciding':
+          return 'It is being done now.';
+        default:
+          return 'This card cannot be pressed now.';
+      }
+    };
+    if (dismiss) {
+      if (card.state !== 'open' && card.state !== 'failed') throw new MasterError(refusal(), 409);
+      updateCard(db, id, {
+        state: 'refused',
+        outcome: 'Dismissed.',
+        decidedAt: this.#now(),
+        decidedBy: 'press',
+      });
+      this.#emitState();
+      return this.state();
+    }
+    if (this.#settings().acts === 'off' && (card.state === 'open' || card.state === 'failed')) {
+      updateCard(db, id, {
+        state: 'stale',
+        outcome: 'the master was switched off',
+        decidedAt: this.#now(),
+      });
+      this.#emitState();
+      throw new MasterError(
+        `This card is stale: the master was switched off (${ACTS_WHERE}). Nothing was done.`,
+        409,
+      );
+    }
+    const taken = takeCard(db, id);
+    if (!taken) throw new MasterError(refusal(), 409);
+    const run = await runCard(this.#deps(), taken, 'press');
+    this.#emitState();
+    if (run.state === 'stale') {
+      throw new MasterError(`This card is stale: ${run.outcome}. Nothing was done.`, 409);
+    }
+    if (run.state === 'failed') throw new MasterError(`It did not work: ${run.outcome}`, 409);
+    return this.state();
+  }
+
+  /** Puts a reversible act back, where nothing changed it since. */
+  async undo(actionId: string): Promise<MasterState> {
+    this.#refuseIfOff();
+    const { db } = this.#o;
+    const action = getAction(db, actionId);
+    if (!action) throw new MasterError('No such act.', 404);
+    const plan = action.undoPlan;
+    if (!plan) throw new MasterError('There is nothing to put back for this act.', 409);
+    if (action.undoneAt !== null) throw new MasterError('It was put back already.', 409);
+    const now = (await this.#o.hosted()).find((h) => h.id === plan.hosted) ?? null;
+    if (!now) throw new MasterError('The session is gone; nothing to put back.', 409);
+    const changed = 'It was changed since; left as it is.';
+    switch (plan.kind) {
+      case 'archive':
+        if ((now.archivedAt != null) === plan.archived) throw new MasterError(changed, 409);
+        await this.#acts.archive(plan.hosted, plan.archived);
+        break;
+      case 'keep_awake':
+        if ((now.keepAwake === true) === plan.on) throw new MasterError(changed, 409);
+        await this.#acts.keepAwake(plan.hosted, plan.on);
+        break;
+      case 'rename':
+        if ((now.title ?? '') !== plan.set) throw new MasterError(changed, 409);
+        await this.#acts.rename(plan.hosted, plan.title);
+        break;
+    }
+    const at = this.#now();
+    markUndone(db, action.id, at);
+    addAction(db, {
+      cardId: action.cardId,
+      tool: action.tool,
+      hostedId: action.hostedId,
+      sessionId: action.sessionId,
+      title: action.title,
+      text: plan.kind === 'rename' ? plan.title : null,
+      approvedBy: 'undo',
+      outcome: 'Put back.',
+      now: at,
+    });
+    this.#emitState();
+    return this.state();
+  }
+
+  /**
+   * Send as mine: the owner's own words typed into a session Vitrine runs, as its chat box would,
+   * with the chat's refusals, and no model call. Recorded as the owner's; the reply is watched.
+   */
+  async direct(sessionId: string, text: string): Promise<MasterState> {
+    this.#refuseIfOff();
+    const words = text.trim();
+    if (!words) throw new MasterError('Write a message first.', 400);
+    if (text.length > DIRECT_MAX) {
+      throw new MasterError(`Send as mine takes at most ${DIRECT_MAX} characters.`, 400);
+    }
+    const { db } = this.#o;
+    const [target] = await this.#picks([sessionId]).catch(() => {
+      throw new MasterError(
+        'Vitrine does not run that session: Send as mine types only into sessions it runs.',
+        404,
+      );
+    });
+    if (!target) throw new MasterError('No such session.', 404);
+    let session: HostedSession;
+    try {
+      session = await this.#acts.prompt(target.hosted, text);
+    } catch (error) {
+      if (error instanceof HostedError) throw new MasterError(error.message, error.status);
+      throw new MasterError(error instanceof Error ? error.message : String(error), 503);
+    }
+    const now = this.#now();
+    const conversationId = this.#conversationId();
+    const message = addMessage(db, {
+      conversationId,
+      role: 'owner',
+      text: words,
+      state: 'done',
+      direct: { target, sent: true },
+      now,
+    });
+    updateConversation(db, conversationId, { lastOwnerAt: now, activeAt: now });
+    const action = addAction(db, {
+      tool: 'direct',
+      hostedId: target.hosted,
+      sessionId: session.claudeSessionId,
+      title: target.title,
+      text: words,
+      approvedBy: 'owner',
+      outcome: 'Typed the owner’s own words.',
+      now,
+    });
+    this.#watches.start(target, action.id, message.id);
+    this.#emitState();
+    return this.state();
+  }
+
+  /** A note a watch posts: an event message in the current conversation, with no model call. */
+  #post(note: MasterNote): void {
+    const { db } = this.#o;
+    const conversationId = this.#conversationId();
+    const message = addMessage(db, {
+      conversationId,
+      role: 'event',
+      text: '',
+      state: 'done',
+      startedBy: 'event',
+      note,
+      now: this.#now(),
+    });
+    this.#emit({ t: 'message', message });
+    this.#emitState();
+  }
+
+  /** Reads the watched sessions now (tests; the timer does it every few seconds). */
+  watchTick(): Promise<void> {
+    return this.#watches.tick();
+  }
+
+  transcriptFolders(): string[] {
+    const folder = this.folder();
+    const names = new Set([encodeCwd(folder)]);
+    try {
+      names.add(encodeCwd(realpathSync(folder)));
+    } catch {
+      // not made yet
+    }
+    return [...names].map((n) => join(claudeDir(), 'projects', n));
+  }
+
+  /** Earlier conversations not used for masterKeepDays go, and the master's transcripts that old. */
+  sweep(): { conversations: number; transcripts: number } {
+    const before = this.#now() - this.#settings().keepDays * DAY_MS;
+    const forgotten = forgetConversations(this.#o.db, before);
+    const current = currentConversation(this.#o.db)?.claudeSessionId ?? null;
+    let transcripts = 0;
+    for (const dir of this.transcriptFolders()) {
+      let names: string[];
+      try {
+        names = readdirSync(dir);
+      } catch {
+        continue;
+      }
+      for (const name of names) {
+        const path = join(dir, name);
+        if (current && name.startsWith(current)) continue;
+        try {
+          const st = statSync(path);
+          if (st.mtimeMs >= before) continue;
+          if (st.isFile() && name.endsWith('.jsonl')) {
+            rmSync(path);
+            transcripts++;
+          } else if (st.isDirectory() && /^[0-9a-f-]{36}$/i.test(name)) {
+            rmSync(path, { recursive: true });
+          }
+        } catch {
+          // gone already
+        }
+      }
+    }
+    if (forgotten.length > 0) this.#emitState();
+    return { conversations: forgotten.length, transcripts };
+  }
+
+  async close(): Promise<void> {
+    const running = this.#running;
+    if (running) {
+      running.why = 'closed';
+      running.message.state = 'cut';
+      saveMessage(this.#o.db, running.message, this.#now());
+      void running.turn?.interrupt();
+      running.turn?.close();
+    }
+    this.#watches.stop();
+    this.#listeners.clear();
+  }
+}

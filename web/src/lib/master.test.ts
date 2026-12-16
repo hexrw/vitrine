@@ -1,0 +1,247 @@
+import { describe, expect, test } from 'bun:test';
+import type { MasterCard, MasterMessage, MasterState } from '@shared/types';
+import {
+  applyEvent,
+  cannotSend,
+  cardLines,
+  cardPress,
+  cardStatus,
+  cardTitle,
+  directCold,
+  mentionAt,
+  pickMatches,
+  stepLabel,
+  submitOf,
+  withoutMention,
+} from './master';
+import { masterEntries } from './master-activity';
+
+const NOW = Date.UTC(2026, 11, 16, 12, 0);
+
+function message(fields: Partial<MasterMessage> & { id: string }): MasterMessage {
+  return {
+    role: 'master',
+    text: '',
+    state: 'done',
+    at: NOW,
+    startedBy: 'owner',
+    picks: [],
+    steps: [],
+    rows: [],
+    links: [],
+    cards: [],
+    ...fields,
+  };
+}
+
+function state(fields: Partial<MasterState> = {}): MasterState {
+  return {
+    enabled: true,
+    acts: 'spoken',
+    conversation: { id: 'c', startedAt: NOW, lastAt: NOW, messages: [] },
+    answering: null,
+    model: 'sonnet',
+    today: { costUsd: 0.1, capUsd: 3, messages: 2 },
+    limit: null,
+    problem: null,
+    watching: [],
+    ...fields,
+  };
+}
+
+describe('the chat', () => {
+  test('events: text joins the answer being written; a message replaces its own or is added', () => {
+    let s = state({
+      conversation: {
+        id: 'c',
+        startedAt: NOW,
+        lastAt: NOW,
+        messages: [message({ id: 'm1', state: 'answering' })],
+      },
+      answering: 'm1',
+    });
+    s = applyEvent(s, { t: 'text', message: 'm1', text: 'Two ' }) as MasterState;
+    s = applyEvent(s, { t: 'text', message: 'm1', text: 'work.' }) as MasterState;
+    expect(s.conversation?.messages[0]?.text).toBe('Two work.');
+    const note = message({
+      id: 'e1',
+      role: 'event',
+      startedBy: 'event',
+      note: {
+        kind: 'reply',
+        target: { hosted: 'h', title: 'Docs', project: null },
+        text: 'Done',
+        at: NOW,
+      },
+    });
+    s = applyEvent(s, { t: 'message', message: note }) as MasterState;
+    expect(s.conversation?.messages.map((m) => m.id)).toEqual(['m1', 'e1']);
+    expect(applyEvent(s, { t: 'ping' })).toBe(s);
+  });
+
+  test('why a message cannot go: off, the day’s limit, the usage limit; nothing typed is quiet', () => {
+    expect(cannotSend(state(), '', NOW)).toBe('');
+    expect(cannotSend(state(), 'hi', NOW)).toBeNull();
+    expect(cannotSend(state({ acts: 'off' }), 'hi', NOW)).toMatch(/Master acts is off/);
+    expect(cannotSend(state({ today: { costUsd: 3, capUsd: 3, messages: 9 } }), 'hi', NOW)).toMatch(
+      /Today's limit of \$3\.00 is used up/,
+    );
+    expect(
+      cannotSend(state({ limit: { status: 'reached', resetsAt: NOW + 3_600_000 } }), 'hi', NOW),
+    ).toMatch(/usage limit is reached; it resets at/);
+  });
+
+  test('steps: the master’s own words, the helper’s for the tools it shares', () => {
+    expect(stepLabel({ tool: 'list_sessions', count: 3, subject: 'working' })).toBe(
+      'Read 3 session digests (working)',
+    );
+    expect(stepLabel({ tool: 'stop', subject: 'Billing' })).toBe('Stop: “Billing”');
+    expect(stepLabel({ tool: 'find_sessions', count: 4, subject: null })).toBe(
+      'Looked through 4 sessions',
+    );
+  });
+});
+
+describe('the @ pick', () => {
+  const sessions = [
+    { id: 'h1', title: 'Billing rework', project: 'shop', state: 'running', status: 'busy' },
+    { id: 'h2', title: 'Docs sweep', project: 'site', state: 'sleeping', status: null },
+  ];
+
+  test('an @ before the caret opens the list; its words filter it; picked ones leave it', () => {
+    expect(mentionAt('stop @bil', 9)).toEqual({ start: 5, query: 'bil' });
+    expect(mentionAt('@', 1)).toEqual({ start: 0, query: '' });
+    expect(mentionAt('mail me@example', 15)).toBeNull();
+    expect(mentionAt('stop @bil now', 13)).toBeNull();
+    expect(pickMatches(sessions, 'bil', []).map((s) => s.id)).toEqual(['h1']);
+    expect(pickMatches(sessions, 'site', []).map((s) => s.id)).toEqual(['h2']);
+    expect(pickMatches(sessions, '', ['h1']).map((s) => s.id)).toEqual(['h2']);
+    expect(withoutMention('stop @bil now', { start: 5, query: 'bil' })).toEqual({
+      text: 'stop now',
+      caret: 5,
+    });
+  });
+
+  test('Enter sends with the picks; ⌥Enter sends as mine to the one picked, never to several', () => {
+    expect(submitOf(state(), ' stop it ', ['h1'], false, NOW)).toEqual({
+      kind: 'send',
+      text: 'stop it',
+      picks: ['h1'],
+    });
+    expect(submitOf(state(), 'wait for CI', ['h1'], true, NOW)).toEqual({
+      kind: 'direct',
+      text: 'wait for CI',
+      session: 'h1',
+    });
+    expect(submitOf(state(), 'wait', ['h1', 'h2'], true, NOW).kind).toBe('keep');
+    expect(submitOf(state(), 'wait', [], true, NOW).kind).toBe('keep');
+    // Send as mine needs no model: it goes while Master acts is off.
+    expect(submitOf(state({ acts: 'off' }), 'wait', ['h1'], true, NOW).kind).toBe('direct');
+    expect(submitOf(state({ acts: 'off' }), 'wait', ['h1'], false, NOW).kind).toBe('keep');
+  });
+
+  test('Send as mine asks first when it reads a large context again, as the chat does', () => {
+    const rule = { on: true, overTokens: 500_000 };
+    const asleep = { state: 'sleeping' as const, context: { tokens: 800_000 } };
+    expect(directCold(asleep, NOW, rule)).toEqual({ confirm: true, tokens: 800_000, asleep: true });
+    expect(directCold({ ...asleep, context: { tokens: 1000 } }, NOW, rule).confirm).toBe(false);
+    expect(directCold(asleep, NOW, { ...rule, on: false }).confirm).toBe(false);
+    expect(directCold(null, NOW, rule).confirm).toBe(false);
+  });
+});
+
+describe('cards', () => {
+  const card = (fields: Partial<MasterCard>): MasterCard => ({
+    id: 'k',
+    kind: 'wake',
+    state: 'open',
+    target: { hosted: 'h1', title: 'Billing', project: 'shop' },
+    ...fields,
+  });
+
+  test('a card says its exact target and what it types or sets', () => {
+    expect(cardTitle(card({}))).toBe('Wake Billing');
+    expect(cardTitle(card({ kind: 'archive', on: false }))).toBe('Bring Billing back');
+    expect(cardPress(card({ kind: 'keep_awake', on: false }))).toBe('Let it sleep');
+    expect(
+      cardLines(card({ kind: 'rename', rename: { from: 'Billing', to: 'Billing v2' } })),
+    ).toEqual([
+      ['Project', 'shop'],
+      ['Now', 'Billing'],
+      ['New title', 'Billing v2'],
+    ]);
+    const start = card({
+      kind: 'start',
+      target: null,
+      start: {
+        project: 'p1',
+        projectName: 'shop',
+        folder: null,
+        where: { kind: 'new', folder: '/work/shop', worktree: null },
+        ticket: 'SHOP-7',
+        title: 'Tax',
+        prompt: 'Add tax',
+        model: 'haiku',
+      },
+    });
+    expect(cardTitle(start)).toBe('Start a session');
+    expect(cardLines(start)).toEqual([
+      ['Project', 'shop'],
+      ['Where', 'A new worktree in /work/shop'],
+      ['Ticket', 'SHOP-7'],
+      ['Title', 'Tax'],
+      ['First message', 'Add tax'],
+      ['Model', 'Haiku'],
+    ]);
+    expect(cardLines(card({ cold: { tokens: 812_000 } })).at(-1)).toEqual([
+      '',
+      'Its cache is gone: waking reads 812k tokens again.',
+    ]);
+  });
+
+  test('its foot: why it waits, how it was decided, why it went stale', () => {
+    expect(
+      cardStatus(card({ why: 'the session was named in words, not picked with @' }), NOW),
+    ).toBe('A card because the session was named in words, not picked with @.');
+    expect(cardStatus(card({ state: 'done', decidedBy: 'asked-now', decidedAt: NOW }), NOW)).toBe(
+      'Done at once: you picked it with @ and asked',
+    );
+    expect(
+      cardStatus(card({ state: 'stale', outcome: 'it is running already', decidedAt: NOW }), NOW),
+    ).toMatch(/^Stale: it is running already · \d\d:\d\d$/);
+  });
+});
+
+describe('the Activity', () => {
+  test('the master’s acts read as lines: what, who decided, put back since', () => {
+    const lines = masterEntries([
+      {
+        id: 'a1',
+        at: NOW,
+        tool: 'rename',
+        approvedBy: 'asked-now',
+        outcome: 'Renamed it.',
+        text: 'Billing v2',
+        undone: true,
+      },
+      {
+        id: 'a2',
+        at: NOW,
+        tool: 'wake',
+        approvedBy: 'press',
+        outcome: 'failed: no daemon',
+        text: null,
+        undone: false,
+      },
+    ]);
+    expect(lines.map((l) => [l.kind, l.title, l.detail, l.failed])).toEqual([
+      [
+        'master',
+        'Renamed by the master',
+        'you picked it with @ and asked · Billing v2 · put back since',
+        false,
+      ],
+      ['master', 'Woken by the master', 'you pressed its card · failed: no daemon', true],
+    ]);
+  });
+});

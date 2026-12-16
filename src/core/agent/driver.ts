@@ -1,7 +1,7 @@
 // One turn of a Claude conversation through the Agent SDK, pointed at the machine's own claude
-// (claude.ts), with tools that run in this process. The helper (src/server/helper/) is its user:
-// one turn per owner message, resumed by session id, the claude process closed when the answer
-// ends. Everything that differs between uses is in TurnOptions, so a full chat view could drive a
+// (claude.ts), with tools that run in this process. The helper (src/server/helper/) and the master
+// agent (src/server/master/) are its users: one turn per owner message, resumed by session id, the
+// claude process closed when the answer ends. Everything that differs between uses is in TurnOptions, so a full chat view could drive a
 // session the same way with other options.
 //
 // The lean set-up keeps the context small and the owner's own set-up out: no setting sources (no
@@ -72,6 +72,11 @@ export interface TurnOptions {
   /** The MCP server's name: tools are mcp__<name>__<tool> to Claude. */
   server: string;
   tools: AgentTool[];
+  /**
+   * This turn's tools, by name, when not every one of `tools`: the others are neither offered nor
+   * allowed (a turn the owner did not start gets fewer). Absent: all of them.
+   */
+  only?: readonly string[];
   maxTurns: number;
   maxBudgetUsd: number;
   env: Record<string, string>;
@@ -174,11 +179,13 @@ export function turnEvent(message: unknown, server: string): TurnEvent[] {
 
 /** Starts one turn: the prompt goes in, events come out until the result. */
 export function startTurn(o: TurnOptions): Turn {
+  const only = o.only ? new Set(o.only) : null;
+  const tools = only ? o.tools.filter((t) => only.has(t.name)) : o.tools;
   const server = o.sdk.createSdkMcpServer({
     name: o.server,
     version: '1',
     alwaysLoad: true,
-    tools: o.tools.map((t) =>
+    tools: tools.map((t) =>
       o.sdk.tool(
         t.name,
         t.description,
@@ -229,7 +236,7 @@ export function startTurn(o: TurnOptions): Turn {
       skills: [],
       mcpServers: { [o.server]: server },
       strictMcpConfig: true,
-      allowedTools: o.tools.map((t) => `mcp__${o.server}__${t.name}`),
+      allowedTools: tools.map((t) => `mcp__${o.server}__${t.name}`),
       permissionMode: 'dontAsk',
       includePartialMessages: true,
       maxTurns: o.maxTurns,

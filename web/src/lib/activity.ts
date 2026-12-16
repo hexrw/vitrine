@@ -6,6 +6,7 @@ import type {
   AutoAcceptSwitchRecord,
   BrowserStep,
   CallAgent,
+  MasterActionRecord,
   SessionCallsResponse,
   SessionSelfCompact,
   SessionState,
@@ -35,6 +36,8 @@ export interface HeldCalls {
   autoAccepts?: AutoAcceptRecord[];
   /** Who switched its "Accept prompts by itself" on or off, newest first; absent from an older server. */
   autoAcceptSwitches?: AutoAcceptSwitchRecord[];
+  /** What the master agent did to it, newest first; absent from an older server. */
+  masterActions?: MasterActionRecord[];
 }
 
 /** What was held, with an answer of `GET /api/sessions/:id/calls?after=<held.seq>` folded in. */
@@ -68,6 +71,7 @@ export function mergeCalls(
     selfCompact: answer.selfCompact ?? null,
     autoAccepts: answer.autoAccepts ?? [],
     autoAcceptSwitches: answer.autoAcceptSwitches ?? [],
+    masterActions: answer.masterActions ?? [],
   };
 }
 

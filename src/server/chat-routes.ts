@@ -41,7 +41,7 @@ import {
 } from '../core/conversation.ts';
 import type { Db } from '../core/db.ts';
 import { LOOPBACK_NAMES, parseHost } from '../core/host-names.ts';
-import { findHosted, getHosted, liveRecordOf } from '../core/hosted.ts';
+import { findHosted, getHosted, HostedError, liveRecordOf } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import { unarchive } from '../core/lifecycle.ts';
 import { claudeDir, listenHost, listenPort } from '../core/paths.ts';
@@ -389,6 +389,33 @@ export function chatRoutes(
   });
 }
 
+/**
+ * Types a prompt into a hosted session and submits it (the daemon's prompt call), as its chat box
+ * does: a sleeping session wakes first, one that works queues it as typing would. Refused, in
+ * words (HostedError 409), when it runs in another terminal or shows a screen of Claude Code's own
+ * in place of its input box. The chat's send and the master's "Send as mine" both come here.
+ */
+export async function promptSession(
+  db: Db,
+  ref: string,
+  text: string,
+  opts: { socket: string },
+): Promise<HostedSession> {
+  const row = findHosted(db, ref);
+  // Running in another terminal (not this daemon's): typing here would start a second one.
+  if (row.state !== 'running' && row.claudeSessionId && readLive().has(row.claudeSessionId)) {
+    throw new HostedError('This session runs in another terminal.', 409);
+  }
+  // A screen of Claude Code's own in place of its input box (/config, /login, a question): the
+  // text would be typed into it, choosing or searching there. Refused; the page keeps the text.
+  if (row.state === 'running') {
+    const shows = readScreenDialog((await call('read', { id: row.id }, opts)).text);
+    if (shows) throw new HostedError(screenRefusal(shows), 409);
+  }
+  unarchive(db, [row.id]);
+  return call('prompt', { id: row.id, text }, opts);
+}
+
 export interface ChatBridgeOptions {
   /** The session daemon's socket. */
   socket: string;
@@ -414,20 +441,8 @@ export function chatBridgeRoutes(
     if (!text.trim() || text.length > PROMPT_MAX) {
       return c.json({ error: `expected { text } (at most ${PROMPT_MAX} characters)` }, 400);
     }
-    const row = findHosted(db, c.req.param('id'));
-    // Running in another terminal (not this daemon's): typing here would start a second one.
-    if (row.state !== 'running' && row.claudeSessionId && readLive().has(row.claudeSessionId)) {
-      return c.json({ error: 'This session runs in another terminal.' }, 409);
-    }
-    // A screen of Claude Code's own in place of its input box (/config, /login, a question): the
-    // text would be typed into it, choosing or searching there. Refused; the page keeps the text.
-    if (row.state === 'running') {
-      const shows = readScreenDialog((await call('read', { id: row.id }, opts)).text);
-      if (shows) return c.json({ error: screenRefusal(shows) }, 409);
-    }
-    unarchive(db, [row.id]);
-    const session: HostedSession = await call('prompt', { id: row.id, text }, opts);
-    notify(row.claudeSessionId ? [row.claudeSessionId] : []);
+    const session = await promptSession(db, c.req.param('id'), text, opts);
+    notify(session.claudeSessionId ? [session.claudeSessionId] : []);
     return c.json({ session } satisfies ChatPromptResponse);
   });
 

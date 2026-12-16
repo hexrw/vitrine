@@ -1,0 +1,141 @@
+// The Master page against the e2e server, its model a few rules (tests/e2e/master-sdk.ts), its
+// tools and acts real on the seeded store and the e2e daemon: reached from the sidebar and by G M;
+// a question answered with its steps; a start card pressed with the mouse; a session picked with
+// @ by the keys and acted on at once, then put back with Undo; a session named in words giving a
+// card pressed by the keys; Send as mine; a reload keeping the chat; the page at 390 px.
+
+import { expect, type Page, test } from '@playwright/test';
+import type { HostedSessionResponse, HostedSessionsResponse } from '@shared/types';
+
+const box = (page: Page) => page.getByRole('textbox', { name: 'Message the master' });
+const chat = (page: Page) => page.getByRole('list', { name: 'Master' });
+
+async function token(page: Page): Promise<Record<string, string>> {
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  return { 'X-Vitrine-Token': token };
+}
+
+async function ask(page: Page, words: string) {
+  await box(page).fill(words);
+  // Send waits for words and for the last answer to end.
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+  await page.keyboard.press('Enter');
+  await expect(box(page)).toHaveValue('');
+}
+
+test('the master: ask, a start card, @ and an act with Undo, a card by keys, Send as mine, a reload, a phone', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(e.message));
+  await page.goto('/');
+  const headers = await token(page);
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as {
+    projects: { name: string; roots: { path: string }[] }[];
+  };
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const made = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd: shop, title: 'Master notes', cols: 100, rows: 30 },
+  });
+  expect(made.status()).toBe(201);
+  const notes = ((await made.json()) as HostedSessionResponse).session;
+
+  // The sidebar's entry opens the page; G then M does too.
+  await page.getByRole('link', { name: 'Master' }).click();
+  await expect(page).toHaveURL(/\/master$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Master' })).toBeVisible();
+  await expect(page.getByText(/cannot write to sessions itself yet/)).toBeVisible();
+  await page.goto('/');
+  // The shortcuts' module loads after the first paint: wait until ? answers.
+  const overlay = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect(async () => {
+    await page.keyboard.press('?');
+    await expect(overlay).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await page.keyboard.press('Escape');
+  await expect(overlay).toBeHidden();
+  await page.keyboard.press('g');
+  await page.keyboard.press('m');
+  await expect(page).toHaveURL(/\/master$/);
+
+  // A question: the steps it took, then the answer.
+  await ask(page, 'what is waiting on me?');
+  await expect(chat(page).getByText('Nothing waits on you right now.')).toBeVisible();
+  await expect(chat(page).getByText(/^Read \d+ session digests? \(waiting\)$/)).toBeVisible();
+
+  // A new session: a card with where, what and the model; one press starts it.
+  await ask(page, 'start a session in shop that adds tax');
+  const start = chat(page).locator('[data-master-card="start"]');
+  await expect(start).toContainText('Add tax to the cart total.');
+  await expect(start).toContainText('Haiku');
+  await start.getByRole('button', { name: 'Start it' }).click();
+  await expect(start).toHaveAttribute('data-state', 'done');
+  await expect(start.getByRole('button', { name: 'Open the new session' })).toBeVisible();
+  await expect(start.getByRole('button', { name: 'Start it' })).toHaveCount(0);
+
+  // @ picks a session by the keys; asked with its verb, the act is done at once, with Undo.
+  await box(page).focus();
+  await page.keyboard.type('@Master');
+  await expect(page.getByRole('option', { name: /Master notes/ })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('list', { name: 'Picked' })).toContainText('@Master notes');
+  await page.keyboard.type('keep it awake');
+  await page.keyboard.press('Enter');
+  const awake = chat(page).locator('[data-master-card="keep_awake"]');
+  await expect(awake).toHaveAttribute('data-state', 'done');
+  await expect(awake).toContainText('Done at once: you picked it with @ and asked');
+  const list = async () =>
+    (
+      (await (
+        await page.request.get('/api/hosted-sessions', { headers })
+      ).json()) as HostedSessionsResponse
+    ).sessions.find((s) => s.id === notes.id);
+  expect((await list())?.keepAwake).toBe(true);
+  await awake.getByRole('button', { name: 'Undo' }).click();
+  await expect(awake).toContainText('Put back');
+  await expect.poll(async () => (await list())?.keepAwake).toBe(false);
+
+  // Named in words only: a card, pressed with the keys.
+  await ask(page, 'put the notes session to sleep');
+  const sleep = chat(page).locator('[data-master-card="sleep"]');
+  await expect(sleep).toContainText('A card because the session was named in words');
+  await sleep.getByRole('button', { name: 'Put to sleep' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(sleep).toHaveAttribute('data-state', 'done');
+  await expect.poll(async () => (await list())?.state).toBe('sleeping');
+  // Pressed again (another tab's stale view): nothing more, and it says why.
+  const id = await sleep.getAttribute('data-card-id');
+  const again = await page.request.post(`/api/master/cards/${id}`, { headers });
+  expect(again.status()).toBe(409);
+  expect(((await again.json()) as { error: string }).error).toMatch(/^Already done at/);
+
+  // Send as mine: the owner's own words, to the one picked, with no model.
+  await box(page).focus();
+  await page.keyboard.type('@Master');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('please list the files');
+  await page.getByRole('button', { name: 'Send as mine to Master notes' }).click();
+  await expect(chat(page).getByText('To Master notes, as yours')).toBeVisible();
+
+  // A reload keeps the chat.
+  await page.reload();
+  await expect(chat(page).getByText('Nothing waits on you right now.')).toBeVisible();
+  await expect(chat(page).locator('[data-master-card="start"]')).toHaveAttribute(
+    'data-state',
+    'done',
+  );
+
+  // On a phone: one column, the box and the chat in view, nothing wider than the screen.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(box(page)).toBeVisible();
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(wide).toBeLessThanOrEqual(390);
+
+  await page.request.delete(`/api/hosted-sessions/${notes.id}`, { headers });
+  expect(problems).toEqual([]);
+});
