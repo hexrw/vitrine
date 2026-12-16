@@ -186,9 +186,14 @@ test('a wake-up on the row and the bar, Cancel by mouse and by keys, and a due o
     await page.keyboard.press('Shift+F10');
     await expect(menu).toBeVisible();
     const cancel = menu.getByRole('menuitem', { name: /^Cancel the wake-up at / });
+    // Each press waits for the focus to move: a press sent before the last one landed starts
+    // from the entry it just left, and the highlight falls short.
     for (let i = 0; i < 40; i++) {
       if ((await cancel.getAttribute('data-highlighted')) !== null) break;
+      const before = await page.evaluateHandle(() => document.activeElement);
       await page.keyboard.press('ArrowDown');
+      await page.waitForFunction((was) => document.activeElement !== was, before);
+      await before.dispose();
     }
     await expect(cancel).toHaveAttribute('data-highlighted', '');
     await page.keyboard.press('Enter');
