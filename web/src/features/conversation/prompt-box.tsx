@@ -1,4 +1,7 @@
-// The chat's prompt box (docs/chat.md): what the owner writes is typed into the session's terminal
+// The prompt box of a conversation: a session's chat and the Master page draw this one box, with
+// what differs set by `box` (lib/prompt-box.ts) and the page's own words and actions as props.
+//
+// In a session's chat (docs/chat.md) what the owner writes is typed into the session's terminal
 // through the daemon, as a prompt; slash commands go as typed. Enter sends, Shift+Enter adds a
 // line, the up arrow steps through earlier prompts; while Claude works a message waits its turn as
 // it would typed in the terminal, and Interrupt (or Esc here) sends Esc. When the terminal's own
@@ -11,7 +14,11 @@
 // sent or cleared (lib/chat-draft.ts): back from the terminal, another session or a reload.
 // While the terminal shows a screen of Claude Code's own (`held`, said above the box by the
 // chat), nothing is sent: what is written stays here, and Enter says so.
-import { ArrowDown, ArrowUp, FileText, Paperclip, Square, X } from 'lucide-react';
+//
+// On the Master page (docs/master.md) @ picks a session as a chip (session-picker.tsx), nothing is
+// attached, the draft keeps the chips, and ⌥Enter runs the page's extra action (Send as mine),
+// which the costly-send confirm guards there instead of the send.
+import { ArrowUp, FileText, Paperclip, Square, X } from 'lucide-react';
 import {
   type KeyboardEvent,
   type RefObject,
@@ -26,16 +33,19 @@ import { SkipToBox } from '@/components/skip-links';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
+import { useColdConfirm } from '@/features/chat/cold-confirm';
+import { ComposerMenu, type MenuChoice, useMenuChoices } from '@/features/chat/composer-menu';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { closesMenu, isImageName, sizeWords, tooBig, withAttachments } from '@/lib/attachments';
 import { type ChatDraft, DRAFTS_KEY, keepDraft, parseDrafts } from '@/lib/chat-draft';
 import { defaultActive, insertToken, menuFor, menuPick, tokenAt } from '@/lib/composer';
 import { type BoxState, canSend, historyStep } from '@/lib/conversation';
-import { BOX, CHAT } from '@/lib/glossary-chat';
+import { BOX } from '@/lib/glossary-chat';
+import { type BoxConfig, mentionAt, pickMatches, withoutMention } from '@/lib/prompt-box';
 import { cn } from '@/lib/utils';
-import { useColdConfirm } from './cold-confirm';
-import { ComposerMenu, type MenuChoice, useMenuChoices } from './composer-menu';
+import { JumpToEnd } from './follow-end';
+import { PickButton, PickedChips, SessionMenu, type SessionPick } from './session-picker';
 
 const DRAFT_MS = 4000;
 const A = BOX.attach;
@@ -54,21 +64,34 @@ interface Attached {
 }
 let attachCounter = 0;
 
-const loadDraft = (hostedId: string): ChatDraft | null =>
-  parseDrafts(readStored(DRAFTS_KEY), Date.now())[hostedId] ?? null;
+/** What a send returns: nothing empties the box at once; a promise empties it once it says true. */
+// biome-ignore lint/suspicious/noConfusingVoidType: a page's send that returns nothing is a send done
+export type Sent = void | Promise<boolean>;
 
-function saveDraft(hostedId: string, text: string, caret: number, files: readonly Attached[]) {
+const NONE: readonly string[] = [];
+
+/** A conversation's draft as it was left (the Master page reads its chips from it too). */
+export const loadDraft = (key: string): ChatDraft | null =>
+  parseDrafts(readStored(DRAFTS_KEY), Date.now())[key] ?? null;
+
+function saveDraft(
+  key: string,
+  text: string,
+  caret: number,
+  files: readonly Attached[],
+  picks: readonly string[],
+) {
   const kept = files.flatMap((f) =>
     f.state === 'ready' && f.path && f.name
       ? [{ path: f.path, name: f.name, original: f.original, bytes: f.bytes }]
       : [],
   );
   const all = parseDrafts(readStored(DRAFTS_KEY), Date.now());
-  const was = all[hostedId];
-  if (!was && text === '' && kept.length === 0) return;
+  const was = all[key];
+  if (!was && text === '' && kept.length === 0 && picks.length === 0) return;
   writeStored(
     DRAFTS_KEY,
-    JSON.stringify(keepDraft(all, hostedId, { text, caret, files: kept }, Date.now())),
+    JSON.stringify(keepDraft(all, key, { text, caret, files: kept, picks }, Date.now())),
   );
 }
 
@@ -125,10 +148,29 @@ function AttachedChip({ file, onRemove }: { file: Attached; onRemove: () => void
   );
 }
 
+/** The page's own words where they are not a session chat's. */
+export interface BoxWords {
+  label: string;
+  placeholder: string;
+  keys: string;
+  stop: string;
+  stopHint: string;
+}
+
+/** An action beside Send (Send as mine): a button under the box, and ⌥Enter. */
+export interface BoxExtra {
+  label: string;
+  hint: string;
+  disabled?: boolean;
+  /** Like `onSend`: the box empties once it is sent (a promise: once it says true). */
+  onSend: (text: string) => Sent;
+}
+
 export function PromptBox({
+  box,
   state,
   hostedId,
-  history,
+  history = NONE,
   onSend,
   onInterrupt,
   inputRef,
@@ -137,7 +179,16 @@ export function PromptBox({
   cwd = null,
   held = false,
   onCloseScreen = null,
+  words,
+  sessions,
+  extra = null,
+  coldFor = null,
+  refuse,
+  onText,
+  fill = null,
 }: {
+  /** What this page's box offers (lib/prompt-box.ts). */
+  box: BoxConfig;
   state: BoxState;
   /** A screen of Claude Code's own shows in the terminal (the chat says so above): nothing is sent. */
   held?: boolean;
@@ -147,17 +198,30 @@ export function PromptBox({
   /** The session's folder: files after @ are listed from it. */
   cwd?: string | null;
   /** Earlier prompts, newest first. */
-  history: readonly string[];
-  onSend: (text: string) => void;
+  history?: readonly string[];
+  /** Sends what is written; the box empties at once, or for a promise once it says true. */
+  onSend: (text: string) => Sent;
   onInterrupt: () => void;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   /** Text to put back in the box, before what is typed (a new key each time). */
   restore?: { text: string; key: number } | null;
   /** The conversation is scrolled up: on a phone, the way back to its end sits beside the box. */
   jump?: (() => void) | null;
+  words?: Partial<BoxWords>;
+  /** With `box.at` 'sessions': what @ offers and the chips picked. */
+  sessions?: SessionPick;
+  extra?: BoxExtra | null;
+  /** With `box.cold` 'extra': the session the extra action types into. */
+  coldFor?: string | null;
+  /** Why the page cannot send what is written now ('' says nothing); null when it can. */
+  refuse?: (text: string) => string | null;
+  /** Told what is written as it changes. */
+  onText?: (text: string) => void;
+  /** Text to put in the box in place of what is there (a new key each time). */
+  fill?: { text: string; key: number } | null;
 }) {
-  // This session's draft, as it was left.
-  const [initial] = useState(() => (hostedId ? loadDraft(hostedId) : null));
+  // This conversation's draft, as it was left.
+  const [initial] = useState(() => (box.draft ? loadDraft(box.draft) : null));
   const [text, setText] = useState(initial?.text ?? '');
   const [at, setAt] = useState<number | null>(null);
   const typed = useRef('');
@@ -220,7 +284,11 @@ export function PromptBox({
   const own = useRef<HTMLTextAreaElement | null>(null);
   // A cache gone and a large context: the send asks first, in place (cold-confirm.tsx); never
   // while the box refuses to send (a screen of Claude Code's own is open, or it cannot send now).
-  const cold = useColdConfirm(hostedId, own, held || !canSend(state));
+  const cold = useColdConfirm(
+    box.cold === 'send' ? hostedId : box.cold === 'extra' ? coldFor : null,
+    own,
+    held || (box.cold === 'send' && !canSend(state)),
+  );
   const [caret, setCaret] = useState(initial?.caret ?? 0);
   const [closed, setClosed] = useState<string | null>(null);
   // The entry the arrows moved to, for the word it was moved for: a key typed after puts the
@@ -228,7 +296,8 @@ export function PromptBox({
   const [picked, setPicked] = useState<{ for: string; key: string } | null>(null);
   const placeCaret = useRef<number | null>(initial ? initial.caret : null);
   const menuId = useId();
-  const token = focused ? tokenAt(text, caret) : null;
+  const found = focused && box.at === 'files' ? tokenAt(text, caret) : null;
+  const token = found && (found.kind === 'file' || box.slash) ? found : null;
   // Closed with Esc: until another word is typed.
   const tokenKey = token ? `${token.kind}:${token.start}:${text.slice(0, token.start)}` : null;
   const menuToken = token && tokenKey !== closed ? token : null;
@@ -268,6 +337,37 @@ export function PromptBox({
     own.current.setSelectionRange(at, at);
     setCaret(at);
   });
+
+  // A session after @ (the Master page): picked, it leaves the text and shows as a chip.
+  const mention = focused && sessions ? mentionAt(text, caret) : null;
+  const mentionKey = mention ? `@:${mention.start}:${text.slice(0, mention.start)}` : null;
+  const listed = mention && mentionKey !== closed ? mention : null;
+  const matches =
+    listed && sessions ? pickMatches(sessions.choices, listed.query, sessions.picks) : [];
+  const [onMatch, setOnMatch] = useState(0);
+  const current = matches[Math.min(onMatch, matches.length - 1)];
+  const pickSession = (id: string) => {
+    if (!sessions) return;
+    if (listed) {
+      const next = withoutMention(text, listed);
+      setText(next.text);
+      placeCaret.current = next.caret;
+    }
+    if (!sessions.picks.includes(id)) sessions.onPicks([...sessions.picks, id]);
+    setOnMatch(0);
+  };
+  const pressAt = () => {
+    const el = own.current;
+    const from = el?.selectionStart ?? text.length;
+    const before = text.slice(0, from);
+    const add = before === '' || /\s$/.test(before) ? '@' : ' @';
+    setText(`${before}${add}${text.slice(from)}`);
+    setClosed(null);
+    setOnMatch(0);
+    placeCaret.current = from + add.length;
+    el?.focus();
+  };
+
   const choose = (choice: MenuChoice) => {
     if (!menuToken) return;
     const next = insertToken(text, menuToken, choice.insert);
@@ -277,9 +377,22 @@ export function PromptBox({
   };
 
   // Kept as it changes (the caret too), so it is there when the box is drawn again.
+  const picks = sessions?.picks ?? NONE;
   useEffect(() => {
-    if (hostedId) saveDraft(hostedId, text, caret, files);
-  }, [hostedId, text, caret, files]);
+    if (box.draft) saveDraft(box.draft, text, caret, files, picks);
+  }, [box.draft, text, caret, files, picks]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: told each time the text changes
+  useEffect(() => onText?.(text), [text]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs for each text filled in
+  useEffect(() => {
+    if (!fill) return;
+    setText(fill.text);
+    setAt(null);
+    placeCaret.current = fill.text.length;
+    own.current?.focus();
+  }, [fill?.key]);
 
   const putBack = (back: string) => {
     setText((now) => (now.trim() ? `${back}\n${now}` : back));
@@ -296,7 +409,7 @@ export function PromptBox({
   // What the terminal's own input holds, read while the box has the focus (a running session).
   const running = state === 'ready' || state === 'busy' || state === 'waiting';
   useEffect(() => {
-    if (!focused || !hostedId || !running) {
+    if (!box.terminal || !focused || !hostedId || !running) {
       setDraft(null);
       return;
     }
@@ -312,7 +425,7 @@ export function PromptBox({
       live = false;
       window.clearInterval(timer);
     };
-  }, [focused, hostedId, running]);
+  }, [box.terminal, focused, hostedId, running]);
 
   if (state === 'not-hosted' || state === 'no-daemon') {
     return (
@@ -322,24 +435,40 @@ export function PromptBox({
     );
   }
 
-  const sendable = canSend(state) && !held;
+  const refusal = refuse ? refuse(text) : null;
+  const sendable = canSend(state) && !held && refusal === null;
+  const sent = (result: Sent) => {
+    const empty = () => {
+      for (const f of files) revoke(f.preview);
+      setFiles([]);
+      setText('');
+      setAt(null);
+      setRestored(false);
+      typed.current = '';
+    };
+    if (result instanceof Promise) void result.then((ok) => ok && empty());
+    else empty();
+  };
   const send = () => {
     if (held && (text.trim() || ready.length > 0)) setHeldBack(true);
     // The cold confirm arms last: only a send the box would make asks first.
-    if ((!text.trim() && ready.length === 0) || adding || !sendable || cold.stop(text)) return;
-    const value = closesMenu(
-      withAttachments(
-        text,
-        ready.map((f) => f.path ?? ''),
-      ),
-    );
-    onSend(value);
-    for (const f of files) revoke(f.preview);
-    setFiles([]);
-    setText('');
-    setAt(null);
-    setRestored(false);
-    typed.current = '';
+    if ((!text.trim() && ready.length === 0) || adding || !sendable) return;
+    if (box.cold === 'send' && cold.stop(text)) return;
+    // Into a terminal, the files go as @path and a menu Claude Code would open is closed.
+    const value = box.terminal
+      ? closesMenu(
+          withAttachments(
+            text,
+            ready.map((f) => f.path ?? ''),
+          ),
+        )
+      : text;
+    sent(onSend(value));
+  };
+  const sendExtra = () => {
+    if (!extra || extra.disabled || !text.trim()) return;
+    if (box.cold === 'extra' && cold.stop(text)) return;
+    sent(extra.onSend(text));
   };
 
   actPending.current = () => {
@@ -365,16 +494,52 @@ export function PromptBox({
       .finally(() => setMoving(false));
   };
 
+  const earlier = box.history ? history : NONE;
   const step = (by: 1 | -1) => {
-    const next = historyStep(at, by, history.length);
+    const next = historyStep(at, by, earlier.length);
     if (at === null) typed.current = text;
     setAt(next);
-    setText(next === null ? typed.current : (history[next] ?? ''));
+    setText(next === null ? typed.current : (earlier[next] ?? ''));
   };
 
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return;
-    const box = event.currentTarget;
+    const el = event.currentTarget;
+    // The sessions' list first: the arrows choose, Enter or Tab picks, Esc closes it.
+    if (listed && matches.length > 0) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const by = event.key === 'ArrowDown' ? 1 : -1;
+        const from = current ? matches.indexOf(current) : 0;
+        setOnMatch((from + by + matches.length) % matches.length);
+        return;
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        event.preventDefault();
+        const chosen = current ?? matches[0];
+        if (chosen) pickSession(chosen.id);
+        return;
+      }
+    }
+    if (listed && event.key === 'Escape') {
+      event.preventDefault();
+      setClosed(mentionKey);
+      return;
+    }
+    if (sessions && event.key === 'Backspace' && text === '' && sessions.picks.length > 0) {
+      sessions.onPicks(sessions.picks.slice(0, -1));
+    }
+    // ⌥Enter runs the extra action; so does Enter while the confirm asks before it.
+    if (
+      extra &&
+      event.key === 'Enter' &&
+      !event.shiftKey &&
+      (event.altKey || (box.cold === 'extra' && cold.armed))
+    ) {
+      event.preventDefault();
+      sendExtra();
+      return;
+    }
     // The menu first: Esc closes it (no interrupt), the arrows choose, Enter or Tab puts it in.
     if (menuToken && event.key === 'Escape') {
       event.preventDefault();
@@ -411,17 +576,17 @@ export function PromptBox({
     } else if (
       event.key === 'ArrowUp' &&
       !event.shiftKey &&
-      box.selectionStart === 0 &&
-      box.selectionEnd === 0
+      el.selectionStart === 0 &&
+      el.selectionEnd === 0
     ) {
-      if (history.length === 0) return;
+      if (earlier.length === 0) return;
       event.preventDefault();
       step(-1);
     } else if (
       event.key === 'ArrowDown' &&
       !event.shiftKey &&
       at !== null &&
-      box.selectionStart === box.value.length
+      el.selectionStart === el.value.length
     ) {
       event.preventDefault();
       step(1);
@@ -434,16 +599,23 @@ export function PromptBox({
     }
   };
 
-  const placeholder = held
-    ? BOX.placeholderHeld
-    : state === 'busy'
-      ? BOX.placeholderBusy
-      : state === 'asleep'
-        ? BOX.placeholderAsleep
-        : BOX.placeholder;
+  const placeholder = words?.placeholder
+    ? words.placeholder
+    : held
+      ? BOX.placeholderHeld
+      : state === 'busy'
+        ? BOX.placeholderBusy
+        : state === 'asleep'
+          ? BOX.placeholderAsleep
+          : BOX.placeholder;
   // Waiting on a dialog: said here, unless the chat says what the terminal shows above the box.
   const blocked = state === 'waiting' && !held;
   const hasFiles = (types: readonly string[]) => types.includes('Files');
+  const keysLine = (
+    <p id={hint} className="px-1 text-[0.6875rem] text-muted-foreground max-sm:sr-only">
+      {words?.keys ?? BOX.keys}
+    </p>
+  );
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: files dropped on the box are attached (Attach a file does it by keys)
     <div
@@ -453,7 +625,7 @@ export function PromptBox({
       )}
       data-dropping={dragging ? '' : undefined}
       onDragOver={(event) => {
-        if (!hostedId || !hasFiles([...event.dataTransfer.types])) return;
+        if (!box.attach || !hostedId || !hasFiles([...event.dataTransfer.types])) return;
         event.preventDefault();
         if (!dragging) setDragging(true);
       }}
@@ -461,7 +633,7 @@ export function PromptBox({
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
       }}
       onDrop={(event) => {
-        if (!hasFiles([...event.dataTransfer.types])) return;
+        if (!box.attach || !hasFiles([...event.dataTransfer.types])) return;
         event.preventDefault();
         setDragging(false);
         attach([...event.dataTransfer.files]);
@@ -475,6 +647,17 @@ export function PromptBox({
           choices={choices}
           active={active}
           onChoose={choose}
+        />
+      )}
+      {sessions && listed && (
+        <SessionMenu
+          id={menuId}
+          matches={matches}
+          active={current ? matches.indexOf(current) : 0}
+          label={sessions.words.pick}
+          none={sessions.words.pickNone}
+          onPick={pickSession}
+          onActive={setOnMatch}
         />
       )}
       {heldBack ? (
@@ -517,19 +700,12 @@ export function PromptBox({
           ))}
         </ul>
       )}
+      {sessions && <PickedChips sessions={sessions} />}
       <div className="flex items-end gap-2">
         {jump && (
-          <Button
-            variant="secondary"
-            size="icon"
-            className="size-10 shrink-0 rounded-xl sm:hidden"
-            aria-label={CHAT.jumpToEnd}
-            title={CHAT.jumpToEnd}
-            onClick={jump}
-          >
-            <ArrowDown aria-hidden="true" />
-          </Button>
+          <JumpToEnd onJump={jump} className="size-10 shrink-0 rounded-xl shadow-none sm:hidden" />
         )}
+        {sessions && <PickButton label={sessions.words.pick} onPress={pressAt} />}
         <Textarea
           ref={(el) => {
             own.current = el;
@@ -538,19 +714,26 @@ export function PromptBox({
           rows={1}
           value={text}
           data-chat-input=""
-          aria-label={BOX.label}
+          aria-label={words?.label ?? BOX.label}
           aria-describedby={hint}
+          aria-keyshortcuts={extra ? 'Alt+Enter' : undefined}
           // A text box still (its role and name are what people and specs find it by), with the
           // menu's list named and its option followed as the arrows choose.
           aria-autocomplete="list"
-          aria-controls={offered ? menuId : undefined}
-          aria-activedescendant={offered ? `${menuId}-${active}` : undefined}
+          aria-controls={offered || listed ? menuId : undefined}
+          aria-activedescendant={
+            offered
+              ? `${menuId}-${active}`
+              : listed && current
+                ? `${menuId}-${current.id}`
+                : undefined
+          }
           placeholder={placeholder}
           onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
           // A pasted image or file is attached; pasted text goes in as text.
           onPaste={(event) => {
             const pasted = [...event.clipboardData.files];
-            if (pasted.length === 0 || !hostedId) return;
+            if (pasted.length === 0 || !hostedId || !box.attach) return;
             event.preventDefault();
             attach(pasted);
           }}
@@ -558,6 +741,7 @@ export function PromptBox({
             setCaret(event.target.selectionStart);
             setText(event.target.value);
             setPicked(null);
+            setOnMatch(0);
             if (at !== null) setAt(null);
             if (!event.target.value.trim()) setRestored(false);
           }}
@@ -575,53 +759,74 @@ export function PromptBox({
           <Button
             variant="outline"
             className="h-10 shrink-0 gap-1.5 rounded-xl"
-            title={BOX.interruptHint}
+            title={words?.stopHint ?? BOX.interruptHint}
             data-chat-interrupt=""
             onClick={onInterrupt}
           >
             <Square aria-hidden="true" className="size-3 fill-current" />
-            <span className="max-sm:sr-only">{BOX.interrupt}</span>
+            <span className="max-sm:sr-only">{words?.stop ?? BOX.interrupt}</span>
           </Button>
         )}
-        <input
-          ref={picker}
-          type="file"
-          multiple
-          hidden
-          tabIndex={-1}
-          aria-hidden="true"
-          onChange={(event) => {
-            attach([...(event.target.files ?? [])]);
-            event.target.value = '';
-          }}
-        />
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-10 shrink-0 rounded-xl text-muted-foreground"
-          aria-label={A.action}
-          title={`${A.action}: ${A.hint}`}
-          data-attach=""
-          onClick={() => picker.current?.click()}
-        >
-          <Paperclip aria-hidden="true" />
-        </Button>
+        {box.attach && (
+          <>
+            <input
+              ref={picker}
+              type="file"
+              multiple
+              hidden
+              tabIndex={-1}
+              aria-hidden="true"
+              onChange={(event) => {
+                attach([...(event.target.files ?? [])]);
+                event.target.value = '';
+              }}
+            />
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-10 shrink-0 rounded-xl text-muted-foreground"
+              aria-label={A.action}
+              title={`${A.action}: ${A.hint}`}
+              data-attach=""
+              onClick={() => picker.current?.click()}
+            >
+              <Paperclip aria-hidden="true" />
+            </Button>
+          </>
+        )}
         {/* Send anyway while the cold confirm asks: the same button, the same size. */}
         <Button
-          ref={cold.sendRef}
+          ref={box.cold === 'send' ? cold.sendRef : undefined}
           size="icon"
           className="size-10 shrink-0 rounded-xl"
-          aria-label={cold.send?.label ?? BOX.send}
-          title={cold.send?.title ?? BOX.send}
+          aria-label={(box.cold === 'send' && cold.send?.label) || BOX.send}
+          title={(box.cold === 'send' && cold.send?.title) || BOX.send}
           disabled={(!text.trim() && ready.length === 0) || adding || !sendable}
           onClick={send}
         >
           <ArrowUp aria-hidden="true" />
         </Button>
       </div>
-      <p id={hint} className="px-1 text-[0.6875rem] text-muted-foreground max-sm:sr-only">
-        {BOX.keys}
-      </p>
+      {extra ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {keysLine}
+          {/* Send anyway while the cold confirm asks before it: the same button. */}
+          <Button
+            ref={box.cold === 'extra' ? cold.sendRef : undefined}
+            size="sm"
+            variant="outline"
+            className="h-7"
+            aria-keyshortcuts="Alt+Enter"
+            title={(box.cold === 'extra' && cold.send?.title) || extra.hint}
+            disabled={extra.disabled || !text.trim()}
+            onClick={sendExtra}
+          >
+            {(box.cold === 'extra' && cold.send?.label) || extra.label}
+          </Button>
+        </div>
+      ) : (
+        keysLine
+      )}
       {cold.strip}
     </div>
   );

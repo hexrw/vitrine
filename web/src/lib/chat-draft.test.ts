@@ -55,4 +55,29 @@ describe('a chat box draft kept in this browser', () => {
     expect(parseDrafts('[]', NOW)).toEqual({});
     expect(parseDrafts(null, NOW)).toEqual({});
   });
+
+  test("the Master page's draft keeps the sessions picked with @, and picks alone are a draft", () => {
+    const kept = keepDraft(
+      {},
+      'master',
+      { text: 'keep it awake', caret: 4, files: [], picks: ['h1', 'h2'] },
+      NOW,
+    );
+    const back = parseDrafts(JSON.stringify(kept), NOW).master;
+    expect(back?.text).toBe('keep it awake');
+    expect(back?.caret).toBe(4);
+    expect(back?.picks).toEqual(['h1', 'h2']);
+    const alone = keepDraft({}, 'master', { text: '', caret: 0, files: [], picks: ['h1'] }, NOW);
+    expect(parseDrafts(JSON.stringify(alone), NOW).master?.picks).toEqual(['h1']);
+    expect(keepDraft(alone, 'master', { text: '', caret: 0, files: [], picks: [] }, NOW)).toEqual(
+      {},
+    );
+  });
+
+  test('picks that are not names read as none', () => {
+    const raw = JSON.stringify({
+      master: { text: 'hi', caret: 2, files: [], picks: ['h1', 3, ''], at: NOW },
+    });
+    expect(parseDrafts(raw, NOW).master?.picks).toEqual(['h1']);
+  });
 });

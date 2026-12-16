@@ -143,51 +143,8 @@ export function cannotSend(state: MasterState | null, text: string, now: number)
   return null;
 }
 
-// ------------------------------------------------------------------- the @ pick
-
-/** An @ being typed right before the caret: where it starts and the words after it. */
-export function mentionAt(text: string, caret: number): { start: number; query: string } | null {
-  const before = text.slice(0, caret);
-  const match = /(^|\s)@([^\s@]{0,40})$/.exec(before);
-  if (!match) return null;
-  const start = before.length - (match[2]?.length ?? 0) - 1;
-  return { start, query: match[2] ?? '' };
-}
-
-/** The text once a picked session's @ is taken out of it (the pick shows as a chip instead). */
-export function withoutMention(
-  text: string,
-  mention: { start: number; query: string },
-): { text: string; caret: number } {
-  const end = mention.start + 1 + mention.query.length;
-  const next = `${text.slice(0, mention.start)}${text.slice(end)}`.replace(/ {2,}/g, ' ');
-  return { text: next, caret: mention.start };
-}
-
-export interface Pickable {
-  id: string;
-  title: string;
-  project: string | null;
-  state: string;
-  status: string | null;
-}
-
-/** Sessions for the @ list: those whose title or project holds every word, at most `max`. */
-export function pickMatches<T extends Pickable>(
-  sessions: readonly T[],
-  query: string,
-  picked: readonly string[],
-  max = 8,
-): T[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return sessions
-    .filter((s) => !picked.includes(s.id))
-    .filter((s) => {
-      const text = `${s.title} ${s.project ?? ''}`.toLowerCase();
-      return words.every((w) => text.includes(w));
-    })
-    .slice(0, max);
-}
+// The @ pick (a session as a chip) is the prompt box's: lib/prompt-box.ts.
+export { mentionAt, type Pickable, pickMatches, withoutMention } from './prompt-box';
 
 /** What Enter (or ⌥Enter) does with what is typed. */
 export type Submit =

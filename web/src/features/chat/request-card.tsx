@@ -17,6 +17,7 @@ import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { CardFrame } from '@/features/conversation/card-frame';
 import { toastFailure } from '@/features/errors/toast-failure';
 import Markdown from '@/features/session/insights/markdown';
 import {
@@ -77,20 +78,22 @@ function Frame({
 }) {
   const { note } = useContext(ROUTE);
   return (
-    <section
+    <CardFrame
+      as="section"
+      tone="waiting"
+      title={title}
       aria-label={title}
       data-request-card={request.kind}
       data-request={request.id}
       className={cn(
-        'grid max-h-[min(34rem,60dvh)] min-w-0 gap-3 overflow-y-auto rounded-xl bg-waiting-wash px-3.5 py-3 text-[0.875rem] text-foreground',
+        'max-h-[min(34rem,60dvh)] gap-3 overflow-y-auto text-[0.875rem] text-foreground',
         className,
       )}
     >
-      <p className="font-semibold text-waiting-ink">{title}</p>
       {note && <p className="text-sm">{note}</p>}
       {children}
       <p className="text-muted-foreground text-xs">{CARD.terminalToo}</p>
-    </section>
+    </CardFrame>
   );
 }
 

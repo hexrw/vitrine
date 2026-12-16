@@ -1,0 +1,106 @@
+// One message of the Master page's chat: the owner's (with whom it went to), a note a watch posted
+// (a session's reply, a question, why it ended; with Open and Reply), or the master's answer: the
+// steps it took, its text, its cards, rows to open and how it ended.
+import type { HostedSession, MasterMessage, MasterState } from '@shared/types';
+import { CardFrame } from '@/features/conversation/card-frame';
+import { OwnerBubble } from '@/features/conversation/owner-bubble';
+import { EndNote, ReplyBlock } from '@/features/conversation/reply-block';
+import { StepLine } from '@/features/conversation/step-line';
+import { RowLink } from '@/features/helper/helper-rows';
+import { MASTER_TEXT } from '@/lib/glossary-master';
+import { endNote, stepLabel } from '@/lib/master';
+import { Card, RememberCard } from './master-cards';
+import { NoteBody } from './master-note';
+
+export function Message({
+  message,
+  answering,
+  now,
+  go,
+  run,
+  onReply,
+  under,
+  hostedOf,
+}: {
+  message: MasterMessage;
+  answering: boolean;
+  now: number;
+  go: (path: string) => void;
+  run: (call: () => Promise<MasterState>) => Promise<boolean>;
+  onReply: (hosted: string) => void;
+  under: Map<string, MasterMessage[]>;
+  hostedOf: (id: string) => HostedSession | undefined;
+}) {
+  if (message.role === 'owner') {
+    return (
+      <li>
+        <OwnerBubble
+          text={message.text}
+          className="gap-1"
+          above={
+            (message.picks.length > 0 || message.direct) && (
+              <p className="flex flex-wrap justify-end gap-1 text-muted-foreground text-xs">
+                {message.direct ? (
+                  <span>{MASTER_TEXT.directTo(message.direct.target.title)}</span>
+                ) : (
+                  message.picks.map((p) => <span key={p.hosted}>@{p.title}</span>)
+                )}
+              </p>
+            )
+          }
+        />
+      </li>
+    );
+  }
+  if (message.role === 'event') {
+    const note = message.note;
+    if (!note) return null;
+    return (
+      <CardFrame as="li" className="gap-1.5" data-master-note={note.kind}>
+        <NoteBody note={note} go={go} onReply={onReply} />
+      </CardFrame>
+    );
+  }
+  const end = endNote(message);
+  return (
+    <li className="grid gap-2" aria-busy={answering || undefined}>
+      {message.steps.length > 0 && (
+        <ul className="grid gap-0.5 text-muted-foreground text-xs">
+          {message.steps.map((step, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: steps only ever grow at the end
+            <li key={i}>
+              <StepLine verb={stepLabel(step)} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {(message.text || answering) && (
+        <ReplyBlock text={message.text} waiting={answering ? MASTER_TEXT.thinking : null} />
+      )}
+      {message.cards.map((card) =>
+        card.kind === 'remember' ? (
+          <RememberCard key={card.id} card={card} now={now} run={run} />
+        ) : (
+          <Card
+            key={card.id}
+            card={card}
+            now={now}
+            go={go}
+            run={run}
+            onReply={onReply}
+            replies={under.get(card.id) ?? []}
+            hosted={card.target ? hostedOf(card.target.hosted) : undefined}
+          />
+        ),
+      )}
+      {(message.rows.length > 0 || message.links.length > 0) && (
+        <ul className="grid gap-px overflow-hidden rounded-xl bg-card shadow-card">
+          {[...message.rows, ...message.links].map((row) => (
+            <RowLink key={`${row.id}-${row.path}`} row={row} now={now} go={go} />
+          ))}
+        </ul>
+      )}
+      {end && <EndNote text={end.text} warn={end.kind === 'failed'} />}
+    </li>
+  );
+}

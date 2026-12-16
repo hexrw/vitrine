@@ -211,6 +211,16 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
     'done',
   );
 
+  // What is written stays, with the session picked, after another page and back (the box's draft).
+  await box(page).focus();
+  await page.keyboard.type('@Master');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('a draft to keep');
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Master' }).click();
+  await expect(box(page)).toHaveValue('a draft to keep');
+  await expect(page.getByRole('list', { name: 'Picked' })).toContainText('@Master notes');
+
   // On a phone: one column, the box and the chat in view, nothing wider than the screen.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(box(page)).toBeVisible();
