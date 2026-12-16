@@ -113,12 +113,22 @@ test('a hold taken and released by another process shows within 2 s, with who ho
   await page.goto('/sessions');
   await expect(page.getByRole('button', { name: /^Heavy slots: 2 slots free/ })).toBeVisible();
 
+  // What the page asks while the hold comes to show: the slot alone. A change of the slot that
+  // had the page ask every answer again queued the slot's own behind the board's on a busy server.
+  const asked: string[] = [];
+  page.on('request', (r) => {
+    const path = new URL(r.url()).pathname;
+    if (path.startsWith('/api/') && path !== '/api/events' && path !== '/api/calls/now') {
+      asked.push(path);
+    }
+  });
   await slot(['acquire', '--no-wait', '--session', SESSIONS.invoices.id]);
   await expect(
     page.getByRole('button', {
       name: new RegExp(`^Heavy slots: 1 of 2 held: ${SESSIONS.invoices.name} for `),
     }),
   ).toBeVisible({ timeout: 2000 });
+  expect(asked).toEqual(['/api/hosted-sessions/slot']);
 
   await slot(['release', '--session', SESSIONS.invoices.id]);
   await expect(page.getByRole('button', { name: /^Heavy slots: 2 slots free/ })).toBeVisible({

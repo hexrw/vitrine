@@ -326,7 +326,7 @@ export function PromptBox({
   const send = () => {
     if (held && (text.trim() || ready.length > 0)) setHeldBack(true);
     // The cold confirm arms last: only a send the box would make asks first.
-    if ((!text.trim() && ready.length === 0) || adding || !sendable || cold.stop()) return;
+    if ((!text.trim() && ready.length === 0) || adding || !sendable || cold.stop(text)) return;
     const value = closesMenu(
       withAttachments(
         text,
@@ -606,32 +606,23 @@ export function PromptBox({
         >
           <Paperclip aria-hidden="true" />
         </Button>
-        {cold.armed ? (
-          cold.control(send)
-        ) : (
-          <Button
-            size="icon"
-            className="size-10 shrink-0 rounded-xl"
-            aria-label={BOX.send}
-            title={BOX.send}
-            disabled={(!text.trim() && ready.length === 0) || adding || !sendable}
-            onClick={send}
-          >
-            <ArrowUp aria-hidden="true" />
-          </Button>
-        )}
+        {/* Send anyway while the cold confirm asks: the same button, the same size. */}
+        <Button
+          ref={cold.sendRef}
+          size="icon"
+          className="size-10 shrink-0 rounded-xl"
+          aria-label={cold.send?.label ?? BOX.send}
+          title={cold.send?.title ?? BOX.send}
+          disabled={(!text.trim() && ready.length === 0) || adding || !sendable}
+          onClick={send}
+        >
+          <ArrowUp aria-hidden="true" />
+        </Button>
       </div>
-      <p
-        id={hint}
-        className={cn(
-          'px-1 text-muted-foreground text-[0.6875rem]',
-          cold.armed
-            ? 'truncate max-sm:absolute max-sm:inset-x-0 max-sm:bottom-full max-sm:mb-1 max-sm:rounded-md max-sm:bg-card max-sm:py-1'
-            : 'max-sm:sr-only',
-        )}
-      >
-        {cold.line ?? BOX.keys}
+      <p id={hint} className="px-1 text-[0.6875rem] text-muted-foreground max-sm:sr-only">
+        {BOX.keys}
       </p>
+      {cold.strip}
     </div>
   );
 }

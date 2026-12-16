@@ -30,6 +30,8 @@ export function RenameField({
   }, []);
   // Once: Esc or Enter unmounts the field, which may blur it after.
   const done = useRef(false);
+  // Taken back from a closing menu (below): the text typed so far stays, not selected.
+  const regained = useRef(false);
   const finish = (how: RenameEnd) => {
     if (done.current) return;
     done.current = true;
@@ -49,8 +51,21 @@ export function RenameField({
         value={value}
         placeholder={placeholder}
         onChange={(event) => setValue(event.target.value)}
-        onFocus={(event) => event.currentTarget.select()}
-        onBlur={() => finish('blur')}
+        onFocus={(event) => {
+          if (regained.current) regained.current = false;
+          else event.currentTarget.select();
+        }}
+        onBlur={(event) => {
+          // The menu Rename came from, closing, shrinks away from a pointer left on its entry,
+          // and its entry's leave hands the menu the focus: nobody moved it, the field keeps it.
+          const to = event.relatedTarget;
+          if (to instanceof Element && to.closest('[role="menu"][data-state="closed"]')) {
+            regained.current = true;
+            event.currentTarget.focus();
+            return;
+          }
+          finish('blur');
+        }}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault();

@@ -3,7 +3,7 @@
 // answer with Edit and Withdraw while it still waits. On To do, the session's page and, from its
 // mark, the terminal bar; the rows show the mark alone.
 import type { AnswerTarget } from '@shared/answers';
-import type { TodoItem } from '@shared/types';
+import type { AnswerGone, TodoItem } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { MessageSquareReply, Pencil, Send, Undo2 } from 'lucide-react';
 import { useState } from 'react';
@@ -18,7 +18,7 @@ import { canChange, deliveryWord, enterMeans, sendNowPlan } from '@/lib/answers'
 import { ANSWER } from '@/lib/glossary-todo';
 import { cn } from '@/lib/utils';
 
-function AnswerLine({ item }: { item: TodoItem }) {
+function AnswerLine({ item, gone = false }: { item: TodoItem; gone?: boolean }) {
   const [editing, setEditing] = useState(false);
   const r = item.record;
   const [text, setText] = useState(r.kind === 'question' ? (r.answer ?? '') : '');
@@ -96,7 +96,7 @@ function AnswerLine({ item }: { item: TodoItem }) {
           )}
         </div>
       )}
-      <p className="text-muted-foreground text-xs">{deliveryWord(r.delivery)}</p>
+      {!gone && <p className="text-muted-foreground text-xs">{deliveryWord(r.delivery)}</p>}
       {r.delivery?.failed && r.delivery.state === 'waiting' && (
         <p className="text-waiting-ink text-xs">{ANSWER.failed(r.delivery.failed.reason)}</p>
       )}
@@ -118,32 +118,38 @@ export function sendWaitingNow(
   toast.success(ANSWER.sentToast);
 }
 
-/** One session's answers on their way, with Send now when Vitrine can type into the session. */
+/**
+ * One session's answers on their way, with Send now when Vitrine can type into the session. For
+ * a session that is gone (`gone`), why, and no Send now: they wait for no prompt.
+ */
 export function WaitingAnswers({
   items,
   target,
+  gone = null,
   className,
 }: {
   items: readonly TodoItem[];
   target: AnswerTarget;
+  gone?: AnswerGone | null;
   className?: string;
 }) {
   const now = useNow();
   const send = useSendAnswer();
   const waiting = items.filter(canChange);
-  const plan = sendNowPlan(target, now);
+  const plan = gone ? null : sendNowPlan(target, now);
   const button = plan?.buttons[0];
   if (items.length === 0) return null;
+  const heading = gone ? ANSWER.gone[gone] : ANSWER.waiting(items.length);
   return (
     <section
       data-waiting-answers=""
-      aria-label={ANSWER.waiting(items.length)}
+      aria-label={heading}
       className={cn('grid gap-2 text-sm', className)}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <p className="mr-auto inline-flex items-center gap-1.5 font-medium">
           <MessageSquareReply aria-hidden="true" className="size-4 shrink-0" />
-          {ANSWER.waiting(items.length)}
+          {heading}
         </p>
         {button && waiting.length > 0 && (
           <Button
@@ -162,7 +168,11 @@ export function WaitingAnswers({
       {plan?.note && waiting.length > 0 && <p className="text-waiting-ink text-xs">{plan.note}</p>}
       <ul className="grid gap-3">
         {items.map((item) => (
-          <AnswerLine key={`${item.record.id}-${item.record.updatedAt}`} item={item} />
+          <AnswerLine
+            key={`${item.record.id}-${item.record.updatedAt}`}
+            item={item}
+            gone={gone !== null}
+          />
         ))}
       </ul>
     </section>

@@ -51,7 +51,7 @@ import { keepAwakeMark, type LifecycleLimits } from '@/lib/lifecycle';
 import type { NewSessionSeed } from '@/lib/new-session';
 import { moveId } from '@/lib/reorder';
 import type { CopyFormat } from '@/lib/reply-pieces';
-import { type RowShade, rowLine, rowShade } from '@/lib/session-row';
+import { rowLine, rowLook, rowShade } from '@/lib/session-row';
 import type { SlotRole } from '@/lib/slot';
 import { activeAtOf, reorderRun, shortAgo, type TerminalGroup } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
@@ -438,11 +438,7 @@ function Row({
         {...(renaming ? {} : menu.triggers(session))}
         className={cn(
           'group/row relative flex items-center rounded-xl transition-colors',
-          shade ? SHADE[shade] : 'hover:bg-fill/60',
-          // The open one: an inset ring, on its shade or on the plain fill.
-          active && 'ring-[1.5px] ring-foreground/25 ring-inset',
-          active && !shade && 'bg-fill hover:bg-fill',
-          chosen && 'bg-primary/10 ring-1 ring-primary/40 ring-inset hover:bg-primary/15',
+          rowLook(shade, active, chosen),
           sortable.isDragging && 'bg-card shadow-md',
         )}
       >
@@ -600,10 +596,3 @@ function Row({
     </li>
   );
 }
-
-/** A shaded row's background and its hover: what runs here, by its state (lib/session-row.ts). */
-const SHADE: Record<NonNullable<RowShade>, string> = {
-  needs: 'bg-waiting-wash hover:bg-waiting-wash-hover',
-  working: 'bg-busy-wash hover:bg-busy-wash-hover',
-  idle: 'bg-idle-wash hover:bg-idle-wash-hover',
-};

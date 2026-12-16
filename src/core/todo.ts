@@ -15,7 +15,7 @@ import type {
   TodoView,
   WorkRecord,
 } from '../shared/types.ts';
-import { undeliveredAnswers, waitingCounts } from './answers.ts';
+import { goneSessions, undeliveredAnswers, waitingCounts } from './answers.ts';
 import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
 import { refOf } from './card.ts';
 import { atomic, type Db } from './db.ts';
@@ -189,12 +189,24 @@ export function listTodo(db: Db, view: TodoView, now = Date.now()): TodoResponse
     .all()
     .map((r) => r.id);
   const records = todoRecords(db, ids);
-  const waiting = view === 'open' ? undeliveredAnswers(db) : [];
+  const undelivered = view === 'open' ? undeliveredAnswers(db) : [];
+  // An answer for a session that is gone waits for no prompt: apart, not on its way.
+  const gone = goneSessions(
+    db,
+    undelivered.map((q) => q.sessionId),
+  );
+  const waiting = undelivered.filter((q) => !gone.has(q.sessionId));
+  const waitingGone = todoItems(
+    db,
+    undelivered.filter((q) => gone.has(q.sessionId)),
+    times,
+    now,
+  ).map((item) => ({ ...item, session: { ...item.session, gone: gone.get(item.session.id) } }));
   const items = todoItems(db, records, times, now);
   return {
     view,
     items,
-    ...(view === 'open' ? { waiting: todoItems(db, waiting, times, now) } : {}),
+    ...(view === 'open' ? { waiting: todoItems(db, waiting, times, now), waitingGone } : {}),
     ...times,
     now,
   };

@@ -6,19 +6,11 @@
 import type { HostedSession } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { settingsQuery } from '@/api/queries';
-import { type ContextStep, contextFigure } from '@/lib/context';
+import { CONTEXT_INK, contextFigure } from '@/lib/context';
 import { tokensWords } from '@/lib/format';
 import { CONTEXT } from '@/lib/glossary-context';
 import { shortAgo } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
-
-/** Text and meter: each step's ink meets 4.5:1 on rows, their shades and the bars. */
-const INK: Record<ContextStep, string> = {
-  calm: 'text-muted-foreground',
-  half: 'text-foreground',
-  warn: 'text-waiting-ink',
-  full: 'text-destructive',
-};
 
 /** The reminders' threshold, as the meter's warning step follows it. */
 export function useRemindAt(): number {
@@ -30,6 +22,7 @@ export function ContextMeter({
   wide = false,
   now,
   className,
+  parts,
 }: {
   context: HostedSession['context'];
   /** The bar's form: the window, the share and how fresh it is beside the tokens. */
@@ -37,6 +30,11 @@ export function ContextMeter({
   /** For how fresh it is (the bar). */
   now?: number;
   className?: string;
+  /**
+   * Classes for the wide form's parts after the tokens, so the bar shows as many as its width
+   * allows: the window and the share (`window`), how fresh (`ago`).
+   */
+  parts?: { window?: string; ago?: string };
 }) {
   const remindAt = useRemindAt();
   const figure = contextFigure(context, remindAt);
@@ -49,10 +47,10 @@ export function ContextMeter({
         : CONTEXT.asOf(shortAgo(context.at, now))
       : null;
   const label = ago ? `${figure.long}, ${ago}` : figure.long;
-  const shown =
+  const windowed =
     wide && figure.percent !== null && context.window
-      ? CONTEXT.ofWindow(figure.short, tokensWords(context.window), figure.percent)
-      : figure.short;
+      ? CONTEXT.windowShare(tokensWords(context.window), figure.percent)
+      : null;
   return (
     <span
       role="img"
@@ -61,7 +59,7 @@ export function ContextMeter({
       data-context-meter={figure.step}
       className={cn(
         'inline-flex shrink-0 items-center gap-1 font-medium text-[0.6875rem] tabular-nums leading-none',
-        INK[figure.step],
+        CONTEXT_INK[figure.step],
         className,
       )}
     >
@@ -71,9 +69,12 @@ export function ContextMeter({
           <rect width={Math.max(2, (14 * share) / 100)} height="4" rx="2" fill="currentColor" />
         )}
       </svg>
-      <span aria-hidden="true">{shown}</span>
+      <span aria-hidden="true">
+        {figure.short}
+        {windowed && <span className={parts?.window}>{windowed}</span>}
+      </span>
       {ago && (
-        <span aria-hidden="true" className="font-normal text-muted-foreground">
+        <span aria-hidden="true" className={cn('font-normal text-muted-foreground', parts?.ago)}>
           {ago}
         </span>
       )}

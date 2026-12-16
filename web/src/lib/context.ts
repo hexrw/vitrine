@@ -5,6 +5,7 @@
 import type { ColdSend } from '@shared/cold-send';
 import { tokensWords } from './format';
 import { COLD, CONTEXT } from './glossary-context';
+import { BUILT_IN_COMMANDS } from './slash-commands';
 
 /**
  * calm: below half the window. half: from half, below the first compaction reminder (the setting
@@ -12,6 +13,17 @@ import { COLD, CONTEXT } from './glossary-context';
  * (FULL_AT, or ten points past the reminder when that is set higher).
  */
 export type ContextStep = 'calm' | 'half' | 'warn' | 'full';
+
+/**
+ * Each step's ink: text and meter. Class names, so the rows' contrast test (session-row.test.ts)
+ * reads what is drawn: each holds 4.5:1 on every row look and on the bars.
+ */
+export const CONTEXT_INK: Record<ContextStep, string> = {
+  calm: 'text-muted-foreground',
+  half: 'text-foreground',
+  warn: 'text-waiting-ink',
+  full: 'text-destructive',
+};
 
 /** The share from which the meter says the context is nearly full. */
 export const FULL_AT = 85;
@@ -73,4 +85,22 @@ export function coldWords(cold: Pick<ColdSend, 'cache' | 'asleep' | 'tokens'>): 
   if (cold.tokens === null) return cold.asleep ? COLD.asleepNoSize : COLD.expiredNoSize;
   const n = tokensWords(cold.tokens);
   return cold.asleep ? COLD.asleep(n) : COLD.expired(n);
+}
+
+/** Claude Code's own commands that reach no model, or are what the send confirm offers instead. */
+const NEVER_ASKS = new Set([
+  'clear',
+  'compact',
+  ...BUILT_IN_COMMANDS.filter((c) => c.screen).map((c) => c.name),
+]);
+
+/**
+ * Whether sending `text` has Claude read the conversation, so that a cache gone makes it costly
+ * (the chat's send confirm asks only then). A command Claude Code runs itself does not: one that
+ * opens a screen of its own (with its arguments it sets a value, still no model), /clear; nor
+ * /compact, which is what the confirm offers in its place. A skill's command does.
+ */
+export function sendReadsContext(text: string): boolean {
+  const name = /^\/([\w:-]+)(?:\s|$)/.exec(text.trim())?.[1];
+  return !(name && NEVER_ASKS.has(name));
 }

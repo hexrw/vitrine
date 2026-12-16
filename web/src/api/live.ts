@@ -37,11 +37,15 @@ export const serverAnswers = (): boolean => connection !== 'lost';
  * Marks what the change made stale, and has what is on screen asked again when its interval
  * allows. An answer of 4xx (no such session) stays as it is: the next visit to the page asks again.
  */
-function refreshLive(queryClient: QueryClient, sessions: readonly string[] | null = null) {
+function refreshLive(
+  queryClient: QueryClient,
+  sessions: readonly string[] | null = null,
+  only: readonly string[] | null = null,
+) {
   void queryClient.invalidateQueries({
     predicate: ({ queryKey, state }) =>
       !(state.error instanceof ApiError && state.error.status >= 400 && state.error.status < 500) &&
-      isStale(queryKey, sessions),
+      isStale(queryKey, sessions, only),
     refetchType: 'none',
   });
   askAgain(queryClient, sessions === null);
@@ -83,7 +87,8 @@ export function useLiveUpdates(): void {
     let opened = false;
     // The event names the sessions that changed: theirs and the lists reload, other sessions' stay.
     const onChange = (event: MessageEvent) => {
-      void refreshLive(queryClient, parseChange(String(event.data)).sessions);
+      const change = parseChange(String(event.data));
+      void refreshLive(queryClient, change.sessions, change.only);
     };
     source.addEventListener('change', onChange);
     // Hidden, nothing was asked again: what went stale meanwhile is asked as the page shows.

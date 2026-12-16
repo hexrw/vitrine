@@ -110,13 +110,17 @@ import { settingsRoutes, writeRefused } from './settings-routes.ts';
 import { skillRoutes } from './skill-routes.ts';
 import { usageRoutes } from './usage-routes.ts';
 
-/** `sessions`: the sessions that changed, or null when it may be anything. */
-type Listener = (at: number, sessions: string[] | null) => void;
+/**
+ * `sessions`: the sessions that changed, or null when it may be anything. `only`: the kinds of
+ * answers that alone changed (ChangeEvent.only), else null.
+ */
+type Listener = (at: number, sessions: string[] | null, only: string[] | null) => void;
 
 /**
  * Tells connected browsers that something changed. Bursts of notifications
  * within `delayMs` reach listeners as one, naming every session they named
- * (null when any of them did not say).
+ * (null when any of them did not say). A burst of notifications that each
+ * named only kinds of answers (the heavy slot's) names those kinds alone.
  */
 export class ChangeHub {
   readonly #listeners = new Set<Listener>();
@@ -124,6 +128,10 @@ export class ChangeHub {
   #timer: ReturnType<typeof setTimeout> | null = null;
   /** The sessions of the notifications waiting; null once one named none. */
   #pending: Set<string> | null = new Set();
+  /** The kinds the waiting notifications named alone; null once one was of another sort. */
+  #only: Set<string> | null = null;
+  /** Whether a notification of another sort than `only` waits. */
+  #general = false;
 
   constructor(readonly delayMs = 200) {}
 
@@ -131,18 +139,32 @@ export class ChangeHub {
     return this.#listeners.size;
   }
 
-  /** Something changed: for these sessions, or (no argument) anything. */
-  notify(sessions?: readonly string[]): void {
+  /**
+   * Something changed: for these sessions, or (no argument) anything; with `only`, just these
+   * kinds of answers (the heavy slot's `slot`), whatever `sessions` says.
+   */
+  notify(sessions?: readonly string[], only?: readonly string[]): void {
     if (this.#listeners.size === 0) return;
-    if (sessions === undefined) this.#pending = null;
-    else if (this.#pending) for (const id of sessions) this.#pending.add(id);
+    if (only) {
+      this.#only ??= new Set();
+      for (const kind of only) this.#only.add(kind);
+    } else {
+      this.#general = true;
+      if (sessions === undefined) this.#pending = null;
+      else if (this.#pending) for (const id of sessions) this.#pending.add(id);
+    }
     if (this.#timer) return;
     this.#timer = setTimeout(() => {
       this.#timer = null;
       const at = Date.now();
-      const named = this.#pending ? [...this.#pending].sort() : null;
+      // Kinds alone: said as anything too, which a page older than `only` reads. Kinds with
+      // something else: anything, so the kinds are asked again with the rest.
+      const kinds = this.#only && !this.#general ? [...this.#only].sort() : null;
+      const named = this.#only || !this.#pending ? null : [...this.#pending].sort();
       this.#pending = new Set();
-      for (const listener of this.#listeners) listener(at, named);
+      this.#only = null;
+      this.#general = false;
+      for (const listener of this.#listeners) listener(at, named, kinds);
     }, this.delayMs);
   }
 
@@ -374,8 +396,10 @@ function events(c: Context, hub: ChangeHub, heartbeatMs: number): Response {
           stop();
         }
       };
-      const unsubscribe = hub.subscribe((at, sessions) =>
-        send(`event: change\ndata: ${JSON.stringify({ at, sessions } satisfies ChangeEvent)}\n\n`),
+      const unsubscribe = hub.subscribe((at, sessions, only) =>
+        send(
+          `event: change\ndata: ${JSON.stringify((only ? { at, sessions, only } : { at, sessions }) satisfies ChangeEvent)}\n\n`,
+        ),
       );
       const beat = setInterval(() => send(': ping\n\n'), heartbeatMs);
       stop = () => {

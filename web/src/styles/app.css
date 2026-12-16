@@ -112,14 +112,12 @@
   --mark-busy: #248a3d;
   --mark-waiting: #c75c00;
   --mark-quiet: #86868b;
-  /* The Sessions list's shades (lib/session-row.ts): what runs here, working or idle, and their
-     hover. Muted text keeps 4.5:1 on each, in both themes; each is told from the selected row
-     (an inset ring) and from the needs-you wash. */
-  --busy-wash: #e4f5e8;
-  --busy-wash-hover: #dcf2e1;
+  /* The Sessions list's shades (lib/session-row.ts): what runs here, working or idle; the
+     needs-you wash is --waiting-wash. A hover keeps the shade (it draws a ring), so no hovered row
+     reads as another state. Every ink of a row's line 2 keeps 4.5:1 on each, in both themes, and
+     each is at least ΔE 6 from the others and the plain row (lib/session-row.test.ts). */
+  --busy-wash: #e0f5e5;
   --idle-wash: #eff9f1;
-  --idle-wash-hover: #e5f5e8;
-  --waiting-wash-hover: #ffebcc;
 
   /* Code (components/code-block.tsx, lib/code.ts): its surface and its tokens' colours, each at
      least 4.5:1 on --code-bg. */
@@ -215,10 +213,7 @@
   --mark-waiting: #ff9f0a;
   --mark-quiet: #8e8e93;
   --busy-wash: #173322;
-  --busy-wash-hover: #1c3b27;
   --idle-wash: #1a2a1f;
-  --idle-wash-hover: #1f3125;
-  --waiting-wash-hover: #4a330c;
 
   --code-bg: #252528;
   --code-plain: #ececf1;
@@ -443,10 +438,7 @@
   --color-mark-waiting: var(--mark-waiting);
   --color-mark-quiet: var(--mark-quiet);
   --color-busy-wash: var(--busy-wash);
-  --color-busy-wash-hover: var(--busy-wash-hover);
   --color-idle-wash: var(--idle-wash);
-  --color-idle-wash-hover: var(--idle-wash-hover);
-  --color-waiting-wash-hover: var(--waiting-wash-hover);
 
   --shadow-card: var(--card-shadow);
   --shadow-lift: var(--lift-shadow);

@@ -73,6 +73,12 @@ export interface Item {
 export interface ChangeEvent {
   at: number;
   sessions?: string[] | null;
+  /**
+   * The kinds of answers (query keys, `slot` for the heavy slot) that alone changed: a page asks
+   * those again and nothing else. Sent with `sessions: null`, which a page older than this field
+   * reads as anything. Absent otherwise and from older servers.
+   */
+  only?: string[];
 }
 
 export interface Session {
@@ -2570,7 +2576,15 @@ export interface TodoSession {
   answersWaiting?: number;
   /** It is archived (docs/sessions.md, "Life cycle"): an answer sent now brings it back. */
   archived?: boolean;
+  /**
+   * Answers can no longer reach it (set on the open view's `waitingGone`): archived, or the folder
+   * it ran in is gone. Absent elsewhere and from older servers.
+   */
+  gone?: AnswerGone | null;
 }
+
+/** Why an answer waiting for a session reaches it no more (src/core/answers.ts, goneSessions). */
+export type AnswerGone = 'archived' | 'folder';
 
 export interface TodoItem {
   record: ActionRecord | QuestionRecord;
@@ -2613,6 +2627,12 @@ export interface TodoResponse {
    * being sent now), oldest first. Absent from older servers and from the closed view.
    */
   waiting?: TodoItem[];
+  /**
+   * The open view: answers waiting for a session that is gone (archived, or its folder removed),
+   * which wait for no prompt: no open item, shown apart with Withdraw. Their sessions carry
+   * `gone`. Absent from older servers and from the closed view.
+   */
+  waitingGone?: TodoItem[];
   /**
    * The open view: Claude Code's own dialogs that sessions wait on now (a question, a permission
    * prompt), newest first. Absent from older servers and from the closed view.

@@ -21,6 +21,30 @@ export function rowShade(s: HostedSession): RowShade {
   return null;
 }
 
+/**
+ * A row's look, as class names (session-list.tsx draws them; session-row.test.ts reads them for
+ * its contrast and its tell-apart tables). The fill says the state and nothing changes it: a
+ * hover draws a thin ring, so a hovered row never reads as another state (a hovered idle row
+ * looked like a working one when the hover deepened the shade). The open row has a stronger ring,
+ * on its shade or on the plain fill; chosen ones the accent's wash and ring, a deeper ring hovered.
+ */
+export const ROW_LOOK = {
+  needs: 'bg-waiting-wash',
+  working: 'bg-busy-wash',
+  idle: 'bg-idle-wash',
+  hover: 'hover:ring-1 hover:ring-foreground/15 hover:ring-inset',
+  open: 'ring-[1.5px] ring-foreground/25 ring-inset',
+  openPlain: 'bg-fill',
+  chosen: 'bg-primary/10 ring-1 ring-primary/40 ring-inset hover:ring-primary/70',
+} as const;
+
+/** The classes of a row's look; the chosen look takes the place of the others. */
+export function rowLook(shade: RowShade, open: boolean, chosen: boolean): string[] {
+  if (chosen) return [ROW_LOOK.chosen];
+  const fill: string | null = shade ? ROW_LOOK[shade] : open ? ROW_LOOK.openPlain : null;
+  return [fill, open ? ROW_LOOK.open : ROW_LOOK.hover].filter((c): c is string => c !== null);
+}
+
 /** What a running session does now (api/now.ts), as far as line 2 needs it. */
 export interface RowDoing {
   words: string | null;

@@ -1,21 +1,23 @@
 // Asking before a send that reads the whole conversation again (src/shared/cold-send.ts): while the
 // session's prompt cache is gone and its context is larger than the owner's threshold, the chat's
-// send turns, in place, into a confirm: what it costs in plain words on the line under the box,
-// and Send anyway, Compact first (the session's own Compact) and Back where the send button was.
-// Enter asks the same, and a second Enter sends; Esc goes back. Nothing in the box changes: the
-// text, its attachments and the answers that ride along with it stay until it is sent. The rule,
-// its words and the settings are shared with the terminal's notice (cold-notice.tsx).
+// send asks first, in place: the send button becomes Send anyway, and a strip over the box's top
+// edge says what it costs in plain words, with Compact first (the session's own Compact) and Back.
+// Enter asks the same, and a second Enter sends; Esc goes back. Nothing in the box changes, at any
+// width: the send button keeps its size and the strip floats over the conversation's end, so the
+// box keeps its width and height and the text, its attachments and the answers that ride along
+// with it stay until it is sent. The rule, its words and the settings are shared with the
+// terminal's notice (cold-notice.tsx).
 import { type ColdRule, coldSend, DEFAULT_COLD_RULE } from '@shared/cold-send';
 import type { HostedSession } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUp, FoldVertical, X } from 'lucide-react';
+import { FoldVertical, Hourglass, X } from 'lucide-react';
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import { hostedSessionsQuery } from '@/api/hosted';
 import { settingsQuery } from '@/api/queries';
 import { Button } from '@/components/ui/button';
 import { usePageActions } from '@/features/palette/page-actions';
 import { useNow } from '@/hooks/use-now';
-import { coldWords } from '@/lib/context';
+import { coldWords, sendReadsContext } from '@/lib/context';
 import { COLD } from '@/lib/glossary-context';
 
 /** The owner's settings for asking (Settings, Sessions). */
@@ -56,14 +58,19 @@ export function useCompactAction(): {
 }
 
 export interface ColdConfirm {
-  /** The confirm shows in place of the send button. */
+  /** Asking now. */
   armed: boolean;
-  /** Called first by a send: true stops it and asks; asked already, false (it sends). */
-  stop: () => boolean;
-  /** Where the send button was, while asking. */
-  control: (send: () => void) => ReactNode;
-  /** The line under the box while asking; null otherwise. */
-  line: ReactNode;
+  /**
+   * Called first by a send with its text: true stops it and asks; asked already, or a text that
+   * has Claude read nothing (a command Claude Code runs itself), false (it sends).
+   */
+  stop: (text: string) => boolean;
+  /** For the send button, which is Send anyway while asking: the focus goes to it when lost. */
+  sendRef: RefObject<HTMLButtonElement | null>;
+  /** The send button's name and title while asking; null otherwise. */
+  send: { label: string; title: string } | null;
+  /** While asking, over the box's top edge: what it costs, Compact first and Back; else null. */
+  strip: ReactNode;
 }
 
 export function useColdConfirm(
@@ -75,8 +82,11 @@ export function useColdConfirm(
   const { ask, words } = useColdSend(useHosted(hostedId));
   const compact = useCompactAction();
   const [asking, setAsking] = useState(false);
+  // Refused meanwhile (a screen of Claude Code's own opened): the question goes, and does not come
+  // back by itself when the box can send again.
+  if (asking && refused) setAsking(false);
   const armed = asking && ask && !refused;
-  const first = useRef<HTMLButtonElement | null>(null);
+  const sendRef = useRef<HTMLButtonElement | null>(null);
 
   // Esc goes back, before the box's own Esc (which interrupts a busy session).
   useEffect(() => {
@@ -92,13 +102,13 @@ export function useColdConfirm(
     return () => el.removeEventListener('keydown', onKey);
   }, [box, armed]);
 
-  // Asked from the send button, which the confirm takes the place of: the focus goes to Send anyway.
+  // Asked with nothing focused: the focus goes to Send anyway. Asked from the send button, the
+  // focus is already there (the same button), and from the box it stays in the box.
   useEffect(() => {
     if (!armed) return;
     const active = document.activeElement;
-    if (active === box.current) return;
-    if (!active || active === document.body) first.current?.focus();
-  }, [armed, box]);
+    if (!active || active === document.body) sendRef.current?.focus();
+  }, [armed]);
 
   const back = () => {
     setAsking(false);
@@ -107,61 +117,58 @@ export function useColdConfirm(
 
   return {
     armed,
-    stop: () => {
-      if (!ask || refused) return false;
-      if (asking) {
-        setAsking(false);
+    stop: (text) => {
+      // Sent: asked already, or nothing to ask about (the question, if any, goes with it).
+      if (asking || !ask || refused || !sendReadsContext(text)) {
+        if (asking) setAsking(false);
         return false;
       }
       setAsking(true);
       return true;
     },
-    control: (send) => (
+    sendRef,
+    send: armed
+      ? { label: COLD.sendAnyway, title: `${COLD.sendAnyway} (${COLD.enterAgain})` }
+      : null,
+    strip: armed ? (
       <fieldset
         aria-label={COLD.confirmName}
         data-cold-confirm=""
-        className="flex h-10 shrink-0 items-center gap-1.5"
+        className="absolute inset-x-0 bottom-full z-10 mb-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-waiting-ink/25 bg-waiting-wash px-3 py-1.5 text-sm shadow-md"
       >
-        <Button
-          ref={first}
-          className="h-10 shrink-0 gap-1.5 rounded-xl"
-          title={`${COLD.sendAnyway} (${COLD.enterAgain})`}
-          onClick={send}
-        >
-          <ArrowUp aria-hidden="true" />
-          <span className="max-sm:sr-only">{COLD.sendAnyway}</span>
-        </Button>
-        {compact && (
+        <Hourglass aria-hidden="true" className="size-4 shrink-0 text-waiting-ink" />
+        <p role="alert" title={COLD.why} className="min-w-0 flex-[1_1_12rem] font-medium">
+          {words} {COLD.enterAgain}.
+        </p>
+        <span className="ml-auto flex shrink-0 items-center gap-1.5">
+          {compact && (
+            <Button
+              variant="outline"
+              size="xs"
+              className="pointer-coarse:h-11"
+              disabled={compact.disabled !== null}
+              title={compact.disabled ?? COLD.compactFirst}
+              onClick={() => {
+                setAsking(false);
+                compact.run();
+              }}
+            >
+              <FoldVertical aria-hidden="true" />
+              {COLD.compactFirst}
+            </Button>
+          )}
           <Button
-            variant="outline"
-            className="h-10 shrink-0 gap-1.5 rounded-xl"
-            disabled={compact.disabled !== null}
-            title={compact.disabled ?? COLD.compactFirst}
-            onClick={() => {
-              setAsking(false);
-              compact.run();
-            }}
+            variant="ghost"
+            size="xs"
+            className="pointer-coarse:h-11"
+            title={`${COLD.back} (Esc)`}
+            onClick={back}
           >
-            <FoldVertical aria-hidden="true" />
-            <span className="max-sm:sr-only">{COLD.compactFirst}</span>
+            <X aria-hidden="true" />
+            {COLD.back}
           </Button>
-        )}
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-10 shrink-0 rounded-xl"
-          aria-label={COLD.back}
-          title={`${COLD.back} (Esc)`}
-          onClick={back}
-        >
-          <X aria-hidden="true" />
-        </Button>
+        </span>
       </fieldset>
-    ),
-    line: armed ? (
-      <span role="alert" title={COLD.why} className="font-medium text-waiting-ink">
-        {words} {COLD.enterAgain}.
-      </span>
     ) : null,
   };
 }

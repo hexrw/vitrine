@@ -836,6 +836,13 @@ export function TerminalsPage({
   const doingOf = (s: HostedSession) =>
     s.state === 'running' ? doingFrom(nowData, s.claudeSessionId) : null;
   const doing = current ? doingOf(current) : null;
+  // The bar's second line after the state: what it waits on, what it does now, or its folder.
+  const barDetails = current
+    ? (look?.needsYou && waitingWords(current)) ||
+      restart?.words ||
+      doing?.words ||
+      shortPath(current.cwd)
+    : '';
 
   const nav = (
     <nav
@@ -988,7 +995,9 @@ export function TerminalsPage({
       ref={boxRef}
       aria-label={current ? hostedTitle(current) : TERMINAL.noneOpen}
       className={cn(
-        'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]',
+        // A container: the bar fits what it shows to the pane's width (the list beside it takes
+        // a part of the window). Clipped, not hidden: a control taking the focus never scrolls it.
+        '@container/pane flex min-h-0 min-w-0 flex-1 flex-col overflow-clip rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]',
         !id && 'max-md:hidden',
         full &&
           'fixed inset-0 z-50 rounded-none border-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
@@ -996,11 +1005,13 @@ export function TerminalsPage({
     >
       {id && current && look ? (
         <>
-          {/* On a phone the title keeps a good part of the first line and what follows it wraps
-              to a second one, rather than the title shrinking to a few letters. */}
+          {/* The bar fits the pane: its labels, the context's figures and the copy buttons show
+              as the pane's width allows (container queries, never the focus or a hover), the marks
+              that may go wrap out of sight, the title keeps a minimum. In a narrow pane (a phone)
+              the title keeps a good part of the first line and what follows wraps to a second. */}
           <div
             data-terminal-bar=""
-            className="flex min-h-12 shrink-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 border-b px-2 py-1 sm:h-12 sm:flex-nowrap sm:justify-start sm:px-3 sm:py-0"
+            className="flex min-h-12 shrink-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 border-b px-2 py-1 @xl/pane:h-12 @xl/pane:flex-nowrap @xl/pane:justify-start @xl/pane:px-3 @xl/pane:py-0"
           >
             <Button
               variant="ghost"
@@ -1037,7 +1048,7 @@ export function TerminalsPage({
             <StateMark state={stateOf(current)} label={look.label} className="ml-1" />
             {barRenaming === current.id ? (
               <RenameField
-                className="min-w-0 flex-1 max-sm:min-w-[45%]"
+                className="min-w-24 flex-1 @max-xl/pane:min-w-[45%]"
                 title={current.title ?? ''}
                 placeholder={hostedTitle({ ...current, title: null })}
                 onDone={(next, how) => {
@@ -1048,37 +1059,59 @@ export function TerminalsPage({
                 }}
               />
             ) : (
-              <div className="grid min-w-0 flex-1 leading-tight max-sm:min-w-[45%]">
+              <div className="grid min-w-24 flex-1 leading-tight @max-xl/pane:min-w-[45%]">
                 <p data-terminal-title="" className="truncate font-medium">
                   {hostedTitle(current)}
                 </p>
+                {/* While the terminal has the focus, its line names the key that leaves it, in
+                    place of the details: the same box, so nothing in the bar moves as the focus
+                    comes and goes (a click that blurs the terminal lands where it was aimed). */}
                 <p
+                  data-terminal-line=""
                   className={cn(
-                    'truncate text-xs',
+                    'h-4 truncate text-xs leading-4 [&_kbd]:h-4 [&_kbd]:bg-fill',
                     look.needsYou ? 'text-waiting-ink' : 'text-muted-foreground',
                   )}
                 >
-                  {`${look.label} · ${(look.needsYou && waitingWords(current)) || restart?.words || doing?.words || shortPath(current.cwd)}`}
+                  {`${look.label} · `}
+                  {focused && !screenless ? (
+                    <>
+                      <span className="pointer-coarse:hidden">
+                        <Keys keys={['Control+\\']} mac={mac} /> {TERMINAL.leaveKey}
+                      </span>
+                      <span className="pointer-fine:hidden">{barDetails}</span>
+                    </>
+                  ) : (
+                    barDetails
+                  )}
                 </p>
               </div>
             )}
-            {doing?.browser && <BrowserBadge compact={!wide} />}
-            <StateMarks sessionId={current.state === 'running' ? current.claudeSessionId : null} />
+            {/* The marks that may go: one line, those that do not fit wrap out of sight. */}
+            <div
+              data-bar-facts=""
+              className="flex max-h-6 min-w-0 flex-[0_1_auto] flex-wrap items-center gap-x-2 overflow-hidden empty:hidden"
+            >
+              {doing?.browser && <BrowserBadge compact={!wide} />}
+              <StateMarks
+                sessionId={current.state === 'running' ? current.claudeSessionId : null}
+              />
+              <AutoAcceptMark auto={current.autoAccept} />
+              <KeepAwakeMark label={keepAwakeMark(current, limits)} className="px-1" />
+              <HeavyMark heavy={current.heavy} className="px-1" />
+            </div>
+            {/* Kept: a button (it opens the answers waiting), then the cache and the context. */}
             <AnswersMark count={current.answersWaiting} sessionId={current.claudeSessionId} />
             <CacheMark cache={current.cache} minutes="alive" focusable className="px-1" />
-            <ContextMeter context={current.context} wide now={now} className="px-1" />
-            <AutoAcceptMark auto={current.autoAccept} />
-            <KeepAwakeMark label={keepAwakeMark(current, limits)} className="px-1" />
-            <HeavyMark heavy={current.heavy} className="px-1" />
-            {focused && !screenless && (
-              <span className="hidden items-center gap-1.5 text-muted-foreground text-xs lg:flex [&_kbd]:bg-fill">
-                <Keys keys={['Control+\\']} mac={mac} /> {TERMINAL.leaveKey}
-              </span>
-            )}
+            <ContextMeter
+              context={current.context}
+              wide
+              now={now}
+              className="px-1"
+              parts={{ window: '@max-3xl/pane:hidden', ago: '@max-5xl/pane:hidden' }}
+            />
             {restart?.interrupted && (
-              // Cut off in the middle of a turn by a forced restart: one click asks it to go on. After
-              // the keys hint, which goes when the terminal loses the focus: what comes before it
-              // moves as the click lands.
+              // Cut off in the middle of a turn by a forced restart: one click asks it to go on.
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -1090,7 +1123,7 @@ export function TerminalsPage({
                     onClick={() => actions.continueSession(current)}
                   >
                     <Play aria-hidden="true" />
-                    <span className="max-sm:sr-only">{LIFECYCLE.continue}</span>
+                    <span className="@max-4xl/pane:sr-only">{LIFECYCLE.continue}</span>
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent className="max-w-72">{LIFECYCLE.interruptedNote}</TooltipContent>
@@ -1105,7 +1138,7 @@ export function TerminalsPage({
                 onClick={() => actions.stop(current)}
               >
                 <Square aria-hidden="true" />
-                <span className="max-sm:sr-only">{TERMINAL.stop}</span>
+                <span className="@max-4xl/pane:sr-only">{TERMINAL.stop}</span>
               </Button>
             )}
             {!screenless && (
@@ -1117,11 +1150,11 @@ export function TerminalsPage({
                       size="sm"
                       data-copy-reply=""
                       aria-keyshortcuts="y"
-                      className="max-sm:hidden"
+                      className="@max-3xl/pane:hidden"
                       onClick={() => copyReply()}
                     >
                       <ClipboardCopy aria-hidden="true" />
-                      <span className="max-lg:sr-only">{COPY.lastReplyShort}</span>
+                      <span className="@max-6xl/pane:sr-only">{COPY.lastReplyShort}</span>
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent>
@@ -1136,7 +1169,7 @@ export function TerminalsPage({
                       data-copy-pieces=""
                       aria-haspopup="dialog"
                       aria-keyshortcuts="c"
-                      className="pointer-coarse:size-11 max-sm:hidden"
+                      className="pointer-coarse:size-11 @max-3xl/pane:hidden"
                       aria-label={COPY.pieces}
                       onClick={openCopy}
                     >

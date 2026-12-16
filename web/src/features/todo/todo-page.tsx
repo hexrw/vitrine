@@ -470,6 +470,40 @@ function AnswersOnTheirWay({ items }: { items: readonly TodoItem[] }) {
   );
 }
 
+/**
+ * Answers left for sessions that are gone (archived, or their folder removed): no open item, as
+ * they wait for no prompt; apart, quiet, each with Withdraw (`vitrine answer --withdraw` too).
+ */
+function AnswersLeftBehind({ items }: { items: readonly TodoItem[] }) {
+  const groups = waitingBySession(items);
+  if (groups.length === 0) return null;
+  const total = groups.reduce((n, g) => n + g.items.length, 0);
+  return (
+    <section aria-label={ANSWER.left(total)} data-answers-left="" className="grid gap-2">
+      <h2 className="px-1 font-semibold text-muted-foreground text-sm">{ANSWER.left(total)}</h2>
+      <p className="px-1 text-muted-foreground text-xs">{ANSWER.leftNote}</p>
+      <ul className="divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
+        {groups.map((group) => {
+          const first = group.items[0];
+          if (!first) return null;
+          return (
+            <li key={group.sessionId} className="grid gap-2 px-4 py-3.5 sm:px-5">
+              <p className="text-muted-foreground text-xs">
+                <Source session={first.session} />
+              </p>
+              <WaitingAnswers
+                items={group.items}
+                target={first.session}
+                gone={first.session.gone ?? 'archived'}
+              />
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 /** What a dialog the board does not answer waits for, and the way to its session. */
 function DialogWait({ dialog: d }: { dialog: TodoDialog }) {
   return (
@@ -785,6 +819,12 @@ export function TodoPage() {
       {view === 'open' && (data?.waiting?.length ?? 0) > 0 && (
         <div className="mt-4">
           <AnswersOnTheirWay items={data?.waiting ?? []} />
+        </div>
+      )}
+
+      {view === 'open' && (data?.waitingGone?.length ?? 0) > 0 && (
+        <div className="mt-4">
+          <AnswersLeftBehind items={data?.waitingGone ?? []} />
         </div>
       )}
 

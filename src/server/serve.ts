@@ -142,11 +142,14 @@ export function watchChanges({
       seen = dataVersion(db);
       poll = setInterval(() => {
         const version = dataVersion(db);
-        // The heavy slot keeps its own file, which the hook and `vitrine slot` write.
+        // The heavy slot keeps its own file, which the hook and `vitrine slot` write: a change
+        // there alone has the pages ask the slot again, not everything they show.
         const slotChanged = slot?.changed() ?? false;
-        if (version !== seen || slotChanged) {
+        if (version !== seen) {
           seen = version;
           hub.notify();
+        } else if (slotChanged) {
+          hub.notify(undefined, ['slot']);
         }
       }, pollMs);
     } else if (clients === 0 && poll) {
@@ -210,7 +213,7 @@ export function serve({
   // hear through the hub when a starting session's dialog comes or goes.
   // The heavy slot: its routes on the bridge, its reaper on a timer (src/server/slot-routes.ts).
   const slot = new ServerSlot();
-  slot.start(() => hub.notify());
+  slot.start(() => hub.notify(undefined, ['slot']));
   // The helper: a small Claude conversation of the app's own, behind the bridge's checks
   // (src/server/helper/). It sees the hosted sessions as the Sessions page does.
   const helper = new Helper({

@@ -159,6 +159,48 @@ describe('the slot routes', () => {
     first.close();
   });
 
+  test('a change before the first look is a change: the server takes its first look as it starts', async () => {
+    const primed = join(home, 'slot-primed');
+    const other = new Slot({ dir: primed, config: on });
+    other.request(
+      { session: 'claude-f', label: 'f', cwd: null, pid: process.pid },
+      { kind: 'build', phrase: 'a build' },
+      'npm run build',
+    );
+    const server = new ServerSlot(
+      () => new Slot({ dir: primed, config: on }),
+      () => existsSync(join(primed, 'slot.db')),
+    );
+    const told: number[] = [];
+    server.start(() => told.push(1), 60_000);
+    // Taken after the server started, before anything asked: the first poll tells it.
+    await other.release(null, 'done');
+    expect(server.changed()).toBe(true);
+    expect(told).toEqual([]);
+    other.close();
+    server.close();
+  });
+
+  test('the pages hear a change of the slot as the slot alone', async () => {
+    const hub = new ChangeHub(5);
+    const heard: [string[] | null, string[] | null][] = [];
+    const stop = hub.subscribe((_, sessions, only) => heard.push([sessions, only ?? null]));
+    hub.notify(undefined, ['slot']);
+    await Bun.sleep(20);
+    // With anything else in the same burst, it is anything again (as an older page reads it).
+    hub.notify(undefined, ['slot']);
+    hub.notify(['a']);
+    await Bun.sleep(20);
+    hub.notify(['a']);
+    await Bun.sleep(20);
+    stop();
+    expect(heard).toEqual([
+      [null, ['slot']],
+      [null, null],
+      [['a'], null],
+    ]);
+  });
+
   test('the answer carries its version: asked again unchanged, 304 and no body', async () => {
     const res = await fetch(`${base}/api/hosted-sessions/slot`, {
       headers: { 'X-Vitrine-Token': TOKEN },
