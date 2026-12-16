@@ -157,14 +157,20 @@ export class Watches {
         });
       }
     }
-    const begun = w.busyAt !== null || (h.statusAt ?? 0) > w.since + SETTLE_MS;
     const idle = h.state === 'running' && h.status === 'idle';
+    const halted = idle || h.state !== 'running';
+    const reply = halted
+      ? (this.#o.reply ?? ((id, since) => lastReply(db, id, since)))(w.hostedId, w.since)
+      : null;
+    // The turn has begun when the watch saw it busy, when its status changed well after the send,
+    // or when it wrote a reply dated after the send: a turn that began and ended between two checks.
+    // A status alone, or a reply from before the send, is no proof the prompt was taken.
+    const begun =
+      w.busyAt !== null ||
+      (h.statusAt ?? 0) > w.since + SETTLE_MS ||
+      (reply !== null && reply.at > w.since);
     const stopped = h.state !== 'running' && begun;
-    if ((idle && begun) || stopped) {
-      const reply = (this.#o.reply ?? ((id, since) => lastReply(db, id, since)))(
-        w.hostedId,
-        w.since,
-      );
+    if (halted && begun) {
       end(
         'replied',
         reply

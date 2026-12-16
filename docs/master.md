@@ -73,7 +73,7 @@ With one session picked, **Send as mine** (⌥Enter) types the owner's own words
 
 ## The watch
 
-After Send as mine or a start card with a first prompt, the chat follows that session until its turn ends, then posts its reply (the first 600 characters) as a note with Open and Reply, with no model call. A question it asks the owner meanwhile is posted once each time it starts waiting. A watch ends at the turn's end, when the session goes, or after two hours; watches are rows and go on after a restart.
+After Send as mine or a start card with a first prompt, the chat follows that session until its turn ends, then posts its reply (the first 600 characters) as a note with Open and Reply, with no model call. A question it asks the owner meanwhile is posted once each time it starts waiting. A watch ends at the turn's end, when the session goes, or after two hours; watches are rows and go on after a restart. The watch reads the session every 3 seconds, so it counts the turn as begun when it saw the session busy, when the session's status changed more than 1.5 seconds after the send, or when the session wrote a reply dated after the send (a turn that began and ended between two reads). A reply from before the send never ends the watch.
 
 ## Never through the master
 
