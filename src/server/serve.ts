@@ -35,6 +35,7 @@ import { TicketSearch } from '../core/ticket-search.ts';
 import { sweepTodo } from '../core/todo.ts';
 import { onWhereChange, refreshWhere } from '../core/where-running.ts';
 import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
+import { herdrInstalled, herdrPanes, importHerdr } from '../daemon/herdr.ts';
 import { ChangeHub, createApp } from './app.ts';
 import { ChatLive } from './chat-live.ts';
 import { longRequest } from './chat-routes.ts';
@@ -292,6 +293,12 @@ export function serve({
     notify: () => hub.notify(),
     onClients: (fn) => hub.onClients(fn),
     clients: () => hub.clients,
+    // herdr's Claude panes, read-only, for the first notice that some could be imported; only
+    // where herdr is on the machine and the terminals are on.
+    herdr: async () =>
+      herdrInstalled() && !terminals.disabled()
+        ? importHerdr(db, await herdrPanes(), { dryRun: true })
+        : null,
   });
   // Videos past the owner's video retention go to the trash; items trashed
   // longer ago than the trash retention go for good; open action items and

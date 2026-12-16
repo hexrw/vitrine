@@ -1,6 +1,7 @@
 // The sessions in Vitrine's terminals as the list shows them: under their group's heading (a
-// project, a state, or none), each row two lines. The first is the title alone (its ticket and
-// name), cut with an ellipsis, the whole title and its pull request on hover. The second says its
+// project, a state, or none), each row two lines, three when its title needs a second line. The
+// title comes alone (its ticket and name), on two lines at most, cut there with an ellipsis, the
+// whole title and its pull request on hover. The last line says its
 // state in words first (what it waits on, what it does now, Idle, why it sleeps), then the facts
 // (lib/session-row.ts): answers waiting, the slot, the state marks, heavy use, accepting prompts by
 // itself, kept awake, the Inbox's bell, and on its right edge the cache, the context and how long
@@ -15,23 +16,27 @@ import {
   closestCenter,
   DndContext,
   type DragEndEvent,
+  DragOverlay,
   KeyboardSensor,
   type Modifier,
   PointerSensor,
+  useDroppable,
   useSensor,
   useSensors,
 } from '@dnd-kit/core';
 import {
   SortableContext,
+  type SortingStrategy,
   sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import type { AutoAcceptVia, HostedSession } from '@shared/types';
+import type { AutoAcceptVia, HostedSession, SessionGroup } from '@shared/types';
 import { Link } from '@tanstack/react-router';
-import { Check, ChevronRight, GripVertical, Plus } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { Check, ChevronRight, Folder, FolderOpen, GripVertical, Plus } from 'lucide-react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { Doing } from '@/api/now';
 import { BrowserBadge } from '@/components/browser-badge';
 import { CacheMark } from '@/components/cache-mark';
@@ -45,22 +50,37 @@ import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
 import type { PaneView } from '@/features/chat/pane-switch';
 import { SessionInboxMark } from '@/features/inbox/inbox-mark';
 import { stamp } from '@/lib/format';
-import { LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
+import { GROUPS, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
 import { keepAwakeMark, type LifecycleLimits } from '@/lib/lifecycle';
 import type { NewSessionSeed } from '@/lib/new-session';
 import { moveId } from '@/lib/reorder';
 import type { CopyFormat } from '@/lib/reply-pieces';
+import {
+  type DropPlace,
+  dropMove,
+  groupChoices,
+  placeOf,
+  placeOfTarget,
+  type SessionFolder,
+} from '@/lib/session-groups';
+import type { HeadingAction } from '@/lib/session-menu';
 import { rowLine, rowLook, rowShade } from '@/lib/session-row';
 import type { SlotRole } from '@/lib/slot';
-import { activeAtOf, reorderRun, shortAgo, type TerminalGroup } from '@/lib/terminal-list';
+import {
+  activeAtOf,
+  projectKey,
+  reorderRun,
+  shortAgo,
+  type TerminalGroup,
+} from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
 import { elsewhereNote } from '@/lib/where-running';
 import { pullRequestSentence } from '@/lib/work-status';
 import { ContextMeter } from './context-meter';
 import { KeepAwakeMark } from './keep-awake-mark';
 import { RenameField } from './rename-field';
-import { SessionRowMenu } from './session-menu';
+import { HeadingRowMenu, SessionRowMenu } from './session-menu';
 import { SlotRowMark } from './slot-indicator';
 import { StateMarks } from './state-marks';
 
@@ -123,6 +143,13 @@ export interface SessionListActions {
    * back when it closes without a session (else what has the focus now).
    */
   newSession(seed: NewSessionSeed, from?: HTMLElement | null): void;
+  /** Into a group of their project (its id), or out of their group (null). */
+  moveToGroup(sessions: readonly HostedSession[], group: string | null): void;
+  /**
+   * A new group in their project with them in it (with none, in `projectKey`), its name then
+   * edited in place.
+   */
+  newGroup(sessions: readonly HostedSession[], projectKey?: string): void;
 }
 
 export interface SessionListProps {
@@ -155,6 +182,26 @@ export interface SessionListProps {
   openView?: { activity: boolean; full: boolean; list?: 'shown' | 'hidden' | null };
   /** The view the open session's pane shows: the row's menu offers the other. */
   paneView?: PaneView;
+  /**
+   * The owner's groups, every project's: what a row's menu offers to move it to. Absent (an
+   * older server): no groups, nothing offered.
+   */
+  sessionGroups?: readonly SessionGroup[];
+  groupActions?: GroupActions;
+  /** The group whose name is being edited in place. */
+  renamingGroup?: string | null;
+  onRenamingGroup?: (id: string | null) => void;
+  /** Opens a project's page (its heading's menu), by project id. */
+  openProject?: (id: string) => void;
+}
+
+/** What the owner's groups do from their headings' menus. */
+export interface GroupActions {
+  rename(group: SessionFolder, name: string): void;
+  /** Up (-1) or down (1) among its project's groups (`ids`, in their order). */
+  move(group: SessionFolder, projectKey: string, ids: readonly string[], by: -1 | 1): void;
+  /** Removes it: its sessions go back to the project (the toast offers Undo). */
+  remove(group: SessionFolder): void;
 }
 
 /** The list is one Tab stop: Tab enters at the open session's row, ↑ ↓ move, → its menu button. */
@@ -169,47 +216,242 @@ const LIST_KEYS = oneTabStop({
   keepTab: '[data-session-row], [data-group-row]',
 });
 
+/** A heading's menu is a project's or a group's. */
+type HeadingTarget =
+  | { kind: 'project'; group: TerminalGroup }
+  | { kind: 'group'; folder: SessionFolder; project: string; ids: readonly string[] };
+
+const headingKey = (h: HeadingTarget) => (h.kind === 'project' ? h.group.key : h.folder.key);
+
+/** A dragged row moves up and down only. */
+const upDown: Modifier = ({ transform }) => ({ ...transform, x: 0 });
+
+/** Outside the owner's own order the rows do not make room while one is dragged into a group. */
+const stayPut: SortingStrategy = () => null;
+
+/**
+ * How a heading shows while a row is dragged: null, nothing to do with it; can, the row may be
+ * dropped there; over, it goes there if dropped now.
+ */
+type DropShow = 'can' | 'over' | null;
+
 export function SessionList({ groups, ...props }: SessionListProps) {
   const menu = useRowMenu<HostedSession>((a, b) => a.id === b.id);
-  const rows = { ...props, menu };
+  const headings = useRowMenu<HeadingTarget>((a, b) => headingKey(a) === headingKey(b));
   useSkipTarget();
+  const { actions, byProject, sessionGroups, groupActions } = props;
+  const shown = groups.flatMap((g) => g.sessions);
+  const sessionsOf = (ids: readonly string[]) => shown.filter((s) => ids.includes(s.id));
+  // What a row's menu (or the bar's, or the palette) offers to move rows between groups.
+  const groupsFor = sessionGroups
+    ? (rows: readonly HostedSession[]) =>
+        groupChoices(rows, rows.map(projectKey), sessionGroups, byProject)
+    : undefined;
+
+  // One drag for the whole list, so a row can go into another group of its project. Several
+  // rows chosen move together when one of them is dragged.
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const [drag, setDrag] = useState<{ active: string; over: string | null } | null>(null);
+  const chosen = props.chosen ?? [];
+  const dragged = (id: string) => (chosen.length > 1 && chosen.includes(id) ? chosen : [id]);
+  const onDragEnd = ({ active, over }: DragEndEvent) => {
+    setDrag(null);
+    if (!over) return;
+    const id = String(active.id);
+    const target = String(over.id);
+    const move = dropMove(groups, dragged(id), target);
+    if (move) {
+      actions.moveToGroup(sessionsOf(move.sessions), move.group);
+      return;
+    }
+    // Within its own place, in the owner's own order: a new place among its neighbours.
+    if (props.dragOff !== null || id === target) return;
+    const run = runOf(groups, id);
+    if (run.includes(target)) actions.reorder(reorderRun(props.allIds, moveId(run, id, target)));
+  };
+  const from = drag ? placeOf(groups, drag.active) : null;
+  const overAt = drag?.over ? placeOfTarget(groups, drag.over) : null;
+  const dropOf = (place: DropPlace): DropShow => {
+    if (!from || from.project !== place.project || from.group === place.group) return null;
+    return overAt?.project === place.project && overAt.group === place.group ? 'over' : 'can';
+  };
+
+  const rows = { ...props, menu };
+  const runHeading = (h: HeadingTarget, id: HeadingAction) => {
+    if (h.kind === 'project') {
+      if (id === 'fold') props.onToggleGroup(h.group.key);
+      else if (id === 'newHere') actions.newSession(groupSeed(h.group));
+      else if (id === 'newGroup') actions.newGroup([], h.group.key);
+      else if (id === 'openProject' && h.group.key.startsWith('p:')) {
+        props.openProject?.(h.group.key.slice(2));
+      }
+      return;
+    }
+    const { folder, project, ids } = h;
+    if (id === 'fold') props.onToggleGroup(folder.key);
+    else if (id === 'rename') props.onRenamingGroup?.(folder.id);
+    else if (id === 'moveUp') groupActions?.move(folder, project, ids, -1);
+    else if (id === 'moveDown') groupActions?.move(folder, project, ids, 1);
+    else if (id === 'remove') groupActions?.remove(folder);
+  };
   return (
-    <div
-      className="grid gap-1"
-      data-page-list='[data-session-link][data-active="true"]'
-      {...LIST_KEYS}
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      modifiers={[upDown]}
+      onDragStart={({ active }) => setDrag({ active: String(active.id), over: null })}
+      onDragOver={({ over }) => setDrag((d) => d && { ...d, over: over ? String(over.id) : null })}
+      onDragCancel={() => setDrag(null)}
+      onDragEnd={onDragEnd}
     >
-      <SessionRowMenu
-        menu={menu}
-        shown={groups.flatMap((g) => g.sessions)}
-        chosen={props.chosen ?? []}
-        daemon={props.daemon}
-        selected={props.selected}
-        openView={props.openView}
-        paneView={props.paneView}
-        isUnseen={props.isUnseen}
-        actions={props.actions}
-        startRename={(s) => props.onRenaming(s.id)}
-      />
-      {groups.map((group) =>
-        group.key === 'all' ? (
-          <GroupRows key={group.key} group={group} label={TERMINAL.list} {...rows} />
-        ) : (
-          <section key={group.key} aria-label={group.label} data-group={group.key}>
-            <GroupHeading
-              group={group}
-              holdsSelected={group.sessions.some((s) => s.id === props.selected)}
-              onToggle={() => props.onToggleGroup(group.key)}
-              onNew={
-                props.byProject ? (from) => props.actions.newSession(groupSeed(group), from) : null
-              }
+      <div
+        className="grid gap-1"
+        data-page-list='[data-session-link][data-active="true"]'
+        {...LIST_KEYS}
+      >
+        <SessionRowMenu
+          menu={menu}
+          shown={shown}
+          chosen={chosen}
+          daemon={props.daemon}
+          selected={props.selected}
+          openView={props.openView}
+          paneView={props.paneView}
+          isUnseen={props.isUnseen}
+          actions={actions}
+          startRename={(s) => props.onRenaming(s.id)}
+          groupsFor={groupsFor}
+        />
+        <HeadingRowMenu
+          menu={headings}
+          label={(h) =>
+            h.kind === 'project'
+              ? GROUPS.projectMenuFor(h.group.label)
+              : GROUPS.menuFor(h.folder.name)
+          }
+          of={(h) =>
+            h.kind === 'project'
+              ? {
+                  kind: 'project',
+                  label: h.group.label,
+                  collapsed: h.group.collapsed,
+                  project: h.group.key.startsWith('p:'),
+                  groups: byProject && sessionGroups !== undefined,
+                }
+              : {
+                  kind: 'group',
+                  collapsed: h.folder.collapsed,
+                  first: h.ids[0] === h.folder.id,
+                  last: h.ids.at(-1) === h.folder.id,
+                }
+          }
+          run={runHeading}
+        />
+        {groups.map((group) => {
+          if (group.key === 'all') {
+            return (
+              <Rows
+                key={group.key}
+                sessions={group.sessions}
+                label={TERMINAL.list}
+                movable={false}
+                {...rows}
+              />
+            );
+          }
+          // In a project with groups, rows move between them in every order.
+          const movable = group.folders !== undefined;
+          const ids = (group.folders ?? []).map((f) => f.id);
+          const target: HeadingTarget = { kind: 'project', group };
+          return (
+            <section key={group.key} aria-label={group.label} data-group={group.key}>
+              <GroupHeading
+                group={group}
+                holdsSelected={group.sessions.some((s) => s.id === props.selected)}
+                onToggle={() => props.onToggleGroup(group.key)}
+                onNew={byProject ? (from) => actions.newSession(groupSeed(group), from) : null}
+                menu={byProject ? headings : null}
+                target={target}
+                drop={movable ? dropOf({ project: group.key, group: null }) : null}
+                droppable={movable}
+              />
+              {!group.collapsed &&
+                (group.folders ? (
+                  <>
+                    <Rows sessions={group.loose ?? []} label={group.label} movable {...rows} />
+                    {group.folders.map((folder) => (
+                      <GroupSection
+                        key={folder.id}
+                        folder={folder}
+                        target={{ kind: 'group', folder, project: group.key, ids }}
+                        menu={headings}
+                        renaming={props.renamingGroup === folder.id}
+                        onRenamed={(name) => {
+                          props.onRenamingGroup?.(null);
+                          const next = name?.trim();
+                          if (next) groupActions?.rename(folder, next);
+                        }}
+                        onToggle={() => props.onToggleGroup(folder.key)}
+                        drop={dropOf({ project: group.key, group: folder.id })}
+                      >
+                        <Rows sessions={folder.sessions} label={folder.name} movable {...rows} />
+                      </GroupSection>
+                    ))}
+                  </>
+                ) : (
+                  <Rows sessions={group.sessions} label={group.label} movable={false} {...rows} />
+                ))}
+            </section>
+          );
+        })}
+      </div>
+      {/* Over the page, so no box of the list clips or offsets it. */}
+      {createPortal(
+        <DragOverlay modifiers={[upDown]} dropAnimation={null}>
+          {drag ? (
+            <DragGhost
+              session={shown.find((x) => x.id === drag.active)}
+              more={dragged(drag.active).length - 1}
             />
-            {!group.collapsed && <GroupRows group={group} label={group.label} {...rows} />}
-          </section>
-        ),
+          ) : null}
+        </DragOverlay>,
+        document.body,
+      )}
+    </DndContext>
+  );
+}
+
+/** What follows the pointer while a row is dragged: its title, and how many more go with it. */
+function DragGhost({ session, more }: { session: HostedSession | undefined; more: number }) {
+  if (!session) return null;
+  const { ticket, name } = rowTitle(session);
+  return (
+    <div className="flex h-full cursor-grabbing items-center gap-2 rounded-xl bg-popover px-4 text-[0.875rem] shadow-lg ring-1 ring-foreground/10">
+      <GripVertical aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 flex-1 truncate">
+        {ticket && <span className="mr-1.5 font-semibold">{ticket}</span>}
+        {name}
+      </span>
+      {more > 0 && (
+        <span className="shrink-0 rounded-full bg-primary/10 px-1.5 text-primary text-xs tabular-nums">
+          +{more}
+        </span>
       )}
     </div>
   );
+}
+
+/** The ids of the rows sharing a session's place (its group, or its project's rows in none). */
+function runOf(groups: readonly TerminalGroup[], id: string): string[] {
+  for (const g of groups) {
+    if (!g.sessions.some((s) => s.id === id)) continue;
+    const place = g.folders?.find((f) => f.sessions.some((s) => s.id === id))?.sessions;
+    return (place ?? (g.folders ? g.loose : g.sessions) ?? []).map((s) => s.id);
+  }
+  return [];
 }
 
 /** A project group's new session: in its project, or in the folder of a group without one. */
@@ -218,25 +460,48 @@ function groupSeed(group: TerminalGroup): NewSessionSeed {
   return { folder: group.sessions[0]?.cwd ?? null };
 }
 
+/** A heading's look while a row is dragged: a dashed edge where it may go, the accent where it will. */
+const DROP: Record<'can' | 'over', string> = {
+  can: 'outline-1 outline-dashed outline-primary/45 -outline-offset-1',
+  over: 'bg-primary/10 outline-2 outline-solid outline-primary -outline-offset-2',
+};
+
 /**
  * A group's heading: folds it; says how many it holds and how many of them need the owner. By
- * project, a + at its end starts a session in that project.
+ * project, a + at its end starts a session in that project, and its menu (a right-click, its "more"
+ * button) holds that, a new group, its page and folding. In a project with groups, a row dropped
+ * on it leaves its group.
  */
 function GroupHeading({
   group,
   holdsSelected,
   onToggle,
   onNew,
+  menu,
+  target,
+  drop,
+  droppable,
 }: {
   group: TerminalGroup;
   holdsSelected: boolean;
   onToggle: () => void;
   onNew: ((from: HTMLElement) => void) | null;
+  menu: RowMenuControl<HeadingTarget> | null;
+  target: HeadingTarget;
+  drop: DropShow;
+  droppable: boolean;
 }) {
+  const place = useDroppable({ id: `loose:${group.key}`, disabled: !droppable });
   return (
     <h2
+      ref={place.setNodeRef}
       data-group-row=""
-      className="group/heading sticky top-0 z-[2] flex items-center gap-0.5 bg-card pt-0.5"
+      data-drop={drop ?? undefined}
+      {...(menu ? menu.triggers(target) : {})}
+      className={cn(
+        'group/heading sticky top-0 z-[2] flex items-center gap-0.5 rounded-lg bg-card pt-0.5',
+        drop && DROP[drop],
+      )}
     >
       <button
         type="button"
@@ -261,6 +526,7 @@ function GroupHeading({
         {holdsSelected && group.collapsed && (
           <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
         )}
+        {drop === 'over' && <span className="sr-only">, {GROUPS.dropOut}</span>}
         {group.needs > 0 && (
           <span className="ml-auto inline-flex h-5 shrink-0 items-center rounded-full bg-waiting-wash px-1.5 font-semibold text-[0.6875rem] text-waiting-ink tabular-nums">
             <span className="sr-only">, </span>
@@ -283,26 +549,132 @@ function GroupHeading({
           <Plus aria-hidden="true" />
         </Button>
       )}
+      {menu && (
+        <MoreButton
+          name={GROUPS.projectMenuFor(group.label)}
+          expanded={menu.isOpenFor(target)}
+          onOpen={(button) => menu.openAt(target, button, 'button')}
+          className="size-6 shrink-0 rounded-lg text-muted-foreground/55 opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/heading:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
+        />
+      )}
     </h2>
   );
 }
 
 /**
- * A dragged row stays in its group's list and moves up and down only: dropped past the group's
- * end, it goes to that end of its group.
+ * A group the owner made inside a project: its heading, quieter than the project's (no weight, the
+ * muted ink, a folder's mark), folds it and says how many it holds; folded, also how many need the
+ * owner and how many work. Its menu (a right-click, its "more" button) renames, moves and removes
+ * it. Its rows sit under it, set in by a faint rule; a row dropped on its heading or rows goes in.
  */
-const withinGroup: Modifier = ({ transform, draggingNodeRect, containerNodeRect }) => {
-  if (!draggingNodeRect || !containerNodeRect) return { ...transform, x: 0 };
-  const top = containerNodeRect.top - draggingNodeRect.top;
-  const bottom = containerNodeRect.bottom - draggingNodeRect.bottom;
-  return { ...transform, x: 0, y: Math.min(Math.max(transform.y, top), bottom) };
-};
+function GroupSection({
+  folder,
+  target,
+  menu,
+  renaming,
+  onRenamed,
+  onToggle,
+  drop,
+  children,
+}: {
+  folder: SessionFolder;
+  target: HeadingTarget;
+  menu: RowMenuControl<HeadingTarget>;
+  renaming: boolean;
+  onRenamed: (name: string | null) => void;
+  onToggle: () => void;
+  drop: DropShow;
+  children: ReactNode;
+}) {
+  const place = useDroppable({ id: `group:${folder.id}` });
+  const n = folder.sessions.length;
+  const Mark = folder.collapsed ? Folder : FolderOpen;
+  return (
+    <section aria-label={folder.name} data-folder={folder.id}>
+      <h3
+        ref={place.setNodeRef}
+        data-group-row=""
+        data-drop={drop ?? undefined}
+        {...(renaming ? {} : menu.triggers(target))}
+        className={cn('group/heading flex items-center gap-0.5 rounded-lg', drop && DROP[drop])}
+      >
+        {renaming ? (
+          <RenameField
+            className="flex-1 py-0.5 pr-1 pl-3"
+            title={folder.name}
+            placeholder={folder.name}
+            label={GROUPS.rename}
+            onDone={(name) => onRenamed(name)}
+          />
+        ) : (
+          <button
+            type="button"
+            aria-expanded={!folder.collapsed}
+            data-group-heading={folder.key}
+            onClick={onToggle}
+            className="flex h-6 min-w-0 flex-1 items-center gap-1.5 rounded-lg pr-2 pl-4 text-left text-muted-foreground outline-none hover:bg-fill/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11"
+          >
+            <ChevronRight
+              aria-hidden="true"
+              className={cn(
+                'size-3 shrink-0 transition-transform duration-200 ease-out-soft',
+                !folder.collapsed && 'rotate-90',
+              )}
+            />
+            <Mark aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="min-w-0 truncate text-[0.8125rem]">{folder.name}</span>
+            <span className="shrink-0 text-xs tabular-nums">
+              <span className="sr-only">, </span>
+              {n}
+              <span className="sr-only"> {n === 1 ? 'session' : 'sessions'}</span>
+            </span>
+            {drop === 'over' && <span className="sr-only">, {GROUPS.dropInto(folder.name)}</span>}
+            {folder.collapsed && (folder.needs > 0 || folder.working > 0) && (
+              <span className="ml-auto flex shrink-0 items-center gap-1.5">
+                {folder.working > 0 && (
+                  <span className="inline-flex items-center gap-1 text-[0.6875rem] tabular-nums">
+                    <span aria-hidden="true" className="size-1.5 rounded-full bg-mark-busy" />
+                    <span className="sr-only">, </span>
+                    {GROUPS.working(folder.working)}
+                  </span>
+                )}
+                {folder.needs > 0 && (
+                  <span className="inline-flex h-5 items-center rounded-full bg-waiting-wash px-1.5 font-semibold text-[0.6875rem] text-waiting-ink tabular-nums">
+                    <span className="sr-only">, </span>
+                    {TERMINAL.needCount(folder.needs)}
+                  </span>
+                )}
+              </span>
+            )}
+          </button>
+        )}
+        {!renaming && (
+          <MoreButton
+            name={GROUPS.menuFor(folder.name)}
+            expanded={menu.isOpenFor(target)}
+            onOpen={(button) => menu.openAt(target, button, 'button')}
+            className="size-6 shrink-0 rounded-lg opacity-0 focus-visible:opacity-100 group-hover/heading:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
+          />
+        )}
+      </h3>
+      {!folder.collapsed &&
+        (n > 0 ? (
+          <div className="ml-[1.4375rem] border-foreground/10 border-l pl-1">{children}</div>
+        ) : (
+          <p className="py-1 pr-2 pl-[2.375rem] text-muted-foreground text-xs">{GROUPS.empty}</p>
+        ))}
+    </section>
+  );
+}
 
-/** A group's rows, which drag among themselves only. */
-function GroupRows({
-  group,
+/**
+ * Rows that share a place: a heading's, or a group's. They reorder among themselves in the owner's
+ * own order; `movable`, they also go into another group of their project, in every order.
+ */
+function Rows({
+  sessions,
   label,
-  allIds,
+  movable,
   selected,
   actions,
   renaming,
@@ -316,51 +688,54 @@ function GroupRows({
   chosen,
   limits,
   menu,
-}: Omit<SessionListProps, 'groups' | 'onToggleGroup' | 'openView' | 'paneView' | 'daemon'> & {
-  group: TerminalGroup;
+}: Omit<
+  SessionListProps,
+  | 'groups'
+  | 'onToggleGroup'
+  | 'openView'
+  | 'paneView'
+  | 'daemon'
+  | 'sessionGroups'
+  | 'groupActions'
+  | 'renamingGroup'
+  | 'onRenamingGroup'
+  | 'openProject'
+> & {
+  sessions: readonly HostedSession[];
   label: string;
+  movable: boolean;
   menu: RowMenuControl<HostedSession>;
 }) {
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  );
-  const ids = group.sessions.map((s) => s.id);
-  const onDragEnd = ({ active, over }: DragEndEvent) => {
-    if (!over || active.id === over.id) return;
-    actions.reorder(reorderRun(allIds, moveId(ids, String(active.id), String(over.id))));
-  };
+  if (sessions.length === 0) return null;
+  const ids = sessions.map((s) => s.id);
   return (
-    <DndContext
-      sensors={sensors}
-      collisionDetection={closestCenter}
-      modifiers={[withinGroup]}
-      onDragEnd={onDragEnd}
+    <SortableContext
+      items={ids}
+      strategy={dragOff === null ? verticalListSortingStrategy : stayPut}
     >
-      <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-        <ul aria-label={label} className="grid gap-0.5">
-          {group.sessions.map((s) => (
-            <Row
-              key={s.id}
-              session={s}
-              active={s.id === selected}
-              renaming={renaming === s.id}
-              setRenaming={(on) => onRenaming(on ? s.id : null)}
-              actions={actions}
-              dragOff={dragOff}
-              byProject={byProject}
-              now={now}
-              unseen={s.id !== selected && isUnseen(s)}
-              slot={slotRoleOf?.(s) ?? null}
-              doing={doingOf?.(s) ?? null}
-              chosen={chosen?.includes(s.id) ?? false}
-              limits={limits}
-              menu={menu}
-            />
-          ))}
-        </ul>
-      </SortableContext>
-    </DndContext>
+      <ul aria-label={label} className="grid gap-0.5">
+        {sessions.map((s) => (
+          <Row
+            key={s.id}
+            session={s}
+            active={s.id === selected}
+            renaming={renaming === s.id}
+            setRenaming={(on) => onRenaming(on ? s.id : null)}
+            actions={actions}
+            dragOff={dragOff}
+            movable={movable}
+            byProject={byProject}
+            now={now}
+            unseen={s.id !== selected && isUnseen(s)}
+            slot={slotRoleOf?.(s) ?? null}
+            doing={doingOf?.(s) ?? null}
+            chosen={chosen?.includes(s.id) ?? false}
+            limits={limits}
+            menu={menu}
+          />
+        ))}
+      </ul>
+    </SortableContext>
   );
 }
 
@@ -371,6 +746,7 @@ function Row({
   setRenaming,
   actions,
   dragOff,
+  movable,
   byProject,
   now,
   unseen,
@@ -386,6 +762,8 @@ function Row({
   setRenaming: (on: boolean) => void;
   actions: SessionListActions;
   dragOff: string | null;
+  /** It may be dragged into another group of its project, whatever the order. */
+  movable: boolean;
   byProject: boolean;
   now: number;
   unseen: boolean;
@@ -395,7 +773,9 @@ function Row({
   limits?: LifecycleLimits;
   menu: RowMenuControl<HostedSession>;
 }) {
-  const sortable = useSortable({ id: session.id, disabled: dragOff !== null });
+  // It drags in the owner's own order (a new place) or, in a project with groups, into a group.
+  const drags = dragOff === null || movable;
+  const sortable = useSortable({ id: session.id, disabled: !drags });
   // Saved or put back from the keyboard: the keys come back to this row once it shows again.
   const link = useRef<HTMLAnchorElement>(null);
   const refocus = useRef(false);
@@ -427,7 +807,8 @@ function Row({
     <li
       ref={sortable.setNodeRef}
       style={style}
-      className={cn('relative', sortable.isDragging && 'z-10 opacity-90')}
+      // While dragged it stays where it was, faded: what follows the pointer is its ghost.
+      className={cn('relative', sortable.isDragging && 'opacity-40')}
     >
       <div
         data-active={active}
@@ -439,18 +820,17 @@ function Row({
         className={cn(
           'group/row relative flex items-center rounded-xl transition-colors',
           rowLook(shade, active, chosen),
-          sortable.isDragging && 'bg-card shadow-md',
         )}
       >
-        {dragOff === null ? (
+        {drags ? (
           <button
             type="button"
             ref={sortable.setActivatorNodeRef}
             data-reorder-handle=""
             {...sortable.attributes}
             {...sortable.listeners}
-            aria-label={`${TERMINAL.reorder}: ${title}`}
-            title={TERMINAL.reorder}
+            aria-label={`${dragOff === null ? TERMINAL.reorder : GROUPS.drag}: ${title}`}
+            title={dragOff === null ? TERMINAL.reorder : GROUPS.drag}
             className="absolute top-1/2 left-0 grid h-7 w-4 -translate-y-1/2 cursor-grab place-items-center rounded text-muted-foreground opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 group-hover/row:opacity-100 active:cursor-grabbing max-md:hidden"
           >
             <GripVertical aria-hidden="true" className="size-3.5" />
@@ -500,23 +880,19 @@ function Row({
               running || active ? 'text-foreground' : 'text-muted-foreground',
             )}
           >
+            {/* Up to two lines: a title that needs the second takes it, cut there with an
+                ellipsis; a short one keeps the row at two lines in all. */}
             <span
               data-row-title=""
               title={tooltip}
-              className="flex min-w-0 items-baseline gap-1.5 pr-6 text-[0.875rem] leading-5 pointer-coarse:pr-0"
+              className="line-clamp-2 min-w-0 pr-6 text-[0.875rem] leading-5 [overflow-wrap:anywhere] pointer-coarse:pr-0"
             >
               {ticket && (
-                <span className="shrink-0 font-semibold tabular-nums tracking-[-0.01em]">
+                <span className="mr-1.5 font-semibold tabular-nums tracking-[-0.01em]">
                   {ticket}
                 </span>
               )}
-              <span
-                className={cn(
-                  'min-w-0 flex-1 truncate',
-                  running && 'font-medium',
-                  unseen && 'font-semibold',
-                )}
-              >
+              <span className={cn(running && 'font-medium', unseen && 'font-semibold')}>
                 {name}
                 {chosen && <span className="sr-only">, {LIFECYCLE.chosen}</span>}
               </span>

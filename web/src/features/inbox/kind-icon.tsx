@@ -2,6 +2,7 @@
 // not know shows a bell.
 import {
   Archive,
+  ArrowDownToLine,
   Bell,
   CircleAlert,
   CircleCheck,
@@ -34,6 +35,7 @@ const ICONS: Record<string, LucideIcon> = {
   daemon: ServerCog,
   'heavy-use': Flame,
   'auto-accepted': ShieldCheck,
+  import: ArrowDownToLine,
 };
 
 export const kindIcon = (kind: string): LucideIcon => ICONS[kind] ?? Bell;

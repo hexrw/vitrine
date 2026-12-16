@@ -16,7 +16,7 @@
 // message spends the owner's usage and can change their settings. So do Settings' Jira
 // connections (/api/connections, connection-routes.ts), which take an API token.
 import { isAbsolute, resolve } from 'node:path';
-import { Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import { CloneError } from '../core/clone.ts';
 import type { CheckOptions } from '../core/connections.ts';
 import type { Db } from '../core/db.ts';
@@ -28,6 +28,16 @@ import { GitHubAccess } from '../core/repositories.ts';
 import { resumableList } from '../core/resumable.ts';
 import { searchResumable } from '../core/resume-search.ts';
 import { secret } from '../core/secrets.ts';
+import {
+  createGroup,
+  forgetMember,
+  GroupError,
+  listGroups,
+  removeGroup,
+  renameGroup,
+  reorderGroups,
+  setMembers,
+} from '../core/session-groups.ts';
 import {
   checkBase,
   createWorktree,
@@ -49,12 +59,13 @@ import {
   hello,
   promptSender,
 } from '../daemon/client.ts';
-import { herdrPanes, importHerdr, importRowView } from '../daemon/herdr.ts';
+import { herdrInstalled, herdrPanes, importHerdr, importRowView } from '../daemon/herdr.ts';
 import { sameToken, socketPath, terminalToken } from '../daemon/paths.ts';
 import { MODEL_NAME, modelRefusal } from '../daemon/protocol.ts';
 import { watchTrust } from '../daemon/trust.ts';
 import type {
   HerdrImportResponse,
+  HerdrStatusResponse,
   HostedBaseResponse,
   HostedFoldersResponse,
   HostedPlaceResponse,
@@ -70,6 +81,9 @@ import type {
   HostedTicketsResponse,
   HostedTokenResponse,
   HostedWorktreeResponse,
+  SessionGroupRemoved,
+  SessionGroupResponse,
+  SessionGroupsResponse,
 } from '../shared/types.ts';
 import { answerRoutes } from './answer-routes.ts';
 import type { ChatLive } from './chat-live.ts';
@@ -391,6 +405,7 @@ export class TerminalBridge {
         return c.json({
           sessions: withBoardFacts(db, sessions),
           daemon: true,
+          groups: listGroups(db),
         } satisfies HostedSessionsResponse);
       } catch (error) {
         if (!(error instanceof DaemonUnavailable)) throw error;
@@ -398,7 +413,11 @@ export class TerminalBridge {
           db,
           listHosted(db).map((row) => toHosted(row)),
         );
-        return c.json({ sessions, daemon: false } satisfies HostedSessionsResponse);
+        return c.json({
+          sessions,
+          daemon: false,
+          groups: listGroups(db),
+        } satisfies HostedSessionsResponse);
       }
     });
 
@@ -441,6 +460,10 @@ export class TerminalBridge {
 
     // herdr's Claude panes, as `vitrine session import-herdr` plans them (read-only on herdr).
     app.get(`${HOSTED_PREFIX}/herdr`, async (c) => c.json(await herdrPlan(db, null)));
+    // Whether to offer the import at all: herdr's command is there (nothing is run).
+    app.get(`${HOSTED_PREFIX}/herdr/installed`, (c) =>
+      c.json({ installed: herdrInstalled() } satisfies HerdrStatusResponse),
+    );
 
     app.post(`${HOSTED_PREFIX}/herdr`, async (c) => {
       const body = await jsonBody(c.req.raw);
@@ -594,8 +617,76 @@ export class TerminalBridge {
       return c.json({
         sessions: withBoardFacts(db, sessions),
         daemon: true,
+        groups: listGroups(db),
       } satisfies HostedSessionsResponse);
     });
+
+    // Groups inside a project on the Sessions list (src/core/session-groups.ts): made, renamed,
+    // ordered, given sessions and removed in the store alone; the daemon knows nothing of them.
+    const groups = async (
+      c: Context,
+      run: (body: Record<string, unknown>) => unknown,
+      status: 200 | 201 = 200,
+    ) => {
+      const body = c.req.method === 'DELETE' ? {} : await jsonBody(c.req.raw);
+      try {
+        const answer = run(body);
+        this.#options.hub?.notify();
+        return c.json(answer, status);
+      } catch (error) {
+        if (error instanceof GroupError) return c.json({ error: error.message }, error.status);
+        throw error;
+      }
+    };
+    app.post(`${HOSTED_PREFIX}/groups`, (c) =>
+      groups(
+        c,
+        (body) =>
+          ({
+            group: createGroup(db, {
+              projectKey: body.projectKey,
+              name: body.name,
+              sessions: body.sessions,
+              id: body.id,
+              position: body.position,
+            }),
+          }) satisfies SessionGroupResponse,
+        201,
+      ),
+    );
+    app.put(`${HOSTED_PREFIX}/groups/order`, (c) =>
+      groups(
+        c,
+        (body) =>
+          ({
+            groups: reorderGroups(db, body.projectKey, Array.isArray(body.ids) ? body.ids : []),
+          }) satisfies SessionGroupsResponse,
+      ),
+    );
+    app.put(`${HOSTED_PREFIX}/groups/members`, (c) =>
+      groups(c, (body) => {
+        if (
+          !Array.isArray(body.sessions) ||
+          (body.group !== null && typeof body.group !== 'string')
+        ) {
+          throw new GroupError('expected { sessions: string[], group: string | null }');
+        }
+        setMembers(db, body.sessions, body.group);
+        return { groups: listGroups(db) } satisfies SessionGroupsResponse;
+      }),
+    );
+    app.patch(`${HOSTED_PREFIX}/groups/:group`, (c) =>
+      groups(
+        c,
+        (body) =>
+          ({
+            group: renameGroup(db, c.req.param('group'), body.name),
+          }) satisfies SessionGroupResponse,
+      ),
+    );
+    app.delete(`${HOSTED_PREFIX}/groups/:group`, (c) =>
+      groups(c, () => removeGroup(db, c.req.param('group')) satisfies SessionGroupRemoved),
+    );
 
     // What Claude wrote lately in the session, from the end of its transcript (src/core/replies.ts);
     // a session that is gone is an answer (`gone`), not a 404.
@@ -631,6 +722,7 @@ export class TerminalBridge {
 
     app.delete(`${HOSTED_PREFIX}/:id`, async (c) => {
       await call('remove', { id: c.req.param('id') }, opts);
+      forgetMember(db, c.req.param('id'));
       return c.json({ ok: true });
     });
 

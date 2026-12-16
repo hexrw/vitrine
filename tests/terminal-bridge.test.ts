@@ -11,8 +11,12 @@ import { terminalToken } from '../src/daemon/paths.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
 import type {
   HerdrImportResponse,
+  HerdrStatusResponse,
   HostedSessionResponse,
   HostedSessionsResponse,
+  SessionGroupRemoved,
+  SessionGroupResponse,
+  SessionGroupsResponse,
 } from '../src/shared/types.ts';
 import { type Daemon, sandbox, startDaemon, until } from './sessions-env.ts';
 
@@ -324,6 +328,8 @@ describe('importing from herdr', () => {
   test('the plan, then only the chosen panes become sleeping sessions', async () => {
     process.env.VITRINE_HERDR_BIN = herdr;
     try {
+      const status = (await (await api('/herdr/installed')).json()) as HerdrStatusResponse;
+      expect(status).toEqual({ installed: true });
       const plan = (await (await api('/herdr')).json()) as HerdrImportResponse;
       expect(plan.available).toBe(true);
       expect(plan.rows.map((r) => [r.paneId, r.action, r.id])).toEqual([
@@ -357,6 +363,8 @@ describe('importing from herdr', () => {
   test('without herdr, the plan says why', async () => {
     process.env.VITRINE_HERDR_BIN = join(box.root, 'no-such-herdr');
     try {
+      const status = (await (await api('/herdr/installed')).json()) as HerdrStatusResponse;
+      expect(status).toEqual({ installed: false });
       const plan = (await (await api('/herdr')).json()) as HerdrImportResponse;
       expect(plan.available).toBe(false);
       expect(plan.error).toBeTruthy();
@@ -364,5 +372,86 @@ describe('importing from herdr', () => {
     } finally {
       delete process.env.VITRINE_HERDR_BIN;
     }
+  });
+});
+
+describe('groups on the Sessions list', () => {
+  test('made with sessions, renamed, ordered, moved between, removed and put back', async () => {
+    const cwd = join(box.work, 'grouped');
+    mkdirSync(cwd, { recursive: true });
+    const made = await api('', { method: 'POST', body: JSON.stringify({ cwd, title: 'Grouped' }) });
+    const { session } = (await made.json()) as HostedSessionResponse;
+    const project = 'f:grouped';
+    const post = (body: unknown) => api('/groups', { method: 'POST', body: JSON.stringify(body) });
+    const put = (path: string, body: unknown) =>
+      api(path, { method: 'PUT', body: JSON.stringify(body) });
+    const listed = async () => (await (await api('')).json()) as HostedSessionsResponse;
+    const groupOf = async () => (await listed()).sessions.find((s) => s.id === session.id)?.groupId;
+
+    const first = await post({
+      projectKey: project,
+      name: '  Release\n soon ',
+      sessions: [session.id],
+    });
+    expect(first.status).toBe(201);
+    const { group: release } = (await first.json()) as SessionGroupResponse;
+    expect(release).toMatchObject({ projectKey: project, name: 'Release soon', position: 0 });
+    const { group: bugs } = (await (
+      await post({ projectKey: project, name: 'Bugs' })
+    ).json()) as SessionGroupResponse;
+    expect(bugs.position).toBe(1);
+    expect(await groupOf()).toBe(release.id);
+    expect((await listed()).groups?.map((g) => g.name)).toEqual(['Release soon', 'Bugs']);
+
+    // Refused: no name, a key that is no project's, a group that is not there.
+    expect((await post({ projectKey: project, name: '   ' })).status).toBe(400);
+    expect((await post({ projectKey: 'shop', name: 'X' })).status).toBe(400);
+    const rename = (id: string, name: string) =>
+      api(`/groups/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) });
+    expect((await rename('nope', 'X')).status).toBe(404);
+    const renamed = (await (await rename(release.id, 'Ship it')).json()) as SessionGroupResponse;
+    expect(renamed.group.name).toBe('Ship it');
+
+    const order = (await (
+      await put('/groups/order', { projectKey: project, ids: [bugs.id, release.id] })
+    ).json()) as SessionGroupsResponse;
+    expect(order.groups.map((g) => [g.id, g.position])).toEqual([
+      [bugs.id, 0],
+      [release.id, 1],
+    ]);
+
+    expect((await put('/groups/members', { sessions: [session.id], group: bugs.id })).status).toBe(
+      200,
+    );
+    expect(await groupOf()).toBe(bugs.id);
+    expect((await put('/groups/members', { sessions: [session.id], group: 'nope' })).status).toBe(
+      404,
+    );
+    expect(await groupOf()).toBe(bugs.id);
+    await put('/groups/members', { sessions: [session.id], group: null });
+    expect(await groupOf()).toBeNull();
+    await put('/groups/members', { sessions: [session.id], group: bugs.id });
+
+    // Removed: its session goes back to the project, and Undo puts both back where they were.
+    const removed = (await (
+      await api(`/groups/${bugs.id}`, { method: 'DELETE' })
+    ).json()) as SessionGroupRemoved;
+    expect(removed).toMatchObject({ group: { id: bugs.id, position: 0 }, sessions: [session.id] });
+    expect(await groupOf()).toBeNull();
+    expect((await listed()).groups?.map((g) => [g.name, g.position])).toEqual([['Ship it', 0]]);
+    const back = await post({ ...removed.group, sessions: removed.sessions });
+    expect(back.status).toBe(201);
+    expect((await listed()).groups?.map((g) => g.name)).toEqual(['Bugs', 'Ship it']);
+    expect(await groupOf()).toBe(bugs.id);
+    expect((await post({ ...removed.group })).status).toBe(400);
+
+    // A session removed takes its row with it; its group stays.
+    await api(`/${session.id}`, { method: 'DELETE' });
+    expect(
+      db.sqlite
+        .query('SELECT count(*) AS n FROM session_group_members WHERE hosted_id = ?')
+        .get(session.id),
+    ).toEqual({ n: 0 });
+    expect((await listed()).groups).toHaveLength(2);
   });
 });

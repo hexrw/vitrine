@@ -3,6 +3,7 @@
 import type {
   HerdrImportRequest,
   HerdrImportResponse,
+  HerdrStatusResponse,
   HostedBaseResponse,
   HostedFoldersResponse,
   HostedPlaceResponse,
@@ -86,6 +87,22 @@ export const repliesQuery = (id: string) =>
     queryFn: ({ signal }) =>
       hostedApi<HostedRepliesResponse>(`/${encodeURIComponent(id)}/replies`, { signal }),
   });
+
+/**
+ * Whether herdr is on this machine, so its import is offered at all (Settings, the palette, an
+ * empty Sessions list). Nothing is run to find out; an older server's 404 reads as no herdr.
+ */
+export const herdrStatusQuery = queryOptions({
+  queryKey: ['herdr-status'],
+  queryFn: ({ signal }) =>
+    hostedApi<HerdrStatusResponse>('/herdr/installed', { signal }).catch(
+      (error: unknown): HerdrStatusResponse => {
+        if (error instanceof ApiError && error.status === 404) return { installed: false };
+        throw error;
+      },
+    ),
+  staleTime: 60_000,
+});
 
 export const herdrPlanQuery = queryOptions({
   queryKey: ['herdr-plan'],
@@ -291,13 +308,16 @@ export function useReorderHosted() {
   return useMutation({
     mutationFn: (ids: string[]) =>
       hostedApi<HostedSessionsResponse>('/order', { method: 'PUT', body: jsonBody({ ids }) }),
-    onMutate: (ids) => {
+    // The list goes by `position` in the owner's order: the new places show at once, and a read
+    // of the list already under way cannot put the old order back while the answer is pending.
+    onMutate: async (ids) => {
+      await client.cancelQueries({ queryKey: HOSTED_KEY });
       const before = client.getQueryData<HostedSessionsResponse>(HOSTED_KEY);
       if (before) {
         const at = new Map(ids.map((id, i) => [id, i]));
-        const sessions = [...before.sessions].sort(
-          (a, b) => (at.get(a.id) ?? ids.length) - (at.get(b.id) ?? ids.length),
-        );
+        const sessions = [...before.sessions]
+          .sort((a, b) => (at.get(a.id) ?? ids.length) - (at.get(b.id) ?? ids.length))
+          .map((s, position) => ({ ...s, position }));
         client.setQueryData<HostedSessionsResponse>(HOSTED_KEY, { ...before, sessions });
       }
       return { before };

@@ -13,6 +13,9 @@ export const ROW_MENU = {
   menuForMany: (n: number) => `Actions for ${n} chosen`,
   open: 'Open',
   typeHere: 'Type in the session',
+  /** The row's submenu for the places it opens in other than here, and its entries' short words. */
+  openElsewhere: 'Open elsewhere',
+  openIn: { tab: 'In a new tab', page: 'Its session page', project: 'Its project' },
   openTab: 'Open in a new tab',
   openProject: 'Open the project',
   openSessionPage: 'Open the session page',
@@ -23,6 +26,9 @@ export const ROW_MENU = {
   answerOnPage: 'Opens its page, where its question is answered',
   sendAnswers: 'Send answers now',
   markRead: 'Mark as read',
+  /** The row's Copy submenu, and the short words of its entries there (each named in full too). */
+  copyMenu: 'Copy',
+  copyIn: { id: 'The id', resume: 'Resume command', path: 'Folder path' },
   copyId: 'Copy the id',
   copyPath: 'Copy the path',
   copyName: 'Copy the name',

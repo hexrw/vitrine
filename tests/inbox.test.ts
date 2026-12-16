@@ -34,6 +34,7 @@ import { ChangeHub, createApp } from '../src/server/app.ts';
 import {
   CacheWatch,
   noteDaemon,
+  noteHerdr,
   noteLifecycle,
   notePluginUpdates,
   noteResumed,
@@ -441,6 +442,47 @@ describe('the first kinds, each raised once by its event', () => {
       'lamp-kit 1.1.0 is available',
     ]);
     expect(kinds('plugin-update')[0]?.body).toBe('Installed: 1.0.0. The Plugins page updates it.');
+  });
+
+  test('herdr: its sessions to import, said the first time there are any, never again', () => {
+    clear();
+    const forget = () => db.delete(t.settings).where(eq(t.settings.key, 'inboxHerdrOffered')).run();
+    forget();
+    const pane = (title: string, action = 'add') => ({ title, action });
+    // No herdr on the machine, or none of its panes to bring over: nothing, and asked again later.
+    expect(noteHerdr(db, null, T0)).toBe(false);
+    expect(noteHerdr(db, [pane('Shell', 'no Claude session')], T0)).toBe(false);
+    expect(kinds('import')).toEqual([]);
+    expect(noteHerdr(db, [pane('Cart fix'), pane('Docs', 'hosted already'), pane('Tax')], T0)).toBe(
+      true,
+    );
+    const [note] = kinds('import');
+    expect(note?.title).toBe('herdr runs 2 Claude sessions you can bring over');
+    expect(note?.body).toBe(
+      'Cart fix, Tax. Import from herdr in Settings makes each one a sleeping session here; herdr is only read.',
+    );
+    expect(note?.about).toMatchObject({ label: 'Import from herdr', path: '/settings?q=herdr' });
+    // Dismissed, expired or not: never raised again, however many there are later.
+    clear();
+    expect(noteHerdr(db, [pane('Cart fix'), pane('Tax'), pane('Search')], T0 + DAY_MS)).toBe(false);
+    expect(kinds('import')).toEqual([]);
+    // A store where a session came from herdr already: nothing, and that is remembered too.
+    forget();
+    db.insert(t.hostedSessions)
+      .values({
+        id: 'h-herdr',
+        cwd: '/work/cart',
+        title: 'Cart fix',
+        state: 'sleeping',
+        origin: 'herdr',
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+    expect(noteHerdr(db, [pane('Tax')], T0)).toBe(false);
+    db.delete(t.hostedSessions).run();
+    expect(noteHerdr(db, [pane('Tax')], T0)).toBe(false);
+    expect(kinds('import')).toEqual([]);
   });
 
   test('cache: a waiting session with less than ten minutes left, once per expiry, folded by day', () => {

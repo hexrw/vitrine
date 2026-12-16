@@ -12,6 +12,7 @@ export function RenameField({
   placeholder,
   onDone,
   className,
+  label = TERMINAL.rename,
 }: {
   /** The title as stored ('' when it has none). */
   title: string;
@@ -20,6 +21,8 @@ export function RenameField({
   /** The new title, or null when nothing changed. */
   onDone: (title: string | null, how: RenameEnd) => void;
   className?: string;
+  /** The field's name for a screen reader: Rename, unless it names something else (a group). */
+  label?: string;
 }) {
   const [value, setValue] = useState(title);
   // Focused once the page's effects ran, not as the field is drawn: a menu that just closed holds
@@ -47,7 +50,7 @@ export function RenameField({
     >
       <Input
         ref={input}
-        aria-label={TERMINAL.rename}
+        aria-label={label}
         value={value}
         placeholder={placeholder}
         onChange={(event) => setValue(event.target.value)}

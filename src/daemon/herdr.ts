@@ -73,9 +73,19 @@ export function parsePanes(text: string): HerdrPane[] {
 /** How long `herdr pane list` may take. */
 export const HERDR_TIMEOUT_MS = 15_000;
 
+/** The herdr command: `VITRINE_HERDR_BIN` (tests), else herdr on PATH; null when there is none. */
+function herdrBin(): string | null {
+  const given = process.env.VITRINE_HERDR_BIN;
+  if (given) return existsSync(given) ? given : null;
+  return Bun.which('herdr');
+}
+
+/** Whether herdr is on this machine, without asking it anything. */
+export const herdrInstalled = (): boolean => herdrBin() !== null;
+
 /** Runs `herdr pane list` (read-only) and returns its panes; throws saying why it could not. */
 export async function herdrPanes(timeoutMs = HERDR_TIMEOUT_MS): Promise<HerdrPane[]> {
-  const bin = process.env.VITRINE_HERDR_BIN || Bun.which('herdr');
+  const bin = herdrBin();
   if (!bin) throw new Error('herdr is not on PATH');
   const out = await runCommand([bin, 'pane', 'list'], { timeoutMs });
   if (out.failed) throw new Error(out.failed);

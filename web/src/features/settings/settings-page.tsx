@@ -71,6 +71,7 @@ import { sidebarOrder } from '@/lib/sidebar';
 import { CHAT_HOOKS_WORDS, ChatHooksSection } from './chat-hooks-section';
 import { type Choice, ChoiceSelect, NumberField, Segmented, TextField } from './controls';
 import { anchorOf, GroupIndex, jumpToGroup } from './group-index';
+import { HERDR_WORDS, HerdrImportRow, useHerdrInstalled } from './herdr-row';
 import { BROWSER_NOTIFICATIONS_WORDS, BrowserNotificationsRow } from './notifications-section';
 import { AppearancePreview, TerminalPreview } from './previews';
 import { PROVIDERS_TITLE, PROVIDERS_WORDS, ProvidersSection } from './providers-section';
@@ -98,6 +99,10 @@ interface Ctx {
   save: (change: Partial<AppSettings>, done: string) => void;
   reset: (keys: string[], done: string) => void;
   query: string;
+  /** Words of rows that show only on some machines (herdr's import), by group. */
+  extra: Partial<Record<string, string>>;
+  /** herdr is on this machine: its import's row shows; `open`: its dialog opens at once. */
+  herdr: { installed: boolean; open: boolean; onOpened: () => void };
 }
 
 /** Decorations of a choice's options: an icon before the label, or in its place. */
@@ -433,15 +438,15 @@ const EXTRA: Partial<Record<string, string>> = {
   permissions: `${SETTINGS.autoAcceptWarning} ${SETTINGS.neverBuiltIn} ${NEVER_ACCEPT.map((n) => n.label).join(' ')}`,
 };
 
-/** Whether the search leaves a group on the page. */
-function groupShown(id: string, query: string): boolean {
+/** Whether the search leaves a group on the page; `extra` adds words of rows not always shown. */
+function groupShown(id: string, query: string, extra = EXTRA): boolean {
   const own = OWN[id];
   if (own) return matchesText(own.words, query);
   const group = groupOf(id as SettingGroupId);
   return (
     matchesText(`${group?.label ?? ''} ${group?.description ?? ''}`, query) ||
     defsOf(id as SettingGroupId).some((d) => matches(d, query)) ||
-    matchesText(EXTRA[id] ?? '', query)
+    matchesText(extra[id] ?? '', query)
   );
 }
 
@@ -465,7 +470,7 @@ function RegistryGroup({
       title={group.label}
       description={group.description}
       anchor={anchorOf(id)}
-      hidden={!groupShown(id, ctx.query)}
+      hidden={!groupShown(id, ctx.query, ctx.extra)}
       aside={
         <>
           {aside}
@@ -483,8 +488,19 @@ function RegistryGroup({
   );
 }
 
-/** `query`: the search it opens with (a link to one setting); a new one replaces what was typed. */
-export function SettingsPage({ query: given = '' }: { query?: string }) {
+/**
+ * `query`: the search it opens with (a link to one setting); a new one replaces what was typed.
+ * `open`: a dialog to open at once (the palette's herdr import), forgotten by `onOpened`.
+ */
+export function SettingsPage({
+  query: given = '',
+  open,
+  onOpened,
+}: {
+  query?: string;
+  open?: 'herdr';
+  onOpened?: () => void;
+}) {
   useDocumentTitle(SETTINGS_PAGE);
   const settings = useQuery(settingsQuery).data?.settings;
   const projects = useQuery(projectsQuery).data?.projects;
@@ -522,8 +538,18 @@ export function SettingsPage({ query: given = '' }: { query?: string }) {
       },
     );
 
+  // herdr's import shows only where herdr is on the machine; the search finds it there.
+  const herdrInstalled = useHerdrInstalled();
+  const extra = herdrInstalled
+    ? { ...EXTRA, sessions: `${EXTRA.sessions ?? ''} ${HERDR_WORDS}` }
+    : EXTRA;
+  const herdr = {
+    installed: herdrInstalled,
+    open: open === 'herdr',
+    onOpened: onOpened ?? (() => {}),
+  };
   // The group index: the groups the search leaves, the one the page is at, a jump to one.
-  const shown = GROUPS.filter((g) => groupShown(g.id, query));
+  const shown = GROUPS.filter((g) => groupShown(g.id, query, extra));
   const anything = !query || shown.length > 0;
   const [current, choose] = useCurrentGroup(settings !== undefined, query);
   const go = (id: string) => {
@@ -632,7 +658,7 @@ export function SettingsPage({ query: given = '' }: { query?: string }) {
                   {SETTINGS.noMatch(query)}
                 </p>
               )}
-              <Groups ctx={{ settings, save, reset, query }} projects={projects} />
+              <Groups ctx={{ settings, save, reset, query, extra, herdr }} projects={projects} />
             </div>
           )}
         </div>
@@ -888,6 +914,14 @@ function Groups({
           match={query !== '' && matchesText(BROWSER_NOTIFICATIONS_WORDS, query)}
           query={query}
         />
+        {ctx.herdr.installed && (
+          <HerdrImportRow
+            match={query !== '' && matchesText(HERDR_WORDS, query)}
+            query={query}
+            open={ctx.herdr.open}
+            onOpened={ctx.herdr.onOpened}
+          />
+        )}
         <Setting ctx={ctx} setting="sessionSleepAfterHours" />
         <Setting ctx={ctx} setting="sessionArchiveAfterDays" />
         <Setting ctx={ctx} setting="sessionEagerResume" />

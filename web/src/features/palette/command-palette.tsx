@@ -2,6 +2,7 @@ import type { SearchHit, Theme } from '@shared/types';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
+  ArrowDownToLine,
   CalendarDays,
   ChartColumn,
   CircleDot,
@@ -34,7 +35,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { hostedSessionsQuery } from '@/api/hosted';
+import { herdrStatusQuery, hostedSessionsQuery } from '@/api/hosted';
 import { usePatchSettings } from '@/api/mutations';
 import { searchQuery } from '@/api/page-queries';
 import { boardQuery, projectsQuery, settingsQuery } from '@/api/queries';
@@ -147,6 +148,8 @@ export default function CommandPalette({
   const helperOn = useQuery(settingsQuery).data?.settings.helper !== false;
   // Sessions may be off on this server: the palette then simply has none.
   const hostedList = useQuery({ ...hostedSessionsQuery, retry: false }).data?.sessions ?? [];
+  // herdr's import, only where herdr is on the machine (its row in Settings opens it).
+  const herdr = useQuery({ ...herdrStatusQuery, retry: false }).data?.installed === true;
 
   // Everything Vitrine keeps, searched a moment after typing stops; a newer query cancels the last.
   const [typed, setTyped] = useState('');
@@ -293,6 +296,20 @@ export default function CommandPalette({
       icon: Plus,
       run: toNewSession({ new: true }),
     },
+    ...(herdr
+      ? [
+          {
+            id: 'herdr-import',
+            label: TERMINAL.importHerdr,
+            words: 'herdr bring over panes sessions terminal',
+            icon: ArrowDownToLine,
+            run: then(
+              () =>
+                void navigate({ to: '/settings', search: { q: 'herdr', open: 'herdr' as const } }),
+            ),
+          },
+        ]
+      : []),
     {
       id: 'new-session-github',
       label: TERMINAL.newFromGitHub,

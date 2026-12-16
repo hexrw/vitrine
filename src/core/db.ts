@@ -434,6 +434,20 @@ export const MIGRATIONS: readonly Migration[] = [
      told_at INTEGER, summary TEXT, na TEXT, steps TEXT, filled_by TEXT, filled_at INTEGER,
      updated_at INTEGER NOT NULL, PRIMARY KEY (session_id, section_id));
    CREATE INDEX IF NOT EXISTS session_sections_section ON session_sections (section_id);`,
+  // Groups the owner makes inside a project on the Sessions list (src/core/session-groups.ts):
+  // the groups, by the list's project key, with a parent for nesting later, and which group each
+  // hosted session is in. Kept apart from hosted_sessions, which the daemon reads.
+  `CREATE TABLE IF NOT EXISTS session_groups (
+     id TEXT PRIMARY KEY, project_key TEXT NOT NULL,
+     parent_id TEXT REFERENCES session_groups(id) ON DELETE CASCADE,
+     name TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0,
+     created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+   CREATE INDEX IF NOT EXISTS session_groups_project ON session_groups (project_key, position);
+   CREATE TABLE IF NOT EXISTS session_group_members (
+     hosted_id TEXT PRIMARY KEY,
+     group_id TEXT NOT NULL REFERENCES session_groups(id) ON DELETE CASCADE,
+     added_at INTEGER NOT NULL);
+   CREATE INDEX IF NOT EXISTS session_group_members_group ON session_group_members (group_id);`,
 ];
 
 /**

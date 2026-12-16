@@ -9,7 +9,13 @@ import { type CardAction, cardMenu } from './board-menu';
 import { inboxMenu } from './inbox-menu';
 import { KEYMAP, type ShortcutId, type ShortcutScope } from './keymap';
 import { bindingKeys, type MenuEntry } from './row-menu';
-import { barMenu, choiceMenu, type SessionMenuContext, sessionMenu } from './session-menu';
+import {
+  barMenu,
+  choiceMenu,
+  headingMenu,
+  type SessionMenuContext,
+  sessionMenu,
+} from './session-menu';
 import { findShortcuts, SHORTCUT_GROUPS } from './shortcuts';
 
 /** The screens whose rows have menus. */
@@ -21,7 +27,6 @@ const NOT_IN_MENUS: Partial<Record<ShortcutId, string>> = {
   'terminals.prev': 'moves the choice: a click on a row',
   'terminals.needsYou': 'moves the choice: the Needs you filter beside the list',
   'terminals.search': 'the filter field over the list',
-  'terminals.toggleGroup': 'a group heading, clicked',
   'terminals.new': 'the New session button over the list',
   'terminals.leave': 'a click outside the terminal',
   'terminals.paste': 'the browser’s Paste',
@@ -94,8 +99,12 @@ const card = (over: Record<string, unknown> = {}): BoardEntry =>
     ...over,
   }) as unknown as BoardEntry;
 
-/** Every entry each screen's menus can show, over the states a row can be in. */
+/** Every entry each screen's menus can show, submenus' entries too, over a row's states. */
 function menusOf(scope: ShortcutScope): MenuEntry[] {
+  return shownIn(scope).flatMap((e) => (e.sub ? [e, ...e.sub] : [e]));
+}
+
+function shownIn(scope: ShortcutScope): MenuEntry[] {
   switch (scope) {
     case 'terminals':
       return [
@@ -104,8 +113,22 @@ function menusOf(scope: ShortcutScope): MenuEntry[] {
         ...sessionMenu(hosted({ status: 'busy' }), ctx({ open: true, view: 'terminal' })),
         ...sessionMenu(hosted({ state: 'sleeping', status: null }), ctx()),
         ...sessionMenu(hosted({ state: 'sleeping', archivedAt: 1 }), ctx()),
+        ...sessionMenu(
+          hosted(),
+          ctx({
+            groups: { shown: true, to: [{ id: 'g1', name: 'Release' }], inGroup: true, off: null },
+          }),
+        ),
         ...barMenu(hosted(), { ...ctx({ open: true }), selection: true, asShown: false }),
         ...choiceMenu([hosted(), hosted({ id: 'h2', archivedAt: 1 })], { daemon: true }),
+        ...headingMenu({
+          kind: 'project',
+          label: 'shop',
+          collapsed: false,
+          project: true,
+          groups: true,
+        }),
+        ...headingMenu({ kind: 'group', collapsed: true, first: true, last: false }),
       ];
     case 'board':
       return [
@@ -172,6 +195,24 @@ describe('one name for an action in its menu, the ? overlay and the palette', ()
     for (const entry of keyed) {
       const found = findShortcuts(entry.name ?? entry.label).map((f) => f.shortcut.id);
       expect(found).toContain(entry.shortcut as ShortcutId);
+    }
+  });
+});
+
+describe('submenus', () => {
+  test('a submenu holds entries only, one level deep, and its entries say their whole name', () => {
+    const entries = shownIn('terminals').filter((e) => e.sub);
+    expect([...new Set(entries.map((e) => e.id))].sort()).toEqual([
+      'copy',
+      'moveToGroup',
+      'openElsewhere',
+    ]);
+    for (const parent of entries) {
+      for (const sub of parent.sub ?? []) {
+        expect(sub.sub).toBeUndefined();
+        // A keyed one is named as its key is (the overlay, the palette).
+        if (sub.shortcut) expect(sub.name).toBeTruthy();
+      }
     }
   });
 });

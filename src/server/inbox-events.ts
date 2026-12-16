@@ -12,6 +12,8 @@
 //                 ten minutes of prompt cache left (off by default; one a day per session)
 //   heavy-use     every minute while a page is open: a session working now, or one of its
 //                 subagents, costs far more than usual (src/core/heavy.ts; once per step)
+//   herdr         at start and hourly: herdr runs Claude sessions that could be imported, the first
+//                 time Vitrine sees them and never again (`inboxHerdrOffered`)
 //
 // The answer kind is raised where an answer fails (src/core/answers.ts), the helper's limit in
 // the helper (src/server/helper/service.ts).
@@ -33,7 +35,11 @@ export const CACHE_SOON_MS = 10 * 60_000;
 const NAMED = 8;
 
 /** Rows of `settings` that are not settings: what this server saw last. */
-const SEEN = { schema: 'inboxSchemaSeen', daemon: 'inboxDaemonSeen' } as const;
+const SEEN = {
+  schema: 'inboxSchemaSeen',
+  daemon: 'inboxDaemonSeen',
+  herdr: 'inboxHerdrOffered',
+} as const;
 
 function seen(db: Db, key: string): number | null {
   const row = db
@@ -313,6 +319,52 @@ export function notePluginUpdates(
   return n;
 }
 
+/** A herdr pane as the import plans it: its title and what importing it would do. */
+export interface HerdrOffer {
+  title: string;
+  action: string;
+}
+
+/**
+ * herdr's Claude sessions that the import would bring over, said once: the first time herdr
+ * answers with at least one, unless a session was imported from herdr already. Once raised, or
+ * once one was imported, `inboxHerdrOffered` remembers it and nothing is raised again, dismissed
+ * or not. `panes` is null where herdr is not on the machine or did not answer: nothing then.
+ */
+export function noteHerdr(db: Db, panes: readonly HerdrOffer[] | null, now = Date.now()): boolean {
+  if (panes === null || seen(db, SEEN.herdr) !== null) return false;
+  const imported = db
+    .select({ id: t.hostedSessions.id })
+    .from(t.hostedSessions)
+    .where(eq(t.hostedSessions.origin, 'herdr'))
+    .get();
+  if (imported) {
+    see(db, SEEN.herdr, now, now);
+    return false;
+  }
+  const offered = panes.filter((p) => p.action === 'add');
+  if (offered.length === 0) return false;
+  const n = offered.length;
+  const names = offered.slice(0, NAMED).map((p) => p.title);
+  const more = n > NAMED ? `, and ${n - NAMED} more` : '';
+  const result = raise(
+    db,
+    {
+      kind: 'import',
+      title:
+        n === 1
+          ? 'herdr runs a Claude session you can bring over'
+          : `herdr runs ${n} Claude sessions you can bring over`,
+      body: `${names.join(', ')}${more}. Import from herdr in Settings makes each one a sleeping session here; herdr is only read.`,
+      about: { type: 'page', id: 'herdr-import' },
+      key: 'herdr-import',
+    },
+    { now, once: true },
+  );
+  see(db, SEEN.herdr, now, now);
+  return raised(result);
+}
+
 /**
  * Sessions waiting on the owner whose prompt cache runs out within CACHE_SOON_MS: one
  * notification a day per session, folded, and each expiry noted once (the server remembers
@@ -371,6 +423,11 @@ export interface InboxEventsOptions {
   clients: () => number;
   /** How often the cache is looked at while a page is open. */
   cacheMs?: number;
+  /**
+   * herdr's Claude panes as the import plans them, read with the hourly check; null where herdr is
+   * not on the machine or did not answer. Absent: herdr is never asked.
+   */
+  herdr?: () => Promise<readonly HerdrOffer[] | null>;
 }
 
 /** The checks the server runs for the Inbox: at start, hourly, after each life cycle sweep. */
@@ -423,9 +480,23 @@ export class InboxEvents {
     return checkHeavy(this.db, baselines, { now, tail: true }).length;
   }
 
-  /** Plugins behind their marketplace: with the hourly sweep, which also runs at start. */
+  /** Plugins behind their marketplace and herdr's sessions: hourly, and at start. */
   hourly(): void {
     this.#guard(() => notePluginUpdates(this.db, this.options.plugins()));
+    void this.herdr();
+  }
+
+  /** herdr's sessions to import, the first time there are any (noteHerdr). */
+  async herdr(): Promise<void> {
+    const read = this.options.herdr;
+    if (!read || seen(this.db, SEEN.herdr) !== null) return;
+    let panes: readonly HerdrOffer[] | null = null;
+    try {
+      panes = await read();
+    } catch {
+      panes = null;
+    }
+    this.#guard(() => noteHerdr(this.db, panes));
   }
 
   /** The daemon started anew, and the sessions it resumed by itself. */

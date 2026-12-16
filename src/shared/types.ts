@@ -3325,6 +3325,12 @@ export interface BackupManifest {
 //   DELETE /api/hosted-sessions/:id                              -> { ok: true }
 //   GET    /api/hosted-sessions/herdr                            -> HerdrImportResponse
 //   POST   /api/hosted-sessions/herdr        HerdrImportRequest  -> HerdrImportResponse
+//   GET    /api/hosted-sessions/herdr/installed                  -> HerdrStatusResponse
+//   POST   /api/hosted-sessions/groups       SessionGroupCreate  -> SessionGroupResponse (201)
+//   PATCH  /api/hosted-sessions/groups/:id   SessionGroupPatch   -> SessionGroupResponse
+//   PUT    /api/hosted-sessions/groups/order SessionGroupOrder   -> SessionGroupsResponse
+//   PUT    /api/hosted-sessions/groups/members SessionGroupMembers -> SessionGroupsResponse
+//   DELETE /api/hosted-sessions/groups/:id                       -> SessionGroupRemoved
 //   GET    /api/hosted-sessions/start/:project                   -> HostedStartResponse
 //   GET    /api/hosted-sessions/start/:project/tickets           -> HostedTicketsResponse
 //   GET    /api/hosted-sessions/start/:project/tickets/search?source=S&q=Q
@@ -3530,6 +3536,70 @@ export interface HostedSession {
    * many were. Added by the web server; absent from older ones.
    */
   autoAccept?: HostedAutoAccept | null;
+  /**
+   * The group the owner put it in on the Sessions list (SessionGroup); null in none. Added by the
+   * web server; absent from older ones.
+   */
+  groupId?: string | null;
+}
+
+/**
+ * A group the owner made inside a project on the Sessions list, to put sessions in and fold
+ * (src/core/session-groups.ts). One level under a project today.
+ */
+export interface SessionGroup {
+  id: string;
+  /** The list's project key: `p:<project id>`, or `f:<folder name>` for a folder no project holds. */
+  projectKey: string;
+  /** The group it sits in; null: right under its project (nesting is not offered yet). */
+  parentId: string | null;
+  name: string;
+  /** Its place among its project's groups, from 0. */
+  position: number;
+  createdAt: number;
+}
+
+/**
+ * POST /api/hosted-sessions/groups: a new group, with these sessions moved into it. `id` and
+ * `position` put a removed group back as it was (Undo).
+ */
+export interface SessionGroupCreate {
+  projectKey: string;
+  name: string;
+  sessions?: string[];
+  id?: string;
+  position?: number;
+}
+
+/** PATCH /api/hosted-sessions/groups/:id: its new name. */
+export interface SessionGroupPatch {
+  name: string;
+}
+
+/** PUT /api/hosted-sessions/groups/order: a project's groups in their new order. */
+export interface SessionGroupOrder {
+  projectKey: string;
+  ids: string[];
+}
+
+/** PUT /api/hosted-sessions/groups/members: these sessions into a group; null: out of theirs. */
+export interface SessionGroupMembers {
+  sessions: string[];
+  group: string | null;
+}
+
+export interface SessionGroupResponse {
+  group: SessionGroup;
+}
+
+export interface SessionGroupsResponse {
+  groups: SessionGroup[];
+}
+
+/** DELETE /api/hosted-sessions/groups/:id: the group removed, and the sessions it held. */
+export interface SessionGroupRemoved {
+  group: SessionGroup;
+  sessions: string[];
 }
 
 /**
@@ -3594,6 +3664,8 @@ export interface HostedSessionsResponse {
   sessions: HostedSession[];
   /** Whether the session daemon answered; without it nothing runs and records are read-only. */
   daemon: boolean;
+  /** The groups the owner made on the Sessions list (SessionGroup). Absent from older servers. */
+  groups?: SessionGroup[];
 }
 
 export interface HostedSessionResponse {
@@ -3688,6 +3760,11 @@ export interface HerdrImportResponse {
 /** The panes to import, by pane id; the rest of the plan is left as it is. */
 export interface HerdrImportRequest {
   panes: string[];
+}
+
+/** Whether herdr is on this machine (its command found), asked without running it. */
+export interface HerdrStatusResponse {
+  installed: boolean;
 }
 
 /** A git worktree of a project's repository, as `git worktree list` gives it. */
@@ -5593,7 +5670,8 @@ export type InboxPage =
   | 'usage'
   | 'storage'
   | 'trash'
-  | 'settings';
+  | 'settings'
+  | 'herdr-import';
 
 /** What a notification is about, as the server found it. */
 export interface InboxAbout {

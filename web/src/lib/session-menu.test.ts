@@ -1,7 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import type { HostedAutoAccept, HostedSession } from '@shared/types';
 import { grouped, keyHint, MENU_GROUPS, type MenuEntry } from './row-menu';
-import { barMenu, choiceMenu, type SessionMenuContext, sessionMenu } from './session-menu';
+import type { GroupChoices } from './session-groups';
+import {
+  barMenu,
+  choiceMenu,
+  flatEntries,
+  headingMenu,
+  type SessionMenuContext,
+  sessionMenu,
+} from './session-menu';
 
 const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
   id: 'h1',
@@ -38,19 +46,19 @@ const ctx = (over: Partial<SessionMenuContext> = {}): SessionMenuContext => ({
 });
 
 const ids = (entries: readonly MenuEntry[]) => entries.map((e) => e.id);
-const entry = (entries: readonly MenuEntry[], id: string) => entries.find((e) => e.id === id);
+/** An entry by id, in the menu or one of its submenus. */
+const entry = (entries: readonly MenuEntry[], id: string) =>
+  entries.flatMap((e) => (e.sub ? [e, ...e.sub] : [e])).find((e) => e.id === id);
 
 describe('a row’s menu, by state', () => {
-  test('running and idle: open and view, stop and Keep awake, organise, copy, Remove last', () => {
+  test('running and idle: open and view, stop and Keep awake, organise with Copy, Remove last', () => {
     const menu = sessionMenu(hosted(), ctx());
     expect(ids(menu)).toEqual([
       'open',
       'showTerminal',
-      'openTab',
       'full',
       'activity',
-      'sessionPage',
-      'project',
+      'openElsewhere',
       'stop',
       'compact',
       'keepAwake',
@@ -58,20 +66,11 @@ describe('a row’s menu, by state', () => {
       'newHere',
       'choose',
       'done',
-      'copyReply',
-      'copyPieces',
-      'copyId',
-      'copyResume',
-      'copyPath',
+      'copy',
       'remove',
     ]);
-    expect(grouped(menu).map((g) => g[0]?.group)).toEqual([
-      'open',
-      'state',
-      'organise',
-      'copy',
-      'danger',
-    ]);
+    // Copy sits in the organise group: one separator fewer in a menu near the window's height.
+    expect(grouped(menu).map((g) => g[0]?.group)).toEqual(['open', 'state', 'organise', 'danger']);
   });
 
   test('working: as idle, with Interrupt after Stop; the open one types in it instead of opening', () => {
@@ -82,7 +81,7 @@ describe('a row’s menu, by state', () => {
       'interrupt',
     ]);
     const open = sessionMenu(hosted({ status: 'busy' }), ctx({ open: true }));
-    expect(ids(open).slice(0, 4)).toEqual(['focus', 'showTerminal', 'find', 'openTab']);
+    expect(ids(open).slice(0, 4)).toEqual(['focus', 'showTerminal', 'find', 'full']);
   });
 
   test('waiting on the owner: Answer comes right after the ways to open it', () => {
@@ -150,8 +149,9 @@ describe('a row’s menu, by state', () => {
 
   test('no Claude session yet: no session page, and no resume command to copy', () => {
     const menu = sessionMenu(hosted({ claudeSessionId: null, project: null }), ctx());
-    expect(ids(menu)).not.toContain('sessionPage');
-    expect(ids(menu)).not.toContain('project');
+    expect(entry(menu, 'sessionPage')).toBeUndefined();
+    expect(entry(menu, 'project')).toBeUndefined();
+    expect(entry(menu, 'openElsewhere')?.sub?.map((e) => e.id)).toEqual(['openTab']);
     expect(entry(menu, 'copyResume')?.disabled).toBe('Its Claude session is not known yet');
   });
 
@@ -181,10 +181,10 @@ describe('a row’s menu, by state', () => {
       'focus',
       'showTerminal',
       'find',
-      'openTab',
       'full',
       'list',
       'activity',
+      'openElsewhere',
     ]);
     expect(entry(shown, 'list')).toMatchObject({
       label: 'Hide the list',
@@ -324,6 +324,211 @@ describe('several rows chosen', () => {
       'Leave out of the choice',
       'Clear the choice',
     ]);
+  });
+});
+
+describe('Open elsewhere: one entry for the places it opens in that are not here', () => {
+  test('a new tab, its session page, its project, each named in full for the palette', () => {
+    const open = entry(sessionMenu(hosted(), ctx()), 'openElsewhere');
+    expect(open).toMatchObject({ label: 'Open elsewhere', group: 'open' });
+    expect(open?.sub?.map((e) => [e.id, e.label, e.name])).toEqual([
+      ['openTab', 'In a new tab', 'Open in a new tab'],
+      ['sessionPage', 'Its session page', 'Open the session page'],
+      ['project', 'Its project', 'Open the project'],
+    ]);
+    expect(
+      flatEntries(sessionMenu(hosted(), ctx()))
+        .filter((e) => e.label.startsWith('Open elsewhere: '))
+        .map((e) => e.label),
+    ).toEqual([
+      'Open elsewhere: In a new tab',
+      'Open elsewhere: Its session page',
+      'Open elsewhere: Its project',
+    ]);
+  });
+});
+
+describe('Copy: one entry, its five ways in a submenu', () => {
+  test('the row’s: the last reply first (its key Y), a piece of one, the id, the resume command, the path', () => {
+    const copy = entry(sessionMenu(hosted(), ctx()), 'copy');
+    expect(copy?.label).toBe('Copy');
+    expect(copy?.sub?.map((e) => [e.id, e.label, e.name])).toEqual([
+      ['copyReply', 'Last reply', 'Copy last reply'],
+      ['copyPieces', 'From a reply', 'Copy from a reply'],
+      ['copyId', 'The id', 'Copy the id'],
+      ['copyResume', 'Resume command', 'Copy resume command'],
+      ['copyPath', 'Folder path', 'Copy the path'],
+    ]);
+    expect(copy?.sub?.map((e) => e.shortcut ?? null)).toEqual([
+      'terminals.copyReply',
+      'terminals.copyPieces',
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  test('the bar’s adds the reply as plain text, the selection as shown and how selections copy', () => {
+    const bar = barMenu(hosted(), { ...ctx({ open: true }), selection: false, asShown: true });
+    expect(ids(bar).filter((id) => id.startsWith('copy'))).toEqual(['copy']);
+    const copy = entry(bar, 'copy');
+    expect(copy?.sub?.map((e) => e.id)).toEqual([
+      'copyReply',
+      'copyPieces',
+      'copyPlain',
+      'copyShown',
+      'asShown',
+      'copyId',
+      'copyResume',
+      'copyPath',
+    ]);
+    expect(entry(bar, 'copyShown')?.disabled).toBe('Select text in the terminal first');
+    expect(entry(bar, 'asShown')?.checked).toBe(true);
+  });
+
+  test('the palette lists them one by one under the submenu’s name, with their keys', () => {
+    const flat = flatEntries(sessionMenu(hosted(), ctx()));
+    expect(flat.filter((e) => e.label.startsWith('Copy: ')).map((e) => e.label)).toEqual([
+      'Copy: Last reply',
+      'Copy: From a reply',
+      'Copy: The id',
+      'Copy: Resume command',
+      'Copy: Folder path',
+    ]);
+    expect(keyHint(flat.find((e) => e.id === 'copyReply') as MenuEntry)).toBe('Y');
+  });
+});
+
+describe('moving rows between their project’s groups', () => {
+  const choices = (over: Partial<GroupChoices> = {}): GroupChoices => ({
+    shown: true,
+    to: [
+      { id: 'g1', name: 'Release' },
+      { id: 'g2', name: 'Bugs' },
+    ],
+    inGroup: false,
+    off: null,
+    ...over,
+  });
+
+  test('Move to group: a submenu of the groups it may go to, then New group…', () => {
+    const menu = sessionMenu(hosted(), ctx({ groups: choices() }));
+    const at = ids(menu).indexOf('newHere');
+    expect(ids(menu).slice(at, at + 3)).toEqual(['newHere', 'moveToGroup', 'choose']);
+    const move = entry(menu, 'moveToGroup');
+    expect(move?.group).toBe('organise');
+    expect(move?.sub?.map((e) => [e.id, e.arg ?? null, e.label])).toEqual([
+      ['moveToGroup', 'g1', 'Release'],
+      ['moveToGroup', 'g2', 'Bugs'],
+      ['newGroup', null, 'New group…'],
+    ]);
+  });
+
+  test('in a group: Out of the group, last in the same submenu (one entry in the menu)', () => {
+    const menu = sessionMenu(hosted(), ctx({ groups: choices({ inGroup: true }) }));
+    expect(ids(menu).filter((id) => id === 'moveToGroup' || id === 'leaveGroup')).toEqual([
+      'moveToGroup',
+    ]);
+    expect(entry(menu, 'moveToGroup')?.sub?.at(-1)).toMatchObject({
+      id: 'leaveGroup',
+      label: 'Out of the group',
+    });
+  });
+
+  test('a project without groups yet: Move to group holds New group…, found from the row', () => {
+    const menu = sessionMenu(hosted(), ctx({ groups: choices({ to: [] }) }));
+    expect(entry(menu, 'moveToGroup')?.sub?.map((e) => e.id)).toEqual(['newGroup']);
+  });
+
+  test('several rows in different projects: shown, disabled, saying why', () => {
+    const off = 'The chosen sessions are in different projects';
+    const menu = choiceMenu([hosted(), hosted({ id: 'h2' })], {
+      daemon: true,
+      groups: choices({ off }),
+    });
+    expect(entry(menu, 'moveToGroup')?.disabled).toBe(off);
+  });
+
+  test('grouped other than by project, or a server without groups: not offered', () => {
+    const hidden = choices({ shown: false });
+    expect(ids(sessionMenu(hosted(), ctx({ groups: hidden })))).toEqual(
+      ids(sessionMenu(hosted(), ctx())),
+    );
+    expect(ids(sessionMenu(hosted(), ctx()))).not.toContain('moveToGroup');
+    expect(ids(choiceMenu([hosted()], { daemon: true, groups: hidden }))).not.toContain(
+      'moveToGroup',
+    );
+  });
+
+  test('the palette lists each group on its own, by its full name, with what it runs with', () => {
+    const flat = flatEntries(sessionMenu(hosted(), ctx({ groups: choices({ inGroup: true }) })));
+    expect(
+      flat
+        .filter((e) => e.id === 'moveToGroup' || e.id === 'newGroup' || e.id === 'leaveGroup')
+        .map((e) => [e.label, e.arg ?? null]),
+    ).toEqual([
+      ['Move to group: Release', 'g1'],
+      ['Move to group: Bugs', 'g2'],
+      ['Move to group: New group…', null],
+      ['Move to group: Out of the group', null],
+    ]);
+    expect(flat.some((e) => e.sub)).toBe(false);
+  });
+
+  test('several rows chosen: the same entries, for all of them', () => {
+    const menu = choiceMenu([hosted(), hosted({ id: 'h2' })], {
+      daemon: true,
+      groups: choices({ inGroup: true }),
+    });
+    expect(ids(menu)).toEqual([
+      'stopAll',
+      'keepAwakeAll',
+      'doneAll',
+      'moveToGroup',
+      'leaveOut',
+      'clear',
+    ]);
+  });
+});
+
+describe('a heading’s menu', () => {
+  test('a project’s: fold it, its page, a new session in it, a new group in it', () => {
+    const menu = headingMenu({
+      kind: 'project',
+      label: 'shop',
+      collapsed: false,
+      project: true,
+      groups: true,
+    });
+    expect(menu.map((e) => [e.id, e.label])).toEqual([
+      ['fold', 'Collapse'],
+      ['openProject', 'Open the project'],
+      ['newHere', 'New session in shop'],
+      ['newGroup', 'New group…'],
+    ]);
+    expect(keyHint(menu[0] as MenuEntry)).toBe('O');
+    // A folder no project holds has no page; grouped otherwise, no group is made.
+    const folder = headingMenu({
+      kind: 'project',
+      label: 'scratch',
+      collapsed: true,
+      project: false,
+      groups: false,
+    });
+    expect(ids(folder)).toEqual(['fold', 'newHere']);
+    expect(folder[0]?.label).toBe('Expand');
+  });
+
+  test('a group’s: fold, rename, move up and down (disabled at the ends), Remove last', () => {
+    const menu = headingMenu({ kind: 'group', collapsed: false, first: true, last: false });
+    expect(ids(menu)).toEqual(['fold', 'rename', 'moveUp', 'moveDown', 'remove']);
+    expect(entry(menu, 'moveUp')?.disabled).toBe('It is the first group already');
+    expect(entry(menu, 'moveDown')?.disabled).toBeNull();
+    expect(entry(menu, 'remove')).toMatchObject({
+      group: 'danger',
+      label: 'Remove group',
+      note: 'Its sessions go back to the project; nothing else changes',
+    });
   });
 });
 

@@ -14,6 +14,7 @@ import {
   sleepWhy,
   wakeWords,
 } from './lifecycle';
+import type { SessionFolder } from './session-groups';
 import { whereShort } from './where-running';
 
 /**
@@ -247,6 +248,12 @@ export interface TerminalGroup {
   sessions: HostedSession[];
   needs: number;
   collapsed: boolean;
+  /**
+   * By project, once it has groups of the owner's (lib/session-groups.ts): its rows in none, shown
+   * first, then its groups with theirs. Absent: every row right under the heading, as before.
+   */
+  loose?: HostedSession[];
+  folders?: SessionFolder[];
 }
 
 /** The key of the group a session comes under. */
@@ -299,9 +306,19 @@ export function groupSessions(
   });
 }
 
-/** The ids the keys move through: every session in an open group, top to bottom. */
+/**
+ * The ids the keys move through, top to bottom: every session under an open heading, its rows in
+ * no group first, then those of its open groups.
+ */
 export const visibleIds = (groups: readonly TerminalGroup[]): string[] =>
-  groups.flatMap((g) => (g.collapsed ? [] : g.sessions.map((s) => s.id)));
+  groups.flatMap((g) => {
+    if (g.collapsed) return [];
+    if (!g.folders) return g.sessions.map((s) => s.id);
+    return [
+      ...(g.loose ?? []).map((s) => s.id),
+      ...g.folders.flatMap((f) => (f.collapsed ? [] : f.sessions.map((s) => s.id))),
+    ];
+  });
 
 /** The id `by` places from `current` in `ids`, wrapping; from outside the list, the first or last. */
 export function stepFrom(

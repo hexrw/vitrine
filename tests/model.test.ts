@@ -896,6 +896,50 @@ describe('upgrading to project sections', () => {
   });
 });
 
+describe('upgrading to groups on the Sessions list', () => {
+  // Found by what it makes, so the test holds wherever the migration lands in the list.
+  const step = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('session_groups ('));
+
+  test('a store gains the groups and their members, empty, keeps its sessions, and a second run changes nothing', () => {
+    expect(step).toBeGreaterThan(0);
+    const path = join(HOME, 'before-session-groups.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE session_group_members;
+       DROP TABLE session_groups;
+       INSERT INTO hosted_sessions (id, cwd, state, origin, position, created_at, updated_at)
+         VALUES ('h1', '/work/shop', 'sleeping', 'new', 0, 1, 1);
+       PRAGMA user_version = ${step};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(up.sqlite.query('SELECT count(*) AS n FROM session_groups').get()).toEqual({ n: 0 });
+    expect(up.sqlite.query('SELECT count(*) AS n FROM session_group_members').get()).toEqual({
+      n: 0,
+    });
+    expect(up.sqlite.query('SELECT id FROM hosted_sessions').all()).toEqual([{ id: 'h1' }]);
+    up.sqlite.exec(
+      `INSERT INTO session_groups (id, project_key, name, position, created_at, updated_at)
+         VALUES ('g1', 'p:shop', 'Release', 0, 1, 1);
+       INSERT INTO session_group_members (hosted_id, group_id, added_at) VALUES ('h1', 'g1', 1);
+       PRAGMA user_version = ${step};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, name FROM session_groups').all()).toEqual([
+      { id: 'g1', name: 'Release' },
+    ]);
+    // Removing a group takes its members' rows with it; the sessions stay.
+    again.sqlite.exec(`DELETE FROM session_groups WHERE id = 'g1'`);
+    expect(again.sqlite.query('SELECT count(*) AS n FROM session_group_members').get()).toEqual({
+      n: 0,
+    });
+    expect(again.sqlite.query('SELECT id FROM hosted_sessions').all()).toEqual([{ id: 'h1' }]);
+    again.sqlite.close();
+  });
+});
+
 // ------------------------------------------------------------- foreign keys
 
 describe('foreign keys', () => {
