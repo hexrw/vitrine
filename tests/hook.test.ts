@@ -3,7 +3,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { TODO_NOTE_MAX } from '../src/cli/hook.ts';
+import { ICON_NOTE, TODO_NOTE_MAX } from '../src/cli/hook.ts';
 import { type Db, open } from '../src/core/db.ts';
 import { closeRecord, createRecord, updateRecord } from '../src/core/records.ts';
 import * as store from '../src/core/store.ts';
@@ -132,10 +132,12 @@ describe('action items', () => {
     for (const line of [owner, expiry, old])
       expect(line?.length).toBeLessThanOrEqual(TODO_NOTE_MAX);
     expect((await prompt()).out).toBe('');
-    // The owner's next change is told once more.
+    // The owner's next change is told once more; this third real prompt, after a turn with no
+    // tool call, also carries the icon note (the session has no icon).
     updateRecord(store$(), posted.id, { state: 'open' }, 'owner');
     expect((await prompt()).context?.additionalContext).toBe(
-      'Vitrine, from the owner: a1 reopened by the owner: "Post the review reply". Do not ask for these again.',
+      'Vitrine, from the owner: a1 reopened by the owner: "Post the review reply". Do not ask for these again.\n' +
+        ICON_NOTE,
     );
     expect((await prompt()).out).toBe('');
   });
@@ -381,7 +383,11 @@ describe('prompt and the classifier', () => {
     expect((await prompt('later', 'go on', env)).context?.additionalContext).toStartWith(
       'Vitrine: this session looks like feature work',
     );
-    expect((await prompt('later', 'and the cart page as well please', env)).out).toBe('');
+    // Not announced again; the third real prompt, after a turn with no tool call, carries only the
+    // icon note (the session has no icon).
+    expect(
+      (await prompt('later', 'and the cart page as well please', env)).context?.additionalContext,
+    ).toBe(ICON_NOTE);
     expect(readFileSync(join(cli.home, 'hooks', 'later', 'classify-3'), 'utf8')).toBe(
       'typed already',
     );
