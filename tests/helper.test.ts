@@ -20,6 +20,7 @@ import { listInbox, raiseNotification, sendNotification } from '../src/core/inbo
 import { encodeCwd } from '../src/core/indexer.ts';
 import { addSection, listSections, removeSection } from '../src/core/project-sections.ts';
 import { createRecord } from '../src/core/records.ts';
+import { agenda } from '../src/core/reminders.ts';
 import { resumableList } from '../src/core/resumable.ts';
 import * as t from '../src/core/schema.ts';
 import { HELPER_FOLDER, importHistory, syncLive } from '../src/core/sessions.ts';
@@ -200,6 +201,7 @@ describe('the tools', () => {
       'usage_summary',
       'usage_now',
       'mark_inbox',
+      'create_reminder',
     ]);
     const shape = (name: string) => z.object(tools.find((x) => x.name === name)?.input ?? {});
     expect(shape('find_sessions').safeParse({ state: 'asleep' }).success).toBe(false);
@@ -215,6 +217,7 @@ describe('the tools', () => {
       'reset_settings',
       'undo_last_change',
       'mark_inbox',
+      'create_reminder',
     ]);
     expect(shape('mark_inbox').safeParse({ action: 'mute' }).success).toBe(false);
     expect(shape('mark_inbox').safeParse({ action: 'read', ids: ['../x'] }).success).toBe(false);
@@ -406,6 +409,36 @@ describe('the tools', () => {
     expect(done.changes.find((c) => c.key === 'theme')?.undone).toBe(true);
     await expect(use('undo_last_change', {}, blank(), [done])).rejects.toThrow(/changed since/);
     await expect(use('undo_last_change', {}, blank(), [])).rejects.toThrow(/no change/);
+  });
+
+  test('create_reminder: made at once, in To do at the time, with Undo that cancels it; refusals in words', async () => {
+    const { result, message } = await use('create_reminder', {
+      title: 'Check the deploy',
+      when: 'in 2h',
+    });
+    const made = result.made as { id: string; kind: string; title: string };
+    expect(made).toMatchObject({ kind: 'reminder', title: 'Check the deploy' });
+    expect(agenda(db, NOW).map((v) => v.reminderId)).toContain(made.id);
+    expect(message.changes).toEqual([
+      expect.objectContaining({ key: 'reminder', label: 'Reminder', after: made.id }),
+    ]);
+    const done: HelperMessage = { ...message, id: 'made' };
+    const undo = await use('undo_last_change', {}, blank(), [done]);
+    expect((undo.result.undone as string[])[0]).toContain('Check the deploy');
+    expect(agenda(db, NOW).map((v) => v.reminderId)).not.toContain(made.id);
+    await expect(use('create_reminder', { title: 'x', when: 'someday' })).rejects.toThrow(
+      /not understood: someday/,
+    );
+    await expect(
+      use('create_reminder', { title: 'Old', when: '2020-01-01 09:00' }),
+    ).rejects.toThrow(/That time has passed/);
+    const ev = await use('create_reminder', {
+      title: 'Release window',
+      when: 'in 3h',
+      until: 'in 5h',
+      kind: 'event',
+    });
+    expect(ev.result.made).toMatchObject({ kind: 'event' });
   });
 
   test('usage_summary: a period at list price, the one before, the dearest sessions as rows; usage_now: what works now', async () => {
@@ -903,7 +936,7 @@ describe('the conversation', () => {
       permissionMode: 'dontAsk',
       maxTurns: 8,
     });
-    expect((run?.options.allowedTools as string[] | undefined)?.length).toBe(19);
+    expect((run?.options.allowedTools as string[] | undefined)?.length).toBe(20);
     expect((run?.options.env as Record<string, string> | undefined)?.VITRINE_HELPER).toBe('1');
     expect(run?.closed).toBe(true);
     expect(state.today.costUsd).toBeCloseTo(0.0003, 6);

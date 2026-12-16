@@ -4,7 +4,8 @@
 // Which entries show follows what makes sense for the session's kind; which are disabled follows
 // what holds right now, with the reason. features/terminal/session-menu.tsx runs them.
 import { compactBlock } from '@shared/compact-now';
-import type { HostedSession, SessionDefaultView } from '@shared/types';
+import type { HostedSession, Session, SessionDefaultView } from '@shared/types';
+import { isHttpUrl } from './files';
 import { PANEL } from './glossary-activity';
 import { BOX, CHAT } from './glossary-chat';
 import { ROW_MENU } from './glossary-menus';
@@ -37,6 +38,7 @@ export type SessionAction =
   | 'compact'
   | 'wakeUpNow'
   | 'cancelWakeUp'
+  | 'remind'
   | 'keepAwake'
   | 'autoAccept'
   | 'rename'
@@ -91,6 +93,13 @@ export interface SessionMenuContext {
 /** Brought over and never run here: no screen, no reply to copy, nothing to type into. */
 export const screenless = (s: Pick<HostedSession, 'state' | 'startedAt'>): boolean =>
   s.state !== 'running' && s.startedAt === null;
+
+/** Remind me…: a reminder for the owner linked to the session, in its row's menu and its page's. */
+const REMIND_ENTRY: MenuEntry<'remind'> = {
+  id: 'remind',
+  label: ROW_MENU.remind,
+  group: 'organise',
+};
 
 /** The row's menu for one session, in its state. */
 export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntry<SessionAction>[] {
@@ -205,6 +214,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
       group: 'organise',
       disabled: s.claudeSessionId ? null : ROW_MENU.noClaudeSession,
     },
+    REMIND_ENTRY,
     { id: 'newHere', label: TERMINAL.newHere, group: 'organise' },
     ...groupEntries(ctx.groups),
     ctx.unseen ? { id: 'markRead', label: ROW_MENU.markRead, group: 'organise' } : null,
@@ -591,4 +601,40 @@ export function headingMenu(h: HeadingMenuTarget): MenuEntry<HeadingAction>[] {
     },
     { id: 'remove', label: GROUPS.remove, group: 'danger', note: GROUPS.removeNote },
   ];
+}
+
+export type PageAction =
+  | 'rename'
+  | 'copyResume'
+  | 'copyLink'
+  | 'openPr'
+  | 'changeIcon'
+  | 'remind'
+  | 'archive'
+  | 'bringBack';
+
+/**
+ * The session page's menu (/s/$id, its "more" button), in the order it shows: Rename where the
+ * page renames the title in place (its R), the resume command where no button beside the menu
+ * copies it, its link, its pull request, Change icon…, the row's Remind me…, then Archive or
+ * Bring back. features/session/session-actions.tsx runs them.
+ */
+export function pageMenu(
+  s: Pick<Session, 'archived' | 'prUrl'>,
+  offer: { rename: boolean; resume: boolean },
+): MenuEntry<PageAction>[] {
+  const entries: (MenuEntry<PageAction> | null)[] = [
+    offer.rename
+      ? { id: 'rename', label: TERMINAL.rename, group: 'organise', shortcut: 'session.rename' }
+      : null,
+    offer.resume ? { id: 'copyResume', label: ROW_MENU.copyResume, group: 'copy' } : null,
+    { id: 'copyLink', label: ROW_MENU.copyLink, group: 'copy' },
+    isHttpUrl(s.prUrl) ? { id: 'openPr', label: ROW_MENU.openPr, group: 'open' } : null,
+    { id: 'changeIcon', label: ROW_MENU.changeIcon, group: 'organise' },
+    REMIND_ENTRY,
+    s.archived
+      ? { id: 'bringBack', label: LIFECYCLE.bringBack, group: 'other' }
+      : { id: 'archive', label: LIFECYCLE.archive, group: 'other' },
+  ];
+  return entries.filter((e): e is MenuEntry<PageAction> => e !== null);
 }

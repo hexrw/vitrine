@@ -61,7 +61,9 @@ export type ScheduleWhy =
   | 'owner'
   | 'archived'
   | 'removed'
-  | 'gone';
+  | 'gone'
+  // a reminder's occurrence passed by the next one before it was done
+  | 'passed';
 
 /** A wake-up's details, kept as the entry's payload. */
 export interface WakePayload {

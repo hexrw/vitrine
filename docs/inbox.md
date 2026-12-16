@@ -15,7 +15,7 @@ What happened and is worth knowing, as notifications the owner reads, dismisses 
 
 | Place | Holds | Ends when |
 |---|---|---|
-| To do | What needs the owner to act: action items, questions, checks waiting for a look | The owner (or the session) closes it, or it expires |
+| To do | What needs the owner to act: action items, questions, checks waiting for a look, reminders that came due | The owner (or the session) closes it, or it expires |
 | Inbox | What happened and is worth knowing: an answer not sent, a session resumed after a restart, a plugin update, a note a session sent | The owner dismisses it, or it expires; reading it is enough |
 | Unread (the board's filter) | Sessions with something new since the owner last looked at them | The owner opens the session |
 
@@ -114,6 +114,8 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `wake-held` | Wake-up held | notice | yes | The scheduler (`src/server/scheduler.ts`): a due wake-up not delivered (a cap, scheduling off, missed over a week, running elsewhere, the daemon refused), with its note, once per wake-up (`wake-held:<id>`) ([scheduling.md](scheduling.md)) |
 | `wake-limit` | Wake-up limit | notice | yes | The scheduler: a woken session reached `wakeSpendUsd`, once per run (`wake-limit:<run>`) |
 | `wake-owner` | Wake-up for you | notice | yes | The scheduler: a session Vitrine does not run asked with `vitrine wake --remind-owner`; its note at the time (`wake-owner:<id>`) |
+| `reminder-due` | Reminder | notice | yes | The scheduler (`fireReminders` in `src/core/reminders.ts`): a reminder came due; it waits in To do; once per occurrence (`reminder-due:<entry>`), pointing at To do ([scheduling.md](scheduling.md), "Reminders and events") |
+| `event-start` | Event | notice | yes | The scheduler: an event starts, or its notice ahead came; once per occurrence (`event-start:<entry>`), pointing at its session or the agenda |
 | `heavy-use` | Heavy use | notice at the first step, warning above | yes | `checkHeavy` in `src/core/heavy.ts`: a session working now, or one of its subagents, reached a step of its usual cost ([usage.md](usage.md)); one per session and day (`heavy-use:<session>:<day>`), raised again on each sweep that passes a step and rewritten from every flag of the session, its own first; only while a page is open, every minute. Its test is in `tests/heavy.test.ts` |
 
 ### Adding a kind

@@ -364,6 +364,8 @@ describe('the server', () => {
       '/api/helper/stream',
       '/api/master/stream',
       '/api/master/memory',
+      '/api/reminders',
+      '/api/reminders/x/snooze',
       '/files/x',
       '/x',
     ]) {

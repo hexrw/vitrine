@@ -14,6 +14,7 @@ import { ErrorHosts } from '@/features/errors/error-host';
 import { HelperHost } from '@/features/helper/helper-host';
 import { InboxHost } from '@/features/inbox/inbox-host';
 import { PaletteHost } from '@/features/palette/palette-host';
+import { RemindHost } from '@/features/reminders/remind-host';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { ShortcutsHost } from '@/features/shortcuts/shortcuts-host';
@@ -23,6 +24,7 @@ import { useWindowTitle } from '@/hooks/use-document-title';
 import { useTheme } from '@/hooks/use-theme';
 import { sidebarOpenFromCookie } from '@/lib/app';
 import { boardTally } from '@/lib/board';
+import { setTimePrefs } from '@/lib/format';
 
 /** After a navigation, focus goes to the new page's heading (unless the page put it somewhere). */
 function useFocusOnNavigate() {
@@ -67,6 +69,12 @@ export function RootLayout(): ReactNode {
   useLiveUpdates();
   const navigate = useNavigate();
   const settings = useQuery(settingsQuery).data?.settings;
+  // Every time the app writes follows the clock, date and week settings (lib/format.ts).
+  setTimePrefs({
+    timeFormat: settings?.timeFormat,
+    dateFormat: settings?.dateFormat,
+    weekStart: settings?.weekStart,
+  });
   useTheme(settings?.theme);
   useAppearance(settings);
   const sessions = useQuery(boardQuery).data?.sessions ?? [];
@@ -101,6 +109,7 @@ export function RootLayout(): ReactNode {
           <ShortcutsHost />
           <PaletteHost />
           <HelperHost />
+          <RemindHost />
           <NotifyHost />
           <InboxHost />
           <ErrorHosts />

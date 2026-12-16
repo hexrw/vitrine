@@ -1454,3 +1454,55 @@ export const masterMemoryVersions = sqliteTable(
   },
   (table) => [index('master_memory_versions_memory').on(table.memoryId, table.at)],
 );
+
+/**
+ * A reminder (something the owner should do at a time; lands in To do until done) or an event
+ * (something that happens at a time or over a span; noted in the Inbox). Each occurrence fires
+ * through a `schedules` entry of the same kind (src/core/reminders.ts).
+ */
+export const reminders = sqliteTable(
+  'reminders',
+  {
+    /** 'm-' and eight hex digits. */
+    id: text('id').primaryKey(),
+    /** reminder or event. */
+    kind: text('kind').notNull(),
+    title: text('title').notNull(),
+    notes: text('notes'),
+    /** The first occurrence's start, epoch ms (local midnight in its zone when all day). */
+    startAt: integer('start_at'),
+    /** An event's end; null for a moment. */
+    endAt: integer('end_at'),
+    allDay: integer('all_day').notNull().default(0),
+    /** YYYY-MM-DD when all day. */
+    startDay: text('start_day'),
+    endDay: text('end_day'),
+    /** How it comes again, JSON (src/shared/repeat.ts Repeat); null once. */
+    repeat: text('repeat'),
+    /** The IANA zone its wall-clock time is kept in; null: the machine's. */
+    tz: text('tz'),
+    /** An event's notice ahead of its start (5, 15, 60 minutes or a day); null: at the start. */
+    notifyBeforeMs: integer('notify_before_ms'),
+    /** Links: a Claude session, a hosted session, a project, a ticket, a To do item, a URL. */
+    linkSessionId: text('link_session_id'),
+    linkHostedId: text('link_hosted_id'),
+    linkProjectId: text('link_project_id'),
+    linkTicket: text('link_ticket'),
+    linkTodoId: text('link_todo_id'),
+    linkUrl: text('link_url'),
+    /** owner, session or helper. */
+    createdBy: text('created_by').notNull(),
+    /** The Claude session that made it, for session. */
+    createdByRef: text('created_by_ref'),
+    /** page, palette, command, helper, api. */
+    createdVia: text('created_via').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    /** Cancelled: kept, its open occurrences cancelled. */
+    deletedAt: integer('deleted_at'),
+  },
+  (table) => [
+    index('reminders_start').on(table.startAt),
+    index('reminders_made_by').on(table.createdByRef, table.createdAt),
+  ],
+);

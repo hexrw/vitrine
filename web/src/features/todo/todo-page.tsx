@@ -2,6 +2,8 @@ import type { SessionCard, TodoDialog, TodoItem, TodoSession, TodoView } from '@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
+  BellPlus,
+  CalendarDays,
   Check,
   ChevronDown,
   CircleCheck,
@@ -56,6 +58,7 @@ import { deliveryWord, waitingBySession } from '@/lib/answers';
 import { ago } from '@/lib/format';
 import { CHECK_STATE, SESSIONS_PAGE, TODO_PAGE, WAITING_FOR_CHECK } from '@/lib/glossary';
 import { ROW_MENU } from '@/lib/glossary-menus';
+import { REMINDERS } from '@/lib/glossary-reminders';
 import {
   ACTION_KIND,
   ANSWER,
@@ -87,6 +90,8 @@ import {
 } from '@/lib/todo';
 import { type TodoAction, todoMenu } from '@/lib/todo-menu';
 import { cn } from '@/lib/utils';
+import { openRemind } from '../reminders/remind-store';
+import { ReminderList } from '../reminders/reminder-rows';
 import { copyText } from '../terminal/clipboard';
 import { TodoHistory } from './todo-history';
 
@@ -753,7 +758,22 @@ export function TodoPage() {
     <PageFrame
       crumb={TODO_PAGE}
       underBoard={false}
-      actions={view === 'open' && data ? <CloseOlder items={items} now={now} /> : null}
+      actions={
+        // On a phone the two show their icons only, so the header fits 390 px beside Close older.
+        <div className="flex items-center gap-1.5">
+          <Button size="sm" variant="ghost" asChild>
+            <Link to="/agenda">
+              <CalendarDays aria-hidden="true" className="sm:hidden" />
+              <span className="max-sm:sr-only">{REMINDERS.openAgenda}</span>
+            </Link>
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => openRemind()}>
+            <BellPlus aria-hidden="true" className="sm:hidden" />
+            <span className="max-sm:sr-only">{REMINDERS.remindMe}</span>
+          </Button>
+          {view === 'open' && data ? <CloseOlder items={items} now={now} /> : null}
+        </div>
+      }
     >
       <PageTitle>{TODO_PAGE}</PageTitle>
       <p className="mt-1 max-w-[70ch] text-muted-foreground">
@@ -807,6 +827,12 @@ export function TodoPage() {
       {showChecks && (
         <div className="mt-4">
           <WaitingForCheck sessions={toCheck} now={now} />
+        </div>
+      )}
+
+      {view === 'open' && (data?.reminders?.length ?? 0) > 0 && (
+        <div className="mt-4">
+          <ReminderList items={data?.reminders ?? []} now={now} label={REMINDERS.todoSection} />
         </div>
       )}
 

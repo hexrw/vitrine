@@ -132,6 +132,8 @@ export const HELPER_STEP = {
   list_todo: (count: number | null) => `Read To do: ${count ?? 0} open`,
   list_inbox: (count: number | null) =>
     `Read the Inbox: ${plural(count ?? 0, 'notification', 'notifications')}`,
+  create_reminder: (subject: string | null) =>
+    subject === 'event' ? 'Made an event' : 'Made a reminder',
   mark_inbox: (count: number | null, subject: string | null) =>
     `${subject === 'dismiss' ? 'Dismissed' : 'Marked read'} ${plural(count ?? 0, 'notification', 'notifications')}`,
   list_skills: (count: number | null) => `Looked through ${plural(count ?? 0, 'skill', 'skills')}`,

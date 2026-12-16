@@ -2,17 +2,19 @@ import type { Session } from '@shared/types';
 import {
   Archive,
   ArchiveRestore,
+  BellPlus,
   Check,
   Copy,
   Ellipsis,
   GitPullRequest,
   Link as LinkIcon,
+  type LucideIcon,
   Pencil,
   Pin,
   Shapes,
   SquareTerminal,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { usePatchSession } from '@/api/mutations';
 import { Button } from '@/components/ui/button';
@@ -28,15 +30,26 @@ import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { openIconPicker } from '@/features/icons/picker-host';
+import { openRemind } from '@/features/reminders/remind-store';
 import { useTabVisible } from '@/hooks/use-tab-visible';
 import { isHttpUrl } from '@/lib/files';
-import { ROW_MENU } from '@/lib/glossary-menus';
-import { TERMINAL } from '@/lib/glossary-terminal';
 import { displayTitle, resumeCommand } from '@/lib/names';
 import { keyHint, keyShortcut } from '@/lib/row-menu';
+import { type PageAction, pageMenu } from '@/lib/session-menu';
 import { onMac } from '../shortcuts/keys-view';
 
 type CopyState = 'idle' | 'copied' | 'failed';
+
+const PAGE_ICONS: Record<PageAction, LucideIcon> = {
+  rename: Pencil,
+  copyResume: SquareTerminal,
+  copyLink: LinkIcon,
+  openPr: GitPullRequest,
+  changeIcon: Shapes,
+  remind: BellPlus,
+  archive: Archive,
+  bringBack: ArchiveRestore,
+};
 
 /** Copies text; says so in a toast, or that the clipboard refused. */
 async function copy(text: string, what: string): Promise<boolean> {
@@ -182,8 +195,9 @@ export function BringBackOnOpen({ session }: { session: Session }) {
 }
 
 /**
- * A session's other actions, in a menu: rename it, copy its link or resume command, open
- * its pull request, archive it or bring it back.
+ * A session's other actions, in a menu (lib/session-menu.ts, pageMenu): rename it, copy its link
+ * or resume command, open its pull request, change its icon, set a reminder linked to it, archive
+ * it or bring it back.
  */
 export function SessionMenu({
   session,
@@ -197,10 +211,41 @@ export function SessionMenu({
   onRename?: () => void;
 }) {
   const hide = useHideSession(session);
-  const hidden = session.archived;
   // Rename closes the menu itself, in the same render that draws the field (an entry's select
   // renders at once): the menu's focus trap is gone before the field takes the focus.
   const [open, setOpen] = useState(false);
+  const run = (id: PageAction) => {
+    switch (id) {
+      case 'rename':
+        setOpen(false);
+        onRename?.();
+        return;
+      case 'copyResume':
+        void copy(resumeCommand(session), 'the resume command');
+        return;
+      case 'copyLink':
+        void copy(`${window.location.origin}/s/${session.id}`, 'the link');
+        return;
+      case 'changeIcon':
+        openIconPicker({
+          kind: 'session',
+          id: session.id,
+          label: displayTitle(session).name,
+          seed: session.id,
+          icon: session.icon ?? null,
+        });
+        return;
+      case 'remind':
+        openRemind({ sessionId: session.id, sessionTitle: displayTitle(session).name });
+        return;
+      case 'archive':
+      case 'bringBack':
+        hide.toggle();
+        return;
+      case 'openPr':
+        return;
+    }
+  };
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <Tooltip>
@@ -224,65 +269,41 @@ export function SessionMenu({
           }
         }}
       >
-        {onRename && (
-          <DropdownMenuItem
-            aria-keyshortcuts={keyShortcut({ shortcut: 'session.rename' }, onMac())}
-            onSelect={() => {
-              setOpen(false);
-              onRename();
-            }}
-          >
-            <Pencil aria-hidden="true" />
-            {TERMINAL.rename}
-            <DropdownMenuShortcut
-              aria-hidden="true"
-              className="pl-4 tracking-normal pointer-coarse:hidden"
-            >
-              {keyHint({ shortcut: 'session.rename' }, onMac())}
-            </DropdownMenuShortcut>
-          </DropdownMenuItem>
-        )}
-        {resume && (
-          <DropdownMenuItem
-            onSelect={() => void copy(resumeCommand(session), 'the resume command')}
-          >
-            <SquareTerminal aria-hidden="true" />
-            Copy resume command
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuItem
-          onSelect={() => void copy(`${window.location.origin}/s/${session.id}`, 'the link')}
-        >
-          <LinkIcon aria-hidden="true" />
-          Copy link
-        </DropdownMenuItem>
-        {isHttpUrl(session.prUrl) && (
-          <DropdownMenuItem asChild className="text-popover-foreground">
-            <a href={session.prUrl} target="_blank" rel="noopener noreferrer">
-              <GitPullRequest aria-hidden="true" />
-              Open the pull request
-            </a>
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuItem
-          onSelect={() =>
-            openIconPicker({
-              kind: 'session',
-              id: session.id,
-              label: displayTitle(session).name,
-              seed: session.id,
-              icon: session.icon ?? null,
-            })
+        {pageMenu(session, { rename: onRename !== undefined, resume }).map((entry) => {
+          const Icon = PAGE_ICONS[entry.id];
+          if (entry.id === 'openPr' && isHttpUrl(session.prUrl)) {
+            return (
+              <DropdownMenuItem key={entry.id} asChild className="text-popover-foreground">
+                <a href={session.prUrl} target="_blank" rel="noopener noreferrer">
+                  <Icon aria-hidden="true" />
+                  {entry.label}
+                </a>
+              </DropdownMenuItem>
+            );
           }
-        >
-          <Shapes aria-hidden="true" />
-          {ROW_MENU.changeIcon}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem disabled={hide.pending} onSelect={hide.toggle}>
-          {hidden ? <ArchiveRestore aria-hidden="true" /> : <Archive aria-hidden="true" />}
-          {hidden ? 'Bring back' : 'Archive'}
-        </DropdownMenuItem>
+          const hiding = entry.id === 'archive' || entry.id === 'bringBack';
+          return (
+            <Fragment key={entry.id}>
+              {hiding && <DropdownMenuSeparator />}
+              <DropdownMenuItem
+                disabled={hiding && hide.pending}
+                aria-keyshortcuts={entry.shortcut ? keyShortcut(entry, onMac()) : undefined}
+                onSelect={() => run(entry.id)}
+              >
+                <Icon aria-hidden="true" />
+                {entry.label}
+                {entry.shortcut && (
+                  <DropdownMenuShortcut
+                    aria-hidden="true"
+                    className="pl-4 tracking-normal pointer-coarse:hidden"
+                  >
+                    {keyHint(entry, onMac())}
+                  </DropdownMenuShortcut>
+                )}
+              </DropdownMenuItem>
+            </Fragment>
+          );
+        })}
       </DropdownMenuContent>
     </DropdownMenu>
   );

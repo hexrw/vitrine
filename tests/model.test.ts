@@ -1140,6 +1140,42 @@ describe("upgrading to the master's memory", () => {
   });
 });
 
+describe('upgrading to reminders and events', () => {
+  test('a store gains the reminders table, empty, keeps its schedules, and a second run changes nothing', () => {
+    // Found by what it makes, so another migration added before or after it moves nothing here.
+    const step = MIGRATIONS.findIndex(
+      (m) => typeof m === 'string' && m.includes('CREATE TABLE IF NOT EXISTS reminders'),
+    );
+    expect(step).toBeGreaterThan(0);
+    const path = join(HOME, 'before-reminders.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE reminders;
+       INSERT INTO schedules (id, kind, action, target_kind, target_id, rule_kind, rule, next_at,
+         state, missed, late_ms, created_by, created_via, created_at, updated_at)
+         VALUES ('w-1', 'wake', 'wake', 'hosted', 'h1', 'once', '5', 5, 'active', 'late-once',
+         900000, 'session', 'command', 1, 1);
+       PRAGMA user_version = ${step};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(up.sqlite.query('SELECT count(*) AS n FROM reminders').get()).toEqual({ n: 0 });
+    expect(up.sqlite.query('SELECT id FROM schedules').all()).toEqual([{ id: 'w-1' }]);
+    up.sqlite.exec(
+      `INSERT INTO reminders (id, kind, title, start_at, created_by, created_via, created_at,
+         updated_at) VALUES ('m-1', 'reminder', 'Review the notes', 5, 'owner', 'page', 1, 1);
+       PRAGMA user_version = ${step};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, all_day, repeat FROM reminders').all()).toEqual([
+      { id: 'm-1', all_day: 0, repeat: null },
+    ]);
+    again.sqlite.close();
+  });
+});
+
 // ------------------------------------------------------------- foreign keys
 
 describe('foreign keys', () => {

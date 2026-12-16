@@ -155,6 +155,19 @@ const todoRoute = createRoute({
   ),
 });
 
+/**
+ * What is coming: reminders and events, overdue first (docs/scheduling.md, "Reminders and
+ * events"): `/agenda`. The calendar's month, week and day views join it.
+ */
+const agendaRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/agenda',
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/agenda-route')),
+    'AgendaRoute',
+  ),
+});
+
 /** What happened that is worth knowing: `/inbox`, its filters in the address (docs/inbox.md). */
 const inboxRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -361,6 +374,7 @@ const routeTree = rootRoute.addChildren([
   ticketRoute,
   settingsRoute,
   todoRoute,
+  agendaRoute,
   inboxRoute,
   trashRoute,
   daysRoute,
@@ -382,9 +396,10 @@ const routeTree = rootRoute.addChildren([
 /**
  * The router starts a view transition for each navigation and listens only to its update.
  * A navigation that comes before the last one's cross-fade has run (two shortcuts in a row)
- * skips that transition, which rejects its `ready` with an AbortError nobody would handle.
- * Each transition's outcome is handled here: a skipped one is expected, anything else is
- * reported as the error it is.
+ * skips that transition, which rejects its `ready` with an AbortError nobody would handle. A
+ * window resized or a phone turned during the cross-fade skips it too, with an InvalidStateError
+ * ("Viewport size changed"). Each transition's outcome is handled here: a skipped one is
+ * expected, anything else is reported as the error it is.
  */
 function handleSkippedTransitions(): void {
   if (typeof document === 'undefined' || typeof document.startViewTransition !== 'function') {
@@ -392,7 +407,10 @@ function handleSkippedTransitions(): void {
   }
   const start = document.startViewTransition.bind(document);
   const settle = (error: unknown) => {
-    if (!(error instanceof DOMException && error.name === 'AbortError')) reportError(error);
+    const skipped =
+      error instanceof DOMException &&
+      (error.name === 'AbortError' || error.name === 'InvalidStateError');
+    if (!skipped) reportError(error);
   };
   document.startViewTransition = (update) => {
     const transition = start(update);

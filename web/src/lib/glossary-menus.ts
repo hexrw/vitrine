@@ -29,6 +29,8 @@ export const ROW_MENU = {
   answerOnPage: 'Opens its page, where its question is answered',
   sendAnswers: 'Send answers now',
   markRead: 'Mark as read',
+  /** A reminder linked to this session (docs/scheduling.md, "Reminders and events"). */
+  remind: 'Remind me…',
   /** The row's Copy submenu, and the short words of its entries there (each named in full too). */
   copyMenu: 'Copy',
   copyIn: { id: 'The id', resume: 'Resume command', path: 'Folder path' },
@@ -36,6 +38,9 @@ export const ROW_MENU = {
   copyPath: 'Copy the path',
   copyName: 'Copy the name',
   copyResume: 'Copy resume command',
+  /** The session page's menu: its address, and its pull request. */
+  copyLink: 'Copy link',
+  openPr: 'Open the pull request',
   copyText: 'Copy the text',
   copyKey: 'Copy the ticket key',
   copied: (what: string) => `Copied ${what}`,

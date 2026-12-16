@@ -20,7 +20,8 @@ Defined in `web/src/router.tsx`; search params are parsed by `validateSearch` fu
 | `/settings` | Settings | `features/settings/` |
 | `/master` | The master agent's chat: every session known, managed by cards and by @ (see [master.md](master.md)); gone while the `master` setting is off | `routes/master-route.tsx`, `features/master/` |
 | `/inbox` | The Inbox: notifications newest first by day, its filters in the address (`show`, `kind`, `severity`); see [inbox.md](inbox.md) | `routes/inbox-route.tsx`, `features/inbox/` |
-| `/todo` | To do: open action items and questions of every session, and the closed view (`?view=closed`, `kind`, `group`) | `routes/todo-route.tsx`, `features/todo/` |
+| `/todo` | To do: open action items and questions of every session, reminders that came due (Done, Snooze), and the closed view (`?view=closed`, `kind`, `group`) | `routes/todo-route.tsx`, `features/todo/` |
+| `/agenda` | What is coming: reminders and events, overdue first, then today, tomorrow, this week, later ([scheduling.md](scheduling.md), "Reminders and events"); the calendar's views join it | `routes/agenda-route.tsx`, `features/reminders/` |
 | `/skills/{-$id}` | Skills: every Claude Code skill the sessions load, one open beside the list, or the skills trash (`/skills/trash`) there (see [skills.md](skills.md)) | `routes/skills-route.tsx`, `features/skills/` |
 | `/skills/plugins/{-$plugin}` | Plugins: what the marketplaces Claude Code knows offer, one plugin open beside the list (see [skills.md](skills.md#plugins-and-marketplaces)) | `routes/plugins-route.tsx`, `features/skills/plugins-page.tsx` |
 | `/trash` | Trash | `features/trash/` |

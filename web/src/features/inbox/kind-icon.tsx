@@ -6,6 +6,8 @@ import {
   Archive,
   ArrowDownToLine,
   Bell,
+  BellRing,
+  CalendarClock,
   CircleAlert,
   CircleCheck,
   CircleDollarSign,
@@ -43,6 +45,8 @@ const ICONS: Record<string, LucideIcon> = {
   'wake-held': AlarmClockOff,
   'wake-limit': CircleDollarSign,
   'wake-owner': AlarmClock,
+  'reminder-due': BellRing,
+  'event-start': CalendarClock,
 };
 
 export const kindIcon = (kind: string): LucideIcon => ICONS[kind] ?? Bell;

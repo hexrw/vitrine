@@ -14,6 +14,7 @@ import {
   choiceMenu,
   flatEntries,
   headingMenu,
+  pageMenu,
   type SessionMenuContext,
   sessionMenu,
 } from './session-menu';
@@ -193,7 +194,11 @@ describe('every row action is offered where a person looks', () => {
 });
 
 describe('one name for an action in its menu, the ? overlay and the palette', () => {
-  const keyed = ROW_SCOPES.flatMap(menusOf).filter((e) => e.shortcut);
+  // The session page's menu too: its Rename is the page's R.
+  const keyed = [
+    ...ROW_SCOPES.flatMap(menusOf),
+    ...pageMenu({ archived: false, prUrl: null }, { rename: true, resume: true }),
+  ].filter((e) => e.shortcut);
 
   test('every key a menu shows is in the key map', () => {
     for (const entry of keyed) {

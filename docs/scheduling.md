@@ -34,7 +34,7 @@ vitrine wake --cancel w-3f2a9c1d | all
 - **Exit status.** 0 set, 2 refused by a cap or the switch (the answer names the setting and how to see it), 3 not hosted, 1 anything else.
 - **The row.** The command writes it itself, as `vitrine notify` does; the server's next tick reads it.
 - **Times.** `--in`: `45m`, `2h`, `1d`, `1h30m` (`90s` is refused by the shortest delay). `--at`: `14:00` and `2pm` (the next time the clock shows it), `today 18:00`, `tomorrow 9`, `fri 14:30`, `17 dec 10:00`, `2026-12-17 09:00`, an ISO time with its zone, `in 2h`. Local time; a time a daylight-saving change skips runs at the first valid time after it.
-- **Permission.** `vitrine hooks install` writes `Bash(vitrine wake *)` beside `Bash(vitrine compact *)`, so the command never stops at a permission prompt.
+- **Permission.** `vitrine hooks install` writes `Bash(vitrine wake *)` and `Bash(vitrine remind *)` beside `Bash(vitrine compact *)`, so neither command ever stops at a permission prompt.
 
 ### The context rule
 
@@ -132,6 +132,56 @@ Every one `helper: 'never'`; `vitrine settings set` refuses them from inside a C
 
 `tests/schedule.test.ts` (the rules and the time parser: the caps, the context rule's table, the due table, lateness, gaps, the marker, a daylight-saving gap), `tests/wake-command.test.ts` (the command's forms and refusals), `tests/scheduler.test.ts` (the clock against a fake daemon and a moved clock: deliveries, waits, holds, caps, gaps, restarts, sleeping, the owner's touch, fresh, notify, the routes), `tests/wake-hook.test.ts` (what the hooks say), `tests/model.test.ts` (the upgrade), `web/src/lib/wake-ups.test.ts`, `session-menu.test.ts`, `menus.test.ts`, and `tests/e2e/wake-ups.e2e.ts`, where the e2e server ticks every 500 ms and moves its clock by what the spec writes to `clock-skew` (`VITRINE_TEST_CLOCK`).
 
+## Reminders and events
+
+A **reminder** is something for the owner to do at a time: it lands in **To do** until done. An **event** is something that happens at a time or over a span: the **Inbox** notes it. Both fire through the same clock as wake-ups.
+
+| Part | Code | Owns |
+|---|---|---|
+| Store | `src/core/reminders.ts`, table `reminders` (its own migration) | The reminder (title, notes, kind, start, end, all day, repeat, zone, notice ahead, links, who made it); each occurrence is a `schedules` entry (kind `reminder` or `event`, action `notify`, target `reminder`, id `<reminder>:<its time>`) and its `schedule_runs` (fired, late, snoozed, done, passed) |
+| Times | `src/shared/repeat.ts`, `src/shared/time-format.ts`, `src/shared/week-start.ts` | Wall-clock time in a named zone, a repeat's next occurrence, the quick entry, the snooze choices; how a time and a date are written |
+| Routes | `src/server/reminder-routes.ts` | `GET /api/reminders` (the agenda), `POST /api/reminders`, `PATCH /api/reminders/:id`, `.../done`, `.../snooze`, `.../cancel`; To do's answer carries the due ones (`reminders`) |
+| Command | `src/cli/remind.ts` | `vitrine remind` |
+| Helper | `create_reminder` in `src/server/helper/tools.ts` | Made at once, with Undo that cancels it |
+| Pages | `web/src/features/reminders/`, `web/src/lib/agenda.ts`, words in `glossary-reminders.ts` | To do's Reminders, the Remind me dialog, the agenda (`/agenda`), "Remind me…" in a session's menu and the palette |
+
+- **Firing.** At each tick `fireReminders` takes the entries whose time has come. A reminder's entry is held (it is To do's item, "Due"), a run written, and `reminder-due` raised once per occurrence, pointing at To do. An event's entry is done and `event-start` raised at its start, or at its notice ahead (5, 15 or 60 minutes or a day), pointing at its session when it links one, else the agenda. Nothing fires on the tick that saw a gap; an occurrence that came due while the clock had stopped fires on the next one, late, its row and notification saying why (the Mac asleep, Vitrine not running). None is dropped.
+- **Done, Snooze, Edit, Cancel.** Done ends the occurrence (one not due yet may be done early). Snooze (10 minutes, 1 hour, this evening at 18:00 while it is more than 10 minutes away, tomorrow morning at 09:00, or a picked time) puts it back to pending until then. Edit changes the fields; a new time moves the occurrence still to come, while one already due stays in To do under its new title. Cancel ends the reminder and every open occurrence. An event has nothing to tick and is not snoozed.
+- **Repeats.** Every day, weekday, week (on chosen days), month, year, or every N days or weeks, kept at its wall-clock time in its zone (09:00 stays 09:00 across a daylight-saving change; a time the change skips becomes the first valid one after it); monthly on the 31st comes on the month's last day and back on the 31st. The next occurrence is made as one comes due (or is done early); one not done by the time the next comes passes (`why: passed`), so To do holds one per reminder.
+- **Who makes them.** The owner (To do's and the agenda's Remind me…, the palette, a session's row menu, linked to it), the helper, a session with `vitrine remind`, each shown with who made it.
+
+### Quick entry
+
+One line with the time first or last: `tomorrow 9 Review the release notes`, `Check the deploy at 17:00`, `in 2h call back`, `fri 14:00 Release window`, `17 dec 10:00 Offsite planning`, `every weekday 9 Standup notes`. The times are `--at`'s above plus a repeat and a time (`every day 9`, `every weekday 9`, `every mon,thu 10:00`). The longest phrase that is a time wins; a lone number is a time only after "at" ("Fix bug 7" names none); a leading "remind me (to)" is dropped. What it understood shows before saving ("Thu 17 Dec 09:00 · Review the release notes"). It refuses in words: no time found, a time that has passed, no title.
+
+### `vitrine remind`
+
+```bash
+vitrine remind --at "tomorrow 9" "Review the release notes for 2.4"
+vitrine remind --in 2h "Check that the deploy of PR 412 went out"
+vitrine remind --at 9:00 --repeat weekdays "Read the overnight alerts"
+vitrine remind --event --at "fri 14:00" --until "fri 16:00" --before 15m "Release window"
+vitrine remind --list [--all] [--json]
+vitrine remind --done m-3f2a9c1d      vitrine remind --cancel m-3f2a9c1d
+```
+
+From a session (`$CLAUDE_CODE_SESSION_ID` or `$VITRINE_TERMINAL`) it is made for the owner, linked to that session, and `--list`, `--done` and `--cancel` see that session's only. Caps: `reminderPerSessionDay` (10) per session per day and `reminderPerDay` (30) for all sessions together; a refusal exits 2 and names the setting. The owner, outside a session, is not capped.
+
+### Settings (Scheduling)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `reminderPerSessionDay`, `reminderPerDay` | 10, 30 | Reminders and events one session, and all sessions together, may make for the owner a day |
+| `timeFormat` | auto | auto (the browser's language), 24h, 12h: every clock time the app writes |
+| `dateFormat` | auto | auto, `d MMM yyyy`, `MMM d, yyyy`, `yyyy-MM-dd`: every date the app writes |
+| `weekStart` | auto | auto, monday, sunday: where the agenda's "This week" ends |
+
+Times are written in one place, `src/shared/time-format.ts`; the web app's `lib/format.ts` (`clockTime`, `stamp`, `ago`) reads the settings the root passes it, so every page that uses it follows them; the server writes its own texts (a reminder's notification) by the same settings. Pages that still call `toLocale…` themselves move to it as they are touched.
+
+### Tests
+
+`tests/reminder-times.test.ts` (the quick entry's table and refusals with a fixed now, repeats across a daylight-saving change in a named zone, the month's end, snooze choices, the settings' effect on a written time), `tests/reminders.test.ts` (due into To do and the Inbox, Done, each Snooze, repeats, events with their notice and span, lateness after a gap, the routes), `tests/remind-command.test.ts`, `tests/helper.test.ts` (`create_reminder`), `tests/model.test.ts` (the upgrade), `web/src/lib/agenda.test.ts`, and `tests/e2e/reminders.e2e.ts`.
+
 ## Compatibility
 
-Migration 25 only adds tables; the previous build ignores them. No daemon change: the clock uses `list`, `read`, `prompt`, `stop`, `send` and `create`, which every daemon has. `HostedSession.wakeUps`, `SessionResponse.wakeUps` and `SessionLeftovers.wakeUps` are optional. A deploy changes what `vitrine hooks install` writes (the allow rule) and the instructions block (one line), and adds the `vitrine-wake` skill.
+Migration 25 only adds tables; the previous build ignores them. The reminders' migration only adds the `reminders` table; occurrences use the existing `schedules` and `schedule_runs` columns. No daemon change: the clock uses `list`, `read`, `prompt`, `stop`, `send` and `create`, which every daemon has. `HostedSession.wakeUps`, `SessionResponse.wakeUps` and `SessionLeftovers.wakeUps` are optional. A deploy changes what `vitrine hooks install` writes (the allow rules for `vitrine wake` and `vitrine remind`) and the instructions block (a line for each), and adds the `vitrine-wake` skill.
