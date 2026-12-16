@@ -63,6 +63,7 @@ describe('a row’s menu, by state', () => {
       'compact',
       'keepAwake',
       'rename',
+      'changeIcon',
       'newHere',
       'choose',
       'done',
@@ -82,6 +83,17 @@ describe('a row’s menu, by state', () => {
     ]);
     const open = sessionMenu(hosted({ status: 'busy' }), ctx({ open: true }));
     expect(ids(open).slice(0, 4)).toEqual(['focus', 'showTerminal', 'find', 'full']);
+  });
+
+  test('Change icon… beside Rename, disabled with why until its Claude session is known', () => {
+    expect(entry(sessionMenu(hosted(), ctx()), 'changeIcon')).toMatchObject({
+      label: 'Change icon…',
+      group: 'organise',
+      disabled: null,
+    });
+    expect(
+      entry(sessionMenu(hosted({ claudeSessionId: null }), ctx()), 'changeIcon')?.disabled,
+    ).toBe('Its Claude session is not known yet');
   });
 
   test('waiting on the owner: Answer comes right after the ways to open it', () => {
@@ -492,7 +504,7 @@ describe('moving rows between their project’s groups', () => {
 });
 
 describe('a heading’s menu', () => {
-  test('a project’s: fold it, its page, a new session in it, a new group in it', () => {
+  test('a project’s: fold it, its page, a new session in it, a new group in it, its icon', () => {
     const menu = headingMenu({
       kind: 'project',
       label: 'shop',
@@ -505,9 +517,11 @@ describe('a heading’s menu', () => {
       ['openProject', 'Open the project'],
       ['newHere', 'New session in shop'],
       ['newGroup', 'New group…'],
+      ['changeIcon', 'Change icon…'],
     ]);
+    expect(entry(menu, 'changeIcon')?.group).toBe('organise');
     expect(keyHint(menu[0] as MenuEntry)).toBe('O');
-    // A folder no project holds has no page; grouped otherwise, no group is made.
+    // A folder no project holds has no page and no icon; grouped otherwise, no group is made.
     const folder = headingMenu({
       kind: 'project',
       label: 'scratch',

@@ -1,5 +1,7 @@
+import type { ProjectRef } from '@shared/types';
 import { Check } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import { IconMark } from '@/components/icon-mark';
 import {
   Command,
   CommandEmpty,
@@ -15,6 +17,7 @@ interface Choice {
   value: string;
   label: string;
   count: number | null;
+  ref?: ProjectRef;
 }
 
 /** A project's name contains what was typed, anywhere in it. */
@@ -35,7 +38,7 @@ export default function ProjectList({
   const choices: Choice[] = [
     { value: '', label: 'All projects', count: null },
     ...(!listed && value ? [{ value, label: value, count: 0 }] : []),
-    ...projects.map((p) => ({ value: p.project, label: p.project, count: p.count })),
+    ...projects.map((p) => ({ value: p.project, label: p.project, count: p.count, ref: p.ref })),
   ];
   const current = choices.find((c) => c.value === value) ?? choices[0];
   // Typing filters at once: the field takes the focus as the list arrives (it may load after
@@ -62,6 +65,14 @@ export default function ProjectList({
                 aria-hidden="true"
                 className={cn(choice.value === value ? 'opacity-100' : 'opacity-0')}
               />
+              {choice.ref && (
+                <IconMark
+                  icon={choice.ref.icon}
+                  label={choice.ref.name}
+                  seed={choice.ref.name}
+                  size="xs"
+                />
+              )}
               <span className="min-w-0 flex-1 truncate">{choice.label}</span>
               {choice.count !== null && (
                 <span className="text-muted-foreground text-xs tabular-nums">{choice.count}</span>

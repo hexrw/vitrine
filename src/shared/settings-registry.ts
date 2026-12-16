@@ -426,6 +426,14 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
       { value: 'terminal', label: 'Terminal' },
     ],
   },
+  iconFetch: {
+    group: 'sessions',
+    type: 'boolean',
+    label: 'Fetch icons',
+    description:
+      'Sessions’ and projects’ icons come from open icon sets: a set is fetched once, by its name alone, from the esm.sh CDN and kept on this computer. Off: only icons already here draw, the rest show their letter.',
+    default: true,
+  },
   sessionNotifications: {
     group: 'sessions',
     type: 'boolean',

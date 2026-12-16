@@ -15,11 +15,14 @@
 //                  the owner set one); says once what the owner changed on the
 //                  session's action items and questions, which expire soon, what the
 //                  owner said of its checks ("Looks right", "Not right"), and once a day
-//                  how many of its open items waited unchanged for todoRemindAfterDays
+//                  how many of its open items waited unchanged for todoRemindAfterDays;
+//                  the icon's word on a later prompt when its due turn used no tool
 //   post-tool      a reminder, once per target, to record a change made
 //                  outside version control; once, after a pull request is opened,
-//                  a word on recording how the work was confirmed, and once the
-//                  project's sections the session still owes
+//                  a word on recording how the work was confirmed; once the project's
+//                  sections the session still owes; once, at the first tool call of its
+//                  second real prompt's turn or after it set its goal, a word asking it
+//                  to pick its icon
 //   pre-tool, session-end
 //                  the heavy slot's (src/cli/slot-hook.ts, which main.ts loads on its own)
 // The next prompt or tool call after the classifier finished says once which
@@ -29,6 +32,7 @@
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { takeForPrompt } from '../core/answers.ts';
 import { briefCard, buildCard, type Card, refOf } from '../core/card.ts';
 import { ownerVerdicts } from '../core/checks.ts';
@@ -42,8 +46,10 @@ import {
 } from '../core/classify.ts';
 import { type Db, open } from '../core/db.ts';
 import { nestedSession, reportHostedSession, TERMINAL_ENV } from '../core/hosted.ts';
+import { chosenIcon } from '../core/icon-store.ts';
 import { claudeDir, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { listRecords } from '../core/records.ts';
+import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
 import { readConfig } from '../core/slot-config.ts';
 import { getSession } from '../core/store.ts';
@@ -280,6 +286,42 @@ export function pullRequestNote(card: Card): string | null {
 
 const joined = (...said: (string | null)[]) => said.filter(Boolean).join('\n') || null;
 
+/** The word asking a session to pick its icon (src/cli/icon.ts); about 45 tokens. */
+export const ICON_NOTE =
+  'Vitrine: this session has no icon yet. Before going on, run vitrine icon --suggest, then ' +
+  'vitrine icon SET:NAME --color COLOUR with the best fit.';
+
+/** `vitrine goal`, run by the session: its card now says what it is about. */
+const GOAL_SET = /(^|[\s;&|(])vitrine\s+goal\b/;
+
+/**
+ * The icon's word, once per session, once it knows what it is about and has no icon: in the turn of
+ * its second real prompt (after the first exchange), at its first tool call, when a session is
+ * busy acting and acts on it (said with the prompt itself, small models answered the prompt and
+ * let it be); on the prompt after that if that turn used no tool; or right after it set its goal,
+ * whichever comes first. Asked at the first prompt it would guess. Never in a subagent (the
+ * callers), for the helper or the classifier (hook), nor for a claude started inside another
+ * session (a single prompt never reaches a second; the post-tool hook checks).
+ */
+function iconNews(sid: string, moment: { prompt: string } | 'tool' | 'goal'): string | null {
+  if (readState(sid, 'told-icon') !== null) return null;
+  if (moment === 'tool' && readState(sid, 'icon-due') === null) return null;
+  if (typeof moment === 'object') {
+    if (!isRealPrompt(moment.prompt)) return null;
+    // The first real prompt: the session knows nothing yet.
+    if (claim(sid, 'icon-first-prompt')) return null;
+    // The second: due at its first tool call; said with a later prompt when none came.
+    if (claim(sid, 'icon-due')) return null;
+  }
+  const row = open()
+    .select({ icon: t.sessions.icon })
+    .from(t.sessions)
+    .where(eq(t.sessions.id, sid))
+    .get();
+  if (chosenIcon(row?.icon)) return null;
+  return claim(sid, 'told-icon') ? ICON_NOTE : null;
+}
+
 async function sessionStart(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid)) return null;
@@ -415,6 +457,7 @@ async function prompt(data: Data): Promise<string | null> {
     answersNews(sid, str(data.prompt) ?? ''),
     pendingAnnouncement(sid),
     todoNews(sid),
+    iconNews(sid, { prompt: str(data.prompt) ?? '' }),
   );
   const { started, running, typed } = attempts(sid);
   if (typed || running || started >= MAX_ATTEMPTS) return told;
@@ -480,11 +523,20 @@ async function postTool(data: Data): Promise<string | null> {
     fresh.length > 0 ? reminder(fresh) : null,
     pullRequestSaid(sid, data),
     sectionsAfterPullRequest(sid, data),
+    str(data.agent_id) ? null : iconNews(sid, goalSet(data) ? 'goal' : 'tool'),
   ]
     .filter(Boolean)
     .join('\n');
   // Nothing for a claude started inside another session: that session records its own work.
   return said && !(await nestedCheck(sid)()) ? said : null;
+}
+
+/** The main conversation ran `vitrine goal` (a subagent's goal is not the session's). */
+function goalSet(data: Data): boolean {
+  if (data.tool_name !== 'Bash' || str(data.agent_id)) return false;
+  const input = data.tool_input;
+  const command = input && typeof input === 'object' ? (input as Data).command : null;
+  return typeof command === 'string' && GOAL_SET.test(command);
 }
 
 /** The word after a pull request is opened: only for that command, once per session. */
@@ -601,7 +653,9 @@ export const HOOK: CommandSpec[] = [
         "(the owner's answers that wait for the next prompt; the task-type classifier on a " +
         'real prompt, until a run finds a type) and PostToolUse on Bash, file edits and MCP ' +
         'tools (a reminder to record changes outside version control; once, after a pull ' +
-        'request is opened, a word on how the work was confirmed). UserPromptSubmit and ' +
+        'request is opened, a word on how the work was confirmed). Once per session, at the ' +
+        'first tool call after its second real prompt or after vitrine goal, PostToolUse asks a ' +
+        'session without an icon to pick one (vitrine icon). UserPromptSubmit and ' +
         'PostToolUse also remind Claude to compact the session itself once its context passes ' +
         'the Remind from setting, and Stop asks once per step, at the end of a turn, when a ' +
         'reminder went unanswered (docs/compaction.md); with them goes one allow rule, ' +

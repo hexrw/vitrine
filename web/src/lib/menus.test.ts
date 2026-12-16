@@ -12,6 +12,7 @@ import { bindingKeys, type MenuEntry } from './row-menu';
 import {
   barMenu,
   choiceMenu,
+  flatEntries,
   headingMenu,
   type SessionMenuContext,
   sessionMenu,
@@ -214,5 +215,38 @@ describe('submenus', () => {
         if (sub.shortcut) expect(sub.name).toBeTruthy();
       }
     }
+  });
+});
+
+describe('Change icon… beside Rename, wherever a session or a project has a menu', () => {
+  test('a row’s menu in every state, the bar’s and the palette’s: right after Rename', () => {
+    const bar = barMenu(hosted(), { ...ctx({ open: true }), selection: true, asShown: false });
+    const menus = [
+      sessionMenu(hosted(), ctx()),
+      sessionMenu(hosted({ status: 'busy' }), ctx({ open: true, view: 'terminal' })),
+      sessionMenu(hosted({ state: 'sleeping', status: null }), ctx()),
+      sessionMenu(hosted({ state: 'sleeping', archivedAt: 1 }), ctx()),
+      bar,
+      // The palette lists the open session's entries, submenus' flattened.
+      flatEntries(bar),
+    ];
+    for (const menu of menus) {
+      const at = menu.findIndex((e) => e.id === 'rename');
+      expect(at).toBeGreaterThan(-1);
+      expect(menu[at + 1]).toMatchObject({ id: 'changeIcon', label: 'Change icon…' });
+    }
+  });
+
+  test('a known project’s heading has it, under the same name; a folder’s, which keeps none, not', () => {
+    const project = (known: boolean) =>
+      headingMenu({
+        kind: 'project',
+        label: 'shop',
+        collapsed: false,
+        project: known,
+        groups: true,
+      });
+    expect(project(true).find((e) => e.id === 'changeIcon')?.label).toBe('Change icon…');
+    expect(project(false).some((e) => e.id === 'changeIcon')).toBe(false);
   });
 });

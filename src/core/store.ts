@@ -55,6 +55,7 @@ import { atomic, type Db } from './db.ts';
 import { decisionCounts, needsBriefs } from './decisions.ts';
 import { deriveProject, deriveTicket } from './derive.ts';
 import { givenTitleOf, givenTitles } from './given-titles.ts';
+import { iconField } from './icon-store.ts';
 import { sessionInboxMarks } from './inbox.ts';
 import { imageSize, imageThumbnail, videoDuration, videoPoster } from './media.ts';
 import { filesDir, HOST } from './paths.ts';
@@ -131,6 +132,8 @@ export function toSession(row: SessionRow): Session {
     taskTypeAt: row.taskTypeAt,
     statusAt: row.statusAt,
     processStartedAt: row.processStartedAt,
+    // Only when chosen: answers and tests that know no icon stay as they were.
+    ...iconField(row.icon),
   };
 }
 

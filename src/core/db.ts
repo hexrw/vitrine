@@ -448,6 +448,11 @@ export const MIGRATIONS: readonly Migration[] = [
      group_id TEXT NOT NULL REFERENCES session_groups(id) ON DELETE CASCADE,
      added_at INTEGER NOT NULL);
    CREATE INDEX IF NOT EXISTS session_group_members_group ON session_group_members (group_id);`,
+  // A session's and a project's icon (src/core/icon-store.ts): JSON of who chose which icon and
+  // colour, the session's own pick kept beside the owner's. Null: none chosen, the default shows.
+  // LATER_COLUMNS, added only where missing (step 4's backfill writes projects with today's
+  // schema, so an older store gains them before it).
+  (db) => addLaterColumns(db.sqlite),
 ];
 
 /**
@@ -489,6 +494,8 @@ const LATER_COLUMNS: readonly (readonly [table: string, column: string, type: st
   ['hosted_sessions', 'cut_busy', 'INTEGER'],
   ['sessions', 'archived_at', 'INTEGER'],
   ['sessions', 'archived_why', 'TEXT'],
+  ['sessions', 'icon', 'TEXT'],
+  ['projects', 'icon', 'TEXT'],
 ];
 const LATER_COLUMNS_STEP = 6;
 

@@ -37,6 +37,7 @@ import {
   ScanText,
   Search,
   Send,
+  Shapes,
   ShieldCheck,
   Square,
   SquareArrowOutUpRight,
@@ -68,6 +69,7 @@ import {
   type SessionMenuContext,
   sessionMenu,
 } from '@/lib/session-menu';
+import { openIconPicker } from '../icons/picker-host';
 import { useOfferActions } from '../palette/page-actions';
 import { onMac } from '../shortcuts/keys-view';
 import { copyText } from './clipboard';
@@ -94,6 +96,7 @@ export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
   compact: FoldVertical,
   autoAccept: ShieldCheck,
   rename: Pencil,
+  changeIcon: Shapes,
   newHere: Plus,
   moveToGroup: FolderInput,
   newGroup: FolderPlus,
@@ -129,6 +132,7 @@ const HEADING_ICONS: Partial<Record<HeadingAction, LucideIcon>> = {
   newHere: Plus,
   newGroup: FolderPlus,
   openProject: FolderKanban,
+  changeIcon: Shapes,
   rename: Pencil,
   moveUp: ArrowUp,
   moveDown: ArrowDown,
@@ -215,6 +219,17 @@ export function useSessionRunner(
         return;
       case 'rename':
         startRename(s);
+        return;
+      case 'changeIcon':
+        if (s.claudeSessionId) {
+          openIconPicker({
+            kind: 'session',
+            id: s.claudeSessionId,
+            label: hostedTitle(s),
+            seed: s.claudeSessionId,
+            icon: s.icon ?? null,
+          });
+        }
         return;
       case 'newHere':
         actions.newSession({ project: s.project?.id ?? null, folder: s.cwd });

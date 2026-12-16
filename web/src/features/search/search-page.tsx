@@ -6,6 +6,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { searchQuery, workItemsQuery } from '@/api/page-queries';
 import { boardQuery } from '@/api/queries';
 import { EmptyState } from '@/components/empty-state';
+import { IconMark } from '@/components/icon-mark';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -14,6 +15,7 @@ import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
 import { groupHits, hitTarget, KIND_TITLE } from '@/lib/hits';
+import { cardMark, hitMark } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 import { Chips } from '../session/insights/parts';
 import { HitSnippet } from './hit-snippet';
@@ -105,13 +107,20 @@ function HitRow({
   cards: ReadonlyMap<string, SessionCard>;
 }) {
   const Icon = ICON[hit.kind] ?? FileText;
+  // A hit that is a session shows its mark, as the board draws it; any other, its kind's icon.
+  const card = hit.sessionId ? cards.get(hit.sessionId) : undefined;
+  const mark = hitMark(hit, card && cardMark(card));
   // A match in the title: the title is the snippet, marked where it matched.
   const titled = hit.inTitle && hit.snippet === hit.title;
   return (
     <li>
       <HitLink hit={hit}>
         <span className="flex min-w-0 items-center gap-2">
-          <Icon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+          {mark ? (
+            <IconMark {...mark} size="xs" />
+          ) : (
+            <Icon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+          )}
           <span className="min-w-0 flex-1 truncate font-medium">
             {titled ? (
               <HitSnippet snippet={hit.snippet} highlights={hit.highlights} />
@@ -128,7 +137,10 @@ function HitRow({
           <HitSnippet
             snippet={hit.snippet}
             highlights={hit.highlights}
-            className="line-clamp-2 pl-5.5 text-muted-foreground text-sm leading-5"
+            className={cn(
+              'line-clamp-2 text-muted-foreground text-sm leading-5',
+              mark ? 'pl-6' : 'pl-5.5',
+            )}
           />
         )}
       </HitLink>

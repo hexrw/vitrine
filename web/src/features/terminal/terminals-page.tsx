@@ -73,6 +73,7 @@ import { BrowserBadge } from '@/components/browser-badge';
 import { CacheMark } from '@/components/cache-mark';
 import { EmptyState, Phrase } from '@/components/empty-state';
 import { HeavyMark } from '@/components/heavy-mark';
+import { IconMark } from '@/components/icon-mark';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -98,6 +99,7 @@ import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
 import { PaneSwitch, type PaneView, usePaneView } from '@/features/chat/pane-switch';
 import { PartBoundary } from '@/features/errors/error-host';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { IconPickerHost } from '@/features/icons/picker-host';
 import { NoticeStrip } from '@/features/inbox/notice-strip';
 import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
@@ -116,6 +118,7 @@ import {
   hostedLook,
   hostedTitle,
   needsYouCount,
+  rowTitle,
   sawSession,
   sawSessions,
   shortPath,
@@ -1160,6 +1163,11 @@ export function TerminalsPage({
               </Tooltip>
             )}
             <StateMark state={stateOf(current)} label={look.label} className="ml-1" />
+            <IconMark
+              icon={current.icon}
+              label={rowTitle(current).name}
+              seed={current.claudeSessionId ?? current.id}
+            />
             {barRenaming === current.id ? (
               <RenameField
                 className="min-w-24 flex-1 @max-xl/pane:min-w-[45%]"
@@ -1659,6 +1667,7 @@ export function TerminalsPage({
         }}
       />
       <HerdrDialog open={herdrOpen} onOpenChange={setHerdrOpen} />
+      <IconPickerHost />
       <CompactDialog
         session={compactFor}
         onOpenChange={(open) => !open && setCompactFor(null)}

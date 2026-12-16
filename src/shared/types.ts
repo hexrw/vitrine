@@ -144,6 +144,8 @@ export interface Session {
    * seen running). Always sent; optional only so older fixtures compile.
    */
   processStartedAt?: number | null;
+  /** Its icon, when the session or the owner chose one; null or absent: the default shows. */
+  icon?: IconChoice | null;
   /**
    * The main conversation's prompt cache, as its transcript records it; null when nothing says
    * (no request yet, caching off, a transcript not read since this was added). Sent on the board's
@@ -1503,6 +1505,8 @@ export interface AppSettings {
    * true. Always sent; optional only so older fixtures compile.
    */
   sessionNotifications?: boolean;
+  /** Fetch icons not on this machine yet from the CDN (docs/icons.md). Default true. */
+  iconFetch?: boolean;
   /**
    * After a forced restart (a crash, a kill, a power loss, the machine restarting; never a stop
    * Vitrine or the owner asked for), how many of the sessions that were running the session
@@ -1853,6 +1857,58 @@ export interface ProjectRef {
   forgeHost: string | null;
   /** owner/repo, or group/subgroup/repo on GitLab. */
   repoPath: string | null;
+  /** The icon the owner chose for it; null or absent: the default (its first letter). */
+  icon?: IconChoice | null;
+}
+
+/**
+ * An icon chosen for a session or a project: `set:name` from an offered Iconify set and a colour
+ * of the palette by name (src/shared/icons.ts), and who chose it. The owner's choice is never
+ * overwritten by the session.
+ */
+export interface IconChoice {
+  name: string;
+  /** An IconColor. */
+  color: string;
+  by: 'agent' | 'owner';
+}
+
+/** An icon's drawing: its SVG content, checked by the server, and its size. */
+export interface IconDrawing {
+  body: string;
+  width: number;
+  height: number;
+}
+
+/**
+ * `GET /api/icons?names=a,b`: each name's drawing, null when it cannot be had (the page draws the
+ * default). `pending`: names whose set is still being fetched; asking again later may draw them.
+ */
+export interface IconsResponse {
+  icons: Record<string, IconDrawing | null>;
+  pending: string[];
+}
+
+/** `GET /api/icons/search?q=&set=&limit=`: names that match, best first. */
+export interface IconSearchResponse {
+  names: string[];
+  /** Sets searched of those asked: fewer while some are still being fetched. */
+  searched: number;
+  sets: number;
+  /** Fetching sets from outside is off (the iconFetch setting): only kept sets were searched. */
+  offline: boolean;
+}
+
+/** `GET /api/icons/suggest?session=` (or `?project=`): icons that fit, and the least used colours. */
+export interface IconSuggestResponse {
+  names: string[];
+  colors: string[];
+}
+
+/** `PUT /api/sessions/:id/icon`, `PUT /api/projects/:id/icon`: the owner's choice; null lets go of it. */
+export interface IconChoiceBody {
+  name: string;
+  color: string;
 }
 
 export interface ProjectRoot {
@@ -3541,6 +3597,8 @@ export interface HostedSession {
    * web server; absent from older ones.
    */
   groupId?: string | null;
+  /** Its Claude session's icon (Session.icon). Added by the web server; absent from older ones. */
+  icon?: IconChoice | null;
 }
 
 /**

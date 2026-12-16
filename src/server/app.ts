@@ -23,6 +23,7 @@ import { atomic, type Db } from '../core/db.ts';
 import { needsYou, sessionDecisions } from '../core/decisions.ts';
 import { waitingDialogs } from '../core/dialogs.ts';
 import { sessionDiff, sessionFileDiff } from '../core/diff.ts';
+import { IconSource } from '../core/icon-source.ts';
 import { inboxSummary } from '../core/inbox.ts';
 import { Indexer } from '../core/indexer.ts';
 import { claudeDir, HOST, homeDir, webDir } from '../core/paths.ts';
@@ -108,6 +109,7 @@ import { chatRoutes } from './chat-routes.ts';
 import { internalError } from './errors.ts';
 import { GateLog, sameOrigin } from './gate.ts';
 import { releaseHeadBody } from './head.ts';
+import { iconRoutes } from './icon-routes.ts';
 import { inboxRoutes } from './inbox-routes.ts';
 import { sectionRoutes } from './section-routes.ts';
 import { settingsRoutes, writeRefused } from './settings-routes.ts';
@@ -216,6 +218,8 @@ export interface AppOptions {
   boardToken?: () => string | undefined;
   /** The gate's refusals (src/server/gate.ts), for GET /api/gate; the server passes its own. */
   gateLog?: GateLog;
+  /** Where icons' drawings come from (src/core/icon-source.ts); one is made when not given. */
+  icons?: IconSource;
 }
 
 const SESSION_ID = /^[\w.-]+$/;
@@ -447,6 +451,7 @@ export function createApp({
   chat = new ChatLive(),
   boardToken = () => secret('boardToken'),
   gateLog = new GateLog(),
+  icons = new IconSource({ allowed: () => getSettings(db).iconFetch !== false }),
 }: AppOptions) {
   const app = new Hono();
   app.use('*', releaseHeadBody);
@@ -467,7 +472,10 @@ export function createApp({
 
   app.use('/api/*', async (c, next) => {
     await next();
-    c.res.headers.set('Cache-Control', 'no-store');
+    // An answer that never changes (the icons' drawings, icon-routes.ts) keeps its own caching.
+    if (!c.res.headers.get('Cache-Control')?.includes('immutable')) {
+      c.res.headers.set('Cache-Control', 'no-store');
+    }
     await versioned(c);
   });
 
@@ -687,6 +695,7 @@ export function createApp({
   settingsRoutes(app, db, { notify: () => hub.notify() });
   inboxRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
   usageRoutes(app, db, { indexer });
+  iconRoutes(app, db, icons, { notify: (sessions) => hub.notify(sessions) });
 
   // -------------------------------------------------- heavy slot: what is heavy
 

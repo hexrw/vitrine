@@ -9,6 +9,7 @@ import { settingsQuery } from '@/api/queries';
 import { BrowserBadge } from '@/components/browser-badge';
 import { CacheMark } from '@/components/cache-mark';
 import { HeavyMark } from '@/components/heavy-mark';
+import { IconMark } from '@/components/icon-mark';
 import { KindCounts } from '@/components/kind-counts';
 import { SessionTitle } from '@/components/session-title';
 import { StatusDot } from '@/components/status-dot';
@@ -169,6 +170,12 @@ function StackLink({
       )}
     >
       <StatusDot status={session.status} className="size-2" />
+      <IconMark
+        icon={session.icon}
+        label={displayTitle(session).name}
+        seed={session.id}
+        size="xs"
+      />
       <span className="min-w-0 flex-1 truncate">{displayTitle(session).name}</span>
       {session.unread && (
         <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
@@ -512,6 +519,14 @@ function Title({ entry }: { entry: BoardEntry }) {
         <span className="size-2 shrink-0 rounded-full bg-primary">
           <span className="sr-only">Something new: </span>
         </span>
+      )}
+      {entry.kind === 'session' && (
+        <IconMark
+          icon={entry.session.icon}
+          label={displayTitle(entry.session).name}
+          seed={entry.session.id}
+          size="sm"
+        />
       )}
       <span className="min-w-0 truncate">
         <SessionTitle title={entryTitle(entry)} ticketClassName="font-bold" />

@@ -41,6 +41,7 @@ import type { Doing } from '@/api/now';
 import { BrowserBadge } from '@/components/browser-badge';
 import { CacheMark } from '@/components/cache-mark';
 import { HeavyMark } from '@/components/heavy-mark';
+import { IconMark } from '@/components/icon-mark';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { MoreButton, type RowMenuControl, useRowMenu } from '@/components/row-menu';
 import { useSkipTarget } from '@/components/skip-links';
@@ -48,10 +49,12 @@ import { Button } from '@/components/ui/button';
 import { AnswersMark } from '@/features/answers/waiting-answers';
 import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
 import type { PaneView } from '@/features/chat/pane-switch';
+import { openIconPicker } from '@/features/icons/picker-host';
 import { SessionInboxMark } from '@/features/inbox/inbox-mark';
 import { stamp } from '@/lib/format';
 import { GROUPS, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
+import { projectMark } from '@/lib/icons';
 import { keepAwakeMark, type LifecycleLimits } from '@/lib/lifecycle';
 import type { NewSessionSeed } from '@/lib/new-session';
 import { moveId } from '@/lib/reorder';
@@ -287,6 +290,13 @@ export function SessionList({ groups, ...props }: SessionListProps) {
       else if (id === 'newGroup') actions.newGroup([], h.group.key);
       else if (id === 'openProject' && h.group.key.startsWith('p:')) {
         props.openProject?.(h.group.key.slice(2));
+      } else if (id === 'changeIcon') {
+        const project = h.group.key.startsWith('p:') ? h.group.sessions[0]?.project : null;
+        // The focus goes back to the heading the menu was opened from.
+        const from = headings.state?.from;
+        if (project) {
+          openIconPicker({ kind: 'project', id: project.id, ...projectMark(project) }, from);
+        }
       }
       return;
     }
@@ -492,6 +502,8 @@ function GroupHeading({
   droppable: boolean;
 }) {
   const place = useDroppable({ id: `loose:${group.key}`, disabled: !droppable });
+  // A project's group shows the project's mark.
+  const project = group.key.startsWith('p:') ? group.sessions[0]?.project : null;
   return (
     <h2
       ref={place.setNodeRef}
@@ -517,6 +529,7 @@ function GroupHeading({
             !group.collapsed && 'rotate-90',
           )}
         />
+        {project && <IconMark {...projectMark(project)} size="xs" />}
         <span className="min-w-0 truncate font-semibold text-[0.8125rem]">{group.label}</span>
         <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
           <span className="sr-only">, </span>
@@ -876,10 +889,19 @@ function Row({
             }}
             className={cn(
               // Line 1 keeps its right end for the row's menu; line 2 runs under it to the edge.
-              'grid min-w-0 flex-1 rounded-xl py-0.5 pr-2 pl-4 no-underline outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:py-1.5 pointer-coarse:pr-12',
+              // Its left: the drag handle's room, then the session's mark and a gap (pl-13).
+              'grid min-w-0 flex-1 rounded-xl py-0.5 pr-2 pl-13 no-underline outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:py-1.5 pointer-coarse:pr-12',
               running || active ? 'text-foreground' : 'text-muted-foreground',
             )}
           >
+            {/* The mark sits where a one-line title's row centres it, and stays there when the
+                title takes a second line: beside the title's first line, not the row's middle. */}
+            <IconMark
+              icon={session.icon}
+              label={name}
+              seed={session.claudeSessionId ?? session.id}
+              className="absolute top-1.75 left-4 pointer-coarse:top-2.75"
+            />
             {/* Up to two lines: a title that needs the second takes it, cut there with an
                 ellipsis; a short one keeps the row at two lines in all. */}
             <span

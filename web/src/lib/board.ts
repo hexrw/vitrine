@@ -5,6 +5,7 @@ import type {
   Density,
   NeedsBrief,
   PlanProgress,
+  ProjectRef,
   SessionCard,
   SessionStatus,
 } from '@shared/types';
@@ -91,6 +92,8 @@ export function filterSessions(
 export interface ProjectCount {
   project: string;
   count: number;
+  /** The project itself, for its mark, when the board's answer names it. */
+  ref?: ProjectRef;
 }
 
 /** Projects of the sessions that could show (the archived ones in the Archived view), most first. */

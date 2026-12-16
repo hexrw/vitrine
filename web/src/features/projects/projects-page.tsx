@@ -4,6 +4,7 @@ import { Link } from '@tanstack/react-router';
 import { FolderKanban } from 'lucide-react';
 import { projectsQuery, settingsQuery } from '@/api/queries';
 import { EmptyState } from '@/components/empty-state';
+import { IconMark } from '@/components/icon-mark';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDocumentTitle } from '@/hooks/use-document-title';
@@ -80,9 +81,10 @@ export function ProjectsPage() {
                     <Link
                       to="/p/$id"
                       params={{ id: p.id }}
-                      className="font-medium text-foreground no-underline hover:underline"
+                      className="inline-flex max-w-full items-center gap-2 font-medium text-foreground no-underline hover:underline"
                     >
-                      {p.name}
+                      <IconMark icon={p.icon} label={p.name} seed={p.name} size="xs" />
+                      <span className="truncate">{p.name}</span>
                     </Link>
                     <span className="block truncate text-muted-foreground text-xs">
                       {projectPlace(p)}

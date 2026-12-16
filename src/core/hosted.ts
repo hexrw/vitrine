@@ -16,6 +16,7 @@ import type {
   SessionStatus,
 } from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
+import { carryIcon } from './icon-store.ts';
 import { runCommand } from './run.ts';
 import * as t from './schema.ts';
 import { readLive } from './sessions.ts';
@@ -331,6 +332,7 @@ export async function reportHostedSession(
   const live = liveOf(row.pid);
   if (live && live.sessionId !== claudeSessionId) return false;
   updateHosted(db, id, { claudeSessionId });
+  carryIcon(db, row.claudeSessionId, claudeSessionId);
   return true;
 }
 

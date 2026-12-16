@@ -78,6 +78,7 @@ import {
   useCreateWorktree,
 } from '@/api/hosted';
 import { boardQuery, projectsQuery } from '@/api/queries';
+import { IconMark } from '@/components/icon-mark';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -2025,6 +2026,7 @@ function ProjectCombo({
                   className="gap-2.5 pointer-coarse:py-3"
                 >
                   <Chosen on={mode === 'project' && value?.id === p.id} />
+                  <IconMark icon={p.icon} label={p.name} seed={p.name} size="xs" />
                   <span className="max-w-[60%] shrink-0 truncate font-medium">{p.name}</span>
                   <span className="ml-auto min-w-0 truncate text-muted-foreground text-xs">
                     {shortPath(pathOf(p))}

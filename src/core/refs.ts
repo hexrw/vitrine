@@ -21,6 +21,7 @@ import type {
   WorkItemRef,
 } from '../shared/types.ts';
 import type { Db } from './db.ts';
+import { iconField } from './icon-store.ts';
 import * as t from './schema.ts';
 
 type ProjectRow = typeof t.projects.$inferSelect;
@@ -61,6 +62,7 @@ export const toProjectRef = (row: ProjectRow): ProjectRef => ({
   forge: pick(PROJECT_FORGES, row.forge),
   forgeHost: row.forgeHost,
   repoPath: row.repoPath,
+  ...iconField(row.icon),
 });
 
 export function toProject(db: Db, row: ProjectRow): Project {
