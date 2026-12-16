@@ -8,6 +8,7 @@ import {
   needsText,
   optionsProblem,
   rangeText,
+  TOLD_MAX,
   titleProblem,
 } from '@shared/project-sections';
 import type {
@@ -177,3 +178,17 @@ export const owed = (section: SessionSection) =>
 
 /** What the summary must be, for the session page's note: "200 to 500 characters". */
 export const summaryRange = rangeText;
+
+/** Past this many characters the editor's count line calls a section long. */
+export const LONG_INSTRUCTIONS = 2_000;
+
+/**
+ * The editor's count line, after the count: about what the instructions cost each session, at
+ * four characters a token rounded to the nearest 50, and past LONG_INSTRUCTIONS that the section
+ * is long and how much all sections are told together; null with none written.
+ */
+export function costLine(length: number): string | null {
+  if (length <= 0) return null;
+  const tokens = Math.round(length / 4 / 50) * 50;
+  return SECTIONS.form.cost(tokens, length > LONG_INSTRUCTIONS, TOLD_MAX);
+}

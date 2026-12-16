@@ -10,8 +10,18 @@ import type {
 
 /** A section's title, in characters. */
 export const TITLE_MAX = 60;
-/** The owner's instructions, in characters: about 300 tokens, told to every session of the project. */
-export const INSTRUCTIONS_MAX = 1_200;
+/**
+ * The owner's instructions, in characters: about 1,500 tokens at the cap, told to every session
+ * of the project at its start and after each compaction.
+ */
+export const INSTRUCTIONS_MAX = 6_000;
+/**
+ * The most the session-start block of a project's sections says, in characters, all sections
+ * together: room for one section at INSTRUCTIONS_MAX whole with its head and how to fill one, and
+ * with the rest of what session start says still under the 10,000 characters Claude Code passes on
+ * whole. Past it a later section's instructions are cut, or named with the command that prints them.
+ */
+export const TOLD_MAX = INSTRUCTIONS_MAX + 1_000;
 /** The highest bound a summary's length may be given. */
 export const SUMMARY_LIMIT = 4_000;
 /** Steps a session gives, as a check's (`vitrine verify --step`). */

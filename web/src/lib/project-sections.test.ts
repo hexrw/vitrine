@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { ProjectSection, SessionSection } from '@shared/types';
 import {
   changed,
+  costLine,
   draftOf,
   draftProblems,
   inputOf,
@@ -51,9 +52,15 @@ describe('the editor’s draft', () => {
     expect(draftProblems({ ...draft, title: 'release notes' }, ['Release notes']).title).toBe(
       'the project already has a section of that title',
     );
+    expect(draftProblems({ ...draft, title: 'X', instructions: 'x'.repeat(3_499) }, [])).toEqual(
+      {},
+    );
+    expect(draftProblems({ ...draft, title: 'X', instructions: 'x'.repeat(6_000) }, [])).toEqual(
+      {},
+    );
     expect(
-      draftProblems({ ...draft, title: 'X', instructions: 'x'.repeat(1201) }, []).instructions,
-    ).toBe('instructions take at most 1,200 characters (these have 1,201)');
+      draftProblems({ ...draft, title: 'X', instructions: 'x'.repeat(6_001) }, []).instructions,
+    ).toBe('instructions take at most 6,000 characters (these have 6,001)');
     const asked = { ...draft, title: 'X', summaryRequired: true };
     expect(draftProblems({ ...draft, title: 'X', summaryMin: 'ten' }, [])).toEqual({});
     expect(draftProblems({ ...asked, summaryMin: 'ten' }, []).length).toBe(
@@ -136,5 +143,24 @@ describe('the list and the page', () => {
     );
     expect(owed({ ...base, state: 'na', na: 'Docs only.' })).toBe(false);
     expect(stateLine({ ...base, state: 'filled', missing: [] })).toBe('Filled');
+  });
+});
+
+describe('the editor’s count line', () => {
+  test('what the instructions cost each session, in tokens to the nearest 50; long past 2,000 characters', () => {
+    expect(costLine(0)).toBeNull();
+    expect(costLine(60)).toBe(
+      "under 50 tokens, told to each of this project's sessions at its start and after each compaction",
+    );
+    expect(costLine(1_200)).toBe(
+      "about 300 tokens, told to each of this project's sessions at its start and after each compaction",
+    );
+    expect(costLine(2_000)).not.toContain('long');
+    expect(costLine(3_499)).toBe(
+      "about 850 tokens, told to each of this project's sessions at its start and after each " +
+        "compaction; a long section: sessions are told at most 7,000 characters of this project's " +
+        'sections in all, a later one cut past that',
+    );
+    expect(costLine(6_000)).toContain('about 1,500 tokens');
   });
 });

@@ -77,7 +77,12 @@ test('project sections: defined on the project page by mouse and by keys, shown 
   const dialog = page.getByRole('dialog', { name: 'Add a section' });
   await dialog.getByLabel('Title', { exact: true }).fill(NOTES);
   await dialog.getByRole('textbox', { name: 'Instructions' }).fill(NOTES_TEXT);
-  await expect(dialog.getByText(`${NOTES_TEXT.length} / 1,200`)).toBeVisible();
+  await expect(dialog.getByText(`${NOTES_TEXT.length} / 6,000`)).toBeVisible();
+  await expect(
+    dialog.getByText(
+      /tokens, told to each of this project's sessions at its start and after each compaction$/,
+    ),
+  ).toBeVisible();
   await dialog.getByRole('tab', { name: 'Preview' }).click();
   await expect(dialog.getByRole('tabpanel')).toContainText('Two or three lines');
   await dialog.getByRole('tab', { name: 'Write' }).click();

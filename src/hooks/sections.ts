@@ -12,11 +12,8 @@ import {
   sessionProject,
 } from '../core/project-sections.ts';
 import { ensureSession, getSession } from '../core/store.ts';
-import { INSTRUCTIONS_MAX, missingText, needsText } from '../shared/project-sections.ts';
+import { INSTRUCTIONS_MAX, missingText, needsText, TOLD_MAX } from '../shared/project-sections.ts';
 import { claim } from './state.ts';
-
-/** The most the session-start block says; past it, later sections are named without instructions. */
-export const TOLD_MAX = 4_000;
 
 const clip = (text: string, n: number) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
 
@@ -29,7 +26,11 @@ function head(s: SectionForSession): string {
   return `[${s.section.title}] ${when(s)}${needs ? `; needs ${needs}` : ''}.`;
 }
 
-/** One section as told: filled or not applicable in a line; otherwise its head and instructions. */
+/**
+ * One section as told, in at most `room` characters when its shortest form fits: filled or not
+ * applicable in a line; otherwise its head and its instructions, whole when they fit (and are
+ * within INSTRUCTIONS_MAX), else cut with where to read the rest, else only where to read them.
+ */
 function told(s: SectionForSession, room: number): string {
   const title = s.section.title;
   if (s.state === 'filled') return `[${title}] filled; vitrine section "${title}" shows it.`;
@@ -37,13 +38,12 @@ function told(s: SectionForSession, room: number): string {
   const parts = [head(s)];
   if (s.state === 'incomplete') parts.push(`Still missing: ${missingText(s.missing)}.`);
   const text = s.section.instructions.trim();
-  if (text && room > 200) {
-    const cut = Math.min(INSTRUCTIONS_MAX, room - 120);
-    parts.push(
-      text.length > cut ? `${clip(text, cut)} (vitrine section "${title}" shows all of it)` : text,
-    );
-  } else if (text) parts.push(`Its instructions: vitrine section "${title}".`);
-  else parts.push('No instructions were written for it.');
+  const left = Math.min(INSTRUCTIONS_MAX, room - parts.join('\n').length - 1);
+  const rest = ` (vitrine section "${title}" shows all of it)`;
+  if (!text) parts.push('No instructions were written for it.');
+  else if (text.length <= left) parts.push(text);
+  else if (left - rest.length > 200) parts.push(`${clip(text, left - rest.length)}${rest}`);
+  else parts.push(`Its instructions: vitrine section "${title}".`);
   return parts.join('\n');
 }
 
@@ -71,12 +71,16 @@ export function sectionsBlock(
     } on its Vitrine page; it is part of finishing work here, not a separate task. The ` +
       "instructions are the owner's, for this project.",
   ];
-  let used = lines[0]?.length ?? 0;
-  for (const s of sections) {
-    const text = told(s, TOLD_MAX - used - HOW.length);
+  // What the block takes so far, its last line and the line breaks included; each section keeps
+  // room for the shortest form of every later one, so the whole stays within TOLD_MAX.
+  let used = (lines[0]?.length ?? 0) + 1 + HOW.length;
+  const shortest = sections.map((s) => told(s, 0).length + 1);
+  sections.forEach((s, i) => {
+    const later = shortest.slice(i + 1).reduce((sum, n) => sum + n, 0);
+    const text = told(s, TOLD_MAX - used - later - 1);
     lines.push(text);
     used += text.length + 1;
-  }
+  });
   lines.push(HOW);
   return { text: lines.join('\n'), ids: sections.map((s) => s.section.id) };
 }

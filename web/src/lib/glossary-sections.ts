@@ -57,6 +57,15 @@ export const SECTIONS = {
     previewEmpty: 'Nothing written yet.',
     count: (length: number, max: number) => `${n(length)} / ${n(max)}`,
     countLabel: (length: number, max: number) => `${n(length)} of ${n(max)} characters`,
+    /** Beside the count: what the instructions cost each session (0: under 50 tokens). */
+    cost: (tokens: number, long: boolean, toldMax: number) =>
+      `${tokens === 0 ? 'under 50' : `about ${n(tokens)}`} tokens, told to each of this ` +
+      `project's sessions at its start and after each compaction${
+        long
+          ? `; a long section: sessions are told at most ${n(toldMax)} characters of this ` +
+            "project's sections in all, a later one cut past that"
+          : ''
+      }`,
     expected: 'When it is expected',
     expectedHint: {
       always:

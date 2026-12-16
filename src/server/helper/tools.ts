@@ -54,6 +54,7 @@ import { whereLine } from '../../core/where-running.ts';
 import { inboxKind } from '../../shared/inbox-kinds.ts';
 import {
   DEFAULT_OPTIONS,
+  INSTRUCTIONS_MAX,
   instructionsProblem,
   namesSection,
   needsText,
@@ -1646,15 +1647,17 @@ export function helperTools(ctx: HelperContext): HelperTool[] {
     {
       name: 'propose_section_change',
       summary: 'propose to add, change or remove a project’s section (you apply it)',
-      description:
-        "Propose a change to a project's sections; the owner applies it with a button, since instructions are given to every session of the project. action: add (title and instructions needed), change (section: its title now; then only what changes), remove (section). title: up to 60 characters. instructions: Markdown up to 1,200 characters, written for the sessions, in the owner's words. expected: always, or done (once the session reports its work done). summaryRequired, summaryMin, summaryMax (characters; null for no bound), itemRequired, on (false turns it off). Write instructions only from what the owner said.",
+      description: `Propose a change to a project's sections; the owner applies it with a button, since instructions are given to every session of the project. action: add (title and instructions needed), change (section: its title now; then only what changes), remove (section). title: up to 60 characters. instructions: Markdown up to ${INSTRUCTIONS_MAX.toLocaleString('en')} characters, written for the sessions, in the owner's words. expected: always, or done (once the session reports its work done). summaryRequired, summaryMin, summaryMax (characters; null for no bound), itemRequired, on (false turns it off). Write instructions only from what the owner said.`,
       readOnly: true,
       input: {
         project: z.string().min(1).max(100),
         action: z.enum(['add', 'change', 'remove']),
         section: z.string().max(100).optional(),
         title: z.string().max(100).optional(),
-        instructions: z.string().max(2000).optional(),
+        instructions: z
+          .string()
+          .max(INSTRUCTIONS_MAX * 2)
+          .optional(),
         expected: z.enum(['always', 'done']).optional(),
         summaryRequired: z.boolean().optional(),
         summaryMin: z.number().int().min(0).max(4000).nullable().optional(),
