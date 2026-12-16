@@ -57,6 +57,7 @@ import { loadMarkdown } from '@/lazy';
 import { SECTIONS } from '@/lib/glossary-sections';
 import {
   changed,
+  costLine,
   type DraftProblems,
   draftOf,
   draftProblems,
@@ -432,6 +433,7 @@ function SectionForm({
     setDraft((d) => ({ ...d, [key]: value }));
   const length = draft.instructions.length;
   const over = length > instructionsMax;
+  const cost = costLine(length);
 
   const submit = () => {
     setTried(true);
@@ -518,19 +520,23 @@ function SectionForm({
               aria-invalid={over || !!problems.instructions}
               aria-describedby={`${id}-instructions-hint ${id}-count`}
             />
-            <div className="flex items-start justify-between gap-3">
-              <p id={`${id}-instructions-hint`} className="text-muted-foreground text-xs">
+            <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+              <p
+                id={`${id}-instructions-hint`}
+                className="flex-1 basis-60 text-muted-foreground text-xs"
+              >
                 {SECTIONS.form.instructionsHint}
               </p>
               <p
                 id={`${id}-count`}
                 className={cn(
-                  'shrink-0 text-xs tabular-nums',
+                  'text-xs tabular-nums',
                   over ? 'font-medium text-destructive' : 'text-muted-foreground',
                 )}
               >
                 <span aria-hidden="true">{SECTIONS.form.count(length, instructionsMax)}</span>
                 <span className="sr-only">{SECTIONS.form.countLabel(length, instructionsMax)}</span>
+                {cost ? ` · ${cost}` : null}
               </p>
             </div>
             <FieldError id={`${id}-instructions-error`} text={problems.instructions} />

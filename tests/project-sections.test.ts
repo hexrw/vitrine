@@ -27,7 +27,12 @@ import { projectForFolder } from '../src/core/projects.ts';
 import * as store from '../src/core/store.ts';
 import { noteTold, owedNote, owedSections, sectionsBlock } from '../src/hooks/sections.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
-import { sectionState, summaryProblem } from '../src/shared/project-sections.ts';
+import {
+  instructionsProblem,
+  sectionState,
+  summaryProblem,
+  TOLD_MAX,
+} from '../src/shared/project-sections.ts';
 import type { ProjectSectionsResponse, SessionResponse } from '../src/shared/types.ts';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'vitrine-sections-'));
@@ -171,11 +176,14 @@ describe("the project's folder and its sections", () => {
       status: 400,
       message: 'the project already has a section called QA report',
     });
+    // Up to 6,000 characters are kept (the owner's own run to 3,499); one more is refused.
+    expect(instructionsProblem('x'.repeat(3_499))).toBeNull();
+    expect(instructionsProblem('x'.repeat(6_000))).toBeNull();
     expect(
-      refused(() => addSection(db, shop, { title: 'Long', instructions: 'x'.repeat(1201) })),
+      refused(() => addSection(db, shop, { title: 'Long', instructions: 'x'.repeat(6_001) })),
     ).toEqual({
       status: 400,
-      message: 'instructions take at most 1,200 characters (these have 1,201)',
+      message: 'instructions take at most 6,000 characters (these have 6,001)',
     });
     expect(
       refused(() =>
@@ -309,7 +317,7 @@ describe('the routes', () => {
     expect(res.body.sections.map((s) => s.title)).toEqual(['QA report', 'Release notes']);
     expect(res.body.sections[0]?.instructions).toBe(QA_REPORT.instructions);
     expect(res.body.folder).toBe(join(projectsDir(), 'shop'));
-    expect(res.body.limits).toEqual({ titleMax: 60, instructionsMax: 1200, summaryLimit: 4000 });
+    expect(res.body.limits).toEqual({ titleMax: 60, instructionsMax: 6000, summaryLimit: 4000 });
     expect((await call('GET', '/api/projects/nope/sections')).status).toBe(404);
     // Another site's page reads nothing.
     expect(
@@ -344,6 +352,13 @@ describe('the routes', () => {
     const screens = added.body.sections.find((s) => s.title === 'Screens');
     if (!screens) throw new Error('not added');
     expect(screens.itemRequired).toBe(true);
+    const long = await call('POST', path(), {
+      body: { title: 'Long', instructions: 'x'.repeat(6_001) },
+    });
+    expect(long).toEqual({
+      status: 400,
+      body: { error: 'instructions take at most 6,000 characters (these have 6,001)' },
+    });
     const twin = await call('POST', path(), { body: { title: 'screens', instructions: '' } });
     expect(twin).toEqual({
       status: 400,
@@ -449,6 +464,34 @@ describe('what a session is told', () => {
       '[Release notes] filled; vitrine section "Release notes" shows it.',
     );
   });
+
+  test('instructions of 3,500 characters are told whole; several long sections stay within the bound, the later cut with where to read the rest', () => {
+    const write = (title: string, text: string) => {
+      const s = listSections(db, shop).find((x) => x.title === title);
+      if (!s) throw new Error(`no section ${title}`);
+      changeSection(db, shop, s.id, { instructions: text, base: s.version });
+    };
+    const long = `${'Check the cart, the coupon and the total. '.repeat(84)}Done.`.slice(0, 3_500);
+    expect(long.length).toBe(3_500);
+    write('QA report', long);
+    const one = sectionsBlock(db, 'told-2', WORKTREE)?.text ?? '';
+    expect(one).toContain(long);
+    expect(one).not.toContain('shows all of it');
+    // One section at the cap is told whole too, beside a filled or short one.
+    write('QA report', 'q'.repeat(6_000));
+    expect(sectionsBlock(db, 'told-2', WORKTREE)?.text).toContain('q'.repeat(6_000));
+    // Two at the cap: the block keeps to its bound, the second cut and pointed to its command.
+    write('Release notes', 'r'.repeat(6_000));
+    const two = sectionsBlock(db, 'told-2', WORKTREE)?.text ?? '';
+    expect(two.length).toBeLessThanOrEqual(TOLD_MAX);
+    expect(two).toContain('q'.repeat(6_000));
+    expect(two).not.toContain('r'.repeat(6_000));
+    expect(two).toMatch(
+      /\[Release notes\] in every session; needs a summary\.\n(r+… \(vitrine section "Release notes" shows all of it\)|Its instructions: vitrine section "Release notes"\.)\n/,
+    );
+    write('QA report', QA_REPORT.instructions);
+    write('Release notes', RELEASE_NOTES.instructions);
+  });
 });
 
 describe('upkeep', () => {
@@ -472,10 +515,16 @@ describe('upkeep', () => {
     const text = readFileSync(notes, 'utf8');
     rmSync(notes);
     writeFileSync(join(projectsDir(), 'shop', 'sections', 'stray.md'), 'x');
-    writeFileSync(join(projectsDir(), 'shop', 'sections', 'qa-report.md'), 'y'.repeat(1300));
+    const qa = join(projectsDir(), 'shop', 'sections', 'qa-report.md');
+    writeFileSync(qa, 'y'.repeat(6_000));
     expect(sectionsDoctor(db).slice(1)).toEqual([
       'MISSING instructions, sessions are told none: projects/shop/sections/release-notes.md',
-      'over 1,200 characters, cut when told: projects/shop/sections/qa-report.md (1,300)',
+      "no section's, never told: projects/shop/sections/stray.md",
+    ]);
+    writeFileSync(qa, 'y'.repeat(6_001));
+    expect(sectionsDoctor(db).slice(1)).toEqual([
+      'MISSING instructions, sessions are told none: projects/shop/sections/release-notes.md',
+      'over 6,000 characters, cut when told: projects/shop/sections/qa-report.md (6,001)',
       "no section's, never told: projects/shop/sections/stray.md",
     ]);
     writeFileSync(notes, text);

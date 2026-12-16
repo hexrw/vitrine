@@ -617,9 +617,18 @@ describe('the tools', () => {
         project: 'shop',
         action: 'add',
         title: 'Long',
-        instructions: 'x'.repeat(1300),
+        instructions: 'x'.repeat(6_001),
       }),
-    ).rejects.toThrow(/at most 1,200 characters/);
+    ).rejects.toThrow(/at most 6,000 characters \(these have 6,001\)/);
+    for (const length of [3_499, 6_000]) {
+      const long = await use('propose_section_change', {
+        project: 'shop',
+        action: 'change',
+        section: 'release notes',
+        instructions: 'x'.repeat(length),
+      });
+      expect(long.message.cards[0]).toMatchObject({ action: 'change', current: 'Release notes' });
+    }
     await expect(
       use('propose_section_change', { project: 'shop', action: 'remove', section: 'Screens' }),
     ).rejects.toThrow(/has no section "Screens" \(it has Release notes\)/);
