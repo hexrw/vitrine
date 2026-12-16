@@ -34,15 +34,16 @@ import type {
   MasterEvent,
   MasterMessage,
   MasterNote,
+  MasterPress,
   MasterState,
   MasterTarget,
 } from '../../shared/types.ts';
 import { knownSessions } from '../helper/tools.ts';
-import { daemonActs, type MasterActs } from './acts.ts';
+import { daemonActs, type MasterActs, type MasterAnswers } from './acts.ts';
 import { type CardDeps, runCard } from './cards.ts';
 import { boardNote, refreshDigests } from './digests.ts';
 import { ownerPrompt, sinceNote, systemPrompt } from './prompt.ts';
-import type { StartedBy, TurnFacts } from './rules.ts';
+import { type StartedBy, sendCap, type TurnFacts } from './rules.ts';
 import {
   addAction,
   addMessage,
@@ -122,6 +123,8 @@ export interface MasterOptions {
   hosted: () => Promise<HostedSession[]>;
   /** What acts on sessions; the daemon's own calls unless a test hands a fake. */
   acts?: MasterActs;
+  /** How answer cards reach a session (To do's functions); without it they fail and say so. */
+  answers?: MasterAnswers;
   sdk?: () => Promise<AgentSdk>;
   claude?: () => Promise<ClaudeCheck>;
   now?: () => number;
@@ -214,6 +217,7 @@ export class Master {
       acts: (s.masterActs ?? 'spoken') as MasterActsSetting,
       cap: s.masterDailyBudgetUsd ?? 3,
       keepDays: s.masterKeepDays ?? 30,
+      sendsPerHour: s.masterSendsPerSessionHour ?? 3,
     };
   }
 
@@ -423,6 +427,7 @@ export class Master {
     let calls = 0;
     let read = 0;
     const readMax = this.#limits.readTokens * 4;
+    const seen: string[] = [];
     const ctx = {
       db,
       now: () => this.#now(),
@@ -434,6 +439,9 @@ export class Master {
       changed: () => this.#changed(),
       watch: (target: MasterTarget, actionId: string | null, messageId: string | null) =>
         this.#watches.start(target, actionId, messageId),
+      read: seen,
+      cap: this.#cap,
+      answers: this.#o.answers ?? null,
     };
     const all = masterTools(ctx);
     const tools: MasterTool[] = all.map((tool) => ({
@@ -459,7 +467,9 @@ export class Master {
         }
         try {
           const value = await tool.run(args as never);
-          read += JSON.stringify(value ?? null).length;
+          const out = JSON.stringify(value ?? null);
+          read += out.length;
+          if (tool.readOnly) seen.push(out);
           return value;
         } finally {
           this.#changed();
@@ -702,6 +712,12 @@ export class Master {
     return this.state();
   }
 
+  /** The send caps now, for one session (rules.ts sendCap). */
+  #cap = (hosted: { id: string; title: string }): string | null => {
+    const now = this.#now();
+    return sendCap(this.#o.db, hosted, now, this.#settings().sendsPerHour, startOfDay(now));
+  };
+
   #deps(): CardDeps {
     return {
       db: this.#o.db,
@@ -709,11 +725,16 @@ export class Master {
       now: () => this.#now(),
       hosted: this.#o.hosted,
       watch: (target, actionId, messageId) => this.#watches.start(target, actionId, messageId),
+      cap: this.#cap,
+      answers: this.#o.answers ?? null,
     };
   }
 
-  /** A card pressed (or dismissed): the server runs its act, with no model. */
-  async press(id: string, dismiss = false): Promise<MasterState> {
+  /**
+   * A card pressed (or dismissed): the server runs its act, with no model. `choice` is what the
+   * owner chose on it: the targets ticked on a send, how an answer goes, their own answer.
+   */
+  async press(id: string, dismiss = false, choice: MasterPress = {}): Promise<MasterState> {
     this.#refuseIfOff();
     const { db } = this.#o;
     const card = getCard(db, id);
@@ -756,9 +777,15 @@ export class Master {
         409,
       );
     }
+    if (choice.ticks) {
+      const offered = new Set(card.payload.send?.targets.map((x) => x.target.hosted) ?? []);
+      if (choice.ticks.some((tick) => !offered.has(tick))) {
+        throw new MasterError('Tick only sessions the card names.', 400);
+      }
+    }
     const taken = takeCard(db, id);
     if (!taken) throw new MasterError(refusal(), 409);
-    const run = await runCard(this.#deps(), taken, 'press');
+    const run = await runCard(this.#deps(), taken, 'press', choice);
     this.#emitState();
     if (run.state === 'stale') {
       throw new MasterError(`This card is stale: ${run.outcome}. Nothing was done.`, 409);

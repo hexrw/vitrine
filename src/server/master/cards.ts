@@ -3,11 +3,24 @@
 // it said: the session is there and in the state the card was made for; otherwise the card goes
 // stale and says why. Each act is recorded (master_actions) for the session's Activity, with what
 // puts it back for the reversible ones (archive, keep awake, rename).
-import type { Db } from '../../core/db.ts';
+//
+// A send types its exact text into each ticked target that can take it: the record for the
+// prompt hook is written before the typing (master_sends), each target's caps are checked again,
+// and the reply is watched under the card. An answer goes through To do's own functions: a
+// recorded question is given (now or with the next prompt), a held request answered.
+import { AnswerError, giveAnswer } from '../../core/answers.ts';
+import { type Db, newId } from '../../core/db.ts';
+import { forgetSend, recordSend } from '../../core/master-sends.ts';
 import { readLive } from '../../core/sessions.ts';
 import { worktreeNameOf } from '../../shared/start-where.ts';
-import type { HostedSession, MasterTarget } from '../../shared/types.ts';
-import type { MasterActs } from './acts.ts';
+import type {
+  ChatAnswer,
+  HostedSession,
+  MasterPress,
+  MasterSendTarget,
+  MasterTarget,
+} from '../../shared/types.ts';
+import type { MasterActs, MasterAnswers } from './acts.ts';
 import {
   addAction,
   type CardPayload,
@@ -24,6 +37,10 @@ export interface CardDeps {
   hosted: () => Promise<HostedSession[]>;
   /** Watch a session for the reply to what was just typed into it. */
   watch: (target: MasterTarget, actionId: string | null, messageId: string | null) => void;
+  /** Why a send to this session would pass a cap now, or null (rules.ts sendCap). */
+  cap?: (hosted: { id: string; title: string }) => string | null;
+  /** How answers reach a session (To do's functions); absent: answer cards fail and say so. */
+  answers?: MasterAnswers | null;
 }
 
 export interface CardRun {
@@ -87,6 +104,186 @@ export function staleWhy(card: StoredCard, now: HostedSession | null): string | 
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** An answer to a held request in a few words, for the card's record and the Activity. */
+export function answerWords(answer: ChatAnswer): string {
+  switch (answer.kind) {
+    case 'allow':
+      return 'Allow once';
+    case 'always':
+      return 'Always allow';
+    case 'deny':
+      return answer.message ? `Deny: ${answer.message}` : 'Deny';
+    case 'answers':
+      return Object.values(answer.answers).join('; ');
+    case 'approve':
+      return `Approve, then ${answer.mode}`;
+    case 'keep-planning':
+      return `Keep planning: ${answer.message}`;
+  }
+}
+
+type Finish = (run: CardRun, extra?: Partial<CardPayload>) => CardRun;
+
+/** A send card: the exact text into each ticked target that can take it. */
+async function runSend(
+  deps: CardDeps,
+  card: StoredCard,
+  by: 'press' | 'asked-now',
+  ticks: readonly string[] | undefined,
+  finish: Finish,
+): Promise<CardRun> {
+  const { db, acts } = deps;
+  const send = card.payload.send;
+  if (!send) return finish({ state: 'failed', outcome: 'the card holds no message' });
+  let sessions: HostedSession[] = [];
+  try {
+    sessions = await deps.hosted();
+  } catch {
+    sessions = [];
+  }
+  const byId = new Map(sessions.map((h) => [h.id, h]));
+  const targets: MasterSendTarget[] = send.targets.map((x) => ({ ...x }));
+  let sent = 0;
+  let tried = 0;
+  for (const x of targets) {
+    if (x.refused) continue;
+    if (ticks && !ticks.includes(x.target.hosted)) {
+      x.outcome = 'Not ticked.';
+      continue;
+    }
+    tried++;
+    const h = byId.get(x.target.hosted);
+    if (!h) {
+      x.outcome = 'The session is gone.';
+      continue;
+    }
+    const capped = deps.cap?.({ id: h.id, title: x.target.title }) ?? null;
+    if (capped) {
+      x.outcome = capped;
+      continue;
+    }
+    // Recorded before the typing: the prompt hook may read it before the daemon answers.
+    const id = newId();
+    const sessionId = h.claudeSessionId ?? null;
+    recordSend(db, { actionId: id, sessionId, hostedId: h.id, text: send.text, now: deps.now() });
+    const record = (outcome: string, session: string | null) =>
+      addAction(db, {
+        id,
+        cardId: card.id,
+        tool: 'send',
+        hostedId: h.id,
+        sessionId: session,
+        title: x.target.title,
+        text: send.text,
+        why: send.why,
+        approvedBy: by,
+        outcome,
+        now: deps.now(),
+      });
+    try {
+      const after = await acts.prompt(h.id, send.text);
+      record('Sent.', after.claudeSessionId ?? sessionId);
+      deps.watch(x.target, id, card.messageId);
+      x.outcome = 'Sent.';
+      sent++;
+    } catch (error) {
+      forgetSend(db, id);
+      const said = errorText(error);
+      record(`failed: ${said}`, sessionId);
+      x.outcome = `Did not go: ${said}`;
+    }
+  }
+  const extra = { send: { ...send, targets } };
+  if (sent > 0) {
+    const outcome =
+      sent === tried ? (sent === 1 ? 'Sent.' : `Sent to ${sent}.`) : `Sent to ${sent} of ${tried}.`;
+    return finish({ state: 'done', outcome }, extra);
+  }
+  const why =
+    tried === 0
+      ? targets.every((x) => x.refused)
+        ? (targets[0]?.refused ?? 'no session can take it')
+        : 'nothing was ticked'
+      : (targets.find((x) => x.outcome && x.outcome !== 'Not ticked.')?.outcome ?? 'it did not go');
+  return finish({ state: 'failed', outcome: why }, extra);
+}
+
+/** An answer card: through To do's own functions, the owner's choice on it, else the suggestion. */
+async function runAnswer(
+  deps: CardDeps,
+  card: StoredCard,
+  by: 'press' | 'asked-now',
+  choice: MasterPress,
+  finish: Finish,
+): Promise<CardRun> {
+  const { db } = deps;
+  const a = card.payload.answer;
+  const target = card.payload.target;
+  if (!a) return finish({ state: 'failed', outcome: 'the card holds no answer' });
+  let text: string;
+  let outcome: string;
+  try {
+    if (a.question) {
+      const via = choice.via ?? 'now';
+      text = a.text ?? '';
+      try {
+        giveAnswer(db, a.question, text, via, deps.now());
+      } catch (error) {
+        if (error instanceof AnswerError && error.status !== 400) {
+          return finish({
+            state: 'stale',
+            outcome: `the question is not open now (${error.message})`,
+          });
+        }
+        throw error;
+      }
+      if (via === 'now') {
+        if (!deps.answers) throw new Error('answers cannot be typed in from here');
+        await deps.answers.deliver(a.question);
+      }
+      outcome = via === 'now' ? 'Answered now.' : 'Answered; it goes with the next prompt.';
+    } else {
+      const answer = choice.answer ?? a.answer;
+      if (!a.request || !answer) throw new Error('the card holds no answer');
+      if (!deps.answers) throw new Error('held requests cannot be answered from here');
+      text = answerWords(answer);
+      const result = deps.answers.answer(a.request, answer);
+      if (result.outcome === 'gone') {
+        return finish({ state: 'stale', outcome: 'it was answered elsewhere, or it ended' });
+      }
+      outcome = `Answered: ${text}.`;
+    }
+  } catch (error) {
+    const said = errorText(error);
+    addAction(db, {
+      cardId: card.id,
+      tool: card.kind,
+      hostedId: target?.hosted ?? null,
+      sessionId: a.sessionId,
+      title: target?.title ?? null,
+      text: a.text,
+      why: a.reason,
+      approvedBy: by,
+      outcome: `failed: ${said}`,
+      now: deps.now(),
+    });
+    return finish({ state: 'failed', outcome: said });
+  }
+  addAction(db, {
+    cardId: card.id,
+    tool: card.kind,
+    hostedId: target?.hosted ?? null,
+    sessionId: a.sessionId,
+    title: target?.title ?? null,
+    text,
+    why: a.reason,
+    approvedBy: by,
+    outcome,
+    now: deps.now(),
+  });
+  return finish({ state: 'done', outcome });
+}
+
 /** A worktree's name for a new session: from its ticket, else its title; one not taken. */
 async function newWorktree(
   acts: MasterActs,
@@ -116,19 +313,12 @@ export async function runCard(
   deps: CardDeps,
   card: StoredCard,
   by: 'press' | 'asked-now',
+  choice: MasterPress = {},
 ): Promise<CardRun> {
   const { db, acts } = deps;
   const p = card.payload;
   const target = p.target;
-  let now: HostedSession | null = null;
-  if (target) {
-    try {
-      now = (await deps.hosted()).find((h) => h.id === target.hosted) ?? null;
-    } catch {
-      now = null;
-    }
-  }
-  const finish = (run: CardRun, extra: Partial<CardPayload> = {}) => {
+  const done: Finish = (run, extra = {}) => {
     updateCard(db, card.id, {
       state: run.state,
       outcome: run.outcome,
@@ -138,6 +328,23 @@ export async function runCard(
     });
     return run;
   };
+  if (card.kind === 'send') return runSend(deps, card, by, choice.ticks, done);
+  if (
+    card.kind === 'answer_question' ||
+    card.kind === 'answer_permission' ||
+    card.kind === 'answer_plan'
+  ) {
+    return runAnswer(deps, card, by, choice, done);
+  }
+  let now: HostedSession | null = null;
+  if (target) {
+    try {
+      now = (await deps.hosted()).find((h) => h.id === target.hosted) ?? null;
+    } catch {
+      now = null;
+    }
+  }
+  const finish = done;
   if (by === 'press') {
     const why = staleWhy(card, now);
     if (why) return finish({ state: 'stale', outcome: why });

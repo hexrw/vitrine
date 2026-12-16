@@ -7,7 +7,7 @@ import type { Db } from '../../core/db.ts';
 import { hostedReplies } from '../../core/replies.ts';
 import type { HostedSession, MasterNote, MasterTarget } from '../../shared/types.ts';
 import { hostedState } from '../helper/tools.ts';
-import { addWatch, openWatches, updateWatch, type WatchRow } from './store.ts';
+import { addWatch, getAction, openWatches, updateWatch, type WatchRow } from './store.ts';
 
 export const WATCH_MS = 2 * 3_600_000;
 export const REPLY_CHARS = 600;
@@ -120,9 +120,14 @@ export class Watches {
       title: w.title ?? h?.title ?? w.hostedId,
       project: h?.project?.name ?? null,
     };
+    // A note about a send from a card is shown under that card.
+    const post = (note: MasterNote) => {
+      const card = w.actionId ? (getAction(db, w.actionId)?.cardId ?? null) : null;
+      this.#o.post(card ? { ...note, card } : note);
+    };
     const end = (state: string, note: MasterNote | null) => {
       updateWatch(db, w.id, { state, endedAt: now });
-      if (note) this.#o.post(note);
+      if (note) post(note);
     };
     if (!h) {
       end('gone', { kind: 'ended', target, text: 'the session is gone', at: now });
@@ -139,7 +144,7 @@ export class Watches {
       const since = h.statusAt ?? w.since;
       if (w.askedAt === null || w.askedAt < since) {
         updateWatch(db, w.id, { askedAt: now });
-        this.#o.post({
+        post({
           kind: 'question',
           target,
           text: clip(

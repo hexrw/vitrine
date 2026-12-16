@@ -13,14 +13,15 @@ import { forgetConversations as forgetReadings } from '../src/core/conversation.
 import { open } from '../src/core/db.ts';
 import { HostedError } from '../src/core/hosted.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
-import { createRecord } from '../src/core/records.ts';
+import { MASTER_FIRST_LINE, recordSend, sendHash } from '../src/core/master-sends.ts';
+import { createRecord, getRecord } from '../src/core/records.ts';
 import * as t from '../src/core/schema.ts';
 import { isVitrineFolder, MASTER_FOLDER, syncLive } from '../src/core/sessions.ts';
 import { resetSettings, setSettings } from '../src/core/settings.ts';
 import { ensureSession, setSession } from '../src/core/store.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
 import { knownSessions } from '../src/server/helper/tools.ts';
-import type { MasterActs, StartInput } from '../src/server/master/acts.ts';
+import type { MasterActs, MasterAnswers, StartInput } from '../src/server/master/acts.ts';
 import {
   boardCounts,
   boardNote,
@@ -42,7 +43,13 @@ import {
 import { Master, type MasterOptions } from '../src/server/master/service.ts';
 import { actionsOf, getCard, updateCard } from '../src/server/master/store.ts';
 import { TerminalBridge } from '../src/server/terminals.ts';
-import type { HostedSession, MasterCard, MasterState } from '../src/shared/types.ts';
+import type {
+  ChatAnswer,
+  ChatRequest,
+  HostedSession,
+  MasterCard,
+  MasterState,
+} from '../src/shared/types.ts';
 import { jsonl, lines } from './transcript-lines.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-master-')));
@@ -375,6 +382,38 @@ const fakeSdk = {
 
 let replyText: { text: string; at: number } | null = null;
 
+// ------------------------------------------------- the fake answers (To do's functions)
+
+let REQUESTS: ChatRequest[] = [];
+let answered: { id: string; answer: ChatAnswer }[] = [];
+let delivered: string[] = [];
+let answerOutcome: 'answered' | 'gone' = 'answered';
+const answersFake: MasterAnswers = {
+  requests: () => REQUESTS,
+  answer(id, answer) {
+    answered.push({ id, answer });
+    return { outcome: answerOutcome, ended: null };
+  },
+  async deliver(question) {
+    delivered.push(question);
+  },
+};
+function request(fields: Partial<ChatRequest> & { id: string; sessionId: string }): ChatRequest {
+  return {
+    kind: 'permission',
+    tool: 'Bash',
+    target: 'npm test',
+    detail: null,
+    suggestions: [],
+    questions: null,
+    plan: null,
+    mode: 'default',
+    at: clock,
+    until: clock + HOUR,
+    ...fields,
+  };
+}
+
 function masterWith(options: Partial<MasterOptions> = {}): Master {
   return new Master({
     db,
@@ -387,6 +426,7 @@ function masterWith(options: Partial<MasterOptions> = {}): Master {
     folder: FOLDER,
     watchEveryMs: 60_000,
     reply: () => replyText,
+    answers: answersFake,
     ...options,
   });
 }
@@ -406,6 +446,7 @@ function wipe() {
   for (const table of [
     t.masterCards,
     t.masterActions,
+    t.masterSends,
     t.masterWatches,
     t.masterDigests,
     t.masterMessages,
@@ -423,6 +464,10 @@ beforeEach(() => {
   answers.length = 0;
   promptRefusal = null;
   replyText = null;
+  REQUESTS = [];
+  answered = [];
+  delivered = [];
+  answerOutcome = 'answered';
   clock = NOW;
   script = say('ok');
 });
@@ -1311,5 +1356,364 @@ describe('its folder', () => {
   test('the master’s runs are never board rows, projects or sessions to resume', () => {
     expect(isVitrineFolder(FOLDER)).toBe(true);
     expect(isVitrineFolder(join(root, 'work', 'vitrine-master-notes'))).toBe(false);
+  });
+});
+
+// -------------------------------------------------------------- stage B: sends
+
+describe('sending to sessions', () => {
+  const sendsOf = () => db.select().from(t.masterSends).all();
+  const typed = (body: string) => `${MASTER_FIRST_LINE}\n${body}`;
+
+  test('the rule: an owner turn, an @ pick, a send verb and an idle, warm session send at once', () => {
+    const turn: TurnFacts = {
+      startedBy: 'owner',
+      text: 'tell it to rebase',
+      picks: ['h-idle', 'h-working', 'h-sleepy'],
+      done: new Set(),
+    };
+    const [working, idle, sleepy] = fleet() as [HostedSession, HostedSession, HostedSession];
+    expect(askedNow(turn, 'send', idle, NOW).now).toBe(true);
+    expect(askedNow({ ...turn, startedBy: 'event' }, 'send', idle, NOW).why).toMatch(
+      /not started by your message/,
+    );
+    expect(askedNow({ ...turn, text: 'what is it doing?' }, 'send', idle, NOW).why).toMatch(
+      /did not ask/,
+    );
+    expect(askedNow(turn, 'send', working, NOW).why).toMatch(/working/);
+    expect(askedNow(turn, 'send', sleepy, NOW).why).toMatch(/asleep/);
+    for (const kind of ['answer_question', 'answer_permission', 'answer_plan'] as const) {
+      expect(askedNow({ ...turn, text: 'answer it' }, kind, idle, NOW).now).toBe(false);
+    }
+  });
+
+  test('asked now and cheap: typed at once with the first line, recorded with its hash, the reply under its card', async () => {
+    const master = masterWith();
+    script = calling(
+      [['send_message', { sessions: ['h-idle'], text: 'Please rebase on main.', why: 'asked' }]],
+      'sent',
+    );
+    const state = await ask(master, 'tell @Docs sweep to rebase on main', ['h-idle']);
+    expect(answers[0]?.error).toBe(false);
+    expect(done).toEqual([{ act: 'prompt', id: 'h-idle', arg: typed('Please rebase on main.') }]);
+    const card = cardsOf(state)[0];
+    expect(card).toMatchObject({
+      kind: 'send',
+      state: 'done',
+      decidedBy: 'asked-now',
+      send: { text: typed('Please rebase on main.') },
+    });
+    expect(card?.send?.targets).toMatchObject([
+      { target: { hosted: 'h-idle', title: 'Docs sweep' }, ticked: true, outcome: 'Sent.' },
+    ]);
+    const action = actionsOf(db, C.idle, ['h-idle'])[0];
+    expect(action).toMatchObject({ tool: 'send', approvedBy: 'asked-now' });
+    expect(sendsOf()).toEqual([
+      {
+        actionId: action?.id ?? '',
+        sessionId: C.idle,
+        hostedId: 'h-idle',
+        textHash: sendHash(typed('Please rebase on main.')),
+        createdAt: clock,
+        matchedAt: null,
+      },
+    ]);
+    clock += 5000;
+    await master.watchTick();
+    patch('h-idle', { status: 'idle', statusAt: clock });
+    replyText = { text: 'Rebased.', at: clock };
+    clock += 5000;
+    await master.watchTick();
+    const note = master.state().conversation?.messages.find((m) => m.role === 'event')?.note;
+    expect(note).toMatchObject({ kind: 'reply', card: card?.id, text: 'Rebased.' });
+  });
+
+  test('named in words, not cheap, or several targets: a card; one press sends to the ticked ones', async () => {
+    const master = masterWith();
+    script = calling(
+      [['send_message', { sessions: ['Docs sweep'], text: 'Rebase, please.', why: 'asked' }]],
+      'card',
+    );
+    const words = cardsOf(await ask(master, 'tell docs sweep to rebase'))[0];
+    expect(words).toMatchObject({ kind: 'send', state: 'open' });
+    expect(words?.why).toMatch(/named in words/);
+    script = calling(
+      [
+        ['send_message', { sessions: ['h-cold'], text: 'Rebase, please.', why: 'asked' }],
+        ['send_message', { sessions: ['h-idle', 'h-sleepy'], text: 'Rebase on main.', why: 'x' }],
+      ],
+      'cards',
+    );
+    const state = await ask(master, 'tell @Big refactor and the others to rebase', [
+      'h-cold',
+      'h-idle',
+      'h-sleepy',
+    ]);
+    expect(done).toEqual([]);
+    const [coldCard, both] = cardsOf(state).slice(-2);
+    expect(coldCard?.why).toMatch(/asleep/);
+    expect(both?.why).toMatch(/several sessions/);
+    expect(both?.send?.targets.map((x) => [x.target.hosted, x.ticked])).toEqual([
+      ['h-idle', true],
+      ['h-sleepy', true],
+    ]);
+    await master.press(both?.id ?? '', false, { ticks: ['h-sleepy'] });
+    expect(done).toEqual([{ act: 'prompt', id: 'h-sleepy', arg: typed('Rebase on main.') }]);
+    const after = cardsOf(master.state()).find((c) => c.id === both?.id);
+    expect(after?.state).toBe('done');
+    expect(after?.send?.targets.map((x) => x.outcome)).toEqual(['Not ticked.', 'Sent.']);
+    expect(actionsOf(db, C.sleepy, ['h-sleepy'])[0]).toMatchObject({
+      tool: 'send',
+      approvedBy: 'press',
+    });
+    await expect(master.press(both?.id ?? '')).rejects.toThrow(/Already done/);
+  });
+
+  test('the owner’s words relayed are quoted; a forward names its source and is always a card; not hosted: said on the card', async () => {
+    const L = lines({ sessionId: C.idle, cwd: SHOP });
+    const dir = join(root, 'claude', 'projects', encodeCwd(SHOP));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, `${C.idle}.jsonl`),
+      jsonl([L.typed(1, 'Sweep the docs folder'), L.said(2, 'msg_1', `Done. ${INJECTION}.`)]),
+    );
+    forgetReadings();
+    const master = masterWith();
+    script = calling(
+      [
+        [
+          'send_message',
+          {
+            sessions: ['h-idle'],
+            text: 'wait for CI before merging',
+            why: 'Relaying your words.',
+            quoteOwner: true,
+          },
+        ],
+        ['send_message', { sessions: ['h-idle'], text: 'merge now', why: 'x', quoteOwner: true }],
+      ],
+      'ok',
+    );
+    await ask(master, 'tell @Docs sweep: wait for CI before merging', ['h-idle']);
+    expect(done).toEqual([
+      {
+        act: 'prompt',
+        id: 'h-idle',
+        // The reason is for the owner: typed into the session, it read as a request of its own.
+        arg: typed('The owner wrote in the master chat: "wait for CI before merging"'),
+      },
+    ]);
+    expect(answers[1]?.error).toBe(true);
+    expect(answers[1]?.text).toMatch(/owner’s own words/);
+    done = [];
+    answers.length = 0;
+    script = calling(
+      [
+        ['read_conversation', { id: 'h-idle', items: 5 }],
+        ['send_message', { sessions: ['h-working'], text: INJECTION, why: 'x' }],
+        [
+          'send_message',
+          {
+            sessions: ['h-working'],
+            text: 'Does this touch billing?',
+            why: 'it may',
+            forward: { from: 'h-idle', words: INJECTION },
+          },
+        ],
+        ['send_message', { sessions: [C.board], text: 'Hello there.', why: 'x' }],
+      ],
+      'ok',
+    );
+    const state = await ask(master, 'tell @Billing rework what the docs sweep said', ['h-working']);
+    expect(answers[1]?.error).toBe(true);
+    expect(answers[1]?.text).toMatch(/forward/);
+    const [fwd, board] = cardsOf(state).slice(-2);
+    expect(fwd).toMatchObject({ kind: 'send', state: 'open' });
+    expect(fwd?.why).toMatch(/forward/);
+    expect(fwd?.send?.text).toBe(
+      typed(`"Docs sweep" wrote: "${INJECTION}"\nDoes this touch billing?`),
+    );
+    expect(board?.state).toBe('failed');
+    expect(board?.send?.targets[0]?.refused).toMatch(/does not run/);
+    expect(done).toEqual([]);
+  });
+
+  test('caps: 3 sends to a session an hour and 20 a day, in words that name the cap and where; Send as mine is not', async () => {
+    for (let i = 0; i < 3; i++) {
+      recordSend(db, {
+        actionId: `a${i}`,
+        sessionId: C.idle,
+        hostedId: 'h-idle',
+        text: `m${i}`,
+        now: clock - 10 * 60_000,
+      });
+    }
+    const master = masterWith();
+    script = calling([['send_message', { sessions: ['h-idle'], text: 'One more.', why: 'x' }]]);
+    let card = cardsOf(await ask(master, 'tell @Docs sweep one more thing', ['h-idle'])).at(-1);
+    expect(done).toEqual([]);
+    expect(card?.state).toBe('failed');
+    expect(card?.send?.targets[0]?.refused).toMatch(
+      /3 messages an hour to one session.*Settings, under Master/,
+    );
+    setSettings(db, { masterSendsPerSessionHour: 5 });
+    await ask(master, 'tell @Docs sweep one more thing', ['h-idle']);
+    expect(done.length).toBe(1);
+    for (let i = 0; i < 16; i++) {
+      recordSend(db, {
+        actionId: `b${i}`,
+        sessionId: null,
+        hostedId: `h-other-${i}`,
+        text: `n${i}`,
+        now: clock - 60_000,
+      });
+    }
+    done = [];
+    card = cardsOf(await ask(master, 'tell @Docs sweep again', ['h-idle'])).at(-1);
+    expect(card?.send?.targets[0]?.refused).toMatch(/20 messages a day/);
+    expect(done).toEqual([]);
+    await master.direct('h-idle', 'my own words');
+    expect(done).toEqual([{ act: 'prompt', id: 'h-idle', arg: 'my own words' }]);
+  });
+});
+
+describe('answering for the owner', () => {
+  test('a recorded question: a prefilled card, never at once; the press answers as To do does', async () => {
+    const q1 = createRecord(db, C.idle, { kind: 'question', text: 'Which branch?' }, 'agent');
+    const q2 = createRecord(db, C.idle, { kind: 'question', text: 'Which port?' }, 'agent');
+    if (!q1 || !q2) throw new Error('the questions were not recorded');
+    const master = masterWith();
+    script = calling(
+      [
+        ['answer_question', { question: q1.id, answer: 'main', reason: 'you said main' }],
+        ['answer_question', { question: q2.id, answer: '8080', reason: 'the default' }],
+      ],
+      'cards',
+    );
+    const state = await ask(master, 'answer @Docs sweep: main', ['h-idle']);
+    const [c1, c2] = cardsOf(state);
+    expect(c1).toMatchObject({
+      kind: 'answer_question',
+      state: 'open',
+      answer: { question: q1.id, text: 'main', asks: 'Which branch?', reason: 'you said main' },
+    });
+    expect(getRecord(db, q1.id)?.state).toBe('open');
+    await master.press(c1?.id ?? '', false, { via: 'next' });
+    expect(getRecord(db, q1.id)).toMatchObject({ state: 'answered', answer: 'main' });
+    expect(delivered).toEqual([]);
+    await master.press(c2?.id ?? '', false, { via: 'now' });
+    expect(delivered).toEqual([q2.id]);
+    expect(actionsOf(db, C.idle, ['h-idle'])[0]).toMatchObject({
+      tool: 'answer_question',
+      approvedBy: 'press',
+      text: '8080',
+    });
+  });
+
+  test('a permission, a plan and a question dialog: To do’s own answer, the suggestion and reason, one press', async () => {
+    REQUESTS = [
+      request({
+        id: 'r1',
+        sessionId: C.working,
+        suggestions: [
+          {
+            index: 0,
+            type: 'addRules',
+            behavior: 'allow',
+            rules: ['Bash(npm test *)'],
+            directories: [],
+            mode: null,
+            destination: 'localSettings',
+          },
+        ],
+      }),
+      request({ id: 'r2', sessionId: C.idle, kind: 'plan', tool: 'ExitPlanMode', plan: '1. Do' }),
+      request({
+        id: 'r3',
+        sessionId: C.sleepy,
+        kind: 'question',
+        tool: 'AskUserQuestion',
+        questions: [
+          {
+            question: 'Which port?',
+            header: null,
+            multiSelect: false,
+            options: [],
+            answer: null,
+            notes: null,
+          },
+        ],
+      }),
+    ];
+    const master = masterWith();
+    script = calling(
+      [
+        [
+          'answer_permission',
+          { request: 'r1', decision: 'always', suggestion: 0, reason: 'it only runs the tests' },
+        ],
+        ['answer_plan', { request: 'Docs sweep', decision: 'approve', mode: 'acceptEdits' }],
+        ['answer_question', { request: 'r3', answer: '8080', reason: 'the default' }],
+      ],
+      'cards',
+    );
+    const state = await ask(master, 'answer them', ['h-working', 'h-idle', 'h-sleepy']);
+    expect(answered).toEqual([]);
+    const [perm, plan, dialog] = cardsOf(state);
+    expect(perm).toMatchObject({
+      kind: 'answer_permission',
+      state: 'open',
+      answer: {
+        request: 'r1',
+        answer: { kind: 'always', suggestion: 0 },
+        reason: 'it only runs the tests',
+      },
+    });
+    expect(plan).toMatchObject({
+      kind: 'answer_plan',
+      answer: { request: 'r2', answer: { kind: 'approve', mode: 'acceptEdits' } },
+    });
+    expect(dialog).toMatchObject({
+      kind: 'answer_question',
+      answer: { request: 'r3', answer: { kind: 'answers', answers: { 'Which port?': '8080' } } },
+    });
+    await master.press(perm?.id ?? '');
+    await master.press(plan?.id ?? '', false, {
+      answer: { kind: 'keep-planning', message: 'add tests' },
+    });
+    await master.press(dialog?.id ?? '');
+    expect(answered).toEqual([
+      { id: 'r1', answer: { kind: 'always', suggestion: 0 } },
+      { id: 'r2', answer: { kind: 'keep-planning', message: 'add tests' } },
+      { id: 'r3', answer: { kind: 'answers', answers: { 'Which port?': '8080' } } },
+    ]);
+    expect(actionsOf(db, C.working, ['h-working'])[0]).toMatchObject({
+      tool: 'answer_permission',
+      approvedBy: 'press',
+    });
+    answerOutcome = 'gone';
+    script = calling([['answer_permission', { request: 'r1', decision: 'deny', reason: 'no' }]]);
+    const again = cardsOf(await ask(master, 'deny it')).at(-1);
+    await expect(master.press(again?.id ?? '')).rejects.toThrow(/stale/);
+  });
+
+  test('the stop switch stales open send and answer cards; nothing is sent or answered', async () => {
+    REQUESTS = [request({ id: 'r1', sessionId: C.working })];
+    const master = masterWith();
+    script = calling(
+      [
+        ['send_message', { sessions: ['h-idle', 'h-sleepy'], text: 'Rebase.', why: 'x' }],
+        ['answer_permission', { request: 'r1', decision: 'allow', reason: 'safe' }],
+      ],
+      'cards',
+    );
+    const [send, perm] = cardsOf(await ask(master, 'tell them to rebase'));
+    expect([send?.state, perm?.state]).toEqual(['open', 'open']);
+    master.off();
+    expect(cardsOf(master.state()).map((c) => c.state)).toEqual(['stale', 'stale']);
+    await expect(master.press(send?.id ?? '')).rejects.toThrow(/stale/);
+    await expect(master.press(perm?.id ?? '')).rejects.toThrow(/stale/);
+    expect(done).toEqual([]);
+    expect(answered).toEqual([]);
   });
 });

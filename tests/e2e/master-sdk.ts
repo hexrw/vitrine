@@ -18,6 +18,24 @@ type Call = (tool: string, args: unknown) => Promise<unknown>;
 async function answer(prompt: string, call: Call): Promise<string> {
   const words = (prompt.split('\n').at(-1) ?? '').toLowerCase();
   const picked = /The owner picked with @: .*?\[([^\]]+)\]/.exec(prompt)?.[1] ?? null;
+  if (words.includes('tell both')) {
+    await call('send_message', {
+      sessions: ['Master notes', 'Docs pass'],
+      // The e2e claude reads what follows the master's first line: "busy 5" keeps it working long
+      // enough for the watch to see its turn begin and end.
+      text: 'busy 5',
+      why: 'You asked both to rebase.',
+    });
+    return 'A card for both: tick and press.';
+  }
+  if (words.includes('permission')) {
+    await call('answer_permission', {
+      request: 'Master notes',
+      decision: 'allow',
+      reason: 'the build folder is made again',
+    });
+    return 'A card to answer it.';
+  }
   if (words.includes('waiting')) {
     await call('list_sessions', { view: 'waiting' });
     return 'Nothing waits on you right now.';

@@ -4,6 +4,7 @@
 // lines of a session's Activity are in master-activity.ts, which loads with that panel.
 import { type ColdRule, coldSend } from '@shared/cold-send';
 import type {
+  ChatAnswer,
   HelperStep,
   MasterCard,
   MasterEvent,
@@ -92,6 +93,10 @@ export function stepLabel(step: HelperStep): string {
     case 'archive':
     case 'keep_awake':
     case 'rename':
+    case 'send':
+    case 'answer_question':
+    case 'answer_permission':
+    case 'answer_plan':
       line = MASTER_STEP.act(step.tool, subject);
       break;
     default:
@@ -218,6 +223,10 @@ export function directCold(
 
 /** A card's title. */
 export function cardTitle(card: MasterCard): string {
+  const targets = card.send?.targets ?? [];
+  if (card.kind === 'send' && targets.length > 1) return CARD.sendSeveral(targets.length);
+  if (card.kind === 'send' && !card.target && targets[0])
+    return CARD_TITLE.send(targets[0].target.title);
   if (card.kind === 'archive' && card.on === false) return CARD.bringBack(card.target?.title ?? '');
   if (card.kind === 'keep_awake' && card.on === false)
     return CARD.letSleep(card.target?.title ?? '');
@@ -226,7 +235,11 @@ export function cardTitle(card: MasterCard): string {
 }
 
 /** The card's button. */
-export function cardPress(card: MasterCard): string {
+export function cardPress(card: MasterCard, ticked = 1): string {
+  if (card.kind === 'send') return ticked > 1 ? CARD.sendTo(ticked) : CARD.press.send;
+  if ((card.kind === 'answer_permission' || card.kind === 'answer_plan') && card.answer?.answer) {
+    return pressWords(card.answer.answer);
+  }
   if (card.kind === 'archive' && card.on === false) return CARD.unarchive;
   if (card.kind === 'keep_awake' && card.on === false) return CARD.keepAwakeOff;
   return CARD.press[card.kind];
@@ -252,6 +265,13 @@ export function cardLines(card: MasterCard): [string, string][] {
     lines.push([CARD.to, card.rename.to]);
   }
   if (card.kind === 'compact') lines.push([CARD.focus, card.focus]);
+  const a = card.answer;
+  if (a) {
+    lines.push([CARD.asks, a.asks]);
+    if (card.kind === 'answer_question') lines.push([CARD.answerField, a.text]);
+    else if (a.answer) lines.push([CARD.suggests, answerWords(a.answer)]);
+    lines.push([CARD.because, a.reason]);
+  }
   if (card.cold) lines.push(['', CARD.cold(card.cold.tokens ? thousands(card.cold.tokens) : null)]);
   return lines.filter((l): l is [string, string] => typeof l[1] === 'string' && l[1] !== '');
 }
@@ -263,6 +283,66 @@ export function cardStatus(card: MasterCard, now: number): string {
   const at = card.decidedAt ? ` · ${clockOf(card.decidedAt, now)}` : '';
   const said = card.state === 'stale' || card.state === 'failed' ? card.outcome : null;
   return `${CARD.state[card.state]}${said ? `: ${said}` : ''}${at}`;
+}
+
+/** An answer to a held request in words, as the card suggests it. */
+export function answerWords(answer: ChatAnswer): string {
+  switch (answer.kind) {
+    case 'allow':
+      return CARD.decision.allow;
+    case 'always':
+      return CARD.decision.always;
+    case 'deny':
+      return answer.message ? CARD.denyWith(answer.message) : CARD.decision.deny;
+    case 'answers':
+      return Object.values(answer.answers).join('; ');
+    case 'approve':
+      return CARD.approveInto(answer.mode);
+    case 'keep-planning':
+      return CARD.keepPlanningWith(answer.message);
+  }
+}
+
+/** The button that gives the suggested answer in one press. */
+function pressWords(answer: ChatAnswer): string {
+  switch (answer.kind) {
+    case 'allow':
+      return CARD.decision.allow;
+    case 'always':
+      return CARD.decision.always;
+    case 'deny':
+      return CARD.decision.deny;
+    case 'approve':
+      return CARD.decision.approve;
+    case 'keep-planning':
+      return CARD.decision.keepPlanning;
+    case 'answers':
+      return CARD.press.answer_question;
+  }
+}
+
+/** A send card's targets ticked when it is made: every one that can take the message. */
+export function sendTicks(card: MasterCard): string[] {
+  return (card.send?.targets ?? [])
+    .filter((x) => x.ticked && !x.refused)
+    .map((x) => x.target.hosted);
+}
+
+/**
+ * Notes a watch posted about a card's send, by card: the page shows them under the card and not
+ * on their own. Notes about a card not in these messages stay where they are.
+ */
+export function repliesUnder(messages: readonly MasterMessage[]): Map<string, MasterMessage[]> {
+  const cards = new Set(messages.flatMap((m) => m.cards.map((c) => c.id)));
+  const out = new Map<string, MasterMessage[]>();
+  for (const m of messages) {
+    const card = m.role === 'event' ? m.note?.card : null;
+    if (!card || !cards.has(card)) continue;
+    const list = out.get(card) ?? [];
+    list.push(m);
+    out.set(card, list);
+  }
+  return out;
 }
 
 /** The cards a person can still press, in a message: the ones the keys reach first. */

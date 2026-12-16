@@ -705,6 +705,19 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     unit: 'USD',
     helper: 'never',
   },
+  masterSendsPerSessionHour: {
+    group: 'master',
+    type: 'number',
+    label: 'Master sends per session an hour',
+    description:
+      'How many messages the master may type into one session in an hour, whether at once or by a card you press; it sends at most 20 a day in all. Send as mine is never capped.',
+    default: 3,
+    min: 1,
+    max: 20,
+    step: 1,
+    unit: 'messages',
+    helper: 'never',
+  },
   masterKeepDays: {
     group: 'master',
     type: 'number',

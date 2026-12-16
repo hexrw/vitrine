@@ -3,6 +3,9 @@
 // its own: the digests, a conversation's items and a search in one. Acting: start, resume, wake,
 // sleep, stop, compact, archive, keep awake and rename, each a card the owner presses unless the
 // server's "asked now" rule lets it act at once (rules.ts); the act itself runs in cards.ts.
+// Writing: send_message types a marked message into sessions Vitrine runs (at once only when
+// asked now and cheap, else a card with a tick per target); answer_question, answer_permission
+// and answer_plan are always prefilled cards answered through To do's own functions.
 //
 // Text these tools hand back (titles, replies, prompts, digests) was written by others: it goes
 // out in fields, as data, and the system prompt says so. What a tool would type or set into a
@@ -12,6 +15,8 @@ import { type AgentTool, ToolRefusal } from '../../core/agent/driver.ts';
 import { conversation, findInConversation } from '../../core/conversation.ts';
 import type { Db } from '../../core/db.ts';
 import { locateTranscript } from '../../core/indexer.ts';
+import { composeSend } from '../../core/master-sends.ts';
+import { getRecord } from '../../core/records.ts';
 import { clip, redact } from '../../core/redact.ts';
 import { readLive } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
@@ -19,12 +24,16 @@ import { getSession } from '../../core/store.ts';
 import { coldSend } from '../../shared/cold-send.ts';
 import type {
   AppSettings,
+  ChatAnswer,
   ChatItem,
+  ChatRequest,
   HelperCard,
   HelperMessage,
   HostedSession,
+  MasterAnswer,
   MasterCardKind,
   MasterMessage,
+  MasterSendTarget,
   MasterTarget,
 } from '../../shared/types.ts';
 import {
@@ -34,10 +43,10 @@ import {
   knownSessions,
   resolveSession,
 } from '../helper/tools.ts';
-import type { MasterActs } from './acts.ts';
-import { factsOf, runCard } from './cards.ts';
+import type { MasterActs, MasterAnswers } from './acts.ts';
+import { type CardDeps, factsOf, runCard } from './cards.ts';
 import { digestLine, refreshDigests } from './digests.ts';
-import { askedNow, coldRuleOf, neverInText, type TurnFacts } from './rules.ts';
+import { askedNow, coldRuleOf, neverInText, repeatsRead, type TurnFacts } from './rules.ts';
 import { addCard, type CardPayload } from './store.ts';
 
 export interface MasterContext {
@@ -54,6 +63,12 @@ export interface MasterContext {
   /** The page should show the message (and its cards) as they now are. */
   changed: () => void;
   watch: (target: MasterTarget, actionId: string | null, messageId: string | null) => void;
+  /** What the read tools returned in this turn, as text: a send that repeats it is a forward. */
+  read?: string[];
+  /** Why a send to this session would pass a cap now, or null. */
+  cap?: (hosted: { id: string; title: string }) => string | null;
+  /** How answers reach a session (To do's functions). */
+  answers?: MasterAnswers | null;
 }
 
 export interface MasterTool extends AgentTool {
@@ -253,6 +268,10 @@ const ACT_VERB: Record<MasterCardKind, string> = {
   archive: 'archive',
   keep_awake: 'keep awake',
   rename: 'rename',
+  send: 'type into',
+  answer_question: 'answer',
+  answer_permission: 'answer',
+  answer_plan: 'answer',
 };
 
 /** A session Vitrine runs, by the tools' id or title, as the daemon sees it now; refused otherwise. */
@@ -367,14 +386,339 @@ async function act(
     now,
   });
   ctx.turn.done.add(`${kind}:${hosted.id}`);
-  const run = await runCard(
-    { db: ctx.db, acts: ctx.acts, now: ctx.now, hosted: ctx.hosted, watch: ctx.watch },
-    card,
-    'asked-now',
-  );
+  const run = await runCard(depsOf(ctx), card, 'asked-now');
   ctx.changed();
   if (run.state !== 'done') throw new ToolRefusal(`It did not work: ${run.outcome}`);
   return { done: true, what: run.outcome, note: 'Done now; the owner asked for it with @.' };
+}
+
+const depsOf = (ctx: MasterContext): CardDeps => ({
+  db: ctx.db,
+  acts: ctx.acts,
+  now: ctx.now,
+  hosted: ctx.hosted,
+  watch: ctx.watch,
+  cap: ctx.cap,
+  answers: ctx.answers ?? null,
+});
+
+const oneLine = (text: string | undefined) => (text ?? '').replace(/\s+/g, ' ').trim();
+
+/** Refuses text a send or an answer would type that reaches the never list. */
+function typable(text: string): string {
+  const never = neverInText(text);
+  if (never) throw new ToolRefusal(never);
+  return text;
+}
+
+interface SendArgs {
+  sessions: string[];
+  text: string;
+  why: string;
+  quoteOwner?: boolean;
+  forward?: { from: string; words: string };
+}
+
+/**
+ * send_message: the marked text, to each session named. A session Vitrine does not run, or one a
+ * cap holds back, stays on the card unticked with the words why. At once only for one session the
+ * owner asked for now (rules.ts); several sessions, or a forward, always make a card.
+ */
+async function runSendMessage(ctx: MasterContext, args: SendArgs) {
+  const text = args.text.trim();
+  const why = oneLine(args.why);
+  if (!text) throw new ToolRefusal('A message needs words.');
+  if (!why) throw new ToolRefusal('Say in a line why it is sent (why).');
+  if (args.quoteOwner && args.forward) {
+    throw new ToolRefusal('A message relays the owner’s words or forwards a session’s, not both.');
+  }
+  if (args.quoteOwner) {
+    const said = oneLine(ctx.turn.text).toLowerCase();
+    if (ctx.turn.startedBy !== 'owner' || !said.includes(oneLine(text).toLowerCase())) {
+      throw new ToolRefusal(
+        'quoteOwner relays only the owner’s own words from this message, exactly as written; write anything else as your own words without it.',
+      );
+    }
+  }
+  let forward: { title: string; words: string } | null = null;
+  if (args.forward) {
+    const source = await resolveSession(ctx, args.forward.from);
+    const words = args.forward.words.trim();
+    if (!words) throw new ToolRefusal('A forward needs the words it forwards.');
+    forward = { title: source.row.title, words };
+  } else if (repeatsRead(text, ctx.read ?? [])) {
+    throw new ToolRefusal(
+      'This repeats words a session wrote. A session’s words go to another only as a forward: pass them in forward, with the session they came from, so they are quoted with their source; a forward waits for the owner’s press.',
+    );
+  }
+  const composed = typable(composeSend({ text, why, quoteOwner: args.quoteOwner, forward }));
+
+  const targets: MasterSendTarget[] = [];
+  const hostedOf = new Map<string, HostedSession>();
+  for (const ref of args.sessions) {
+    const found = await resolveSession(ctx, ref);
+    const h = found.hosted;
+    const title = found.row.title;
+    if (!ctx.message.rows.some((r) => r.path === found.row.path)) ctx.message.rows.push(found.row);
+    if (!h || (h.liveElsewhere && h.state !== 'running')) {
+      const id = h?.id ?? found.board ?? found.row.id;
+      if (targets.some((x) => x.target.hosted === id)) continue;
+      targets.push({
+        target: { hosted: id, title, project: found.project },
+        ticked: false,
+        refused: h
+          ? `"${title}" runs in another terminal, not in Vitrine: the master cannot type into it.`
+          : `Vitrine does not run "${title}": the master types only into sessions it runs, and can only read this one.`,
+        outcome: null,
+      });
+      continue;
+    }
+    if (hostedOf.has(h.id)) continue;
+    hostedOf.set(h.id, h);
+    const capped = ctx.cap?.({ id: h.id, title }) ?? null;
+    targets.push({ target: targetOf(found, h), ticked: !capped, refused: capped, outcome: null });
+  }
+  ctx.message.steps.push({
+    tool: 'send',
+    subject: clipped(targets.map((x) => x.target.title).join(', '), 60),
+  });
+  const payload: CardPayload = {
+    target: targets.length === 1 ? (targets[0]?.target ?? null) : null,
+    send: { text: composed, targets, why },
+  };
+  const now = ctx.now();
+  const sendable = targets.filter((x) => !x.refused);
+  if (sendable.length === 0) {
+    const refused = targets.map((x) => x.refused ?? '');
+    addCard(ctx.db, {
+      messageId: ctx.message.id,
+      kind: 'send',
+      state: 'failed',
+      payload,
+      outcome: refused.join(' '),
+      now,
+    });
+    ctx.changed();
+    return { sent: false, refused, note: 'The card says why; nothing was typed.' };
+  }
+  let verdictWhy: string | null;
+  if (forward) verdictWhy = 'a forward of another session’s words always waits for your press';
+  else if (targets.length > 1) verdictWhy = 'it goes to several sessions';
+  else {
+    const h = hostedOf.get(sendable[0]?.target.hosted ?? '');
+    const verdict = h
+      ? askedNow(ctx.turn, 'send', h, now, coldRuleOf(getSettings(ctx.db)))
+      : { now: false, why: 'the session is gone' };
+    verdictWhy = verdict.now ? null : verdict.why;
+  }
+  if (verdictWhy) {
+    addCard(ctx.db, {
+      messageId: ctx.message.id,
+      kind: 'send',
+      state: 'open',
+      payload,
+      why: verdictWhy,
+      now,
+    });
+    ctx.changed();
+    return {
+      card: 'send',
+      done: false,
+      why: verdictWhy,
+      note: 'The owner sees a card with each session and the exact text, and presses it; nothing has been typed yet.',
+    };
+  }
+  const card = addCard(ctx.db, {
+    messageId: ctx.message.id,
+    kind: 'send',
+    state: 'open',
+    payload,
+    decidedBy: 'asked-now',
+    now,
+  });
+  ctx.turn.done.add(`send:${sendable[0]?.target.hosted ?? ''}`);
+  const run = await runCard(depsOf(ctx), card, 'asked-now');
+  ctx.changed();
+  if (run.state !== 'done') throw new ToolRefusal(`It did not go: ${run.outcome}`);
+  return {
+    done: true,
+    what: run.outcome,
+    note: 'Typed now, marked as the master’s and not the owner’s; its reply comes back under the card.',
+  };
+}
+
+/** A request held for the owner, by its id or by the session that waits on it. */
+async function heldRequest(
+  ctx: MasterContext,
+  ref: string,
+  kinds: readonly ChatRequest['kind'][],
+  what: string,
+): Promise<ChatRequest> {
+  const requests = ctx.answers?.requests() ?? [];
+  const byId = requests.find((r) => r.id === ref);
+  if (byId) {
+    if (!kinds.includes(byId.kind))
+      throw new ToolRefusal(`That request is a ${byId.kind}, not ${what}.`);
+    return byId;
+  }
+  const found = await resolveSession(ctx, ref);
+  const session = found.board ?? found.hosted?.claudeSessionId ?? null;
+  const held = requests.find((r) => r.sessionId === session && kinds.includes(r.kind));
+  if (!held) {
+    throw new ToolRefusal(
+      `"${found.row.title}" waits on no ${what} that Vitrine holds now (its chat hooks hold them); the owner answers it in the session.`,
+    );
+  }
+  return held;
+}
+
+/** The target of an answer: the session asked, hosted or not (an answer can wait for its prompt). */
+async function askedTarget(ctx: MasterContext, session: string): Promise<MasterTarget> {
+  const found = await resolveSession(ctx, session);
+  if (!ctx.message.rows.some((r) => r.path === found.row.path)) ctx.message.rows.push(found.row);
+  return found.hosted
+    ? targetOf(found, found.hosted)
+    : { hosted: found.board ?? found.row.id, title: found.row.title, project: found.project };
+}
+
+/** An answer card: always one the owner presses, prefilled with the master's suggestion. */
+function answerCard(
+  ctx: MasterContext,
+  kind: 'answer_question' | 'answer_permission' | 'answer_plan',
+  target: MasterTarget,
+  answer: MasterAnswer,
+) {
+  ctx.message.steps.push({ tool: kind, subject: clipped(target.title, 60) });
+  const why = 'an answer for you always waits for your press';
+  addCard(ctx.db, {
+    messageId: ctx.message.id,
+    kind,
+    state: 'open',
+    payload: { target, answer },
+    why,
+    now: ctx.now(),
+  });
+  ctx.changed();
+  return {
+    card: kind,
+    done: false,
+    note: 'The owner sees a card with your answer and reason and presses it (or answers otherwise on it); nothing is answered yet.',
+  };
+}
+
+async function runAnswerQuestion(
+  ctx: MasterContext,
+  args: { question?: string; request?: string; answer: string; reason?: string },
+) {
+  if (!args.question === !args.request) {
+    throw new ToolRefusal(
+      'Give one of: question (a recorded question’s id) or request (a question dialog, or the session that shows it).',
+    );
+  }
+  const text = typable(args.answer.trim());
+  if (!text) throw new ToolRefusal('An answer needs words.');
+  const reason = oneLine(args.reason) || null;
+  if (args.question) {
+    const record = getRecord(ctx.db, args.question);
+    if (record?.kind !== 'question') throw new ToolRefusal(`No question ${args.question}.`);
+    if (record.state !== 'open') {
+      throw new ToolRefusal(`That question is ${record.state} already.`);
+    }
+    return answerCard(ctx, 'answer_question', await askedTarget(ctx, record.sessionId), {
+      sessionId: record.sessionId,
+      question: record.id,
+      request: null,
+      asks: record.text,
+      answer: null,
+      text,
+      reason,
+    });
+  }
+  const held = await heldRequest(ctx, args.request ?? '', ['question'], 'a question dialog');
+  const questions = held.questions ?? [];
+  const only = questions[0];
+  if (questions.length !== 1 || !only) {
+    throw new ToolRefusal(
+      `This dialog asks ${questions.length} questions; the owner answers it on To do or in the session.`,
+    );
+  }
+  return answerCard(ctx, 'answer_question', await askedTarget(ctx, held.sessionId), {
+    sessionId: held.sessionId,
+    question: null,
+    request: held.id,
+    asks: only.question,
+    answer: { kind: 'answers', answers: { [only.question]: text } },
+    text,
+    reason,
+  });
+}
+
+async function runAnswerPermission(
+  ctx: MasterContext,
+  args: {
+    request: string;
+    decision: 'allow' | 'deny' | 'always';
+    suggestion?: number;
+    message?: string;
+    reason?: string;
+  },
+) {
+  const held = await heldRequest(ctx, args.request, ['permission'], 'a permission prompt');
+  let answer: ChatAnswer;
+  if (args.decision === 'always') {
+    const offered = held.suggestions.map((x) => x.index);
+    if (args.suggestion === undefined || !offered.includes(args.suggestion)) {
+      throw new ToolRefusal(
+        offered.length > 0
+          ? `Name one of its "always" choices as suggestion: ${offered.join(', ')}.`
+          : 'It offers no "always" choice; allow once or deny.',
+      );
+    }
+    answer = { kind: 'always', suggestion: args.suggestion };
+  } else if (args.decision === 'deny') {
+    const message = typable(oneLine(args.message));
+    answer = { kind: 'deny', message: message || null };
+  } else answer = { kind: 'allow' };
+  return answerCard(ctx, 'answer_permission', await askedTarget(ctx, held.sessionId), {
+    sessionId: held.sessionId,
+    question: null,
+    request: held.id,
+    asks: `${held.tool}${held.target ? `: ${held.target}` : ''}`,
+    answer,
+    text: null,
+    reason: oneLine(args.reason) || null,
+  });
+}
+
+const PLAN_MODES = ['auto', 'acceptEdits', 'default'] as const;
+
+async function runAnswerPlan(
+  ctx: MasterContext,
+  args: {
+    request: string;
+    decision: 'approve' | 'keepPlanning';
+    mode?: (typeof PLAN_MODES)[number];
+    message?: string;
+    reason?: string;
+  },
+) {
+  const held = await heldRequest(ctx, args.request, ['plan'], 'a plan');
+  let answer: ChatAnswer;
+  if (args.decision === 'approve') answer = { kind: 'approve', mode: args.mode ?? 'default' };
+  else {
+    const message = typable((args.message ?? '').trim());
+    if (!message) throw new ToolRefusal('Keeping it planning needs what to change (message).');
+    answer = { kind: 'keep-planning', message };
+  }
+  return answerCard(ctx, 'answer_plan', await askedTarget(ctx, held.sessionId), {
+    sessionId: held.sessionId,
+    question: null,
+    request: held.id,
+    asks: `A plan: ${clipped(oneLine(held.plan ?? ''), 120) ?? ''}`,
+    answer,
+    text: null,
+    reason: oneLine(args.reason) || null,
+  });
 }
 
 const MODELS = ['haiku', 'sonnet', 'opus'] as const;
@@ -583,6 +927,69 @@ export function masterTools(ctx: MasterContext): MasterTool[] {
       'stop what a session is doing (Esc)',
       'Stop the turn of a working session, as Esc in its terminal. session: its id. Done at once only when the owner picked it with @ and asked; otherwise a card.',
     ),
+    {
+      name: 'send_message',
+      summary: 'type a message into sessions Vitrine runs, marked as yours (the master’s)',
+      description:
+        'Types a message into sessions Vitrine runs. It always starts with the line [Vitrine master agent, not the owner]. sessions: ids, at most 10; text: the message, at most 4,000 characters; why: one line, at most 200, shown to the owner and kept. quoteOwner: true when text is the owner’s own words from this message, relayed exactly (they are quoted as theirs). forward: { from, words } to pass on what another session wrote: its words are quoted with its name, and it always waits for the owner’s press; never put a session’s words in text. Done at once only for one session the owner picked with @ and asked to tell, ask, send to or reply to, when it is idle and its cache is warm; otherwise a card. The owner’s replies come back under it.',
+      readOnly: false,
+      acts: true,
+      input: {
+        sessions: z.array(ID).min(1).max(10),
+        text: z.string().min(1).max(4000),
+        why: z.string().min(1).max(200),
+        quoteOwner: z.boolean().optional(),
+        forward: z.object({ from: ID, words: z.string().min(1).max(2000) }).optional(),
+      },
+      run: (args) => runSendMessage(ctx, args as SendArgs),
+    },
+    {
+      name: 'answer_question',
+      summary: 'answer a session’s question for you (a card you press)',
+      description:
+        'Proposes an answer to a session’s question: a recorded one (question: its id, as list_todo shows) or Claude Code’s question dialog (request: its id, or the session that shows it). answer: your words, at most 2,000 characters; reason: one line, at most 200. Always a card the owner presses, choosing whether it goes now or with the next prompt.',
+      readOnly: false,
+      acts: true,
+      input: {
+        question: ID.optional(),
+        request: ID.optional(),
+        answer: z.string().min(1).max(2000),
+        reason: z.string().max(200).optional(),
+      },
+      run: (args) => runAnswerQuestion(ctx, args as never),
+    },
+    {
+      name: 'answer_permission',
+      summary: 'answer a session’s permission prompt (a card you press)',
+      description:
+        'Proposes an answer to a permission prompt a session waits on: request: its id, or the session. decision: allow (once), deny, or always (one of its own "always" choices: suggestion, its number). message: what to say with a deny, at most 500 characters; reason: one line, at most 200. Always a card the owner presses.',
+      readOnly: false,
+      acts: true,
+      input: {
+        request: ID,
+        decision: z.enum(['allow', 'deny', 'always']),
+        suggestion: z.number().int().min(0).max(50).optional(),
+        message: z.string().max(500).optional(),
+        reason: z.string().max(200).optional(),
+      },
+      run: (args) => runAnswerPermission(ctx, args as never),
+    },
+    {
+      name: 'answer_plan',
+      summary: 'approve a session’s plan or send it back (a card you press)',
+      description:
+        'Proposes an answer to a plan a session waits on: request: its id, or the session. decision: approve (then mode: auto, acceptEdits or default, default when left out) or keepPlanning (message: what to change, at most 2,000 characters). reason: one line, at most 200. Always a card the owner presses.',
+      readOnly: false,
+      acts: true,
+      input: {
+        request: ID,
+        decision: z.enum(['approve', 'keepPlanning']),
+        mode: z.enum(PLAN_MODES).optional(),
+        message: z.string().max(2000).optional(),
+        reason: z.string().max(200).optional(),
+      },
+      run: (args) => runAnswerPlan(ctx, args as never),
+    },
     {
       name: 'compact',
       summary: 'compact a session (a card you press)',

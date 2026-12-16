@@ -3,7 +3,7 @@
 // message spends the owner's usage and a press acts on their sessions. While the `master` setting
 // is off they answer 403 and do nothing.
 import type { Context, Hono } from 'hono';
-import type { MasterEvent, MasterState } from '../../shared/types.ts';
+import type { ChatAnswer, MasterEvent, MasterPress, MasterState } from '../../shared/types.ts';
 import { type Master, MasterError } from './service.ts';
 
 export const MASTER_PREFIX = '/api/master';
@@ -14,6 +14,40 @@ const OFF = 'The master is off; turn it on in Settings, under Master.';
 
 const text = (body: Record<string, unknown>, key: string): string | null =>
   typeof body[key] === 'string' ? (body[key] as string) : null;
+
+const ANSWER_KINDS = new Set(['allow', 'always', 'deny', 'answers', 'approve', 'keep-planning']);
+
+/** What the owner chose on a card, checked for shape and size; null when it is malformed. */
+export function pressChoice(input: Record<string, unknown>): MasterPress | null {
+  const choice: MasterPress = {};
+  const { ticks, via, answer } = input;
+  if (ticks !== undefined) {
+    if (
+      !Array.isArray(ticks) ||
+      ticks.length > 10 ||
+      !ticks.every((x) => typeof x === 'string' && x.length > 0 && x.length <= 200)
+    ) {
+      return null;
+    }
+    choice.ticks = ticks as string[];
+  }
+  if (via !== undefined) {
+    if (via !== 'now' && via !== 'next') return null;
+    choice.via = via;
+  }
+  if (answer !== undefined) {
+    if (
+      !answer ||
+      typeof answer !== 'object' ||
+      !ANSWER_KINDS.has(String((answer as { kind?: unknown }).kind)) ||
+      JSON.stringify(answer).length > 4000
+    ) {
+      return null;
+    }
+    choice.answer = answer as ChatAnswer;
+  }
+  return choice;
+}
 
 export function masterRoutes(
   app: Hono,
@@ -100,7 +134,16 @@ export function masterRoutes(
 
   app.post(`${MASTER_PREFIX}/cards/:id`, async (c) => {
     const input = await body(c.req.raw).catch(() => ({}) as Record<string, unknown>);
-    return answer(c, () => master.press(c.req.param('id'), input.dismiss === true));
+    const choice = pressChoice(input);
+    if (!choice) {
+      return c.json(
+        {
+          error: 'expected { dismiss?, ticks?: string[] (at most 10), via?: now | next, answer? }',
+        },
+        400,
+      );
+    }
+    return answer(c, () => master.press(c.req.param('id'), input.dismiss === true, choice));
   });
 
   app.post(`${MASTER_PREFIX}/actions/:id/undo`, (c) =>

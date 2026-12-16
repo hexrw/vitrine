@@ -1631,6 +1631,8 @@ export interface AppSettings {
   masterActs?: MasterActs;
   /** What the master may spend in a day, in US dollars at list price, 0.5 to 50. Default 3. */
   masterDailyBudgetUsd?: number;
+  /** Messages the master may type into one session in an hour, 1 to 20. Default 3. */
+  masterSendsPerSessionHour?: number;
   /** Days the master's earlier conversations and their transcripts are kept, 1 to 365. Default 30. */
   masterKeepDays?: number;
   /** Kinds of notification (src/shared/inbox-kinds.ts) not raised at all. Default: the kinds off by default. */
@@ -5852,7 +5854,15 @@ export type MasterCardKind =
   | 'compact'
   | 'archive'
   | 'keep_awake'
-  | 'rename';
+  | 'rename'
+  /** A message the master types into one or more sessions. */
+  | 'send'
+  /** An answer to a recorded question, or to Claude Code's question dialog. */
+  | 'answer_question'
+  /** An answer to a held permission prompt: allow, deny, always. */
+  | 'answer_permission'
+  /** An answer to a held plan: approve into a mode, or keep planning. */
+  | 'answer_plan';
 
 /** open: waits for a press; done; refused: dismissed; stale: the target changed; failed. */
 export type MasterCardState = 'open' | 'done' | 'refused' | 'stale' | 'failed';
@@ -5903,6 +5913,39 @@ export interface MasterCard {
   action?: { id: string; undoable: boolean; undone: boolean } | null;
   /** start and resume: the hosted session it started. */
   started?: string | null;
+  /** send: the exact text typed, and each target with its tick and what became of it. */
+  send?: { text: string; targets: MasterSendTarget[] } | null;
+  /** answer_question, answer_permission, answer_plan: what it answers and the master's suggestion. */
+  answer?: MasterAnswer | null;
+}
+
+/** One target of a send card. */
+export interface MasterSendTarget {
+  target: MasterTarget;
+  /** Sent on the press. A target that cannot take the message is never ticked. */
+  ticked: boolean;
+  /** Why it cannot take the message (Vitrine does not run it, a cap), in words; null when it can. */
+  refused: string | null;
+  /** What happened when the card was pressed: "Sent.", "Not ticked.", why it failed. */
+  outcome: string | null;
+}
+
+/** What an answer card answers, and the answer the master suggests. */
+export interface MasterAnswer {
+  /** The Claude session asked. */
+  sessionId: string;
+  /** A recorded question's id (answer_question); null for a held request. */
+  question: string | null;
+  /** The held request's id (a permission, a plan, a question dialog); null for a recorded question. */
+  request: string | null;
+  /** What it asks, in a line: the question, the tool and its target, a plan. */
+  asks: string;
+  /** The answer to a held request, as To do's card gives it. */
+  answer: ChatAnswer | null;
+  /** The words answering a question. */
+  text: string | null;
+  /** Why the master suggests it. */
+  reason: string | null;
 }
 
 /** What a session wrote or asked, posted into the chat by a watch, with no model call. */
@@ -5912,6 +5955,8 @@ export interface MasterNote {
   /** The reply's first 600 characters, the question, or why the watch ended. */
   text: string;
   at: number;
+  /** The card whose send it answers: the page shows it under that card. */
+  card?: string | null;
 }
 
 export interface MasterMessage {
@@ -5979,6 +6024,12 @@ export interface MasterSend {
 export interface MasterPress {
   /** Dismiss the card instead of acting. */
   dismiss?: boolean;
+  /** send: the hosted ids ticked (at most 10); absent: every target that can take it. */
+  ticks?: string[];
+  /** answer_question on a recorded question: now (typed in, waking it) or with the next prompt. */
+  via?: AnswerVia;
+  /** answer_permission, answer_plan, a question dialog: the owner's own choice on To do's card. */
+  answer?: ChatAnswer;
 }
 
 export interface MasterDirect {

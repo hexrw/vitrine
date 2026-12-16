@@ -5,9 +5,9 @@ import type { MasterCardKind, MasterCardState } from '@shared/types';
 export const MASTER_TEXT = {
   title: 'Master',
   about: 'One chat that knows every session and manages them.',
-  /** Where a person looks for what it cannot do yet: under the box. */
-  cannotWrite:
-    'The master cannot write to sessions itself yet: pick a session with @ and press Send as mine to type your own words into it.',
+  /** Under the box: how the master writes to sessions, and how the owner writes as themself. */
+  writes:
+    'The master writes to sessions marked as its own, never as you; Send as mine types your own words into the session picked with @.',
   label: 'Message the master',
   placeholder: 'Ask about your sessions, or tell it what to do. @ picks a session.',
   send: 'Send',
@@ -66,6 +66,10 @@ export const CARD_TITLE: Record<MasterCardKind, (title: string) => string> = {
   archive: (title) => `Archive ${title}`,
   keep_awake: (title) => `Keep ${title} awake`,
   rename: (title) => `Rename ${title}`,
+  send: (title) => `Send to ${title}`,
+  answer_question: (title) => `Answer ${title}`,
+  answer_permission: (title) => `Answer ${title}’s permission prompt`,
+  answer_plan: (title) => `Answer ${title}’s plan`,
 };
 
 export const CARD = {
@@ -80,7 +84,35 @@ export const CARD = {
     archive: 'Archive it',
     keep_awake: 'Keep awake',
     rename: 'Rename it',
+    send: 'Send',
+    answer_question: 'Answer',
+    answer_permission: 'Answer',
+    answer_plan: 'Answer',
   } as Record<MasterCardKind, string>,
+  sendTo: (n: number) => `Send to ${n}`,
+  sendSeveral: (n: number) => `Send to ${n} sessions`,
+  sendText: 'The exact message',
+  targets: 'Sessions',
+  tick: (title: string) => `Send to ${title}`,
+  notTicked: 'Not ticked',
+  repliesUnder: 'Replies',
+  asks: 'Asks',
+  suggests: 'Suggests',
+  because: 'Because',
+  answerField: 'Answer',
+  suggestion: (words: string, reason: string | null) =>
+    `The master suggests: ${words}${reason ? `, because ${reason}` : ''}.`,
+  requestGone: 'This request is no longer held: it was answered elsewhere, or it ended.',
+  decision: {
+    allow: 'Allow once',
+    always: 'Always allow',
+    deny: 'Deny',
+    approve: 'Approve',
+    keepPlanning: 'Send back',
+  },
+  approveInto: (mode: string) => `Approve, then ${mode}`,
+  keepPlanningWith: (message: string) => `Keep planning: ${message}`,
+  denyWith: (message: string) => `Deny: ${message}`,
   unarchive: 'Bring it back',
   keepAwakeOff: 'Let it sleep',
   bringBack: (title: string) => `Bring ${title} back`,
@@ -144,6 +176,10 @@ export const MASTER_STEP = {
       archive: 'Archive',
       keep_awake: 'Keep awake',
       rename: 'Rename',
+      send: 'Message',
+      answer_question: 'Answer',
+      answer_permission: 'Answer a permission prompt of',
+      answer_plan: 'Answer the plan of',
     };
     return `${verb[kind] ?? kind}: ${subject ? `“${subject}”` : 'a session'}`;
   },
@@ -163,6 +199,10 @@ export const MASTER_ACTIVITY = {
       keep_awake: 'Keep awake changed by the master',
       rename: 'Renamed by the master',
       direct: 'Your words, sent from the master chat',
+      send: 'A message from the master',
+      answer_question: 'Question answered through the master',
+      answer_permission: 'Permission answered through the master',
+      answer_plan: 'Plan answered through the master',
     };
     return words[tool] ?? `The master: ${tool}`;
   },

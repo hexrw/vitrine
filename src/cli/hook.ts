@@ -16,9 +16,13 @@
 //                  session's action items and questions, which expire soon, what the
 //                  owner said of its checks ("Looks right", "Not right"), and once a day
 //                  how many of its open items waited unchanged for todoRemindAfterDays;
-//                  the icon's word on a later prompt when its due turn used no tool; and
+//                  the icon's word on a later prompt when its due turn used no tool;
 //                  the session's own wake-ups (src/hooks/wake.ts): a wake-up's prompt said
-//                  for what it is, notes that came due while it worked or waited, its spend
+//                  for what it is, notes that came due while it worked or waited, its spend;
+//                  and first, on a prompt Vitrine's master agent typed (a master_sends row
+//                  matches its hash within ten minutes, once), that it is the master's and not
+//                  the owner's, and on one carrying the master's first line with no such row,
+//                  that Vitrine has no record of it (src/core/master-sends.ts)
 //   post-tool      a reminder, once per target, to record a change made
 //                  outside version control; once, after a pull request is opened,
 //                  a word on recording how the work was confirmed; once the project's
@@ -49,6 +53,7 @@ import {
 import { type Db, open } from '../core/db.ts';
 import { nestedSession, reportHostedSession, TERMINAL_ENV } from '../core/hosted.ts';
 import { chosenIcon } from '../core/icon-store.ts';
+import { MASTER_CLAIMED_NOTE, MASTER_NOTE, matchSend } from '../core/master-sends.ts';
 import { claudeDir, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { listRecords } from '../core/records.ts';
 import * as t from '../core/schema.ts';
@@ -277,6 +282,16 @@ function wakeSpend(sid: string): string | null {
   }
 }
 
+/**
+ * Whether Vitrine's master agent typed this prompt: its note when a send of this text matches
+ * (once, within ten minutes), the other note when the prompt claims the master's first line with
+ * no record of it, null otherwise.
+ */
+function masterNews(text: string): string | null {
+  const said = matchSend(open(), text, Date.now());
+  return said === 'master' ? MASTER_NOTE : said === 'claimed' ? MASTER_CLAIMED_NOTE : null;
+}
+
 /** The card's suggestions on how the work was confirmed, in one note; null when none. */
 export function hintNote(
   card: Pick<Card, 'hints'>,
@@ -479,6 +494,7 @@ async function prompt(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid) || str(data.agent_id)) return null;
   const told = joined(
+    masterNews(str(data.prompt) ?? ''),
     answersNews(sid, str(data.prompt) ?? ''),
     pendingAnnouncement(sid),
     todoNews(sid),
