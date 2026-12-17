@@ -1723,6 +1723,12 @@ export interface AppSettings {
   dateFormat?: DateFormat;
   /** The week's first day, for the agenda's "this week" and the calendar. Default 'auto'. */
   weekStart?: WeekStart;
+  /** Sessions get the ask_owner tool (a user-scope MCP entry; docs/questions.md). Default true. */
+  questionTool?: boolean;
+  /** The PreToolUse hook refuses AskUserQuestion, pointing at ask_owner. Default false. */
+  questionToolOnly?: boolean;
+  /** Seconds ask_owner waits for the answer, 10 to 100. Default 75. */
+  questionWaitSeconds?: number;
 }
 
 export type TimeFormat = 'auto' | '24h' | '12h';
@@ -2597,7 +2603,48 @@ export interface QuestionRecord extends RecordBase {
   options?: string[];
   /** How the owner's answer from Vitrine travels to the session; null for an answer given otherwise. */
   delivery?: AnswerDelivery | null;
+  // Supporting material (`vitrine question --detail --attach --tip --explain`, the ask_owner tool;
+  // docs/questions.md). Optional: older servers do not send them, and a card may ignore them.
+  /** A longer description, Markdown (at most 4,000 characters). */
+  detail?: string | null;
+  /** Per offered answer, in the order of `options` (same labels): tooltip, description, attachments. */
+  choices?: QuestionChoice[];
+  /** The owner may pick several options; absent or false: one. */
+  multiple?: boolean;
+  /** The owner may write an answer of their own; absent means true. */
+  freeText?: boolean;
+  /** Supporting material for the question as a whole, in the session's order. */
+  attachments?: QuestionAttachment[];
+  /** Until when a call of the session waits for the answer right now (ms); null when none waits. */
+  waitingUntil?: number | null;
 }
+
+/** An answer a question offers, with what helps the owner pick it. */
+export interface QuestionChoice {
+  /** The answer as the owner picks it; the same text as in `options`. */
+  label: string;
+  /** One line shown on hover (at most 150 characters). */
+  tip: string | null;
+  /** A longer explanation, Markdown (at most 2,000 characters). */
+  detail: string | null;
+  attachments: QuestionAttachment[];
+}
+
+/**
+ * Supporting material of a question or an option. item: an item of the question's own session
+ * page (a file the session named is published there first), sent with the item as it is now (null
+ * once deleted or trashed); mermaid: a diagram's source; table: a small table of text cells.
+ */
+export type QuestionAttachment =
+  | { kind: 'item'; itemId: number; title: string | null; item?: Item | null }
+  | { kind: 'mermaid'; source: string; title: string | null }
+  | { kind: 'table'; columns: string[]; rows: string[][]; title: string | null };
+
+/** A QuestionAttachment as written: an item by id (of the same session), a diagram or a table. */
+export type QuestionAttachmentInput =
+  | { kind: 'item'; itemId: number; title?: string | null }
+  | { kind: 'mermaid'; source: string; title?: string | null }
+  | { kind: 'table'; columns: string[]; rows: string[][]; title?: string | null };
 
 /**
  * How an answer goes to the session. now: typed into its terminal as a prompt (a hosted session,
@@ -2621,6 +2668,12 @@ export interface AnswerDelivery {
   at: number;
   /** The last try to send it now that failed, and why; null when none failed. */
   failed: { at: number; reason: string } | null;
+  /**
+   * A call of the session was waiting for this answer (ask_owner, `vitrine question --wait`).
+   * held: kept for that call (state waiting; the next prompt carries it if the call never takes
+   * it); taken: the call handed it back (state delivered), so no prompt carries it. Absent: none.
+   */
+  wait?: 'held' | 'taken' | null;
 }
 
 /**
@@ -2722,6 +2775,18 @@ export type WorkRecordInput =
       state?: QuestionState;
       defaultAction?: string | null;
       answer?: string | null;
+      options?: string[];
+      detail?: string | null;
+      /** Rich options; their labels become `options`. */
+      choices?: {
+        label: string;
+        tip?: string | null;
+        detail?: string | null;
+        attachments?: QuestionAttachmentInput[];
+      }[];
+      multiple?: boolean;
+      freeText?: boolean;
+      attachments?: QuestionAttachmentInput[];
     })
   | (InputBase & {
       kind: 'human';

@@ -310,11 +310,16 @@ function TodoRow({
               {r.answer}
             </p>
           )}
-          {r.kind === 'question' && r.defaultAction && (
+          {r.kind === 'question' && r.state !== 'open' && r.defaultAction && (
             <p className="text-muted-foreground text-sm">If nobody answers: {r.defaultAction}</p>
           )}
-          {r.kind === 'question' && r.state === 'open' && view === 'open' && (
-            <QuestionAnswerBox question={r} target={item.session} className="max-w-3xl" />
+          {/* An open question: its card, with what the session sent to decide by and the box. */}
+          {r.kind === 'question' && r.state === 'open' && (
+            <QuestionAnswerBox
+              question={r}
+              target={view === 'open' ? item.session : null}
+              className="max-w-3xl"
+            />
           )}
           {r.kind === 'question' && r.state === 'answered' && r.delivery && (
             <p className="text-muted-foreground text-xs">{deliveryWord(r.delivery)}</p>

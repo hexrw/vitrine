@@ -1,21 +1,38 @@
 // The answer box: the owner answers a session's question where it shows (To do, the session's
-// page, the Activity panel's Waiting group). A field that grows with the text, Enter to send with
-// the default way, Shift+Enter for a new line, the session's suggested answers as buttons that
-// fill the field, and the ways of sending this session allows (lib/answers.ts).
+// page, the chat, a board card's Answer). A field that grows with the text, Enter to send with the
+// default way, Shift+Enter for a new line, the session's suggested answers as buttons that fill
+// the field, and the ways of sending this session allows (lib/answers.ts). QuestionAnswerBox is the
+// one question card around it: the longer description, attachments, each option's tooltip and
+// explanation, several picks or options only, the wait and the default meanwhile
+// (lib/question-card.ts); its rich parts load with the first card that has any.
 
 import type { AnswerTarget } from '@shared/answers';
 import type { QuestionRecord } from '@shared/types';
-import { CornerDownLeft } from 'lucide-react';
-import { useId, useRef, useState } from 'react';
+import { ChevronDown, CornerDownLeft } from 'lucide-react';
+import { lazy, type ReactNode, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useGiveAnswer, useWithdrawAnswer } from '@/api/answers';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { useNow } from '@/hooks/use-now';
+import { loadQuestionRich } from '@/lazy';
 import { type AnswerButton, type AnswerPlan, answerPlan, enterMeans } from '@/lib/answers';
-import { ANSWER } from '@/lib/glossary-todo';
+import { ANSWER, QUESTION_CARD } from '@/lib/glossary-todo';
+import {
+  type ChoiceView,
+  clock,
+  composeAnswer,
+  folds,
+  questionView,
+  secondsLeft,
+} from '@/lib/question-card';
 import { cn } from '@/lib/utils';
+
+const QuestionRich = lazy(loadQuestionRich);
 
 export interface AnswerComposerProps {
   /** What the field answers, for screen readers: the question's text. */
@@ -29,6 +46,80 @@ export interface AnswerComposerProps {
   /** A note under the buttons from the caller (a warning of its own), after the plan's. */
   extraNote?: string | null;
   className?: string;
+  /** Per option, in the order of `options`: its tooltip and whether it has more to open. */
+  choices?: readonly ChoiceView[];
+  /** Several options may be picked: checkboxes, and the answer names each. */
+  multiple?: boolean;
+  /** The owner may write their own answer; false hides the field (options only). */
+  freeText?: boolean;
+  /** An option's explanation and attachments, drawn under it once opened. */
+  explain?: (choice: ChoiceView) => ReactNode;
+}
+
+const OPTION_BUTTON =
+  'h-auto min-h-8 whitespace-normal py-1 text-left aria-pressed:border-primary aria-pressed:bg-primary/10';
+
+/** An option with its tooltip (hover and focus), its explanation one press away. */
+function ChoiceRow({
+  choice,
+  control,
+  explain,
+}: {
+  choice: ChoiceView;
+  /** The option's own control, given the id of its tip for its description. */
+  control: (tipId: string | undefined) => ReactNode;
+  explain?: (choice: ChoiceView) => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const tipId = useId();
+  const panelId = useId();
+  const tip = choice.tip ? tipId : undefined;
+  return (
+    <li data-choice={choice.label} className="grid min-w-0 gap-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        {choice.tip ? (
+          <Tooltip>
+            <TooltipTrigger asChild>{control(tip)}</TooltipTrigger>
+            <TooltipContent className="max-w-xs">{choice.tip}</TooltipContent>
+          </Tooltip>
+        ) : (
+          control(tip)
+        )}
+        {choice.more && explain && (
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            aria-expanded={open}
+            aria-controls={panelId}
+            aria-label={QUESTION_CARD.moreAbout(choice.label)}
+            onClick={() => setOpen(!open)}
+            className="text-muted-foreground"
+          >
+            <ChevronDown
+              aria-hidden="true"
+              className={cn('transition-transform', !open && '-rotate-90')}
+            />
+            {QUESTION_CARD.more}
+          </Button>
+        )}
+      </div>
+      {choice.tip && (
+        // Read with the option; shown under it where nothing hovers (a touch screen).
+        <span
+          id={tipId}
+          className="sr-only text-muted-foreground text-xs pointer-coarse:not-sr-only"
+        >
+          {choice.tip}
+        </span>
+      )}
+      {open && explain && (
+        <div id={panelId} className="ml-1 grid min-w-0 gap-2 border-l-2 py-0.5 pl-3">
+          {explain(choice)}
+        </div>
+      )}
+    </li>
+  );
 }
 
 /** The field, the suggested answers and the buttons; what sending does is the caller's. */
@@ -40,21 +131,86 @@ export function AnswerComposer({
   onSend,
   extraNote = null,
   className,
+  choices,
+  multiple = false,
+  freeText = true,
+  explain,
 }: AnswerComposerProps) {
   const [text, setText] = useState('');
+  const [picked, setPicked] = useState<string[]>([]);
   const field = useRef<HTMLTextAreaElement>(null);
   const noteId = useId();
   const keysId = useId();
-  const ready = text.trim() !== '' && !pending;
+  // One option with a field: the option fills the field, as the plain row does. Several, or
+  // options only: the picks and the field's words make the answer.
+  const fills = !multiple && freeText;
+  const answer = fills ? text.trim() : composeAnswer(options, picked, freeText ? text : '');
+  const ready = answer !== '' && !pending;
   const primary = plan.buttons.find((b) => b.primary) ?? plan.buttons[0];
   const send = (button: AnswerButton | undefined) => {
     if (!button || !ready) return;
-    onSend(text.trim(), button);
+    onSend(answer, button);
   };
   const notes = [plan.note, extraNote].filter(Boolean);
+  const rows = choices && choices.length === options.length ? choices : null;
   return (
     <div data-answer-box="" className={cn('grid gap-2', className)}>
-      {options.length > 0 && (
+      {rows && (
+        <fieldset className="grid min-w-0 gap-1.5">
+          <legend className={cn('mb-1 text-muted-foreground text-xs', !multiple && 'sr-only')}>
+            {multiple ? QUESTION_CARD.pickSeveral : fills ? ANSWER.options : QUESTION_CARD.pickOne}
+          </legend>
+          <ul className="grid min-w-0 gap-1.5">
+            {rows.map((choice) => (
+              <ChoiceRow
+                key={choice.label}
+                choice={choice}
+                explain={explain}
+                control={(tip) =>
+                  multiple ? (
+                    <Label className="min-h-8 w-fit max-w-full cursor-pointer gap-2 font-normal leading-5">
+                      <Checkbox
+                        checked={picked.includes(choice.label)}
+                        disabled={pending}
+                        aria-describedby={tip}
+                        onCheckedChange={(on) =>
+                          setPicked((now) =>
+                            on === true
+                              ? [...now, choice.label]
+                              : now.filter((p) => p !== choice.label),
+                          )
+                        }
+                      />
+                      {choice.label}
+                    </Label>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-pressed={
+                        fills ? text.trim() === choice.label : picked[0] === choice.label
+                      }
+                      aria-describedby={tip}
+                      disabled={pending}
+                      onClick={() => {
+                        if (fills) {
+                          setText(choice.label);
+                          field.current?.focus();
+                        } else setPicked([choice.label]);
+                      }}
+                      className={OPTION_BUTTON}
+                    >
+                      {choice.label}
+                    </Button>
+                  )
+                }
+              />
+            ))}
+          </ul>
+        </fieldset>
+      )}
+      {!rows && options.length > 0 && (
         <fieldset className="flex flex-wrap gap-1.5">
           <legend className="sr-only">{ANSWER.options}</legend>
           {options.map((option) => (
@@ -69,33 +225,37 @@ export function AnswerComposer({
                 setText(option);
                 field.current?.focus();
               }}
-              className="h-auto min-h-8 whitespace-normal py-1 text-left aria-pressed:border-primary aria-pressed:bg-primary/10"
+              className={OPTION_BUTTON}
             >
               {option}
             </Button>
           ))}
         </fieldset>
       )}
-      <Textarea
-        ref={field}
-        value={text}
-        rows={1}
-        placeholder={ANSWER.placeholder}
-        aria-label={`${ANSWER.field}: ${question}`}
-        aria-describedby={[notes.length > 0 ? noteId : null, keysId].filter(Boolean).join(' ')}
-        disabled={pending}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => {
-          if (enterMeans(event.nativeEvent) !== 'send') return;
-          event.preventDefault();
-          send(primary);
-        }}
-        className="max-h-60 min-h-9 resize-none bg-background py-1.5"
-      />
+      {freeText && (
+        <Textarea
+          ref={field}
+          value={text}
+          rows={1}
+          placeholder={fills ? ANSWER.placeholder : QUESTION_CARD.addOwn}
+          aria-label={`${ANSWER.field}: ${question}`}
+          aria-describedby={[notes.length > 0 ? noteId : null, keysId].filter(Boolean).join(' ')}
+          disabled={pending}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (enterMeans(event.nativeEvent) !== 'send') return;
+            event.preventDefault();
+            send(primary);
+          }}
+          className="max-h-60 min-h-9 resize-none bg-background py-1.5"
+        />
+      )}
       <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5">
-        <p id={keysId} className="mr-auto text-muted-foreground text-xs pointer-coarse:sr-only">
-          {ANSWER.keys}
-        </p>
+        {freeText && (
+          <p id={keysId} className="mr-auto text-muted-foreground text-xs pointer-coarse:sr-only">
+            {ANSWER.keys}
+          </p>
+        )}
         {plan.buttons.map((button) => (
           <Button
             key={button.action}
@@ -121,10 +281,52 @@ export function AnswerComposer({
   );
 }
 
+/** The session's call waits for the answer right now: how long it still waits, by the second. */
+function WaitLine({ until }: { until: number | null | undefined }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (until == null || until <= Date.now()) return;
+    const timer = setInterval(() => {
+      setNow(Date.now());
+      if (Date.now() >= until) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [until]);
+  const left = secondsLeft(until, now);
+  if (left === null) return null;
+  return (
+    <p data-question-wait="" className="font-medium text-waiting-ink text-xs">
+      {QUESTION_CARD.waiting} · {QUESTION_CARD.left(clock(left))}
+    </p>
+  );
+}
+
+/** The description as plain text until the rich parts arrive. */
+function PlainDetail({ text }: { text: string }) {
+  return (
+    <p
+      className={cn(
+        'min-w-0 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]',
+        folds(text) && 'line-clamp-4',
+      )}
+    >
+      {text}
+    </p>
+  );
+}
+
+const explainChoice = (choice: ChoiceView) => (
+  <Suspense fallback={choice.detail ? <PlainDetail text={choice.detail} /> : null}>
+    <QuestionRich detail={choice.detail} attachments={choice.attachments} />
+  </Suspense>
+);
+
 /**
- * The answer box for a question a session recorded: the answer closes the question and goes to
- * the session now or with its next prompt; one kept for the next prompt can be undone from the
- * toast.
+ * The one card for a question a session recorded, under its title (the caller's): the longer
+ * description, its attachments, the wait and the default meanwhile, then the answer box. The
+ * answer closes the question and goes to the session now or with its next prompt; one kept for
+ * the next prompt can be undone from the toast. Without a target (not answerable here, or not
+ * known yet) it shows the material without the box.
  */
 export function QuestionAnswerBox({
   question,
@@ -132,8 +334,38 @@ export function QuestionAnswerBox({
   className,
 }: {
   question: QuestionRecord;
-  target: AnswerTarget;
+  target?: AnswerTarget | null;
   className?: string;
+}) {
+  const view = questionView(question);
+  return (
+    <div data-question-card="" className={cn('grid min-w-0 gap-2', className)}>
+      {(view.detail || view.attachments.length > 0) && (
+        <Suspense fallback={view.detail ? <PlainDetail text={view.detail} /> : null}>
+          <QuestionRich detail={view.detail} attachments={view.attachments} fold />
+        </Suspense>
+      )}
+      <WaitLine until={question.waitingUntil} />
+      {view.meanwhile && (
+        <p className="text-muted-foreground text-xs">
+          {QUESTION_CARD.meanwhile}: {view.meanwhile}
+        </p>
+      )}
+      {target && question.state === 'open' && (
+        <QuestionAnswer question={question} target={target} view={view} />
+      )}
+    </div>
+  );
+}
+
+function QuestionAnswer({
+  question,
+  target,
+  view,
+}: {
+  question: QuestionRecord;
+  target: AnswerTarget;
+  view: ReturnType<typeof questionView>;
 }) {
   const now = useNow();
   const give = useGiveAnswer();
@@ -144,7 +376,10 @@ export function QuestionAnswerBox({
       options={question.options}
       plan={answerPlan(target, now)}
       pending={give.isPending}
-      className={className}
+      choices={view.plainOptions ? undefined : view.choices}
+      multiple={view.multiple}
+      freeText={view.freeText}
+      explain={explainChoice}
       onSend={(text, button) =>
         // mutateAsync: the box goes once the question leaves the list, and its toasts with it
         // would not show with mutate's callbacks.

@@ -296,7 +296,7 @@ describe('vitrine hooks', () => {
     expect(readFileSync(`${settings}.vitrine-backup`, 'utf8')).toBe(USERS);
     expect(statSync(settings).mode & 0o777).toBe(0o600);
     expect((await cli.run(['hooks', 'show'])).out).toBe(
-      `installed in ${settings}: SessionStart, UserPromptSubmit, PostToolUse, Stop, MessageDisplay (chat), PermissionRequest (chat)\n`,
+      `installed in ${settings}: SessionStart, UserPromptSubmit, PostToolUse, Stop, PreToolUse, MessageDisplay (chat), PermissionRequest (chat)\n`,
     );
     expect((await hooks('install')).out).toBe(`unchanged: ${settings}\n`);
     expect((await hooks('uninstall')).out).toBe(`changed: ${settings}\n`);
@@ -311,7 +311,7 @@ describe('vitrine hooks', () => {
     );
     expect(existsSync(fresh)).toBe(false);
     await cli.run(['hooks', 'install', '--settings', fresh, '--bin', BIN]);
-    expect(installedHooks(readFileSync(fresh, 'utf8'))).toHaveLength(4);
+    expect(installedHooks(readFileSync(fresh, 'utf8'))).toHaveLength(5);
     await cli.run(['hooks', 'uninstall', '--settings', fresh]);
     expect(JSON.parse(readFileSync(fresh, 'utf8'))).toEqual({});
   });
@@ -325,7 +325,7 @@ describe('vitrine hooks', () => {
     symlinkSync(real, link);
     await cli.run(['hooks', 'install', '--settings', link, '--bin', BIN]);
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
-    expect(installedHooks(readFileSync(real, 'utf8'))).toHaveLength(4);
+    expect(installedHooks(readFileSync(real, 'utf8'))).toHaveLength(5);
   });
 
   test('a broken file is left alone and the command says why', async () => {

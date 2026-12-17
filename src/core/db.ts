@@ -563,6 +563,13 @@ export const MIGRATIONS: readonly Migration[] = [
      deleted_at INTEGER);
    CREATE INDEX IF NOT EXISTS reminders_start ON reminders (start_at);
    CREATE INDEX IF NOT EXISTS reminders_made_by ON reminders (created_by_ref, created_at);`,
+  // A call of a session that waits for the owner's answer to its question (the ask_owner tool,
+  // `vitrine question --wait`; src/core/questions.ts): until when. An answer given meanwhile goes
+  // back through that call and is not also sent as a prompt. A table of its own: nothing else is
+  // rebuilt, and a record's versions do not record the wait.
+  `CREATE TABLE IF NOT EXISTS question_waits (
+     record_id TEXT PRIMARY KEY REFERENCES work_records(id) ON DELETE CASCADE,
+     until INTEGER NOT NULL, started_at INTEGER NOT NULL);`,
 ];
 
 /**

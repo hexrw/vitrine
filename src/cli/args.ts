@@ -63,7 +63,14 @@ export class Input {
   constructor(
     readonly command: string,
     private readonly values: Record<string, Value | undefined>,
+    /** Every string option as given, in order (the parts of one `--option` follow it). */
+    private readonly order: readonly { name: string; value: string }[] = [],
   ) {}
+
+  /** The named string options in the order they were given. */
+  sequence(names: readonly string[]): { name: string; value: string }[] {
+    return this.order.filter((o) => names.includes(o.name));
+  }
 
   str(name: string): string | undefined {
     const value = this.values[name];
@@ -139,7 +146,13 @@ export function parse(spec: CommandSpec, argv: string[]): Input | 'help' {
   };
   const read = () => {
     try {
-      return parseArgs({ args: argv, options: config, allowPositionals: true, strict: true });
+      return parseArgs({
+        args: argv,
+        options: config,
+        allowPositionals: true,
+        strict: true,
+        tokens: true,
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const first = message.split(/\.\s/)[0] ?? message;
@@ -192,7 +205,12 @@ export function parse(spec: CommandSpec, argv: string[]): Input | 'help' {
     }
   }
   if (rest.length > 0) fail(`unexpected argument${rest.length > 1 ? 's' : ''}: ${rest.join(' ')}`);
-  return new Input(spec.name, values);
+  const order = (parsed.tokens ?? []).flatMap((token) =>
+    token.kind === 'option' && typeof token.value === 'string'
+      ? [{ name: token.name, value: token.value }]
+      : [],
+  );
+  return new Input(spec.name, values, order);
 }
 
 // ---------------------------------------------------------------------- help

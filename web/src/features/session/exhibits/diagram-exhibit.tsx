@@ -42,22 +42,23 @@ function useDiagram(source: string): Drawing {
 
 /** The drawing on its card, its source and the reason when it cannot be drawn. */
 function DiagramCard({
-  item,
+  source,
+  title,
   drawing,
   className,
 }: {
-  item: Item;
+  source: string;
+  title: string | null;
   drawing: Drawing;
   className?: string;
 }) {
-  const source = item.body ?? '';
   return (
     <Glass className={className ?? 'bg-card'}>
       {drawing.state === 'drawn' ? (
         <div
           className="diagram-svg overflow-auto p-[22px] text-center"
           role="img"
-          aria-label={item.title ?? 'Diagram'}
+          aria-label={title ?? 'Diagram'}
           // Mermaid's own output, drawn with securityLevel "strict".
           // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitised by Mermaid
           dangerouslySetInnerHTML={{ __html: drawing.svg }}
@@ -80,8 +81,22 @@ function DiagramCard({
 
 /** A diagram at full size, for the viewer. */
 export function DiagramView({ item }: { item: Item }) {
-  const drawing = useDiagram(item.body ?? '');
-  return <DiagramCard item={item} drawing={drawing} className="bg-card text-foreground" />;
+  const source = item.body ?? '';
+  const drawing = useDiagram(source);
+  return (
+    <DiagramCard
+      source={source}
+      title={item.title}
+      drawing={drawing}
+      className="bg-card text-foreground"
+    />
+  );
+}
+
+/** A diagram from its source alone (a question's attachment), its source when it cannot be drawn. */
+export function DiagramDrawing({ source, title }: { source: string; title: string | null }) {
+  const drawing = useDiagram(source);
+  return <DiagramCard source={source} title={title} drawing={drawing} />;
 }
 
 /** A Mermaid diagram in the page's colours; its source and the reason when it cannot be drawn. */
@@ -90,7 +105,7 @@ export function DiagramExhibit({ item, hidden }: { item: Item; hidden: boolean }
   const drawing = useDiagram(source);
   return (
     <ExhibitFigure item={item} hidden={hidden}>
-      <DiagramCard item={item} drawing={drawing} />
+      <DiagramCard source={source} title={item.title} drawing={drawing} />
       {drawing.state === 'drawn' && (
         <details className="pt-1.5 text-sm">
           <summary className="w-fit rounded-md px-1 text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">

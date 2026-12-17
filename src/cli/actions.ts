@@ -319,7 +319,9 @@ async function answer(input: Input): Promise<void> {
     throw error;
   }
   const d = record.delivery;
-  if (d?.state === 'sent' || d?.state === 'delivered') {
+  if (d?.wait === 'held') {
+    console.log(`answered ${refOf(record)}: handed to the session's call that waits for it`);
+  } else if (d?.state === 'sent' || d?.state === 'delivered') {
     console.log(`answered ${refOf(record)}: sent to the session now`);
   } else if (d?.failed && via === 'now') {
     console.log(

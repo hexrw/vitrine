@@ -120,6 +120,8 @@ export function makeCli(prefix: string, sid: string): Cli {
         // The heavy slot's automatic count reads this machine, not the one running the tests:
         // 16 GB, 4 performance and 6 efficiency cores, which gives one slot.
         VITRINE_SLOT_MACHINE: '16,4,6',
+        // No test runs the machine's claude (vitrine hooks install registers ask_owner with it).
+        VITRINE_CLAUDE_BIN: join(home, 'no-claude'),
       },
       opts.env,
     );

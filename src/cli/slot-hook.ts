@@ -75,6 +75,16 @@ export async function runSlotHook(event: string): Promise<void> {
     const raw = await Bun.stdin.text();
     const data: unknown = raw.trim() ? JSON.parse(raw) : {};
     if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+    if (event === 'pre-tool' && (data as Data).tool_name === 'AskUserQuestion') {
+      // Claude Code's own question tool: refused while questionToolOnly is on (docs/questions.md).
+      const [{ open }, { getSettings }, { askDenial }] = await Promise.all([
+        import('../core/db.ts'),
+        import('../core/settings.ts'),
+        import('../hooks/question-tool.ts'),
+      ]);
+      if (getSettings(open()).questionToolOnly === true) process.stdout.write(`${askDenial()}\n`);
+      return;
+    }
     if (event === 'pre-tool') {
       const out = await preTool(data as Data);
       if (out) process.stdout.write(`${out}\n`);
