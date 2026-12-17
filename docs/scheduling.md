@@ -33,7 +33,7 @@ vitrine wake --cancel w-3f2a9c1d | all
 - **Who.** The session it runs in, found through `$VITRINE_TERMINAL`, and only itself: no session can wake another, and `--cancel` and `--list` see its own only. A session Vitrine does not run (a plain terminal, herdr, the desktop app) cannot be woken: the command exits 3 and says so; with `--remind-owner` the note goes to the owner's Inbox at the time (`wake-owner`).
 - **Exit status.** 0 set, 2 refused by a cap or the switch (the answer names the setting and how to see it), 3 not hosted, 1 anything else.
 - **The row.** The command writes it itself, as `vitrine notify` does; the server's next tick reads it.
-- **Times.** `--in`: `45m`, `2h`, `1d`, `1h30m` (`90s` is refused by the shortest delay). `--at`: `14:00` and `2pm` (the next time the clock shows it), `today 18:00`, `tomorrow 9`, `fri 14:30`, `17 dec 10:00`, `2026-12-17 09:00`, an ISO time with its zone, `in 2h`. Local time; a time a daylight-saving change skips runs at the first valid time after it.
+- **Times.** `--in`: `45m`, `2h`, `1d`, `1h30m`, or the same in words (`6 minutes`, `1 hour 30 min`, `2 days`, `1 week`; `min`, `hr`, `hrs` too) (`90s` is refused by the shortest delay). `--at`: `14:00` and `2pm` (the next time the clock shows it), `today 18:00`, `tomorrow 9`, `fri 14:30`, `17 dec 10:00`, `2026-12-17 09:00`, an ISO time with its zone, `in 2h`. Local time; a time a daylight-saving change skips runs at the first valid time after it.
 - **Permission.** `vitrine hooks install` writes `Bash(vitrine wake *)` and `Bash(vitrine remind *)` beside `Bash(vitrine compact *)`, so neither command ever stops at a permission prompt.
 
 ### The context rule
@@ -143,12 +143,12 @@ A **reminder** is something for the owner to do at a time: it lands in **To do**
 | Routes | `src/server/reminder-routes.ts` | `GET /api/reminders` (the agenda), `POST /api/reminders`, `PATCH /api/reminders/:id`, `.../done`, `.../snooze`, `.../cancel`; To do's answer carries the due ones (`reminders`) |
 | Command | `src/cli/remind.ts` | `vitrine remind` |
 | Helper | `create_reminder` in `src/server/helper/tools.ts` | Made at once, with Undo that cancels it |
-| Pages | `web/src/features/reminders/`, `web/src/lib/agenda.ts`, words in `glossary-reminders.ts` | To do's Reminders, the Remind me dialog, the agenda (`/agenda`), "Remind me…" in a session's menu and the palette |
+| Pages | `web/src/features/reminders/`, `web/src/features/calendar/`, `web/src/lib/agenda.ts`, `web/src/lib/calendar.ts`, words in `glossary-reminders.ts` | To do's Reminders, the Remind me dialog, the Calendar (`/calendar`: the agenda, month, week and day), "Remind me…" in a session's menu and the palette |
 
 - **Firing.** At each tick `fireReminders` takes the entries whose time has come. A reminder's entry is held (it is To do's item, "Due"), a run written, and `reminder-due` raised once per occurrence, pointing at To do. An event's entry is done and `event-start` raised at its start, or at its notice ahead (5, 15 or 60 minutes or a day), pointing at its session when it links one, else the agenda. Nothing fires on the tick that saw a gap; an occurrence that came due while the clock had stopped fires on the next one, late, its row and notification saying why (the Mac asleep, Vitrine not running). None is dropped.
 - **Done, Snooze, Edit, Cancel.** Done ends the occurrence (one not due yet may be done early). Snooze (10 minutes, 1 hour, this evening at 18:00 while it is more than 10 minutes away, tomorrow morning at 09:00, or a picked time) puts it back to pending until then. Edit changes the fields; a new time moves the occurrence still to come, while one already due stays in To do under its new title. Cancel ends the reminder and every open occurrence. An event has nothing to tick and is not snoozed.
 - **Repeats.** Every day, weekday, week (on chosen days), month, year, or every N days or weeks, kept at its wall-clock time in its zone (09:00 stays 09:00 across a daylight-saving change; a time the change skips becomes the first valid one after it); monthly on the 31st comes on the month's last day and back on the 31st. The next occurrence is made as one comes due (or is done early); one not done by the time the next comes passes (`why: passed`), so To do holds one per reminder.
-- **Who makes them.** The owner (To do's and the agenda's Remind me…, the palette, a session's row menu, linked to it), the helper, a session with `vitrine remind`, each shown with who made it.
+- **Who makes them.** The owner (To do's and the Calendar's Remind me…, a click on the Calendar's day or half hour, the palette, a session's row menu, linked to it), the helper, a session with `vitrine remind`, each shown with who made it.
 
 ### Quick entry
 
@@ -167,6 +167,18 @@ vitrine remind --done m-3f2a9c1d      vitrine remind --cancel m-3f2a9c1d
 
 From a session (`$CLAUDE_CODE_SESSION_ID` or `$VITRINE_TERMINAL`) it is made for the owner, linked to that session, and `--list`, `--done` and `--cancel` see that session's only. Caps: `reminderPerSessionDay` (10) per session per day and `reminderPerDay` (30) for all sessions together; a refusal exits 2 and names the setting. The owner, outside a session, is not capped.
 
+### The calendar
+
+One page, `/calendar` (the view and the day in the address: `?view=week&date=2026-12-16`); `/agenda`, where the agenda first lived, opens its agenda view. The palette's Calendar, `G` then `L`, and To do's link beside its Reminders heading go there. The view and the layers are remembered in the browser.
+
+- **Views.** The agenda as above; the **month** (weeks from `weekStart`, each day with its entries as short lines, "+3 more" opening that day, today marked, the neighbouring months' days dimmed); the **week** and the **day** (an all-day band on top, then a grid of half hours: entries placed by start and length, overlapping ones side by side, a moment drawn as half an hour, one crossing midnight cut at the day's edge on both days, all-day entries and those of a day or more in the band; the current time as a line; opened scrolled to now, else to the first entry). A repeating reminder shows its later occurrences from its rule, dashed. Drawn by the app itself from its tokens (`web/src/lib/calendar.ts` holds the logic); there is no drag and drop.
+- **Header.** Today, previous and next (a month, a week, a day), the period's title by `dateFormat`, the view switch, the layers, Remind me… and New event….
+- **Clicks.** An empty day opens the form on that date (the next hour today, else 09:00), an empty half hour at its time, the band an all-day event; an entry opens what opens it elsewhere: a reminder's or event's Edit, a wake-up's session, an action item's To do.
+- **Layers** (a list in `calendar.ts`; a new one is one line there and one in its contributions): reminders and events (on), sessions' pending wake-ups (on, read-only), action items' expiry (off, read-only, from To do's open items). Routine runs and plan-limit resets join when the store has them; sessions' auto-archive dates are not drawn, since nothing computes them for the page.
+- **Keys.** The arrow keys move the day (the month) or the half hour (the week and the day), across the month's or the week's edge; Home and End the week's ends; Page Up and Page Down the period; Enter opens the entry or a new one at the focus; `T` today, `P` and `N` the period, `A`, `M`, `W`, `D` the views, `C` a new entry.
+- **A phone.** The month shows dots for a day's entries and a tap on such a day opens it; the week shows three days from the day shown.
+- **Dates in forms.** Every date field is the stock shadcn Calendar in a popover (by mouse and by keys, weeks from `weekStart`, the date written by `dateFormat`); it loads with its date library the first time one opens. A time field is typed and takes what the quick entry's clock takes (`14:00`, `9`, `2pm`).
+
 ### Settings (Scheduling)
 
 | Key | Default | Meaning |
@@ -174,13 +186,13 @@ From a session (`$CLAUDE_CODE_SESSION_ID` or `$VITRINE_TERMINAL`) it is made for
 | `reminderPerSessionDay`, `reminderPerDay` | 10, 30 | Reminders and events one session, and all sessions together, may make for the owner a day |
 | `timeFormat` | auto | auto (the browser's language), 24h, 12h: every clock time the app writes |
 | `dateFormat` | auto | auto, `d MMM yyyy`, `MMM d, yyyy`, `yyyy-MM-dd`: every date the app writes |
-| `weekStart` | auto | auto, monday, sunday: where the agenda's "This week" ends |
+| `weekStart` | auto | auto, monday, sunday: where the agenda's "This week" ends, the month's and the week's first day, the date picker's |
 
 Times are written in one place, `src/shared/time-format.ts`; the web app's `lib/format.ts` (`clockTime`, `stamp`, `ago`) reads the settings the root passes it, so every page that uses it follows them; the server writes its own texts (a reminder's notification) by the same settings. Pages that still call `toLocale…` themselves move to it as they are touched.
 
 ### Tests
 
-`tests/reminder-times.test.ts` (the quick entry's table and refusals with a fixed now, repeats across a daylight-saving change in a named zone, the month's end, snooze choices, the settings' effect on a written time), `tests/reminders.test.ts` (due into To do and the Inbox, Done, each Snooze, repeats, events with their notice and span, lateness after a gap, the routes), `tests/remind-command.test.ts`, `tests/helper.test.ts` (`create_reminder`), `tests/model.test.ts` (the upgrade), `web/src/lib/agenda.test.ts`, and `tests/e2e/reminders.e2e.ts`.
+`tests/reminder-times.test.ts` (the quick entry's table and refusals with a fixed now, repeats across a daylight-saving change in a named zone, the month's end, snooze choices, the settings' effect on a written time), `tests/reminders.test.ts` (due into To do and the Inbox, Done, each Snooze, repeats, events with their notice and span, lateness after a gap, the routes), `tests/remind-command.test.ts`, `tests/helper.test.ts` (`create_reminder`), `tests/model.test.ts` (the upgrade), `web/src/lib/agenda.test.ts`, `web/src/lib/calendar.test.ts` (the month grid by `weekStart`, a leap February, a daylight-saving change in a named zone, placing in the time grid and the band, each layer's entries, the arrow keys across a month's edge, the period's title by each date format), `tests/e2e/reminders.e2e.ts` and `tests/e2e/calendar.e2e.ts`.
 
 ## Compatibility
 

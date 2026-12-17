@@ -4,18 +4,48 @@
 // zone; a time a daylight-saving change skips runs at the first valid time after it, as Date does.
 // Plain data, no words beyond the refusals, so the web app may use it too.
 
-const UNITS: Record<string, number> = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
+const UNITS: Record<string, number> = {
+  w: 604_800_000,
+  d: 86_400_000,
+  h: 3_600_000,
+  m: 60_000,
+  s: 1000,
+};
+/** Largest first: a duration names each unit once at most, in this order. */
+const UNIT_ORDER = 'wdhms';
+/** The words a unit is typed as, in English. */
+// biome-ignore format: a table
+const UNIT_WORDS: Record<string, string> = {
+  w: 'w', wk: 'w', wks: 'w', week: 'w', weeks: 'w',
+  d: 'd', day: 'd', days: 'd',
+  h: 'h', hr: 'h', hrs: 'h', hour: 'h', hours: 'h',
+  m: 'm', min: 'm', mins: 'm', minute: 'm', minutes: 'm',
+  s: 's', sec: 's', secs: 's', second: 's', seconds: 's',
+};
 
 /**
- * A duration such as 45m, 2h, 1d, 1h30m or 90s, in ms; null when it is not one. Whole numbers
- * only, each unit once at most, largest first.
+ * A duration such as 45m, 2h, 1d, 1h30m, 90s, "6 minutes", "1 hour 30 min", "1 hour and 30
+ * minutes", "2 days" or "1 week", in ms; null when it is not one. Whole numbers only, each unit
+ * once at most, largest first, with or without spaces.
  */
 export function parseDuration(text: string): number | null {
-  const t = text.trim().toLowerCase().replace(/\s+/g, '');
-  if (!/^(\d+d)?(\d+h)?(\d+m)?(\d+s)?$/.test(t) || t === '') return null;
+  const t = text
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/(?<=[a-z]) and (?=\d)/g, ' ');
+  if (!t) return null;
+  const part = /(\d+) ?([a-z]+) ?/y;
   let ms = 0;
-  for (const [, n, unit] of t.matchAll(/(\d+)([dhms])/g)) {
-    ms += Number(n) * (UNITS[unit ?? ''] ?? 0);
+  let last = -1;
+  while (part.lastIndex < t.length) {
+    const found = part.exec(t);
+    if (!found) return null;
+    const unit = UNIT_WORDS[found[2] ?? ''];
+    const rank = unit === undefined ? -1 : UNIT_ORDER.indexOf(unit);
+    if (rank <= last) return null;
+    last = rank;
+    ms += Number(found[1]) * (UNITS[unit ?? ''] ?? 0);
   }
   return ms > 0 ? ms : null;
 }
@@ -46,6 +76,10 @@ function clockTime(text: string): { h: number; m: number } | null {
   } else if (h > 23) return null;
   return { h, m };
 }
+
+/** A clock time as typed in a form's time field: 14:00, 9:30, 9, 9am, 2:30 pm; null when not one. */
+export const parseClock = (text: string): { h: number; m: number } | null =>
+  clockTime(text.trim().toLowerCase().replace(/\s+/g, ' '));
 
 const weekday = (word: string): number => named(WEEKDAYS, word);
 const month = (word: string): number => named(MONTHS, word);

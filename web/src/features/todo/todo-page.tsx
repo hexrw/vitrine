@@ -762,9 +762,9 @@ export function TodoPage() {
         // On a phone the two show their icons only, so the header fits 390 px beside Close older.
         <div className="flex items-center gap-1.5">
           <Button size="sm" variant="ghost" asChild>
-            <Link to="/agenda">
+            <Link to="/calendar">
               <CalendarDays aria-hidden="true" className="sm:hidden" />
-              <span className="max-sm:sr-only">{REMINDERS.openAgenda}</span>
+              <span className="max-sm:sr-only">{REMINDERS.openCalendar}</span>
             </Link>
           </Button>
           <Button size="sm" variant="outline" onClick={() => openRemind()}>
@@ -832,7 +832,20 @@ export function TodoPage() {
 
       {view === 'open' && (data?.reminders?.length ?? 0) > 0 && (
         <div className="mt-4">
-          <ReminderList items={data?.reminders ?? []} now={now} label={REMINDERS.todoSection} />
+          <ReminderList
+            items={data?.reminders ?? []}
+            now={now}
+            label={REMINDERS.todoSection}
+            link={
+              <Link
+                to="/calendar"
+                className="text-sm no-underline hover:underline"
+                data-reminders-calendar=""
+              >
+                {REMINDERS.openCalendar}
+              </Link>
+            }
+          />
         </div>
       )}
 

@@ -3,6 +3,7 @@ import type { ReminderCreate, ReminderEdit } from '@shared/types';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { useCreateReminder, useEditReminder } from '@/api/reminders';
+import { DatePicker } from '@/components/date-picker';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -27,6 +28,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { toastFailure } from '@/features/errors/toast-failure';
 import {
   choiceOf,
+  clockField,
   fromFields,
   NOTICE_MINUTES,
   nextHour,
@@ -71,7 +73,7 @@ function initial(target: RemindTarget, now: number): Fields {
       url: e.links.url ?? '',
     };
   }
-  const start = toFields(nextHour(now));
+  const start = toFields(target.at ?? nextHour(now));
   return {
     kind: target.kind ?? 'reminder',
     title: '',
@@ -79,7 +81,7 @@ function initial(target: RemindTarget, now: number): Fields {
     date: start.date,
     time: start.time,
     endTime: '',
-    allDay: false,
+    allDay: target.allDay ?? false,
     repeat: 'none',
     notice: 0,
     url: '',
@@ -98,7 +100,12 @@ export function RemindDialog() {
     <Dialog open={open} onOpenChange={(o) => !o && closeRemind()}>
       {open && (
         <RemindForm
-          key={target.edit?.id ?? target.hostedId ?? target.sessionId ?? 'new'}
+          key={
+            target.edit?.id ??
+            target.hostedId ??
+            target.sessionId ??
+            (target.at ? `at-${target.at}-${target.allDay ? 'day' : 'time'}` : 'new')
+          }
           target={target}
         />
       )}
@@ -110,7 +117,9 @@ function RemindForm({ target }: { target: RemindTarget }) {
   const [now] = useState(() => Date.now());
   const editing = target.edit ?? null;
   const [quick, setQuick] = useState('');
-  const [details, setDetails] = useState(editing !== null);
+  // A click on the calendar's day or slot fills the date and time: the details show them.
+  const filled = typeof target.at === 'number';
+  const [details, setDetails] = useState(editing !== null || filled);
   const [f, setF] = useState<Fields>(() => initial(target, now));
   const create = useCreateReminder();
   const edit = useEditReminder();
@@ -123,13 +132,21 @@ function RemindForm({ target }: { target: RemindTarget }) {
     if (q && !('error' in q)) {
       const at = toFields(q.at);
       set({ title: q.title, date: at.date, time: at.time, repeat: choiceOf(q.repeat) });
+    } else if (filled) {
+      // No time in the line: it is the title, at the time the calendar filled in.
+      set({ title: text.trim() });
     }
   };
 
   const fromForm = (): { at: number; end: number | null } | string => {
-    const at = fromFields(f.date, f.allDay ? '00:00' : f.time);
+    const time = f.allDay ? '00:00' : clockField(f.time);
+    if (time === null) return D.time;
+    const at = fromFields(f.date, time);
     if (at === null) return D.date;
-    const end = f.kind === 'event' && f.endTime && !f.allDay ? fromFields(f.date, f.endTime) : null;
+    const endTime =
+      f.kind === 'event' && f.endTime.trim() && !f.allDay ? clockField(f.endTime) : null;
+    if (f.kind === 'event' && f.endTime.trim() && !f.allDay && endTime === null) return D.end;
+    const end = endTime ? fromFields(f.date, endTime) : null;
     return { at, end };
   };
 
@@ -234,7 +251,20 @@ function RemindForm({ target }: { target: RemindTarget }) {
               onChange={(event) => onQuick(event.target.value)}
             />
             <p className="min-h-5 text-sm" aria-live="polite" data-remind-understood="">
-              {parsed && !('error' in parsed) ? (
+              {filled && parsed && 'error' in parsed && f.title ? (
+                <>
+                  <span className="text-muted-foreground">{D.understood} </span>
+                  <span className="font-medium">
+                    {f.allDay
+                      ? REMINDERS.allDay
+                      : whenLabel(
+                          fromFields(f.date, clockField(f.time) ?? '00:00') ?? now,
+                          Date.now(),
+                        )}
+                  </span>
+                  <span className="text-muted-foreground"> · {f.title}</span>
+                </>
+              ) : parsed && !('error' in parsed) ? (
                 <>
                   <span className="text-muted-foreground">{D.understood} </span>
                   <span className="font-medium">
@@ -286,21 +316,23 @@ function RemindForm({ target }: { target: RemindTarget }) {
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               <div className="grid gap-1.5">
                 <Label htmlFor="remind-date">{D.date}</Label>
-                <Input
-                  id="remind-date"
-                  type="date"
-                  value={f.date}
-                  onChange={(e) => set({ date: e.target.value })}
-                />
+                <DatePicker id="remind-date" value={f.date} onChange={(date) => set({ date })} />
               </div>
               {!f.allDay && (
                 <div className="grid gap-1.5">
                   <Label htmlFor="remind-time">{D.time}</Label>
                   <Input
                     id="remind-time"
-                    type="time"
+                    inputMode="text"
+                    autoComplete="off"
+                    placeholder="14:00"
                     value={f.time}
+                    aria-invalid={clockField(f.time) === null}
                     onChange={(e) => set({ time: e.target.value })}
+                    onBlur={() => {
+                      const time = clockField(f.time);
+                      if (time) set({ time });
+                    }}
                   />
                 </div>
               )}
@@ -309,9 +341,16 @@ function RemindForm({ target }: { target: RemindTarget }) {
                   <Label htmlFor="remind-end">{D.end}</Label>
                   <Input
                     id="remind-end"
-                    type="time"
+                    inputMode="text"
+                    autoComplete="off"
+                    placeholder="15:00"
                     value={f.endTime}
+                    aria-invalid={f.endTime.trim() !== '' && clockField(f.endTime) === null}
                     onChange={(e) => set({ endTime: e.target.value })}
+                    onBlur={() => {
+                      const time = clockField(f.endTime);
+                      if (time) set({ endTime: time });
+                    }}
                   />
                 </div>
               )}

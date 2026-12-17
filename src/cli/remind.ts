@@ -59,7 +59,8 @@ function timeOf(input: Input, now: number): { at: number; repeat: Repeat | null 
   }
   if (inText !== undefined) {
     const ms = parseDuration(inText);
-    if (ms === null) die(`--in ${inText}: not a duration (45m, 2h, 1d, 1h30m)`, 1);
+    if (ms === null)
+      die(`--in ${inText}: not a duration (45m, 2h, 1d, 1h30m, "6 minutes", "1 hour 30 min")`, 1);
     return { at: now + ms, repeat: null };
   }
   const parsed = parseTimePhrase(atText ?? '', now);
@@ -268,7 +269,12 @@ export const REMIND: CommandSpec[] = [
         metavar: 'WHEN',
         help: 'a time: "tomorrow 9", "fri 14:00", "every weekday 9"',
       },
-      { name: 'in', type: 'string', metavar: 'DURATION', help: 'how long from now: 45m, 2h, 1d' },
+      {
+        name: 'in',
+        type: 'string',
+        metavar: 'DURATION',
+        help: 'how long from now: 45m, 2h, 1d, "6 minutes"',
+      },
       {
         name: 'repeat',
         type: 'string',

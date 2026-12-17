@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { InlineError } from '@/features/errors/error-box';
+import { formatDateTime } from '@/lib/format';
 import { CHAT } from '@/lib/glossary-chat';
 import { cn } from '@/lib/utils';
 import { ItemRow } from './chat-items';
@@ -25,14 +26,7 @@ const ASK_STEPS = 8;
 const RESULTS = oneTabStop({ items: 'button[data-found]' });
 
 const clock = (at: number | null) =>
-  at === null
-    ? ''
-    : new Date(at).toLocaleString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
+  at === null ? '' : formatDateTime(at, { year: 'never', twoDigitHour: true });
 
 function Snippet({ found }: { found: ChatFound }) {
   const { snippet, from, length } = found;

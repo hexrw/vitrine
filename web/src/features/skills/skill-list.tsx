@@ -34,7 +34,7 @@ import {
   useRowMenu,
 } from '@/components/row-menu';
 import { SkipTarget } from '@/components/skip-links';
-import { stamp } from '@/lib/format';
+import { formatDate, stamp } from '@/lib/format';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { SKILLS } from '@/lib/glossary-skills';
 import { focusAfter } from '@/lib/row-menu';
@@ -56,7 +56,7 @@ function shortAgo(ms: number, now: number): string {
   if (s < 86_400) return `${Math.floor(s / 3600)}h`;
   if (s < 14 * 86_400) return `${Math.floor(s / 86_400)}d`;
   if (s < 8 * 7 * 86_400) return `${Math.floor(s / (7 * 86_400))}w`;
-  return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  return formatDate(ms, { year: 'never' });
 }
 
 /** A row's quick switch: what it does, and the plugin's name when it turns a plugin. */

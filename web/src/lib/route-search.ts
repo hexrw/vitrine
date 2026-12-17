@@ -241,3 +241,18 @@ export function parseTodoSearch(raw: Record<string, unknown>): TodoSearch {
   if (raw.group === 'project' || raw.group === 'ticket') out.group = raw.group;
   return out;
 }
+
+/** The Calendar page's view and the day it shows (`/calendar?view=week&date=2026-12-16`). */
+export interface CalendarSearch {
+  view?: 'agenda' | 'month' | 'week' | 'day';
+  date?: string;
+}
+
+export function parseCalendarSearch(raw: Record<string, unknown>): CalendarSearch {
+  const out: CalendarSearch = {};
+  if (raw.view === 'agenda' || raw.view === 'month' || raw.view === 'week' || raw.view === 'day') {
+    out.view = raw.view;
+  }
+  if (typeof raw.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.date)) out.date = raw.date;
+  return out;
+}

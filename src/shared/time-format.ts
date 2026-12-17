@@ -27,18 +27,37 @@ const SHORT_MONTHS = [
 const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const two = (n: number) => String(n).padStart(2, '0');
 
+export interface ClockOptions {
+  /** With the seconds: "13:20:05". */
+  seconds?: boolean;
+  /** The hour in two digits where the language writes one digit ("09:05 AM"), under automatic only. */
+  twoDigitHour?: boolean;
+}
+
+const clockParts = (options: ClockOptions): Intl.DateTimeFormatOptions => ({
+  hour: options.twoDigitHour ? '2-digit' : 'numeric',
+  minute: '2-digit',
+  ...(options.seconds ? { second: '2-digit' } : {}),
+});
+
 /** A clock time: "13:20", "1:20 PM", or as the language writes it. */
-export function clockText(ms: number, prefs: TimePrefs, locale?: string): string {
+export function clockText(
+  ms: number,
+  prefs: TimePrefs,
+  locale?: string,
+  options: ClockOptions = {},
+): string {
   const d = new Date(ms);
   const format = prefs.timeFormat ?? 'auto';
+  const seconds = options.seconds ? `:${two(d.getSeconds())}` : '';
   if (format === '24h' || (format === 'auto' && locale === undefined)) {
-    return `${two(d.getHours())}:${two(d.getMinutes())}`;
+    return `${two(d.getHours())}:${two(d.getMinutes())}${seconds}`;
   }
   if (format === '12h') {
     const h = d.getHours() % 12 || 12;
-    return `${h}:${two(d.getMinutes())} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
+    return `${h}:${two(d.getMinutes())}${seconds} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
   }
-  return d.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
+  return d.toLocaleTimeString(locale, clockParts(options));
 }
 
 export interface DateOptions {
@@ -46,8 +65,28 @@ export interface DateOptions {
   weekday?: boolean;
   /** Show the year: always, never, or only when it is not this year (`now`'s). Default auto. */
   year?: 'always' | 'never' | 'auto';
+  /** The weekday and the month in full ("Thursday 17 December"). */
+  long?: boolean;
   now?: number;
 }
+
+const LONG_MONTHS =
+  'January February March April May June July August September October November December'.split(
+    ' ',
+  );
+const LONG_DAYS = 'Sunday Monday Tuesday Wednesday Thursday Friday Saturday'.split(' ');
+
+const showsYear = (d: Date, options: DateOptions) =>
+  options.year === 'always' ||
+  (options.year !== 'never' &&
+    new Date(options.now ?? Date.now()).getFullYear() !== d.getFullYear());
+
+const dateParts = (d: Date, options: DateOptions): Intl.DateTimeFormatOptions => ({
+  ...(options.weekday ? { weekday: options.long ? 'long' : 'short' } : {}),
+  day: 'numeric',
+  month: options.long ? 'long' : 'short',
+  ...(showsYear(d, options) ? { year: 'numeric' } : {}),
+});
 
 /** A date: "17 Dec", "Dec 17, 2027", "2026-12-17", with the weekday first when asked. */
 export function dateText(
@@ -58,12 +97,9 @@ export function dateText(
 ): string {
   const d = new Date(ms);
   const format = prefs.dateFormat ?? 'auto';
-  const showYear =
-    options.year === 'always' ||
-    (options.year !== 'never' &&
-      new Date(options.now ?? Date.now()).getFullYear() !== d.getFullYear());
-  const day = SHORT_DAYS[d.getDay()];
-  const mon = SHORT_MONTHS[d.getMonth()];
+  const showYear = showsYear(d, options);
+  const day = (options.long ? LONG_DAYS : SHORT_DAYS)[d.getDay()];
+  const mon = (options.long ? LONG_MONTHS : SHORT_MONTHS)[d.getMonth()];
   if (format === 'yyyy-MM-dd') {
     const iso = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
     return options.weekday ? `${day} ${iso}` : iso;
@@ -76,12 +112,22 @@ export function dateText(
     const text = `${d.getDate()} ${mon}${showYear ? ` ${d.getFullYear()}` : ''}`;
     return options.weekday ? `${day} ${text}` : text;
   }
-  return d.toLocaleDateString(locale, {
-    ...(options.weekday ? { weekday: 'short' } : {}),
-    day: 'numeric',
-    month: 'short',
-    ...(showYear ? { year: 'numeric' } : {}),
-  });
+  return d.toLocaleDateString(locale, dateParts(d, options));
+}
+
+/** A date and a clock time as one text: "17 Dec 09:05", or as the language writes the two together. */
+export function dateTimeText(
+  ms: number,
+  prefs: TimePrefs,
+  options: DateOptions & ClockOptions = {},
+  locale?: string,
+): string {
+  const auto = (prefs.dateFormat ?? 'auto') === 'auto' && (prefs.timeFormat ?? 'auto') === 'auto';
+  if (auto && locale !== undefined) {
+    const d = new Date(ms);
+    return d.toLocaleString(locale, { ...dateParts(d, options), ...clockParts(options) });
+  }
+  return `${dateText(ms, prefs, options, locale)} ${clockText(ms, prefs, locale, options)}`;
 }
 
 /** A date and time: "Thu 17 Dec 09:00". */

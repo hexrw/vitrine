@@ -3,6 +3,7 @@
 // something for the owner to do (To do), an event something that happens (the Inbox).
 import type { ReminderEntry } from '@shared/types';
 import type { AgendaGroupKey, ReminderAction, RepeatChoice } from './agenda';
+import type { CalendarView, LayerId } from './calendar';
 
 export const AGENDA_PAGE = 'Agenda';
 export const REMIND_ME = 'Remind me…';
@@ -10,6 +11,7 @@ export const REMIND_ME = 'Remind me…';
 export const REMINDER_PALETTE_WORDS = {
   remindMe: 'reminder event remind later schedule calendar todo',
   agenda: 'calendar reminders events upcoming schedule due planned',
+  calendar: 'calendar agenda month week day reminders events wake-ups schedule planned',
 } as const;
 
 export const REMINDERS = {
@@ -20,7 +22,7 @@ export const REMINDERS = {
   remindMe: REMIND_ME,
   remindMeWords: REMINDER_PALETTE_WORDS.remindMe,
   newEvent: 'New event…',
-  openAgenda: 'Open the agenda',
+  openCalendar: 'Calendar',
   empty: 'Nothing coming. Remind me… makes a reminder or an event.',
   groups: {
     overdue: 'Overdue',
@@ -111,4 +113,43 @@ export const REMINDERS = {
         : minutes === 60
           ? '1 hour before'
           : `${minutes} minutes before`,
+} as const;
+
+export const CALENDAR_PAGE = 'Calendar';
+
+/** The Calendar page: its views, header, layers and grids. */
+export const CALENDAR = {
+  page: CALENDAR_PAGE,
+  pageWords: REMINDER_PALETTE_WORDS.calendar,
+  description: 'Reminders, events and sessions’ wake-ups as an agenda, a month, a week or a day.',
+  views: {
+    agenda: AGENDA_PAGE,
+    month: 'Month',
+    week: 'Week',
+    day: 'Day',
+  } satisfies Record<CalendarView, string>,
+  /** The week on a phone: three days from the one shown. */
+  threeDays: '3 days',
+  view: 'View',
+  today: 'Today',
+  previous: 'Previous',
+  next: 'Next',
+  layers: 'Layers',
+  layer: {
+    reminders: 'Reminders and events',
+    wakeUps: 'Wake-ups',
+    expiry: 'Action items’ expiry',
+  } satisfies Record<LayerId, string>,
+  more: (n: number) => `+${n} more`,
+  allDay: 'All day',
+  now: 'Now',
+  overdue: 'Overdue',
+  repeats: 'Repeats',
+  wakes: (title: string) => `Wakes ${title}`,
+  expires: (text: string) => `Expires: ${text}`,
+  newAt: (when: string) => `New entry at ${when}`,
+  newOn: (day: string) => `New entry on ${day}`,
+  newAllDay: (day: string) => `New all-day event on ${day}`,
+  entries: (n: number) => (n === 1 ? '1 entry' : `${n} entries`),
+  keys: 'Arrow keys move, Enter opens, T today, P and N the period, A, M, W and D the views, C a new entry',
 } as const;

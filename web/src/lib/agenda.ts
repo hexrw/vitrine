@@ -2,6 +2,7 @@
 // reads it (overdue first, then today, tomorrow, the rest of this week, later), what each row may
 // do, and the form's choices. Pure: no DOM, tested in agenda.test.ts.
 import type { ReminderEntry, ReminderRepeat } from '@shared/types';
+import { parseClock } from '@shared/when';
 
 export type AgendaGroupKey = 'overdue' | 'today' | 'tomorrow' | 'week' | 'later';
 export const AGENDA_GROUPS: readonly AgendaGroupKey[] = [
@@ -118,6 +119,12 @@ export function fromFields(date: string, time: string): number | null {
 }
 
 const two = (n: number) => String(n).padStart(2, '0');
+
+/** A typed clock time as the form's HH:MM ("9", "9:30", "2pm", "14:00"); null when not one. */
+export function clockField(text: string): string | null {
+  const c = parseClock(text);
+  return c ? `${two(c.h)}:${two(c.m)}` : null;
+}
 
 /** The form's fields for a time. */
 export function toFields(ms: number): { date: string; time: string } {

@@ -10,6 +10,7 @@ describe('the catalogue', () => {
       'terminals',
       'skills',
       'inbox',
+      'calendar',
       'settings',
       'player',
       'lightbox',
@@ -25,6 +26,22 @@ describe('the catalogue', () => {
 });
 
 describe('bindingsFor', () => {
+  test('the Calendar: g l from anywhere; on its page t today, p and n the period, a m w d the views, c new', () => {
+    const page = bindingsFor(['everywhere', 'calendar']);
+    expect(page.get('g l')).toBe('goCalendar');
+    expect(page.get('t')).toBe('calendar.today');
+    expect(page.get('p')).toBe('calendar.prev');
+    expect(page.get(']')).toBe('calendar.next');
+    expect(page.get('a')).toBe('calendar.agenda');
+    expect(page.get('m')).toBe('calendar.month');
+    expect(page.get('w')).toBe('calendar.week');
+    expect(page.get('d')).toBe('calendar.day');
+    expect(page.get('c')).toBe('calendar.new');
+    // The grid's own keys: the arrows move the focus, Enter opens.
+    expect(page.has('ArrowLeft')).toBe(false);
+    expect(page.has('Enter')).toBe(false);
+  });
+
   test('the Inbox: g n from anywhere; on its page j and k move, r reads, e dismisses, c clears the read, m mutes, o goes there', () => {
     const page = bindingsFor(['everywhere', 'inbox']);
     expect(page.get('g n')).toBe('goInbox');

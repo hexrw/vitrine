@@ -39,10 +39,30 @@ describe('durations', () => {
     ['90s', 90_000],
     [' 2H ', 2 * HOUR],
     ['1d2h', DAY + 2 * HOUR],
+    // Unit words in English, with or without a space.
+    ['6 minutes', 6 * MINUTE],
+    ['1 minute', MINUTE],
+    ['10 mins', 10 * MINUTE],
+    ['5min', 5 * MINUTE],
+    ['2 hours', 2 * HOUR],
+    ['1 hour 30 min', 90 * MINUTE],
+    ['1 hour and 30 minutes', 90 * MINUTE],
+    ['3 hrs', 3 * HOUR],
+    ['1hr 15m', 75 * MINUTE],
+    ['2 days', 2 * DAY],
+    ['1 day', DAY],
+    ['1w', 7 * DAY],
+    ['2 weeks', 14 * DAY],
+    ['1 week 2 days', 9 * DAY],
+    ['30 seconds', 30_000],
   ])('%s', (text, ms) => {
     expect(parseDuration(text)).toBe(ms);
   });
-  test.each(['', '2', 'h', '30m1h', '1.5h', '-2h', '2 hours', '0m'])('not %p', (text) => {
+  // biome-ignore format: a table
+  test.each([
+    '', '2', 'h', '30m1h', '1.5h', '-2h', '0m', 'two hours', '2 months', '2 hours 1 day',
+    '1 hour 2 hours', '2 hours later', 'hours 2', '2 hours and', 'and 2 hours',
+  ])('not %p', (text) => {
     expect(parseDuration(text)).toBeNull();
   });
 });
@@ -72,6 +92,9 @@ describe('times as typed', () => {
     ['2026-12-17T09:00', local(2026, 12, 17, 9)],
     ['2026-12-17T09:00:00Z', Date.UTC(2026, 11, 17, 9)],
     ['in 2h', NOW + 2 * HOUR],
+    ['in 6 minutes', NOW + 6 * MINUTE],
+    ['in 1 hour 30 min', NOW + 90 * MINUTE],
+    ['in 2 days', NOW + 2 * DAY],
   ])('%s', (text, ms) => {
     expect(at(text)).toBe(ms);
   });

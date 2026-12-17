@@ -96,6 +96,7 @@ export function RootLayout(): ReactNode {
     goTerminals: () => void navigate({ to: '/sessions/{-$id}', params: { id: undefined } }),
     goTodo: () => void navigate({ to: '/todo' }),
     goInbox: () => void navigate({ to: '/inbox' }),
+    goCalendar: () => void navigate({ to: '/calendar' }),
     goMaster: () => {
       if (settings?.master !== false) void navigate({ to: '/master' });
     },

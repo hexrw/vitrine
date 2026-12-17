@@ -77,7 +77,12 @@ import {
   TODO_PAGE,
 } from '@/lib/glossary';
 import { PAGE_ACTION } from '@/lib/glossary-menus';
-import { AGENDA_PAGE, REMIND_ME, REMINDER_PALETTE_WORDS } from '@/lib/glossary-reminders';
+import {
+  AGENDA_PAGE,
+  CALENDAR_PAGE,
+  REMIND_ME,
+  REMINDER_PALETTE_WORDS,
+} from '@/lib/glossary-reminders';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { hitTarget, KIND_TITLE } from '@/lib/hits';
 import { hostedLook, hostedTitle, rowTitle, shortPath } from '@/lib/hosted';
@@ -449,11 +454,19 @@ export default function CommandPalette({
       run: then(() => openRemind()),
     },
     {
+      id: 'calendar',
+      label: CALENDAR_PAGE,
+      words: REMINDER_PALETTE_WORDS.calendar,
+      icon: CalendarDays,
+      hint: hintOf('goCalendar'),
+      run: then(() => void navigate({ to: '/calendar' })),
+    },
+    {
       id: 'agenda',
       label: AGENDA_PAGE,
       words: REMINDER_PALETTE_WORDS.agenda,
       icon: CalendarDays,
-      run: then(() => void navigate({ to: '/agenda' })),
+      run: then(() => void navigate({ to: '/calendar', search: { view: 'agenda' } })),
     },
     {
       id: 'todo',

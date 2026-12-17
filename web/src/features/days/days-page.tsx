@@ -19,7 +19,7 @@ import { type DayEntry, dayEntries, dayLanes, milestoneAnchor } from '@/lib/day-
 import { addDays, dayTitle, isoDay, olderRange, weeksToReach } from '@/lib/days';
 import { decisionVerb } from '@/lib/decisions';
 import { fileUrl } from '@/lib/files';
-import { clockTime } from '@/lib/format';
+import { clockTime, formatDate } from '@/lib/format';
 import { groupOf, KIND_LABEL } from '@/lib/kinds';
 import { duration } from '@/lib/timeline';
 import { cn } from '@/lib/utils';
@@ -379,10 +379,10 @@ function SessionDay({ session, milestones }: { session: DaySession; milestones: 
 
 function DaySection({ day, today }: { day: Day; today: string }) {
   const title = dayTitle(day.day, today);
-  const long = new Date(`${day.day}T12:00:00`).toLocaleDateString(undefined, {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
+  const long = formatDate(new Date(`${day.day}T12:00:00`).getTime(), {
+    weekday: true,
+    long: true,
+    year: 'never',
   });
   const bySession = new Map<string, Milestone[]>();
   for (const m of day.milestones) {
