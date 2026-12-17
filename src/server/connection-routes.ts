@@ -1,25 +1,56 @@
-// Settings' Jira connections (src/shared/types.ts, Jira connections): the Jira sites Vitrine reads,
-// where each one's login comes from, testing a login, connecting a site (its login checked against
-// the site first, kept in <data>/connections.json, src/core/connections.ts) and removing one
-// connected here. Mounted on the terminal bridge, so behind the same checks as every
+// Settings' Connections (src/shared/types.ts, Jira connections and Connections): every login
+// Vitrine reads for GitHub, GitLab and Jira and where each comes from (src/core/connection-list.ts),
+// testing a login, adding one (checked against the provider first, kept in
+// <data>/connections.json, src/core/connections.ts), removing one added here, and Move into
+// Vitrine for one from the environment or secrets.env. Mounted on the terminal bridge, so behind the same checks as every
 // hosted-sessions endpoint (src/server/terminals.ts): an endpoint that takes an API token is
 // reachable only from this server's own pages on this machine. The token goes one way: nothing
 // here answers with it, and every message is scrubbed of it before it leaves or is logged.
 import type { Hono } from 'hono';
 import {
+  allLogins,
+  checkLogin,
+  connectionView,
+  keepLogin,
+  listConnections,
+  projectsUsing,
+} from '../core/connection-list.ts';
+import {
   basicAuth,
   type CheckOptions,
   checkJiraLogin,
+  checkTokenLogin,
   connectionsFile,
+  type ForgeKind,
+  forgeAddress,
   type JiraLogin,
   jiraLoginInput,
   jiraSiteAddress,
+  rememberCheck,
   removeJiraSite,
+  removeLogin,
+  saveGitHubLogin,
+  saveGitLabLogin,
   saveJiraSite,
   scrub,
+  tokenLoginInput,
 } from '../core/connections.ts';
-import { type JiraCredential, jiraSites } from '../core/providers/credentials.ts';
+import type { Db } from '../core/db.ts';
+import {
+  type Credentials,
+  githubLogin,
+  gitlabLogin,
+  type JiraCredential,
+  jiraSites,
+  machineCredentials,
+} from '../core/providers/credentials.ts';
 import type {
+  Connection,
+  ConnectionMoveResponse,
+  ConnectionProvider,
+  ConnectionRemoveResponse,
+  ConnectionsResponse,
+  ConnectResponse,
   JiraConnectError,
   JiraConnection,
   JiraConnectionsResponse,
@@ -32,7 +63,19 @@ export const CONNECTIONS_PREFIX = '/api/connections';
 export interface ConnectionOptions extends CheckOptions {
   /** Where a connection's outcome is said (never with its token); the server's log by default. */
   log?: (line: string) => void;
+  /** Where gh's and glab's logins are asked; the machine's by default. */
+  credentials?: Credentials;
 }
+
+let machine: Credentials | null = null;
+const FORGES: readonly string[] = ['github', 'gitlab'];
+const isForge = (p: string): p is ForgeKind => FORGES.includes(p);
+const isProvider = (p: string): p is ConnectionProvider => p === 'jira' || isForge(p);
+const NAME: Record<ConnectionProvider, string> = {
+  github: 'GitHub',
+  gitlab: 'GitLab',
+  jira: 'Jira',
+};
 
 function siteView(site: JiraCredential): JiraConnection {
   const source = site.source === 'env' || site.source === 'file' ? site.source : 'settings';
@@ -57,9 +100,23 @@ export function connectionRoutes(
   app: Hono,
   options: ConnectionOptions,
   body: (req: Request) => Promise<Record<string, unknown>>,
+  db: Db | null = null,
 ): void {
   const log = options.log ?? ((line: string) => console.error(line));
   const find = (host: string) => jiraSites().find((s) => s.host === host) ?? null;
+  const credentials = () => {
+    if (options.credentials) return options.credentials;
+    machine ??= machineCredentials();
+    return machine;
+  };
+  const using = () => projectsUsing(db);
+  const loginOfHost = async (provider: ConnectionProvider, host: string) =>
+    (await allLogins(db, credentials())).find((l) => l.provider === provider && l.host === host) ??
+    null;
+  const viewOf = async (provider: ConnectionProvider, host: string): Promise<Connection | null> => {
+    const login = await loginOfHost(provider, host);
+    return login ? connectionView(login, using()) : null;
+  };
 
   app.get(`${CONNECTIONS_PREFIX}/jira`, (c) =>
     c.json({
@@ -98,6 +155,7 @@ export function connectionRoutes(
     const { login } = input;
     try {
       const checked = await checkJiraLogin(login, options);
+      if (find(login.host)) rememberCheck('jira', login.host, checked);
       if (!checked.ok) {
         return c.json(
           { error: checked.problem, field: checked.field } satisfies JiraConnectError,
@@ -112,7 +170,14 @@ export function connectionRoutes(
   });
 
   app.put(`${CONNECTIONS_PREFIX}/jira`, async (c) => {
-    const input = jiraLoginInput(await body(c.req.raw));
+    const typed = await body(c.req.raw);
+    if (typeof typed.token !== 'string' || typed.token.trim() === '') {
+      // Edit: the token of the site added here, kept as it is.
+      const site = jiraSiteAddress(typeof typed.site === 'string' ? typed.site : '');
+      const kept = 'host' in site ? find(site.host) : null;
+      if (kept?.source === 'settings') typed.token = kept.token;
+    }
+    const input = jiraLoginInput(typed);
     if ('problem' in input) {
       return c.json({ error: input.problem, field: input.field } satisfies JiraConnectError, 400);
     }
@@ -144,6 +209,7 @@ export function connectionRoutes(
         account: checked.account,
         connectedAt: Date.now(),
       });
+      rememberCheck('jira', login.host, checked);
       log(`vitrine: jira ${login.host}: connected as ${checked.account}`);
       const site = find(login.host);
       if (!site) throw new Error(`${login.host} was saved but cannot be read back`);
@@ -167,8 +233,180 @@ export function connectionRoutes(
     if (site && site.source !== 'settings') {
       return c.json({ error: `${host} comes from ${whereOf(site)}: remove it there.` }, 409);
     }
+    const projects = using()('jira', host);
     if (!removeJiraSite(host)) return c.json({ error: `${host} is not connected here.` }, 404);
     log(`vitrine: jira ${host}: removed`);
-    return c.json({ ok: true });
+    return c.json({ ok: true, projects } satisfies ConnectionRemoveResponse);
+  });
+
+  // ------------------------------------------------- every provider (Connections)
+
+  app.get(CONNECTIONS_PREFIX, async (c) =>
+    c.json({
+      connections: await listConnections(db, credentials()),
+      file: connectionsFile(),
+    } satisfies ConnectionsResponse),
+  );
+
+  app.post(`${CONNECTIONS_PREFIX}/:provider/test`, async (c) => {
+    const provider = c.req.param('provider');
+    if (!isForge(provider)) return c.json({ error: `No provider called ${provider}.` }, 404);
+    const typed = await body(c.req.raw);
+    let token: string;
+    let address: { url: string; host: string };
+    if (typeof typed.token !== 'string' || typed.token.trim() === '') {
+      const site = forgeAddress(provider, typeof typed.site === 'string' ? typed.site : '');
+      if ('problem' in site) {
+        return c.json({ error: site.problem, field: 'site' } satisfies JiraConnectError, 400);
+      }
+      const kept = await loginOfHost(provider, site.host);
+      if (!kept) {
+        const error = `Paste the token: no login is kept for ${site.host}.`;
+        return c.json({ error, field: 'token' } satisfies JiraConnectError, 400);
+      }
+      token = kept.credential.token;
+      address = { url: kept.url, host: kept.host };
+    } else {
+      const input = tokenLoginInput(provider, typed);
+      if ('problem' in input) {
+        return c.json({ error: input.problem, field: input.field } satisfies JiraConnectError, 400);
+      }
+      token = input.login.token;
+      address = input.login;
+    }
+    try {
+      const checked = await checkTokenLogin({ kind: provider, ...address, token }, options);
+      if (await loginOfHost(provider, address.host)) rememberCheck(provider, address.host, checked);
+      if (!checked.ok) {
+        return c.json(
+          { error: checked.problem, field: checked.field } satisfies JiraConnectError,
+          422,
+        );
+      }
+      return c.json({ account: checked.account } satisfies JiraTestResponse);
+    } catch (error) {
+      const why = scrub(error instanceof Error ? error.message : String(error), token);
+      return c.json({ error: `The test did not run: ${why}`, field: null }, 500);
+    }
+  });
+
+  app.put(`${CONNECTIONS_PREFIX}/:provider`, async (c) => {
+    const provider = c.req.param('provider');
+    if (!isForge(provider)) return c.json({ error: `No provider called ${provider}.` }, 404);
+    const typed = await body(c.req.raw);
+    const current = (host: string) =>
+      provider === 'github' ? githubLogin(host) : gitlabLogin(host);
+    if (typeof typed.token !== 'string' || typed.token.trim() === '') {
+      // Edit: the token added here, kept as it is.
+      const site = forgeAddress(provider, typeof typed.site === 'string' ? typed.site : '');
+      const kept = 'host' in site ? current(site.host) : null;
+      if (kept?.source === 'settings') typed.token = kept.token;
+    }
+    const input = tokenLoginInput(provider, typed);
+    if ('problem' in input) {
+      return c.json({ error: input.problem, field: input.field } satisfies JiraConnectError, 400);
+    }
+    const { login } = input;
+    const name = NAME[provider];
+    try {
+      const existing = current(login.host);
+      if (existing && existing.source !== 'settings') {
+        const where = existing.source === 'env' ? "the server's environment" : 'secrets.env';
+        return c.json(
+          {
+            error: `${login.host} has a ${name} login from ${where}: change it there, or use Move into Vitrine.`,
+            field: 'site',
+          } satisfies JiraConnectError,
+          409,
+        );
+      }
+      const checked = await checkTokenLogin(login, options);
+      if (!checked.ok) {
+        log(`vitrine: ${provider} ${login.host}: not connected: ${checked.problem}`);
+        return c.json(
+          { error: checked.problem, field: checked.field } satisfies JiraConnectError,
+          422,
+        );
+      }
+      const stamp = { token: login.token, account: checked.account, connectedAt: Date.now() };
+      if (provider === 'github') saveGitHubLogin({ host: login.host, ...stamp });
+      else saveGitLabLogin({ url: login.url, ...stamp });
+      rememberCheck(provider, login.host, checked);
+      log(`vitrine: ${provider} ${login.host}: connected as ${checked.account}`);
+      const connection = await viewOf(provider, login.host);
+      if (!connection) throw new Error(`${login.host} was saved but cannot be read back`);
+      return c.json({ connection } satisfies ConnectResponse, 201);
+    } catch (error) {
+      const why = scrub(error instanceof Error ? error.message : String(error), login.token);
+      log(`vitrine: ${provider} ${login.host}: not connected: ${why}`);
+      return c.json(
+        {
+          error: `${login.host} was not connected: ${why}`,
+          field: null,
+        } satisfies JiraConnectError,
+        500,
+      );
+    }
+  });
+
+  app.delete(`${CONNECTIONS_PREFIX}/:provider/:host`, async (c) => {
+    const provider = c.req.param('provider');
+    if (!isForge(provider)) return c.json({ error: `No provider called ${provider}.` }, 404);
+    const host = c.req.param('host').toLowerCase();
+    const login = await loginOfHost(provider, host);
+    if (login && login.credential.source !== 'settings') {
+      return c.json(
+        {
+          error: `${host}'s ${NAME[provider]} login is not from here: remove it where it comes from.`,
+        },
+        409,
+      );
+    }
+    const projects = using()(provider, host);
+    if (!removeLogin(provider, host)) {
+      return c.json({ error: `${host} has no ${NAME[provider]} login added here.` }, 404);
+    }
+    log(`vitrine: ${provider} ${host}: removed`);
+    return c.json({ ok: true, projects } satisfies ConnectionRemoveResponse);
+  });
+
+  /** Move into Vitrine: a login from the environment or secrets.env, copied once it passes. */
+  app.post(`${CONNECTIONS_PREFIX}/:provider/:host/move`, async (c) => {
+    const provider = c.req.param('provider');
+    if (!isProvider(provider)) return c.json({ error: `No provider called ${provider}.` }, 404);
+    const host = c.req.param('host').toLowerCase();
+    const login = await loginOfHost(provider, host);
+    if (!login) return c.json({ error: `No ${NAME[provider]} login is read for ${host}.` }, 404);
+    const { source, token } = login.credential;
+    if (source !== 'env' && source !== 'file') {
+      return c.json(
+        { error: `${host}'s ${NAME[provider]} login is not from the environment or secrets.env.` },
+        409,
+      );
+    }
+    try {
+      const checked = await checkLogin(login, options);
+      rememberCheck(provider, host, checked);
+      if (!checked.ok) {
+        return c.json(
+          {
+            error: `Not moved: ${checked.problem}`,
+            field: checked.field,
+          } satisfies JiraConnectError,
+          422,
+        );
+      }
+      keepLogin(login, checked.account);
+      log(`vitrine: ${provider} ${host}: copied into connections.json`);
+      const connection = connectionView(login, using());
+      return c.json({
+        connection,
+        delete: connection.variables,
+      } satisfies ConnectionMoveResponse);
+    } catch (error) {
+      const why = scrub(error instanceof Error ? error.message : String(error), token);
+      log(`vitrine: ${provider} ${host}: not moved: ${why}`);
+      return c.json({ error: `${host} was not moved: ${why}`, field: null }, 500);
+    }
   });
 }

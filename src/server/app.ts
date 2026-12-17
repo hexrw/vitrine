@@ -8,6 +8,7 @@ import * as browse from '../core/browse.ts';
 import { sessionCaches } from '../core/cache.ts';
 import { dayOf, daysBetween } from '../core/calendar.ts';
 import { sessionContext } from '../core/compact.ts';
+import { lastCheck } from '../core/connections.ts';
 import {
   checkStatement,
   DataError,
@@ -31,7 +32,7 @@ import { Indexer, locateTranscript } from '../core/indexer.ts';
 import { claudeDir, HOST, homeDir, webDir } from '../core/paths.ts';
 import { sessionPlan } from '../core/plan.ts';
 import { sessionSections } from '../core/project-sections.ts';
-import { jiraSites } from '../core/providers/credentials.ts';
+import { type Credentials, jiraSites, machineCredentials } from '../core/providers/credentials.ts';
 import {
   closeRecord,
   createRecord,
@@ -54,7 +55,12 @@ import { heavyMarks } from '../core/spend.ts';
 import { storageReport } from '../core/storage.ts';
 import * as store from '../core/store.ts';
 import { ProviderSync } from '../core/sync.ts';
-import { parseSources, saveSources, sourcePlan } from '../core/ticket-sources.ts';
+import {
+  type GitHubLoginKnown,
+  parseSources,
+  saveSources,
+  sourcePlan,
+} from '../core/ticket-sources.ts';
 import { closeOlder, closeTodo, listTodo } from '../core/todo.ts';
 import { sessionUsage, USAGE_ROWS_MAX, usageRollup } from '../core/usage.ts';
 import { whereSoon } from '../core/where-running.ts';
@@ -208,6 +214,8 @@ export class ChangeHub {
 export interface AppOptions {
   db: Db;
   hub: ChangeHub;
+  /** Where GitHub's login is found for a project's ticket sources; the machine's by default. */
+  credentials?: Credentials;
   /** The built UI; defaults to web/dist. */
   webRoot?: string;
   heartbeatMs?: number;
@@ -459,8 +467,10 @@ export function createApp({
   boardToken = () => secret('boardToken'),
   gateLog = new GateLog(),
   icons = new IconSource({ allowed: () => getSettings(db).iconFetch !== false }),
+  credentials,
 }: AppOptions) {
   const app = new Hono();
+  let githubCredentials: Credentials | undefined = credentials;
   app.use('*', releaseHeadBody);
 
   /** Tells the pages of the item's session. */
@@ -876,22 +886,37 @@ export function createApp({
     return c.json({ ...found, now: Date.now() } satisfies ProjectResponse);
   });
 
-  // Where the New session dialog's Ticket field searches for the project (ticket-sources.ts).
-  const ticketSources = (id: string) =>
-    RECORD_ID.test(id) ? (sourcePlan(db, id, jiraSites())?.view ?? null) : null;
-  app.get('/api/projects/:id/ticket-sources', (c) => {
-    const view = ticketSources(c.req.param('id'));
+  // Where the New session dialog's Ticket field searches for the project (ticket-sources.ts),
+  // with whether its GitHub host has a login (gh's asked through the cached helper) and as whom.
+  const githubKnown = async (id: string): Promise<GitHubLoginKnown | null> => {
+    const host = sourcePlan(db, id, [])?.github.host;
+    if (!host) return null;
+    githubCredentials ??= machineCredentials();
+    const found = await githubCredentials.github(host);
+    return {
+      found: found !== null,
+      account: found?.account ?? lastCheck('github', host)?.account ?? null,
+    };
+  };
+  const ticketSources = async (id: string) =>
+    RECORD_ID.test(id)
+      ? (sourcePlan(db, id, jiraSites(), await githubKnown(id))?.view ?? null)
+      : null;
+  app.get('/api/projects/:id/ticket-sources', async (c) => {
+    const view = await ticketSources(c.req.param('id'));
     if (!view) return c.json({ error: 'no such project' }, 404);
     return c.json(view satisfies ProjectTicketSourcesResponse);
   });
 
   app.put('/api/projects/:id/ticket-sources', async (c) => {
     const id = c.req.param('id');
-    if (!ticketSources(id)) return c.json({ error: 'no such project' }, 404);
+    if (!RECORD_ID.test(id) || !sourcePlan(db, id, [])) {
+      return c.json({ error: 'no such project' }, 404);
+    }
     const settings = parseSources((await readBody(c)) ?? {});
     if (typeof settings === 'string') return c.json({ error: settings }, 400);
     saveSources(db, id, settings);
-    return c.json(ticketSources(id) satisfies ProjectTicketSourcesResponse | null);
+    return c.json((await ticketSources(id)) satisfies ProjectTicketSourcesResponse | null);
   });
 
   app.get('/api/work-items', (c) =>

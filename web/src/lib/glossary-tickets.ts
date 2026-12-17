@@ -1,5 +1,5 @@
-// Ticket sources and the Jira connection, in words: the New session dialog's Ticket field (where
-// its list comes from), the project page's Ticket sources section and Settings' Jira connection.
+// Ticket sources and connections, in words: the New session dialog's Ticket field (where its list
+// comes from), the project page's Ticket sources section and Settings' Connections.
 // Loaded only with those, never with the board.
 
 export const TICKET_SOURCES = {
@@ -15,13 +15,6 @@ export const TICKET_SOURCES = {
   automatic: 'Automatic',
   on: 'On',
   off: 'Off',
-  /** What Automatic means for each source, said beside the choice. */
-  githubAuto: (on: boolean) =>
-    on ? 'On: its repository is on GitHub.' : 'Off: its repository is not on GitHub.',
-  jiraAuto: (on: boolean) =>
-    on
-      ? 'On: a Jira site is connected and a project key is known.'
-      : 'Off until a Jira site is connected and a project key is known.',
   site: 'Site',
   projectKey: 'Project key',
   projectKeyHint: (suggested: string | null) =>
@@ -37,42 +30,88 @@ export const TICKET_SOURCES = {
   searches: 'The Ticket field searches',
   searchesNothing: 'The Ticket field lists only the tickets its sessions named.',
   connectJira: 'Connect a Jira site',
+  connectGitHub: 'Connect GitHub',
   unreadable: 'The ticket sources could not be read',
+  /** The line under each source, from what the server answered for the settings as saved. */
+  searching: (mode: string, label: string, account: string | null) =>
+    `${mode}: searching ${label}${account ? ` as ${account}` : ''}`,
+  notSearching: (mode: string, name: string, reason: string) =>
+    `${mode}: not searching ${name}, because ${reason}`,
+  offLine: (name: string) => `Off: not searching ${name}.`,
+  /** A connected site in the Site list, with the account it reads as. */
+  siteOption: (host: string, account: string | null) => (account ? `${host} (${account})` : host),
+  keyChoice: (key: string) => `Use ${key}`,
+  howTitle: 'How this works',
+  how: [
+    'A Jira site is connected once, in Settings, Connections: its address, your account’s email and an API token. A GitHub login is set up there too, or comes from gh.',
+    'Each project then picks which site and project key to search, or a JQL filter.',
+    'Left on Automatic, GitHub is searched when the project’s repository is on GitHub, and Jira when a site is connected and the keys of the project’s tickets suggest a project key.',
+    'New session’s Ticket field then searches these sources as you type, besides the tickets the project’s sessions named.',
+  ],
 } as const;
 
-export const JIRA_CONNECTION = {
-  title: 'Jira',
+/** Settings' Connections: every GitHub, GitLab and Jira login Vitrine reads. */
+export const CONNECTIONS = {
+  title: 'Connections',
   about:
-    'A Jira Cloud site’s address, your account’s email and an API token. The token is kept on this machine, readable by you only, and is never shown again.',
-  site: 'Site address',
-  siteHint: 'example.atlassian.net',
-  email: 'Account email',
-  emailHint: 'me@example.com',
-  token: 'API token',
-  tokenHint: 'Paste the token',
-  tokenKept: 'Leave empty to keep the token saved',
-  makeToken: 'Make an API token',
-  test: 'Test connection',
+    'The GitHub, GitLab and Jira logins Vitrine reads, wherever each comes from. A login added here is kept on this machine, readable by you only, and its token is never shown again.',
+  provider: { github: 'GitHub', gitlab: 'GitLab', jira: 'Jira' },
+  add: { github: 'Add GitHub', gitlab: 'Add GitLab', jira: 'Add a Jira site' },
+  /** The palette's entry that opens the row with its Add buttons. */
+  addOne: 'Add a connection',
+  none: 'No login yet. Add one, or set one in the environment.',
+  fromGh: 'The machine’s GitHub login (gh)',
+  fromGlab: 'The machine’s GitLab login (glab)',
+  fromHere: 'Added here',
+  fromEnv: (names: string) => `The environment: ${names}`,
+  fromFile: (names: string) => `secrets.env: ${names}`,
+  as: (account: string) => `As ${account}`,
+  notTested: 'Not tested yet',
+  usedBy: 'Used by',
+  usedByNone: 'No project uses it yet.',
+  test: 'Test',
   testing: 'Testing',
+  edit: 'Edit',
+  remove: 'Remove',
+  move: 'Move into Vitrine',
+  moving: 'Moving',
+  /** A login copied into Vitrine that the environment still holds. */
+  copied: (names: string) =>
+    `Kept in Vitrine too, but the environment still wins until you delete ${names}.`,
+  deleteEnv: (names: string) =>
+    `${names} from the server’s environment (its shell profile or service)`,
+  deleteFile: (names: string) => `the lines ${names} from secrets.env`,
+  moved: (what: string) =>
+    `Copied into Vitrine. Now delete ${what}: until then the environment wins.`,
+  removeAsk: (host: string, projects: string) =>
+    projects
+      ? `Remove ${host}? ${projects} will stop searching it.`
+      : `Remove ${host}? No project uses it.`,
+  removed: (host: string) => `${host} removed`,
+  works: (account: string) => `It works: the provider knows this login as ${account}.`,
+  saved: (host: string) => `${host} connected`,
   save: 'Save',
   saving: 'Saving',
-  remove: 'Remove',
-  removeAsk: (host: string) =>
-    `Remove ${host}? Vitrine stops reading its tickets until it is connected again.`,
-  removed: (host: string) => `${host} removed`,
-  works: (account: string) => `Connected: Jira knows this login as ${account}.`,
-  saved: (host: string) => `${host} connected`,
-  connected: (account: string | null) => (account ? `Connected as ${account}` : 'Connected'),
-  /** Where a site's login comes from, when not from here (one from here can be removed here). */
-  from: (source: 'env' | 'file' | 'settings') =>
-    source === 'env'
-      ? "From the server's environment: change it there."
-      : source === 'file'
-        ? 'From secrets.env: change it there.'
-        : '',
-  none: 'No Jira site is connected.',
-  another: 'Connect another site',
-  change: 'Change',
   cancel: 'Cancel',
-  unreadable: 'The Jira sites could not be read',
+  token: 'Token',
+  apiToken: 'API token',
+  tokenHint: 'Paste the token',
+  tokenKept: 'Leave empty to keep the token saved',
+  host: 'Host',
+  site: 'Site address',
+  email: 'Account email',
+  emailHint: 'me@example.com',
+  /** Where each provider's token is made, and what it must be allowed to read. */
+  tokenAbout: {
+    github:
+      'Make a fine-grained token with read access to the repositories’ issues, pull requests and metadata (a classic token: repo). Leave Host empty for github.com.',
+    gitlab: 'Make a personal access token with the read_api scope.',
+    jira: 'Make an API token for your Atlassian account: it reads what that account can read.',
+  },
+  tokenPage: {
+    github: 'Make a token on GitHub',
+    gitlab: 'Make a token on GitLab',
+    jira: 'Make an API token',
+  },
+  unreadable: 'The connections could not be read',
 } as const;

@@ -1,19 +1,28 @@
 // The project page's Ticket sources: where New session's Ticket field searches for this project
 // (GitHub, Jira with a project key or a JQL filter, both, or neither), each Automatic by default
-// (src/core/ticket-sources.ts says what that gives), with what the field searches as saved, and
-// the way to Settings when no Jira site is connected. One Save for the panel.
+// (src/core/ticket-sources.ts says what that gives), a line under each saying what it does as
+// saved and why not, and the way to finish here: Connect a Jira site or Connect GitHub opens the
+// same form as Settings in a dialog, and connecting a site sets it and the suggested key, ready
+// to Save. One Save for the panel.
 import type {
   ProjectTicketSourcesResponse,
   TicketSourceSettings,
   TicketSourceState,
 } from '@shared/types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
-import { CircleAlert } from 'lucide-react';
+import { ChevronRight, CircleAlert, CircleCheck } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { saveTicketSources, ticketSourcesQuery } from '@/api/tickets';
 import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -28,7 +37,9 @@ import { Spinner } from '@/components/ui/spinner';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { InlineError } from '@/features/errors/error-box';
 import { toastFailure } from '@/features/errors/toast-failure';
-import { TICKET_SOURCES } from '@/lib/glossary-tickets';
+import { ConnectionForm } from '@/features/settings/connection-form';
+import { afterConnect, sourceLine } from '@/lib/connections';
+import { CONNECTIONS, TICKET_SOURCES } from '@/lib/glossary-tickets';
 
 const HEADING = 'mb-1 font-semibold text-[0.9375rem] tracking-[-0.01em]';
 export const TICKET_SOURCES_ANCHOR = 'ticket-sources';
@@ -65,14 +76,75 @@ function Switch3({
   );
 }
 
-/** Why a source, as saved, is not searched; nothing when it is (the foot says what is). */
-function StateLine({ state }: { state: TicketSourceState }) {
-  if (state.on || !state.problem) return null;
+/** What a source does as saved, in plain words, and why not when it does not search. */
+function StateLine({
+  state,
+  settings,
+}: {
+  state: TicketSourceState;
+  settings: TicketSourceSettings;
+}) {
+  const Icon = state.on ? CircleCheck : CircleAlert;
   return (
-    <p className="flex min-w-0 items-start gap-1.5 text-muted-foreground text-sm">
-      <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-      <span className="min-w-0 break-words">{state.problem}</span>
+    <p
+      className="flex min-w-0 items-start gap-1.5 text-muted-foreground text-sm"
+      data-testid={`ticket-source-line-${state.source}`}
+    >
+      <Icon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+      <span className="min-w-0 break-words">{sourceLine(state, settings)}</span>
     </p>
+  );
+}
+
+/** Connect a Jira site or GitHub: the form Settings shows, in a dialog. */
+function ConnectDialog({
+  provider,
+  site,
+  open,
+  onOpenChange,
+  onSaved,
+}: {
+  provider: 'jira' | 'github';
+  site: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSaved: (host: string) => void;
+}) {
+  const title = provider === 'jira' ? TICKET_SOURCES.connectJira : TICKET_SOURCES.connectGitHub;
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{CONNECTIONS.about}</DialogDescription>
+        </DialogHeader>
+        <ConnectionForm
+          provider={provider}
+          initialSite={site}
+          onSaved={onSaved}
+          onCancel={() => onOpenChange(false)}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function HowItWorks() {
+  return (
+    <Collapsible className="px-4 py-3">
+      <CollapsibleTrigger className="group flex items-center gap-1 text-sm underline-offset-2 hover:underline">
+        <ChevronRight
+          aria-hidden="true"
+          className="size-4 transition-transform group-data-[state=open]:rotate-90"
+        />
+        {TICKET_SOURCES.howTitle}
+      </CollapsibleTrigger>
+      <CollapsibleContent className="mt-2 grid gap-1.5 text-muted-foreground text-sm">
+        {TICKET_SOURCES.how.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -80,9 +152,10 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
   const queryClient = useQueryClient();
   const ids = { key: useId(), jql: useId(), site: useId() };
   const [draft, setDraft] = useState<TicketSourceSettings>(data.settings);
-  // A save elsewhere (another tab) shows here unless something is being changed.
+  // A save elsewhere (another tab) shows here; the same settings read again (after connecting a
+  // site, which changes the sites, not the settings) keep what is being changed.
   const [seen, setSeen] = useState(data.settings);
-  if (seen !== data.settings) {
+  if (JSON.stringify(seen) !== JSON.stringify(data.settings)) {
     setSeen(data.settings);
     setDraft(data.settings);
   }
@@ -99,6 +172,9 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
   });
   const [github, jira] = data.sources;
   const sites = data.suggested.jiraSites;
+  const accounts = new Map((data.sites ?? []).map((s) => [s.host, s.account]));
+  const [connecting, setConnecting] = useState<'jira' | 'github' | null>(null);
+  const suggestedKey = data.suggested.jiraProject;
   const jiraOff = draft.jira === false;
   const searched = data.sources.filter((s) => s.on && s.label);
 
@@ -120,13 +196,19 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
           value={choiceOf(draft.github)}
           onChange={(c) => setDraft((d) => ({ ...d, github: flagOf(c) }))}
         />
-        <div className="grid gap-1 sm:col-span-2">
-          {draft.github === null && (
-            <p className="text-muted-foreground text-sm">
-              {TICKET_SOURCES.githubAuto(data.suggested.githubRepo !== null)}
-            </p>
+        <div className="grid gap-2 sm:col-span-2">
+          {github && <StateLine state={github} settings={data.settings} />}
+          {github?.connect === 'github' && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="w-fit"
+              onClick={() => setConnecting('github')}
+            >
+              {TICKET_SOURCES.connectGitHub}
+            </Button>
           )}
-          {github && <StateLine state={github} />}
         </div>
       </div>
 
@@ -141,11 +223,7 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
           onChange={(c) => setDraft((d) => ({ ...d, jira: flagOf(c) }))}
         />
         <div className="grid gap-3 sm:col-span-2">
-          {draft.jira === null && (
-            <p className="text-muted-foreground text-sm">
-              {TICKET_SOURCES.jiraAuto(sites.length > 0 && data.suggested.jiraProject !== null)}
-            </p>
-          )}
+          {jira && <StateLine state={jira} settings={data.settings} />}
           {!jiraOff && sites.length > 0 && (
             <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,8rem)_minmax(0,1fr)]">
               <div className="grid min-w-0 content-start gap-1.5">
@@ -164,7 +242,7 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
                   <SelectContent>
                     {sites.map((host) => (
                       <SelectItem key={host} value={host}>
-                        {host}
+                        {TICKET_SOURCES.siteOption(host, accounts.get(host) ?? null)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -188,6 +266,17 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
                   }
                   className="h-8 uppercase"
                 />
+                {suggestedKey && draft.jiraProject === null && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 w-fit px-2"
+                    onClick={() => setDraft((d) => ({ ...d, jiraProject: suggestedKey }))}
+                  >
+                    {TICKET_SOURCES.keyChoice(suggestedKey)}
+                  </Button>
+                )}
               </div>
               <div className="grid min-w-0 content-start gap-1.5">
                 <Label htmlFor={ids.jql} className="text-[0.8125rem]">
@@ -211,16 +300,37 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
               </div>
             </div>
           )}
-          {jira && <StateLine state={jira} />}
-          {sites.length === 0 && (
-            <Button asChild variant="outline" size="sm" className="w-fit">
-              <Link to="/settings" hash="settings-providers" className="no-underline">
-                {TICKET_SOURCES.connectJira}
-              </Link>
+          {jira?.connect === 'jira' && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="w-fit"
+              onClick={() => setConnecting('jira')}
+            >
+              {TICKET_SOURCES.connectJira}
             </Button>
           )}
         </div>
       </div>
+
+      <HowItWorks />
+      <ConnectDialog
+        provider={connecting ?? 'jira'}
+        site={
+          connecting === 'github'
+            ? (data.suggested.githubHost ?? '')
+            : (data.suggested.jiraSiteNamed ?? '')
+        }
+        open={connecting !== null}
+        onOpenChange={(open) => {
+          if (!open) setConnecting(null);
+        }}
+        onSaved={(host) => {
+          if (connecting === 'jira') setDraft((d) => afterConnect(d, host, suggestedKey));
+          setConnecting(null);
+        }}
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-3 bg-fill/40 px-4 py-3">
         <p className="min-w-0 text-muted-foreground text-sm" aria-live="polite">

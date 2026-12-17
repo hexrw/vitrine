@@ -155,6 +155,8 @@ describe("a project's ticket sources", () => {
       githubRepo: 'example/shop',
       jiraProject: 'PRJ',
       jiraSites: [jira.host],
+      jiraSiteNamed: jira.host,
+      githubHost: 'github.com',
     });
     expect(plan?.view.sources).toEqual([
       {
@@ -163,15 +165,27 @@ describe("a project's ticket sources", () => {
         set: false,
         label: 'example/shop on GitHub',
         problem: null,
+        account: null,
+        reason: null,
+        connect: null,
       },
-      { source: 'jira', on: true, set: false, label: `PRJ on ${jira.host}`, problem: null },
+      {
+        source: 'jira',
+        on: true,
+        set: false,
+        label: `PRJ on ${jira.host}`,
+        problem: null,
+        account: null,
+        reason: null,
+        connect: null,
+      },
     ]);
   });
 
   test('no Jira site connected: Jira stays off and says where to connect one; no remote: GitHub says so', () => {
     expect(sourcePlan(db, SHOP, [])?.view.sources[1]).toMatchObject({
       on: false,
-      problem: 'No Jira site is connected: connect one in Settings, Pull requests and tickets.',
+      problem: 'No Jira site is connected: connect one in Settings, Connections.',
     });
     const notes = sourcePlan(db, NOTES, [site])?.view.sources;
     expect(notes?.[0]).toMatchObject({
@@ -363,17 +377,13 @@ describe('the search layer', () => {
       source: 'jira',
       label: null,
       hits: [],
-      problem: 'No Jira site is connected: connect one in Settings, Pull requests and tickets.',
+      problem: 'No Jira site is connected: connect one in Settings, Connections.',
     });
     expect((await both.search(db, SHOP, 'github', 'csv'))?.hits.map((h) => h.key)).toEqual(['#12']);
     // Jira, on Automatic with no site, is listed off with why; GitHub is searched.
     expect(both.sources(db, SHOP)?.map((s) => [s.source, s.on, s.problem])).toEqual([
       ['github', true, null],
-      [
-        'jira',
-        false,
-        'No Jira site is connected: connect one in Settings, Pull requests and tickets.',
-      ],
+      ['jira', false, 'No Jira site is connected: connect one in Settings, Connections.'],
     ]);
     expect(await both.search(db, 'no-such-project', 'github', 'csv')).toBeNull();
   });

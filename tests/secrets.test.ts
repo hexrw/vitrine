@@ -178,6 +178,7 @@ describe('more Jira sites and GitLab hosts', () => {
       token: 'glpat_work',
       source: 'file',
       api: 'https://git.work.example/api/v4',
+      label: 'WORK',
     });
     expect(await credentials.gitlab('gitlab.com')).toMatchObject({ token: 'glpat_com' });
     expect(await credentials.gitlab('git.other.example')).toBeNull();

@@ -1,8 +1,8 @@
-// Where each provider's login comes from. Vitrine's own secrets first
-// (environment, then data/secrets.env); then the login the owner's own command
-// line tools keep: `gh auth token` for a GitHub host and `glab config get
-// token` for a GitLab host. A Jira site can also be connected in Settings
-// (data/connections.json, see connections.ts), read after the secrets. Tokens are read into
+// Where each provider's login comes from, the one place each provider resolves it: Vitrine's own
+// secrets first (environment, then data/secrets.env); then a login added in Settings, Connections
+// (data/connections.json, see connections.ts); then, for GitHub and GitLab, the login the owner's
+// own command line tools keep: `gh auth token` for a GitHub host and `glab config get token` for a
+// GitLab host. Tokens are read into
 // memory and only ever sent to their own host; they are never printed or logged, and only
 // connections.ts stores one. The helpers run as awaited children
 // with a deadline: one that does not answer is no credential this time, and is asked again next
@@ -15,6 +15,11 @@ import { hostOf, type SecretName, secret, secretStatus, siteSecrets } from '../s
 export interface Credential {
   token: string;
   source: CredentialSource;
+  /** The label of a labelled group of variables (VITRINE_JIRA_TEAM_URL: TEAM); absent otherwise. */
+  label?: string | null;
+  /** Added in Settings: the account the provider answered with then, and when. */
+  account?: string | null;
+  connectedAt?: number | null;
 }
 
 export interface JiraCredential extends Credential {
@@ -22,9 +27,6 @@ export interface JiraCredential extends Credential {
   base: string;
   host: string;
   email: string;
-  /** Connected in Settings: the name Jira answered with then, and when. */
-  account?: string | null;
-  connectedAt?: number | null;
 }
 
 export interface GitLabCredential extends Credential {
@@ -86,7 +88,7 @@ export function jiraSites(): JiraCredential[] {
     email: string,
     token: string,
     source: CredentialSource,
-    extra: Pick<JiraCredential, 'account' | 'connectedAt'> = {},
+    extra: Pick<JiraCredential, 'account' | 'connectedAt' | 'label'> = {},
   ) => {
     const host = hostOf(url);
     if (host && !sites.some((s) => s.host === host)) {
@@ -98,7 +100,7 @@ export function jiraSites(): JiraCredential[] {
   const token = secret('jiraToken');
   if (url && email && token) add(url, email, token, sourceOf('jiraToken') ?? 'env');
   for (const site of siteSecrets('jira')) {
-    if (site.email) add(site.url, site.email, site.token, site.source);
+    if (site.email) add(site.url, site.email, site.token, site.source, { label: site.label });
   }
   for (const site of readConnections().jira) {
     add(site.url, site.email, site.token, 'settings', {
@@ -109,10 +111,52 @@ export function jiraSites(): JiraCredential[] {
   return sites;
 }
 
+/** The GitHub login of `host` from Vitrine's secrets (github.com only), else from the file. */
+export function githubLogin(host: string): Credential | null {
+  const own = host === 'github.com' ? secret('githubToken') : undefined;
+  if (own) return { token: own, source: sourceOf('githubToken') ?? 'env' };
+  const kept = readConnections().github.find((g) => g.host === host);
+  return kept
+    ? {
+        token: kept.token,
+        source: 'settings',
+        account: kept.account,
+        connectedAt: kept.connectedAt,
+      }
+    : null;
+}
+
+const apiOf = (url: string) => `${url.replace(/\/+$/, '')}/api/v4`;
+
 /**
- * The credentials of this machine: Vitrine's secrets, then gh and glab. Cached for ten minutes,
- * except a helper that did not answer within `helperTimeoutMs`: that is no credential this time,
- * and the next call asks again. Jira sites are read afresh each time (jiraSites).
+ * The GitLab login of `host` from Vitrine's secrets (the host of VITRINE_GITLAB_URL, gitlab.com by
+ * default, then a labelled group), else from the file.
+ */
+export function gitlabLogin(host: string): GitLabCredential | null {
+  const url = secret('gitlabUrl') ?? 'https://gitlab.com';
+  const own = hostOf(url) === host ? secret('gitlabToken') : undefined;
+  if (own) return { token: own, source: sourceOf('gitlabToken') ?? 'env', api: apiOf(url) };
+  const site = siteSecrets('gitlab').find((s) => hostOf(s.url) === host);
+  if (site) {
+    return { token: site.token, source: site.source, api: apiOf(site.url), label: site.label };
+  }
+  const kept = readConnections().gitlab.find((g) => hostOf(g.url) === host);
+  return kept
+    ? {
+        token: kept.token,
+        source: 'settings',
+        api: apiOf(kept.url),
+        account: kept.account,
+        connectedAt: kept.connectedAt,
+      }
+    : null;
+}
+
+/**
+ * The credentials of this machine: Vitrine's secrets, then the logins added in Settings, then gh
+ * and glab. The secrets and the file are read afresh each time (small files), so a login added or
+ * removed counts at once; a helper's answer is cached for ten minutes, except one that did not
+ * answer within `helperTimeoutMs`: that is no credential this time, and the next call asks again.
  */
 export function machineCredentials({
   helperTimeoutMs = HELPER_TIMEOUT_MS,
@@ -136,22 +180,15 @@ export function machineCredentials({
   };
   return {
     github: (host) =>
+      githubLogin(host) ??
       later(`github ${host}`, async (): Promise<Credential | null> => {
-        const own = host === 'github.com' ? secret('githubToken') : undefined;
-        if (own) return { token: own, source: sourceOf('githubToken') ?? 'env' };
         const cmd = ['gh', 'auth', 'token', '--hostname', host];
         const token = await helperToken(cmd, helperTimeoutMs);
         return token ? { token, source: 'gh' as const } : null;
       }),
     gitlab: (host) =>
+      gitlabLogin(host) ??
       later(`gitlab ${host}`, async (): Promise<GitLabCredential | null> => {
-        const api = (url: string) => `${url.replace(/\/+$/, '')}/api/v4`;
-        const url = secret('gitlabUrl') ?? 'https://gitlab.com';
-        const configured = hostOf(url);
-        const own = configured === host ? secret('gitlabToken') : undefined;
-        if (own) return { token: own, source: sourceOf('gitlabToken') ?? 'env', api: api(url) };
-        const site = siteSecrets('gitlab').find((s) => hostOf(s.url) === host);
-        if (site) return { token: site.token, source: site.source, api: api(site.url) };
         const cmd = ['glab', 'config', 'get', 'token', '--host', host];
         const token = await helperToken(cmd, helperTimeoutMs);
         return token ? { token, source: 'glab' as const, api: `https://${host}/api/v4` } : null;

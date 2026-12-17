@@ -1,6 +1,7 @@
-// Jira sites connected from Settings (Pull requests and tickets, Jira), and the check a site's
-// login passes: Test connection, and before it is kept. The provider sync and the ticket search
-// (src/core/ticket-search.ts) read them through providers/credentials.ts.
+// Logins added in Settings (Connections): Jira sites, GitHub tokens and GitLab hosts, and the check
+// each login passes: Test, and before it is kept. The provider sync and the ticket search
+// (src/core/ticket-search.ts) read them through providers/credentials.ts, after the environment
+// and secrets.env.
 //
 // Their logins live in <data>/connections.json, which only this module writes: mode 0600, written
 // whole to a new file beside it and renamed over it, so a reader finds the old file or the new one
@@ -23,10 +24,17 @@
 //         "account": "Mira Okafor",                the name Jira answered with when checked
 //         "connectedAt": 1765000000000             when it was connected, in ms
 //       }
+//     ],
+//     "github": [
+//       { "host": "github.com", "token": "…", "account": "octo", "connectedAt": 1765000000000 }
+//     ],
+//     "gitlab": [
+//       { "url": "https://gitlab.example.com", "token": "…", "account": "mira", "connectedAt": … }
 //     ]
 //   }
 //
-// One entry per host, in the order connected. An entry missing a part is ignored.
+// One entry per host and kind, in the order connected. An entry missing a part is ignored. A file
+// written before GitHub and GitLab could be added has only "jira"; the other lists are then empty.
 import { lookup as dnsLookup } from 'node:dns/promises';
 import {
   closeSync,
@@ -52,45 +60,82 @@ export interface StoredJiraSite {
   connectedAt: number | null;
 }
 
+/** A GitHub token added in Settings: github.com, or a GitHub Enterprise host. */
+export interface StoredGitHubLogin {
+  host: string;
+  token: string;
+  /** The login GitHub answered with when it was checked. */
+  account: string | null;
+  connectedAt: number | null;
+}
+
+/** A GitLab host's token added in Settings. */
+export interface StoredGitLabLogin {
+  /** https://gitlab.example.com: scheme and host only. */
+  url: string;
+  token: string;
+  /** The username GitLab answered with when it was checked. */
+  account: string | null;
+  connectedAt: number | null;
+}
+
 export interface ConnectionsFile {
   version: 1;
   jira: StoredJiraSite[];
+  github: StoredGitHubLogin[];
+  gitlab: StoredGitLabLogin[];
 }
+
+export type ConnectionKind = 'jira' | 'github' | 'gitlab';
 
 export const connectionsFile = () => join(homeDir(), 'connections.json');
 
 const text = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 
-/** The sites in the file; none when there is no file or it cannot be read. Never logged: tokens. */
+const listOf = (raw: unknown, key: string): Record<string, unknown>[] => {
+  const list = raw && typeof raw === 'object' ? (raw as Record<string, unknown>)[key] : null;
+  return Array.isArray(list)
+    ? list.filter((e): e is Record<string, unknown> => !!e && typeof e === 'object')
+    : [];
+};
+const stamp = (e: Record<string, unknown>) => ({
+  account: text(e.account),
+  connectedAt: typeof e.connectedAt === 'number' ? e.connectedAt : null,
+});
+
+/** The logins in the file; none when there is no file or it cannot be read. Never logged: tokens. */
 export function readConnections(): ConnectionsFile {
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(connectionsFile(), 'utf8'));
   } catch {
-    return { version: 1, jira: [] };
+    return { version: 1, jira: [], github: [], gitlab: [] };
   }
-  const list =
-    raw && typeof raw === 'object' && Array.isArray((raw as { jira?: unknown }).jira)
-      ? (raw as { jira: unknown[] }).jira
-      : [];
   const jira: StoredJiraSite[] = [];
-  for (const entry of list) {
-    if (!entry || typeof entry !== 'object') continue;
-    const e = entry as Record<string, unknown>;
+  for (const e of listOf(raw, 'jira')) {
     const url = text(e.url);
     const email = text(e.email);
     const token = text(e.token);
     if (!url || !email || !token || !hostOf(url)) continue;
     if (jira.some((s) => hostOf(s.url) === hostOf(url))) continue;
-    jira.push({
-      url,
-      email,
-      token,
-      account: text(e.account),
-      connectedAt: typeof e.connectedAt === 'number' ? e.connectedAt : null,
-    });
+    jira.push({ url, email, token, ...stamp(e) });
   }
-  return { version: 1, jira };
+  const github: StoredGitHubLogin[] = [];
+  for (const e of listOf(raw, 'github')) {
+    const host = text(e.host)?.toLowerCase() ?? null;
+    const token = text(e.token);
+    if (!host || !token || github.some((g) => g.host === host)) continue;
+    github.push({ host, token, ...stamp(e) });
+  }
+  const gitlab: StoredGitLabLogin[] = [];
+  for (const e of listOf(raw, 'gitlab')) {
+    const url = text(e.url);
+    const token = text(e.token);
+    if (!url || !token || !hostOf(url)) continue;
+    if (gitlab.some((g) => hostOf(g.url) === hostOf(url))) continue;
+    gitlab.push({ url, token, ...stamp(e) });
+  }
+  return { version: 1, jira, github, gitlab };
 }
 
 /**
@@ -127,14 +172,47 @@ export function saveJiraSite(site: StoredJiraSite): void {
   writeConnections(data);
 }
 
-/** Removes the site at `host`; false when the file has none. */
-export function removeJiraSite(host: string): boolean {
+/** Adds a GitHub login, or replaces the one for the same host. */
+export function saveGitHubLogin(login: StoredGitHubLogin): void {
   const data = readConnections();
-  const kept = data.jira.filter((s) => hostOf(s.url) !== host);
-  if (kept.length === data.jira.length) return false;
-  writeConnections({ ...data, jira: kept });
+  const at = data.github.findIndex((g) => g.host === login.host);
+  if (at >= 0) data.github[at] = login;
+  else data.github.push(login);
+  writeConnections(data);
+}
+
+/** Adds a GitLab host's login, or replaces the one for the same host. */
+export function saveGitLabLogin(login: StoredGitLabLogin): void {
+  const data = readConnections();
+  const host = hostOf(login.url);
+  const at = data.gitlab.findIndex((g) => hostOf(g.url) === host);
+  if (at >= 0) data.gitlab[at] = login;
+  else data.gitlab.push(login);
+  writeConnections(data);
+}
+
+/** The host of a stored login of any kind. */
+const storedHost = (kind: ConnectionKind, entry: { url?: string; host?: string }) =>
+  kind === 'github' ? (entry.host ?? null) : hostOf(entry.url ?? '');
+
+/** Removes the login of `kind` at `host`; false when the file has none. */
+export function removeLogin(kind: ConnectionKind, host: string): boolean {
+  const data = readConnections();
+  const list: { url?: string; host?: string }[] = data[kind];
+  const kept = list.filter((e) => storedHost(kind, e) !== host);
+  if (kept.length === list.length) return false;
+  writeConnections({ ...data, [kind]: kept });
   return true;
 }
+
+/** Whether the file keeps a login of `kind` at `host`. */
+export function keptHere(kind: ConnectionKind, host: string): boolean {
+  const list: { url?: string; host?: string }[] = readConnections()[kind];
+  return list.some((e) => storedHost(kind, e) === host);
+}
+
+/** Removes the site at `host`; false when the file has none. */
+export const removeJiraSite = (host: string): boolean => removeLogin('jira', host);
 
 /** The permission bits of connections.json, or null when there is no such file. */
 export function connectionsFileMode(): number | null {
@@ -256,6 +334,55 @@ export type CheckResult =
 const obj = (v: unknown): Record<string, unknown> | null =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 
+type Reached =
+  | { result: Awaited<ReturnType<HttpClient['get']>> }
+  | { problem: string; field: ConnectField | null };
+
+/**
+ * One read-only request to a provider, and in words why it could not be made: limited, a name
+ * that does not exist, a host that does not answer. Its answer, whatever the status, otherwise.
+ */
+async function reach(
+  http: HttpClient,
+  url: string,
+  headers: Record<string, string>,
+  login: { url: string; host: string },
+  name: string,
+  options: CheckOptions,
+): Promise<Reached> {
+  const { host } = login;
+  try {
+    return { result: await http.get(url, headers) };
+  } catch (error) {
+    if (error instanceof HttpError && error.kind === 'rate-limited') {
+      return {
+        problem: `${name} is limiting requests from this machine. Try again in a minute.`,
+        field: null,
+      };
+    }
+    if (error instanceof HttpError && error.kind === 'network' && !error.timedOut) {
+      const hostname = new URL(login.url).hostname.replace(/^\[|\]$/g, '');
+      const found = await (options.lookup ?? dnsLookup)(hostname).then(
+        () => true,
+        (e: unknown) => !(obj(e)?.code === 'ENOTFOUND' || obj(e)?.code === 'ENODATA'),
+      );
+      if (!found) {
+        return {
+          problem: `${host} does not exist: no site has that name. Check the address for a typo.`,
+          field: 'site',
+        };
+      }
+    }
+    const timedOut = error instanceof HttpError && error.timedOut;
+    return {
+      problem:
+        `${host} could not be reached (${timedOut ? 'it did not answer in time' : 'the connection failed'}). ` +
+        "Check this machine's network or VPN, then try again.",
+      field: null,
+    };
+  }
+}
+
 /**
  * Asks the site who the login is (GET /rest/api/3/myself, read-only) and says, in plain words,
  * why it was not accepted: a wrong token or email (Jira answers both with 401), an account the
@@ -279,33 +406,16 @@ export async function checkJiraLogin(
     problem: scrub(problem, login.token, auth),
     field,
   });
-  let result: Awaited<ReturnType<HttpClient['get']>>;
-  try {
-    result = await http.get(`${login.url}/rest/api/3/myself`, { Authorization: auth });
-  } catch (error) {
-    if (error instanceof HttpError && error.kind === 'rate-limited') {
-      return fail('Jira is limiting requests from this machine. Try again in a minute.', null);
-    }
-    if (error instanceof HttpError && error.kind === 'network' && !error.timedOut) {
-      const hostname = new URL(login.url).hostname.replace(/^\[|\]$/g, '');
-      const found = await (options.lookup ?? dnsLookup)(hostname).then(
-        () => true,
-        (e: unknown) => !(obj(e)?.code === 'ENOTFOUND' || obj(e)?.code === 'ENODATA'),
-      );
-      if (!found) {
-        return fail(
-          `${host} does not exist: no site has that name. Check the address for a typo.`,
-          'site',
-        );
-      }
-    }
-    const timedOut = error instanceof HttpError && error.timedOut;
-    return fail(
-      `${host} could not be reached (${timedOut ? 'it did not answer in time' : 'the connection failed'}). ` +
-        "Check this machine's network or VPN, then try again.",
-      null,
-    );
-  }
+  const reached = await reach(
+    http,
+    `${login.url}/rest/api/3/myself`,
+    { Authorization: auth },
+    login,
+    'Jira',
+    options,
+  );
+  if ('problem' in reached) return fail(reached.problem, reached.field);
+  const result = reached.result;
   const { status } = result;
   if (status >= 300 && status < 400) {
     const location = result.headers.get('location');
@@ -364,3 +474,163 @@ export async function checkJiraLogin(
   }
   return { ok: true, account };
 }
+
+// ------------------------------------------------------- GitHub and GitLab logins
+
+export type ForgeKind = 'github' | 'gitlab';
+
+const FORGE: Record<ForgeKind, { name: string; host: string }> = {
+  github: { name: 'GitHub', host: 'github.com' },
+  gitlab: { name: 'GitLab', host: 'gitlab.com' },
+};
+
+/**
+ * A GitHub or GitLab host's address from what was typed: empty is github.com or gitlab.com; a host
+ * (github.example.com), its https address or any page of it (a repository) is its https address.
+ */
+export function forgeAddress(
+  kind: ForgeKind,
+  input: string,
+  loopbackHttp = loopbackHttpAllowed(),
+): SiteAddress {
+  const { name, host: fallback } = FORGE[kind];
+  const typed = input.trim() || fallback;
+  const bad = { problem: `That is not a web address. Enter the host, such as ${fallback}.` };
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `https://${typed}`);
+  } catch {
+    return bad;
+  }
+  const hostname = url.hostname.toLowerCase();
+  if (url.protocol === 'http:') {
+    if (!(loopbackHttp && LOOPBACK.has(hostname))) {
+      return { problem: `Use the https address: Vitrine sends the ${name} token over https only.` };
+    }
+  } else if (url.protocol !== 'https:') return bad;
+  if (!hostname.includes('.') && !LOOPBACK.has(hostname)) return bad;
+  const host = url.host.toLowerCase();
+  return { url: `${url.protocol}//${host}`, host };
+}
+
+export interface TokenLogin {
+  kind: ForgeKind;
+  url: string;
+  host: string;
+  token: string;
+}
+
+export type TokenLoginInput = { login: TokenLogin } | { problem: string; field: ConnectField };
+
+/** The host and token of a GitHub or GitLab connect request, checked for form. */
+export function tokenLoginInput(kind: ForgeKind, body: Record<string, unknown>): TokenLoginInput {
+  const site = forgeAddress(kind, typeof body.site === 'string' ? body.site : '');
+  if ('problem' in site) return { problem: site.problem, field: 'site' };
+  const token = typeof body.token === 'string' ? body.token.replace(/\s+/g, '') : '';
+  const { name } = FORGE[kind];
+  if (!token) return { problem: `Paste the token you made on ${name}.`, field: 'token' };
+  if (token.length > 2000 || !/^[\x21-\x7e]+$/.test(token)) {
+    return { problem: `That is not a token: copy it again from ${name}.`, field: 'token' };
+  }
+  return { login: { kind, url: site.url, host: site.host, token } };
+}
+
+/** Where a host's API answers who a token belongs to, and the header the token goes in. */
+export function whoAmI(login: TokenLogin): { url: string; headers: Record<string, string> } {
+  if (login.kind === 'github') {
+    const api = login.host === 'github.com' ? 'https://api.github.com' : `${login.url}/api/v3`;
+    return {
+      url: `${api}/user`,
+      headers: { Authorization: `Bearer ${login.token}`, Accept: 'application/vnd.github+json' },
+    };
+  }
+  return { url: `${login.url}/api/v4/user`, headers: { 'PRIVATE-TOKEN': login.token } };
+}
+
+/**
+ * Asks GitHub (GET /user) or GitLab (GET /api/v4/user), read-only, who the token belongs to, and
+ * says in plain words why it was not accepted. A redirect is not followed: the token goes to the
+ * host given only.
+ */
+export async function checkTokenLogin(
+  login: TokenLogin,
+  options: CheckOptions = {},
+): Promise<CheckResult> {
+  const { host } = login;
+  const { name } = FORGE[login.kind];
+  const http = new HttpClient({
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+    timeoutMs: options.timeoutMs ?? 15_000,
+    redirect: 'manual',
+  });
+  const ask = whoAmI(login);
+  const fail = (problem: string, field: ConnectField | null): CheckResult => ({
+    ok: false,
+    problem: scrub(problem, login.token),
+    field,
+  });
+  const reached = await reach(http, ask.url, ask.headers, login, name, options);
+  if ('problem' in reached) return fail(reached.problem, reached.field);
+  const { status } = reached.result;
+  const said = text(obj(reached.result.body)?.message);
+  if (status >= 300 && status < 400) {
+    return fail(
+      `${host} answered with a redirect, not as ${name} does. Check the address.`,
+      'site',
+    );
+  }
+  if (status === 401) {
+    return fail(
+      `${name} did not accept this token${said ? ` (${said})` : ''}. Check that it was copied whole and has not expired or been revoked.`,
+      'token',
+    );
+  }
+  if (status === 403) {
+    return fail(
+      login.kind === 'github'
+        ? `GitHub knows this token but refused it${said ? ` (${said})` : ''}. If your organization uses single sign-on, authorize the token for it on GitHub.`
+        : `GitLab knows this token but will not let it read your account${said ? ` (${said})` : ''}. Make one with the read_api scope.`,
+      'token',
+    );
+  }
+  if (status === 404) {
+    return fail(`There is no ${name} at ${host}. Check the address.`, 'site');
+  }
+  if (status >= 500) {
+    return fail(`${name} at ${host} had a problem (HTTP ${status}). Try again shortly.`, null);
+  }
+  const me = obj(reached.result.body);
+  const account = me
+    ? login.kind === 'github'
+      ? text(me.login)
+      : (text(me.username) ?? text(me.name))
+    : null;
+  if (status !== 200 || !account) {
+    return status === 200
+      ? fail(`${host} answered, but not the way ${name} does. Check the address.`, 'site')
+      : fail(`${name} at ${host} answered ${failure(reached.result)}.`, null);
+  }
+  return { ok: true, account };
+}
+
+// ------------------------------------------------------ what the last test found
+
+export interface LastCheck {
+  account: string | null;
+  problem: string | null;
+  at: number;
+}
+
+/** The last Test of each login since the server started, kept in memory only (never a token). */
+const checks = new Map<string, LastCheck>();
+
+export function rememberCheck(kind: ConnectionKind, host: string, result: CheckResult): void {
+  checks.set(`${kind} ${host}`, {
+    account: result.ok ? result.account : null,
+    problem: result.ok ? null : result.problem,
+    at: Date.now(),
+  });
+}
+
+export const lastCheck = (kind: ConnectionKind, host: string): LastCheck | null =>
+  checks.get(`${kind} ${host}`) ?? null;

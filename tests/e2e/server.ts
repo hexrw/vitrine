@@ -110,6 +110,13 @@ writeFileSync(
   })}\n`,
   { mode: 0o600 },
 );
+// A GitLab login from secrets.env, for Settings' Connections to list with where it comes from.
+// Nothing asks gitlab.example.com: the e2e server runs no provider sync.
+writeFileSync(
+  join(seeded.home, 'secrets.env'),
+  'VITRINE_GITLAB_URL=https://gitlab.example.com\nVITRINE_GITLAB_TOKEN=glpat-e2eFakeGitLabToken0123\n',
+  { mode: 0o600 },
+);
 // Icons come from a stand-in for the npm CDN (tests/fake-icon-cdn.ts): nothing reaches esm.sh.
 const iconCdn = fakeIconCdn();
 process.env.VITRINE_ICON_CDN = iconCdn.url;

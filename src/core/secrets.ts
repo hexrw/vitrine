@@ -70,6 +70,12 @@ export function secret(name: SecretName): string | undefined {
   return find(name, fileSecrets())?.value;
 }
 
+/** Where a variable is set: the environment, secrets.env, or nowhere. Never its value. */
+export function secretKeySource(key: string): SecretSource | null {
+  if (process.env[key]) return 'env';
+  return fileSecrets()[key] ? 'file' : null;
+}
+
 /** Which secrets are set and where from, never their values. */
 export function secretStatus(): { name: SecretName; key: string; source: SecretSource | null }[] {
   const file = fileSecrets();
