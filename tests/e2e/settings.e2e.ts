@@ -59,13 +59,10 @@ const look = (page: Page) =>
     };
   });
 
-/** The height of the sidebar's first page row, in px. */
+/** The height of the sidebar's first page icon, in px. */
 const rowHeight = (page: Page) =>
   page.evaluate(
-    () =>
-      document
-        .querySelector('[data-slot="sidebar-content"] [data-sidebar="menu-button"]')
-        ?.getBoundingClientRect().height ?? 0,
+    () => document.querySelector('[data-column-icon]')?.getBoundingClientRect().height ?? 0,
   );
 
 let problems: string[] = [];
@@ -112,10 +109,11 @@ test('appearance: at once, after a reload before first paint, and in another tab
     bodyFont: '17.5px',
     background: 'rgb(0, 0, 0)',
   });
-  // Compact tightens the rows; the larger text grows them back past a plain compact row.
-  expect(comfortable).toBe(32);
-  // (The rows ease to their new height.)
-  await expect.poll(() => rowHeight(page)).toBeCloseTo(28 * 1.25, 0);
+  // The sidebar's page icons: 28 px; Compact tightens them (its spacing, 0.875) and the larger
+  // text grows them.
+  expect(comfortable).toBe(28);
+  // (They ease to their new size.)
+  await expect.poll(() => rowHeight(page)).toBeCloseTo(28 * 1.25 * 0.875, 0);
 
   await expect
     .poll(() => look(tab), { timeout: 10_000 })
@@ -268,13 +266,12 @@ test('the sidebar: a page moved from the keyboard and one hidden; the start page
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/settings');
+  // The sidebar's top row of page icons, by their names.
   const pages = () =>
     page
-      .locator('[data-slot="sidebar-content"] [data-sidebar="group"]')
-      .first()
-      .locator('[data-sidebar="menu-button"]')
-      .allInnerTexts();
-  const firstThree = async () => (await pages()).slice(0, 3).map((t) => t.split('\n')[0]);
+      .locator('[data-slot="sidebar-header"] [data-column-icon]')
+      .evaluateAll((icons) => icons.map((icon) => icon.getAttribute('aria-label') ?? ''));
+  const firstThree = async () => (await pages()).slice(0, 3);
   await expect.poll(firstThree).toEqual(['Board', 'Inbox', 'To do']);
 
   // To do one place up, from the keyboard, on its handle.
@@ -302,7 +299,7 @@ test('the sidebar: a page moved from the keyboard and one hidden; the start page
   // Day by day hidden; Settings cannot be: it is not in the lists, it stays at the sidebar's foot.
   await page.getByRole('switch', { name: 'Show Day by day in the sidebar' }).click();
   await expect(
-    page.locator('[data-slot="sidebar-content"]').getByRole('link', { name: 'Day by day' }),
+    page.locator('[data-slot="sidebar-header"]').getByRole('link', { name: 'Day by day' }),
   ).toHaveCount(0);
   await expect(page.getByRole('switch', { name: 'Show Settings in the sidebar' })).toHaveCount(0);
   await expect(

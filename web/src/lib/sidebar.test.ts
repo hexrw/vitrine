@@ -7,6 +7,7 @@ const MAIN: SidebarItem[] = [
   'board',
   'inbox',
   'todo',
+  'calendar',
   'sessions',
   'skills',
   'days',
@@ -30,7 +31,7 @@ describe('the sidebar order', () => {
   });
 
   test('an order from an older build: a page it lacks takes its usual place', () => {
-    // Saved before Skills existed, with To do moved first.
+    // Saved before Skills and the Calendar existed, with To do moved first.
     const stored = [
       'todo',
       'board',
@@ -44,6 +45,7 @@ describe('the sidebar order', () => {
     ];
     expect(sidebarOrder(stored)).toEqual([
       'todo',
+      'calendar',
       'board',
       'inbox',
       'sessions',
@@ -65,6 +67,7 @@ describe('the sidebar order', () => {
       'board',
       'inbox',
       'todo',
+      'calendar',
       'sessions',
       'skills',
       'projects',

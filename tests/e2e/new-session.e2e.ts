@@ -364,7 +364,9 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
       )
       .toBe(true);
     await page.goto(`/w/${checkout.id}`);
-    const newHere = page.getByRole('button', { name: 'New session' });
+    const newHere = page
+      .getByRole('main')
+      .getByRole('button', { name: 'New session', exact: true });
     await newHere.click();
     await expect(projectBox).toContainText('Choose a project');
     await expect(page).toHaveURL(new RegExp(`/w/${checkout.id}$`));

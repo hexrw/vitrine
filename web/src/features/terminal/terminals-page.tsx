@@ -19,8 +19,6 @@ import {
   Ellipsis,
   Maximize2,
   Minimize2,
-  PanelLeftClose,
-  PanelLeftOpen,
   Play,
   Plus,
   Search,
@@ -37,11 +35,12 @@ import {
   Suspense,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
-import { usePanelRef } from 'react-resizable-panels';
+import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { answersQuery, useSendAnswer } from '@/api/answers';
 import { interruptSession, setAutoAccept } from '@/api/chat';
@@ -72,6 +71,7 @@ import { slotQuery } from '@/api/slot';
 import { AppHeader } from '@/components/app-header';
 import { BrowserBadge } from '@/components/browser-badge';
 import { CacheMark } from '@/components/cache-mark';
+import { claimList, useColumnSlot } from '@/components/column-slot';
 import { EmptyState, Phrase } from '@/components/empty-state';
 import { HeavyMark } from '@/components/heavy-mark';
 import { IconMark } from '@/components/icon-mark';
@@ -92,7 +92,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Kbd } from '@/components/ui/kbd';
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
+import { useSidebar } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AnswersMark, sendWaitingNow } from '@/features/answers/waiting-answers';
@@ -106,9 +106,10 @@ import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
 import { useDocumentTitle, usePageWaiting } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
-import { readStored, useStored, writeStored } from '@/hooks/use-stored';
+import { useStored } from '@/hooks/use-stored';
 import { loadChatView } from '@/lazy';
 import { canChange } from '@/lib/answers';
+import { listView } from '@/lib/column';
 import { SESSIONS_PAGE } from '@/lib/glossary';
 import { PANEL } from '@/lib/glossary-activity';
 import { BOX, CHAT } from '@/lib/glossary-chat';
@@ -218,37 +219,36 @@ function useWide(): boolean {
   );
 }
 
-/** The list's width the owner dragged it to, in px (this browser). */
-const LIST_WIDTH_KEY = 'vitrine.sessions.listWidth';
-const LIST_MIN = 280;
-
-/**
- * The list's own width for this window: a quarter of it, from 288 to 416 px, all grown with the
- * root font size (Text size) so its rows keep their words.
- */
-const listDefault = () => {
-  const scale = (Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16;
-  return Math.round(scale * Math.min(416, Math.max(288, window.innerWidth / 4)));
-};
-
-function storedListWidth(): number | null {
-  const n = Number(readStored(LIST_WIDTH_KEY));
-  return Number.isFinite(n) && n >= LIST_MIN && n <= 4000 ? Math.round(n) : null;
+/** The window's title and its count of what waits, while the Sessions page shows. */
+function PageTitle({ title, waiting }: { title: string; waiting: number | null }): null {
+  useDocumentTitle(title);
+  usePageWaiting(waiting);
+  return null;
 }
 
 export function TerminalsPage({
   id,
   openNew,
   pane = null,
+  listOnly = false,
 }: {
   id: string | null;
   /** Open the new session dialog with this (the address's ?new and what came with it). */
   openNew: NewSessionSeed | null;
   /** Show this view of the open session (the address's ?pane, from a chat elsewhere). */
   pane?: PaneView | null;
+  /**
+   * Only the list, in the app's column, on another page (features/terminal/sessions-host.tsx):
+   * no pane, no page keys, no window title; a row opens its session on the Sessions page.
+   */
+  listOnly?: boolean;
 }) {
   const navigate = useNavigate();
   const client = useQueryClient();
+  // The list draws in the app's column (components/column-slot.ts): this page's while it shows.
+  useLayoutEffect(() => (listOnly ? undefined : claimList()), [listOnly]);
+  const columnSlot = useColumnSlot();
+  const sidebar = useSidebar();
   const list = useQuery(hostedSessionsQuery);
   const sessions = list.data?.sessions ?? [];
   const daemon = list.data?.daemon ?? true;
@@ -302,12 +302,6 @@ export function TerminalsPage({
   const [sheetOpen, setSheetOpen] = useState(false);
   // Find in the conversation, asked for from the bar, a menu or S: a new number each time.
   const [findAsk, setFindAsk] = useState(0);
-  // The list folded away, for the pane's room (this browser); it shows whenever no session is open.
-  const [listHidden, setListHidden] = useStored(
-    'vitrine.sessions.listHidden',
-    (raw) => raw === '1',
-    (on) => (on ? '1' : ''),
-  );
 
   // Copying what Claude wrote: its latest replies, kept fresh while the session shows (every
   // change event marks them stale; Claude's status changing reads them again at once, and once
@@ -388,6 +382,7 @@ export function TerminalsPage({
     copyKeyRef.current = copyKey;
   });
   useEffect(() => {
+    if (listOnly) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || !event.shiftKey) return;
       if (!(mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return;
@@ -398,9 +393,7 @@ export function TerminalsPage({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mac]);
-
-  useDocumentTitle(current ? `${hostedTitle(current)} – ${SESSIONS_PAGE}` : SESSIONS_PAGE);
+  }, [mac, listOnly]);
 
   // The list as the owner set it up: filtered, ordered, grouped; folded groups stay folded.
   // A grouping and order this browser has not chosen follow the owner's settings.
@@ -475,7 +468,6 @@ export function TerminalsPage({
       : headings;
   const shownIds = visibleIds(groups);
   const needs = needsYouCount(sessions);
-  usePageWaiting(list.data ? needs : null);
   const { isUnseen, markRead } = useSeen(list.data?.sessions, current);
   const now = useNow();
   const filterInput = useRef<HTMLInputElement>(null);
@@ -687,7 +679,7 @@ export function TerminalsPage({
     show: (s, then) => {
       const here = s.id === id;
       if (here && then === 'full') return setFull((f) => !f);
-      if (here && then === 'list') return setListHidden(!listHidden);
+      if (here && then === 'list') return sidebar.setOpen(!sidebar.open);
       // The chat's find: the chat shows, its field takes the focus.
       if (then === 'find') {
         if (!here) go(s.id, false);
@@ -703,7 +695,7 @@ export function TerminalsPage({
       actions.open(s);
       if (!here) go(s.id, then !== 'activity' && then !== 'copy');
       if (then === 'full') setFull(true);
-      if (then === 'list') setListHidden(true);
+      if (then === 'list') sidebar.setOpen(false);
       if (then === 'activity' || then === 'answer') setPanelOpen(true);
       if (then === 'copy') setCopyOpen(true);
     },
@@ -914,7 +906,7 @@ export function TerminalsPage({
     if (!s) return false;
     run(s);
   };
-  useShortcuts('terminals', {
+  useShortcuts(listOnly ? null : 'terminals', {
     'terminals.next': () => step(1),
     'terminals.prev': () => step(-1),
     'terminals.needsYou': nextNeeds,
@@ -926,7 +918,8 @@ export function TerminalsPage({
     'terminals.focus': typeHere,
     'terminals.new': () => openNewSession({}),
     'terminals.full': onTarget((s) => actions.show(s, 'full')),
-    'terminals.list': onTarget((s) => (listState ? actions.show(s, 'list') : false)),
+    // L, as ⌘B: the column with the list hides or shows (components/app-sidebar.tsx).
+    'terminals.list': () => (listState ? sidebar.toggleSidebar() : false),
     'terminals.find': () => (current?.claudeSessionId ? actions.show(current, 'find') : false),
     'terminals.copyReply': onTarget((s) => copyReply('markdown', s.id)),
     'terminals.copyPieces': onTarget((s) => actions.show(s, 'copy')),
@@ -961,10 +954,8 @@ export function TerminalsPage({
   // The split: the list's width as the owner left it (else the window's default), kept in px as
   // the window changes; the terminal takes the rest.
   const wide = useWide();
-  // Folded away only beside an open session, where the page has the list beside the pane.
-  const listState = wide ? (id && listHidden ? 'hidden' : 'shown') : null;
-  const listPanel = usePanelRef();
-  const [listWidth] = useState(() => storedListWidth() ?? listDefault());
+  // The list is in the app's column: hidden with it (⌘B, L), a drawer on a phone (lib/column.ts).
+  const listState = listView(sidebar.isMobile, sidebar.open);
   // The Activity panel sits beside the terminal while the terminal keeps a usable width.
   const [boxRef, boxWidth] = useWidth<HTMLElement>();
   const docked = wide && boxWidth >= DOCK_WIDTH + TERMINAL_MIN;
@@ -984,25 +975,26 @@ export function TerminalsPage({
       shortPath(current.cwd)
     : '';
 
+  // The list draws in the app's column (components/column-slot.ts); on a phone with no session
+  // open, where the column is a drawer, in the page as before.
+  const listInPage = !listOnly && !wide && !id && !columnSlot;
+
   const nav = (
     <nav
       aria-label={TERMINAL.list}
       className={cn(
-        'flex h-full min-h-0 w-full flex-col rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]',
-        id && 'max-md:hidden',
+        'flex h-full min-h-0 w-full flex-col',
+        // In the page (a phone with no session open): the card it was beside the pane.
+        listInPage && 'rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]',
       )}
     >
-      {/* The page's title is in the bar above; here it names the list for screen readers. */}
-      <h1 tabIndex={-1} className="sr-only">
-        {SESSIONS_PAGE}
-      </h1>
       {list.data && !refused && (
-        <div className="px-2 pt-2">
+        <div className="px-2 pt-(--list-head-gap)">
           <Button
             size="sm"
             data-new-session=""
             aria-keyshortcuts="n"
-            className="h-8 w-full justify-start gap-2 rounded-full pointer-coarse:h-11"
+            className="h-(--list-button-h) w-full justify-start gap-2 rounded-full pointer-coarse:h-11"
             onClick={(event) => openNewSession({}, event.currentTarget)}
           >
             <Plus aria-hidden="true" />
@@ -1100,6 +1092,7 @@ export function TerminalsPage({
             renamingGroup={renamingGroup}
             onRenamingGroup={setRenamingGroup}
             openProject={(project) => void navigate({ to: '/p/$id', params: { id: project } })}
+            pageList={!listOnly}
           />
         )}
       </div>
@@ -1138,6 +1131,7 @@ export function TerminalsPage({
       )}
     </nav>
   );
+  const listOut = columnSlot && !listInPage ? createPortal(nav, columnSlot) : null;
 
   const box = (
     <section
@@ -1171,29 +1165,6 @@ export function TerminalsPage({
             >
               <ChevronLeft aria-hidden="true" />
             </Button>
-            {listState && !full && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    data-list-toggle=""
-                    aria-keyshortcuts="l"
-                    aria-label={listState === 'hidden' ? TERMINAL.showList : TERMINAL.hideList}
-                    onClick={() => actions.show(current, 'list')}
-                  >
-                    {listState === 'hidden' ? (
-                      <PanelLeftOpen aria-hidden="true" />
-                    ) : (
-                      <PanelLeftClose aria-hidden="true" />
-                    )}
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>
-                  {listState === 'hidden' ? TERMINAL.showList : TERMINAL.hideList} (L)
-                </TooltipContent>
-              </Tooltip>
-            )}
             <StateMark state={stateOf(current)} label={look.label} className="ml-1" />
             <IconMark
               icon={current.icon}
@@ -1586,101 +1557,8 @@ export function TerminalsPage({
     </section>
   );
 
-  return (
-    <div className="flex h-dvh min-h-0 flex-col">
-      <AppHeader
-        actions={
-          <>
-            <SlotIndicator view={slot.data} now={now} />
-            {/* Beside the list on a wide screen; here for a phone, whose list is hidden while a
-                session is open. */}
-            <Button
-              size="sm"
-              className={cn(
-                'pointer-coarse:h-11 pointer-coarse:min-w-11 md:hidden',
-                !id && 'hidden',
-              )}
-              onClick={(event) => openNewSession({}, event.currentTarget)}
-              aria-keyshortcuts="n"
-            >
-              <Plus aria-hidden="true" />
-              <span className="max-sm:sr-only">{TERMINAL.newSession}</span>
-            </Button>
-          </>
-        }
-      >
-        <p className="truncate font-medium">{SESSIONS_PAGE}</p>
-      </AppHeader>
-      {/* Over the page, not above it: the terminal's box keeps its size while the server
-          restarts, so the session is not resized by a banner. */}
-      <div className="relative z-30 h-0 shrink-0">
-        <div className="pointer-events-none absolute inset-x-0 top-0 [&_p]:shadow-lg"></div>
-      </div>
-
-      <div
-        id="main"
-        tabIndex={-1}
-        className="flex min-h-0 flex-1 gap-3 px-2 pt-3 pb-2 outline-none sm:px-3 sm:pb-3 md:gap-0"
-      >
-        {wide ? (
-          <ResizablePanelGroup
-            orientation="horizontal"
-            className="min-h-0"
-            onLayoutChanged={(_, meta) => {
-              const px = listPanel.current?.getSize().inPixels;
-              if (meta.isUserInteraction && px) writeStored(LIST_WIDTH_KEY, String(Math.round(px)));
-            }}
-          >
-            {listState !== 'hidden' && (
-              <>
-                <ResizablePanel
-                  id="list"
-                  panelRef={listPanel}
-                  // Shown again: at the width it was dragged to since.
-                  defaultSize={`${storedListWidth() ?? listWidth}px`}
-                  minSize={`${LIST_MIN}px`}
-                  maxSize="50%"
-                  groupResizeBehavior="preserve-pixel-size"
-                >
-                  {nav}
-                </ResizablePanel>
-                {/* Dragging it takes the focus from the terminal: given back once the drag ends, the
-                  terminal takes its new size as it does after a window resize. */}
-                <ResizableHandle
-                  aria-label={TERMINAL.resizeList}
-                  title={TERMINAL.resizeListHint}
-                  disableDoubleClick
-                  // The separator sets its own onFocus; the capture phase is left to the page.
-                  onFocusCapture={(event) => {
-                    // Only a pointer takes the focus here from the terminal (it keeps Tab).
-                    const from = event.relatedTarget;
-                    if (!(from instanceof Element) || !from.closest('[data-terminal]')) return;
-                    window.addEventListener(
-                      'pointerup',
-                      () => requestAnimationFrame(() => terminal.current?.focus()),
-                      { once: true, capture: true },
-                    );
-                  }}
-                  onDoubleClick={() => {
-                    writeStored(LIST_WIDTH_KEY, '');
-                    listPanel.current?.resize(`${listDefault()}px`);
-                  }}
-                  className="w-3 bg-transparent before:absolute before:top-1/2 before:left-1/2 before:h-10 before:w-1 before:-translate-x-1/2 before:-translate-y-1/2 before:rounded-full before:bg-foreground/20 before:opacity-0 before:transition-[opacity,background-color] after:w-3 focus-visible:ring-0 focus-visible:ring-offset-0 data-[separator=active]:before:bg-primary data-[separator=active]:before:opacity-100 data-[separator=focus]:before:bg-ring data-[separator=focus]:before:opacity-100 data-[separator=hover]:before:opacity-100"
-                />
-              </>
-            )}
-            <ResizablePanel id="terminal" minSize="320px" className="flex h-full min-h-0">
-              {box}
-            </ResizablePanel>
-          </ResizablePanelGroup>
-        ) : (
-          <>
-            {nav}
-            {box}
-          </>
-        )}
-      </div>
-
+  const dialogs = (
+    <>
       <NewSessionDialog
         open={newSeed !== null}
         onOpenChange={(open) => {
@@ -1811,6 +1689,66 @@ export function TerminalsPage({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </>
+  );
+  if (listOnly) {
+    return (
+      <>
+        {listOut}
+        {dialogs}
+      </>
+    );
+  }
+  return (
+    <div className="flex h-dvh min-h-0 flex-col">
+      <PageTitle
+        title={current ? `${hostedTitle(current)} – ${SESSIONS_PAGE}` : SESSIONS_PAGE}
+        waiting={list.data ? needs : null}
+      />
+      <AppHeader
+        actions={
+          <>
+            <SlotIndicator view={slot.data} now={now} />
+            {/* Beside the list on a wide screen; here for a phone, whose list is hidden while a
+                session is open. */}
+            <Button
+              size="sm"
+              className={cn(
+                'pointer-coarse:h-11 pointer-coarse:min-w-11 md:hidden',
+                !id && 'hidden',
+              )}
+              onClick={(event) => openNewSession({}, event.currentTarget)}
+              aria-keyshortcuts="n"
+            >
+              <Plus aria-hidden="true" />
+              <span className="max-sm:sr-only">{TERMINAL.newSession}</span>
+            </Button>
+          </>
+        }
+      >
+        <p className="truncate font-medium">{SESSIONS_PAGE}</p>
+      </AppHeader>
+      {/* Over the page, not above it: the terminal's box keeps its size while the server
+          restarts, so the session is not resized by a banner. */}
+      <div className="relative z-30 h-0 shrink-0">
+        <div className="pointer-events-none absolute inset-x-0 top-0 [&_p]:shadow-lg"></div>
+      </div>
+
+      <div
+        id="main"
+        tabIndex={-1}
+        className="flex min-h-0 flex-1 gap-3 px-2 pt-3 pb-2 outline-none sm:px-3 sm:pb-3 md:gap-0"
+      >
+        {/* The page's title is in the bar above; here it names the page for screen readers. */}
+        <h1 tabIndex={-1} className="sr-only">
+          {SESSIONS_PAGE}
+        </h1>
+        {listInPage && nav}
+        {box}
+      </div>
+
+      {listOut}
+      {dialogs}
     </div>
   );
 }

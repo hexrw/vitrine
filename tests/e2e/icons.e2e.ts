@@ -147,7 +147,7 @@ test('marks on the rows, Change icon… by mouse and by keys, the session kept f
       row: (await one.boundingBox())?.height ?? 0,
       title: (await one.locator('[data-row-title]').boundingBox())?.width ?? 0,
     };
-    expect(after.mark).toBe(28);
+    expect(after.mark).toBe(22);
     expect(after.row).toBe(before.row);
     expect(before.title - after.title).toBeLessThanOrEqual(after.mark + 8 + 0.5);
     await page.reload();

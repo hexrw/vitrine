@@ -695,7 +695,7 @@ test('the list narrows with the split and never scrolls sideways', async ({ page
     await page.goto(`/sessions/${session.id}`);
     await shows(page, /fake claude \S+ ready/);
     const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
-    const split = page.getByRole('separator', { name: 'Resize the list' });
+    const split = page.getByRole('separator', { name: 'Resize the sidebar' });
     /** How far the list's panel and the list's own scroller scroll sideways (0: not at all). */
     const sideways = () =>
       nav.evaluate((el) => {
@@ -706,6 +706,8 @@ test('the list narrows with the split and never scrolls sideways', async ({ page
       });
     const width = async () => (await nav.boundingBox())?.width ?? 0;
     const drag = async (by: number) => {
+      // Once it takes the pointer (a page's cross-fade covers it a moment after a navigation).
+      await split.hover();
       const box = await split.boundingBox();
       if (!box) throw new Error('no split');
       const x = box.x + box.width / 2;

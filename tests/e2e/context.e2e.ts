@@ -205,13 +205,13 @@ test('two-line rows: the title alone, the state in words, the context, no pull r
     const [titleBox, lineBox] = [await title.boundingBox(), await line.boundingBox()];
     expect(titleBox && lineBox && lineBox.y >= titleBox.y + titleBox.height - 1).toBe(true);
     // A title too long for one line takes a second one, never a third; a short title keeps the
-    // two-line row of 42 px.
+    // two-line row of 34 px (the list's Compact size, the default).
     const height = async (el: Locator) => Math.round((await el.boundingBox())?.height ?? 0);
-    expect(await height(title)).toBe(40);
-    expect(await height(big)).toBe(62);
+    expect(await height(title)).toBe(34);
+    expect(await height(big)).toBe(51);
     const small = row(page, SESSIONS.small.title);
-    expect(await height(small.locator('[data-row-title]'))).toBe(20);
-    expect(await height(small)).toBe(42);
+    expect(await height(small.locator('[data-row-title]'))).toBe(17);
+    expect(await height(small)).toBe(34);
     await expect(big).toHaveAttribute('data-shade', /^(working|idle)$/);
     const shade = await big.evaluate((el) => getComputedStyle(el).backgroundColor);
     expect(shade).not.toBe('rgba(0, 0, 0, 0)');

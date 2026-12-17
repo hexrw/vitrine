@@ -81,13 +81,14 @@ function onKeyDown(event: KeyboardEvent) {
   }
 }
 
-/** Answers the given shortcuts while the component is mounted. */
-export function useShortcuts(scope: ShortcutScope, handlers: ShortcutHandlers): void {
+/** Answers the given shortcuts while the component is mounted (none while `scope` is null). */
+export function useShortcuts(scope: ShortcutScope | null, handlers: ShortcutHandlers): void {
   const ref = useRef(handlers);
   useEffect(() => {
     ref.current = handlers;
   });
   useEffect(() => {
+    if (scope === null) return;
     const layer: Layer = { scope, handlers: ref };
     layers.push(layer);
     if (!listening) {

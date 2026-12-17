@@ -377,6 +377,7 @@ const PLACED = new Set<string>([
   'hiddenProjects',
   'sessionsGroup',
   'sessionsOrder',
+  'sessionsDensity',
   'sessionDefaultView',
   'autoAccept',
   'autoAcceptWaitSeconds',
@@ -916,6 +917,7 @@ function Groups({
       <RegistryGroup ctx={ctx} id="sessions">
         <Setting ctx={ctx} setting="sessionsGroup" />
         <Setting ctx={ctx} setting="sessionsOrder" />
+        <Setting ctx={ctx} setting="sessionsDensity" />
         <Setting ctx={ctx} setting="sessionDefaultView" />
         <Setting ctx={ctx} setting="sessionNotifications" />
         <BrowserNotificationsRow

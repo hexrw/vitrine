@@ -5,7 +5,15 @@
 // the settings), so the board's first load does not carry them. The same rule holds: one label
 // per concept, taken from here.
 import type { HostedResumableHeld, HostedResumableSource, HostedState } from '@shared/types';
-import { ARCHIVED, CACHE, NEEDS_YOU, NEW_SESSION, SESSIONS_ABOUT, SESSIONS_PAGE } from './glossary';
+import {
+  ARCHIVED,
+  CACHE,
+  COLUMN,
+  NEEDS_YOU,
+  NEW_SESSION,
+  SESSIONS_ABOUT,
+  SESSIONS_PAGE,
+} from './glossary';
 import type { NewAction } from './new-session';
 
 /**
@@ -196,9 +204,9 @@ export const TERMINAL = {
   fullWindow: 'Full window',
   leaveFullWindow: 'Leave full window',
   /** The list of sessions beside the pane, folded away for the pane's room and back. */
-  listName: 'List',
-  hideList: 'Hide the list',
-  showList: 'Show the list',
+  listName: COLUMN.toggle,
+  hideList: COLUMN.hide,
+  showList: COLUMN.show,
   openSessionPage: 'Open the session page',
   openInSessions: `Open in ${SESSIONS_PAGE}`,
   showHere: 'Show the terminal here',
@@ -256,8 +264,6 @@ export const TERMINAL = {
   dragTaken: (mac: boolean) =>
     `Claude Code takes the mouse here: hold ${mac ? '⌥ or Shift' : 'Shift'} while dragging to select`,
   shownAt: (cols: number, rows: number) => `Shown at ${cols}×${rows}`,
-  resizeList: 'Resize the list',
-  resizeListHint: 'Drag, or use the arrow keys; double-click resets the width',
   fitHere: 'Fit to this window',
   // remove
   removeTitle: (name: string) => `Remove “${name}”?`,

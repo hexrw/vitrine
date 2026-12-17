@@ -1,0 +1,275 @@
+// The app's one column (docs/web.md, "The column"): on every page a row of page icons at its top,
+// the Sessions list below it and its foot; a row of the list opens its session on the Sessions
+// page; every icon goes to its page by a click and by its key; ⌘B and L fold the column to its
+// strip of icons and back; at 390 by 844 it is a drawer; at 1440 there is one column, not two.
+// The list is Compact unless List density in Settings says Comfortable, which applies at once.
+import { expect, type Page, test } from '@playwright/test';
+import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
+
+test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
+
+const LIST = 'Sessions running in Vitrine';
+const column = (page: Page) => page.getByRole('navigation', { name: 'Vitrine', exact: true });
+const list = (page: Page) => page.getByRole('navigation', { name: LIST });
+const row = (page: Page, title: string) =>
+  list(page).locator('[data-session-link]', { hasText: title });
+const path = (page: Page) => new URL(page.url()).pathname;
+const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+/**
+ * Nothing focused, so a page's keys answer (a terminal or a field would take them): once the new
+ * page has put the focus where it goes (its heading, a few frames and up to 350 ms after).
+ */
+const blur = async (page: Page) => {
+  await page.waitForTimeout(400);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+};
+
+/** A session Vitrine runs, in the seeded shop project, removed by `remove`. */
+async function hosted(page: Page, title: string) {
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd: shop, title, cols: 100, rows: 30 },
+  });
+  const { id } = ((await res.json()) as HostedSessionResponse).session;
+  return {
+    id,
+    remove: () => page.request.delete(`/api/hosted-sessions/${id}`, { headers }),
+  };
+}
+
+let problems: string[] = [];
+test.beforeEach(({ page }) => {
+  problems = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error') problems.push(m.text());
+  });
+});
+test.afterEach(() => expect(problems).toEqual([]));
+
+test('the board, To do and Settings show the icons and the list in one column; a row opens its session', async ({
+  page,
+}) => {
+  const session = await hosted(page, 'Shell one');
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const [at, name] of [
+      ['/', 'Board'],
+      ['/todo', 'To do'],
+      ['/settings', 'Settings'],
+    ] as const) {
+      await page.goto(at);
+      await expect(column(page).getByRole('link', { name, exact: true })).toHaveAttribute(
+        'data-active',
+        'true',
+      );
+      await expect(row(page, 'Shell one')).toBeVisible();
+      // One column: the app's sidebar holds the list; the page beside it holds none.
+      await expect(page.locator('[data-slot="sidebar"]')).toHaveCount(1);
+      await expect(page.getByRole('navigation', { name: LIST })).toHaveCount(1);
+      await expect(
+        page.locator('[data-slot="sidebar-inset"]').getByRole('navigation', { name: LIST }),
+      ).toHaveCount(0);
+    }
+    await row(page, 'Shell one').click();
+    await expect.poll(() => path(page)).toBe(`/sessions/${session.id}`);
+    await expect(page.locator('[data-terminal-title]')).toHaveText('Shell one');
+    await expect(row(page, 'Shell one')).toHaveAttribute('data-active', 'true');
+    await expect(page.locator('main').getByRole('navigation', { name: LIST })).toHaveCount(0);
+    // The page uses the width beside the column: 1440 less the column, no sideways scroll.
+    const widths = await page.evaluate(() => ({
+      column: document.querySelector('[data-slot="sidebar-container"]')?.getBoundingClientRect()
+        .width,
+      main: document.getElementById('main')?.getBoundingClientRect().width,
+      sideways: document.documentElement.scrollWidth > window.innerWidth,
+    }));
+    expect(widths.sideways).toBe(false);
+    expect((widths.column ?? 0) + (widths.main ?? 0)).toBeGreaterThan(1400);
+  } finally {
+    await session.remove();
+  }
+});
+
+test('every page icon goes to its page, by a click and by its key', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings');
+  const pages = [
+    ['Inbox', '/inbox', 'n'],
+    ['To do', '/todo', 'i'],
+    ['Sessions', '/sessions', 'c'],
+    ['Skills', '/skills', 'k'],
+    ['Day by day', '/days', 'd'],
+    ['Projects', '/projects', 'p'],
+    ['Usage', '/usage', 'y'],
+    ['Data', '/data', 'a'],
+    ['Storage and backup', '/storage', 'o'],
+    ['Trash', '/trash', 'x'],
+    ['Master', '/master', 'm'],
+    ['Settings', '/settings', 's'],
+    ['Board', '/', 'b'],
+  ] as const;
+  for (const [name, at] of pages) {
+    await column(page).getByRole('link', { name, exact: true }).click();
+    await expect.poll(() => path(page)).toBe(at);
+    await expect(column(page).getByRole('link', { name, exact: true })).toHaveAttribute(
+      'data-active',
+      'true',
+    );
+  }
+  for (const [name, at, key] of pages) {
+    await blur(page);
+    await page.keyboard.press('g');
+    await page.keyboard.press(key);
+    await expect.poll(() => path(page), { message: name }).toBe(at);
+  }
+  // Search, last: its field takes the keys.
+  await column(page).getByRole('link', { name: 'Search everything', exact: true }).click();
+  await expect.poll(() => path(page)).toBe('/search');
+  await page.goto('/todo');
+  await blur(page);
+  await page.keyboard.press('/');
+  await expect.poll(() => path(page)).toBe('/search');
+});
+
+test('⌘B and L fold the column to its strip of icons and back; the pane takes the room', async ({
+  page,
+}) => {
+  const session = await hosted(page, 'Shell two');
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${session.id}`);
+    await expect(page.locator('[data-terminal-title]')).toHaveText('Shell two');
+    const pane = () =>
+      page.locator('[data-terminal-bar]').evaluate((el) => el.getBoundingClientRect().width);
+    const beside = await pane();
+    await blur(page);
+    await page.keyboard.press(`${mod}+b`);
+    await expect(list(page)).toBeHidden();
+    // Folded, every page is still one click away on the strip.
+    await expect(column(page).getByRole('link', { name: 'Inbox', exact: true })).toBeVisible();
+    await expect(column(page).getByRole('link', { name: 'Settings', exact: true })).toBeVisible();
+    await expect.poll(pane).toBeGreaterThan(beside + 200);
+    // L, as on the Sessions page before, brings it back; and ⌘B folds it again on another page.
+    await blur(page);
+    await page.keyboard.press('l');
+    await expect(list(page)).toBeVisible();
+    await expect.poll(pane).toBeCloseTo(beside, -1);
+    await page.goto('/todo');
+    await blur(page);
+    await page.keyboard.press(`${mod}+b`);
+    await expect(list(page)).toBeHidden();
+    await column(page).getByRole('link', { name: 'Inbox', exact: true }).click();
+    await expect.poll(() => path(page)).toBe('/inbox');
+    await blur(page);
+    await page.keyboard.press(`${mod}+b`);
+    await expect(list(page)).toBeVisible();
+  } finally {
+    await session.remove();
+  }
+});
+
+test('at 390 by 844 the column is a drawer: it opens on the page in view, goes and closes', async ({
+  page,
+}) => {
+  const session = await hosted(page, 'Shell three');
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/todo');
+    await expect(page.locator('#main')).toBeVisible();
+    const drawer = page.locator('[data-sidebar="sidebar"][data-mobile="true"]');
+    await expect(drawer).toHaveCount(0);
+    // The page uses the whole width, no sideways scroll.
+    const full = await page.evaluate(() => ({
+      main: document.getElementById('main')?.getBoundingClientRect().width ?? 0,
+      sideways: document.documentElement.scrollWidth > window.innerWidth,
+    }));
+    expect(full.main).toBeGreaterThan(360);
+    expect(full.sideways).toBe(false);
+
+    await page.getByRole('button', { name: 'Toggle Sidebar' }).first().click();
+    await expect(drawer).toBeVisible();
+    // It opens on the page in view.
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const el = document.activeElement;
+          return `${el?.tagName}:${el?.getAttribute('aria-label') ?? el?.textContent?.slice(0, 40)}:${el?.closest('[data-slot]')?.getAttribute('data-slot')}`;
+        }),
+      )
+      .toBe('A:To do:tooltip-trigger');
+    await expect(drawer.getByRole('navigation', { name: LIST })).toBeVisible();
+    await drawer.getByRole('link', { name: 'Inbox', exact: true }).click();
+    await expect.poll(() => path(page)).toBe('/inbox');
+    await expect(drawer).toHaveCount(0);
+
+    // A row in the drawer opens its session, and the drawer goes.
+    await page.getByRole('button', { name: 'Toggle Sidebar' }).first().click();
+    await drawer.locator('[data-session-link]', { hasText: 'Shell three' }).click();
+    await expect.poll(() => path(page)).toBe(`/sessions/${session.id}`);
+    await expect(drawer).toHaveCount(0);
+    await expect(page.locator('[data-terminal-title]')).toHaveText('Shell three');
+  } finally {
+    await session.remove();
+  }
+});
+
+test('the list is compact by default; List density in Settings makes it comfortable at once', async ({
+  page,
+}) => {
+  const session = await hosted(page, 'Shell four');
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/settings');
+    const one = list(page).locator('[data-session-row]').filter({ hasText: 'Shell four' });
+    await expect(one).toBeVisible();
+    // A one-line title's row: its height, its two lines' type, its mark and where the mark sits,
+    // and its project's heading.
+    const size = () =>
+      one.evaluate((el) => {
+        const box = (sel: string, from: ParentNode = el) =>
+          from.querySelector(sel)?.getBoundingClientRect() ?? new DOMRect();
+        const font = (sel: string) => {
+          const part = el.querySelector(sel);
+          return part ? getComputedStyle(part).fontSize : '';
+        };
+        const row = el.getBoundingClientRect();
+        return {
+          row: Math.round(row.height),
+          title: font('[data-row-title]'),
+          line: font('[data-row-line]'),
+          mark: Math.round(box('[data-icon-mark]').width),
+          markTop: Math.round(box('[data-icon-mark]').top - row.top),
+          heading: Math.round(box('[data-group-heading^="p:"]', document).height),
+        };
+      });
+    expect(await size()).toEqual({
+      row: 34,
+      title: '13px',
+      line: '11px',
+      mark: 22,
+      markTop: 6,
+      heading: 20,
+    });
+    const saved = page.waitForResponse(
+      (r) => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH' && r.ok(),
+    );
+    await page
+      .getByRole('main')
+      .getByRole('radiogroup', { name: 'List density', exact: true })
+      .getByRole('radio', { name: 'Comfortable', exact: true })
+      .click();
+    await saved;
+    await expect
+      .poll(size)
+      .toEqual({ row: 42, title: '14px', line: '12px', mark: 28, markTop: 7, heading: 24 });
+  } finally {
+    await page.request.patch('/api/settings', { data: { sessionsDensity: 'compact' } });
+    await session.remove();
+  }
+});

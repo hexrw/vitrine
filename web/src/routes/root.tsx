@@ -1,6 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router';
-import { type ReactNode, useEffect, useRef } from 'react';
+import {
+  type CSSProperties,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useLiveUpdates } from '@/api/live';
 import { boardQuery, settingsQuery } from '@/api/queries';
 import { AppSidebar } from '@/components/app-sidebar';
@@ -21,10 +29,35 @@ import { ShortcutsHost } from '@/features/shortcuts/shortcuts-host';
 import { NotifyHost } from '@/features/terminal/notify-host';
 import { useAppearance } from '@/hooks/use-appearance';
 import { useWindowTitle } from '@/hooks/use-document-title';
+import { useRootScale } from '@/hooks/use-root-scale';
+import { readStored, writeStored } from '@/hooks/use-stored';
 import { useTheme } from '@/hooks/use-theme';
 import { sidebarOpenFromCookie } from '@/lib/app';
 import { boardTally } from '@/lib/board';
+import { COLUMN_FRAME, COLUMN_WIDTH_KEY, columnWidth } from '@/lib/column';
 import { setTimePrefs } from '@/lib/format';
+
+// The Sessions list in the column on the other pages: the Sessions page's chunk, after the first
+// paint (features/terminal/sessions-host.tsx).
+const SessionsHost = lazy(() => import('@/features/terminal/sessions-host'));
+
+/** The column's width on a wide screen: as the owner dragged it, else the window's own. */
+function useColumnWidth(): [number, (px: number | null) => void, number] {
+  const scale = useRootScale();
+  const [stored, setStored] = useState(() => readStored(COLUMN_WIDTH_KEY));
+  const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const resized = () => setWindowWidth(window.innerWidth);
+    window.addEventListener('resize', resized);
+    return () => window.removeEventListener('resize', resized);
+  }, []);
+  const set = (px: number | null) => {
+    const value = px === null ? '' : String(px);
+    writeStored(COLUMN_WIDTH_KEY, value);
+    setStored(value);
+  };
+  return [columnWidth(stored, windowWidth, scale), set, Math.round(COLUMN_FRAME * scale)];
+}
 
 /** After a navigation, focus goes to the new page's heading (unless the page put it somewhere). */
 function useFocusOnNavigate() {
@@ -42,6 +75,9 @@ function useFocusOnNavigate() {
       const main = document.getElementById('main');
       const active = document.activeElement;
       if (main && active && active !== document.body && main.contains(active)) return;
+      // A row of the Sessions list in the column keeps it (j, k, the arrows and Enter open
+      // sessions from the list, as they did when the list was in the page).
+      if (active?.closest('[data-column-list]')) return;
       // A dialog the new page opened (New session, from another page's link) keeps the focus, and
       // so does a panel that led here and stays open (the helper's), and a menu opened since (a
       // row's "more" menu, which taking its focus would close).
@@ -120,6 +156,9 @@ export function RootLayout(): ReactNode {
           <NotifyHost />
           <InboxHost />
           <ErrorHosts />
+          <Suspense fallback={null}>
+            <SessionsHost />
+          </Suspense>
         </>
       }
     >
@@ -135,10 +174,17 @@ export function RootLayout(): ReactNode {
  * error page needs none of it. `hosts` go inside the provider after the page.
  */
 function Shell({ hosts, children }: { hosts?: ReactNode; children: ReactNode }): ReactNode {
+  // The list's width; the column adds its frame around it.
+  const [width, setWidth, frame] = useColumnWidth();
   return (
-    <SidebarProvider defaultOpen={sidebarOpenFromCookie(document.cookie, window.innerWidth)}>
+    <SidebarProvider
+      // Open on every wide screen unless folded (the column holds the Sessions list), a window
+      // first opened narrow and widened later too; under md a drawer, which keeps its own state.
+      defaultOpen={sidebarOpenFromCookie(document.cookie)}
+      style={{ '--sidebar-width': `${width + frame}px` } as CSSProperties}
+    >
       <SkipLinks />
-      <AppSidebar />
+      <AppSidebar width={width} frame={frame} onWidth={setWidth} />
       {/* The stock provider sets tooltips to open at once; the page keeps the app's gentler delay. */}
       <TooltipProvider delayDuration={500} skipDelayDuration={200}>
         <SidebarInset className="min-w-0 bg-transparent">{children}</SidebarInset>

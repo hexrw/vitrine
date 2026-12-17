@@ -384,6 +384,71 @@
   --spacing: 0.25rem;
 }
 
+/*
+ * The Sessions list's size (List density, `data-list-density`): one scale for its rows, headings
+ * and the controls above them, read through these tokens by features/terminal (session-list.tsx,
+ * list-controls.tsx, the New session button). Compact, the default, is about a fifth smaller;
+ * Comfortable is the list's earlier look. Lengths are built on the spacing unit, so Density
+ * tightens either. The row's mark sits centred on a one-line title's row, whatever the size; on a
+ * coarse pointer a row keeps 44 px (session-list.tsx).
+ */
+:root {
+  --list-title-size: 0.8125rem;
+  --list-title-lh: calc(var(--spacing) * 4.25);
+  --list-line-size: 0.6875rem;
+  --list-line-lh: calc(var(--spacing) * 3.5);
+  --list-line-h: calc(var(--spacing) * 3.75);
+  --list-meter-size: 0.65625rem;
+  --list-mark: calc(var(--spacing) * 5.5);
+  --list-mark-x: calc(var(--spacing) * 3.5);
+  --list-indent: calc(var(--spacing) * 10.5);
+  --list-pad-y: calc(var(--spacing) * 0.25);
+  --list-pad-r: calc(var(--spacing) * 1.5);
+  --list-title-pr: calc(var(--spacing) * 5);
+  --list-more: calc(var(--spacing) * 5);
+  --list-more-top: 0rem;
+  --list-handle-h: calc(var(--spacing) * 6);
+  --list-heading-h: calc(var(--spacing) * 5);
+  --list-heading-size: 0.75rem;
+  --list-count-size: 0.6875rem;
+  --list-heading-button: calc(var(--spacing) * 5);
+  --list-button-h: calc(var(--spacing) * 7);
+  --list-segment-h: calc(var(--spacing) * 6);
+  --list-segment-size: 0.75rem;
+  --list-field-size: 0.8125rem;
+  --list-head-gap: calc(var(--spacing) * 1.5);
+  /* What a one-line row leaves beside its mark: half of it above the mark. */
+  --list-mark-room: calc(var(--list-title-lh) + var(--list-line-h) - var(--list-mark));
+  --list-mark-top: calc(var(--list-pad-y) + var(--list-mark-room) / 2);
+  --list-mark-top-coarse: calc(var(--spacing) * 1.5 + var(--list-mark-room) / 2);
+}
+:root[data-list-density="comfortable"] {
+  --list-title-size: 0.875rem;
+  --list-title-lh: calc(var(--spacing) * 5);
+  --list-line-size: 0.75rem;
+  --list-line-lh: calc(var(--spacing) * 4);
+  --list-line-h: calc(var(--spacing) * 4.5);
+  --list-meter-size: 0.6875rem;
+  --list-mark: calc(var(--spacing) * 7);
+  --list-mark-x: calc(var(--spacing) * 4);
+  --list-indent: calc(var(--spacing) * 13);
+  --list-pad-y: calc(var(--spacing) * 0.5);
+  --list-pad-r: calc(var(--spacing) * 2);
+  --list-title-pr: calc(var(--spacing) * 6);
+  --list-more: calc(var(--spacing) * 6);
+  --list-more-top: calc(var(--spacing) * 0.5);
+  --list-handle-h: calc(var(--spacing) * 7);
+  --list-heading-h: calc(var(--spacing) * 6);
+  --list-heading-size: 0.8125rem;
+  --list-count-size: 0.75rem;
+  --list-heading-button: calc(var(--spacing) * 6);
+  --list-button-h: calc(var(--spacing) * 8);
+  --list-segment-h: calc(var(--spacing) * 7);
+  --list-segment-size: 0.8125rem;
+  --list-field-size: 0.875rem;
+  --list-head-gap: calc(var(--spacing) * 2);
+}
+
 /* Text size: the root font size, as a share of the browser's own, so its setting still counts. */
 :root[data-text-size="small"] {
   font-size: 93.75%;
@@ -1505,4 +1570,11 @@
     --glass-line: rgb(255 255 255 / 0.4);
     --tint-ink: #b5d8ff;
   }
+}
+
+/* The column dragged to a new width follows the pointer, without its fold's slide
+   (components/app-sidebar.tsx). */
+[data-slot="sidebar-wrapper"][data-resizing]
+  :is([data-slot="sidebar-gap"], [data-slot="sidebar-container"]) {
+  transition: none;
 }

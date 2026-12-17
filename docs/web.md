@@ -58,6 +58,15 @@ Logic that can be tested goes into `lib/` as a pure module and gets a test there
 - The mark is `MARK` in `lib/app.ts`, a V cut through a rounded square. `Mark` (`components/brand.tsx`) draws it inline in the `--primary` tokens; `node scripts/render-icons.mjs` writes `public/favicon.svg` and the app icons from it. The other candidates are in `design/logo/`.
 - The stock sidebar imports the sheet for the phone layout; a Vite plugin (`lazySidebarSheet` in `web/vite.config.ts`) swaps that one import for `components/lazy-sheet.tsx`, so the registry file stays stock and the sheet loads only on a phone.
 
+## The column
+
+The app has one left column (`components/app-sidebar.tsx`, the stock sidebar), on every page:
+
+- **At its top**, a row of page icons in the order the owner set in Settings, then Search; each icon's tooltip gives its name, what it is about and its key, the current page is marked, To do, the Inbox, the board and Sessions carry their counts. **At its foot**, Settings, the Master agent, the helper, the shortcuts, the theme (one button that goes light, the system's, dark), then the system pages (Data, Storage and backup, Trash). What does not fit across a row goes in that row's More, a popover that loads when wanted (`lib/column.ts`: `iconRow`, `footRow`); at the narrowest width neither row needs it.
+- **Below**, the Sessions list (`features/terminal/session-list.tsx`) with its New session button, filters and order. The column gives its box (`components/column-slot.ts`); the Sessions page draws its list there, and on any other page the shell's host (`features/terminal/sessions-host.tsx`, the Sessions page's chunk, after the first paint) draws the same list with `listOnly`: no pane, no page keys, no window title, and a row opens its session on the Sessions page. Only the Sessions page's list is the one Skip to the list reaches. A row with the focus keeps it as the session it opened loads (`routes/root.tsx`).
+- **Its width** is the list's (a quarter of the window, 288 to 416 px, grown with the text size; the key `vitrine.sessions.listWidth` keeps a drag) plus its frame. Its edge drags, the arrow keys move it, a double click puts the window's own width back.
+- **Hidden** (⌘B anywhere, the page bar's button, L and the open session's menu on the Sessions page), it folds to a strip of the same icons, so every page stays one press away. Under 768 px it is the drawer, holding the same icons and list; it opens on the page in view and closes when a page or a session is chosen.
+
 ## Where an action lives
 
 Every action is offered where a person looks for it, not only behind a key:
@@ -80,8 +89,8 @@ How it is built:
 Keyboard reach and landmarks:
 
 - The first stops of every page show only while they have the focus: Skip to content (`#main`, past the sidebar), on a page with a list Skip to the list, which lands on the list's current row (`components/skip-links.tsx`; a page marks its list's box `data-page-list` and draws `SkipTarget` beside it: the Sessions list, the board's cards, the Inbox, To do, Skills), and where a chat shows its prompt box Skip to the message box (`SkipToBox`, drawn by the box).
-- The main sidebar and each list are one Tab stop (`components/one-tab-stop.ts`, the steps in `lib/roving.ts`): Tab enters at the current row (the open session's, the page in view, else the first row, never a group's heading), walks that row's own controls (its handle, its "more" button, an open notification's buttons), and the next Tab leaves the list; ↑ ↓ Home End move between rows, → reaches the row's "more" button (a group's +) and ← comes back (or reaches the drag handle). A focus brought by a click, a page key (`j`, `k`) or a closing menu is left where it lands; keys that take text and a row being dragged keep their own keys. The board's cards keep their own arrows and `j`/`k`. A chat's rows are one Tab stop too, in the feed pattern: each message an `article` that takes the focus itself (`itemsTakeFocus`), Tab entering at the row last read with the keys, else the newest (see [chat.md](chat.md)).
-- Landmarks: the sidebar is a `navigation` named Vitrine, the page is the stock `main`, the Sessions list a `nav`, the open session's pane a region named by its title, the Inbox's days and To do's groups labelled sections. Focus shows a ring everywhere (`focus-visible`).
+- The column's icon row, its foot and each list are one Tab stop (`components/one-tab-stop.ts`, the steps in `lib/roving.ts`): Tab enters at the current row (the open session's, the page in view, else the first row, never a group's heading), walks that row's own controls (its handle, its "more" button, an open notification's buttons), and the next Tab leaves the list; ↑ ↓ Home End move between rows, → reaches the row's "more" button (a group's +) and ← comes back (or reaches the drag handle). A focus brought by a click, a page key (`j`, `k`) or a closing menu is left where it lands; keys that take text and a row being dragged keep their own keys. The board's cards keep their own arrows and `j`/`k`. A chat's rows are one Tab stop too, in the feed pattern: each message an `article` that takes the focus itself (`itemsTakeFocus`), Tab entering at the row last read with the keys, else the newest (see [chat.md](chat.md)).
+- Landmarks: the column is a `navigation` named Vitrine (the Sessions list in it a `nav` of its own), the page is the stock `main`, the Sessions list a `nav`, the open session's pane a region named by its title, the Inbox's days and To do's groups labelled sections. Focus shows a ring everywhere (`focus-visible`).
 - `tests/e2e/keyboard-reach.e2e.ts` counts the Tab presses from a page just loaded to the first session row, the open session's terminal and the board's first card, and fails above its bounds; it checks the arrows and the "more" button in the list.
 
 A new feature goes through this before it ships:
@@ -123,6 +132,7 @@ The owner's settings (Settings; every one is described in `src/shared/settings-r
 | `uiDensity` | `data-density` | Tailwind's `--spacing` (4 px, 3.5 px when compact); icons keep 4 px |
 | `textSize` | `data-text-size` | the root font size, a share of the browser's own |
 | `chatWidth` | `data-chat-width` | `--chat-width`, the chat's column: 46rem, 64rem (default), 84rem or the pane's width |
+| `sessionsDensity` | `data-list-density` | the Sessions list's `--list-*` tokens: its rows' title, second line, mark and paddings, its headings and the controls above it; compact (the default) about a fifth smaller than comfortable; a row stays 44 px tall on a coarse pointer |
 | `reduceMotion` | `data-motion` | the reduced-motion rules, on or off whatever the system says |
 | `terminalTheme` | `data-term-theme` | the `--term-*` colours |
 

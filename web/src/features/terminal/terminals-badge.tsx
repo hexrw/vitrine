@@ -6,13 +6,14 @@ import { hostedSessionsQuery } from '@/api/hosted';
 import { SidebarMenuBadge } from '@/components/ui/sidebar';
 import { NEEDS_YOU } from '@/lib/glossary';
 import { needsYouCount } from '@/lib/hosted';
+import { cn } from '@/lib/utils';
 
-export default function TerminalsBadge() {
+export default function TerminalsBadge({ className }: { className?: string }) {
   const sessions = useQuery({ ...hostedSessionsQuery, retry: false }).data?.sessions;
   const needs = sessions ? needsYouCount(sessions) : 0;
   if (needs === 0) return null;
   return (
-    <SidebarMenuBadge className="bg-waiting-wash font-semibold text-waiting-ink">
+    <SidebarMenuBadge className={cn('bg-waiting-wash font-semibold text-waiting-ink', className)}>
       <span className="sr-only">{NEEDS_YOU}: </span>
       {needs}
     </SidebarMenuBadge>

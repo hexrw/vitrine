@@ -2,7 +2,13 @@
 // page and heading): one dialog for sessions and projects, loaded the first time it is wanted
 // (icon-picker.tsx). This host is all the first load carries of it.
 import type { IconChoice } from '@shared/types';
-import { type ComponentType, useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  type ComponentType,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 export interface PickerTarget {
   kind: 'session' | 'project';
@@ -51,8 +57,28 @@ function subscribe(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
+/**
+ * The hosts mounted now, oldest first. Only the first draws the dialog: a page with a host of its
+ * own (a project's, a session's) has the column's Sessions list, with its host, beside it.
+ */
+const hosts: symbol[] = [];
+
+function notify(): void {
+  for (const fn of listeners) fn();
+}
+
 export function IconPickerHost() {
-  const target = useSyncExternalStore(subscribe, () => current);
+  const [me] = useState(() => Symbol('host'));
+  useLayoutEffect(() => {
+    hosts.push(me);
+    notify();
+    return () => {
+      hosts.splice(hosts.indexOf(me), 1);
+      notify();
+    };
+  }, [me]);
+  const first = useSyncExternalStore(subscribe, () => hosts[0] === me);
+  const target = useSyncExternalStore(subscribe, () => (first ? current : null));
   const [Picker, setPicker] = useState<ComponentType<PickerProps> | null>(null);
   useEffect(() => {
     if (!target || Picker) return;

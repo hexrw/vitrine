@@ -117,7 +117,7 @@ export function ListControls({
   ];
 
   return (
-    <search className="grid gap-2 px-2 pt-2 pb-2">
+    <search className="grid gap-(--list-head-gap) px-2 py-(--list-head-gap)">
       <div className="flex items-center gap-1.5">
         <ToggleGroup
           type="single"
@@ -138,7 +138,7 @@ export function ListControls({
               key={q}
               value={q}
               data-quick={q}
-              className="h-7 gap-1 px-2 text-[0.8125rem] pointer-coarse:h-11"
+              className="h-(--list-segment-h) gap-1 px-2 text-(length:--list-segment-size) pointer-coarse:h-11"
             >
               {q === 'running' && (
                 <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-mark-busy" />
@@ -188,7 +188,7 @@ export function ListControls({
               }
             }}
             className={cn(
-              'h-8 rounded-full border-transparent bg-fill pr-3 pl-8 text-sm shadow-none focus-visible:bg-card pointer-coarse:h-11 [&::-webkit-search-cancel-button]:hidden',
+              'h-(--list-button-h) rounded-full border-transparent bg-fill pr-3 pl-8 text-(length:--list-field-size) shadow-none md:text-(length:--list-field-size) focus-visible:bg-card pointer-coarse:h-11 [&::-webkit-search-cancel-button]:hidden',
               filtering && 'pr-16',
             )}
           />
@@ -208,7 +208,7 @@ export function ListControls({
           aria-label={`${TERMINAL.quick.archived}, ${counts.archived}`}
           pressed={filters.quick === 'archived'}
           onPressedChange={(on) => setFilters({ quick: on ? 'archived' : 'all' })}
-          className="h-8 shrink-0 gap-1 rounded-full bg-fill px-2.5 text-muted-foreground text-xs tabular-nums data-[state=on]:bg-foreground data-[state=on]:text-background pointer-coarse:h-11"
+          className="h-(--list-button-h) shrink-0 gap-1 rounded-full bg-fill px-2.5 text-muted-foreground text-xs tabular-nums data-[state=on]:bg-foreground data-[state=on]:text-background pointer-coarse:h-11"
         >
           <Archive aria-hidden="true" className="size-3.5" />
           <span aria-hidden="true">{TERMINAL.quick.archived}</span>
@@ -224,7 +224,7 @@ export function ListControls({
                   size="icon-sm"
                   aria-label={TERMINAL.filtersCount(on)}
                   className={cn(
-                    'relative rounded-full bg-fill pointer-coarse:size-11',
+                    'relative size-(--list-button-h) rounded-full bg-fill pointer-coarse:size-11',
                     on > 0 && 'bg-tint text-tint-ink',
                   )}
                 >
@@ -312,7 +312,7 @@ export function ListControls({
                   variant="secondary"
                   size="icon-sm"
                   aria-label={`${TERMINAL.viewOptions}: ${TERMINAL.group[view.group]}, ${TERMINAL.order[view.order]}`}
-                  className="rounded-full bg-fill pointer-coarse:size-11"
+                  className="size-(--list-button-h) rounded-full bg-fill pointer-coarse:size-11"
                 >
                   <SlidersHorizontal aria-hidden="true" />
                 </Button>

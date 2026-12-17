@@ -16,6 +16,7 @@ export const ROOT_ATTRIBUTES = [
   'data-motion',
   'data-term-theme',
   'data-chat-width',
+  'data-list-density',
 ] as const;
 export type RootAttribute = (typeof ROOT_ATTRIBUTES)[number];
 export type RootAttributes = Record<RootAttribute, string>;
@@ -30,6 +31,7 @@ export function rootAttributes(settings: Partial<AppSettings> | undefined): Root
     'data-motion': settings?.reduceMotion ?? 'system',
     'data-term-theme': settings?.terminalTheme ?? 'app',
     'data-chat-width': settings?.chatWidth ?? 'wide',
+    'data-list-density': settings?.sessionsDensity ?? 'compact',
   };
 }
 
