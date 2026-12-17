@@ -1609,6 +1609,8 @@ export interface AppSettings {
   sessionsGroup?: SessionsGroupSetting;
   /** The Sessions list's order for a browser that has not chosen one. Default 'attention'. */
   sessionsOrder?: SessionsOrderSetting;
+  /** The Sessions list's size (its rows, headings and text) wherever it shows. Default 'compact'. */
+  sessionsDensity?: Density;
   /** The view a session opens on in a browser that has not chosen one. Default 'chat'. */
   sessionDefaultView?: SessionDefaultView;
   /** The helper (HelperState): its button, key and endpoints. Default true. */
@@ -1756,6 +1758,7 @@ export type SidebarItem =
   | 'unread'
   | 'inbox'
   | 'todo'
+  | 'calendar'
   | 'sessions'
   | 'skills'
   | 'days'

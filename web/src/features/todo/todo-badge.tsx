@@ -7,12 +7,12 @@ import { SidebarMenuBadge } from '@/components/ui/sidebar';
 import { TODO_PAGE } from '@/lib/glossary';
 import { openTodoCount } from '@/lib/todo';
 
-export default function TodoBadge() {
+export default function TodoBadge({ className }: { className?: string }) {
   const sessions = useQuery(boardQuery).data?.sessions;
   const open = sessions ? openTodoCount(sessions) : 0;
   if (open === 0) return null;
   return (
-    <SidebarMenuBadge>
+    <SidebarMenuBadge className={className}>
       <span className="sr-only">Open in {TODO_PAGE}: </span>
       {open}
     </SidebarMenuBadge>

@@ -6,11 +6,11 @@ import { boardQuery } from '@/api/queries';
 import { SidebarMenuBadge } from '@/components/ui/sidebar';
 import { INBOX_PAGE } from '@/lib/glossary';
 
-export default function InboxBadge() {
+export default function InboxBadge({ className }: { className?: string }) {
   const unread = useQuery({ ...boardQuery, select: (board) => board.inbox?.unread ?? 0 }).data;
   if (!unread) return null;
   return (
-    <SidebarMenuBadge data-inbox-count={unread}>
+    <SidebarMenuBadge data-inbox-count={unread} className={className}>
       <span className="sr-only">Unread in {INBOX_PAGE}: </span>
       {unread}
     </SidebarMenuBadge>

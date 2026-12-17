@@ -1,7 +1,7 @@
 // One title per session (docs/web.md, "One title"): the server sends the title given to a session
 // Vitrine runs beside Claude Code's (tests/given-titles.test.ts); here the pages draw it. The
 // seeded checkout session's answers carry a given title, as they would were it run in Vitrine
-// under one, and the board's card, the sidebar's Needs you, the palette, its session page and To
+// under one, and the board's card, the palette, its session page and To
 // do all name it by that title, never by Claude Code's. Then Rename on a session's own page, by
 // mouse and by keys, for a session only on the board and one Vitrine runs: the page, the board and
 // the Sessions list say the new name, and an empty one brings back the automatic title.
@@ -34,7 +34,7 @@ async function withGivenTitle(page: Page) {
   }
 }
 
-test('a session given a title is named by it on the board, the sidebar, the palette, its page and To do', async ({
+test('a session given a title is named by it on the board, the palette, its page and To do', async ({
   page,
 }) => {
   const problems: string[] = [];
@@ -46,11 +46,6 @@ test('a session given a title is named by it on the board, the sidebar, the pale
   const card = page.locator(`main a[data-entry="s:${ID}"]`);
   await expect(card).toContainText(GIVEN);
   await expect(card).not.toContainText(SESSIONS.checkout.name);
-  // It waits on the owner: the sidebar's Needs you names it the same.
-  const sidebar = page.locator('[data-sidebar="sidebar"]').first();
-  await expect(sidebar.getByText(GIVEN)).toBeVisible();
-  await expect(sidebar.getByText(SESSIONS.checkout.name)).toHaveCount(0);
-
   const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
   await page.keyboard.press(`${mod}+k`);
   const palette = page.getByRole('dialog');

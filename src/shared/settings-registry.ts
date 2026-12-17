@@ -85,6 +85,7 @@ const SIDEBAR_OPTIONS: SettingOption[] = [
   { value: 'board', label: 'Board' },
   { value: 'inbox', label: 'Inbox' },
   { value: 'todo', label: 'To do' },
+  { value: 'calendar', label: 'Calendar' },
   { value: 'sessions', label: 'Sessions' },
   { value: 'skills', label: 'Skills' },
   { value: 'days', label: 'Day by day' },
@@ -424,6 +425,18 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
       { value: 'name', label: 'Name' },
       { value: 'created', label: 'Created' },
       { value: 'manual', label: 'By hand' },
+    ],
+  },
+  sessionsDensity: {
+    group: 'sessions',
+    type: 'choice',
+    label: 'List density',
+    description:
+      'The size of the Sessions list’s rows, headings and text, wherever the list shows. Compact fits more sessions on a screen.',
+    default: 'compact',
+    options: [
+      { value: 'compact', label: 'Compact' },
+      { value: 'comfortable', label: 'Comfortable' },
     ],
   },
   sessionDefaultView: {

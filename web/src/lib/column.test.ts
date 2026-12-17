@@ -1,0 +1,129 @@
+import { describe, expect, test } from 'bun:test';
+import type { SidebarItem } from '@shared/types';
+import {
+  COLUMN_MIN,
+  clampColumn,
+  columnDefault,
+  columnIcons,
+  columnWidth,
+  footRow,
+  iconRow,
+  iconsAcross,
+  listView,
+  nextTheme,
+} from './column';
+import { sidebarLayout } from './sidebar';
+
+const MAIN: SidebarItem[] = [
+  'board',
+  'inbox',
+  'todo',
+  'sessions',
+  'skills',
+  'days',
+  'projects',
+  'usage',
+];
+const SYSTEM: SidebarItem[] = ['data', 'storage', 'trash'];
+
+describe('the column width', () => {
+  test('a quarter of the window, from 288 to 416 px, grown with the text size', () => {
+    expect(columnDefault(1440)).toBe(360);
+    expect(columnDefault(800)).toBe(288);
+    expect(columnDefault(2560)).toBe(416);
+    expect(columnDefault(1440, 1.25)).toBe(450);
+  });
+
+  test('what the owner dragged it to, kept between the minimum and half the window', () => {
+    expect(columnWidth('400', 1440)).toBe(400);
+    expect(columnWidth('900', 1440)).toBe(720);
+    expect(columnWidth('100', 1440)).toBe(360);
+    expect(columnWidth('', 1440)).toBe(360);
+    expect(columnWidth(null, 1440)).toBe(360);
+    expect(columnWidth('nonsense', 1440)).toBe(360);
+  });
+
+  test('a drag never goes under the minimum or past half the window', () => {
+    expect(clampColumn(100, 1440)).toBe(COLUMN_MIN);
+    expect(clampColumn(1000, 1440)).toBe(720);
+    // A window too narrow for half to hold the minimum keeps the minimum.
+    expect(clampColumn(400, 500)).toBe(COLUMN_MIN);
+  });
+});
+
+describe('the icon row', () => {
+  test('how many icons fit across', () => {
+    expect(iconsAcross(0, 28, 2)).toBe(0);
+    expect(iconsAcross(28, 28, 2)).toBe(1);
+    expect(iconsAcross(58, 28, 2)).toBe(2);
+    expect(iconsAcross(57, 28, 2)).toBe(1);
+  });
+
+  test('every icon when they all fit, none in More', () => {
+    expect(iconRow(['a', 'b', 'c'], 88, 28, 2)).toEqual({ shown: ['a', 'b', 'c'], more: [] });
+  });
+
+  test('otherwise the first ones, and More in the last place holding the rest', () => {
+    expect(iconRow(['a', 'b', 'c', 'd'], 88, 28, 2)).toEqual({
+      shown: ['a', 'b'],
+      more: ['c', 'd'],
+    });
+    expect(iconRow(['a', 'b'], 20, 28, 2)).toEqual({ shown: [], more: ['a', 'b'] });
+  });
+
+  test('the pages in the owner order, then Search', () => {
+    expect(columnIcons(MAIN)).toEqual([...MAIN, 'search']);
+  });
+
+  test('the usual pages: the Calendar after the Inbox and To do, then the rest, then Search', () => {
+    expect(columnIcons(sidebarLayout(undefined, undefined).main)).toEqual([
+      'board',
+      'inbox',
+      'todo',
+      'calendar',
+      'sessions',
+      'skills',
+      'days',
+      'projects',
+      'usage',
+      'search',
+    ]);
+  });
+
+  test('the Calendar folds into More by the same rule as the others', () => {
+    const icons = columnIcons(sidebarLayout(undefined, undefined).main);
+    // Ten across: every icon, no More.
+    expect(iconRow(icons, 298, 28, 2)).toEqual({ shown: icons, more: [] });
+    // Four across: three icons, then More with the Calendar first.
+    expect(iconRow(icons, 118, 28, 2)).toEqual({ shown: icons.slice(0, 3), more: icons.slice(3) });
+  });
+
+  test('at the narrowest column the last two icons go in More, the foot needs none', () => {
+    // A list of 280 px: each row inside the column's frame is 276 px; 28 px icons, 2 px apart.
+    const icons = columnIcons(sidebarLayout(undefined, undefined).main);
+    expect(iconRow(icons, 276, 28, 2)).toEqual({
+      shown: icons.slice(0, 8),
+      more: ['usage', 'search'],
+    });
+    expect(footRow(SYSTEM, 5, 276, 28, 2)).toEqual({ shown: SYSTEM, more: [] });
+  });
+
+  test('the foot keeps its buttons and gives the system pages what is left', () => {
+    expect(footRow(SYSTEM, 5, 230, 28, 2)).toEqual({ shown: ['data'], more: ['storage', 'trash'] });
+    expect(footRow(SYSTEM, 5, 140, 28, 2)).toEqual({ shown: [], more: SYSTEM });
+  });
+});
+
+describe('the merged toggle', () => {
+  test('the open session menu says Hide or Show by the column, nothing on a phone', () => {
+    expect(listView(false, true)).toBe('shown');
+    expect(listView(false, false)).toBe('hidden');
+    expect(listView(true, true)).toBeNull();
+  });
+
+  test('the theme button goes light, the system, dark, and round again', () => {
+    expect(nextTheme('light')).toBe('system');
+    expect(nextTheme('system')).toBe('dark');
+    expect(nextTheme('dark')).toBe('light');
+  });
+});

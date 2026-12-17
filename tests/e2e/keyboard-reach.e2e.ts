@@ -79,13 +79,18 @@ test('Tab reaches a session row, the terminal and a board card in a few presses'
     await page.goto('/?group=sessions');
     const card = page.locator('main a[data-entry]').first();
     await expect(card).toBeVisible();
+    // The column's Sessions list loads after the first paint: counted once it is there.
+    await expect(page.locator('[data-column-list] [data-session-link]').first()).toBeVisible();
     counts.card = await tabsTo(page, card);
 
     console.log(`Tab presses: ${JSON.stringify(counts)}`);
-    // Before the list and the sidebar were one stop each: 35, 47 and 33 presses.
+    // Before the list and the sidebar were one stop each: 35, 47 and 33 presses. The board's card
+    // comes after the one column's Sessions list (its New session, filters and current row: 9
+    // stops more than the old sidebar's one) on every page; Skip to content, the first stop, still
+    // goes past it in one press.
     expect(counts.row ?? 99).toBeLessThanOrEqual(14);
     expect(counts.terminal ?? 99).toBeLessThanOrEqual(25);
-    expect(counts.card ?? 99).toBeLessThanOrEqual(15);
+    expect(counts.card ?? 99).toBeLessThanOrEqual(24);
 
     // Skip to the list, second on the page, lands on the open session's row.
     await page.goto(`/sessions/${two}`);
@@ -99,6 +104,8 @@ test('Tab reaches a session row, the terminal and a board card in a few presses'
     // Inside the list: the arrows move between rows, → reaches the row's "more" button, and Tab
     // leaves the list rather than walking every row.
     await page.goto(`/sessions/${one}`);
+    // The terminal takes the focus by itself as it attaches: the keys below start after that.
+    await expect(page.locator('[data-terminal] .xterm-helper-textarea')).toBeFocused();
     const rows = page.locator('[data-session-link]');
     await expect(rows).toHaveCount(2);
     const first = rows.nth(0);

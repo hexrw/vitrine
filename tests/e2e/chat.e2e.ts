@@ -287,7 +287,7 @@ test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 
     await page.getByRole('button', { name: 'Toggle Sidebar' }).first().click();
     await expect.poll(() => pillOnChosen(page.locator('[data-pane-switch]'))).toBe('ok');
     await page.getByRole('button', { name: 'Toggle Sidebar' }).first().click();
-    const divider = page.getByRole('separator', { name: 'Resize the list' });
+    const divider = page.getByRole('separator', { name: 'Resize the sidebar' });
     await divider.focus();
     for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
     await expect.poll(() => pillOnChosen(page.locator('[data-pane-switch]'))).toBe('ok');
@@ -1062,7 +1062,7 @@ test('keys: Tab lands on the newest row, the arrows move between rows, a skip li
   expect(problems).toEqual([]);
 });
 
-test('room: Hide the list gives the chat the pane at 1440, by the bar, the menu and L', async ({
+test('room: hiding the sidebar gives the chat the pane at 1440, by the bar, the menu, L and the key', async ({
   page,
 }) => {
   test.setTimeout(90_000);
@@ -1081,12 +1081,19 @@ test('room: Hide the list gives the chat the pane at 1440, by the bar, the menu 
     const list = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
     await expect(list).toBeVisible();
     const beside = await column();
-    // Wide (64rem) does not fit beside the list at 1440: the pane is the limit.
-    expect(beside).toBeLessThan(800);
-    await page.getByRole('button', { name: 'Hide the list' }).click();
-    await expect(list).toHaveCount(0);
-    await expect.poll(column).toBeGreaterThan(900);
-    // The key brings it back, and the bar's menu has it too.
+    const pane = () =>
+      page
+        .locator('[data-terminal-bar]')
+        .evaluate((el) => Math.round(el.getBoundingClientRect().width));
+    const paneBeside = await pane();
+    // The page bar's button folds the sidebar, the list with it, to its strip of icons: the pane
+    // takes the room; the chat keeps at least its width (beside the column it may already reach
+    // its own limit).
+    await page.getByRole('button', { name: 'Toggle Sidebar' }).first().click();
+    await expect(list).toBeHidden();
+    await expect.poll(pane).toBeGreaterThan(paneBeside + 200);
+    expect(await column()).toBeGreaterThanOrEqual(beside);
+    // L brings it back, as ⌘B does, and the bar's menu has it too.
     await page.keyboard.press('l');
     await expect(list).toBeVisible();
     await expect.poll(column).toBe(beside);
@@ -1094,12 +1101,13 @@ test('room: Hide the list gives the chat the pane at 1440, by the bar, the menu 
       .locator('[data-terminal-bar]')
       .getByRole('button', { name: 'Einkorn: more' })
       .click();
-    await page.getByRole('menuitem', { name: /Hide the list/ }).click();
-    await expect(list).toHaveCount(0);
+    await page.getByRole('menuitem', { name: /Hide the sidebar/ }).click();
+    await expect(list).toBeHidden();
     // Kept in this browser.
     await page.reload();
-    await expect(page.getByRole('button', { name: 'Show the list' })).toBeVisible();
-    await page.getByRole('button', { name: 'Show the list' }).click();
+    await expect(page.getByRole('link', { name: 'Inbox' })).toBeVisible();
+    await expect(list).toBeHidden();
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+b' : 'Control+b');
     await expect(list).toBeVisible();
   } finally {
     await hosted.remove();
@@ -1681,7 +1689,7 @@ function switchAndEnter([title, when]: [string, 'now' | 'frame']) {
   else requestAnimationFrame(enter);
 }
 
-test('a draft stays: its text, caret and files kept per session through Terminal, another session, Hide the list and a reload; gone once sent or cleared', async ({
+test('a draft stays: its text, caret and files kept per session through Terminal, another session, the sidebar hidden and a reload; gone once sent or cleared', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -1746,11 +1754,11 @@ test('a draft stays: its text, caret and files kept per session through Terminal
     await expect.poll(async () => (await frames()).length).toBeGreaterThan(5);
     expect((await frames()).filter((f) => f.text !== DRAFT)).toEqual([]);
 
-    // Hide the list and back.
-    await page.getByRole('button', { name: 'Hide the list' }).click();
-    await expect(nav).toHaveCount(0);
+    // The sidebar with the list hidden and back.
+    await page.getByRole('button', { name: 'Toggle Sidebar' }).first().click();
+    await expect(nav).toBeHidden();
     await kept();
-    await page.getByRole('button', { name: 'Show the list' }).click();
+    await page.getByRole('button', { name: 'Toggle Sidebar' }).first().click();
     await expect(nav).toBeVisible();
 
     // A reload: the same, the image's picture from the server.

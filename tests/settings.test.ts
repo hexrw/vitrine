@@ -97,6 +97,7 @@ describe('the registry', () => {
       terminalScrollback: 10_000,
       startPage: 'board',
       sidebarHidden: [],
+      sessionsDensity: 'compact',
       videoRetentionDays: null,
     });
   });
@@ -108,6 +109,8 @@ describe('each type is checked, and a refusal names what it takes', () => {
     expect(refusal('accent', 'purple')).toBe('accent: one of blue, teal, pink, graphite');
     expect(refusal('textSize', 3)).toContain('one of small, default, large, larger, largest');
     expect(refusal('chatWidth', 'huge')).toBe('chatWidth: one of narrow, wide, wider, full');
+    expect(checkSetting(def('sessionsDensity'), 'comfortable')).toBe('comfortable');
+    expect(refusal('sessionsDensity', 'tiny')).toBe('sessionsDensity: one of compact, comfortable');
   });
 
   test('a number: whole or in steps, in its range, null only where it may be', () => {

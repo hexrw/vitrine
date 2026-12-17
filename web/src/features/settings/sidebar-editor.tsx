@@ -23,6 +23,7 @@ import { CSS } from '@dnd-kit/utilities';
 import type { SidebarItem } from '@shared/types';
 import {
   CalendarDays,
+  CalendarRange,
   ChartColumn,
   CircleDot,
   Database,
@@ -51,6 +52,7 @@ const ICON: Record<SidebarItem, LucideIcon> = {
   unread: CircleDot,
   inbox: Inbox,
   todo: ListChecks,
+  calendar: CalendarRange,
   sessions: SquareTerminal,
   skills: Library,
   days: CalendarDays,

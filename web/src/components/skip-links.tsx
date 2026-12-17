@@ -19,16 +19,17 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-/** The page shows a list (a box with data-page-list) while this component shows. */
-export function useSkipTarget(): void {
+/** The page shows a list (a box with data-page-list) while this component shows (and `on`). */
+export function useSkipTarget(on = true): void {
   useEffect(() => {
+    if (!on) return;
     lists += 1;
     changed();
     return () => {
       lists -= 1;
       changed();
     };
-  }, []);
+  }, [on]);
 }
 
 /** The page shows a chat's prompt box (a textarea marked data-chat-input) while this is mounted. */

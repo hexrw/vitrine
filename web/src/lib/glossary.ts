@@ -65,6 +65,32 @@ export const SKIP = {
   /** The main sidebar, as a screen reader's landmarks name it. */
   sidebar: 'Vitrine',
 } as const;
+
+/**
+ * The app's one column (the sidebar): its row of page icons, the Sessions list below, its foot.
+ * A page's name is its icon's tooltip and its name for screen readers.
+ */
+export const COLUMN = {
+  pages: 'Pages',
+  foot: 'Settings and help',
+  more: 'More pages',
+  search: 'Search everything',
+  days: 'Day by day',
+  projects: 'Projects',
+  usage: 'Usage',
+  data: 'Data',
+  storage: 'Storage and backup',
+  trash: 'Trash',
+  settings: 'Settings',
+  shortcuts: 'Keyboard shortcuts',
+  hide: 'Hide the sidebar',
+  show: 'Show the sidebar',
+  /** The toggle's own name, as its key's line in the ? overlay and the menu's key name it. */
+  toggle: 'Sidebar',
+  resize: 'Resize the sidebar',
+  resizeHint: 'Drag, or use the arrow keys; double-click resets the width',
+  theme: (now: string, next: string) => `Theme: ${now} (click for ${next})`,
+} as const;
 export const QUESTIONS = 'Questions for you';
 /** Answers the owner gave that wait for the session's next prompt (a board card's line). */
 export const ANSWERS_WAITING = {

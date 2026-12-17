@@ -56,7 +56,7 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   const docs = ((await madeDocs.json()) as HostedSessionResponse).session;
 
   // The sidebar's entry opens the page; G then M does too.
-  await page.getByRole('link', { name: 'Master' }).click();
+  await page.getByRole('link', { name: 'Master', exact: true }).click();
   await expect(page).toHaveURL(/\/master$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Master' })).toBeVisible();
   await expect(page.getByText(/writes to sessions marked as its own, never as you/)).toBeVisible();
@@ -217,7 +217,7 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   await page.keyboard.press('Enter');
   await page.keyboard.type('a draft to keep');
   await page.goto('/');
-  await page.getByRole('link', { name: 'Master' }).click();
+  await page.getByRole('link', { name: 'Master', exact: true }).click();
   await expect(box(page)).toHaveValue('a draft to keep');
   await expect(page.getByRole('list', { name: 'Picked' })).toContainText('@Master notes');
 

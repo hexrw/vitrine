@@ -162,6 +162,11 @@ export interface SessionListProps {
   groups: readonly TerminalGroup[];
   /** Every session's id in the owner's order: what a drag rewrites. */
   allIds: readonly string[];
+  /**
+   * The page's own list, which Skip to the list reaches (the Sessions page); false in the app's
+   * column on another page, whose own list that link reaches.
+   */
+  pageList?: boolean;
   selected: string | null;
   actions: SessionListActions;
   /** Without the daemon, nothing can be stopped or woken. */
@@ -244,7 +249,7 @@ type DropShow = 'can' | 'over' | null;
 export function SessionList({ groups, ...props }: SessionListProps) {
   const menu = useRowMenu<HostedSession>((a, b) => a.id === b.id);
   const headings = useRowMenu<HeadingTarget>((a, b) => headingKey(a) === headingKey(b));
-  useSkipTarget();
+  useSkipTarget(props.pageList !== false);
   const { actions, byProject, sessionGroups, groupActions } = props;
   const shown = groups.flatMap((g) => g.sessions);
   const sessionsOf = (ids: readonly string[]) => shown.filter((s) => ids.includes(s.id));
@@ -322,7 +327,9 @@ export function SessionList({ groups, ...props }: SessionListProps) {
     >
       <div
         className="grid gap-1"
-        data-page-list='[data-session-link][data-active="true"]'
+        data-page-list={
+          props.pageList === false ? undefined : '[data-session-link][data-active="true"]'
+        }
         {...LIST_KEYS}
       >
         <SessionRowMenu
@@ -523,7 +530,7 @@ function GroupHeading({
         aria-expanded={!group.collapsed}
         data-group-heading={group.key}
         onClick={onToggle}
-        className="flex h-6 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-2 text-left outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11"
+        className="flex h-(--list-heading-h) min-w-0 flex-1 items-center gap-1.5 rounded-lg px-2 text-left outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11"
       >
         <ChevronRight
           aria-hidden="true"
@@ -533,8 +540,10 @@ function GroupHeading({
           )}
         />
         {project && <IconMark {...projectMark(project)} size="xs" />}
-        <span className="min-w-0 truncate font-semibold text-[0.8125rem]">{group.label}</span>
-        <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
+        <span className="min-w-0 truncate font-semibold text-(length:--list-heading-size)">
+          {group.label}
+        </span>
+        <span className="shrink-0 text-(length:--list-count-size) text-muted-foreground tabular-nums">
           <span className="sr-only">, </span>
           {group.sessions.length}
           <span className="sr-only"> {group.sessions.length === 1 ? 'session' : 'sessions'}</span>
@@ -560,7 +569,7 @@ function GroupHeading({
           data-group-new={group.key}
           onClick={(event) => onNew(event.currentTarget)}
           // Always there, quietly; full strength on hover or focus. 44 px to a finger.
-          className="size-6 shrink-0 rounded-lg text-muted-foreground/55 hover:text-foreground focus-visible:text-foreground group-hover/heading:text-muted-foreground pointer-coarse:size-11 pointer-coarse:text-muted-foreground"
+          className="size-(--list-heading-button) shrink-0 rounded-lg text-muted-foreground/55 hover:text-foreground focus-visible:text-foreground group-hover/heading:text-muted-foreground pointer-coarse:size-11 pointer-coarse:text-muted-foreground"
         >
           <Plus aria-hidden="true" />
         </Button>
@@ -570,7 +579,7 @@ function GroupHeading({
           name={GROUPS.projectMenuFor(group.label)}
           expanded={menu.isOpenFor(target)}
           onOpen={(button) => menu.openAt(target, button, 'button')}
-          className="size-6 shrink-0 rounded-lg text-muted-foreground/55 opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/heading:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
+          className="size-(--list-heading-button) shrink-0 rounded-lg text-muted-foreground/55 opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/heading:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
         />
       )}
     </h2>
@@ -628,7 +637,7 @@ function GroupSection({
             aria-expanded={!folder.collapsed}
             data-group-heading={folder.key}
             onClick={onToggle}
-            className="flex h-6 min-w-0 flex-1 items-center gap-1.5 rounded-lg pr-2 pl-4 text-left text-muted-foreground outline-none hover:bg-fill/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11"
+            className="flex h-(--list-heading-h) min-w-0 flex-1 items-center gap-1.5 rounded-lg pr-2 pl-4 text-left text-muted-foreground outline-none hover:bg-fill/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11"
           >
             <ChevronRight
               aria-hidden="true"
@@ -638,8 +647,10 @@ function GroupSection({
               )}
             />
             <Mark aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="min-w-0 truncate text-[0.8125rem]">{folder.name}</span>
-            <span className="shrink-0 text-xs tabular-nums">
+            <span className="min-w-0 truncate text-(length:--list-heading-size)">
+              {folder.name}
+            </span>
+            <span className="shrink-0 text-(length:--list-count-size) tabular-nums">
               <span className="sr-only">, </span>
               {n}
               <span className="sr-only"> {n === 1 ? 'session' : 'sessions'}</span>
@@ -669,7 +680,7 @@ function GroupSection({
             name={GROUPS.menuFor(folder.name)}
             expanded={menu.isOpenFor(target)}
             onOpen={(button) => menu.openAt(target, button, 'button')}
-            className="size-6 shrink-0 rounded-lg opacity-0 focus-visible:opacity-100 group-hover/heading:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
+            className="size-(--list-heading-button) shrink-0 rounded-lg opacity-0 focus-visible:opacity-100 group-hover/heading:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
           />
         )}
       </h3>
@@ -847,7 +858,7 @@ function Row({
             {...sortable.listeners}
             aria-label={`${dragOff === null ? TERMINAL.reorder : GROUPS.drag}: ${title}`}
             title={dragOff === null ? TERMINAL.reorder : GROUPS.drag}
-            className="absolute top-1/2 left-0 grid h-7 w-4 -translate-y-1/2 cursor-grab place-items-center rounded text-muted-foreground opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 group-hover/row:opacity-100 active:cursor-grabbing max-md:hidden"
+            className="absolute top-1/2 left-0 grid h-(--list-handle-h) w-(--list-mark-x) -translate-y-1/2 cursor-grab place-items-center rounded text-muted-foreground opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 group-hover/row:opacity-100 active:cursor-grabbing max-md:hidden"
           >
             <GripVertical aria-hidden="true" className="size-3.5" />
           </button>
@@ -856,7 +867,7 @@ function Row({
           <span
             aria-hidden="true"
             title={dragOff}
-            className="absolute top-1/2 left-0 grid h-7 w-4 -translate-y-1/2 cursor-not-allowed place-items-center text-muted-foreground/50 opacity-0 group-hover/row:opacity-100 max-md:hidden"
+            className="absolute top-1/2 left-0 grid h-(--list-handle-h) w-(--list-mark-x) -translate-y-1/2 cursor-not-allowed place-items-center text-muted-foreground/50 opacity-0 group-hover/row:opacity-100 max-md:hidden"
           >
             <GripVertical className="size-3.5" />
           </span>
@@ -892,8 +903,9 @@ function Row({
             }}
             className={cn(
               // Line 1 keeps its right end for the row's menu; line 2 runs under it to the edge.
-              // Its left: the drag handle's room, then the session's mark and a gap (pl-13).
-              'grid min-w-0 flex-1 rounded-xl py-0.5 pr-2 pl-13 no-underline outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:py-1.5 pointer-coarse:pr-12',
+              // Its left: the drag handle's room, then the session's mark and a gap. Sizes are the
+              // list's tokens (app.css, List density); a finger gets 44 px whatever the size.
+              'grid min-w-0 flex-1 rounded-xl py-(--list-pad-y) pr-(--list-pad-r) pl-(--list-indent) no-underline outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-[2.75rem] pointer-coarse:py-1.5 pointer-coarse:pr-12',
               running || active ? 'text-foreground' : 'text-muted-foreground',
             )}
           >
@@ -903,14 +915,14 @@ function Row({
               icon={session.icon}
               label={name}
               seed={session.claudeSessionId ?? session.id}
-              className="absolute top-1.75 left-4 pointer-coarse:top-2.75"
+              className="absolute top-(--list-mark-top) left-(--list-mark-x) size-(--list-mark) pointer-coarse:top-(--list-mark-top-coarse)"
             />
             {/* Up to two lines: a title that needs the second takes it, cut there with an
                 ellipsis; a short one keeps the row at two lines in all. */}
             <span
               data-row-title=""
               title={tooltip}
-              className="line-clamp-2 min-w-0 pr-6 text-[0.875rem] leading-5 [overflow-wrap:anywhere] pointer-coarse:pr-0"
+              className="line-clamp-2 min-w-0 pr-(--list-title-pr) text-(length:--list-title-size) leading-(--list-title-lh) [overflow-wrap:anywhere] pointer-coarse:pr-0"
             >
               {ticket && (
                 <span className="mr-1.5 font-semibold tabular-nums tracking-[-0.01em]">
@@ -924,7 +936,7 @@ function Row({
             </span>
             <span
               data-row-line=""
-              className="flex h-4.5 min-w-0 items-center gap-2 text-xs leading-4"
+              className="flex h-(--list-line-h) min-w-0 items-center gap-2 text-(length:--list-line-size) leading-(--list-line-lh)"
             >
               {chosen ? (
                 <Check
@@ -973,7 +985,10 @@ function Row({
               </span>
               <span className="flex shrink-0 items-center gap-2">
                 <CacheMark cache={session.cache} />
-                <ContextMeter context={session.context} />
+                <ContextMeter
+                  context={session.context}
+                  className="text-(length:--list-meter-size)"
+                />
                 <time
                   dateTime={new Date(activeAt).toISOString()}
                   title={TERMINAL.activeAgo(stamp(activeAt, now))}
@@ -991,7 +1006,7 @@ function Row({
             name={title}
             expanded={menu.isOpenFor(session)}
             onOpen={(button) => menu.openAt(session, button, 'button')}
-            className="absolute top-0.5 right-1 size-6 opacity-0 focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 group-data-[active=true]/row:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:opacity-100"
+            className="absolute top-(--list-more-top) right-1 size-(--list-more) opacity-0 focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 group-data-[active=true]/row:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:opacity-100"
           />
         )}
       </div>

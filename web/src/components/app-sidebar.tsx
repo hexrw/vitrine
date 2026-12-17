@@ -1,12 +1,13 @@
-import type { SessionCard, SidebarItem, Theme } from '@shared/types';
+import type { Theme } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from '@tanstack/react-router';
 import {
   Bot,
   CalendarDays,
+  CalendarRange,
   ChartColumn,
-  ChevronDown,
   Database,
+  Ellipsis,
   FolderKanban,
   HardDrive,
   Inbox,
@@ -14,48 +15,58 @@ import {
   LayoutGrid,
   Library,
   ListChecks,
+  type LucideIcon,
   MessageCircle,
   Monitor,
   Moon,
-  Pin,
   Search,
   Settings,
   SquareTerminal,
   Sun,
   Trash2,
 } from 'lucide-react';
-import { lazy, type ReactNode, Suspense, useEffect, useState } from 'react';
+import {
+  type KeyboardEvent,
+  lazy,
+  type PointerEvent,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { usePatchSettings } from '@/api/mutations';
-import { boardQuery, projectsQuery, settingsQuery } from '@/api/queries';
-import { Wordmark } from '@/components/brand';
-import { IconMark } from '@/components/icon-mark';
-import { StatusDot } from '@/components/status-dot';
+import { boardQuery, settingsQuery } from '@/api/queries';
+import { setColumnSlot } from '@/components/column-slot';
+import { LazyPopover } from '@/components/lazy-popover';
+import { Button } from '@/components/ui/button';
 import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarHeader,
-  SidebarMenu,
-  SidebarMenuAction,
   SidebarMenuBadge,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarMenuSkeleton,
-  SidebarRail,
   useSidebar,
 } from '@/components/ui/sidebar';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { PullRequestMark } from '@/components/work-mark';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { helperOnMac, setHelperOpen } from '@/features/helper/helper-store';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
-import { useNow } from '@/hooks/use-now';
+import { useRootScale } from '@/hooks/use-root-scale';
 import { boardTally } from '@/lib/board';
+import {
+  COLUMN_MIN,
+  type ColumnIcon,
+  clampColumn,
+  columnIcons,
+  footRow,
+  iconRow,
+  nextTheme,
+} from '@/lib/column';
 import {
   ASK_HELPER,
   BOARD,
+  COLUMN,
   INBOX_ABOUT,
   INBOX_PAGE,
   MASTER,
@@ -68,13 +79,10 @@ import {
   TODO_ABOUT,
   TODO_PAGE,
 } from '@/lib/glossary';
-import { displayTitle, lastActive } from '@/lib/names';
-import { needsLine, waitedFor } from '@/lib/needs';
+import { CALENDAR_PAGE } from '@/lib/glossary-reminders';
 import { sidebarLayout } from '@/lib/sidebar';
 import { cn } from '@/lib/utils';
 import { oneTabStop } from './one-tab-stop';
-
-const PROJECTS_SHOWN = 6;
 
 // What needs the owner in Vitrine's terminals: its own chunk, after the sidebar is drawn.
 const TerminalsBadge = lazy(() => import('@/features/terminal/terminals-badge'));
@@ -83,262 +91,452 @@ const TodoBadge = lazy(() => import('@/features/todo/todo-badge'));
 // How many notifications are unread in the Inbox: its own chunk too.
 const InboxBadge = lazy(() => import('@/features/inbox/inbox-badge'));
 
-const THEMES: { value: Theme; label: string; icon: typeof Sun }[] = [
-  { value: 'light', label: 'Light', icon: Sun },
-  { value: 'system', label: 'Same as the system', icon: Monitor },
-  { value: 'dark', label: 'Dark', icon: Moon },
-];
+const THEMES: Record<Theme, { label: string; icon: LucideIcon }> = {
+  light: { label: 'Light', icon: Sun },
+  system: { label: 'Same as the system', icon: Monitor },
+  dark: { label: 'Dark', icon: Moon },
+};
 
-/** The session's own pull request, or else the one it opened. */
-const mainPullRequest = (s: SessionCard) =>
-  s.pullRequests?.find((p) => p.link.main) ?? s.pullRequests?.find((p) => p.link.created);
+type Page = ColumnIcon | 'master';
 
-/** Where the session's pull request stands, as its icon in the state's colour. */
-function PullRequestBadge({ session }: { session: SessionCard }) {
-  const pr = mainPullRequest(session);
-  if (!pr?.state) return null;
-  return (
-    <SidebarMenuBadge className="text-glass-ink-soft">
-      <PullRequestMark pr={pr} iconOnly />
-    </SidebarMenuBadge>
-  );
+const ICON: Record<Page, LucideIcon> = {
+  board: LayoutGrid,
+  unread: LayoutGrid,
+  inbox: Inbox,
+  todo: ListChecks,
+  calendar: CalendarRange,
+  sessions: SquareTerminal,
+  skills: Library,
+  days: CalendarDays,
+  projects: FolderKanban,
+  usage: ChartColumn,
+  data: Database,
+  storage: HardDrive,
+  trash: Trash2,
+  settings: Settings,
+  search: Search,
+  master: Bot,
+};
+
+const NAME: Record<Page, string> = {
+  board: BOARD,
+  unread: BOARD,
+  inbox: INBOX_PAGE,
+  todo: TODO_PAGE,
+  calendar: CALENDAR_PAGE,
+  sessions: SESSIONS_PAGE,
+  skills: SKILLS_PAGE,
+  days: COLUMN.days,
+  projects: COLUMN.projects,
+  usage: COLUMN.usage,
+  data: COLUMN.data,
+  storage: COLUMN.storage,
+  trash: COLUMN.trash,
+  settings: COLUMN.settings,
+  search: COLUMN.search,
+  master: MASTER,
+};
+
+/** Each page's key, as the ? overlay lists it (lib/keymap.ts). */
+const KEYS: Partial<Record<Page, string>> = {
+  board: 'G B',
+  inbox: 'G N',
+  todo: 'G I',
+  calendar: 'G L',
+  sessions: 'G C',
+  skills: 'G K',
+  days: 'G D',
+  projects: 'G P',
+  usage: 'G Y',
+  data: 'G A',
+  storage: 'G O',
+  trash: 'G X',
+  settings: 'G S',
+  search: '/',
+  master: 'G M',
+};
+
+const ABOUT: Partial<Record<Page, string>> = {
+  inbox: INBOX_ABOUT,
+  todo: TODO_ABOUT,
+  sessions: SESSIONS_ABOUT,
+  skills: SKILLS_ABOUT,
+};
+
+/** An icon's link: its name for screen readers, the current page marked. */
+const ICON_LINK =
+  'relative inline-flex size-7 shrink-0 items-center justify-center rounded-md text-sidebar-foreground no-underline outline-hidden ring-sidebar-ring transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-accent-foreground data-[active=true]:shadow-[inset_0_0_0_1px_var(--sidebar-ring)] pointer-coarse:size-10 [&>svg]:size-4';
+/** A count on an icon's corner. */
+const ICON_BADGE =
+  'pointer-events-none -top-1 -right-1 h-4 min-w-4 rounded-full px-1 text-[0.625rem] leading-none group-data-[collapsible=icon]:flex';
+
+interface LinkBits {
+  className?: string;
+  onClick?: () => void;
+  'aria-label'?: string;
+  'data-active'?: boolean;
+  'data-column-icon'?: string;
+  children: ReactNode;
 }
 
-/** A session in the sidebar: its ticket in bold and its name, on one line. */
-function SessionLabel({ session }: { session: SessionCard }) {
-  const title = displayTitle(session);
+/** The link to a page, as its row in the sidebar went. */
+function PageLink({ page, ...bits }: LinkBits & { page: Page }): ReactNode {
+  switch (page) {
+    case 'board':
+      return (
+        // The unread view is the board too: only one of the two is the current page.
+        <Link
+          to="/"
+          search={{ unread: undefined }}
+          activeOptions={{ explicitUndefined: true }}
+          {...bits}
+        />
+      );
+    case 'inbox':
+      return <Link to="/inbox" {...bits} />;
+    case 'todo':
+      return <Link to="/todo" {...bits} />;
+    case 'calendar':
+      return <Link to="/calendar" {...bits} />;
+    case 'sessions':
+      return <Link to="/sessions/{-$id}" params={{ id: undefined }} {...bits} />;
+    case 'skills':
+      return <Link to="/skills/{-$id}" params={{ id: undefined }} {...bits} />;
+    case 'days':
+      return <Link to="/days" {...bits} />;
+    case 'projects':
+      return <Link to="/projects" {...bits} />;
+    case 'usage':
+      return <Link to="/usage" {...bits} />;
+    case 'data':
+      return <Link to="/data" {...bits} />;
+    case 'storage':
+      return <Link to="/storage" {...bits} />;
+    case 'trash':
+      return <Link to="/trash" {...bits} />;
+    case 'settings':
+      return <Link to="/settings" {...bits} />;
+    case 'search':
+      return <Link to="/search" {...bits} />;
+    case 'master':
+      return <Link to="/master" {...bits} />;
+    default:
+      return null;
+  }
+}
+
+/** The row's width as the column changes (0 until measured). */
+function useRowWidth(): [(el: HTMLElement | null) => void, number] {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    if (!el) return;
+    const update = () => setWidth(Math.round(el.clientWidth));
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [el]);
+  return [setEl, width];
+}
+
+/** An icon with its tooltip: the page's name, what it is about, its key. */
+function Tip({
+  text,
+  side,
+  children,
+}: {
+  text: string;
+  side: 'bottom' | 'right' | 'top';
+  children: ReactNode;
+}) {
   return (
-    <span className="min-w-0 truncate">
-      {title.ticket && <span className="mr-1 font-semibold">{title.ticket}</span>}
-      {title.name}
-    </span>
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent side={side}>{text}</TooltipContent>
+    </Tooltip>
   );
 }
 
 /**
- * The app's sidebar: the mark and a way to search, the board and the
- * Inbox, the pinned sessions and those waiting on the owner, the projects,
- * the system pages (data, storage, trash), and at the foot, always in view,
- * Settings, the helper, the shortcuts and the theme. It
- * folds to an icon rail (⌘B) and becomes a sheet on a phone.
+ * The column's edge: drags its width (live, kept once let go), the arrow keys move it, a double
+ * click puts back the window's own width. Kept in this browser (lib/column.ts).
  */
-export function AppSidebar() {
+function ColumnResizer({
+  width,
+  frame,
+  onWidth,
+}: {
+  width: number;
+  frame: number;
+  onWidth: (px: number | null) => void;
+}) {
+  const drag = useRef<{ x: number; from: number; px: number; frame: HTMLElement | null } | null>(
+    null,
+  );
+  const end = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (!d) return;
+    if (d.px !== width) onWidth(d.px);
+    requestAnimationFrame(() => d.frame?.removeAttribute('data-resizing'));
+  };
+  const keys = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey ? 64 : 16;
+    const to: Record<string, number> = {
+      ArrowLeft: width - step,
+      ArrowRight: width + step,
+      Home: COLUMN_MIN,
+      End: window.innerWidth,
+    };
+    const next = to[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    onWidth(clampColumn(next, window.innerWidth));
+  };
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a focusable separator that drags (no <hr>)
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={COLUMN.resize}
+      aria-valuenow={width}
+      aria-valuemin={COLUMN_MIN}
+      aria-valuemax={clampColumn(window.innerWidth, window.innerWidth)}
+      title={COLUMN.resizeHint}
+      tabIndex={0}
+      data-column-resizer=""
+      onPointerDown={(event: PointerEvent<HTMLDivElement>) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        const frame = event.currentTarget.closest<HTMLElement>('[data-slot="sidebar-wrapper"]');
+        // The column follows the pointer at once, not through its fold's slide (styles/app.css).
+        frame?.setAttribute('data-resizing', '');
+        drag.current = { x: event.clientX, from: width, px: width, frame };
+      }}
+      onPointerMove={(event) => {
+        const d = drag.current;
+        if (!d) return;
+        d.px = clampColumn(d.from + event.clientX - d.x, window.innerWidth);
+        d.frame?.style.setProperty('--sidebar-width', `${d.px + frame}px`);
+      }}
+      onPointerUp={end}
+      onLostPointerCapture={end}
+      onDoubleClick={() => onWidth(null)}
+      onKeyDown={keys}
+      className="absolute inset-y-0 -right-1 z-20 w-3 cursor-col-resize outline-none before:absolute before:top-1/2 before:left-1/2 before:h-10 before:w-1 before:-translate-x-1/2 before:-translate-y-1/2 before:rounded-full before:bg-foreground/20 before:opacity-0 before:transition-opacity hover:before:opacity-100 focus-visible:before:bg-ring focus-visible:before:opacity-100 group-data-[collapsible=icon]:hidden"
+    />
+  );
+}
+
+/** More: the pages that do not fit across their row, by name, in a popover that loads when wanted. */
+function MorePages({
+  pages,
+  active,
+  side,
+  onChoose,
+}: {
+  pages: readonly Page[];
+  active: Record<Page, boolean>;
+  side: 'bottom' | 'right' | 'top';
+  onChoose: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <li className="relative flex">
+      <LazyPopover
+        open={open}
+        onOpenChange={setOpen}
+        align="start"
+        className="w-56 p-1"
+        trigger={(props) => (
+          <Tip text={COLUMN.more} side={side}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={COLUMN.more}
+              data-active={pages.some((page) => active[page])}
+              className={ICON_LINK}
+              {...props}
+            >
+              <Ellipsis aria-hidden="true" />
+            </Button>
+          </Tip>
+        )}
+      >
+        <ul aria-label={COLUMN.more} className="grid gap-0.5">
+          {pages.map((page) => {
+            const Icon = ICON[page];
+            return (
+              <li key={page}>
+                <PageLink
+                  page={page}
+                  data-active={active[page]}
+                  onClick={() => {
+                    setOpen(false);
+                    onChoose();
+                  }}
+                  className="flex items-center gap-2 rounded-md px-2 py-1.5 text-popover-foreground text-sm no-underline outline-hidden hover:bg-accent focus-visible:bg-accent data-[active=true]:font-semibold [&>svg]:size-4"
+                >
+                  <Icon aria-hidden="true" />
+                  <span className="flex-1">{NAME[page]}</span>
+                  {KEYS[page] && (
+                    <kbd className="font-sans text-muted-foreground text-xs">{KEYS[page]}</kbd>
+                  )}
+                </PageLink>
+              </li>
+            );
+          })}
+        </ul>
+      </LazyPopover>
+    </li>
+  );
+}
+
+/**
+ * The app's one column: a row of page icons at its top (what does not fit goes in More), the
+ * Sessions list below (drawn into its box by the Sessions page, or on any other page by the
+ * shell's host: components/column-slot.ts), and at its foot Settings, the Master agent, the helper,
+ * the shortcuts, the theme and the system pages. Hidden (⌘B, the page bar's button), it folds to a
+ * strip of the same icons; on a phone it is a drawer.
+ */
+export function AppSidebar({
+  width,
+  frame,
+  onWidth,
+}: {
+  /**
+   * Its list's width in px on a wide screen (the column adds `frame`), and what a drag or a key
+   * sets (null: the window's own).
+   */
+  width: number;
+  frame: number;
+  onWidth: (px: number | null) => void;
+}) {
   const location = useLocation();
   const { setOpenMobile, openMobile, isMobile, state } = useSidebar();
   const board = useQuery(boardQuery);
-  const projects = useQuery(projectsQuery);
   const settings = useQuery(settingsQuery).data?.settings;
   const patchSettings = usePatchSettings();
-  const [allProjects, setAllProjects] = useState(false);
-  const now = useNow();
+  const scale = useRootScale();
+  const [rowRef, rowWidth] = useRowWidth();
 
-  const sessions = (board.data?.sessions ?? []).filter((s) => !s.archived);
-  const tally = boardTally(sessions);
-  const pinned = sessions
-    .filter((s) => s.pinned)
-    .sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0));
-  const waiting = sessions
-    .filter((s) => s.status === 'waiting')
-    .sort((a, b) => lastActive(b) - lastActive(a));
-  const hidden = new Set(settings?.hiddenProjects ?? []);
-  const projectList = (projects.data?.projects ?? []).filter((p) => !hidden.has(p.id));
-  const shownProjects = allProjects ? projectList : projectList.slice(0, PROJECTS_SHOWN);
-
+  const tally = boardTally((board.data?.sessions ?? []).filter((s) => !s.archived));
   const search = location.search as Record<string, unknown>;
-  const onBoard = location.pathname === '/';
-  const here = (path: string) => location.pathname === path;
-  const sessionHere = (id: string) => location.pathname === `/s/${id}`;
-  // On a phone the sheet closes once a destination is chosen.
+  const path = location.pathname;
+  const active: Record<Page, boolean> = {
+    board: path === '/' && !search.unread,
+    unread: false,
+    inbox: path === '/inbox',
+    todo: path === '/todo',
+    calendar: path === '/calendar',
+    sessions: path.startsWith('/sessions'),
+    skills: path.startsWith('/skills'),
+    days: path === '/days',
+    projects: path === '/projects' || path.startsWith('/p/'),
+    usage: path === '/usage',
+    data: path === '/data',
+    storage: path === '/storage',
+    trash: path === '/trash',
+    settings: path === '/settings',
+    search: path === '/search',
+    master: path === '/master',
+  };
+  // On a phone the drawer closes once a destination is chosen.
   const close = () => {
     if (isMobile) setOpenMobile(false);
   };
-  const theme = settings?.theme ?? 'system';
   const collapsed = state === 'collapsed' && !isMobile;
+  const theme = settings?.theme ?? 'system';
+  const master = settings?.master !== false;
+  const helper = settings?.helper !== false;
 
-  // Every page's row, shown in the owner's order without the hidden ones (lib/sidebar.ts).
-  const nav: Record<SidebarItem, ReactNode> = {
-    board: (
-      <SidebarMenuItem key="board">
-        <SidebarMenuButton
-          asChild
-          isActive={onBoard && !search.unread}
-          tooltip={tally.waiting > 0 ? `${BOARD}, ${NEEDS_YOU}: ${tally.waiting}` : BOARD}
-        >
-          <Link
-            to="/"
-            // The unread view is the board too: only one of the two is the current page.
-            search={{ unread: undefined }}
-            activeOptions={{ explicitUndefined: true }}
-            onClick={close}
-            className="no-underline"
-          >
-            <LayoutGrid aria-hidden="true" />
-            <span>{BOARD}</span>
-          </Link>
-        </SidebarMenuButton>
-        {tally.waiting > 0 && (
-          <SidebarMenuBadge className="bg-waiting-wash font-semibold text-waiting-ink">
-            <span className="sr-only">{NEEDS_YOU}: </span>
-            {tally.waiting}
-          </SidebarMenuBadge>
-        )}
-      </SidebarMenuItem>
-    ),
-    // The Inbox took Unread's place; the board's Unread filter stays (G U, its chip).
-    unread: null,
-    inbox: (
-      <SidebarMenuItem key="inbox">
-        <SidebarMenuButton
-          asChild
-          isActive={here('/inbox')}
-          tooltip={`${INBOX_PAGE}: ${INBOX_ABOUT} (G N)`}
-        >
-          <Link to="/inbox" onClick={close} className="no-underline">
-            <Inbox aria-hidden="true" />
-            <span>{INBOX_PAGE}</span>
-          </Link>
-        </SidebarMenuButton>
-        <Suspense fallback={null}>
-          <InboxBadge />
-        </Suspense>
-      </SidebarMenuItem>
-    ),
-    todo: (
-      <SidebarMenuItem key="todo">
-        <SidebarMenuButton
-          asChild
-          isActive={here('/todo')}
-          tooltip={`${TODO_PAGE}: ${TODO_ABOUT} (G I)`}
-        >
-          <Link to="/todo" onClick={close} className="no-underline">
-            <ListChecks aria-hidden="true" />
-            <span>{TODO_PAGE}</span>
-          </Link>
-        </SidebarMenuButton>
-        <Suspense fallback={null}>
-          <TodoBadge />
-        </Suspense>
-      </SidebarMenuItem>
-    ),
-    sessions: (
-      <SidebarMenuItem key="sessions">
-        <SidebarMenuButton
-          asChild
-          isActive={location.pathname.startsWith('/sessions')}
-          tooltip={`${SESSIONS_PAGE}: ${SESSIONS_ABOUT} (G C)`}
-        >
-          <Link
-            to="/sessions/{-$id}"
-            params={{ id: undefined }}
-            onClick={close}
-            className="no-underline"
-          >
-            <SquareTerminal aria-hidden="true" />
-            <span>{SESSIONS_PAGE}</span>
-          </Link>
-        </SidebarMenuButton>
-        <Suspense fallback={null}>
-          <TerminalsBadge />
-        </Suspense>
-      </SidebarMenuItem>
-    ),
-    skills: (
-      <SidebarMenuItem key="skills">
-        <SidebarMenuButton
-          asChild
-          isActive={location.pathname.startsWith('/skills')}
-          tooltip={`${SKILLS_PAGE}: ${SKILLS_ABOUT} (G K)`}
-        >
-          <Link
-            to="/skills/{-$id}"
-            params={{ id: undefined }}
-            onClick={close}
-            className="no-underline"
-          >
-            <Library aria-hidden="true" />
-            <span>{SKILLS_PAGE}</span>
-          </Link>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-    ),
-    days: (
-      <SidebarMenuItem key="days">
-        <SidebarMenuButton asChild isActive={here('/days')} tooltip="Day by day (G D)">
-          <Link to="/days" onClick={close} className="no-underline">
-            <CalendarDays aria-hidden="true" />
-            <span>Day by day</span>
-          </Link>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-    ),
-    projects: (
-      <SidebarMenuItem key="projects">
-        <SidebarMenuButton
-          asChild
-          isActive={here('/projects') || location.pathname.startsWith('/p/')}
-          tooltip="Projects (G P)"
-        >
-          <Link to="/projects" onClick={close} className="no-underline">
-            <FolderKanban aria-hidden="true" />
-            <span>Projects</span>
-          </Link>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-    ),
-    usage: (
-      <SidebarMenuItem key="usage">
-        <SidebarMenuButton asChild isActive={here('/usage')} tooltip="Usage (G Y)">
-          <Link to="/usage" onClick={close} className="no-underline">
-            <ChartColumn aria-hidden="true" />
-            <span>Usage</span>
-          </Link>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-    ),
-    data: (
-      <SidebarMenuItem key="data">
-        <SidebarMenuButton asChild isActive={here('/data')} tooltip="Data (G A)">
-          <Link to="/data" onClick={close} className="no-underline">
-            <Database aria-hidden="true" />
-            <span>Data</span>
-          </Link>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-    ),
-    storage: (
-      <SidebarMenuItem key="storage">
-        <SidebarMenuButton asChild isActive={here('/storage')} tooltip="Storage and backup (G O)">
-          <Link to="/storage" onClick={close} className="no-underline">
-            <HardDrive aria-hidden="true" />
-            <span>Storage and backup</span>
-          </Link>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-    ),
-    trash: (
-      <SidebarMenuItem key="trash">
-        <SidebarMenuButton asChild isActive={here('/trash')} tooltip="Trash">
-          <Link to="/trash" onClick={close} className="no-underline">
-            <Trash2 aria-hidden="true" />
-            <span>Trash</span>
-          </Link>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-    ),
-    settings: (
-      <SidebarMenuItem key="settings">
-        <SidebarMenuButton asChild isActive={here('/settings')} tooltip="Settings">
-          <Link to="/settings" onClick={close} className="no-underline">
-            <Settings aria-hidden="true" />
-            <span>Settings</span>
-          </Link>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-    ),
-  };
+  // The owner's pages in their order without the hidden ones (lib/sidebar.ts) and Search across
+  // the top; the foot's buttons, then the system pages. What does not fit across a row goes in its
+  // More (lib/column.ts); folded to a strip, every icon shows.
   const layout = sidebarLayout(settings?.sidebarOrder, settings?.sidebarHidden);
+  const icons = columnIcons(layout.main.filter((id) => id !== 'unread'));
+  const size = 28 * scale;
+  const gap = 2 * scale;
+  const fixed = 3 + (master ? 1 : 0) + (helper ? 1 : 0);
+  const measured = !collapsed && rowWidth > 0;
+  const top = measured ? iconRow(icons, rowWidth, size, gap) : { shown: icons, more: [] };
+  const foot = measured
+    ? footRow(layout.system, fixed, rowWidth, size, gap)
+    : { shown: layout.system, more: [] };
 
-  // The phone's sheet opens on the page you are on (the dialog would pick its first button).
+  const badge = (page: Page) => {
+    if (page === 'board' && tally.waiting > 0)
+      return (
+        <SidebarMenuBadge
+          className={cn(ICON_BADGE, 'bg-waiting-wash font-semibold text-waiting-ink')}
+        >
+          <span className="sr-only">{NEEDS_YOU}: </span>
+          {tally.waiting}
+        </SidebarMenuBadge>
+      );
+    const Lazy =
+      page === 'inbox'
+        ? InboxBadge
+        : page === 'todo'
+          ? TodoBadge
+          : page === 'sessions'
+            ? TerminalsBadge
+            : null;
+    if (!Lazy) return null;
+    return (
+      <Suspense fallback={null}>
+        <Lazy
+          className={cn(
+            ICON_BADGE,
+            page !== 'sessions' && 'bg-primary font-semibold text-primary-foreground',
+          )}
+        />
+      </Suspense>
+    );
+  };
+  const tip = (page: Page) => {
+    const name =
+      page === 'board' && tally.waiting > 0
+        ? `${BOARD}, ${NEEDS_YOU}: ${tally.waiting}`
+        : NAME[page];
+    const about = ABOUT[page];
+    const keys = KEYS[page];
+    return `${name}${about ? `: ${about}` : ''}${keys ? ` (${keys})` : ''}`;
+  };
+  const side = collapsed ? 'right' : 'bottom';
+  const footSide = collapsed ? 'right' : 'top';
+  const icon = (page: Page, tipSide: 'bottom' | 'right' | 'top') => {
+    const Icon = ICON[page];
+    return (
+      <li key={page} className="relative flex">
+        <Tip text={tip(page)} side={tipSide}>
+          <PageLink
+            page={page}
+            aria-label={NAME[page]}
+            data-active={active[page]}
+            data-column-icon={page}
+            onClick={close}
+            className={ICON_LINK}
+          >
+            <Icon aria-hidden="true" />
+          </PageLink>
+        </Tip>
+        {badge(page)}
+      </li>
+    );
+  };
+  // Each row is one Tab stop: Tab enters at the page in view and leaves; the arrows move inside.
+  const rowKeys = oneTabStop({
+    items: 'a[href], button:not([disabled])',
+    current: ['[data-active="true"]', 'a[href]'],
+    axis: collapsed ? 'vertical' : 'horizontal',
+  });
+  const ROW = 'flex w-full min-w-0 items-center gap-0.5 group-data-[collapsible=icon]:flex-col';
+
+  // The phone's drawer opens on the page you are on (the dialog would pick its first button), and
+  // closes once a row of the list opens a session (the address changes).
   useEffect(() => {
     if (!isMobile || !openMobile) return;
     const frame = requestAnimationFrame(() => {
@@ -346,307 +544,108 @@ export function AppSidebar() {
         '[data-sidebar="sidebar"][data-mobile="true"]',
       );
       const target =
-        sheet?.querySelector<HTMLElement>('[data-sidebar="menu-button"][data-active="true"]') ??
-        sheet?.querySelector<HTMLElement>('[data-sidebar="menu-button"]');
+        sheet?.querySelector<HTMLElement>('[data-column-icon][data-active="true"]') ??
+        sheet?.querySelector<HTMLElement>('[data-column-icon]');
       target?.focus();
     });
     return () => cancelAnimationFrame(frame);
   }, [isMobile, openMobile]);
+  const lastPath = useRef(path);
+  useEffect(() => {
+    if (lastPath.current === path) return;
+    lastPath.current = path;
+    setOpenMobile(false);
+  }, [path, setOpenMobile]);
+
+  const ThemeIcon = THEMES[theme].icon;
+  const themeWords = COLUMN.theme(THEMES[theme].label, THEMES[nextTheme(theme)].label);
+  const footButton =
+    'size-7 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground pointer-coarse:size-10 [&_svg]:size-4';
 
   return (
-    // One Tab stop, a landmark of its own: Tab enters at the page in view and leaves; the arrows
-    // move inside (components/one-tab-stop.ts).
-    <Sidebar
-      collapsible="icon"
-      variant="floating"
-      role="navigation"
-      aria-label={SKIP.sidebar}
-      {...oneTabStop({
-        items: 'a[href], button:not([disabled])',
-        current: ['[data-active="true"]', 'a[href]'],
-      })}
-    >
-      <SidebarHeader className="gap-2.5 pt-3">
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton asChild size="lg" tooltip="Vitrine" className="hover:bg-transparent">
-              <Link to="/" onClick={close} className="text-sidebar-foreground no-underline">
-                {/* The mark on the menu icons' centre line, open or folded (the name then falls outside). */}
-                <Wordmark className="-ml-1 group-data-[collapsible=icon]:ml-1" />
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              asChild
-              variant="outline"
-              isActive={here('/search')}
-              tooltip="Search everything (/)"
-              className="bg-fill text-glass-ink-soft shadow-none hover:shadow-none"
-            >
-              <Link to="/search" onClick={close} className="no-underline">
-                <Search aria-hidden="true" />
-                <span className="flex-1">Search</span>
-                <kbd className="ml-auto rounded-md bg-glass-ink/10 px-1.5 font-sans text-[0.6875rem] leading-5">
-                  /
-                </kbd>
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarHeader>
-
-      <SidebarContent>
-        {layout.main.length > 0 && (
-          <SidebarGroup>
-            <SidebarGroupContent>
-              <SidebarMenu>{layout.main.map((id) => nav[id])}</SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        )}
-
-        {pinned.length > 0 && (
-          <SidebarGroup>
-            <SidebarGroupLabel>Pinned</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {pinned.map((s) => (
-                  <SidebarMenuItem key={s.id}>
-                    <SidebarMenuButton
-                      asChild
-                      isActive={sessionHere(s.id)}
-                      tooltip={displayTitle(s).name}
-                    >
-                      <Link
-                        to="/s/$id"
-                        params={{ id: s.id }}
-                        onClick={close}
-                        className="no-underline"
-                      >
-                        <Pin aria-hidden="true" className="text-glass-ink-soft" />
-                        <SessionLabel session={s} />
-                      </Link>
-                    </SidebarMenuButton>
-                    <PullRequestBadge session={s} />
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        )}
-
-        {waiting.length > 0 && (
-          <SidebarGroup>
-            <SidebarGroupLabel>{NEEDS_YOU}</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {waiting.map((s) => (
-                  <SidebarMenuItem key={s.id}>
-                    <SidebarMenuButton
-                      asChild
-                      size="lg"
-                      isActive={sessionHere(s.id)}
-                      tooltip={`${displayTitle(s).name}: ${needsLine(s.needs, s.waitingFor)}`}
-                      className="h-auto min-h-11 py-1.5 group-data-[collapsible=icon]:min-h-0 group-data-[collapsible=icon]:justify-center"
-                    >
-                      <Link
-                        to="/s/$id"
-                        params={{ id: s.id }}
-                        onClick={close}
-                        className="no-underline"
-                      >
-                        <StatusDot
-                          status="waiting"
-                          className="mt-0.5 self-start group-data-[collapsible=icon]:mt-0 group-data-[collapsible=icon]:self-center"
-                        />
-                        {/* Folded to a rail, the dot alone; the tooltip has the words. */}
-                        <span className="grid min-w-0 gap-0.5 leading-4 group-data-[collapsible=icon]:hidden">
-                          <SessionLabel session={s} />
-                          <span className="truncate text-waiting-ink text-xs">
-                            {needsLine(s.needs, s.waitingFor)}
-                            {waitedFor(s.needs?.since ?? s.statusAt, now) && (
-                              <span> · {waitedFor(s.needs?.since ?? s.statusAt, now)}</span>
-                            )}
-                          </span>
-                        </span>
-                      </Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        )}
-
-        <SidebarGroup>
-          <SidebarGroupLabel>Projects</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {!projects.data
-                ? [0, 1, 2].map((i) => (
-                    <SidebarMenuItem key={i}>
-                      <SidebarMenuSkeleton showIcon />
-                    </SidebarMenuItem>
-                  ))
-                : shownProjects.map((p) => (
-                    <SidebarMenuItem key={p.id}>
-                      <SidebarMenuButton
-                        asChild
-                        isActive={here(`/p/${p.id}`)}
-                        tooltip={`${p.name}, ${p.sessions} sessions`}
-                        // Room for the count and, on hover, the board button beside it.
-                        className="group-has-data-[sidebar=menu-action]/menu-item:pr-16"
-                      >
-                        <Link
-                          to="/p/$id"
-                          params={{ id: p.id }}
-                          onClick={close}
-                          className="no-underline"
-                        >
-                          <IconMark icon={p.icon} label={p.name} seed={p.name} size="xs" />
-                          <span>{p.name}</span>
-                        </Link>
-                      </SidebarMenuButton>
-                      <SidebarMenuAction
-                        asChild
-                        showOnHover
-                        className="right-9 text-glass-ink-soft max-md:hidden"
-                      >
-                        <Link
-                          to="/"
-                          search={{ project: p.name }}
-                          onClick={close}
-                          aria-label={`Show ${p.name} on the board`}
-                          title="Show on the board"
-                          className="no-underline"
-                        >
-                          <LayoutGrid aria-hidden="true" />
-                        </Link>
-                      </SidebarMenuAction>
-                      <SidebarMenuBadge className="text-glass-ink-soft">
-                        {p.liveSessions > 0 && (
-                          <span aria-hidden="true" className="mr-1 size-1.5 rounded-full bg-busy" />
-                        )}
-                        <span className="sr-only">{p.liveSessions} running, </span>
-                        {p.sessions}
-                        <span className="sr-only"> sessions</span>
-                      </SidebarMenuBadge>
-                    </SidebarMenuItem>
-                  ))}
-              {projectList.length > PROJECTS_SHOWN && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    onClick={() => setAllProjects((all) => !all)}
-                    aria-expanded={allProjects}
-                    className="text-glass-ink-soft"
-                    tooltip={allProjects ? 'Fewer projects' : 'Every project'}
-                  >
-                    <ChevronDown
-                      aria-hidden="true"
-                      className={cn('transition-transform', allProjects && 'rotate-180')}
-                    />
-                    <span>
-                      {allProjects ? 'Fewer' : `${projectList.length - PROJECTS_SHOWN} more`}
-                    </span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-        {/* The system pages scroll with the rest, so a short window hides nothing. */}
-        {layout.system.length > 0 && (
-          <SidebarGroup className="mt-auto">
-            <SidebarGroupLabel>System</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>{layout.system.map((id) => nav[id])}</SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        )}
-      </SidebarContent>
-
-      <SidebarFooter className="pb-3">
-        <SidebarMenu>
-          {/* Settings stays in view however tall the lists above grow (lib/sidebar.ts). */}
-          {layout.foot.map((id) => nav[id])}
-          {settings?.master !== false && (
-            <SidebarMenuItem>
-              <SidebarMenuButton asChild isActive={here('/master')} tooltip={`${MASTER} (G M)`}>
-                <Link to="/master" onClick={close} className="no-underline">
-                  <Bot aria-hidden="true" />
-                  <span>{MASTER}</span>
-                </Link>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          )}
-          {settings?.helper !== false && (
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                tooltip={`${ASK_HELPER} (${helperOnMac() ? '⌘J' : 'Ctrl+J'})`}
-                aria-keyshortcuts={helperOnMac() ? 'Meta+J' : 'Control+J'}
-                aria-haspopup="true"
-                onClick={() => {
-                  close();
-                  setHelperOpen(true);
-                }}
-              >
-                <MessageCircle aria-hidden="true" />
-                <span className="flex-1">{ASK_HELPER}</span>
-                <kbd className="rounded-md bg-glass-ink/10 px-1.5 font-sans text-[0.6875rem] leading-5">
-                  {helperOnMac() ? '⌘J' : 'Ctrl J'}
-                </kbd>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          )}
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              tooltip="Keyboard shortcuts (?)"
-              aria-keyshortcuts="?"
-              onClick={() => {
-                close();
-                setShortcutsOpen(true);
-              }}
-            >
-              <Keyboard aria-hidden="true" />
-              <span className="flex-1">Keyboard shortcuts</span>
-              <kbd className="rounded-md bg-glass-ink/10 px-1.5 font-sans text-[0.6875rem] leading-5">
-                ?
-              </kbd>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem className="pt-1">
-            {/* Folded to a rail, the theme stays in the settings and the palette. */}
-            {!collapsed && (
-              <ToggleGroup
-                type="single"
-                aria-label="Theme"
-                variant="default"
-                size="sm"
-                spacing={0.5}
-                value={theme}
-                onValueChange={(value) => {
-                  const next = THEMES.find((t) => t.value === value);
-                  if (next) patchSettings.mutate({ theme: next.value });
-                }}
-                className="segmented grid w-full auto-cols-fr grid-flow-col"
-              >
-                {THEMES.map((t) => (
-                  <ToggleGroupItem
-                    key={t.value}
-                    value={t.value}
-                    aria-label={t.label}
-                    title={t.label}
-                    className="h-7"
-                  >
-                    <t.icon aria-hidden="true" />
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
+    <Sidebar collapsible="icon" variant="floating">
+      {/* One landmark for the column; the Sessions list in it is a nav of its own. */}
+      <nav aria-label={SKIP.sidebar} className="relative flex h-full min-h-0 w-full flex-col">
+        <SidebarHeader className="px-1.5 pt-2 pb-1 group-data-[collapsible=icon]:px-1">
+          <ul ref={rowRef} aria-label={COLUMN.pages} className={ROW} {...rowKeys}>
+            {top.shown.map((page) => icon(page, side))}
+            {top.more.length > 0 && (
+              <MorePages pages={top.more} active={active} side={side} onChoose={close} />
             )}
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarFooter>
-      <SidebarRail />
+          </ul>
+        </SidebarHeader>
+
+        {/* The Sessions list draws here (components/column-slot.ts); folded, only the icons show. */}
+        <SidebarContent className="gap-0 overflow-hidden px-1 group-data-[collapsible=icon]:hidden">
+          <div ref={setColumnSlot} data-column-list="" className="flex min-h-0 flex-1 flex-col" />
+        </SidebarContent>
+
+        <SidebarFooter className="px-1.5 pt-1 pb-2 group-data-[collapsible=icon]:px-1">
+          <ul aria-label={COLUMN.foot} className={ROW} {...rowKeys}>
+            {icon('settings', footSide)}
+            {master && icon('master', footSide)}
+            {helper && (
+              <li className="flex">
+                <Tip text={`${ASK_HELPER} (${helperOnMac() ? '⌘J' : 'Ctrl+J'})`} side={footSide}>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={ASK_HELPER}
+                    aria-keyshortcuts={helperOnMac() ? 'Meta+J' : 'Control+J'}
+                    aria-haspopup="true"
+                    className={footButton}
+                    onClick={() => {
+                      close();
+                      setHelperOpen(true);
+                    }}
+                  >
+                    <MessageCircle aria-hidden="true" />
+                  </Button>
+                </Tip>
+              </li>
+            )}
+            <li className="flex">
+              <Tip text={`${COLUMN.shortcuts} (?)`} side={footSide}>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={COLUMN.shortcuts}
+                  aria-keyshortcuts="?"
+                  className={footButton}
+                  onClick={() => {
+                    close();
+                    setShortcutsOpen(true);
+                  }}
+                >
+                  <Keyboard aria-hidden="true" />
+                </Button>
+              </Tip>
+            </li>
+            <li className="flex">
+              <Tip text={themeWords} side={footSide}>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={themeWords}
+                  className={footButton}
+                  onClick={() => patchSettings.mutate({ theme: nextTheme(theme) })}
+                >
+                  <ThemeIcon aria-hidden="true" />
+                </Button>
+              </Tip>
+            </li>
+            {/* The system pages after a gap, as far as the row has room. */}
+            {foot.shown.length + foot.more.length > 0 && (
+              <li aria-hidden="true" className="flex-1 group-data-[collapsible=icon]:hidden" />
+            )}
+            {foot.shown.map((page) => icon(page, footSide))}
+            {foot.more.length > 0 && (
+              <MorePages pages={foot.more} active={active} side={footSide} onChoose={close} />
+            )}
+          </ul>
+        </SidebarFooter>
+        {!isMobile && <ColumnResizer width={width} frame={frame} onWidth={onWidth} />}
+      </nav>
     </Sidebar>
   );
 }

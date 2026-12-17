@@ -97,7 +97,7 @@ const LABEL: Record<ShortcutId, string> = {
   'terminals.find':
     'Find in the conversation: the whole transcript, read back from its end (⌘F inside the chat)',
   'terminals.list':
-    'List: hide the list of sessions for the chat’s and terminal’s room, or show it',
+    'Sidebar: hide the sidebar and its list of sessions for the chat’s and terminal’s room, or show it (as ⌘B)',
   'terminals.leave': 'Leave the terminal: the keys go back to the page',
   'terminals.paste': 'Paste into the terminal (Ctrl+Shift+V off a Mac)',
   'terminals.copy':

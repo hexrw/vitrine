@@ -25,6 +25,7 @@ describe('settings to attributes on <html>', () => {
       'data-motion': 'system',
       'data-term-theme': 'app',
       'data-chat-width': 'wide',
+      'data-list-density': 'compact',
     });
     expect(
       rootAttributes({
@@ -35,6 +36,7 @@ describe('settings to attributes on <html>', () => {
         reduceMotion: 'on',
         terminalTheme: 'midnight',
         chatWidth: 'full',
+        sessionsDensity: 'comfortable',
       }),
     ).toEqual({
       'data-accent': 'teal',
@@ -44,6 +46,7 @@ describe('settings to attributes on <html>', () => {
       'data-motion': 'on',
       'data-term-theme': 'midnight',
       'data-chat-width': 'full',
+      'data-list-density': 'comfortable',
     });
   });
 
@@ -56,6 +59,7 @@ describe('settings to attributes on <html>', () => {
       reduceMotion: 'data-motion',
       terminalTheme: 'data-term-theme',
       chatWidth: 'data-chat-width',
+      sessionsDensity: 'data-list-density',
     };
     for (const setting of SETTINGS) {
       const attribute = keyOf[setting.key];

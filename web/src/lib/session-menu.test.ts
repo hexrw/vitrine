@@ -234,15 +234,15 @@ describe('a row’s menu, by state', () => {
       'openElsewhere',
     ]);
     expect(entry(shown, 'list')).toMatchObject({
-      label: 'Hide the list',
-      name: 'List',
+      label: 'Hide the sidebar',
+      name: 'Sidebar',
       shortcut: 'terminals.list',
     });
     const hidden = sessionMenu(hosted(), ctx({ open: true, list: 'hidden' }));
-    expect(entry(hidden, 'list')?.label).toBe('Show the list');
+    expect(entry(hidden, 'list')?.label).toBe('Show the sidebar');
     // Another row's menu hides it as it opens that session; a phone has no list beside.
     expect(entry(sessionMenu(hosted(), ctx({ list: 'shown' })), 'list')?.label).toBe(
-      'Hide the list',
+      'Hide the sidebar',
     );
     expect(entry(sessionMenu(hosted(), ctx()), 'list')).toBeUndefined();
     expect(
