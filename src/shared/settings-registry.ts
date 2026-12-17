@@ -1165,6 +1165,38 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
       { value: 'sunday', label: 'Sunday' },
     ],
   },
+  // -------------------------------------------------------- questions (docs/questions.md)
+  questionTool: {
+    group: 'sessions',
+    type: 'boolean',
+    label: 'Question tool',
+    description:
+      'Sessions get Vitrine’s ask_owner tool: questions with descriptions, pictures, diagrams and tables, answered here. Takes effect when the hooks are installed again.',
+    default: true,
+    helper: 'never',
+  },
+  questionToolOnly: {
+    group: 'sessions',
+    type: 'boolean',
+    label: 'Only Vitrine’s questions',
+    description:
+      'Claude Code’s own question dialog is refused, and the session asks with ask_owner (or vitrine question) instead.',
+    default: false,
+    helper: 'never',
+  },
+  questionWaitSeconds: {
+    group: 'sessions',
+    type: 'number',
+    label: 'Wait for an answer',
+    description:
+      'How long ask_owner waits for your answer before the session goes on with its default; a later answer arrives as a prompt.',
+    default: 75,
+    min: 10,
+    max: 100,
+    step: 1,
+    unit: 'seconds',
+    helper: 'never',
+  },
 };
 
 export const SETTINGS: SettingDefinition[] = Object.entries(DEFINITIONS).map(

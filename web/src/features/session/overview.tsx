@@ -187,12 +187,7 @@ function OpenQuestions({
           >
             {q.text}
           </a>
-          {q.defaultAction && (
-            <p className="text-xs opacity-85">If nobody answers: {q.defaultAction}</p>
-          )}
-          {target && (
-            <QuestionAnswerBox question={q} target={target} className="mt-1.5 text-foreground" />
-          )}
+          <QuestionAnswerBox question={q} target={target} className="mt-1.5 text-foreground" />
         </li>
       ))}
     </ul>

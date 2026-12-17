@@ -15,7 +15,7 @@ A limited number of heavy processes at a time on this machine, across every Clau
 
 ## Turning it on
 
-Settings, Heavy commands, "Coordinate heavy commands" (or `vitrine slot on`), then `vitrine hooks install`: with the setting on, it adds two command hooks to Claude Code's `settings.json` beside Vitrine's other four, `PreToolUse` on `Bash` (`vitrine hook pre-tool`) and `SessionEnd` (`vitrine hook session-end`). With the setting off, `vitrine hooks install` takes them out; `vitrine hooks remove` takes out every Vitrine hook. `install.sh` runs `vitrine hooks install`, so it follows the setting too. `vitrine doctor` says whether the slot is on and whether its hooks are installed. The hooks do nothing while the setting is off, so turning it off takes effect at once.
+Settings, Heavy commands, "Coordinate heavy commands" (or `vitrine slot on`), then `vitrine hooks install`: with the setting on, it adds two command hooks to Claude Code's `settings.json` beside Vitrine's other four, `PreToolUse` on `Bash` (`vitrine hook pre-tool`) and `SessionEnd` (`vitrine hook session-end`). While the question tool is on, the same `PreToolUse` group's matcher is `Bash|AskUserQuestion` ([questions.md](questions.md)). With the setting off, `vitrine hooks install` takes them out; `vitrine hooks remove` takes out every Vitrine hook. `install.sh` runs `vitrine hooks install`, so it follows the setting too. `vitrine doctor` says whether the slot is on and whether its hooks are installed. The hooks do nothing while the setting is off, so turning it off takes effect at once.
 
 ## How many at once
 

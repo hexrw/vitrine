@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { QuestionAnswerBox } from '@/features/answers/answer-box';
 import { SessionDialogBox } from '@/features/answers/dialog-box';
-import { ANSWER, RECORD_FIELD } from '@/lib/glossary-todo';
+import { ANSWER } from '@/lib/glossary-todo';
 
 export default function CardAnswer({ sessionId }: { sessionId: string }) {
   const todo = useQuery(todoQuery('open'));
@@ -38,11 +38,6 @@ export default function CardAnswer({ sessionId }: { sessionId: string }) {
         r.kind === 'question' ? (
           <section key={r.id} aria-label={r.text} className="grid gap-2">
             <p className="font-medium text-sm leading-5">{r.text}</p>
-            {r.defaultAction && (
-              <p className="text-muted-foreground text-xs">
-                {RECORD_FIELD.defaultAction}: {r.defaultAction}
-              </p>
-            )}
             <QuestionAnswerBox question={r} target={session} />
           </section>
         ) : null,

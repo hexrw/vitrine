@@ -11,6 +11,8 @@ import {
   type AnswerDelivery,
   type CheckLabel,
   type HumanActionCategory,
+  type QuestionAttachment,
+  type QuestionRecord,
   RECORD_KINDS,
   RECORD_STATES,
   type RecordAuthor,
@@ -23,7 +25,17 @@ import {
   type WorkRecord,
 } from '../shared/types.ts';
 import { atomic, type Db, newId } from './db.ts';
+import {
+  attachedItemIds,
+  attachmentsOf,
+  checkAttachments,
+  checkChoices,
+  checkDetail,
+  choicesOf,
+  RICH_LIMITS,
+} from './question-rich.ts';
 import * as t from './schema.ts';
+import { itemsByIds } from './store.ts';
 
 type RecordRow = typeof t.workRecords.$inferSelect;
 type VersionRow = typeof t.workRecordVersions.$inferSelect;
@@ -85,7 +97,16 @@ const FIELDS: Record<RecordKind, readonly string[]> = {
     'meets',
   ],
   untracked: ['target', 'where', 'undo'],
-  question: ['defaultAction', 'answer', 'options'],
+  question: [
+    'defaultAction',
+    'answer',
+    'options',
+    'detail',
+    'choices',
+    'multiple',
+    'freeText',
+    'attachments',
+  ],
   human: ['category', 'asked', 'relatesTo'],
   action: ['actionKind', 'where', 'to', 'draft', 'why', 'key'],
 };
@@ -101,6 +122,10 @@ const isClosing = (kind: RecordKind, state: string) =>
   (RECORD_STATES[kind].closed as readonly string[]).includes(state);
 const isKind = (value: unknown): value is RecordKind =>
   typeof value === 'string' && (RECORD_KINDS as readonly string[]).includes(value);
+
+const fail = (message: string): never => {
+  throw new RecordError(message);
+};
 
 function text(value: unknown, name: string, max = TEXT_MAX): string {
   if (typeof value !== 'string' || value.trim() === '') {
@@ -262,6 +287,28 @@ function check(kind: RecordKind, body: Record<string, unknown>, creating: boolea
     d.defaultAction = optionalText(body.defaultAction, 'defaultAction');
   if (body.answer !== undefined) d.answer = optionalText(body.answer, 'answer');
   if (body.options !== undefined) d.options = optionList(body.options);
+  if (body.detail !== undefined) d.detail = checkDetail(body.detail, fail);
+  if (body.choices !== undefined) {
+    const choices = checkChoices(body.choices, fail);
+    d.choices = choices;
+    d.options = choices.map((c) => c.label);
+  } else if (body.options !== undefined && !creating) {
+    // New plain options leave no help behind for answers no longer offered.
+    d.choices = null;
+  }
+  for (const flag of ['multiple', 'freeText'] as const) {
+    if (body[flag] === undefined) continue;
+    if (typeof body[flag] !== 'boolean') throw new RecordError(`${flag}: true or false`);
+    d[flag] = body[flag];
+  }
+  if (body.attachments !== undefined) {
+    d.attachments = checkAttachments(
+      body.attachments,
+      'attachments',
+      RICH_LIMITS.attachments,
+      fail,
+    );
+  }
   if (body.category !== undefined) d.category = oneOf(body.category, HUMAN_CATEGORIES, 'category');
   if (body.asked !== undefined) {
     if (typeof body.asked !== 'boolean') {
@@ -407,7 +454,8 @@ export function deliveryOf(value: unknown): AnswerDelivery | null {
     f && typeof f === 'object' && typeof f.at === 'number' && typeof f.reason === 'string'
       ? { at: f.at, reason: f.reason }
       : null;
-  return { via, state, at: d.at, failed };
+  const wait = d.wait === 'held' || d.wait === 'taken' ? d.wait : null;
+  return { via, state, at: d.at, failed, ...(wait ? { wait } : {}) };
 }
 
 function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
@@ -492,6 +540,12 @@ function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
         answer: strOrNull(d.answer),
         options: strList(d.options),
         delivery: deliveryOf(d.delivery),
+        detail: strOrNull(d.detail),
+        choices: choicesOf(d.choices),
+        multiple: d.multiple === true,
+        freeText: d.freeText !== false,
+        attachments: attachmentsOf(d.attachments),
+        waitingUntil: null,
       };
     case 'human':
       return {
@@ -545,15 +599,90 @@ export function listRecords(db: Db, sessionId: string): WorkRecord[] {
     rows.map((r) => r.id),
   );
   const rank = (kind: RecordKind) => RECORD_KINDS.indexOf(kind);
-  return rows
-    .map((row) => toRecord(row, evidence.get(row.id) ?? []))
-    .filter((r): r is WorkRecord => r !== null)
-    .sort((a, b) => rank(a.kind) - rank(b.kind));
+  return withAttached(
+    db,
+    rows
+      .map((row) => toRecord(row, evidence.get(row.id) ?? []))
+      .filter((r): r is WorkRecord => r !== null)
+      .sort((a, b) => rank(a.kind) - rank(b.kind)),
+  );
+}
+
+/**
+ * Questions as the pages read them: each item attachment with its item as it is now (null once
+ * deleted or trashed), and until when a call waits for the answer (question_waits).
+ */
+function withAttached(db: Db, records: WorkRecord[]): WorkRecord[] {
+  const questions = records.filter((r): r is QuestionRecord => r.kind === 'question');
+  if (questions.length === 0) return records;
+  const ids = questions.flatMap((q) => [
+    ...(q.attachments ?? []),
+    ...(q.choices ?? []).flatMap((c) => c.attachments),
+  ]);
+  const items = itemsByIds(
+    db,
+    ids.flatMap((a) => (a.kind === 'item' ? [a.itemId] : [])),
+  );
+  const fill = (list: QuestionAttachment[], sessionId: string) => {
+    for (const a of list) {
+      if (a.kind !== 'item') continue;
+      const item = items.get(a.itemId);
+      a.item = item?.sessionId === sessionId ? item : null;
+    }
+  };
+  const open = questions.filter((q) => q.state === 'open').map((q) => q.id);
+  const waits = new Map(
+    open.length === 0
+      ? []
+      : db
+          .select({ id: t.questionWaits.recordId, until: t.questionWaits.until })
+          .from(t.questionWaits)
+          .where(inArray(t.questionWaits.recordId, open))
+          .all()
+          .map((w) => [w.id, w.until] as const),
+  );
+  const now = Date.now();
+  for (const q of questions) {
+    fill(q.attachments ?? [], q.sessionId);
+    for (const c of q.choices ?? []) fill(c.attachments, q.sessionId);
+    const until = waits.get(q.id);
+    q.waitingUntil = until !== undefined && until > now ? until : null;
+  }
+  return records;
+}
+
+/** Checks a new record as createRecord would, before anything is stored; throws RecordError. */
+export function checkNewRecord(input: unknown): void {
+  const body = asObject(input);
+  if (!isKind(body.kind)) throw new RecordError(`kind: one of ${RECORD_KINDS.join(', ')}`);
+  check(body.kind, body, true);
+}
+
+/** A question's item attachments must be items of its own session, on its page. */
+export function checkAttachedItems(db: Db, sessionId: string, data: Record<string, unknown>): void {
+  const ids = attachedItemIds(data);
+  if (ids.length === 0) return;
+  const found = db
+    .select({ id: t.items.id, sessionId: t.items.sessionId, trashedAt: t.items.trashedAt })
+    .from(t.items)
+    .where(inArray(t.items.id, ids))
+    .all();
+  for (const id of ids) {
+    const item = found.find((f) => f.id === id);
+    if (!item) throw new RecordError(`attachments: no item #${id}`);
+    if (item.sessionId !== sessionId) {
+      throw new RecordError(
+        `attachments: item #${id} is another session's; attach only items of this session's page`,
+      );
+    }
+    if (item.trashedAt !== null) throw new RecordError(`attachments: item #${id} is in the trash`);
+  }
 }
 
 export function getRecord(db: Db, id: string): WorkRecord | null {
   const row = db.select().from(t.workRecords).where(eq(t.workRecords.id, id)).get();
-  return row ? toRecord(row, evidenceOf(db, [id]).get(id) ?? []) : null;
+  const record = row ? toRecord(row, evidenceOf(db, [id]).get(id) ?? []) : null;
+  return record ? (withAttached(db, [record])[0] ?? null) : null;
 }
 
 /** Evidence must be items of the record's own session that are on its page. */
@@ -642,6 +771,7 @@ export function createRecord(
     if (!session) return null;
     checkRelated(db, sessionId, checked.data.relatesTo, null);
     checkMeets(db, sessionId, checked.data.meets);
+    checkAttachedItems(db, sessionId, checked.data);
     const now = options.now ?? Date.now();
     const state = checked.state ?? statesOf(kind)[0] ?? 'open';
     const last = db
@@ -695,6 +825,7 @@ export function updateRecord(
     if (checked.state !== row.state) checkState(checked.state, by);
     checkRelated(db, row.sessionId, checked.data.relatesTo, id);
     checkMeets(db, row.sessionId, checked.data.meets);
+    checkAttachedItems(db, row.sessionId, checked.data);
     const now = options.now ?? Date.now();
     // A check that was not verified stays blocked: nothing reads it as passed.
     const notVerified = (checked.data.notVerified ?? parseData(row.data).notVerified) === true;

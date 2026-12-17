@@ -9,6 +9,7 @@ import { COMPACT } from './compact.ts';
 import { CONNECTIONS_COMMANDS } from './connections.ts';
 import { HOOK } from './hook.ts';
 import { ICON } from './icon.ts';
+import { MCP } from './mcp.ts';
 import { NOTIFY } from './notify.ts';
 import { PUBLISH } from './publish.ts';
 import { RECORDS } from './records.ts';
@@ -28,7 +29,7 @@ const ORDER = [
   'serve', 'sync', 'import-history', 'reindex', 'backup', 'restore', 'setup-browser', 'doctor',
   'settings', 'settings get', 'settings set', 'settings reset',
   'connections', 'connections add', 'connections test', 'connections remove', 'connections move',
-  'hooks', 'hook',
+  'hooks', 'hook', 'mcp',
   'slot status', 'slot queue', 'slot acquire', 'slot release', 'slot keep', 'slot unkeep',
   'slot count', 'slot on', 'slot off',
   'classify', 'compact', 'compact path', 'wake', 'remind',
@@ -39,7 +40,7 @@ const ORDER = [
 // biome-ignore format: a list
 const COMMANDS = [
   ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...SLOT,
-  ...SESSION, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND,
+  ...SESSION, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...MCP,
 ].sort(
   (a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name),
 );

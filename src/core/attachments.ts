@@ -111,7 +111,7 @@ const IMAGES: { type: string; ext: string; is: (b: Uint8Array) => boolean }[] = 
 ];
 
 /** What the bytes are, told by the bytes; null when they are none of what is kept. */
-function kindOf(
+export function kindOf(
   bytes: Uint8Array,
   original: string,
 ): (Pick<ChatAttachment, 'kind' | 'type'> & { ext: string }) | null {

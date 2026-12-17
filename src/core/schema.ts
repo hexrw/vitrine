@@ -1506,3 +1506,15 @@ export const reminders = sqliteTable(
     index('reminders_made_by').on(table.createdByRef, table.createdAt),
   ],
 );
+
+/**
+ * A call of a session that waits for the owner's answer to its question (ask_owner, `vitrine
+ * question --wait`): until when. An answer given meanwhile goes back through that call.
+ */
+export const questionWaits = sqliteTable('question_waits', {
+  recordId: text('record_id')
+    .primaryKey()
+    .references(() => workRecords.id, { onDelete: 'cascade' }),
+  until: integer('until').notNull(),
+  startedAt: integer('started_at').notNull(),
+});

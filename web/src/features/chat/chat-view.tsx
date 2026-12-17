@@ -58,6 +58,7 @@ import { commandOf, FROM_HERE_MS, screenNotice } from '@/lib/screen-notice';
 import { cn } from '@/lib/utils';
 import { ChatFind } from './chat-find';
 import { ItemRow, SentBubble } from './chat-items';
+import { ChatQuestions } from './chat-questions';
 import { HooksNote } from './hooks-note';
 import { NextPrompt } from './next-prompt';
 import { EndedNote, RequestCard } from './request-card';
@@ -688,6 +689,7 @@ export default function ChatView({
               closing={closing}
             />
           )}
+          {sessionId && <ChatQuestions sessionId={sessionId} />}
           {sessionId && <NextPrompt sessionId={sessionId} />}
           <PromptBox
             // Its draft is the hosted session's (read as it is drawn).

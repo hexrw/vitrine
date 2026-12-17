@@ -819,6 +819,20 @@ function toItem(row: ItemRow, size: number | null): Item {
   };
 }
 
+/** Items by id, those in the trash left out (a question's attachments). */
+export function itemsByIds(db: Db, ids: readonly number[]): Map<number, Item> {
+  if (ids.length === 0) return new Map();
+  return new Map(
+    db
+      .select({ item: t.items, size: t.objects.size })
+      .from(t.items)
+      .leftJoin(t.objects, eq(t.objects.key, t.items.objectKey))
+      .where(and(inArray(t.items.id, [...new Set(ids)]), isNull(t.items.trashedAt)))
+      .all()
+      .map(({ item, size }) => [item.id, toItem(item, size)] as const),
+  );
+}
+
 /** A session's items on its page (not in the trash), in the owner's order: oldest first until moved. */
 export function sessionItems(db: Db, sessionId: string): Item[] {
   return db

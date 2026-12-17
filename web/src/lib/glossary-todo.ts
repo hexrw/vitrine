@@ -135,3 +135,29 @@ export const ANSWER = {
   dialogSent: 'Answered in the session',
   dialogFailed: 'Could not answer the dialog',
 } as const;
+
+/** A session's question card: its description, options, attachments and wait (docs/questions.md). */
+export const QUESTION_CARD = {
+  meanwhile: 'Meanwhile',
+  showMore: 'Show more',
+  showLess: 'Show less',
+  /** The disclosure under an option: its explanation and attachments. */
+  more: 'More',
+  moreAbout: (label: string) => `More about “${label}”`,
+  pickOne: 'Pick one',
+  pickSeveral: 'Pick one or more',
+  addOwn: 'Add your own words (optional)',
+  attachments: 'Supporting material',
+  enlarge: (title: string) => `Enlarge ${title}`,
+  picture: 'Picture',
+  video: 'Video',
+  diagram: 'Diagram',
+  table: 'Table',
+  drawing: 'Drawing the diagram',
+  gone: (title: string | null) =>
+    title
+      ? `“${title}” is no longer on the session’s page`
+      : 'An attachment is no longer on the session’s page',
+  waiting: 'The session is waiting for your answer now',
+  left: (clock: string) => `${clock} left`,
+} as const;

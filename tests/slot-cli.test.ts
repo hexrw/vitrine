@@ -320,8 +320,9 @@ describe('installing the hooks', () => {
     const on = JSON.parse(readFileSync(settings, 'utf8')) as {
       hooks: Record<string, { matcher?: string; hooks: { command: string }[] }[]>;
     };
+    // The question tool (on by default) shares the group: PreToolUse also sees AskUserQuestion.
     expect(on.hooks.PreToolUse?.[0]).toEqual({
-      matcher: 'Bash',
+      matcher: 'Bash|AskUserQuestion',
       hooks: [{ type: 'command', command: '/opt/vitrine hook pre-tool || true', timeout: 10 }],
     } as never);
     expect(on.hooks.SessionEnd?.[0]?.hooks[0]?.command).toBe(
@@ -334,10 +335,12 @@ describe('installing the hooks', () => {
       'MessageDisplay',
       'PermissionRequest',
       'PostToolUse',
+      'PreToolUse',
       'SessionStart',
       'Stop',
       'UserPromptSubmit',
     ]);
+    expect((off.hooks.PreToolUse as { matcher: string }[])[0]?.matcher).toBe('AskUserQuestion');
     await slot(cli, ['on'], 'setup');
     await hooks('install');
     await hooks('remove');

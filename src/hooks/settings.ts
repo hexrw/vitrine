@@ -61,6 +61,39 @@ export const SLOT_HOOKS: readonly HookSpec[] = [
   { event: 'SessionEnd', matcher: null, arg: 'session-end' },
 ];
 
+/** PreToolUse also sees Claude Code's own question tool, refused while questionToolOnly is on. */
+export const ASK_TOOL = 'AskUserQuestion';
+
+/**
+ * The hooks an install writes: always HOOKS; the heavy slot's while it is on; PreToolUse on
+ * AskUserQuestion too while the question tool is on (`ask`), in the same group as the slot's.
+ */
+export function hookSpecs({ slot = false, ask = false } = {}): HookSpec[] {
+  const matcher = [slot ? 'Bash' : null, ask ? ASK_TOOL : null].filter(Boolean).join('|');
+  return [
+    ...HOOKS,
+    ...(matcher ? [{ event: 'PreToolUse', matcher, arg: 'pre-tool' as const }] : []),
+    ...(slot ? SLOT_HOOKS.filter((s) => s.event !== 'PreToolUse') : []),
+  ];
+}
+
+/** Whether Vitrine's PreToolUse hook sees a tool (Bash for the heavy slot) in these settings. */
+export function preToolSees(text: string, tool: string): boolean {
+  if (text.trim() === '') return false;
+  const groups = eventGroups(read(text), 'PreToolUse') ?? [];
+  return ours(groups).some(([g]) => {
+    const group = groups[g];
+    return (
+      isObject(group) &&
+      typeof group.matcher === 'string' &&
+      group.matcher.split('|').includes(tool)
+    );
+  });
+}
+
+/** Whether Vitrine's PreToolUse hook sees AskUserQuestion (the question tool's refusal). */
+export const askHooked = (text: string): boolean => preToolSees(text, ASK_TOOL);
+
 /**
  * Rules Vitrine adds to `permissions.allow`: `vitrine compact` carries the handoff and schedules
  * the compaction, `vitrine wake` sets a wake-up and `vitrine remind` a reminder for the owner:
@@ -309,16 +342,22 @@ function removeRules(text: string): string {
 
 /**
  * settings.json text with Vitrine's hooks in it; the same text when they already are. `slot`:
- * the heavy slot's hooks too; without it they are taken out. Vitrine's allow rules go in too.
+ * the heavy slot's hooks too; without it they are taken out. `ask`: PreToolUse sees
+ * AskUserQuestion (hookSpecs). Vitrine's allow rules go in too.
  */
-export function installHooks(text: string, bin: string, { slot = false } = {}): string {
+export function installHooks(
+  text: string,
+  bin: string,
+  { slot = false, ask = false } = {},
+): string {
   let out = text.trim() === '' ? '{}\n' : text;
   read(out);
   const format = formatOf(out);
-  if (!slot) {
-    for (const spec of SLOT_HOOKS) out = removeEvent(out, spec.event);
+  const specs = hookSpecs({ slot, ask });
+  for (const spec of SLOT_HOOKS) {
+    if (!specs.some((s) => s.event === spec.event)) out = removeEvent(out, spec.event);
   }
-  for (const spec of slot ? [...HOOKS, ...SLOT_HOOKS] : HOOKS) {
+  for (const spec of specs) {
     const want = desiredGroup(spec, bin);
     const groups = eventGroups(read(out), spec.event) ?? [];
     const found = ours(groups);

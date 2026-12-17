@@ -382,6 +382,11 @@ export const HOOKS = {
  * conversation): the owner's answers that wait for it. The actions keep To do's names (ANSWER in
  * glossary-todo.ts: Edit, Withdraw, Send now).
  */
+/** The open questions the session recorded, above the chat's box. */
+export const ASKED = {
+  title: (n: number) => (n === 1 ? 'The session asks you' : `The session asks you ${n} questions`),
+} as const;
+
 export const NEXT = {
   carries: (n: number) => `Your next prompt carries ${plural(n, 'answer', 'answers')}`,
   how: 'Vitrine adds them to what you send next, as context Claude reads once; then they show under your prompt in the conversation.',

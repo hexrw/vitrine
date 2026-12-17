@@ -36,6 +36,7 @@ import { sectionsDoctor } from '../core/project-sections.ts';
 import { commandLine, runCommand } from '../core/run.ts';
 import { secretStatus, secretsFile, secretsFileMode, siteStatus } from '../core/secrets.ts';
 import { importHistory, readLive, syncLive } from '../core/sessions.ts';
+import { getSettings } from '../core/settings.ts';
 import { readConfig } from '../core/slot-config.ts';
 import { reindex, sessionItems } from '../core/store.ts';
 import { hostLine, ProviderSync } from '../core/sync.ts';
@@ -44,7 +45,8 @@ import { socketPath } from '../daemon/paths.ts';
 import { PROTOCOL } from '../daemon/protocol.ts';
 import { hookBase } from '../hooks/chat-hooks.ts';
 import { installCheck } from '../hooks/install-check.ts';
-import { installedHooks } from '../hooks/settings.ts';
+import { questionToolLine, readMcpEntry } from '../hooks/question-tool.ts';
+import { installedHooks, preToolSees } from '../hooks/settings.ts';
 import { refusalSummary } from '../server/gate.ts';
 import type { GateResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
@@ -307,13 +309,13 @@ async function gateLine(): Promise<string> {
   }
 }
 
-function hooksLine(): string {
+function hooksLine(ask: boolean): string {
   const file = join(claudeDir(), 'settings.json');
   try {
     const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
     // The chat view's hooks go in only for a server on this machine, as the install decides.
     const chat = hookBase(listenHost(), listenPort()) !== null;
-    const { expected, missing } = installCheck(text, { chat });
+    const { expected, missing } = installCheck(text, { chat, ask });
     if (missing.length === 0) return `installed in ${file}`;
     const what =
       missing.length === expected.length ? 'NOT installed' : `${missing.join(', ')} missing`;
@@ -339,11 +341,18 @@ function slotLines(): string[] {
   } catch {
     // hooksLine says the file cannot be read
   }
-  const hooked = events.includes('PreToolUse') && events.includes('SessionEnd');
+  // PreToolUse may be there for the question tool alone: the slot's part is the Bash matcher.
+  let bash = false;
+  try {
+    bash = preToolSees(text, 'Bash');
+  } catch {
+    // as above
+  }
+  const hooked = bash && events.includes('SessionEnd');
   return [
     on
       ? `on; its hooks ${hooked ? 'installed' : 'NOT installed (vitrine hooks install)'}`
-      : `off${events.includes('PreToolUse') ? '; its hooks still installed (vitrine hooks install takes them out)' : ''}`,
+      : `off${bash ? '; its hooks still installed (vitrine hooks install takes them out)' : ''}`,
   ];
 }
 
@@ -443,7 +452,16 @@ async function doctor(input: Input): Promise<void> {
     const n = sessionItems(db, sid).length;
     line('page', `${n} item${n === 1 ? '' : 's'}, ${missingLine(db, sid)}`);
   }
-  line('hooks', hooksLine());
+  const asking = getSettings(db);
+  line('hooks', hooksLine(asking.questionTool !== false));
+  line(
+    'question tool',
+    questionToolLine(
+      asking.questionTool !== false,
+      asking.questionToolOnly === true,
+      readMcpEntry(),
+    ),
+  );
   sectionsDoctor(db).forEach((text, i) => {
     line(i === 0 ? 'sections' : '', text);
   });

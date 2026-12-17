@@ -9,3 +9,4 @@ export const loadNewSessionDialog = () => import('@/features/terminal/new-sessio
 export const loadSlotPanel = () => import('@/features/terminal/slot-panel');
 export const loadActivityPanel = () => import('@/features/activity/activity-panel');
 export const loadChatView = () => import('@/features/chat/chat-view');
+export const loadQuestionRich = () => import('@/features/answers/question-rich');

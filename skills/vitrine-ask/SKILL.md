@@ -1,0 +1,36 @@
+---
+name: vitrine-ask
+description: Use when a question only the owner can answer comes up (a choice between designs, a product decision, an approval, a missing fact no code, ticket or log holds), before asking it, and when Claude Code's own question tool is refused in favour of ask_owner.
+---
+
+# Ask the owner well
+
+The owner answers from Vitrine without reading the transcript. A question carries what they need to decide: a description, the options with a tip and an explanation each, and pictures, diagrams or tables.
+
+## Before asking
+
+- Check that only the owner can answer. What the code, the ticket, the logs or the docs answer is never a question.
+- Never ask from a subagent: report the question to the main session, which asks.
+- Capture first: a screenshot of the state (`vitrine shot`), a mockup, a Mermaid diagram of the flow, a table of the numbers. Then refer to it from the question.
+
+## Asking
+
+Use the `ask_owner` tool when the session has it, else `vitrine question`. One decision per question; up to four questions in one call.
+
+- `question`: the decision in one sentence.
+- `default`: what you do if nobody answers, and keep doing it meanwhile.
+- `detail`: the context in a few lines of Markdown: what is at stake, what you found.
+- `options`: the likely answers, each with a one-line `tip` and, when the difference is not obvious, an `explain`. Set `multiple` when several may be chosen, `options_only` when an answer of their own makes no sense.
+- `attachments` (for the question or one option): `item` (an item id of this session's page), `path` (a file in this session's folder: an image, a PDF or text is published to the page; `.mmd` is a diagram, `.csv` a table), `mermaid` (a diagram's source) or `table` (columns and rows).
+
+```sh
+vitrine question "Where should the cart total go?" --default "keep it under the items" \
+  --detail "Wide screens leave the right side empty; both mockups are attached." \
+  --attach shots/cart-today.png --diagram flow.mmd \
+  --option "Sidebar" --tip "Always visible on wide screens" --option-attach shots/sidebar.png \
+  --option "Under the items" --tip "Where it is today" --wait 60
+```
+
+## After asking
+
+The tool waits about a minute. If the owner answers, act on the answer. If not, it says the question is recorded: go on with your default, or end your turn when nothing else can be done; the answer arrives later as a prompt naming the question. Do not ask the same thing again.

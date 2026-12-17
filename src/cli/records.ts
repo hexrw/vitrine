@@ -1,11 +1,23 @@
 // Commands that keep a session's work records: the card the owner reads
 // instead of the transcript. Each prints the record's short name (g1, c2, v1)
 // for later commands; `vitrine card` prints them all and what is missing.
+import { readFileSync } from 'node:fs';
+import { extname } from 'node:path';
 import { buildCard, type Card, refOf } from '../core/card.ts';
 import { verifiedText } from '../core/checks.ts';
 import type { Db } from '../core/db.ts';
 import { sessionUrl } from '../core/paths.ts';
 import { sectionsForSession } from '../core/project-sections.ts';
+import {
+  type AskAttachment,
+  AskError,
+  type AskOption,
+  askQuestions,
+  outcomeText,
+  parseTable,
+  WAIT_MAX_S,
+  waitForAnswers,
+} from '../core/questions.ts';
 import {
   closeRecord,
   createRecord,
@@ -17,6 +29,7 @@ import {
 import { setTaskType } from '../core/store.ts';
 import { NOTHING_UNTRACKED, TASK_TYPE_DEFS, taskTypeDef } from '../core/task-types.ts';
 import {
+  type QuestionRecord,
   RECORD_STATES,
   type RecordKind,
   type UntrackedTarget,
@@ -26,12 +39,14 @@ import {
 import { type CommandSpec, die, type Input, type OptionSpec } from './args.ts';
 import {
   EVIDENCE,
+  isFile,
   itemIdsOf,
   missingLine,
   openSession,
   printHints,
   printView,
   resolveRef,
+  textOrStdin,
   warn,
 } from './common.ts';
 import { sectionLines } from './sections.ts';
@@ -252,21 +267,81 @@ function untracked(input: Input): void {
   if (!undo) warn(`no --undo: add how to undo it with vitrine mark ${refOf(record)} --undo "..."`);
 }
 
-function question(input: Input): void {
+/** An item id (41 or #41) or a file path, as --attach and --option-attach take them. */
+function attachmentOf(value: string): AskAttachment {
+  return /^#?\d+$/.test(value)
+    ? { kind: 'item', itemId: Number(value.replace('#', '')) }
+    : { kind: 'file', path: value };
+}
+
+async function question(input: Input): Promise<void> {
+  const stdin = [input.str('detail'), input.str('diagram')].filter((v) => v === '-');
+  if (stdin.length > 1) die('question: only one of --detail and --diagram can read standard input');
+  const options: AskOption[] = [];
+  for (const { name, value } of input.sequence(['option', 'tip', 'explain', 'option-attach'])) {
+    if (name === 'option') {
+      options.push({ label: value });
+      continue;
+    }
+    const last = options.at(-1);
+    if (!last) die(`question: --${name} belongs to the --option before it: give that first`);
+    if (name === 'option-attach') {
+      last.attachments = [...(last.attachments ?? []), attachmentOf(value)];
+      continue;
+    }
+    const field = name === 'tip' ? 'tip' : 'detail';
+    if (last[field] != null) die(`question: one --${name} per --option ("${last.label}")`);
+    last[field] = value;
+  }
+  const attachments: AskAttachment[] = input.strs('attach').map(attachmentOf);
+  const diagram = input.str('diagram');
+  if (diagram !== undefined) {
+    if (diagram !== '-' && !isFile(diagram)) die(`question: no such file: ${diagram}`);
+    attachments.push({
+      kind: 'mermaid',
+      source: diagram === '-' ? await textOrStdin('-') : readFileSync(diagram, 'utf8'),
+    });
+  }
+  const table = input.str('table');
+  if (table !== undefined) {
+    if (!isFile(table)) die(`question: no such file: ${table}`);
+    const parsed = parseTable(readFileSync(table, 'utf8'), extname(table).toLowerCase() === '.tsv');
+    attachments.push({ kind: 'table', ...parsed });
+  }
+  const wait = input.num('wait');
+  if (wait !== undefined && (wait < 1 || wait > WAIT_MAX_S)) {
+    die(`question: --wait takes 1 to ${WAIT_MAX_S} seconds`);
+  }
+  const detail = input.str('detail');
   const { db, sid } = openSession(input);
   const fallback = input.str('default');
-  const options = input.strs('option');
-  const record = create(db, sid, {
-    kind: 'question',
-    text: input.str('text') ?? '',
-    ...(fallback !== undefined ? { defaultAction: fallback } : {}),
-    ...(options.length > 0 ? { options } : {}),
-  });
+  let record: QuestionRecord;
+  try {
+    const [made] = await askQuestions(db, sid, [
+      {
+        text: input.str('text') ?? '',
+        ...(fallback !== undefined ? { defaultAction: fallback } : {}),
+        ...(detail !== undefined ? { detail: await textOrStdin(detail) } : {}),
+        ...(options.length > 0 ? { options } : {}),
+        ...(input.flag('multiple') ? { multiple: true } : {}),
+        ...(input.flag('options-only') ? { freeText: false } : {}),
+        ...(attachments.length > 0 ? { attachments } : {}),
+      },
+    ]);
+    if (!made) die('no such session', 1);
+    record = made;
+  } catch (error) {
+    if (error instanceof AskError) die(`question: ${error.message}`);
+    throw error;
+  }
   printRecord('recorded', record);
   if (!fallback)
     warn(
       `no --default: say what you will do if nobody answers (vitrine mark ${refOf(record)} --default "...")`,
     );
+  if (wait !== undefined) {
+    console.log(outcomeText(await waitForAnswers(db, [record.id], { seconds: wait })));
+  }
 }
 
 function human(input: Input): void {
@@ -733,16 +808,85 @@ export const RECORDS: CommandSpec[] = [
     options: [
       { name: 'default', type: 'string', metavar: 'WHAT', help: 'what you do if nobody answers' },
       {
+        name: 'detail',
+        type: 'string',
+        metavar: 'MARKDOWN',
+        help: 'a longer description, Markdown (at most 4,000 characters); - reads standard input',
+      },
+      {
+        name: 'attach',
+        type: 'string',
+        multiple: true,
+        metavar: 'ID|PATH',
+        help:
+          "an item of this session's page (41 or #41), or a file of the session's folder: an " +
+          'image, PDF or text is published to the page; .mmd is a diagram, .csv or .tsv a table ' +
+          '(at most 6 attachments)',
+      },
+      {
+        name: 'diagram',
+        type: 'string',
+        metavar: 'FILE|-',
+        help: "a Mermaid diagram's source, from a file or standard input",
+      },
+      {
+        name: 'table',
+        type: 'string',
+        metavar: 'FILE',
+        help: 'a small table from a CSV or TSV file, its first line the columns (8 x 20 at most)',
+      },
+      {
         name: 'option',
         type: 'string',
         multiple: true,
         metavar: 'ANSWER',
-        help: 'an answer the owner may pick (at most 10)',
+        help: 'an answer the owner may pick (at most 10); --tip, --explain and --option-attach after it describe it',
+      },
+      {
+        name: 'tip',
+        type: 'string',
+        multiple: true,
+        metavar: 'LINE',
+        help: 'the --option before it: one line shown on hover (at most 150 characters)',
+      },
+      {
+        name: 'explain',
+        type: 'string',
+        multiple: true,
+        metavar: 'MARKDOWN',
+        help: 'the --option before it: a longer explanation (at most 2,000 characters)',
+      },
+      {
+        name: 'option-attach',
+        type: 'string',
+        multiple: true,
+        metavar: 'ID|PATH',
+        help: 'the --option before it: an attachment, as --attach takes it (at most 3 per option)',
+      },
+      { name: 'multiple', type: 'boolean', help: 'the owner may pick several options' },
+      {
+        name: 'options-only',
+        type: 'boolean',
+        help: 'the owner picks among the options and writes no answer of their own',
+      },
+      {
+        name: 'wait',
+        type: 'int',
+        metavar: 'SECONDS',
+        help:
+          'wait up to this long (at most 100) and print the answer if the owner gives it; ' +
+          'else it arrives as a prompt',
       },
     ],
     examples: [
       'vitrine question "Keep the old coupon endpoint?" --default "keep it for one release" ' +
         '--option "Keep it for one release" --option "Remove it now"',
+      'vitrine question "Where should the cart total go?" --default "keep it under the items" ' +
+        '--detail "Wide screens leave the right side empty; both mockups are attached." ' +
+        '--attach shots/cart-today.png --diagram flow.mmd ' +
+        '--option "Sidebar" --tip "Always visible on wide screens" --explain "The total ' +
+        'stays in view while scrolling." --option-attach shots/sidebar.png ' +
+        '--option "Under the items" --tip "Where it is today" --wait 60',
     ],
     run: question,
   },

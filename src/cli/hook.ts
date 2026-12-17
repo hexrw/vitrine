@@ -74,6 +74,7 @@ import {
 } from '../core/todo.ts';
 import { chatHooksEdit, installedChatHooks } from '../hooks/chat-hooks.ts';
 import { compactNote } from '../hooks/compact.ts';
+import { claudeJsonPath, syncMcpEntry } from '../hooks/question-tool.ts';
 import { type Notice, notices, ruleContext } from '../hooks/rules.ts';
 import { endOfWorkNote, noteTold, sectionsBlock } from '../hooks/sections.ts';
 import {
@@ -93,7 +94,7 @@ import {
 } from '../hooks/state.ts';
 import { wakePromptNote, wakeToolNote } from '../hooks/wake.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
-import { sessionId } from './common.ts';
+import { sessionId, warn } from './common.ts';
 import { runSlotHook } from './slot-hook.ts';
 
 type Data = Record<string, unknown>;
@@ -650,7 +651,7 @@ async function classify(input: Input): Promise<void> {
 
 // -------------------------------------------------------------------- hooks
 
-function hooksCommand(input: Input): void {
+async function hooksCommand(input: Input): Promise<void> {
   const action = input.str('action') ?? 'show';
   const file = input.str('settings') ?? join(claudeDir(), 'settings.json');
   try {
@@ -672,11 +673,24 @@ function hooksCommand(input: Input): void {
     const slot = readConfig().enabled;
     // The chat view's http hooks post to this install's server (src/hooks/chat-hooks.ts).
     const chat = chatHooksEdit(action === 'install', listenHost(), listenPort());
+    // The question tool (docs/questions.md): ask_owner for every session, and PreToolUse on
+    // AskUserQuestion, while its setting is on.
+    const ask = action === 'install' && getSettings(open()).questionTool !== false;
     const edit =
       action === 'install'
-        ? (t: string) => chat(installHooks(t, bin, { slot }))
+        ? (t: string) => chat(installHooks(t, bin, { slot, ask }))
         : (t: string) => chat(uninstallHooks(t));
-    const result = editSettingsFile(file, edit, { dryRun: input.flag('dry-run') });
+    const dryRun = input.flag('dry-run');
+    const mcp = await syncMcpEntry(ask, bin, { dryRun });
+    // First, so install.sh, which reads the first word, sees a change made only here.
+    if (mcp.did) {
+      console.log(
+        `changed: ask_owner ${mcp.did === 'removed' ? 'taken out of' : `${mcp.did} in`} ` +
+          `Claude Code's user-scope MCP servers (${claudeJsonPath()})`,
+      );
+    }
+    if (mcp.note) warn(`ask_owner not ${ask ? 'registered' : 'taken out'}: ${mcp.note}`);
+    const result = editSettingsFile(file, edit, { dryRun });
     const backup = result.backup ? ` (copy of the old one: ${result.backup})` : '';
     console.log(`${result.changed ? 'changed' : 'unchanged'}: ${file}${backup}`);
   } catch (error) {
@@ -706,7 +720,11 @@ export const HOOK: CommandSpec[] = [
         'those commands run without a permission prompt (docs/scheduling.md). While ' +
         '"Coordinate heavy commands" is on (Settings, or vitrine slot on), two more: ' +
         'PreToolUse on Bash and ' +
-        'SessionEnd, for the heavy slot; installing with it off takes them out. The marker is ' +
+        'SessionEnd, for the heavy slot; installing with it off takes them out. While the ' +
+        'questionTool setting is on, PreToolUse also sees AskUserQuestion (refused while ' +
+        'questionToolOnly is on), and ask_owner is registered with Claude Code as a user-scope ' +
+        'MCP server (claude mcp add --scope user vitrine -- <bin> mcp); off, or on uninstall, ' +
+        'it is taken out (docs/questions.md). The marker is ' +
         "the command text itself (the rule's own string): installing again changes nothing, uninstall (or remove) " +
         'removes only these. Formatting and every other setting stay; the first change keeps ' +
         "settings.json.vitrine-backup. It also writes the chat view's two http hooks, " +
@@ -746,7 +764,7 @@ export const HOOK: CommandSpec[] = [
       if (!['install', 'uninstall', 'remove', 'show'].includes(action)) {
         die('hooks: install, uninstall (or remove) or show');
       }
-      hooksCommand(input);
+      return hooksCommand(input);
     },
   },
   {

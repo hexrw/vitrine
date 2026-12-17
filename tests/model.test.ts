@@ -1421,3 +1421,40 @@ describe('owner state on sessions', () => {
     expect(store.setTaskType(db, 'nobody', 'ops', 'owner')).toBe('no-session');
   });
 });
+
+describe('upgrading to question waits', () => {
+  test('a store gains the waits table, empty, keeps its questions, and a removed question takes its wait', () => {
+    // Found by what it makes, so the case holds when the step is renumbered at a release.
+    const step = MIGRATIONS.findIndex(
+      (m) => typeof m === 'string' && m.includes('CREATE TABLE IF NOT EXISTS question_waits'),
+    );
+    expect(step).toBeGreaterThan(VERSIONS_STEP);
+    const path = join(HOME, 'before-question-waits.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE question_waits;
+       INSERT INTO sessions (id) VALUES ('s1');
+       INSERT INTO work_records (id, session_id, kind, state, text, position, created_by,
+         updated_by, created_at, updated_at)
+         VALUES ('r1', 's1', 'question', 'open', 'Ship it?', 1, 'agent', 'agent', 1, 1);
+       PRAGMA user_version = ${step};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(up.sqlite.query('SELECT count(*) AS n FROM question_waits').get()).toEqual({ n: 0 });
+    expect(up.sqlite.query('SELECT text FROM work_records').all()).toEqual([{ text: 'Ship it?' }]);
+    up.sqlite.exec(
+      `INSERT INTO question_waits (record_id, until, started_at) VALUES ('r1', 9, 1);
+       PRAGMA user_version = ${step};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT record_id, until FROM question_waits').all()).toEqual([
+      { record_id: 'r1', until: 9 },
+    ]);
+    again.sqlite.exec(`DELETE FROM work_records WHERE id = 'r1'`);
+    expect(again.sqlite.query('SELECT count(*) AS n FROM question_waits').get()).toEqual({ n: 0 });
+    again.sqlite.close();
+  });
+});

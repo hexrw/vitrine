@@ -59,7 +59,18 @@ const delivery = (
   state: AnswerDelivery['state'],
   at: number,
   failed: AnswerDelivery['failed'] = null,
-): AnswerDelivery => ({ via, state, at, failed });
+  wait: AnswerDelivery['wait'] = null,
+): AnswerDelivery => ({ via, state, at, failed, ...(wait ? { wait } : {}) });
+
+/** Whether a call of the session waits for this question's answer now (question_waits). */
+export function isHeld(db: Db, id: string, now = Date.now()): boolean {
+  const row = db
+    .select({ until: t.questionWaits.until })
+    .from(t.questionWaits)
+    .where(eq(t.questionWaits.recordId, id))
+    .get();
+  return row !== undefined && row.until > now;
+}
 
 /** Bad text (empty, too long) becomes a 400. */
 function guard<T>(fn: () => T): T {
@@ -77,7 +88,10 @@ export const undelivered = (r: QuestionRecord): boolean =>
 
 /**
  * Answers an open question as the owner: it closes as answered with the text, `sending` when it
- * goes now (deliverNow sends it), `waiting` for the next prompt.
+ * goes now (deliverNow sends it), `waiting` for the next prompt. While a call of the session
+ * waits for it (ask_owner, `vitrine question --wait`), it is `waiting` and held for that call,
+ * which takes it (takeHeld); deliverNow leaves it alone, and the next prompt carries it only when
+ * the call never took it.
  */
 export function giveAnswer(
   db: Db,
@@ -93,7 +107,11 @@ export function giveAnswer(
       guard(() =>
         updateRecord(db, id, { state: 'answered', answer: text }, 'owner', {
           now,
-          internal: { delivery: delivery(via, via === 'now' ? 'sending' : 'waiting', now) },
+          internal: {
+            delivery: isHeld(db, id, now)
+              ? delivery(via, 'waiting', now, null, 'held')
+              : delivery(via, via === 'now' ? 'sending' : 'waiting', now),
+          },
         }),
       ),
       id,
@@ -344,6 +362,8 @@ export function takeForPrompt(
       const d = q.delivery;
       if (!d) continue;
       if (d.state === 'sending' && now - d.at < SENDING_STALE_MS) continue;
+      // Held for a call that still waits for it: that call takes it (src/core/questions.ts).
+      if (d.wait === 'held' && isHeld(db, q.id, now)) continue;
       const done = updateRecord(db, q.id, {}, 'system', {
         now,
         internal: { delivery: delivery('next', 'delivered', now, d.failed) },
