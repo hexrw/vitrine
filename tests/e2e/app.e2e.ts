@@ -369,11 +369,9 @@ test('pinning lifts a session above the groups; the order follows the sort', asy
 
 test('search finds a phrase and opens the place it was found', async ({ page }) => {
   await board(page);
-  // Search is the column's last icon: at this window's width it sits in More pages.
-  await page.getByRole('button', { name: 'More pages' }).click();
   await page
-    .getByRole('list', { name: 'More pages' })
     .getByRole('link', { name: /^Search/ })
+    .first()
     .click();
   await expect(page).toHaveURL(/\/search/);
   await page.getByRole('searchbox', { name: 'Search everything' }).fill(SEARCH_PHRASE);

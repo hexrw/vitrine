@@ -1738,6 +1738,9 @@ export interface AppSettings {
   questionToolOnly?: boolean;
   /** Seconds ask_owner waits for the answer, 10 to 100. Default 75. */
   questionWaitSeconds?: number;
+  // Improvements (docs/improvements.md).
+  /** Sessions are nudged to suggest improvements, and suggestions are filed. Default true. */
+  improvements?: boolean;
 }
 
 export type TimeFormat = 'auto' | '24h' | '12h';
@@ -1775,6 +1778,7 @@ export type SidebarItem =
   | 'todo'
   | 'calendar'
   | 'routines'
+  | 'improvements'
   | 'sessions'
   | 'skills'
   | 'days'
@@ -1825,7 +1829,8 @@ export type SettingGroupId =
   | 'compaction'
   | 'usage'
   | 'permissions'
-  | 'scheduling';
+  | 'scheduling'
+  | 'improvements';
 
 export interface SettingGroup {
   id: SettingGroupId;
@@ -7229,4 +7234,106 @@ export interface HostedRoutineMark {
   name: string;
   runId: string;
   outcome: RoutineOutcome;
+}
+
+// ------------------------------------------------------------- improvements
+//
+// What a session suggests future sessions be told: a change to the global or a project's
+// instructions, a skill, a setting (docs/improvements.md). Filed by `vitrine suggest` or a
+// `vitrine batch` manifest's "suggest"; reviewed and applied in later stages.
+//
+//   GET  /api/suggestions?state=new,parked  -> SuggestionsResponse (newest first; every state
+//                                              when left out)
+//   GET  /api/sessions/:id/suggestions      -> SuggestionsResponse (that Claude session's)
+//   POST /api/suggestions/:id/withdraw      -> SuggestionSaved (404 unknown, 409 past waiting)
+// `:id` is a suggestion's id (sg-3f2a9c1d).
+
+/** What a suggestion would change; the four with a scope take it after a colon (rules:<glob>). */
+export const SUGGESTION_TARGETS = [
+  'global',
+  'project',
+  'rules',
+  'skill',
+  'section',
+  'setting',
+  'hook',
+  'permission',
+  'memory',
+  'vitrine',
+] as const;
+export type SuggestionTarget = (typeof SUGGESTION_TARGETS)[number];
+
+/** Where a suggestion came from (`--from`, repeatable). */
+export const SUGGESTION_ORIGINS = ['owner', 'failure', 'denial', 'repeat', 'cost'] as const;
+export type SuggestionOrigin = (typeof SUGGESTION_ORIGINS)[number];
+
+/**
+ * Where a suggestion stands: new (waiting) -> in review -> proposed (a change in a batch) ->
+ * approved -> applied; or rejected, parked (rejoins a later group, or expired after 30 days),
+ * merged (into another suggestion's change), withdrawn (by its session or the owner).
+ */
+export const SUGGESTION_STATES = [
+  'new',
+  'in review',
+  'proposed',
+  'approved',
+  'applied',
+  'rejected',
+  'parked',
+  'expired',
+  'merged',
+  'withdrawn',
+] as const;
+export type SuggestionState = (typeof SUGGESTION_STATES)[number];
+
+/** Who filed a suggestion. */
+export type SuggestionSource = 'session' | 'owner' | 'vitrine';
+
+export interface SuggestionEntry {
+  /** sg- and eight hex digits. */
+  id: string;
+  source?: SuggestionSource | null;
+  /** The Claude session that filed it; null for the owner and Vitrine. */
+  sessionId?: string | null;
+  hostedId?: string | null;
+  /** Recorded without asking the session. */
+  projectId?: string | null;
+  cwd?: string | null;
+  branch?: string | null;
+  model?: string | null;
+  target: SuggestionTarget;
+  /** The glob for rules, the skill's name, the section's title, the setting's key. */
+  scope?: string | null;
+  /** The change, as it should read in the target. */
+  text: string;
+  /** What went wrong, one line. */
+  what: string;
+  /** Why another session on other work would hit it too. */
+  why?: string | null;
+  from?: SuggestionOrigin[] | null;
+  /** The failing command. */
+  cmd?: string | null;
+  /** The existing rule it changes, quoted exactly. */
+  replaces?: string | null;
+  /** The transcript position: the last owner-typed prompt's uuid and the last failed result's. */
+  promptUuid?: string | null;
+  failureUuid?: string | null;
+  /** Why the text looks suspicious (url, shell pipe, encoded blob, override wording). */
+  suspicious?: string[] | null;
+  /** The earlier open suggestion from another session with the same target and text. */
+  duplicateOf?: string | null;
+  state: SuggestionState;
+  stateAt?: number | null;
+  /** Who moved it last: session, owner, reviewer or vitrine. */
+  stateBy?: string | null;
+  createdAt: number;
+  updatedAt?: number | null;
+}
+
+export interface SuggestionsResponse {
+  suggestions: SuggestionEntry[];
+}
+
+export interface SuggestionSaved {
+  suggestion: SuggestionEntry;
 }

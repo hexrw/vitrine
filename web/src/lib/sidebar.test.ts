@@ -9,6 +9,7 @@ const MAIN: SidebarItem[] = [
   'todo',
   'calendar',
   'routines',
+  'improvements',
   'sessions',
   'skills',
   'days',
@@ -32,7 +33,7 @@ describe('the sidebar order', () => {
   });
 
   test('an order from an older build: a page it lacks takes its usual place', () => {
-    // Saved before Skills, the Calendar and Routines existed, with To do moved first.
+    // Saved before Skills, the Calendar, Routines and Improvements existed, with To do moved first.
     const stored = [
       'todo',
       'board',
@@ -48,6 +49,7 @@ describe('the sidebar order', () => {
       'todo',
       'calendar',
       'routines',
+      'improvements',
       'board',
       'inbox',
       'sessions',
@@ -71,6 +73,7 @@ describe('the sidebar order', () => {
       'todo',
       'calendar',
       'routines',
+      'improvements',
       'sessions',
       'skills',
       'projects',

@@ -13,6 +13,7 @@ import {
 } from '../core/project-sections.ts';
 import { ensureSession, getSession } from '../core/store.ts';
 import { INSTRUCTIONS_MAX, missingText, needsText, TOLD_MAX } from '../shared/project-sections.ts';
+import { endOfWorkImprove } from './improve.ts';
 import { claim } from './state.ts';
 
 const clip = (text: string, n: number) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
@@ -119,9 +120,11 @@ export function owedNote(owed: readonly SectionForSession[]): string | null {
 
 /**
  * At the end of the work (the summary set, a pull request opened): the sections the session still
- * owes, said once per session across those moments.
+ * owes, said once per session across those moments, and the improvements' line, once too
+ * (src/hooks/improve.ts). One line each; null when neither is due.
  */
 export function endOfWorkNote(db: Db, sessionId: string, done = false): string | null {
-  const note = owedNote(owedSections(db, sessionId, done));
-  return note && claim(sessionId, 'told-sections') ? note : null;
+  const owed = owedNote(owedSections(db, sessionId, done));
+  const sections = owed && claim(sessionId, 'told-sections') ? owed : null;
+  return [sections, endOfWorkImprove(db, sessionId)].filter(Boolean).join('\n') || null;
 }

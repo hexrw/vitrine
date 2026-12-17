@@ -29,6 +29,10 @@
 //                  sections the session still owes; once, at the first tool call of its
 //                  second real prompt's turn or after it set its goal, a word asking it
 //                  to pick its icon; a woken session's spend
+//   post-tool-failure
+//                  a Bash command failed: the improvements' word once its third failure comes
+//                  (src/hooks/improve.ts; the prompt hook says the owner's correction's word, the
+//                  end-of-work note in src/hooks/sections.ts carries the last)
 //   pre-tool, session-end
 //                  the heavy slot's (src/cli/slot-hook.ts, which main.ts loads on its own)
 // The next prompt or tool call after the classifier finished says once which
@@ -74,6 +78,7 @@ import {
 } from '../core/todo.ts';
 import { chatHooksEdit, installedChatHooks } from '../hooks/chat-hooks.ts';
 import { compactNote } from '../hooks/compact.ts';
+import { correctionNote, failureNote } from '../hooks/improve.ts';
 import { claudeJsonPath, syncMcpEntry } from '../hooks/question-tool.ts';
 import { type Notice, notices, ruleContext } from '../hooks/rules.ts';
 import { endOfWorkNote, noteTold, sectionsBlock } from '../hooks/sections.ts';
@@ -288,9 +293,27 @@ function wakeSpend(sid: string): string | null {
  * (once, within ten minutes), the other note when the prompt claims the master's first line with
  * no record of it, null otherwise.
  */
-function masterNews(text: string): string | null {
-  const said = matchSend(open(), text, Date.now());
+function masterNews(said: 'master' | 'claimed' | null): string | null {
   return said === 'master' ? MASTER_NOTE : said === 'claimed' ? MASTER_CLAIMED_NOTE : null;
+}
+
+/**
+ * The owner corrected the session (src/hooks/improve.ts): the improvements' word, twice at most,
+ * an hour apart. Never for a prompt the master typed, nor in a claude started inside another
+ * session, whose prompts a session typed.
+ */
+async function correctionNews(
+  sid: string,
+  text: string,
+  said: 'master' | 'claimed' | null,
+): Promise<string | null> {
+  try {
+    const note = correctionNote(open(), sid, text, said);
+    return note && !(await nestedCheck(sid)()) ? note : null;
+  } catch (error) {
+    logError('improve', error);
+    return null;
+  }
 }
 
 /** The card's suggestions on how the work was confirmed, in one note; null when none. */
@@ -494,13 +517,15 @@ function announcement(sid: string, classified: string): string | null {
 async function prompt(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid) || str(data.agent_id)) return null;
+  const said = matchSend(open(), str(data.prompt) ?? '', Date.now());
   const told = joined(
-    masterNews(str(data.prompt) ?? ''),
+    masterNews(said),
     answersNews(sid, str(data.prompt) ?? ''),
     pendingAnnouncement(sid),
     todoNews(sid),
     iconNews(sid, { prompt: str(data.prompt) ?? '' }),
     wakeNews(sid, str(data.prompt) ?? ''),
+    await correctionNews(sid, str(data.prompt) ?? '', said),
   );
   const { started, running, typed } = attempts(sid);
   if (typed || running || started >= MAX_ATTEMPTS) return told;
@@ -575,6 +600,27 @@ async function postTool(data: Data): Promise<string | null> {
   return said && !(await nestedCheck(sid)()) ? said : null;
 }
 
+/**
+ * A Bash command failed (PostToolUseFailure): the improvements' word at the third failure of the
+ * same command, once per session. Not for a subagent's command, nor one the owner interrupted.
+ */
+async function postToolFailure(data: Data): Promise<string | null> {
+  const sid = str(data.session_id);
+  if (!usableId(sid) || str(data.agent_id) || data.tool_name !== 'Bash') return null;
+  if (data.is_interrupt === true) return null;
+  const input = data.tool_input;
+  const command = input && typeof input === 'object' ? (input as Data).command : null;
+  if (typeof command !== 'string') return null;
+  let note: string | null;
+  try {
+    note = failureNote(open(), sid, command);
+  } catch (error) {
+    logError('improve', error);
+    return null;
+  }
+  return note && !(await nestedCheck(sid)()) ? note : null;
+}
+
 /** The main conversation ran `vitrine goal` (a subagent's goal is not the session's). */
 function goalSet(data: Data): boolean {
   if (data.tool_name !== 'Bash' || str(data.agent_id)) return false;
@@ -598,6 +644,7 @@ const EVENTS: Record<string, { name: string; run: (data: Data) => Promise<string
   'session-start': { name: 'SessionStart', run: sessionStart },
   prompt: { name: 'UserPromptSubmit', run: prompt },
   'post-tool': { name: 'PostToolUse', run: postTool },
+  'post-tool-failure': { name: 'PostToolUseFailure', run: postToolFailure },
   // Self-compaction's alone (src/hooks/compact.ts).
   stop: { name: 'Stop', run: async () => null },
 };
@@ -715,10 +762,10 @@ export const HOOK: CommandSpec[] = [
         'session without an icon to pick one (vitrine icon). UserPromptSubmit and ' +
         'PostToolUse also remind Claude to compact the session itself once its context passes ' +
         'the Remind from setting, and Stop asks once per step, at the end of a turn, when a ' +
-        'reminder went unanswered (docs/compaction.md); with them go five allow rules, ' +
+        'reminder went unanswered (docs/compaction.md); with them go six allow rules, ' +
         'Bash(vitrine compact *), Bash(vitrine wake *), Bash(vitrine remind *), ' +
-        'Bash(vitrine routine *) and ' +
-        'mcp__vitrine__ask_owner, so those commands and a question for the owner run without ' +
+        'Bash(vitrine routine *), mcp__vitrine__ask_owner and ' +
+        'Bash(vitrine suggest *), so those commands and a question for the owner run without ' +
         'a permission prompt (docs/scheduling.md, docs/questions.md). While ' +
         '"Coordinate heavy commands" is on (Settings, or vitrine slot on), two more: ' +
         'PreToolUse on Bash and ' +
@@ -778,7 +825,10 @@ export const HOOK: CommandSpec[] = [
         '<data>/hooks/errors.log.',
     ],
     args: [
-      { name: 'event', help: 'session-start, prompt, post-tool, stop, pre-tool or session-end' },
+      {
+        name: 'event',
+        help: 'session-start, prompt, post-tool, post-tool-failure, stop, pre-tool or session-end',
+      },
     ],
     run: hook,
   },

@@ -14,6 +14,7 @@ import {
   Keyboard,
   LayoutGrid,
   Library,
+  Lightbulb,
   ListChecks,
   type LucideIcon,
   MessageCircle,
@@ -61,13 +62,14 @@ import {
   clampColumn,
   columnIcons,
   footRow,
-  iconRow,
   nextTheme,
+  topRow,
 } from '@/lib/column';
 import {
   ASK_HELPER,
   BOARD,
   COLUMN,
+  IMPROVEMENTS_PAGE,
   INBOX_ABOUT,
   INBOX_PAGE,
   MASTER,
@@ -108,6 +110,7 @@ const ICON: Record<Page, LucideIcon> = {
   todo: ListChecks,
   calendar: CalendarRange,
   routines: Repeat,
+  improvements: Lightbulb,
   sessions: SquareTerminal,
   skills: Library,
   days: CalendarDays,
@@ -128,6 +131,7 @@ const NAME: Record<Page, string> = {
   todo: TODO_PAGE,
   calendar: CALENDAR_PAGE,
   routines: ROUTINES_PAGE,
+  improvements: IMPROVEMENTS_PAGE,
   sessions: SESSIONS_PAGE,
   skills: SKILLS_PAGE,
   days: COLUMN.days,
@@ -148,6 +152,7 @@ const KEYS: Partial<Record<Page, string>> = {
   todo: 'G I',
   calendar: 'G L',
   routines: 'G R',
+  improvements: 'G V',
   sessions: 'G C',
   skills: 'G K',
   days: 'G D',
@@ -205,6 +210,8 @@ function PageLink({ page, ...bits }: LinkBits & { page: Page }): ReactNode {
       return <Link to="/calendar" {...bits} />;
     case 'routines':
       return <Link to="/routines" {...bits} />;
+    case 'improvements':
+      return <Link to="/improvements" {...bits} />;
     case 'sessions':
       return <Link to="/sessions/{-$id}" params={{ id: undefined }} {...bits} />;
     case 'skills':
@@ -439,6 +446,7 @@ export function AppSidebar({
     todo: path === '/todo',
     calendar: path === '/calendar',
     routines: path === '/routines',
+    improvements: path === '/improvements',
     sessions: path.startsWith('/sessions'),
     skills: path.startsWith('/skills'),
     days: path === '/days',
@@ -462,14 +470,18 @@ export function AppSidebar({
 
   // The owner's pages in their order without the hidden ones (lib/sidebar.ts) and Search across
   // the top; the foot's buttons, then the system pages. What does not fit across a row goes in its
-  // More (lib/column.ts); folded to a strip, every icon shows.
+  // More (lib/column.ts), Search always stays; folded to a strip, every icon shows.
   const layout = sidebarLayout(settings?.sidebarOrder, settings?.sidebarHidden);
-  const icons = columnIcons(layout.main.filter((id) => id !== 'unread'));
+  // Improvements has no page while its setting is off (docs/improvements.md).
+  const improvements = settings?.improvements !== false;
+  const icons = columnIcons(
+    layout.main.filter((id) => id !== 'unread' && (improvements || id !== 'improvements')),
+  );
   const size = 28 * scale;
   const gap = 2 * scale;
   const fixed = 3 + (master ? 1 : 0) + (helper ? 1 : 0);
   const measured = !collapsed && rowWidth > 0;
-  const top = measured ? iconRow(icons, rowWidth, size, gap) : { shown: icons, more: [] };
+  const top = measured ? topRow(icons, rowWidth, size, gap) : { shown: icons, more: [] };
   const foot = measured
     ? footRow(layout.system, fixed, rowWidth, size, gap)
     : { shown: layout.system, more: [] };

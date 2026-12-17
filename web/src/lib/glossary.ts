@@ -228,6 +228,12 @@ export const HEAVY = {
   agentLabel: (factor: string) => `Heavy use: a subagent at ${factor} for its kind`,
 };
 
+/**
+ * What sessions suggest the sessions after them be told (docs/improvements.md): the column's
+ * entry and the palette. The rest of its words are in glossary-improvements.ts.
+ */
+export const IMPROVEMENTS_PAGE = 'Improvements';
+
 export const SKILLS_PAGE = 'Skills';
 export const SKILLS_ABOUT = 'the skills Claude Code loads in your sessions';
 

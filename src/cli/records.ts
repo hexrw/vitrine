@@ -27,6 +27,7 @@ import {
   updateRecord,
 } from '../core/records.ts';
 import { setTaskType } from '../core/store.ts';
+import { listSuggestions, targetText } from '../core/suggestions.ts';
 import { NOTHING_UNTRACKED, TASK_TYPE_DEFS, taskTypeDef } from '../core/task-types.ts';
 import {
   type QuestionRecord,
@@ -567,6 +568,13 @@ function card(input: Input): void {
     console.log(`${(i === 0 ? 'sections' : '').padEnd(10)}${line}`);
   });
   printHints(c);
+  // The improvements this session suggested (vitrine suggest), each with its state.
+  listSuggestions(db, { sessionId: sid }).forEach((r, i) => {
+    const text = r.text.length > 80 ? `${r.text.slice(0, 79)}…` : r.text;
+    console.log(
+      `${(i === 0 ? 'suggested' : '').padEnd(10)}${r.id}  ${r.state}  ${targetText(r.target, r.scope)}  "${text}"`,
+    );
+  });
   printView(sid);
   console.log(missingLine(db, sid));
 }
@@ -1027,8 +1035,9 @@ export const RECORDS: CommandSpec[] = [
     details: [
       'Each record with its short name, state and evidence; changes noticed outside version ' +
         'control that no record names yet; up to three suggestions on how the work was ' +
-        'confirmed, under "worth a look"; then the view line and the same missing line as ' +
-        'vitrine ls, with the commands that fix it.',
+        'confirmed, under "worth a look"; the improvements it suggested (vitrine suggest) with ' +
+        'their states; then the view line and the same missing line as vitrine ls, with the ' +
+        'commands that fix it.',
     ],
     session: true,
     run: card,

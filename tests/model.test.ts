@@ -1236,6 +1236,40 @@ describe('upgrading to routines', () => {
   });
 });
 
+describe('upgrading to improvements', () => {
+  test('a store gains the suggestions table, empty, keeps its reminders, and a second run changes nothing', () => {
+    // Found by what it makes, so another migration added before or after it moves nothing here.
+    const step = MIGRATIONS.findIndex(
+      (m) => typeof m === 'string' && m.includes('CREATE TABLE IF NOT EXISTS suggestions'),
+    );
+    expect(step).toBeGreaterThan(0);
+    const path = join(HOME, 'before-suggestions.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE suggestions;
+       INSERT INTO reminders (id, kind, title, start_at, created_by, created_via, created_at,
+         updated_at) VALUES ('m-1', 'reminder', 'Review the notes', 5, 'owner', 'page', 1, 1);
+       PRAGMA user_version = ${step};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(up.sqlite.query('SELECT count(*) AS n FROM suggestions').get()).toEqual({ n: 0 });
+    expect(up.sqlite.query('SELECT id FROM reminders').all()).toEqual([{ id: 'm-1' }]);
+    up.sqlite.exec(
+      `INSERT INTO suggestions (id, target, text, what, created_at, updated_at)
+         VALUES ('sg-1', 'global', 'Run one test file', 'Ran the folder', 1, 1);
+       PRAGMA user_version = ${step};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, source, state FROM suggestions').all()).toEqual([
+      { id: 'sg-1', source: 'session', state: 'new' },
+    ]);
+    again.sqlite.close();
+  });
+});
+
 // ------------------------------------------------------------- foreign keys
 
 describe('foreign keys', () => {

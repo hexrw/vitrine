@@ -12,6 +12,7 @@ describe('the catalogue', () => {
       'inbox',
       'calendar',
       'routines',
+      'improvements',
       'settings',
       'player',
       'lightbox',
@@ -32,6 +33,15 @@ describe('bindingsFor', () => {
     expect(page.get('g r')).toBe('goRoutines');
     expect(page.get('c')).toBe('routines.new');
     expect(bindingsFor(['everywhere']).get('c')).toBeUndefined();
+  });
+
+  test('Improvements: g v from anywhere; on its page j and k move, w withdraws', () => {
+    const page = bindingsFor(['everywhere', 'improvements']);
+    expect(page.get('g v')).toBe('goImprovements');
+    expect(page.get('j')).toBe('improvements.next');
+    expect(page.get('k')).toBe('improvements.prev');
+    expect(page.get('w')).toBe('improvements.withdraw');
+    expect(shortcutFor('everywhere', 'g v')).toBe('goImprovements');
   });
 
   test('the Calendar: g l from anywhere; on its page t today, p and n the period, a m w d the views, c new', () => {

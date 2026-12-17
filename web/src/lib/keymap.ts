@@ -10,6 +10,7 @@ export type ShortcutScope =
   | 'inbox'
   | 'calendar'
   | 'routines'
+  | 'improvements'
   | 'settings'
   | 'player'
   | 'lightbox';
@@ -35,6 +36,7 @@ export type ShortcutId =
   | 'goMaster'
   | 'goCalendar'
   | 'goRoutines'
+  | 'goImprovements'
   | 'search'
   | 'board.next'
   | 'board.prev'
@@ -108,6 +110,10 @@ export type ShortcutId =
   | 'calendar.move'
   | 'calendar.open'
   | 'routines.new'
+  | 'improvements.next'
+  | 'improvements.prev'
+  | 'improvements.open'
+  | 'improvements.withdraw'
   | 'settings.nextGroup'
   | 'settings.prevGroup'
   | 'player.toggle'
@@ -152,6 +158,7 @@ export const SCOPES: readonly ShortcutScope[] = [
   'inbox',
   'calendar',
   'routines',
+  'improvements',
   'settings',
   'player',
   'lightbox',
@@ -179,6 +186,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'goMaster', keys: ['g m'] },
     { id: 'goCalendar', keys: ['g l'] },
     { id: 'goRoutines', keys: ['g r'] },
+    { id: 'goImprovements', keys: ['g v'] },
     { id: 'search', keys: ['/'] },
   ],
   board: [
@@ -270,6 +278,12 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'calendar.open', keys: ['Enter'], listed: true },
   ],
   routines: [{ id: 'routines.new', keys: ['c'] }],
+  improvements: [
+    { id: 'improvements.next', keys: ['j'] },
+    { id: 'improvements.prev', keys: ['k'] },
+    { id: 'improvements.open', keys: ['Enter'], listed: true },
+    { id: 'improvements.withdraw', keys: ['w'] },
+  ],
   settings: [
     { id: 'settings.nextGroup', keys: [']'] },
     { id: 'settings.prevGroup', keys: ['['] },

@@ -80,7 +80,7 @@ describe('the text edits', () => {
       { hooks: [{ type: 'command', command: `${BIN} hook session-start || true`, timeout: 10 }] },
     ]);
     expect(s.hooks?.UserPromptSubmit?.[0]?.hooks[0]?.command).toBe(`${BIN} hook prompt || true`);
-    // The compaction, wake-up, reminder and routine commands' rules join the user's own, which stay as they were.
+    // The compaction, wake-up, reminder, routine and suggestion commands' rules join the user's own, which stay as they were.
     expect(s.permissions).toEqual({
       allow: [
         'Bash(git status)',
@@ -89,10 +89,11 @@ describe('the text edits', () => {
         'Bash(vitrine remind *)',
         'Bash(vitrine routine *)',
         'mcp__vitrine__ask_owner',
+        'Bash(vitrine suggest *)',
       ],
     });
     expect(out).toStartWith(
-      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)","Bash(vitrine compact *)","Bash(vitrine wake *)","Bash(vitrine remind *)","Bash(vitrine routine *)","mcp__vitrine__ask_owner"] },',
+      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)","Bash(vitrine compact *)","Bash(vitrine wake *)","Bash(vitrine remind *)","Bash(vitrine routine *)","mcp__vitrine__ask_owner","Bash(vitrine suggest *)"] },',
     );
     expect(out).toContain(
       '"hooks": [{ "type": "command", "command": "prettier --write \\"$FILE\\"" }]',
@@ -101,6 +102,7 @@ describe('the text edits', () => {
       'SessionStart',
       'UserPromptSubmit',
       'PostToolUse',
+      'PostToolUseFailure',
       'Stop',
     ]);
   });
@@ -124,13 +126,14 @@ describe('the text edits', () => {
     expect(uninstallHooks(installHooks(bare, BIN))).toBe(bare);
   });
 
-  test('the allow rules for vitrine compact, vitrine wake, vitrine remind, vitrine routine and the question tool: added once, removed by uninstall, nothing else touched', () => {
+  test('the allow rules for vitrine compact, vitrine wake, vitrine remind, vitrine routine, the question tool and vitrine suggest: added once, removed by uninstall, nothing else touched', () => {
     expect(ALLOW_RULES).toEqual([
       'Bash(vitrine compact *)',
       'Bash(vitrine wake *)',
       'Bash(vitrine remind *)',
       'Bash(vitrine routine *)',
       'mcp__vitrine__ask_owner',
+      'Bash(vitrine suggest *)',
     ]);
     const bare = '{\n  "model": "opus"\n}\n';
     const once = installHooks(bare, BIN);
@@ -141,6 +144,7 @@ describe('the text edits', () => {
         'Bash(vitrine remind *)',
         'Bash(vitrine routine *)',
         'mcp__vitrine__ask_owner',
+        'Bash(vitrine suggest *)',
       ],
     });
     expect(installHooks(once, BIN)).toBe(once);
@@ -158,7 +162,7 @@ describe('the text edits', () => {
 `;
     const mixed = installHooks(own, BIN);
     expect(mixed).toContain(
-      '"allow": [\n      "Bash(npm test)",\n      "Bash(vitrine compact *)",\n      "Bash(vitrine wake *)",\n      "Bash(vitrine remind *)",\n      "Bash(vitrine routine *)",\n      "mcp__vitrine__ask_owner"\n    ],',
+      '"allow": [\n      "Bash(npm test)",\n      "Bash(vitrine compact *)",\n      "Bash(vitrine wake *)",\n      "Bash(vitrine remind *)",\n      "Bash(vitrine routine *)",\n      "mcp__vitrine__ask_owner",\n      "Bash(vitrine suggest *)"\n    ],',
     );
     expect(parsed(mixed).permissions).toEqual({
       allow: [
@@ -168,6 +172,7 @@ describe('the text edits', () => {
         'Bash(vitrine remind *)',
         'Bash(vitrine routine *)',
         'mcp__vitrine__ask_owner',
+        'Bash(vitrine suggest *)',
       ],
       deny: ['Bash(vitrine compact --run *)'],
       defaultMode: 'default',
@@ -182,6 +187,7 @@ describe('the text edits', () => {
         'Bash(vitrine remind *)',
         'Bash(vitrine routine *)',
         'mcp__vitrine__ask_owner',
+        'Bash(vitrine suggest *)',
       ],
     });
     expect(() => installHooks('{"permissions": []}', BIN)).toThrow(
@@ -243,6 +249,7 @@ describe('the text edits', () => {
     );
     expect(isVitrineCommand("'/Users/Jo Doe/bin/vitrine' hook prompt || true")).toBe(true);
     expect(isVitrineCommand('vitrine hook post-tool')).toBe(true);
+    expect(isVitrineCommand('vitrine hook post-tool-failure || true')).toBe(true);
     expect(isVitrineCommand('myvitrine hook prompt')).toBe(false);
     expect(isVitrineCommand('vitrine add x')).toBe(false);
     expect(isVitrineCommand('vitrine hook stop || true')).toBe(true);
@@ -250,6 +257,7 @@ describe('the text edits', () => {
       'SessionStart',
       'UserPromptSubmit',
       'PostToolUse',
+      'PostToolUseFailure',
       'Stop',
     ]);
   });
@@ -271,6 +279,7 @@ describe('the heavy slot’s hooks', () => {
       'SessionStart',
       'UserPromptSubmit',
       'PostToolUse',
+      'PostToolUseFailure',
       'Stop',
       'PreToolUse',
       'SessionEnd',
@@ -290,6 +299,7 @@ describe('the heavy slot’s hooks', () => {
       'SessionStart',
       'UserPromptSubmit',
       'PostToolUse',
+      'PostToolUseFailure',
       'Stop',
     ]);
     expect(off).toContain('/home/me/bin/check-command');
@@ -314,7 +324,7 @@ describe('vitrine hooks', () => {
     expect(readFileSync(`${settings}.vitrine-backup`, 'utf8')).toBe(USERS);
     expect(statSync(settings).mode & 0o777).toBe(0o600);
     expect((await cli.run(['hooks', 'show'])).out).toBe(
-      `installed in ${settings}: SessionStart, UserPromptSubmit, PostToolUse, Stop, PreToolUse, MessageDisplay (chat), PermissionRequest (chat)\n`,
+      `installed in ${settings}: SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, Stop, PreToolUse, MessageDisplay (chat), PermissionRequest (chat)\n`,
     );
     expect((await hooks('install')).out).toBe(`unchanged: ${settings}\n`);
     expect((await hooks('uninstall')).out).toBe(`changed: ${settings}\n`);
@@ -329,7 +339,7 @@ describe('vitrine hooks', () => {
     );
     expect(existsSync(fresh)).toBe(false);
     await cli.run(['hooks', 'install', '--settings', fresh, '--bin', BIN]);
-    expect(installedHooks(readFileSync(fresh, 'utf8'))).toHaveLength(5);
+    expect(installedHooks(readFileSync(fresh, 'utf8'))).toHaveLength(6);
     await cli.run(['hooks', 'uninstall', '--settings', fresh]);
     expect(JSON.parse(readFileSync(fresh, 'utf8'))).toEqual({});
   });
@@ -343,7 +353,7 @@ describe('vitrine hooks', () => {
     symlinkSync(real, link);
     await cli.run(['hooks', 'install', '--settings', link, '--bin', BIN]);
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
-    expect(installedHooks(readFileSync(real, 'utf8'))).toHaveLength(5);
+    expect(installedHooks(readFileSync(real, 'utf8'))).toHaveLength(6);
   });
 
   test('a broken file is left alone and the command says why', async () => {

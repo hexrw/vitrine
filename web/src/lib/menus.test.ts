@@ -7,8 +7,10 @@ import type { HostedSession } from '@shared/types';
 import type { BoardEntry } from './board';
 import { type CardAction, cardMenu } from './board-menu';
 import { CONNECTIONS_PALETTE, CONNECTIONS_WORDS } from './connections';
+import { IMPROVE } from './glossary-improvements';
 import { NEW_ROUTINE, ROUTINE_ACTIONS, ROUTINES_PAGE } from './glossary-routines';
 import { CONNECTIONS } from './glossary-tickets';
+import { improvementMenu } from './improvements';
 import { inboxMenu } from './inbox-menu';
 import { KEYMAP, type ShortcutId, type ShortcutScope } from './keymap';
 import { parseSettingsSearch } from './route-search';
@@ -27,7 +29,13 @@ import { matchesText } from './settings-page';
 import { findShortcuts, SHORTCUT_GROUPS } from './shortcuts';
 
 /** The screens whose rows have menus. */
-const ROW_SCOPES: readonly ShortcutScope[] = ['terminals', 'board', 'inbox', 'skills'];
+const ROW_SCOPES: readonly ShortcutScope[] = [
+  'terminals',
+  'board',
+  'inbox',
+  'skills',
+  'improvements',
+];
 
 /** Keys of those screens that act on no single row, and where a person finds them instead. */
 const NOT_IN_MENUS: Partial<Record<ShortcutId, string>> = {
@@ -58,6 +66,8 @@ const NOT_IN_MENUS: Partial<Record<ShortcutId, string>> = {
   'inbox.prev': 'moves the focus: the rows themselves',
   'inbox.dismissRead': 'the Dismiss read button in the header',
   'inbox.unread': 'the Show filter over the list',
+  'improvements.next': 'moves the focus: the rows themselves',
+  'improvements.prev': 'moves the focus: the rows themselves',
 };
 
 const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
@@ -170,6 +180,11 @@ function shownIn(scope: ShortcutScope): MenuEntry[] {
         { readAt: null, about: { type: 'session', id: 'c1', label: 'Notes', path: '/s/c1' } },
         { open: false, path: '/s/c1', kind: 'Note' },
       );
+    case 'improvements':
+      return [
+        ...improvementMenu({ state: 'new', sessionId: 'c1', duplicateOf: 'sg-1' }, { open: false }),
+        ...improvementMenu({ state: 'proposed', sessionId: null }, { open: true }),
+      ];
     default:
       return [];
   }
@@ -330,5 +345,27 @@ describe('Routines: a row’s buttons are in its menu, under one name', () => {
     expect(findShortcuts(NEW_ROUTINE).map((f) => f.shortcut.id)).toContain('routines.new');
     expect(findShortcuts(ROUTINES_PAGE).map((f) => f.shortcut.id)).toContain('goRoutines');
     expect(bindingKeys('goRoutines')).toEqual(['g r']);
+  });
+});
+
+describe('a suggestion’s row: the page and the session’s block offer the same menu', () => {
+  test('Withdraw by its one name, enabled while it waits, and the details by Enter', () => {
+    const page = improvementMenu({ state: 'new', sessionId: 'c1' }, { open: false });
+    const block = improvementMenu(
+      { state: 'new', sessionId: 'c1' },
+      {
+        open: false,
+        onSessionPage: true,
+      },
+    );
+    const withdraw = (entries: typeof page) => entries.find((e) => e.id === 'withdraw');
+    expect(withdraw(page)).toEqual(withdraw(block));
+    expect(withdraw(page)?.label).toBe(IMPROVE.withdraw);
+    expect(withdraw(page)?.group).toBe('danger');
+    expect(bindingKeys('improvements.withdraw')).toEqual(['w']);
+    expect(page[0]?.shortcut).toBe('improvements.open');
+    expect(findShortcuts(IMPROVE.withdraw).map((f) => f.shortcut.id)).toContain(
+      'improvements.withdraw',
+    );
   });
 });

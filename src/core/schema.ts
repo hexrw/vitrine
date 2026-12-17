@@ -1625,3 +1625,60 @@ export const routineRuns = sqliteTable(
     index('routine_runs_started').on(table.startedAt),
   ],
 );
+
+/**
+ * A suggested improvement: what a session (or Vitrine itself) thinks future sessions should be
+ * told, the target it would change, the evidence and its state (src/core/suggestions.ts).
+ */
+export const suggestions = sqliteTable(
+  'suggestions',
+  {
+    /** 'sg-' and eight hex digits. */
+    id: text('id').primaryKey(),
+    /** Who filed it: session, owner or vitrine. */
+    source: text('source').notNull().default('session'),
+    /** The Claude session that filed it; null for the owner and Vitrine. */
+    sessionId: text('session_id'),
+    /** The hosted session it ran in, when Vitrine started it. */
+    hostedId: text('hosted_id'),
+    /** Recorded without asking: the project, folder, branch and model at the time. */
+    projectId: text('project_id'),
+    cwd: text('cwd'),
+    branch: text('branch'),
+    model: text('model'),
+    /** global, project, rules, skill, section, setting, hook, permission, memory or vitrine. */
+    target: text('target').notNull(),
+    /** The target's scope: the glob for rules, the skill's name, the section's title, the key. */
+    scope: text('scope'),
+    /** The change, as it should read in the target. */
+    text: text('text').notNull(),
+    /** What went wrong, one line. */
+    what: text('what').notNull(),
+    /** Why another session on other work would hit it too. */
+    why: text('why'),
+    /** Where it came from, a JSON list: owner, failure, denial, repeat, cost. */
+    origins: text('origins'),
+    /** The failing command. */
+    cmd: text('cmd'),
+    /** The existing rule it changes, quoted exactly. */
+    replaces: text('replaces'),
+    /** The transcript position: the last owner-typed prompt's uuid, the last failed result's. */
+    promptUuid: text('prompt_uuid'),
+    failureUuid: text('failure_uuid'),
+    /** Why its text looks suspicious, comma-separated (url, shell pipe, ...); null when clean. */
+    suspicious: text('suspicious'),
+    /** The earlier open suggestion with the same target and text, from another session. */
+    duplicateOf: text('duplicate_of'),
+    /** new, in review, proposed, approved, applied, rejected, parked, expired, merged, withdrawn. */
+    state: text('state').notNull().default('new'),
+    stateAt: integer('state_at'),
+    /** Who moved it last: session, owner, reviewer or vitrine. */
+    stateBy: text('state_by'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    index('suggestions_session').on(table.sessionId, table.createdAt),
+    index('suggestions_state').on(table.state, table.createdAt),
+  ],
+);

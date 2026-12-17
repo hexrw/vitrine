@@ -1,6 +1,6 @@
 // The app's one column (components/app-sidebar.tsx): how wide it is, which page icons its top row
-// shows (what does not fit goes in its More menu), and how its state reads for the open session's
-// menu. Pure, so the web tests run it without a DOM.
+// shows (what does not fit goes in its More menu; Search always stays), and how its state reads for
+// the open session's menu. Pure, so the web tests run it without a DOM.
 import type { SidebarItem, Theme } from '@shared/types';
 
 /** Where the owner's dragged width is kept: the key the Sessions list's width had. */
@@ -59,6 +59,23 @@ export function iconRow<T>(
   if (items.length <= fit) return { shown: [...items], more: [] };
   const keep = Math.max(0, fit - 1);
   return { shown: items.slice(0, keep), more: items.slice(keep) };
+}
+
+/**
+ * The top row (`columnIcons`): as `iconRow`, except that Search never folds. When the row
+ * overflows, Search keeps the place just before More and the pages before it fold instead, from
+ * the end.
+ */
+export function topRow(
+  icons: readonly ColumnIcon[],
+  width: number,
+  size: number,
+  gap: number,
+): { shown: ColumnIcon[]; more: ColumnIcon[] } {
+  const pages = icons.filter((icon) => icon !== 'search');
+  if (pages.length === icons.length) return iconRow(icons, width, size, gap);
+  const row = iconRow(pages, width - (size + gap), size, gap);
+  return { shown: [...row.shown, 'search'], more: row.more };
 }
 
 /**

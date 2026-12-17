@@ -159,9 +159,9 @@ async function summary(input: Input): Promise<void> {
   printView(sid);
   const reminder = summaryReminder(buildCard(db, sid));
   if (reminder && claim(sid, 'told-summary')) warn(reminder);
-  // The project's sections it still owes, once across the end-of-work moments.
-  const sections = endOfWorkNote(db, sid);
-  if (sections) warn(sections.replace(/^Vitrine: /, ''));
+  // The project's sections it still owes and the improvements' line, once across the end-of-work moments.
+  for (const line of endOfWorkNote(db, sid)?.split('\n') ?? [])
+    warn(line.replace(/^Vitrine: /, ''));
 }
 
 /**
