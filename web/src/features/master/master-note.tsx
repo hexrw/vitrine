@@ -3,6 +3,7 @@
 import type { MasterNote } from '@shared/types';
 import { Button } from '@/components/ui/button';
 import { NOTE } from '@/lib/glossary-master';
+import { noteTitle } from '@/lib/master';
 import { cn } from '@/lib/utils';
 
 /** What a watch posted: a reply, a question, or why it ended; with Open and Reply. */
@@ -15,12 +16,7 @@ export function NoteBody({
   go: (path: string) => void;
   onReply: (hosted: string) => void;
 }) {
-  const title =
-    note.kind === 'reply'
-      ? NOTE.reply(note.target.title)
-      : note.kind === 'question'
-        ? NOTE.question(note.target.title)
-        : NOTE.ended(note.target.title);
+  const title = noteTitle(note);
   return (
     <>
       <p className="font-medium">{title}</p>

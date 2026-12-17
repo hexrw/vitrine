@@ -35,7 +35,8 @@ export const MASTER_TEXT = {
   model: (name: string) => name.charAt(0).toUpperCase() + name.slice(1),
   /** The stop switch in the header: Master acts. */
   actsOn: 'Master acts',
-  actsOnHint: 'On: it answers when you write. Off: it answers nothing and open cards go stale.',
+  actsOnHint:
+    'On: it answers when you write, and posts on events when Settings says Also on events. Off: it answers nothing and open cards go stale.',
   actsOff: 'Master acts is off: it answers nothing until you switch it on.',
   watching: (n: number) => `Watching ${n === 1 ? '1 session' : `${n} sessions`} for a reply`,
   cut: 'Cut off when the server restarted. Ask again.',
@@ -211,6 +212,13 @@ export const NOTE = {
   reply: (title: string) => `${title} replied`,
   question: (title: string) => `${title} waits on you`,
   ended: (title: string) => `${title}`,
+  /** What an event rule posted (Master acts: Also on events). */
+  waiting: (title: string) => `${title} waits on you`,
+  failed: (title: string) => `${title} stopped`,
+  heavy: (title: string) => `${title} costs more than usual`,
+  cache: (title: string) => `${title}: answers wait, its cache is about to go`,
+  /** Under an event's answer card with no suggestion of its own. */
+  chooseOnCard: 'Choose on the card: nothing is answered until you do.',
   open: 'Open',
   reply_: 'Reply',
   replyLabel: (title: string) => `Reply to ${title}: pick it in the box`,

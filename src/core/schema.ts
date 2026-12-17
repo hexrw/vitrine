@@ -1682,3 +1682,25 @@ export const suggestions = sqliteTable(
     index('suggestions_state').on(table.state, table.createdAt),
   ],
 );
+
+/**
+ * What the master posted on events (src/server/master/events.ts): one row per entry, for folding
+ * repeats and the caps; kind `switch` keeps what Master acts was before the stop switch.
+ */
+export const masterEvents = sqliteTable(
+  'master_events',
+  {
+    id: text('id').primaryKey(),
+    hostedId: text('hosted_id').notNull(),
+    /** waiting, failed, heavy, cache; or switch. */
+    kind: text('kind').notNull(),
+    /** What the entry was about: the same signature again folds into it. */
+    signature: text('signature').notNull(),
+    messageId: text('message_id'),
+    at: integer('at').notNull(),
+  },
+  (table) => [
+    index('master_events_at').on(table.at),
+    index('master_events_hosted').on(table.hostedId, table.kind, table.at),
+  ],
+);

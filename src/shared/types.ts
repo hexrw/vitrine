@@ -1629,8 +1629,12 @@ export interface AppSettings {
   master?: boolean;
   /** The master's model, a Claude Code alias. Default 'sonnet'. */
   masterModel?: HelperModel;
-  /** Whether the master runs: off, or when the owner writes to it. Default 'spoken'. */
+  /** Whether the master runs: off, when the owner writes to it, or also on events. Default 'spoken'. */
   masterActs?: MasterActs;
+  /** Entries the master posts on events in an hour, 1 to 60. Default 6. */
+  masterEventsPerHour?: number;
+  /** Entries the master posts on events in a day, 1 to 500. Default 40. */
+  masterEventsPerDay?: number;
   /** What the master may spend in a day, in US dollars at list price, 0.5 to 50. Default 3. */
   masterDailyBudgetUsd?: number;
   /** Messages the master may type into one session in an hour, 1 to 20. Default 3. */
@@ -1795,7 +1799,8 @@ export type SessionDefaultView = 'terminal' | 'chat';
 export type SessionsOrderSetting = 'attention' | 'active' | 'cache' | 'name' | 'created' | 'manual';
 export type HelperModel = 'haiku' | 'sonnet' | 'opus';
 /** off: the master answers nothing and acts on nothing; spoken: it runs when the owner writes to it. */
-export type MasterActs = 'off' | 'spoken';
+/** off: it answers nothing; spoken: only when the owner writes; events: it also posts on events. */
+export type MasterActs = 'off' | 'spoken' | 'events';
 /** new: an empty conversation; summary: one that starts with a few lines about the earlier one. */
 export type HelperAfterQuiet = 'new' | 'summary';
 
@@ -6061,6 +6066,8 @@ export interface HelperUndo {
 //   POST   /api/master/direct          MasterDirect: the owner's own words typed into a session
 //                                      (Send as mine), by the chat's prompt path and refusals
 //   POST   /api/master/off             Master acts off: the answer stops, open cards go stale
+//   POST   /api/master/on              Master acts back to what it was before Off (When spoken to
+//                                      when nothing says)
 
 /** An act the master can propose or do on a session. */
 export type MasterCardKind =
@@ -6182,7 +6189,12 @@ export interface MasterAnswer {
 
 /** What a session wrote or asked, posted into the chat by a watch, with no model call. */
 export interface MasterNote {
-  kind: 'reply' | 'question' | 'ended';
+  /**
+   * reply, question, ended: what a watch posted. waiting, failed, heavy, cache: what an event rule
+   * posted while Master acts is "Also on events" (src/server/master/events.ts); its card, if any,
+   * is on the same message.
+   */
+  kind: 'reply' | 'question' | 'ended' | 'waiting' | 'failed' | 'heavy' | 'cache';
   target: MasterTarget;
   /** The reply's first 600 characters, the question, or why the watch ended. */
   text: string;

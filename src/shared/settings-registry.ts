@@ -705,13 +705,40 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     type: 'choice',
     label: 'Master acts',
     description:
-      'Off: the master answers nothing and its open cards go stale; Send as mine still types your own words. When spoken to: it runs only when you write to it.',
+      'Off: the master answers nothing and its open cards go stale; Send as mine still types your own words. When spoken to: it runs only when you write to it. Also on events: it posts a line, with a card to press, when a session waits on you, fails, costs far more than usual, or its cache is about to go with answers waiting; it never writes to a session by itself.',
     default: 'spoken',
     helper: 'never',
     options: [
       { value: 'off', label: 'Off' },
       { value: 'spoken', label: 'When spoken to' },
+      { value: 'events', label: 'Also on events' },
     ],
+  },
+  masterEventsPerHour: {
+    group: 'master',
+    type: 'number',
+    label: 'Master entries on events an hour',
+    description:
+      'How many lines the master may post by itself in an hour, with Master acts on "Also on events"; past it, it waits for the next hour.',
+    default: 6,
+    min: 1,
+    max: 60,
+    step: 1,
+    unit: 'entries',
+    helper: 'never',
+  },
+  masterEventsPerDay: {
+    group: 'master',
+    type: 'number',
+    label: 'Master entries on events a day',
+    description:
+      'How many lines the master may post by itself in a day, with Master acts on "Also on events".',
+    default: 40,
+    min: 1,
+    max: 500,
+    step: 1,
+    unit: 'entries',
+    helper: 'never',
   },
   masterDailyBudgetUsd: {
     group: 'master',

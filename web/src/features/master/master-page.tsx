@@ -12,13 +12,12 @@ import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { hostedSessionsQuery } from '@/api/hosted';
 import {
   masterOff,
-  masterState,
+  masterOn,
   newMasterConversation,
   sendAsMine,
   sendMaster,
   stopMaster,
 } from '@/api/master';
-import { usePatchSettings } from '@/api/mutations';
 import { settingsQuery } from '@/api/queries';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { Button } from '@/components/ui/button';
@@ -34,10 +33,11 @@ import { ConversationColumn } from '@/features/conversation/column';
 import { EmptyState } from '@/features/conversation/empty-state';
 import { JumpToEnd, useFollowEnd } from '@/features/conversation/follow-end';
 import { loadDraft, PromptBox } from '@/features/conversation/prompt-box';
+import { useOfferActions } from '@/features/palette/page-actions';
 import { useNow } from '@/hooks/use-now';
 import { MASTER } from '@/lib/glossary';
 import { MASTER_TEXT, MEMORY_TEXT } from '@/lib/glossary-master';
-import { cannotSend, money, repliesUnder, submitOf } from '@/lib/master';
+import { actsSwitchOn, cannotSend, money, repliesUnder, submitOf } from '@/lib/master';
 import { MASTER_DRAFT, masterBox } from '@/lib/prompt-box';
 import { cn } from '@/lib/utils';
 import { Message } from './master-message';
@@ -56,7 +56,6 @@ export function MasterPage(): ReactNode {
   const settings = useQuery(settingsQuery).data?.settings;
   const hostedList = useQuery(hostedSessionsQuery).data?.sessions;
   const sessions = useMemo(() => (hostedList ?? []).map(pickable), [hostedList]);
-  const patchSettings = usePatchSettings();
   const queryClient = useQueryClient();
 
   // What is written, as the box tells it; the picks are the page's (they go with the message).
@@ -134,7 +133,26 @@ export function MasterPage(): ReactNode {
   // Replies to a card's send show under that card, not on their own.
   const under = repliesUnder(messages);
   const hostedOf = (id: string) => hostedList?.find((h) => h.id === id);
-  const actsOn = (state?.acts ?? settings?.masterActs ?? 'spoken') !== 'off';
+  const actsOn = actsSwitchOn(state?.acts ?? settings?.masterActs);
+  // The stop switch, one function for the header's switch and the palette (switch.ts on the server).
+  const switchActs = (on: boolean) =>
+    void run(on ? masterOn : masterOff).then(() =>
+      queryClient.invalidateQueries({ queryKey: settingsQuery.queryKey }),
+    );
+  useOfferActions({
+    title: MASTER,
+    actions: [
+      {
+        id: 'master-acts',
+        label: MASTER_TEXT.actsOn,
+        hint: null,
+        disabled: null,
+        checked: actsOn,
+        note: MASTER_TEXT.actsOnHint,
+        run: () => switchActs(!actsOn),
+      },
+    ],
+  });
 
   return (
     <PageFrame
@@ -143,22 +161,7 @@ export function MasterPage(): ReactNode {
       actions={
         <div className="flex items-center gap-2">
           <Label className="flex items-center gap-2 text-sm" title={MASTER_TEXT.actsOnHint}>
-            <Switch
-              checked={actsOn}
-              aria-label={MASTER_TEXT.actsOn}
-              onCheckedChange={(on) => {
-                if (on) {
-                  patchSettings.mutate(
-                    { masterActs: 'spoken' },
-                    { onSuccess: () => void run(masterState) },
-                  );
-                } else {
-                  void run(masterOff).then(() =>
-                    queryClient.invalidateQueries({ queryKey: settingsQuery.queryKey }),
-                  );
-                }
-              }}
-            />
+            <Switch checked={actsOn} aria-label={MASTER_TEXT.actsOn} onCheckedChange={switchActs} />
             <span className="max-sm:sr-only">{MASTER_TEXT.actsOn}</span>
           </Label>
           <DropdownMenu>

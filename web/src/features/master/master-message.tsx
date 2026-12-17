@@ -55,10 +55,25 @@ export function Message({
   if (message.role === 'event') {
     const note = message.note;
     if (!note) return null;
+    // An event's entry carries its proposal, a card of the master's own kinds, under its line.
     return (
-      <CardFrame as="li" className="gap-1.5" data-master-note={note.kind}>
-        <NoteBody note={note} go={go} onReply={onReply} />
-      </CardFrame>
+      <li className="grid gap-2" data-master-note={note.kind}>
+        <CardFrame className="gap-1.5">
+          <NoteBody note={note} go={go} onReply={onReply} />
+        </CardFrame>
+        {message.cards.map((card) => (
+          <Card
+            key={card.id}
+            card={card}
+            now={now}
+            go={go}
+            run={run}
+            onReply={onReply}
+            replies={under.get(card.id) ?? []}
+            hosted={card.target ? hostedOf(card.target.hosted) : undefined}
+          />
+        ))}
+      </li>
     );
   }
   const end = endNote(message);

@@ -221,6 +221,22 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   await expect(box(page)).toHaveValue('a draft to keep');
   await expect(page.getByRole('list', { name: 'Picked' })).toContainText('@Master notes');
 
+  // The stop switch: off in the header (the page says so), back on from the palette by keys, to
+  // what it was before (When spoken to).
+  const acts = page.getByRole('switch', { name: 'Master acts' });
+  await acts.click();
+  await expect(acts).not.toBeChecked();
+  await expect(page.getByRole('status').filter({ hasText: 'Master acts is off' })).toBeVisible();
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
+  const palette = page.getByRole('dialog');
+  await expect(palette.getByRole('combobox')).toBeFocused();
+  await page.keyboard.type('Master acts');
+  await expect(palette.getByRole('option', { name: /Master acts/ }).first()).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(acts).toBeChecked();
+  const after = await page.request.get('/api/master', { headers });
+  expect(((await after.json()) as { acts: string }).acts).toBe('spoken');
+
   // On a phone: one column, the box and the chat in view, nothing wider than the screen.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(box(page)).toBeVisible();
