@@ -621,6 +621,13 @@ export const MIGRATIONS: readonly Migration[] = [
      message_id TEXT, at INTEGER NOT NULL);
    CREATE INDEX IF NOT EXISTS master_events_at ON master_events (at);
    CREATE INDEX IF NOT EXISTS master_events_hosted ON master_events (hosted_id, kind, at);`,
+  // The improvements' reviewer (src/core/suggestion-review.ts, docs/improvements.md "The
+  // reviewer"): a suggestion's verdict with its reason, rule and topic, the drafted change, the
+  // batch (the run that took it) and, in a group, the suggestion whose change carries it; each
+  // reviewer run with what it spent and how it ended; the reviewer's own notes. Nullable columns
+  // and tables of their own: nothing the daemon reads changes. Code, so that it can run again
+  // over a suggestions table that already has the columns.
+  addReviewer,
 ];
 
 /**
@@ -674,6 +681,38 @@ function addLaterColumns(sqlite: Database): void {
     if (columns.length === 0 || columns.some((c) => c.name === column)) continue;
     sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
   }
+}
+
+/** The reviewer's columns on suggestions (each added once), its runs and its notes. */
+function addReviewer(db: Db): void {
+  const have = new Set(
+    (db.sqlite.query('PRAGMA table_info(suggestions)').all() as { name: string }[]).map(
+      (c) => c.name,
+    ),
+  );
+  for (const column of [
+    'verdict',
+    'verdict_reason',
+    'verdict_rule',
+    'topic',
+    'draft',
+    'batch_id',
+    'merged_into',
+  ]) {
+    if (!have.has(column)) db.sqlite.exec(`ALTER TABLE suggestions ADD COLUMN ${column} TEXT`);
+  }
+  db.sqlite.exec(
+    `CREATE INDEX IF NOT EXISTS suggestions_batch ON suggestions (batch_id);
+     CREATE TABLE IF NOT EXISTS improve_runs (
+       id TEXT PRIMARY KEY, mode TEXT NOT NULL DEFAULT 'review', trigger TEXT NOT NULL,
+       started_at INTEGER NOT NULL, ended_at INTEGER, suggestions INTEGER NOT NULL DEFAULT 0,
+       verdicts INTEGER NOT NULL DEFAULT 0, model TEXT, claude_session_id TEXT, turns INTEGER,
+       tool_calls INTEGER NOT NULL DEFAULT 0, cost_usd REAL, input_tokens INTEGER,
+       output_tokens INTEGER, outcome TEXT NOT NULL, error TEXT);
+     CREATE INDEX IF NOT EXISTS improve_runs_started ON improve_runs (started_at);
+     CREATE TABLE IF NOT EXISTS improve_notes (
+       id TEXT PRIMARY KEY, text TEXT NOT NULL, run_id TEXT, created_at INTEGER NOT NULL);`,
+  );
 }
 
 /** The user_version a database has once every migration has run. */

@@ -166,6 +166,8 @@ export class Helper {
   #done: Promise<void> = Promise.resolve();
   #limit: HelperState['limit'] = null;
   #limitAt = 0;
+  /** When a rate-limit event last warned or said the limit was reached. */
+  #warnedAt: number | null = null;
   #problem: string | null = null;
   #checked = false;
 
@@ -243,6 +245,14 @@ export class Helper {
     const until = limit.resetsAt ?? this.#limitAt + LIMIT_WAIT_MS;
     if (limit.status === 'reached' && until <= this.#now()) return null;
     return limit;
+  }
+
+  /**
+   * When its conversation last met the usage limits or a warning near them, or null: the
+   * improvements' reviewer holds its batches for two hours after (src/core/review-schedule.ts).
+   */
+  limitWarnedAt(): number | null {
+    return this.#warnedAt;
   }
 
   state(): HelperState {
@@ -488,6 +498,7 @@ export class Helper {
                     status: event.status === 'rejected' ? 'reached' : 'warning',
                     resetsAt: event.resetsAt,
                   };
+            if (this.#limit) this.#warnedAt = this.#limitAt;
             break;
           case 'result': {
             ended = true;
@@ -504,6 +515,7 @@ export class Helper {
               if (/usage limit|rate limit|limit reached|out of extra usage/i.test(said)) {
                 this.#limitAt = this.#now();
                 this.#limit = { status: 'reached', resetsAt: this.#limit?.resetsAt ?? null };
+                this.#warnedAt = this.#limitAt;
               }
               const login = running.why ? null : loginTrouble(said, env, secretsFile());
               if (login) {

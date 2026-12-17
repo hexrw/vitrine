@@ -1745,6 +1745,24 @@ export interface AppSettings {
   // Improvements (docs/improvements.md).
   /** Sessions are nudged to suggest improvements, and suggestions are filed. Default true. */
   improvements?: boolean;
+  /** The reviewer may judge batches of suggestions (no file is changed). Default false. */
+  improveReviewer?: boolean;
+  /** The reviewer's model: 'claude-opus-5-5' (default) or 'claude-sonnet-5-5'. */
+  improveModel?: string;
+  /** The trigger: a batch once this many suggestions wait. Default 12. */
+  improveBatchMin?: number;
+  /** The trigger: or once the oldest waited this many days, with at least 3 waiting. Default 4. */
+  improveMaxWaitDays?: number;
+  /** Hours at least between a batch's start and the next one started by itself. Default 12. */
+  improveMinHours?: number;
+  /** Batches at most from Monday to Sunday, the owner's included. Default 4. */
+  improveRunsPerWeek?: number;
+  /** One batch's dollars at list price (the SDK's maxBudgetUsd). Default 1.5. */
+  improveRunUsd?: number;
+  /** The dollars of every batch from Monday to Sunday. Default 5. */
+  improveBudgetWeekUsd?: number;
+  /** The whole hour batches start by themselves in ('06:00'); empty: any hour. Default ''. */
+  improveRunAt?: string;
 }
 
 export type TimeFormat = 'auto' | '24h' | '12h';
@@ -7258,6 +7276,13 @@ export interface HostedRoutineMark {
 //                                              when left out)
 //   GET  /api/sessions/:id/suggestions      -> SuggestionsResponse (that Claude session's)
 //   POST /api/suggestions/:id/withdraw      -> SuggestionSaved (404 unknown, 409 past waiting)
+//   POST /api/improve/review                -> ImproveRunStarted, 202: one reviewer batch started by
+//                                              the owner (on the terminal bridge; 403 with the
+//                                              setting improveReviewer off or not from a page, 409
+//                                              while a run goes or when nothing waits)
+//   GET  /api/improve/status                -> ImproveStatus: the reviewer's switches, what waits,
+//                                              the last runs, the week's use against its caps, why
+//                                              the last sweep started nothing, the next sweep
 // `:id` is a suggestion's id (sg-3f2a9c1d).
 
 /** What a suggestion would change; the four with a scope take it after a colon (rules:<glob>). */
@@ -7340,6 +7365,145 @@ export interface SuggestionEntry {
   stateBy?: string | null;
   createdAt: number;
   updatedAt?: number | null;
+  /** The reviewer's verdict (docs/improvements.md, "The reviewer"); absent before a review. */
+  verdict?: SuggestionVerdict | null;
+  /** Its reason, at most 140 characters. */
+  verdictReason?: string | null;
+  /** The rejection rule it broke, R1 to R8. */
+  verdictRule?: string | null;
+  /** The topic key it was judged under; a parked one waits under it. */
+  topic?: string | null;
+  /** The drafted change, on the suggestion that carries its group's change. */
+  draft?: SuggestionDraft | null;
+  /** The reviewer run whose batch took it. */
+  batchId?: string | null;
+  /** The suggestion whose change it was merged into. */
+  mergedInto?: string | null;
+}
+
+/**
+ * What the reviewer decides for a suggestion or a group: accept (as proposed), merge (into an
+ * existing rule), rewrite (its own version), park (evidence thin, waits under its topic), reject.
+ */
+export const SUGGESTION_VERDICTS = ['accept', 'merge', 'rewrite', 'park', 'reject'] as const;
+export type SuggestionVerdict = (typeof SUGGESTION_VERDICTS)[number];
+
+/** A change the reviewer drafted: nothing applies it yet. */
+export interface SuggestionDraft {
+  /**
+   * Where it goes, as the reviewer's read_target names it (global, project, local, rules:<file>,
+   * skill:<name>, section:<title>), or the suggestion's own target for one only drafted
+   * (setting:<key>, hook, permission, memory, vitrine).
+   */
+  target: string;
+  /** The project, for a project's file or section. */
+  projectId?: string | null;
+  /** The heading it goes under. */
+  heading?: string | null;
+  /** The lines it replaces, copied exactly; absent for an addition. */
+  replaces?: string | null;
+  /** The new lines. */
+  text: string;
+  /** Its estimated tokens per session. */
+  tokens: number;
+}
+
+/** How a reviewer run ended; running while it goes. */
+export type ImproveRunOutcome = 'running' | 'done' | 'capped' | 'limited' | 'failed';
+
+/** One run of the improvements' reviewer. */
+export interface ImproveRunEntry {
+  /** ir- and eight hex digits. */
+  id: string;
+  mode: 'review';
+  /** owner (started by hand) or schedule. */
+  trigger: string;
+  startedAt: number;
+  endedAt?: number | null;
+  /** Suggestions its batch took. */
+  suggestions: number;
+  /** Verdicts it recorded; one may cover a group. */
+  verdicts: number;
+  model?: string | null;
+  turns?: number | null;
+  toolCalls: number;
+  /** List price. */
+  costUsd?: number | null;
+  outcome: ImproveRunOutcome;
+  /** Why it stopped early, or what failed. */
+  error?: string | null;
+}
+
+export interface ImproveRunStarted {
+  run: ImproveRunEntry;
+}
+
+/**
+ * Why the hourly sweep started no batch (docs/improvements.md, "When the reviewer runs"): the
+ * reviewer is off; a batch is under review; too few wait; the last batch started too recently;
+ * the week's batches or dollars are used up; a rate-limit warning in the last 2 hours; today's
+ * spend over twice a usual day; outside the hour improveRunAt; or the start itself was refused.
+ */
+export const IMPROVE_HOLDS = [
+  'off',
+  'running',
+  'few',
+  'recent',
+  'runs',
+  'budget',
+  'limit',
+  'spend',
+  'hour',
+  'refused',
+] as const;
+export type ImproveHold = (typeof IMPROVE_HOLDS)[number];
+
+/** The trigger and caps as set (the Improvements settings). */
+export interface ImproveCaps {
+  model: string;
+  /** A batch once this many wait, */
+  batchMin: number;
+  /** or once the oldest waited this many days with at least `waitMin` waiting. */
+  maxWaitDays: number;
+  waitMin: number;
+  /** Hours at least between batches started by the sweep. */
+  minHours: number;
+  runsPerWeek: number;
+  /** One batch's dollars and the week's, at list price. */
+  runUsd: number;
+  budgetWeekUsd: number;
+  /** The whole hour batches start in ('06:00'), or null for any hour. */
+  runAt: string | null;
+  /** Fixed: a batch's turns, tool calls and suggestions at most. */
+  turns: number;
+  toolCalls: number;
+  batchMax: number;
+}
+
+/** The reviewer's state for the Improvements page. Fields an older server lacks are optional. */
+export interface ImproveStatus {
+  /** The settings improvements and improveReviewer; the sweep starts batches only with both on. */
+  improvements?: boolean;
+  reviewer?: boolean;
+  /** Suggestions waiting for a batch (state new), and when the oldest was filed. */
+  waiting: number;
+  oldestWaitingAt?: number | null;
+  /** The run going now, if one is. */
+  running?: ImproveRunEntry | null;
+  /** The last 10 runs, newest first, each with its outcome, why and cost. */
+  runs: ImproveRunEntry[];
+  /** This week's batches (from Monday 00:00, local; the owner's included) against the caps. */
+  week?: { from: number; runs: number; runsCap: number; usd: number; usdCap: number };
+  caps?: ImproveCaps;
+  /**
+   * The last sweep that started nothing: why, in words, and when; null before the first sweep
+   * since the server started and once a sweep started a batch.
+   */
+  hold?: { reason: ImproveHold; why: string; at: number } | null;
+  /** When the hourly sweep last asked, and when it asks next; null before the first. */
+  lastSweepAt?: number | null;
+  nextSweepAt?: number | null;
+  now: number;
 }
 
 export interface SuggestionsResponse {
