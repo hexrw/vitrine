@@ -3,13 +3,14 @@
 // palette call an action by the name its menu gives it. A new key fails here until it has a menu
 // entry, or a line below saying where it lives instead.
 import { describe, expect, test } from 'bun:test';
-import type { HostedSession } from '@shared/types';
+import type { HostedSession, TodoItem } from '@shared/types';
 import type { BoardEntry } from './board';
 import { type CardAction, cardMenu } from './board-menu';
 import { CONNECTIONS_PALETTE, CONNECTIONS_WORDS } from './connections';
 import { IMPROVE } from './glossary-improvements';
 import { NEW_ROUTINE, ROUTINE_ACTIONS, ROUTINES_PAGE } from './glossary-routines';
 import { CONNECTIONS } from './glossary-tickets';
+import { MARK_DONE, OPEN_WHERE, REOPEN } from './glossary-todo';
 import { improvementMenu } from './improvements';
 import { inboxMenu } from './inbox-menu';
 import { KEYMAP, type ShortcutId, type ShortcutScope } from './keymap';
@@ -27,6 +28,7 @@ import {
 } from './session-menu';
 import { matchesText } from './settings-page';
 import { findShortcuts, SHORTCUT_GROUPS } from './shortcuts';
+import { todoMenu, todoPaletteEntries, todoViewOf } from './todo-menu';
 
 /** The screens whose rows have menus. */
 const ROW_SCOPES: readonly ShortcutScope[] = [
@@ -367,5 +369,67 @@ describe('a suggestion’s row: the page and the session’s block offer the sam
     expect(findShortcuts(IMPROVE.withdraw).map((f) => f.shortcut.id)).toContain(
       'improvements.withdraw',
     );
+  });
+});
+
+describe('an action item or question: To do and its session’s page offer the same menu', () => {
+  const item = (record: Record<string, unknown>): TodoItem =>
+    ({
+      record: {
+        id: 'a1',
+        kind: 'action',
+        state: 'open',
+        text: 'Post the release note',
+        where: 'https://example.com/pull/7',
+        draft: 'Thanks',
+        ...record,
+      },
+      session: { id: 'c1', hostedId: 'h1' },
+    }) as unknown as TodoItem;
+  const both = (it: TodoItem) => {
+    const base = { selected: false, history: false, busy: false, view: todoViewOf(it.record) };
+    return {
+      todo: todoMenu(it, { ...base, place: 'todo' }),
+      session: todoMenu(it, { ...base, place: 'session' }),
+    };
+  };
+
+  test('the session’s page leaves out its own page and Select; every other entry is the same', () => {
+    const { todo, session } = both(item({}));
+    expect(session.map((e) => e.id)).toEqual(
+      todo.filter((e) => e.id !== 'session' && e.id !== 'select').map((e) => e.id),
+    );
+    for (const entry of session) expect(todo).toContainEqual(entry);
+    expect(session.find((e) => e.id === 'close')?.label).toBe(MARK_DONE);
+    expect(session.find((e) => e.id === 'link')?.label).toBe(OPEN_WHERE);
+  });
+
+  test('Open the link only for a web address; closed, Reopen in both', () => {
+    expect(both(item({ where: 'the team channel' })).session.map((e) => e.id)).not.toContain(
+      'link',
+    );
+    const { todo, session } = both(item({ state: 'done' }));
+    expect(session.find((e) => e.id === 'reopen')?.label).toBe(REOPEN);
+    expect(todo.find((e) => e.id === 'reopen')).toEqual(session.find((e) => e.id === 'reopen'));
+    expect(session.map((e) => e.id)).not.toContain('close');
+  });
+
+  test('the palette names each entry as the menu does, the item after it, History left out', () => {
+    const it = item({});
+    const menu = todoMenu(it, {
+      view: 'open',
+      selected: false,
+      history: null,
+      busy: false,
+      place: 'session',
+    });
+    const palette = todoPaletteEntries([it], null);
+    expect(palette.map((p) => p.entry)).toEqual(menu);
+    expect(menu.map((e) => e.id)).not.toContain('history');
+    for (const p of palette) expect(p.label).toBe(`${p.entry.label}: Post the release note`);
+    // Busy: closing says why it waits, in the menu and the palette alike.
+    expect(
+      todoPaletteEntries([it], 'a1').find((p) => p.entry.id === 'close')?.entry.disabled,
+    ).toBeTruthy();
   });
 });

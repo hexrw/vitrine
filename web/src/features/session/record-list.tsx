@@ -1,12 +1,20 @@
 import type { Item, WorkRecord } from '@shared/types';
+import { Check, RotateCcw } from 'lucide-react';
 import { DraftBlock } from '@/components/draft-block';
+import { MenuEntries, MoreButton, RowMenu, useRowMenu } from '@/components/row-menu';
+import { Button } from '@/components/ui/button';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
 import { ASKED, HUMAN_ACTION, UNASKED } from '@/lib/glossary';
-import { ACTION_KIND, AUTHOR_LABEL } from '@/lib/glossary-todo';
+import { ROW_MENU } from '@/lib/glossary-menus';
+import { ACTION_KIND, AUTHOR_LABEL, MARK_ANSWERED, MARK_DONE, REOPEN } from '@/lib/glossary-todo';
 import { KIND_LABEL } from '@/lib/kinds';
+import { todoMenu, todoViewOf } from '@/lib/todo-menu';
 import { cn } from '@/lib/utils';
+import { TODO_ICONS } from '../todo/todo-row';
+import type { TodoRunItem } from '../todo/todo-run';
 import { useExhibitContext } from './exhibit-context';
+import type { SessionTodo } from './session-todo';
 
 /** How a state reads: done well, done badly, waiting on the owner, or neutral. */
 export type Tone = 'good' | 'bad' | 'ask' | 'plain';
@@ -170,46 +178,113 @@ export function Evidence({
 /**
  * A row of work records, readable when opened: each with its state, what it
  * says, its own details, who wrote it and when, and links to its evidence.
+ * With `todo`, an action item or question also has To do's controls: Mark done
+ * (Mark answered) or Reopen, and its menu (a right-click, the menu key,
+ * Shift+F10, a long press or its "more" button), run as To do runs them.
  */
 export function RecordList({
   records,
   items,
+  todo = null,
 }: {
   records: readonly WorkRecord[];
   items: ReadonlyMap<number, Item>;
+  todo?: SessionTodo | null;
 }) {
   const now = useNow();
+  const menu = useRowMenu<TodoRunItem>((a, b) => a.record.id === b.record.id);
+  const owned = (record: WorkRecord): TodoRunItem | null =>
+    todo && (record.kind === 'action' || record.kind === 'question')
+      ? { record, session: { id: todo.sessionId, hostedId: todo.hostedId ?? null } }
+      : null;
+  const entries = (item: TodoRunItem) =>
+    todoMenu(item, {
+      view: todoViewOf(item.record),
+      selected: false,
+      history: null,
+      busy: todo?.busy === item.record.id,
+      place: 'session',
+    });
   return (
-    <ol className="grid max-w-[80ch] gap-3">
-      {records.map((record) => (
-        <li
-          key={record.id}
-          data-record={record.id}
-          tabIndex={-1}
-          className="grid scroll-mt-24 gap-1.5 rounded-xl bg-muted/50 px-4 py-3 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-white/[0.03]"
-        >
-          <div className="flex items-start gap-2.5">
-            <StateChip record={record} />
-            <p
-              className={cn(
-                'min-w-0 flex-1 break-words font-medium leading-5',
-                record.kind === 'goal' && 'text-[0.9375rem]',
-              )}
+    <>
+      <ol className="grid max-w-[80ch] gap-3">
+        {records.map((record) => {
+          const item = owned(record);
+          return (
+            <li
+              key={record.id}
+              data-record={record.id}
+              tabIndex={-1}
+              className="grid scroll-mt-24 gap-1.5 rounded-xl bg-muted/50 px-4 py-3 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-white/[0.03]"
+              {...(item ? menu.triggers(item) : {})}
             >
-              {record.kind === 'criterion' && <span className="sr-only">Criterion: </span>}
-              {record.text}
-            </p>
-          </div>
-          <div className="grid gap-1 pl-0.5 leading-5">
-            <Details record={record} />
-          </div>
-          <Evidence ids={record.evidence} items={items} />
-          <p className="text-muted-foreground text-xs">
-            {AUTHOR_LABEL[record.updatedBy] ?? AUTHOR_LABEL.classifier},{' '}
-            {ago(record.updatedAt, now)}
-          </p>
-        </li>
-      ))}
-    </ol>
+              <div className="flex items-start gap-2.5">
+                <StateChip record={record} />
+                <p
+                  className={cn(
+                    'min-w-0 flex-1 break-words font-medium leading-5',
+                    record.kind === 'goal' && 'text-[0.9375rem]',
+                  )}
+                >
+                  {record.kind === 'criterion' && <span className="sr-only">Criterion: </span>}
+                  {record.text}
+                </p>
+                {item && todo && (
+                  <span className="-my-1 flex shrink-0 items-center gap-1">
+                    {item.record.state === 'open' ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={todo.busy === record.id}
+                        onClick={() => todo.run(item, 'close')}
+                      >
+                        <Check aria-hidden="true" />
+                        {item.record.kind === 'question' ? MARK_ANSWERED : MARK_DONE}
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={todo.busy === record.id}
+                        onClick={() => todo.run(item, 'reopen')}
+                      >
+                        <RotateCcw aria-hidden="true" />
+                        {REOPEN}
+                      </Button>
+                    )}
+                    <MoreButton
+                      name={record.text}
+                      expanded={menu.isOpenFor(item)}
+                      onOpen={(button) => menu.openAt(item, button, 'button')}
+                      className="pointer-coarse:size-11"
+                    />
+                  </span>
+                )}
+              </div>
+              <div className="grid gap-1 pl-0.5 leading-5">
+                <Details record={record} />
+              </div>
+              <Evidence ids={record.evidence} items={items} />
+              <p className="text-muted-foreground text-xs">
+                {AUTHOR_LABEL[record.updatedBy] ?? AUTHOR_LABEL.classifier},{' '}
+                {ago(record.updatedAt, now)}
+              </p>
+            </li>
+          );
+        })}
+      </ol>
+      {/* Beside the list, not in it: the menu's own clicks and keys are not the row's. */}
+      {todo && (
+        <RowMenu menu={menu} label={(item) => ROW_MENU.menuFor(item.record.text)}>
+          {(item) => (
+            <MenuEntries
+              entries={entries(item)}
+              run={(id) => todo.run(item, id)}
+              icons={TODO_ICONS}
+            />
+          )}
+        </RowMenu>
+      )}
+    </>
   );
 }

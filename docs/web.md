@@ -9,7 +9,7 @@ Defined in `web/src/router.tsx`; search params are parsed by `validateSearch` fu
 | Path | Page | Code |
 |---|---|---|
 | `/` | The board | `routes/board-route.tsx`, `features/board/` |
-| `/s/$id` | One session | `routes/session-route.tsx`, `features/session/` |
+| `/s/$id` | One session: its Overview, the first of its three views ("A session's three views"); `#<entry or row>` picks an entry of its index | `routes/session-route.tsx`, `features/session/` |
 | `/t/$ticket` | A ticket, by key | `routes/work-routes.tsx`, `features/ticket/` |
 | `/w/$id` | A work item | `routes/work-routes.tsx`, `features/work/` |
 | `/projects`, `/p/$id` | Projects, one project | `routes/work-routes.tsx`, `features/projects/` |
@@ -105,6 +105,37 @@ A new feature goes through this before it ships:
 6. The focus lands somewhere sensible after it; Esc leaves every dialog and menu.
 7. It works at 390 px, by a long press or the "more" button, and with a screen reader's basics (real menus and buttons with names).
 8. `lib/menus.test.ts` and the row's menu test pass.
+
+## A session's three views
+
+A session has three views in one switch: **Overview · Chat · Terminal** (`features/chat/pane-switch.tsx`). Chat and Terminal are the Sessions page's pane (`/sessions/<hosted id>`, docs/chat.md). The Overview is the session's own page, `/s/<Claude session id>`; every link to `/s/<id>` opens it. Opening a hosted session from the column still opens the Sessions page in the view this browser showed last; the Overview is one choice away.
+
+- On the Sessions page the switch offers Overview once the hosted session's Claude session is known; picking it, or V (`terminals.overview`, also on the menu's Open elsewhere: Its session page), opens `/s/<id>`.
+- On the Overview the same switch sits beside the title (`features/session/session-views.tsx`); Chat or Terminal opens `/sessions/<hosted id>?pane=chat` or `terminal`, and T (`session.chat`) opens the one this browser showed last. The palette offers Show the chat and Show the terminal.
+- A session Vitrine does not host has only the Overview: no switch, and its Terminal section says where it runs or offers Resume in Vitrine. A hosted session has no Terminal section; the switch's Terminal is its terminal.
+
+The Overview, top to bottom:
+
+1. The title with its icon, state and facts, and the switch.
+2. **The answer block** (`features/session/overview.tsx`): the summary; one line with the verdict (the Verified block's own line, `lib/verified.ts`), the tickets and pull request with their state, and the cost at list price with the working time (`sessionSpendQuery`; the cost follows `usageShowCost`); what the session asks of the owner (its waiting request, open questions and action items). Beside it the newest video, else the newest picture (`heroProof`, `lib/overview.ts`), which opens as it does on its row.
+3. The wake-ups it set, and for a session Vitrine does not host, its Terminal section.
+4. **The story** with **the index** beside it (`features/session/session-rows.tsx`).
+
+What the session asks of the owner is answered and acted on right there, with To do's own components and functions, never a copy of them. `useSessionTodo` (`features/session/session-todo.tsx`) reads the session's part of To do's open list (`todoQuery('open')`: its items, its dialog, its due reminders), so the page and To do always agree. The answer block shows its open questions and action items as To do's rows (`features/todo/todo-row.tsx`, `place="session"`: no Select, no way to the page it is on): the answer box, Mark done, Drop, the history and the row's menu with Open the link and the copies, all run by one runner (`features/todo/todo-run.ts`, To do's writes and toasts). Claude Code's own dialog shows To do's control (`features/answers/waiting-dialog.tsx`: the chat view's held request, the dialog's answer box) and, for a session Vitrine does not run, the one line saying only its terminal can answer it; where the board has no control it says in full what is asked (the plan, the command). The palette offers each open item's menu entries, named "Mark done: <its text>" (`todoPaletteEntries`). The Work entry's action items and questions carry Mark done or Reopen and the same menu, and an open question's step in the story carries its answer box until it is answered.
+
+### The story
+
+What the session did in time order, one line per step with its pictures inline (`features/session/story-view.tsx`), built from what the page already loads: the first prompt, the records (goal, criteria, decisions, checks, questions, action items, what the owner did, changes outside version control), the items, the commits and the pull requests it opened (the timeline's `pr` entries), and the project sections it filled. The rules are pure functions in `lib/story.ts` (tested in `lib/story.test.ts`), the words in `lib/glossary-story.ts`:
+
+- Events are ordered by time; events at the same moment keep the order of their sources.
+- An item a record or a filled section cites shows with that step, not as a step of its own.
+- Neighbours of one kind fold into one step for checks, commits, items, criteria, decisions and changes outside version control; a question, an action item, the owner's word, a pull request and a section stay one step each.
+- A step reads "lead: first line" ("Made 3 commits: Recompute the total"), the other lines of a folded step beneath it (four, then "and N more"), a question with the owner's answer.
+- A step is marked by its worst event: a failed check, then something waiting on the owner, then a pass; the owner's own steps have their own mark. What the owner took back is left out.
+
+### The index
+
+Beside the story (above it on a narrow window), a vertical tab list, "On this page": Story (the default), Evidence, Verified, each project section, Your decisions, Changes, Tickets and pull requests, Usage, Activity (the tool calls), Suggestions, Conversation, and Work (the first prompt, the latest report, the plan and the records by kind). Picking one shows that block in the story's place, in the state it was left in (a block is collapsed to its line until opened). An entry shows only when its block has something, except Evidence, which says how to get some. The address names the entry (`#evidence`, `#work`, `#conversation`, or the block's or row's own anchor, `#verified`, `#changes`), and a link to a row, record or item picks the entry that holds it, so the older links still land where they did.
 
 ## Error surfaces
 

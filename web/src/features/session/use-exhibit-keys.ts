@@ -208,6 +208,8 @@ export function useExhibitKeys(): void {
     'session.edit': editFocused,
     'session.pin': () => click('[data-pin-session]'),
     'session.rename': () => click('[data-rename-session]'),
+    // The bar's Chat or Terminal, whichever names T (the one this browser showed last).
+    'session.chat': () => click('[data-pane-switch] [aria-keyshortcuts="t"]'),
     'session.back': () => void navigate({ to: '/', search: lastBoardSearch() }),
   });
 }

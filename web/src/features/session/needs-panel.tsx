@@ -1,13 +1,15 @@
-import type { AskedQuestion, NeedsBrief, NeedsYou } from '@shared/types';
+import type { AskedQuestion, NeedsBrief, NeedsYou, TodoDialog } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useState } from 'react';
 import { decisionsQuery } from '@/api/page-queries';
 import { StatusDot } from '@/components/status-dot';
 import { Badge } from '@/components/ui/badge';
+import { WaitingDialogBox } from '@/features/answers/waiting-dialog';
 import { useNow } from '@/hooks/use-now';
 import { loadMarkdown } from '@/lazy';
 import { toolName } from '@/lib/decisions';
 import { stamp } from '@/lib/format';
+import { ANSWER } from '@/lib/glossary-todo';
 import { NEEDS_TITLE, needsLine, waitedFor } from '@/lib/needs';
 
 const Markdown = lazy(loadMarkdown);
@@ -43,7 +45,7 @@ function Question({ q }: { q: AskedQuestion }) {
   );
 }
 
-function Detail({ needs }: { needs: NeedsYou }) {
+function Detail({ needs, notHere }: { needs: NeedsYou; notHere: boolean }) {
   const [all, setAll] = useState(false);
   const [plan, setPlan] = useState(false);
   if (needs.kind === 'question' && needs.questions.length > 0) {
@@ -65,6 +67,8 @@ function Detail({ needs }: { needs: NeedsYou }) {
             {all ? 'Fewer questions' : `${more} more ${more === 1 ? 'question' : 'questions'}`}
           </button>
         )}
+        {/* Why its options are plain text: only the session's own terminal can answer it. */}
+        {notHere && <p className="text-xs opacity-85">{ANSWER.dialogNotHere}</p>}
       </>
     );
   }
@@ -141,14 +145,37 @@ export function NeedsBadge({
 }
 
 /**
- * What a waiting session asks, in full: the questions with their options, the permission
- * asked for, or the plan to approve; plainly that it waits when Claude Code gave no detail.
+ * What a waiting session asks, with To do's control for it (WaitingDialogBox): the chat view's
+ * held request, the question dialog's answer box, or why only the session can answer it. Where
+ * the board has no control, it says in full what is asked: the questions with their options,
+ * the permission asked for, or the plan to approve; plainly that it waits when Claude Code gave
+ * no detail.
  */
-export function NeedsDetail({ sessionId }: { sessionId: string }) {
+export function NeedsDetail({
+  sessionId,
+  dialog = null,
+  hostedId,
+}: {
+  sessionId: string;
+  /** The dialog as To do lists it (TodoResponse.dialogs); null while unknown or not listed. */
+  dialog?: TodoDialog | null;
+  /** The hosted session that runs it; null when Vitrine does not; undefined until known. */
+  hostedId?: string | null;
+}) {
   const { data } = useQuery(decisionsQuery(sessionId));
   const needs = data?.needs ?? null;
-  if (!needs || needs.kind === 'input') {
-    return <p className="leading-5">It waits for your answer in Claude Code.</p>;
-  }
-  return <Detail needs={needs} />;
+  const detail =
+    !needs || needs.kind === 'input' ? (
+      <p className="leading-5">It waits for your answer in Claude Code.</p>
+    ) : (
+      <Detail needs={needs} notHere={hostedId === null} />
+    );
+  if (!dialog) return detail;
+  return (
+    <WaitingDialogBox
+      dialog={dialog}
+      wait={detail}
+      className="rounded-lg bg-card px-3 py-2.5 text-foreground"
+    />
+  );
 }

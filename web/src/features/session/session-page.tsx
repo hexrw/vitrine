@@ -12,10 +12,12 @@ import { NoticeStrip } from '@/features/inbox/notice-strip';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
 import { useDocumentTitle } from '@/hooks/use-document-title';
+import { CHAT } from '@/lib/glossary-chat';
 import { ERRORS } from '@/lib/glossary-errors';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { displayTitle, titleText } from '@/lib/names';
 import { keyHint } from '@/lib/row-menu';
+import { todoPaletteEntries } from '@/lib/todo-menu';
 import { PageSkeleton } from '@/routes/root';
 import { rememberVisit } from '../board/last-search';
 import { IconPickerHost } from '../icons/picker-host';
@@ -26,12 +28,14 @@ import { Overview } from './overview';
 import { ScheduledBlock } from './scheduled-block';
 import { BringBackOnOpen, CopyResumeButton, PinButton, SessionMenu } from './session-actions';
 import { SessionRows } from './session-rows';
+import { useSessionTodo } from './session-todo';
+import { SessionViews, useHostedRecord, useOpenPane } from './session-views';
 import { useExhibitKeys } from './use-exhibit-keys';
 
 /**
- * One session: the overview on first look, then a collapsed row per section of
- * evidence, per kind of work record and for the activity. Opening the page
- * tells the server the owner has seen it.
+ * One session's Overview, the first of its three views (Overview, Chat, Terminal): the answer
+ * block, then the story of what it did with the index of every other block beside it
+ * (session-rows.tsx). Opening the page tells the server the owner has seen it.
  */
 export function SessionPage({ id }: { id: string }) {
   const { data, error, isFetching, refetch } = useQuery(sessionQuery(id));
@@ -43,6 +47,11 @@ export function SessionPage({ id }: { id: string }) {
   }).data;
   const insights = useInsights(id, activity.data, card, data?.work);
   const markViewed = useMarkViewed(id);
+  // Vitrine hosts it: its Chat and Terminal are the other two views (session-views.tsx).
+  const hosted = useHostedRecord(id);
+  const { stored, open: openPane } = useOpenPane(hosted);
+  // What it asks of the owner, as To do lists it: answered and acted on here (session-todo.tsx).
+  const todo = useSessionTodo(id);
   const gone = error instanceof ApiError && error.notFound;
   useDocumentTitle(data ? titleText(data.session) : gone ? ERRORS.gone.session.title : null);
   useExhibitKeys();
@@ -62,6 +71,24 @@ export function SessionPage({ id }: { id: string }) {
               disabled: null,
               run: () => setRenaming(true),
             },
+            // The other two views, while Vitrine hosts it: the one T opens names the key.
+            ...(hosted
+              ? (['chat', 'terminal'] as const).map((view) => ({
+                  id: `view-${view}`,
+                  label: view === 'chat' ? CHAT.showChat : CHAT.showTerminal,
+                  hint: view === stored ? keyHint({ shortcut: 'session.chat' }, onMac()) : null,
+                  disabled: null,
+                  run: () => openPane(view),
+                }))
+              : []),
+            // Its open items' actions, as their rows' menus name them, the item after the name.
+            ...todoPaletteEntries(todo.items, todo.busy).map(({ item, entry, label }) => ({
+              id: `todo-${item.record.id}-${entry.id}`,
+              label,
+              hint: null,
+              disabled: entry.disabled ?? null,
+              run: () => todo.run(item, entry.id),
+            })),
           ],
         }
       : null,
@@ -112,17 +139,6 @@ export function SessionPage({ id }: { id: string }) {
       <BringBackOnOpen session={session} />
       <NoticeStrip sessionId={session.id} className="mb-3" />
       <HeavyNotice sessionId={session.id} heavy={session.heavy} className="mb-3" />
-      <Overview
-        session={session}
-        card={card}
-        work={work}
-        activity={activity.data}
-        renaming={renaming}
-        onRenaming={setRenaming}
-      />
-      <SessionTerminal session={session} liveWhere={data.liveWhere} />
-      <ScheduledBlock wakeUps={data.wakeUps} />
-      <ConversationSection session={session} />
       <SessionRows
         sessionId={session.id}
         cwd={session.cwd}
@@ -135,6 +151,26 @@ export function SessionPage({ id }: { id: string }) {
         seenAt={seenAt ?? null}
         coverId={session.coverItemId ?? null}
         sections={data.sections ?? []}
+        todo={todo}
+        top={
+          <>
+            <Overview
+              session={session}
+              items={items}
+              card={card}
+              work={work}
+              activity={activity.data}
+              renaming={renaming}
+              onRenaming={setRenaming}
+              views={<SessionViews hosted={hosted} />}
+              todo={todo}
+            />
+            {/* Hosted, its terminal is the bar's Terminal view; otherwise where it runs, or Resume. */}
+            {!hosted && <SessionTerminal session={session} liveWhere={data.liveWhere} />}
+            <ScheduledBlock wakeUps={data.wakeUps} />
+          </>
+        }
+        conversation={<ConversationSection session={session} />}
       />
     </PageFrame>
   );

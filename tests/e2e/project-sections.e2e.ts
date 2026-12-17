@@ -11,6 +11,13 @@ import { promisify } from 'node:util';
 import { expect, type Page, test } from '@playwright/test';
 import type { ProjectsResponse } from '../../src/shared/types.ts';
 
+/** Picks an entry of the session page's index beside the story (Overview), by its name. */
+const showEntry = (page: Page, name: string) =>
+  page
+    .getByRole('tablist', { name: 'On this page' })
+    .getByRole('tab', { name: new RegExp(`^${name}`) })
+    .click();
+
 const SESSION = 'e2e00000-0000-4000-8000-0000005ec710';
 const PROJECT = 'launch-notes';
 const NOTES = 'Release notes';
@@ -141,11 +148,13 @@ test('project sections: defined on the project page by mouse and by keys, shown 
   await page.goto(`/s/${SESSION}`);
   const notes = block(page, NOTES);
   const proof = block(page, PROOF);
+  await showEntry(page, NOTES);
   await expect(notes.getByRole('button', { name: new RegExp(`^${NOTES}`) })).toHaveAttribute(
     'aria-expanded',
     'false',
   );
   await expect(notes).toContainText('Empty');
+  await showEntry(page, PROOF);
   await expect(proof).toContainText('Empty · expected once the work is done');
 
   // Filled from the session: a text, and an item put in a section.
@@ -166,6 +175,7 @@ test('project sections: defined on the project page by mouse and by keys, shown 
     '--section',
     'proof',
   ]);
+  await showEntry(page, NOTES);
   await expect(notes).toContainText('Filled');
   await notes.getByRole('button', { name: new RegExp(`^${NOTES}`) }).click();
   await expect(notes.getByText('removed', { exact: true })).toBeVisible();
@@ -174,9 +184,11 @@ test('project sections: defined on the project page by mouse and by keys, shown 
     'href',
     new RegExp(`/p/${project.id}#section-`),
   );
+  await showEntry(page, PROOF);
   await expect(proof).toContainText('Filled');
   await proof.getByRole('button', { name: new RegExp(`^${PROOF}`) }).press('Enter');
   await expect(proof.getByText('Cart total after the fix')).toBeVisible();
+  await showEntry(page, 'Evidence');
   // Its item is in the section, not among the evidence.
   await expect(
     page.getByText('Everything this session showed is in its sections above.'),
@@ -197,6 +209,7 @@ test('project sections: defined on the project page by mouse and by keys, shown 
   await confirm.getByRole('button', { name: 'Remove' }).click();
   await expect(part(page).getByRole('listitem').filter({ hasText: NOTES })).toHaveCount(0);
   await page.goto(`/s/${SESSION}`);
+  await showEntry(page, NOTES);
   await expect(block(page, NOTES)).toContainText('From a removed section');
   await expect(block(page, NOTES)).toContainText('Filled');
 

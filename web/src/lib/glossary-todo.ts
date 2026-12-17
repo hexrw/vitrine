@@ -15,6 +15,8 @@ export const ACTION_KIND: Record<ActionKind, string> = {
 /** The text the session drafted for the owner to post or send, as written. */
 export const DRAFT = 'Draft';
 export const COPY_DRAFT = 'Copy the draft';
+/** Opens an action item's "where" when it is a web address (its pull request, its ticket). */
+export const OPEN_WHERE = 'Open the link';
 /** The owner closes an item: an action is done, a question answered; or no longer needed. */
 export const MARK_DONE = 'Mark done';
 export const MARK_ANSWERED = 'Mark answered';

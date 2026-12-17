@@ -331,6 +331,8 @@ function openElsewhere(s: HostedSession): MenuEntry<SessionAction> {
           label: ROW_MENU.openIn.page,
           name: TERMINAL.openSessionPage,
           group: 'open',
+          // The bar's Overview: the same page, the session's third view.
+          shortcut: 'terminals.overview',
         }
       : null,
     s.project

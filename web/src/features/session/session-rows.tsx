@@ -6,7 +6,7 @@ import type {
   SessionSection,
   WorkRecord,
 } from '@shared/types';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronRight,
   ChevronsDownUp,
@@ -27,10 +27,13 @@ import {
   reportQuery,
   sessionUsageQuery,
 } from '@/api/page-queries';
+import { settingsQuery } from '@/api/queries';
+import { sessionSuggestionsQuery } from '@/api/suggestions';
 import { Phrase } from '@/components/empty-state';
 import { KindCounts } from '@/components/kind-counts';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { PartBoundary } from '@/features/errors/error-host';
 import { toastFailure } from '@/features/errors/toast-failure';
@@ -40,11 +43,17 @@ import { loadActivityPanel, loadArrange, loadMarkdown } from '@/lazy';
 import { slugify } from '@/lib/anchors';
 import { ago } from '@/lib/format';
 import { EVIDENCE } from '@/lib/glossary';
+import { CHAT } from '@/lib/glossary-chat';
+import { VERIFIED } from '@/lib/glossary-checks';
 import { ERRORS } from '@/lib/glossary-errors';
+import { IMPROVE } from '@/lib/glossary-improvements';
 import { SECTIONS } from '@/lib/glossary-sections';
+import { INDEX, STORY } from '@/lib/glossary-story';
+import { sessionSuggestions } from '@/lib/improvements';
 import { countItems, groupCounts } from '@/lib/kinds';
 import { stepId } from '@/lib/reorder';
 import {
+  type ActivityRow,
   type EvidenceRow,
   type KindFilter as Filter,
   type InsightRow,
@@ -56,8 +65,10 @@ import {
   sessionRows,
 } from '@/lib/rows';
 import { KIND_ORDER } from '@/lib/sections';
+import { storyOf } from '@/lib/story';
 import { activitySummary } from '@/lib/timeline';
 import { cn } from '@/lib/utils';
+import { verifiedView } from '@/lib/verified';
 import { ActivityPanel } from './activity-panel';
 import { ItemChip, isChip, Strip, warmThumbnails } from './evidence-strip';
 import { ExhibitContext, type OrderTools } from './exhibit-context';
@@ -73,10 +84,31 @@ import { KindFilter } from './kind-filter';
 import { Lightbox, type Shot } from './lightbox';
 import { ProjectSectionBlock } from './project-section-block';
 import { RecordList } from './record-list';
+import type { SessionTodo } from './session-todo';
+import { StoryQuestion, StoryView } from './story-view';
 import { SuggestionsBlock } from './suggestions-block';
 import { VerifiedBlock } from './verified-block';
 
 const MEMORY = 'vitrine.rows';
+
+/** An entry of the index beside the story: its block, by name, with what it holds. */
+interface IndexEntry {
+  value: string;
+  label: string;
+  /** What it holds, in a word or a number; null when nothing helps. */
+  count: string | null;
+  /** The row or block it shows, opened when picked; null for a list of several. */
+  anchor: string | null;
+  render: () => ReactNode;
+}
+
+/** Work rows with an entry of their own in the index; the rest are listed under Work. */
+const OWN_KINDS: ReadonlySet<string> = new Set(['human', 'changes', 'links', 'usage']);
+const ownEntry = (row: SessionRow): row is InsightRow | ActivityRow =>
+  row.type === 'activity' || (row.type === 'insight' && OWN_KINDS.has(row.kind));
+
+/** Entries an address names by their own name (/s/<id>#evidence). */
+const PLAIN_ENTRIES: readonly string[] = ['story', 'evidence', 'work', 'conversation'];
 
 const Arrange = lazy(loadArrange);
 const LiveActivity = lazy(loadActivityPanel);
@@ -344,12 +376,14 @@ function InsightBody({
 }
 
 /**
- * Everything below a session's overview, collapsed: one row per section of
- * evidence; the latest report, the plan, what the owner did, each kind of
- * work record, the code changes, the usage and the activity. A row opens to
- * its content; what was open is remembered per session, and a link to a row,
- * or to an item, record or decision inside one, opens it. Collapsed rows
- * fetch nothing; the pointer coming to a row starts its loading.
+ * A session's Overview below its title: the answer block (`top`), then the story of what it did
+ * with an index beside it (docs/web.md, "The index"). Picking an entry of the index shows that
+ * block in the story's place: Evidence (a row per section of evidence), Verified, each project
+ * section, Your decisions, Changes, Tickets and pull requests, Usage, the activity, Suggestions,
+ * the Conversation, and Work (the first prompt, the report, the plan and each kind of record). A
+ * row opens to its content; what was open is remembered per session, and a link to a row, or to
+ * an item, record or decision inside one, picks its entry and opens it. Collapsed rows fetch
+ * nothing; the pointer coming to a row starts its loading.
  */
 export function SessionRows({
   sessionId,
@@ -363,6 +397,9 @@ export function SessionRows({
   seenAt,
   coverId,
   sections = [],
+  top = null,
+  conversation = null,
+  todo = null,
 }: {
   sessionId: string;
   /** The session's folder: the tool calls show paths inside it from there. */
@@ -380,8 +417,26 @@ export function SessionRows({
   coverId: number | null;
   /** Its project's sections that apply to it, each a block of its own beside Verified. */
   sections?: readonly SessionSection[];
+  /** What comes first (the answer block): inside the exhibits' context, so its proof opens. */
+  top?: ReactNode;
+  /** The transcript as a conversation: an entry of the index. */
+  conversation?: ReactNode;
+  /**
+   * What it asks of the owner, as To do has it: the Work list's action items and questions and the
+   * story's open questions act on it.
+   */
+  todo?: SessionTodo | null;
 }) {
   const queryClient = useQueryClient();
+  // The Suggestions block's own queries, to know whether the index offers it.
+  const improvementsOn = useQuery(settingsQuery).data?.settings?.improvements !== false;
+  const suggested = useQuery({
+    ...sessionSuggestionsQuery(sessionId),
+    enabled: improvementsOn,
+  }).data;
+  const suggestionCount = improvementsOn
+    ? sessionSuggestions(suggested?.suggestions ?? [], sessionId).entries.length
+    : 0;
   const [chosen, setChosen] = useState<Filter>('all');
   // Items in a project section show in its block, not among the evidence.
   const inSection = new Set(sections.flatMap((s) => s.itemIds));
@@ -439,6 +494,18 @@ export function SessionRows({
       : memory;
   });
   const [arranging, setArranging] = useState<string | null>(null);
+  // The index beside the story: which entry shows in its place (the story unless one is picked).
+  const [pick, setPick] = useState<string>('story');
+  /** The index's entry that holds a row or block, by its anchor. */
+  const entryOf = (key: string): string => {
+    if (key === verifiedKey) return 'verification';
+    if (sectionKeys.includes(key)) return `section-${key}`;
+    if (key === suggestionsKey) return 'suggestions';
+    const row = everyRow.find((r) => r.key === key);
+    if (!row) return 'story';
+    if (row.type === 'evidence') return 'evidence';
+    return ownEntry(row) ? `row-${row.key}` : 'work';
+  };
   const update = (next: OpenState) => {
     setState(next);
     writeMemory(sessionId, next);
@@ -483,14 +550,23 @@ export function SessionRows({
       return;
     }
     const check = isCheck(hash);
-    const found = sectionKeys.includes(hash)
-      ? { row: { key: hash }, focus: null }
-      : hash === verifiedKey || check
-        ? { row: { key: verifiedKey }, focus: check ? `[data-record="${hash.slice(7)}"]` : null }
-        : rowForTarget(everyRow, hash);
-    if (!found) return;
+    const found =
+      sectionKeys.includes(hash) || hash === suggestionsKey
+        ? { row: { key: hash }, focus: null }
+        : hash === verifiedKey || check
+          ? { row: { key: verifiedKey }, focus: check ? `[data-record="${hash.slice(7)}"]` : null }
+          : rowForTarget(everyRow, hash);
+    if (!found) {
+      // An entry of the index by its own name: #evidence, #work, #conversation.
+      if (PLAIN_ENTRIES.includes(hash)) {
+        arrived.current = true;
+        setPick(hash);
+      }
+      return;
+    }
     arrived.current = true;
     const { row, focus } = found;
+    setPick(entryOf(row.key));
     if (!state.open.includes(row.key)) update({ ...state, open: [...state.open, row.key] });
     // The row's content may load first (a report, the decisions): look a few frames later too.
     let tries = 0;
@@ -506,6 +582,20 @@ export function SessionRows({
   // The lightbox steps through every screenshot on the page, in order: the project sections'
   // first, then the evidence rows'.
   const byId = new Map(allItems.map((i) => [i.id, i]));
+  // What the session did, in time order (lib/story.ts), from what the page already has.
+  const story = storyOf({
+    firstPrompt:
+      activity?.facts?.firstPrompt && activity.facts.firstPromptAt !== null
+        ? { text: activity.facts.firstPrompt, at: activity.facts.firstPromptAt }
+        : null,
+    records,
+    items: allItems,
+    commits: activity?.commits ?? [],
+    pullRequests: (activity?.timeline ?? [])
+      .filter((t) => t.kind === 'pr')
+      .map((t) => ({ at: t.at, title: t.text, url: t.ref })),
+    sections,
+  });
   const shots: Shot[] = [
     ...sections.flatMap((section) =>
       section.itemIds.flatMap((id) => {
@@ -659,7 +749,7 @@ export function SessionRows({
                 <EvidenceBody row={row} grid={grid} />
               )
             ) : row.type === 'records' ? (
-              <RecordList records={row.records} items={byId} />
+              <RecordList records={row.records} items={byId} todo={todo} />
             ) : row.type === 'insight' ? (
               <InsightBody
                 row={row}
@@ -690,37 +780,9 @@ export function SessionRows({
   const list =
     'divide-y overflow-hidden rounded-2xl bg-card border border-black/[0.06] dark:border-white/[0.08]';
 
-  return (
-    <ExhibitContext value={context}>
-      <VerifiedBlock
-        id={verifiedKey}
-        sessionId={sessionId}
-        records={records}
-        items={byId}
-        runs={activity?.checks ?? []}
-        open={state.open.includes(verifiedKey)}
-        onOpenChange={(open) => setOpen(verifiedKey, open)}
-      />
-      {sections.map((section, i) => {
-        const key = sectionKeys[i] ?? section.id;
-        return (
-          <ProjectSectionBlock
-            key={section.id}
-            id={key}
-            section={section}
-            items={byId}
-            open={state.open.includes(key)}
-            onOpenChange={(open) => setOpen(key, open)}
-          />
-        );
-      })}
-      <SuggestionsBlock
-        id={suggestionsKey}
-        sessionId={sessionId}
-        open={state.open.includes(suggestionsKey)}
-        onOpenChange={(open) => setOpen(suggestionsKey, open)}
-      />
-      <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3">
+  const evidenceBlock = (
+    <>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <h2 className="font-semibold text-[0.9375rem] tracking-[-0.01em]">
           {EVIDENCE}{' '}
           <span className="font-normal text-muted-foreground tabular-nums">{items.length}</span>
@@ -765,12 +827,176 @@ export function SessionRows({
           </p>
         )}
       </div>
-      {work.length > 0 && (
-        <>
-          <h2 className="mt-5 font-semibold text-[0.9375rem] tracking-[-0.01em]">Work</h2>
-          <div className={cn(list, 'mt-3')}>{work.map(renderRow)}</div>
-        </>
-      )}
+    </>
+  );
+  // Each block of the page is an entry of the index; picking one shows it in the story's place.
+  // Work rows with an entry of their own (Your decisions, Changes, Tickets and pull requests,
+  // Usage, the activity) leave the rest under Work: the first prompt, the report, the plan and
+  // the records by kind.
+  const ownRows = work.filter(ownEntry);
+  const restRows = work.filter((r) => !ownEntry(r));
+  const view = verifiedView(records, activity?.checks ?? []);
+  const entries: IndexEntry[] = [
+    {
+      value: 'story',
+      label: STORY.title,
+      count: story.length > 0 ? INDEX.steps(story.length) : null,
+      anchor: null,
+      render: () => (
+        <StoryView
+          steps={story}
+          items={byId}
+          control={(step) => <StoryQuestion step={step} todo={todo} />}
+        />
+      ),
+    },
+    {
+      value: 'evidence',
+      label: EVIDENCE,
+      count: String(items.length),
+      anchor: null,
+      render: () => evidenceBlock,
+    },
+    ...(view
+      ? [
+          {
+            value: 'verification',
+            label: VERIFIED,
+            count: String(view.rows.length + view.notChecked.length),
+            anchor: verifiedKey,
+            render: () => (
+              <VerifiedBlock
+                id={verifiedKey}
+                sessionId={sessionId}
+                records={records}
+                items={byId}
+                runs={activity?.checks ?? []}
+                open={state.open.includes(verifiedKey)}
+                onOpenChange={(open) => setOpen(verifiedKey, open)}
+              />
+            ),
+          },
+        ]
+      : []),
+    ...sections.map((section, i) => {
+      const key = sectionKeys[i] ?? section.id;
+      return {
+        value: `section-${key}`,
+        label: section.title,
+        count: section.itemIds.length > 0 ? String(section.itemIds.length) : null,
+        anchor: key,
+        render: () => (
+          <ProjectSectionBlock
+            id={key}
+            section={section}
+            items={byId}
+            open={state.open.includes(key)}
+            onOpenChange={(open) => setOpen(key, open)}
+          />
+        ),
+      };
+    }),
+    ...ownRows.map((row) => ({
+      value: `row-${row.key}`,
+      label: row.label,
+      count: 'count' in row && row.count !== null ? String(row.count) : row.summary,
+      anchor: row.key,
+      render: () => <div className={list}>{renderRow(row)}</div>,
+    })),
+    ...(suggestionCount > 0
+      ? [
+          {
+            value: 'suggestions',
+            label: IMPROVE.block,
+            count: String(suggestionCount),
+            anchor: suggestionsKey,
+            render: () => (
+              <SuggestionsBlock
+                id={suggestionsKey}
+                sessionId={sessionId}
+                open={state.open.includes(suggestionsKey)}
+                onOpenChange={(open) => setOpen(suggestionsKey, open)}
+              />
+            ),
+          },
+        ]
+      : []),
+    ...(conversation
+      ? [
+          {
+            value: 'conversation',
+            label: CHAT.conversation,
+            count: null,
+            anchor: null,
+            render: () => conversation,
+          },
+        ]
+      : []),
+    ...(restRows.length > 0
+      ? [
+          {
+            value: 'work',
+            label: INDEX.work,
+            count: String(restRows.length),
+            anchor: null,
+            render: () => <div className={list}>{restRows.map(renderRow)}</div>,
+          },
+        ]
+      : []),
+  ];
+  // A picked entry that has gone (its block emptied) gives the place back to the story.
+  const shown = entries.some((e) => e.value === pick) ? pick : 'story';
+  const choose = (value: string) => {
+    setPick(value);
+    const entry = entries.find((e) => e.value === value);
+    if (!entry) return;
+    // The address names it, so a reload or a shared link comes back to it. A block keeps the
+    // state it was left in (collapsed to its line by default); a link to it opens it.
+    setHash(value === 'story' ? null : (entry.anchor ?? value));
+  };
+
+  return (
+    <ExhibitContext value={context}>
+      {top}
+      <Tabs
+        orientation="vertical"
+        value={shown}
+        onValueChange={choose}
+        data-overview=""
+        className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_14rem]"
+      >
+        <TabsList
+          variant="line"
+          aria-label={INDEX.label}
+          data-overview-index=""
+          className="h-fit w-full items-stretch gap-0.5 lg:sticky lg:top-20 lg:col-start-2 lg:row-start-1"
+        >
+          {entries.map((entry) => (
+            <TabsTrigger
+              key={entry.value}
+              value={entry.value}
+              data-entry={entry.value}
+              className="min-h-8 justify-between gap-3 pointer-coarse:min-h-11"
+            >
+              <span className="truncate">{entry.label}</span>
+              {entry.count && (
+                <span className="ml-auto max-w-[45%] truncate font-normal text-muted-foreground text-xs tabular-nums">
+                  {entry.count}
+                </span>
+              )}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        {entries.map((entry) => (
+          <TabsContent
+            key={entry.value}
+            value={entry.value}
+            className="min-w-0 lg:col-start-1 lg:row-start-1 [&>section]:mt-0"
+          >
+            {entry.render()}
+          </TabsContent>
+        ))}
+      </Tabs>
       <Lightbox
         shots={shots}
         index={Math.min(shot.index, Math.max(0, shots.length - 1))}

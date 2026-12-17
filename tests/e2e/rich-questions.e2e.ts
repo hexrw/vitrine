@@ -12,6 +12,13 @@ import { promisify } from 'node:util';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import type { ProjectsResponse, TodoResponse } from '../../src/shared/types.ts';
 
+/** Picks an entry of the session page's index beside the story (Overview), by its name. */
+const showEntry = (page: Page, name: string) =>
+  page
+    .getByRole('tablist', { name: 'On this page' })
+    .getByRole('tab', { name: new RegExp(`^${name}`) })
+    .click();
+
 const SESSION = 'e2e00000-0000-4000-8000-0000005ec710';
 const FOLDER = 'launch-notes';
 /** The session is not one Vitrine runs: the answer goes with its next prompt. */
@@ -210,6 +217,7 @@ test('a question with its material on To do and in the chat: tooltips, explanati
 
   // In the chat of the session's page: the same card.
   await page.goto(`/s/${SESSION}`);
+  await showEntry(page, 'Conversation');
   await page.locator('button[aria-controls="session-conversation-body"]').click();
   const chat = page.locator('[data-chat-questions]');
   await expect(chat.getByRole('heading', { name: Q })).toBeVisible({ timeout: 20_000 });

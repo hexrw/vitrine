@@ -510,6 +510,12 @@ export function TerminalsPage({
     });
   }, [pane, id]);
 
+  // The third view, Overview: the session's own page, what it did (features/session/session-page.tsx).
+  const openOverview = (s: HostedSession) => {
+    if (!s.claudeSessionId) return false;
+    void navigate({ to: '/s/$id', params: { id: s.claudeSessionId } });
+  };
+
   const action = useHostedAction();
   const rename = useRenameHosted();
   const remove = useRemoveHosted();
@@ -929,6 +935,10 @@ export function TerminalsPage({
         ? setPaneView(chat ? 'terminal' : 'chat')
         : actions.view(s, chat ? 'terminal' : 'chat'),
     ),
+    'terminals.overview': () => {
+      const s = keyTarget();
+      return s ? openOverview(s) : false;
+    },
     'terminals.choose': onTarget((s) => choose(s, 'toggle')),
     'terminals.done': () => doneWith(keyTarget()),
     // In the row that has the focus, else in the open session's bar.
@@ -1326,7 +1336,11 @@ export function TerminalsPage({
                 <TooltipContent>{CHAT.find.action} (S)</TooltipContent>
               </Tooltip>
             )}
-            <PaneSwitch view={paneView} onView={setPaneView} />
+            <PaneSwitch
+              view={paneView}
+              onView={setPaneView}
+              onOverview={current.claudeSessionId ? () => openOverview(current) : null}
+            />
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button

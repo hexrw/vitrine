@@ -1,5 +1,5 @@
 // The top of a session's page: the one summary it shows, the same way for every session.
-import type { ActivityFacts } from '@shared/types';
+import type { ActivityFacts, Item } from '@shared/types';
 import { plainText } from './timeline';
 
 /** Where the summary came from: the session's own words, Claude Code's recap, its report, the ask. */
@@ -27,4 +27,16 @@ export function overviewSummary(
   const prompt = facts?.firstPrompt?.trim();
   if (prompt) return { text: prompt, source: 'prompt' };
   return null;
+}
+
+/**
+ * The proof the answer block shows beside the summary: the newest video, else the newest picture;
+ * null when the session published neither.
+ */
+export function heroProof(items: readonly Item[]): Item | null {
+  const newest = (kind: Item['kind']) =>
+    items
+      .filter((i) => i.kind === kind)
+      .reduce<Item | null>((best, i) => (!best || i.createdAt > best.createdAt ? i : best), null);
+  return newest('video') ?? newest('image');
 }

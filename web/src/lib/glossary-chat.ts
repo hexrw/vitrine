@@ -11,6 +11,11 @@ export const CHAT = {
   terminal: 'Terminal',
   views: 'Chat or terminal',
   switchKey: 'T',
+  /** The third view: the session's own page, what it did (docs/web.md, "A session's three views"). */
+  overview: 'Overview',
+  overviewKey: 'V',
+  /** The bar's switch between the three, by its accessible name ("chat or terminal" stays in it). */
+  allViews: 'Overview, chat or terminal',
   /** The same switch in a session's menus (its row's and its bar's). */
   showChat: 'Show the chat',
   showTerminal: 'Show the terminal',

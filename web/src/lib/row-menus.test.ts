@@ -6,7 +6,7 @@ import { REFUSAL, SKILLS } from './glossary-skills';
 import { inboxMenu } from './inbox-menu';
 import { focusAfter, grouped, keyHint, type MenuEntry } from './row-menu';
 import { skillMenu } from './skill-menu';
-import { todoMenu } from './todo-menu';
+import { todoMenu, whereLink } from './todo-menu';
 
 const ids = (entries: readonly MenuEntry[]) => entries.map((e) => e.id);
 const find = (entries: readonly MenuEntry[], id: string) => entries.find((e) => e.id === id);
@@ -136,6 +136,38 @@ describe('a To do row’s menu', () => {
       busy: false,
     });
     expect(ids(menu)).toEqual(['session', 'reopen', 'history', 'copyText']);
+  });
+
+  test('a web address to do it at: Open the link, after the ways to its session', () => {
+    const menu = todoMenu(todo({ where: ' https://example.com/pull/7 ' }, 'h1'), {
+      view: 'open',
+      selected: false,
+      history: false,
+      busy: false,
+    });
+    expect(ids(menu).slice(0, 3)).toEqual(['session', 'terminal', 'link']);
+  });
+
+  test('on its session’s page: no way to that page, no Select; no History where none shows', () => {
+    const menu = todoMenu(todo({}), {
+      view: 'open',
+      selected: false,
+      history: null,
+      busy: false,
+      place: 'session',
+    });
+    expect(ids(menu)).toEqual(['close', 'drop', 'copyText']);
+  });
+});
+
+describe('an action item’s where as a link', () => {
+  test('a web address alone, trimmed; words or several things are not one', () => {
+    expect(whereLink(' https://example.com/pull/7 ')).toBe('https://example.com/pull/7');
+    expect(whereLink('http://localhost:4000/x')).toBe('http://localhost:4000/x');
+    expect(whereLink('the team channel')).toBeNull();
+    expect(whereLink('https://example.com see there')).toBeNull();
+    expect(whereLink(null)).toBeNull();
+    expect(whereLink(undefined)).toBeNull();
   });
 });
 

@@ -107,8 +107,27 @@ const card = (scope: Locator, name: string) => scope.getByRole('link', { name: h
 const row = (page: Page, name: string) =>
   page.getByRole('main').getByRole('region', { name, exact: true });
 
+/** Picks an entry of the session page's index beside the story (Overview), by its name. */
+const showEntry = (page: Page, name: string) =>
+  page
+    .getByRole('tablist', { name: 'On this page' })
+    .getByRole('tab', { name: new RegExp(`^${name}`) })
+    .click();
+
+/** The index's entry that holds a row; the rows not named here are evidence. */
+const ENTRY_OF: Record<string, string> = {
+  Plan: 'Work',
+  'Goal and acceptance criteria': 'Work',
+  'Questions for you': 'Work',
+  'Your decisions': 'Your decisions',
+  Changes: 'Changes',
+  Usage: 'Usage',
+  Activity: 'Activity',
+};
+
 /** Opens a row of the session page; resolves once it is open. */
 async function expand(page: Page, name: string): Promise<Locator> {
+  await showEntry(page, ENTRY_OF[name] ?? 'Evidence');
   const region = row(page, name);
   const toggle = region.getByRole('button', { name: new RegExp(`^${literal(name)}`) }).first();
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
@@ -201,6 +220,7 @@ test('a session opens on its overview with every row collapsed', async ({ page }
   ).toBeVisible();
 
   for (const name of ['Before and After', 'Flow', 'Plan', 'Changes', 'Activity']) {
+    await showEntry(page, ENTRY_OF[name] ?? 'Evidence');
     await expect(row(page, name)).toBeVisible();
   }
   // Every row is closed, so no tile has loaded yet.

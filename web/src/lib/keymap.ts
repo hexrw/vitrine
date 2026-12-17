@@ -57,6 +57,7 @@ export type ShortcutId =
   | 'session.toggleRow'
   | 'session.expandAll'
   | 'session.view'
+  | 'session.chat'
   | 'session.nextItem'
   | 'session.prevItem'
   | 'session.open'
@@ -82,6 +83,7 @@ export type ShortcutId =
   | 'terminals.copyPieces'
   | 'terminals.activity'
   | 'terminals.view'
+  | 'terminals.overview'
   | 'terminals.interrupt'
   | 'terminals.choose'
   | 'terminals.done'
@@ -217,6 +219,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'session.edit', keys: ['e'] },
     { id: 'session.pin', keys: ['p'] },
     { id: 'session.rename', keys: ['r'] },
+    { id: 'session.chat', keys: ['t'] },
     { id: 'session.back', keys: ['u', 'Backspace'] },
   ],
   terminals: [
@@ -238,6 +241,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'terminals.copyPieces', keys: ['c', 'Mod+Shift+x'] },
     { id: 'terminals.activity', keys: ['a'] },
     { id: 'terminals.view', keys: ['t'] },
+    { id: 'terminals.overview', keys: ['v'] },
     // Esc in the chat's box while Claude works (the box answers it; in the terminal, Claude Code).
     { id: 'terminals.interrupt', keys: ['Escape'], listed: true },
     { id: 'terminals.choose', keys: ['x'] },
