@@ -1,0 +1,333 @@
+import { describe, expect, test } from 'bun:test';
+import type { RoutineRunView, RoutineView } from '@shared/types';
+import {
+  EMPTY_FORM,
+  formOf,
+  formProblem,
+  nextWords,
+  type RoutineForm,
+  readWhen,
+  routineCreate,
+  routineEdit,
+  routineMenu,
+  routineRow,
+  runLine,
+  sortRoutines,
+  stateWord,
+  whenWords,
+} from './routines';
+
+const HOUR = 3_600_000;
+const NOW = new Date(2026, 11, 17, 12, 0).getTime();
+const fmt = {
+  when: (ms: number) => `@${new Date(ms).getDate()} ${new Date(ms).getHours()}:00`,
+  clock: (ms: number) => `${new Date(ms).getHours()}:00`,
+};
+
+function run(over: Partial<RoutineRunView> = {}): RoutineRunView {
+  return {
+    id: 'run-1',
+    routineId: 'r-1',
+    trigger: 'schedule',
+    dueAt: NOW - 2 * HOUR,
+    startedAt: NOW - 2 * HOUR,
+    endedAt: NOW - HOUR,
+    outcome: 'done',
+    why: null,
+    attempt: 1,
+    late: false,
+    hostedId: 'h1',
+    sessionId: 's1',
+    exitCode: null,
+    output: null,
+    spendUsd: 0.42,
+    workMinutes: 14,
+    ...over,
+  };
+}
+
+function routine(over: Partial<RoutineView> = {}): RoutineView {
+  return {
+    id: 'r-1',
+    name: 'Daily review',
+    action: 'start',
+    prompt: 'Review the merged pull requests.',
+    command: null,
+    cwd: '/Users/me/Work/shop',
+    projectId: 'p1',
+    model: null,
+    sessionMode: 'fresh',
+    when: { kind: 'repeat', first: NOW + 3 * HOUR, repeat: { unit: 'day', n: 1 } },
+    whenText: 'Every day at 15:00',
+    missed: 'ask',
+    maxWorkMinutes: 60,
+    maxSpendUsd: 5,
+    maxRunsPerDay: 24,
+    timeoutMinutes: 10,
+    notify: 'always',
+    keepRuns: 10,
+    state: 'active',
+    failures: 0,
+    pausedAt: null,
+    pausedWhy: null,
+    createdBy: 'owner',
+    createdByRef: null,
+    createdVia: 'page',
+    createdAt: NOW - 48 * HOUR,
+    updatedAt: NOW - 48 * HOUR,
+    acceptedAt: null,
+    nextAt: NOW + 3 * HOUR,
+    lastRun: run(),
+    runsToday: 1,
+    ...over,
+  };
+}
+
+const form = (over: Partial<RoutineForm> = {}): RoutineForm => ({
+  ...EMPTY_FORM,
+  name: 'Daily review',
+  prompt: 'Review the merged pull requests.',
+  cwd: '/Users/me/Work/shop',
+  ...over,
+});
+
+describe('a row', () => {
+  test('its name, kind, rule, next run in words, state and the last run’s outcome', () => {
+    expect(routineRow(routine(), NOW, fmt)).toEqual({
+      id: 'r-1',
+      name: 'Daily review',
+      kind: 'Starts a session',
+      rule: 'Every day at 15:00',
+      next: 'Next run in 3 h, @17 15:00',
+      state: 'Active',
+      last: 'Last run: Done, 2 h ago',
+      lastOutcome: 'done',
+      needsOwner: false,
+      buttons: ['run'],
+    });
+  });
+
+  test('a script paused after its failures needs the owner and offers Resume', () => {
+    const r = routine({
+      action: 'run',
+      command: './scripts/backup.sh',
+      state: 'paused',
+      pausedWhy: 'failures',
+      failures: 3,
+      nextAt: null,
+      lastRun: run({ outcome: 'failed', exitCode: 1 }),
+    });
+    const row = routineRow(r, NOW, fmt);
+    expect(row.kind).toBe('Runs a command');
+    expect(row.state).toBe('Paused itself after 3 failed runs');
+    expect(row.next).toBe('No runs while paused');
+    expect(row.last).toBe('Last run: Failed, 2 h ago');
+    expect(row.needsOwner).toBe(true);
+    expect(row.buttons).toEqual(['resume']);
+  });
+
+  test('a proposal: who proposed it, Accept and Decline, no runs until accepted', () => {
+    const p = routine({ state: 'proposed', createdBy: 'session', nextAt: null, lastRun: null });
+    const row = routineRow(p, NOW, fmt);
+    expect(row.state).toBe('Proposed by a session');
+    expect(stateWord({ ...p, createdBy: 'helper' })).toBe('Proposed by the helper');
+    expect(row.next).toBe('Runs once you accept it');
+    expect(row.last).toBe('Not run yet');
+    expect(row.buttons).toEqual(['accept', 'decline']);
+  });
+
+  test('on demand, paused by the owner, and a once that has run', () => {
+    expect(nextWords(routine({ when: { kind: 'demand' }, nextAt: null }), NOW, fmt)).toBe(
+      'Runs only on Run now',
+    );
+    expect(stateWord(routine({ state: 'paused', pausedWhy: 'owner' }))).toBe('Paused');
+    expect(
+      nextWords(routine({ when: { kind: 'once', at: NOW - HOUR }, nextAt: null }), NOW, fmt),
+    ).toBe('No more runs');
+  });
+});
+
+describe('the order', () => {
+  test('what needs the owner first (proposals, then paused after failures), then by the next run', () => {
+    const list = [
+      routine({
+        id: 'owner-paused',
+        name: 'A paused',
+        state: 'paused',
+        pausedWhy: 'owner',
+        nextAt: null,
+      }),
+      routine({ id: 'later', name: 'Later', nextAt: NOW + 5 * HOUR }),
+      routine({ id: 'demand', name: 'B demand', when: { kind: 'demand' }, nextAt: null }),
+      routine({
+        id: 'failed',
+        name: 'Backup',
+        state: 'paused',
+        pausedWhy: 'failures',
+        nextAt: null,
+      }),
+      routine({ id: 'soon', name: 'Soon', nextAt: NOW + HOUR }),
+      routine({ id: 'proposal', name: 'Zed', state: 'proposed', nextAt: null }),
+    ];
+    expect(sortRoutines(list).map((r) => r.id)).toEqual([
+      'proposal',
+      'failed',
+      'soon',
+      'later',
+      'demand',
+      'owner-paused',
+    ]);
+  });
+});
+
+describe('the form’s checks before sending', () => {
+  test('a name, a prompt or a command by its kind, a folder, a schedule, positive limits', () => {
+    expect(formProblem(form({ name: '  ' }), NOW)?.field).toBe('name');
+    expect(formProblem(form({ name: 'x'.repeat(81) }), NOW)?.field).toBe('name');
+    expect(formProblem(form({ prompt: '' }), NOW)?.message).toBe(
+      'A routine that starts a session needs its prompt.',
+    );
+    expect(formProblem(form({ action: 'run', command: ' ' }), NOW)?.field).toBe('command');
+    expect(formProblem(form({ action: 'run', command: 'make', prompt: '' }), NOW)).toBeNull();
+    expect(formProblem(form({ cwd: 'Work/shop' }), NOW)?.field).toBe('cwd');
+    expect(formProblem(form({ cwd: '~/Work/shop' }), NOW)).toBeNull();
+    expect(formProblem(form({ when: 'whenever it likes' }), NOW)?.field).toBe('when');
+    expect(formProblem(form({ maxSpendUsd: '-2' }), NOW)?.field).toBe('limits');
+    expect(formProblem(form({ maxSpendUsd: '$2.50', maxRunsPerDay: '3' }), NOW)).toBeNull();
+    // A script's limit is its time limit; the session limits are not its.
+    expect(formProblem(form({ action: 'run', command: 'make', maxSpendUsd: 'x' }), NOW)).toBeNull();
+    expect(
+      formProblem(form({ action: 'run', command: 'make', timeoutMinutes: '0' }), NOW)?.field,
+    ).toBe('limits');
+  });
+
+  test('words left as the routine had them are not read again', () => {
+    const words = 'Once, Thu 17 Dec 09:00';
+    expect(formProblem(form({ when: words }), NOW)?.field).toBe('when');
+    expect(formProblem(form({ when: words }), NOW, { keptWhen: words })).toBeNull();
+  });
+});
+
+describe('the schedule in words', () => {
+  test('empty or “on demand” is on demand; a time is once; “every …” a repeat from its first time', () => {
+    expect(readWhen('', NOW)).toEqual({ when: { kind: 'demand' } });
+    expect(readWhen('On demand', NOW)).toEqual({ when: { kind: 'demand' } });
+    const once = readWhen('tomorrow 9:00', NOW);
+    expect(once).toEqual({ when: { kind: 'once', at: new Date(2026, 11, 18, 9, 0).getTime() } });
+    const repeat = readWhen('every weekday 9', NOW);
+    if (!('when' in repeat) || repeat.when.kind !== 'repeat') throw new Error('not a repeat');
+    expect(repeat.when.repeat).toEqual({ unit: 'week', n: 1, days: [1, 2, 3, 4, 5] });
+    expect(whenWords(repeat.when, fmt)).toBe('Every weekday at 9:00, first @18 9:00');
+    if ('when' in once) expect(whenWords(once.when, fmt)).toBe('Once, @18 9:00');
+    expect(whenWords({ kind: 'demand' }, fmt)).toBe('On demand');
+  });
+
+  test('a time already gone is refused', () => {
+    expect(readWhen('2026-12-17 08:00', NOW)).toEqual({ error: 'That time has passed.' });
+  });
+});
+
+describe('what is sent', () => {
+  test('a session routine: its prompt, session and limits; empty limits follow the settings', () => {
+    expect(routineCreate(form({ when: 'every day 9', maxWorkMinutes: '30' }), NOW)).toMatchObject({
+      name: 'Daily review',
+      action: 'start',
+      prompt: 'Review the merged pull requests.',
+      cwd: '/Users/me/Work/shop',
+      sessionMode: 'fresh',
+      missed: 'ask',
+      notify: 'always',
+      maxWorkMinutes: 30,
+      maxSpendUsd: null,
+      maxRunsPerDay: null,
+      when: { kind: 'repeat', repeat: { unit: 'day', n: 1 } },
+    });
+  });
+
+  test('a script: its command and time limit, nothing of a session', () => {
+    const body = routineCreate(
+      form({ action: 'run', command: ' ./scripts/backup.sh ', timeoutMinutes: '5' }),
+      NOW,
+    );
+    expect(body).toEqual({
+      name: 'Daily review',
+      cwd: '/Users/me/Work/shop',
+      when: { kind: 'demand' },
+      missed: 'ask',
+      notify: 'always',
+      action: 'run',
+      command: './scripts/backup.sh',
+      timeoutMinutes: 5,
+    });
+  });
+
+  test('Edit sends the schedule and limits only when their words changed', () => {
+    const r = routine();
+    const same = routineEdit(r, { ...formOf(r), name: 'Morning review' }, NOW);
+    expect(same).toMatchObject({ name: 'Morning review', prompt: r.prompt });
+    expect(same && 'when' in same).toBe(false);
+    expect(same && 'maxWorkMinutes' in same).toBe(false);
+    const changed = routineEdit(r, { ...formOf(r), when: '', maxSpendUsd: '2' }, NOW);
+    expect(changed).toMatchObject({ when: { kind: 'demand' }, maxSpendUsd: 2 });
+  });
+});
+
+describe('a run’s line in the history', () => {
+  test('when, outcome, why, how it started, the session and what it cost', () => {
+    expect(runLine(run({ trigger: 'now' }), fmt)).toEqual({
+      id: 'run-1',
+      when: '@17 10:00',
+      outcome: 'Done',
+      outcomeId: 'done',
+      why: null,
+      trigger: 'Run now',
+      facts: ['14 min of work', '$0.42 spent'],
+      hostedId: 'h1',
+      output: null,
+    });
+  });
+
+  test('a script that failed: its exit code, why and the tail of its output; late', () => {
+    const line = runLine(
+      run({
+        outcome: 'failed',
+        why: 'The command exited with 1.',
+        exitCode: 1,
+        output: 'rsync: connection refused\n',
+        spendUsd: null,
+        workMinutes: 0,
+        hostedId: null,
+        late: true,
+      }),
+      fmt,
+    );
+    expect(line.outcome).toBe('Failed');
+    expect(line.why).toBe('The command exited with 1.');
+    expect(line.facts).toEqual(['exit code 1']);
+    expect(line.output).toBe('rsync: connection refused');
+    expect(line.trigger).toBe('At its time, late');
+  });
+});
+
+describe('a row’s menu', () => {
+  test('a routine: History, Run now, Pause or Resume, Edit, and Delete last', () => {
+    expect(routineMenu(routine()).map((e) => e.label)).toEqual([
+      'History',
+      'Run now',
+      'Pause',
+      'Edit…',
+      'Delete…',
+    ]);
+    expect(routineMenu(routine({ state: 'paused' })).map((e) => e.id)).toContain('resume');
+    expect(routineMenu(routine()).at(-1)?.group).toBe('danger');
+  });
+
+  test('a proposal: Accept, Decline, Edit, Delete; it cannot run before it is accepted', () => {
+    expect(routineMenu(routine({ state: 'proposed' })).map((e) => e.id)).toEqual([
+      'accept',
+      'decline',
+      'edit',
+      'delete',
+    ]);
+  });
+});

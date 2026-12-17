@@ -11,9 +11,11 @@ import {
   type TimePrefs,
   weekdayText,
 } from '@shared/time-format';
-import type { HostedSession, ReminderEntry, TodoItem } from '@shared/types';
+import type { HostedSession, ReminderEntry, RoutineCalendarItem, TodoItem } from '@shared/types';
 import { comesAt } from './agenda';
 import { isoDay } from './days';
+import { ROUTINE_OUTCOMES } from './glossary-routine-mark';
+import { FAILED_OUTCOMES } from './routine-mark';
 
 export type CalendarView = 'agenda' | 'month' | 'week' | 'day';
 export const CALENDAR_VIEWS: readonly CalendarView[] = ['agenda', 'month', 'week', 'day'];
@@ -128,12 +130,13 @@ export function slotTime(day: CalendarDay, slot: number): number {
 
 // ------------------------------------------------------------------ the layers
 
-export type LayerId = 'reminders' | 'wakeUps' | 'expiry';
+export type LayerId = 'reminders' | 'wakeUps' | 'routineRuns' | 'expiry';
 
-/** What an entry opens: the reminder's Edit, the session, To do. */
+/** What an entry opens: the reminder's Edit, the session, the routine's runs, To do. */
 export type ItemRef =
   | { kind: 'reminder'; entry: ReminderEntry }
   | { kind: 'session'; hostedId: string }
+  | { kind: 'routine'; routineId: string }
   | { kind: 'todo'; id: string };
 
 export interface CalendarItem {
@@ -149,25 +152,30 @@ export interface CalendarItem {
   /** A repeat's later occurrence, drawn from its rule (not made yet). */
   projected: boolean;
   ref: ItemRef;
-  /** A wake-up's note. */
+  /** A wake-up's note; a routine run's outcome in words. */
   note?: string | null;
+  /** A routine run that failed, stopped at its limit or was refused: red. */
+  failed?: boolean;
 }
 
-/** What the layers draw from: the agenda, the hosted sessions, To do's open items. */
+/** What the layers draw from: the agenda, the hosted sessions, To do's open items, routine runs. */
 export interface CalendarSources {
   reminders: readonly ReminderEntry[];
   sessions: readonly HostedSession[];
   todo: readonly TodoItem[];
+  /** GET /api/routines/calendar for the period. */
+  routineRuns: readonly RoutineCalendarItem[];
 }
 
 /**
  * The layers, in the header's order, each on or off by default; read-only ones open what they
- * show elsewhere. A new layer is one line here and one in CONTRIBUTE (routine runs and plan-limit
- * resets join when the store has them).
+ * show elsewhere. A new layer is one line here and one in CONTRIBUTE (plan-limit resets join when
+ * the store has them).
  */
 export const LAYERS: readonly { id: LayerId; on: boolean; readOnly: boolean }[] = [
   { id: 'reminders', on: true, readOnly: false },
   { id: 'wakeUps', on: true, readOnly: true },
+  { id: 'routineRuns', on: true, readOnly: true },
   { id: 'expiry', on: false, readOnly: true },
 ];
 
@@ -249,6 +257,35 @@ export function wakeUpItems(
     .sort(byStart);
 }
 
+/**
+ * Routines' runs in [from, to): past ones with their outcome (a moment while still running), and
+ * the times to come from each rule; each opens its routine's runs on the Routines page.
+ */
+export function routineRunItems(
+  runs: readonly RoutineCalendarItem[],
+  from: number,
+  to: number,
+): CalendarItem[] {
+  return runs
+    .map(
+      (r): CalendarItem => ({
+        id: `routine:${r.id}`,
+        layer: 'routineRuns',
+        title: r.name,
+        start: r.start,
+        end: r.end !== null && r.end > r.start ? r.end : null,
+        allDay: false,
+        overdue: false,
+        projected: r.projected,
+        ref: { kind: 'routine', routineId: r.routineId },
+        note: r.outcome ? ROUTINE_OUTCOMES[r.outcome] : null,
+        failed: r.outcome !== null && FAILED_OUTCOMES.has(r.outcome),
+      }),
+    )
+    .filter((i) => within(i, from, to))
+    .sort(byStart);
+}
+
 /** Open action items' expiry in [from, to), as all-day marks opening To do. */
 export function expiryItems(todo: readonly TodoItem[], from: number, to: number): CalendarItem[] {
   return todo
@@ -279,6 +316,7 @@ const CONTRIBUTE: Record<
 > = {
   reminders: (s, from, to, tz) => reminderItems(s.reminders, from, to, tz),
   wakeUps: (s, from, to) => wakeUpItems(s.sessions, from, to),
+  routineRuns: (s, from, to) => routineRunItems(s.routineRuns, from, to),
   expiry: (s, from, to) => expiryItems(s.todo, from, to),
 };
 

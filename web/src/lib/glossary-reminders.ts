@@ -121,7 +121,8 @@ export const CALENDAR_PAGE = 'Calendar';
 export const CALENDAR = {
   page: CALENDAR_PAGE,
   pageWords: REMINDER_PALETTE_WORDS.calendar,
-  description: 'Reminders, events and sessions’ wake-ups as an agenda, a month, a week or a day.',
+  description:
+    'Reminders, events, sessions’ wake-ups and routine runs as an agenda, a month, a week or a day.',
   views: {
     agenda: AGENDA_PAGE,
     month: 'Month',
@@ -138,6 +139,7 @@ export const CALENDAR = {
   layer: {
     reminders: 'Reminders and events',
     wakeUps: 'Wake-ups',
+    routineRuns: 'Routine runs',
     expiry: 'Action items’ expiry',
   } satisfies Record<LayerId, string>,
   more: (n: number) => `+${n} more`,
@@ -146,6 +148,8 @@ export const CALENDAR = {
   overdue: 'Overdue',
   repeats: 'Repeats',
   wakes: (title: string) => `Wakes ${title}`,
+  routineRun: (name: string) => `Routine ${name}`,
+  comingRun: 'Coming run',
   expires: (text: string) => `Expires: ${text}`,
   newAt: (when: string) => `New entry at ${when}`,
   newOn: (day: string) => `New entry on ${day}`,

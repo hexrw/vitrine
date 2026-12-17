@@ -191,6 +191,59 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'routine-finished',
+    label: 'Routine finished',
+    description:
+      'A routine’s run ended: how long it worked and what it spent, or a script’s exit code and last lines. Only for routines set to tell you always.',
+    severity: 'info',
+    on: true,
+    from: 'vitrine',
+  },
+  {
+    kind: 'routine-failed',
+    label: 'Routine failed',
+    description:
+      'A routine’s run failed, could not start, reached its time, spend or deadline, or was refused by a cap or the switch (the cap and its setting are named).',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
+    kind: 'routine-waiting',
+    label: 'Routine waits for you',
+    description: 'A routine’s run has waited an hour on a question or a permission prompt.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
+    kind: 'routine-paused',
+    label: 'Routine paused itself',
+    description:
+      'Three runs of a routine in a row failed or reached a limit, so it paused itself; nothing runs until you resume it.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
+    kind: 'routine-missed',
+    label: 'Routine missed its time',
+    description:
+      'A routine came due while the Mac slept or Vitrine was not running and is set to ask: run it now from its page, or leave it.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
+    kind: 'routine-proposed',
+    label: 'Routine proposed',
+    description:
+      'A session proposed a routine. Nothing runs until you accept it on the Routines page.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'auto-accepted',
     label: 'Accepted by itself',
     description:

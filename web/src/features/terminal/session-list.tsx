@@ -43,6 +43,7 @@ import { CacheMark } from '@/components/cache-mark';
 import { HeavyMark } from '@/components/heavy-mark';
 import { IconMark } from '@/components/icon-mark';
 import { oneTabStop } from '@/components/one-tab-stop';
+import { RoutineMark } from '@/components/routine-mark';
 import { MoreButton, type RowMenuControl, useRowMenu } from '@/components/row-menu';
 import { useSkipTarget } from '@/components/skip-links';
 import { Button } from '@/components/ui/button';
@@ -976,6 +977,7 @@ function Row({
               >
                 <AnswersMark count={session.answersWaiting} />
                 <WakeUpMark session={session} now={now} />
+                <RoutineMark routine={session.routine} />
                 <SlotRowMark role={slot} />
                 <StateMarks sessionId={running ? session.claudeSessionId : null} />
                 <HeavyMark heavy={session.heavy} />

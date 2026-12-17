@@ -259,3 +259,19 @@ export function parseCalendarSearch(raw: Record<string, unknown>): CalendarSearc
   if (typeof raw.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.date)) out.date = raw.date;
   return out;
 }
+
+export interface RoutinesSearch {
+  /** Open the New routine dialog (the palette's "New routine"). */
+  new?: true;
+  /** The routine whose runs the side sheet shows. */
+  runs?: string;
+}
+
+/** The Routines page's address: New routine open, or one routine's runs. */
+export function parseRoutinesSearch(raw: Record<string, unknown>): RoutinesSearch {
+  const runs = text(raw.runs, /^r-[0-9a-f]{8}$/, 10);
+  return {
+    ...(raw.new === true || raw.new === 'true' || raw.new === '1' ? { new: true as const } : {}),
+    ...(runs ? { runs } : {}),
+  };
+}

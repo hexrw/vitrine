@@ -15,6 +15,7 @@ import { iconField } from './icon-store.ts';
 import { HOST } from './paths.ts';
 import { type Location, locate, throwawayFolder } from './projects.ts';
 import { type SessionRefs, sessionRefs, toProjectRef } from './refs.ts';
+import { routineMarks } from './routines.ts';
 import { openWakes, type ScheduleRow, wakeForecast, wakeView } from './schedule-store.ts';
 import * as t from './schema.ts';
 import { groupMembership } from './session-groups.ts';
@@ -201,6 +202,12 @@ export function withBoardFacts(
     if (w.targetId) wakes.set(w.targetId, [...(wakes.get(w.targetId) ?? []), w]);
   }
 
+  // The routine whose run started or prompted each, for its mark (docs/scheduling.md).
+  const routines = routineMarks(
+    db,
+    sessions.map((s) => s.id),
+  );
+
   return sessions.map((s): HostedSession => {
     const row = s.claudeSessionId ? boardRow.get(s.claudeSessionId) : undefined;
     const ref = s.claudeSessionId ? refs.get(s.claudeSessionId) : undefined;
@@ -267,6 +274,7 @@ export function withBoardFacts(
         ...wakeView(w),
         forecast: wakeForecast(w, { state: s.state, cache, context }),
       })),
+      routine: routines.get(s.id) ?? null,
     };
   });
 }

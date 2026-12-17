@@ -30,6 +30,7 @@ const GROUP: Record<ShortcutScope, { title: string; note?: string }> = {
     title: 'Calendar',
     note: 'Page Up and Page Down move by the period; Home and End to the week’s ends.',
   },
+  routines: { title: 'Routines' },
   settings: { title: 'Settings' },
   player: {
     title: 'Video player',
@@ -58,6 +59,7 @@ const LABEL: Record<ShortcutId, string> = {
   goInbox: 'Go to the Inbox, what happened that is worth knowing',
   goMaster: 'Go to the Master, one chat that knows and manages every session',
   goCalendar: 'Go to the Calendar: reminders, events and wake-ups by day, week and month',
+  goRoutines: 'Go to Routines, saved tasks that run on a schedule',
   search: 'Search everything (on the board and on Sessions: find a session)',
   'board.next': 'Next card, row by row and on into the next section',
   'board.prev': 'Previous card',
@@ -138,6 +140,7 @@ const LABEL: Record<ShortcutId, string> = {
   'calendar.new': 'A new entry on the day or at the time in focus',
   'calendar.move': 'Move the day, or the half hour in the week and the day',
   'calendar.open': 'Open the entry, or a new one on the day or at the time in focus',
+  'routines.new': 'New routine: a session started with a prompt, or a command, on a schedule',
   'settings.nextGroup': 'Next group of settings: its heading takes the focus',
   'settings.prevGroup': 'Previous group of settings',
   'player.toggle': 'Play or pause',

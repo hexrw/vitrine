@@ -262,3 +262,35 @@ export const PLUGINS_SEED = {
     serverCommand: 'tide-server --port 0',
   },
 } as const;
+
+/**
+ * Routines (the Routines page): a session routine with two past runs whose next run is the next
+ * day, a script routine that paused itself after three failed runs, and a session's proposal.
+ * The page lists the proposal first, then the paused script, then the session routine.
+ */
+export const ROUTINES_SEED = {
+  review: {
+    name: 'Daily review',
+    prompt: 'Review yesterday’s merged pull requests and list what needs a follow-up.',
+    runs: [
+      { outcome: 'done', why: null, hoursAgo: 26, spendUsd: 0.85, workMinutes: 14 },
+      {
+        outcome: 'limit',
+        why: 'Stopped at 60 minutes of work.',
+        hoursAgo: 2,
+        spendUsd: 2.1,
+        workMinutes: 60,
+      },
+    ],
+  },
+  backup: {
+    name: 'Nightly backup',
+    command: './scripts/backup.sh',
+    why: 'The command exited with 1.',
+    output: 'rsync: connection refused',
+  },
+  proposal: {
+    name: 'Weekly dependency check',
+    prompt: 'List the dependencies with a newer major version and what each upgrade would take.',
+  },
+} as const;

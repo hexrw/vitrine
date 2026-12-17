@@ -1518,3 +1518,110 @@ export const questionWaits = sqliteTable('question_waits', {
   until: integer('until').notNull(),
   startedAt: integer('started_at').notNull(),
 });
+
+/**
+ * A routine (src/core/routines.ts, docs/scheduling.md "Routines"): what Vitrine runs by itself at
+ * its times, or on Run now. Each time is a `schedules` entry of kind routine whose action is this
+ * row's (start a session with the prompt, or run the command); each run a `routine_runs` row.
+ */
+export const routines = sqliteTable(
+  'routines',
+  {
+    /** 'r-' and eight hex digits. */
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    /** start (a hosted session started with the prompt) or run (the command, no agent). */
+    action: text('action').notNull(),
+    prompt: text('prompt'),
+    /** For run: one command line, run by /bin/sh in the folder with a clean environment. */
+    command: text('command'),
+    cwd: text('cwd').notNull(),
+    projectId: text('project_id'),
+    model: text('model'),
+    /** default only until the daemon can start a session in another mode. */
+    permissionMode: text('permission_mode').notNull().default('default'),
+    /** fresh (a new session each run) or continued (the same hosted session prompted again). */
+    sessionMode: text('session_mode').notNull().default('fresh'),
+    continueHostedId: text('continue_hosted_id'),
+    /** demand (Run now only), once or repeat. */
+    ruleKind: text('rule_kind').notNull(),
+    /** once: the time; repeat: the first occurrence, whose wall-clock time the repeat keeps. */
+    startAt: integer('start_at'),
+    /** How it comes again, JSON (src/shared/repeat.ts Repeat). */
+    repeat: text('repeat'),
+    tz: text('tz'),
+    /** late-once, skip or ask: what a time missed while the clock had stopped does. */
+    missed: text('missed').notNull(),
+    maxWorkMinutes: integer('max_work_minutes'),
+    maxSpendUsd: real('max_spend_usd'),
+    maxRunsPerDay: integer('max_runs_per_day'),
+    /** A run routine's deadline; null: the setting's. */
+    timeoutMinutes: integer('timeout_minutes'),
+    /** always, failure or never: when a run's end is told in the Inbox. */
+    notify: text('notify').notNull().default('always'),
+    keepRuns: integer('keep_runs').notNull().default(10),
+    /** proposed, active, paused, dismissed or deleted. */
+    state: text('state').notNull(),
+    /** Failed or limited runs in a row; three pause it. */
+    failures: integer('failures').notNull().default(0),
+    /** owner, session or helper. */
+    createdBy: text('created_by').notNull(),
+    createdByRef: text('created_by_ref'),
+    /** page, command, helper or api. */
+    createdVia: text('created_via').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    /** When the owner accepted a proposal. */
+    acceptedAt: integer('accepted_at'),
+    pausedAt: integer('paused_at'),
+    /** owner or failures. */
+    pausedWhy: text('paused_why'),
+    deletedAt: integer('deleted_at'),
+  },
+  (table) => [index('routines_made_by').on(table.createdByRef, table.createdAt)],
+);
+
+/** Each run of a routine: when, how it went, its session or its command's exit and output's end. */
+export const routineRuns = sqliteTable(
+  'routine_runs',
+  {
+    id: text('id').primaryKey(),
+    routineId: text('routine_id')
+      .notNull()
+      .references(() => routines.id, { onDelete: 'cascade' }),
+    /** The entry it came from. */
+    scheduleId: text('schedule_id'),
+    /** schedule, now (the owner's Run now) or retry. */
+    trigger: text('trigger').notNull(),
+    dueAt: integer('due_at').notNull(),
+    startedAt: integer('started_at'),
+    endedAt: integer('ended_at'),
+    /** running, waiting, done, failed, limit, skipped, refused or missed. */
+    outcome: text('outcome').notNull(),
+    why: text('why'),
+    attempt: integer('attempt').notNull().default(1),
+    late: integer('late').notNull().default(0),
+    hostedId: text('hosted_id'),
+    sessionId: text('session_id'),
+    exitCode: integer('exit_code'),
+    /** The output's last lines, clipped and redacted. */
+    output: text('output'),
+    /** The session's spend at list price when the run started and ended. */
+    spendBase: real('spend_base'),
+    spendEnd: real('spend_end'),
+    /** When the session was last seen working since the run (or its limit) began. */
+    busyAt: integer('busy_at'),
+    /** Time worked, not counting time waiting on the owner. */
+    workMs: integer('work_ms').notNull().default(0),
+    countedAt: integer('counted_at'),
+    waitingSince: integer('waiting_since'),
+    waitingNotedAt: integer('waiting_noted_at'),
+    /** When its time or spend limit was reached and it was told to stop. */
+    limitedAt: integer('limited_at'),
+  },
+  (table) => [
+    index('routine_runs_routine').on(table.routineId, table.dueAt),
+    index('routine_runs_hosted').on(table.hostedId),
+    index('routine_runs_started').on(table.startedAt),
+  ],
+);

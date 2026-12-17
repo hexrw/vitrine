@@ -81,12 +81,13 @@ export function rowLine(
 /**
  * The facts after line 2's words, in the order they show. When the list is too narrow for all of
  * them, the last ones go first: the Inbox's bell, kept awake, accepting prompts by itself, heavy
- * use, the state marks, the slot, its next wake-up, answers waiting. The cache, the context and the time are never
+ * use, the state marks, the slot, the routine that started it, its next wake-up, answers waiting. The cache, the context and the time are never
  * cut: they end every row on one edge, so they read as columns.
  */
 export const LINE_FACTS = [
   'answers',
   'wake',
+  'routine',
   'slot',
   'marks',
   'heavy',

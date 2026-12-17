@@ -100,6 +100,7 @@ import type { Helper } from './helper/service.ts';
 import { lifecycleRoutes } from './lifecycle.ts';
 import { MASTER_PREFIX, MASTER_STREAM, masterRoutes } from './master/routes.ts';
 import type { Master } from './master/service.ts';
+import { ROUTINES_PREFIX, routineRoutes } from './routine-routes.ts';
 import { scheduleRoutes } from './schedule-routes.ts';
 import type { Scheduler } from './scheduler.ts';
 import { type ServerSlot, slotRoutes } from './slot-routes.ts';
@@ -270,6 +271,12 @@ export class TerminalBridge {
   handles(path: string): boolean {
     if (path === HOSTED_PREFIX || path.startsWith(`${HOSTED_PREFIX}/`)) return true;
     if (path === CONNECTIONS_PREFIX || path.startsWith(`${CONNECTIONS_PREFIX}/`)) return true;
+    if (
+      this.#options.scheduler !== undefined &&
+      (path === ROUTINES_PREFIX || path.startsWith(`${ROUTINES_PREFIX}/`))
+    ) {
+      return true;
+    }
     if (
       this.#options.master !== undefined &&
       (path === MASTER_PREFIX || path.startsWith(`${MASTER_PREFIX}/`))
@@ -626,6 +633,17 @@ export class TerminalBridge {
     );
     // A session's wake-ups: the owner's Wake now and Cancel (src/server/schedule-routes.ts).
     if (this.#options.scheduler) scheduleRoutes(app, db, this.#options.scheduler, facts);
+    // Routines: the page's list, one with its runs, making, Run now, pause and the rest
+    // (src/server/routine-routes.ts); behind these checks, as the routes that start sessions.
+    if (this.#options.scheduler) {
+      routineRoutes(
+        app,
+        db,
+        this.#options.scheduler,
+        () => this.#options.hub?.notify(),
+        this.#options.scheduler.clock,
+      );
+    }
 
     app.put(`${HOSTED_PREFIX}/order`, async (c) => {
       const body = await jsonBody(c.req.raw);

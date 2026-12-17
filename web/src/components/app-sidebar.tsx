@@ -19,6 +19,7 @@ import {
   MessageCircle,
   Monitor,
   Moon,
+  Repeat,
   Search,
   Settings,
   SquareTerminal,
@@ -80,6 +81,7 @@ import {
   TODO_PAGE,
 } from '@/lib/glossary';
 import { CALENDAR_PAGE } from '@/lib/glossary-reminders';
+import { ROUTINES_PAGE } from '@/lib/glossary-routine-mark';
 import { sidebarLayout } from '@/lib/sidebar';
 import { cn } from '@/lib/utils';
 import { oneTabStop } from './one-tab-stop';
@@ -105,6 +107,7 @@ const ICON: Record<Page, LucideIcon> = {
   inbox: Inbox,
   todo: ListChecks,
   calendar: CalendarRange,
+  routines: Repeat,
   sessions: SquareTerminal,
   skills: Library,
   days: CalendarDays,
@@ -124,6 +127,7 @@ const NAME: Record<Page, string> = {
   inbox: INBOX_PAGE,
   todo: TODO_PAGE,
   calendar: CALENDAR_PAGE,
+  routines: ROUTINES_PAGE,
   sessions: SESSIONS_PAGE,
   skills: SKILLS_PAGE,
   days: COLUMN.days,
@@ -143,6 +147,7 @@ const KEYS: Partial<Record<Page, string>> = {
   inbox: 'G N',
   todo: 'G I',
   calendar: 'G L',
+  routines: 'G R',
   sessions: 'G C',
   skills: 'G K',
   days: 'G D',
@@ -198,6 +203,8 @@ function PageLink({ page, ...bits }: LinkBits & { page: Page }): ReactNode {
       return <Link to="/todo" {...bits} />;
     case 'calendar':
       return <Link to="/calendar" {...bits} />;
+    case 'routines':
+      return <Link to="/routines" {...bits} />;
     case 'sessions':
       return <Link to="/sessions/{-$id}" params={{ id: undefined }} {...bits} />;
     case 'skills':
@@ -431,6 +438,7 @@ export function AppSidebar({
     inbox: path === '/inbox',
     todo: path === '/todo',
     calendar: path === '/calendar',
+    routines: path === '/routines',
     sessions: path.startsWith('/sessions'),
     skills: path.startsWith('/skills'),
     days: path === '/days',

@@ -139,6 +139,7 @@ export function RootLayout(): ReactNode {
     goTodo: () => void navigate({ to: '/todo' }),
     goInbox: () => void navigate({ to: '/inbox' }),
     goCalendar: () => void navigate({ to: '/calendar' }),
+    goRoutines: () => void navigate({ to: '/routines' }),
     goMaster: () => {
       if (settings?.master !== false) void navigate({ to: '/master' });
     },

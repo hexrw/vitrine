@@ -8,7 +8,8 @@ import { cn } from '@/lib/utils';
 
 /** The tint of an entry by its layer and kind; text stays the foreground, so it reads at 4.5:1. */
 export function entryTone(item: CalendarItem): string {
-  if (item.overdue) return 'border-destructive bg-destructive/15';
+  if (item.overdue || item.failed) return 'border-destructive bg-destructive/15';
+  if (item.layer === 'routineRuns') return 'border-chart-3 bg-chart-3/20';
   if (item.layer === 'wakeUps') return 'border-chart-4 bg-chart-4/20';
   if (item.layer === 'expiry') return 'border-muted-foreground/50 bg-muted';
   if (item.ref.kind === 'reminder' && item.ref.entry.kind === 'event') {
@@ -24,9 +25,16 @@ export function entryLabel(item: CalendarItem, now: number): string {
       ? CALENDAR.wakes(item.title)
       : item.layer === 'expiry'
         ? CALENDAR.expires(item.title)
-        : `${item.ref.kind === 'reminder' ? REMINDERS.kinds[item.ref.entry.kind] : ''}: ${item.title}`;
+        : item.layer === 'routineRuns'
+          ? CALENDAR.routineRun(item.title)
+          : `${item.ref.kind === 'reminder' ? REMINDERS.kinds[item.ref.entry.kind] : ''}: ${item.title}`;
   const when = item.allDay ? CALENDAR.allDay : whenLabel(item.start, now);
-  const extra = [item.overdue ? CALENDAR.overdue : '', item.projected ? CALENDAR.repeats : '']
+  const routine = item.layer === 'routineRuns';
+  const extra = [
+    item.overdue ? CALENDAR.overdue : '',
+    routine && item.projected ? CALENDAR.comingRun : '',
+    routine ? (item.note ?? '') : item.projected ? CALENDAR.repeats : '',
+  ]
     .filter(Boolean)
     .join(', ');
   return `${what}, ${when}${extra ? `, ${extra}` : ''}`;
@@ -79,7 +87,9 @@ export function CalendarEntry({
     >
       <span className={cn('flex min-w-0 items-center gap-1', block && 'w-full')}>
         {item.layer === 'wakeUps' && <AlarmClock aria-hidden="true" className="size-3 shrink-0" />}
-        {item.projected && <Repeat aria-hidden="true" className="size-3 shrink-0" />}
+        {(item.projected || item.layer === 'routineRuns') && (
+          <Repeat aria-hidden="true" className="size-3 shrink-0" />
+        )}
         {time && !block && <span className="shrink-0 tabular-nums">{time}</span>}
         <span className={cn('truncate', block && 'font-medium')}>{item.title}</span>
       </span>
