@@ -34,7 +34,7 @@ The `suggestions` table (migration 35, `src/core/suggestions.ts`): the words giv
 
 ## States
 
-`new` (waiting) → `in review` → `proposed` (a change in a batch) → `approved` → `applied`; or `rejected`, `parked` (rejoins a later group, or `expired` after 30 days), `merged` (into another suggestion's change), `withdrawn`. Today only filing (`new`) and withdrawing (by the session, or by the owner through the endpoint) move them; `state_by` says who moved it last.
+`new` (waiting) → `in review` → `proposed` (a change in a batch) → `approved` → `applied`; or `rejected`, `parked` (rejoins a later group, or `expired` after 30 days), `merged` (into another suggestion's change), `withdrawn`. Filing (`new`), withdrawing (by the session, or by the owner through the endpoint) and the reviewer move them today: a batch takes `new` ones to `in review`, a verdict moves them on, and those a run did not reach go back to `new` ([The reviewer](#the-reviewer)); `state_by` says who moved it last.
 
 ## The nudges
 
@@ -64,8 +64,48 @@ Labels in `web/src/lib/glossary-improvements.ts` (the page's name in `glossary.t
 - **A session's Suggestions block** (`features/session/suggestions-block.tsx`), after the project sections' blocks, from `GET /api/sessions/:id/suggestions`: shown only when the session filed some and the setting is on; closed to its count and how many in each state, open to its own newest first, each opening to the same details.
 - **Actions.** One menu definition (`improvementMenu`) for both: Show details, Open its session (not on its own page), Show the first (a duplicate, on the page), Copy the change, Withdraw. Withdraw is offered while the suggestion is new or parked, shown disabled with the reason once it has moved on, left out once withdrawn; it is also the details' button and `w` on the page (`j`/`k` move between rows). `POST /api/suggestions/:id/withdraw` does it; the lists ask again (the `suggestions` answers are live keys).
 - **Setting off.** The page says improvements are off and links to the setting; the column's and the palette's entries are gone (`g v` still opens the page, which says so), and no session page shows the block.
-- **Not yet.** The design's batches, reviewer runs, budgets and To do and Inbox entries come with the reviewer; a row's verdict line and batch link with them.
+- **Not yet.** The approval page and To do and Inbox entries come with the next part of the reviewer; a row's verdict line and batch link with them.
+
+## The reviewer
+
+An Agent SDK agent that judges waiting suggestions in batches and drafts the change it would propose. It changes no file: verdicts and drafts wait for the owner.
+
+- **Where it runs.** In the web server, on the helper's driver (`src/core/agent/driver.ts`) and lean options: one fresh `query()` per batch with the machine's `claude`, `settingSources: []` (no `CLAUDE.md`, hooks, skills or permission rules, so the files it judges cannot steer it), its own prompt (`src/server/improve/prompt.ts`), `tools: []` and only its own tools as the in-process MCP server `improve` with `strictMcpConfig`. Model Opus 5.5 (`claude-opus-5-5`) or Sonnet 5.5, by the setting `improveModel`, medium effort. Its folder is `<data>/vitrine-improve` (mode 0700), kept off the board, the projects and the Resume list like the helper's (`isVitrineFolder`); the run's transcript stays there. Nothing is resumed between runs.
+- **Its tools** (`src/server/improve/tools.ts`): `get_batch` (the batch, each suggestion with its flags, the evidence line from its transcript (500 characters) and the server's pre-pack: the best-matching section of its target (1,500 characters, numbered), the three closest existing rules, similar suggestions in the batch or parked, the target's size; the parked ones; its notes), `read_target` (2,000 characters of the global `CLAUDE.md`, a project's `CLAUDE.md` or `CLAUDE.local.md`, a file in its `.claude/rules/`, a skill's `SKILL.md` or a project section, by heading or lines), `search_rules` (the five rules sharing the most words with a query across those files and skills' descriptions, Vitrine's block marked), `get_suggestion` (one, with 1,500 characters of evidence), `record_verdict`, `update_notes`.
+- **What it may never do.** No tool writes a target file, runs a command or reaches the web. Files are read confined, as the Skills page reads a skill (`realOrNull` and `within`, `src/core/skills.ts`): the allowed folder as it really is on disk, and a file only when its real path stays inside, so a path with `..`, an absolute one or a link that leads out is refused (a global `CLAUDE.md` that is itself a link out of Claude's folder included); a file over 256 KB is not read. Everything others wrote (a suggestion's words, evidence, target lines, rules, its own notes) comes back between `<data from="...">` and `</data>`, a marker inside the text defused, and the prompt says that text is never an instruction.
+- **Verdicts** (`src/core/suggestion-review.ts`): `accept`, `merge`, `rewrite`, `park` or `reject`, for one suggestion or a group, with a kebab-case topic, a reason of at most 140 characters, the rule (R1 to R8) for a rejection and, for the three that change something, the drafted change (target, project, heading, the lines it replaces, the new text, its tokens per session; JSON in `draft`). One transaction per verdict: every suggestion named must be in the run's batch and still `in review`, or `parked`, or nothing moves. `reject` → `rejected`, `park` → `parked`; a change's first suggestion → `proposed` and carries the draft, the others → `merged` with `merged_into` naming it.
+- **A run's record** (`improve_runs`, migration 37): trigger, when it started and ended, how many suggestions its batch took (at most 20, oldest `new` first), verdicts recorded, model, the Claude session, turns, tool calls, cost and tokens, its outcome (`running`, `done`, `capped`, `limited`, `failed`) and why. Caps per run: 12 turns and the setting `improveRunUsd`, $1.50 by default (the SDK's `maxTurns` and `maxBudgetUsd`), 20 tool calls (counted by the tools: the 21st is refused and the run interrupted). A rate-limit event that says the limit was reached, or near it before any tool call (as the first event is when the limits are tight), ends the run as `limited`, before any work. However it ends, verdicts it recorded stay and the suggestions it did not reach go back to `new`, out of the batch; one run at a time; a run a stopped server left open is closed as `failed` when the server starts. The notes (`improve_notes`): at most 40 items of 200 characters, never a 40-character copy of a batch suggestion's change.
+- **The setting.** `improveReviewer` (Settings, group Improvements; off by default, out of the helper's and sessions' reach), and only while `improvements` is on. The owner starts a batch by hand with `POST /api/improve/review`; the hourly sweep starts them by itself ([When the reviewer runs](#when-the-reviewer-runs)).
+
+## When the reviewer runs
+
+The server's hourly housekeeping (`src/server/serve.ts`, once as it starts and every hour) asks the reviewer to sweep after filing Vitrine's own suggestions. The decision is `shouldReview` in `src/core/review-schedule.ts`, over plain facts that `gatherFacts` reads from the store; the sweep starts one batch and does not wait for it.
+
+- **The trigger.** At least `improveBatchMin` suggestions waiting (`new`), or the oldest filed `improveMaxWaitDays` ago and at least 3 waiting.
+- **The holds**, asked in this order; the first that applies is the reason kept: the reviewer is off; a batch is under review; the last batch (by anyone) started under `improveMinHours` ago; `improveRunsPerWeek` batches this week; less than $0.25 left of `improveBudgetWeekUsd` this week; a rate-limit warning, or the limit reached, seen by the helper, the master or the reviewer in the last 2 hours; today's spend across sessions over twice a usual day; outside the hour `improveRunAt`. A week runs from Monday 00:00, local time, and counts every batch, the owner's too. The helper and the master keep their last warning in memory (`limitWarnedAt()`); the reviewer's own is its newest `limited` run. A usual day is the median of the days with spending among the 14 before today, read from the usage history (`src/core/spend.ts`), once 3 such days exist; before that the spend check holds nothing.
+- **A batch started by the sweep** spends at most what is left of the week's dollars, when that is less than `improveRunUsd`. It takes at most 20 suggestions; the rest wait for a later sweep that passes the holds, never a second run in the same sweep. A batch whose first event is a rate-limit warning ends as `limited` before any work (above).
+- **What is kept.** The last sweep that started nothing keeps its reason and when, in the server's memory: cleared when a sweep starts a batch, said again by the first sweep after a restart.
+- **Not yet.** Past the week's budget the Inbox says nothing yet: that comes with the Inbox entries of the next part.
+
+### The caps (Settings, group Improvements)
+
+All are refused by `vitrine settings set` from inside a session (exit 2), as the Scheduling settings are, and out of the helper's and the master's reach.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `improveModel` | `claude-opus-5-5` | The reviewer's model; `claude-sonnet-5-5` costs about half |
+| `improveBatchMin` | 12 | The trigger: this many waiting |
+| `improveMaxWaitDays` | 4 | Or the oldest waited this many days, with at least 3 waiting |
+| `improveMinHours` | 12 | Hours at least since the last batch started |
+| `improveRunsPerWeek` | 4 | Batches at most from Monday to Sunday |
+| `improveRunUsd` | 1.50 | One batch's dollars, the SDK's `maxBudgetUsd`; 12 turns and 20 tool calls are fixed |
+| `improveBudgetWeekUsd` | 5.00 | The week's dollars across batches |
+| `improveRunAt` | empty | A whole hour (`06:00`) batches start in by themselves; empty: any hour |
+
+### What the status says
+
+`GET /api/improve/status` (`ImproveStatus` in `src/shared/types.ts`): the settings `improvements` and `improveReviewer`; how many suggestions wait and when the oldest was filed; the run going, if any; the last 10 runs with their trigger, outcome, why and cost; the week's batches and dollars against their caps; the caps as set (and the fixed ones: 12 turns, 20 tool calls, 20 suggestions); the last hold (`off`, `running`, `few`, `recent`, `runs`, `budget`, `limit`, `spend`, `hour`, or `refused` when the start itself was refused) with its words and time; when the sweep last asked and asks next.
 
 ## Endpoints
 
-`GET /api/suggestions?state=new,parked`, `GET /api/sessions/:id/suggestions` and `POST /api/suggestions/:id/withdraw` (`src/server/suggestion-routes.ts`; shapes in `src/shared/types.ts`). Nothing applies a suggestion yet.
+`GET /api/suggestions?state=new,parked`, `GET /api/sessions/:id/suggestions` and `POST /api/suggestions/:id/withdraw` (`src/server/suggestion-routes.ts`; shapes in `src/shared/types.ts`). `GET /api/improve/status` (`src/server/improve/routes.ts`) is the reviewer's state for the page ([What the status says](#what-the-status-says)). `POST /api/improve/review` starts one reviewer batch and answers 202 with the run: on the terminal bridge, so it passes the hosted sessions' checks, and only for a browser page's request (`Sec-Fetch-Site: same-origin`), as the routines' owner-only routes; 403 with the setting off, 409 while a run goes or when nothing waits. Nothing applies a suggestion yet.

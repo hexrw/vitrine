@@ -97,6 +97,8 @@ import { isLoopback, PROXY_HEADERS, sameOrigin } from './gate.ts';
 import { releaseHeadBody } from './head.ts';
 import { HELPER_PREFIX, HELPER_STREAM, helperRoutes } from './helper/routes.ts';
 import type { Helper } from './helper/service.ts';
+import { IMPROVE_PREFIX, improveRoutes } from './improve/routes.ts';
+import type { Reviewer } from './improve/service.ts';
 import { lifecycleRoutes } from './lifecycle.ts';
 import { MASTER_PREFIX, MASTER_STREAM, masterRoutes } from './master/routes.ts';
 import type { Master } from './master/service.ts';
@@ -146,6 +148,8 @@ export interface TerminalBridgeOptions {
   helper?: Helper;
   /** The master agent (src/server/master/); its routes, under /api/master, are left out when not given. */
   master?: Master;
+  /** The improvements' reviewer (src/server/improve/); its route, under /api/improve, is left out when not given. */
+  improve?: Reviewer;
   /** The chat view's live state (src/server/chat-live.ts); its writes are left out when not given. */
   chat?: ChatLive;
   /** The scheduler (src/server/scheduler.ts); the wake-up routes are left out when not given. */
@@ -280,6 +284,12 @@ export class TerminalBridge {
     if (
       this.#options.master !== undefined &&
       (path === MASTER_PREFIX || path.startsWith(`${MASTER_PREFIX}/`))
+    ) {
+      return true;
+    }
+    if (
+      this.#options.improve !== undefined &&
+      (path === IMPROVE_PREFIX || path.startsWith(`${IMPROVE_PREFIX}/`))
     ) {
       return true;
     }
@@ -620,6 +630,8 @@ export class TerminalBridge {
     if (this.#options.helper) helperRoutes(app, this.#options.helper, jsonBody);
     // The master agent: its chat, cards pressed, Send as mine (src/server/master/).
     if (this.#options.master) masterRoutes(app, this.#options.master, jsonBody);
+    // The improvements' reviewer: a batch started by the owner (src/server/improve/).
+    if (this.#options.improve) improveRoutes(app, this.#options.improve);
     // Settings' Jira connections: they take an API token, so they sit behind these checks.
     connectionRoutes(app, this.#options.connections ?? {}, jsonBody, db);
     // Open (wake on open), Keep awake, Continue, archive and what it leaves open (lifecycle.ts).

@@ -1676,10 +1676,25 @@ export const suggestions = sqliteTable(
     stateBy: text('state_by'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
+    /** The reviewer's verdict: accept, merge, rewrite, park or reject (suggestion-review.ts). */
+    verdict: text('verdict'),
+    /** Its reason, at most 140 characters, in words the session would understand. */
+    verdictReason: text('verdict_reason'),
+    /** The rejection rule it broke, R1 to R8; null for any other verdict. */
+    verdictRule: text('verdict_rule'),
+    /** The topic key it was judged under (kebab-case, stable across runs): a parked one waits under it. */
+    topic: text('topic'),
+    /** The drafted change, JSON (SuggestionDraft): on the suggestion that carries a group's change. */
+    draft: text('draft'),
+    /** The reviewer run that took it in its batch (improve_runs.id). */
+    batchId: text('batch_id'),
+    /** The suggestion whose change it was merged into, in the same verdict. */
+    mergedInto: text('merged_into'),
   },
   (table) => [
     index('suggestions_session').on(table.sessionId, table.createdAt),
     index('suggestions_state').on(table.state, table.createdAt),
+    index('suggestions_batch').on(table.batchId),
   ],
 );
 
@@ -1704,3 +1719,50 @@ export const masterEvents = sqliteTable(
     index('master_events_hosted').on(table.hostedId, table.kind, table.at),
   ],
 );
+
+/**
+ * One run of the improvements' reviewer (src/server/improve/service.ts): when, how many
+ * suggestions its batch took and how many verdicts it recorded, the model, what it spent and how
+ * it ended (running, done, capped, limited, failed) with why.
+ */
+export const improveRuns = sqliteTable(
+  'improve_runs',
+  {
+    /** 'ir-' and eight hex digits. */
+    id: text('id').primaryKey(),
+    /** review (apply comes later). */
+    mode: text('mode').notNull().default('review'),
+    /** Who started it: owner (by hand) or schedule. */
+    trigger: text('trigger').notNull(),
+    startedAt: integer('started_at').notNull(),
+    endedAt: integer('ended_at'),
+    /** Suggestions its batch took. */
+    suggestions: integer('suggestions').notNull().default(0),
+    /** Verdicts it recorded (one may cover a group). */
+    verdicts: integer('verdicts').notNull().default(0),
+    model: text('model'),
+    /** The Claude session of the run, whose transcript stays in the reviewer's folder. */
+    claudeSessionId: text('claude_session_id'),
+    turns: integer('turns'),
+    toolCalls: integer('tool_calls').notNull().default(0),
+    /** List price, as the SDK reports it. */
+    costUsd: real('cost_usd'),
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens'),
+    /** running, done, capped (turns, tool calls or dollars), limited (usage limits), failed. */
+    outcome: text('outcome').notNull(),
+    /** Why it stopped early, or what failed. */
+    error: text('error'),
+  },
+  (table) => [index('improve_runs_started').on(table.startedAt)],
+);
+
+/** The reviewer's own notes (update_notes): at most 40 short items, read back at every run. */
+export const improveNotes = sqliteTable('improve_notes', {
+  /** 'in-' and eight hex digits. */
+  id: text('id').primaryKey(),
+  text: text('text').notNull(),
+  /** The run that wrote it. */
+  runId: text('run_id'),
+  createdAt: integer('created_at').notNull(),
+});

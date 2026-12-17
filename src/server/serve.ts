@@ -43,6 +43,7 @@ import { ChatLive } from './chat-live.ts';
 import { longRequest } from './chat-routes.ts';
 import { GateLog, gate } from './gate.ts';
 import { Helper, type HelperOptions, helperFolder } from './helper/service.ts';
+import { Reviewer, type ReviewerOptions } from './improve/service.ts';
 import { InboxEvents } from './inbox-events.ts';
 import { lifecycleSweep } from './lifecycle.ts';
 import { serverAnswers } from './master/acts.ts';
@@ -189,6 +190,8 @@ export interface ServeOptions {
   helper?: Pick<HelperOptions, 'sdk' | 'claude'>;
   /** The master agent's Agent SDK and claude (tests hand it a fake). */
   master?: Pick<MasterOptions, 'sdk' | 'claude'>;
+  /** The improvements' reviewer's Agent SDK and claude (tests hand it a fake). */
+  improve?: Pick<ReviewerOptions, 'sdk' | 'claude'>;
 }
 
 export interface Running {
@@ -205,6 +208,7 @@ export function serve({
   github,
   helper: helperOptions,
   master: masterOptions,
+  improve: improveOptions,
 }: ServeOptions = {}): Running {
   const db = open();
   // A backup's snapshot or a restore's staging left by a process stopped midway: a copy of the store.
@@ -283,6 +287,23 @@ export function serve({
       if (process.env.VITRINE_MASTER_DEBUG) console.error(`master: ${line.trimEnd()}`);
     },
   });
+  // The improvements' reviewer (src/server/improve/): a batch of suggestions judged by one fresh
+  // agent run, started by the owner or the hourly sweep; it closes runs a stopped server left open
+  // as it starts. A rate-limit warning the helper or the master saw holds its sweep two hours.
+  const improve = new Reviewer({
+    db,
+    notify: () => hub.notify(),
+    limitSeen: () => {
+      const seen = [helper.limitWarnedAt(), master.limitWarnedAt()].filter(
+        (at): at is number => at !== null,
+      );
+      return seen.length > 0 ? Math.max(...seen) : null;
+    },
+    ...improveOptions,
+    log: (line) => {
+      if (process.env.VITRINE_IMPROVE_DEBUG) console.error(`improve: ${line.trimEnd()}`);
+    },
+  });
   // The scheduler's clock (src/server/scheduler.ts): sessions' wake-ups, delivered through the
   // session daemon's calls; every 15 s (VITRINE_SCHEDULER_TICK_MS for tests) and once at start.
   const scheduler = new Scheduler({
@@ -301,6 +322,7 @@ export function serve({
     slot,
     helper,
     master,
+    improve,
     chat,
   });
   // The names Host may give, read once as the server starts: a change to config.json or the
@@ -410,6 +432,13 @@ export function serve({
     // Vitrine's own improvement suggestions from its signals (src/core/suggestion-signals.ts).
     try {
       if (fileVitrineSuggestions(db, Date.now()).length > 0) hub.notify();
+    } catch (error) {
+      console.error(error);
+    }
+    // The improvements' reviewer: one batch when enough suggestions wait and nothing holds it,
+    // not waited for; otherwise why is kept for its status (src/core/review-schedule.ts).
+    try {
+      improve.sweep();
     } catch (error) {
       console.error(error);
     }

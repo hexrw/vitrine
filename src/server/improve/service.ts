@@ -1,0 +1,272 @@
+// The improvements' reviewer's runner (docs/improvements.md, "The reviewer"): one batch, one
+// fresh Agent SDK query on the helper's driver (src/core/agent/driver.ts) with the machine's
+// claude, the reviewer's own prompt and only its tools, in its own folder (<data>/vitrine-improve,
+// kept off the board). Nothing is resumed between runs. The run is recorded from its start; when
+// it ends, by itself, at a cap (turns, tool calls, dollars), at the usage limits or by a failure,
+// its record says why, the verdicts it recorded stay (each was whole) and the suggestions it did
+// not reach go back to waiting. No file is changed here: verdicts and drafts are for the owner.
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { type ClaudeCheck, checkClaude } from '../../core/agent/claude.ts';
+import { type AgentSdk, agentEnv, loadSdk, startTurn, type Turn } from '../../core/agent/driver.ts';
+import type { Db } from '../../core/db.ts';
+import { claudeDir, homeDir } from '../../core/paths.ts';
+import {
+  gatherFacts,
+  type ReviewDecision,
+  type SweepMemory,
+  shouldReview,
+  statusOf,
+} from '../../core/review-schedule.ts';
+import { secret } from '../../core/secrets.ts';
+import { IMPROVE_FOLDER } from '../../core/sessions.ts';
+import {
+  closeRun,
+  openReview,
+  REVIEW_EFFORT,
+  REVIEW_MODEL,
+  REVIEWER_OFF,
+  RUN_TOOL_CALLS,
+  RUN_TURNS,
+  type RunEnd,
+  type RunRow,
+  recoverRuns,
+  reviewerOn,
+  reviewModel,
+  runUsd,
+} from '../../core/suggestion-review.ts';
+import type { ImproveStatus } from '../../shared/types.ts';
+import { reviewerPrompt, reviewMessage } from './prompt.ts';
+import { IMPROVE_SERVER, type ReviewContext, reviewTools } from './tools.ts';
+
+/** Where the reviewer works: <data>/vitrine-improve, made with mode 0700. */
+export function improveFolder(): string {
+  return join(homeDir(), IMPROVE_FOLDER);
+}
+
+export interface ReviewerOptions {
+  db: Db;
+  /** The Agent SDK (tests hand a fake); imported on first use otherwise. */
+  sdk?: () => Promise<AgentSdk>;
+  /** The machine's claude and its version (tests hand their own). */
+  claude?: () => Promise<ClaudeCheck>;
+  folder?: string;
+  /** Claude Code's folder, whose CLAUDE.md and skills the tools read (tests: a temporary one). */
+  claudeDir?: string;
+  now?: () => number;
+  /** One run's caps: 12 turns, 20 tool calls and the setting improveRunUsd by default. */
+  maxTurns?: number;
+  maxToolCalls?: number;
+  maxBudgetUsd?: number;
+  /** The model; the setting improveModel (Opus 5.5) by default. */
+  model?: string;
+  /**
+   * When the helper or the master last saw a rate-limit warning, or null: the sweep holds batches
+   * for two hours after (src/core/review-schedule.ts).
+   */
+  limitSeen?: () => number | null;
+  /** Told when a run opens and when it closes (the pages' change stream). */
+  notify?: () => void;
+  /** Claude Code's standard error, for the server's log. */
+  log?: (line: string) => void;
+}
+
+export type StartResult =
+  | { run: RunRow; done: Promise<RunRow> }
+  | { error: string; status: 403 | 409 };
+
+/** Why a result's subtype means a cap stopped the run, or null. */
+function capOf(subtype: string, turns: number, usd: number): string | null {
+  if (subtype === 'error_max_turns') return `turns: the cap of ${turns} was reached`;
+  if (subtype === 'error_max_budget_usd')
+    return `dollars: the cap of $${usd.toFixed(2)} was reached`;
+  return null;
+}
+
+/**
+ * Starts one review batch: refused while the reviewer is off, while a run goes or when nothing
+ * waits; otherwise the run is opened and its batch taken at once, and `done` settles with the
+ * closed run's record.
+ */
+export function startReview(
+  o: ReviewerOptions,
+  trigger: 'owner' | 'schedule',
+  usd: number = o.maxBudgetUsd ?? runUsd(o.db),
+): StartResult {
+  if (!reviewerOn(o.db)) return { error: REVIEWER_OFF, status: 403 };
+  const now = o.now ?? Date.now;
+  const opened = openReview(o.db, { trigger, model: o.model ?? reviewModel(o.db) }, now());
+  if ('error' in opened) return opened;
+  o.notify?.();
+  return { run: opened.run, done: runReview(o, opened.run, opened.batch.length, usd) };
+}
+
+/** One batch from start to end: the closed run's record, or why it could not start. */
+export async function reviewBatch(
+  o: ReviewerOptions,
+  trigger: 'owner' | 'schedule' = 'owner',
+): Promise<RunRow | { error: string; status: 403 | 409 }> {
+  const started = startReview(o, trigger);
+  return 'error' in started ? started : started.done;
+}
+
+/** Runs the opened run's query to its end and closes the run; never throws. */
+async function runReview(
+  o: ReviewerOptions,
+  run: RunRow,
+  count: number,
+  maxBudgetUsd: number,
+): Promise<RunRow> {
+  const now = o.now ?? Date.now;
+  const maxTurns = o.maxTurns ?? RUN_TURNS;
+  let turn: Turn | null = null;
+  const ctx: ReviewContext = {
+    db: o.db,
+    runId: run.id,
+    now,
+    claudeDir: o.claudeDir ?? claudeDir(),
+    calls: 0,
+    maxCalls: o.maxToolCalls ?? RUN_TOOL_CALLS,
+    capped: null,
+    stop: () => void turn?.interrupt(),
+  };
+  let end: RunEnd = { outcome: 'failed', error: 'the run ended without a result' };
+  let sessionId: string | null = null;
+  let limited: string | null = null;
+  try {
+    const claude = await (o.claude ?? checkClaude)();
+    if (!claude.ok) {
+      end = { outcome: 'failed', error: claude.why };
+    } else {
+      const sdk = await (o.sdk ?? loadSdk)();
+      const folder = o.folder ?? improveFolder();
+      mkdirSync(folder, { recursive: true, mode: 0o700 });
+      turn = startTurn({
+        sdk,
+        claude: claude.path,
+        cwd: folder,
+        prompt: reviewMessage(run.id, count),
+        resume: null,
+        systemPrompt: reviewerPrompt(),
+        model: run.model ?? REVIEW_MODEL,
+        effort: REVIEW_EFFORT,
+        server: IMPROVE_SERVER,
+        tools: reviewTools(ctx),
+        maxTurns,
+        maxBudgetUsd,
+        env: agentEnv(process.env, secret('anthropicApiKey') ?? null),
+        ...(o.log ? { stderr: o.log } : {}),
+      });
+      for await (const event of turn) {
+        if (event.t === 'session') sessionId = event.id;
+        else if (event.t === 'limit') {
+          // At the limit, or near it before any work: the run ends and the rest waits.
+          if (
+            event.status === 'rejected' ||
+            (event.status === 'allowed_warning' && ctx.calls === 0)
+          ) {
+            limited ??=
+              event.status === 'rejected'
+                ? 'usage limits: the limit was reached'
+                : 'usage limits: near the limit as the run began';
+            await turn.interrupt();
+          }
+        } else if (event.t === 'tool') {
+          if (ctx.capped) await turn.interrupt();
+        } else if (event.t === 'result') {
+          const cap = capOf(event.subtype, maxTurns, maxBudgetUsd);
+          end = {
+            outcome: cap ? 'capped' : event.ok ? 'done' : 'failed',
+            error: cap ?? (event.ok ? null : event.errors.join('; ') || event.subtype),
+            turns: event.turns,
+            costUsd: event.totalCostUsd,
+            inputTokens: event.inputTokens,
+            outputTokens: event.outputTokens,
+          };
+        }
+      }
+    }
+  } catch (error) {
+    end = { outcome: 'failed', error: error instanceof Error ? error.message : String(error) };
+  } finally {
+    turn?.close();
+  }
+  if (limited) end = { ...end, outcome: 'limited', error: limited };
+  else if (ctx.capped) end = { ...end, outcome: 'capped', error: ctx.capped };
+  let closed: RunRow | null = null;
+  try {
+    closed = closeRun(
+      o.db,
+      run.id,
+      { ...end, toolCalls: ctx.calls, claudeSessionId: sessionId },
+      now(),
+    );
+  } catch (error) {
+    o.log?.(`reviewer: closing ${run.id} failed: ${String(error)}\n`);
+  }
+  o.notify?.();
+  return closed ?? run;
+}
+
+/**
+ * The reviewer as the server holds it: its switch, a batch started by hand or by the hourly sweep,
+ * and what it keeps of its sweeps (in memory: the next sweep after a restart says it again).
+ */
+export class Reviewer {
+  readonly #o: ReviewerOptions;
+  readonly #memory: SweepMemory = { hold: null, sweptAt: null };
+
+  constructor(o: ReviewerOptions) {
+    this.#o = o;
+    // Runs a stopped server left open: closed as failed, their suggestions back to waiting.
+    recoverRuns(o.db, (o.now ?? Date.now)());
+  }
+
+  enabled(): boolean {
+    return reviewerOn(this.#o.db);
+  }
+
+  #now(): number {
+    return (this.#o.now ?? Date.now)();
+  }
+
+  /**
+   * The hourly sweep (src/server/serve.ts): starts one batch, without waiting for it, when
+   * shouldReview says so, with at most what is left of the week's dollars; otherwise keeps why. A
+   * batch larger than one run's 20 leaves the rest to a later sweep.
+   */
+  sweep(): ReviewDecision {
+    const now = this.#now();
+    this.#memory.sweptAt = now;
+    const facts = gatherFacts(this.#o.db, now, { limitSeenAt: this.#o.limitSeen?.() ?? null });
+    const decision = shouldReview(now, facts);
+    if (!decision.run) {
+      this.#memory.hold = { reason: decision.hold, why: decision.why, at: now };
+      return decision;
+    }
+    const started = this.start('schedule', decision.usd);
+    if ('error' in started) {
+      this.#memory.hold = { reason: 'refused', why: started.error, at: now };
+      return { run: false, hold: 'refused', why: started.error };
+    }
+    this.#memory.hold = null;
+    return decision;
+  }
+
+  /** The page's view: switches, what waits, the last runs, the week, the last hold. */
+  status(): ImproveStatus {
+    return statusOf(this.#o.db, this.#now(), this.#memory);
+  }
+
+  /**
+   * Starts a batch, with `usd` as its dollar cap (the setting's by default); the run goes on after
+   * the answer.
+   */
+  start(trigger: 'owner' | 'schedule', usd?: number): StartResult {
+    const started = startReview(this.#o, trigger, usd);
+    if (!('error' in started)) {
+      started.done.catch((error: unknown) => this.#o.log?.(`reviewer: ${String(error)}\n`));
+    }
+    return started;
+  }
+}

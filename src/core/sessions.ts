@@ -25,8 +25,9 @@ type SessionRow = typeof t.sessions.$inferSelect;
 
 /**
  * The folders Vitrine's own `claude` runs work in: the task-type classifier's
- * (src/core/classify.ts), the helper's (src/server/helper/) and the master
- * agent's (src/server/master/). Claude Code
+ * (src/core/classify.ts), the helper's (src/server/helper/), the master
+ * agent's (src/server/master/) and the improvements' reviewer's
+ * (src/server/improve/). Claude Code
  * writes a live session file and, for the helper, a transcript for those runs
  * too; they are not the owner's sessions, so a session whose folder is named
  * one of these is never mirrored, listed to resume or made a project.
@@ -34,12 +35,21 @@ type SessionRow = typeof t.sessions.$inferSelect;
 export const CLASSIFIER_FOLDER = 'vitrine-classifier';
 export const HELPER_FOLDER = 'vitrine-helper';
 export const MASTER_FOLDER = 'vitrine-master';
+export const IMPROVE_FOLDER = 'vitrine-improve';
 
-/** Whether a session folder is one of Vitrine's own (the classifier's, the helper's, the master's). */
+/**
+ * Whether a session folder is one of Vitrine's own (the classifier's, the helper's, the master's,
+ * the improvements' reviewer's).
+ */
 export const isVitrineFolder = (cwd: string | null): boolean => {
   if (cwd === null) return false;
   const name = basename(cwd.replace(/\/+$/, ''));
-  return name === CLASSIFIER_FOLDER || name === HELPER_FOLDER || name === MASTER_FOLDER;
+  return (
+    name === CLASSIFIER_FOLDER ||
+    name === HELPER_FOLDER ||
+    name === MASTER_FOLDER ||
+    name === IMPROVE_FOLDER
+  );
 };
 
 interface LiveRecord {

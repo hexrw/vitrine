@@ -9,6 +9,8 @@ import {
   SUGGESTION_ORIGINS,
   SUGGESTION_STATES,
   SUGGESTION_TARGETS,
+  SUGGESTION_VERDICTS,
+  type SuggestionDraft,
   type SuggestionEntry,
   type SuggestionOrigin,
   type SuggestionSource,
@@ -264,6 +266,13 @@ export function createSuggestion(db: Db, s: NewSuggestion, now: number): Suggest
     stateBy: s.source,
     createdAt: now,
     updatedAt: now,
+    verdict: null,
+    verdictReason: null,
+    verdictRule: null,
+    topic: null,
+    draft: null,
+    batchId: null,
+    mergedInto: null,
   };
   db.insert(t.suggestions).values(row).run();
   return row;
@@ -414,6 +423,34 @@ export function suggestionView(r: SuggestionRow): SuggestionEntry {
     stateBy: r.stateBy,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
+    verdict: SUGGESTION_VERDICTS.find((v) => v === r.verdict) ?? null,
+    verdictReason: r.verdictReason,
+    verdictRule: r.verdictRule,
+    topic: r.topic,
+    draft: parseDraft(r.draft),
+    batchId: r.batchId,
+    mergedInto: r.mergedInto,
+  };
+}
+
+/** A stored drafted change (JSON), or null when there is none or it does not read. */
+export function parseDraft(text: string | null): SuggestionDraft | null {
+  if (!text) return null;
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isRecord(v) || typeof v.target !== 'string' || typeof v.text !== 'string') return null;
+  const str = (x: unknown): string | null => (typeof x === 'string' ? x : null);
+  return {
+    target: v.target,
+    projectId: str(v.projectId),
+    heading: str(v.heading),
+    replaces: str(v.replaces),
+    text: v.text,
+    tokens: typeof v.tokens === 'number' && Number.isFinite(v.tokens) ? v.tokens : 0,
   };
 }
 
