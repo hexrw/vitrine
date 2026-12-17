@@ -8,11 +8,21 @@
 //   classified.json what the newest run answered: { type, verdict, attempt, ms,
 //                   costUsd, error }
 //   announced       the session was told what run 1 chose; announced-2... for later runs
+//   told-improve, improve-correction-1/-2, improve-failure, fail-<hash>
+//                   the improvements' nudges (src/hooks/improve.ts)
 //
 // Creating a file with the 'wx' flag is what makes "once" hold when hooks run
 // in parallel: only one of them gets to create it.
 import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { homeDir } from '../core/paths.ts';
 
@@ -50,6 +60,17 @@ export function writeState(sid: string, name: string, content: string): void {
   const dir = sessionDir(sid);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, name), content);
+}
+
+/**
+ * Adds one line to the file and returns how many lines it holds now. Appends are atomic, so hooks
+ * running in parallel each count their own line.
+ */
+export function appendState(sid: string, name: string, line: string): number {
+  const dir = sessionDir(sid);
+  mkdirSync(dir, { recursive: true });
+  appendFileSync(join(dir, name), `${line.replace(/\n/g, ' ')}\n`);
+  return readFileSync(join(dir, name), 'utf8').split('\n').filter(Boolean).length;
 }
 
 export interface Noticed {

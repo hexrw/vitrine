@@ -5,6 +5,13 @@ import { dirname, isAbsolute, resolve } from 'node:path';
 import { refOf } from '../core/card.ts';
 import { addEvidence } from '../core/records.ts';
 import { addItem, guessMime, kindFor, type NewItem, setSession } from '../core/store.ts';
+import {
+  createSuggestion,
+  IMPROVEMENTS_OFF,
+  improvementsOn,
+  type NewSuggestion,
+  suggestionRefusal,
+} from '../core/suggestions.ts';
 import { ITEM_KINDS, type ItemKind, type WorkRecord } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import {
@@ -17,11 +24,14 @@ import {
   printView,
   resolveRef,
   sessionId,
+  warn,
 } from './common.ts';
+import { EXIT_REFUSED, filedLines, readWords, recorded, type Words } from './suggest.ts';
 
 const SOURCES = ['file', 'url', 'diagram', 'note'] as const;
 const ITEM_FIELDS = new Set<string>([...SOURCES, 'kind', 'title', 'caption', 'section', 'for']);
-const TOP_FIELDS = new Set(['items', 'summary', 'pr', 'section', 'for']);
+const TOP_FIELDS = new Set(['items', 'summary', 'pr', 'section', 'for', 'suggest']);
+const SUGGEST_FIELDS = new Set(['change', 'what', 'target', 'why', 'from', 'cmd', 'replaces']);
 const FILE_KINDS: readonly ItemKind[] = ITEM_KINDS.filter((k) => k !== 'link' && k !== 'note');
 
 interface Planned {
@@ -35,6 +45,8 @@ interface Plan {
   items: Planned[];
   summary: string | null;
   pr: string | null;
+  /** Improvements for future sessions (vitrine suggest), filed with the items. */
+  suggestions: Words[];
 }
 
 /** "for": a short name or a list of them. */
@@ -129,6 +141,46 @@ function planItem(
   return { title, for: refs, item: { ...shared, kind: 'note', body: text.note ?? '' } };
 }
 
+/** "suggest": one suggestion or a list, each with vitrine suggest's fields. */
+function planSuggestions(value: unknown, problems: string[]): Words[] {
+  if (value === undefined || value === null) return [];
+  const list = Array.isArray(value) ? value : [value];
+  const out: Words[] = [];
+  list.forEach((entry, n) => {
+    const at = `suggest[${n}]`;
+    if (!isRecord(entry)) {
+      problems.push(`${at}: expected an object with "change", "what" and "target"`);
+      return;
+    }
+    for (const key of Object.keys(entry)) {
+      if (!SUGGEST_FIELDS.has(key)) problems.push(`${at}: unknown field '${key}'`);
+    }
+    const text = (key: string): string | null => {
+      const v = entry[key];
+      if (v === undefined || v === null) return null;
+      if (typeof v === 'string') return v;
+      problems.push(`${at}: ${key} must be a string`);
+      return null;
+    };
+    const from = entry.from;
+    const origins = from === undefined || from === null ? [] : Array.isArray(from) ? from : [from];
+    if (origins.some((o) => typeof o !== 'string'))
+      problems.push(`${at}: from must be a string or a list`);
+    const words = readWords({
+      text: text('change') ?? '',
+      what: text('what') ?? '',
+      target: text('target') ?? '',
+      why: text('why'),
+      from: origins.filter((o): o is string => typeof o === 'string'),
+      cmd: text('cmd'),
+      replaces: text('replaces'),
+    });
+    if ('error' in words) problems.push(`${at}: ${words.error}`);
+    else out.push(words);
+  });
+  return out;
+}
+
 /** Checks the whole manifest; dies listing every problem, or returns what to publish. */
 function plan(raw: unknown, base: string): Plan {
   if (!isRecord(raw) && !Array.isArray(raw)) {
@@ -151,8 +203,11 @@ function plan(raw: unknown, base: string): Plan {
   if (pr !== null && !/^https?:\/\/\S+$/.test(pr.trim())) problems.push('pr: not a URL');
   const section = optional('section');
   const shared = refList(top.for, '', problems);
-  const entries = top.items;
-  if (!Array.isArray(entries) || entries.length === 0) die('batch: the manifest lists no items');
+  const suggestions = planSuggestions(top.suggest, problems);
+  const entries = top.items ?? [];
+  if (!Array.isArray(entries) || (entries.length === 0 && top.suggest === undefined)) {
+    die('batch: the manifest lists no items');
+  }
   const items = entries.map((entry, n) => planItem(entry, `items[${n}]`, base, section, problems));
   if (problems.length > 0) {
     die(
@@ -166,6 +221,7 @@ function plan(raw: unknown, base: string): Plan {
       .map((p) => ({ ...p, for: [...new Set([...shared, ...p.for])] })),
     summary: summary?.trim() || null,
     pr: pr?.trim() || null,
+    suggestions,
   };
 }
 
@@ -182,7 +238,7 @@ async function batch(input: Input): Promise<void> {
     die(`batch: the manifest is not valid JSON (${reason})`);
   }
   const base = source === '-' ? process.cwd() : dirname(resolve(source));
-  const { items, summary, pr } = plan(raw, base);
+  const { items, summary, pr, suggestions } = plan(raw, base);
 
   const { db, sid } = openSession(input);
   guardSections(
@@ -194,6 +250,23 @@ async function batch(input: Input): Promise<void> {
   const records = new Map<string, WorkRecord>();
   for (const ref of new Set(items.flatMap((p) => p.for)))
     records.set(ref, resolveRef(db, sid, ref));
+  // Every suggestion is checked against the caps, with those before it, before anything is published.
+  // While improvements are off they are left out with a word, and the rest is published.
+  const now = Date.now();
+  const filing: NewSuggestion[] = [];
+  const on = suggestions.length === 0 || improvementsOn(db);
+  if (!on) warn(`batch: ${IMPROVEMENTS_OFF}; the rest is published`);
+  for (const [n, words] of on ? suggestions.entries() : []) {
+    const s: NewSuggestion = { ...recorded(db, sid, words.from ?? []), ...words };
+    const refused = suggestionRefusal(db, s, now, filing);
+    if (refused) {
+      die(
+        `batch: suggest[${n}] refused: ${refused.error}; nothing published`,
+        refused.cap ? EXIT_REFUSED : 1,
+      );
+    }
+    filing.push(s);
+  }
   const proofs = new Map<string, number[]>();
   const ids: number[] = [];
   for (const { item, title, for: refs } of items) {
@@ -221,6 +294,8 @@ async function batch(input: Input): Promise<void> {
       if (line) console.log(line);
     }
   }
+  for (const s of filing)
+    for (const line of filedLines(createSuggestion(db, s, now))) console.log(line);
   printView(sid);
   hintGaps(db, sid, ids);
 }
@@ -233,9 +308,11 @@ export const BATCH: CommandSpec[] = [
     details: [
       'For a set of captures from one QA run, and for agents whose chained vitrine commands ' +
         'are refused. The manifest is a JSON object, or just its list of items. Top level: ' +
-        '"items" (required), "summary" (sets the session summary), "pr" (sets the session PR), ' +
-        '"section" (the default section of every item) and "for" (records every item is ' +
-        'evidence of).',
+        '"items" (required unless "suggest" is given), "summary" (sets the session summary), "pr" (sets the session PR), ' +
+        '"section" (the default section of every item), "for" (records every item is ' +
+        'evidence of) and "suggest" (an improvement for future sessions, or a list: "change", ' +
+        '"what", "target" and optionally "why", "from", "cmd", "replaces", as vitrine suggest ' +
+        'takes them; with it, "items" may be left out).',
       'Each item has exactly one source: "file" (a path, relative to the manifest\'s folder, ' +
         'or to the working folder when the manifest comes from stdin), "url" (a link), ' +
         '"diagram" (Mermaid source) or "note" (text). Then "title" (required: what it shows), ' +

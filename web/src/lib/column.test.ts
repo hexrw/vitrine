@@ -11,6 +11,7 @@ import {
   iconsAcross,
   listView,
   nextTheme,
+  topRow,
 } from './column';
 import { sidebarLayout } from './sidebar';
 
@@ -75,13 +76,14 @@ describe('the icon row', () => {
     expect(columnIcons(MAIN)).toEqual([...MAIN, 'search']);
   });
 
-  test('the usual pages: the Calendar and Routines after the Inbox and To do, then the rest, then Search', () => {
+  test('the usual pages: the Calendar, Routines and Improvements after the Inbox and To do, then the rest, then Search', () => {
     expect(columnIcons(sidebarLayout(undefined, undefined).main)).toEqual([
       'board',
       'inbox',
       'todo',
       'calendar',
       'routines',
+      'improvements',
       'sessions',
       'skills',
       'days',
@@ -91,21 +93,43 @@ describe('the icon row', () => {
     ]);
   });
 
-  test('the Calendar and Routines fold into More by the same rule as the others', () => {
+  test('the Calendar, Routines and Improvements fold into More by the same rule as the others', () => {
     const icons = columnIcons(sidebarLayout(undefined, undefined).main);
-    // Eleven across: every icon, no More.
-    expect(iconRow(icons, 328, 28, 2)).toEqual({ shown: icons, more: [] });
-    // Four across: three icons, then More with the Calendar and Routines first.
-    expect(iconRow(icons, 118, 28, 2)).toEqual({ shown: icons.slice(0, 3), more: icons.slice(3) });
-    expect(iconRow(icons, 118, 28, 2).more.slice(0, 2)).toEqual(['calendar', 'routines']);
+    // Twelve across: every icon, no More.
+    expect(topRow(icons, 358, 28, 2)).toEqual({ shown: icons, more: [] });
+    // Five across: three pages, Search, then More with the Calendar, Routines and Improvements first.
+    expect(topRow(icons, 148, 28, 2)).toEqual({
+      shown: ['board', 'inbox', 'todo', 'search'],
+      more: icons.slice(3, -1),
+    });
+    expect(topRow(icons, 148, 28, 2).more.slice(0, 3)).toEqual([
+      'calendar',
+      'routines',
+      'improvements',
+    ]);
   });
 
-  test('at the narrowest column the last three icons go in More, the foot needs none', () => {
+  test('Search never folds: it keeps the place before More, the pages before it fold from the end', () => {
+    expect(topRow(['a', 'b', 'c', 'search'], 118, 28, 2)).toEqual({
+      shown: ['a', 'b', 'c', 'search'],
+      more: [],
+    });
+    expect(topRow(['a', 'b', 'c', 'd', 'search'], 118, 28, 2)).toEqual({
+      shown: ['a', 'b', 'search'],
+      more: ['c', 'd'],
+    });
+    // Without Search it is the plain row.
+    expect(topRow(['a', 'b', 'c', 'd'], 88, 28, 2)).toEqual(
+      iconRow(['a', 'b', 'c', 'd'], 88, 28, 2),
+    );
+  });
+
+  test('at the narrowest column the last four pages go in More, Search stays, the foot needs none', () => {
     // A list of 280 px: each row inside the column's frame is 276 px; 28 px icons, 2 px apart.
     const icons = columnIcons(sidebarLayout(undefined, undefined).main);
-    expect(iconRow(icons, 276, 28, 2)).toEqual({
-      shown: icons.slice(0, 8),
-      more: ['projects', 'usage', 'search'],
+    expect(topRow(icons, 276, 28, 2)).toEqual({
+      shown: [...icons.slice(0, 7), 'search'],
+      more: ['skills', 'days', 'projects', 'usage'],
     });
     expect(footRow(SYSTEM, 5, 276, 28, 2)).toEqual({ shown: SYSTEM, more: [] });
   });

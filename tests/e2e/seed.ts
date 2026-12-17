@@ -39,9 +39,10 @@ import { setSettings } from '../../src/core/settings.ts';
 import { Slot } from '../../src/core/slot.ts';
 import { DEFAULT_LIMITS, defaultConfig, writeConfig } from '../../src/core/slot-config.ts';
 import * as store from '../../src/core/store.ts';
+import { createSuggestion, withdrawSuggestion } from '../../src/core/suggestions.ts';
 import { DAY_MS, sweepTodo } from '../../src/core/todo.ts';
 import { syncSession, upsertPullRequest, upsertWorkItem } from '../../src/core/work.ts';
-import type { RecordKind } from '../../src/shared/types.ts';
+import type { RecordKind, SuggestionOrigin, SuggestionTarget } from '../../src/shared/types.ts';
 import { child } from '../run-cli.ts';
 import {
   ACTIONS,
@@ -64,6 +65,7 @@ import {
   SEEDED_SETTINGS,
   SESSIONS,
   SKILLS_SEED,
+  SUGGESTIONS,
   TRASHED_ITEM,
   WORK_ITEMS,
 } from './fixture.ts';
@@ -1400,6 +1402,45 @@ export async function seed(
 
     // Times as the transcripts have them (adding items moved them to now), and
     // the sessions the owner has already seen: all but the cart and checkout.
+    // Improvements: the cart session's two, the checkout session's duplicate of the first, the
+    // invoices session's withdrawn one and Vitrine's own.
+    const projectOf = (id: string) =>
+      db.select({ p: t.sessions.projectId }).from(t.sessions).where(eq(t.sessions.id, id)).get()
+        ?.p ?? null;
+    const suggest = (
+      sessionId: string | null,
+      s: {
+        text: string;
+        what: string;
+        why: string;
+        target: SuggestionTarget;
+        scope?: string;
+        from: readonly SuggestionOrigin[];
+      },
+      minutesAgo: number,
+    ) =>
+      createSuggestion(
+        db,
+        {
+          source: sessionId ? 'session' : 'vitrine',
+          sessionId,
+          projectId: projectOf(sessionId ?? SESSIONS.cart.id),
+          target: s.target,
+          scope: s.scope ?? null,
+          text: s.text,
+          what: s.what,
+          why: s.why,
+          from: [...s.from],
+        },
+        now - minutesAgo * MINUTE,
+      );
+    suggest(SESSIONS.cart.id, SUGGESTIONS.tests, 50);
+    suggest(SESSIONS.cart.id, SUGGESTIONS.skill, 40);
+    suggest(SESSIONS.checkout.id, SUGGESTIONS.tests, 30);
+    const withdrawn = suggest(SESSIONS.invoices.id, SUGGESTIONS.withdrawn, 20);
+    withdrawSuggestion(db, withdrawn.id, 'session', now - 10 * MINUTE);
+    suggest(null, SUGGESTIONS.vitrine, 5);
+
     for (const s of Object.values(sessions)) {
       const end = s.start + s.minutes * MINUTE;
       const unread = s.id === SESSIONS.cart.id || s.id === SESSIONS.checkout.id;

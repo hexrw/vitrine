@@ -187,6 +187,19 @@ const routinesRoute = createRoute({
   ),
 });
 
+/**
+ * Improvements: what sessions suggest the sessions after them be told, in tabs by state
+ * (docs/improvements.md, "The pages").
+ */
+const improvementsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/improvements',
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/improvements-route')),
+    'ImprovementsRoute',
+  ),
+});
+
 const agendaRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/agenda',
@@ -403,6 +416,7 @@ const routeTree = rootRoute.addChildren([
   todoRoute,
   calendarRoute,
   routinesRoute,
+  improvementsRoute,
   agendaRoute,
   inboxRoute,
   trashRoute,

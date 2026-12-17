@@ -77,14 +77,20 @@ function get(input: Input): void {
 }
 
 /**
- * Inside a Claude Code session the Scheduling group's settings are refused: the caps and the switch
- * that bound what sessions may schedule are the owner's (docs/scheduling.md).
+ * Inside a Claude Code session the Scheduling and Improvements groups' settings are refused: the
+ * caps and the switches that bound what sessions may schedule or suggest are the owner's
+ * (docs/scheduling.md, docs/improvements.md).
  */
 const insideSession = () => !!(process.env.CLAUDE_CODE_SESSION_ID || process.env.VITRINE_TERMINAL);
+const OWNERS_GROUPS: Partial<Record<SettingDefinition['group'], string>> = {
+  scheduling: 'Scheduling',
+  improvements: 'Improvements',
+};
 function ownersOnly(def: SettingDefinition): void {
-  if (def.group === 'scheduling' && insideSession()) {
+  const group = OWNERS_GROUPS[def.group];
+  if (group && insideSession()) {
     throw new CliError(
-      `${def.key} is one of the Scheduling settings, which only the owner changes: in Settings, or with vitrine settings outside a Claude Code session`,
+      `${def.key} is one of the ${group} settings, which only the owner changes: in Settings, or with vitrine settings outside a Claude Code session`,
       2,
     );
   }
@@ -106,12 +112,12 @@ function reset(input: Input): void {
   const key = input.str('key');
   const done = checked((db) => {
     if (key !== undefined) ownersOnly(definitionOf(key));
-    // Every setting, from inside a session: every one but the owner's Scheduling group.
+    // Every setting, from inside a session: every one but the owner's groups.
     const keys =
       key !== undefined
         ? [definitionOf(key).key]
         : insideSession()
-          ? SETTINGS.filter((d) => d.group !== 'scheduling').map((d) => d.key)
+          ? SETTINGS.filter((d) => !OWNERS_GROUPS[d.group]).map((d) => d.key)
           : null;
     return { keys, all: resetSettings(db, keys) };
   });
@@ -123,7 +129,7 @@ function reset(input: Input): void {
     console.log(
       done.keys === null
         ? 'every setting is back to its default'
-        : 'every setting but the Scheduling group’s is back to its default',
+        : 'every setting but the Scheduling and Improvements groups’ is back to its default',
     );
     return;
   }

@@ -59,7 +59,7 @@ test('a click on Usage while the server restarts: an error page within seconds, 
         ? route.abort('connectionrefused')
         : route.continue(),
   );
-  // Usage is among the column's last icons: at this window's width it sits in More pages.
+  // At 1280 px the column's row holds eight pages, Search and More: Usage is in More.
   await page.getByRole('button', { name: 'More pages' }).click();
   const clicked = Date.now();
   await page

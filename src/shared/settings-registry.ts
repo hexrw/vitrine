@@ -79,6 +79,12 @@ export const SETTING_GROUPS: SettingGroup[] = [
     description:
       'A session Vitrine runs may ask to be woken at a time with a note to itself (vitrine wake). These caps hold every wake-up; only you change them, here or with vitrine settings outside a session. Wake-ups run only while this Mac is awake.',
   },
+  {
+    id: 'improvements',
+    label: 'Improvements',
+    description:
+      'A session may suggest a change to the instructions future sessions get (vitrine suggest), kept for you to review. Only you change these, here or with vitrine settings outside a session.',
+  },
 ];
 
 const SIDEBAR_OPTIONS: SettingOption[] = [
@@ -87,6 +93,7 @@ const SIDEBAR_OPTIONS: SettingOption[] = [
   { value: 'todo', label: 'To do' },
   { value: 'calendar', label: 'Calendar' },
   { value: 'routines', label: 'Routines' },
+  { value: 'improvements', label: 'Improvements' },
   { value: 'sessions', label: 'Sessions' },
   { value: 'skills', label: 'Skills' },
   { value: 'days', label: 'Day by day' },
@@ -1248,6 +1255,17 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     max: 100,
     step: 1,
     unit: 'seconds',
+    helper: 'never',
+  },
+
+  // --------------------------------------------------------------- improvements
+  improvements: {
+    group: 'improvements',
+    type: 'boolean',
+    label: 'Let sessions suggest improvements',
+    description:
+      'Off: sessions are not reminded to suggest, vitrine suggest files nothing and Vitrine files none of its own. Suggestions already kept stay.',
+    default: true,
     helper: 'never',
   },
 };

@@ -600,6 +600,18 @@ export const MIGRATIONS: readonly Migration[] = [
    CREATE INDEX IF NOT EXISTS routine_runs_routine ON routine_runs (routine_id, due_at);
    CREATE INDEX IF NOT EXISTS routine_runs_hosted ON routine_runs (hosted_id);
    CREATE INDEX IF NOT EXISTS routine_runs_started ON routine_runs (started_at);`,
+  // Improvements (src/core/suggestions.ts, docs/improvements.md): what a session suggests future
+  // sessions be told (a change to an instructions file, a skill, a setting), with where it came
+  // from and its state. A table of its own: nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS suggestions (
+     id TEXT PRIMARY KEY, source TEXT NOT NULL DEFAULT 'session', session_id TEXT,
+     hosted_id TEXT, project_id TEXT, cwd TEXT, branch TEXT, model TEXT,
+     target TEXT NOT NULL, scope TEXT, text TEXT NOT NULL, what TEXT NOT NULL, why TEXT,
+     origins TEXT, cmd TEXT, replaces TEXT, prompt_uuid TEXT, failure_uuid TEXT,
+     suspicious TEXT, duplicate_of TEXT, state TEXT NOT NULL DEFAULT 'new', state_at INTEGER,
+     state_by TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+   CREATE INDEX IF NOT EXISTS suggestions_session ON suggestions (session_id, created_at);
+   CREATE INDEX IF NOT EXISTS suggestions_state ON suggestions (state, created_at);`,
 ];
 
 /**

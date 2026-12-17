@@ -80,6 +80,17 @@ describe('the registry', () => {
     }
   });
 
+  test('improvements: on by default, in its own group, out of the helper’s reach', () => {
+    expect(def('improvements')).toMatchObject({
+      group: 'improvements',
+      type: 'boolean',
+      default: true,
+      helper: 'never',
+    });
+    expect(SETTING_GROUPS.at(-1)?.id).toBe('improvements');
+    expect(DEFAULT_SETTINGS.improvements).toBe(true);
+  });
+
   test('a store with nothing in it answers every setting at its default', () => {
     const settings = getSettings(db) as unknown as Record<string, unknown>;
     expect(Object.keys(settings).sort()).toEqual(SETTINGS.map((s) => s.key).sort());

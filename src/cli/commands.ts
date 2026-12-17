@@ -19,6 +19,7 @@ import { SECTION_COMMANDS } from './sections.ts';
 import { SESSION } from './session.ts';
 import { SETTINGS_COMMANDS } from './settings.ts';
 import { SLOT } from './slot.ts';
+import { SUGGEST } from './suggest.ts';
 import { WAKE } from './wake.ts';
 
 // biome-ignore format: a list
@@ -33,7 +34,7 @@ const ORDER = [
   'hooks', 'hook', 'mcp',
   'slot status', 'slot queue', 'slot acquire', 'slot release', 'slot keep', 'slot unkeep',
   'slot count', 'slot on', 'slot off',
-  'classify', 'compact', 'compact path', 'wake', 'remind', 'routine',
+  'classify', 'compact', 'compact path', 'wake', 'remind', 'routine', 'suggest',
   'session list', 'session new', 'session attach', 'session prompt', 'session keys',
   'session wait', 'session read', 'session stop', 'session wake', 'session rename', 'session rm',
   'session import-herdr', 'session daemon',
@@ -41,7 +42,7 @@ const ORDER = [
 // biome-ignore format: a list
 const COMMANDS = [
   ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...SLOT,
-  ...SESSION, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP,
+  ...SESSION, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST,
 ].sort(
   (a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name),
 );

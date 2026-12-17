@@ -73,6 +73,7 @@ import { KindFilter } from './kind-filter';
 import { Lightbox, type Shot } from './lightbox';
 import { ProjectSectionBlock } from './project-section-block';
 import { RecordList } from './record-list';
+import { SuggestionsBlock } from './suggestions-block';
 import { VerifiedBlock } from './verified-block';
 
 const MEMORY = 'vitrine.rows';
@@ -417,6 +418,8 @@ export function SessionRows({
     taken.add(key);
     return key;
   });
+  // The Suggestions block's anchor, after the sections'.
+  const suggestionsKey = taken.has('suggestions') ? 'suggestions-block' : 'suggestions';
   const isCheck = (anchor: string) => {
     const id = /^record-(.+)$/.exec(anchor)?.[1];
     return !!id && records.some((r) => r.id === id && r.kind === 'verification');
@@ -711,6 +714,12 @@ export function SessionRows({
           />
         );
       })}
+      <SuggestionsBlock
+        id={suggestionsKey}
+        sessionId={sessionId}
+        open={state.open.includes(suggestionsKey)}
+        onOpenChange={(open) => setOpen(suggestionsKey, open)}
+      />
       <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3">
         <h2 className="font-semibold text-[0.9375rem] tracking-[-0.01em]">
           {EVIDENCE}{' '}

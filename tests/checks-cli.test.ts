@@ -2,14 +2,20 @@
 // the new options of verify, criterion and mark, a check not verified, `vitrine verified`,
 // the hints under "worth a look" in card and ls, and the reminders, each said once (after
 // the summary, after a pull request is opened, at session start), and the owner's "Looks
-// right" or "Not right" told to the session at its next prompt.
+// right" or "Not right" told to the session at its next prompt. The improvements' line rides the
+// first end-of-work moment (src/hooks/improve.ts).
 import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { rmSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { ICON_NOTE } from '../src/cli/hook.ts';
 import { type Db, open } from '../src/core/db.ts';
 import { createRecord, listRecords } from '../src/core/records.ts';
 import * as store from '../src/core/store.ts';
+import { END_NOTE } from '../src/hooks/improve.ts';
 import { BASE, makeCli } from './run-cli.ts';
+
+/** The improvements' end-of-work line as `vitrine summary` writes it on stderr. */
+const END_LINE = `vitrine: ${END_NOTE.replace(/^Vitrine: /, '')}\n`;
 
 // Several child processes per test: more than the default 5 s on a slow machine.
 setDefaultTimeout(30_000);
@@ -207,7 +213,8 @@ describe('hints and reminders', () => {
     expect(first.err).toBe(
       'vitrine: worth a look before reporting: a visible change, with no capture, steps to ' +
         'reproduce or check-it-yourself line yet; c1 met with no check behind it (vitrine card). ' +
-        'End the reply with what vitrine verified prints.\n',
+        'End the reply with what vitrine verified prints.\n' +
+        END_LINE,
     );
     expect((await run(['summary', 'The cart shows the new total, again.'], SID2)).err).toBe('');
   });
@@ -220,7 +227,8 @@ describe('hints and reminders', () => {
     expect(said).toBe(
       'Vitrine: a pull request is open. Record how you confirmed the work (vitrine verify, with ' +
         '--cmd, or --step and --check-yourself for what a person sees; --not-verified --why for ' +
-        'what you did not check), then end the reply with what vitrine verified prints.',
+        'what you did not check), then end the reply with what vitrine verified prints.\n' +
+        END_NOTE,
     );
     expect(await hook('post-tool', sid, bash('gh pr create --fill'))).toBeNull();
     // A session with hints hears them instead, within the budget.
@@ -229,8 +237,8 @@ describe('hints and reminders', () => {
       'Vitrine, a pull request is open; worth a look: a visible change, with no capture',
     );
     expect(ui?.length).toBeLessThanOrEqual(300);
-    // A session with checks and nothing to suggest hears nothing.
-    expect(await hook('post-tool', SID, bash('gh pr create'))).toBeNull();
+    // A session with checks and nothing to suggest hears only the improvements' line, once.
+    expect(await hook('post-tool', SID, bash('gh pr create'))).toBe(END_NOTE);
   });
 
   test('session start says the hints once, after the card', async () => {
@@ -283,9 +291,10 @@ describe('hints and reminders', () => {
       { kind: 'human', text: 'Looks right', category: 'checked', asked: true },
       'owner',
     );
+    // The third real prompt of a session with no icon also carries the icon's word.
     expect(await prompt()).toBe(
       'Vitrine, from the owner, on your checks: "Looks right". Act on it; do not ask them to ' +
-        'check again unless something changed.',
+        `check again unless something changed.\n${ICON_NOTE}`,
     );
     expect(await prompt()).toBeNull();
   });
@@ -298,7 +307,7 @@ describe('hints and reminders', () => {
     await run(['criterion', 'Shown'], sid);
     await run(['mark', 'c1', 'met'], sid);
     expect((await run(['card'], sid)).out).not.toContain('worth a look');
-    expect((await run(['summary', 'Done.'], sid)).err).toBe('');
+    expect((await run(['summary', 'Done.'], sid)).err).toBe(END_LINE);
     expect(await hook('post-tool', sid, bash('gh pr create'))).toBeNull();
   });
 });

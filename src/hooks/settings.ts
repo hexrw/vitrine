@@ -39,7 +39,14 @@ export interface HookSpec {
   /** Tool or source filter; null for none. */
   matcher: string | null;
   /** The argument of `vitrine hook`. */
-  arg: 'session-start' | 'prompt' | 'post-tool' | 'stop' | 'pre-tool' | 'session-end';
+  arg:
+    | 'session-start'
+    | 'prompt'
+    | 'post-tool'
+    | 'post-tool-failure'
+    | 'stop'
+    | 'pre-tool'
+    | 'session-end';
 }
 
 /** The hooks Vitrine installs. */
@@ -51,6 +58,8 @@ export const HOOKS: readonly HookSpec[] = [
     matcher: 'Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*',
     arg: 'post-tool',
   },
+  // Improvements: the same command failing three times (src/hooks/improve.ts).
+  { event: 'PostToolUseFailure', matcher: 'Bash', arg: 'post-tool-failure' },
   // Self-compaction: the end of a turn, after a reminder that went unanswered (docs/compaction.md).
   { event: 'Stop', matcher: null, arg: 'stop' },
 ];
@@ -96,12 +105,12 @@ export const askHooked = (text: string): boolean => preToolSees(text, ASK_TOOL);
 
 /**
  * Rules Vitrine adds to `permissions.allow`: `vitrine compact` carries the handoff and schedules
- * the compaction, `vitrine wake` sets a wake-up, `vitrine remind` a reminder for the owner and
+ * the compaction, `vitrine wake` sets a wake-up, `vitrine remind` a reminder for the owner,
  * `vitrine routine` proposes a routine (it runs nothing until the owner accepts it on the Routines
- * page; inside a session the command only lists, shows and proposes): things a session must be
- * able to do by itself (Claude Code asks before any unlisted command in Manual and accept-edits
- * mode). The question tool's rule is here for the same reason: a
- * session's question for the owner must not wait behind a permission prompt first.
+ * page; inside a session the command only lists, shows and proposes) and `vitrine suggest` files
+ * an improvement: things a session must be able to do by itself (Claude Code asks before any
+ * unlisted command in Manual and accept-edits mode). The question tool's rule is here for the
+ * same reason: a session's question for the owner must not wait behind a permission prompt first.
  */
 export const ALLOW_RULES: readonly string[] = [
   'Bash(vitrine compact *)',
@@ -109,6 +118,7 @@ export const ALLOW_RULES: readonly string[] = [
   'Bash(vitrine remind *)',
   'Bash(vitrine routine *)',
   'mcp__vitrine__ask_owner',
+  'Bash(vitrine suggest *)',
 ];
 
 const TIMEOUT = 10;
@@ -116,7 +126,7 @@ const TIMEOUT = 10;
 /** True for a command Vitrine installed: `<path>/vitrine hook <event>`. */
 export const isVitrineCommand = (command: unknown): boolean =>
   typeof command === 'string' &&
-  /(^|[/\s'"])vitrine['"]? hook (session-start|prompt|post-tool|stop|pre-tool|session-end)\b/.test(
+  /(^|[/\s'"])vitrine['"]? hook (session-start|prompt|post-tool-failure|post-tool|stop|pre-tool|session-end)\b/.test(
     command,
   );
 

@@ -21,6 +21,7 @@ import {
   Keyboard,
   LayoutGrid,
   Library,
+  Lightbulb,
   List,
   ListChecks,
   type LucideIcon,
@@ -70,6 +71,7 @@ import {
   BOARD,
   GROUP_BY,
   GROUP_LABEL,
+  IMPROVEMENTS_PAGE,
   INBOX_PAGE,
   LAYOUT_LABEL,
   MASTER,
@@ -494,6 +496,19 @@ export default function CommandPalette({
       icon: CalendarDays,
       run: then(() => void navigate({ to: '/calendar', search: { view: 'agenda' } })),
     },
+    // No page while the improvements setting is off (docs/improvements.md).
+    ...(appSettings?.improvements === false
+      ? []
+      : [
+          {
+            id: 'improvements',
+            label: IMPROVEMENTS_PAGE,
+            words: 'suggestions suggest improve instructions rules skills review withdraw',
+            icon: Lightbulb,
+            hint: hintOf('goImprovements'),
+            run: then(() => void navigate({ to: '/improvements' })),
+          },
+        ]),
     {
       id: 'todo',
       label: TODO_PAGE,

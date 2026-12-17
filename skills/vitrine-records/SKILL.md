@@ -99,6 +99,16 @@ Link the items that prove a record. `-e 12` on `verify`, `untracked`, `human` an
 
 When the session-start note lists this project's sections, they are the owner's instructions for every session of the project: fill each as it asks when it is expected, with `vitrine section "<title>" --summary "..."` (a `--step` per step when asked), items published with `--section "<title>"`, or `--na "<why>"` when it does not apply. `vitrine section` shows what is still missing.
 
+## Suggesting an improvement
+
+Suggest only what a different session, on different work, would get wrong in the same way. One incident is enough only when the owner corrected you or a rule is plainly missing; otherwise let it happen again first. Say where it goes (`--target`) and give the exact words as they should read there, with the reason (`--why`). Check your instructions first: if a rule already covers it and you broke it, say that instead ("rule exists, was not followed"). Most sessions should suggest nothing.
+
+```sh
+vitrine suggest "Run one test file per command; CI runs the rest." --what "Ran the whole tests folder and the machine stalled" --target project --from owner --why "The owner stopped the run twice"
+```
+
+File it once the task is done, inside the end-of-work `vitrine batch` when you run one (`"suggest": {"change": ..., "what": ..., "target": ...}`), not as a call of its own. A hook may remind you at the end of the work, after the owner corrects you, or after the same command fails three times; when nothing qualifies, let it pass. Your own follow-ups are `vitrine wake`; one project's facts belong in its sections.
+
 ## Worked example: a bugfix
 
 The user asks: "Removing a coupon doesn't change the cart total, fix it."

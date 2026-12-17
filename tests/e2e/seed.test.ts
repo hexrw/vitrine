@@ -7,7 +7,15 @@ import { sessionDiff } from '../../src/core/diff.ts';
 import { sessionPlan } from '../../src/core/plan.ts';
 import * as store from '../../src/core/store.ts';
 import { ITEM_KINDS, RECORD_KINDS } from '../../src/shared/types.ts';
-import { ACTIONS, BRANCH, CART_SECTIONS, CHANGED_FILE, SESSIONS, TRASHED_ITEM } from './fixture.ts';
+import {
+  ACTIONS,
+  BRANCH,
+  CART_SECTIONS,
+  CHANGED_FILE,
+  SESSIONS,
+  SUGGESTIONS,
+  TRASHED_ITEM,
+} from './fixture.ts';
 import { seed } from './seed.ts';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'vitrine-seed-test-'));
@@ -127,6 +135,50 @@ describe('the seeded store', () => {
         versions: 1,
       },
     ]);
+  });
+
+  test('holds five suggestions: two new from one session, a duplicate, a withdrawn one, Vitrine’s', () => {
+    const rows = db.sqlite
+      .query(
+        'SELECT id, source, session_id, text, state, duplicate_of FROM suggestions ORDER BY created_at',
+      )
+      .all() as {
+      id: string;
+      source: string;
+      session_id: string | null;
+      text: string;
+      state: string;
+      duplicate_of: string | null;
+    }[];
+    expect(rows.map(({ id: _, duplicate_of: __, ...r }) => r)).toEqual([
+      {
+        source: 'session',
+        session_id: SESSIONS.cart.id,
+        text: SUGGESTIONS.tests.text,
+        state: 'new',
+      },
+      {
+        source: 'session',
+        session_id: SESSIONS.cart.id,
+        text: SUGGESTIONS.skill.text,
+        state: 'new',
+      },
+      {
+        source: 'session',
+        session_id: SESSIONS.checkout.id,
+        text: SUGGESTIONS.tests.text,
+        state: 'new',
+      },
+      {
+        source: 'session',
+        session_id: SESSIONS.invoices.id,
+        text: SUGGESTIONS.withdrawn.text,
+        state: 'withdrawn',
+      },
+      { source: 'vitrine', session_id: null, text: SUGGESTIONS.vitrine.text, state: 'new' },
+    ]);
+    expect(rows[2]?.duplicate_of).toBe(rows[0]?.id ?? 'none');
+    expect(rows.filter((r) => r.duplicate_of !== null)).toHaveLength(1);
   });
 
   test('has work items and pull requests with titles and states', () => {

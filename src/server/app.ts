@@ -127,6 +127,7 @@ import { reminderRoutes } from './reminder-routes.ts';
 import { sectionRoutes } from './section-routes.ts';
 import { settingsRoutes, writeRefused } from './settings-routes.ts';
 import { skillRoutes } from './skill-routes.ts';
+import { suggestionRoutes } from './suggestion-routes.ts';
 import { usageRoutes } from './usage-routes.ts';
 
 /**
@@ -744,6 +745,7 @@ export function createApp({
   settingsRoutes(app, db, { notify: () => hub.notify() });
   inboxRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
   reminderRoutes(app, db, { notify: () => hub.notify() });
+  suggestionRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
   usageRoutes(app, db, { indexer });
   iconRoutes(app, db, icons, { notify: (sessions) => hub.notify(sessions) });
 

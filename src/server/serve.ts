@@ -30,6 +30,7 @@ import { skillPlaces } from '../core/skills.ts';
 import { sweepSkillsTrash } from '../core/skills-manage.ts';
 import { applyVideoRetention } from '../core/storage.ts';
 import { purgeExpiredTrash } from '../core/store.ts';
+import { fileVitrineSuggestions } from '../core/suggestion-signals.ts';
 import { ProviderSync } from '../core/sync.ts';
 import { TicketSearch } from '../core/ticket-search.ts';
 import { sweepTodo } from '../core/todo.ts';
@@ -403,6 +404,12 @@ export function serve({
     try {
       if (sweepInbox(db) > 0) hub.notify();
       inbox.hourly();
+    } catch (error) {
+      console.error(error);
+    }
+    // Vitrine's own improvement suggestions from its signals (src/core/suggestion-signals.ts).
+    try {
+      if (fileVitrineSuggestions(db, Date.now()).length > 0) hub.notify();
     } catch (error) {
       console.error(error);
     }

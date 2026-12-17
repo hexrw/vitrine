@@ -34,6 +34,7 @@ export const LIVE_KEYS = [
   'inbox',
   'chat-requests',
   'slot',
+  'suggestions',
 ] as const;
 
 /**

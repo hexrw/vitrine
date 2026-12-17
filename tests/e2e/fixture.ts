@@ -294,3 +294,40 @@ export const ROUTINES_SEED = {
     prompt: 'List the dependencies with a newer major version and what each upgrade would take.',
   },
 } as const;
+
+/**
+ * Improvements (docs/improvements.md): the cart session's two new suggestions, the checkout
+ * session's repeat of the first (a duplicate of it), the invoices session's withdrawn one and one
+ * Vitrine filed itself.
+ */
+export const SUGGESTIONS = {
+  tests: {
+    text: 'Run one test file per command, never a whole folder.',
+    what: 'Ran the whole tests folder and the machine stalled',
+    why: 'Every session that tests hits it',
+    target: 'project',
+    from: ['owner'],
+  },
+  skill: {
+    text: 'Name the file a rule goes in before writing it.',
+    what: 'Wrote the rule into the wrong file',
+    why: 'Reviews ask for rules often',
+    target: 'skill',
+    scope: 'review',
+    from: ['failure'],
+  },
+  withdrawn: {
+    text: 'Ask before renaming a column the export reads.',
+    what: 'Renamed a column and the export broke',
+    why: 'Exports read columns by name',
+    target: 'project',
+    from: ['failure'],
+  },
+  vitrine: {
+    text: 'Keep subagent briefs under one page.',
+    what: 'Three sessions flagged heavy use from long briefs',
+    why: 'Long briefs cost every session',
+    target: 'global',
+    from: ['repeat'],
+  },
+} as const;
