@@ -6,12 +6,14 @@ import { type ColdRule, coldSend } from '@shared/cold-send';
 import type {
   ChatAnswer,
   HelperStep,
+  MasterActs,
   MasterCard,
   MasterEvent,
   MasterMessage,
+  MasterNote,
   MasterState,
 } from '@shared/types';
-import { CARD, CARD_TITLE, MASTER_STEP, MASTER_TEXT } from './glossary-master';
+import { CARD, CARD_TITLE, MASTER_STEP, MASTER_TEXT, NOTE } from './glossary-master';
 import { cardWhere, clockOf, stepLabel as helperStepLabel, money } from './helper';
 
 export { clockOf, money };
@@ -195,6 +197,40 @@ export function cardTitle(card: MasterCard): string {
     return CARD.letSleep(card.target?.title ?? '');
   const title = card.target?.title ?? card.start?.title ?? '';
   return CARD_TITLE[card.kind](title);
+}
+
+/** A note's heading: what a watch or an event rule posted, about which session. */
+export function noteTitle(note: MasterNote): string {
+  const title = note.target.title;
+  switch (note.kind) {
+    case 'reply':
+      return NOTE.reply(title);
+    case 'question':
+      return NOTE.question(title);
+    case 'waiting':
+      return NOTE.waiting(title);
+    case 'failed':
+      return NOTE.failed(title);
+    case 'heavy':
+      return NOTE.heavy(title);
+    case 'cache':
+      return NOTE.cache(title);
+    default:
+      return NOTE.ended(title);
+  }
+}
+
+/**
+ * An answer card an event posted holds no suggestion: the owner chooses on To do's card inside it,
+ * and the card has no button of its own.
+ */
+export function choosesOnHeld(card: MasterCard): boolean {
+  return !!card.answer?.request && !card.answer.answer;
+}
+
+/** Whether the stop switch shows on: anything but Off (the state's word first, then the setting). */
+export function actsSwitchOn(acts: MasterActs | null | undefined): boolean {
+  return (acts ?? 'spoken') !== 'off';
 }
 
 /** The card's button. */

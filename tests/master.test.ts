@@ -425,6 +425,7 @@ function masterWith(options: Partial<MasterOptions> = {}): Master {
     now: () => clock,
     folder: FOLDER,
     watchEveryMs: 60_000,
+    eventsEveryMs: 0,
     reply: () => replyText,
     answers: answersFake,
     ...options,

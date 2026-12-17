@@ -41,6 +41,7 @@ export const sendMaster = (body: MasterSend) => masterApi<MasterState>('/message
 export const stopMaster = () => masterApi<MasterState>('/stop', post());
 export const newMasterConversation = () => masterApi<MasterState>('/new', post());
 export const masterOff = () => masterApi<MasterState>('/off', post());
+export const masterOn = () => masterApi<MasterState>('/on', post());
 export const pressCard = (id: string, body: MasterPress = {}) =>
   masterApi<MasterState>(`/cards/${encodeURIComponent(id)}`, post(body));
 export const undoAct = (id: string) =>

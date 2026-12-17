@@ -13,13 +13,14 @@ import { RequestCard } from '@/features/chat/request-card';
 import { CardFrame } from '@/features/conversation/card-frame';
 import { loadNewSessionDialog } from '@/lazy';
 import { answerPlan } from '@/lib/answers';
-import { CARD, MEMORY_TEXT } from '@/lib/glossary-master';
+import { CARD, MEMORY_TEXT, NOTE } from '@/lib/glossary-master';
 import {
   answerWords,
   cardLines,
   cardPress,
   cardStatus,
   cardTitle,
+  choosesOnHeld,
   pressable,
   sendTicks,
 } from '@/lib/master';
@@ -296,6 +297,8 @@ export function Card({
                   {b.label}
                 </Button>
               ))
+            ) : choosesOnHeld(card) ? (
+              <p className="text-muted-foreground text-xs">{NOTE.chooseOnCard}</p>
             ) : (
               <Button
                 ref={button}

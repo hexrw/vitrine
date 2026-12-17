@@ -1,14 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 import type { MasterCard, MasterMessage, MasterState } from '@shared/types';
 import {
+  actsSwitchOn,
   applyEvent,
   cannotSend,
   cardLines,
   cardPress,
   cardStatus,
   cardTitle,
+  choosesOnHeld,
   directCold,
   mentionAt,
+  noteTitle,
   pickMatches,
   repliesUnder,
   sendTicks,
@@ -381,5 +384,66 @@ describe('stage B: sends and answers', () => {
       'A message from the master',
       'Permission answered through the master',
     ]);
+  });
+});
+
+describe('acting on events', () => {
+  const target = { hosted: 'h1', title: 'Docs sweep', project: 'Shop' };
+
+  test('each note names its session in the words of its kind', () => {
+    const at = NOW;
+    expect(noteTitle({ kind: 'waiting', target, text: 'Allow Bash?', at })).toBe(
+      'Docs sweep waits on you',
+    );
+    expect(noteTitle({ kind: 'failed', target, text: 'It ended unexpectedly.', at })).toBe(
+      'Docs sweep stopped',
+    );
+    expect(noteTitle({ kind: 'heavy', target, text: 'It costs 4x the usual so far.', at })).toBe(
+      'Docs sweep costs more than usual',
+    );
+    expect(noteTitle({ kind: 'cache', target, text: '', at })).toBe(
+      'Docs sweep: answers wait, its cache is about to go',
+    );
+    expect(noteTitle({ kind: 'reply', target, text: 'Done.', at })).toBe('Docs sweep replied');
+    expect(noteTitle({ kind: 'ended', target, text: 'gone', at })).toBe('Docs sweep');
+  });
+
+  test('an answer card with no suggestion is chosen on its To do card and has no button', () => {
+    const answer = {
+      sessionId: 's1',
+      question: null,
+      request: 'r1',
+      asks: 'Bash: rm -rf build',
+      answer: null,
+      text: null,
+      reason: null,
+    };
+    const card: MasterCard = {
+      id: 'k1',
+      kind: 'answer_permission',
+      state: 'open',
+      target,
+      answer,
+    };
+    expect(choosesOnHeld(card)).toBe(true);
+    expect(choosesOnHeld({ ...card, answer: { ...answer, answer: { kind: 'allow' } } })).toBe(
+      false,
+    );
+    // A recorded question carries the master's words, not a held request.
+    expect(
+      choosesOnHeld({
+        ...card,
+        kind: 'answer_question',
+        answer: { ...answer, question: 'q1', request: null, text: 'Yes' },
+      }),
+    ).toBe(false);
+    expect(choosesOnHeld({ ...card, kind: 'wake', answer: null })).toBe(false);
+  });
+
+  test('the stop switch shows on for anything but Off', () => {
+    expect(actsSwitchOn('off')).toBe(false);
+    expect(actsSwitchOn('spoken')).toBe(true);
+    expect(actsSwitchOn('events')).toBe(true);
+    expect(actsSwitchOn(undefined)).toBe(true);
   });
 });

@@ -1552,3 +1552,36 @@ describe('upgrading to question waits', () => {
     again.sqlite.close();
   });
 });
+
+describe("upgrading to the master's entries on events", () => {
+  test('a store gains the events table, empty, keeps its master chat, and a second run changes nothing', () => {
+    // Found by what it makes, so the case holds when the step is renumbered at a merge or release.
+    const step = MIGRATIONS.findIndex(
+      (m) => typeof m === 'string' && m.includes('CREATE TABLE IF NOT EXISTS master_events'),
+    );
+    expect(step).toBeGreaterThan(VERSIONS_STEP);
+    const path = join(HOME, 'before-master-events.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE master_events;
+       INSERT INTO master_conversations (id, started_at, active_at) VALUES ('c1', 1, 1);
+       PRAGMA user_version = ${step};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(up.sqlite.query('SELECT count(*) AS n FROM master_events').get()).toEqual({ n: 0 });
+    expect(up.sqlite.query('SELECT id FROM master_conversations').all()).toEqual([{ id: 'c1' }]);
+    up.sqlite.exec(
+      `INSERT INTO master_events (id, hosted_id, kind, signature, message_id, at)
+         VALUES ('e1', 'h1', 'waiting', '5', NULL, 9);
+       PRAGMA user_version = ${step};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, kind FROM master_events').all()).toEqual([
+      { id: 'e1', kind: 'waiting' },
+    ]);
+    again.sqlite.close();
+  });
+});

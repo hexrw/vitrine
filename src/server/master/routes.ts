@@ -161,6 +161,7 @@ export function masterRoutes(
   app.post(`${MASTER_PREFIX}/new`, (c) => answer(c, () => master.newConversation()));
 
   app.post(`${MASTER_PREFIX}/off`, (c) => answer(c, () => master.off()));
+  app.post(`${MASTER_PREFIX}/on`, (c) => answer(c, () => master.on()));
 
   app.post(`${MASTER_PREFIX}/cards/:id`, async (c) => {
     const input = await body(c.req.raw).catch(() => ({}) as Record<string, unknown>);

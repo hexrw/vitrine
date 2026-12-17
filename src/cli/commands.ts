@@ -9,6 +9,7 @@ import { COMPACT } from './compact.ts';
 import { CONNECTIONS_COMMANDS } from './connections.ts';
 import { HOOK } from './hook.ts';
 import { ICON } from './icon.ts';
+import { MASTER } from './master.ts';
 import { MCP } from './mcp.ts';
 import { NOTIFY } from './notify.ts';
 import { PUBLISH } from './publish.ts';
@@ -35,6 +36,7 @@ const ORDER = [
   'slot status', 'slot queue', 'slot acquire', 'slot release', 'slot keep', 'slot unkeep',
   'slot count', 'slot on', 'slot off',
   'classify', 'compact', 'compact path', 'wake', 'remind', 'routine', 'suggest',
+  'master status', 'master on', 'master off',
   'session list', 'session new', 'session attach', 'session prompt', 'session keys',
   'session wait', 'session read', 'session stop', 'session wake', 'session rename', 'session rm',
   'session import-herdr', 'session daemon',
@@ -42,7 +44,7 @@ const ORDER = [
 // biome-ignore format: a list
 const COMMANDS = [
   ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...SLOT,
-  ...SESSION, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST,
+  ...SESSION, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER,
 ].sort(
   (a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name),
 );
@@ -71,9 +73,10 @@ async function main(argv: string[]): Promise<void> {
     console.log(spec ? commandHelp(spec) : mainHelp(COMMANDS));
     return;
   }
-  // `vitrine slot` alone: its status.
-  const { spec, args } = lookup(name, name === 'slot' && rest.length === 0 ? ['status'] : rest);
-  const grouped = name === 'session' || name === 'slot';
+  // `vitrine slot` and `vitrine master` alone: their status.
+  const bare = (name === 'slot' || name === 'master') && rest.length === 0;
+  const { spec, args } = lookup(name, bare ? ['status'] : rest);
+  const grouped = name === 'session' || name === 'slot' || name === 'master';
   if (!spec && grouped && (!rest[0] || rest[0] === '-h' || rest[0] === '--help')) {
     console.log(mainHelp(COMMANDS));
     return;

@@ -612,6 +612,15 @@ export const MIGRATIONS: readonly Migration[] = [
      state_by TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
    CREATE INDEX IF NOT EXISTS suggestions_session ON suggestions (session_id, created_at);
    CREATE INDEX IF NOT EXISTS suggestions_state ON suggestions (state, created_at);`,
+  // What the master posted on events (src/server/master/events.ts, docs/master.md "Acting on
+  // events"): one row per entry, so a repeat folds into the last one of its session and kind and
+  // the caps count them; kind `switch` keeps what Master acts was before the stop switch turned it
+  // off. A table of its own: nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS master_events (
+     id TEXT PRIMARY KEY, hosted_id TEXT NOT NULL, kind TEXT NOT NULL, signature TEXT NOT NULL,
+     message_id TEXT, at INTEGER NOT NULL);
+   CREATE INDEX IF NOT EXISTS master_events_at ON master_events (at);
+   CREATE INDEX IF NOT EXISTS master_events_hosted ON master_events (hosted_id, kind, at);`,
 ];
 
 /**

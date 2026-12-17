@@ -26,7 +26,7 @@ import { encodeCwd } from '../../core/indexer.ts';
 import { claudeDir, homeDir } from '../../core/paths.ts';
 import { secret, secretsFile } from '../../core/secrets.ts';
 import { MASTER_FOLDER } from '../../core/sessions.ts';
-import { getSettings, setSettings } from '../../core/settings.ts';
+import { getSettings } from '../../core/settings.ts';
 import type {
   HelperModel,
   HostedSession,
@@ -44,6 +44,7 @@ import { knownSessions } from '../helper/tools.ts';
 import { daemonActs, type MasterActs, type MasterAnswers } from './acts.ts';
 import { type CardDeps, runCard } from './cards.ts';
 import { boardNote, digestable, refreshDigests } from './digests.ts';
+import { EVENT_WHY, EVENTS_EVERY_MS, type EventEntry, MasterEvents } from './events.ts';
 import {
   deleteMemory,
   editMemory,
@@ -61,6 +62,7 @@ import { ownerPrompt, sinceNote, systemPrompt } from './prompt.ts';
 import { type StartedBy, sendCap, type TurnFacts } from './rules.ts';
 import {
   addAction,
+  addCard,
   addMessage,
   cardsOfMessage,
   createConversation,
@@ -68,9 +70,11 @@ import {
   forgetConversations,
   getAction,
   getCard,
+  getMessage,
   markCut,
   markUndone,
   messagesSince,
+  openWatches,
   reopenDeciding,
   saveMessage,
   spentSince,
@@ -80,6 +84,7 @@ import {
   updateCard,
   updateConversation,
 } from './store.ts';
+import { OFF_WHY, switchActs } from './switch.ts';
 import { type MasterTool, masterTools } from './tools.ts';
 import { Watches } from './watches.ts';
 
@@ -149,6 +154,8 @@ export interface MasterOptions {
   /** The watch: how often it reads, and the reply it finds (tests). */
   watchEveryMs?: number;
   reply?: (hostedId: string, since: number) => { text: string; at: number } | null;
+  /** How often the sessions are read for events (events.ts); 0: never by itself (tests tick). */
+  eventsEveryMs?: number;
 }
 
 const startOfDay = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
@@ -187,6 +194,8 @@ export class Master {
   readonly #limits: MasterLimits;
   readonly #acts: MasterActs;
   readonly #watches: Watches;
+  readonly #events: MasterEvents;
+  #eventsTimer: ReturnType<typeof setInterval> | null = null;
   readonly #listeners = new Set<(event: MasterEvent) => void>();
   #running: Running | null = null;
   #done: Promise<void> = Promise.resolve();
@@ -213,6 +222,30 @@ export class Master {
       everyMs: options.watchEveryMs,
     });
     this.#watches.resume();
+    // Events (events.ts): read every few seconds whatever the setting, so an Off that came another
+    // way (the command, Settings) also stops the answer; the rules run only on "Also on events".
+    this.#events = new MasterEvents({
+      db: options.db,
+      now: () => this.#now(),
+      hosted: options.hosted,
+      requests: () => options.answers?.requests() ?? [],
+      watched: () => new Set(openWatches(options.db).map((w) => w.hostedId)),
+      own: () => ({
+        folder: this.folder(),
+        claudeSession: currentConversation(options.db)?.claudeSessionId ?? null,
+      }),
+      post: (target, entry) => this.#postEvent(target, entry),
+    });
+    const every = options.eventsEveryMs ?? EVENTS_EVERY_MS;
+    if (every > 0) {
+      this.#eventsTimer = setInterval(() => {
+        this.eventsTick().catch((error: unknown) => {
+          console.warn('vitrine: master events:', error);
+        });
+      }, every);
+      // Events never keep the process alive by themselves.
+      this.#eventsTimer.unref?.();
+    }
   }
 
   #now(): number {
@@ -745,20 +778,79 @@ export class Master {
     return this.state();
   }
 
-  /** The stop switch: Master acts off, the answer stops, open cards go stale. */
+  /** The stop switch: Master acts off, the answer stops, open cards go stale (switch.ts). */
   off(): MasterState {
     this.#refuseIfOff();
-    const { db } = this.#o;
-    setSettings(db, { masterActs: 'off' });
+    switchActs(this.#o.db, false, this.#now());
     const running = this.#running;
     if (running) {
       running.why = 'off';
       this.#halt(running);
     }
-    staleOpenCards(db, 'the master was switched off', this.#now());
     this.#o.notify();
     this.#emitState();
     return this.state();
+  }
+
+  /** The stop switch back on: Master acts as it was before Off (switch.ts). */
+  on(): MasterState {
+    this.#refuseIfOff();
+    switchActs(this.#o.db, true, this.#now());
+    this.#o.notify();
+    this.#emitState();
+    return this.state();
+  }
+
+  /**
+   * One read for events (the timer's, every few seconds; tests call it). Off that came another way
+   * stops the answer being written and makes open cards stale, as the switch does; while an answer
+   * is written the entries wait for its end; otherwise the rules post what they find (events.ts).
+   */
+  async eventsTick(): Promise<number> {
+    if (!this.enabled()) return 0;
+    if (this.#settings().acts === 'off') {
+      const running = this.#running;
+      if (running) {
+        running.why ??= 'off';
+        this.#halt(running);
+      }
+      if (staleOpenCards(this.#o.db, OFF_WHY, this.#now()) > 0) {
+        this.#o.notify();
+        this.#emitState();
+      }
+      return 0;
+    }
+    if (this.#running) return 0;
+    return this.#events.tick();
+  }
+
+  /** An event's entry: a line, and its card when one fits, with no model call. */
+  #postEvent(target: MasterTarget, entry: EventEntry): string {
+    const { db } = this.#o;
+    const now = this.#now();
+    const message = addMessage(db, {
+      conversationId: this.#conversationId(),
+      role: 'event',
+      text: '',
+      state: 'done',
+      startedBy: 'event',
+      note: { kind: entry.kind, target, text: entry.text, at: now },
+      now,
+    });
+    if (entry.card) {
+      addCard(db, {
+        messageId: message.id,
+        kind: entry.card.kind,
+        state: 'open',
+        payload: entry.card.payload,
+        why: EVENT_WHY,
+        now,
+      });
+    }
+    this.#emit({ t: 'message', message: getMessage(db, message.id) ?? message });
+    this.#emitState();
+    this.#o.notify();
+    return message.id;
   }
 
   /** The send caps now, for one session (rules.ts sendCap). */
@@ -1056,6 +1148,8 @@ export class Master {
       running.turn?.close();
     }
     this.#watches.stop();
+    if (this.#eventsTimer) clearInterval(this.#eventsTimer);
+    this.#eventsTimer = null;
     this.#listeners.clear();
   }
 }
