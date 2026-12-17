@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { CommitInfo, Item, ItemKind, WorkRecord } from '@shared/types';
-import { groupStory, oneLine, stepLine, storyEvents, storyOf } from './story';
+import { groupStory, oneLine, openQuestionId, stepLine, storyEvents, storyOf } from './story';
 
 let next = 1;
 function item(kind: ItemKind, createdAt: number, title: string | null = null): Item {
@@ -219,6 +219,20 @@ describe('stepLine', () => {
       text: 'Merge?',
       answer: 'Yes',
     });
+  });
+
+  test('an open question’s step points to its record, to answer in the answer block; others none', () => {
+    const [open, answered, check] = storyOf({
+      records: [
+        record({ id: 'q1', kind: 'question', state: 'open', createdAt: 1, text: 'Ship?' }),
+        record({ kind: 'question', state: 'answered', createdAt: 2, answer: 'Yes' }),
+        record({ kind: 'verification', state: 'passed', createdAt: 3 }),
+      ],
+    });
+    expect(open && openQuestionId(open)).toBe('q1');
+    expect(open && stepLine(open)).toMatchObject({ lead: 'Asks you', answer: null });
+    expect(answered && openQuestionId(answered)).toBeNull();
+    expect(check && openQuestionId(check)).toBeNull();
   });
 
   test('names what it published by kind: videos, screenshots, or items of mixed kinds', () => {

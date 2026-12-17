@@ -45,8 +45,10 @@ export function GroupIndex({
   onJump: (id: string) => void;
 }): ReactNode {
   // A choice from the narrow chooser jumps once the chooser has closed, and the focus goes to the
-  // group rather than back to the chooser.
+  // group rather than back to the chooser. Picking the group it already shows changes no value,
+  // and still jumps to that group's heading: only Escape or a press outside closes it in place.
   const chosen = useRef<string | null>(null);
+  const dismissed = useRef(false);
   if (groups.length === 0) return null;
   const at = current && groups.some((g) => g.id === current) ? current : (groups[0]?.id ?? '');
   return (
@@ -84,15 +86,26 @@ export function GroupIndex({
           onValueChange={(id) => {
             chosen.current = id;
           }}
+          onOpenChange={(open) => {
+            if (!open) return;
+            chosen.current = null;
+            dismissed.current = false;
+          }}
         >
           <SelectTrigger aria-label={SETTINGS.groupsLabel} className="glass w-full sm:w-72">
             <SelectValue />
           </SelectTrigger>
           <SelectContent
+            onEscapeKeyDown={() => {
+              dismissed.current = true;
+            }}
+            onPointerDownOutside={() => {
+              dismissed.current = true;
+            }}
             onCloseAutoFocus={(event) => {
-              const id = chosen.current;
-              if (!id) return;
+              const id = dismissed.current ? null : (chosen.current ?? at);
               chosen.current = null;
+              if (!id) return;
               event.preventDefault();
               onJump(id);
             }}

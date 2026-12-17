@@ -45,6 +45,8 @@ export const STORY = {
     failed > 0 ? `Ran ${n} checks, ${failed} did not pass` : `Ran ${n} checks`,
   question: { open: 'Asks you', closed: 'Asked you' },
   answered: 'You answered',
+  /** On an open question's step: moves focus to its answer box in the answer block. */
+  answerAbove: 'Answer above',
   action: { open: 'Asks you to do', closed: 'Asked you to do' },
   untracked: (n: number) =>
     n === 1 ? 'Changed outside version control' : `Made ${n} changes outside version control`,

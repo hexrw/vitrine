@@ -311,7 +311,8 @@ test('an edited title stays after a reload and reaches other pages live', async 
   await other.goto(`/s/${SESSIONS.checkout.id}`);
   const otherItems = await expand(other, 'Screenshots');
   await expect(otherItems.getByRole('button', { name: `Enlarge: ${renamed}` })).toBeVisible();
-  await itemMenu(page, renamed).click();
+  // Its row in Evidence: the answer block's Proof shows the newest picture with the same menu.
+  await itemMenu(items, renamed).click();
   await page.getByRole('menuitem', { name: /^Edit/ }).click();
   await dialog.getByRole('textbox', { name: 'Title' }).fill(CHECKOUT_ITEM);
   await dialog.getByRole('button', { name: 'Save' }).click();
@@ -562,12 +563,15 @@ test('keyboard: the shortcuts overlay and a few shortcuts', async ({ page }) => 
 
   await openSession(page, SESSIONS.cart.id);
   await keysReady(page);
+  // X is Evidence's Expand all, so it answers while that entry shows; it opens the Work rows too.
+  await showEntry(page, 'Evidence');
   await page.keyboard.press('x');
+  await expect(page.getByRole('button', { name: `Enlarge: ${CART_ITEMS.before}` })).toBeVisible();
+  await showEntry(page, 'Work');
   await expect(row(page, 'Plan').getByRole('button').first()).toHaveAttribute(
     'aria-expanded',
     'true',
   );
-  await expect(page.getByRole('button', { name: `Enlarge: ${CART_ITEMS.before}` })).toBeVisible();
   await page.keyboard.press('u');
   await expect(page).toHaveURL(/\/$/);
 });

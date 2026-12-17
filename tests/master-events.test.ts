@@ -191,7 +191,7 @@ const cardsOf = (s: MasterState): MasterCard[] => entries(s).flatMap((m) => m.ca
 
 beforeEach(() => {
   clock += 2 * 24 * HOUR;
-  resetSettings(db);
+  resetSettings(db, null);
   setSettings(db, { masterActs: 'events' });
   for (const table of [
     t.masterEvents,

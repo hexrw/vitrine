@@ -610,8 +610,10 @@ describe('upgrading to icons', () => {
 describe('upgrading to names given with Rename', () => {
   test('sessions gain given_title, empty, keep their rows, and a second run changes nothing', () => {
     // Its step is the last that adds LATER_COLUMNS, so the case holds when a step of plain tables
-    // lands after it.
-    const step = MIGRATIONS.findLastIndex((m) => typeof m === 'function');
+    // or another code step (the reviewer's) lands after it.
+    const step = MIGRATIONS.findLastIndex(
+      (m) => typeof m === 'function' && m.toString().includes('addLaterColumns'),
+    );
     expect(step).toBeGreaterThan(VERSIONS_STEP);
     const path = join(HOME, 'before-given-title.db');
     const before = open(path);

@@ -120,6 +120,16 @@ async function answerOf(page: Page, text: string): Promise<string | null> {
   return r?.kind === 'question' ? r.answer : null;
 }
 
+/**
+ * Focuses an option once it shows in full. Focus that has to scroll the page to reach it would
+ * close its tooltip again: Radix closes an open tooltip when anything around its trigger scrolls.
+ */
+async function focusInView(option: Locator) {
+  await option.scrollIntoViewIfNeeded();
+  await expect(option).toBeInViewport({ ratio: 1 });
+  await option.focus();
+}
+
 /** An option's tooltip while it shows (a closed one may linger as it fades). */
 const tip = (page: Page, text: string) =>
   page
@@ -205,7 +215,7 @@ test('a question with its material on To do and in the chat: tooltips, explanati
   // Away in steps, as a pointer moves: Radix lets one cross to the tooltip before it closes.
   await page.mouse.move(1400, 880, { steps: 10 });
   await expect(tip(page, 'Always visible on wide screens')).toHaveCount(0);
-  await card.getByRole('button', { name: 'Under the items', exact: true }).focus();
+  await focusInView(card.getByRole('button', { name: 'Under the items', exact: true }));
   await expect(tip(page, 'Where it is today')).toBeVisible();
 
   // The option's explanation, one press away, with its own picture.
@@ -254,7 +264,7 @@ test('options only, answered by keys', async ({ page }) => {
   const card = row(page, Q);
   await expect(card.getByRole('button', { name: 'Yes', exact: true })).toBeVisible();
   await expect(card.getByRole('textbox')).toHaveCount(0);
-  await card.getByRole('button', { name: 'Yes', exact: true }).focus();
+  await focusInView(card.getByRole('button', { name: 'Yes', exact: true }));
   await expect(tip(page, 'It is reviewed')).toBeVisible();
   await page.keyboard.press('Tab');
   const no = card.getByRole('button', { name: 'No', exact: true });
