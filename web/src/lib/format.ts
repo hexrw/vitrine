@@ -1,7 +1,14 @@
 // Times, durations and sizes as people read them. Times and dates follow the settings timeFormat,
 // dateFormat and weekStart (Settings, Scheduling) through the one formatter they share with the
 // server (src/shared/time-format.ts); the root sets them as the settings load (setTimePrefs).
-import { clockText, dateText, type TimePrefs } from '@shared/time-format';
+import {
+  type ClockOptions,
+  clockText,
+  type DateOptions,
+  dateText,
+  dateTimeText,
+  type TimePrefs,
+} from '@shared/time-format';
 
 type Stamp = number | null | undefined;
 
@@ -39,6 +46,24 @@ export function ago(ms: Stamp, now: number, locale?: string): string {
 /** A clock time, the one way the app writes it: "1:20 PM", "11:31 AM" (or "13:20"). */
 export function clockTime(ms: number, locale?: string): string {
   return clockText(ms, prefs, locale ?? language());
+}
+
+/** A clock time with its seconds, or a two-digit hour under automatic ("09:05:12 AM"). */
+export function formatClock(ms: number, options: ClockOptions & { locale?: string } = {}): string {
+  return clockText(ms, prefs, options.locale ?? language(), options);
+}
+
+/** A date as the settings write it: "17 Dec", "Thu 17 Dec", "Thursday 17 December". */
+export function formatDate(ms: number, options: DateOptions & { locale?: string } = {}): string {
+  return dateText(ms, prefs, options, options.locale ?? language());
+}
+
+/** A date and a clock time as the settings write them: "17 Dec, 09:05". */
+export function formatDateTime(
+  ms: number,
+  options: DateOptions & ClockOptions & { locale?: string } = {},
+): string {
+  return dateTimeText(ms, prefs, options, options.locale ?? language());
 }
 
 /** A point in time: the clock time today, with the day before that. */

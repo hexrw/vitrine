@@ -8,6 +8,7 @@ export type ShortcutScope =
   | 'terminals'
   | 'skills'
   | 'inbox'
+  | 'calendar'
   | 'settings'
   | 'player'
   | 'lightbox';
@@ -31,6 +32,7 @@ export type ShortcutId =
   | 'goSkills'
   | 'goInbox'
   | 'goMaster'
+  | 'goCalendar'
   | 'search'
   | 'board.next'
   | 'board.prev'
@@ -93,6 +95,16 @@ export type ShortcutId =
   | 'inbox.dismissRead'
   | 'inbox.mute'
   | 'inbox.unread'
+  | 'calendar.today'
+  | 'calendar.prev'
+  | 'calendar.next'
+  | 'calendar.agenda'
+  | 'calendar.month'
+  | 'calendar.week'
+  | 'calendar.day'
+  | 'calendar.new'
+  | 'calendar.move'
+  | 'calendar.open'
   | 'settings.nextGroup'
   | 'settings.prevGroup'
   | 'player.toggle'
@@ -135,6 +147,7 @@ export const SCOPES: readonly ShortcutScope[] = [
   'terminals',
   'skills',
   'inbox',
+  'calendar',
   'settings',
   'player',
   'lightbox',
@@ -160,6 +173,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'goSkills', keys: ['g k'] },
     { id: 'goInbox', keys: ['g n'] },
     { id: 'goMaster', keys: ['g m'] },
+    { id: 'goCalendar', keys: ['g l'] },
     { id: 'search', keys: ['/'] },
   ],
   board: [
@@ -233,6 +247,22 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'inbox.dismissRead', keys: ['c'] },
     { id: 'inbox.mute', keys: ['m'] },
     { id: 'inbox.unread', keys: ['u'] },
+  ],
+  calendar: [
+    { id: 'calendar.today', keys: ['t'] },
+    { id: 'calendar.prev', keys: ['p', '['] },
+    { id: 'calendar.next', keys: ['n', ']'] },
+    { id: 'calendar.agenda', keys: ['a'] },
+    { id: 'calendar.month', keys: ['m'] },
+    { id: 'calendar.week', keys: ['w'] },
+    { id: 'calendar.day', keys: ['d'] },
+    { id: 'calendar.new', keys: ['c'] },
+    {
+      id: 'calendar.move',
+      keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'],
+      listed: true,
+    },
+    { id: 'calendar.open', keys: ['Enter'], listed: true },
   ],
   settings: [
     { id: 'settings.nextGroup', keys: [']'] },

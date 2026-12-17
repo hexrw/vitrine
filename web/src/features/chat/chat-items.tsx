@@ -22,6 +22,7 @@ import { attachmentsIn } from '@/lib/attachments';
 import { languageOfCall, prettyJson, readParts } from '@/lib/code';
 import type { SentPrompt } from '@/lib/conversation';
 import { isHttpUrl } from '@/lib/files';
+import { formatClock } from '@/lib/format';
 import { CALL_STATE } from '@/lib/glossary-activity';
 import { BOX, CHAT, MODE_WORDS, NEXT } from '@/lib/glossary-chat';
 import { contextParts } from '@/lib/next-prompt';
@@ -33,10 +34,7 @@ const DiffViewer = lazy(loadDiffViewer);
 /** Output lines shown before "Show all". */
 const FOLD_LINES = 12;
 
-const clock = (at: number | null) =>
-  at === null
-    ? ''
-    : new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+const clock = (at: number | null) => (at === null ? '' : formatClock(at, { twoDigitHour: true }));
 
 // ------------------------------------------------------------------ prompts
 

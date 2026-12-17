@@ -5,6 +5,7 @@ import { BellRing, CalendarClock } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useReminderAction } from '@/api/reminders';
+import { DatePicker } from '@/components/date-picker';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -23,7 +24,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toastFailure } from '@/features/errors/toast-failure';
-import { fromFields, reminderActions, toFields } from '@/lib/agenda';
+import { clockField, fromFields, reminderActions, toFields } from '@/lib/agenda';
 import { clockTime } from '@/lib/format';
 import { whenLabel } from '@/lib/format-when';
 import { REMINDERS } from '@/lib/glossary-reminders';
@@ -70,7 +71,7 @@ function PickTime({ entry, onClose }: { entry: ReminderEntry; onClose: () => voi
           className="grid gap-3"
           onSubmit={(event) => {
             event.preventDefault();
-            const until = fromFields(date, time);
+            const until = fromFields(date, clockField(time) ?? '');
             if (until === null) return;
             act.mutate(
               { id: entry.id, action: 'snooze', snooze: { choice: 'pick', until } },
@@ -87,20 +88,19 @@ function PickTime({ entry, onClose }: { entry: ReminderEntry; onClose: () => voi
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-1.5">
               <Label htmlFor="snooze-date">{D.date}</Label>
-              <Input
-                id="snooze-date"
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-              />
+              <DatePicker id="snooze-date" value={date} onChange={setDate} />
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="snooze-time">{D.time}</Label>
               <Input
                 id="snooze-time"
-                type="time"
+                inputMode="text"
+                autoComplete="off"
+                placeholder="14:00"
                 value={time}
+                aria-invalid={clockField(time) === null}
                 onChange={(e) => setTime(e.target.value)}
+                onBlur={() => setTime(clockField(time) ?? time)}
               />
             </div>
           </div>
@@ -257,16 +257,22 @@ export function ReminderList({
   items,
   now,
   label,
+  link,
 }: {
   items: readonly ReminderEntry[];
   now: number;
   label: string;
+  /** Beside the heading: To do's link to the Calendar. */
+  link?: React.ReactNode;
 }) {
   return (
     <section aria-label={label} className="grid gap-2">
-      <h2 className="px-1 font-semibold text-muted-foreground text-sm">
-        {label} <span className="font-normal tabular-nums">{items.length}</span>
-      </h2>
+      <div className="flex items-baseline justify-between gap-2 px-1">
+        <h2 className="font-semibold text-muted-foreground text-sm">
+          {label} <span className="font-normal tabular-nums">{items.length}</span>
+        </h2>
+        {link}
+      </div>
       <ul className="divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
         {items.map((e) => (
           <ReminderRow key={e.id} entry={e} now={now} />

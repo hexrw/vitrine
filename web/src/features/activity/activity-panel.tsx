@@ -28,6 +28,7 @@ import {
 } from '@/lib/activity';
 import { acceptedEntries, switchEntries } from '@/lib/auto-accept';
 import { isHttpUrl } from '@/lib/files';
+import { formatClock } from '@/lib/format';
 import { CALL_STATE, COMPACT, PANEL } from '@/lib/glossary-activity';
 import { masterEntries } from '@/lib/master-activity';
 import { type CompactEntry, compactEntries, interleave } from '@/lib/self-compact';
@@ -47,13 +48,7 @@ function useTick(on: boolean): number {
 }
 
 const clock = (ms: number | null) =>
-  ms === null
-    ? ''
-    : new Date(ms).toLocaleTimeString(undefined, {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-      });
+  ms === null ? '' : formatClock(ms, { twoDigitHour: true, seconds: true });
 
 function StateMark({ call }: { call: ToolCall }) {
   const label = CALL_STATE[call.state];

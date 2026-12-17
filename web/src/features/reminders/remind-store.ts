@@ -10,6 +10,9 @@ export interface RemindTarget {
   sessionTitle?: string | null;
   kind?: 'reminder' | 'event';
   edit?: ReminderEntry | null;
+  /** A new one's date and time, filled in (a click on the calendar's day or slot). */
+  at?: number | null;
+  allDay?: boolean;
 }
 
 let state: { open: boolean; target: RemindTarget } = { open: false, target: {} };

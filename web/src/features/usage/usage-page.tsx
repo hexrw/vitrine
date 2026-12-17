@@ -9,17 +9,18 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { ArrowDownRight, ArrowUpRight, ChartColumn, Minus } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useEffect, useId, useState } from 'react';
 import { settingsQuery, usageHistoryQuery } from '@/api/queries';
+import { DatePicker } from '@/components/date-picker';
 import { EmptyState } from '@/components/empty-state';
 import { HeavyMark } from '@/components/heavy-mark';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { loadSpendChart } from '@/lazy';
 import { isoDay, shortDay } from '@/lib/days';
+import { formatDate } from '@/lib/format';
 import { USAGE } from '@/lib/glossary-usage';
 import { displayTitle } from '@/lib/names';
 import type { UsageSearch, UsageSplit } from '@/lib/route-search';
@@ -53,11 +54,7 @@ const CARD = 'rounded-2xl border border-black/[0.06] bg-card dark:border-white/[
 const H2 = 'font-semibold text-[0.9375rem] tracking-[-0.01em]';
 
 const longDay = (day: string) =>
-  new Date(`${day}T12:00:00`).toLocaleDateString(undefined, {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-  });
+  formatDate(new Date(`${day}T12:00:00`).getTime(), { weekday: true, year: 'never' });
 
 /** Whether cost is shown (Settings, `usageShowCost`); tokens only when not. */
 function useShowCost(): boolean {
@@ -349,27 +346,13 @@ function CustomRange({
         <Label htmlFor={`${id}-from`} className="font-normal text-muted-foreground text-xs">
           {USAGE.from}
         </Label>
-        <Input
-          id={`${id}-from`}
-          type="date"
-          value={a}
-          max={b}
-          onChange={(e) => setA(e.target.value)}
-          className="h-8 w-40"
-        />
+        <DatePicker id={`${id}-from`} value={a} max={b} onChange={setA} className="h-8 w-44" />
       </div>
       <div className="grid gap-1">
         <Label htmlFor={`${id}-to`} className="font-normal text-muted-foreground text-xs">
           {USAGE.to}
         </Label>
-        <Input
-          id={`${id}-to`}
-          type="date"
-          value={b}
-          min={a}
-          onChange={(e) => setB(e.target.value)}
-          className="h-8 w-40"
-        />
+        <DatePicker id={`${id}-to`} value={b} min={a} onChange={setB} className="h-8 w-44" />
       </div>
       <Button type="submit" size="sm" variant="secondary" disabled={!ok}>
         {USAGE.apply}

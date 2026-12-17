@@ -32,6 +32,7 @@ import { parseBoardSearch } from '@/lib/search';
 // Keeps the on-demand chunks' shared modules in the first load (see lazy.ts).
 import '@/lazy';
 import {
+  parseCalendarSearch,
   parseDaysSearch,
   parseFindSearch,
   parseInboxSearch,
@@ -156,16 +157,26 @@ const todoRoute = createRoute({
 });
 
 /**
- * What is coming: reminders and events, overdue first (docs/scheduling.md, "Reminders and
- * events"): `/agenda`. The calendar's month, week and day views join it.
+ * The Calendar: reminders, events and sessions' wake-ups as an agenda, a month, a week or a day
+ * (docs/scheduling.md, "The calendar"): `/calendar`, its view and day in the address. `/agenda`,
+ * where the agenda first lived, opens its agenda view.
  */
+const calendarRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/calendar',
+  validateSearch: parseCalendarSearch,
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/calendar-route')),
+    'CalendarRoute',
+  ),
+});
+
 const agendaRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/agenda',
-  component: lazyRouteComponent(
-    chunk(() => import('@/routes/agenda-route')),
-    'AgendaRoute',
-  ),
+  beforeLoad: () => {
+    throw redirect({ to: '/calendar', search: { view: 'agenda' }, replace: true });
+  },
 });
 
 /** What happened that is worth knowing: `/inbox`, its filters in the address (docs/inbox.md). */
@@ -374,6 +385,7 @@ const routeTree = rootRoute.addChildren([
   ticketRoute,
   settingsRoute,
   todoRoute,
+  calendarRoute,
   agendaRoute,
   inboxRoute,
   trashRoute,

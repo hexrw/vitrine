@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { ReminderEntry } from '@shared/types';
 import {
   choiceOf,
+  clockField,
   fromFields,
   groupAgenda,
   nextWeekStart,
@@ -93,5 +94,21 @@ describe('a row’s actions and the form', () => {
     expect(toFields(at(17, 9))).toEqual({ date: '2026-12-17', time: '09:00' });
     expect(fromFields('2026-12-17', '09:00')).toBe(at(17, 9));
     expect(fromFields('17/12/2026', '09:00')).toBeNull();
+  });
+});
+
+describe('the time field', () => {
+  test.each([
+    ['14:00', '14:00'],
+    ['9', '09:00'],
+    ['9:30', '09:30'],
+    ['2pm', '14:00'],
+    ['2:30 PM', '14:30'],
+    ['12am', '00:00'],
+  ])('%s reads as %s', (text, field) => {
+    expect(clockField(text)).toBe(field);
+  });
+  test.each(['', '25:00', '9:75', '13pm', 'noon'])('refuses %p', (text) => {
+    expect(clockField(text)).toBeNull();
   });
 });

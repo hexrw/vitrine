@@ -1,5 +1,16 @@
 import { describe, expect, test } from 'bun:test';
-import { ago, bytes, clock, clockTime, dimensions, stamp } from './format';
+import {
+  ago,
+  bytes,
+  clock,
+  clockTime,
+  dimensions,
+  formatClock,
+  formatDate,
+  formatDateTime,
+  setTimePrefs,
+  stamp,
+} from './format';
 
 // Local-time constructors keep these tests independent of the machine's time zone.
 const now = new Date(2026, 10, 30, 14, 5, 0).getTime();
@@ -108,5 +119,89 @@ describe('dimensions', () => {
   test('is empty when either is missing', () => {
     expect(dimensions(null, 900)).toBe('');
     expect(dimensions(1440, null)).toBe('');
+  });
+});
+
+describe("the pages' dates and times under automatic", () => {
+  // Each option set a page passed to toLocale…String before it went through the formatter; under
+  // automatic the formatter writes exactly what that call wrote, in any language.
+  const times = [
+    new Date(2026, 11, 17, 9, 5, 7).getTime(),
+    new Date(2026, 0, 2, 13, 20, 45).getTime(),
+    new Date(2025, 6, 30, 0, 0, 0).getTime(),
+  ];
+  const locales = [undefined, 'en-US', 'en-GB', 'de-DE', 'cs-CZ', 'ja-JP'];
+  const cases: [
+    string,
+    (ms: number, locale?: string) => string,
+    (d: Date, l?: string) => string,
+  ][] = [
+    [
+      'the chat find results: month, day, two-digit hour and minute',
+      (ms, locale) => formatDateTime(ms, { year: 'never', twoDigitHour: true, locale }),
+      (d, l) =>
+        d.toLocaleString(l, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
+    ],
+    [
+      'the chat items: two-digit hour and minute',
+      (ms, locale) => formatClock(ms, { twoDigitHour: true, locale }),
+      (d, l) => d.toLocaleTimeString(l, { hour: '2-digit', minute: '2-digit' }),
+    ],
+    [
+      'the Activity panel: two-digit hour, minute and second',
+      (ms, locale) => formatClock(ms, { twoDigitHour: true, seconds: true, locale }),
+      (d, l) => d.toLocaleTimeString(l, { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+    ],
+    [
+      'the Usage page: short weekday, day and short month',
+      (ms, locale) => formatDate(ms, { weekday: true, year: 'never', locale }),
+      (d, l) => d.toLocaleDateString(l, { weekday: 'short', day: 'numeric', month: 'short' }),
+    ],
+    [
+      'the Days page: long weekday, day and long month',
+      (ms, locale) => formatDate(ms, { weekday: true, long: true, year: 'never', locale }),
+      (d, l) => d.toLocaleDateString(l, { weekday: 'long', day: 'numeric', month: 'long' }),
+    ],
+    [
+      'the Skills list: day and short month',
+      (ms, locale) => formatDate(ms, { year: 'never', locale }),
+      (d, l) => d.toLocaleDateString(l, { day: 'numeric', month: 'short' }),
+    ],
+  ];
+  for (const [name, formatter, before] of cases) {
+    test(name, () => {
+      setTimePrefs({ timeFormat: 'auto', dateFormat: 'auto' });
+      for (const ms of times) {
+        for (const locale of locales)
+          expect(formatter(ms, locale)).toBe(before(new Date(ms), locale));
+      }
+    });
+  }
+});
+
+describe("the pages' dates and times under a set format", () => {
+  const at = new Date(2026, 11, 17, 9, 5, 7).getTime();
+  test('the time format writes the seconds and keeps its own hour', () => {
+    setTimePrefs({ timeFormat: '24h' });
+    expect(formatClock(at, { twoDigitHour: true, seconds: true, locale: 'en-US' })).toBe(
+      '09:05:07',
+    );
+    setTimePrefs({ timeFormat: '12h' });
+    expect(formatClock(at, { twoDigitHour: true, seconds: true, locale: 'en-GB' })).toBe(
+      '9:05:07 AM',
+    );
+  });
+  test('the date format writes the weekday and month in full when asked', () => {
+    setTimePrefs({ dateFormat: 'd MMM yyyy' });
+    expect(formatDate(at, { weekday: true, long: true, year: 'never', locale: 'en-US' })).toBe(
+      'Thursday 17 December',
+    );
+    setTimePrefs({ dateFormat: 'MMM d, yyyy' });
+    expect(formatDate(at, { weekday: true, year: 'never', locale: 'de-DE' })).toBe('Thu, Dec 17');
+    setTimePrefs({ dateFormat: 'yyyy-MM-dd', timeFormat: '24h' });
+    expect(formatDateTime(at, { year: 'never', twoDigitHour: true, locale: 'en-US' })).toBe(
+      '2026-12-17 09:05',
+    );
+    setTimePrefs({});
   });
 });
