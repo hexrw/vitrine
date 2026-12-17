@@ -222,7 +222,15 @@ export function serve({
   });
   // The gate's refusals: a line each in the log, within its caps, and a count for the doctor.
   const gateLog = new GateLog();
-  const app = createApp({ db, hub, indexer, sync, chat, gateLog });
+  const app = createApp({
+    db,
+    hub,
+    indexer,
+    sync,
+    chat,
+    gateLog,
+    ...(github?.credentials ? { credentials: github.credentials } : {}),
+  });
   // Hosted sessions' terminals: REST and a WebSocket relayed to the session daemon. The pages
   // hear through the hub when a starting session's dialog comes or goes.
   // The heavy slot: its routes on the bridge, its reaper on a timer (src/server/slot-routes.ts).

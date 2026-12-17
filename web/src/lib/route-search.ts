@@ -57,8 +57,11 @@ export function parseInboxSearch(search: Record<string, unknown>): InboxSearch {
 export interface SettingsSearch {
   /** Words for the Settings page's search: a link to one setting (the helper's). */
   q?: string;
-  /** A dialog of the page to open at once, then forgotten: the herdr import (the palette's). */
-  open?: 'herdr';
+  /**
+   * What of the page to open at once, then forgotten (the palette's): the herdr import; the
+   * Connections row's Add buttons.
+   */
+  open?: 'herdr' | 'connection';
 }
 
 /** The Settings page's address: the search it opens with, a dialog; anything else is dropped. */
@@ -66,7 +69,7 @@ export function parseSettingsSearch(raw: Record<string, unknown>): SettingsSearc
   const q = typeof raw.q === 'string' ? raw.q.slice(0, 100) : '';
   return {
     ...(q.trim() ? { q } : {}),
-    ...(raw.open === 'herdr' ? { open: 'herdr' as const } : {}),
+    ...(raw.open === 'herdr' || raw.open === 'connection' ? { open: raw.open } : {}),
   };
 }
 

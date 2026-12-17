@@ -2195,6 +2195,12 @@ export interface TicketSourceState {
   label: string | null;
   /** Why it cannot be searched (on), or why the default leaves it off; null when nothing is wrong. */
   problem: string | null;
+  /** The account it searches as, where known without asking the provider; absent or null: unknown. */
+  account?: string | null;
+  /** Why it does not search, in words that follow "because": no Jira site is connected. */
+  reason?: string | null;
+  /** What the project's page offers to make it search: connect a Jira site, or a GitHub login. */
+  connect?: 'jira' | 'github' | null;
 }
 
 export interface ProjectTicketSourcesResponse {
@@ -2208,7 +2214,13 @@ export interface ProjectTicketSourcesResponse {
     jiraProject: string | null;
     /** The hosts of the Jira sites connected, the one suggested first. */
     jiraSites: string[];
+    /** The Jira host the project's tickets' links name most, connected or not. */
+    jiraSiteNamed?: string | null;
+    /** The GitHub host of the project's repository (github.com, or an Enterprise host). */
+    githubHost?: string | null;
   };
+  /** The Jira sites connected, the suggested first, with the account each reads as when known. */
+  sites?: { host: string; account: string | null }[];
 }
 
 export interface WorkItemsResponse {
@@ -3019,7 +3031,7 @@ export interface AnswersResponse {
 export type ProviderName = 'github' | 'gitlab' | 'jira';
 /**
  * env/file: Vitrine's own secret (README: Secrets); gh/glab: that tool's login on this machine;
- * settings: a Jira site connected in Settings (Jira connections below).
+ * settings: a login added in Settings, Connections (Jira connections and Connections below).
  */
 export type CredentialSource = 'env' | 'file' | 'gh' | 'glab' | 'settings';
 
@@ -3150,6 +3162,101 @@ export interface JiraConnectResponse {
 export interface JiraConnectError {
   error: string;
   field: 'site' | 'email' | 'token' | null;
+}
+
+// ---------------------------------------------------------------- Connections
+//
+// Every login Vitrine reads for GitHub, GitLab and Jira, wherever it comes from, read in this
+// order: the server's environment, secrets.env, connections.json (added in Settings, Connections),
+// then gh's or glab's login. GitHub tokens and GitLab hosts are added, tested and removed like Jira
+// sites (above, whose routes stay): tested first, nothing kept on failure, the token in no answer
+// or log line, behind the same checks. Move into Vitrine copies a login from the environment or
+// secrets.env into connections.json once it passes a test, and names the variables to delete; the
+// environment still wins until they are deleted.
+//
+//   GET    /api/connections                          -> ConnectionsResponse
+//   POST   /api/connections/:provider/test ConnectRequest -> JiraTestResponse; 400, 422 as for
+//          Jira. An empty token tests the login kept for that host, wherever it comes from.
+//   PUT    /api/connections/:provider      ConnectRequest -> 201 ConnectResponse; 400, 422; 409
+//          when the host's login comes from the environment or secrets.env. An empty token keeps
+//          the token of the login added here (Edit).
+//   DELETE /api/connections/:provider/:host            -> ConnectionRemoveResponse; 404, 409
+//   POST   /api/connections/:provider/:host/move       -> ConnectionMoveResponse; 404, 409 (not from
+//          the environment or secrets.env), 422 (the test failed: nothing copied)
+
+export type ConnectionProvider = 'github' | 'gitlab' | 'jira';
+
+/** env: the server's environment; file: secrets.env; settings: added here; gh, glab: their login. */
+export type ConnectionSource = 'env' | 'file' | 'settings' | 'gh' | 'glab';
+
+/** A variable that holds part of a login, by name, and where it is set. Never its value. */
+export interface ConnectionVariable {
+  name: string;
+  where: 'env' | 'file';
+}
+
+export interface ConnectionProject {
+  id: string;
+  name: string;
+}
+
+export interface Connection {
+  provider: ConnectionProvider;
+  /** example.atlassian.net, github.com, gitlab.example.com */
+  host: string;
+  /** https://example.atlassian.net */
+  url: string;
+  source: ConnectionSource;
+  /** For env and file: the variables that hold it. */
+  variables: ConnectionVariable[];
+  /** Jira: the account's email; null otherwise. */
+  email: string | null;
+  /** Who the provider says the login is: from when it was added here, or the last Test. */
+  account: string | null;
+  /** Why the last Test failed, in the provider's words; null when it passed or never ran. */
+  problem: string | null;
+  /** When the last Test ran since the server started; null: not tested yet. */
+  testedAt: number | null;
+  connectedAt: number | null;
+  /** Added here: Edit and Remove. */
+  removable: boolean;
+  /** From env or file and not yet in connections.json: Move into Vitrine. */
+  movable: boolean;
+  /** From env or file and also in connections.json: the environment still wins. */
+  copied: boolean;
+  /** The projects whose repositories or ticket sources resolve to it. */
+  projects: ConnectionProject[];
+}
+
+export interface ConnectionsResponse {
+  connections: Connection[];
+  /** connections.json, where logins added here are kept. */
+  file: string;
+}
+
+export interface ConnectRequest {
+  /** The Jira site, the GitHub host (empty: github.com) or the GitLab host (empty: gitlab.com). */
+  site: string;
+  /** Jira only. */
+  email?: string;
+  /** Empty in a test: the token kept for that host; in an edit: the token kept here. */
+  token: string;
+}
+
+export interface ConnectResponse {
+  connection: Connection;
+}
+
+export interface ConnectionRemoveResponse {
+  ok: true;
+  /** The projects that searched it and stop now. */
+  projects: ConnectionProject[];
+}
+
+export interface ConnectionMoveResponse {
+  connection: Connection;
+  /** The variables or secrets.env lines to delete, by name: until then the environment wins. */
+  delete: ConnectionVariable[];
 }
 
 // ------------------------------------------------------------- data browser

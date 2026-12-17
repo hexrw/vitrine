@@ -6,8 +6,11 @@ import { describe, expect, test } from 'bun:test';
 import type { HostedSession } from '@shared/types';
 import type { BoardEntry } from './board';
 import { type CardAction, cardMenu } from './board-menu';
+import { CONNECTIONS_PALETTE, CONNECTIONS_WORDS } from './connections';
+import { CONNECTIONS } from './glossary-tickets';
 import { inboxMenu } from './inbox-menu';
 import { KEYMAP, type ShortcutId, type ShortcutScope } from './keymap';
+import { parseSettingsSearch } from './route-search';
 import { bindingKeys, type MenuEntry } from './row-menu';
 import {
   barMenu,
@@ -18,6 +21,7 @@ import {
   type SessionMenuContext,
   sessionMenu,
 } from './session-menu';
+import { matchesText } from './settings-page';
 import { findShortcuts, SHORTCUT_GROUPS } from './shortcuts';
 
 /** The screens whose rows have menus. */
@@ -275,5 +279,34 @@ describe('Change icon… beside Rename, wherever a session or a project has a me
       });
     expect(project(true).find((e) => e.id === 'changeIcon')?.label).toBe('Change icon…');
     expect(project(false).some((e) => e.id === 'changeIcon')).toBe(false);
+  });
+});
+
+describe('Settings’ Connections in the palette', () => {
+  const entries = Object.values(CONNECTIONS_PALETTE);
+
+  test('one opens the row under its title, one its Add buttons under the name the buttons share', () => {
+    expect(CONNECTIONS_PALETTE.open.label).toBe(CONNECTIONS.title);
+    expect(CONNECTIONS_PALETTE.add.label).toBe(CONNECTIONS.addOne);
+    for (const name of Object.values(CONNECTIONS.add)) expect(name.startsWith('Add ')).toBe(true);
+  });
+
+  test('the address each opens survives the route and its search finds the row', () => {
+    for (const entry of entries) {
+      expect(parseSettingsSearch(entry.search)).toEqual(entry.search);
+      expect(matchesText(`${CONNECTIONS.about} ${CONNECTIONS_WORDS}`, entry.search.q)).toBe(true);
+    }
+    expect(parseSettingsSearch(CONNECTIONS_PALETTE.add.search).open).toBe('connection');
+    expect(parseSettingsSearch(CONNECTIONS_PALETTE.open.search).open).toBeUndefined();
+  });
+
+  test('found by the providers’ names; no key of their own', () => {
+    for (const entry of entries) {
+      for (const word of ['GitHub', 'GitLab', 'Jira', 'token']) {
+        expect(`${entry.label} ${entry.words}`.toLowerCase()).toContain(word.toLowerCase());
+      }
+    }
+    const ids = Object.values(KEYMAP).flatMap((scope) => scope.map((b) => b.id));
+    expect(ids.filter((id) => id.toLowerCase().includes('connection'))).toEqual([]);
   });
 });

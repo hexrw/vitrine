@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { useNow } from '@/hooks/use-now';
+import { CONNECTIONS_WORDS } from '@/lib/connections';
 import { ago } from '@/lib/format';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import {
@@ -22,7 +23,7 @@ import {
 } from '@/lib/providers';
 import { matchesText } from '@/lib/settings-page';
 import { cn } from '@/lib/utils';
-import { JIRA_WORDS, JiraConnectionRow } from './jira-connection';
+import { ConnectionsRow } from './connections-row';
 import { Group, Marked } from './settings-group';
 
 const count = (n: number, one: string, many: string) =>
@@ -221,14 +222,27 @@ export const PROVIDERS_WORDS = [
   TERMINAL.ghTitle,
   TERMINAL.ghAbout,
   GH_NAMES,
-  JIRA_WORDS,
+  CONNECTIONS_WORDS,
 ].join(' ');
 
 /** A row the search found: tinted, as the settings' rows are. */
 const matchClass = (match: boolean) => cn('px-5 py-4', match && 'bg-[var(--accent-wash)]');
 
-/** `query`: the Settings page's search; the rows it finds are marked. */
-export function ProvidersSection({ anchor, query = '' }: { anchor?: string; query?: string }) {
+/**
+ * `query`: the Settings page's search; the rows it finds are marked. `addConnection`: the address
+ * asked for Connections' Add buttons (the palette's), forgotten by `onOpened`.
+ */
+export function ProvidersSection({
+  anchor,
+  query = '',
+  addConnection = false,
+  onOpened,
+}: {
+  anchor?: string;
+  query?: string;
+  addConnection?: boolean;
+  onOpened?: () => void;
+}) {
   const syncFound = query !== '' && matchesText(`${SYNC} ${SYNC_NAMES}`, query);
   const now = useNow();
   const queryClient = useQueryClient();
@@ -317,7 +331,12 @@ export function ProvidersSection({ anchor, query = '' }: { anchor?: string; quer
             <HostRow key={`${host.provider}:${host.host}`} host={host} now={now} query={query} />
           ))}
           <GitHubCliRow query={query} />
-          <JiraConnectionRow query={query} rowClass={matchClass} />
+          <ConnectionsRow
+            query={query}
+            rowClass={matchClass}
+            open={addConnection}
+            onOpened={onOpened}
+          />
           {unconfigured.length > 0 && <Guidance providers={unconfigured} />}
           {data.untouched > 0 && (
             <p className="px-5 py-3 text-muted-foreground text-sm">

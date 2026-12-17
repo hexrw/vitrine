@@ -614,7 +614,7 @@ export class TerminalBridge {
     // The master agent: its chat, cards pressed, Send as mine (src/server/master/).
     if (this.#options.master) masterRoutes(app, this.#options.master, jsonBody);
     // Settings' Jira connections: they take an API token, so they sit behind these checks.
-    connectionRoutes(app, this.#options.connections ?? {}, jsonBody);
+    connectionRoutes(app, this.#options.connections ?? {}, jsonBody, db);
     // Open (wake on open), Keep awake, Continue, archive and what it leaves open (lifecycle.ts).
     lifecycleRoutes(
       app,

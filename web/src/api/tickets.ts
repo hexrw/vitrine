@@ -2,8 +2,12 @@
 // and the Jira sites Vitrine reads (Settings). The connections sit behind the terminal bridge's
 // checks, since they take an API token; the token is sent once and never read back.
 import type {
-  JiraConnectionsResponse,
-  JiraConnectRequest,
+  ConnectionMoveResponse,
+  ConnectionProvider,
+  ConnectionRemoveResponse,
+  ConnectionsResponse,
+  ConnectRequest,
+  ConnectResponse,
   JiraConnectResponse,
   JiraTestResponse,
   ProjectTicketSourcesResponse,
@@ -28,19 +32,35 @@ export const saveTicketSources = (project: string, settings: TicketSourceSetting
     body: jsonBody(settings),
   });
 
-const JIRA = '/api/connections/jira';
+const ALL = '/api/connections';
 
-export const jiraConnectionsQuery = queryOptions({
-  queryKey: ['connections', 'jira'],
-  queryFn: ({ signal }) => bridgeApi<JiraConnectionsResponse>(JIRA, { signal }),
+/** Every GitHub, GitLab and Jira login Vitrine reads, wherever it comes from. */
+export const connectionsQuery = queryOptions({
+  queryKey: ['connections', 'all'],
+  queryFn: ({ signal }) => bridgeApi<ConnectionsResponse>(ALL, { signal }),
 });
 
-/** Asks the site who the login is; an empty token tests the one kept for the site. */
-export const testJira = (login: JiraConnectRequest) =>
-  bridgeApi<JiraTestResponse>(`${JIRA}/test`, { method: 'POST', body: jsonBody(login) });
+/** Asks the provider who the login is; an empty token tests the one read for that host. */
+export const testConnection = (provider: ConnectionProvider, login: ConnectRequest) =>
+  bridgeApi<JiraTestResponse>(`${ALL}/${provider}/test`, {
+    method: 'POST',
+    body: jsonBody(login),
+  });
 
-export const saveJira = (login: JiraConnectRequest) =>
-  bridgeApi<JiraConnectResponse>(JIRA, { method: 'PUT', body: jsonBody(login) });
+/** Tested first; nothing kept when it fails. An empty token keeps the one added here (Edit). */
+export const saveConnection = (provider: ConnectionProvider, login: ConnectRequest) =>
+  bridgeApi<JiraConnectResponse | ConnectResponse>(`${ALL}/${provider}`, {
+    method: 'PUT',
+    body: jsonBody(login),
+  });
 
-export const removeJira = (host: string) =>
-  bridgeApi<{ ok: true }>(`${JIRA}/${encodeURIComponent(host)}`, { method: 'DELETE' });
+export const removeConnection = (provider: ConnectionProvider, host: string) =>
+  bridgeApi<ConnectionRemoveResponse>(`${ALL}/${provider}/${encodeURIComponent(host)}`, {
+    method: 'DELETE',
+  });
+
+/** Move into Vitrine: copied once it passes a test; the answer names what to delete. */
+export const moveConnection = (provider: ConnectionProvider, host: string) =>
+  bridgeApi<ConnectionMoveResponse>(`${ALL}/${provider}/${encodeURIComponent(host)}/move`, {
+    method: 'POST',
+  });

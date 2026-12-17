@@ -28,6 +28,11 @@ const ENV = {
   VITRINE_URL: 'https://board.example.ts.net',
   VITRINE_ALLOWED_HOSTS: 'proxy.example, Bad/Entry',
   VITRINE_PROVIDER_SYNC: 'off',
+  // GET /api/connections lists the machine's gh and glab logins: never this machine's in a test.
+  VITRINE_TOKEN_HELPERS: 'off',
+  VITRINE_GITHUB_TOKEN: '',
+  VITRINE_GITLAB_TOKEN: '',
+  VITRINE_JIRA_TOKEN: '',
 };
 const before = Object.fromEntries(Object.keys(ENV).map((key) => [key, process.env[key]]));
 Object.assign(process.env, ENV);
@@ -366,6 +371,8 @@ describe('the server', () => {
       '/api/master/memory',
       '/api/reminders',
       '/api/reminders/x/snooze',
+      '/api/connections',
+      '/api/connections/x/x/move',
       '/files/x',
       '/x',
     ]) {

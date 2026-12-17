@@ -6,6 +6,7 @@ import {
   BellPlus,
   Bot,
   Brain,
+  Cable,
   CalendarDays,
   ChartColumn,
   CircleDot,
@@ -61,6 +62,7 @@ import {
 import { useSidebar } from '@/components/ui/sidebar';
 import { useNow } from '@/hooks/use-now';
 import { type BoardEntry, filterSessions, toEntries } from '@/lib/board';
+import { CONNECTIONS_PALETTE } from '@/lib/connections';
 import { ago } from '@/lib/format';
 import {
   ASK_HELPER,
@@ -414,6 +416,13 @@ export default function CommandPalette({
       hint: hintOf('goSettings'),
       run: then(() => void navigate({ to: '/settings' })),
     },
+    ...Object.values(CONNECTIONS_PALETTE).map((entry) => ({
+      id: entry.id,
+      label: entry.label,
+      words: entry.words,
+      icon: entry === CONNECTIONS_PALETTE.add ? Plus : Cable,
+      run: then(() => void navigate({ to: '/settings', search: entry.search })),
+    })),
     ...(!masterOn
       ? []
       : [

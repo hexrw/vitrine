@@ -55,6 +55,7 @@ import { GROUP_BY, GROUP_LABEL, LAYOUT_LABEL } from '@/lib/glossary';
 import { HOOKS } from '@/lib/glossary-chat';
 import { SETTINGS, SETTINGS_PAGE } from '@/lib/glossary-settings';
 import { SLOT } from '@/lib/glossary-terminal';
+import type { SettingsSearch } from '@/lib/route-search';
 import { type BoardView, defaultViewWord, parseDefaultView } from '@/lib/search';
 import {
   changedOf,
@@ -103,6 +104,8 @@ interface Ctx {
   extra: Partial<Record<string, string>>;
   /** herdr is on this machine: its import's row shows; `open`: its dialog opens at once. */
   herdr: { installed: boolean; open: boolean; onOpened: () => void };
+  /** The address asked for Connections' Add buttons (the palette's Add a connection). */
+  connection: { open: boolean; onOpened: () => void };
 }
 
 /** Decorations of a choice's options: an icon before the label, or in its place. */
@@ -490,7 +493,8 @@ function RegistryGroup({
 
 /**
  * `query`: the search it opens with (a link to one setting); a new one replaces what was typed.
- * `open`: a dialog to open at once (the palette's herdr import), forgotten by `onOpened`.
+ * `open`: what to open at once (the palette's herdr import; Connections' Add buttons), forgotten
+ * by `onOpened`.
  */
 export function SettingsPage({
   query: given = '',
@@ -498,7 +502,7 @@ export function SettingsPage({
   onOpened,
 }: {
   query?: string;
-  open?: 'herdr';
+  open?: SettingsSearch['open'];
   onOpened?: () => void;
 }) {
   useDocumentTitle(SETTINGS_PAGE);
@@ -548,6 +552,7 @@ export function SettingsPage({
     open: open === 'herdr',
     onOpened: onOpened ?? (() => {}),
   };
+  const connection = { open: open === 'connection', onOpened: onOpened ?? (() => {}) };
   // The group index: the groups the search leaves, the one the page is at, a jump to one.
   const shown = GROUPS.filter((g) => groupShown(g.id, query, extra));
   const anything = !query || shown.length > 0;
@@ -658,7 +663,10 @@ export function SettingsPage({
                   {SETTINGS.noMatch(query)}
                 </p>
               )}
-              <Groups ctx={{ settings, save, reset, query, extra, herdr }} projects={projects} />
+              <Groups
+                ctx={{ settings, save, reset, query, extra, herdr, connection }}
+                projects={projects}
+              />
             </div>
           )}
         </div>
@@ -989,7 +997,12 @@ function Groups({
     ),
     providers: (
       <div hidden={!groupShown('providers', query)}>
-        <ProvidersSection anchor={anchorOf('providers')} query={query} />
+        <ProvidersSection
+          anchor={anchorOf('providers')}
+          query={query}
+          addConnection={ctx.connection.open}
+          onOpened={ctx.connection.onOpened}
+        />
       </div>
     ),
     'chat-hooks': (

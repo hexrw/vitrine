@@ -1,0 +1,137 @@
+// The logic behind Settings' Connections and the project page's Ticket sources, in words: where a
+// login comes from, who it is, what removing it stops, what to delete after Move into Vitrine,
+// the line under each ticket source, and the settings after connecting a site from the project.
+// No DOM: tested in connections.test.ts.
+import type {
+  Connection,
+  ConnectionProvider,
+  ConnectionVariable,
+  TicketSourceSettings,
+  TicketSourceState,
+} from '@shared/types';
+import { CONNECTIONS, TICKET_SOURCES } from './glossary-tickets';
+import type { SettingsSearch } from './route-search';
+
+/** What people call Settings' Connections besides what it shows, for the Settings search. */
+export const CONNECTIONS_WORDS = `${CONNECTIONS.title} GitHub GitLab Jira atlassian token api login environment secrets.env ${CONNECTIONS.move}`;
+
+/** A palette entry of Settings' Connections: its name, the words it is found by, its address. */
+export interface ConnectionsEntry {
+  id: string;
+  label: string;
+  words: string;
+  /** The Settings page's address it opens: searched to the row; Add's opens its Add buttons. */
+  search: SettingsSearch & { q: string };
+}
+
+/** The palette's entries for Settings' Connections (docs/web.md, "Where an action lives"). */
+export const CONNECTIONS_PALETTE = {
+  open: {
+    id: 'connections',
+    label: CONNECTIONS.title,
+    words: 'GitHub GitLab Jira atlassian token login logins accounts credentials settings',
+    search: { q: CONNECTIONS.title },
+  },
+  add: {
+    id: 'connection-add',
+    label: CONNECTIONS.addOne,
+    words: `GitHub GitLab Jira atlassian site token login new ${CONNECTIONS.title}`,
+    search: { q: CONNECTIONS.title, open: 'connection' },
+  },
+} as const satisfies Record<string, ConnectionsEntry>;
+
+/** Names joined as people write them: a, b and c. */
+export function joined(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? '';
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/** Where a login comes from, in plain words, naming the variables. */
+export function whereFrom(c: Pick<Connection, 'source' | 'variables'>): string {
+  const names = joined(c.variables.map((v) => v.name));
+  switch (c.source) {
+    case 'gh':
+      return CONNECTIONS.fromGh;
+    case 'glab':
+      return CONNECTIONS.fromGlab;
+    case 'settings':
+      return CONNECTIONS.fromHere;
+    case 'env':
+      return CONNECTIONS.fromEnv(names);
+    case 'file':
+      return CONNECTIONS.fromFile(names);
+  }
+}
+
+/** Who the login is: the account the provider reported, why the last test failed, or untested. */
+export function whoItIs(c: Pick<Connection, 'account' | 'problem'>): {
+  text: string;
+  failed: boolean;
+} {
+  if (c.problem) return { text: c.problem, failed: true };
+  return { text: c.account ? CONNECTIONS.as(c.account) : CONNECTIONS.notTested, failed: false };
+}
+
+/** What to delete after Move into Vitrine, by name and place. */
+export function toDelete(variables: readonly ConnectionVariable[]): string {
+  const env = variables.filter((v) => v.where === 'env').map((v) => v.name);
+  const file = variables.filter((v) => v.where === 'file').map((v) => v.name);
+  return joined([
+    ...(env.length ? [CONNECTIONS.deleteEnv(joined(env))] : []),
+    ...(file.length ? [CONNECTIONS.deleteFile(joined(file))] : []),
+  ]);
+}
+
+/** The question Remove asks: which projects stop searching. */
+export function removeQuestion(c: Pick<Connection, 'host' | 'projects'>): string {
+  return CONNECTIONS.removeAsk(c.host, joined(c.projects.map((p) => p.name)));
+}
+
+/** The provider's page where its token is made. */
+export function tokenPage(provider: ConnectionProvider, host: string): string {
+  const h = host.trim().toLowerCase();
+  if (provider === 'jira') return 'https://id.atlassian.com/manage-profile/security/api-tokens';
+  if (provider === 'gitlab')
+    return `https://${h || 'gitlab.com'}/-/user_settings/personal_access_tokens`;
+  return !h || h === 'github.com'
+    ? 'https://github.com/settings/personal-access-tokens/new'
+    : `https://${h}/settings/tokens`;
+}
+
+/** The host a save answered with: a Jira site's, or a GitHub or GitLab connection's. */
+export function savedHost(answer: { site: { host: string } } | { connection: { host: string } }) {
+  return 'site' in answer ? answer.site.host : answer.connection.host;
+}
+
+const NAME = { github: TICKET_SOURCES.github, jira: TICKET_SOURCES.jira } as const;
+
+/** The line under a ticket source, from the server's answer for the settings as saved. */
+export function sourceLine(state: TicketSourceState, settings: TicketSourceSettings): string {
+  const name = NAME[state.source];
+  const set = settings[state.source];
+  if (set === false) return TICKET_SOURCES.offLine(name);
+  const mode = set === true ? TICKET_SOURCES.on : TICKET_SOURCES.automatic;
+  if (state.on && state.label) {
+    return TICKET_SOURCES.searching(mode, state.label, state.account ?? null);
+  }
+  const reason = state.reason ?? state.problem?.replace(/\.$/, '') ?? 'it has nothing to search';
+  return TICKET_SOURCES.notSearching(mode, name, reason);
+}
+
+/**
+ * The project's settings once a Jira site was connected from its page: that site, the suggested
+ * project key unless one is set, and Jira on when it was off. Saved only when the owner presses
+ * Save.
+ */
+export function afterConnect(
+  draft: TicketSourceSettings,
+  host: string,
+  suggestedKey: string | null,
+): TicketSourceSettings {
+  return {
+    ...draft,
+    jira: draft.jira === false ? true : draft.jira,
+    jiraSite: host,
+    jiraProject: draft.jiraProject ?? suggestedKey,
+  };
+}

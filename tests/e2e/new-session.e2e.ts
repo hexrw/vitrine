@@ -764,13 +764,15 @@ test('the ticket field: GitHub and Jira searched as typed, chosen by mouse and b
     preview(/^The Ticket field searches: example\/shop on GitHub and SHOP/),
   ).toBeVisible();
 
-  // The Jira site, in Settings: Test connection reads who the login is.
+  // The Jira site, in Settings' Connections: Test reads who the login is.
   await page.goto('/settings#settings-providers');
-  const jira = page.locator('#jira-connection');
-  await expect(jira).toContainText(/127\.0\.0\.1:\d+/);
-  await jira.getByRole('button', { name: 'Test connection' }).click();
+  const jira = page
+    .locator('#connections')
+    .getByRole('listitem', { name: /^Jira 127\.0\.0\.1:\d+$/ });
+  await expect(jira).toContainText('Added here');
+  await jira.getByRole('button', { name: 'Test', exact: true }).click();
   await expect(jira.getByRole('status')).toHaveText(
-    'Connected: Jira knows this login as Mira Okafor.',
+    'It works: the provider knows this login as Mira Okafor.',
   );
   expect(await page.content()).not.toContain('ATATT3xFfGF0e2eFakeJiraToken');
   expect(problems).toEqual([]);

@@ -6,6 +6,7 @@ import { CliError, type CommandSpec, commandHelp, mainHelp, parse } from './args
 import { BATCH } from './batch.ts';
 import { CAPTURE } from './capture.ts';
 import { COMPACT } from './compact.ts';
+import { CONNECTIONS_COMMANDS } from './connections.ts';
 import { HOOK } from './hook.ts';
 import { ICON } from './icon.ts';
 import { NOTIFY } from './notify.ts';
@@ -26,6 +27,7 @@ const ORDER = [
   'ls', 'edit', 'rm', 'url', 'open', 'sql', 'issue-keys',
   'serve', 'sync', 'import-history', 'reindex', 'backup', 'restore', 'setup-browser', 'doctor',
   'settings', 'settings get', 'settings set', 'settings reset',
+  'connections', 'connections add', 'connections test', 'connections remove', 'connections move',
   'hooks', 'hook',
   'slot status', 'slot queue', 'slot acquire', 'slot release', 'slot keep', 'slot unkeep',
   'slot count', 'slot on', 'slot off',
@@ -37,7 +39,7 @@ const ORDER = [
 // biome-ignore format: a list
 const COMMANDS = [
   ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...SLOT,
-  ...SESSION, ...SETTINGS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND,
+  ...SESSION, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND,
 ].sort(
   (a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name),
 );

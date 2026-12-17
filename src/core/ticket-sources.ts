@@ -16,6 +16,7 @@ import type {
   TicketSourceState,
 } from '../shared/types.ts';
 import { listWorkItems } from './browse.ts';
+import { lastCheck } from './connections.ts';
 import type { Db } from './db.ts';
 import { keyPrefix, ticketKey } from './forge.ts';
 import type { JiraCredential } from './providers/credentials.ts';
@@ -136,11 +137,26 @@ export interface SourcePlan {
   view: ProjectTicketSourcesResponse;
 }
 
-/** The project's sources: as set, else by default; null when there is no such project. */
+/** A GitHub login as the project page needs it: whether there is one, and who, when known. */
+export interface GitHubLoginKnown {
+  found: boolean;
+  account: string | null;
+}
+
+/** The account a Jira site reads as: the one it was added with, else the last Test's. */
+const jiraAccount = (site: JiraCredential) =>
+  site.account ?? lastCheck('jira', site.host)?.account ?? null;
+
+/**
+ * The project's sources: as set, else by default; null when there is no such project. `github`
+ * says whether the repository's host has a login (the project's page asks; the search finds out
+ * when it searches): when it has none, GitHub is not searched and the page offers to connect it.
+ */
 export function sourcePlan(
   db: Db,
   projectId: string,
   sites: readonly JiraCredential[],
+  github?: GitHubLoginKnown | null,
 ): SourcePlan | null {
   const project = db.select().from(t.projects).where(eq(t.projects.id, projectId)).get();
   if (!project) return null;
@@ -150,16 +166,28 @@ export function sourcePlan(
   const suggested = suggestedJira(db, project);
 
   const githubOn = settings.github ?? repo !== null;
-  const github: TicketSourceState = {
+  const noLogin = repo !== null && github?.found === false;
+  const github_: TicketSourceState = {
     source: 'github',
-    on: githubOn && repo !== null,
+    on: githubOn && repo !== null && !noLogin,
     set: settings.github !== null,
     label: repo ? (host === 'github.com' ? `${repo} on GitHub` : `${repo} on ${host}`) : null,
     problem: repo
-      ? null
+      ? noLogin
+        ? `GitHub is not logged in on this machine for ${host}: connect it in Settings, Connections.`
+        : null
       : project.forge && project.forge !== 'github'
         ? `Its repository is not on GitHub (${project.forgeHost ?? project.forge}).`
         : 'Its folder has no GitHub remote (origin).',
+    account: github?.account ?? null,
+    reason: repo
+      ? noLogin
+        ? `no GitHub login is set up for ${host}`
+        : null
+      : project.forge && project.forge !== 'github'
+        ? `its repository is not on GitHub (${project.forgeHost ?? project.forge})`
+        : 'its folder has no GitHub remote (origin)',
+    connect: noLogin ? 'github' : null,
   };
 
   const hostsSuggested = [
@@ -174,7 +202,7 @@ export function sourcePlan(
   const jiraOn = settings.jira ?? (sites.length > 0 && (key !== null || jql !== null));
   const jiraProblem =
     sites.length === 0
-      ? 'No Jira site is connected: connect one in Settings, Pull requests and tickets.'
+      ? 'No Jira site is connected: connect one in Settings, Connections.'
       : settings.jiraSite && !site
         ? `${settings.jiraSite} is not connected any more: connect it in Settings, or choose another site.`
         : !key && !jql
@@ -189,15 +217,35 @@ export function sourcePlan(
     set: settings.jira !== null,
     label: site ? `${scope} on ${site.host}` : null,
     problem: jiraProblem,
+    account: site ? jiraAccount(site) : null,
+    reason:
+      sites.length === 0
+        ? 'no Jira site is connected'
+        : settings.jiraSite && !site
+          ? `${settings.jiraSite} is not connected any more`
+          : !key && !jql && !settings.jira
+            ? 'no Jira project key is known for it'
+            : null,
+    connect: sites.length === 0 || (settings.jiraSite && !site) ? 'jira' : null,
   };
 
   return {
-    github: { on: github.on, host, repo },
+    github: { on: github_.on, host, repo },
     jira: { on: jira.on, site: site ?? null, project: key, jql },
     view: {
       settings,
-      sources: [github, jira],
-      suggested: { githubRepo: repo, jiraProject: suggested.key, jiraSites: hostsSuggested },
+      sources: [github_, jira],
+      suggested: {
+        githubRepo: repo,
+        jiraProject: suggested.key,
+        jiraSites: hostsSuggested,
+        jiraSiteNamed: suggested.host,
+        githubHost: host,
+      },
+      sites: hostsSuggested.map((h) => {
+        const s = sites.find((x) => x.host === h);
+        return { host: h, account: s ? jiraAccount(s) : null };
+      }),
     },
   };
 }
