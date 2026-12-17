@@ -5,6 +5,13 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { ACTIONS, OPEN_QUESTION, SESSIONS } from './fixture.ts';
 
+/** Picks an entry of the session page's index beside the story (Overview), by its name. */
+const showEntry = (page: Page, name: string) =>
+  page
+    .getByRole('tablist', { name: 'On this page' })
+    .getByRole('tab', { name: new RegExp(`^${name}`) })
+    .click();
+
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -70,6 +77,7 @@ test('to do: items from two sessions, a draft copied, its history, done, and the
   ).toBeVisible();
 
   await page.goto(`/s/${SESSIONS.cart.id}`);
+  await showEntry(page, 'Work');
   await expect(page.getByRole('heading', { level: 1 })).toContainText(SESSIONS.cart.name);
   const row = page.getByRole('main').getByRole('region', { name: 'Action items', exact: true });
   await expect(row).toContainText('All closed');

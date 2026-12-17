@@ -1,6 +1,7 @@
 // What To do offers for an item, as plain data: its row's context menu and its "more" button hold
-// every one of the row's buttons and links, by the same names.
-import type { TodoItem, TodoView } from '@shared/types';
+// every one of the row's buttons and links, by the same names. A session's page offers the same
+// for its own items (place 'session'), in their rows' menus and in the palette.
+import type { TodoItem, TodoSession, TodoView } from '@shared/types';
 import { ROW_MENU } from './glossary-menus';
 import { TERMINAL } from './glossary-terminal';
 import {
@@ -10,6 +11,7 @@ import {
   HISTORY,
   MARK_ANSWERED,
   MARK_DONE,
+  OPEN_WHERE,
   REOPEN,
   SELECT,
 } from './glossary-todo';
@@ -18,6 +20,7 @@ import type { MenuEntry } from './row-menu';
 export type TodoAction =
   | 'session'
   | 'terminal'
+  | 'link'
   | 'close'
   | 'drop'
   | 'reopen'
@@ -26,23 +29,48 @@ export type TodoAction =
   | 'copyText'
   | 'copyDraft';
 
+/** What a menu needs of an item: its record, and whether Vitrine runs its session. */
+export interface TodoMenuItem {
+  record: TodoItem['record'];
+  session: Pick<TodoSession, 'hostedId'>;
+}
+
 export interface TodoMenuContext {
   view: TodoView;
   selected: boolean;
-  /** Its history shows. */
-  history: boolean;
+  /** Its history shows; null where the row has none to show (a session page's Work list). */
+  history: boolean | null;
   /** A change to it is on its way. */
   busy: boolean;
+  /**
+   * Where the row is: To do (the default), or its own session's page, which leaves out the way to
+   * the page it is on and choosing several.
+   */
+  place?: 'todo' | 'session';
 }
 
-export function todoMenu(item: TodoItem, ctx: TodoMenuContext): MenuEntry<TodoAction>[] {
+/** An action item's "where" when it is a web address: the link it opens; null otherwise. */
+export function whereLink(where: string | null | undefined): string | null {
+  const url = where?.trim() ?? '';
+  return /^https?:\/\/\S+$/i.test(url) ? url : null;
+}
+
+/** Which of To do's views a record is in: open, or closed (done, dropped, answered, expired). */
+export const todoViewOf = (record: TodoItem['record']): TodoView =>
+  record.state === 'open' ? 'open' : 'closed';
+
+export function todoMenu(item: TodoMenuItem, ctx: TodoMenuContext): MenuEntry<TodoAction>[] {
   const r = item.record;
   const saving = ctx.busy ? ROW_MENU.saving : null;
   const open = ctx.view === 'open';
+  const onTodo = ctx.place !== 'session';
   const entries: (MenuEntry<TodoAction> | null)[] = [
-    { id: 'session', label: TERMINAL.openSessionPage, group: 'open' },
+    onTodo ? { id: 'session', label: TERMINAL.openSessionPage, group: 'open' } : null,
     item.session.hostedId
       ? { id: 'terminal', label: TERMINAL.openInSessions, group: 'open' }
+      : null,
+    r.kind === 'action' && whereLink(r.where)
+      ? { id: 'link', label: OPEN_WHERE, group: 'open' }
       : null,
     open
       ? {
@@ -54,12 +82,41 @@ export function todoMenu(item: TodoItem, ctx: TodoMenuContext): MenuEntry<TodoAc
       : null,
     open ? { id: 'drop', label: DROP, group: 'state', disabled: saving } : null,
     open ? null : { id: 'reopen', label: REOPEN, group: 'state', disabled: saving },
-    open
+    open && onTodo
       ? { id: 'select', label: ctx.selected ? DESELECT : SELECT, name: SELECT, group: 'organise' }
       : null,
-    { id: 'history', label: HISTORY, group: 'organise', checked: ctx.history },
+    ctx.history === null
+      ? null
+      : { id: 'history', label: HISTORY, group: 'organise', checked: ctx.history },
     { id: 'copyText', label: ROW_MENU.copyText, group: 'copy' },
     r.kind === 'action' && r.draft ? { id: 'copyDraft', label: COPY_DRAFT, group: 'copy' } : null,
   ];
   return entries.filter((e): e is MenuEntry<TodoAction> => e !== null);
+}
+
+/** One of a session page's palette entries for its open items: the menu's entry and its item. */
+export interface TodoPaletteEntry<T extends TodoMenuItem = TodoMenuItem> {
+  item: T;
+  entry: MenuEntry<TodoAction>;
+  /** The menu's name, then the item's text: "Mark done: Post the release note". */
+  label: string;
+}
+
+/**
+ * What a session's page offers in the palette for its open items: each entry of their rows'
+ * menus but History (a row's own view), under the menu's name with the item's text after it.
+ */
+export function todoPaletteEntries<T extends TodoMenuItem>(
+  items: readonly T[],
+  busy: string | null,
+): TodoPaletteEntry<T>[] {
+  return items.flatMap((item) =>
+    todoMenu(item, {
+      view: todoViewOf(item.record),
+      selected: false,
+      history: null,
+      busy: busy === item.record.id,
+      place: 'session',
+    }).map((entry) => ({ item, entry, label: `${entry.label}: ${item.record.text}` })),
+  );
 }

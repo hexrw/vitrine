@@ -1,32 +1,14 @@
-import type { SessionCard, TodoDialog, TodoItem, TodoSession, TodoView } from '@shared/types';
+import type { SessionCard, TodoDialog, TodoItem, TodoView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import {
-  BellPlus,
-  CalendarDays,
-  Check,
-  ChevronDown,
-  CircleCheck,
-  ClipboardCopy,
-  Copy,
-  ExternalLink,
-  History,
-  LayoutGrid,
-  ListChecks,
-  MessageCircleQuestion,
-  RotateCcw,
-  SquareTerminal,
-  X,
-} from 'lucide-react';
+import { BellPlus, CalendarDays, Check, CircleCheck, ListChecks, X } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import { boardQuery, settingsQuery, todoQuery } from '@/api/queries';
-import { useCloseOlder, useCloseTodo, useReopen } from '@/api/todo';
-import { DraftBlock } from '@/components/draft-block';
+import { useCloseOlder } from '@/api/todo';
 import { EmptyState } from '@/components/empty-state';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { PageFrame, PageTitle } from '@/components/page-frame';
-import { MenuEntries, MoreButton, RowMenu, useRowMenu } from '@/components/row-menu';
 import { SkipTarget } from '@/components/skip-links';
 import {
   AlertDialog,
@@ -46,37 +28,18 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { QuestionAnswerBox } from '@/features/answers/answer-box';
-import { DialogAnswerBox, OpenSession, SessionDialogBox } from '@/features/answers/dialog-box';
 import { WaitingAnswers } from '@/features/answers/waiting-answers';
-import { HeldRequest } from '@/features/chat/held-request';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { Chips } from '@/features/session/insights/parts';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
-import { deliveryWord, waitingBySession } from '@/lib/answers';
+import { waitingBySession } from '@/lib/answers';
 import { ago } from '@/lib/format';
-import { CHECK_STATE, SESSIONS_PAGE, TODO_PAGE, WAITING_FOR_CHECK } from '@/lib/glossary';
-import { ROW_MENU } from '@/lib/glossary-menus';
+import { CHECK_STATE, TODO_PAGE, WAITING_FOR_CHECK } from '@/lib/glossary';
 import { REMINDERS } from '@/lib/glossary-reminders';
-import {
-  ACTION_KIND,
-  ANSWER,
-  DROP,
-  HISTORY,
-  MARK_ANSWERED,
-  MARK_DONE,
-  OPEN_CHECKS,
-  QUESTION,
-  REOPEN,
-  TODO_STATE,
-  TODO_VIEW,
-} from '@/lib/glossary-todo';
+import { ANSWER, DROP, MARK_DONE, OPEN_CHECKS, TODO_VIEW } from '@/lib/glossary-todo';
 import { displayTitle } from '@/lib/names';
-import { focusAfter } from '@/lib/row-menu';
 import {
-  AUTHOR,
-  expiryText,
   FILTER_LABEL,
   filterCounts,
   filterTodo,
@@ -85,299 +48,15 @@ import {
   keepSelected,
   parseFilter,
   parseGroupBy,
-  purgeText,
   type TodoGroupBy,
 } from '@/lib/todo';
-import { type TodoAction, todoMenu } from '@/lib/todo-menu';
-import { cn } from '@/lib/utils';
+import { WaitingDialogBox } from '../answers/waiting-dialog';
 import { openRemind } from '../reminders/remind-store';
 import { ReminderList } from '../reminders/reminder-rows';
-import { copyText } from '../terminal/clipboard';
-import { TodoHistory } from './todo-history';
+import { Source, TodoRow } from './todo-row';
+import { focusNextTodo, useTodoChange, useTodoRun } from './todo-run';
 
 const DAY = 86_400_000;
-
-const sessionLabel = (session: TodoSession) =>
-  displayTitle({
-    id: session.id,
-    givenTitle: session.givenTitle,
-    name: session.name ?? session.summary,
-    cwd: null,
-    ticket: session.ticket,
-  });
-
-/** Where the item comes from: its session's page and, when Vitrine runs it, its terminal. */
-function Source({ session }: { session: TodoSession }) {
-  const title = sessionLabel(session);
-  return (
-    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
-      <Link
-        to="/s/$id"
-        params={{ id: session.id }}
-        className="min-w-0 truncate text-foreground no-underline hover:underline"
-      >
-        {title.ticket && <span className="mr-1 font-medium">{title.ticket}</span>}
-        {title.name}
-      </Link>
-      {session.hostedId && (
-        <Link
-          to="/sessions/{-$id}"
-          params={{ id: session.hostedId }}
-          aria-label={`Open its terminal in ${SESSIONS_PAGE}`}
-          title={`Open its terminal in ${SESSIONS_PAGE}`}
-          className="inline-flex shrink-0 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-        >
-          <SquareTerminal aria-hidden="true" className="size-3.5" />
-        </Link>
-      )}
-    </span>
-  );
-}
-
-/** Where to do it: a link when it is a web address, the words otherwise. */
-function Where({ where }: { where: string }) {
-  const url = /^https?:\/\/\S+$/i.test(where.trim());
-  return url ? (
-    <a
-      href={where.trim()}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex min-w-0 max-w-full items-center gap-1 text-link no-underline hover:underline"
-    >
-      <span className="truncate">{where.trim()}</span>
-      <ExternalLink aria-hidden="true" className="size-3.5 shrink-0" />
-    </a>
-  ) : (
-    <span className="break-words">{where}</span>
-  );
-}
-
-function TodoRow({
-  item,
-  view,
-  now,
-  selected,
-  onSelect,
-  onClose,
-  onReopen,
-  busy,
-}: {
-  item: TodoItem;
-  view: TodoView;
-  now: number;
-  selected: boolean;
-  onSelect: (on: boolean) => void;
-  onClose: (item: TodoItem, state: 'done' | 'dropped') => void;
-  onReopen: (item: TodoItem) => void;
-  busy: boolean;
-}) {
-  const [history, setHistory] = useState(false);
-  const r = item.record;
-  const navigate = useNavigate();
-  // Its menu: a right-click, the menu key, Shift+F10, a long press or its "more" button.
-  const menu = useRowMenu<TodoItem>((a, b) => a.record.id === b.record.id);
-  const run = (id: TodoAction) => {
-    switch (id) {
-      case 'session':
-        void navigate({ to: '/s/$id', params: { id: item.session.id } });
-        return;
-      case 'terminal':
-        if (item.session.hostedId) {
-          void navigate({ to: '/sessions/{-$id}', params: { id: item.session.hostedId } });
-        }
-        return;
-      case 'close':
-        onClose(item, 'done');
-        return;
-      case 'drop':
-        onClose(item, 'dropped');
-        return;
-      case 'reopen':
-        onReopen(item);
-        return;
-      case 'select':
-        onSelect(!selected);
-        return;
-      case 'history':
-        setHistory((on) => !on);
-        return;
-      case 'copyText':
-        copyText(r.text, ROW_MENU.what.text);
-        return;
-      case 'copyDraft':
-        if (r.kind === 'action' && r.draft) copyText(r.draft, ROW_MENU.what.draft);
-        return;
-    }
-  };
-  const titleId = useId();
-  const historyId = useId();
-  const kindLabel = r.kind === 'action' ? ACTION_KIND[r.actionKind] : QUESTION;
-  const closedWord = TODO_STATE[r.state];
-  const purge = purgeText(item.purgeAt, now);
-  return (
-    <>
-      <li
-        data-todo={r.id}
-        aria-labelledby={titleId}
-        className="group/row grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-4 py-3.5 sm:px-5"
-        {...menu.triggers(item)}
-      >
-        {view === 'open' ? (
-          <Checkbox
-            checked={selected}
-            onCheckedChange={(on) => onSelect(on === true)}
-            aria-label={`Select “${r.text}”`}
-            className="mt-1"
-          />
-        ) : (
-          <span className="w-0" />
-        )}
-        {/* One column that may shrink below its words' widest line, so large text wraps. */}
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
-          <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-            <div className="grid min-w-0 flex-[1_1_18rem] gap-1">
-              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
-                <Badge variant="secondary" className="gap-1">
-                  {r.kind === 'question' && (
-                    <MessageCircleQuestion aria-hidden="true" className="size-3" />
-                  )}
-                  {kindLabel}
-                </Badge>
-                {r.kind === 'action' && r.to && <span>to {r.to}</span>}
-                {closedWord && (
-                  <span className="font-medium text-foreground">
-                    {closedWord}
-                    {r.closedAt !== null &&
-                      ` ${ago(r.closedAt, now)}${r.closedBy && r.closedBy !== 'system' ? ` by ${AUTHOR[r.closedBy].toLowerCase()}` : ''}`}
-                  </span>
-                )}
-              </p>
-              <h3 id={titleId} className="break-words font-medium text-[0.9375rem] leading-6">
-                {r.text}
-              </h3>
-            </div>
-            <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:ml-auto">
-              {view === 'open' ? (
-                <>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={busy}
-                    onClick={() => onClose(item, 'done')}
-                  >
-                    <Check aria-hidden="true" />
-                    {r.kind === 'question' ? MARK_ANSWERED : MARK_DONE}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() => onClose(item, 'dropped')}
-                  >
-                    <X aria-hidden="true" />
-                    {DROP}
-                  </Button>
-                </>
-              ) : (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() => onReopen(item)}
-                >
-                  <RotateCcw aria-hidden="true" />
-                  {REOPEN}
-                </Button>
-              )}
-              <MoreButton
-                name={r.text}
-                expanded={menu.isOpenFor(item)}
-                onOpen={(button) => menu.openAt(item, button, 'button')}
-                className="pointer-coarse:size-11"
-              />
-            </div>
-          </div>
-          {r.kind === 'action' && r.where && (
-            <p className="flex min-w-0 text-sm">
-              <Where where={r.where} />
-            </p>
-          )}
-          {r.kind === 'action' && r.why && <p className="text-muted-foreground text-sm">{r.why}</p>}
-          {r.kind === 'action' && r.draft && <DraftBlock text={r.draft} className="max-w-3xl" />}
-          {r.kind === 'question' && r.answer && (
-            <p className="text-sm">
-              <span className="text-muted-foreground">Answer: </span>
-              {r.answer}
-            </p>
-          )}
-          {r.kind === 'question' && r.state !== 'open' && r.defaultAction && (
-            <p className="text-muted-foreground text-sm">If nobody answers: {r.defaultAction}</p>
-          )}
-          {/* An open question: its card, with what the session sent to decide by and the box. */}
-          {r.kind === 'question' && r.state === 'open' && (
-            <QuestionAnswerBox
-              question={r}
-              target={view === 'open' ? item.session : null}
-              className="max-w-3xl"
-            />
-          )}
-          {r.kind === 'question' && r.state === 'answered' && r.delivery && (
-            <p className="text-muted-foreground text-xs">{deliveryWord(r.delivery)}</p>
-          )}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
-            <Source session={item.session} />
-            <span>
-              {AUTHOR[r.updatedBy]}, {ago(r.updatedAt, now)}
-            </span>
-            {item.expiresAt !== null && (
-              <span className={cn(item.expiresAt - now < 3 * DAY && 'text-waiting-ink')}>
-                {expiryText(item.expiresAt, now)}
-              </span>
-            )}
-            {purge && <span>{purge}</span>}
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-expanded={history}
-              aria-controls={historyId}
-              onClick={() => setHistory((on) => !on)}
-              className="-ml-2 h-7 px-2 text-muted-foreground text-xs"
-            >
-              <History aria-hidden="true" />
-              {HISTORY}, {item.versions} {item.versions === 1 ? 'version' : 'versions'}
-              <ChevronDown
-                aria-hidden="true"
-                className={cn('transition-transform', history && 'rotate-180')}
-              />
-            </Button>
-          </div>
-          <div id={historyId} hidden={!history}>
-            {history && <TodoHistory recordId={r.id} />}
-          </div>
-        </div>
-      </li>
-      {/* Beside the row, not in it: the menu's own clicks and keys are not the row's. */}
-      <RowMenu menu={menu} label={() => ROW_MENU.menuFor(r.text)}>
-        {() => (
-          <MenuEntries<TodoAction>
-            entries={todoMenu(item, { view, selected, history, busy })}
-            run={run}
-            icons={{
-              session: LayoutGrid,
-              terminal: SquareTerminal,
-              close: Check,
-              drop: X,
-              reopen: RotateCcw,
-              select: CircleCheck,
-              copyText: Copy,
-              copyDraft: ClipboardCopy,
-            }}
-          />
-        )}
-      </RowMenu>
-    </>
-  );
-}
 
 /** "2 ran, 1 seen, 1 not checked": what a session's checks say, in a few words. */
 function checkCounts(s: SessionCard): string {
@@ -514,20 +193,6 @@ function AnswersLeftBehind({ items }: { items: readonly TodoItem[] }) {
   );
 }
 
-/** What a dialog the board does not answer waits for, and the way to its session. */
-function DialogWait({ dialog: d }: { dialog: TodoDialog }) {
-  return (
-    <div className="grid gap-2">
-      <p className="font-medium text-waiting-ink">
-        {d.kind === 'permission' ? ANSWER.permission : ANSWER.otherWait}
-        {d.tool && <span className="text-foreground">: {d.tool}</span>}
-      </p>
-      {d.action && <p className="break-words text-muted-foreground text-sm">{d.action}</p>}
-      <OpenSession hostedId={d.session.hostedId} />
-    </div>
-  );
-}
-
 /**
  * Claude Code's own dialogs that sessions wait on now: a question dialog with its answer box
  * (answered in the session's terminal after a check of its screen), a permission prompt or
@@ -550,28 +215,7 @@ function NativeDialogs({ dialogs }: { dialogs: readonly TodoDialog[] }) {
               <Source session={d.session} />
             </p>
             {/* A held request's card (the chat view's), else the dialog read from the screen. */}
-            <HeldRequest
-              sessionId={d.session.id}
-              className="max-w-3xl"
-              fallback={
-                d.kind === 'question' && d.asking ? (
-                  <DialogAnswerBox
-                    sessionId={d.session.id}
-                    asking={d.asking}
-                    target={d.session}
-                    className="max-w-3xl"
-                  />
-                ) : d.kind === 'other' && d.session.hostedState === 'running' ? (
-                  <SessionDialogBox
-                    sessionId={d.session.id}
-                    className="max-w-3xl"
-                    fallback={<DialogWait dialog={d} />}
-                  />
-                ) : (
-                  <DialogWait dialog={d} />
-                )
-              }
-            />
+            <WaitingDialogBox dialog={d} className="max-w-3xl" />
           </li>
         ))}
       </ul>
@@ -680,10 +324,7 @@ export function TodoPage() {
           .sort((a, b) => (b.checks?.at ?? 0) - (a.checks?.at ?? 0)),
     }).data ?? [];
   const showChecks = view === 'open' && filter === 'all' && toCheck.length > 0;
-  const closeTodo = useCloseTodo();
-  const reopen = useReopen();
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [busy, setBusy] = useState<string | null>(null);
 
   const all = data?.items ?? [];
   const items = filterTodo(all, filter);
@@ -709,47 +350,15 @@ export function TodoPage() {
       viewTransition: false,
     });
 
-  /** Rows left the list: the next one takes the focus (the one before when they were last). */
-  const focusNext = (gone: readonly string[]) => {
-    const next = focusAfter(
+  // Rows left the list: the next one takes the focus (the one before when they were last).
+  const change = useTodoChange((gone) =>
+    focusNextTodo(
       items.map((i) => i.record.id),
       gone,
-    );
-    requestAnimationFrame(() =>
-      document
-        .querySelector<HTMLElement>(
-          `[data-todo="${CSS.escape(next ?? '')}"] :is(button, a[href], [role="checkbox"])`,
-        )
-        ?.focus(),
-    );
-  };
-  const close = (ids: string[], state: 'done' | 'dropped', what: string) =>
-    closeTodo.mutate(
-      { ids, state },
-      {
-        onSuccess: () => {
-          toast.success(`${state === 'done' ? 'Done' : 'Dropped'}: ${what}`);
-          focusNext(ids);
-        },
-        onError: (error) => toastFailure('Could not change it', error),
-        onSettled: () => setBusy(null),
-      },
-    );
-  const onClose = (item: TodoItem, state: 'done' | 'dropped') => {
-    setBusy(item.record.id);
-    close([item.record.id], state, item.record.text);
-  };
-  const onReopen = (item: TodoItem) => {
-    setBusy(item.record.id);
-    reopen.mutate(item.record.id, {
-      onSuccess: () => {
-        toast.success(`Reopened: ${item.record.text}`);
-        focusNext([item.record.id]);
-      },
-      onError: (error) => toastFailure('Could not reopen it', error),
-      onSettled: () => setBusy(null),
-    });
-  };
+    ),
+  );
+  const run = useTodoRun(change);
+  const { close, busy } = change;
   const toggle = (id: string, on: boolean) =>
     setSelected((old) => {
       const next = new Set(old);
@@ -893,7 +502,7 @@ export function TodoPage() {
               <Button
                 size="sm"
                 variant="secondary"
-                disabled={closeTodo.isPending}
+                disabled={change.pending}
                 onClick={() =>
                   close(
                     chosen,
@@ -908,7 +517,7 @@ export function TodoPage() {
               <Button
                 size="sm"
                 variant="ghost"
-                disabled={closeTodo.isPending}
+                disabled={change.pending}
                 onClick={() =>
                   close(
                     chosen,
@@ -966,8 +575,7 @@ export function TodoPage() {
                     now={now}
                     selected={selected.has(item.record.id)}
                     onSelect={(on) => toggle(item.record.id, on)}
-                    onClose={onClose}
-                    onReopen={onReopen}
+                    run={run}
                     busy={busy === item.record.id}
                   />
                 ))}

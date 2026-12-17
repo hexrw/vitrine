@@ -7,6 +7,13 @@
 import { expect, type Page, test } from '@playwright/test';
 import { SESSIONS, SUGGESTIONS } from './fixture.ts';
 
+/** Picks an entry of the session page's index beside the story (Overview), by its name. */
+const showEntry = (page: Page, name: string) =>
+  page
+    .getByRole('tablist', { name: 'On this page' })
+    .getByRole('tab', { name: new RegExp(`^${name}`) })
+    .click();
+
 const column = (page: Page) => page.getByRole('navigation', { name: 'Vitrine', exact: true });
 const rows = (page: Page) => page.getByRole('main').locator('li[data-suggestion]');
 const row = (page: Page, text: string) => rows(page).filter({ hasText: text });
@@ -77,6 +84,7 @@ test('Improvements: the entry, the tabs’ counts, a filter and the search, deta
 
   // The cart session's page: its Suggestions block, closed to its counts, open to its two.
   await page.goto(`/s/${SESSIONS.cart.id}`);
+  await showEntry(page, 'Suggestions');
   const block = page.getByRole('region', { name: 'Suggestions', exact: true });
   await expect(block).toContainText('1 new, 1 withdrawn');
   await block.getByRole('button', { name: /^Suggestions/ }).click();

@@ -89,6 +89,8 @@ const LABEL: Record<ShortcutId, string> = {
   'session.edit': 'Edit the placard',
   'session.pin': 'Pin the session, or unpin it',
   'session.rename': 'Rename the session; an empty name brings back the automatic title',
+  'session.chat':
+    'Chat or terminal: the session’s other views, on the Sessions page, the one you showed last',
   'session.back': 'Back to the board',
   'terminals.next': 'Next session in the list, on into the next group',
   'terminals.prev': 'Previous session in the list',
@@ -111,6 +113,8 @@ const LABEL: Record<ShortcutId, string> = {
   'terminals.copyPieces': 'Copy from a reply: a quote, code block, table or list',
   'terminals.activity': "Activity: show or hide the session's tool calls and its browser",
   'terminals.view': 'Chat or terminal: switch the view of the session (the same session)',
+  'terminals.overview':
+    'Open the session page: its Overview, what the session did, its proof and its story',
   'terminals.interrupt':
     'Interrupt Claude: Esc in the chat’s box while Claude works, as in the terminal',
   'terminals.choose':

@@ -8,6 +8,13 @@
 import { expect, type Page, type Route, test } from '@playwright/test';
 import { SESSIONS } from './fixture.ts';
 
+/** Picks an entry of the session page's index beside the story (Overview), by its name. */
+const showEntry = (page: Page, name: string) =>
+  page
+    .getByRole('tablist', { name: 'On this page' })
+    .getByRole('tab', { name: new RegExp(`^${name}`) })
+    .click();
+
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
 const BROKEN = `/s/${SESSIONS.search.id}`;
@@ -109,6 +116,7 @@ test('a part that breaks stays in its part; a part an update replaced offers Rel
   await page.goto(`/s/${SESSIONS.cart.id}`);
   const name = page.getByRole('heading', { level: 1 });
   await expect(name).toBeVisible();
+  await showEntry(page, 'Activity');
   const region = page.getByRole('main').getByRole('region', { name: 'Activity', exact: true });
   const toggle = region.getByRole('button', { name: /^Activity/ }).first();
   // It reloads once by itself (nothing typed is at stake); missing again, it says so and waits.

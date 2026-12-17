@@ -29,6 +29,13 @@ import type {
 import { SESSIONS } from './fixture.ts';
 import { pillOnChosen } from './segmented.ts';
 
+/** Picks an entry of the session page's index beside the story (Overview), by its name. */
+const showEntry = (page: Page, name: string) =>
+  page
+    .getByRole('tablist', { name: 'On this page' })
+    .getByRole('tab', { name: new RegExp(`^${name}`) })
+    .click();
+
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
 /** The terminal's text as drawn (xterm draws spaces as no-break spaces). */
@@ -569,6 +576,7 @@ test('a long conversation: an older page shows as it comes, the row being read s
       await route.continue();
     });
     await page.goto(`/s/${sid}`);
+    await showEntry(page, 'Conversation');
     const section = page.getByRole('region', { name: 'Conversation' });
     await section.getByRole('button', { name: 'Show' }).click();
     await expect.poll(() => asked.filter((q) => q.includes('after=0')).length).toBe(1);

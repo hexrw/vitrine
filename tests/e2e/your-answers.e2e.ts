@@ -230,7 +230,12 @@ test('answering questions from To do and from a session page, each way', async (
     await page.setViewportSize({ width: 1440, height: 900 });
     const late = await ask(cold, 'Archive the old coupons?', ['Archive them', 'Keep them']);
     await page.goto(`/s/${cold}`);
-    const pageBox = page.locator('[data-answer-box]').filter({ hasText: 'Archive them' });
+    // The answer block's box (the story's step for the question carries the same box further down).
+    const pageBox = page
+      .getByRole('main')
+      .getByRole('region', { name: /^Needs you/ })
+      .locator('[data-answer-box]')
+      .filter({ hasText: 'Archive them' });
     await pageBox.getByRole('button', { name: 'Keep them' }).click();
     await pageBox.getByRole('textbox').press('Enter');
     const pageWaiting = page.locator('[data-waiting-answers]');

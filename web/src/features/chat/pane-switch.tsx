@@ -1,11 +1,14 @@
-// Chat | Terminal in a session's pane (docs/chat.md): two views of one session. Switching never
-// touches the session: the terminal keeps running under the chat with its screen and scroll. The
+// Overview | Chat | Terminal (docs/chat.md, docs/web.md "A session's three views"): three views of
+// one session in one bar. Chat and Terminal are the Sessions page's pane; switching between them
+// never touches the session: the terminal keeps running under the chat with its screen and scroll.
+// Overview is the session's own page (/s/<id>), offered once its Claude session is known; the bar
+// there shows the same switch, and Chat or Terminal goes back to the Sessions page. The pane's
 // choice is remembered in this browser; one this browser has not made follows the setting
 // sessionDefaultView. On a phone only the other view's button shows, to leave the bar room (the
 // chosen one, which carries the thumb, is hidden). The two segments are equal (`auto-cols-fr`).
 // Their words show where the session's pane (the container `pane`) is wide enough for them.
 import type { SessionDefaultView } from '@shared/types';
-import { MessageSquare, SquareTerminal } from 'lucide-react';
+import { LayoutGrid, MessageSquare, SquareTerminal } from 'lucide-react';
 import type { KeyboardEvent } from 'react';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useStored } from '@/hooks/use-stored';
@@ -44,26 +47,55 @@ function moveFocusNow(event: KeyboardEvent<HTMLButtonElement>) {
   target.focus();
 }
 
-export function PaneSwitch({ view, onView }: { view: PaneView; onView: (view: PaneView) => void }) {
+/** What the bar's switch shows: one of the pane's two views, or the session's Overview. */
+export type SessionView = PaneView | 'overview';
+
+export function PaneSwitch({
+  view,
+  onView,
+  onOverview = null,
+  keyView = null,
+}: {
+  view: SessionView;
+  onView: (view: PaneView) => void;
+  /** Opens the Overview; null leaves it out (a session whose Claude session is not known yet). */
+  onOverview?: (() => void) | null;
+  /** On the Overview: the view T opens (as this browser left it), so it names its key. */
+  keyView?: PaneView | null;
+}) {
+  const keyOf = (pane: PaneView) => (view === 'overview' && keyView !== pane ? undefined : 't');
   return (
     <ToggleGroup
       type="single"
       size="sm"
       variant="default"
       spacing={0.5}
-      aria-label={CHAT.views}
+      aria-label={onOverview || view === 'overview' ? CHAT.allViews : CHAT.views}
       value={view}
       onValueChange={(value) => {
         if (isView(value)) onView(value);
+        else if (value === 'overview' && view !== 'overview') onOverview?.();
       }}
       className="segmented grid shrink-0 auto-cols-fr grid-flow-col"
       data-pane-switch=""
     >
+      {(onOverview || view === 'overview') && (
+        <ToggleGroupItem
+          value="overview"
+          onKeyDown={moveFocusNow}
+          aria-keyshortcuts={view === 'overview' ? undefined : 'v'}
+          title={view === 'overview' ? CHAT.overview : `${CHAT.overview} (${CHAT.overviewKey})`}
+          className="h-7.5 gap-1.5 px-2.5 pointer-coarse:h-11 max-sm:data-[state=on]:hidden"
+        >
+          <LayoutGrid aria-hidden="true" />
+          <span className="@max-6xl/pane:sr-only">{CHAT.overview}</span>
+        </ToggleGroupItem>
+      )}
       <ToggleGroupItem
         value="chat"
         onKeyDown={moveFocusNow}
-        aria-keyshortcuts="t"
-        title={`${CHAT.chat} (${CHAT.switchKey})`}
+        aria-keyshortcuts={keyOf('chat')}
+        title={keyOf('chat') ? `${CHAT.chat} (${CHAT.switchKey})` : CHAT.chat}
         className="h-7.5 gap-1.5 px-2.5 pointer-coarse:h-11 max-sm:data-[state=on]:hidden"
       >
         <MessageSquare aria-hidden="true" />
@@ -72,8 +104,8 @@ export function PaneSwitch({ view, onView }: { view: PaneView; onView: (view: Pa
       <ToggleGroupItem
         value="terminal"
         onKeyDown={moveFocusNow}
-        aria-keyshortcuts="t"
-        title={`${CHAT.terminal} (${CHAT.switchKey})`}
+        aria-keyshortcuts={keyOf('terminal')}
+        title={keyOf('terminal') ? `${CHAT.terminal} (${CHAT.switchKey})` : CHAT.terminal}
         className="h-7.5 gap-1.5 px-2.5 pointer-coarse:h-11 max-sm:data-[state=on]:hidden"
       >
         <SquareTerminal aria-hidden="true" />

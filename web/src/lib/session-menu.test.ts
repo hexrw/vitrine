@@ -274,6 +274,13 @@ describe('the chat view’s entries', () => {
     expect(keyHint(entry(terminal, 'showChat') ?? { shortcut: undefined })).toBe('T');
   });
 
+  test('the third view, Overview, is its session page, with V', () => {
+    const open = entry(sessionMenu(hosted(), ctx()), 'openElsewhere');
+    const page = open?.sub?.find((e) => e.id === 'sessionPage');
+    expect(page?.shortcut).toBe('terminals.overview');
+    expect(keyHint(page ?? { shortcut: undefined })).toBe('V');
+  });
+
   test('Interrupt only while Claude works, with Esc; without the daemon it says why', () => {
     const busy = sessionMenu(hosted({ status: 'busy' }), ctx({ open: true }));
     expect(entry(busy, 'interrupt')).toMatchObject({ label: 'Interrupt', group: 'state' });

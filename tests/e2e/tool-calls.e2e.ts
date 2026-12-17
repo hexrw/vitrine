@@ -24,6 +24,13 @@ import type {
 } from '../../src/shared/types.ts';
 import { CART_AGENT, SESSIONS } from './fixture.ts';
 
+/** Picks an entry of the session page's index beside the story (Overview), by its name. */
+const showEntry = (page: Page, name: string) =>
+  page
+    .getByRole('tablist', { name: 'On this page' })
+    .getByRole('tab', { name: new RegExp(`^${name}`) })
+    .click();
+
 /** An 8×6 PNG, as a browser tool's screenshot comes back in a tool result. */
 const PNG =
   'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAEUlEQVR4nGPQqDiBFTEMpAQAqjNDgTaJcJIAAAAASUVORK5CYII=';
@@ -255,6 +262,7 @@ test("a session page's Activity: the calls, a subagent's browser steps under its
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/s/${SESSIONS.cart.id}`);
+  await showEntry(page, 'Activity');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   const region = page.getByRole('main').getByRole('region', { name: 'Activity', exact: true });
   const toggle = region.getByRole('button', { name: /^Activity/ }).first();

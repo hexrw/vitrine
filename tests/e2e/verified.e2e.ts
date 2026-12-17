@@ -16,6 +16,13 @@ const having = (text: string) => new RegExp(literal(text));
 const block = (page: Page) =>
   page.getByRole('main').getByRole('region', { name: 'Verified', exact: true });
 
+/** Picks an entry of the session page's index beside the story (Overview), by its name. */
+const showEntry = (page: Page, name: string) =>
+  page
+    .getByRole('tablist', { name: 'On this page' })
+    .getByRole('tab', { name: new RegExp(`^${name}`) })
+    .click();
+
 test('verified: the block, a line to copy, Not right with a note, the board and To do', async ({
   page,
 }) => {
@@ -27,6 +34,7 @@ test('verified: the block, a line to copy, Not right with a note, the board and 
 
   await page.goto(`/s/${SESSIONS.cart.id}`);
   await expect(page.getByRole('heading', { level: 1 })).toContainText(SESSIONS.cart.name);
+  await showEntry(page, 'Verified');
   const verified = block(page);
   const toggle = verified.getByRole('button', { name: /^Verified/ });
   // Collapsed, with its state in one line: the test ran (once, though run twice), the browser

@@ -1,0 +1,303 @@
+// One action item or question as a row with its controls: on To do, and on its own session's page
+// (the answer block of its Overview), the same component with the same functions.
+import type { TodoItem, TodoSession, TodoView } from '@shared/types';
+import { Link } from '@tanstack/react-router';
+import {
+  Check,
+  ChevronDown,
+  CircleCheck,
+  ClipboardCopy,
+  Copy,
+  ExternalLink,
+  History,
+  LayoutGrid,
+  type LucideIcon,
+  MessageCircleQuestion,
+  RotateCcw,
+  SquareTerminal,
+  X,
+} from 'lucide-react';
+import { useId, useState } from 'react';
+import { DraftBlock } from '@/components/draft-block';
+import { MenuEntries, MoreButton, RowMenu, useRowMenu } from '@/components/row-menu';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { QuestionAnswerBox } from '@/features/answers/answer-box';
+import { deliveryWord } from '@/lib/answers';
+import { ago } from '@/lib/format';
+import { SESSIONS_PAGE } from '@/lib/glossary';
+import { ROW_MENU } from '@/lib/glossary-menus';
+import {
+  ACTION_KIND,
+  DROP,
+  HISTORY,
+  MARK_ANSWERED,
+  MARK_DONE,
+  QUESTION,
+  REOPEN,
+  TODO_STATE,
+} from '@/lib/glossary-todo';
+import { displayTitle } from '@/lib/names';
+import { AUTHOR, expiryText, purgeText } from '@/lib/todo';
+import { type TodoAction, todoMenu, whereLink } from '@/lib/todo-menu';
+import { cn } from '@/lib/utils';
+import { TodoHistory } from './todo-history';
+import type { TodoRunner } from './todo-run';
+
+const DAY = 86_400_000;
+
+/** The icons of an item's menu entries, wherever its menu opens. */
+export const TODO_ICONS: Partial<Record<TodoAction, LucideIcon>> = {
+  session: LayoutGrid,
+  terminal: SquareTerminal,
+  link: ExternalLink,
+  close: Check,
+  drop: X,
+  reopen: RotateCcw,
+  select: CircleCheck,
+  copyText: Copy,
+  copyDraft: ClipboardCopy,
+};
+
+export const sessionLabel = (session: TodoSession) =>
+  displayTitle({
+    id: session.id,
+    givenTitle: session.givenTitle,
+    name: session.name ?? session.summary,
+    cwd: null,
+    ticket: session.ticket,
+  });
+
+/** Where the item comes from: its session's page and, when Vitrine runs it, its terminal. */
+export function Source({ session }: { session: TodoSession }) {
+  const title = sessionLabel(session);
+  return (
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
+      <Link
+        to="/s/$id"
+        params={{ id: session.id }}
+        className="min-w-0 truncate text-foreground no-underline hover:underline"
+      >
+        {title.ticket && <span className="mr-1 font-medium">{title.ticket}</span>}
+        {title.name}
+      </Link>
+      {session.hostedId && (
+        <Link
+          to="/sessions/{-$id}"
+          params={{ id: session.hostedId }}
+          aria-label={`Open its terminal in ${SESSIONS_PAGE}`}
+          title={`Open its terminal in ${SESSIONS_PAGE}`}
+          className="inline-flex shrink-0 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        >
+          <SquareTerminal aria-hidden="true" className="size-3.5" />
+        </Link>
+      )}
+    </span>
+  );
+}
+
+/** Where to do it: a link when it is a web address, the words otherwise. */
+function Where({ where }: { where: string }) {
+  const url = whereLink(where);
+  return url ? (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex min-w-0 max-w-full items-center gap-1 text-link no-underline hover:underline"
+    >
+      <span className="truncate">{url}</span>
+      <ExternalLink aria-hidden="true" className="size-3.5 shrink-0" />
+    </a>
+  ) : (
+    <span className="break-words">{where}</span>
+  );
+}
+
+/**
+ * One action item or question with its controls: Mark done (Mark answered) and Drop, or Reopen,
+ * its answer box while it is an open question, its history, and its menu (a right-click, the menu
+ * key, Shift+F10, a long press or its "more" button). On To do (`place` 'todo') it can be chosen
+ * and names its session; on its own session's page ('session') it does neither.
+ */
+export function TodoRow({
+  item,
+  view,
+  now,
+  run,
+  busy,
+  place = 'todo',
+  selected = false,
+  onSelect,
+}: {
+  item: TodoItem;
+  view: TodoView;
+  now: number;
+  /** Runs its actions (useTodoRun): its buttons, its menu and the palette call the same. */
+  run: TodoRunner;
+  busy: boolean;
+  place?: 'todo' | 'session';
+  selected?: boolean;
+  onSelect?: (on: boolean) => void;
+}) {
+  const [history, setHistory] = useState(false);
+  const r = item.record;
+  const onTodo = place === 'todo';
+  // Its menu: a right-click, the menu key, Shift+F10, a long press or its "more" button.
+  const menu = useRowMenu<TodoItem>((a, b) => a.record.id === b.record.id);
+  const act = (id: TodoAction) => {
+    if (id === 'select') onSelect?.(!selected);
+    else if (id === 'history') setHistory((on) => !on);
+    else run(item, id);
+  };
+  const titleId = useId();
+  const historyId = useId();
+  const kindLabel = r.kind === 'action' ? ACTION_KIND[r.actionKind] : QUESTION;
+  const closedWord = TODO_STATE[r.state];
+  const purge = purgeText(item.purgeAt, now);
+  return (
+    <>
+      <li
+        data-todo={r.id}
+        aria-labelledby={titleId}
+        className="group/row grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-4 py-3.5 sm:px-5"
+        {...menu.triggers(item)}
+      >
+        {view === 'open' && onTodo ? (
+          <Checkbox
+            checked={selected}
+            onCheckedChange={(on) => onSelect(on === true)}
+            aria-label={`Select “${r.text}”`}
+            className="mt-1"
+          />
+        ) : (
+          <span className="w-0" />
+        )}
+        {/* One column that may shrink below its words' widest line, so large text wraps. */}
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+          <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+            <div className="grid min-w-0 flex-[1_1_18rem] gap-1">
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
+                <Badge variant="secondary" className="gap-1">
+                  {r.kind === 'question' && (
+                    <MessageCircleQuestion aria-hidden="true" className="size-3" />
+                  )}
+                  {kindLabel}
+                </Badge>
+                {r.kind === 'action' && r.to && <span>to {r.to}</span>}
+                {closedWord && (
+                  <span className="font-medium text-foreground">
+                    {closedWord}
+                    {r.closedAt !== null &&
+                      ` ${ago(r.closedAt, now)}${r.closedBy && r.closedBy !== 'system' ? ` by ${AUTHOR[r.closedBy].toLowerCase()}` : ''}`}
+                  </span>
+                )}
+              </p>
+              <h3 id={titleId} className="break-words font-medium text-[0.9375rem] leading-6">
+                {r.text}
+              </h3>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:ml-auto">
+              {view === 'open' ? (
+                <>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => act('close')}
+                  >
+                    <Check aria-hidden="true" />
+                    {r.kind === 'question' ? MARK_ANSWERED : MARK_DONE}
+                  </Button>
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => act('drop')}>
+                    <X aria-hidden="true" />
+                    {DROP}
+                  </Button>
+                </>
+              ) : (
+                <Button size="sm" variant="secondary" disabled={busy} onClick={() => act('reopen')}>
+                  <RotateCcw aria-hidden="true" />
+                  {REOPEN}
+                </Button>
+              )}
+              <MoreButton
+                name={r.text}
+                expanded={menu.isOpenFor(item)}
+                onOpen={(button) => menu.openAt(item, button, 'button')}
+                className="pointer-coarse:size-11"
+              />
+            </div>
+          </div>
+          {r.kind === 'action' && r.where && (
+            <p className="flex min-w-0 text-sm">
+              <Where where={r.where} />
+            </p>
+          )}
+          {r.kind === 'action' && r.why && <p className="text-muted-foreground text-sm">{r.why}</p>}
+          {r.kind === 'action' && r.draft && <DraftBlock text={r.draft} className="max-w-3xl" />}
+          {r.kind === 'question' && r.answer && (
+            <p className="text-sm">
+              <span className="text-muted-foreground">Answer: </span>
+              {r.answer}
+            </p>
+          )}
+          {r.kind === 'question' && r.state !== 'open' && r.defaultAction && (
+            <p className="text-muted-foreground text-sm">If nobody answers: {r.defaultAction}</p>
+          )}
+          {/* An open question: its card, with what the session sent to decide by and the box. */}
+          {r.kind === 'question' && r.state === 'open' && (
+            <QuestionAnswerBox
+              question={r}
+              target={view === 'open' ? item.session : null}
+              className="max-w-3xl"
+            />
+          )}
+          {r.kind === 'question' && r.state === 'answered' && r.delivery && (
+            <p className="text-muted-foreground text-xs">{deliveryWord(r.delivery)}</p>
+          )}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
+            {onTodo && <Source session={item.session} />}
+            <span>
+              {AUTHOR[r.updatedBy]}, {ago(r.updatedAt, now)}
+            </span>
+            {item.expiresAt !== null && (
+              <span className={cn(item.expiresAt - now < 3 * DAY && 'text-waiting-ink')}>
+                {expiryText(item.expiresAt, now)}
+              </span>
+            )}
+            {purge && <span>{purge}</span>}
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-expanded={history}
+              aria-controls={historyId}
+              onClick={() => setHistory((on) => !on)}
+              className="-ml-2 h-7 px-2 text-muted-foreground text-xs"
+            >
+              <History aria-hidden="true" />
+              {HISTORY}, {item.versions} {item.versions === 1 ? 'version' : 'versions'}
+              <ChevronDown
+                aria-hidden="true"
+                className={cn('transition-transform', history && 'rotate-180')}
+              />
+            </Button>
+          </div>
+          <div id={historyId} hidden={!history}>
+            {history && <TodoHistory recordId={r.id} />}
+          </div>
+        </div>
+      </li>
+      {/* Beside the row, not in it: the menu's own clicks and keys are not the row's. */}
+      <RowMenu menu={menu} label={() => ROW_MENU.menuFor(r.text)}>
+        {() => (
+          <MenuEntries<TodoAction>
+            entries={todoMenu(item, { view, selected, history, busy, place })}
+            run={act}
+            icons={TODO_ICONS}
+          />
+        )}
+      </RowMenu>
+    </>
+  );
+}

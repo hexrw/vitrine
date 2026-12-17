@@ -126,6 +126,14 @@ describe('bindingsFor', () => {
     expect(session.get('x')).toBe('session.expandAll');
     expect(session.get('l')).toBe('session.nextItem');
   });
+
+  test('the three views: v opens the Overview from Sessions, t the chat or terminal from it', () => {
+    expect(bindingsFor(['everywhere', 'terminals']).get('v')).toBe('terminals.overview');
+    expect(bindingsFor(['everywhere', 'terminals']).get('t')).toBe('terminals.view');
+    expect(bindingsFor(['everywhere', 'session']).get('t')).toBe('session.chat');
+    // The session page's v still shows a row as a strip or as the grid.
+    expect(bindingsFor(['everywhere', 'session']).get('v')).toBe('session.view');
+  });
 });
 
 describe('the skills page', () => {

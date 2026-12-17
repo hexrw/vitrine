@@ -1,21 +1,19 @@
 import type {
-  ActionRecord,
   ActivityResponse,
+  Item,
   LinkedPullRequest,
   LinkedWorkItem,
-  QuestionRecord,
   Session,
   SessionCard,
   SessionWork,
+  WorkRecord,
 } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
-import { GitBranch, GitPullRequest } from 'lucide-react';
-import { useLayoutEffect, useRef, useState } from 'react';
-import { answersQuery } from '@/api/answers';
+import { Coins, GitBranch, GitPullRequest, ShieldCheck } from 'lucide-react';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { sessionSpendQuery } from '@/api/page-queries';
 import { settingsQuery } from '@/api/queries';
 import { CacheMark } from '@/components/cache-mark';
-import { DraftBlock } from '@/components/draft-block';
 import { HeavyMark } from '@/components/heavy-mark';
 import { StatusDot } from '@/components/status-dot';
 import { Badge } from '@/components/ui/badge';
@@ -23,21 +21,25 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { PullRequestChips, prNumber, RecordTitle } from '@/components/work-chips';
 import { PullRequestHover } from '@/components/work-hover';
 import { WorkItemBadge } from '@/components/work-line';
-import { QuestionAnswerBox } from '@/features/answers/answer-box';
 import { SessionWaitingAnswers } from '@/features/answers/waiting-answers';
 import { ChangeIconButton } from '@/features/icons/change-icon-button';
 import { useNow } from '@/hooks/use-now';
 import { archivedNote } from '@/lib/archived';
 import { STATUS_LABEL } from '@/lib/board';
 import { ago, stamp } from '@/lib/format';
-import { ARCHIVED, NEEDS_YOU, SUMMARY, SUMMARY_FROM, TODO_PAGE } from '@/lib/glossary';
-import { ACTION_KIND } from '@/lib/glossary-todo';
+import { ARCHIVED, NEEDS_YOU, SUMMARY, SUMMARY_FROM } from '@/lib/glossary';
+import { CHECK_LABEL, DID_NOT_PASS, NOTHING_CHECKED, VERIFIED } from '@/lib/glossary-checks';
+import { ANSWER } from '@/lib/glossary-story';
 import { displayTitle, lastActive } from '@/lib/names';
-import { type OverviewSummary, overviewSummary } from '@/lib/overview';
-import { sessionStart } from '@/lib/timeline';
+import { heroProof, type OverviewSummary, overviewSummary } from '@/lib/overview';
+import { duration, sessionStart } from '@/lib/timeline';
+import { money } from '@/lib/usage-history';
 import { cn } from '@/lib/utils';
+import { stateLine, verifiedView } from '@/lib/verified';
+import { Tile } from './evidence-strip';
 import { NeedsBadge, NeedsDetail } from './needs-panel';
 import { SessionHeading } from './session-heading';
+import { type SessionTodo, SessionTodoRows } from './session-todo';
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -135,7 +137,7 @@ function WorkChips({
       : null,
   ].filter((p) => p !== null);
   return (
-    <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1 text-sm">
+    <>
       {shown.map((w) => (
         <WorkItemBadge key={w.id} item={w} />
       ))}
@@ -161,90 +163,100 @@ function WorkChips({
           {rest.join(', ')}
         </button>
       )}
+    </>
+  );
+}
+
+/**
+ * The answer block's one line: the verdict (the Verified block's own line), the tickets and the
+ * pull request with its state, and what the session cost so far.
+ */
+function AnswerLine({
+  session,
+  work,
+  activity,
+}: {
+  session: Session;
+  work: SessionWork | undefined;
+  activity: ActivityResponse | undefined;
+}) {
+  const view = verifiedView(work?.records ?? [], activity?.checks ?? []);
+  const verdict = view
+    ? stateLine(view, { label: CHECK_LABEL, didNotPass: DID_NOT_PASS, none: NOTHING_CHECKED })
+    : NOTHING_CHECKED;
+  const spend = useQuery({ ...sessionSpendQuery(session.id), retry: false }).data;
+  const showCost =
+    useQuery({ ...settingsQuery, select: (r) => r.settings.usageShowCost ?? true }).data ?? true;
+  const workMs = spend?.total.workMs ?? activity?.facts?.workMs ?? 0;
+  const cost =
+    spend || workMs > 0
+      ? ANSWER.cost(spend && showCost ? money(spend.total.cost) : null, duration(workMs))
+      : null;
+  return (
+    <div
+      data-answer-line=""
+      className="mt-3 flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1 text-sm"
+    >
+      <span
+        data-answer-verdict=""
+        className={cn(
+          'inline-flex items-center gap-1.5',
+          view && view.open > 0 ? 'text-waiting-ink' : 'text-foreground',
+        )}
+      >
+        <ShieldCheck aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+        <span className="text-muted-foreground">{VERIFIED}:</span> {verdict}
+      </span>
+      <WorkChips items={work?.workItems ?? []} prs={work?.pullRequests ?? []} />
+      {cost && (
+        <span
+          data-answer-cost=""
+          title={ANSWER.costTitle}
+          className="inline-flex items-center gap-1.5 tabular-nums"
+        >
+          <Coins aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+          {cost}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Beside the summary: the newest video, else the newest picture, opened as on its row. */
+function HeroProof({ item }: { item: Item }) {
+  return (
+    <div data-hero-proof="" className="min-w-0">
+      <Tile item={item} />
     </div>
   );
 }
 
 /**
- * The questions the session put to the owner that are still open, with what it does meanwhile,
- * each with its answer box once the page knows how this session can be answered.
- */
-function OpenQuestions({
-  sessionId,
-  questions,
-}: {
-  sessionId: string;
-  questions: readonly QuestionRecord[];
-}) {
-  const target = useQuery(answersQuery(sessionId)).data?.session;
-  return (
-    <ul className="grid gap-3">
-      {questions.map((q) => (
-        <li key={q.id} className="grid gap-0.5">
-          <a
-            href={`#record-${q.id}`}
-            className="font-medium text-inherit no-underline hover:underline"
-          >
-            {q.text}
-          </a>
-          <QuestionAnswerBox question={q} target={target} className="mt-1.5 text-foreground" />
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** What the session needs the owner to do outside the chat, with the text to use. */
-function OpenActions({ actions }: { actions: readonly ActionRecord[] }) {
-  return (
-    <ul className="grid gap-3" aria-label="Open action items">
-      {actions.map((a) => (
-        <li key={a.id} className="grid gap-1">
-          <p className="text-xs opacity-85">
-            {ACTION_KIND[a.actionKind] ?? a.actionKind}
-            {a.to && `, to ${a.to}`}
-          </p>
-          <a
-            href={`#record-${a.id}`}
-            className="font-medium text-inherit no-underline hover:underline"
-          >
-            {a.text}
-          </a>
-          {a.where &&
-            (/^https?:\/\/\S+$/i.test(a.where.trim()) ? (
-              <a
-                href={a.where.trim()}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-fit break-all text-inherit text-xs underline-offset-2 hover:underline"
-              >
-                {a.where.trim()}
-              </a>
-            ) : (
-              <p className="break-words text-xs opacity-85">{a.where}</p>
-            ))}
-          {a.draft && <DraftBlock text={a.draft} className="mt-1 bg-background/60" />}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/**
- * The top of a session's page, all that shows on first look and the same blocks in the same
- * order for every session: its name and ticket, its state, its own ticket and pull request,
- * what waits on the owner (what a waiting session asks and its open questions), and one
- * summary. Everything else is in the collapsed rows below.
+ * The top of a session's Overview, the same blocks in the same order for every session: its name
+ * and ticket with the three views, its state, then the answer block: one summary, one line with
+ * the verdict, the tickets and pull request and the cost, and what waits on the owner (what a
+ * waiting session asks, its open questions and action items); beside it the newest video, else
+ * the newest picture. The story and the index follow (session-rows.tsx).
  */
 export function Overview({
   session,
   card,
   work,
   activity,
+  items = [],
   renaming,
   onRenaming,
+  views = null,
+  todo = null,
 }: {
   session: Session;
+  /**
+   * What it asks of the owner as To do has it (useSessionTodo): its rows answered and acted on
+   * here. Null shows the request alone.
+   */
+  todo?: SessionTodo | null;
+  /** Its items: the newest video or picture shows beside the summary. */
+  items?: readonly Item[];
   /** The session's board card: what it waits on. */
   card: SessionCard | undefined;
   work: SessionWork | undefined;
@@ -252,6 +264,8 @@ export function Overview({
   /** Its title is being renamed in place (SessionHeading). */
   renaming: boolean;
   onRenaming: (on: boolean) => void;
+  /** The session's three views (Overview, Chat, Terminal), beside its title. */
+  views?: ReactNode;
 }) {
   const now = useNow();
   const waiting = session.status === 'waiting';
@@ -260,13 +274,15 @@ export function Overview({
     session.branch && session.branch !== 'HEAD'
       ? session.branch
       : (activity?.branches.at(-1)?.name ?? null);
-  const questions = (work?.records ?? []).filter(
-    (r): r is QuestionRecord => r.kind === 'question' && r.state === 'open',
-  );
-  const actions = (work?.records ?? []).filter(
-    (r): r is ActionRecord => r.kind === 'action' && r.state === 'open',
-  );
+  // Counted from To do's list once it is here (the rows shown), from the records before.
+  const open: readonly WorkRecord[] = todo?.loaded
+    ? todo.items.map((i) => i.record)
+    : (work?.records ?? []).filter((r) => r.state === 'open');
+  const questions = open.filter((r) => r.kind === 'question').length;
+  const actions = open.filter((r) => r.kind === 'action').length;
+  const reminders = todo?.reminders.length ?? 0;
   const summary = overviewSummary(session.summary, activity?.facts ?? null);
+  const hero = heroProof(items);
   const archiveAfterDays = useQuery(settingsQuery).data?.settings.sessionArchiveAfterDays ?? 30;
   const archived = archivedNote(session, archiveAfterDays, now);
 
@@ -293,6 +309,7 @@ export function Overview({
             labelId="overview-title"
           />
         </div>
+        {views}
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-muted-foreground text-sm">
         {waiting ? (
@@ -322,59 +339,72 @@ export function Overview({
         )}
       </div>
       {archived && <p className="mt-1.5 text-muted-foreground text-sm">{archived}</p>}
-      <WorkChips items={work?.workItems ?? []} prs={work?.pullRequests ?? []} />
 
-      {(waiting || questions.length > 0 || actions.length > 0) && (
-        <WaitingBlock
-          sessionId={session.id}
-          waiting={waiting}
-          questions={questions}
-          actions={actions}
-        />
-      )}
-
-      <SessionWaitingAnswers
-        sessionId={session.id}
-        className="mt-4 rounded-xl bg-waiting-wash px-4 py-3 text-waiting-ink"
-      />
-
-      <div className="mt-4">
-        {summary ? (
-          <Summary key={summary.source} summary={summary} />
-        ) : !activity ? (
-          <div role="status" aria-label="Loading the summary" className="grid gap-2">
-            <p className="text-muted-foreground text-xs">{SUMMARY}</p>
-            <Skeleton className="h-4 w-[min(44rem,95%)]" />
-            <Skeleton className="h-4 w-[min(30rem,60%)]" />
-          </div>
-        ) : (
-          <p className="text-muted-foreground">
-            No summary yet, and the transcript says nothing it was asked.
-          </p>
+      {/* The answer block: what it did, where it stands, what it asks; its proof beside it. */}
+      <div
+        className={cn(
+          'mt-4 grid gap-5',
+          hero && 'md:grid-cols-[minmax(0,1fr)_minmax(12rem,18rem)]',
         )}
+      >
+        <div className="min-w-0">
+          {summary ? (
+            <Summary key={summary.source} summary={summary} />
+          ) : !activity ? (
+            <div role="status" aria-label="Loading the summary" className="grid gap-2">
+              <p className="text-muted-foreground text-xs">{SUMMARY}</p>
+              <Skeleton className="h-4 w-[min(44rem,95%)]" />
+              <Skeleton className="h-4 w-[min(30rem,60%)]" />
+            </div>
+          ) : (
+            <p className="text-muted-foreground">
+              No summary yet, and the transcript says nothing it was asked.
+            </p>
+          )}
+          <AnswerLine session={session} work={work} activity={activity} />
+
+          {(waiting || questions > 0 || actions > 0 || reminders > 0) && (
+            <WaitingBlock
+              sessionId={session.id}
+              waiting={waiting}
+              questions={questions}
+              actions={actions}
+              todo={todo}
+            />
+          )}
+
+          <SessionWaitingAnswers
+            sessionId={session.id}
+            className="mt-4 rounded-xl bg-waiting-wash px-4 py-3 text-waiting-ink"
+          />
+        </div>
+        {hero && <HeroProof item={hero} />}
       </div>
     </section>
   );
 }
 
 /**
- * What waits on the owner, first after the state: the request, the open questions and the
- * open action items.
+ * What waits on the owner, first after the state: the request with its control, the open
+ * questions and action items as To do's rows, the reminders that came due; each answered or
+ * acted on here, the same way as on To do.
  */
 function WaitingBlock({
   sessionId,
   waiting,
   questions,
   actions,
+  todo,
 }: {
   sessionId: string;
   waiting: boolean;
-  questions: readonly QuestionRecord[];
-  actions: readonly ActionRecord[];
+  questions: number;
+  actions: number;
+  todo: SessionTodo | null;
 }) {
   const counts = [
-    questions.length > 0 ? count(questions.length, 'open question', 'open questions') : null,
-    actions.length > 0 ? count(actions.length, 'action item', 'action items') : null,
+    questions > 0 ? count(questions, 'open question', 'open questions') : null,
+    actions > 0 ? count(actions, 'action item', 'action items') : null,
   ].filter((c) => c !== null);
   return (
     <section
@@ -385,14 +415,14 @@ function WaitingBlock({
         {NEEDS_YOU}
         {counts.length > 0 && <span className="font-normal"> · {counts.join(', ')}</span>}
       </h2>
-      {waiting && <NeedsDetail sessionId={sessionId} />}
-      {questions.length > 0 && <OpenQuestions sessionId={sessionId} questions={questions} />}
-      {actions.length > 0 && <OpenActions actions={actions} />}
-      {actions.length > 0 && (
-        <Link to="/todo" className="w-fit text-xs text-inherit underline-offset-2 hover:underline">
-          Close them in {TODO_PAGE}
-        </Link>
+      {waiting && (
+        <NeedsDetail
+          sessionId={sessionId}
+          dialog={todo?.dialog ?? null}
+          hostedId={todo?.hostedId}
+        />
       )}
+      {todo && <SessionTodoRows todo={todo} />}
     </section>
   );
 }

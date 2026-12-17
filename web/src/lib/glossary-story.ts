@@ -1,0 +1,77 @@
+// The words of a session's Overview (docs/web.md, "A session's three views"): the answer block at
+// its top, the story of what the session did in time order, and the index beside it. Loaded with
+// the session's page only.
+
+/** The answer block: the summary, one line with the verdict, the pull request and the cost. */
+export const ANSWER = {
+  /** The cost at list price and the working time: "$6.84, 1 h 12 min". */
+  cost: (price: string | null, time: string) => (price ? `${price}, ${time}` : time),
+  costTitle: 'Cost at list price and working time',
+  /** Beside the summary: the newest video, else the newest picture. */
+  proof: 'Proof',
+  /** What waits on the owner, each list answered or acted on in place (To do's rows). */
+  openQuestions: 'Open questions',
+  openActions: 'Open action items',
+};
+
+/** The story: what the session did in time order, each step in one line that starts with these. */
+export const STORY = {
+  title: 'Story',
+  empty:
+    'Nothing to tell yet: the story fills as the session is asked, records, checks and publishes.',
+  asked: 'You asked',
+  goal: 'Set the goal',
+  criteria: (n: number) => (n === 1 ? 'Added a criterion' : `Added ${n} criteria`),
+  decisions: (n: number) => (n === 1 ? 'Decided' : `Made ${n} decisions`),
+  /** What the owner did or decided, as the session recorded it, by its category. */
+  owner: {
+    approved: 'You approved',
+    rejected: 'You turned down',
+    cancelled: 'You cancelled',
+    checked: 'You checked',
+    manual: 'You did',
+    supplied: 'You supplied',
+    instructed: 'You decided',
+    other: 'You',
+  },
+  /** One check, by its result. */
+  check: {
+    passed: 'Checked',
+    failed: 'A check did not pass',
+    partial: 'Checked in part',
+    blocked: 'Could not check',
+  },
+  checks: (n: number, failed: number) =>
+    failed > 0 ? `Ran ${n} checks, ${failed} did not pass` : `Ran ${n} checks`,
+  question: { open: 'Asks you', closed: 'Asked you' },
+  answered: 'You answered',
+  action: { open: 'Asks you to do', closed: 'Asked you to do' },
+  untracked: (n: number) =>
+    n === 1 ? 'Changed outside version control' : `Made ${n} changes outside version control`,
+  /** What it published: a video, a screenshot, anything else. */
+  items: (n: number, kind: 'video' | 'image' | null) =>
+    kind === 'video'
+      ? n === 1
+        ? 'Recorded a video'
+        : `Recorded ${n} videos`
+      : kind === 'image'
+        ? n === 1
+          ? 'Took a screenshot'
+          : `Took ${n} screenshots`
+        : n === 1
+          ? 'Published'
+          : `Published ${n} items`,
+  commits: (n: number) => (n === 1 ? 'Committed' : `Made ${n} commits`),
+  pr: 'Opened the pull request',
+  section: 'Filled the section',
+  /** Under a step of several, beyond the lines shown. */
+  more: (n: number) => `and ${n} more`,
+};
+
+/** The index beside the story: every other block of the page, picked to show in its place. */
+export const INDEX = {
+  label: 'On this page',
+  steps: (n: number) => (n === 1 ? '1 step' : `${n} steps`),
+  /** The rest of the work rows: the first prompt, the report, the plan, the records by kind. */
+  work: 'Work',
+};

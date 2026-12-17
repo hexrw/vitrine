@@ -6,7 +6,7 @@
 // section of a session Vitrine does not run; a phone's width.
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { type APIResponse, expect, test } from '@playwright/test';
+import { type APIResponse, expect, type Page, test } from '@playwright/test';
 import type {
   HostedSession,
   HostedSessionResponse,
@@ -14,6 +14,13 @@ import type {
   ProjectsResponse,
 } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
+
+/** Picks an entry of the session page's index beside the story (Overview), by its name. */
+const showEntry = (page: Page, name: string) =>
+  page
+    .getByRole('tablist', { name: 'On this page' })
+    .getByRole('tab', { name: new RegExp(`^${name}`) })
+    .click();
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -231,6 +238,7 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     const other = SESSIONS.search.id;
     answer = ask({ tool_name: 'Bash', tool_input: { command: 'make' } }, other);
     await page.goto(`/s/${other}`);
+    await showEntry(page, 'Conversation');
     const section = page.getByRole('region', { name: 'Conversation' });
     await section.getByRole('button', { name: 'Show' }).click();
     await expect(section.locator('[data-request-card]')).toContainText('make');
