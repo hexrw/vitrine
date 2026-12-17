@@ -306,6 +306,16 @@ function leadOf(step: StoryStep): string {
   }
 }
 
+/**
+ * An open question's record id: its one answer box is in the answer block above, and its step
+ * offers a way there. Null for any other step, and once the question is answered or closed.
+ */
+export function openQuestionId(step: StoryStep): string | null {
+  const first = step.events[0];
+  if (step.kind !== 'question' || first?.state !== 'open') return null;
+  return first.key.startsWith('record-') ? first.key.slice('record-'.length) : null;
+}
+
 /** A step in one line: what happened and its first line; the rest of a folded step beneath. */
 export function stepLine(step: StoryStep): StepLine {
   const [first, ...others] = step.events;

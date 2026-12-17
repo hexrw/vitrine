@@ -192,6 +192,17 @@ test('the Overview answers its questions in place, by click and by keyboard, and
     await page.goto(`/s/${SESSIONS.checkout.id}`);
     await expect(page.getByRole('heading', { level: 1 })).toContainText(SESSIONS.checkout.name);
     const block = needs(page);
+    const story = page.getByRole('main').locator('[data-story]');
+    const step = (text: string) =>
+      story.locator('[data-story-step="question"]').filter({ hasText: text });
+
+    // One answer box per question, in the answer block: the story's step has none, and its
+    // Answer above moves focus to the block's field.
+    await expect(step(byKey)).toBeVisible();
+    await expect(story.locator('[data-answer-box]')).toHaveCount(0);
+    await expect(todoRow(page, block, byKey).locator('[data-answer-box]')).toHaveCount(1);
+    await step(byKey).getByRole('button', { name: 'Answer above' }).click();
+    await expect(todoRow(page, block, byKey).getByRole('textbox')).toBeFocused();
 
     // Claude Code's own dialog, on a session Vitrine does not run: its options as plain words and
     // the one line saying why only its terminal answers it; no box to type in.
@@ -224,13 +235,9 @@ test('the Overview answers its questions in place, by click and by keyboard, and
     await expect(page.locator('[data-waiting-answers]')).toContainText(
       /answers waiting to be sent with the next prompt/,
     );
-    const story = page.getByRole('main').locator('[data-story]');
-    await expect(
-      story.locator('[data-story-step="question"]').filter({ hasText: byClick }),
-    ).toContainText('In the email');
-    await expect(
-      story.locator('[data-story-step="question"]').filter({ hasText: byKey }),
-    ).toContainText('200');
+    await expect(step(byClick)).toContainText('In the email');
+    await expect(step(byKey)).toContainText('200');
+    await expect(step(byKey).getByRole('button', { name: 'Answer above' })).toHaveCount(0);
 
     // Gone from To do's open list.
     await page.goto('/todo');

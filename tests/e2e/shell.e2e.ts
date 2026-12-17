@@ -3,7 +3,7 @@
 // page; every icon goes to its page by a click and by its key; ⌘B and L fold the column to its
 // strip of icons and back; at 390 by 844 it is a drawer; at 1440 there is one column, not two.
 // The list is Compact unless List density in Settings says Comfortable, which applies at once.
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
@@ -96,6 +96,39 @@ test('the board, To do and Settings show the icons and the list in one column; a
   }
 });
 
+/**
+ * Clicks a page's link in the column: in its row, or in the More menu that takes the pages its
+ * row has no room for (at 1440 px, Projects and Usage). Resolves to what marks the page as the one
+ * shown: its icon in the row, or the More button that holds it.
+ */
+async function choosePage(page: Page, name: string): Promise<Locator> {
+  // The row is drawn once Search, which always stays in it, shows.
+  await expect(
+    column(page).getByRole('link', { name: 'Search everything', exact: true }),
+  ).toBeVisible();
+  const inRow = column(page).getByRole('link', { name, exact: true });
+  if ((await inRow.count()) > 0) {
+    await inRow.click();
+    return inRow;
+  }
+  const mores = column(page).getByRole('button', { name: 'More pages', exact: true });
+  for (let i = 0; i < (await mores.count()); i++) {
+    const more = mores.nth(i);
+    await more.click();
+    const link = page
+      .getByRole('list', { name: 'More pages' })
+      .getByRole('link', { name: new RegExp(`^${name}`) });
+    await expect(page.getByRole('list', { name: 'More pages' })).toBeVisible();
+    if ((await link.count()) > 0) {
+      await link.click();
+      return more;
+    }
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('list', { name: 'More pages' })).toHaveCount(0);
+  }
+  throw new Error(`${name} is neither in the column's row nor in its More menus`);
+}
+
 test('every page icon goes to its page, by a click and by its key', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/settings');
@@ -115,12 +148,9 @@ test('every page icon goes to its page, by a click and by its key', async ({ pag
     ['Board', '/', 'b'],
   ] as const;
   for (const [name, at] of pages) {
-    await column(page).getByRole('link', { name, exact: true }).click();
+    const mark = await choosePage(page, name);
     await expect.poll(() => path(page)).toBe(at);
-    await expect(column(page).getByRole('link', { name, exact: true })).toHaveAttribute(
-      'data-active',
-      'true',
-    );
+    await expect(mark).toHaveAttribute('data-active', 'true');
   }
   for (const [name, at, key] of pages) {
     await blur(page);

@@ -196,6 +196,7 @@ test('project sections: defined on the project page by mouse and by keys, shown 
 
   // Does not apply, with why.
   await cli.run(['section', PROOF, '--na', 'Nothing a person sees changed']);
+  await showEntry(page, PROOF);
   await expect(proof).toContainText('Does not apply: Nothing a person sees changed');
 
   // Removed on the project page: what the session filled stays, marked.

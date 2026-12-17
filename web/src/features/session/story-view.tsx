@@ -3,11 +3,11 @@
 // it does on its row (the exhibits' context of session-rows.tsx).
 import type { Item } from '@shared/types';
 import type { ReactNode } from 'react';
-import { QuestionAnswerBox } from '@/features/answers/answer-box';
+import { Button } from '@/components/ui/button';
 import { useNow } from '@/hooks/use-now';
 import { stamp } from '@/lib/format';
 import { STORY } from '@/lib/glossary-story';
-import { type StoryStep, type StoryTone, stepLine } from '@/lib/story';
+import { openQuestionId, type StoryStep, type StoryTone, stepLine } from '@/lib/story';
 import { cn } from '@/lib/utils';
 import { ItemChip, isChip, Tile } from './evidence-strip';
 import type { SessionTodo } from './session-todo';
@@ -111,21 +111,31 @@ function Step({
 }
 
 /**
- * An open question's step: its answer box, To do's own, while the question is open and on To
- * do's list; once answered, the step's line says the answer.
+ * Moves focus to an open question's answer box, the one in the answer block at the top: its
+ * field, else its first option. The story's steps hold no box, so the page has one per question.
+ */
+function focusAnswerBox(recordId: string) {
+  const box = document.querySelector(`li[data-todo="${CSS.escape(recordId)}"] [data-answer-box]`);
+  const target =
+    box?.querySelector<HTMLElement>('textarea:not(:disabled)') ??
+    box?.querySelector<HTMLElement>('button:not(:disabled)');
+  if (!target) return;
+  target.scrollIntoView({ block: 'center' });
+  target.focus({ preventScroll: true });
+}
+
+/**
+ * An open question's step, while the question is on To do's list: a button to its answer box in
+ * the answer block. Once answered, the step's line says the answer.
  */
 export function StoryQuestion({ step, todo }: { step: StoryStep; todo: SessionTodo | null }) {
-  const first = step.events[0];
-  if (step.kind !== 'question' || first?.state !== 'open' || !todo) return null;
-  const item = todo.items.find((i) => `record-${i.record.id}` === first.key);
-  const record = item?.record;
-  if (!item || record?.kind !== 'question') return null;
+  const id = openQuestionId(step);
+  if (id === null || !todo?.items.some((i) => i.record.kind === 'question' && i.record.id === id))
+    return null;
   return (
-    <QuestionAnswerBox
-      question={record}
-      target={item.session}
-      className="max-w-[40rem] rounded-xl border border-black/[0.06] bg-card px-3 py-2.5 dark:border-white/[0.08]"
-    />
+    <Button variant="outline" size="sm" className="w-fit" onClick={() => focusAnswerBox(id)}>
+      {STORY.answerAbove}
+    </Button>
   );
 }
 
@@ -136,7 +146,7 @@ export function StoryView({
 }: {
   steps: readonly StoryStep[];
   items: ReadonlyMap<number, Item>;
-  /** What a step shows beneath its line to act on it: an open question's answer box. */
+  /** What a step shows beneath its line to act on it: an open question's way to its answer box. */
   control?: (step: StoryStep) => ReactNode;
 }) {
   const now = useNow();
