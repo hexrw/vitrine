@@ -275,6 +275,11 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     const shopRow = group('shop').locator('li').filter({ hasText: 'Coupon fix' });
     await shopRow.hover();
     await shopRow.getByRole('button', { name: /: more$/ }).click();
+    // It stays open: the session page opened just before does not move the focus to its heading.
+    const rowMenu = page.getByRole('menu');
+    await expect(rowMenu).toBeVisible();
+    await page.waitForTimeout(1000);
+    await expect(rowMenu).toBeVisible();
     await page.getByRole('menuitem', { name: 'New session here' }).click();
     await expect(dialog.getByRole('combobox', { name: 'Project' })).toContainText('shop');
     await expect(dialog.getByRole('radio', { name: 'Folder' })).toHaveAttribute(

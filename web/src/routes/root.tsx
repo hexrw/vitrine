@@ -43,8 +43,14 @@ function useFocusOnNavigate() {
       const active = document.activeElement;
       if (main && active && active !== document.body && main.contains(active)) return;
       // A dialog the new page opened (New session, from another page's link) keeps the focus, and
-      // so does a panel that led here and stays open (the helper's).
-      if (active?.closest('[role="dialog"][data-state="open"], [data-keeps-focus]')) return;
+      // so does a panel that led here and stays open (the helper's), and a menu opened since (a
+      // row's "more" menu, which taking its focus would close).
+      if (
+        active?.closest(
+          '[role="dialog"][data-state="open"], [role="menu"][data-state="open"], [data-keeps-focus]',
+        )
+      )
+        return;
       const heading = main?.querySelector<HTMLElement>('h1');
       if (heading) heading.focus({ preventScroll: true });
       else if (++tries < 30) frame = requestAnimationFrame(settle);
