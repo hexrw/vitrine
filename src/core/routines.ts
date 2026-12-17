@@ -1,0 +1,985 @@
+// Routines (docs/scheduling.md, "Routines"): what Vitrine runs by itself at its times, or on Run
+// now. A routine either starts a hosted session with its prompt (action start), fresh each run or
+// prompting one continued session, or runs one command line in its folder with no agent at all
+// (action run). Each time it is due is one `schedules` entry (kind routine, the routine's action,
+// target the routine, id `<routine>:<time>`), so the scheduler's one clock and its gaps serve it as
+// they serve wake-ups and reminders; the next entry is made as one is taken. Each run is a
+// `routine_runs` row: when, how it went, its session or its command's exit and output's end.
+//
+// Only the owner makes, changes and resumes a routine (the page, or `vitrine routine add` in their
+// own shell); a session may only propose one, which runs nothing until the owner accepts it. The
+// runner is src/server/routine-runner.ts; this file holds the rows and the plain rules.
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
+import {
+  localZone,
+  nextOccurrence,
+  type Repeat,
+  readRepeat,
+  repeatWords,
+  wallOf,
+} from '../shared/repeat.ts';
+import { clockText, type TimePrefs, whenText } from '../shared/time-format.ts';
+import type {
+  AppSettings,
+  HostedRoutineMark,
+  RoutineAction,
+  RoutineCalendarItem,
+  RoutineMissed,
+  RoutineNotify,
+  RoutineOutcome,
+  RoutineRunView,
+  RoutineView,
+  RoutineWhen,
+} from '../shared/types.ts';
+import { atomic, type Db, newId } from './db.ts';
+import { redact } from './redact.ts';
+import { MINUTE, type ScheduleWhy } from './schedule.ts';
+import { cancelEntry, type ScheduleRow } from './schedule-store.ts';
+import * as t from './schema.ts';
+import { folderProblem } from './start.ts';
+
+export type RoutineRow = typeof t.routines.$inferSelect;
+export type RoutineRunRow = typeof t.routineRuns.$inferSelect;
+
+export const ROUTINE_ID = /^r-[0-9a-f]{8}$/;
+export const newRoutineId = (): string => `r-${crypto.randomUUID().replace(/-/g, '').slice(0, 8)}`;
+
+/** How late a time may be taken and still count as on time. */
+export const ROUTINE_LATE_MS = 15 * MINUTE;
+export const NAME_MAX = 80;
+export const PROMPT_MAX = 20_000;
+export const COMMAND_MAX = 2000;
+/** What is kept of a command's output: its last lines, at most this many characters. */
+export const OUTPUT_LINES = 40;
+export const OUTPUT_MAX = 4000;
+/** Failed or limited runs in a row that pause a routine. */
+export const FAILURES_TO_PAUSE = 3;
+/** A routine's own runs a day when it sets none. */
+export const RUNS_PER_ROUTINE_DAY = 24;
+/** Proposals one session may make a day. */
+export const PROPOSALS_PER_SESSION_DAY = 5;
+/** A run waiting on the owner this long raises one Inbox notification. */
+export const WAITING_NOTE_MS = 60 * MINUTE;
+/** A session run that could not start is tried again after these. */
+export const RETRY_AFTER_MS = [5 * MINUTE, 30 * MINUTE] as const;
+/** What a session run past its time or spend is told. */
+export const LIMIT_TEXT = 'Limit reached: write down where you are and stop.';
+
+/** Outcomes of a run still under way. */
+export const OPEN_OUTCOMES: readonly RoutineOutcome[] = ['running', 'waiting'];
+/** Outcomes of a run that ran (counted against the day's caps). */
+const LIVE_STATES = ['proposed', 'active', 'paused'] as const;
+
+// ------------------------------------------------------------------ limits
+
+export interface RoutineLimits {
+  /** schedulerRuns: Vitrine starts routines at their times. */
+  on: boolean;
+  runsPerDay: number;
+  maxWorkMinutes: number;
+  spendUsd: number;
+  scriptMinutes: number;
+  daySpendUsd: number;
+  atOnce: number;
+}
+
+export function routineLimits(s: Partial<AppSettings>): RoutineLimits {
+  return {
+    on: s.schedulerRuns ?? true,
+    runsPerDay: s.routineRunsPerDay ?? 30,
+    maxWorkMinutes: s.routineMaxWorkMinutes ?? 60,
+    spendUsd: s.routineSpendUsd ?? 5,
+    scriptMinutes: s.routineScriptMinutes ?? 10,
+    daySpendUsd: s.scheduledSpendDayUsd ?? 25,
+    atOnce: s.scheduledAtOnce ?? 3,
+  };
+}
+
+/** A routine's own limits, never above the settings'. */
+export function limitsOf(r: RoutineRow, l: RoutineLimits) {
+  const lower = (own: number | null, cap: number) =>
+    own !== null && own > 0 ? Math.min(own, cap) : cap;
+  return {
+    maxWorkMinutes: lower(r.maxWorkMinutes, l.maxWorkMinutes),
+    maxSpendUsd: lower(r.maxSpendUsd, l.spendUsd),
+    maxRunsPerDay:
+      r.maxRunsPerDay !== null && r.maxRunsPerDay > 0 ? r.maxRunsPerDay : RUNS_PER_ROUTINE_DAY,
+    timeoutMinutes: lower(r.timeoutMinutes, l.scriptMinutes),
+  };
+}
+
+export type StartWhy = 'off' | 'routine-day' | 'day' | 'spend' | 'at-once';
+
+export interface StartRefusal {
+  why: StartWhy;
+  /** What it says: the cap, the count, and where to change it. */
+  words: string;
+  /** The setting that holds the cap, when one does. */
+  setting: keyof AppSettings | null;
+  /** At once: a scheduled run waits its turn instead of being refused. */
+  wait: boolean;
+}
+
+export interface StartFacts {
+  name: string;
+  /** The switch applies (a time came due; the owner's Run now ignores it). */
+  scheduled: boolean;
+  limits: RoutineLimits;
+  routineMax: number;
+  routineToday: number;
+  allToday: number;
+  daySpent: number;
+  runningNow: number;
+}
+
+const money = (usd: number) => `$${usd.toFixed(2)}`;
+
+/** Why a run may not start now, or null. Each names its cap and where to change it. */
+export function startRefusal(f: StartFacts): StartRefusal | null {
+  const { limits: l } = f;
+  if (f.scheduled && !l.on) {
+    return {
+      why: 'off',
+      words:
+        'Vitrine does not start anything by itself now (Settings, Scheduling: Let Vitrine wake and start sessions by itself).',
+      setting: 'schedulerRuns',
+      wait: false,
+    };
+  }
+  if (f.routineToday >= f.routineMax) {
+    return {
+      why: 'routine-day',
+      words: `${f.name} ran ${f.routineToday} of ${f.routineMax} times today (its own limit: Runs per day, on the routine’s page).`,
+      setting: null,
+      wait: false,
+    };
+  }
+  if (f.allToday >= l.runsPerDay) {
+    return {
+      why: 'day',
+      words: `${f.allToday} of ${l.runsPerDay} routine runs today (Settings, Scheduling: Routine runs a day).`,
+      setting: 'routineRunsPerDay',
+      wait: false,
+    };
+  }
+  if (f.daySpent >= l.daySpendUsd) {
+    return {
+      why: 'spend',
+      words: `Scheduled work spent ${money(f.daySpent)} of ${money(l.daySpendUsd)} today at list price (Settings, Scheduling: Spend per day, all scheduled work); new runs start after midnight.`,
+      setting: 'scheduledSpendDayUsd',
+      wait: false,
+    };
+  }
+  if (f.runningNow >= l.atOnce) {
+    return {
+      why: 'at-once',
+      words: `${f.runningNow} scheduled sessions or scripts run now, the most at once (Settings, Scheduling: Woken sessions working at once).`,
+      setting: 'scheduledAtOnce',
+      wait: f.scheduled,
+    };
+  }
+  return null;
+}
+
+// ------------------------------------------------------------------ making one
+
+export interface NewRoutine {
+  name: string;
+  action: RoutineAction;
+  prompt?: string | null;
+  command?: string | null;
+  cwd: string;
+  projectId?: string | null;
+  model?: string | null;
+  sessionMode?: 'fresh' | 'continued';
+  when: RoutineWhen;
+  missed?: RoutineMissed;
+  maxWorkMinutes?: number | null;
+  maxSpendUsd?: number | null;
+  maxRunsPerDay?: number | null;
+  timeoutMinutes?: number | null;
+  notify?: RoutineNotify;
+  keepRuns?: number;
+  createdBy: 'owner' | 'session' | 'helper';
+  createdByRef?: string | null;
+  createdVia: 'page' | 'command' | 'helper' | 'api';
+  /** proposed: from a session or the helper, waiting for the owner. */
+  state?: 'active' | 'proposed';
+}
+
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+const MISSED: readonly RoutineMissed[] = ['late-once', 'skip', 'ask'];
+const NOTIFY: readonly RoutineNotify[] = ['always', 'failure', 'never'];
+const positive = (v: number | null | undefined) =>
+  v === null || v === undefined || (Number.isFinite(v) && v > 0);
+
+/** What is wrong with a routine as given, in words, or null. */
+export function routineProblem(r: NewRoutine, now: number): string | null {
+  if (!oneLine(r.name ?? '')) return 'Give the routine a name.';
+  if (oneLine(r.name).length > NAME_MAX) return `A name has at most ${NAME_MAX} characters.`;
+  if (r.action !== 'start' && r.action !== 'run')
+    return 'A routine starts a session or runs a command.';
+  if (r.action === 'start') {
+    if (!r.prompt?.trim()) return 'A routine that starts a session needs its prompt.';
+    if (r.prompt.length > PROMPT_MAX) return `A prompt has at most ${PROMPT_MAX} characters.`;
+  } else {
+    if (!r.command?.trim()) return 'A routine that runs a command needs its command line.';
+    if (r.command.length > COMMAND_MAX)
+      return `A command line has at most ${COMMAND_MAX} characters.`;
+    if (r.createdBy !== 'owner' || r.state === 'proposed')
+      return 'Only you make a routine that runs a command, on the Routines page or in your own terminal.';
+  }
+  const folder = folderProblem(r.cwd ?? '');
+  if (folder) return folder;
+  const w = r.when;
+  if (!w || !['demand', 'once', 'repeat'].includes(w.kind))
+    return 'Say when it runs: on demand, once, or a repeat.';
+  if (w.kind === 'once' && !(Number.isFinite(w.at) && w.at > now)) return 'That time has passed.';
+  if (w.kind === 'repeat') {
+    if (!Number.isFinite(w.first)) return 'A repeat needs its first time.';
+    if (!readRepeat(JSON.stringify(w.repeat))) return 'Not a repeat this understands.';
+  }
+  if (r.missed !== undefined && !MISSED.includes(r.missed))
+    return 'When missed: late-once, skip or ask.';
+  if (r.notify !== undefined && !NOTIFY.includes(r.notify))
+    return 'Notify: always, failure or never.';
+  if (r.sessionMode !== undefined && r.sessionMode !== 'fresh' && r.sessionMode !== 'continued')
+    return 'A session routine is fresh each run or continued.';
+  for (const v of [
+    r.maxWorkMinutes,
+    r.maxSpendUsd,
+    r.maxRunsPerDay,
+    r.timeoutMinutes,
+    r.keepRuns,
+  ]) {
+    if (!positive(v)) return 'Limits are positive numbers.';
+  }
+  return null;
+}
+
+/** A routine's row from what was given (checked with routineProblem first). */
+function rowOf(r: NewRoutine, id: string, now: number): RoutineRow {
+  const w = r.when;
+  return {
+    id,
+    name: oneLine(r.name).slice(0, NAME_MAX),
+    action: r.action,
+    prompt: r.action === 'start' ? (r.prompt ?? '').trim() : null,
+    command: r.action === 'run' ? (r.command ?? '').trim() : null,
+    cwd: r.cwd,
+    projectId: r.projectId ?? null,
+    model: r.action === 'start' ? r.model?.trim() || null : null,
+    permissionMode: 'default',
+    sessionMode: r.action === 'start' ? (r.sessionMode ?? 'fresh') : 'fresh',
+    continueHostedId: null,
+    ruleKind: w.kind,
+    startAt: w.kind === 'once' ? w.at : w.kind === 'repeat' ? w.first : null,
+    repeat: w.kind === 'repeat' ? JSON.stringify(readRepeat(JSON.stringify(w.repeat))) : null,
+    tz: w.kind === 'repeat' ? (w.tz ?? null) : null,
+    // Repeats here come a day or more apart: a missed one is left to the owner (design A.11).
+    missed: r.missed ?? (w.kind === 'demand' ? 'skip' : 'ask'),
+    maxWorkMinutes: r.maxWorkMinutes ?? null,
+    maxSpendUsd: r.maxSpendUsd ?? null,
+    maxRunsPerDay: r.maxRunsPerDay ?? null,
+    timeoutMinutes: r.timeoutMinutes ?? null,
+    notify: r.notify ?? 'always',
+    keepRuns: r.keepRuns ?? 10,
+    state: r.state ?? 'active',
+    failures: 0,
+    createdBy: r.createdBy,
+    createdByRef: r.createdByRef ?? null,
+    createdVia: r.createdVia,
+    createdAt: now,
+    updatedAt: now,
+    acceptedAt: null,
+    pausedAt: null,
+    pausedWhy: null,
+    deletedAt: null,
+  };
+}
+
+/** Makes a routine and, when active and timed, its first entry. Check routineProblem first. */
+export function createRoutine(db: Db, r: NewRoutine, now = Date.now()): RoutineRow {
+  const row = rowOf(r, newRoutineId(), now);
+  atomic(db, () => {
+    db.insert(t.routines).values(row).run();
+    if (row.state === 'active') scheduleNext(db, row, now - 1, now);
+  });
+  return row;
+}
+
+export function getRoutine(db: Db, id: string): RoutineRow | null {
+  return db.select().from(t.routines).where(eq(t.routines.id, id)).get() ?? null;
+}
+
+/** Every routine not deleted or dismissed, by name. */
+export function listRoutines(db: Db): RoutineRow[] {
+  return db
+    .select()
+    .from(t.routines)
+    .where(inArray(t.routines.state, [...LIVE_STATES]))
+    .orderBy(asc(t.routines.name))
+    .all();
+}
+
+/** The routine a reference names: its id, or its name (any case); none or many when not one. */
+export function findRoutine(db: Db, ref: string): RoutineRow | 'none' | 'many' {
+  const byId = ROUTINE_ID.test(ref) ? getRoutine(db, ref) : null;
+  if (byId && byId.state !== 'deleted' && byId.state !== 'dismissed') return byId;
+  const wanted = oneLine(ref).toLowerCase();
+  const found = listRoutines(db).filter((r) => r.name.toLowerCase() === wanted);
+  if (found.length === 1) return found[0] as RoutineRow;
+  return found.length === 0 ? 'none' : 'many';
+}
+
+/** What a routine is as NewRoutine, for an edit to start from. */
+function asNew(r: RoutineRow): NewRoutine {
+  const repeat = readRepeat(r.repeat);
+  const when: RoutineWhen =
+    r.ruleKind === 'once' && r.startAt !== null
+      ? { kind: 'once', at: r.startAt }
+      : r.ruleKind === 'repeat' && r.startAt !== null && repeat
+        ? { kind: 'repeat', first: r.startAt, repeat, tz: r.tz }
+        : { kind: 'demand' };
+  return {
+    name: r.name,
+    action: r.action === 'run' ? 'run' : 'start',
+    prompt: r.prompt,
+    command: r.command,
+    cwd: r.cwd,
+    projectId: r.projectId,
+    model: r.model,
+    sessionMode: r.sessionMode === 'continued' ? 'continued' : 'fresh',
+    when,
+    missed: MISSED.find((m) => m === r.missed) ?? 'ask',
+    maxWorkMinutes: r.maxWorkMinutes,
+    maxSpendUsd: r.maxSpendUsd,
+    maxRunsPerDay: r.maxRunsPerDay,
+    timeoutMinutes: r.timeoutMinutes,
+    notify: NOTIFY.find((n) => n === r.notify) ?? 'always',
+    keepRuns: r.keepRuns,
+    createdBy: r.createdBy === 'session' || r.createdBy === 'helper' ? r.createdBy : 'owner',
+    createdByRef: r.createdByRef,
+    createdVia:
+      r.createdVia === 'page' || r.createdVia === 'helper' || r.createdVia === 'api'
+        ? r.createdVia
+        : 'command',
+    state: r.state === 'proposed' ? 'proposed' : 'active',
+  };
+}
+
+export type RoutineResult = { routine: RoutineRow } | { error: string; status: 400 | 404 | 409 };
+
+/**
+ * The owner's edit: any field; the times to come follow the new rule. A routine a session proposed
+ * becomes the owner's once edited, so it may then run a command.
+ */
+export function editRoutine(
+  db: Db,
+  id: string,
+  patch: Partial<Omit<NewRoutine, 'createdBy' | 'createdByRef' | 'createdVia' | 'state'>>,
+  now = Date.now(),
+): RoutineResult {
+  const before = getRoutine(db, id);
+  if (!before || before.state === 'deleted' || before.state === 'dismissed')
+    return { error: 'No such routine.', status: 404 };
+  const defined = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
+  const merged: NewRoutine = { ...asNew(before), ...defined, createdBy: 'owner', state: 'active' };
+  // A once time that has passed stays as it was when the edit does not move it.
+  const sameOnce = merged.when.kind === 'once' && patch.when === undefined;
+  const problem = routineProblem(sameOnce ? { ...merged, when: { kind: 'demand' } } : merged, now);
+  if (problem) return { error: problem, status: 400 };
+  const next = rowOf(merged, id, now);
+  const row: RoutineRow = {
+    ...next,
+    state: before.state,
+    failures: before.failures,
+    createdBy: before.createdBy,
+    createdByRef: before.createdByRef,
+    createdVia: before.createdVia,
+    createdAt: before.createdAt,
+    acceptedAt: before.acceptedAt,
+    pausedAt: before.pausedAt,
+    pausedWhy: before.pausedWhy,
+    continueHostedId: merged.sessionMode === 'continued' ? before.continueHostedId : null,
+  };
+  atomic(db, () => {
+    db.update(t.routines).set(row).where(eq(t.routines.id, id)).run();
+    cancelEntries(db, id, 'edited', now, true);
+    if (row.state === 'active') scheduleNext(db, row, now, now);
+  });
+  return { routine: row };
+}
+
+function setState(db: Db, id: string, patch: Partial<RoutineRow>, now: number): RoutineRow | null {
+  db.update(t.routines)
+    .set({ ...patch, updatedAt: now })
+    .where(eq(t.routines.id, id))
+    .run();
+  return getRoutine(db, id);
+}
+
+/** Pauses a routine (the owner, or three failures in a row): its times to come are not runs. */
+export function pauseRoutine(
+  db: Db,
+  id: string,
+  why: 'owner' | 'failures',
+  now = Date.now(),
+): RoutineResult {
+  const r = getRoutine(db, id);
+  if (!r || !LIVE_STATES.includes(r.state as (typeof LIVE_STATES)[number]))
+    return { error: 'No such routine.', status: 404 };
+  if (r.state !== 'active') return { error: `It is ${r.state}, not active.`, status: 409 };
+  const row = atomic(db, () => {
+    cancelEntries(db, id, 'paused', now, true);
+    return setState(db, id, { state: 'paused', pausedAt: now, pausedWhy: why }, now);
+  });
+  return row ? { routine: row } : { error: 'No such routine.', status: 404 };
+}
+
+/** The owner's resume: active again from now, its failures forgotten. */
+export function resumeRoutine(db: Db, id: string, now = Date.now()): RoutineResult {
+  const r = getRoutine(db, id);
+  if (!r || !LIVE_STATES.includes(r.state as (typeof LIVE_STATES)[number]))
+    return { error: 'No such routine.', status: 404 };
+  if (r.state !== 'paused') return { error: `It is ${r.state}, not paused.`, status: 409 };
+  const row = atomic(db, () => {
+    const after = setState(
+      db,
+      id,
+      { state: 'active', pausedAt: null, pausedWhy: null, failures: 0 },
+      now,
+    );
+    if (after) scheduleNext(db, after, now, now);
+    return after;
+  });
+  return row ? { routine: row } : { error: 'No such routine.', status: 404 };
+}
+
+/** The owner accepts a session's proposal: it becomes active, made by them from now. */
+export function acceptProposal(db: Db, id: string, now = Date.now()): RoutineResult {
+  const r = getRoutine(db, id);
+  if (r?.state !== 'proposed') return { error: 'No such proposal.', status: 404 };
+  if (r.ruleKind === 'once' && (r.startAt ?? 0) <= now)
+    return { error: 'Its time has passed: edit it with a new time, or dismiss it.', status: 409 };
+  const row = atomic(db, () => {
+    const after = setState(db, id, { state: 'active', acceptedAt: now }, now);
+    if (after) scheduleNext(db, after, now, now);
+    return after;
+  });
+  return row ? { routine: row } : { error: 'No such proposal.', status: 404 };
+}
+
+export function dismissProposal(db: Db, id: string, now = Date.now()): RoutineResult {
+  const r = getRoutine(db, id);
+  if (r?.state !== 'proposed') return { error: 'No such proposal.', status: 404 };
+  const row = setState(db, id, { state: 'dismissed' }, now);
+  return row ? { routine: row } : { error: 'No such proposal.', status: 404 };
+}
+
+/** Deletes a routine: kept for its runs' history, its times to come cancelled. */
+export function deleteRoutine(db: Db, id: string, now = Date.now()): RoutineResult {
+  const r = getRoutine(db, id);
+  if (!r || r.state === 'deleted') return { error: 'No such routine.', status: 404 };
+  const row = atomic(db, () => {
+    cancelEntries(db, id, 'owner', now, false);
+    return setState(db, id, { state: 'deleted', deletedAt: now }, now);
+  });
+  return row ? { routine: row } : { error: 'No such routine.', status: 404 };
+}
+
+/** Proposals a session made today against the day's cap, or null. */
+export function proposalRefusal(db: Db, sessionId: string, now: number): string | null {
+  const made = db
+    .select({ id: t.routines.id })
+    .from(t.routines)
+    .where(and(eq(t.routines.createdByRef, sessionId), gte(t.routines.createdAt, dayStart(now))))
+    .all().length;
+  return made >= PROPOSALS_PER_SESSION_DAY
+    ? `This session proposed ${made} routines today, the most a session may (${PROPOSALS_PER_SESSION_DAY} a day).`
+    : null;
+}
+
+// ------------------------------------------------------------------ its times
+
+export interface EntryPayload {
+  trigger: 'schedule' | 'now' | 'retry';
+  attempt: number;
+}
+
+export function entryPayload(entry: Pick<ScheduleRow, 'payload'>): EntryPayload {
+  try {
+    const v = JSON.parse(entry.payload ?? '{}') as Partial<EntryPayload>;
+    const trigger = v.trigger === 'now' || v.trigger === 'retry' ? v.trigger : 'schedule';
+    const attempt = Number.isInteger(v.attempt) && (v.attempt ?? 0) > 0 ? (v.attempt as number) : 1;
+    return { trigger, attempt };
+  } catch {
+    return { trigger: 'schedule', attempt: 1 };
+  }
+}
+
+/** Adds an entry for a routine at a time; one already there is left as it is. */
+function addEntry(
+  db: Db,
+  r: RoutineRow,
+  id: string,
+  at: number,
+  payload: EntryPayload,
+  now: number,
+): ScheduleRow | null {
+  // A time cancelled by a pause or an edit comes back as itself.
+  db.delete(t.schedules)
+    .where(and(eq(t.schedules.id, id), eq(t.schedules.state, 'cancelled')))
+    .run();
+  db.insert(t.schedules)
+    .values({
+      id,
+      kind: 'routine',
+      action: r.action === 'run' ? 'run' : 'start',
+      payload: JSON.stringify(payload),
+      targetKind: 'routine',
+      targetId: r.id,
+      sessionId: null,
+      ruleKind: 'once',
+      rule: String(at),
+      tz: r.tz,
+      followMacTz: 0,
+      nextAt: at,
+      lastAt: null,
+      state: 'active',
+      why: null,
+      missed: r.missed,
+      lateMs: ROUTINE_LATE_MS,
+      note: r.name,
+      chain: 0,
+      condition: null,
+      machine: '',
+      createdBy: r.createdBy,
+      createdByRef: r.createdByRef,
+      createdVia: r.createdVia,
+      createdAt: now,
+      updatedAt: now,
+      cancelledAt: null,
+      cancelledBy: null,
+    })
+    .onConflictDoNothing()
+    .run();
+  return db.select().from(t.schedules).where(eq(t.schedules.id, id)).get() ?? null;
+}
+
+/** When the routine next comes after `after` by its rule, or null (on demand, once and passed). */
+export function nextTime(r: RoutineRow, after: number): number | null {
+  if (r.startAt === null) return null;
+  if (r.ruleKind === 'once') return r.startAt > after ? r.startAt : null;
+  const rule = readRepeat(r.repeat);
+  if (r.ruleKind !== 'repeat' || !rule) return null;
+  return nextOccurrence(rule, r.startAt, after, r.tz ?? localZone());
+}
+
+/** The routine's entries, oldest first. */
+export function routineEntries(
+  db: Db,
+  routineId: string,
+  states?: readonly string[],
+): ScheduleRow[] {
+  return db
+    .select()
+    .from(t.schedules)
+    .where(
+      and(
+        eq(t.schedules.targetKind, 'routine'),
+        eq(t.schedules.targetId, routineId),
+        states ? inArray(t.schedules.state, [...states]) : undefined,
+      ),
+    )
+    .orderBy(asc(t.schedules.nextAt))
+    .all();
+}
+
+/** Its next time after `after` as an entry, unless a scheduled one is already pending. */
+export function scheduleNext(
+  db: Db,
+  r: RoutineRow,
+  after: number,
+  now: number,
+): ScheduleRow | null {
+  if (r.state !== 'active') return null;
+  const pending = routineEntries(db, r.id, ['active']).find(
+    (e) => entryPayload(e).trigger === 'schedule',
+  );
+  if (pending) return pending;
+  const at = nextTime(r, Math.max(after, now - 1));
+  return at === null
+    ? null
+    : addEntry(db, r, `${r.id}:${at}`, at, { trigger: 'schedule', attempt: 1 }, now);
+}
+
+/** A retry of a run that could not start, as an entry the clock takes at its time. */
+export function scheduleRetry(
+  db: Db,
+  r: RoutineRow,
+  at: number,
+  attempt: number,
+  now: number,
+): ScheduleRow | null {
+  return addEntry(db, r, `${r.id}:retry:${at}`, at, { trigger: 'retry', attempt }, now);
+}
+
+/** The owner's Run now from their terminal: an entry the server's next tick takes. */
+export function queueRunNow(db: Db, r: RoutineRow, now = Date.now()): ScheduleRow | null {
+  return addEntry(db, r, `${r.id}:now:${now}`, now, { trigger: 'now', attempt: 1 }, now);
+}
+
+/** Cancels the routine's pending entries (all, or the timed ones only, keeping a queued Run now). */
+function cancelEntries(
+  db: Db,
+  routineId: string,
+  why: ScheduleWhy,
+  now: number,
+  keepNow: boolean,
+): void {
+  for (const e of routineEntries(db, routineId, ['active', 'held'])) {
+    if (keepNow && entryPayload(e).trigger === 'now') continue;
+    cancelEntry(db, e.id, 'owner', why, now);
+  }
+}
+
+// ------------------------------------------------------------------ runs
+
+export type NewRoutineRun = Omit<
+  Partial<RoutineRunRow>,
+  'id' | 'routineId' | 'trigger' | 'dueAt' | 'outcome'
+> &
+  Pick<RoutineRunRow, 'routineId' | 'trigger' | 'dueAt' | 'outcome'>;
+
+export function addRoutineRun(db: Db, run: NewRoutineRun): RoutineRunRow {
+  const row = { id: newId(), ...run };
+  db.insert(t.routineRuns).values(row).run();
+  return getRoutineRun(db, row.id) as RoutineRunRow;
+}
+
+export function getRoutineRun(db: Db, id: string): RoutineRunRow | null {
+  return db.select().from(t.routineRuns).where(eq(t.routineRuns.id, id)).get() ?? null;
+}
+
+export function updateRoutineRun(
+  db: Db,
+  id: string,
+  patch: Partial<Omit<RoutineRunRow, 'id'>>,
+): void {
+  db.update(t.routineRuns).set(patch).where(eq(t.routineRuns.id, id)).run();
+}
+
+/** Runs still under way (running or waiting on the owner). */
+export function openRoutineRuns(db: Db, routineId?: string): RoutineRunRow[] {
+  return db
+    .select()
+    .from(t.routineRuns)
+    .where(
+      and(
+        inArray(t.routineRuns.outcome, [...OPEN_OUTCOMES]),
+        routineId ? eq(t.routineRuns.routineId, routineId) : undefined,
+      ),
+    )
+    .all();
+}
+
+/** A routine's runs, newest first. */
+export function runsOf(db: Db, routineId: string, limit = 100): RoutineRunRow[] {
+  return db
+    .select()
+    .from(t.routineRuns)
+    .where(eq(t.routineRuns.routineId, routineId))
+    .orderBy(desc(t.routineRuns.dueAt), desc(t.routineRuns.id))
+    .limit(limit)
+    .all();
+}
+
+/** Runs started since `since` (skipped, refused and missed ones never started). */
+export function runsStartedSince(db: Db, since: number, routineId?: string): RoutineRunRow[] {
+  return db
+    .select()
+    .from(t.routineRuns)
+    .where(
+      and(
+        isNotNull(t.routineRuns.startedAt),
+        gte(t.routineRuns.startedAt, since),
+        routineId ? eq(t.routineRuns.routineId, routineId) : undefined,
+      ),
+    )
+    .all();
+}
+
+/** Local midnight before `now`. */
+export function dayStart(now: number): number {
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+/** What a run spent at list price: to its end, or until now (`total`: the session's spend now). */
+export function runSpend(run: RoutineRunRow, total: number | null): number | null {
+  if (run.spendBase === null) return null;
+  const end = run.endedAt !== null ? run.spendEnd : total;
+  return end === null ? null : Math.max(0, end - run.spendBase);
+}
+
+/** The routine runs of hosted sessions, the latest per session, for their mark on the board. */
+export function routineMarks(db: Db, hostedIds: readonly string[]): Map<string, HostedRoutineMark> {
+  const out = new Map<string, HostedRoutineMark>();
+  if (hostedIds.length === 0) return out;
+  const rows = db
+    .select({ run: t.routineRuns, name: t.routines.name })
+    .from(t.routineRuns)
+    .innerJoin(t.routines, eq(t.routines.id, t.routineRuns.routineId))
+    .where(inArray(t.routineRuns.hostedId, [...hostedIds]))
+    .orderBy(asc(t.routineRuns.dueAt))
+    .all();
+  for (const { run, name } of rows) {
+    if (!run.hostedId) continue;
+    out.set(run.hostedId, {
+      routineId: run.routineId,
+      name,
+      runId: run.id,
+      outcome: outcomeOf(run.outcome),
+    });
+  }
+  return out;
+}
+
+const OUTCOMES: readonly RoutineOutcome[] = [
+  'running',
+  'waiting',
+  'done',
+  'failed',
+  'limit',
+  'skipped',
+  'refused',
+  'missed',
+];
+const outcomeOf = (o: string): RoutineOutcome => OUTCOMES.find((x) => x === o) ?? 'failed';
+
+// ------------------------------------------------------------------ what a run is given
+
+const isoDay = (ms: number, tz: string) => {
+  const w = wallOf(ms, tz);
+  return `${w.y}-${String(w.m + 1).padStart(2, '0')}-${String(w.d).padStart(2, '0')}`;
+};
+
+/** The routine's prompt with `{date}` (YYYY-MM-DD) and `{last_run}` (its previous run in a line). */
+export function fillPrompt(
+  prompt: string,
+  now: number,
+  last: RoutineRunRow | null,
+  prefs: TimePrefs = {},
+): string {
+  const lastRun = last
+    ? `${whenText(last.startedAt ?? last.dueAt, prefs)}, ${last.outcome}${last.why ? ` (${last.why})` : ''}${last.sessionId ? `, session ${last.sessionId}` : ''}`
+    : 'none yet';
+  return prompt.replaceAll('{date}', isoDay(now, localZone())).replaceAll('{last_run}', lastRun);
+}
+
+/** A run's session title: "Daily review · Thu 17 Dec 09:00". */
+export function runTitle(r: RoutineRow, at: number, prefs: TimePrefs = {}): string {
+  return `${r.name} · ${whenText(at, prefs)}`;
+}
+
+/** The output's last lines, redacted, at most OUTPUT_MAX characters. */
+export function outputTail(text: string): string {
+  const lines = redact(text.replace(/\r\n?/g, '\n')).replace(/\n+$/, '').split('\n');
+  const tail = lines.slice(-OUTPUT_LINES).join('\n');
+  return tail.length > OUTPUT_MAX ? `…${tail.slice(-(OUTPUT_MAX - 1))}` : tail;
+}
+
+/** What a command run gets of the server's environment: nothing that names a login or a session. */
+const KEPT_ENV = [
+  'PATH',
+  'HOME',
+  'USER',
+  'LOGNAME',
+  'LANG',
+  'LC_ALL',
+  'LC_CTYPE',
+  'TMPDIR',
+  'TZ',
+] as const;
+
+/** The clean environment of a command run: the kept names, and which routine and run it is. */
+export function scriptEnv(
+  base: Record<string, string | undefined>,
+  routineId: string,
+  runId: string,
+): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const key of KEPT_ENV) {
+    const value = base[key];
+    if (value) env[key] = value;
+  }
+  env.PATH ??= '/usr/bin:/bin:/usr/sbin:/sbin';
+  env.VITRINE_ROUTINE = routineId;
+  env.VITRINE_ROUTINE_RUN = runId;
+  return env;
+}
+
+/**
+ * The command line as the child runs it: /bin/sh without -l or -i reads no profile (and ENV and
+ * BASH_ENV are not in its environment), its standard error joined to its output.
+ */
+export const scriptArgv = (command: string): string[] => ['/bin/sh', '-c', `exec 2>&1\n${command}`];
+
+// ------------------------------------------------------------------ views
+
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+export function whenOf(r: RoutineRow): RoutineWhen {
+  return asNew(r).when;
+}
+
+export function whenWords(r: RoutineRow, prefs: TimePrefs = {}, now?: number): string {
+  const w = whenOf(r);
+  if (w.kind === 'demand') return 'On demand';
+  if (w.kind === 'once') return `Once, ${whenText(w.at, prefs, now)}`;
+  return `${capital(repeatWords(w.repeat as Repeat))} at ${clockText(w.first, prefs)}`;
+}
+
+export function runView(run: RoutineRunRow, spendNow: number | null = null): RoutineRunView {
+  return {
+    id: run.id,
+    routineId: run.routineId,
+    trigger: run.trigger === 'now' || run.trigger === 'retry' ? run.trigger : 'schedule',
+    dueAt: run.dueAt,
+    startedAt: run.startedAt,
+    endedAt: run.endedAt,
+    outcome: outcomeOf(run.outcome),
+    why: run.why,
+    attempt: run.attempt,
+    late: run.late === 1,
+    hostedId: run.hostedId,
+    sessionId: run.sessionId,
+    exitCode: run.exitCode,
+    output: run.output,
+    spendUsd: runSpend(run, spendNow),
+    workMinutes: Math.round(run.workMs / MINUTE),
+  };
+}
+
+export function routineView(
+  db: Db,
+  r: RoutineRow,
+  settings: Partial<AppSettings>,
+  now: number,
+  prefs: TimePrefs = {},
+): RoutineView {
+  const own = limitsOf(r, routineLimits(settings));
+  const next = routineEntries(db, r.id, ['active']).find((e) => entryPayload(e).trigger !== 'now');
+  const last = runsOf(db, r.id, 1)[0] ?? null;
+  return {
+    id: r.id,
+    name: r.name,
+    action: r.action === 'run' ? 'run' : 'start',
+    prompt: r.prompt,
+    command: r.command,
+    cwd: r.cwd,
+    projectId: r.projectId,
+    model: r.model,
+    sessionMode: r.sessionMode === 'continued' ? 'continued' : 'fresh',
+    when: whenOf(r),
+    whenText: whenWords(r, prefs, now),
+    missed: MISSED.find((m) => m === r.missed) ?? 'ask',
+    ...own,
+    notify: NOTIFY.find((n) => n === r.notify) ?? 'always',
+    keepRuns: r.keepRuns,
+    state:
+      (['proposed', 'active', 'paused', 'dismissed', 'deleted'] as const).find(
+        (s) => s === r.state,
+      ) ?? 'paused',
+    failures: r.failures,
+    pausedAt: r.pausedAt,
+    pausedWhy: r.pausedWhy,
+    createdBy: r.createdBy === 'session' || r.createdBy === 'helper' ? r.createdBy : 'owner',
+    createdByRef: r.createdByRef,
+    createdVia: r.createdVia,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+    acceptedAt: r.acceptedAt,
+    nextAt: next?.nextAt ?? null,
+    lastRun: last ? runView(last) : null,
+    runsToday: runsStartedSince(db, dayStart(now), r.id).length,
+  };
+}
+
+// ------------------------------------------------------------------ the calendar
+
+/** Past runs in [from, to) with their outcome, and the times to come from each active rule. */
+export function routineCalendar(
+  db: Db,
+  from: number,
+  to: number,
+  now: number,
+): RoutineCalendarItem[] {
+  const all = db.select().from(t.routines).all();
+  const byId = new Map(all.map((r) => [r.id, r]));
+  const out: RoutineCalendarItem[] = [];
+  const runs = db
+    .select()
+    .from(t.routineRuns)
+    .where(and(gte(t.routineRuns.dueAt, from - 86_400_000), lt(t.routineRuns.dueAt, to)))
+    .all();
+  for (const run of runs) {
+    const r = byId.get(run.routineId);
+    const start = run.startedAt ?? run.dueAt;
+    if (!r || start < from || start >= to) continue;
+    out.push({
+      id: run.id,
+      routineId: r.id,
+      name: r.name,
+      action: r.action === 'run' ? 'run' : 'start',
+      start,
+      end: run.endedAt,
+      outcome: outcomeOf(run.outcome),
+      projected: false,
+      hostedId: run.hostedId,
+      sessionId: run.sessionId,
+    });
+  }
+  for (const r of all) {
+    if (r.state !== 'active') continue;
+    let after = Math.max(now, from - 1);
+    for (let i = 0; i < 500; i++) {
+      const at = nextTime(r, after);
+      if (at === null || at >= to || at <= after) break;
+      after = at;
+      out.push({
+        id: `${r.id}:${at}`,
+        routineId: r.id,
+        name: r.name,
+        action: r.action === 'run' ? 'run' : 'start',
+        start: at,
+        end: null,
+        outcome: null,
+        projected: true,
+        hostedId: null,
+        sessionId: null,
+      });
+    }
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+
+/** Runs whose sessions are past the routine's last `keepRuns`, oldest first (to archive). */
+export function runsPastKeep(db: Db, r: RoutineRow): RoutineRunRow[] {
+  const ended = db
+    .select()
+    .from(t.routineRuns)
+    .where(
+      and(
+        eq(t.routineRuns.routineId, r.id),
+        isNotNull(t.routineRuns.hostedId),
+        isNull(t.routineRuns.waitingSince),
+      ),
+    )
+    .orderBy(desc(t.routineRuns.dueAt))
+    .all()
+    .filter((run) => !OPEN_OUTCOMES.includes(outcomeOf(run.outcome)));
+  return ended.slice(Math.max(1, r.keepRuns)).reverse();
+}

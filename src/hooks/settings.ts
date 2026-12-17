@@ -96,15 +96,18 @@ export const askHooked = (text: string): boolean => preToolSees(text, ASK_TOOL);
 
 /**
  * Rules Vitrine adds to `permissions.allow`: `vitrine compact` carries the handoff and schedules
- * the compaction, `vitrine wake` sets a wake-up and `vitrine remind` a reminder for the owner:
- * things a session must be able to do by itself (Claude Code asks before any unlisted command
- * in Manual and accept-edits mode). The question tool's rule is here for the same reason: a
+ * the compaction, `vitrine wake` sets a wake-up, `vitrine remind` a reminder for the owner and
+ * `vitrine routine` proposes a routine (it runs nothing until the owner accepts it on the Routines
+ * page; inside a session the command only lists, shows and proposes): things a session must be
+ * able to do by itself (Claude Code asks before any unlisted command in Manual and accept-edits
+ * mode). The question tool's rule is here for the same reason: a
  * session's question for the owner must not wait behind a permission prompt first.
  */
 export const ALLOW_RULES: readonly string[] = [
   'Bash(vitrine compact *)',
   'Bash(vitrine wake *)',
   'Bash(vitrine remind *)',
+  'Bash(vitrine routine *)',
   'mcp__vitrine__ask_owner',
 ];
 

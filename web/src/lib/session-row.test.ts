@@ -108,6 +108,7 @@ describe('line 2 facts', () => {
     expect([...LINE_FACTS]).toEqual([
       'answers',
       'wake',
+      'routine',
       'slot',
       'marks',
       'heavy',
@@ -122,6 +123,7 @@ describe('line 2 facts', () => {
       'heavy',
       'marks',
       'slot',
+      'routine',
       'wake',
       'answers',
     ]);

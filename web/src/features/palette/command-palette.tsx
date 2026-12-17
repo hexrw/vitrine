@@ -30,6 +30,7 @@ import {
   MousePointerClick,
   PanelLeft,
   Plus,
+  Repeat,
   Search,
   Settings,
   SquareTerminal,
@@ -85,6 +86,7 @@ import {
   REMIND_ME,
   REMINDER_PALETTE_WORDS,
 } from '@/lib/glossary-reminders';
+import { ROUTINES } from '@/lib/glossary-routines';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { hitTarget, KIND_TITLE } from '@/lib/hits';
 import { hostedLook, hostedTitle, rowTitle, shortPath } from '@/lib/hosted';
@@ -469,6 +471,21 @@ export default function CommandPalette({
       icon: CalendarDays,
       hint: hintOf('goCalendar'),
       run: then(() => void navigate({ to: '/calendar' })),
+    },
+    {
+      id: 'routines',
+      label: ROUTINES.page,
+      words: ROUTINES.pageWords,
+      icon: Repeat,
+      hint: hintOf('goRoutines'),
+      run: then(() => void navigate({ to: '/routines' })),
+    },
+    {
+      id: 'new-routine',
+      label: ROUTINES.newRoutine,
+      words: ROUTINES.newRoutineWords,
+      icon: Repeat,
+      run: then(() => void navigate({ to: '/routines', search: { new: true } })),
     },
     {
       id: 'agenda',

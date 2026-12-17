@@ -170,6 +170,17 @@ The answer tells the session how large its context is, whether its prompt cache 
 
 At the time Vitrine types the note into the session, marked as its own wake-up, never as yours: it waits for a session that works or holds your draft and never types over a question it asks you. The Sessions list shows a clock and the time on the session's row and what the wake will re-read in its bar; the session's page has a Scheduled block; Wake now and Cancel are in its menus and the palette. A wake-up that cannot be delivered (a cap, scheduling off, the Mac asleep for over a week, the session open elsewhere) waits for you, its note in the Inbox. Caps and the switch are in Settings, Scheduling: 3 pending per session, 12 a day per session and 40 for all, at least 5 minutes ahead and at most 30 days, 5 in a row without a word from you, $5 per wake-up and $25 a day at list price, 3 woken sessions working at once. Only you change them; sessions cannot. Wake-ups run only while this Mac is awake. A session Vitrine does not run cannot be woken; `--remind-owner` puts its note in your Inbox at the time. How it works: [docs/scheduling.md](docs/scheduling.md).
 
+## Routines
+
+A routine is a saved task Vitrine runs by itself at its times, or on Run now: a Claude Code session started with a prompt, or a command. The Routines page (G R, or Routines in the palette) lists them, the ones that need you first (a session's proposal, a routine that paused itself after three failed runs), with Run now, Pause, Resume, Edit, Delete, Accept and Decline, and each routine's runs: when, how it ended and why, the session, a script's exit code and output, what it cost. New routine takes the schedule in words ("every weekday 9") and shows how it read them before saving. Sessions may only propose a routine; you make it active.
+
+```bash
+vitrine routine add "Daily review" --at "every weekday 9" --cwd ~/Work/shop --prompt-file review.md
+vitrine routine add "Nightly backup" --at "every day 2:00" --cwd ~/Work/shop --command "./scripts/backup.sh"
+```
+
+Runs, spend and scripts' time are capped in Settings, Scheduling. How it works: [docs/scheduling.md](docs/scheduling.md#routines).
+
 ## Records and hooks
 
 Each session also keeps a card: structured records the owner reads instead of the transcript. The task list, status, messages, commits, pull requests and test runs are not records; they are read from Claude Code's own transcript.

@@ -7,10 +7,12 @@ import type { HostedSession } from '@shared/types';
 import type { BoardEntry } from './board';
 import { type CardAction, cardMenu } from './board-menu';
 import { CONNECTIONS_PALETTE, CONNECTIONS_WORDS } from './connections';
+import { NEW_ROUTINE, ROUTINE_ACTIONS, ROUTINES_PAGE } from './glossary-routines';
 import { CONNECTIONS } from './glossary-tickets';
 import { inboxMenu } from './inbox-menu';
 import { KEYMAP, type ShortcutId, type ShortcutScope } from './keymap';
 import { parseSettingsSearch } from './route-search';
+import { routineMenu, rowButtons } from './routines';
 import { bindingKeys, type MenuEntry } from './row-menu';
 import {
   barMenu,
@@ -308,5 +310,25 @@ describe('Settings’ Connections in the palette', () => {
     }
     const ids = Object.values(KEYMAP).flatMap((scope) => scope.map((b) => b.id));
     expect(ids.filter((id) => id.toLowerCase().includes('connection'))).toEqual([]);
+  });
+});
+
+describe('Routines: a row’s buttons are in its menu, under one name', () => {
+  const states = ['active', 'paused', 'proposed'] as const;
+
+  test('every button a row shows is in its menu, with the same words', () => {
+    for (const state of states) {
+      const entries = routineMenu({ state });
+      for (const action of rowButtons({ state })) {
+        expect(entries.find((e) => e.id === action)?.label).toBe(ROUTINE_ACTIONS[action]);
+      }
+    }
+  });
+
+  test('the page’s button, its key and the palette call it New routine; g r goes to the page', () => {
+    expect(label('routines.new').startsWith(NEW_ROUTINE)).toBe(true);
+    expect(findShortcuts(NEW_ROUTINE).map((f) => f.shortcut.id)).toContain('routines.new');
+    expect(findShortcuts(ROUTINES_PAGE).map((f) => f.shortcut.id)).toContain('goRoutines');
+    expect(bindingKeys('goRoutines')).toEqual(['g r']);
   });
 });

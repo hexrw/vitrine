@@ -3,7 +3,13 @@
 process.env.TZ = 'Europe/Prague';
 
 import { describe, expect, test } from 'bun:test';
-import type { HostedSession, ReminderEntry, TodoItem, WakeUpView } from '@shared/types';
+import type {
+  HostedSession,
+  ReminderEntry,
+  RoutineCalendarItem,
+  TodoItem,
+  WakeUpView,
+} from '@shared/types';
 import {
   type CalendarItem,
   calendarItems,
@@ -18,6 +24,7 @@ import {
   placeBand,
   placeDay,
   reminderItems,
+  routineRunItems,
   shiftAnchor,
   slotTime,
   viewDays,
@@ -293,6 +300,64 @@ describe('what each layer contributes', () => {
     ]);
   });
 
+  test('routine runs: past ones with their outcome, coming ones from the rule, each opening its routine', () => {
+    const run = (over: Partial<RoutineCalendarItem>): RoutineCalendarItem => ({
+      id: 'run-1',
+      routineId: 'r-1',
+      name: 'Daily review',
+      action: 'start',
+      start: L(2026, 12, 15, 9),
+      end: L(2026, 12, 15, 9, 40),
+      outcome: 'done',
+      projected: false,
+      hostedId: 'h-1',
+      sessionId: 's-1',
+      ...over,
+    });
+    const items = routineRunItems(
+      [
+        run({
+          id: 'r-1:coming',
+          start: L(2026, 12, 18, 9),
+          end: null,
+          outcome: null,
+          projected: true,
+        }),
+        run({}),
+        run({
+          id: 'run-2',
+          start: L(2026, 12, 16, 9),
+          end: L(2026, 12, 16, 9, 5),
+          outcome: 'failed',
+        }),
+        run({ id: 'run-3', start: L(2026, 12, 17, 9), end: null, outcome: 'running' }),
+        run({ id: 'run-old', start: L(2026, 11, 2, 9), end: L(2026, 11, 2, 10) }),
+      ],
+      from,
+      to,
+    );
+    expect(items.map((i) => [i.id, i.note, i.projected, i.failed])).toEqual([
+      ['routine:run-1', 'Done', false, false],
+      ['routine:run-2', 'Failed', false, true],
+      ['routine:run-3', 'Running', false, false],
+      ['routine:r-1:coming', null, true, false],
+    ]);
+    expect(items[0]).toEqual(
+      expect.objectContaining({
+        layer: 'routineRuns',
+        title: 'Daily review',
+        start: L(2026, 12, 15, 9),
+        end: L(2026, 12, 15, 9, 40),
+        allDay: false,
+        overdue: false,
+        ref: { kind: 'routine', routineId: 'r-1' },
+      }),
+    );
+    // Still running and coming: moments.
+    expect(items[2]?.end).toBeNull();
+    expect(items[3]?.end).toBeNull();
+  });
+
   test('action items’ expiry: open actions as all-day marks; closed ones and questions left out', () => {
     const todo = (id: string, kind: 'action' | 'question', expiresAt: number | null) =>
       ({ record: { id, kind, text: `Do ${id}` }, expiresAt }) as TodoItem;
@@ -319,15 +384,18 @@ describe('what each layer contributes', () => {
     expect(LAYERS.map((l) => [l.id, l.on])).toEqual([
       ['reminders', true],
       ['wakeUps', true],
+      ['routineRuns', true],
       ['expiry', false],
     ]);
     const sources = {
       reminders: [entry({})],
       sessions: [] as HostedSession[],
       todo: [] as TodoItem[],
+      routineRuns: [] as RoutineCalendarItem[],
     };
     expect(calendarItems(new Set(['reminders']), sources, from, to, tz)).toHaveLength(1);
     expect(calendarItems(new Set(['wakeUps']), sources, from, to, tz)).toHaveLength(0);
+    expect(calendarItems(new Set(['routineRuns']), sources, from, to, tz)).toHaveLength(0);
   });
 });
 

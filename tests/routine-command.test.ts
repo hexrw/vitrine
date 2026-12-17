@@ -1,0 +1,159 @@
+// `vitrine routine` (src/cli/routine.ts): the owner adds a session routine (prompt on standard
+// input) and a script routine, lists, shows, runs now (an entry the next tick takes), pauses,
+// resumes, edits and reads the history; inside a session only list, show, history and propose work,
+// a proposal runs nothing and can never run a command.
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { type Db, open } from '../src/core/db.ts';
+import { makeCli } from './run-cli.ts';
+
+const SID = 'routine-session-0001';
+const cli = makeCli('vitrine-routine-', SID);
+process.env.VITRINE_HOME = cli.home;
+process.env.CLAUDE_CONFIG_DIR = cli.claude;
+const FOLDER = join(cli.home, 'shop');
+mkdirSync(FOLDER, { recursive: true });
+let db: Db;
+
+const asOwner = (args: string[], stdin?: string) =>
+  cli.run(['routine', ...args], { env: { CLAUDE_CODE_SESSION_ID: '' }, cwd: FOLDER, stdin });
+const asSession = (args: string[], stdin?: string) =>
+  cli.run(['routine', ...args], { env: { CLAUDE_CODE_SESSION_ID: SID }, cwd: FOLDER, stdin });
+
+beforeAll(() => {
+  db = open();
+});
+afterAll(() => {
+  db.sqlite.close();
+  rmSync(cli.home, { recursive: true, force: true });
+});
+
+const rows = () =>
+  db.sqlite
+    .query(
+      'SELECT name, action, state, created_by, created_by_ref, rule_kind, cwd, prompt, command FROM routines ORDER BY created_at',
+    )
+    .all();
+
+describe('vitrine routine', () => {
+  test('the owner adds a session routine from standard input and a script routine', async () => {
+    const a = await asOwner(
+      ['add', 'Daily review', '--at', 'every weekday 9'],
+      'Review what changed on {date}.\n',
+    );
+    expect(a.err).toBe('');
+    expect(a.code).toBe(0);
+    expect(a.out).toContain('Made Daily review (r-');
+    expect(a.out).toContain('Every weekday at 09:00');
+    const file = join(cli.home, 'backup.sh');
+    writeFileSync(file, 'echo ok\n');
+    const b = await asOwner([
+      'add',
+      'Nightly backup',
+      '--at',
+      '2:00',
+      '--repeat',
+      'daily',
+      '--command',
+      `sh ${file}`,
+    ]);
+    expect(b.code).toBe(0);
+    expect(rows()).toEqual([
+      expect.objectContaining({
+        name: 'Daily review',
+        action: 'start',
+        state: 'active',
+        created_by: 'owner',
+        rule_kind: 'repeat',
+        cwd: realpathSync(FOLDER),
+        prompt: 'Review what changed on {date}.',
+      }),
+      expect.objectContaining({
+        name: 'Nightly backup',
+        action: 'run',
+        command: `sh ${file}`,
+        rule_kind: 'repeat',
+      }),
+    ]);
+    const list = await asOwner(['list']);
+    expect(list.out).toContain('Daily review  session  Every weekday at 09:00  active  next');
+    expect(list.out).toContain('Nightly backup  script  Every day at 02:00  active');
+    const show = await asOwner(['show', 'nightly backup']);
+    expect(show.out).toContain('Runs: sh ');
+    expect(show.out).toContain('Limits: 10 min a run, 24 runs a day (0 today).');
+  });
+
+  test('run now, pause, resume, edit and history', async () => {
+    const run = await asOwner(['run', 'Nightly backup']);
+    expect(run.code).toBe(0);
+    expect(run.out).toContain('Run now queued for Nightly backup');
+    expect(
+      db.sqlite
+        .query("SELECT count(*) AS n FROM schedules WHERE id LIKE '%:now:%' AND state = 'active'")
+        .get(),
+    ).toEqual({ n: 1 });
+    expect((await asOwner(['pause', 'Daily review'])).out).toBe(
+      'Paused Daily review: nothing runs until you resume it.\n',
+    );
+    expect((await asOwner(['resume', 'Daily review'])).out).toContain('Resumed Daily review: next');
+    const edit = await asOwner([
+      'edit',
+      'Daily review',
+      '--rename',
+      'Morning review',
+      '--on-demand',
+    ]);
+    expect(edit.code).toBe(0);
+    expect(edit.out).toBe('Changed Morning review: On demand.\n');
+    expect((await asOwner(['history', 'Morning review'])).out).toBe(
+      'Morning review has not run yet.\n',
+    );
+    expect((await asOwner(['show', 'nothing'])).code).toBe(1);
+  });
+
+  test('inside a session: list and show work; making, running, pausing and resuming are refused', async () => {
+    expect((await asSession(['list'])).code).toBe(0);
+    for (const args of [
+      ['add', 'X', '--command', 'true'],
+      ['run', 'Nightly backup'],
+      ['pause', 'Nightly backup'],
+      ['resume', 'Nightly backup'],
+      ['edit', 'Nightly backup', '--timeout', '1'],
+    ]) {
+      const r = await asSession(args, 'a prompt');
+      expect(r.code).toBe(2);
+      expect(r.err).toContain('Inside a Claude Code session a routine can only be proposed');
+    }
+  });
+
+  test('a session proposes: nothing scheduled, the Inbox told; a command is never proposed', async () => {
+    const p = await asSession(
+      ['propose', 'Weekly dependency check', '--at', 'every mon 9'],
+      'List outdated dependencies.',
+    );
+    expect(p.code).toBe(0);
+    expect(p.out).toContain('Nothing runs until the owner accepts it on the Routines page.');
+    expect(rows().at(-1)).toEqual(
+      expect.objectContaining({
+        name: 'Weekly dependency check',
+        state: 'proposed',
+        created_by: 'session',
+        created_by_ref: SID,
+      }),
+    );
+    expect(
+      db.sqlite
+        .query(
+          "SELECT count(*) AS n FROM schedules s JOIN routines r ON r.id = s.target_id WHERE r.state = 'proposed'",
+        )
+        .get(),
+    ).toEqual({ n: 0 });
+    expect(
+      db.sqlite.query("SELECT kind FROM notifications WHERE kind = 'routine-proposed'").all(),
+    ).toEqual([{ kind: 'routine-proposed' }]);
+    const script = await asSession(['propose', 'Cleanup', '--command', 'rm -rf build']);
+    expect(script.code).toBe(2);
+    expect(script.err).toContain('cannot propose a routine that runs a command');
+  });
+});

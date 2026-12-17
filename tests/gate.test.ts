@@ -371,6 +371,8 @@ describe('the server', () => {
       '/api/master/memory',
       '/api/reminders',
       '/api/reminders/x/snooze',
+      '/api/routines',
+      '/api/routines/x/run',
       '/api/connections',
       '/api/connections/x/x/move',
       '/files/x',

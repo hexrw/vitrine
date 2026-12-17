@@ -34,7 +34,7 @@ vitrine wake --cancel w-3f2a9c1d | all
 - **Exit status.** 0 set, 2 refused by a cap or the switch (the answer names the setting and how to see it), 3 not hosted, 1 anything else.
 - **The row.** The command writes it itself, as `vitrine notify` does; the server's next tick reads it.
 - **Times.** `--in`: `45m`, `2h`, `1d`, `1h30m`, or the same in words (`6 minutes`, `1 hour 30 min`, `2 days`, `1 week`; `min`, `hr`, `hrs` too) (`90s` is refused by the shortest delay). `--at`: `14:00` and `2pm` (the next time the clock shows it), `today 18:00`, `tomorrow 9`, `fri 14:30`, `17 dec 10:00`, `2026-12-17 09:00`, an ISO time with its zone, `in 2h`. Local time; a time a daylight-saving change skips runs at the first valid time after it.
-- **Permission.** `vitrine hooks install` writes `Bash(vitrine wake *)` and `Bash(vitrine remind *)` beside `Bash(vitrine compact *)`, so neither command ever stops at a permission prompt.
+- **Permission.** `vitrine hooks install` writes `Bash(vitrine wake *)`, `Bash(vitrine remind *)` and `Bash(vitrine routine *)` beside `Bash(vitrine compact *)`, so none of these commands ever stops at a permission prompt (inside a session `vitrine routine` only lists, shows and proposes; a proposal runs nothing until the owner accepts it).
 
 ### The context rule
 
@@ -126,7 +126,10 @@ Every one `helper: 'never'`; `vitrine settings set` refuses them from inside a C
 | `wakeChainMax` | 5 | Wake-ups in a row without the owner |
 | `wakeSpendUsd` | 5 | Spend per wake-up at list price, until the owner next touches the session |
 | `scheduledSpendDayUsd` | 25 | Spend per day of all scheduled work |
-| `scheduledAtOnce`, `scheduledStartsPer10Min` | 3, 6 | Woken sessions working at once, deliveries per ten minutes |
+| `scheduledAtOnce`, `scheduledStartsPer10Min` | 3, 6 | Woken sessions (and routine runs) working at once, deliveries per ten minutes |
+| `routineRunsPerDay` | 30 | Runs of all routines a day, Run now included |
+| `routineMaxWorkMinutes`, `routineSpendUsd` | 60, 5 | A session routine's run: minutes of work, spend at list price |
+| `routineScriptMinutes` | 10 (at most 120) | A script routine's deadline |
 
 ## Tests
 
@@ -174,7 +177,7 @@ One page, `/calendar` (the view and the day in the address: `?view=week&date=202
 - **Views.** The agenda as above; the **month** (weeks from `weekStart`, each day with its entries as short lines, "+3 more" opening that day, today marked, the neighbouring months' days dimmed); the **week** and the **day** (an all-day band on top, then a grid of half hours: entries placed by start and length, overlapping ones side by side, a moment drawn as half an hour, one crossing midnight cut at the day's edge on both days, all-day entries and those of a day or more in the band; the current time as a line; opened scrolled to now, else to the first entry). A repeating reminder shows its later occurrences from its rule, dashed. Drawn by the app itself from its tokens (`web/src/lib/calendar.ts` holds the logic); there is no drag and drop.
 - **Header.** Today, previous and next (a month, a week, a day), the period's title by `dateFormat`, the view switch, the layers, Remind me… and New event….
 - **Clicks.** An empty day opens the form on that date (the next hour today, else 09:00), an empty half hour at its time, the band an all-day event; an entry opens what opens it elsewhere: a reminder's or event's Edit, a wake-up's session, an action item's To do.
-- **Layers** (a list in `calendar.ts`; a new one is one line there and one in its contributions): reminders and events (on), sessions' pending wake-ups (on, read-only), action items' expiry (off, read-only, from To do's open items). Routine runs and plan-limit resets join when the store has them; sessions' auto-archive dates are not drawn, since nothing computes them for the page.
+- **Layers** (a list in `calendar.ts`; a new one is one line there and one in its contributions): reminders and events (on), sessions' pending wake-ups (on, read-only), routine runs (on, read-only, from `GET /api/routines/calendar` for the period: past runs with their outcome, red when failed, stopped at its limit or refused, and the times to come from each rule, dashed; each opens the Routines page at that routine's runs), action items' expiry (off, read-only, from To do's open items). Plan-limit resets join when the store has them; sessions' auto-archive dates are not drawn, since nothing computes them for the page.
 - **Keys.** The arrow keys move the day (the month) or the half hour (the week and the day), across the month's or the week's edge; Home and End the week's ends; Page Up and Page Down the period; Enter opens the entry or a new one at the focus; `T` today, `P` and `N` the period, `A`, `M`, `W`, `D` the views, `C` a new entry.
 - **A phone.** The month shows dots for a day's entries and a tap on such a day opens it; the week shows three days from the day shown.
 - **Dates in forms.** Every date field is the stock shadcn Calendar in a popover (by mouse and by keys, weeks from `weekStart`, the date written by `dateFormat`); it loads with its date library the first time one opens. A time field is typed and takes what the quick entry's clock takes (`14:00`, `9`, `2pm`).
@@ -194,6 +197,71 @@ Times are written in one place, `src/shared/time-format.ts`; the web app's `lib/
 
 `tests/reminder-times.test.ts` (the quick entry's table and refusals with a fixed now, repeats across a daylight-saving change in a named zone, the month's end, snooze choices, the settings' effect on a written time), `tests/reminders.test.ts` (due into To do and the Inbox, Done, each Snooze, repeats, events with their notice and span, lateness after a gap, the routes), `tests/remind-command.test.ts`, `tests/helper.test.ts` (`create_reminder`), `tests/model.test.ts` (the upgrade), `web/src/lib/agenda.test.ts`, `web/src/lib/calendar.test.ts` (the month grid by `weekStart`, a leap February, a daylight-saving change in a named zone, placing in the time grid and the band, each layer's entries, the arrow keys across a month's edge, the period's title by each date format), `tests/e2e/reminders.e2e.ts` and `tests/e2e/calendar.e2e.ts`.
 
+## Routines
+
+A **routine** is something Vitrine runs by itself at its times, or on Run now. It does one of two things:
+
+- **Starts a session** (action `start`): a hosted session in the routine's folder, given its prompt, through the daemon's `create` as New session starts one, titled "Daily review · Wed 16 Dec 09:00". **Fresh** (the default) starts a new session each run; **continued** prompts the routine's one hosted session again (a new one is started when it is gone or archived; the run is skipped while it works or waits on the owner). `{date}` and `{last_run}` in the prompt are filled in. Sessions start in the default permission mode of the owner's Claude Code settings.
+- **Runs a command** (action `run`): one command line in its folder through `runCommand`: `/bin/sh -c` without `-l` or `-i`, so no shell profile is read, standard error joined to the output, an environment of `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `LC_CTYPE`, `TMPDIR`, `TZ`, `VITRINE_ROUTINE` and `VITRINE_ROUTINE_RUN` only (no token, no session marker), and a deadline (`routineScriptMinutes`, at most 120 minutes) that stops it and everything it started. No agent, no spend.
+
+| Part | Code | Owns |
+|---|---|---|
+| Store and rules | `src/core/routines.ts`, tables `routines` and `routine_runs` (their own migration) | The routine (name, action, prompt or command, folder and project, model, fresh or continued, when, the missed rule, its limits, notify, state, failures in a row, who made it and how); each run (trigger, due, started, ended, outcome, why, attempt, late, its hosted and Claude session, a command's exit code and its output's last 40 lines, at most 4,000 characters, redacted; spend baselines; time worked); the caps (`startRefusal`), the views, the Calendar's items |
+| Runner | `src/server/routine-runner.ts`, driven by the scheduler's tick | Taking what came due, starting runs, following them to their end, Run now |
+| Routes | `src/server/routine-routes.ts`, on the terminals bridge (its checks) | `GET /api/routines`, `GET /api/routines/calendar?from&to`, `GET /api/routines/:id`, `POST /api/routines`, `PATCH /api/routines/:id`, `POST /api/routines/:id/run`, `.../pause`, `.../resume`, `.../accept`, `.../dismiss`, `DELETE /api/routines/:id` |
+| Command | `src/cli/routine.ts` | `vitrine routine` |
+
+Each time is a `schedules` entry (kind `routine`, the routine's action, target `routine`, id `<routine>:<time>`), so the same clock, gaps and lateness serve it; the next one is made, as one is taken, from the repeat rules reminders use (every day, weekday, chosen weekdays, week, month, year, every N of them, kept at its wall-clock time in its zone). On demand has no entry. Run now from the command is an entry `<routine>:now:<time>` the next tick takes; a retry is `<routine>:retry:<time>`.
+
+### Who makes them
+
+Only the owner makes, changes, runs, resumes and accepts: on the Routines page (those routes answer a browser page's request only, `Sec-Fetch-Site: same-origin`) or with `vitrine routine` in their own terminal. Inside a Claude Code session (`$CLAUDE_CODE_SESSION_ID` or `$VITRINE_TERMINAL`) only `list`, `show`, `history` and `propose` work. A proposal is a routine in state `proposed`: it runs nothing until the owner accepts it (or dismisses it), raises `routine-proposed`, is a session routine only (never a command) and is capped at 5 a session a day. A routine that runs a command is the owner's only, always. This is no sandbox: a session has the owner's rights on the Mac; the honest path is the only easy one.
+
+```bash
+vitrine routine add "Daily review" --at "every weekday 9" --cwd ~/Work/shop --prompt-file review.md
+vitrine routine add "Nightly backup" --at "every day 2:00" --cwd ~/Work/shop --command "./scripts/backup.sh"
+vitrine routine propose "Weekly dependency check" --at "every mon 9" <<'END'
+List outdated dependencies and open one pull request per major update.
+END
+vitrine routine list | show NAME | history NAME | run NAME | pause NAME | resume NAME [--json]
+vitrine routine edit NAME [--at WHEN] [--repeat RULE] [--on-demand] [--rename NAME] [--timeout N] ...
+```
+
+No `--at` is on demand. The prompt comes from `--prompt-file FILE` or standard input. Exit status: 0 done, 2 refused (inside a session, a cap), 1 anything else.
+
+### A run
+
+| What happens | The run |
+|---|---|
+| Due, within the caps | started: `running`, linked to its hosted session (the board's and Sessions' rows carry `HostedSession.routine`: the routine, the run, its outcome; a card and a row show it as the routine's name with a repeat sign, red when the run failed, its tooltip naming the routine and the run's outcome, from `components/routine-mark.tsx` and `lib/routine-mark.ts`; nothing from an older server that does not send it) |
+| Its session worked and is idle again | `done`; the routine's failures go back to 0 |
+| A question, a permission prompt or a start-up dialog | `waiting`: its time stops counting; after an hour, one `routine-waiting` |
+| Past its time (`routineMaxWorkMinutes`, 60 minutes of work) or spend (`routineSpendUsd`, $5 at list price) | interrupted (Escape), told "Limit reached: write down where you are and stop.", put to sleep once that turn ends: `limit` |
+| Could not start (`create` failed) | `failed`, tried again after 5 and 30 minutes, then counted |
+| Its session ended or was removed, or never started working within 10 minutes | `failed` |
+| A command exited 0, another code, or passed its deadline | `done`, `failed`, `limit`, with its exit code and its output's end |
+| Due while its previous run still works | `skipped` |
+| Due more than 15 minutes before the clock ran again (the Mac asleep, Vitrine down) | by its missed rule: `late-once` runs once, late (the run says why); `skip` records `skipped`; `ask` (the default) records `missed` and raises `routine-missed`; the next time comes from now |
+| Refused by a cap or the switch | `refused`, its words naming the cap and its setting; `routine-failed` |
+
+Three failed or limited runs in a row pause the routine (`pausedWhy: failures`) and raise `routine-paused`; times while paused are not runs. A run's end raises `routine-finished` ("Daily review finished, 14 min, $0.85") when the routine's notify is `always`; a failure raises `routine-failed` unless it is `never`. Work time counts only between steady ticks, never across a gap.
+
+### The Routines page
+
+`/routines` (G R, or Routines in the palette) lists every routine but the deleted and declined: first what needs the owner (proposals, then routines that paused themselves after three failed runs), then the rest by their next run, those on demand, and those the owner paused. A row says what the routine does (Starts a session, Runs a command), its rule in words, when it next runs ("Next run in 3 h, Thu 18 Dec 09:00"), its state and its last run's outcome. Its buttons are Run now, Resume on a paused one, Accept and Decline on a proposal; its menu (right-click, the menu key, its "more" button) adds History, Pause, Edit and Delete. Under the title, today's runs and spend against the caps, and a line when the switch is off.
+
+New routine (C on the page, the palette's New routine) and Edit open one dialog: the kind, the name, the prompt or the command, the folder (or a project's), the schedule in words ("every weekday 9", "tomorrow 14:00", empty for on demand) read back before saving with the same parser `vitrine routine add --at` uses, the missed rule, notifications, one continued session, and the limits a routine may set (empty follows the setting, never above it). Edit sends only what changed, so a rule and limits left as they were stay as stored. History opens a side sheet of the routine's runs, newest first: when, how it started, the outcome and why, the session as a link, a script's exit code and the last lines of its output, minutes of work and spend. Logic and words: `web/src/lib/routines.ts`, `web/src/lib/glossary-routines.ts`; the calls: `web/src/api/routines.ts`.
+
+### Limits
+
+Every start meets, in order: the switch `schedulerRuns` (scheduled times only; the owner's Run now is not stopped by it), the routine's own runs a day (24 unless it sets another number), all routines' runs a day (`routineRunsPerDay`, Run now included), the day's spend of all scheduled work, shared with wake-ups (`scheduledSpendDayUsd`), and the scheduled sessions and scripts at once, routine runs and woken sessions together (`scheduledAtOnce`: a scheduled time waits its turn, Run now is refused). A routine's own time, spend and deadline are never above the settings'.
+
+### Not yet
+
+Permission modes other than the default (they need the daemon's `create` to take one), a fresh worktree per run, "start only when the heavy slot is free", the API-error retry (`StopFailure`), the 80% spend note to the session, and archiving runs past the routine's `keepRuns`.
+
 ## Compatibility
+
+The routines' migration only adds the `routines` and `routine_runs` tables; their times use the existing `schedules` columns. `HostedSession.routine` is optional. Tests: `tests/routines.test.ts` (the store, the runner against a fake daemon and a moved clock, scripts as real children, the routes, the Calendar's data), `tests/routine-command.test.ts`, `tests/model.test.ts` (the upgrade), `tests/gate.test.ts`.
 
 Migration 25 only adds tables; the previous build ignores them. The reminders' migration only adds the `reminders` table; occurrences use the existing `schedules` and `schedule_runs` columns. No daemon change: the clock uses `list`, `read`, `prompt`, `stop`, `send` and `create`, which every daemon has. `HostedSession.wakeUps`, `SessionResponse.wakeUps` and `SessionLeftovers.wakeUps` are optional. A deploy changes what `vitrine hooks install` writes (the allow rules for `vitrine wake` and `vitrine remind`) and the instructions block (a line for each), and adds the `vitrine-wake` skill.

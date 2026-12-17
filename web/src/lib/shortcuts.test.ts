@@ -11,6 +11,7 @@ describe('the catalogue', () => {
       'skills',
       'inbox',
       'calendar',
+      'routines',
       'settings',
       'player',
       'lightbox',
@@ -26,6 +27,13 @@ describe('the catalogue', () => {
 });
 
 describe('bindingsFor', () => {
+  test('Routines: g r from anywhere; on its page c makes a new one', () => {
+    const page = bindingsFor(['everywhere', 'routines']);
+    expect(page.get('g r')).toBe('goRoutines');
+    expect(page.get('c')).toBe('routines.new');
+    expect(bindingsFor(['everywhere']).get('c')).toBeUndefined();
+  });
+
   test('the Calendar: g l from anywhere; on its page t today, p and n the period, a m w d the views, c new', () => {
     const page = bindingsFor(['everywhere', 'calendar']);
     expect(page.get('g l')).toBe('goCalendar');

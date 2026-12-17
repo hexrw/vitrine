@@ -1714,6 +1714,15 @@ export interface AppSettings {
   /** Woken sessions working at once, and wake-ups delivered per 10 minutes. Defaults 3 and 6. */
   scheduledAtOnce?: number;
   scheduledStartsPer10Min?: number;
+  /**
+   * Routines (docs/scheduling.md, "Routines"): runs a day of all routines (30), the longest
+   * session run in minutes of work (60), the spend per run at list price (5), the longest script
+   * run in minutes (10).
+   */
+  routineRunsPerDay?: number;
+  routineMaxWorkMinutes?: number;
+  routineSpendUsd?: number;
+  routineScriptMinutes?: number;
   /** Reminders one session may make for the owner a day, and all sessions together. Defaults 10 and 30. */
   reminderPerSessionDay?: number;
   reminderPerDay?: number;
@@ -1765,6 +1774,7 @@ export type SidebarItem =
   | 'inbox'
   | 'todo'
   | 'calendar'
+  | 'routines'
   | 'sessions'
   | 'skills'
   | 'days'
@@ -3868,6 +3878,11 @@ export interface HostedSession {
    * Added by the web server; absent from older ones.
    */
   wakeUps?: WakeUpView[];
+  /**
+   * The routine whose run started or prompted it last (docs/scheduling.md, "Routines"). Added by
+   * the web server; absent from older ones and for a session no routine ran.
+   */
+  routine?: HostedRoutineMark | null;
 }
 
 /**
@@ -7032,4 +7047,186 @@ export interface ReminderSnooze {
 export interface ReminderSaved {
   /** The occurrence as it now stands (the next one, after Done on a repeating reminder). */
   reminder: ReminderEntry | null;
+}
+
+// ------------------------------------------------------------------ routines
+
+/** What a routine does at its times (docs/scheduling.md, "Routines"). */
+export type RoutineAction = 'start' | 'run';
+export type RoutineState = 'proposed' | 'active' | 'paused' | 'dismissed' | 'deleted';
+export type RoutineMissed = 'late-once' | 'skip' | 'ask';
+export type RoutineNotify = 'always' | 'failure' | 'never';
+/**
+ * A run's outcome: running (started, working or idle before its turn ends), waiting (on the
+ * owner: a question, a permission prompt), done, failed, limit (stopped at its time, spend or
+ * deadline), skipped (its previous run still worked, or a missed time it skips), refused (a cap
+ * or the switch), missed (a time missed while the clock had stopped, left to the owner).
+ */
+export type RoutineOutcome =
+  | 'running'
+  | 'waiting'
+  | 'done'
+  | 'failed'
+  | 'limit'
+  | 'skipped'
+  | 'refused'
+  | 'missed';
+
+/** When a routine runs: on demand only, once, or by a repeat at the first time's wall clock. */
+export type RoutineWhen =
+  | { kind: 'demand' }
+  | { kind: 'once'; at: number }
+  | { kind: 'repeat'; first: number; repeat: ReminderRepeat; tz?: string | null };
+
+export interface RoutineView {
+  id: string;
+  name: string;
+  action: RoutineAction;
+  prompt: string | null;
+  command: string | null;
+  cwd: string;
+  projectId: string | null;
+  model: string | null;
+  sessionMode: 'fresh' | 'continued';
+  when: RoutineWhen;
+  /** The rule in words: "On demand", "Once, Thu 17 Dec 09:00", "Every weekday at 09:00". */
+  whenText: string;
+  missed: RoutineMissed;
+  /** The limits as they apply (the routine's own, never above the settings'). */
+  maxWorkMinutes: number;
+  maxSpendUsd: number;
+  maxRunsPerDay: number;
+  /** A run routine's deadline in minutes. */
+  timeoutMinutes: number;
+  notify: RoutineNotify;
+  keepRuns: number;
+  state: RoutineState;
+  /** Failed or limited runs in a row (three pause it). */
+  failures: number;
+  pausedAt: number | null;
+  /** owner, or failures (it paused itself). */
+  pausedWhy: string | null;
+  createdBy: 'owner' | 'session' | 'helper';
+  /** The Claude session that made or proposed it. */
+  createdByRef: string | null;
+  createdVia: string;
+  createdAt: number;
+  updatedAt: number;
+  acceptedAt: number | null;
+  /** When it next runs; null on demand, paused, proposed or done. */
+  nextAt: number | null;
+  /** Its latest run, if any. */
+  lastRun: RoutineRunView | null;
+  /** Its runs today, against its own cap. */
+  runsToday: number;
+}
+
+export interface RoutineRunView {
+  id: string;
+  routineId: string;
+  trigger: 'schedule' | 'now' | 'retry';
+  dueAt: number;
+  startedAt: number | null;
+  endedAt: number | null;
+  outcome: RoutineOutcome;
+  /** Why it ended this way, in words (a refusal names the limit and its setting). */
+  why: string | null;
+  attempt: number;
+  late: boolean;
+  /** Its hosted session and Claude session, for a start routine. */
+  hostedId: string | null;
+  sessionId: string | null;
+  /** A run routine's exit code and the last lines of its output (clipped, redacted). */
+  exitCode: number | null;
+  output: string | null;
+  /** Spend at list price so far or in all; null when not known (a run routine has none). */
+  spendUsd: number | null;
+  /** Minutes worked, not counting waiting on the owner. */
+  workMinutes: number;
+}
+
+/** Today's use of the routines' caps, for the head of the Routines page. */
+export interface RoutinesToday {
+  runs: number;
+  runsMax: number;
+  /** All scheduled work's spend today at list price (wake-ups and routine runs). */
+  spendUsd: number;
+  spendMaxUsd: number;
+  /** "Let Vitrine wake and start sessions by itself" (schedulerRuns). */
+  on: boolean;
+}
+
+/** GET /api/routines: every routine but the deleted and dismissed, proposals included. */
+export interface RoutinesResponse {
+  routines: RoutineView[];
+  today: RoutinesToday;
+}
+
+/** GET /api/routines/:id: one routine and its runs, newest first (at most 100). */
+export interface RoutineResponse {
+  routine: RoutineView;
+  runs: RoutineRunView[];
+}
+
+/** POST /api/routines (the page only): a routine made by the owner. */
+export interface RoutineCreate {
+  name: string;
+  action: RoutineAction;
+  prompt?: string | null;
+  command?: string | null;
+  cwd: string;
+  model?: string | null;
+  sessionMode?: 'fresh' | 'continued';
+  when: RoutineWhen;
+  missed?: RoutineMissed;
+  maxWorkMinutes?: number | null;
+  maxSpendUsd?: number | null;
+  maxRunsPerDay?: number | null;
+  timeoutMinutes?: number | null;
+  notify?: RoutineNotify;
+  keepRuns?: number;
+}
+
+/** PATCH /api/routines/:id (the page only): any of the fields. */
+export type RoutineEdit = Partial<RoutineCreate>;
+
+/** What create, edit, pause, resume, accept and dismiss answer. */
+export interface RoutineSaved {
+  routine: RoutineView;
+}
+
+/** POST /api/routines/:id/run: the run started (409 with `error` naming the limit when refused). */
+export interface RoutineRunStarted {
+  run: RoutineRunView;
+}
+
+/** A routine's run on the Calendar: past runs with their outcome, later ones from its rule. */
+export interface RoutineCalendarItem {
+  /** The run's id, or `<routine>:<time>` for one to come. */
+  id: string;
+  routineId: string;
+  name: string;
+  action: RoutineAction;
+  start: number;
+  /** When it ended; null for a moment (one to come, or still running). */
+  end: number | null;
+  /** null for one to come. */
+  outcome: RoutineOutcome | null;
+  /** One to come, from the rule. */
+  projected: boolean;
+  hostedId: string | null;
+  sessionId: string | null;
+}
+
+/** GET /api/routines/calendar?from&to. */
+export interface RoutineCalendarResponse {
+  items: RoutineCalendarItem[];
+}
+
+/** On a hosted session that is a routine's run (HostedSession.routine). */
+export interface HostedRoutineMark {
+  routineId: string;
+  name: string;
+  runId: string;
+  outcome: RoutineOutcome;
 }

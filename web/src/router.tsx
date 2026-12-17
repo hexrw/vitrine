@@ -36,6 +36,7 @@ import {
   parseDaysSearch,
   parseFindSearch,
   parseInboxSearch,
+  parseRoutinesSearch,
   parseSettingsSearch,
   parseTerminalsSearch,
   parseTodoSearch,
@@ -168,6 +169,21 @@ const calendarRoute = createRoute({
   component: lazyRouteComponent(
     chunk(() => import('@/routes/calendar-route')),
     'CalendarRoute',
+  ),
+});
+
+/**
+ * Routines: saved tasks that run on a schedule, a session started with a prompt or a command
+ * (docs/scheduling.md, "Routines"): `/routines`, New routine (`new`) and one routine's runs
+ * (`runs`) in the address.
+ */
+const routinesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/routines',
+  validateSearch: parseRoutinesSearch,
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/routines-route')),
+    'RoutinesRoute',
   ),
 });
 
@@ -386,6 +402,7 @@ const routeTree = rootRoute.addChildren([
   settingsRoute,
   todoRoute,
   calendarRoute,
+  routinesRoute,
   agendaRoute,
   inboxRoute,
   trashRoute,

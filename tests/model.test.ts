@@ -1176,6 +1176,66 @@ describe('upgrading to reminders and events', () => {
   });
 });
 
+describe('upgrading to routines', () => {
+  test('a store gains the routine tables, empty, keeps its schedules, and a second run changes nothing; a routine takes its runs with it', () => {
+    // Found by what it makes, so another migration added before or after it moves nothing here.
+    const step = MIGRATIONS.findIndex(
+      (m) => typeof m === 'string' && m.includes('CREATE TABLE IF NOT EXISTS routines'),
+    );
+    expect(step).toBeGreaterThan(0);
+    const path = join(HOME, 'before-routines.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE routine_runs; DROP TABLE routines;
+       INSERT INTO schedules (id, kind, action, target_kind, target_id, rule_kind, rule, next_at,
+         state, missed, late_ms, created_by, created_via, created_at, updated_at)
+         VALUES ('w-1', 'wake', 'wake', 'hosted', 'h1', 'once', '5', 5, 'active', 'late-once',
+         900000, 'session', 'command', 1, 1);
+       PRAGMA user_version = ${step};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    for (const table of ['routines', 'routine_runs']) {
+      expect(up.sqlite.query(`SELECT count(*) AS n FROM ${table}`).get()).toEqual({ n: 0 });
+    }
+    expect(up.sqlite.query('SELECT id FROM schedules').all()).toEqual([{ id: 'w-1' }]);
+    up.sqlite.exec(
+      `INSERT INTO routines (id, name, action, prompt, cwd, rule_kind, missed, state, created_by,
+         created_via, created_at, updated_at)
+         VALUES ('r-1', 'Daily review', 'start', 'Review', '/Users/me/shop', 'demand', 'skip',
+         'active', 'owner', 'page', 1, 1);
+       INSERT INTO routine_runs (id, routine_id, trigger, due_at, outcome)
+         VALUES ('run-1', 'r-1', 'now', 5, 'done');
+       PRAGMA user_version = ${step};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(
+      again.sqlite
+        .query(
+          'SELECT id, permission_mode, session_mode, notify, keep_runs, failures FROM routines',
+        )
+        .all(),
+    ).toEqual([
+      {
+        id: 'r-1',
+        permission_mode: 'default',
+        session_mode: 'fresh',
+        notify: 'always',
+        keep_runs: 10,
+        failures: 0,
+      },
+    ]);
+    expect(again.sqlite.query('SELECT attempt, late, work_ms FROM routine_runs').all()).toEqual([
+      { attempt: 1, late: 0, work_ms: 0 },
+    ]);
+    again.sqlite.exec(`DELETE FROM routines WHERE id = 'r-1'`);
+    expect(again.sqlite.query('SELECT count(*) AS n FROM routine_runs').get()).toEqual({ n: 0 });
+    again.sqlite.close();
+  });
+});
+
 // ------------------------------------------------------------- foreign keys
 
 describe('foreign keys', () => {

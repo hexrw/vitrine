@@ -8,8 +8,11 @@ import type {
   HostedSessionsResponse,
   ProjectsResponse,
   RemindersResponse,
+  RoutineCalendarItem,
+  RoutinesResponse,
   WakeUpView,
 } from '../../src/shared/types.ts';
+import { ROUTINES_SEED } from './fixture';
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -84,6 +87,30 @@ test('the four views, Today and the period, a new entry from a slot, layers, the
     await route.fulfill({ response: res, json: body });
   });
 
+  // The seeded routines' runs stay off the Calendar until the layers step, which shows one run
+  // tomorrow at 20:00 of the seeded Daily review.
+  const listed = (await (
+    await page.request.get('/api/routines', { headers })
+  ).json()) as RoutinesResponse;
+  const review = listed.routines.find((r) => r.name === ROUTINES_SEED.review.name);
+  if (!review) throw new Error('the seeded routine is missing');
+  const run: RoutineCalendarItem = {
+    id: 'run-0e2e0001',
+    routineId: review.id,
+    name: review.name,
+    action: 'start',
+    start: dayAt(now, 1, 20).getTime(),
+    end: dayAt(now, 1, 20, 40).getTime(),
+    outcome: 'failed',
+    projected: false,
+    hostedId: null,
+    sessionId: null,
+  };
+  let routineRuns: RoutineCalendarItem[] = [];
+  await page.route(/\/api\/routines\/calendar\?/, (route) =>
+    route.fulfill({ json: { items: routineRuns } }),
+  );
+
   const entry = (id: string) => page.locator(`[data-calendar-entry="${id}"]`);
   const dialog = page.locator('[data-remind-dialog]');
   try {
@@ -151,6 +178,29 @@ test('the four views, Today and the period, a new entry from a slot, layers, the
     await page.getByRole('menuitemcheckbox', { name: 'Wake-ups' }).click();
     await page.keyboard.press('Escape');
     await expect(entry(wake.id)).toBeVisible();
+
+    // Routine runs: a run on its day, hidden by its own switch, opening its routine's runs.
+    routineRuns = [run];
+    await page.reload();
+    const ran = entry(`routine:${run.id}`);
+    await expect(ran).toHaveAttribute('data-layer', 'routineRuns');
+    await expect(ran).toContainText(review.name);
+    await expect(ran).toHaveAttribute('aria-label', /^Routine Daily review, .*Failed$/);
+    await page.getByRole('button', { name: 'Layers' }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Routine runs' }).click();
+    await page.keyboard.press('Escape');
+    await expect(ran).toHaveCount(0);
+    await page.getByRole('button', { name: 'Layers' }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Routine runs' }).click();
+    await page.keyboard.press('Escape');
+    await ran.click();
+    await expect(page).toHaveURL(new RegExp(`/routines\\?runs=${review.id}`));
+    await expect(
+      page.locator('[data-routine-runs]').getByRole('heading', { name: `${review.name}: runs` }),
+    ).toBeVisible();
+    routineRuns = [];
+    await page.goBack();
+    await expect(page.locator('[data-calendar-grid="day"]')).toBeVisible();
 
     // The date picker: a day by the mouse, then the next one by the keys.
     await page.keyboard.press('c');

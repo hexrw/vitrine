@@ -1,0 +1,797 @@
+// Routines (src/core/routines.ts, src/server/routine-runner.ts) against a fake session daemon and an
+// injected clock, never by waiting: the store and its rules, a session routine due starting a session
+// through the daemon's create (fresh) or prompting its one session (continued), the run's end on the
+// turn's end, waiting on the owner, failing, the time and spend caps, three failures pausing it, each
+// cap's refusal with its words, the switch, lateness after downtime, Run now, proposals, the board's
+// mark and the Calendar's data. Script routines run real children with a shortened minute.
+import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Hono } from 'hono';
+import { type Db, open } from '../src/core/db.ts';
+import { createHosted, getHosted, type HostedRow, toHosted } from '../src/core/hosted.ts';
+import { withBoardFacts } from '../src/core/hosted-rows.ts';
+import { listInbox } from '../src/core/inbox.ts';
+import {
+  acceptProposal,
+  createRoutine,
+  editRoutine,
+  findRoutine,
+  getRoutine,
+  LIMIT_TEXT,
+  type NewRoutine,
+  outputTail,
+  pauseRoutine,
+  resumeRoutine,
+  routineCalendar,
+  routineEntries,
+  routineMarks,
+  routineProblem,
+  routineView,
+  runsOf,
+  scriptEnv,
+} from '../src/core/routines.ts';
+import { MINUTE } from '../src/core/schedule.ts';
+import * as schema from '../src/core/schema.ts';
+import { setSettings } from '../src/core/settings.ts';
+import { ensureSession } from '../src/core/store.ts';
+import type { CreateParams } from '../src/daemon/protocol.ts';
+import { routineRoutes } from '../src/server/routine-routes.ts';
+import { Scheduler, type SchedulerDaemon } from '../src/server/scheduler.ts';
+import type { HostedSession } from '../src/shared/types.ts';
+
+const HOME = mkdtempSync(join(tmpdir(), 'vitrine-routines-'));
+process.env.VITRINE_HOME = HOME;
+process.env.CLAUDE_CONFIG_DIR = join(HOME, 'claude');
+const db: Db = open();
+const STATE = join(HOME, 'scheduler.json');
+const FOLDER = join(HOME, 'shop');
+mkdirSync(FOLDER, { recursive: true });
+const HOUR = 60 * MINUTE;
+/** Wed 16 Dec 2026, 08:00 local. */
+const T0 = new Date(2026, 11, 16, 8, 0).getTime();
+const NINE = new Date(2026, 11, 16, 9, 0).getTime();
+
+afterAll(() => {
+  db.sqlite.close();
+  rmSync(HOME, { recursive: true, force: true });
+});
+
+type Status = 'busy' | 'idle' | 'waiting' | null;
+
+class FakeDaemon implements SchedulerDaemon {
+  typed: { id: string; text: string }[] = [];
+  stopped: string[] = [];
+  created: CreateParams[] = [];
+  sent: { id: string; data: string }[] = [];
+  status = new Map<string, Status>();
+  failing = false;
+  n = 0;
+  async list(): Promise<HostedSession[]> {
+    return db
+      .select()
+      .from(schema.hostedSessions)
+      .all()
+      .map((r) => this.view(r));
+  }
+  view(r: HostedRow): HostedSession {
+    return {
+      ...toHosted(r),
+      status: r.state === 'running' ? (this.status.get(r.id) ?? 'idle') : null,
+    };
+  }
+  async prompt(id: string, text: string): Promise<HostedSession> {
+    this.typed.push({ id, text });
+    db.sqlite.query("UPDATE hosted_sessions SET state = 'running' WHERE id = ?").run(id);
+    return this.view(getHosted(db, id) as HostedRow);
+  }
+  async stop(id: string): Promise<unknown> {
+    this.stopped.push(id);
+    db.sqlite.query("UPDATE hosted_sessions SET state = 'sleeping' WHERE id = ?").run(id);
+    return {};
+  }
+  async read() {
+    return { draft: null };
+  }
+  async send(id: string, data: string): Promise<unknown> {
+    this.sent.push({ id, data });
+    return {};
+  }
+  async create(params: CreateParams): Promise<HostedSession> {
+    if (this.failing) throw new Error('claude could not start');
+    this.created.push(params);
+    const sid = `run-${++this.n}-${Math.random().toString(16).slice(2, 8)}`;
+    ensureSession(db, sid, { cwd: params.cwd });
+    const row = createHosted(db, {
+      cwd: params.cwd,
+      title: params.title ?? null,
+      state: 'running',
+      origin: 'new',
+      claudeSessionId: sid,
+    });
+    this.status.set(row.id, 'busy');
+    return this.view(row);
+  }
+}
+
+const clock = { now: T0 };
+let daemon: FakeDaemon;
+let spend: Map<string, number>;
+const scheduler = (extra: Partial<ConstructorParameters<typeof Scheduler>[0]> = {}) =>
+  new Scheduler({
+    db,
+    notify: () => {},
+    daemon,
+    now: () => clock.now,
+    spend: (sid) => spend.get(sid) ?? 0,
+    live: () => new Map() as never,
+    stateFile: STATE,
+    settleMs: 1,
+    routines: { minuteMs: 200, graceMs: 100 },
+    ...extra,
+  });
+
+async function tick(s: Scheduler) {
+  await s.tick();
+  await s.settle();
+}
+
+/** The clock moved far: the tick that sees the gap, then a settled one 15 seconds on. */
+async function jump(s: Scheduler, to: number) {
+  clock.now = to;
+  await tick(s);
+  clock.now += 15_000;
+  await tick(s);
+}
+
+/** The clock running steadily, a tick a minute. */
+async function advance(s: Scheduler, ms: number) {
+  const to = clock.now + ms;
+  while (clock.now < to) {
+    clock.now = Math.min(to, clock.now + MINUTE);
+    await tick(s);
+  }
+}
+
+/** A run's session seen working a minute, then idle: its turn ended. */
+async function finish(s: Scheduler, hostedId: string) {
+  daemon.status.set(hostedId, 'busy');
+  clock.now += MINUTE;
+  await tick(s);
+  daemon.status.set(hostedId, 'idle');
+  clock.now += MINUTE;
+  await tick(s);
+}
+
+const daily = (over: Partial<NewRoutine> = {}): NewRoutine => ({
+  name: 'Daily review',
+  action: 'start',
+  prompt: 'Review what changed on {date}. Last time: {last_run}',
+  cwd: FOLDER,
+  when: { kind: 'repeat', first: NINE, repeat: { unit: 'day', n: 1 } },
+  createdBy: 'owner',
+  createdVia: 'command',
+  ...over,
+});
+
+const kinds = () => listInbox(db).notifications.map((x) => `${x.kind}: ${x.title}`);
+
+beforeEach(() => {
+  for (const table of [
+    'routine_runs',
+    'routines',
+    'schedule_runs',
+    'schedules',
+    'notifications',
+    'hosted_sessions',
+    'clock_gaps',
+  ])
+    db.sqlite.exec(`DELETE FROM ${table}`);
+  rmSync(STATE, { force: true });
+  setSettings(db, {
+    schedulerRuns: true,
+    routineRunsPerDay: 30,
+    scheduledSpendDayUsd: 25,
+    scheduledAtOnce: 3,
+    routineMaxWorkMinutes: 60,
+    routineSpendUsd: 5,
+    routineScriptMinutes: 10,
+  });
+  daemon = new FakeDaemon();
+  spend = new Map();
+  clock.now = T0;
+});
+
+describe('the store', () => {
+  test('a daily routine gets its first time as a scheduler entry of kind routine, action start', () => {
+    const r = createRoutine(db, daily(), T0);
+    expect(r.id).toMatch(/^r-[0-9a-f]{8}$/);
+    const [entry] = routineEntries(db, r.id);
+    expect(entry).toMatchObject({
+      kind: 'routine',
+      action: 'start',
+      targetKind: 'routine',
+      targetId: r.id,
+      nextAt: NINE,
+      state: 'active',
+      missed: 'ask',
+    });
+    const view = routineView(db, r, {}, T0);
+    expect(view).toMatchObject({
+      whenText: 'Every day at 09:00',
+      nextAt: NINE,
+      maxWorkMinutes: 60,
+      maxSpendUsd: 5,
+      maxRunsPerDay: 24,
+      state: 'active',
+    });
+    expect(findRoutine(db, 'daily REVIEW')).toMatchObject({ id: r.id });
+    expect(findRoutine(db, 'nothing')).toBe('none');
+  });
+
+  test('what it refuses, in words', () => {
+    expect(routineProblem(daily({ name: ' ' }), T0)).toBe('Give the routine a name.');
+    expect(routineProblem(daily({ prompt: '' }), T0)).toBe(
+      'A routine that starts a session needs its prompt.',
+    );
+    expect(routineProblem(daily({ cwd: join(HOME, 'nope') }), T0)).toContain('No such folder');
+    expect(routineProblem(daily({ when: { kind: 'once', at: T0 - 1 } }), T0)).toBe(
+      'That time has passed.',
+    );
+    // A script routine is the owner's only: never a session's, never a proposal.
+    const script = daily({ action: 'run', command: 'echo hi', prompt: null });
+    expect(routineProblem(script, T0)).toBeNull();
+    expect(routineProblem({ ...script, createdBy: 'session', createdByRef: 's1' }, T0)).toContain(
+      'Only you make a routine that runs a command',
+    );
+    expect(routineProblem({ ...script, state: 'proposed' }, T0)).toContain('Only you');
+  });
+
+  test('pause cancels its times to come; resume makes the next from now; an edit moves it', () => {
+    const r = createRoutine(db, daily(), T0);
+    pauseRoutine(db, r.id, 'owner', T0);
+    expect(routineEntries(db, r.id, ['active'])).toEqual([]);
+    expect(getRoutine(db, r.id)).toMatchObject({ state: 'paused', pausedWhy: 'owner' });
+    clock.now = NINE + HOUR;
+    resumeRoutine(db, r.id, clock.now);
+    expect(routineEntries(db, r.id, ['active']).map((e) => e.nextAt)).toEqual([NINE + 24 * HOUR]);
+    const moved = editRoutine(
+      db,
+      r.id,
+      { when: { kind: 'once', at: NINE + 30 * HOUR } },
+      clock.now,
+    );
+    expect('routine' in moved).toBe(true);
+    expect(routineEntries(db, r.id, ['active']).map((e) => e.nextAt)).toEqual([NINE + 30 * HOUR]);
+  });
+
+  test('a proposal runs nothing until accepted; dismissed it never does', () => {
+    const r = createRoutine(
+      db,
+      daily({ createdBy: 'session', createdByRef: 's1', state: 'proposed' }),
+      T0,
+    );
+    expect(routineEntries(db, r.id)).toEqual([]);
+    const accepted = acceptProposal(db, r.id, T0);
+    expect(accepted).toMatchObject({ routine: { state: 'active', acceptedAt: T0 } });
+    expect(routineEntries(db, r.id, ['active']).map((e) => e.nextAt)).toEqual([NINE]);
+  });
+
+  test('output: the last lines, clipped and redacted; the clean environment', () => {
+    const many = Array.from({ length: 100 }, (_, i) => `line ${i}`).join('\n');
+    const tail = outputTail(`${many}\nAPI_TOKEN=abcd1234efgh5678\n`);
+    expect(tail.split('\n')).toHaveLength(40);
+    expect(tail).not.toContain('abcd1234efgh5678');
+    expect(outputTail('x'.repeat(10_000)).length).toBeLessThanOrEqual(4000);
+    const env = scriptEnv(
+      {
+        PATH: '/usr/bin',
+        HOME: '/Users/me',
+        GITHUB_TOKEN: 'x',
+        CLAUDE_CODE_SESSION_ID: 's',
+        VITRINE_TERMINAL: 't',
+        BASH_ENV: '/x',
+      },
+      'r-1',
+      'run-1',
+    );
+    expect(env).toEqual({
+      PATH: '/usr/bin',
+      HOME: '/Users/me',
+      VITRINE_ROUTINE: 'r-1',
+      VITRINE_ROUTINE_RUN: 'run-1',
+    });
+  });
+});
+
+describe('a session routine', () => {
+  test('due: a session is started through create with its prompt; the run follows it to its turn’s end', async () => {
+    const r = createRoutine(db, daily(), T0);
+    const s = scheduler();
+    clock.now = NINE - 30_000;
+    await tick(s);
+    expect(daemon.created).toEqual([]);
+    clock.now = NINE + 5000;
+    await tick(s);
+    expect(daemon.created).toHaveLength(1);
+    expect(daemon.created[0]?.cwd).toBe(FOLDER);
+    expect(daemon.created[0]?.title).toBe('Daily review · Wed 16 Dec 09:00');
+    expect(daemon.created[0]?.prompt).toBe(
+      'Review what changed on 2026-12-16. Last time: none yet',
+    );
+    const [run] = runsOf(db, r.id);
+    expect(run).toMatchObject({ outcome: 'running', trigger: 'schedule' });
+    const hostedId = run?.hostedId as string;
+    expect(routineMarks(db, [hostedId]).get(hostedId)).toMatchObject({
+      routineId: r.id,
+      name: 'Daily review',
+    });
+    const [onBoard] = withBoardFacts(
+      db,
+      [daemon.view(getHosted(db, hostedId) as HostedRow)],
+      clock.now,
+      () => new Map(),
+    );
+    expect(onBoard?.routine).toMatchObject({ routineId: r.id, outcome: 'running' });
+    // The repeat rule made the next time.
+    expect(routineEntries(db, r.id, ['active']).map((e) => e.nextAt)).toEqual([NINE + 24 * HOUR]);
+    clock.now += 3 * MINUTE;
+    await tick(s);
+    daemon.status.set(hostedId, 'idle');
+    spend.set(run?.sessionId as string, 0.85);
+    clock.now += 11 * MINUTE;
+    await tick(s);
+    expect(runsOf(db, r.id)[0]).toMatchObject({ outcome: 'done', spendEnd: 0.85 });
+    expect(kinds()).toContain('routine-finished: Daily review finished, 14 min, $0.85');
+  });
+
+  test('continued: the next run prompts the same session instead of starting one', async () => {
+    const r = createRoutine(db, daily({ sessionMode: 'continued' }), T0);
+    const s = scheduler();
+    clock.now = NINE + 1000;
+    await tick(s);
+    const first = runsOf(db, r.id)[0];
+    expect(getRoutine(db, r.id)?.continueHostedId).toBe(first?.hostedId ?? 'none');
+    await finish(s, first?.hostedId as string);
+    await jump(s, NINE + 24 * HOUR + 1000);
+    expect(daemon.created).toHaveLength(1);
+    expect(daemon.typed.map((x) => x.id)).toEqual([first?.hostedId as string]);
+    expect(daemon.typed[0]?.text).toContain('Last time: Wed 16 Dec 09:00, done');
+  });
+
+  test('a question makes it wait on the owner: its time stops, and after an hour the Inbox says so once', async () => {
+    const r = createRoutine(db, daily(), T0);
+    const s = scheduler();
+    clock.now = NINE;
+    await tick(s);
+    const run = runsOf(db, r.id)[0];
+    daemon.status.set(run?.hostedId as string, 'waiting');
+    clock.now += MINUTE;
+    await tick(s);
+    expect(runsOf(db, r.id)[0]).toMatchObject({ outcome: 'waiting', workMs: MINUTE });
+    await advance(s, 66 * MINUTE);
+    expect(runsOf(db, r.id)[0]?.workMs).toBe(MINUTE);
+    expect(kinds().filter((k) => k.startsWith('routine-waiting'))).toEqual([
+      'routine-waiting: Daily review waits for you',
+    ]);
+  });
+
+  test('past its time: interrupted, told to stop, put to sleep once that turn ends', async () => {
+    const r = createRoutine(db, daily({ maxWorkMinutes: 30 }), T0);
+    const s = scheduler();
+    clock.now = NINE;
+    await tick(s);
+    const hostedId = runsOf(db, r.id)[0]?.hostedId as string;
+    await advance(s, 30 * MINUTE);
+    expect(daemon.sent).toEqual([{ id: hostedId, data: '\x1b' }]);
+    expect(daemon.typed).toEqual([{ id: hostedId, text: LIMIT_TEXT }]);
+    expect(runsOf(db, r.id)[0]?.why).toContain('time limit of 30 min');
+    daemon.status.set(hostedId, 'busy');
+    clock.now += MINUTE;
+    await tick(s);
+    daemon.status.set(hostedId, 'idle');
+    clock.now += MINUTE;
+    await tick(s);
+    expect(daemon.stopped).toEqual([hostedId]);
+    expect(runsOf(db, r.id)[0]).toMatchObject({ outcome: 'limit' });
+    expect(kinds()).toContain('routine-failed: Daily review reached its time limit');
+  });
+
+  test('past its spend: the same, naming the spend limit', async () => {
+    const r = createRoutine(db, daily(), T0);
+    const s = scheduler();
+    clock.now = NINE;
+    await tick(s);
+    spend.set(runsOf(db, r.id)[0]?.sessionId as string, 5.2);
+    clock.now += MINUTE;
+    await tick(s);
+    expect(runsOf(db, r.id)[0]?.why).toContain('spend limit of $5.00');
+    expect(daemon.typed.map((x) => x.text)).toEqual([LIMIT_TEXT]);
+  });
+
+  test('could not start: failed, tried again after 5 minutes; its session ending is a failure', async () => {
+    const r = createRoutine(db, daily(), T0);
+    const s = scheduler();
+    daemon.failing = true;
+    clock.now = NINE;
+    await tick(s);
+    expect(runsOf(db, r.id)[0]).toMatchObject({ outcome: 'failed', attempt: 1 });
+    expect(runsOf(db, r.id)[0]?.why).toContain(
+      'could not start: claude could not start; tried again at 09:05',
+    );
+    expect(getRoutine(db, r.id)?.failures).toBe(0);
+    daemon.failing = false;
+    await jump(s, NINE + 5 * MINUTE);
+    const retry = runsOf(db, r.id)[0];
+    expect(retry).toMatchObject({ outcome: 'running', trigger: 'retry', attempt: 2 });
+    db.sqlite
+      .query(
+        "UPDATE hosted_sessions SET state = 'exited', exit_reason = 'crashed', exit_code = 1 WHERE id = ?",
+      )
+      .run(retry?.hostedId as string);
+    clock.now += MINUTE;
+    await tick(s);
+    expect(runsOf(db, r.id)[0]).toMatchObject({
+      outcome: 'failed',
+      why: 'its session ended (crashed, code 1)',
+    });
+    expect(getRoutine(db, r.id)?.failures).toBe(1);
+  });
+
+  test('three failures in a row pause it, and the Inbox says why', async () => {
+    const r = createRoutine(db, daily({ when: { kind: 'demand' } }), T0);
+    const s = scheduler();
+    for (let i = 0; i < 3; i++) {
+      const started = await s.routines.runNow(r.id);
+      expect('run' in started).toBe(true);
+      const hostedId = runsOf(db, r.id)[0]?.hostedId as string;
+      db.sqlite
+        .query("UPDATE hosted_sessions SET state = 'exited', exit_reason = 'crashed' WHERE id = ?")
+        .run(hostedId);
+      clock.now += MINUTE;
+      await tick(s);
+    }
+    expect(getRoutine(db, r.id)).toMatchObject({
+      state: 'paused',
+      pausedWhy: 'failures',
+      failures: 3,
+    });
+    expect(kinds()).toContain('routine-paused: Daily review paused itself');
+    expect(await s.routines.runNow(r.id)).toMatchObject({ run: { outcome: 'running' } });
+  });
+});
+
+describe('limits', () => {
+  test('the switch: a time is refused, naming the setting; Run now still runs', async () => {
+    setSettings(db, { schedulerRuns: false });
+    const r = createRoutine(db, daily(), T0);
+    const s = scheduler();
+    clock.now = NINE;
+    await tick(s);
+    expect(daemon.created).toEqual([]);
+    expect(runsOf(db, r.id)[0]?.outcome).toBe('refused');
+    expect(runsOf(db, r.id)[0]?.why).toContain(
+      'Settings, Scheduling: Let Vitrine wake and start sessions by itself',
+    );
+    expect(kinds()).toContain('routine-failed: Daily review did not run at 09:00');
+    expect(await s.routines.runNow(r.id)).toMatchObject({ run: { trigger: 'now' } });
+  });
+
+  test('runs a day: its own, then all routines’; the day’s spend; at once waits its turn', async () => {
+    const r = createRoutine(db, daily({ when: { kind: 'demand' }, maxRunsPerDay: 1 }), T0);
+    const s = scheduler();
+    await s.routines.runNow(r.id);
+    await finish(s, runsOf(db, r.id)[0]?.hostedId as string);
+    expect(await s.routines.runNow(r.id)).toEqual({
+      refused:
+        'Daily review ran 1 of 1 times today (its own limit: Runs per day, on the routine’s page).',
+      status: 409,
+    });
+    setSettings(db, { routineRunsPerDay: 1 });
+    const other = createRoutine(db, daily({ name: 'Other', when: { kind: 'demand' } }), clock.now);
+    expect(await s.routines.runNow(other.id)).toMatchObject({
+      refused: '1 of 1 routine runs today (Settings, Scheduling: Routine runs a day).',
+    });
+    setSettings(db, { routineRunsPerDay: 30 });
+    spend.set(runsOf(db, r.id)[0]?.sessionId as string, 30);
+    db.sqlite.query('UPDATE routine_runs SET spend_end = 30').run();
+    expect(await s.routines.runNow(other.id)).toMatchObject({
+      refused: expect.stringContaining('Spend per day, all scheduled work'),
+    });
+    db.sqlite.query('UPDATE routine_runs SET spend_end = 0').run();
+    setSettings(db, { scheduledAtOnce: 1 });
+    await s.routines.runNow(other.id);
+    const third = createRoutine(db, daily({ name: 'Third' }), clock.now);
+    await jump(s, NINE);
+    expect(runsOf(db, third.id)).toEqual([]);
+    expect(routineEntries(db, third.id, ['active'])[0]?.why).toBe('at-once');
+  });
+
+  test('after downtime: ask records a missed run and asks; late-once runs late; skip skips', async () => {
+    const ask = createRoutine(db, daily({ name: 'Ask' }), T0);
+    const late = createRoutine(db, daily({ name: 'Late', missed: 'late-once' }), T0);
+    const skip = createRoutine(db, daily({ name: 'Skip', missed: 'skip' }), T0);
+    writeFileSync(STATE, JSON.stringify({ lastTickAt: T0 }));
+    clock.now = NINE + 3 * HOUR;
+    const s = scheduler();
+    await tick(s); // the tick that saw the gap starts nothing
+    expect(daemon.created).toEqual([]);
+    clock.now += 15_000;
+    await tick(s);
+    expect(runsOf(db, ask.id)[0]).toMatchObject({
+      outcome: 'missed',
+      why: 'missed its time (Vitrine was not running)',
+    });
+    expect(runsOf(db, late.id)[0]).toMatchObject({
+      outcome: 'running',
+      late: 1,
+      why: 'late: Vitrine was not running',
+    });
+    expect(runsOf(db, skip.id)[0]).toMatchObject({ outcome: 'skipped' });
+    expect(kinds()).toContain('routine-missed: Ask missed its 09:00 run');
+    expect(daemon.created).toHaveLength(1);
+    for (const r of [ask, late, skip])
+      expect(routineEntries(db, r.id, ['active']).map((e) => e.nextAt)).toEqual([NINE + 24 * HOUR]);
+  });
+
+  test('a time while the previous run still works is skipped and recorded', async () => {
+    const r = createRoutine(db, daily(), T0);
+    const s = scheduler();
+    await s.routines.runNow(r.id);
+    await jump(s, NINE);
+    expect(runsOf(db, r.id).map((x) => x.outcome)).toEqual(['skipped', 'running']);
+    expect(runsOf(db, r.id)[0]?.why).toBe('its previous run was still working');
+  });
+});
+
+describe('a script routine', () => {
+  const script = (command: string, over: Partial<NewRoutine> = {}) =>
+    createRoutine(
+      db,
+      daily({
+        name: 'Backup',
+        action: 'run',
+        prompt: null,
+        command,
+        when: { kind: 'demand' },
+        ...over,
+      }),
+      T0,
+    );
+
+  test('exit 0: done, its output kept; non-zero: failed with the code', async () => {
+    const s = scheduler();
+    const ok = script('echo "made $VITRINE_ROUTINE"; pwd; echo oops >&2');
+    await s.routines.runNow(ok.id);
+    await s.settle();
+    const run = runsOf(db, ok.id)[0];
+    expect(run).toMatchObject({ outcome: 'done', exitCode: 0 });
+    expect(run?.output?.split('\n')).toEqual([`made ${ok.id}`, realpathSync(FOLDER), 'oops']);
+    const bad = script('echo broken; exit 3', { name: 'Bad' });
+    await s.routines.runNow(bad.id);
+    await s.settle();
+    expect(runsOf(db, bad.id)[0]).toMatchObject({
+      outcome: 'failed',
+      exitCode: 3,
+      why: 'exited with 3',
+      output: 'broken',
+    });
+    expect(kinds()).toContain('routine-failed: Bad failed');
+  });
+
+  test('the deadline stops it and everything it started', async () => {
+    const s = scheduler();
+    const pidFile = join(HOME, 'child.pid');
+    const r = script(`sleep 30 & echo $! > ${pidFile}; sleep 30`, { timeoutMinutes: 1 });
+    await s.routines.runNow(r.id);
+    await s.settle();
+    expect(runsOf(db, r.id)[0]).toMatchObject({ outcome: 'limit', exitCode: null });
+    expect(runsOf(db, r.id)[0]?.why).toContain('deadline of 1 min');
+    const pid = Number(readFileSync(pidFile, 'utf8').trim());
+    let alive = true;
+    try {
+      process.kill(pid, 0);
+    } catch {
+      alive = false;
+    }
+    expect(alive).toBe(false);
+  });
+
+  test('no shell profile is read, and the environment is clean', async () => {
+    const home = join(HOME, 'home');
+    mkdirSync(home, { recursive: true });
+    const marker = join(HOME, 'profile-read');
+    for (const f of ['.profile', '.bashrc', '.bash_profile', '.zshenv', '.zshrc', 'env.sh'])
+      writeFileSync(join(home, f), `touch ${marker}\n`);
+    const s = scheduler({
+      routines: {
+        minuteMs: 200,
+        graceMs: 100,
+        env: {
+          PATH: '/usr/bin:/bin',
+          HOME: home,
+          ENV: join(home, 'env.sh'),
+          BASH_ENV: join(home, 'env.sh'),
+          GITHUB_TOKEN: 'ghp_secret',
+          CLAUDE_CODE_SESSION_ID: 'abc',
+        },
+      },
+    });
+    const r = script('env | sort | grep -v "^_=\\|^PWD=\\|^SHLVL=\\|^OLDPWD="');
+    await s.routines.runNow(r.id);
+    await s.settle();
+    expect(existsSync(marker)).toBe(false);
+    expect(runsOf(db, r.id)[0]?.output?.split('\n')).toEqual([
+      `HOME=${home}`,
+      'PATH=/usr/bin:/bin',
+      `VITRINE_ROUTINE=${r.id}`,
+      expect.stringMatching(/^VITRINE_ROUTINE_RUN=/),
+    ]);
+  });
+});
+
+describe('what shows elsewhere', () => {
+  test('the Calendar: past runs with their outcome, the times to come from the rule', async () => {
+    const r = createRoutine(db, daily(), T0);
+    const s = scheduler();
+    clock.now = NINE;
+    await tick(s);
+    const items = routineCalendar(db, T0, T0 + 3 * 24 * HOUR, clock.now + 1);
+    expect(items.map((i) => [i.start, i.outcome, i.projected])).toEqual([
+      [NINE, 'running', false],
+      [NINE + 24 * HOUR, null, true],
+      [NINE + 48 * HOUR, null, true],
+    ]);
+    expect(items[0]).toMatchObject({ routineId: r.id, name: 'Daily review', action: 'start' });
+  });
+});
+
+describe('the routes', () => {
+  const page = { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' };
+  const setup = () => {
+    const s = scheduler();
+    const app = new Hono();
+    routineRoutes(
+      app,
+      db,
+      s,
+      () => {},
+      () => clock.now,
+    );
+    const call = (
+      method: string,
+      path: string,
+      body?: unknown,
+      headers: Record<string, string> = page,
+    ) =>
+      app.request(path, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    return { s, call };
+  };
+  const made = {
+    name: 'Nightly backup',
+    action: 'run',
+    command: 'echo backed up',
+    cwd: FOLDER,
+    when: { kind: 'repeat', first: NINE, repeat: { unit: 'day', n: 1 } },
+  };
+
+  test('the page makes, lists, shows, runs, pauses, resumes and deletes; a command may not make one', async () => {
+    const { s, call } = setup();
+    const refused = await call('POST', '/api/routines', made, {
+      'Content-Type': 'application/json',
+    });
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { error: string }).error).toContain(
+      'a session may only propose one',
+    );
+    const res = await call('POST', '/api/routines', made);
+    expect(res.status).toBe(201);
+    const { routine } = (await res.json()) as {
+      routine: { id: string; whenText: string; nextAt: number; action: string };
+    };
+    expect(routine).toMatchObject({ whenText: 'Every day at 09:00', nextAt: NINE, action: 'run' });
+    const list = (await (await call('GET', '/api/routines')).json()) as {
+      routines: unknown[];
+      today: unknown;
+    };
+    expect(list.routines).toHaveLength(1);
+    expect(list.today).toEqual({ runs: 0, runsMax: 30, spendUsd: 0, spendMaxUsd: 25, on: true });
+    const run = await call('POST', `/api/routines/${routine.id}/run`);
+    expect(run.status).toBe(201);
+    await s.settle();
+    const one = (await (await call('GET', `/api/routines/${routine.id}`)).json()) as {
+      runs: { outcome: string; output: string; trigger: string }[];
+    };
+    expect(one.runs).toEqual([
+      expect.objectContaining({ outcome: 'done', output: 'backed up', trigger: 'now' }),
+    ]);
+    expect(
+      (
+        await call(
+          'PATCH',
+          `/api/routines/${routine.id}`,
+          { name: 'Backup' },
+          { 'Content-Type': 'application/json' },
+        )
+      ).status,
+    ).toBe(403);
+    const edited = (await (
+      await call('PATCH', `/api/routines/${routine.id}`, { name: 'Backup', timeoutMinutes: 2 })
+    ).json()) as { routine: { name: string; timeoutMinutes: number } };
+    expect(edited.routine).toMatchObject({ name: 'Backup', timeoutMinutes: 2 });
+    expect(
+      (
+        (await (await call('POST', `/api/routines/${routine.id}/pause`)).json()) as {
+          routine: { state: string; nextAt: null };
+        }
+      ).routine,
+    ).toMatchObject({ state: 'paused', nextAt: null });
+    expect((await call('POST', `/api/routines/${routine.id}/resume`, undefined, {})).status).toBe(
+      403,
+    );
+    expect(
+      (
+        (await (await call('POST', `/api/routines/${routine.id}/resume`)).json()) as {
+          routine: { state: string };
+        }
+      ).routine.state,
+    ).toBe('active');
+    expect((await call('DELETE', `/api/routines/${routine.id}`)).status).toBe(200);
+    expect((await call('GET', `/api/routines/${routine.id}`)).status).toBe(404);
+  });
+
+  test('a proposal: listed, accepted only from the page, dismissed; Run now refused naming the cap', async () => {
+    const { call } = setup();
+    const p = createRoutine(
+      db,
+      daily({ createdBy: 'session', createdByRef: 's1', state: 'proposed' }),
+      T0,
+    );
+    expect((await call('POST', `/api/routines/${p.id}/run`)).status).toBe(409);
+    expect((await call('POST', `/api/routines/${p.id}/accept`, undefined, {})).status).toBe(403);
+    const ok = (await (await call('POST', `/api/routines/${p.id}/accept`)).json()) as {
+      routine: { state: string; nextAt: number };
+    };
+    expect(ok.routine).toMatchObject({ state: 'active', nextAt: NINE });
+    const q = createRoutine(
+      db,
+      daily({ name: 'Q', createdBy: 'session', createdByRef: 's1', state: 'proposed' }),
+      T0,
+    );
+    expect(
+      (
+        (await (await call('POST', `/api/routines/${q.id}/dismiss`)).json()) as {
+          routine: { state: string };
+        }
+      ).routine.state,
+    ).toBe('dismissed');
+    setSettings(db, { routineRunsPerDay: 1 });
+    db.sqlite
+      .query(
+        "INSERT INTO routine_runs (id, routine_id, trigger, due_at, started_at, outcome) VALUES ('x1', ?, 'now', ?, ?, 'done')",
+      )
+      .run(p.id, T0, T0);
+    const refused = await call('POST', `/api/routines/${p.id}/run`);
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { error: string }).error).toBe(
+      '1 of 1 routine runs today (Settings, Scheduling: Routine runs a day).',
+    );
+    const cal = (await (
+      await call('GET', `/api/routines/calendar?from=${T0}&to=${T0 + 86_400_000}`)
+    ).json()) as { items: { projected: boolean }[] };
+    expect(cal.items.map((i) => i.projected)).toEqual([false, true]);
+  });
+});

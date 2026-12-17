@@ -570,6 +570,36 @@ export const MIGRATIONS: readonly Migration[] = [
   `CREATE TABLE IF NOT EXISTS question_waits (
      record_id TEXT PRIMARY KEY REFERENCES work_records(id) ON DELETE CASCADE,
      until INTEGER NOT NULL, started_at INTEGER NOT NULL);`,
+  // Routines (src/core/routines.ts, docs/scheduling.md "Routines"): what Vitrine runs by itself at
+  // its times or on Run now, a session started with a prompt (action start) or a command run in a
+  // folder (action run), with its limits, state and who made it; and each run, with its outcome,
+  // its session or its command's exit and output's end, its spend baselines and why it stopped.
+  // Each time is a `schedules` entry (kind routine); tables of their own, nothing the daemon reads
+  // changes.
+  `CREATE TABLE IF NOT EXISTS routines (
+     id TEXT PRIMARY KEY, name TEXT NOT NULL, action TEXT NOT NULL, prompt TEXT, command TEXT,
+     cwd TEXT NOT NULL, project_id TEXT, model TEXT,
+     permission_mode TEXT NOT NULL DEFAULT 'default', session_mode TEXT NOT NULL DEFAULT 'fresh',
+     continue_hosted_id TEXT, rule_kind TEXT NOT NULL, start_at INTEGER, repeat TEXT, tz TEXT,
+     missed TEXT NOT NULL, max_work_minutes INTEGER, max_spend_usd REAL,
+     max_runs_per_day INTEGER, timeout_minutes INTEGER, notify TEXT NOT NULL DEFAULT 'always',
+     keep_runs INTEGER NOT NULL DEFAULT 10, state TEXT NOT NULL,
+     failures INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL, created_by_ref TEXT,
+     created_via TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+     accepted_at INTEGER, paused_at INTEGER, paused_why TEXT, deleted_at INTEGER);
+   CREATE INDEX IF NOT EXISTS routines_made_by ON routines (created_by_ref, created_at);
+   CREATE TABLE IF NOT EXISTS routine_runs (
+     id TEXT PRIMARY KEY,
+     routine_id TEXT NOT NULL REFERENCES routines(id) ON DELETE CASCADE,
+     schedule_id TEXT, trigger TEXT NOT NULL, due_at INTEGER NOT NULL, started_at INTEGER,
+     ended_at INTEGER, outcome TEXT NOT NULL, why TEXT, attempt INTEGER NOT NULL DEFAULT 1,
+     late INTEGER NOT NULL DEFAULT 0, hosted_id TEXT, session_id TEXT, exit_code INTEGER,
+     output TEXT, spend_base REAL, spend_end REAL, busy_at INTEGER,
+     work_ms INTEGER NOT NULL DEFAULT 0, counted_at INTEGER, waiting_since INTEGER,
+     waiting_noted_at INTEGER, limited_at INTEGER);
+   CREATE INDEX IF NOT EXISTS routine_runs_routine ON routine_runs (routine_id, due_at);
+   CREATE INDEX IF NOT EXISTS routine_runs_hosted ON routine_runs (hosted_id);
+   CREATE INDEX IF NOT EXISTS routine_runs_started ON routine_runs (started_at);`,
 ];
 
 /**

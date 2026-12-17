@@ -1,0 +1,410 @@
+// New routine and Edit (docs/scheduling.md, "Routines"): the two kinds (a session started with a
+// prompt, or a command), the folder or a project's, the schedule in words read back before saving,
+// what happens when a time is missed, notifications and the limits a routine may set.
+import type { RoutineView } from '@shared/types';
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { toast } from 'sonner';
+import { projectsQuery, settingsQuery } from '@/api/queries';
+import { useCreateRoutine, useEditRoutine } from '@/api/routines';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { toastFailure } from '@/features/errors/toast-failure';
+import { ROUTINE_DIALOG as D, ROUTINES } from '@/lib/glossary-routines';
+import {
+  EMPTY_FORM,
+  type FormField,
+  formOf,
+  formProblem,
+  NAME_MAX,
+  type RoutineForm,
+  type RoutineFormat,
+  readWhen,
+  routineCreate,
+  routineEdit,
+  usd,
+  whenWords,
+} from '@/lib/routines';
+
+/** The dialog: open for a new routine (`editing` null) or for one routine's edit. */
+export function RoutineDialog({
+  open,
+  editing,
+  fmt,
+  onOpenChange,
+}: {
+  open: boolean;
+  editing: RoutineView | null;
+  fmt: RoutineFormat;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {open && (
+        <RoutineDialogBody
+          key={editing?.id ?? 'new'}
+          editing={editing}
+          fmt={fmt}
+          close={() => onOpenChange(false)}
+        />
+      )}
+    </Dialog>
+  );
+}
+
+function RoutineDialogBody({
+  editing,
+  fmt,
+  close,
+}: {
+  editing: RoutineView | null;
+  fmt: RoutineFormat;
+  close: () => void;
+}) {
+  const [f, setF] = useState<RoutineForm>(() => (editing ? formOf(editing) : EMPTY_FORM));
+  const [shown, setShown] = useState<FormField | null>(null);
+  const set = (patch: Partial<RoutineForm>) => setF((prev) => ({ ...prev, ...patch }));
+  const create = useCreateRoutine();
+  const edit = useEditRoutine();
+  const settings = useQuery(settingsQuery).data?.settings;
+  const projects = useQuery(projectsQuery).data?.projects ?? [];
+  const folders = projects.flatMap((p) =>
+    p.roots.map((root) => ({ label: p.name, path: root.path })),
+  );
+  const keptWhen = editing ? formOf(editing).when : undefined;
+  const now = Date.now();
+  const problem = formProblem(f, now, { keptWhen });
+  const reading = f.when === keptWhen && editing ? null : readWhen(f.when, now);
+  const busy = create.isPending || edit.isPending;
+  const id = (field: string) => `routine-${field}`;
+  const errorOf = (field: FormField) =>
+    shown !== null && problem?.field === field ? problem.message : null;
+
+  const save = () => {
+    if (problem) {
+      setShown(problem.field);
+      document.getElementById(id(problem.field === 'limits' ? 'limit' : problem.field))?.focus();
+      return;
+    }
+    if (editing) {
+      const body = routineEdit(editing, f, now);
+      if (!body) return;
+      edit.mutate(
+        { id: editing.id, edit: body },
+        {
+          onSuccess: ({ routine }) => {
+            toast.success(ROUTINES.toast.saved(routine.name));
+            close();
+          },
+          onError: (error) => toastFailure(ROUTINES.failed.save, error),
+        },
+      );
+      return;
+    }
+    const body = routineCreate(f, now);
+    if (!body) return;
+    create.mutate(body, {
+      onSuccess: ({ routine }) => {
+        toast.success(ROUTINES.toast.made(routine.name));
+        close();
+      },
+      onError: (error) => toastFailure(ROUTINES.failed.save, error),
+    });
+  };
+
+  const hint = (field: FormField) => {
+    const message = errorOf(field);
+    return message ? (
+      <p id={id(`${field}-error`)} className="text-destructive text-sm" role="alert">
+        {message}
+      </p>
+    ) : null;
+  };
+  const invalid = (field: FormField) => ({
+    'aria-invalid': errorOf(field) !== null || undefined,
+    'aria-describedby': errorOf(field) ? id(`${field}-error`) : undefined,
+  });
+
+  return (
+    <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg" data-routine-dialog="">
+      <DialogHeader>
+        <DialogTitle>{editing ? D.editTitle(editing.name) : D.newTitle}</DialogTitle>
+        <DialogDescription>{D.description}</DialogDescription>
+      </DialogHeader>
+      <form
+        className="grid gap-4"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          save();
+        }}
+      >
+        <div className="grid gap-1.5">
+          <Label id={id('kind-label')}>{D.kind}</Label>
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            aria-labelledby={id('kind-label')}
+            value={f.action}
+            onValueChange={(v) => (v === 'start' || v === 'run') && set({ action: v })}
+            className="justify-self-start"
+          >
+            <ToggleGroupItem value="start">{ROUTINES.kinds.start}</ToggleGroupItem>
+            <ToggleGroupItem value="run">{ROUTINES.kinds.run}</ToggleGroupItem>
+          </ToggleGroup>
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor={id('name')}>{D.name}</Label>
+          <Input
+            id={id('name')}
+            autoFocus
+            autoComplete="off"
+            maxLength={NAME_MAX}
+            placeholder={D.namePlaceholder}
+            value={f.name}
+            onChange={(e) => set({ name: e.target.value })}
+            {...invalid('name')}
+          />
+          {hint('name')}
+        </div>
+        {f.action === 'start' ? (
+          <div className="grid gap-1.5">
+            <Label htmlFor={id('prompt')}>{D.prompt}</Label>
+            <Textarea
+              id={id('prompt')}
+              rows={4}
+              placeholder={D.promptPlaceholder}
+              value={f.prompt}
+              onChange={(e) => set({ prompt: e.target.value })}
+              {...invalid('prompt')}
+            />
+            {hint('prompt')}
+          </div>
+        ) : (
+          <div className="grid gap-1.5">
+            <Label htmlFor={id('command')}>{D.command}</Label>
+            <Input
+              id={id('command')}
+              autoComplete="off"
+              spellCheck={false}
+              className="font-mono"
+              placeholder={D.commandPlaceholder}
+              value={f.command}
+              onChange={(e) => set({ command: e.target.value })}
+              {...invalid('command')}
+            />
+            {hint('command')}
+          </div>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-1.5">
+            <Label htmlFor={id('cwd')}>{D.folder}</Label>
+            <Input
+              id={id('cwd')}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={D.folderPlaceholder}
+              value={f.cwd}
+              onChange={(e) => set({ cwd: e.target.value })}
+              {...invalid('cwd')}
+            />
+          </div>
+          {folders.length > 0 && (
+            <div className="grid gap-1.5">
+              <Label htmlFor={id('project')}>{D.project}</Label>
+              <Select
+                value={folders.some((p) => p.path === f.cwd) ? f.cwd : ''}
+                onValueChange={(cwd) => set({ cwd })}
+              >
+                <SelectTrigger id={id('project')} className="w-full">
+                  <SelectValue placeholder={D.projectPlaceholder} />
+                </SelectTrigger>
+                <SelectContent>
+                  {folders.map((p) => (
+                    <SelectItem key={p.path} value={p.path}>
+                      {p.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          <div className="sm:col-span-2">{hint('cwd')}</div>
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor={id('when')}>{D.when}</Label>
+          <Input
+            id={id('when')}
+            autoComplete="off"
+            placeholder={D.whenPlaceholder}
+            value={f.when}
+            onChange={(e) => set({ when: e.target.value })}
+            {...invalid('when')}
+          />
+          <p className="min-h-5 text-sm" aria-live="polite" data-routine-understood="">
+            {reading && 'when' in reading ? (
+              <>
+                <span className="text-muted-foreground">{D.understood} </span>
+                <span className="font-medium">{whenWords(reading.when, fmt)}</span>
+              </>
+            ) : reading && errorOf('when') === null ? (
+              <span className="text-muted-foreground">{reading.error}</span>
+            ) : null}
+          </p>
+          {hint('when')}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-1.5">
+            <Label htmlFor={id('missed')}>{D.missed}</Label>
+            <Select
+              value={f.missed}
+              onValueChange={(v) => set({ missed: v as RoutineForm['missed'] })}
+            >
+              <SelectTrigger id={id('missed')} className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(Object.keys(D.missedChoices) as RoutineForm['missed'][]).map((k) => (
+                  <SelectItem key={k} value={k}>
+                    {D.missedChoices[k]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor={id('notify')}>{D.notify}</Label>
+            <Select
+              value={f.notify}
+              onValueChange={(v) => set({ notify: v as RoutineForm['notify'] })}
+            >
+              <SelectTrigger id={id('notify')} className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(Object.keys(D.notifyChoices) as RoutineForm['notify'][]).map((k) => (
+                  <SelectItem key={k} value={k}>
+                    {D.notifyChoices[k]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        {f.action === 'start' && (
+          <div className="flex items-center gap-3">
+            <Switch
+              id={id('continued')}
+              checked={f.sessionMode === 'continued'}
+              onCheckedChange={(on) => set({ sessionMode: on ? 'continued' : 'fresh' })}
+            />
+            <Label htmlFor={id('continued')}>{D.sessionModes.continued}</Label>
+          </div>
+        )}
+        <fieldset className="grid gap-2">
+          <legend className="font-medium text-sm">{D.limits}</legend>
+          <p className="text-muted-foreground text-xs">
+            {D.limitsNote(
+              f.action === 'start'
+                ? `${settings?.routineMaxWorkMinutes ?? 60} min, ${usd(settings?.routineSpendUsd ?? 5)}, ${settings?.routineRunsPerDay ?? 30} a day`
+                : `${settings?.routineScriptMinutes ?? 10} min`,
+            )}
+          </p>
+          {f.action === 'start' ? (
+            <div className="grid grid-cols-3 gap-3">
+              <LimitField
+                id={id('limit')}
+                label={D.maxWorkMinutes}
+                value={f.maxWorkMinutes}
+                onChange={(maxWorkMinutes) => set({ maxWorkMinutes })}
+                invalid={invalid('limits')}
+              />
+              <LimitField
+                id={id('limit-spend')}
+                label={D.maxSpendUsd}
+                value={f.maxSpendUsd}
+                onChange={(maxSpendUsd) => set({ maxSpendUsd })}
+                invalid={invalid('limits')}
+              />
+              <LimitField
+                id={id('limit-runs')}
+                label={D.maxRunsPerDay}
+                value={f.maxRunsPerDay}
+                onChange={(maxRunsPerDay) => set({ maxRunsPerDay })}
+                invalid={invalid('limits')}
+              />
+            </div>
+          ) : (
+            <div className="grid grid-cols-3 gap-3">
+              <LimitField
+                id={id('limit')}
+                label={D.timeoutMinutes}
+                value={f.timeoutMinutes}
+                onChange={(timeoutMinutes) => set({ timeoutMinutes })}
+                invalid={invalid('limits')}
+              />
+            </div>
+          )}
+          {hint('limits')}
+        </fieldset>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={close}>
+            {D.cancel}
+          </Button>
+          <Button type="submit" disabled={busy}>
+            {editing ? D.save : D.create}
+          </Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  );
+}
+
+function LimitField({
+  id,
+  label,
+  value,
+  onChange,
+  invalid,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  invalid: { 'aria-invalid'?: true; 'aria-describedby'?: string };
+}) {
+  return (
+    <div className="grid gap-1.5">
+      <Label htmlFor={id} className="text-xs">
+        {label}
+      </Label>
+      <Input
+        id={id}
+        inputMode="decimal"
+        autoComplete="off"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        {...invalid}
+      />
+    </div>
+  );
+}

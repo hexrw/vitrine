@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { hostedSessionsQuery } from '@/api/hosted';
 import { todoQuery } from '@/api/queries';
 import { remindersQuery } from '@/api/reminders';
+import { routineCalendarQuery } from '@/api/routines';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { Button } from '@/components/ui/button';
 import {
@@ -122,6 +123,10 @@ export function CalendarPage() {
         : [];
   const from = days[0]?.start ?? anchor;
   const to = days[days.length - 1]?.end ?? anchor;
+  const routineRuns = useQuery({
+    ...routineCalendarQuery(from, to),
+    enabled: grid && layers.has('routineRuns') && to > from,
+  });
   const items = grid
     ? calendarItems(
         layers,
@@ -129,6 +134,7 @@ export function CalendarPage() {
           reminders: reminders.data?.items ?? [],
           sessions: sessions.data?.sessions ?? [],
           todo: todo.data?.items ?? [],
+          routineRuns: routineRuns.data?.items ?? [],
         },
         from,
         to,
@@ -141,6 +147,8 @@ export function CalendarPage() {
     if (item.ref.kind === 'reminder') openRemind({ edit: item.ref.entry });
     else if (item.ref.kind === 'session') {
       void navigate({ to: '/sessions/{-$id}', params: { id: item.ref.hostedId } });
+    } else if (item.ref.kind === 'routine') {
+      void navigate({ to: '/routines', search: { runs: item.ref.routineId } });
     } else void navigate({ to: '/todo' });
   };
   /** A new entry on a day: the next hour today, 09:00 another day. */

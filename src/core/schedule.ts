@@ -63,7 +63,13 @@ export type ScheduleWhy =
   | 'removed'
   | 'gone'
   // a reminder's occurrence passed by the next one before it was done
-  | 'passed';
+  | 'passed'
+  // a routine's time: its routine paused or edited, its previous run still working, a day's cap
+  | 'paused'
+  | 'edited'
+  | 'previous'
+  | 'day-runs'
+  | 'routine-runs';
 
 /** A wake-up's details, kept as the entry's payload. */
 export interface WakePayload {

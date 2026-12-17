@@ -1,0 +1,87 @@
+// Routines (docs/scheduling.md, "Routines"): the list, one routine's runs and the owner's
+// changes. Every route is on the terminal bridge, so each call carries the terminal token
+// (bridgeApi); the changes also need the page's own Sec-Fetch-Site, which fetch sends.
+import type {
+  RoutineCalendarResponse,
+  RoutineCreate,
+  RoutineEdit,
+  RoutineResponse,
+  RoutineRunStarted,
+  RoutineSaved,
+  RoutinesResponse,
+} from '@shared/types';
+import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
+import { jsonBody } from './client';
+import { bridgeApi } from './hosted';
+
+export const ROUTINES_KEY = ['routines'] as const;
+
+export const routinesQuery = queryOptions({
+  queryKey: ROUTINES_KEY,
+  queryFn: ({ signal }) => bridgeApi<RoutinesResponse>('/api/routines', { signal }),
+  // A run's outcome changes on the server's clock; ask again now and then while the page shows.
+  refetchInterval: 15_000,
+});
+
+export const routineQuery = (id: string) =>
+  queryOptions({
+    queryKey: [...ROUTINES_KEY, id],
+    queryFn: ({ signal }) =>
+      bridgeApi<RoutineResponse>(`/api/routines/${encodeURIComponent(id)}`, { signal }),
+    refetchInterval: 10_000,
+  });
+
+/** Runs and times to come in [from, to) for the Calendar's routine layer (at most 100 days). */
+export const routineCalendarQuery = (from: number, to: number) =>
+  queryOptions({
+    queryKey: [...ROUTINES_KEY, 'calendar', from, to],
+    queryFn: ({ signal }) =>
+      bridgeApi<RoutineCalendarResponse>(`/api/routines/calendar?from=${from}&to=${to}`, {
+        signal,
+      }),
+    refetchInterval: 60_000,
+  });
+
+const path = (id: string, action = '') =>
+  `/api/routines/${encodeURIComponent(id)}${action ? `/${action}` : ''}`;
+
+/** What a change touches: the list, the routine's runs, and the Calendar's routine layer. */
+function useRefresh() {
+  const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries({ queryKey: ROUTINES_KEY });
+}
+
+export function useCreateRoutine() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (body: RoutineCreate) =>
+      bridgeApi<RoutineSaved>('/api/routines', { method: 'POST', body: jsonBody(body) }),
+    onSuccess: refresh,
+  });
+}
+
+export function useEditRoutine() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({ id, edit }: { id: string; edit: RoutineEdit }) =>
+      bridgeApi<RoutineSaved>(path(id), { method: 'PATCH', body: jsonBody(edit) }),
+    onSuccess: refresh,
+  });
+}
+
+/** The routes a row's actions call: Run now, Pause, Resume, Accept, Decline (dismiss), Delete. */
+export type RoutineCall = 'run' | 'pause' | 'resume' | 'accept' | 'dismiss' | 'delete';
+
+export function useRoutineCall() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({ id, call }: { id: string; call: RoutineCall }) =>
+      call === 'delete'
+        ? bridgeApi<{ ok: true }>(path(id), { method: 'DELETE' })
+        : bridgeApi<RoutineSaved | RoutineRunStarted>(path(id, call), {
+            method: 'POST',
+            body: jsonBody({}),
+          }),
+    onSuccess: refresh,
+  });
+}

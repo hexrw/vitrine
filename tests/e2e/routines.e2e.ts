@@ -1,0 +1,78 @@
+// The Routines page (docs/scheduling.md, "Routines") against the e2e server's seeded routines: the
+// list puts what needs the owner first; New routine by keys alone makes one; Pause then Resume
+// change the state's word; a routine's runs open in a side sheet with their outcome and why;
+// Accept turns a session's proposal into a routine. Nothing here starts a session (Run now is
+// covered by the lib test and the server's tests/routines.test.ts).
+import { expect, test } from '@playwright/test';
+import type { ProjectsResponse } from '../../src/shared/types.ts';
+import { ROUTINES_SEED } from './fixture.ts';
+
+const { review, backup, proposal } = ROUTINES_SEED;
+
+test('the order, New routine by keys, Pause and Resume, the runs, Accept', async ({ page }) => {
+  test.setTimeout(120_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+
+  await page.goto('/routines');
+  const rows = page.locator('[data-routine]');
+  const row = (name: string) => rows.filter({ has: page.getByRole('heading', { name }) });
+
+  // The proposal, then the script that paused itself, then the routine that runs next.
+  await expect(rows.getByRole('heading')).toHaveText([proposal.name, backup.name, review.name]);
+  await expect(row(proposal.name).locator('[data-routine-state]')).toHaveText(
+    'Proposed by a session',
+  );
+  await expect(row(backup.name).locator('[data-routine-state]')).toHaveText(
+    'Paused itself after 3 failed runs',
+  );
+  await expect(row(review.name)).toContainText(/Next run in (19|20) h/);
+
+  // New routine with the keys alone: c opens the dialog with the focus in Name; Enter makes it.
+  await page.locator('body').press('c');
+  const dialog = page.locator('[data-routine-dialog]');
+  const name = dialog.getByLabel('Name');
+  await expect(name).toBeFocused();
+  await page.keyboard.type('Release notes');
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByLabel('Prompt')).toBeFocused();
+  await page.keyboard.type('Draft the release notes from the merged pull requests.');
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByLabel('Folder')).toBeFocused();
+  await page.keyboard.type(shop);
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(row('Release notes')).toContainText('Runs only on Run now');
+  await expect(row('Release notes').locator('[data-routine-state]')).toHaveText('Active');
+
+  // Pause from the row's menu, then Resume from its button: the state's word follows.
+  const daily = row(review.name);
+  await daily.getByRole('button', { name: `${review.name}: more` }).click();
+  await page.getByRole('menuitem', { name: 'Pause' }).click();
+  await expect(daily.locator('[data-routine-state]')).toHaveText('Paused');
+  await expect(daily).toContainText('No runs while paused');
+  await daily.getByRole('button', { name: 'Resume' }).click();
+  await expect(daily.locator('[data-routine-state]')).toHaveText('Active');
+
+  // Its runs: the last one's outcome and why, newest first, in the side sheet.
+  await daily.getByRole('button', { name: /^Last run: Stopped at its limit/ }).click();
+  const sheet = page.locator('[data-routine-runs]');
+  await expect(sheet.getByRole('heading', { name: `${review.name}: runs` })).toBeVisible();
+  const runs = sheet.locator('[data-run]');
+  await expect(runs).toHaveCount(2);
+  await expect(runs.first().locator('[data-outcome]')).toHaveText('Stopped at its limit');
+  await expect(runs.first()).toContainText('Stopped at 60 minutes of work.');
+  await expect(runs.nth(1).locator('[data-outcome]')).toHaveText('Done');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+
+  // Accept: the proposal becomes an active routine, no longer first.
+  await row(proposal.name).getByRole('button', { name: 'Accept' }).click();
+  await expect(row(proposal.name).locator('[data-routine-state]')).toHaveText('Active');
+  await expect(rows.getByRole('heading').first()).toHaveText(backup.name);
+
+  expect(problems).toEqual([]);
+});

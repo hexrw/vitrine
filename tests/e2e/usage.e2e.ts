@@ -59,8 +59,13 @@ test('a click on Usage while the server restarts: an error page within seconds, 
         ? route.abort('connectionrefused')
         : route.continue(),
   );
+  // Usage is among the column's last icons: at this window's width it sits in More pages.
+  await page.getByRole('button', { name: 'More pages' }).click();
   const clicked = Date.now();
-  await page.getByRole('link', { name: 'Usage', exact: true }).first().click();
+  await page
+    .getByRole('list', { name: 'More pages' })
+    .getByRole('link', { name: /^Usage/ })
+    .click();
   const failed = page.getByRole('heading', { name: 'Vitrine’s server is not answering' });
   await expect(failed).toBeVisible({ timeout: 8000 });
   expect(Date.now() - clicked).toBeLessThan(8000);

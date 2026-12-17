@@ -33,6 +33,7 @@ import { encodeCwd, indexSession } from '../../src/core/indexer.ts';
 import { ffmpeg } from '../../src/core/media.ts';
 import { HOST } from '../../src/core/paths.ts';
 import { createRecord, updateRecord } from '../../src/core/records.ts';
+import { addRoutineRun, createRoutine, pauseRoutine } from '../../src/core/routines.ts';
 import * as t from '../../src/core/schema.ts';
 import { setSettings } from '../../src/core/settings.ts';
 import { Slot } from '../../src/core/slot.ts';
@@ -59,6 +60,7 @@ import {
   OPEN_QUESTION,
   PLUGINS_SEED,
   PULL_REQUESTS,
+  ROUTINES_SEED,
   SEEDED_SETTINGS,
   SESSIONS,
   SKILLS_SEED,
@@ -1314,6 +1316,86 @@ export async function seed(
       },
       null,
       now,
+    );
+
+    // Routines (the Routines page): a session routine whose next run is a day away, with two
+    // past runs; a script that paused itself after three failed runs; a session's proposal, on
+    // demand. None comes due while the specs run, so the scheduler starts nothing.
+    const dailyReview = createRoutine(
+      db,
+      {
+        name: ROUTINES_SEED.review.name,
+        action: 'start',
+        prompt: ROUTINES_SEED.review.prompt,
+        cwd: repo,
+        when: {
+          kind: 'repeat',
+          first: Math.ceil((now + 20 * HOUR) / MINUTE) * MINUTE,
+          repeat: { unit: 'day', n: 1 },
+        },
+        createdBy: 'owner',
+        createdVia: 'page',
+      },
+      now - 3 * 24 * HOUR,
+    );
+    for (const r of ROUTINES_SEED.review.runs) {
+      const startedAt = now - r.hoursAgo * HOUR;
+      addRoutineRun(db, {
+        routineId: dailyReview.id,
+        trigger: 'schedule',
+        dueAt: startedAt,
+        startedAt,
+        endedAt: startedAt + r.workMinutes * MINUTE,
+        outcome: r.outcome,
+        why: r.why,
+        workMs: r.workMinutes * MINUTE,
+        spendBase: 0,
+        spendEnd: r.spendUsd,
+      });
+    }
+    const backup = createRoutine(
+      db,
+      {
+        name: ROUTINES_SEED.backup.name,
+        action: 'run',
+        command: ROUTINES_SEED.backup.command,
+        cwd: repo,
+        when: { kind: 'demand' },
+        createdBy: 'owner',
+        createdVia: 'command',
+      },
+      now - 5 * 24 * HOUR,
+    );
+    for (const days of [3, 2, 1]) {
+      const startedAt = now - days * 24 * HOUR;
+      addRoutineRun(db, {
+        routineId: backup.id,
+        trigger: 'now',
+        dueAt: startedAt,
+        startedAt,
+        endedAt: startedAt + MINUTE,
+        outcome: 'failed',
+        why: ROUTINES_SEED.backup.why,
+        exitCode: 1,
+        output: ROUTINES_SEED.backup.output,
+      });
+    }
+    pauseRoutine(db, backup.id, 'failures', now - 24 * HOUR);
+    db.update(t.routines).set({ failures: 3 }).where(eq(t.routines.id, backup.id)).run();
+    createRoutine(
+      db,
+      {
+        name: ROUTINES_SEED.proposal.name,
+        action: 'start',
+        prompt: ROUTINES_SEED.proposal.prompt,
+        cwd: repo,
+        when: { kind: 'demand' },
+        createdBy: 'session',
+        createdByRef: SESSIONS.cart.id,
+        createdVia: 'command',
+        state: 'proposed',
+      },
+      now - HOUR,
     );
 
     // Times as the transcripts have them (adding items moved them to now), and

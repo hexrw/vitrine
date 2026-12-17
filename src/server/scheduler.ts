@@ -70,6 +70,7 @@ import { call, DaemonUnavailable } from '../daemon/client.ts';
 import type { CreateParams, ReadResult } from '../daemon/protocol.ts';
 import { coldSend } from '../shared/cold-send.ts';
 import type { HostedSession } from '../shared/types.ts';
+import { RoutineRunner, type RoutineRunnerOptions } from './routine-runner.ts';
 
 /** What the scheduler asks of the session daemon: calls every daemon has. */
 export interface SchedulerDaemon {
@@ -117,6 +118,8 @@ export interface SchedulerOptions {
    * while a page listens, and a woken session's spend and context must be known at night too.
    */
   index?: (sessionId: string, cwd: string | null) => void;
+  /** How routines run their commands (tests shorten the deadline's minute). */
+  routines?: Pick<RoutineRunnerOptions, 'run' | 'env' | 'minuteMs' | 'graceMs'>;
 }
 
 /** How long a session must have been idle before it is put to sleep for its wake-up. */
@@ -206,6 +209,7 @@ export class Scheduler {
   #timer: ReturnType<typeof setInterval> | null = null;
   #ticking = false;
   #inflight = new Map<string, Promise<void>>();
+  readonly #routines: RoutineRunner;
 
   constructor(options: SchedulerOptions) {
     this.#db = options.db;
@@ -219,6 +223,40 @@ export class Scheduler {
     this.#startedAt = this.#now();
     this.#index = options.index ?? (() => {});
     this.#settleMs = options.settleMs ?? 1000;
+    // Routines share the clock, the daemon, the spend and the caps of scheduled work.
+    this.#routines = new RoutineRunner({
+      db: this.#db,
+      daemon: this.#daemon,
+      now: this.#now,
+      spend: this.#spend,
+      live: this.#live,
+      ...options.routines,
+      others: {
+        working: (byId) => this.#wakesWorking(byId),
+        daySpent: (now) => this.#daySpent(now),
+      },
+    });
+  }
+
+  /** The scheduler's clock, for the routes that write times. */
+  get clock(): () => number {
+    return this.#now;
+  }
+
+  /** The routines' runner: Run now from the routes. */
+  get routines(): RoutineRunner {
+    return this.#routines;
+  }
+
+  /** All scheduled work's spend today at list price: wake-ups and routine runs. */
+  scheduledSpentToday(now = this.#now()): number {
+    return this.#daySpent(now) + this.#routines.daySpent(now);
+  }
+
+  /** Woken sessions working now. */
+  #wakesWorking(byId: Map<string, HostedSession>): number {
+    return openRuns(this.#db).filter((r) => r.hostedId && byId.get(r.hostedId)?.status === 'busy')
+      .length;
   }
 
   start(): void {
@@ -236,7 +274,7 @@ export class Scheduler {
 
   /** Waits for the notes being typed now (tests, and stopping). */
   async settle(): Promise<void> {
-    await Promise.allSettled([...this.#inflight.values()]);
+    await Promise.allSettled([...this.#inflight.values(), this.#routines.settle()]);
   }
 
   #lastTick(): number | null {
@@ -282,6 +320,8 @@ export class Scheduler {
         timePrefs(getSettings(this.#db)),
       );
       if (fired > 0) this.#notify();
+      // Routines: their times and the runs under way (src/server/routine-runner.ts).
+      if (await this.#routines.tick(now, settled)) this.#notify();
       const open = openWakes(this.#db, null);
       if (open.length === 0 && openRuns(this.#db).length === 0) return report;
       let views: HostedSession[];
@@ -512,7 +552,7 @@ export class Scheduler {
     // The facts the caps need, read once.
     const recent = runsSince(this.#db, now - 10 * MINUTE).length;
     let started = 0;
-    const daySpent = this.#daySpent(now);
+    const daySpent = this.#daySpent(now) + this.#routines.daySpent(now);
     const working = new Set(
       openRuns(this.#db)
         .filter((r) => r.hostedId && byId.get(r.hostedId)?.status === 'busy')
@@ -566,7 +606,7 @@ export class Scheduler {
         },
         settled,
         daySpent,
-        runningNow: working.size,
+        runningNow: working.size + this.#routines.running(),
         startedLast10: recent + started,
         coldUsd: cold,
       });

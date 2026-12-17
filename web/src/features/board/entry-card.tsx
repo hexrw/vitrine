@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { CircleCheck, CircleX, Pin, UserCheck } from 'lucide-react';
 import type * as React from 'react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useDoing } from '@/api/now';
 import { settingsQuery } from '@/api/queries';
 import { BrowserBadge } from '@/components/browser-badge';
@@ -30,6 +30,9 @@ import { CardAnswerButton, CardMoreButton } from './card-menu-host';
 import { CoverImage, Covers } from './covers';
 import { EntryLink } from './entry-link';
 import { entryTitle, sessionsLabel } from './entry-title';
+
+// The mark of a session a routine started: after the board is drawn, with the hosted sessions.
+const CardRoutineMark = lazy(() => import('./card-routine-mark'));
 
 const sessionsOf = (entry: BoardEntry) =>
   entry.kind === 'ticket' ? entry.sessions : [entry.session];
@@ -427,6 +430,10 @@ function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 
           <span>{ago(entry.lastActive, now)}</span>
         )}
         {entry.archived && <ArchivedMark entry={entry} now={now} />}
+        {/* The routine that started it: its own chunk, with the hosted sessions' query. */}
+        <Suspense fallback={null}>
+          <CardRoutineMark sessionIds={sessionsOf(entry).map((s) => s.id)} />
+        </Suspense>
         {entry.project && <span className="max-w-[50%] truncate">{entry.project}</span>}
         {entry.openQuestions > 0 && (
           <span className="font-medium text-waiting-ink">
