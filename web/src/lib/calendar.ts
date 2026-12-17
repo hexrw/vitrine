@@ -3,7 +3,14 @@
 // contributes, the focus the arrow keys move, the period's title. Pure: no DOM, local time, tested
 // in calendar.test.ts.
 import { nextOccurrence } from '@shared/repeat';
-import { clockText, dateText, type TimePrefs } from '@shared/time-format';
+import {
+  clockText,
+  dateText,
+  monthText,
+  rangeText,
+  type TimePrefs,
+  weekdayText,
+} from '@shared/time-format';
 import type { HostedSession, ReminderEntry, TodoItem } from '@shared/types';
 import { comesAt } from './agenda';
 import { isoDay } from './days';
@@ -480,54 +487,6 @@ export function moveFocus(f: Focus, key: string, view: GridView, weekStart: 0 | 
 
 // ------------------------------------------------------------------ words for dates
 
-// biome-ignore format: a list
-const LONG_MONTHS = [
-  'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September',
-  'October', 'November', 'December',
-];
-const SHORT_MONTHS = LONG_MONTHS.map((m) => m.slice(0, 3));
-const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const two = (n: number) => String(n).padStart(2, '0');
-
-/** Whether the language writes it: the setting is automatic and a language is known. */
-const byLanguage = (prefs: TimePrefs, locale?: string): locale is string =>
-  (prefs.dateFormat ?? 'auto') === 'auto' && locale !== undefined;
-
-function monthTitle(ms: number, prefs: TimePrefs, locale?: string): string {
-  const t = new Date(ms);
-  if (prefs.dateFormat === 'yyyy-MM-dd') return `${t.getFullYear()}-${two(t.getMonth() + 1)}`;
-  if (byLanguage(prefs, locale)) {
-    return t.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
-  }
-  return `${LONG_MONTHS[t.getMonth()]} ${t.getFullYear()}`;
-}
-
-/** A span of days, its last day included: "14–20 Dec 2026", "Dec 14–20, 2026". */
-function rangeTitle(from: number, last: number, prefs: TimePrefs, locale?: string): string {
-  const a = new Date(from);
-  const b = new Date(last);
-  if (prefs.dateFormat === 'yyyy-MM-dd') return `${isoDay(from)} – ${isoDay(last)}`;
-  if (byLanguage(prefs, locale)) {
-    return new Intl.DateTimeFormat(locale, {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    }).formatRange(a, b);
-  }
-  const [da, db] = [a.getDate(), b.getDate()];
-  const [ma, mb] = [SHORT_MONTHS[a.getMonth()], SHORT_MONTHS[b.getMonth()]];
-  const [ya, yb] = [a.getFullYear(), b.getFullYear()];
-  const sameMonth = ya === yb && a.getMonth() === b.getMonth();
-  if (prefs.dateFormat === 'MMM d, yyyy') {
-    if (sameMonth) return `${ma} ${da}–${db}, ${yb}`;
-    if (ya === yb) return `${ma} ${da} – ${mb} ${db}, ${yb}`;
-    return `${ma} ${da}, ${ya} – ${mb} ${db}, ${yb}`;
-  }
-  if (sameMonth) return `${da}–${db} ${mb} ${yb}`;
-  if (ya === yb) return `${da} ${ma} – ${db} ${mb} ${yb}`;
-  return `${da} ${ma} ${ya} – ${db} ${mb} ${yb}`;
-}
-
 /** The header's title for the period a view shows, by the date format. */
 export function periodTitle(
   view: CalendarView,
@@ -537,10 +496,10 @@ export function periodTitle(
   narrow: boolean,
   locale?: string,
 ): string {
-  if (view === 'month') return monthTitle(anchor, prefs, locale);
+  if (view === 'month') return monthText(anchor, prefs, locale);
   if (view === 'week') {
     const days = viewDays('week', anchor, weekStart, narrow);
-    return rangeTitle(
+    return rangeText(
       days[0]?.start ?? anchor,
       days[days.length - 1]?.start ?? anchor,
       prefs,
@@ -553,14 +512,7 @@ export function periodTitle(
 
 /** The weekdays' short names from `weekStart`, for the month's header. */
 export function weekdayNames(weekStart: 0 | 1, prefs: TimePrefs, locale?: string): string[] {
-  return Array.from({ length: 7 }, (_, i) => {
-    const day = (weekStart + i) % 7;
-    // 4 Jan 2026 is a Sunday.
-    if (byLanguage(prefs, locale)) {
-      return new Date(2026, 0, 4 + day).toLocaleDateString(locale, { weekday: 'short' });
-    }
-    return SHORT_DAYS[day] ?? '';
-  });
+  return Array.from({ length: 7 }, (_, i) => weekdayText((weekStart + i) % 7, prefs, locale));
 }
 
 /** The time grid's hour labels: "09:00", "9:00 AM", as the time format says. */

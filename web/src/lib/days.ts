@@ -1,4 +1,8 @@
-// Calendar days as the server writes them (YYYY-MM-DD), in local time.
+// Calendar days as the server writes them (YYYY-MM-DD), in local time; their names by the date
+// format setting through the one formatter (src/shared/time-format.ts).
+import { dateText } from '@shared/time-format';
+import { language, timePrefsNow } from './format';
+
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** A moment's local calendar day, YYYY-MM-DD (as the server writes days). */
@@ -23,13 +27,23 @@ export function dayTitle(day: string, today: string, locale?: string): string {
   if (day === today) return 'Today';
   if (day === addDays(today, -1)) return 'Yesterday';
   const d = parseDay(day);
-  const words = d.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' });
-  return day.slice(0, 4) === today.slice(0, 4) ? words : `${words} ${d.getFullYear()}`;
+  const prefs = timePrefsNow();
+  const thisYear = day.slice(0, 4) === today.slice(0, 4);
+  // Automatic writes the language's words and the year after them; a set format writes its own year.
+  const auto = (prefs.dateFormat ?? 'auto') === 'auto';
+  const year = thisYear || auto ? 'never' : 'always';
+  const words = dateText(
+    d.getTime(),
+    prefs,
+    { weekday: true, long: true, year },
+    locale ?? language(),
+  );
+  return thisYear || !auto ? words : `${words} ${d.getFullYear()}`;
 }
 
 /** "16 Nov": a day in a short list. */
 export function shortDay(day: string, locale?: string): string {
-  return parseDay(day).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+  return dateText(parseDay(day).getTime(), timePrefsNow(), { year: 'never' }, locale ?? language());
 }
 
 /** The week before the oldest day on screen. */

@@ -125,12 +125,16 @@ export function connectionRoutes(
     } satisfies JiraConnectionsResponse),
   );
 
+  /** Whether a request carries a token of its own; a test without one tests the login kept. */
+  const typedToken = (input: Record<string, unknown>): boolean =>
+    typeof input.token === 'string' && input.token.trim() !== '';
+
   /** The login a request names: what it typed, or for a test with no token the one kept. */
   const loginOf = (
     input: Record<string, unknown>,
     test: boolean,
   ): { login: JiraLogin } | { problem: string; field: JiraConnectError['field'] } => {
-    if (test && (typeof input.token !== 'string' || input.token.trim() === '')) {
+    if (test && !typedToken(input)) {
       const site = jiraSiteAddress(typeof input.site === 'string' ? input.site : '');
       if ('problem' in site) return { problem: site.problem, field: 'site' };
       const kept = find(site.host);
@@ -148,14 +152,16 @@ export function connectionRoutes(
   };
 
   app.post(`${CONNECTIONS_PREFIX}/jira/test`, async (c) => {
-    const input = loginOf(await body(c.req.raw), true);
+    const typed = await body(c.req.raw);
+    const input = loginOf(typed, true);
     if ('problem' in input) {
       return c.json({ error: input.problem, field: input.field } satisfies JiraConnectError, 400);
     }
     const { login } = input;
     try {
       const checked = await checkJiraLogin(login, options);
-      if (find(login.host)) rememberCheck('jira', login.host, checked);
+      // Only a test of the kept login says what the kept login is: a typed token is not it.
+      if (!typedToken(typed)) rememberCheck('jira', login.host, checked);
       if (!checked.ok) {
         return c.json(
           { error: checked.problem, field: checked.field } satisfies JiraConnectError,
@@ -254,7 +260,7 @@ export function connectionRoutes(
     const typed = await body(c.req.raw);
     let token: string;
     let address: { url: string; host: string };
-    if (typeof typed.token !== 'string' || typed.token.trim() === '') {
+    if (!typedToken(typed)) {
       const site = forgeAddress(provider, typeof typed.site === 'string' ? typed.site : '');
       if ('problem' in site) {
         return c.json({ error: site.problem, field: 'site' } satisfies JiraConnectError, 400);
@@ -276,7 +282,8 @@ export function connectionRoutes(
     }
     try {
       const checked = await checkTokenLogin({ kind: provider, ...address, token }, options);
-      if (await loginOfHost(provider, address.host)) rememberCheck(provider, address.host, checked);
+      // Only a test of the kept login says what the kept login is: a typed token is not it.
+      if (!typedToken(typed)) rememberCheck(provider, address.host, checked);
       if (!checked.ok) {
         return c.json(
           { error: checked.problem, field: checked.field } satisfies JiraConnectError,

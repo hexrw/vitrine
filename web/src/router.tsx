@@ -424,12 +424,49 @@ function handleSkippedTransitions(): void {
       (error.name === 'AbortError' || error.name === 'InvalidStateError');
     if (!skipped) reportError(error);
   };
+  let running: ViewTransition | null = null;
   document.startViewTransition = (update) => {
     const transition = start(update);
+    running = transition;
     transition.ready.catch(settle);
-    transition.finished.catch(settle);
+    transition.finished.catch(settle).finally(() => {
+      if (running === transition) running = null;
+    });
     return transition;
   };
+  pressesEndTheFade(() => running);
+}
+
+/**
+ * While a cross-fade runs the browser hit-tests nothing under it, whatever the pointer-events of
+ * its pseudo-elements: a press lands on <html> and the click is lost. A press during the fade ends
+ * it at once, and its click goes to what is under the pointer, as it would without the fade.
+ */
+function pressesEndTheFade(running: () => ViewTransition | null): void {
+  const root = document.documentElement;
+  let down: Element | null = null;
+  const press = (e: PointerEvent) => {
+    down = null;
+    const transition = running();
+    if (!transition || e.target !== root) return;
+    transition.skipTransition();
+    down = document.elementFromPoint(e.clientX, e.clientY);
+  };
+  // The press landed on <html>, so the browser clicks <html>: click what was pressed instead, or
+  // the nearest element holding both the press and the release, as a click would.
+  const click = (e: MouseEvent) => {
+    const pressed = down;
+    down = null;
+    if (!pressed || e.target !== root) return;
+    const released = document.elementFromPoint(e.clientX, e.clientY);
+    let target: Element | null = pressed;
+    while (target && released && !target.contains(released)) target = target.parentElement;
+    if (!target || target === root) return;
+    e.stopImmediatePropagation();
+    target.dispatchEvent(new MouseEvent('click', e));
+  };
+  window.addEventListener('pointerdown', press, { capture: true });
+  window.addEventListener('click', click, { capture: true });
 }
 
 export function createAppRouter(queryClient: QueryClient) {

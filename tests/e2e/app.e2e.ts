@@ -160,9 +160,20 @@ test('the board shows each session in its group, with the unread ones marked', a
   await expect(card(waiting, SESSIONS.checkout.name)).toContainText(/1 new/);
   await expect(page.getByRole('button', { name: 'Unread 2' })).toBeVisible();
   await card(working, SESSIONS.cart.name).click();
+  // A mouse click right after arriving reaches the page under the cross-fade. The mouse is moved
+  // by hand: a locator's click would wait until nothing covers the link, hiding the swallowed click.
   await expect(page).toHaveURL(`/s/${SESSIONS.cart.id}`);
-  await expect(page.getByRole('heading', { level: 1 })).toContainText(SESSIONS.cart.name);
-  await page.getByRole('main').getByRole('link', { name: 'Board', exact: true }).click();
+  const back = page
+    .getByRole('main')
+    .filter({ has: page.getByRole('heading', { level: 1, name: having(SESSIONS.cart.name) }) })
+    .getByRole('link', { name: 'Board', exact: true });
+  await back.waitFor();
+  const arrived = Date.now();
+  const box = await back.boundingBox();
+  if (!box) throw new Error('the Board link has no box');
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  expect(Date.now() - arrived).toBeLessThan(150);
+  await expect(page).toHaveURL('/');
   await expect(page.getByRole('button', { name: 'Unread 1' })).toBeVisible();
   await expect(card(await group(page, 'Working'), SESSIONS.cart.name)).not.toContainText(/\d+ new/);
 

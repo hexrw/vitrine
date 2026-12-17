@@ -136,17 +136,18 @@ describe('a Jira connection', () => {
 // fake Jira above answers for itself. Nothing reaches the network.
 const GH_TOKEN = 'ghp_connectionsTEST0123456789abcdefABCD';
 const GL_TOKEN = 'glpat-connectionsTEST0123456789ab';
+/** Another GitHub account's token, typed into the Add form while octo's login is kept. */
+const GH_OTHER = 'ghp_otherAccountTEST0123456789abcdefAB';
 const forgeFetch: FetchLike = async (url, init) => {
   const headers = new Headers(init.headers);
   if (new URL(url).hostname === '127.0.0.1') return fetch(url, init);
   if (url === 'https://api.github.com/user' || url === 'https://github.example.com/api/v3/user') {
-    const ok = headers.get('authorization') === `Bearer ${GH_TOKEN}`;
-    return Response.json(
-      ok ? { login: 'octo', name: 'Octo Cat' } : { message: 'Bad credentials' },
-      {
-        status: ok ? 200 : 401,
-      },
-    );
+    const login = { [`Bearer ${GH_TOKEN}`]: 'octo', [`Bearer ${GH_OTHER}`]: 'hubot' }[
+      headers.get('authorization') ?? ''
+    ];
+    return Response.json(login ? { login, name: login } : { message: 'Bad credentials' }, {
+      status: login ? 200 : 401,
+    });
   }
   if (url === 'https://gitlab.example.com/api/v4/user') {
     const ok = headers.get('private-token') === GL_TOKEN;
@@ -273,6 +274,34 @@ describe('every connection: GitHub, GitLab and Jira', () => {
     expect(removed.json).toEqual({ ok: true, projects: [{ id: SHOP, name: 'shop' }] });
     expect(await machineCredentials().github('github.com')).toBeNull();
     expect((await ask('DELETE', '/github/github.com')).status).toBe(404);
+    noToken();
+  });
+
+  test("a token typed into the Add form and tested says its own account and leaves the kept login's alone", async () => {
+    expect((await ask('PUT', '/github', { site: '', token: GH_TOKEN })).status).toBe(201);
+    const typed = await ask('POST', '/github/test', { site: 'github.com', token: GH_OTHER });
+    expect(typed.json).toEqual({ account: 'hubot' });
+    const wrong = { site: 'github.com', token: 'ghp_wrongTOKEN0123456789' };
+    expect((await ask('POST', '/github/test', wrong)).status).toBe(422);
+    expect(one(await list(), 'github', 'github.com')).toMatchObject({
+      account: 'octo',
+      problem: null,
+    });
+    // A test of the kept login is what the list shows.
+    expect((await ask('POST', '/github/test', { site: 'github.com', token: '' })).json).toEqual({
+      account: 'octo',
+    });
+
+    const site = { site: jira.url, email: EMAIL };
+    expect((await ask('PUT', '/jira', { ...site, token: TOKEN })).status).toBe(201);
+    expect((await ask('POST', '/jira/test', { ...site, token: 'not-the-token' })).status).toBe(422);
+    expect(one(await list(), 'jira', jira.host)).toMatchObject({
+      account: 'Mira Okafor',
+      problem: null,
+    });
+
+    expect((await ask('DELETE', '/github/github.com')).status).toBe(200);
+    expect((await ask('DELETE', `/jira/${encodeURIComponent(jira.host)}`)).status).toBe(200);
     noToken();
   });
 

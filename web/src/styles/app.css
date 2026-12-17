@@ -984,12 +984,13 @@
   animation: vt-fade-out 160ms ease-in;
 }
 
-/* Route changes cross-fade where the browser supports view transitions. */
+/* Route changes cross-fade where the browser supports view transitions. Nothing under the fade
+   takes a click while it runs, whatever its pointer-events: a press ends it (router.tsx). */
 ::view-transition-old(root) {
-  animation: vt-fade-out 140ms ease-in both;
+  animation: vt-fade-out 120ms ease-in both;
 }
 ::view-transition-new(root) {
-  animation: vt-fade-in 220ms var(--ease-out-soft) both;
+  animation: vt-fade-in 180ms var(--ease-out-soft) both;
 }
 
 /* Continuous (squircle) corners where the browser draws them. */

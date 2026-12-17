@@ -134,3 +134,54 @@ export function dateTimeText(
 export function whenText(ms: number, prefs: TimePrefs, now?: number, locale?: string): string {
   return `${dateText(ms, prefs, { weekday: true, now }, locale)} ${clockText(ms, prefs, locale)}`;
 }
+
+/** Whether the language writes it: the date format is automatic and a language is known. */
+const byLanguage = (prefs: TimePrefs, locale?: string): locale is string =>
+  (prefs.dateFormat ?? 'auto') === 'auto' && locale !== undefined;
+
+const isoDate = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+
+/** A month and its year, a month's title: "December 2026", "2026-12", or as the language writes it. */
+export function monthText(ms: number, prefs: TimePrefs, locale?: string): string {
+  const d = new Date(ms);
+  if (prefs.dateFormat === 'yyyy-MM-dd') return `${d.getFullYear()}-${two(d.getMonth() + 1)}`;
+  if (byLanguage(prefs, locale)) {
+    return d.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
+  }
+  return `${LONG_MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+/** A span of days, its last day included: "14–20 Dec 2026", "Dec 14–20, 2026". */
+export function rangeText(from: number, last: number, prefs: TimePrefs, locale?: string): string {
+  const a = new Date(from);
+  const b = new Date(last);
+  if (prefs.dateFormat === 'yyyy-MM-dd') return `${isoDate(a)} – ${isoDate(b)}`;
+  if (byLanguage(prefs, locale)) {
+    return new Intl.DateTimeFormat(locale, {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    }).formatRange(a, b);
+  }
+  const [da, db] = [a.getDate(), b.getDate()];
+  const [ma, mb] = [SHORT_MONTHS[a.getMonth()], SHORT_MONTHS[b.getMonth()]];
+  const [ya, yb] = [a.getFullYear(), b.getFullYear()];
+  const sameMonth = ya === yb && a.getMonth() === b.getMonth();
+  if (prefs.dateFormat === 'MMM d, yyyy') {
+    if (sameMonth) return `${ma} ${da}–${db}, ${yb}`;
+    if (ya === yb) return `${ma} ${da} – ${mb} ${db}, ${yb}`;
+    return `${ma} ${da}, ${ya} – ${mb} ${db}, ${yb}`;
+  }
+  if (sameMonth) return `${da}–${db} ${mb} ${yb}`;
+  if (ya === yb) return `${da} ${ma} – ${db} ${mb} ${yb}`;
+  return `${da} ${ma} ${ya} – ${db} ${mb} ${yb}`;
+}
+
+/** A weekday's short name, 0 Sunday: "Mon", or as the language writes it. */
+export function weekdayText(day: number, prefs: TimePrefs, locale?: string): string {
+  // 4 Jan 2026 is a Sunday.
+  if (byLanguage(prefs, locale)) {
+    return new Date(2026, 0, 4 + day).toLocaleDateString(locale, { weekday: 'short' });
+  }
+  return SHORT_DAYS[day] ?? '';
+}
