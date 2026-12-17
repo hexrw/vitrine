@@ -3,6 +3,7 @@
 // remembered. Plain data in, plain data out; loaded with the Sessions page only.
 import type { HostedSession } from '@shared/types';
 import { cacheAlive, compareCache } from './cache';
+import { formatDate } from './format';
 import { TERMINAL } from './glossary-terminal';
 import { folderName, hostedLook, hostedTitle, waitingWords } from './hosted';
 import {
@@ -455,7 +456,7 @@ export function shortAgo(ms: number, now: number, locale?: string): string {
   if (s < 86_400) return `${Math.floor(s / 3600)}h`;
   if (s < 14 * 86_400) return `${Math.floor(s / 86_400)}d`;
   if (s < 8 * 7 * 86_400) return `${Math.floor(s / (7 * 86_400))}w`;
-  return new Date(ms).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+  return formatDate(ms, { year: 'never', locale });
 }
 
 // ------------------------------------------------------------ remembering it
