@@ -715,9 +715,10 @@ export const HOOK: CommandSpec[] = [
         'session without an icon to pick one (vitrine icon). UserPromptSubmit and ' +
         'PostToolUse also remind Claude to compact the session itself once its context passes ' +
         'the Remind from setting, and Stop asks once per step, at the end of a turn, when a ' +
-        'reminder went unanswered (docs/compaction.md); with them go three allow rules, ' +
-        'Bash(vitrine compact *), Bash(vitrine wake *) and Bash(vitrine remind *), so ' +
-        'those commands run without a permission prompt (docs/scheduling.md). While ' +
+        'reminder went unanswered (docs/compaction.md); with them go four allow rules, ' +
+        'Bash(vitrine compact *), Bash(vitrine wake *), Bash(vitrine remind *) and ' +
+        'mcp__vitrine__ask_owner, so those commands and a question for the owner run without ' +
+        'a permission prompt (docs/scheduling.md, docs/questions.md). While ' +
         '"Coordinate heavy commands" is on (Settings, or vitrine slot on), two more: ' +
         'PreToolUse on Bash and ' +
         'SessionEnd, for the heavy slot; installing with it off takes them out. While the ' +
