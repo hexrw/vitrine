@@ -8,7 +8,12 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { join } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
 import { setSettings } from '../src/core/settings.ts';
-import { ASK_REFUSAL, questionToolLine, readMcpEntry } from '../src/hooks/question-tool.ts';
+import {
+  ASK_REFUSAL,
+  claudeJsonPath,
+  questionToolLine,
+  readMcpEntry,
+} from '../src/hooks/question-tool.ts';
 import { askHooked, installHooks } from '../src/hooks/settings.ts';
 import { makeCli } from './run-cli.ts';
 
@@ -31,14 +36,14 @@ const store = () => {
 beforeAll(() => {
   mkdirSync(STUB, { recursive: true });
   // A stand-in for Claude Code's `claude mcp add|remove --scope user`: it edits .claude.json in
-  // CLAUDE_CONFIG_DIR as Claude Code does, and logs each call.
+  // CLAUDE_CONFIG_DIR, or in the home folder without one, as Claude Code does, and logs each call.
   writeFileSync(
     CLAUDE,
     `#!${process.execPath}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(CALLS)}, args.join(' ') + '\\n');
-const file = process.env.CLAUDE_CONFIG_DIR + '/.claude.json';
+const file = (process.env.CLAUDE_CONFIG_DIR ?? process.env.HOME) + '/.claude.json';
 const root = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
 root.mcpServers ??= {};
 if (args[1] === 'add') {
@@ -108,6 +113,34 @@ describe('registration', () => {
     const none = await install(BIN, join(STUB, 'missing'));
     expect(none.code).toBe(0);
     expect(none.err).toContain('ask_owner not registered: no claude command on PATH');
+  });
+
+  test('a CLAUDE_CONFIG_DIR that names the default folder is not where sessions read', async () => {
+    expect(claudeJsonPath({ HOME: '/Users/me' })).toBe('/Users/me/.claude.json');
+    expect(claudeJsonPath({ HOME: '/Users/me', CLAUDE_CONFIG_DIR: '/srv/claude' })).toBe(
+      '/srv/claude/.claude.json',
+    );
+    expect(claudeJsonPath({ HOME: '/Users/me', CLAUDE_CONFIG_DIR: '/Users/me/.claude' })).toBe(
+      '/Users/me/.claude.json',
+    );
+    // An install whose environment names ~/.claude (a service's, a deploy's): the entry goes to
+    // ~/.claude.json, which a session started without the variable reads, not into the folder.
+    const home = join(cli.home, 'home');
+    mkdirSync(join(home, '.claude'), { recursive: true });
+    const ran = await cli.run(
+      ['hooks', 'install', '--settings', join(home, '.claude', 'settings.json'), '--bin', BIN],
+      { env: { VITRINE_CLAUDE_BIN: CLAUDE, HOME: home, CLAUDE_CONFIG_DIR: join(home, '.claude') } },
+    );
+    expect(ran.code).toBe(0);
+    expect(existsSync(join(home, '.claude', '.claude.json'))).toBe(false);
+    expect(JSON.parse(readFileSync(join(home, '.claude.json'), 'utf8')).mcpServers.vitrine).toEqual(
+      {
+        type: 'stdio',
+        command: BIN,
+        args: ['mcp'],
+        env: {},
+      },
+    );
   });
 
   test("the doctor's line", () => {

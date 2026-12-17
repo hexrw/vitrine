@@ -7,16 +7,24 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { claudeBinary } from '../core/classify.ts';
+import { claudeChildEnv, isDefaultClaudeDir } from '../core/claude-env.ts';
 import { runCommand } from '../core/run.ts';
 
 /** The entry's name: its tools reach the model as mcp__vitrine__ask_owner. */
 export const MCP_NAME = 'vitrine';
 
-/** Where Claude Code keeps user-scope MCP servers: .claude.json in its config folder, else home. */
+/**
+ * Where Claude Code keeps user-scope MCP servers: .claude.json in its config folder, else home.
+ * A CLAUDE_CONFIG_DIR that names the default folder counts as none: Claude Code would then keep a
+ * second .claude.json inside ~/.claude, which a session started without the variable (a terminal,
+ * a hosted session: src/core/claude-env.ts) never reads.
+ */
 export function claudeJsonPath(env: Record<string, string | undefined> = process.env): string {
-  return env.CLAUDE_CONFIG_DIR
-    ? join(env.CLAUDE_CONFIG_DIR, '.claude.json')
-    : join(homedir(), '.claude.json');
+  const home = env.HOME || homedir();
+  const dir = env.CLAUDE_CONFIG_DIR;
+  return dir && !isDefaultClaudeDir(dir, home)
+    ? join(dir, '.claude.json')
+    : join(home, '.claude.json');
 }
 
 export interface McpEntry {
@@ -66,7 +74,11 @@ export async function syncMcpEntry(
   if (!claude) return { did: null, note: 'no claude command on PATH' };
   if (dryRun) return { did, note: null };
   const run = async (args: string[]) => {
-    const ran = await runCommand([claude, 'mcp', ...args], { timeoutMs: 30_000 });
+    // With the environment a hosted `claude` gets, so the entry lands in the file sessions read.
+    const ran = await runCommand([claude, 'mcp', ...args], {
+      timeoutMs: 30_000,
+      env: claudeChildEnv(process.env, {}),
+    });
     if (ran.code !== 0) {
       throw new Error(`claude mcp ${args[0]} failed: ${(ran.err || ran.out).trim().slice(0, 200)}`);
     }
