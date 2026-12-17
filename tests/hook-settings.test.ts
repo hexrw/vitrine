@@ -87,10 +87,11 @@ describe('the text edits', () => {
         'Bash(vitrine compact *)',
         'Bash(vitrine wake *)',
         'Bash(vitrine remind *)',
+        'mcp__vitrine__ask_owner',
       ],
     });
     expect(out).toStartWith(
-      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)","Bash(vitrine compact *)","Bash(vitrine wake *)","Bash(vitrine remind *)"] },',
+      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)","Bash(vitrine compact *)","Bash(vitrine wake *)","Bash(vitrine remind *)","mcp__vitrine__ask_owner"] },',
     );
     expect(out).toContain(
       '"hooks": [{ "type": "command", "command": "prettier --write \\"$FILE\\"" }]',
@@ -122,16 +123,22 @@ describe('the text edits', () => {
     expect(uninstallHooks(installHooks(bare, BIN))).toBe(bare);
   });
 
-  test('the allow rules for vitrine compact, vitrine wake and vitrine remind: added once, removed by uninstall, nothing else touched', () => {
+  test('the allow rules for vitrine compact, vitrine wake, vitrine remind and the question tool: added once, removed by uninstall, nothing else touched', () => {
     expect(ALLOW_RULES).toEqual([
       'Bash(vitrine compact *)',
       'Bash(vitrine wake *)',
       'Bash(vitrine remind *)',
+      'mcp__vitrine__ask_owner',
     ]);
     const bare = '{\n  "model": "opus"\n}\n';
     const once = installHooks(bare, BIN);
     expect(parsed(once).permissions).toEqual({
-      allow: ['Bash(vitrine compact *)', 'Bash(vitrine wake *)', 'Bash(vitrine remind *)'],
+      allow: [
+        'Bash(vitrine compact *)',
+        'Bash(vitrine wake *)',
+        'Bash(vitrine remind *)',
+        'mcp__vitrine__ask_owner',
+      ],
     });
     expect(installHooks(once, BIN)).toBe(once);
     expect(uninstallHooks(once)).toBe(bare);
@@ -148,7 +155,7 @@ describe('the text edits', () => {
 `;
     const mixed = installHooks(own, BIN);
     expect(mixed).toContain(
-      '"allow": [\n      "Bash(npm test)",\n      "Bash(vitrine compact *)",\n      "Bash(vitrine wake *)",\n      "Bash(vitrine remind *)"\n    ],',
+      '"allow": [\n      "Bash(npm test)",\n      "Bash(vitrine compact *)",\n      "Bash(vitrine wake *)",\n      "Bash(vitrine remind *)",\n      "mcp__vitrine__ask_owner"\n    ],',
     );
     expect(parsed(mixed).permissions).toEqual({
       allow: [
@@ -156,6 +163,7 @@ describe('the text edits', () => {
         'Bash(vitrine compact *)',
         'Bash(vitrine wake *)',
         'Bash(vitrine remind *)',
+        'mcp__vitrine__ask_owner',
       ],
       deny: ['Bash(vitrine compact --run *)'],
       defaultMode: 'default',
@@ -164,7 +172,12 @@ describe('the text edits', () => {
     // A rule the user already has is not written twice.
     const had = '{"permissions":{"allow":["Bash(vitrine compact *)"]}}';
     expect(parsed(installHooks(had, BIN)).permissions).toEqual({
-      allow: ['Bash(vitrine compact *)', 'Bash(vitrine wake *)', 'Bash(vitrine remind *)'],
+      allow: [
+        'Bash(vitrine compact *)',
+        'Bash(vitrine wake *)',
+        'Bash(vitrine remind *)',
+        'mcp__vitrine__ask_owner',
+      ],
     });
     expect(() => installHooks('{"permissions": []}', BIN)).toThrow(
       /"permissions" is not an object/,
