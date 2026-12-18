@@ -84,12 +84,12 @@ test('the order, New routine by keys, Pause and Resume, the runs, Accept', async
   await dialog.getByLabel('Prompt').fill('Write the standup notes.');
   await dialog.getByLabel('Folder').fill(shop);
   const when = dialog.getByLabel('When', { exact: true });
-  await when.fill('weekdays at half past eight');
+  await when.fill('workdays at half past eight');
   const understood = dialog.locator('[data-routine-understood]');
   await expect(understood).toHaveText('Reading…');
   await expect(understood).toContainText(/Every weekday at .*8:30/);
   await expect(understood).toContainText('(read as “every weekday 8:30”)');
-  await expect(when).toHaveValue('weekdays at half past eight');
+  await expect(when).toHaveValue('workdays at half past eight');
   await dialog.getByRole('button', { name: 'Make routine' }).click();
   await expect(dialog).toBeHidden();
   await expect(row('Standup notes').locator('[data-routine-state]')).toHaveText('Active');

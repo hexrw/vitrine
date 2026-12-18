@@ -226,10 +226,11 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   const acts = page.getByRole('switch', { name: 'Master acts' });
   await acts.click();
   await expect(acts).not.toBeChecked();
-  // Under the switch in the header; the box's own line says it too while words wait in it.
+  // Under the switch in the header, and only there: the box's own line does not say it again.
   await expect(
     page.locator('header').getByRole('status').filter({ hasText: 'Master acts is off' }),
   ).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Master acts is off' })).toHaveCount(1);
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
   const palette = page.getByRole('dialog');
   await expect(palette.getByRole('combobox')).toBeFocused();

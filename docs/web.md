@@ -88,7 +88,7 @@ Every action is offered where a person looks for it, not only behind a key:
 - **The row's menu**: a right-click on the row (at the pointer), the menu key or Shift+F10 (under the row), a long press on a touch screen, and a visible "more" button on the row that shows on hover and focus and always on a touch screen. All of them open the same menu. It may be as tall as the window less 2rem and keeps 16 px from its edges; the "more" button's opens beside the button from its top, so a long menu moves up to fit instead of scrolling its last entry (Remove) to the window's edge (`components/row-menu.tsx`).
 - **A visible button** when the action is a main one of the page (New session, Stop, Dismiss read).
 - **The palette** (⌘K): its keys by their names, and the actions a page offers for what it shows (`features/palette/page-actions.ts`; the Sessions page offers the open session's menu there, a session's page its Rename).
-- **A key**, listed in the ? overlay.
+- **A key**, listed in the ? overlay. A key whose control only some views of its page have (`shownWith` in `lib/keymap.ts`: the session page's `x`, Expand all or Collapse all, which only the Evidence view has, with more than one row) is listed on that page only while the control is there.
 
 One function runs the action from all of them, and it has one name, from a glossary, in the menu, on the button, in the overlay (`lib/shortcuts.ts`, its label starting with that name) and in the palette.
 

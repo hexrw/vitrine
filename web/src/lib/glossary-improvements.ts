@@ -119,6 +119,13 @@ export const IMPROVE = {
   withdrawn: 'Withdrawn',
   cannotWithdraw: 'Only a new or parked suggestion can be withdrawn',
   withdrawFailed: 'Could not withdraw the suggestion',
+  delete: 'Delete',
+  deleted: 'Deleted',
+  deleteFailed: 'Could not delete the suggestion',
+  deleteTitle: 'Delete this suggestion?',
+  deleteBody:
+    'It leaves the list for good. Only a withdrawn or rejected suggestion can be deleted.',
+  deleteCancel: 'Cancel',
   // the page with nothing to show, and with the setting off
   empty: 'Nothing suggested yet',
   emptyAbout:

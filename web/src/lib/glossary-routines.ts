@@ -120,6 +120,8 @@ export const ROUTINE_DIALOG = {
   folderPlaceholder: '/Users/me/Work/shop',
   project: 'Project',
   projectPlaceholder: 'Pick a project’s folder',
+  /** The Project field's words while the projects load. */
+  projectsLoading: 'Loading the projects…',
   when: 'When',
   whenPlaceholder: 'every weekday 9:00, tomorrow 14:00, or empty for on demand',
   understood: 'Understood:',

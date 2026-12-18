@@ -19,7 +19,13 @@ import {
   todoImprovements,
   weakens,
 } from '../src/core/suggestion-decide.ts';
-import { closeRun, openReview, recordVerdict } from '../src/core/suggestion-review.ts';
+import {
+  closeRun,
+  EvidenceMemo,
+  openReview,
+  recordVerdict,
+  type TranscriptReader,
+} from '../src/core/suggestion-review.ts';
 import { createSuggestion, getSuggestion, type NewSuggestion } from '../src/core/suggestions.ts';
 import { listTodo } from '../src/core/todo.ts';
 import { DECIDE_OWNER_ONLY, IMPROVE_PREFIX, improveRoutes } from '../src/server/improve/routes.ts';
@@ -273,6 +279,52 @@ describe('a batch', () => {
     expect(b?.changes[0]?.sessions).toEqual([]);
     expect(b?.changes[1]?.flags).toEqual(['replaces', 'weakens']);
     expect(b?.others.map((o) => o.verdict)).toEqual(['reject', 'park']);
+  });
+
+  test('a waiting change’s excerpt is read once while its transcript keeps its size and time', () => {
+    const line = (uuid: string, words: string) =>
+      JSON.stringify({ type: 'user', uuid, message: { content: words } });
+    let transcript = { size: 100, mtimeMs: 1, text: line('u-1', 'Where is the step done?') };
+    const reads: string[] = [];
+    const stats: string[] = [];
+    const reader: TranscriptReader = {
+      stat: (path) => {
+        stats.push(path);
+        return path === '/t/gone.jsonl'
+          ? null
+          : { size: transcript.size, mtimeMs: transcript.mtimeMs };
+      },
+      tail: (path) => {
+        reads.push(path);
+        return transcript.text;
+      },
+    };
+    const memo = new EvidenceMemo(reader);
+    const locate = (sessionId: string) => `/t/${sessionId}.jsonl`;
+    batch([{ extra: { promptUuid: 'u-1' } }]);
+    const excerpt = () => listBatches(db, locate, memo)[0]?.changes[0]?.excerpt;
+    expect(excerpt()).toBe('Where is the step done?');
+    expect(excerpt()).toBe('Where is the step done?');
+    expect(excerpt()).toBe('Where is the step done?');
+    // Three lists, one read: the size and time are looked at each time, the transcript once.
+    expect(reads).toHaveLength(1);
+    expect(stats).toHaveLength(3);
+    // The transcript grows: read again, once.
+    transcript = {
+      size: 180,
+      mtimeMs: 2,
+      text: `${line('u-0', 'Before')}\n${line('u-1', 'Where now?')}`,
+    };
+    expect(excerpt()).toBe('Where now?');
+    expect(excerpt()).toBe('Where now?');
+    expect(reads).toHaveLength(2);
+    // Touched with the same size: read again too.
+    transcript = { ...transcript, mtimeMs: 3 };
+    excerpt();
+    expect(reads).toHaveLength(3);
+    // Gone: no excerpt, nothing read.
+    expect(listBatches(db, () => '/t/gone.jsonl', memo)[0]?.changes[0]?.excerpt).toBeNull();
+    expect(reads).toHaveLength(3);
   });
 
   test('a change weakens a rule when it drops a guard word the lines it replaces hold', () => {

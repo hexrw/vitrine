@@ -37,7 +37,7 @@ import { useOfferActions } from '@/features/palette/page-actions';
 import { useNow } from '@/hooks/use-now';
 import { MASTER } from '@/lib/glossary';
 import { MASTER_TEXT, MEMORY_TEXT } from '@/lib/glossary-master';
-import { actsSwitchOn, cannotSend, money, repliesUnder, submitOf } from '@/lib/master';
+import { actsSwitchOn, boxNote, cannotSend, money, repliesUnder, submitOf } from '@/lib/master';
 import { MASTER_DRAFT, masterBox } from '@/lib/prompt-box';
 import { cn } from '@/lib/utils';
 import { Message } from './master-message';
@@ -253,9 +253,9 @@ export function MasterPage(): ReactNode {
           {follow.showJump && (
             <JumpToEnd onJump={follow.jump} className="absolute right-1 -top-11" />
           )}
-          {(error || offline || (blocked && !answering)) && (
+          {(error || offline || (boxNote(blocked) && !answering)) && (
             <p role="status" className="text-waiting-ink text-xs">
-              {offline ? MASTER_TEXT.offline : (error ?? blocked)}
+              {offline ? MASTER_TEXT.offline : (error ?? boxNote(blocked))}
             </p>
           )}
           <PromptBox

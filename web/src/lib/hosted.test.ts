@@ -5,6 +5,8 @@ import {
   endedLabel,
   folderName,
   folderSuggestions,
+  HERDR_TITLE_CUT,
+  herdrTitle,
   hostedFor,
   hostedLook,
   hostedTitle,
@@ -67,6 +69,28 @@ describe('names and paths', () => {
       automaticTitle(hosted({ ...claude, title: 'Cart, by hand', boardTitle: 'Cart, by hand' })),
     ).toBe('Fix the cart total');
     expect(automaticTitle(hosted({ title: 'Cart, by hand' }))).toBe('shop');
+  });
+
+  test('a title from herdr: no "(multiline)" marker at either end, its cut marked once', () => {
+    const herdr = (title: string, claudeTitle: string | null = null) =>
+      hostedTitle(hosted({ origin: 'herdr', title, claudeTitle }));
+    expect(herdr('(multiline) Fix the cart total')).toBe('Fix the cart total');
+    expect(herdr('Fix the cart total (multiline)')).toBe('Fix the cart total');
+    expect(herdr('  (Multiline)   Fix the cart total ')).toBe('Fix the cart total');
+    // Only at an end: inside the words it stays.
+    expect(herdr('Fix (multiline) titles')).toBe('Fix (multiline) titles');
+    // Cut at herdr's length, the marker in front: one ellipsis, after the words.
+    const cut = `(multiline) ${'Fix the cart total when a coupon expires on '.slice(0, HERDR_TITLE_CUT - 12)}`;
+    expect(cut).toHaveLength(HERDR_TITLE_CUT);
+    expect(herdr(cut)).toBe(`${cut.slice('(multiline) '.length)}…`);
+    expect(herdrTitle(`${'a'.repeat(HERDR_TITLE_CUT - 1)}…`)).toBe(
+      `${'a'.repeat(HERDR_TITLE_CUT - 1)}…`,
+    );
+    // Only the marker: the other names take over, the folder's last.
+    expect(herdr('(multiline)')).toBe('shop');
+    expect(herdr(' (multiline) ', 'Fix the cart total')).toBe('Fix the cart total');
+    // A title of Vitrine's own keeps the words as typed.
+    expect(hostedTitle(hosted({ title: '(multiline) notes' }))).toBe('(multiline) notes');
   });
 
   test('home folders read as ~', () => {

@@ -341,6 +341,37 @@ export function withdrawSuggestion(
   return { row: { ...row, state: 'withdrawn', stateAt: now, stateBy: by, updatedAt: now } };
 }
 
+/** States a suggestion may be deleted in, by the owner only: nothing waits on it any more. */
+export const DELETABLE: readonly SuggestionState[] = ['withdrawn', 'rejected'];
+
+/**
+ * Deletes a withdrawn or rejected suggestion for good, by the owner (the pages or their own
+ * shell). Other suggestions that point at it (a duplicate of it, one merged into it) keep their
+ * own rows and lose the link.
+ */
+export function deleteSuggestion(db: Db, id: string): SuggestionResult {
+  const row = getSuggestion(db, id);
+  if (!row) return { error: `no suggestion ${id}`, status: 404 };
+  if (!DELETABLE.includes(row.state as SuggestionState)) {
+    return {
+      error: `${id} is ${row.state}: only a withdrawn or rejected suggestion can be deleted`,
+      status: 409,
+    };
+  }
+  db.sqlite.transaction(() => {
+    db.update(t.suggestions)
+      .set({ duplicateOf: null })
+      .where(eq(t.suggestions.duplicateOf, id))
+      .run();
+    db.update(t.suggestions)
+      .set({ mergedInto: null })
+      .where(eq(t.suggestions.mergedInto, id))
+      .run();
+    db.delete(t.suggestions).where(eq(t.suggestions.id, id)).run();
+  })();
+  return { row };
+}
+
 /** What `edit` may change; a field left out keeps its value. */
 export type SuggestionEdit = Partial<
   Pick<NewSuggestion, 'target' | 'scope' | 'text' | 'what' | 'why' | 'from' | 'cmd' | 'replaces'>

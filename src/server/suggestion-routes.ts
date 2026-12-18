@@ -1,9 +1,10 @@
 // Improvements from the pages (docs/improvements.md): every suggestion (filtered by state), one
-// session's, and the owner's Withdraw. Nothing here applies a suggestion; sessions file them with
+// session's, and the owner's Withdraw and Delete. Nothing here applies a suggestion; sessions file them with
 // `vitrine suggest` (src/core/suggestions.ts).
 import type { Hono } from 'hono';
 import type { Db } from '../core/db.ts';
 import {
+  deleteSuggestion,
   getSuggestion,
   isState,
   listSuggestions,
@@ -48,5 +49,15 @@ export function suggestionRoutes(
     if ('error' in result) return c.json({ error: result.error }, result.status);
     notify(result.row.sessionId ? [result.row.sessionId] : undefined);
     return c.json({ suggestion: suggestionView(result.row) } satisfies SuggestionSaved);
+  });
+
+  // The owner's Delete of a withdrawn or rejected suggestion: the same checks as Withdraw.
+  app.delete('/api/suggestions/:id', (c) => {
+    const id = c.req.param('id');
+    if (!ID.test(id) || !getSuggestion(db, id)) return c.json({ error: 'no such suggestion' }, 404);
+    const result = deleteSuggestion(db, id);
+    if ('error' in result) return c.json({ error: result.error }, result.status);
+    notify(result.row.sessionId ? [result.row.sessionId] : undefined);
+    return c.json({ ok: true });
   });
 }

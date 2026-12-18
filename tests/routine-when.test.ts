@@ -34,7 +34,8 @@ import {
   whenSystemPrompt,
 } from '../src/server/routine-when.ts';
 import { localZone } from '../src/shared/repeat.ts';
-import { readRoutineWhen } from '../src/shared/routine-when.ts';
+import { readRoutineWhen, readTypedWhen } from '../src/shared/routine-when.ts';
+import { spokenWhen } from '../src/shared/spoken-when.ts';
 import type { RoutineWhen } from '../src/shared/types.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-routine-when-')));
@@ -190,6 +191,87 @@ describe('the prompt', () => {
 
 // ------------------------------------------------------------ the answer
 
+describe('spoken forms', () => {
+  // As typed, and the grammar's words they are read as; null: left as typed, so the model or "Not
+  // understood" follows. The first five were measured on a live install.
+  const table: [string, string | null][] = [
+    ['weekdays at half past eight', 'every weekday 8:30'],
+    ['next tuesday at noon', 'tue 12:00'],
+    ['weekdays at a quarter to nine', 'every weekday 8:45'],
+    ['every day at 7 in the evening', 'every day 19:00'],
+    ['once a year at 9', 'every year 9:00'],
+    ['every weekday at 9am', 'every weekday 9:00'],
+    ['each weekday at 8', 'every weekday 8:00'],
+    ['on weekdays at 7:15', 'every weekday 7:15'],
+    ['daily at 5pm', 'every day 17:00'],
+    ['each day at 5 pm', 'every day 17:00'],
+    ['weekly at 5:30pm', 'every week 17:30'],
+    ['monthly at 8 in the morning', 'every month 8:00'],
+    ['yearly at noon', 'every year 12:00'],
+    ['annually at midday', 'every year 12:00'],
+    ['every other week at 9', 'every 2 weeks 9:00'],
+    ['fortnightly at 10', 'every 2 weeks 10:00'],
+    ['every two weeks at nine', 'every 2 weeks 9:00'],
+    ['every 3 days at 7', 'every 3 days 7:00'],
+    ['each monday and thursday at 9', 'every mon,thu 9:00'],
+    ['every monday, wednesday and friday at 9', 'every mon,wed,fri 9:00'],
+    ['mondays at 10', 'every mon 10:00'],
+    ['on tuesdays and fridays at 4pm', 'every tue,fri 16:00'],
+    ['every week on friday at 5 p.m.', 'every fri 17:00'],
+    ['weekends at 10', 'every sun,sat 10:00'],
+    ['each tuesday and friday evening', 'every tue,fri 18:00'],
+    ['Every Monday at 9AM', 'every mon 9:00'],
+    ['every day at a quarter to twelve', 'every day 11:45'],
+    ["every day at nine o'clock", 'every day 9:00'],
+    ['every day at 10 at night', 'every day 22:00'],
+    ['9am every weekday', 'every weekday 9:00'],
+    ['every weekday at midnight', 'every weekday 0:00'],
+    ['every weekday morning', 'every weekday 9:00'],
+    ['at 5pm', '17:00'],
+    ['5 pm', '17:00'],
+    ['noon', '12:00'],
+    ['midnight', '0:00'],
+    ['evening', '18:00'],
+    ['tomorrow morning', 'tomorrow 9:00'],
+    ['tomorrow at half past eight in the evening', 'tomorrow 20:30'],
+    ['on friday at a quarter past eight', 'fri 8:15'],
+    ['this thursday at eleven', 'thu 11:00'],
+    ['friday evening', 'fri 18:00'],
+    ['next tuesday at 2:30 pm', 'tue 14:30'],
+    ['every 10 minutes', null],
+    ['the 15th of every month at 9', null],
+    ['friday', null],
+    ['every weekday', null],
+    ['a quarter to one', null],
+    ['every other monday at 9', null],
+    ['every hour at 9', null],
+    ['every day at 9 and 5', null],
+    ['at 13pm', null],
+    ['every morning', null],
+    ['daily at 7 except weekends', null],
+  ];
+
+  test('each is read as its grammar words, or left as typed', () => {
+    expect(table.length).toBeGreaterThanOrEqual(30);
+    for (const [typed, line] of table) {
+      expect([typed, spokenWhen(typed)]).toEqual([typed, line]);
+      const read = readTypedWhen(typed, NOW, TZ);
+      if (line === null) expect([typed, 'error' in read]).toEqual([typed, true]);
+      else expect([typed, read]).toEqual([typed, { when: schedule(line) }]);
+    }
+  });
+
+  test('what the grammar reads is read as typed; the model’s line by the grammar alone', () => {
+    for (const line of ['every weekday 9', 'every mon,thu 9:00', 'tomorrow 9', 'on demand'])
+      expect(readTypedWhen(line, NOW, TZ)).toEqual(readRoutineWhen(line, NOW, TZ));
+    expect(readTypedWhen('2026-12-17 08:00', NOW, TZ)).toEqual({ error: 'That time has passed.' });
+    expect('error' in readRoutineWhen('weekdays at half past eight', NOW, TZ)).toBe(true);
+    expect(answerOf('weekdays at half past eight', 'weekdays at half past eight', NOW, TZ)).toEqual(
+      NOT,
+    );
+  });
+});
+
 describe('the model is never trusted', () => {
   test('one line the reader reads is a schedule, with the line as its phrase', () => {
     expect(answerOf('every weekday 9:00', 'weekdays at nine', NOW, TZ)).toEqual({
@@ -278,7 +360,7 @@ describe('the model is never trusted', () => {
 describe('one call', () => {
   test('a parsable answer gives its schedule; the call has no tools, no settings, one turn, caps', async () => {
     script = say('every weekday ', '8:30');
-    const read = await reader().read('weekdays at half past eight', TZ);
+    const read = await reader().read('workdays at half past eight', TZ);
     expect(read).toEqual({ phrase: 'every weekday 8:30', when: schedule('every weekday 8:30') });
     expect(runs).toHaveLength(1);
     const o = runs[0]?.options;
@@ -300,7 +382,7 @@ describe('one call', () => {
     expect(o?.cwd).toBe(FOLDER);
     // A title of its own: Claude Code asks no model for one.
     expect(o?.title).toBe(WHEN_LABEL);
-    expect(runs[0]?.prompt).toContain('<typed>weekdays at half past eight</typed>');
+    expect(runs[0]?.prompt).toContain('<typed>workdays at half past eight</typed>');
     // Recorded with its cost, under its label.
     expect(modelCallsSince(db, WHEN_LABEL, 0)).toEqual({ calls: 1, costUsd: 0.0002 });
     expect(db.select().from(t.modelCalls).all()).toMatchObject([
@@ -355,15 +437,15 @@ describe('one call', () => {
     const lines: string[] = [];
     const r = reader({ logCall: (line) => lines.push(line) });
     script = say('every mon,thu 9:00');
-    expect(await r.read('weekdays at half past eight', TZ)).toEqual(NOT);
+    expect(await r.read('workdays at half past eight', TZ)).toEqual(NOT);
     script = say('every weekday 8:30');
     clock += WHEN_EVERY_MS;
-    expect(await r.read('weekdays at half past nine', TZ)).toEqual(NOT);
+    expect(await r.read('workdays at half past nine', TZ)).toEqual(NOT);
     // The cache calls no model and logs nothing.
     clock += WHEN_EVERY_MS;
-    expect(await r.read('weekdays at half past eight', TZ)).toEqual(NOT);
+    expect(await r.read('workdays at half past eight', TZ)).toEqual(NOT);
     clock += WHEN_EVERY_MS;
-    expect(await r.read('weekdays at half past 8', TZ)).toMatchObject({
+    expect(await r.read('workdays at half past 8', TZ)).toMatchObject({
       phrase: 'every weekday 8:30',
     });
     expect(lines).toHaveLength(3);
@@ -420,6 +502,11 @@ describe('the limits and the cache', () => {
       phrase: 'every weekday 9',
       when: schedule('every weekday 9'),
     });
+    // A spoken form the form reads (spoken-when.ts) is the form's own read too.
+    expect(await reader().read('weekdays at half past eight', TZ)).toEqual({
+      phrase: 'weekdays at half past eight',
+      when: schedule('every weekday 8:30'),
+    });
     expect(runs).toHaveLength(0);
     expect(modelCallsSince(db, WHEN_LABEL, 0).calls).toBe(0);
   });
@@ -463,9 +550,9 @@ describe('the limits and the cache', () => {
 
   test('the same words within 10 minutes come from the cache, a schedule or not understood', async () => {
     const r = reader();
-    const first = await r.read('weekdays at nine', TZ);
+    const first = await r.read('workdays at nine', TZ);
     clock += WHEN_EVERY_MS;
-    expect(await r.read('  Weekdays   AT nine ', TZ)).toEqual(first);
+    expect(await r.read('  Workdays   AT nine ', TZ)).toEqual(first);
     expect(runs).toHaveLength(1);
 
     script = say(NOT_UNDERSTOOD);
@@ -478,7 +565,7 @@ describe('the limits and the cache', () => {
     // Past 10 minutes (the same hour): asked again.
     script = say('every weekday 9:00');
     clock = NOW + WHEN_CACHE_MS;
-    expect(await r.read('weekdays at nine', TZ)).toMatchObject({ phrase: 'every weekday 9:00' });
+    expect(await r.read('workdays at nine', TZ)).toMatchObject({ phrase: 'every weekday 9:00' });
     expect(runs).toHaveLength(3);
   });
 
@@ -531,13 +618,13 @@ describe('POST /api/routines/read-when', () => {
   });
 
   test('answers the reader’s read; with no reader, unavailable', async () => {
-    const res = await post(app(reader()), { text: 'weekdays at nine', tz: TZ });
+    const res = await post(app(reader()), { text: 'workdays at nine', tz: TZ });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       phrase: 'every weekday 9:00',
       when: schedule('every weekday 9:00'),
     });
-    const none = await post(app(null), { text: 'weekdays at nine', tz: TZ });
+    const none = await post(app(null), { text: 'workdays at nine', tz: TZ });
     expect(await none.json()).toEqual(UNAVAILABLE);
   });
 });

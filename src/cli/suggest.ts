@@ -3,7 +3,8 @@
 //   suggest CHANGE --what WHAT --target TARGET [--why WHY] [--from ORIGIN]... [--cmd CMD]
 //           [--replaces RULE]
 //   suggest list [--all] [--json]    suggest edit ID [CHANGE] [--what ...]    suggest withdraw ID
-// (--list, --edit ID and --withdraw ID do the same.) It writes its rows itself, as `vitrine remind`
+//   suggest delete ID (the owner's only, outside a session: a withdrawn or rejected one)
+// (--list, --edit ID, --withdraw ID and --delete ID do the same.) It writes its rows itself, as `vitrine remind`
 // does. A session ($CLAUDE_CODE_SESSION_ID) files within the caps and sees and changes only its
 // own; the owner, outside a session, is not capped. Exit codes: 0 done, 2 refused by a cap, 1
 // otherwise. A `vitrine batch` manifest's "suggest" files through the same reader.
@@ -17,6 +18,7 @@ import { ensureSession } from '../core/store.ts';
 import {
   CMD_MAX,
   createSuggestion,
+  deleteSuggestion,
   editSuggestion,
   IMPROVEMENTS_OFF,
   improvementsOn,
@@ -302,6 +304,29 @@ function withdraw(input: Input, ref: string): void {
   }
 }
 
+const OWNER_ONLY =
+  'Inside a Claude Code session a suggestion can be filed, listed, edited and withdrawn: deleting one is for the owner, on the Improvements page or in their own terminal.';
+
+/** Deletes a withdrawn or rejected suggestion: the owner's only, refused inside a session. */
+function remove(input: Input, ref: string): void {
+  if (
+    process.env.CLAUDE_CODE_SESSION_ID ||
+    process.env[TERMINAL_ENV] ||
+    process.env.VITRINE_SESSION ||
+    input.str('session')
+  )
+    die(OWNER_ONLY, EXIT_REFUSED);
+  const db = open();
+  try {
+    const id = chosen(db, null, ref);
+    const result = deleteSuggestion(db, id);
+    if ('error' in result) die(result.error, 1);
+    console.log(`deleted ${id}`);
+  } finally {
+    db.sqlite.close();
+  }
+}
+
 /** Filing and editing stop while the owner has improvements off; list and withdraw still work. */
 function refuseWhenOff(): void {
   const db = open();
@@ -319,13 +344,16 @@ async function suggest(input: Input): Promise<void> {
   const more = input.str('more');
   const withdrawId = input.str('withdraw');
   const editId = input.str('edit');
+  const deleteId = input.str('delete');
   if (withdrawId !== undefined) return withdraw(input, withdrawId);
+  if (deleteId !== undefined) return remove(input, deleteId);
   if (editId !== undefined) {
     refuseWhenOff();
     return edit(input, editId, first);
   }
   if (input.flag('list') || (first === 'list' && id === undefined)) return list(input);
   if (first === 'withdraw' && id !== undefined && more === undefined) return withdraw(input, id);
+  if (first === 'delete' && id !== undefined && more === undefined) return remove(input, id);
   if (first === 'edit' && id !== undefined) {
     refuseWhenOff();
     return edit(input, id, more);
@@ -357,16 +385,18 @@ export const SUGGEST: CommandSpec[] = [
         `instead), ${PER_DAY} a day across sessions. The owner, outside a session, is not capped. ` +
         'list, edit and withdraw see this session’s only; a suggestion is edited while new and ' +
         'withdrawn while waiting. A vitrine batch manifest takes them too, under "suggest".',
-      'Exit status: 0 done, 2 refused by a cap, 1 anything else.',
+      'delete ID removes a withdrawn or rejected suggestion for good: the owner only, in their own ' +
+        'terminal; inside a Claude Code session it is refused.',
+      'Exit status: 0 done, 2 refused (by a cap, or delete inside a session), 1 anything else.',
     ],
     session: true,
     args: [
       {
         name: 'change',
         count: '?',
-        help: 'the change, as it should read in the target; or list, edit ID, withdraw ID',
+        help: 'the change, as it should read in the target; or list, edit ID, withdraw ID, delete ID',
       },
-      { name: 'id', count: '?', help: 'after edit or withdraw: the suggestion’s id' },
+      { name: 'id', count: '?', help: 'after edit, withdraw or delete: the suggestion’s id' },
       { name: 'more', count: '?', help: 'after edit ID: the new change' },
     ],
     options: [
@@ -402,6 +432,12 @@ export const SUGGEST: CommandSpec[] = [
       { name: 'json', type: 'boolean', help: 'with list: as JSON' },
       { name: 'edit', type: 'string', metavar: 'ID', help: 'change a new suggestion' },
       { name: 'withdraw', type: 'string', metavar: 'ID', help: 'take back a waiting suggestion' },
+      {
+        name: 'delete',
+        type: 'string',
+        metavar: 'ID',
+        help: 'delete a withdrawn or rejected suggestion (the owner, outside a session)',
+      },
     ],
     examples: [
       'vitrine suggest "Run one test file per command; CI runs the rest." \\',
@@ -411,6 +447,7 @@ export const SUGGEST: CommandSpec[] = [
       'vitrine suggest list',
       'vitrine suggest edit sg-3f2a9c1d --why "Every release with a migration needs it"',
       'vitrine suggest withdraw sg-3f2a9c1d',
+      'vitrine suggest delete sg-3f2a9c1d',
     ],
     run: suggest,
   },

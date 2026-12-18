@@ -120,6 +120,7 @@ export type ShortcutId =
   | 'improvements.prev'
   | 'improvements.open'
   | 'improvements.withdraw'
+  | 'improvements.delete'
   | 'improvements.approve'
   | 'improvements.edit'
   | 'improvements.reject'
@@ -157,6 +158,11 @@ export interface KeyBinding {
   keys: readonly string[];
   /** Listed, but handled by the browser or a component rather than the app-wide listener. */
   listed?: true;
+  /**
+   * The control the key acts through, when only some views of its page have it: on that page the ?
+   * overlay lists the key only while an element matches this selector.
+   */
+  shownWith?: string;
 }
 
 export const SCOPES: readonly ShortcutScope[] = [
@@ -221,7 +227,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'session.nextRow', keys: ['j', ']'] },
     { id: 'session.prevRow', keys: ['k', '['] },
     { id: 'session.toggleRow', keys: ['o'] },
-    { id: 'session.expandAll', keys: ['x'] },
+    { id: 'session.expandAll', keys: ['x'], shownWith: '[data-expand-all]' },
     { id: 'session.view', keys: ['v'] },
     { id: 'session.nextItem', keys: ['l'] },
     { id: 'session.prevItem', keys: ['h'] },
@@ -301,6 +307,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'improvements.prev', keys: ['k'] },
     { id: 'improvements.open', keys: ['Enter'], listed: true },
     { id: 'improvements.withdraw', keys: ['w'] },
+    { id: 'improvements.delete', keys: ['d'] },
     { id: 'improvements.approve', keys: ['a'] },
     { id: 'improvements.edit', keys: ['e'] },
     { id: 'improvements.reject', keys: ['r'] },

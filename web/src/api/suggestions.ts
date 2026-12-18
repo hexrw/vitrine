@@ -1,4 +1,4 @@
-// Improvements: the suggestions sessions file and the owner's Withdraw
+// Improvements: the suggestions sessions file and the owner's Withdraw and Delete
 // (src/server/suggestion-routes.ts), the reviewer's state and batches and the owner's decisions
 // (src/server/improve/routes.ts; docs/improvements.md, "Deciding").
 import type {
@@ -39,6 +39,16 @@ export function useWithdrawSuggestion() {
       api<SuggestionSaved>(`/api/suggestions/${encodeURIComponent(id)}/withdraw`, {
         method: 'POST',
       }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['suggestions'] }),
+  });
+}
+
+/** Delete a withdrawn or rejected suggestion for good; the lists ask again. */
+export function useDeleteSuggestion() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      api<{ ok: true }>(`/api/suggestions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['suggestions'] }),
   });
 }

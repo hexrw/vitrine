@@ -8,7 +8,7 @@
 // carries the change), merged (the group's others), parked or rejected. A verdict is one
 // transaction: all its suggestions move or none. When the run ends, those it did not reach go
 // back to new, out of the batch.
-import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readSync, statSync } from 'node:fs';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import {
   type ImproveRunEntry,
@@ -492,7 +492,16 @@ export function evidenceOf(
   const kind = row.promptUuid ? 'owner prompt' : row.failureUuid ? 'failure' : 'none';
   if (!uuid || !row.sessionId) return { kind, excerpt: null };
   const path = locate(row.sessionId, row.cwd);
-  const text = path ? tail(path, EVIDENCE_TAIL_BYTES) : null;
+  return excerptIn(path ? tail(path, EVIDENCE_TAIL_BYTES) : null, uuid, kind, max);
+}
+
+/** The words of the line with this uuid in a transcript's tail, clipped to `max` characters. */
+function excerptIn(
+  text: string | null,
+  uuid: string,
+  kind: Evidence['kind'],
+  max: number,
+): Evidence {
   if (!text) return { kind, excerpt: null };
   const needle = `"uuid":"${uuid}"`;
   for (const line of text.split('\n')) {
@@ -507,4 +516,64 @@ export function evidenceOf(
     }
   }
   return { kind, excerpt: null };
+}
+
+/** How a transcript is read for its evidence: its size and modification time, and its tail. */
+export interface TranscriptReader {
+  /** Null when the file is gone. */
+  stat(path: string): { size: number; mtimeMs: number } | null;
+  tail(path: string, bytes: number): string | null;
+}
+
+const FILE_READER: TranscriptReader = {
+  stat: (path) => {
+    try {
+      const s = statSync(path);
+      return { size: s.size, mtimeMs: s.mtimeMs };
+    } catch {
+      return null;
+    }
+  },
+  tail,
+};
+
+/** Changes whose evidence is remembered at most; the oldest read is forgotten first. */
+const MEMO_MAX = 500;
+
+/**
+ * evidenceOf, remembering what was read per change: a transcript whose size and modification time
+ * are those it was read at is not read again (each read takes up to 8 MiB). For the batches' list,
+ * which the page asks for on every change of the store.
+ */
+export class EvidenceMemo {
+  readonly #reader: TranscriptReader;
+  readonly #kept = new Map<string, { size: number; mtimeMs: number; evidence: Evidence }>();
+
+  constructor(reader: TranscriptReader = FILE_READER) {
+    this.#reader = reader;
+  }
+
+  of(
+    row: SuggestionRow,
+    max: number,
+    locate: (sessionId: string, cwd: string | null) => string | null = locateTranscript,
+  ): Evidence {
+    const uuid = row.promptUuid ?? row.failureUuid;
+    const kind = row.promptUuid ? 'owner prompt' : row.failureUuid ? 'failure' : 'none';
+    if (!uuid || !row.sessionId) return { kind, excerpt: null };
+    const path = locate(row.sessionId, row.cwd);
+    const seen = path ? this.#reader.stat(path) : null;
+    if (!path || !seen) return { kind, excerpt: null };
+    const key = `${row.id}\n${uuid}\n${max}\n${path}`;
+    const kept = this.#kept.get(key);
+    if (kept && kept.size === seen.size && kept.mtimeMs === seen.mtimeMs) return kept.evidence;
+    const evidence = excerptIn(this.#reader.tail(path, EVIDENCE_TAIL_BYTES), uuid, kind, max);
+    this.#kept.delete(key);
+    this.#kept.set(key, { ...seen, evidence });
+    if (this.#kept.size > MEMO_MAX) {
+      const oldest = this.#kept.keys().next().value;
+      if (oldest !== undefined) this.#kept.delete(oldest);
+    }
+    return evidence;
+  }
 }

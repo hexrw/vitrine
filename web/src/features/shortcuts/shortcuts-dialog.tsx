@@ -6,7 +6,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { SHORTCUT_GROUPS, type ShortcutScope } from '@/lib/shortcuts';
+import { listedHere, SHORTCUT_GROUPS, type ShortcutScope } from '@/lib/shortcuts';
 import { Keys, onMac } from './keys-view';
 import { activeScopes } from './registry';
 
@@ -24,6 +24,9 @@ export default function ShortcutsDialog({
     scope !== 'everywhere' &&
     (scopes.includes(scope) ||
       ((scope === 'player' || scope === 'lightbox') && scopes.includes('session')));
+  // A key whose control only some views have (x: the Evidence view's Expand all) is listed on its
+  // page only while that control is there.
+  const present = (selector: string) => document.querySelector(selector) !== null;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -63,17 +66,19 @@ export default function ShortcutsDialog({
               </h3>
               {group.note && <p className="mb-1.5 text-muted-foreground text-xs">{group.note}</p>}
               <dl className="grid">
-                {group.shortcuts.map((shortcut) => (
-                  <div
-                    key={shortcut.id}
-                    className="flex items-center justify-between gap-4 border-b py-1.5 last:border-b-0"
-                  >
-                    <dt className="min-w-0 text-sm">{shortcut.label}</dt>
-                    <dd className="flex shrink-0 flex-wrap items-center justify-end gap-1">
-                      <Keys keys={shortcut.keys} mac={mac} />
-                    </dd>
-                  </div>
-                ))}
+                {group.shortcuts
+                  .filter((shortcut) => listedHere(shortcut, here(group.scope), present))
+                  .map((shortcut) => (
+                    <div
+                      key={shortcut.id}
+                      className="flex items-center justify-between gap-4 border-b py-1.5 last:border-b-0"
+                    >
+                      <dt className="min-w-0 text-sm">{shortcut.label}</dt>
+                      <dd className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                        <Keys keys={shortcut.keys} mac={mac} />
+                      </dd>
+                    </div>
+                  ))}
               </dl>
             </section>
           ))}

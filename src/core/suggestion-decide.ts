@@ -24,6 +24,7 @@ import * as t from './schema.ts';
 import {
   batchOf,
   DRAFT_TEXT_MAX,
+  type EvidenceMemo,
   evidenceOf,
   getRun,
   listRuns,
@@ -93,7 +94,12 @@ function flagsOf(lead: SuggestionRow, merged: SuggestionRow[]): ImproveFlag[] {
   return flags;
 }
 
-function changeOf(lead: SuggestionRow, merged: SuggestionRow[], locate?: Locate): ImproveChange {
+function changeOf(
+  lead: SuggestionRow,
+  merged: SuggestionRow[],
+  locate?: Locate,
+  memo?: EvidenceMemo,
+): ImproveChange {
   const sessions = [
     ...new Set([lead, ...merged].flatMap((r) => (r.sessionId ? [r.sessionId] : []))),
   ];
@@ -103,7 +109,12 @@ function changeOf(lead: SuggestionRow, merged: SuggestionRow[], locate?: Locate)
     flags: flagsOf(lead, merged),
     sessions,
     ...(lead.state === 'proposed'
-      ? { excerpt: evidenceOf(lead, EXCERPT_CHARS, locate).excerpt }
+      ? {
+          excerpt: (memo
+            ? memo.of(lead, EXCERPT_CHARS, locate)
+            : evidenceOf(lead, EXCERPT_CHARS, locate)
+          ).excerpt,
+        }
       : {}),
   };
 }
@@ -111,7 +122,12 @@ function changeOf(lead: SuggestionRow, merged: SuggestionRow[], locate?: Locate)
 const waitingFirst = (r: SuggestionRow): number => (r.state === 'proposed' ? 0 : 1);
 
 /** A run's batch for the page, or null when it judged nothing (yet). */
-export function batchView(db: Db, run: RunRow, locate?: Locate): ImproveBatch | null {
+export function batchView(
+  db: Db,
+  run: RunRow,
+  locate?: Locate,
+  memo?: EvidenceMemo,
+): ImproveBatch | null {
   const rows = batchOf(db, run.id);
   if (!rows.some((r) => r.verdict !== null)) return null;
   const leads = rows.filter(isChange);
@@ -123,6 +139,7 @@ export function batchView(db: Db, run: RunRow, locate?: Locate): ImproveBatch | 
         lead,
         rows.filter((m) => m.mergedInto === lead.id),
         locate,
+        memo,
       ),
     );
   const waiting = leads.filter((r) => r.state === 'proposed');
@@ -145,10 +162,13 @@ export function batchView(db: Db, run: RunRow, locate?: Locate): ImproveBatch | 
   };
 }
 
-/** The last runs' batches: those with changes waiting first, then newest first. */
-export function listBatches(db: Db, locate?: Locate): ImproveBatch[] {
+/**
+ * The last runs' batches: those with changes waiting first, then newest first. With a memo, a
+ * waiting change's excerpt is read again only when its transcript changed.
+ */
+export function listBatches(db: Db, locate?: Locate, memo?: EvidenceMemo): ImproveBatch[] {
   const batches = listRuns(db, BATCHES_SHOWN).flatMap((run) => {
-    const b = batchView(db, run, locate);
+    const b = batchView(db, run, locate, memo);
     return b ? [b] : [];
   });
   return [...batches].sort((a, b) => (b.waiting > 0 ? 1 : 0) - (a.waiting > 0 ? 1 : 0));

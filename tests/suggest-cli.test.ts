@@ -183,6 +183,28 @@ describe('vitrine suggest', () => {
     expect((await asSession(['--edit', first.id, 'Too late'])).code).toBe(1);
   });
 
+  test('delete: the owner’s only, outside a session, and a withdrawn or rejected one only', async () => {
+    const [first] = rows();
+    const waiting = rows().find((r) => r.state === 'new');
+    if (first?.state !== 'withdrawn' || !waiting) throw new Error('missing rows');
+    // Inside a Claude Code session, or a terminal Vitrine hosts: refused, exit 2, nothing deleted.
+    const inside = await asSession(['delete', first.id]);
+    expect(inside.code).toBe(2);
+    expect(inside.err).toContain('for the owner');
+    const hosted = await cli.run(['suggest', 'delete', first.id], {
+      env: { CLAUDE_CODE_SESSION_ID: '', VITRINE_TERMINAL: 'h-1' },
+    });
+    expect(hosted.code).toBe(2);
+    expect(rows().some((r) => r.id === first.id)).toBe(true);
+    const notYet = await asOwner(['delete', waiting.id]);
+    expect(notYet.code).toBe(1);
+    expect(notYet.err).toContain('only a withdrawn or rejected suggestion');
+    const done = await asOwner(['--delete', first.id.slice(0, 7)]);
+    expect(done.code).toBe(0);
+    expect(done.out).toContain(`deleted ${first.id}`);
+    expect(rows().some((r) => r.id === first.id)).toBe(false);
+  });
+
   test('--help gives the targets and the limits', async () => {
     const help = await asSession(['--help']);
     expect(help.code).toBe(0);

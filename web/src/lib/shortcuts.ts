@@ -151,6 +151,7 @@ const LABEL: Record<ShortcutId, string> = {
   'improvements.prev': 'Previous suggestion',
   'improvements.open': 'Show details of the suggestion, or hide them',
   'improvements.withdraw': 'Withdraw the suggestion: a waiting one, never reviewed',
+  'improvements.delete': 'Delete the suggestion: a withdrawn or rejected one, for good',
   'improvements.approve': 'Approve the change in focus, as drafted',
   'improvements.edit': 'Edit the change in focus; saving approves your text',
   'improvements.reject': 'Reject the change in focus, with a reason or a quick choice',
@@ -192,6 +193,16 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = SCOPES.map((scope) => (
   ...GROUP[scope],
   shortcuts: KEYMAP[scope].map((binding) => ({ ...binding, label: LABEL[binding.id] })),
 }));
+
+/**
+ * Whether the ? overlay lists a shortcut: always, except that on its own page (`onPage`) one with
+ * `shownWith` shows only while its control is there (`present`).
+ */
+export const listedHere = (
+  shortcut: KeyBinding,
+  onPage: boolean,
+  present: (selector: string) => boolean,
+): boolean => !onPage || shortcut.shownWith === undefined || present(shortcut.shownWith);
 
 const LABELS: Record<string, string> = {
   ArrowUp: '↑',
