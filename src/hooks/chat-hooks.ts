@@ -44,15 +44,25 @@ export const HOLD_MS = 585_000;
 
 export const hookSecretPath = () => join(homeDir(), 'hooks', 'token');
 
-/** The per-install hook secret (<data>/hooks/token, 0600); made on first use. */
-export function hookSecret(): string {
-  const path = hookSecretPath();
+/** The hook secret kept, or null while there is none yet (nothing is made). */
+export function keptHookSecret(): string | null {
   try {
-    const secret = readFileSync(path, 'utf8').trim();
+    const secret = readFileSync(hookSecretPath(), 'utf8').trim();
     if (/^[0-9a-f]{64}$/.test(secret)) return secret;
   } catch {
     // none yet
   }
+  return null;
+}
+
+/** What a plan or a dry run writes into the hooks while no secret is kept: it makes none. */
+export const PLAN_SECRET = '0'.repeat(64);
+
+/** The per-install hook secret (<data>/hooks/token, 0600); made on first use. */
+export function hookSecret(): string {
+  const kept = keptHookSecret();
+  if (kept) return kept;
+  const path = hookSecretPath();
   privateDir(join(homeDir(), 'hooks'));
   const secret = randomBytes(32).toString('hex');
   writePrivate(path, `${secret}\n`);
@@ -235,11 +245,16 @@ export function chatHooksState(
 /**
  * What `vitrine hooks install` (on) or `uninstall` (off) does to the chat view's hooks: in, posting
  * to the server at host:port with the install's secret; out when off, or when that server listens
- * only beyond this machine.
+ * only beyond this machine. `dryRun` (a plan, --dry-run) makes no secret: the kept one, else
+ * PLAN_SECRET, so the plan still shows the hooks going in.
  */
-export function chatHooksEdit(on: boolean, host: string, port: number): (text: string) => string {
+export function chatHooksEdit(
+  on: boolean,
+  host: string,
+  port: number,
+  { dryRun = false }: { dryRun?: boolean } = {},
+): (text: string) => string {
   const base = on ? hookBase(host, port) : null;
-  return base
-    ? (text) => installChatHooks(text, { base, secret: hookSecret() })
-    : uninstallChatHooks;
+  const secret = () => (dryRun ? (keptHookSecret() ?? PLAN_SECRET) : hookSecret());
+  return base ? (text) => installChatHooks(text, { base, secret: secret() }) : uninstallChatHooks;
 }

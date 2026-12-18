@@ -76,7 +76,7 @@ Outside this folder, and only after you say yes. The install prints this list wi
 |---|---|---|
 | The `vitrine` command | `~/.local/bin/vitrine`, a link to `dist/vitrine` (`VITRINE_BIN_DIR` moves it) | You and your sessions run it |
 | Skills | One link per folder of `skills/` in `~/.claude/skills` | They teach Claude Code how to publish, record, ask and keep the card |
-| Instructions | A marked block in `~/.claude/CLAUDE.md`, from `instructions.md`; the sentences about the vault only while the vault is on | It tells every Claude Code session on this machine how to use Vitrine |
+| Instructions | A marked block in `~/.claude/CLAUDE.md`, from `instructions.md`: about a dozen short rules (look in Vitrine before saying something is missing, show the work on the session's page, keep its card, ask, verify); the lines about the vault, the heavy slot, improvements and the question tool only while each is on, written again when one is switched | Every Claude Code session on this machine reads it; the skills it names carry the detail |
 | Hooks and allow rules | `~/.claude/settings.json`, copied first to `settings.json.vitrine-backup` | Listed below. Everything else in the file stays as it was |
 | The `ask_owner` tool | A user-scope MCP server named `vitrine` in `~/.claude.json` (`claude mcp add --scope user`) | Sessions ask you questions on the board ([docs/questions.md](docs/questions.md)) |
 | Two background services | launchd agents `com.vitrine.server` and `com.vitrine.sessions` in `~/Library/LaunchAgents` (macOS); systemd user units `vitrine.service` and `vitrine-sessions.service` (Linux) | The board at `http://localhost:4747`, listening on `127.0.0.1:4747` only ([On a server](#on-a-server)), and the terminals of the sessions Vitrine runs |
@@ -121,15 +121,16 @@ git pull && ./install.sh
 
 Run the install right after the pull: the skills are links into this folder, so the pull changes what every session reads at once, and the hooks call the built command. The install rebuilds when the sources changed and restarts the server. It lists and asks only when something outside the folder changes (a new hook, rule or skill, a changed service); otherwise it asks nothing.
 
-The session daemon keeps running the build it started with, so the sessions in its terminals go on. The install restarts it by itself only when its protocol changed, and says so. `./install.sh --restart-sessions` restarts it now, to run the new build: every terminal it runs ends, and those sessions come back sleeping and resume when you open or prompt them. `vitrine doctor` says when the daemon runs older code.
+The session daemon keeps running the build it started with, so the sessions in its terminals go on. The install restarts it by itself only when its protocol changed, and names that restart in its list before it asks. `./install.sh --restart-sessions` restarts it now, to run the new build: every terminal it runs ends, and those sessions come back sleeping and resume when you open or prompt them. `vitrine doctor` says when the daemon runs older code.
 
 ### Uninstall and what stays
 
 ```bash
-./install.sh --uninstall
+vitrine uninstall                 # from any folder, in your own terminal
+./install.sh --uninstall          # the same, from the checkout
 ```
 
-It lists what it will remove and asks the same way: the command link, the skill links, the `CLAUDE.md` block, the hooks and allow rules with `settings.json.vitrine-backup`, the `ask_owner` entry, and both services (the sessions running in the daemon end). It leaves, and prints where: your data (`data/`, or `VITRINE_HOME`), Playwright's browsers if `vitrine setup-browser` downloaded them (`~/Library/Caches/ms-playwright` on macOS, `~/.cache/ms-playwright` on Linux, shared with any other project using Playwright), and this folder. Nothing else of Vitrine's stays on the machine; delete those to remove the rest.
+`vitrine uninstall` runs the uninstall of the checkout it was built in. It lists what it will remove and what stays, and asks the same way (`--yes` goes ahead without asking; without a terminal and without `--yes` it stops with exit 2, and inside a Claude Code session it is refused): the command link, the skill links, the `CLAUDE.md` block, the hooks and allow rules with `settings.json.vitrine-backup`, the `ask_owner` entry, and both services (the sessions running in the daemon end). It leaves, and prints where: your data (`data/`, or `VITRINE_HOME`), Playwright's browsers if `vitrine setup-browser` downloaded them (`~/Library/Caches/ms-playwright` on macOS, `~/.cache/ms-playwright` on Linux, shared with any other project using Playwright), and this folder. `vitrine uninstall` then prints each of those with its size where it counts and the `rm -rf` that removes it; `vitrine uninstall --delete-data` also deletes the data folder once you type its name (never with `--yes` alone). Nothing else of Vitrine's stays on the machine. Settings ends with the same command to copy.
 
 ### For the repository's own deploy
 

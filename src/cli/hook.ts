@@ -777,8 +777,11 @@ async function hooksCommand(input: Input): Promise<void> {
     const bin = input.str('bin') ?? Bun.which('vitrine') ?? process.execPath;
     // The heavy slot's hooks follow "Coordinate heavy commands": in while it is on, out when not.
     const slot = readConfig().enabled;
-    // The chat view's http hooks post to this install's server (src/hooks/chat-hooks.ts).
-    const chat = chatHooksEdit(install, listenHost(), listenPort());
+    const plan = input.flag('plan');
+    const dryRun = plan || input.flag('dry-run');
+    // The chat view's http hooks post to this install's server (src/hooks/chat-hooks.ts). A plan or
+    // a dry run makes no secret: install.sh asks before anything is written.
+    const chat = chatHooksEdit(install, listenHost(), listenPort(), { dryRun });
     // The question tool (docs/questions.md): ask_owner for every session, and PreToolUse on
     // AskUserQuestion, while its setting is on (on by default: no store yet is not made here).
     const ask = install && (!existsSync(dbPath()) || getSettings(open()).questionTool !== false);
@@ -787,8 +790,6 @@ async function hooksCommand(input: Input): Promise<void> {
     const edit = install
       ? (t: string) => chat(installHooks(t, bin, { slot, ask, vault }))
       : (t: string) => chat(uninstallHooks(t));
-    const plan = input.flag('plan');
-    const dryRun = plan || input.flag('dry-run');
     const mcp = await syncMcpEntry(ask, bin, { dryRun });
     const backup = backupPath(file);
     if (plan) {

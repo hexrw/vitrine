@@ -1,6 +1,6 @@
 ---
 name: vitrine-records
-description: Use when starting real work in a session (a feature, a fix, an investigation, a review, ops), when the work's goal or acceptance criteria become clear, before and after running a check, when making a decision the user would want explained, when changing anything outside git or Ansible, when a question only the user can answer comes up, when you ask the user to do something outside the chat (post a comment, send a message, a manual step), when the user tells you something they did or decided, when a Vitrine reminder or `vitrine card` names something missing, and before reporting work done.
+description: Use when starting real work in a session (a feature, a fix, an investigation, a review, ops), when the work's goal or acceptance criteria become clear, before and after running a check, when making a decision the user would want explained, when changing anything outside version control, when a question only the user can answer comes up, when you ask the user to do something outside the chat (post a comment, send a message, a manual step), when the user tells you something they did or decided, when a Vitrine reminder or `vitrine card` names something missing, and before reporting work done.
 ---
 
 # Keeping the session's card
@@ -17,7 +17,7 @@ Claude Code already keeps the task list, the session's status, what it waits for
 | Acceptance criteria | With the goal, each one checkable | `vitrine criterion "The total drops" "Checkout shows the new total"` |
 | Decision | A choice the user would ask about later, or a finding | `vitrine decision "Recompute on the server" --why "one source of truth" --rejected "In the browser: drifts"` |
 | Check | Each time you verify something: what, how, result | `vitrine verify "Cart test" --how test --result passed --cmd "bun test tests/cart.test.ts"` |
-| Untracked change | The moment you change anything outside git or Ansible | `vitrine untracked "Raised the PHP memory limit" --where web-1:/etc/php/8.3/fpm/php.ini --undo "set it back to 256M"` |
+| Untracked change | The moment you change anything outside version control | `vitrine untracked "Raised the PHP memory limit" --where web-1:/etc/php/8.3/fpm/php.ini --undo "set it back to 256M"` |
 | Question | Only the user can answer it; say what you do meanwhile, and the likely answers | `vitrine question "Keep the old coupon endpoint?" --default "keep it for one release" --option "Keep it" --option "Remove it"` |
 | Action item | You ask the user to do something outside this chat | `vitrine action "Post the review reply on PR 7" --kind comment --where URL --draft - < reply.md` |
 | Human action | The user tells you they did or decided something | `vitrine human "Approved dropping the old endpoint" --approved --asked --re q1` |
@@ -53,7 +53,7 @@ Change a record with `vitrine mark REF [STATE]`: `vitrine mark c1 met -e 12`, `v
 
 ## Changes outside version control
 
-Anything not tracked in git or code must always be recorded; Ansible counts as tracked. That covers a server you changed over ssh, a database row you updated, a cloud resource, a service or account setting, a secret, a cron job, a package installed on a machine, and a file in no repository. Record it when you make it, with how to undo it; later mark it `undone` (reverted) or `captured` (now in git or Ansible). A session that changed nothing of the kind can say so: `vitrine untracked --none`.
+Anything not tracked in version control must always be recorded; configuration kept in a repository counts as tracked. That covers a server you changed over ssh, a database row you updated, a cloud resource, a service or account setting, a secret, a cron job, a package installed on a machine, and a file in no repository. Record it when you make it, with how to undo it; later mark it `undone` (reverted) or `captured` (now in version control). A session that changed nothing of the kind can say so: `vitrine untracked --none`.
 
 `--where` takes several places separated by commas, and a folder covers the files beneath it. `--target` is inferred from a path (file), `host:/path` or `user@host` (server), a database URL (database) or another URL (service); give it otherwise.
 

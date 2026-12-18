@@ -125,8 +125,15 @@ change() {
     echo "changed: $1"
   fi
 }
-# A change that writes nothing outside this folder (a restart): never in the plan.
+# A change that writes nothing outside this folder (a restart): never in the plan, except the
+# session daemon's restart while it runs (sessions_restart_plan).
 run_change() { [ -n "$PLAN" ] || change "$1"; }
+# sessions_restart_plan <why> <running|stopped>: in the plan, the session daemon's restart when one
+# runs now, since the restart ends every terminal it runs; the person sees it before answering.
+sessions_restart_plan() {
+  [ -n "$PLAN" ] && [ "$2" = running ] || return 0
+  echo "plan: restart the session daemon because $1: the sessions running in it end and come back sleeping"
+}
 # Runs a command, except in a dry run.
 apply() { [ -n "$DRY" ] || "$@"; }
 
@@ -167,23 +174,41 @@ write_file() {
 
 # block add|remove <what>: the marked block in Claude's instructions, from instructions.md with
 # the parts it marks for a setting kept only while the setting is on (src/hooks/instructions.ts):
-# the vault's sentences while the vault is on.
+# the vault's sentences while the vault is on, the heavy slot's line while the slot is on (its
+# config's "enabled"), the improvements' line while improvements are on and the ask_owner tool's
+# words while the question tool is on. Without a store yet, each setting's default.
 block() {
   vault=false
+  improvements=true
+  questions=true
   if [ "$1" = add ] && [ -x "$BINARY" ] && [ -f "$DATA/vitrine.db" ]; then
-    vault=$("$BINARY" settings get vault 2>/dev/null) || vault=false
+    vault=$(VITRINE_HOME=$DATA "$BINARY" settings get vault 2>/dev/null) || vault=false
+    improvements=$(VITRINE_HOME=$DATA "$BINARY" settings get improvements 2>/dev/null) || improvements=true
+    questions=$(VITRINE_HOME=$DATA "$BINARY" settings get questionTool 2>/dev/null) || questions=true
   fi
   # shellcheck disable=SC2016 # JavaScript, not shell
-  out=$(cd / && ACTION=$1 MEMORY=$MEMORY ROOT=$ROOT VAULT=$vault DRY=$DRY "$BUN" -e '
+  out=$(cd / && ACTION=$1 MEMORY=$MEMORY ROOT=$ROOT DATA=$DATA VAULT=$vault IMPROVEMENTS=$improvements \
+    QUESTIONS=$questions DRY=$DRY "$BUN" -e '
     const fs = require("node:fs");
-    const { ACTION, MEMORY: path, ROOT, VAULT, DRY } = process.env;
+    const { ACTION, MEMORY: path, ROOT, DATA, VAULT, IMPROVEMENTS, QUESTIONS, DRY } = process.env;
     const { blockText, instructionsBody } = require(`${ROOT}/src/hooks/instructions.ts`);
     let text = "";
     try {
       text = fs.readFileSync(path, "utf8");
     } catch {}
+    // The heavy slot is off until its config says on (src/core/slot-config.ts).
+    let slot = false;
+    try {
+      slot = JSON.parse(fs.readFileSync(`${DATA}/slot/config.json`, "utf8"))?.enabled === true;
+    } catch {}
+    const flags = {
+      vault: VAULT === "true",
+      slot,
+      improvements: IMPROVEMENTS !== "false",
+      questionTool: QUESTIONS !== "false",
+    };
     const source = ACTION === "add" ? fs.readFileSync(`${ROOT}/instructions.md`, "utf8") : "";
-    const next = blockText(text, ACTION, instructionsBody(source, { vault: VAULT === "true" }));
+    const next = blockText(text, ACTION, instructionsBody(source, flags));
     if (next.did) {
       if (!DRY) fs.writeFileSync(path, next.text);
       console.log(next.did);
@@ -263,6 +288,8 @@ service_path() {
   printf '%s:/usr/local/bin:/usr/bin:/bin\n' "$dirs"
 }
 
+# The server's launchd agent. Standard priority, like the session daemon's: under Background a busy
+# machine gave the server no CPU, so it did not answer for minutes and requests were lost.
 plist() {
   cat <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -280,13 +307,15 @@ plist() {
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>ProcessType</key><string>Background</string>
+  <key>ProcessType</key><string>Standard</string>
   <key>StandardOutPath</key><string>$DATA/server.log</string>
   <key>StandardErrorPath</key><string>$DATA/server.log</string>
 </dict></plist>
 EOF
 }
 
+# The server's systemd user unit, at the user manager's normal priority (no Nice=, no idle
+# scheduling), as the launchd agent above.
 unit() {
   cat <<EOF
 [Unit]
@@ -485,6 +514,7 @@ if [ -n "$UNINSTALL" ]; then
     if [ -n "$PLANNED" ]; then
       echo "Vitrine will remove, outside $ROOT:"
       printf '%s\n' "$PLANNED" | sed 's/^/  /'
+      echo "It keeps your data ($DATA), Playwright's browsers and this folder."
       confirm
     fi
   fi
@@ -618,9 +648,15 @@ SERVICE_PATH=$(service_path)
 if [ -z "$SERVICE" ]; then
   echo "no server installed (--no-service). Run it with: vitrine serve"
 elif [ "$(uname)" = Darwin ]; then
-  write_file "$PLIST" "$(plist "$SERVICE_PATH")" \
-    "the server: launchd agent $PLIST, started at login; the board at $OPEN (listening on $LISTEN)" &&
-    RESTART=1
+  what="the server: launchd agent $PLIST, started at login; the board at $OPEN (listening on $LISTEN)"
+  if [ -f "$PLIST" ]; then
+    what="the server's launchd agent $PLIST rewritten, and the server started again with it"
+    # An agent written before the server ran at normal priority.
+    ! grep -qF '<string>Background</string>' "$PLIST" ||
+      what="$what: normal priority (ProcessType Standard instead of Background), so it keeps answering while the machine is busy"
+  fi
+  # A changed agent is registered again (bootout, bootstrap) below.
+  write_file "$PLIST" "$(plist "$SERVICE_PATH")" "$what" && RESTART=1
   launchd_loaded || RESTART=1
   if [ -n "$RESTART" ]; then
     run_change "server restart (launchd: $LABEL)"
@@ -664,9 +700,11 @@ elif [ "$(uname)" = Darwin ]; then
   write_file "$SPLIST" "$(sessions_plist "$SERVICE_PATH")" \
     "the session daemon: launchd agent $SPLIST, started at login; it runs the terminals of the sessions Vitrine starts" &&
     SRESTART="its launchd agent changed"
-  launchd_loaded "$SLABEL" || SRESTART=${SRESTART:-"it was not running"}
+  srunning=running
+  launchd_loaded "$SLABEL" || { srunning=stopped; SRESTART=${SRESTART:-"it was not running"}; }
   SRESTART=${SRESTART:-$(sessions_restart_reason)}
   if [ -n "$SRESTART" ]; then
+    sessions_restart_plan "$SRESTART" "$srunning"
     run_change "session daemon restart (launchd: $SLABEL) because $SRESTART; running sessions end and come back sleeping"
     if [ -z "$DRY" ]; then
       mark_sessions_stop
@@ -686,10 +724,12 @@ elif command -v systemctl >/dev/null 2>&1; then
       "the session daemon, started at login (systemctl --user enable vitrine-sessions.service)"
     [ -n "$DRY" ] || systemctl --user enable vitrine-sessions.service >/dev/null 2>&1 || true
   fi
+  srunning=running
   systemctl --user is-active --quiet vitrine-sessions.service 2>/dev/null ||
-    SRESTART=${SRESTART:-"it was not running"}
+    { srunning=stopped; SRESTART=${SRESTART:-"it was not running"}; }
   SRESTART=${SRESTART:-$(sessions_restart_reason)}
   if [ -n "$SRESTART" ]; then
+    sessions_restart_plan "$SRESTART" "$srunning"
     run_change "session daemon restart (systemd user unit: vitrine-sessions.service) because $SRESTART; running sessions end and come back sleeping"
     mark_sessions_stop
     apply systemctl --user restart vitrine-sessions.service

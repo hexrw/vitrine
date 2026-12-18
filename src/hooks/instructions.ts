@@ -1,22 +1,45 @@
 // The Vitrine block in Claude Code's global instructions (~/.claude/CLAUDE.md), from
 // instructions.md. A part of it that only fits an install with a feature on is marked in
 // instructions.md, `<!-- if vault -->...<!-- end vault -->`, and is in the block only while that
-// setting is on; the markers never are. install.sh writes the block through blockText (its inline
-// script requires this file, so it imports nothing but Node's own modules); a switch of the
-// setting rewrites a block that is there through refreshBlock (src/hooks/follow-settings.ts).
+// feature is on; the markers never are. The features: the vault (`vault`), the heavy slot (its
+// config's `enabled`), improvements (`improvements`) and the question tool (`questionTool`).
+// install.sh writes the block through blockText (its inline script requires this file, so it
+// imports nothing but Node's own modules); a switch of one of them rewrites a block that is there
+// through refreshBlock (src/hooks/follow-settings.ts).
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 
 export const BLOCK_START = '<!-- vitrine:start (managed by vitrine/install.sh) -->';
 export const BLOCK_END = '<!-- vitrine:end -->';
 
-/** The settings a marked part follows, by the name in its markers. */
-export type BlockFlags = { vault: boolean };
+/** The features a marked part follows, by the name in its markers. */
+export interface BlockFlags {
+  vault: boolean;
+  slot: boolean;
+  improvements: boolean;
+  questionTool: boolean;
+}
+
+/** Every marked part in: what an unknown name gets too. */
+export const ALL_ON: BlockFlags = {
+  vault: true,
+  slot: true,
+  improvements: true,
+  questionTool: true,
+};
+
+/** Every marked part out. */
+export const ALL_OFF: BlockFlags = {
+  vault: false,
+  slot: false,
+  improvements: false,
+  questionTool: false,
+};
 
 const MARKED = /<!-- if (\w+) -->([\s\S]*?)<!-- end \1 -->/g;
 
 /** instructions.md as the block holds it: each marked part kept while its setting is on. */
 export function instructionsBody(source: string, flags: BlockFlags): string {
-  const on: Partial<Record<string, boolean>> = flags;
+  const on: Partial<Record<string, boolean>> = { ...flags };
   // A name no setting answers keeps its part: only a known setting that is off takes one out.
   return source.replace(MARKED, (_, name: string, part: string) =>
     on[name] === false ? '' : part,
