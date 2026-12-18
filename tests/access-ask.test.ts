@@ -2,25 +2,34 @@
 // docs/access.md "When a session asks"): what reads like a missing login or tool; a first ask
 // with things found turned back, not recorded; the next nearly same ask recorded with a line for
 // the owner; --looked with and without a search of the session's own; nothing found; an unrelated
-// question untouched; the vault locked and off; a provide action item; the ask_owner tool the
+// question untouched; the vault locked and off, where the check still runs (a connection turns a
+// token ask back, partial matches are recorded at once, off says nothing of the vault); commands
+// and skills answering a tool ask, not a login ask; a provide action item; the ask_owner tool the
 // same. Against a bridge in this process sharing the command's store.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { and, eq } from 'drizzle-orm';
+import { ASK_TURNED_BACK, checkAsk } from '../src/cli/ask-check.ts';
 import { serveMcp } from '../src/cli/mcp.ts';
 import {
   ASK_LINE_LOCKED,
   ASK_LINE_NOTHING,
   ASK_LINE_UNREADABLE,
+  askVaultLine,
   askVerdict,
   foundLine,
   lookedNotFound,
+  type MissingKind,
+  missingKinds,
   nearlySame,
+  passedPast,
   pastLookup,
   readsLikeMissing,
+  relatedLine,
   turnedBackTail,
+  turnsBack,
   withAskLine,
 } from '../src/core/access-ask.ts';
 import { type Db, open } from '../src/core/db.ts';
@@ -53,7 +62,14 @@ const TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
 const ASK = 'I need the 2FA code for billing';
 const AGAIN = 'I need the 2FA code for billing: the Billing entry is for the old site';
 
-const credentials: Credentials = { github: () => null, gitlab: () => null, jira: () => null };
+const GH_TOKEN = 'gh-token-marker-55667788';
+const GH_ASK = 'I need a GitHub token';
+// A connected service: GitHub through the gh CLI, its token never shown.
+const credentials: Credentials = {
+  github: (host) => (host === 'github.com' ? { token: GH_TOKEN, source: 'gh' } : null),
+  gitlab: () => null,
+  jira: () => null,
+};
 let db: Db;
 let vault: Vault;
 let server: Bun.Server<BridgeSocket> | undefined;
@@ -63,6 +79,13 @@ let base = '';
 beforeAll(async () => {
   mkdirSync(join(cli.home, 'terminals'), { recursive: true });
   writeFileSync(join(cli.home, 'terminals', 'token'), `${TOKEN}\n`);
+  // A skill that gives a tool, for a tool ask.
+  const skill = join(cli.claude, 'skills', 'frobnicate-widgets');
+  mkdirSync(skill, { recursive: true });
+  writeFileSync(
+    join(skill, 'SKILL.md'),
+    '---\nname: frobnicate-widgets\ndescription: Use when a tool must frobnicate widgets.\n---\n\nSteps.\n',
+  );
   db = open();
   vault = new Vault({
     dir: join(cli.home, 'vault'),
@@ -174,6 +197,18 @@ describe('reads like a missing login or tool', () => {
       false,
     );
   });
+
+  test('what it lacks: a login, code or token, or a tool', () => {
+    const kinds = (text: string, asking = false) => [...missingKinds(text, { asking })].sort();
+    expect(kinds('I need a GitHub token')).toEqual(['login']);
+    expect(kinds('I need the 2FA code for the billing site')).toEqual(['login']);
+    expect(kinds("I don't have access to the staging database")).toEqual(['login']);
+    expect(kinds('Should I install the gcloud CLI?')).toEqual(['tool']);
+    expect(kinds('I need a tool to resize the screenshots')).toEqual(['tool']);
+    expect(kinds('I need the gcloud tool and a token for it')).toEqual(['login', 'tool']);
+    expect(kinds('Provide the code from the text message', true)).toEqual(['login']);
+    expect(kinds('Which layout do you prefer for the cart?')).toEqual([]);
+  });
 });
 
 describe('the pieces', () => {
@@ -207,31 +242,80 @@ describe('the pieces', () => {
     const searched = { state: 'searched' as const };
     const found = { hits: [hit('Billing')], vault: searched, server: null };
     const none = { again: false, looked: false };
-    expect(askVerdict(found, none)).toEqual({ pass: false });
-    expect(askVerdict(found, { again: true, looked: false })).toEqual({
+    const login: ReadonlySet<MissingKind> = new Set(['login']);
+    expect(askVerdict(found, none, login)).toEqual({ pass: false });
+    expect(askVerdict(found, { again: true, looked: false }, login)).toEqual({
       pass: true,
       line: foundLine([hit('Billing')]),
       past: true,
+      said: passedPast([hit('Billing')]),
     });
-    expect(askVerdict(found, { again: false, looked: true }).pass).toBe(true);
-    expect(askVerdict({ ...found, hits: [] }, none)).toMatchObject({ line: ASK_LINE_NOTHING });
-    expect(askVerdict({ ...found, vault: { state: 'locked' } }, none)).toMatchObject({
+    expect(askVerdict(found, { again: false, looked: true }, login).pass).toBe(true);
+    expect(askVerdict({ ...found, hits: [] }, none, login)).toMatchObject({
+      line: ASK_LINE_NOTHING,
+    });
+    // The vault's state decides only what is said of it, never whether the check runs.
+    expect(askVerdict({ ...found, vault: { state: 'locked' } }, none, login)).toEqual({
+      pass: false,
+    });
+    expect(askVerdict({ ...found, vault: { state: 'off' } }, none, login)).toEqual({ pass: false });
+    expect(askVerdict({ ...found, hits: [], vault: { state: 'locked' } }, none, login)).toEqual({
       pass: true,
-      line: ASK_LINE_LOCKED,
+      line: `${ASK_LINE_NOTHING} ${ASK_LINE_LOCKED}`,
+      past: false,
+      said: null,
     });
-    expect(askVerdict({ ...found, vault: { state: 'unreadable' } }, none)).toMatchObject({
-      line: ASK_LINE_UNREADABLE,
+    expect(
+      askVerdict({ ...found, hits: [], vault: { state: 'unreadable' } }, none, login),
+    ).toMatchObject({ line: `${ASK_LINE_NOTHING} ${ASK_LINE_UNREADABLE}` });
+    expect(askVerdict({ ...found, hits: [], vault: { state: 'off' } }, none, login)).toMatchObject({
+      line: ASK_LINE_NOTHING,
     });
-    expect(askVerdict({ ...found, vault: { state: 'off' } }, none)).toMatchObject({
-      pass: true,
-      line: null,
-    });
-    expect(askVerdict({ ...found, server: 'down' }, none)).toMatchObject({
+    expect(askVaultLine('off')).toBeNull();
+    expect(askVaultLine('locked')).toBe(ASK_LINE_LOCKED);
+    expect(askVerdict({ ...found, server: 'down' }, none, login)).toMatchObject({
       pass: true,
       line: null,
     });
     expect(foundLine([hit('Billing'), hit('GitHub github.com')])).toBe(
       'Vitrine found 2 things that might cover this; the session says they do not: Billing, GitHub github.com.',
+    );
+  });
+
+  test('what turns an ask back: a whole match that gives what is asked', () => {
+    const searched = { state: 'searched' as const };
+    const none = { again: false, looked: false };
+    const login: ReadonlySet<MissingKind> = new Set(['login']);
+    const tool: ReadonlySet<MissingKind> = new Set(['tool']);
+    const both: ReadonlySet<MissingKind> = new Set(['login', 'tool']);
+    const connection: AccessHit = { ...hit('GitHub github.com'), kind: 'connection' };
+    const partial: AccessHit = { ...connection, partial: true };
+    const command: AccessHit = { ...hit('vitrine deploy'), kind: 'command' };
+    const skill: AccessHit = { ...hit('deploy-staging'), kind: 'skill' };
+    const verdict = (hits: AccessHit[], kinds: ReadonlySet<MissingKind>) =>
+      askVerdict({ hits, vault: searched, server: null }, none, kinds);
+    // Partial matches only: recorded at once, named for the owner and the session.
+    const related = relatedLine([partial]);
+    expect(related).toBe('Vitrine found 1 thing that might be related: GitHub github.com.');
+    expect(verdict([partial], login)).toEqual({
+      pass: true,
+      line: related,
+      past: false,
+      said: related,
+    });
+    // A command or a skill that holds every word answers a tool ask, not a login ask.
+    expect(verdict([command], login)).toMatchObject({ pass: true, line: relatedLine([command]) });
+    expect(verdict([skill], login).pass).toBe(true);
+    expect(verdict([command], tool)).toEqual({ pass: false });
+    expect(verdict([skill], tool)).toEqual({ pass: false });
+    expect(verdict([command], both)).toEqual({ pass: false });
+    // A connection or a vault entry answers a login ask, not a tool ask.
+    expect(verdict([connection], login)).toEqual({ pass: false });
+    expect(verdict([hit('Billing')], login)).toEqual({ pass: false });
+    expect(verdict([connection], tool).pass).toBe(true);
+    expect(turnsBack(partial, both)).toBe(false);
+    expect(relatedLine([connection, command])).toBe(
+      'Vitrine found 2 things that might be related: GitHub github.com, vitrine deploy.',
     );
   });
 
@@ -401,19 +485,100 @@ describe('the ask_owner tool', () => {
 });
 
 describe('the vault locked or off', () => {
-  test('locked: said to the session, recorded with the line', async () => {
+  test('locked: the check runs; one line says so to the session and the owner', async () => {
     vault.lock('owner');
     const run = await as('ask-locked', ['question', ASK, '--default', 'wait']);
     expect(run.code).toBe(0);
-    expect(run.out).toContain(ACCESS_VAULT_LOCKED);
-    expect(questions('ask-locked')[0]?.detail).toBe(ASK_LINE_LOCKED);
+    expect(run.out).toContain(ASK_LINE_LOCKED);
+    expect(run.out).not.toContain(ACCESS_VAULT_LOCKED);
+    // Nothing else holds the words: searched, nothing matches, the vault not searched.
+    expect(questions('ask-locked')[0]?.detail).toBe(`${ASK_LINE_NOTHING} ${ASK_LINE_LOCKED}`);
   });
 
-  test('off: said to the session, recorded with nothing added', async () => {
+  test('locked: a connection still turns a token ask back', async () => {
+    const run = await as('ask-locked-gh', ['question', GH_ASK, '--default', 'wait']);
+    expect(run.code).toBe(ASK_TURNED_BACK);
+    expect(run.out).toContain(ASK_LINE_LOCKED);
+    expect(run.out).toContain('1. GitHub github.com  [connection]');
+    expect(questions('ask-locked-gh')).toHaveLength(0);
+  });
+
+  test('off: nothing found is recorded as such, and nothing is said of the vault', async () => {
     setSettings(db, { vault: false });
     const run = await as('ask-off', ['question', ASK, '--default', 'wait']);
     expect(run.code).toBe(0);
-    expect(run.out).toContain(ACCESS_VAULT_OFF);
-    expect(questions('ask-off')[0]?.detail ?? null).toBeNull();
+    expect(run.out).not.toContain(ACCESS_VAULT_OFF);
+    expect(run.out).not.toMatch(/vault/i);
+    expect(questions('ask-off')[0]?.detail).toBe(ASK_LINE_NOTHING);
+  });
+
+  test('off: a token of a connected service turns the first ask back, the second is recorded', async () => {
+    const first = await as('off-gh', ['question', GH_ASK, '--default', 'wait']);
+    expect(first.code).toBe(ASK_TURNED_BACK);
+    expect(first.out).toContain(`Not asked yet: Vitrine has 1 thing that may cover "${GH_ASK}".`);
+    expect(first.out).toContain('1. GitHub github.com  [connection]');
+    expect(first.out).toContain('gh auth status');
+    expect(first.out).not.toContain(ACCESS_VAULT_OFF);
+    expect(first.out).not.toContain(GH_TOKEN);
+    expect(questions('off-gh')).toHaveLength(0);
+    const second = await as('off-gh', ['question', GH_ASK, '--default', 'wait']);
+    expect(second.code).toBe(0);
+    expect(second.out).toContain('Vitrine found 1 thing that might cover this (GitHub github.com)');
+    expect(questions('off-gh')[0]?.detail).toBe(foundLine([hit('GitHub github.com')]));
+  });
+
+  test('off: only partial matches: recorded at once, named in one line for both', async () => {
+    const run = await as('off-partial', [
+      'question',
+      'I need a GitHub token for zorbleflux',
+      '--default',
+      'wait',
+    ]);
+    const line = relatedLine([hit('GitHub github.com')]);
+    expect(run.code).toBe(0);
+    expect(run.out).toContain(line);
+    expect(run.out).not.toMatch(/vault/i);
+    expect(questions('off-partial')[0]?.detail).toBe(line);
+  });
+});
+
+/** A command of Vitrine's, as the check is given it. */
+const spec = (name: string, summary: string) => ({
+  name,
+  group: 'run' as const,
+  summary,
+  run: () => {},
+});
+
+describe('commands and skills', () => {
+  test('a login ask is not turned back by a command that merely holds its words', async () => {
+    const checked = await checkAsk(db, 'cmd-login', 'I need access to the quarvex console', {
+      from: 'question',
+      commands: [spec('quarvex', 'Open the quarvex console')],
+    });
+    const line = relatedLine([hit('vitrine quarvex')]);
+    expect(checked).toEqual({ pass: true, line, text: line });
+  });
+
+  test('a tool ask is turned back by a command that holds its words', async () => {
+    const text = 'I need to install the quarvex tool';
+    const commands = [spec('quarvex', 'Install and run the quarvex tool')];
+    const first = await checkAsk(db, 'cmd-tool', text, { from: 'question', commands });
+    expect(first?.pass).toBe(false);
+    expect(first?.text).toContain('1. vitrine quarvex  [command]');
+    const second = await checkAsk(db, 'cmd-tool', text, { from: 'question', commands });
+    expect(second).toMatchObject({ pass: true, line: foundLine([hit('vitrine quarvex')]) });
+  });
+
+  test('a tool ask is turned back by a skill that gives it', async () => {
+    const run = await as('skill-tool', [
+      'question',
+      'I need a tool to frobnicate the widgets',
+      '--default',
+      'wait',
+    ]);
+    expect(run.code).toBe(ASK_TURNED_BACK);
+    expect(run.out).toMatch(/1\. \S*frobnicate-widgets {2}\[skill\]/);
+    expect(questions('skill-tool')).toHaveLength(0);
   });
 });
