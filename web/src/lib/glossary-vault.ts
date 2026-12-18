@@ -10,12 +10,18 @@ export { VAULT_PAGE } from './glossary';
 
 export const NEW_ENTRY = 'New entry';
 export const LOCK_VAULT = 'Lock the vault';
+export const IMPORT_ENTRIES = 'Import entries';
+export const EXPORT_VAULT = 'Export the vault';
+export const NEW_RECOVERY_KEY = 'New recovery key';
 
 /** What the palette finds them by. */
 export const VAULT_PALETTE_WORDS = {
   page: 'vault passwords logins 2fa totp otp one-time codes secrets credentials keys',
   lock: 'lock vault close secure master password',
   newEntry: 'new entry add login password 2fa totp secret vault',
+  import: 'import csv bitwarden vaultwarden 1password logins passwords move in file vault',
+  export: 'export backup csv download file move out logins passwords vault',
+  recoveryKey: 'new recovery key replace rescue lost master password vault',
 } as const;
 
 /** What a row's menu, the sheet's buttons and the palette call each action on an entry. */
@@ -86,11 +92,17 @@ export const VAULT = {
     working: 'Unlocking…',
     wrong: 'That password or recovery key does not open the vault.',
     lockedItself: 'The vault locked itself.',
+    changedOnDisk:
+      'The vault’s file changed on disk (a restore, a copy): unlock again to read it as it is now. Nothing was written over it.',
+    wait: (s: number) => `Too many wrong tries in a row: wait ${s} s before the next one.`,
   },
 
   header: {
     lock: LOCK_VAULT,
     changePassword: 'Change master password…',
+    import: IMPORT_ENTRIES,
+    export: EXPORT_VAULT,
+    recoveryKey: NEW_RECOVERY_KEY,
     locksAt: (time: string) => `Locks itself at ${time} unless used`,
     byRecovery: 'Opened with the recovery key: set a new master password.',
   },
@@ -189,6 +201,91 @@ export const VAULT = {
     done: 'Master password changed',
   },
 
+  /** Import entries: the file, its preview and the import. */
+  importing: {
+    title: IMPORT_ENTRIES,
+    body: 'A CSV export of Bitwarden (or Vaultwarden) or 1Password, a CSV with name, url, username, password, totp and notes columns, or a file this vault exported. It is read in this page; nothing is sent until you import.',
+    file: 'File',
+    filePassword: 'The exported file’s password',
+    open: 'Open the file',
+    opening: 'Opening…',
+    target: 'Into the vault',
+    format: {
+      bitwarden: 'Bitwarden or Vaultwarden CSV',
+      '1password': '1Password CSV',
+      generic: 'CSV with name, url, username, password, totp, notes',
+      vitrine: 'A file this vault exported',
+    },
+    found: (n: number) => (n === 1 ? '1 entry to import' : `${n} entries to import`),
+    withTotp: (n: number) => (n === 1 ? '1 with a 2FA secret' : `${n} with a 2FA secret`),
+    duplicates: (n: number) =>
+      n === 1
+        ? '1 is in that vault already (same name and site): skipped'
+        : `${n} are in that vault already (same name and site): skipped`,
+    duplicatesAdded: (n: number) =>
+      n === 1
+        ? '1 is in that vault already (same name and site): imported too'
+        : `${n} are in that vault already (same name and site): imported too`,
+    addDuplicates: 'Import those too',
+    notesSkipped: (n: number) =>
+      n === 1
+        ? '1 secure note skipped: the vault keeps logins'
+        : `${n} secure notes skipped: the vault keeps logins`,
+    problems: (n: number) => (n === 1 ? '1 row cannot be read' : `${n} rows cannot be read`),
+    at: (line: number, entries: boolean) => (entries ? `Entry ${line}` : `Line ${line}`),
+    submit: (n: number) => (n === 1 ? 'Import 1 entry' : `Import ${n} entries`),
+    working: (done: number, all: number) => `Importing… ${done} of ${all}`,
+    cancel: 'Cancel',
+    done: (n: number, vault: string) =>
+      n === 1 ? `1 entry imported into ${vault}` : `${n} entries imported into ${vault}`,
+    partly: (n: number) => `${n} imported before the import stopped: the rest were not added.`,
+  },
+
+  /** Why an import row cannot be read (vault-import.ts). */
+  importProblem: {
+    header:
+      'The first line names no columns this page knows: Bitwarden’s, 1Password’s, or name, url, username, password, totp and notes.',
+    unclosed: 'A quoted field is not closed before the end of the file.',
+    noName: 'No name and no site.',
+    notLogin: (type: string) => `A Bitwarden ${type}, not a login.`,
+    tooLong: (what: string) => `The ${what} is longer than the vault takes.`,
+    tooManyFields: 'More than 50 custom fields.',
+    empty: 'The file holds no rows.',
+    notCsv: 'Not a CSV file nor a file this vault exported.',
+  },
+
+  exporting: {
+    title: EXPORT_VAULT,
+    body: 'Every entry of every vault, with its values. Your master password again, then the kind of file.',
+    kind: 'Kind of file',
+    vitrine: 'Encrypted file',
+    vitrineHint:
+      'The vault’s own format, sealed with a password you choose now: Import entries on another Vitrine opens it with that password.',
+    csv: 'Plain CSV',
+    csvHint:
+      'name, url, username, password, totp, notes, fields, vault: for another password manager. Not protected at all.',
+    master: 'Master password',
+    filePassword: 'The file’s password',
+    filePasswordAgain: 'The file’s password again',
+    submit: 'Export',
+    working: 'Exporting…',
+    cancel: 'Cancel',
+    plainTitle: 'Write every password in the clear?',
+    plainBody:
+      'The CSV file is not protected: anyone or anything that reads it (a synced folder, a backup, another app) has every password, 2FA secret and note in it. Delete it as soon as it is imported elsewhere.',
+    plainConfirm: 'Export the plain CSV',
+    done: (n: number) => (n === 1 ? '1 entry exported' : `${n} entries exported`),
+  },
+
+  newKey: {
+    title: NEW_RECOVERY_KEY,
+    body: 'A new recovery key replaces the current one, which stops opening the vault. The master password stays as it is.',
+    master: 'Master password',
+    submit: 'Make a new recovery key',
+    working: 'Making…',
+    cancel: 'Cancel',
+  },
+
   remove: {
     title: (name: string) => `Delete ${name}?`,
     body: 'Its password, 2FA secret and notes go for good. The record of its uses stays.',
@@ -235,6 +332,10 @@ export const VAULT = {
     code: 'The 2FA code could not be made',
     password: 'The master password could not be changed',
     vault: 'The vault could not be changed',
+    import: 'The entries could not be imported',
+    open: 'The file could not be read',
+    export: 'The vault could not be exported',
+    recoveryKey: 'No new recovery key was made',
   },
 } as const;
 
@@ -243,6 +344,7 @@ export const VAULT_WHO: Record<VaultWho, string> = {
   page: 'This page',
   session: 'A session',
   vitrine: 'Vitrine',
+  shell: 'A command outside a session',
 };
 
 /** What was done, in the record. */
@@ -263,6 +365,9 @@ export const VAULT_ACTS: Record<VaultAct, string> = {
   listed: 'Listed or searched entries',
   run: 'Handed to a program',
   access: 'Looked for a login or a tool',
+  export: 'Exported',
+  import: 'Opened an exported file',
+  'recovery-key': 'Made a new recovery key',
 };
 
 /**
@@ -277,6 +382,8 @@ export const VAULT_DETAIL: Readonly<Record<string, string>> = {
   sleep: 'the Mac slept',
   off: 'the setting went off',
   stop: 'Vitrine stopped',
+  changed: 'its file changed on disk',
+  import: 'imported',
   name: 'name',
   site: 'site',
   username: 'user name',

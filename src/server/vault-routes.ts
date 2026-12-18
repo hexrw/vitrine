@@ -7,7 +7,9 @@
 // them to it.
 //
 // With the `vault` setting off every route answers 403 before anything reads the file, and an
-// unlocked vault locks. No answer but reveal holds a secret value; code holds the current code.
+// unlocked vault locks. No answer but reveal, an export and an opened export file holds a secret
+// value; code holds the current code. A restore never goes through this server: `vitrine restore`
+// refuses while it answers, and an open vault whose file changes on disk locks (vault.ts).
 
 import { eq } from 'drizzle-orm';
 import type { Context, Hono, Next } from 'hono';
@@ -16,6 +18,7 @@ import type { Db } from '../core/db.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
 import {
+  createEntries,
   createEntry,
   createVault,
   deleteEntry,
@@ -29,12 +32,15 @@ import {
   updateVault,
 } from '../core/vault/contents.ts';
 import { VaultError, type VaultErrorCode } from '../core/vault/errors.ts';
+import { exportPlain, exportSealed, openExport } from '../core/vault/export.ts';
 import { listUses } from '../core/vault/uses.ts';
 import { PAGE, type Vault, type VaultProof } from '../core/vault/vault.ts';
 import type {
   VaultCodeResponse,
   VaultEntriesResponse,
   VaultEntryResponse,
+  VaultExportResponse,
+  VaultImportOpenResponse,
   VaultRevealField,
   VaultRevealResponse,
   VaultSaved,
@@ -63,6 +69,8 @@ export const STATUS: Record<VaultErrorCode, ContentfulStatusCode> = {
   'not-found': 404,
   'bad-input': 400,
   'in-use': 409,
+  changed: 423,
+  'too-soon': 429,
 };
 
 const REVEAL_FIELDS: readonly VaultRevealField[] = ['password', 'notes', 'totp', 'field'];
@@ -123,6 +131,19 @@ function proofOf(b: Record<string, unknown>): VaultProof {
   if (typeof b.password === 'string') return { password: b.password };
   if (typeof b.recoveryKey === 'string') return { recoveryKey: b.recoveryKey };
   throw new VaultError('bad-input', 'Give the master password or the recovery key.');
+}
+
+/** The master password alone (the recovery key is no proof for these). */
+function passwordOf(
+  b: Record<string, unknown>,
+  key = 'password',
+  what = 'the master password',
+): string {
+  const value = b[key];
+  if (typeof value !== 'string' || value === '') {
+    throw new VaultError('bad-input', `Give ${what}.`);
+  }
+  return value;
 }
 
 function newPasswordOf(b: Record<string, unknown>, key: string): string {
@@ -199,6 +220,54 @@ export function vaultRoutes(app: Hono, db: Db, vault: Vault): void {
     }),
   );
 
+  // A new recovery key: the master password again; the old key stops working.
+  app.post(`${VAULT_PREFIX}/recovery`, (c) =>
+    run(c, async () => {
+      const recoveryKey = await vault.newRecoveryKey(passwordOf(await body(c)), PAGE);
+      return { status: vault.status(), recoveryKey } satisfies VaultSetupResponse;
+    }),
+  );
+
+  // ----------------------------------------------------------------- export and import
+  // The master password again. `vitrine`: the vault in its own format under the file's own
+  // password; `csv`: every entry with its values, which the page writes. Recorded, never a value.
+  app.post(`${VAULT_PREFIX}/export`, (c) =>
+    run(c, async () => {
+      const b = await body(c);
+      const password = passwordOf(b);
+      if (b.format === 'vitrine') {
+        const out = await exportSealed(
+          vault,
+          password,
+          passwordOf(b, 'filePassword', 'the file’s own password'),
+          PAGE,
+        );
+        return { count: out.count, file: out.file } satisfies VaultExportResponse;
+      }
+      if (b.format !== 'csv') throw new VaultError('bad-input', 'Export as vitrine or csv.');
+      const entries = await exportPlain(vault, password, PAGE);
+      return { count: entries.length, entries } satisfies VaultExportResponse;
+    }),
+  );
+
+  // An exported vault file opened with its password: its entries for the page's preview. Nothing
+  // is added here; the page adds what the owner keeps through POST /entries.
+  app.post(`${VAULT_PREFIX}/import/open`, (c) =>
+    run(c, async () => {
+      const b = await body(c);
+      if (typeof b.file !== 'string' || b.file === '') {
+        throw new VaultError('bad-input', 'Give the exported file’s text.');
+      }
+      const entries = await openExport(
+        vault,
+        b.file,
+        passwordOf(b, 'password', 'the file’s password'),
+        PAGE,
+      );
+      return { entries } satisfies VaultImportOpenResponse;
+    }),
+  );
+
   // ---------------------------------------------------------------------------- vaults
   app.get(`${VAULT_PREFIX}/vaults`, (c) =>
     run(c, () => ({ vaults: listVaults(vault) }) satisfies VaultsResponse),
@@ -250,10 +319,19 @@ export function vaultRoutes(app: Hono, db: Db, vault: Vault): void {
     ),
   );
 
+  // One entry, or `{ entries: [...], note: 'import' }`: several in one write, all or none.
   app.post(`${VAULT_PREFIX}/entries`, (c) =>
     run(
       c,
-      async () => ({ entry: createEntry(vault, await body(c), PAGE) }) satisfies VaultEntryResponse,
+      async () => {
+        const b = await body(c);
+        if (!('entries' in b))
+          return { entry: createEntry(vault, b, PAGE) } satisfies VaultEntryResponse;
+        const note = b.note === 'import' ? 'import' : null;
+        return {
+          entries: createEntries(vault, b.entries, PAGE, note),
+        } satisfies VaultEntriesResponse;
+      },
       201,
     ),
   );

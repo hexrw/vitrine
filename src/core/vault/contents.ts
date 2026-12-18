@@ -326,6 +326,75 @@ const named = (input: EntryInput): string | null =>
 const creator = (by: VaultCaller): string =>
   by.who === 'session' ? (by.sessionId ?? 'session') : by.who;
 
+/** The most entries one request adds (an import's batch). */
+export const MAX_BATCH = 500;
+
+/** New entries sealed, none written yet: each in Global unless `vaultId` names another vault. */
+function newEntries(
+  vault: Vault,
+  key: Buffer,
+  file: VaultFile,
+  inputs: readonly EntryInput[],
+  by: VaultCaller,
+): Opened<EntryData>[] {
+  const vaults = openVaults(key, file);
+  const global = vaults.find((v) => v.data.global);
+  if (!global) throw new VaultError('damaged');
+  const ids = new Set(vaults.map((v) => v.record.id));
+  const at = vault.now();
+  return inputs.map((input, i) => {
+    const where = inputs.length > 1 ? `Entry ${i + 1}: ` : '';
+    try {
+      if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+        throw bad('An entry is a JSON object.');
+      }
+      if (input.name === undefined) throw bad('The name is required.');
+      const empty: EntryData = {
+        vaultId: global.record.id,
+        name: '',
+        site: null,
+        username: null,
+        password: null,
+        totp: null,
+        notes: null,
+        fields: [],
+        createdBy: creator(by),
+        createdAt: at,
+        updatedAt: at,
+      };
+      const data = applyInput(empty, input, ids);
+      return { record: sealRecord(key, entryAd, newVaultId(), 1, data), data };
+    } catch (error) {
+      if (error instanceof VaultError && where) {
+        throw new VaultError(error.code, `${where}${error.message}`);
+      }
+      throw error;
+    }
+  });
+}
+
+/** Writes new entries in one save and records each; `note` joins the record's detail. */
+function addEntries(
+  vault: Vault,
+  inputs: readonly EntryInput[],
+  by: VaultCaller,
+  note: string | null,
+): VaultEntrySummary[] {
+  const { key, file } = vault.use();
+  const made = newEntries(vault, key, file, inputs, by);
+  vault.save({ ...file, entries: [...file.entries, ...made.map((m) => m.record)] });
+  made.forEach(({ record, data }, i) => {
+    vault.record(by, {
+      act: 'add',
+      vaultId: data.vaultId,
+      entryId: record.id,
+      entryName: data.name,
+      detail: [named(inputs[i] ?? {}), note].filter(Boolean).join('; ') || null,
+    });
+  });
+  return made.map(summary);
+}
+
 /** A new entry, in Global unless `vaultId` names another vault; `note` joins the record's detail. */
 export function createEntry(
   vault: Vault,
@@ -333,36 +402,25 @@ export function createEntry(
   by: VaultCaller = PAGE,
   note: string | null = null,
 ): VaultEntrySummary {
-  const { key, file } = vault.use();
-  const vaults = openVaults(key, file);
-  const global = vaults.find((v) => v.data.global);
-  if (!global) throw new VaultError('damaged');
-  if (input.name === undefined) throw bad('The name is required.');
-  const at = vault.now();
-  const empty: EntryData = {
-    vaultId: global.record.id,
-    name: '',
-    site: null,
-    username: null,
-    password: null,
-    totp: null,
-    notes: null,
-    fields: [],
-    createdBy: creator(by),
-    createdAt: at,
-    updatedAt: at,
-  };
-  const data = applyInput(empty, input, new Set(vaults.map((v) => v.record.id)));
-  const record = sealRecord(key, entryAd, newVaultId(), 1, data);
-  vault.save({ ...file, entries: [...file.entries, record] });
-  vault.record(by, {
-    act: 'add',
-    vaultId: data.vaultId,
-    entryId: record.id,
-    entryName: data.name,
-    detail: [named(input), note].filter(Boolean).join('; ') || null,
-  });
-  return summary({ record, data });
+  const [entry] = addEntries(vault, [input], by, note);
+  if (!entry) throw new VaultError('damaged');
+  return entry;
+}
+
+/**
+ * Several entries in one write, all or none (an import's batch): a refusal names the entry by its
+ * place in the list. At most MAX_BATCH.
+ */
+export function createEntries(
+  vault: Vault,
+  inputs: unknown,
+  by: VaultCaller = PAGE,
+  note: string | null = null,
+): VaultEntrySummary[] {
+  if (!Array.isArray(inputs) || inputs.length === 0 || inputs.length > MAX_BATCH) {
+    throw bad(`Entries are a list of 1 to ${MAX_BATCH}.`);
+  }
+  return addEntries(vault, inputs as EntryInput[], by, note);
 }
 
 /** A change to an entry; a new `vaultId` moves it. */

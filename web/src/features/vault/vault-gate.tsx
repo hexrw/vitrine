@@ -8,7 +8,7 @@ import { Link } from '@tanstack/react-router';
 import { Copy, KeyRound, Lock, ShieldOff } from 'lucide-react';
 import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import { toast } from 'sonner';
-import { vaultCalls, wrongKey } from '@/api/vault';
+import { vaultCalls, waitSaid, wrongKey } from '@/api/vault';
 import { EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -204,14 +204,19 @@ export function VaultRecovery({ recoveryKey, onGo }: { recoveryKey: string; onGo
  */
 export function VaultLocked({
   lockedItself,
+  changedOnDisk = false,
   onUnlocked,
 }: {
   lockedItself: boolean;
+  /** It locked because its file changed on disk (a restore, a copy): said above the field. */
+  changedOnDisk?: boolean;
   onUnlocked: (status: VaultStatus) => void;
 }) {
   const [value, setValue] = useState('');
   const [working, setWorking] = useState(false);
   const [wrong, setWrong] = useState(false);
+  /** The wait after wrong tries in a row, in the server's words (it says the seconds). */
+  const [wait, setWait] = useState<string | null>(null);
   const id = useId();
 
   const submit = async (event: FormEvent) => {
@@ -219,6 +224,7 @@ export function VaultLocked({
     if (!value || working) return;
     setWorking(true);
     setWrong(false);
+    setWait(null);
     try {
       let answer: { status: VaultStatus };
       try {
@@ -232,7 +238,9 @@ export function VaultLocked({
       setValue('');
       onUnlocked(answer.status);
     } catch (error) {
+      const said = waitSaid(error);
       if (wrongKey(error)) setWrong(true);
+      else if (said) setWait(said);
       else toastFailure(VAULT.failed.unlock, error);
     } finally {
       setWorking(false);
@@ -241,7 +249,12 @@ export function VaultLocked({
 
   return (
     <Panel title={VAULT.locked.title}>
-      {lockedItself && (
+      {changedOnDisk && (
+        <p className="text-sm" role="status" data-vault-changed-on-disk="">
+          {VAULT.locked.changedOnDisk}
+        </p>
+      )}
+      {lockedItself && !changedOnDisk && (
         <p className="text-muted-foreground text-sm" data-vault-locked-itself="">
           {VAULT.locked.lockedItself}
         </p>
@@ -264,6 +277,11 @@ export function VaultLocked({
         {wrong && (
           <p id={`${id}-wrong`} className="text-destructive text-sm" role="alert">
             {VAULT.locked.wrong}
+          </p>
+        )}
+        {wait && (
+          <p className="text-destructive text-sm" role="alert" data-vault-wait="">
+            {wait}
           </p>
         )}
         <Button type="submit" disabled={!value || working}>

@@ -19,6 +19,7 @@ import {
   HardDrive,
   Inbox,
   Keyboard,
+  KeyRound,
   LayoutGrid,
   Library,
   Lightbulb,
@@ -39,6 +40,7 @@ import {
   Sun,
   Tags,
   Trash2,
+  Upload,
   Vault,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -97,8 +99,11 @@ import {
 import { ROUTINES } from '@/lib/glossary-routines';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import {
+  EXPORT_VAULT,
+  IMPORT_ENTRIES,
   LOCK_VAULT,
   NEW_ENTRY,
+  NEW_RECOVERY_KEY,
   VAULT,
   VAULT_PAGE,
   VAULT_PALETTE_WORDS,
@@ -581,6 +586,27 @@ export default function CommandPalette({
             words: VAULT_PALETTE_WORDS.newEntry,
             icon: Vault,
             run: then(() => void navigate({ to: '/vault', search: { new: true } })),
+          },
+          {
+            id: 'vault-import',
+            label: IMPORT_ENTRIES,
+            words: VAULT_PALETTE_WORDS.import,
+            icon: Upload,
+            run: then(() => void navigate({ to: '/vault', search: { open: 'import' } })),
+          },
+          {
+            id: 'vault-export',
+            label: EXPORT_VAULT,
+            words: VAULT_PALETTE_WORDS.export,
+            icon: ArrowDownToLine,
+            run: then(() => void navigate({ to: '/vault', search: { open: 'export' } })),
+          },
+          {
+            id: 'vault-recovery-key',
+            label: NEW_RECOVERY_KEY,
+            words: VAULT_PALETTE_WORDS.recoveryKey,
+            icon: KeyRound,
+            run: then(() => void navigate({ to: '/vault', search: { open: 'recovery' } })),
           },
         ]
       : []),

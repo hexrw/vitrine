@@ -32,6 +32,9 @@ import { setSettings } from '../src/core/settings.ts';
 import { applyVideoRetention, storageReport } from '../src/core/storage.ts';
 import * as store from '../src/core/store.ts';
 import { tarChunks } from '../src/core/tar.ts';
+import { createEntry, listEntries } from '../src/core/vault/contents.ts';
+import { VaultError } from '../src/core/vault/errors.ts';
+import { Vault } from '../src/core/vault/vault.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import { serve } from '../src/server/serve.ts';
 import type { StorageResponse } from '../src/shared/types.ts';
@@ -300,6 +303,34 @@ describe('backup and restore', () => {
     mkdirSync(target, { recursive: true });
     restoreBackup(out, target);
     expect(readFileSync(join(target, 'vault', 'vault.json'), 'utf8')).toBe('first version');
+  });
+
+  test('a restore while the vault is unlocked: the open vault locks and never writes over it', async () => {
+    const home = join(ROOT, 'vault-open');
+    const dir = join(home, 'vault');
+    const master = 'correct horse battery staple';
+    const vault = new Vault({ dir, cost: { N: 2 ** 14, r: 8, p: 1 }, tickMs: 0 });
+    await vault.setup(master);
+    createEntry(vault, { name: 'Before the backup' });
+    const out = join(ROOT, 'vault-open.tar');
+    await writeBackup(db, home, out);
+    const backedUp = readFileSync(join(dir, 'vault.json'), 'utf8');
+    createEntry(vault, { name: 'After the backup' });
+
+    restoreBackup(out, home, { force: true });
+    expect(readFileSync(join(dir, 'vault.json'), 'utf8')).toBe(backedUp);
+    // Its next save would have written its copy over the restored file: it locks instead.
+    let refused = 'none';
+    try {
+      createEntry(vault, { name: 'Would overwrite' });
+    } catch (error) {
+      refused = error instanceof VaultError ? error.code : 'other';
+    }
+    expect(refused).toBe('changed');
+    expect(readFileSync(join(dir, 'vault.json'), 'utf8')).toBe(backedUp);
+    expect(vault.status()).toMatchObject({ unlocked: false, changedOnDisk: true });
+    await vault.unlock({ password: master });
+    expect(listEntries(vault).map((e) => e.name)).toEqual(['Before the backup']);
   });
 
   test('migrates an archive from an older Vitrine; refuses one from a newer', async () => {

@@ -9,10 +9,16 @@
 import type {
   VaultCodeRequest,
   VaultCodeResponse,
+  VaultEntriesAddRequest,
   VaultEntriesResponse,
   VaultEntryInput,
   VaultEntryResponse,
+  VaultExportRequest,
+  VaultExportResponse,
+  VaultImportOpenRequest,
+  VaultImportOpenResponse,
   VaultPasswordRequest,
+  VaultRecoveryRequest,
   VaultRevealRequest,
   VaultRevealResponse,
   VaultSaved,
@@ -73,6 +79,10 @@ export const closedVault = (error: unknown): boolean =>
 export const wrongKey = (error: unknown): boolean =>
   error instanceof ApiError && error.status === 401;
 
+/** A try refused before the wait after wrong ones ended (429): the server's words, with the seconds. */
+export const waitSaid = (error: unknown): string | null =>
+  error instanceof ApiError && error.status === 429 ? (error.said ?? error.message) : null;
+
 /**
  * Forgets everything the open vault answered (names, counts, the record) and, when given, sets
  * the status the server answered: on lock, on an idle lock noticed, on leaving the page.
@@ -105,6 +115,19 @@ export const vaultCalls = {
   code: (id: string, refresh = false) =>
     post<VaultCodeResponse>(entryPath(id, 'code'), { refresh } satisfies VaultCodeRequest),
   addEntry: (input: VaultEntryInput) => post<VaultEntryResponse>('/api/vault/entries', input),
+  /** An import's batch: all or none. */
+  addEntries: (entries: VaultEntryInput[]) =>
+    post<VaultEntriesResponse>('/api/vault/entries', {
+      entries,
+      note: 'import',
+    } satisfies VaultEntriesAddRequest),
+  /** Answers values (csv) or the sealed file (vitrine): the dialog holds it only to download it. */
+  exportVault: (request: VaultExportRequest) =>
+    post<VaultExportResponse>('/api/vault/export', request),
+  openExport: (request: VaultImportOpenRequest) =>
+    post<VaultImportOpenResponse>('/api/vault/import/open', request),
+  newRecoveryKey: (password: string) =>
+    post<VaultSetupResponse>('/api/vault/recovery', { password } satisfies VaultRecoveryRequest),
   changeEntry: (id: string, input: VaultEntryInput) =>
     bridgeApi<VaultEntryResponse>(entryPath(id), { method: 'PATCH', body: jsonBody(input) }),
   deleteEntry: (id: string) => bridgeApi<{ ok: true }>(entryPath(id), { method: 'DELETE' }),

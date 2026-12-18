@@ -159,6 +159,28 @@ test('set up, an entry with a 2FA code, reveal, search, move, delete, lock and u
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('Mail');
 
+  // Import entries: a three-row CSV read in the page, its preview, then the three entries.
+  const run = Date.now().toString(36);
+  const names = [`Staging admin ${run}`, `Wiki ${run}`, `Tracker ${run}`];
+  await page.getByRole('button', { name: 'Import entries' }).click();
+  const importing = page.locator('[data-vault-import-dialog]');
+  await importing.locator('[data-vault-import-file]').setInputFiles({
+    name: 'logins.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      `name,url,username,password,totp\n${names[0]},https://staging.example.com,admin,pw-one,${RFC_SECRET}\n` +
+        `${names[1]},https://wiki.example.com,me,pw-two,\n${names[2]},https://tracker.example.com,me,"pw,three",\n`,
+    ),
+  });
+  await expect(importing.locator('[data-vault-import-count]')).toHaveAttribute(
+    'data-vault-import-count',
+    '3',
+  );
+  await importing.locator('[data-vault-import-submit]').click();
+  await expect(importing).toBeHidden();
+  await expect(rows).toHaveCount(4);
+  for (const name of names) await expect(rows.filter({ hasText: name })).toHaveCount(1);
+
   // Locked again from the page's key, for the next spec.
   await page.locator('body').press('l');
   await expect(page.locator('[data-vault-locked]')).toBeVisible();

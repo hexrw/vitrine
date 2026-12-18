@@ -208,7 +208,8 @@ export function vaultAgentRoutes(
         return c.json(refusal, 409);
       }
       if (error instanceof VaultError) {
-        if (error.code === 'locked') {
+        // Locked, or locked just now because its file changed on disk: the owner unlocks again.
+        if (error.code === 'locked' || error.code === 'changed') {
           askToUnlock(db, vault, caller, options.notify);
           return c.json({ error: AGENT_LOCKED, code: 'locked' }, 423);
         }

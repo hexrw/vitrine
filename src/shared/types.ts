@@ -7701,7 +7701,8 @@ export interface SuggestionSaved {
 // loopback peer, no proxy header); with the `vault` setting off every one answers 403 and the file
 // is not touched. A refusal is `{ error, code? }`: 409 not-set-up or set-up, 423 locked, 401
 // wrong-password or wrong-recovery-key, 404 not-found, 400 bad-input, 409 in-use, 500 damaged,
-// truncated or unknown-version. No answer but reveal holds a password, a note, a custom field's value
+// truncated or unknown-version, 423 changed (the file on disk changed under the open vault, which
+// locked), 429 too-soon (a try before the wait after wrong ones ended). No answer but reveal holds a password, a note, a custom field's value
 // or a 2FA secret, and code holds only the current code.
 
 /**
@@ -7721,6 +7722,10 @@ export interface VaultStatus {
   lockAt?: number | null;
   /** The `vaultLockMinutes` setting. */
   lockMinutes?: number | null;
+  /** It locked itself because its file changed on disk (a restore, a copy): unlock again. */
+  changedOnDisk?: boolean;
+  /** After wrong master passwords or recovery keys in a row: no try is taken before this time. */
+  retryAt?: number | null;
 }
 
 /** A group of entries: Global, which every session may use, or one scoped to a project. */
@@ -7801,7 +7806,13 @@ export type VaultAct =
   /** A value handed to a program `vitrine vault run` started; detail names the program. */
   | 'run'
   /** `vitrine access` looked for something: the words and how many things it found; never a value. */
-  | 'access';
+  | 'access'
+  /** The page exported entries: detail says the kind (vitrine or csv) and how many; never a value. */
+  | 'export'
+  /** The page opened an exported vault file to import from: detail says how many entries it held. */
+  | 'import'
+  /** A new recovery key replaced the old one. */
+  | 'recovery-key';
 
 /** One line of the record: never a value, only which entry and what was done. */
 export interface VaultUse {
@@ -7841,6 +7852,63 @@ export interface VaultUnlockRequest {
 /** POST /api/vault/password: the current password or the recovery key, and the new password. */
 export interface VaultPasswordRequest extends VaultUnlockRequest {
   newPassword: string;
+}
+
+/** POST /api/vault/recovery { password }: a new recovery key, shown only here; the old one stops working. */
+export interface VaultRecoveryRequest {
+  password: string;
+}
+
+/**
+ * One entry with its values, as the page exports or imports it: the vault's name, and the 2FA
+ * secret as an otpauth://totp/ address with its parameters.
+ */
+export interface VaultExportEntry {
+  vault: string;
+  name: string;
+  site?: string | null;
+  username?: string | null;
+  password?: string | null;
+  totp?: string | null;
+  notes?: string | null;
+  fields?: VaultField[] | null;
+}
+
+/**
+ * POST /api/vault/export: the master password again, and `vitrine` (with `filePassword`, the
+ * file's own password) for an encrypted file in the vault's own format, or `csv` for every entry
+ * with its values, which the page writes as a CSV. Recorded: the kind and how many, never a value.
+ */
+export interface VaultExportRequest {
+  password: string;
+  format: 'vitrine' | 'csv';
+  filePassword?: string;
+}
+
+/** The export's answer: `file` (format vitrine) or `entries` (format csv), and how many. */
+export interface VaultExportResponse {
+  count: number;
+  file?: string | null;
+  entries?: VaultExportEntry[] | null;
+}
+
+/** POST /api/vault/import/open { file, password }: an exported vault file's entries, for the preview. */
+export interface VaultImportOpenRequest {
+  file: string;
+  password: string;
+}
+
+export interface VaultImportOpenResponse {
+  entries: VaultExportEntry[];
+}
+
+/**
+ * POST /api/vault/entries with `{ entries: VaultEntryInput[], note: 'import' }`: several entries
+ * added in one write (at most 500, within the 4 MiB body), all or none (201, VaultEntriesResponse).
+ */
+export interface VaultEntriesAddRequest {
+  entries: VaultEntryInput[];
+  note?: 'import' | null;
 }
 
 /** GET /api/vault/vaults: every vault, Global first. */
