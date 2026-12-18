@@ -450,7 +450,7 @@ function DragGhost({ session, more }: { session: HostedSession | undefined; more
   if (!session) return null;
   const { ticket, name } = rowTitle(session);
   return (
-    <div className="flex h-full cursor-grabbing items-center gap-2 rounded-xl bg-popover px-4 text-[0.875rem] shadow-lg ring-1 ring-foreground/10">
+    <div className="flex h-full cursor-grabbing items-center gap-2 rounded-(--list-radius) bg-popover px-4 text-[0.875rem] shadow-lg ring-1 ring-foreground/10">
       <GripVertical aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1 truncate">
         {ticket && <span className="mr-1.5 font-semibold">{ticket}</span>}
@@ -741,7 +741,7 @@ function Rows({
       items={ids}
       strategy={dragOff === null ? verticalListSortingStrategy : stayPut}
     >
-      <ul aria-label={label} className="grid gap-0.5">
+      <ul aria-label={label} className="grid gap-(--list-gap)">
         {sessions.map((s) => (
           <Row
             key={s.id}
@@ -846,7 +846,7 @@ function Row({
         data-session-row={session.id}
         {...(renaming ? {} : menu.triggers(session))}
         className={cn(
-          'group/row relative flex items-center rounded-xl transition-colors',
+          'group/row relative flex items-center rounded-(--list-radius) transition-colors',
           rowLook(shade, active, chosen),
         )}
       >
@@ -906,7 +906,7 @@ function Row({
               // Line 1 keeps its right end for the row's menu; line 2 runs under it to the edge.
               // Its left: the drag handle's room, then the session's mark and a gap. Sizes are the
               // list's tokens (app.css, List density); a finger gets 44 px whatever the size.
-              'grid min-w-0 flex-1 rounded-xl py-(--list-pad-y) pr-(--list-pad-r) pl-(--list-indent) no-underline outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-[2.75rem] pointer-coarse:py-1.5 pointer-coarse:pr-12',
+              'grid min-w-0 flex-1 rounded-(--list-radius) py-(--list-pad-y) pr-(--list-pad-r) pl-(--list-indent) no-underline outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-[2.75rem] pointer-coarse:py-1.5 pointer-coarse:pr-12',
               running || active ? 'text-foreground' : 'text-muted-foreground',
             )}
           >
@@ -919,12 +919,18 @@ function Row({
               className="absolute top-(--list-mark-top) left-(--list-mark-x) size-(--list-mark) pointer-coarse:top-(--list-mark-top-coarse)"
             />
             {/* Up to two lines: a title that needs the second takes it, cut there with an
-                ellipsis; a short one keeps the row at two lines in all. */}
+                ellipsis; a short one keeps the row at two lines in all. The menu's room is a
+                float one line high, so only line 1 leaves it; line 2 runs to the row's edge. */}
             <span
               data-row-title=""
               title={tooltip}
-              className="line-clamp-2 min-w-0 pr-(--list-title-pr) text-(length:--list-title-size) leading-(--list-title-lh) [overflow-wrap:anywhere] pointer-coarse:pr-0"
+              className="line-clamp-2 min-w-0 text-(length:--list-title-size) leading-(--list-title-lh) [overflow-wrap:anywhere]"
             >
+              <span
+                aria-hidden="true"
+                data-row-room=""
+                className="float-right h-[calc(var(--list-title-lh)_-_1px)] w-(--list-title-pr) pointer-coarse:hidden"
+              />
               {ticket && (
                 <span className="mr-1.5 font-semibold tabular-nums tracking-[-0.01em]">
                   {ticket}
@@ -986,11 +992,15 @@ function Row({
                 <SessionInboxMark sessionId={session.claudeSessionId} />
               </span>
               <span className="flex shrink-0 items-center gap-2">
-                <CacheMark cache={session.cache} />
-                <ContextMeter
-                  context={session.context}
-                  className="text-(length:--list-meter-size)"
-                />
+                {/* The cache's ring, the context's bar and its figure read as one group, each the
+                    same gap from the next; the time stands apart at the right edge. */}
+                <span data-row-context="" className="flex items-center gap-1 empty:hidden">
+                  <CacheMark cache={session.cache} />
+                  <ContextMeter
+                    context={session.context}
+                    className="text-(length:--list-meter-size)"
+                  />
+                </span>
                 <time
                   dateTime={new Date(activeAt).toISOString()}
                   title={TERMINAL.activeAgo(stamp(activeAt, now))}
