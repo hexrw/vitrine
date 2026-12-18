@@ -133,15 +133,197 @@ export function whenPrompt(text: string, now: number, tz: string): string {
 
 /**
  * The model's answer as the route gives it: a schedule only when the whole answer is one line the
- * shared reader reads; anything else (empty, two lines, prose, "not understood", a line the reader
- * refuses) is not understood. Nothing else of the answer is kept.
+ * shared reader reads and the typed words explain (explainedBy); anything else (empty, two lines,
+ * prose, "not understood", a line the reader refuses, a day or time the words never gave) is not
+ * understood. Nothing else of the answer is kept.
  */
-export function answerOf(raw: string, now: number, tz: string): RoutineWhenRead {
+export function answerOf(raw: string, typed: string, now: number, tz: string): RoutineWhenRead {
   const line = raw.trim();
   if (!line || /[\r\n]/.test(line) || line.length > PHRASE_MAX) return NOT;
   if (line.toLowerCase() === NOT_UNDERSTOOD) return NOT;
   const read = readRoutineWhen(line, now, tz);
-  return 'when' in read ? { phrase: line, when: read.when } : NOT;
+  if (!('when' in read) || !explainedBy(typed, line, now, tz)) return NOT;
+  return { phrase: line, when: read.when };
+}
+
+const DAY_NAMES = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const MONTH_NAMES = [
+  'january',
+  'february',
+  'march',
+  'april',
+  'may',
+  'june',
+  'july',
+  'august',
+  'september',
+  'october',
+  'november',
+  'december',
+];
+const NUMBER_WORDS = [
+  'zero',
+  'one',
+  'two',
+  'three',
+  'four',
+  'five',
+  'six',
+  'seven',
+  'eight',
+  'nine',
+  'ten',
+  'eleven',
+  'twelve',
+  'thirteen',
+  'fourteen',
+  'fifteen',
+  'sixteen',
+  'seventeen',
+  'eighteen',
+  'nineteen',
+];
+const TENS: Record<string, number> = { twenty: 20, thirty: 30, forty: 40, fifty: 50 };
+const WORKDAYS = [1, 2, 3, 4, 5];
+/** Words that make a schedule repeat; weekdays and plural weekday names (mondays) count too. */
+const REPEATS =
+  /\b(every|each|daily|nightly|weekly|fortnightly|biweekly|monthly|yearly|annually|weekends|mornings|afternoons|evenings|nights)\b|\b(once a|per) (day|week|month|year)\b/;
+
+/** The index of the name a word starts (3 letters at least: "tue", "thurs"), or of its plural. */
+const nameIndex = (names: readonly string[], word: string): number =>
+  word.length < 3 ? -1 : names.findIndex((n) => n.startsWith(word) || word === `${n}s`);
+
+/** What the typed words give: their weekdays, months, numbers, hours and minutes. */
+function typedFacts(typed: string, now: number, tz: string) {
+  const text = typed.toLowerCase();
+  const words = text.match(/[a-z]+|\d+/g) ?? [];
+  const has = (w: string) => words.includes(w);
+  const numbers = new Set<number>();
+  words.forEach((w, i) => {
+    if (/^\d+$/.test(w)) {
+      const n = Number(w);
+      numbers.add(n);
+      // 0830 or 830: an hour and its minutes.
+      if (w.length >= 3 && w.length <= 4 && n <= 2359)
+        numbers.add(Math.floor(n / 100)).add(n % 100);
+      return;
+    }
+    const small = NUMBER_WORDS.indexOf(w);
+    if (small >= 0) numbers.add(small);
+    const tens = TENS[w];
+    if (tens !== undefined) {
+      numbers.add(tens);
+      const unit = NUMBER_WORDS.indexOf(words[i + 1] ?? '');
+      if (unit > 0 && unit < 10) numbers.add(tens + unit);
+    }
+  });
+  const named = new Set<number>();
+  const months = new Set<number>();
+  for (const w of words) {
+    const day = nameIndex(DAY_NAMES, w);
+    if (day >= 0) named.add(day);
+    const month = nameIndex(MONTH_NAMES, w);
+    if (month >= 0) months.add(month);
+  }
+  // Monday to Friday names the working week as weekdays does.
+  const range = ['to', 'through', 'thru', 'till', 'until'].some(has);
+  const workdays =
+    ['weekday', 'weekdays', 'workday', 'workdays'].some(has) ||
+    (range && named.has(1) && named.has(5));
+  const days = new Set(named);
+  if (workdays) for (const d of WORKDAYS) days.add(d);
+  if (has('weekend') || has('weekends')) days.add(0).add(6);
+  // Today and tomorrow explain their own weekday, date and month.
+  const dates = new Set<number>(numbers);
+  for (const [word, offset] of [
+    ['today', 0],
+    ['tonight', 0],
+    ['tomorrow', 1],
+  ] as const) {
+    if (!has(word)) continue;
+    const w = wallOf(now + offset * 86_400_000, tz);
+    days.add(w.dow);
+    dates.add(w.d);
+    months.add(w.m);
+  }
+  const to = has('to');
+  const hours = new Set<number>();
+  const minutes = new Set<number>([0]);
+  for (const n of numbers) {
+    if (n <= 12) hours.add(n).add((n + 12) % 24);
+    else if (n <= 24) hours.add(n % 24);
+    if (to && n >= 1 && n <= 24) hours.add(n - 1).add((n + 11) % 24);
+    if (n >= 1 && n <= 59) minutes.add(n).add(to ? 60 - n : n);
+  }
+  if (has('morning') || has('mornings')) hours.add(MORNING_HOUR);
+  if (has('noon') || has('midday')) hours.add(12);
+  if (has('evening') || has('evenings')) hours.add(EVENING_HOUR);
+  if (has('midnight')) hours.add(0);
+  if (has('half')) minutes.add(30);
+  if (has('quarter')) minutes.add(15).add(45);
+  // The 3rd, the 15th: a date the line must carry.
+  const ordinals = [...text.matchAll(/\b(\d{1,2})(?:st|nd|rd|th)\b/g)].map((m) => Number(m[1]));
+  return {
+    named,
+    workdays,
+    days,
+    months,
+    dates,
+    ordinals,
+    numbers,
+    hours,
+    minutes,
+    half: has('half'),
+    quarter: has('quarter'),
+    repeats:
+      REPEATS.test(text) || workdays || words.some((w) => DAY_NAMES.includes(w.slice(0, -1))),
+  };
+}
+
+/**
+ * Whether the typed words explain the model's line, checked without a model: every weekday, date,
+ * month and clock time of the line comes from the words (their numbers and names; morning, noon,
+ * evening, midnight; half and quarter; today and tomorrow) or is the current time; every weekday
+ * the words name is in the line; and the line repeats exactly when the words do (every, each,
+ * daily, weekdays, mondays...). A small model at times answers with a day or a time from its
+ * prompt's examples instead of the words; that line still parses, and this is what refuses it.
+ */
+export function explainedBy(typed: string, line: string, now: number, tz: string): boolean {
+  const f = typedFacts(typed, now, tz);
+  const l = line.toLowerCase();
+  const w = wallOf(now, tz);
+  const year = (y: number) => f.numbers.has(y) || y === w.y || y === w.y + 1;
+  const lineDays = new Set<number>();
+  for (const m of l.matchAll(/\b(sun|mon|tue|wed|thu|fri|sat)\b/g))
+    lineDays.add(DAY_NAMES.findIndex((n) => n.startsWith(m[1] ?? '')));
+  const weekday = /\bweekdays?\b/.test(l);
+  if (weekday && !f.workdays) return false;
+  if ([...lineDays].some((d) => !f.days.has(d))) return false;
+  if ([...f.named].some((d) => !lineDays.has(d) && !(weekday && WORKDAYS.includes(d))))
+    return false;
+  if (f.workdays && !weekday && !WORKDAYS.every((d) => lineDays.has(d))) return false;
+  for (const m of l.matchAll(/\b(\d{1,2}):(\d{2})\b/g)) {
+    const h = Number(m[1]);
+    const min = Number(m[2]);
+    if (!(f.hours.has(h) && f.minutes.has(min)) && !(h === w.h && min === w.min)) return false;
+    // Half past or a quarter to: the minutes they give, never a full hour.
+    if ((f.half && min !== 30) || (f.quarter && min !== 15 && min !== 45)) return false;
+  }
+  const lineDates = new Set<number>();
+  for (const m of l.matchAll(/\b(\d{1,2}) ([a-z]{3})(?: (\d{4}))?\b/g)) {
+    const month = MONTH_NAMES.findIndex((n) => n.startsWith(m[2] ?? ''));
+    if (!f.dates.has(Number(m[1])) || !f.months.has(month)) return false;
+    if (m[3] && !year(Number(m[3]))) return false;
+    lineDates.add(Number(m[1]));
+  }
+  for (const m of l.matchAll(/\b(\d{4})-(\d{2})-(\d{2})\b/g)) {
+    const month = Number(m[2]) - 1;
+    if (!year(Number(m[1])) || !f.dates.has(Number(m[3]))) return false;
+    if (!f.months.has(month) && !f.numbers.has(month + 1)) return false;
+    lineDates.add(Number(m[3]));
+  }
+  if (f.ordinals.some((d) => !lineDates.has(d))) return false;
+  return /^every\b/.test(l) === f.repeats;
 }
 
 /** Whether Intl knows the zone. */
@@ -199,6 +381,7 @@ export async function readWhenByModel(
       tools: [],
       maxTurns: 1,
       maxBudgetUsd: WHEN_USD,
+      title: WHEN_LABEL,
       env: {
         ...agentEnv(process.env, secret('anthropicApiKey') ?? null),
         CLAUDE_CODE_MAX_OUTPUT_TOKENS: WHEN_OUTPUT_TOKENS,
@@ -228,7 +411,7 @@ export async function readWhenByModel(
     const ended = await Promise.race([answered, timedOut]);
     if (ended === 'timeout') void started.interrupt();
     if (ended !== 'done' || !got.ok) return { read: UNAVAILABLE, costUsd: got.costUsd };
-    return { read: answerOf(got.text, now, tz), costUsd: got.costUsd };
+    return { read: answerOf(got.text, text, now, tz), costUsd: got.costUsd };
   } catch (error) {
     deps.log?.(`routine when: ${error instanceof Error ? error.message : String(error)}\n`);
     return { read: UNAVAILABLE, costUsd: got.costUsd };
@@ -247,6 +430,8 @@ export interface WhenReaderOptions {
   folder?: string;
   timeoutMs?: number;
   log?: (line: string) => void;
+  /** One line per model call for the server's log: the label, the outcome, the milliseconds. */
+  logCall?: (line: string) => void;
 }
 
 const outcomeOf = (read: RoutineWhenRead): ModelCallOutcome =>
@@ -272,13 +457,14 @@ export class WhenReader {
     const key = `${typed.toLowerCase()}\n${Math.floor(now / HOUR)}\n${tz}`;
     const cached = this.#cache.get(key);
     if (cached && now - cached.at < WHEN_CACHE_MS)
-      return cached.phrase === null ? NOT : answerOf(cached.phrase, now, tz);
+      return cached.phrase === null ? NOT : answerOf(cached.phrase, typed, now, tz);
     const { db } = this.#o;
     const cap = getSettings(db).routineWhenReads ?? READS_A_DAY;
     if (cap <= 0) return UNAVAILABLE;
     if (this.#lastCallAt !== null && now - this.#lastCallAt < WHEN_EVERY_MS) return UNAVAILABLE;
     if (modelCallsSince(db, WHEN_LABEL, dayStart(now)).calls >= cap) return UNAVAILABLE;
     this.#lastCallAt = now;
+    const started = performance.now();
     const { read, costUsd } = await readWhenByModel(typed, now, tz, {
       sdk: this.#o.sdk ?? loadSdk,
       claude: this.#o.claude ?? checkClaude,
@@ -293,6 +479,10 @@ export class WhenReader {
       costUsd,
       outcome: outcomeOf(read),
     });
+    // Never the words: only what the call came to and how long it took.
+    this.#o.logCall?.(
+      `${WHEN_LABEL} ${outcomeOf(read)} in ${Math.round(performance.now() - started)} ms`,
+    );
     if (!('unavailable' in read)) this.#remember(key, now, 'phrase' in read ? read.phrase : null);
     return read;
   }

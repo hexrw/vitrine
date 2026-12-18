@@ -79,6 +79,11 @@ export interface TurnOptions {
   only?: readonly string[];
   maxTurns: number;
   maxBudgetUsd: number;
+  /**
+   * The session's title. Given, Claude Code skips the title it would otherwise ask a model for, a
+   * second request carrying the prompt. Absent: Claude Code makes one.
+   */
+  title?: string;
   env: Record<string, string>;
   /** Claude Code's standard error, for the log. */
   stderr?: (text: string) => void;
@@ -241,6 +246,7 @@ export function startTurn(o: TurnOptions): Turn {
       includePartialMessages: true,
       maxTurns: o.maxTurns,
       maxBudgetUsd: o.maxBudgetUsd,
+      ...(o.title ? { title: o.title } : {}),
       ...(o.resume ? { resume: o.resume } : {}),
       ...(o.stderr ? { stderr: o.stderr } : {}),
     },
