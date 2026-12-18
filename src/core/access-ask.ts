@@ -53,6 +53,15 @@ const CODE_KINDS = new Set([
 /** Installing names a missing tool by itself. */
 const INSTALL = new Set(['install', 'installs', 'installed', 'installing']);
 
+/** Words naming an app or a tool; every other word naming something missing names a login. */
+const TOOL_NAMES = new Set(['tool', 'tools', 'app', 'apps']);
+
+/**
+ * What an ask reads like it lacks: a login, a password, a code, a token, an account or access to
+ * something (`login`), or an app or a tool (`tool`).
+ */
+export type MissingKind = 'login' | 'tool';
+
 /** Before the word, in the same sentence: someone needs, lacks or asks for it. */
 // biome-ignore format: a list
 const BEFORE = new Set([
@@ -91,20 +100,33 @@ function asksBefore(w: readonly string[], i: number): boolean {
  * action item of kind provide), so a word naming one is enough, even a loose one ("the code").
  */
 export function readsLikeMissing(text: string, opts: { asking?: boolean } = {}): boolean {
+  return missingKinds(text, opts).size > 0;
+}
+
+/**
+ * What a text that reads like something missing (readsLikeMissing) lacks: a tool when it says
+ * installing or names a tool or an app, a login for every other word naming one ("token",
+ * "password", "access", "the 2FA code"); both when it names both; none when it does not read so.
+ */
+export function missingKinds(text: string, opts: { asking?: boolean } = {}): Set<MissingKind> {
+  const kinds = new Set<MissingKind>();
   for (const sentence of text.split(/[.?!;:\n]+/)) {
     const w = accessTokens(sentence);
     for (let i = 0; i < w.length; i++) {
       const word = w[i] ?? '';
       const prev = w[i - 1] ?? '';
-      if (INSTALL.has(word)) return true;
-      if ((word === 'code' || word === 'codes') && CODE_KINDS.has(prev)) return true;
-      const named = NAMES.has(word) || PAIRS.has(`${prev} ${word}`);
-      if (opts.asking && (named || LOOSE.has(word))) return true;
-      if (!named) continue;
-      if (asksBefore(w, i) || w.slice(i + 1).some((x) => AFTER.has(x))) return true;
+      if (INSTALL.has(word)) kinds.add('tool');
+      else if ((word === 'code' || word === 'codes') && CODE_KINDS.has(prev)) kinds.add('login');
+      else {
+        const named = NAMES.has(word) || PAIRS.has(`${prev} ${word}`);
+        const reads = opts.asking
+          ? named || LOOSE.has(word)
+          : named && (asksBefore(w, i) || w.slice(i + 1).some((x) => AFTER.has(x)));
+        if (reads) kinds.add(TOOL_NAMES.has(word) ? 'tool' : 'login');
+      }
     }
   }
-  return false;
+  return kinds;
 }
 
 // ---------------------------------------------------------------- past searches
@@ -161,15 +183,44 @@ export interface AskSearch {
 
 /**
  * Turned back (not recorded), or recorded with a line for the owner (null: none); `past`: it goes
- * past things Vitrine found.
+ * past things Vitrine found and showed; `said`: what the session reads of the things found (null:
+ * nothing).
  */
-export type AskVerdict = { pass: false } | { pass: true; line: string | null; past: boolean };
+export type AskVerdict =
+  | { pass: false }
+  | { pass: true; line: string | null; past: boolean; said: string | null };
 
 export const ASK_LINE_NOTHING = 'Vitrine was searched: nothing matches.';
 export const ASK_LINE_LOCKED = 'The vault is locked: it was not searched.';
 export const ASK_LINE_UNREADABLE = 'The vault could not be read: it was not searched.';
 
 const things = (n: number) => (n === 1 ? '1 thing' : `${n} things`);
+
+/**
+ * What the session and the owner are told of the vault as an ask is checked: locked or unreadable,
+ * that it was not searched; off (or anything else), nothing, so a person without a vault does not
+ * hear of one.
+ */
+export function askVaultLine(state: AskSearch['vault']['state']): string | null {
+  if (state === 'locked') return ASK_LINE_LOCKED;
+  if (state === 'unreadable') return ASK_LINE_UNREADABLE;
+  return null;
+}
+
+/**
+ * Whether a thing found turns an ask of these kinds back: it holds every word asked, and it is a
+ * vault entry or a connection for a login ask, a command, a skill or the question tool for a tool
+ * ask. "I need a GitHub token" is not turned back by a command that merely holds its words.
+ */
+export function turnsBack(h: AccessHit, kinds: ReadonlySet<MissingKind>): boolean {
+  if (h.partial === true) return false;
+  return kinds.has(h.kind === 'vault' || h.kind === 'connection' ? 'login' : 'tool');
+}
+
+/** The line, for the owner and the session, when what was found does not turn the ask back. */
+export function relatedLine(hits: readonly AccessHit[]): string {
+  return `Vitrine found ${things(hits.length)} that might be related: ${hits.map((h) => h.name).join(', ')}.`;
+}
 
 /** The owner's line when the session asks past what Vitrine found: names only, never a value. */
 export function foundLine(hits: readonly AccessHit[]): string {
@@ -180,20 +231,33 @@ export function foundLine(hits: readonly AccessHit[]): string {
 }
 
 /**
- * What Vitrine does with an ask that reads like a missing login or tool. The server not
- * reached, the vault off, locked or unreadable: recorded (locked and unreadable say so to the
- * owner). Nothing found: recorded, saying Vitrine was searched. Things found: turned back, unless
- * the session asks again (`again`: a nearly same ask was turned back in the window) or already
- * searched (`looked`): then recorded, naming them.
+ * What Vitrine does with an ask that reads like a missing login or tool (`kinds`: what it lacks,
+ * missingKinds). The server not reached: recorded as before. The vault's state decides only what
+ * is said of it (askVaultLine), never whether the check runs. Nothing found: recorded, saying
+ * Vitrine was searched. Only things that do not turn the ask back (turnsBack: partial matches, a
+ * command for a login ask...): recorded at once, naming them for the owner and the session. A
+ * thing that does: turned back, unless the session asks again (`again`: a nearly same ask was
+ * turned back in the window) or already searched (`looked`): then recorded, naming them.
  */
-export function askVerdict(s: AskSearch, past: { again: boolean; looked: boolean }): AskVerdict {
-  const through = (line: string | null) => ({ pass: true as const, line, past: false });
-  if (s.server !== null) return through(null);
-  if (s.vault.state === 'locked') return through(ASK_LINE_LOCKED);
-  if (s.vault.state === 'unreadable') return through(ASK_LINE_UNREADABLE);
-  if (s.vault.state === 'off') return through(null);
-  if (s.hits.length === 0) return through(ASK_LINE_NOTHING);
-  if (past.again || past.looked) return { pass: true, line: foundLine(s.hits), past: true };
+export function askVerdict(
+  s: AskSearch,
+  past: { again: boolean; looked: boolean },
+  kinds: ReadonlySet<MissingKind>,
+): AskVerdict {
+  if (s.server !== null) return { pass: true, line: null, past: false, said: null };
+  const vault = askVaultLine(s.vault.state);
+  const through = (found: string, said: string | null, wentPast = false): AskVerdict => ({
+    pass: true,
+    line: vault ? `${found} ${vault}` : found,
+    past: wentPast,
+    said,
+  });
+  if (s.hits.length === 0) return through(ASK_LINE_NOTHING, null);
+  if (!s.hits.some((h) => turnsBack(h, kinds))) {
+    const related = relatedLine(s.hits);
+    return through(related, related);
+  }
+  if (past.again || past.looked) return through(foundLine(s.hits), passedPast(s.hits), true);
   return { pass: false };
 }
 
