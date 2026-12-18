@@ -76,10 +76,10 @@ const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Matches an accessible name that contains `text`. */
 const having = (text: string) => new RegExp(literal(text));
 
-/** The board, loaded. */
+/** Everything, where the board lives, loaded. */
 async function board(page: Page): Promise<void> {
-  await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1, name: 'Board' })).toBeVisible();
+  await page.goto('/everything');
+  await expect(page.getByRole('heading', { level: 1, name: 'Everything' })).toBeVisible();
 }
 
 /** A section of the board, opened in full when it is closed or partly open. */
@@ -185,14 +185,14 @@ test('the board shows each session in its group, with the unread ones marked', a
   const back = page
     .getByRole('main')
     .filter({ has: page.getByRole('heading', { level: 1, name: having(SESSIONS.cart.name) }) })
-    .getByRole('link', { name: 'Board', exact: true });
+    .getByRole('link', { name: 'Everything', exact: true });
   await back.waitFor();
   const arrived = Date.now();
   const box = await back.boundingBox();
-  if (!box) throw new Error('the Board link has no box');
+  if (!box) throw new Error('the Everything link has no box');
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   expect(Date.now() - arrived).toBeLessThan(150);
-  await expect(page).toHaveURL('/');
+  await expect(page).toHaveURL('/everything');
   await expect(page.getByRole('button', { name: 'Unread 1' })).toBeVisible();
   await expect(card(await group(page, 'Working'), SESSIONS.cart.name)).not.toContainText(/\d+ new/);
 
@@ -464,7 +464,7 @@ test('settings: theme and density are kept', async ({ page, browser, guard }) =>
   };
   await choose('Theme', 'Dark');
   await expect(page.locator('html')).toHaveClass(/\bdark\b/);
-  await choose('Board density', 'Compact');
+  await choose('Card density', 'Compact');
 
   // Kept by the server: a browser that never saw the change opens with them.
   const context = await browser.newContext({ baseURL: baseURL() });
@@ -478,13 +478,13 @@ test('settings: theme and density are kept', async ({ page, browser, guard }) =>
   await expect(fresh.locator('html')).toHaveClass(/\bdark\b/);
   await expect(
     freshMain
-      .getByRole('radiogroup', { name: 'Board density' })
+      .getByRole('radiogroup', { name: 'Card density' })
       .getByRole('radio', { name: 'Compact' }),
   ).toBeChecked();
   await context.close();
 
   await choose('Theme', 'System');
-  await choose('Board density', 'Comfortable');
+  await choose('Card density', 'Comfortable');
   await page.reload();
   await expect(
     page
@@ -573,7 +573,7 @@ test('keyboard: the shortcuts overlay and a few shortcuts', async ({ page }) => 
     'true',
   );
   await page.keyboard.press('u');
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/everything$/);
 });
 
 test('the shortcuts dialog shows as soon as its code is here, the first time too', async ({

@@ -10,7 +10,7 @@ import { writeStored } from './use-stored';
  */
 export function useAppearance(settings: AppSettings | undefined): void {
   const word = settings ? JSON.stringify(rootAttributes(settings)) : null;
-  const start = settings?.startPage ?? 'board';
+  const start = settings?.startPage ?? 'sessions';
   useEffect(() => {
     if (word === null) return;
     const root = document.documentElement;

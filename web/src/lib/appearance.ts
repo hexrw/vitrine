@@ -65,9 +65,9 @@ export function parseStartPage(raw: string | null): StartPage | null {
   return STARTS.find((s) => s === raw) ?? null;
 }
 
-/** Where a fresh tab at `/` goes: null to stay on the board. */
-export function startRedirect(start: StartPage | null): '/sessions' | '/todo' | null {
-  if (start === 'sessions') return '/sessions';
+/** Where `/` goes: the owner's start page, Sessions when none is chosen. */
+export function startRedirect(start: StartPage | null): '/sessions' | '/todo' | '/everything' {
   if (start === 'todo') return '/todo';
-  return null;
+  if (start === 'board') return '/everything';
+  return '/sessions';
 }

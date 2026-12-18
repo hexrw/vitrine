@@ -35,7 +35,7 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   test.setTimeout(150_000);
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(e.message));
-  await page.goto('/');
+  await page.goto('/everything');
   const headers = await token(page);
   const { projects } = (await (await page.request.get('/api/projects')).json()) as {
     projects: { name: string; roots: { path: string }[] }[];
@@ -60,7 +60,7 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   await expect(page).toHaveURL(/\/master$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Master' })).toBeVisible();
   await expect(page.getByText(/writes to sessions marked as its own, never as you/)).toBeVisible();
-  await page.goto('/');
+  await page.goto('/everything');
   // The shortcuts' module loads after the first paint: wait until ? answers.
   const overlay = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
   await expect(async () => {
@@ -216,7 +216,7 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   await page.keyboard.type('@Master');
   await page.keyboard.press('Enter');
   await page.keyboard.type('a draft to keep');
-  await page.goto('/');
+  await page.goto('/everything');
   await page.getByRole('link', { name: 'Master', exact: true }).click();
   await expect(box(page)).toHaveValue('a draft to keep');
   await expect(page.getByRole('list', { name: 'Picked' })).toContainText('@Master notes');

@@ -90,7 +90,7 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   });
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
 
-  await page.goto('/');
+  await page.goto('/everything');
   await page.getByRole('link', { name: 'Sessions', exact: true }).click();
   await expect(page).toHaveURL(/\/sessions$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Sessions' })).toBeVisible();

@@ -95,10 +95,12 @@ describe('settings to attributes on <html>', () => {
     expect(INDEX).toContain("'vitrine.appearance'");
   });
 
-  test('a new tab opens on the start page; the board stays put', () => {
+  test('`/` opens the start page, Sessions when none is chosen', () => {
     expect(startRedirect(parseStartPage('sessions'))).toBe('/sessions');
     expect(startRedirect(parseStartPage('todo'))).toBe('/todo');
-    expect(startRedirect(parseStartPage('board'))).toBe(null);
+    // The board's choice is Everything, where the board now lives.
+    expect(startRedirect(parseStartPage('board'))).toBe('/everything');
+    expect(startRedirect(null)).toBe('/sessions');
     expect(parseStartPage('settings')).toBe(null);
     expect(parseStartPage(null)).toBe(null);
   });

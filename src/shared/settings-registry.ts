@@ -25,8 +25,9 @@ export const SETTING_GROUPS: SettingGroup[] = [
   },
   {
     id: 'board',
-    label: 'Board',
-    description: 'What the board shows when it opens.',
+    label: 'Everything',
+    description:
+      'What Everything, the full history of what sessions produced, shows when it opens.',
   },
   {
     id: 'sessions',
@@ -94,7 +95,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
 ];
 
 const SIDEBAR_OPTIONS: SettingOption[] = [
-  { value: 'board', label: 'Board' },
+  { value: 'board', label: 'Everything' },
   { value: 'inbox', label: 'Inbox' },
   { value: 'todo', label: 'To do' },
   { value: 'calendar', label: 'Calendar' },
@@ -332,12 +333,12 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     group: 'layout',
     type: 'choice',
     label: 'Opens on',
-    description: 'The page a new tab shows when it opens Vitrine’s address.',
-    default: 'board',
+    description: 'The page Vitrine’s address opens.',
+    default: 'sessions',
     options: [
-      { value: 'board', label: 'Board' },
       { value: 'sessions', label: 'Sessions' },
       { value: 'todo', label: 'To do' },
+      { value: 'board', label: 'Everything' },
     ],
   },
   sidebarOrder: {
@@ -368,7 +369,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     type: 'choice',
     label: 'Opens as',
     description:
-      'The layout and grouping the board shows until you switch them: its sections, a column per status or a list; a card per ticket or per session.',
+      'The layout and grouping Everything shows until you switch them: its sections, a column per status or a list; a card per ticket or per session.',
     default: 'board',
     options: [
       { value: 'board', label: 'Board, by ticket' },
@@ -383,7 +384,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     group: 'board',
     type: 'choice',
     label: 'Order cards by',
-    description: 'The board’s order in a browser that has not chosen its own.',
+    description: 'Everything’s order in a browser that has not chosen its own.',
     default: 'active',
     options: [
       { value: 'active', label: 'Last active' },
@@ -394,7 +395,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   density: {
     group: 'board',
     type: 'choice',
-    label: 'Board density',
+    label: 'Card density',
     description:
       'Comfortable cards show a picture; compact ones are a single line, three times as many on a screen.',
     default: 'comfortable',
@@ -406,8 +407,8 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   hiddenProjects: {
     group: 'board',
     type: 'list',
-    label: 'Projects on the board',
-    description: 'Projects the board leaves out (their ids); their sessions stay in Vitrine.',
+    label: 'Projects in Everything',
+    description: 'Projects Everything leaves out (their ids); their sessions stay in Vitrine.',
     default: [],
     ordered: false,
     pattern: '^.{1,64}$',
@@ -424,6 +425,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     options: [
       { value: 'project', label: 'Project' },
       { value: 'state', label: 'State' },
+      { value: 'ticket', label: 'Ticket' },
       { value: 'none', label: 'None' },
     ],
   },

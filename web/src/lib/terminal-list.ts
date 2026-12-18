@@ -1,7 +1,7 @@
 // The Sessions page's list: which sessions show (the filters), in what order, under which group
 // heading, which are new since the owner last looked, where the keys go next, and how the view is
 // remembered. Plain data in, plain data out; loaded with the Sessions page only.
-import type { HostedSession } from '@shared/types';
+import type { HostedSession, WorkItemRef } from '@shared/types';
 import { cacheAlive, compareCache } from './cache';
 import { formatDate } from './format';
 import { TERMINAL } from './glossary-terminal';
@@ -40,8 +40,9 @@ export function stateOf(s: HostedSession): StateKey {
   return s.status === 'idle' ? 'idle' : 'working';
 }
 
-export type Grouping = 'project' | 'state' | 'none';
-export const GROUPINGS: readonly Grouping[] = ['project', 'state', 'none'];
+/** ticket: sessions of one ticket key under one heading, those without one under No ticket, last. */
+export type Grouping = 'project' | 'state' | 'ticket' | 'none';
+export const GROUPINGS: readonly Grouping[] = ['project', 'state', 'ticket', 'none'];
 
 /**
  * attention: what needs you first, then what runs here, then the latest activity. cache: the
@@ -242,7 +243,7 @@ export function sortSessions(
 // -------------------------------------------------------------------- groups
 
 export interface TerminalGroup {
-  /** p:<project id>, f:<folder name>, s:<state>, or "all" when not grouped. */
+  /** p:<project id>, f:<folder name>, s:<state>, t:<ticket key> (`t:` for none), or "all". */
   key: string;
   label: string;
   /** In the list's order. */
@@ -257,14 +258,48 @@ export interface TerminalGroup {
   folders?: SessionFolder[];
 }
 
+/** A session's ticket, as the board knows it: its Claude session's own first; null for none. */
+export const ticketOf = (s: Pick<HostedSession, 'tickets'>): string | null =>
+  s.tickets?.find((t) => t.trim() !== '')?.trim() ?? null;
+
+/** The group of the sessions with no ticket, under No ticket. */
+export const NO_TICKET = 't:';
+
 /** The key of the group a session comes under. */
-export const groupKeyOf = (s: HostedSession, grouping: Grouping): string =>
-  grouping === 'none' ? 'all' : grouping === 'state' ? `s:${stateOf(s)}` : projectKey(s);
+export function groupKeyOf(s: HostedSession, grouping: Grouping): string {
+  if (grouping === 'none') return 'all';
+  if (grouping === 'state') return `s:${stateOf(s)}`;
+  if (grouping === 'ticket') return `t:${ticketOf(s) ?? ''}`;
+  return projectKey(s);
+}
+
+/** The tickets' titles the board's cards know, by key, for the Ticket grouping's headings. */
+export function ticketTitles(
+  cards: readonly { workItems?: readonly Pick<WorkItemRef, 'key' | 'title'>[] }[],
+): Map<string, string> {
+  const titles = new Map<string, string>();
+  for (const card of cards) {
+    for (const w of card.workItems ?? []) {
+      const key = w.key.trim();
+      if (key && w.title && !titles.has(key)) titles.set(key, w.title);
+    }
+  }
+  return titles;
+}
+
+/** A Ticket heading: the key, and the ticket's title when the board knows it. */
+function ticketLabel(key: string, titles: ReadonlyMap<string, string>): string {
+  const ticket = key.slice(2);
+  if (!ticket) return TERMINAL.noTicket;
+  const title = titles.get(ticket);
+  return title ? TERMINAL.ticketGroup(ticket, title) : ticket;
+}
 
 /**
- * The sorted sessions under their headings. By project, a group comes where its first session
- * does (by name, groups go by name); by state, most urgent first. Not grouped: one group, "all",
- * which never folds.
+ * The sorted sessions under their headings. By project or ticket, a group comes where its first
+ * session does (by name, groups go by name), and by ticket No ticket comes last; by state, most
+ * urgent first. Not grouped: one group, "all", which never folds. `titles`: the tickets' titles
+ * (ticketTitles), for the Ticket headings.
  */
 export function groupSessions(
   sorted: readonly HostedSession[],
@@ -272,6 +307,7 @@ export function groupSessions(
   order: Ordering,
   collapsed: readonly string[],
   stateLabel: Record<StateKey, string>,
+  titles: ReadonlyMap<string, string> = new Map(),
 ): TerminalGroup[] {
   const folded = new Set(collapsed);
   const make = (key: string, label: string, list: HostedSession[]): TerminalGroup => ({
@@ -285,7 +321,12 @@ export function groupSessions(
   const groups = new Map<string, { label: string; list: HostedSession[] }>();
   for (const s of sorted) {
     const key = groupKeyOf(s, grouping);
-    const label = grouping === 'state' ? stateLabel[stateOf(s)] : projectLabel(s);
+    const label =
+      grouping === 'state'
+        ? stateLabel[stateOf(s)]
+        : grouping === 'ticket'
+          ? ticketLabel(key, titles)
+          : projectLabel(s);
     const group = groups.get(key) ?? { label, list: [] };
     group.list.push(s);
     groups.set(key, group);
@@ -300,6 +341,9 @@ export function groupSessions(
         sensitivity: 'base',
       }),
     );
+  }
+  if (grouping === 'ticket' && groups.has(NO_TICKET)) {
+    keys = [...keys.filter((k) => k !== NO_TICKET), NO_TICKET];
   }
   return keys.flatMap((key) => {
     const group = groups.get(key);

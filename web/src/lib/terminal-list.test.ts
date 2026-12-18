@@ -5,10 +5,12 @@ import {
   aliveCount,
   DEFAULT_VIEW,
   filterSessions,
+  groupKeyOf,
   groupSessions,
   hasFilters,
   markSeen,
   NO_FILTERS,
+  NO_TICKET,
   nextNeedingYou,
   noneShown,
   oneLine,
@@ -25,6 +27,8 @@ import {
   stateOf,
   stepFrom,
   type TerminalView,
+  ticketOf,
+  ticketTitles,
   unseen,
   viewWord,
   visibleIds,
@@ -419,6 +423,70 @@ describe('groups', () => {
     const flat = groupSessions(sorted, 'none', 'attention', ['all'], LABEL);
     expect(flat.map((g) => [g.key, g.collapsed, g.sessions.length])).toEqual([['all', false, 4]]);
     expect(groupSessions([], 'none', 'attention', [], LABEL)).toEqual([]);
+  });
+});
+
+describe('grouped by ticket', () => {
+  const list = [
+    hosted('coupon', { tickets: ['PRJ-1'], activeAt: 50 }),
+    hosted('search', { tickets: ['PRJ-2'], activeAt: 40 }),
+    hosted('notes', { activeAt: 60 }),
+    // Its own ticket first: the one it groups under, however the key was written.
+    hosted('cart', { tickets: [' PRJ-1 ', 'PRJ-9'], activeAt: 30 }),
+  ];
+  const titles = ticketTitles([
+    { workItems: [{ key: 'PRJ-1', title: 'Fix the cart' }] },
+    { workItems: [{ key: 'PRJ-1', title: 'A later title' }] },
+    { workItems: [{ key: 'PRJ-2', title: null }] },
+    {},
+  ]);
+
+  test('a session groups under its first ticket; one without groups under no ticket', () => {
+    expect(ticketOf(list[3] as HostedSession)).toBe('PRJ-1');
+    expect(ticketOf(hosted('x', { tickets: ['  ', 'PRJ-4'] }))).toBe('PRJ-4');
+    expect(ticketOf(hosted('y'))).toBeNull();
+    expect(groupKeyOf(list[3] as HostedSession, 'ticket')).toBe('t:PRJ-1');
+    expect(groupKeyOf(hosted('y'), 'ticket')).toBe(NO_TICKET);
+  });
+
+  test('the titles the cards know, by key: the first kept, none for an untitled ticket', () => {
+    expect([...titles]).toEqual([['PRJ-1', 'Fix the cart']]);
+  });
+
+  test('one heading per key with its title when known, where its first session comes; No ticket last', () => {
+    const groups = groupSessions(
+      sortSessions(list, 'active'),
+      'ticket',
+      'active',
+      [],
+      LABEL,
+      titles,
+    );
+    expect(groups.map((g) => [g.key, g.label, ids(g.sessions)])).toEqual([
+      ['t:PRJ-1', 'PRJ-1: Fix the cart', ['coupon', 'cart']],
+      ['t:PRJ-2', 'PRJ-2', ['search']],
+      ['t:', 'No ticket', ['notes']],
+    ]);
+    // No folders by ticket: a drag between two tickets has no group to move into.
+    expect(groups.every((g) => g.folders === undefined)).toBe(true);
+  });
+
+  test('in name order the tickets go by name, and No ticket stays last; a folded one is passed by', () => {
+    const groups = groupSessions(sortSessions(list, 'name'), 'ticket', 'name', ['t:PRJ-2'], LABEL);
+    expect(groups.map((g) => g.label)).toEqual(['PRJ-1', 'PRJ-2', 'No ticket']);
+    expect(groups.find((g) => g.key === 't:PRJ-2')?.collapsed).toBe(true);
+    expect(visibleIds(groups)).toEqual(['cart', 'coupon', 'notes']);
+  });
+
+  test('the grouping is remembered like the others', () => {
+    const view: TerminalView = { ...DEFAULT_VIEW, group: 'ticket' };
+    expect(parseView(viewWord(view)).group).toBe('ticket');
+    expect(
+      parseView(viewWord(view, { group: 'ticket', order: 'attention' }), {
+        group: 'ticket',
+        order: 'attention',
+      }).group,
+    ).toBe('ticket');
   });
 });
 

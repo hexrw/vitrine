@@ -523,7 +523,7 @@ async function runOpenPage(
   let title: string;
   switch (args.page) {
     case 'board':
-      [path, title] = ['/', pageName('board')];
+      [path, title] = ['/everything', pageName('board')];
       break;
     case 'session': {
       if (!args.id) throw new ToolRefusal('page session needs the id of a session.');

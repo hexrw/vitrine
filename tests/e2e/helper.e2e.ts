@@ -35,7 +35,7 @@ test.afterAll(async ({ request }) => {
 test('the helper: ask, open what it found, change and undo, a proposal, a reload, a phone', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto('/everything');
   await expect(page.getByRole('button', { name: 'Ask the helper' })).toBeVisible();
   await open(page);
   await expect(

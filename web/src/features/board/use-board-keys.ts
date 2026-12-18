@@ -470,9 +470,9 @@ export function useBoardKeys({
     },
 
     goBoard: () => {
-      // With filters or a view in the URL, g b leads to the plain board, as everywhere else.
+      // With filters or a view in the URL, g b leads to plain Everything, as everywhere else.
       if (window.location.search) {
-        void navigate({ to: '/', search: {} });
+        void navigate({ to: '/everything', search: {} });
         return;
       }
       window.scrollTo(0, 0);

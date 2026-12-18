@@ -75,7 +75,7 @@ import { CONNECTIONS_PALETTE } from '@/lib/connections';
 import { ago } from '@/lib/format';
 import {
   ASK_HELPER,
-  BOARD,
+  EVERYTHING,
   GROUP_BY,
   GROUP_LABEL,
   IMPROVE_ACTIONS,
@@ -270,11 +270,11 @@ export default function CommandPalette({
   const actions: Action[] = [
     {
       id: 'board',
-      label: BOARD,
-      words: 'sessions home',
+      label: EVERYTHING,
+      words: 'board history cards evidence produced all sessions',
       icon: LayoutGrid,
       hint: hintOf('goBoard'),
-      run: then(() => void navigate({ to: '/' })),
+      run: then(() => void navigate({ to: '/everything', search: {} })),
     },
     ...(
       [
@@ -323,7 +323,7 @@ export default function CommandPalette({
         run: then(
           () =>
             void navigate({
-              to: '/',
+              to: '/everything',
               search: { ...lastBoardSearch(), ...view } satisfies BoardSearch,
             }),
         ),
@@ -379,7 +379,7 @@ export default function CommandPalette({
       words: 'new',
       icon: CircleDot,
       hint: hintOf('goUnread'),
-      run: then(() => void navigate({ to: '/', search: { unread: true } })),
+      run: then(() => void navigate({ to: '/everything', search: { unread: true } })),
     },
     {
       id: 'search',

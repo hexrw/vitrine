@@ -76,7 +76,7 @@ test('Tab reaches a session row, the terminal and a board card in a few presses'
     await page.keyboard.press('Tab');
     await expect(keys).toBeFocused();
 
-    await page.goto('/?group=sessions');
+    await page.goto('/everything?group=sessions');
     const card = page.locator('main a[data-entry]').first();
     await expect(card).toBeVisible();
     // The column's Sessions list loads after the first paint: counted once it is there.

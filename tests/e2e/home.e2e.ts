@@ -1,8 +1,8 @@
 // The Sessions page's home pane against the seeded store (seed.ts, fixture.ts): with nothing open
 // it shows the sentence with the store's counts, Needs you with To do's rows (a question answered
-// here is gone from To do), the wall of what is new with the newest video large, the viewer on a
-// click, Mark all seen (kept over a reload), one column at 390, and a session opened from the
-// column in its place. It asks its own question, so the seeded ones stay as later specs expect.
+// here is gone from To do), the wall of what is new with the newest video large, each tile a link
+// to its session's Overview at the item, Mark all seen (kept over a reload), one column at 390, and
+// a session opened from the column in its place. It asks its own question, so the seeded ones stay as later specs expect.
 import { expect, type Page, test } from '@playwright/test';
 import type {
   HostedSessionResponse,
@@ -79,11 +79,11 @@ test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a ses
     const tiles = home.locator('[data-home-tile]');
     await expect(tiles.first()).toHaveAttribute('data-kind', 'video');
     await expect(tiles.first()).toHaveAttribute('data-wide', '');
-    await expect(tiles.first().getByRole('button').first()).toHaveAccessibleName(
+    await expect(tiles.first().locator('[data-home-link]')).toHaveAccessibleName(
       new RegExp(`^${literal(CART_ITEMS.video)}, from `),
     );
     await expect(home.locator('[data-home-tile][data-wide]')).toHaveCount(1);
-    const after = home.getByRole('button', {
+    const after = home.getByRole('link', {
       name: new RegExp(`^${literal(CART_ITEMS.after)}, from `),
     });
     await expect(after).toBeVisible();
@@ -91,17 +91,10 @@ test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a ses
     const next = await tiles.nth(1).boundingBox();
     expect(wide && next && wide.width > next.width * 1.8).toBe(true);
 
-    // A click opens the existing viewer, and from there the session's Overview.
-    await after.click();
-    const viewer = page.getByRole('dialog', { name: CART_ITEMS.after });
-    await expect(viewer).toBeVisible();
-    await expect(viewer.getByRole('link', { name: 'Open the session page' })).toHaveAttribute(
-      'href',
-      new RegExp(`/s/${SESSIONS.cart.id}$`),
-    );
-    await page.keyboard.press('Escape');
-    await expect(viewer).toHaveCount(0);
-    await expect(after).toBeFocused();
+    // Each tile is a link to its session's Overview at the item; followed at the end, since
+    // leaving the pane moves the since-mark.
+    await expect(after).toHaveAttribute('href', new RegExp(`/s/${SESSIONS.cart.id}#item-\\d+$`));
+    const atItem = (await after.getAttribute('href')) ?? '';
 
     // At 390 the pane is one column over the list: the sentence, then the wall two across.
     await page.setViewportSize({ width: 390, height: 844 });
@@ -130,6 +123,11 @@ test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a ses
     await page.goBack();
     await expect(page).toHaveURL(/\/sessions$/);
     await expect(page.locator('[data-home]')).toBeVisible();
+
+    // The tile's link lands on its session's Overview, the entry that holds the item open.
+    await page.goto(atItem);
+    await expect(page).toHaveURL(new RegExp(`/s/${SESSIONS.cart.id}#item-`));
+    await expect(page.locator(`[data-item="${atItem.split('#item-')[1]}"]`).first()).toBeVisible();
 
     // Gone from To do as well.
     await page.goto('/todo');

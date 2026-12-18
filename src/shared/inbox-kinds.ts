@@ -279,8 +279,8 @@ export const MUTED_BY_DEFAULT: readonly string[] = INBOX_KINDS.filter((k) => !k.
 
 /** The pages a notification may point at by name, and where each is. */
 export const INBOX_PAGES: Record<InboxPage, { label: string; path: string }> = {
-  board: { label: 'Board', path: '/' },
-  unread: { label: 'Unread', path: '/?unread=true' },
+  board: { label: 'Everything', path: '/everything' },
+  unread: { label: 'Unread', path: '/everything?unread=true' },
   inbox: { label: 'Inbox', path: '/inbox' },
   todo: { label: 'To do', path: '/todo' },
   sessions: { label: 'Sessions', path: '/sessions' },

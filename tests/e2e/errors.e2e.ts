@@ -29,7 +29,7 @@ test('a page that breaks: the error page, its details, Copy details and every wa
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/');
+  await page.goto('/everything');
   await expect(page.getByRole('link', { name: 'Storage and backup' })).toBeVisible();
   await breakSession(page);
   await page.goto(BROKEN);
@@ -61,16 +61,16 @@ test('a page that breaks: the error page, its details, Copy details and every wa
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('heading', { level: 1, name: SESSIONS.search.name })).toBeVisible();
 
-  // Go to the board, then Back to the broken page, then Reload.
+  // Go to the start page (Sessions), then Back to the broken page, then Back, then Reload.
   await breakSession(page);
   await page.goto(BROKEN);
   await expect(title).toBeVisible();
-  await page.getByRole('button', { name: 'Go to the board' }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await page.getByRole('button', { name: 'Go to the start page' }).click();
+  await expect(page).toHaveURL(/\/sessions$/);
   await page.goBack();
   await expect(title).toBeVisible();
   await page.getByRole('button', { name: 'Back' }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/everything$/);
   await page.goto(BROKEN);
   await expect(title).toBeVisible();
   await page.unroute(`**/api/sessions/${SESSIONS.search.id}`);
@@ -138,7 +138,7 @@ test('a part that breaks stays in its part; a part an update replaced offers Rel
 });
 
 test('a page an update left behind offers Reload', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/everything');
   await expect(page.getByRole('link', { name: 'Storage and backup' })).toBeVisible();
   await page.route('**/assets/storage-route-*.js', (route) => route.fulfill({ status: 404 }));
   await page.getByRole('link', { name: 'Storage and backup' }).click();
@@ -217,7 +217,7 @@ test('the error page at 390 px: nothing wider than the screen, every way out in 
   await expect(
     page.getByRole('heading', { level: 1, name: 'This page could not be shown' }),
   ).toBeVisible();
-  for (const way of ['Try again', 'Reload', 'Go to the board']) {
+  for (const way of ['Try again', 'Reload', 'Go to the start page']) {
     await expect(page.getByRole('button', { name: way })).toBeInViewport();
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

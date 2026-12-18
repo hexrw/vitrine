@@ -148,7 +148,9 @@ export const TERMINAL = {
   view: 'View',
   viewOptions: 'Group and order',
   groupBy: 'Group by',
-  group: { project: 'Project', state: 'State', none: 'None' },
+  group: { project: 'Project', state: 'State', ticket: 'Ticket', none: 'None' },
+  /** A Ticket grouping's heading: a ticket's key and title (those without one: `noTicket`). */
+  ticketGroup: (key: string, title: string) => `${key}: ${title}`,
   orderBy: 'Order',
   order: {
     attention: 'Needs you first',

@@ -68,8 +68,8 @@ import {
 } from '@/lib/column';
 import {
   ASK_HELPER,
-  BOARD,
   COLUMN,
+  EVERYTHING,
   IMPROVEMENTS_PAGE,
   INBOX_ABOUT,
   INBOX_PAGE,
@@ -128,8 +128,8 @@ const ICON: Record<Page, LucideIcon> = {
 };
 
 const NAME: Record<Page, string> = {
-  board: BOARD,
-  unread: BOARD,
+  board: EVERYTHING,
+  unread: EVERYTHING,
   inbox: INBOX_PAGE,
   todo: TODO_PAGE,
   calendar: CALENDAR_PAGE,
@@ -199,9 +199,9 @@ function PageLink({ page, ...bits }: LinkBits & { page: Page }): ReactNode {
   switch (page) {
     case 'board':
       return (
-        // The unread view is the board too: only one of the two is the current page.
+        // The unread view is Everything too: only one of the two is the current page.
         <Link
-          to="/"
+          to="/everything"
           search={{ unread: undefined }}
           activeOptions={{ explicitUndefined: true }}
           {...bits}
@@ -447,7 +447,7 @@ export function AppSidebar({
   const search = location.search as Record<string, unknown>;
   const path = location.pathname;
   const active: Record<Page, boolean> = {
-    board: path === '/' && !search.unread,
+    board: path === '/everything' && !search.unread,
     unread: false,
     inbox: path === '/inbox',
     todo: path === '/todo',
@@ -532,7 +532,7 @@ export function AppSidebar({
   const tip = (page: Page) => {
     const name =
       page === 'board' && tally.waiting > 0
-        ? `${BOARD}, ${NEEDS_YOU}: ${tally.waiting}`
+        ? `${EVERYTHING}, ${NEEDS_YOU}: ${tally.waiting}`
         : NAME[page];
     const about = ABOUT[page];
     const keys = KEYS[page];

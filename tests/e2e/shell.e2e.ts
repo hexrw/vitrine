@@ -60,7 +60,7 @@ test('the board, To do and Settings show the icons and the list in one column; a
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
     for (const [at, name] of [
-      ['/', 'Board'],
+      ['/everything', 'Everything'],
       ['/todo', 'To do'],
       ['/settings', 'Settings'],
     ] as const) {
@@ -145,7 +145,7 @@ test('every page icon goes to its page, by a click and by its key', async ({ pag
     ['Trash', '/trash', 'x'],
     ['Master', '/master', 'm'],
     ['Settings', '/settings', 's'],
-    ['Board', '/', 'b'],
+    ['Everything', '/everything', 'b'],
   ] as const;
   for (const [name, at] of pages) {
     const mark = await choosePage(page, name);

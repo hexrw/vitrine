@@ -47,7 +47,7 @@ files=$( { git diff --name-only --diff-filter=d origin/main; git ls-files -o --e
 [ -z "$files" ] || bunx biome check $files
 ```
 
-Size check after a web change, on a fresh `web/dist`: the board's first load, gzipped, stays under 200 kB.
+Size check after a web change, on a fresh `web/dist`: the first load, gzipped, stays under 200 kB.
 
 ```sh
 cd web/dist && grep -oE '(src|href)="/assets/[^"]+\.js"' index.html | cut -d'"' -f2 |
@@ -70,7 +70,7 @@ Each of these has cost a failed pull request or a bug.
 - Every label a page shows comes from `web/src/lib/glossary.ts`, or `glossary-terminal.ts` for the hosted sessions' pages, `glossary-home.ts` for the Sessions page's home pane, `glossary-todo.ts` for action items and To do, `glossary-checks.ts` for a session's Verified block, `glossary-skills.ts` for the Skills page, `glossary-activity.ts` for the Activity panel, `glossary-helper.ts` for the helper's panel, `glossary-master.ts` for the Master page, `glossary-inbox.ts` for the Inbox, `glossary-chat.ts` for the chat view and its cards, `glossary-usage.ts` for the Usage page and the heavy-use notice, `glossary-settings.ts` for the Settings page, `glossary-menus.ts` for the rows' menus, `glossary-context.ts` for how full a context is and sending with the cache gone, `glossary-icons.ts` for the icon picker, `glossary-sections.ts` for project sections (the project page's Sections and a session page's section blocks), `glossary-errors.ts` for the error surfaces, `glossary-tickets.ts` for ticket sources and Connections, `glossary-routines.ts` for the Routines page, `glossary-improvements.ts` for the Improvements page and a session page's Suggestions block, `glossary-vault.ts` for the Vault page and `glossary-story.ts` for a session's Overview (its answer block, story and index); a setting's own name, description and choices come from `src/shared/settings-registry.ts`: one word per concept.
 - Every action is offered where a person looks: a row's actions in its menu (right-click, the menu key, Shift+F10, a long press, its "more" button), a page's main ones as visible buttons, all of them in the palette and most behind a key, through one function and under one name (`docs/web.md`, "Where an action lives"; `web/src/lib/menus.test.ts`).
 - The UI uses stock shadcn components (`web/src/components/ui/`, left as the shadcn CLI writes them), themed through the tokens and `data-slot` selectors in `web/src/styles/app.css`. No native form controls.
-- The board's first load stays under 200 kB of gzipped JavaScript (command above). Pages and heavy parts load on demand: `lazyRouteComponent` in `web/src/router.tsx`, the loaders in `web/src/lazy.ts`.
+- The first load stays under 200 kB of gzipped JavaScript (command above). Pages and heavy parts load on demand: `lazyRouteComponent` in `web/src/router.tsx`, the loaders in `web/src/lazy.ts`.
 - `@xterm/xterm` and `@xterm/addon-webgl` are pinned and patched (`web/patches/`); the build stops when a patch is missing. Upgrading either means making its patch again.
 
 ## How work flows

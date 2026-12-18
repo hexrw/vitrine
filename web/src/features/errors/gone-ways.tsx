@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { ERRORS } from '@/lib/glossary-errors';
 
-/** Where to go from something not found: search, `list` (its kind's page), the board, back. */
+/** Where to go from something not found: search, `list` (its kind's page), the start page, back. */
 export function GoneWays({ list }: { list?: ReactNode }): ReactNode {
   const router = useRouter();
   return (
@@ -15,9 +15,7 @@ export function GoneWays({ list }: { list?: ReactNode }): ReactNode {
       </Button>
       {list}
       <Button asChild variant="outline" className="text-foreground">
-        <Link to="/" search={{}}>
-          {ERRORS.board}
-        </Link>
+        <Link to="/">{ERRORS.start}</Link>
       </Button>
       {window.history.length > 1 && (
         <Button variant="outline" onClick={() => router.history.back()}>

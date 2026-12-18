@@ -1,8 +1,8 @@
 // The Sessions page with no session open: one sentence, what needs the owner (To do's own rows and
 // answer controls, so answering here is answering there) and the wall of pictures and videos made
 // since the owner last looked, across sessions (docs/web.md, "The home pane"). Loaded on demand.
-import type { Item, SessionCard } from '@shared/types';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { SessionCard } from '@shared/types';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { CheckCheck, LayoutGrid, ListChecks, Play } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
@@ -14,11 +14,8 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { WaitingDialogBox } from '@/features/answers/waiting-dialog';
 import { CheckMark } from '@/features/board/entry-card';
-import { toastFailure } from '@/features/errors/toast-failure';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { ItemActions } from '@/features/session/item-actions';
-import { ItemViewer } from '@/features/session/item-viewer';
-import { Lightbox } from '@/features/session/lightbox';
 import { Source, TodoRow } from '@/features/todo/todo-row';
 import { focusNextTodo, useTodoChange, useTodoRun } from '@/features/todo/todo-run';
 import { useNow } from '@/hooks/use-now';
@@ -27,7 +24,6 @@ import { boardTally } from '@/lib/board';
 import { fileUrl } from '@/lib/files';
 import { stamp } from '@/lib/format';
 import { HOME } from '@/lib/glossary-home';
-import { TERMINAL } from '@/lib/glossary-terminal';
 import {
   homeSentence,
   type NeedsCard,
@@ -48,7 +44,8 @@ import { cn } from '@/lib/utils';
 /**
  * The cards and the wall's tiles are one Tab stop: the arrows, Home and End move through them in
  * order (Needs you first, then the wall), Tab walks the controls of the one it is on, then leaves.
- * A card's first stop is its session's link and a tile's its picture, so Enter opens.
+ * A card's first stop is its session's link and a tile's its picture, a link to its session at
+ * it, so Enter opens.
  */
 const HOME_KEYS = oneTabStop({
   items: '[data-todo], [data-home-dialog], [data-home-tile]',
@@ -157,7 +154,7 @@ export default function HomePane() {
               </Link>
             </Button>
             <Button size="sm" variant="ghost" asChild>
-              <Link to="/" search={{}} className="no-underline">
+              <Link to="/everything" search={{}} className="no-underline">
                 <LayoutGrid aria-hidden="true" />
                 {HOME.everything}
               </Link>
@@ -234,7 +231,7 @@ function NeedsYou({ cards, now }: { cards: readonly NeedsCard[]; now: number }) 
   );
 }
 
-/** The wall: the newest pictures and videos across sessions; a click opens one in the viewer. */
+/** The wall: the newest pictures and videos across sessions; each opens its session at it. */
 function Wall({
   tiles,
   count,
@@ -249,36 +246,6 @@ function Wall({
   loading: boolean;
 }) {
   const headingId = useId();
-  const client = useQueryClient();
-  // The image in the lightbox, kept after it closes so the focus goes back to its tile.
-  const [image, setImage] = useState<Item | null>(null);
-  const [imageOpen, setImageOpen] = useState(false);
-  const [other, setOther] = useState<Item | null>(null);
-  const shown = imageOpen ? image : other;
-
-  const open = (tile: WallTile) =>
-    client.fetchQuery(sessionQuery(tile.sessionId)).then(
-      (data) => {
-        const item = data.items.find((i) => i.id === tile.itemId);
-        if (!item) return;
-        if (item.kind === 'image') {
-          setImage(item);
-          setImageOpen(true);
-        } else setOther(item);
-      },
-      (error: Error) => toastFailure(HOME.openFailed, error),
-    );
-
-  // From the viewer, the session's Overview.
-  const toSession = shown ? (
-    <Button variant="stage" size="sm" asChild>
-      <Link to="/s/$id" params={{ id: shown.sessionId }} className="no-underline">
-        <LayoutGrid aria-hidden="true" />
-        <span className="max-sm:sr-only">{TERMINAL.openSessionPage}</span>
-      </Link>
-    </Button>
-  ) : null;
-
   return (
     <section aria-labelledby={headingId} className="grid gap-3">
       <h2
@@ -301,42 +268,21 @@ function Wall({
       ) : (
         <ul className="grid grid-flow-dense grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-3 xl:grid-cols-4">
           {tiles.map((tile) => (
-            <Tile
-              key={tile.itemId}
-              tile={tile}
-              session={sessions.get(tile.sessionId)}
-              onOpen={() => void open(tile)}
-            />
+            <Tile key={tile.itemId} tile={tile} session={sessions.get(tile.sessionId)} />
           ))}
         </ul>
       )}
-      <Lightbox
-        shots={image ? [{ item: image, section: null }] : []}
-        index={0}
-        open={imageOpen}
-        onIndexChange={() => {}}
-        onClose={() => setImageOpen(false)}
-        more={imageOpen ? toSession : null}
-      />
-      <ItemViewer item={other} onClose={() => setOther(null)} more={other ? toSession : null} />
     </section>
   );
 }
 
 /**
- * One picture or video: the picture opens it; under it the session's mark and title, its verdict
- * when it has one, and the item's title, with the item's own menu once its session has loaded
- * (on hover or focus, the session page's answer).
+ * One picture or video: the picture is a link to its session's Overview at the item (the index's
+ * entry that holds it, `#item-<id>`); under it the session's mark and title, its verdict when it
+ * has one, and the item's title, with the item's own menu once its session has loaded (on hover or
+ * focus, the session page's answer).
  */
-function Tile({
-  tile,
-  session,
-  onOpen,
-}: {
-  tile: WallTile;
-  session: SessionCard | undefined;
-  onOpen: () => void;
-}) {
+function Tile({ tile, session }: { tile: WallTile; session: SessionCard | undefined }) {
   const [warm, setWarm] = useState(false);
   const full = useQuery({ ...sessionQuery(tile.sessionId), enabled: warm });
   const item = full.data?.items.find((i) => i.id === tile.itemId);
@@ -351,12 +297,13 @@ function Tile({
       onPointerEnter={() => setWarm(true)}
       onFocusCapture={() => setWarm(true)}
     >
-      <button
-        type="button"
-        data-shot={tile.itemId}
+      <Link
+        to="/s/$id"
+        params={{ id: tile.sessionId }}
+        hash={`item-${tile.itemId}`}
+        data-home-link=""
         aria-label={HOME.tile(title, name)}
-        onClick={onOpen}
-        className="press relative block aspect-video w-full overflow-hidden rounded-xl bg-muted outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="press relative block aspect-video w-full overflow-hidden rounded-xl bg-muted no-underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         {tile.thumb && (
           <img
@@ -376,7 +323,7 @@ function Tile({
             </span>
           </span>
         )}
-      </button>
+      </Link>
       <div className="flex min-w-0 items-start gap-2">
         {session && (
           <IconMark

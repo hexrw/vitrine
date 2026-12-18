@@ -52,7 +52,7 @@ export function useReloadWhenStale(view: ErrorView): void {
 export interface Ways {
   /** Runs again what failed, without a full reload; left out where that cannot help. */
   onTryAgain?: () => void;
-  /** Goes to the board inside the app; without it, the board loads afresh. */
+  /** Goes to the start page inside the app; without it, the start page loads afresh. */
   onBoard?: () => void;
   /** Goes back inside the app; without it, the browser goes back and the page loads afresh. */
   onBack?: () => void;
@@ -83,7 +83,7 @@ function WaysOut({ view, ways }: { view: ErrorView; ways: Ways }): ReactNode {
         {ERRORS.reload}
       </Button>
       <Button variant="outline" onClick={ways.onBoard ?? goBoard}>
-        {ERRORS.board}
+        {ERRORS.start}
       </Button>
       {window.history.length > 1 && (
         <Button variant="outline" onClick={ways.onBack ?? goBack}>

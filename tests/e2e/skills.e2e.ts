@@ -30,7 +30,7 @@ test('skills: grouped by source, searched, one open with its file and the sessio
   });
   page.on('pageerror', (e) => errors.push(e.message));
 
-  await page.goto('/');
+  await page.goto('/everything');
   await page.getByRole('link', { name: 'Skills', exact: true }).click();
   await expect(page).toHaveURL(/\/skills$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Skills' })).toBeAttached();
