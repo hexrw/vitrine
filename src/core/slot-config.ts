@@ -17,6 +17,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homeDir } from './paths.ts';
+import { type SimpleCommand, simpleCommands } from './shell-line.ts';
 import { isWrapperScript, runtimeOf } from './wrapper-script.ts';
 
 export const KIND_IDS = ['server', 'e2e', 'tests', 'build', 'install', 'deploy'] as const;
@@ -335,12 +336,16 @@ const WRAPPERS = new Set([
 /** The override for one call: `VITRINE_SLOT=light <command>` or `VITRINE_SLOT=heavy <command>`. */
 export const OVERRIDE = 'VITRINE_SLOT';
 
-/** Leading `VAR=value` words, wrappers and their options, and `timeout 600`'s duration. */
-function dropLeading(words: string[]): string[] {
+/** Reserved words the shell reads before a command: `if ./x; then ./y; fi`, `{ ./x; }`, `! ./x`. */
+const RESERVED = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{']);
+
+/** Leading `VAR=value` words, reserved words, wrappers and their options, `timeout 600`'s duration. */
+function dropLeading(words: readonly string[]): string[] {
   let i = 0;
   while (i < words.length) {
     const first = words[i] ?? '';
-    if (/^\w+=/.test(first) || WRAPPERS.has(first) || first.startsWith('-')) i++;
+    if (/^\w+=/.test(first) || WRAPPERS.has(first) || RESERVED.has(first) || first.startsWith('-'))
+      i++;
     else if (/^\d+(\.\d+)?[smhd]?$/.test(first) && i + 1 < words.length)
       i++; // timeout 600 ...
     else break;
@@ -367,6 +372,53 @@ function shape(words: readonly string[]): string {
 /** A word the shell expands from a variable the line does not set: its program is unknown. */
 const UNRESOLVED = /\$(\w|\{)/;
 
+const SHELL = /^(?:ba|da|k|z)?sh$/;
+
+interface ShellRun {
+  /** `-n`: the shell reads the commands for their syntax and runs none. */
+  syntaxOnly: boolean;
+  /** Where `-c`'s command text is in the words, or null. */
+  text: number | null;
+  /** Where the script file it runs is (`bash ./setup.sh --yes`), or null. */
+  script: number | null;
+  /** It runs what comes on its input: no script and no `-c`, or `-s`. */
+  input: boolean;
+}
+
+/** How a shell (`sh`, `bash`, `zsh`, `dash`, `ksh`) as `words[0]` runs; null for another program. */
+function shellRun(words: readonly string[]): ShellRun | null {
+  if (!SHELL.test((words[0] ?? '').replace(/^.*\//, ''))) return null;
+  let text = false;
+  let syntaxOnly = false;
+  let input = false;
+  let i = 1;
+  for (; i < words.length; i++) {
+    const word = words[i] ?? '';
+    if (word === '--' || word === '-') {
+      i++;
+      break;
+    }
+    if (word.startsWith('--')) {
+      if (word === '--rcfile' || word === '--init-file') i++; // its file follows
+      continue;
+    }
+    if (!/^[-+]\w/.test(word)) break; // the first operand
+    if (word.startsWith('-')) {
+      text ||= word.includes('c');
+      syntaxOnly ||= word.includes('n');
+      input ||= word.includes('s');
+    }
+    if (/[oO]/.test(word)) i++; // `-o pipefail`: the option's name follows
+  }
+  const operand = i < words.length ? i : null;
+  return {
+    syntaxOnly,
+    text: text ? operand : null,
+    script: text || input ? null : operand,
+    input: !text && (input || operand === null),
+  };
+}
+
 /**
  * The forms one simple command takes for the patterns: the command as it stands, then, while
  * its program is a script given by path (`/opt/x/with-lock scripts/pinned-bun run build`), what
@@ -375,7 +427,10 @@ const UNRESOLVED = /\$(\w|\{)/;
  * and `--prefix DIR` / `-C DIR` / `--cwd DIR` taken out (`npm --prefix web run dev` is
  * `npm run dev`). A program the shell takes from a variable the line does not set (`$LOCK`,
  * `$S/one-at-a-time`) cannot be known: each run of words after it is a form of its own, so the
- * command it may run decides (`$LOCK --wait 30 npm run dev` is `npm run dev`).
+ * command it may run decides (`$LOCK --wait 30 npm run dev` is `npm run dev`); when only its
+ * folder is unknown, its name is read too (`$(pwd)/node_modules/.bin/vite build` is a build).
+ * A shell's script is the command after it (`bash ./setup.sh --yes` is `setup.sh --yes`); a
+ * shell given `-n` only checks the syntax and runs nothing (`sh -n install.sh` has no form).
  */
 export function normalisations(segment: string, depth = 0): string[] {
   const forms: string[] = [];
@@ -385,6 +440,7 @@ export function normalisations(segment: string, depth = 0): string[] {
     const program = words[0];
     if (program === undefined) break;
     if (UNRESOLVED.test(program)) {
+      if (!UNRESOLVED.test(program.replace(/^.*\//, ''))) forms.push(shape(words));
       if (depth < 3) {
         for (let i = 1; i < Math.min(words.length, 32); i++) {
           forms.push(...normalisations(words.slice(i).join(' '), depth + 1));
@@ -392,7 +448,14 @@ export function normalisations(segment: string, depth = 0): string[] {
       }
       break;
     }
+    const shell = shellRun(words);
+    if (shell?.syntaxOnly) break;
     forms.push(shape(words));
+    const script = shell?.script ?? null;
+    if (script !== null) {
+      words = words.slice(script);
+      continue;
+    }
     if (words.length < 2 || !isWrapperScript(program)) break;
     words = words.slice(1);
   }
@@ -458,16 +521,41 @@ export interface Heavy {
 
 const HELP = /(^| )(--help|-h|--version|-V)( |$)/;
 
-/** Quoted text with a space in it is left out (`echo "npm run dev"`); one quoted word is a word. */
-const unquote = (quoted: string) => {
-  const inner = quoted.slice(1, -1);
-  return /\s/.test(inner) || inner === '' ? ' Q ' : inner;
-};
+/** A word as the patterns see it: quoted text with a space in it (`echo "npm run dev"`) is Q. */
+const asWord = (word: string) => (/\s/.test(word) || word === '' ? 'Q' : word);
 
 /**
- * Whether a shell command line starts heavy work, and what kind. Looks into `sh -c '...'` and
- * `eval '...'` strings (not over ssh), leaves quoted text and here-documents out, puts in the
- * variables the line sets itself, and checks each simple command of the line.
+ * The command lines a simple command has a shell run, each read as a line of its own:
+ * - a shell's `-c` text, wherever the shell stands in the words (`find . -exec sh -c '...' \;`,
+ *   `xargs sh -c '...'`), but not past an `ssh`: that runs on another machine;
+ * - `eval`'s words, when eval is the command;
+ * - the here-document or here-string a shell reads as its script (`sh <<EOF`, `bash -s <<'EOF'`),
+ *   whatever its delimiter's quoting: the quoting only says whether this shell expands it first.
+ * A shell given `-n` runs none of it. A here-document fed to any other program (`cat`,
+ * `python3 -`) is that program's data: nothing in it is a command here.
+ */
+function nestedLines({ words, input }: SimpleCommand): string[] {
+  const lines: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const name = (words[i] ?? '').replace(/^.*\//, '');
+    if (name === 'ssh') break;
+    if (!SHELL.test(name)) continue;
+    const shell = shellRun(words.slice(i));
+    if (shell && !shell.syntaxOnly && shell.text !== null) lines.push(words[i + shell.text] ?? '');
+  }
+  const command = dropLeading(words);
+  if (command[0] === 'eval') lines.push(command.slice(1).join(' '));
+  const shell = shellRun(command);
+  if (shell?.input && !shell.syntaxOnly) lines.push(...input);
+  return lines;
+}
+
+/**
+ * Whether a shell command line starts heavy work, and what kind. Reads the line as the shell
+ * does (`shell-line.ts`): only a word in a command's place is a program, so a script named as
+ * another program's argument (`grep -n x install.sh`, `sed -n 1,40p setup.sh`) never counts, and
+ * single quotes and quoted here-documents are data. Looks into what a shell is given to run
+ * (`nestedLines`), puts in the variables the line sets itself, and checks each simple command.
  * `VITRINE_SLOT=light` anywhere makes the line light, `VITRINE_SLOT=heavy` heavy.
  */
 export function classify(command: string, kinds: readonly Compiled[]): Heavy | null {
@@ -475,18 +563,23 @@ export function classify(command: string, kinds: readonly Compiled[]): Heavy | n
   if (new RegExp(`(^|\\s)${OVERRIDE}=(heavy|on|1)(\\s|$)`).test(command)) {
     return { kind: null, phrase: 'a command marked heavy' };
   }
-  if (!/\bssh\b/.test(command)) {
-    for (const m of command.matchAll(/\b(?:(?:bash|zsh|sh)\s+-\w*c|eval)\s+(['"])([\s\S]*?)\1/g)) {
-      const inner = classify(m[2] ?? '', kinds);
-      if (inner) return inner;
+  return classifyLine(command, kinds, new Map(), 0);
+}
+
+function classifyLine(
+  line: string,
+  kinds: readonly Compiled[],
+  vars: Map<string, string>,
+  depth: number,
+): Heavy | null {
+  for (const command of simpleCommands(line)) {
+    if (depth < 4) {
+      for (const inner of nestedLines(command)) {
+        const heavy = classifyLine(inner, kinds, vars, depth + 1);
+        if (heavy) return heavy;
+      }
     }
-  }
-  let text = command.replace(/<<-?\s*['"]?(\w+)['"]?[\s\S]*?\n\1\b/g, ' ');
-  text = text.replace(/'[^']*'/g, unquote);
-  text = text.replace(/"(?:\\.|[^"\\])*"/g, unquote);
-  const vars = new Map<string, string>();
-  for (const part of text.split(/&&|\|\||[;|&\n]|\$\(|`|\(|\)/)) {
-    const segment = expandVariables(part, vars);
+    const segment = expandVariables(command.words.map(asWord).join(' '), vars);
     if (segment === null) continue;
     for (const seg of normalisations(segment)) {
       if (HELP.test(seg)) break;

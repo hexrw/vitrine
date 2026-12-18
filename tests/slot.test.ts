@@ -5,6 +5,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { simpleCommands } from '../src/core/shell-line.ts';
 import {
   holdsCommand,
   type Proc,
@@ -214,6 +215,73 @@ describe('what counts as heavy', () => {
     }
   });
 
+  test('a script only named is light: data in quotes and here-documents, an argument, -n', () => {
+    for (const light of [
+      // A quoted here-document's body is data, whatever it names: backticks, sh -c, sh <<EOF.
+      'cd /tmp/x && python3 - <<\'EOF\'\ntext = """Before `./install.sh` writes anything, run `sh install.sh --yes`."""\nopen(\'brief.md\', \'w\').write(text)\nEOF',
+      "python3 - <<'PYEOF'\ntext = '''Read too: `sh -c \"./install.sh\"`, and\n`sh <<EOF ./install.sh EOF`.'''\nopen('notes.md', 'w').write(text)\nPYEOF",
+      'cat > notes.md <<"EOF"\nRun `./setup.sh --yes` and $(./install.sh) first.\nEOF',
+      'cat > notes.md <<\\EOF\nRun `./install.sh` first.\nEOF',
+      'cat <<-\'EOF\' > notes.md\n\tbash -c "./install.sh"\n\tEOF',
+      // Single quotes are data; double quotes too, but for their substitutions.
+      `echo 'see sh -c "./install.sh" and eval "./setup.sh"'`,
+      'git commit -m "Read install.sh with sh -n, not ./install.sh"',
+      // A syntax check runs nothing.
+      'sh -n install.sh',
+      'bash -n setup.sh',
+      'zsh -n ./install.sh && echo ok',
+      'bash -n -c "./install.sh"',
+      'for f in install.sh setup.sh; do bash -n "$f"; done',
+      // A script as another program's argument: reading, searching, listing, copying, writing it.
+      'grep -n "launchctl" install.sh | head -20',
+      'grep -nE "(launchctl|plist)" install.sh',
+      "rg -n 'launchctl|-w' install.sh",
+      'wc -l install.sh README.md',
+      'sed -n 1,40p install.sh',
+      "sed -n '/^main()/,/^}/p' install.sh",
+      'awk "NR<=40" setup.sh',
+      'cat -n bootstrap.sh',
+      'shellcheck install.sh setup.sh',
+      'git diff origin/main -- install.sh',
+      'ls -la install.sh && chmod +x install.sh',
+      'cp install.sh /tmp/install.sh.bak',
+      "cat > install.sh <<'EOF'\n#!/bin/sh\nnpm ci\nEOF",
+      // A comment, and a shell over ssh.
+      'ls # old: cd repo; ./install.sh',
+      `ssh box "sh -c './install.sh'"`,
+    ]) {
+      expect(kind(light)).toBeNull();
+    }
+  });
+
+  test('a script in a command’s place runs: directly, through a shell, fed to one', () => {
+    expect(kind('./install.sh')).toBe('install');
+    expect(kind('sh install.sh')).toBe('install');
+    expect(kind('bash ./setup.sh --yes')).toBe('install');
+    expect(kind('sh -e ./install.sh')).toBe('install');
+    expect(kind('cd repo && ./install.sh')).toBe('install');
+    expect(kind('VAR=1 ./install.sh')).toBe('install');
+    expect(kind('ls -la install.sh && chmod +x install.sh && ./install.sh --yes')).toBe('install');
+    expect(kind('if [ -x ./install.sh ]; then ./install.sh; fi')).toBe('install');
+    expect(kind('{ ./install.sh; } 2>&1 | tee install.log')).toBe('install');
+    // sh -c's text is a command line, quotes nested in it too; find -exec runs it here.
+    expect(kind(`sh -c "./install.sh"`)).toBe('install');
+    expect(kind('sh -c ./install.sh')).toBe('install');
+    expect(kind(`bash -c 'cd repo && "./install.sh" --yes'`)).toBe('install');
+    expect(kind(`find . -name install.sh -exec sh -c 'npm run build' \\;`)).toBe('build');
+    // A here-document or here-string fed to a shell is its script, whatever the quoting.
+    expect(kind('sh <<EOF\ncd repo\n./install.sh --yes\nEOF')).toBe('install');
+    expect(kind("bash -s <<'EOF'\n./install.sh\nEOF")).toBe('install');
+    expect(kind('bash <<< "./setup.sh --yes"')).toBe('install');
+    // Substitutions run wherever they stand: an unquoted here-document, double quotes.
+    expect(kind('cat <<EOF\nRun `./install.sh` first\nEOF')).toBe('install');
+    expect(kind('cat > notes.md <<EOF\nResult: $(./setup.sh --yes)\nEOF')).toBe('install');
+    expect(kind('echo "done: $(./install.sh --yes)"')).toBe('install');
+    expect(kind('echo "done: `./install.sh`"')).toBe('install');
+    // Only the program's folder is unknown: its name still counts.
+    expect(kind('$(pwd)/node_modules/.bin/vite build')).toBe('build');
+  });
+
   test('normalise drops wrappers, env, the folder and --prefix', () => {
     expect(normalise(' FOO=1 nohup /usr/local/bin/npm --prefix web run dev ')).toBe('npm run dev');
     expect(normalise('timeout 600 bun run build')).toBe('bun run build');
@@ -229,6 +297,35 @@ describe('what counts as heavy', () => {
     expect(classify('npm run dev', mine)).toBeNull();
     expect(classify('make serve', mine)?.kind).toBe('server');
     expect(classify('npm ci', mine)?.kind).toBe('install');
+  });
+});
+
+describe('a shell line read as the shell reads it', () => {
+  const words = (line: string) => simpleCommands(line).map((c) => c.words);
+
+  test('quotes removed, redirections out, substitutions as commands of their own', () => {
+    expect(words(`a 'b c' "d $(e f)" g\\ h 2>&1 > out | i`)).toEqual([
+      ['e', 'f'],
+      ['a', 'b c', 'd $_', 'g h'],
+      ['i'],
+    ]);
+    expect(words('x=$((1 + 2)); echo `date` && (cd sub; make) # make install')).toEqual([
+      ['x=$_'],
+      ['date'],
+      ['echo', '$_'],
+      ['cd', 'sub'],
+      ['make'],
+    ]);
+  });
+
+  test("a here-document's body is input; only an unquoted one's substitutions run", () => {
+    expect(simpleCommands("cat <<'EOF' > x\n$(rm y)\nEOF\nnext")).toEqual([
+      { words: ['cat'], input: ['$(rm y)'] },
+      { words: ['next'], input: [] },
+    ]);
+    expect(words('cat <<EOF\n$(make)\nEOF')).toEqual([['cat'], ['make']]);
+    expect(simpleCommands('cat <<-EOF\n\tone\n\tEOF')[0]?.input).toEqual(['one']);
+    expect(simpleCommands('bash <<< "a b"')[0]).toEqual({ words: ['bash'], input: ['a b'] });
   });
 });
 
