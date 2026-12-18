@@ -70,7 +70,7 @@ test('to do: items from two sessions, a draft copied, its history, done, and the
   // The closed view: the item just done, and the one nobody touched, expired.
   await page.getByRole('tab', { name: 'Closed' }).click();
   await expect(page).toHaveURL(/view=closed/);
-  await expect(item(page, ACTIONS.cart.title)).toContainText(/Done .* by you/);
+  await expect(item(page, ACTIONS.cart.title)).toContainText(/Done in Vitrine /);
   await expect(item(page, ACTIONS.expired.title)).toContainText('Expired');
   await expect(
     item(page, ACTIONS.expired.title).getByRole('button', { name: 'Reopen' }),
