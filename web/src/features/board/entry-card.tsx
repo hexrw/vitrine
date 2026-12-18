@@ -489,7 +489,7 @@ function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 
  * How the work was confirmed: verified by the session (it ran or saw it), only read from the
  * code, checked by the owner, or not right in the owner's view.
  */
-function CheckMark({ brief }: { brief: CheckBrief }) {
+export function CheckMark({ brief }: { brief: CheckBrief }) {
   const counts = [
     [brief.ran, 'ran'],
     [brief.seen, 'seen'],

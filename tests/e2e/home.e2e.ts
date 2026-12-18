@@ -1,0 +1,146 @@
+// The Sessions page's home pane against the seeded store (seed.ts, fixture.ts): with nothing open
+// it shows the sentence with the store's counts, Needs you with To do's rows (a question answered
+// here is gone from To do), the wall of what is new with the newest video large, the viewer on a
+// click, Mark all seen (kept over a reload), one column at 390, and a session opened from the
+// column in its place. It asks its own question, so the seeded ones stay as later specs expect.
+import { expect, type Page, test } from '@playwright/test';
+import type {
+  HostedSessionResponse,
+  ProjectsResponse,
+  RecordResponse,
+  TodoResponse,
+} from '../../src/shared/types.ts';
+import { CART_ITEMS, SESSIONS } from './fixture.ts';
+
+const QUESTION = 'Show the gift message on the receipt as well?';
+
+const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** What needs the owner, as To do counts it: Claude Code's dialogs and the open items. */
+async function needsCount(page: Page): Promise<number> {
+  const todo = (await (await page.request.get('/api/todo?view=open')).json()) as TodoResponse;
+  return todo.items.length + (todo.dialogs?.length ?? 0);
+}
+
+test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a session in its place', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  // One session runs here, so the page is past its first start and shows the home pane.
+  const started = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd: shop, title: 'Home pane', cols: 100, rows: 30 },
+  });
+  expect(started.status()).toBe(201);
+  const hosted = ((await started.json()) as HostedSessionResponse).session;
+  const asked = await page.request.post(`/api/sessions/${SESSIONS.checkout.id}/records`, {
+    data: { kind: 'question', text: QUESTION },
+  });
+  expect(asked.status()).toBe(201);
+  const questionId = ((await asked.json()) as RecordResponse).record.id;
+
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/sessions');
+    const home = page.locator('[data-home]');
+    await expect(home).toBeVisible();
+
+    // The sentence: what To do counts, and (never marked in this browser) the last day's pictures.
+    const sentence = home.locator('[data-home-sentence]');
+    // Read again until both agree: a session's dialog may come or go meanwhile.
+    const agrees = async () => {
+      const n = await needsCount(page);
+      const said = n === 0 ? null : `${n} ${n === 1 ? 'needs' : 'need'} you.`;
+      const text = (await sentence.textContent()) ?? '';
+      return said === null ? !/needs? you\./.test(text) : text.includes(said);
+    };
+    await expect.poll(agrees).toBe(true);
+    await expect(sentence).toContainText(/new pictures and videos in the last day\./);
+
+    // Needs you: the question asked above, with To do's own controls; answered here, it is gone
+    // from the pane and from To do.
+    const card = home.locator('li[data-todo]').filter({ hasText: QUESTION });
+    await expect(card).toBeVisible();
+    await expect(
+      card.getByRole('link', { name: new RegExp(literal(SESSIONS.checkout.name)) }).first(),
+    ).toBeVisible();
+    await card.getByRole('button', { name: 'Mark answered' }).click();
+    await expect(card).toHaveCount(0);
+    await expect.poll(agrees).toBe(true);
+
+    // The wall: the newest video first and twice the size, then the pictures.
+    const tiles = home.locator('[data-home-tile]');
+    await expect(tiles.first()).toHaveAttribute('data-kind', 'video');
+    await expect(tiles.first()).toHaveAttribute('data-wide', '');
+    await expect(tiles.first().getByRole('button').first()).toHaveAccessibleName(
+      new RegExp(`^${literal(CART_ITEMS.video)}, from `),
+    );
+    await expect(home.locator('[data-home-tile][data-wide]')).toHaveCount(1);
+    const after = home.getByRole('button', {
+      name: new RegExp(`^${literal(CART_ITEMS.after)}, from `),
+    });
+    await expect(after).toBeVisible();
+    const wide = await tiles.first().boundingBox();
+    const next = await tiles.nth(1).boundingBox();
+    expect(wide && next && wide.width > next.width * 1.8).toBe(true);
+
+    // A click opens the existing viewer, and from there the session's Overview.
+    await after.click();
+    const viewer = page.getByRole('dialog', { name: CART_ITEMS.after });
+    await expect(viewer).toBeVisible();
+    await expect(viewer.getByRole('link', { name: 'Open the session page' })).toHaveAttribute(
+      'href',
+      new RegExp(`/s/${SESSIONS.cart.id}$`),
+    );
+    await page.keyboard.press('Escape');
+    await expect(viewer).toHaveCount(0);
+    await expect(after).toBeFocused();
+
+    // At 390 the pane is one column over the list: the sentence, then the wall two across.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(home).toBeVisible();
+    const top = await sentence.boundingBox();
+    const first = await tiles.first().boundingBox();
+    const second = await tiles.nth(1).boundingBox();
+    const third = await tiles.nth(2).boundingBox();
+    expect(top && first && top.y < first.y).toBe(true);
+    expect(second && third && Math.abs(second.y - third.y) < 2 && second.x < third.x).toBe(true);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // Mark all seen empties the wall, and a reload keeps it empty.
+    await home.getByRole('button', { name: 'Mark all seen' }).click();
+    await expect(tiles).toHaveCount(0);
+    await expect(home).toContainText('Nothing new since you last looked.');
+    await page.reload();
+    await expect(page.locator('[data-home]')).toBeVisible();
+    await expect(page.locator('[data-home-tile]')).toHaveCount(0);
+    await expect(page.locator('[data-home-sentence]')).not.toContainText('new pictures');
+
+    // A session opened from the column takes the pane's place; closing it brings the pane back.
+    await page.locator('[data-session-link]', { hasText: 'Home pane' }).first().click();
+    await expect(page).toHaveURL(new RegExp(`/sessions/${hosted.id}$`));
+    await expect(page.locator('[data-home]')).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/sessions$/);
+    await expect(page.locator('[data-home]')).toBeVisible();
+
+    // Gone from To do as well.
+    await page.goto('/todo');
+    await expect(page.getByRole('heading', { level: 1, name: 'To do' })).toBeVisible();
+    await expect(
+      page.getByRole('main').locator('li[data-todo]', { hasText: QUESTION }),
+    ).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.request.delete(`/api/hosted-sessions/${hosted.id}`, { headers });
+    // Answered already when the spec got that far; closed here when it did not.
+    await page.request.post('/api/todo/close', { data: { ids: [questionId], state: 'done' } });
+  }
+});

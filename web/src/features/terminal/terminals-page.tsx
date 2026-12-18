@@ -107,7 +107,7 @@ import { HeavyNotice } from '@/features/usage/heavy-notice';
 import { useDocumentTitle, usePageWaiting } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { useStored } from '@/hooks/use-stored';
-import { loadChatView } from '@/lazy';
+import { loadChatView, loadHomePane } from '@/lazy';
 import { canChange } from '@/lib/answers';
 import { listView } from '@/lib/column';
 import { SESSIONS_PAGE } from '@/lib/glossary';
@@ -203,6 +203,8 @@ import { WakeUpMark } from './wake-up-mark';
 
 /** The session's chat view (features/chat/), loaded the first time it shows. */
 const ChatView = lazy(loadChatView);
+/** What needs the owner and what is new, while no session is open (home-pane.tsx). */
+const HomePane = lazy(loadHomePane);
 
 /** Where the list and the terminal sit side by side (Tailwind's md). */
 const WIDE = '(min-width: 48rem)';
@@ -988,6 +990,9 @@ export function TerminalsPage({
   // The list draws in the app's column (components/column-slot.ts); on a phone with no session
   // open, where the column is a drawer, in the page as before.
   const listInPage = !listOnly && !wide && !id && !columnSlot;
+  // Nothing open: the home pane, unless the sessions cannot be listed or none was ever started
+  // (the empty state then says why, or how to start one). On a phone it sits over the list.
+  const home = !listOnly && !id && !refused && !(list.data && sessions.length === 0);
 
   const nav = (
     <nav
@@ -1151,7 +1156,8 @@ export function TerminalsPage({
         // A container: the bar fits what it shows to the pane's width (the list beside it takes
         // a part of the window). Clipped, not hidden: a control taking the focus never scrolls it.
         '@container/pane flex min-h-0 min-w-0 flex-1 flex-col overflow-clip rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]',
-        !id && 'max-md:hidden',
+        !id && !home && 'max-md:hidden',
+        home && 'max-md:order-first max-md:max-h-[60%] max-md:flex-none',
         full &&
           'fixed inset-0 z-50 rounded-none border-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
       )}
@@ -1532,6 +1538,10 @@ export function TerminalsPage({
         <div className="grid flex-1 place-items-center">
           <Skeleton className="h-6 w-48" />
         </div>
+      ) : home ? (
+        <Suspense fallback={null}>
+          <HomePane />
+        </Suspense>
       ) : (
         <EmptyState
           icon={refused ? ServerOff : SquareTerminal}
@@ -1751,7 +1761,10 @@ export function TerminalsPage({
       <div
         id="main"
         tabIndex={-1}
-        className="flex min-h-0 flex-1 gap-3 px-2 pt-3 pb-2 outline-none sm:px-3 sm:pb-3 md:gap-0"
+        className={cn(
+          'flex min-h-0 flex-1 gap-3 px-2 pt-3 pb-2 outline-none sm:px-3 sm:pb-3 md:gap-0',
+          listInPage && home && 'max-md:flex-col',
+        )}
       >
         {/* The page's title is in the bar above; here it names the page for screen readers. */}
         <h1 tabIndex={-1} className="sr-only">

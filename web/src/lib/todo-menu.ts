@@ -43,10 +43,11 @@ export interface TodoMenuContext {
   /** A change to it is on its way. */
   busy: boolean;
   /**
-   * Where the row is: To do (the default), or its own session's page, which leaves out the way to
-   * the page it is on and choosing several.
+   * Where the row is: To do (the default), its own session's page, which leaves out the way to
+   * the page it is on and choosing several, or the Sessions page's home pane, which leaves out
+   * choosing several.
    */
-  place?: 'todo' | 'session';
+  place?: 'todo' | 'session' | 'home';
 }
 
 /** An action item's "where" when it is a web address: the link it opens; null otherwise. */
@@ -64,6 +65,8 @@ export function todoMenu(item: TodoMenuItem, ctx: TodoMenuContext): MenuEntry<To
   const saving = ctx.busy ? ROW_MENU.saving : null;
   const open = ctx.view === 'open';
   const onTodo = ctx.place !== 'session';
+  // Choosing several is To do's alone: its toolbar acts on them.
+  const choosing = (ctx.place ?? 'todo') === 'todo';
   const entries: (MenuEntry<TodoAction> | null)[] = [
     onTodo ? { id: 'session', label: TERMINAL.openSessionPage, group: 'open' } : null,
     item.session.hostedId
@@ -82,7 +85,7 @@ export function todoMenu(item: TodoMenuItem, ctx: TodoMenuContext): MenuEntry<To
       : null,
     open ? { id: 'drop', label: DROP, group: 'state', disabled: saving } : null,
     open ? null : { id: 'reopen', label: REOPEN, group: 'state', disabled: saving },
-    open && onTodo
+    open && choosing
       ? { id: 'select', label: ctx.selected ? DESELECT : SELECT, name: SELECT, group: 'organise' }
       : null,
     ctx.history === null

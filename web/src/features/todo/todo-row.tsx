@@ -137,13 +137,15 @@ export function TodoRow({
   /** Runs its actions (useTodoRun): its buttons, its menu and the palette call the same. */
   run: TodoRunner;
   busy: boolean;
-  place?: 'todo' | 'session';
+  /** To do, its own session's page, or the Sessions page's home pane (named, never chosen). */
+  place?: 'todo' | 'session' | 'home';
   selected?: boolean;
   onSelect?: (on: boolean) => void;
 }) {
   const [history, setHistory] = useState(false);
   const r = item.record;
   const onTodo = place === 'todo';
+  const onHome = place === 'home';
   // Its menu: a right-click, the menu key, Shift+F10, a long press or its "more" button.
   const menu = useRowMenu<TodoItem>((a, b) => a.record.id === b.record.id);
   const act = (id: TodoAction) => {
@@ -176,6 +178,12 @@ export function TodoRow({
         )}
         {/* One column that may shrink below its words' widest line, so large text wraps. */}
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+          {/* On the home pane its session comes first: the card's first stop, Enter opens it. */}
+          {onHome && (
+            <p className="flex min-w-0 text-sm">
+              <Source session={item.session} />
+            </p>
+          )}
           <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
             <div className="grid min-w-0 flex-[1_1_18rem] gap-1">
               <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
@@ -242,7 +250,7 @@ export function TodoRow({
               {r.answer}
             </p>
           )}
-          {r.kind === 'question' && r.state !== 'open' && r.defaultAction && (
+          {r.kind === 'question' && (r.state !== 'open' || onHome) && r.defaultAction && (
             <p className="text-muted-foreground text-sm">If nobody answers: {r.defaultAction}</p>
           )}
           {/* An open question: its card, with what the session sent to decide by and the box. */}
