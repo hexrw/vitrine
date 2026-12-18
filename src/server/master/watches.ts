@@ -5,6 +5,7 @@
 // they go on after a restart.
 import type { Db } from '../../core/db.ts';
 import { hostedReplies } from '../../core/replies.ts';
+import { timed } from '../../core/timed.ts';
 import type { HostedSession, MasterNote, MasterTarget } from '../../shared/types.ts';
 import { hostedState } from '../helper/tools.ts';
 import { addWatch, getAction, openWatches, updateWatch, type WatchRow } from './store.ts';
@@ -78,7 +79,10 @@ export class Watches {
 
   #arm(): void {
     if (this.#timer) return;
-    this.#timer = setInterval(() => void this.tick(), this.#o.everyMs ?? EVERY_MS);
+    this.#timer = setInterval(
+      () => void timed('master watch', () => this.tick()),
+      this.#o.everyMs ?? EVERY_MS,
+    );
     // A watch never keeps the process alive by itself.
     this.#timer.unref?.();
   }

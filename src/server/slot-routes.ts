@@ -13,6 +13,7 @@ import { REAP_EVERY_MS, Slot, type Which } from '../core/slot.ts';
 import { readConfig, slotDir } from '../core/slot-config.ts';
 import { lastMeasured, machine, slotCount } from '../core/slot-count.ts';
 import { slotNames, slotView, viewSessions } from '../core/slot-view.ts';
+import { timed } from '../core/timed.ts';
 import type { SlotCount, SlotResponse } from '../shared/types.ts';
 import { versioned } from './app.ts';
 
@@ -117,7 +118,7 @@ export class ServerSlot {
     if (this.#timer) return;
     this.changed();
     void this.measure();
-    this.#timer = setInterval(async () => {
+    const reap = async () => {
       const slot = this.get(false);
       if (!slot) return;
       try {
@@ -127,7 +128,8 @@ export class ServerSlot {
       } catch (error) {
         console.error('vitrine: heavy slot reaper:', error);
       }
-    }, everyMs);
+    };
+    this.#timer = setInterval(() => void timed('slot reaper', reap), everyMs);
   }
 
   close(): void {

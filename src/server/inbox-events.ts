@@ -25,6 +25,7 @@ import { Baselines, checkHeavy, DEFAULT_FLOOR_USD } from '../core/heavy.ts';
 import { dayKey, type RaiseResult, raiseNotification } from '../core/inbox.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
+import { timed } from '../core/timed.ts';
 import { sessionTitle, titleGiven } from '../shared/session-title.ts';
 import type { ArchivedWhy, PluginSummary } from '../shared/types.ts';
 
@@ -449,8 +450,10 @@ export class InboxEvents {
     const onClients = (clients: number) => {
       if (clients > 0 && !this.#timer) {
         this.#timer = setInterval(() => {
-          this.#guard(() => this.#cache.check(db).length > 0);
-          this.#guard(() => this.heavy() > 0);
+          timed('inbox checks', () => {
+            this.#guard(() => this.#cache.check(db).length > 0);
+            this.#guard(() => this.heavy() > 0);
+          });
         }, options.cacheMs ?? 60_000);
       } else if (clients === 0 && this.#timer) {
         clearInterval(this.#timer);

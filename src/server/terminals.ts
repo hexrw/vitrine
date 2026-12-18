@@ -51,6 +51,7 @@ import {
   startTickets,
 } from '../core/start.ts';
 import { TicketSearch } from '../core/ticket-search.ts';
+import { timed } from '../core/timed.ts';
 import type { FindSession } from '../core/vault/caller.ts';
 import { recordUse } from '../core/vault/uses.ts';
 import { Vault } from '../core/vault/vault.ts';
@@ -212,7 +213,10 @@ export class StartupWatch {
     this.#dialogs = next;
     if (fresh && changed) this.hub?.notify();
     if (next.size > 0 && this.hub) {
-      this.#timer ??= setInterval(() => void this.#read(), this.everyMs);
+      this.#timer ??= setInterval(
+        () => void timed('dialog watch', () => this.#read()),
+        this.everyMs,
+      );
     } else this.stop();
   }
 

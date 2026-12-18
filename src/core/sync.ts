@@ -34,6 +34,7 @@ import type {
   WorkItemTarget,
 } from './providers/types.ts';
 import * as t from './schema.ts';
+import { timed } from './timed.ts';
 import { linkWorkItemPullRequest, upsertWorkItem } from './work.ts';
 
 type PullRow = typeof t.pullRequests.$inferSelect;
@@ -151,7 +152,7 @@ export class ProviderSync {
         this.run({}, 'background').catch((error) => this.#log(`vitrine: provider sync: ${error}`));
       };
       this.#first = setTimeout(tick, FIRST_TICK_MS);
-      this.#timer = setInterval(tick, TICK_MS);
+      this.#timer = setInterval(() => timed('provider sync', tick), TICK_MS);
     } else if (clients === 0) this.#clear();
   }
 

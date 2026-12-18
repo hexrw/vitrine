@@ -43,6 +43,7 @@ import type { Db } from './db.ts';
 import { Extractor, loadState } from './extract.ts';
 import { claudeDir, HOST } from './paths.ts';
 import * as t from './schema.ts';
+import { timed } from './timed.ts';
 import { parseLine, triage } from './transcript.ts';
 
 export interface Limits {
@@ -579,7 +580,7 @@ export class Indexer {
     if (this.#clients === 0 || this.#stopped || this.#debounce) return;
     this.#debounce = setTimeout(() => {
       this.#debounce = null;
-      this.#queueLive();
+      timed('indexer live look', () => this.#queueLive());
     }, this.#debounceMs);
   }
 
@@ -587,7 +588,10 @@ export class Indexer {
   setClients(clients: number): void {
     this.#clients = clients;
     if (clients > 0 && !this.#liveTimer && !this.#stopped) {
-      this.#liveTimer = setInterval(() => this.#queueLive(), this.#liveMs);
+      this.#liveTimer = setInterval(
+        () => timed('indexer live look', () => this.#queueLive()),
+        this.#liveMs,
+      );
       this.#queueLive();
     } else if (clients === 0) {
       if (this.#liveTimer) clearInterval(this.#liveTimer);
@@ -762,7 +766,7 @@ export class Indexer {
     try {
       for (let next = this.#next(); next && !this.#stopped; next = this.#next()) {
         const [id, priority] = next;
-        const done = this.#step(id, this.#cwdOf(id));
+        const done = timed('indexer step', () => this.#step(id, this.#cwdOf(id)));
         if (done) {
           this.#queue.delete(id);
           const mark = this.#liveQueued.get(id);

@@ -48,6 +48,7 @@ import { installCheck } from '../hooks/install-check.ts';
 import { questionToolLine, readMcpEntry } from '../hooks/question-tool.ts';
 import { installedHooks, preToolSees } from '../hooks/settings.ts';
 import { refusalSummary } from '../server/gate.ts';
+import { loadSummary } from '../server/load-log.ts';
 import type { GateResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { isFile, missingLine, warn } from './common.ts';
@@ -301,15 +302,28 @@ function hostNameLines(): string[] {
   return lines;
 }
 
-/** What the server's gate refused since it started, and for which names (src/server/gate.ts). */
-async function gateLine(): Promise<string> {
+/**
+ * What the server's gate refused since it started, and for which names (src/server/gate.ts); and
+ * what kept it busy in the last hour (src/server/load-log.ts), from the same answer.
+ */
+async function gateLines(): Promise<{ gate: string; load: string }> {
   try {
     const res = await fetch(`${baseUrl()}/api/gate`, { signal: AbortSignal.timeout(3000) });
-    if (res.status === 404) return 'the server does not count refusals (an older build)';
-    if (!res.ok) return `cannot read what it refused (${res.status})`;
-    return refusalSummary((await res.json()) as GateResponse);
+    if (res.status === 404) {
+      const older = 'the server does not count them (an older build)';
+      return { gate: 'the server does not count refusals (an older build)', load: older };
+    }
+    if (!res.ok) {
+      return {
+        gate: `cannot read what it refused (${res.status})`,
+        load: `cannot read it (${res.status})`,
+      };
+    }
+    const answer = (await res.json()) as GateResponse;
+    return { gate: refusalSummary(answer), load: loadSummary(answer) };
   } catch (error) {
-    return `cannot read what it refused: ${error instanceof Error ? error.message : String(error)}`;
+    const why = error instanceof Error ? error.message : String(error);
+    return { gate: `cannot read what it refused: ${why}`, load: `cannot read it: ${why}` };
   }
 }
 
@@ -412,7 +426,11 @@ async function doctor(input: Input): Promise<void> {
     'server',
     up ? `up at ${baseUrl()}` : `NOT reachable at ${baseUrl()} (start: vitrine serve)`,
   );
-  if (up) line('gate', await gateLine());
+  if (up) {
+    const said = await gateLines();
+    line('gate', said.gate);
+    line('load', said.load);
+  }
   hostNameLines().forEach((text, i) => {
     line(i === 0 ? 'host names' : '', text);
   });

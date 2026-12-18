@@ -553,6 +553,10 @@ describe('the server', () => {
           `gate +\\d+ refused since the server started .+ ago: ${REBOUND}:\\d+ \\(Host, \\d+\\)`,
         ),
       );
+      // What kept the server busy (src/server/load-log.ts), from the same answer.
+      expect(ran.out).toMatch(
+        /load +\d+ slow requests? \(over 1000 ms\), \d+ loop lags? \(over 500 ms\), \d+ slow tasks? \(over 250 ms\) since the server started/,
+      );
     } finally {
       rmSync(cli.home, { recursive: true, force: true });
     }

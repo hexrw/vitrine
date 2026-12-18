@@ -11,6 +11,7 @@
 
 import type { AutoVerdict } from '../core/auto-accept.ts';
 import { clip, redact } from '../core/redact.ts';
+import { timed } from '../core/timed.ts';
 import { questionsOf, toolAction } from '../core/transcript.ts';
 import { HOLD_MS } from '../hooks/chat-hooks.ts';
 import type {
@@ -599,7 +600,7 @@ export class ChatLive {
 
   #startPoll(): void {
     if (this.#poll || !this.#options.status) return;
-    this.#poll = setInterval(() => this.#check(), this.#options.pollMs);
+    this.#poll = setInterval(() => timed('chat poll', () => this.#check()), this.#options.pollMs);
   }
 
   #stopPoll(): void {

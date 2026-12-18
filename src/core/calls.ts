@@ -6,7 +6,10 @@
 // its newest calls (at most MAX_CALLS): a request reads only the bytes written since the last
 // one. The first read of a file starts near its end (MAIN_TAIL, AGENT_TAIL), so a session of
 // hundreds of megabytes opens as fast as a small one; what came before is left out (`cut`).
-// Sessions nobody asked about for IDLE_MS are let go, and at most MAX_SESSIONS are kept.
+// Sessions nobody asked about for IDLE_MS are let go. Past MAX_SESSIONS the least recently asked
+// go too, but never one asked within IN_USE_MS: the now line asks about every live session every
+// few seconds, and with more live sessions than the cap each walk let go of the ones it was about
+// to ask again, reading every one of them anew from its tails (seconds of work on each walk).
 //
 // Shapes read (Claude Code 2.1.33x):
 //   assistant   message.content blocks {type: tool_use, id, name, input}
@@ -68,6 +71,8 @@ const PEEK = 64 << 10;
 const SCAN_MS = 2000;
 const IDLE_MS = 5 * 60_000;
 const MAX_SESSIONS = 12;
+/** A session asked about this recently is in use: the cap never lets it go. */
+const IN_USE_MS = 60_000;
 const TARGET_CHARS = 600;
 const INPUT_CHARS = 3000;
 const OUTPUT_CHARS = 2000;
@@ -550,14 +555,19 @@ function scanAgents(state: SessionCalls): void {
 
 const sessions = new Map<string, SessionCalls>();
 
+/** Sessions read from their tails since the process started (or the last forgetCalls). For tests. */
+let built = 0;
+export const callsBuilt = (): number => built;
+
 function forgetIdle(now: number): void {
   for (const [id, state] of sessions) {
     if (now - state.askedAt > IDLE_MS) sessions.delete(id);
   }
+  // The map runs from the least recently asked: once its first is in use, every one is.
   while (sessions.size > MAX_SESSIONS) {
-    const oldest = sessions.keys().next().value;
-    if (oldest === undefined) break;
-    sessions.delete(oldest);
+    const oldest = sessions.entries().next().value;
+    if (oldest === undefined || now - oldest[1].askedAt < IN_USE_MS) break;
+    sessions.delete(oldest[0]);
   }
 }
 
@@ -575,6 +585,7 @@ function trim(state: SessionCalls): void {
 }
 
 function build(sessionId: string, main: string): SessionCalls {
+  built++;
   const state = new SessionCalls(sessionId, main);
   const cursor = newCursor(main, null, MAIN_TAIL);
   if (cursor) {
@@ -908,4 +919,5 @@ export function callImage(
 /** Forgets every session (tests). */
 export function forgetCalls(): void {
   sessions.clear();
+  built = 0;
 }
