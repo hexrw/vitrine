@@ -167,7 +167,7 @@ function vaultPart(
     };
   } catch (error) {
     if (!(error instanceof VaultError)) throw error;
-    if (error.code === 'locked') {
+    if (error.code === 'locked' || error.code === 'changed') {
       askToUnlock(db, vault, caller, notify);
       return none('locked', ACCESS_VAULT_LOCKED);
     }

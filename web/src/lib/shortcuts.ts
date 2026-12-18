@@ -160,6 +160,9 @@ const LABEL: Record<ShortcutId, string> = {
   'routines.new': 'New routine: a session started with a prompt, or a command, on a schedule',
   'vault.new': 'New entry: a login, its password and its 2FA secret',
   'vault.lock': 'Lock the vault: it asks for the master password again',
+  'vault.import':
+    'Import entries: a CSV of Bitwarden, Vaultwarden or 1Password, or a file this vault exported',
+  'vault.export': 'Export the vault: an encrypted file for another Vitrine, or a plain CSV',
   'settings.nextGroup': 'Next group of settings: its heading takes the focus',
   'settings.prevGroup': 'Previous group of settings',
   'player.toggle': 'Play or pause',

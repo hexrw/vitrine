@@ -2,12 +2,13 @@
 // docs/vault.md). Everything lives in temporary folders; scrypt runs at a cheap cost here (the
 // file stores it, so reading works the same as at the real cost).
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { open } from '../src/core/db.ts';
 import {
+  createEntries,
   createEntry,
   createVault,
   deleteEntry,
@@ -22,10 +23,17 @@ import {
 } from '../src/core/vault/contents.ts';
 import { base32Encode, checksum, KDF_COST, kdfInBounds } from '../src/core/vault/crypto.ts';
 import { VaultError, type VaultErrorCode } from '../src/core/vault/errors.ts';
+import { exportPlain, exportSealed, openExport } from '../src/core/vault/export.ts';
 import { vaultPath } from '../src/core/vault/file.ts';
 import { parseTotp, type Totp, totpCode } from '../src/core/vault/totp.ts';
 import { listUses, recordUse } from '../src/core/vault/uses.ts';
-import { Vault, type VaultOptions } from '../src/core/vault/vault.ts';
+import {
+  PAGE,
+  Vault,
+  type VaultOptions,
+  type VaultUseInput,
+  waitAfter,
+} from '../src/core/vault/vault.ts';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'vitrine-vault-'));
 process.env.VITRINE_HOME = join(ROOT, 'data');
@@ -482,5 +490,193 @@ describe('the record', () => {
     } finally {
       db.sqlite.close();
     }
+  });
+});
+
+describe('the file changed on disk under the open vault', () => {
+  test('a save after an outside change writes nothing: the vault locks and says why', async () => {
+    const uses: VaultUseInput[] = [];
+    const vault = newVault({ record: (u) => uses.push(u) });
+    await vault.setup(MASTER);
+    createEntry(vault, SAMPLE);
+    // Another writer of the same file (a restore, a second install): the file on disk moves on.
+    const other = new Vault({ dir: vault.dir, cost: CHEAP, tickMs: 0 });
+    await other.unlock({ password: MASTER });
+    createEntry(other, { name: 'Written elsewhere' });
+    const onDisk = readFileSync(vaultPath(vault.dir), 'utf8');
+
+    expect(await refusal(() => createEntry(vault, { name: 'Would overwrite' }))).toBe('changed');
+    expect(readFileSync(vaultPath(vault.dir), 'utf8')).toBe(onDisk);
+    expect(vault.status()).toMatchObject({ unlocked: false, changedOnDisk: true });
+    expect(await refusal(() => listEntries(vault))).toBe('changed');
+    expect(uses.some((u) => u.act === 'lock' && u.detail === 'changed')).toBe(true);
+
+    await vault.unlock({ password: MASTER });
+    expect(vault.status().changedOnDisk).toBe(false);
+    expect(listEntries(vault).map((e) => e.name)).toEqual(['Staging admin', 'Written elsewhere']);
+  });
+
+  test('a file written over in place is noticed by the idle check and by a read', async () => {
+    const vault = newVault();
+    await vault.setup(MASTER);
+    const before = readFileSync(vaultPath(vault.dir), 'utf8');
+    createEntry(vault, SAMPLE);
+    writeFileSync(vaultPath(vault.dir), before);
+    vault.tick();
+    expect(vault.status()).toMatchObject({ unlocked: false, changedOnDisk: true });
+    expect(await refusal(() => getEntry(vault, 'any'))).toBe('changed');
+    expect(readFileSync(vaultPath(vault.dir), 'utf8')).toBe(before);
+    // Its own writes never lock it.
+    await vault.unlock({ password: MASTER });
+    createEntry(vault, SAMPLE);
+    createEntry(vault, { name: 'Second' });
+    expect(vault.status().unlocked).toBe(true);
+  });
+});
+
+describe('wrong master passwords and recovery keys in a row', () => {
+  test('none for the first three, then 1 s, 2 s, 4 s … up to 60 s', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 8, 9, 30].map(waitAfter)).toEqual([
+      0, 0, 0, 1000, 2000, 4000, 8000, 32_000, 60_000, 60_000,
+    ]);
+  });
+
+  test('the next try waits, even the right one; both paths count; a success or a restart ends it', async () => {
+    let at = 1_000_000;
+    const vault = newVault({ now: () => at });
+    await vault.setup(MASTER);
+    vault.lock();
+    const wrong = () => vault.unlock({ password: 'not the master password' });
+    for (let i = 0; i < 3; i++) expect(await refusal(wrong)).toBe('wrong-password');
+    expect(vault.status().retryAt).toBe(at + 1000);
+    expect(await refusal(() => vault.unlock({ password: MASTER }))).toBe('too-soon');
+    try {
+      await vault.unlock({ password: MASTER });
+    } catch (error) {
+      expect(String(error)).toContain('wait 1 s');
+    }
+    at += 1000;
+    expect(await refusal(wrong)).toBe('wrong-password');
+    expect(vault.status().retryAt).toBe(at + 2000);
+    at += 2000;
+    expect(await refusal(() => vault.unlock({ recoveryKey: 'AAAA-BBBB' }))).toBe(
+      'wrong-recovery-key',
+    );
+    expect(vault.status().retryAt).toBe(at + 4000);
+    // A server that starts again starts with no wait.
+    const restarted = new Vault({ dir: vault.dir, cost: CHEAP, tickMs: 0, now: () => at });
+    expect(restarted.status().retryAt).toBe(null);
+    at += 4000;
+    await vault.unlock({ password: MASTER });
+    expect(vault.status().retryAt).toBe(null);
+    vault.lock();
+    expect(await refusal(wrong)).toBe('wrong-password');
+    expect(vault.status().retryAt).toBe(null);
+  });
+});
+
+describe('a new recovery key', () => {
+  test('needs the master password; the old key stops working, the new one opens it', async () => {
+    const vault = newVault();
+    const old = await vault.setup(MASTER);
+    expect(await refusal(() => vault.newRecoveryKey('not the master password'))).toBe(
+      'wrong-password',
+    );
+    const fresh = await vault.newRecoveryKey(MASTER);
+    expect(fresh).not.toBe(old);
+    expect(vault.status().unlocked).toBe(true);
+    vault.lock();
+    expect(await refusal(() => vault.unlock({ recoveryKey: old }))).toBe('wrong-recovery-key');
+    await vault.unlock({ recoveryKey: fresh });
+    expect(vault.status().unlockedBy).toBe('recovery');
+    vault.lock();
+    await vault.unlock({ password: MASTER });
+    vault.lock();
+    expect(await refusal(() => vault.newRecoveryKey(MASTER))).toBe('locked');
+  });
+});
+
+describe('export and import', () => {
+  test('a CSV export and an encrypted one, opened on another install; recorded, no value', async () => {
+    const uses: VaultUseInput[] = [];
+    const vault = newVault({ record: (u) => uses.push(u) });
+    await vault.setup(MASTER);
+    createEntry(vault, SAMPLE);
+    createEntry(vault, { name: 'No secrets', site: 'example.org' });
+
+    expect(await refusal(() => exportPlain(vault, 'not the master password'))).toBe(
+      'wrong-password',
+    );
+    const plain = await exportPlain(vault, MASTER);
+    expect(plain.map((e) => e.name)).toEqual(['No secrets', 'Staging admin']);
+    const admin = plain.find((e) => e.name === 'Staging admin');
+    expect(admin).toMatchObject({
+      vault: 'Global',
+      site: SAMPLE.site,
+      username: SAMPLE.username,
+      password: PASSWORD,
+      notes: NOTES,
+      fields: SAMPLE.fields,
+    });
+    expect(parseTotp(admin?.totp ?? '').totp).toMatchObject({ secret: TOTP_SECRET, digits: 6 });
+
+    const sealed = await exportSealed(vault, MASTER, 'the export file password');
+    expect(sealed.count).toBe(2);
+    for (const value of [PASSWORD, NOTES, TOTP_SECRET, FIELD_VALUE]) {
+      expect(sealed.file.includes(value)).toBe(false);
+    }
+    expect(await refusal(() => exportSealed(vault, MASTER, 'short'))).toBe('bad-input');
+
+    const other = newVault();
+    await other.setup('another master password');
+    expect(await refusal(() => openExport(other, sealed.file, 'not the file password'))).toBe(
+      'wrong-password',
+    );
+    expect(await refusal(() => openExport(other, '{"version":1}', 'x'.repeat(12)))).toBe('damaged');
+    const opened = await openExport(other, sealed.file, 'the export file password');
+    expect(opened).toEqual(plain);
+    createEntries(
+      other,
+      opened.map(({ vault: _vault, ...e }) => e),
+      PAGE,
+      'import',
+    );
+    expect(listEntries(other).map((e) => e.name)).toEqual(['No secrets', 'Staging admin']);
+    const copied = listEntries(other).find((e) => e.name === 'Staging admin');
+    expect(revealValue(other, copied?.id ?? '', 'password', null)).toBe(PASSWORD);
+
+    // Put in place as vault.json, it opens with its own password.
+    const third = newVault();
+    mkdirSync(third.dir, { recursive: true });
+    writeFileSync(vaultPath(third.dir), sealed.file);
+    await third.unlock({ password: 'the export file password' });
+    expect(listEntries(third)).toHaveLength(2);
+
+    const done = uses.filter((u) => u.act === 'export' && u.outcome === 'ok');
+    expect(done.map((u) => u.detail)).toEqual(['csv; 2 entries', 'vitrine; 2 entries']);
+    expect(uses.some((u) => u.act === 'export' && u.outcome === 'refused')).toBe(true);
+    const said = JSON.stringify(uses);
+    for (const value of [PASSWORD, NOTES, TOTP_SECRET, FIELD_VALUE]) {
+      expect(said.includes(value)).toBe(false);
+    }
+  });
+
+  test('a batch is added in one write, all or none, a refusal naming the entry', async () => {
+    const vault = newVault();
+    await vault.setup(MASTER);
+    const before = readFileSync(vaultPath(vault.dir), 'utf8');
+    let said = '';
+    try {
+      createEntries(vault, [{ name: 'First' }, { name: '' }]);
+    } catch (error) {
+      said = error instanceof VaultError ? `${error.code} ${error.message}` : 'other';
+    }
+    expect(said).toBe('bad-input Entry 2: The name is required.');
+    expect(readFileSync(vaultPath(vault.dir), 'utf8')).toBe(before);
+    expect(await refusal(() => createEntries(vault, []))).toBe('bad-input');
+    expect(await refusal(() => createEntries(vault, 'not a list'))).toBe('bad-input');
+    const made = createEntries(vault, [{ name: 'One' }, { name: 'Two', totp: TOTP_SECRET }]);
+    expect(made.map((e) => e.name)).toEqual(['One', 'Two']);
+    expect(listEntries(vault)).toHaveLength(2);
   });
 });

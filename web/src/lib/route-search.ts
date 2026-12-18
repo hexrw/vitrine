@@ -267,14 +267,23 @@ export interface RoutinesSearch {
   runs?: string;
 }
 
+export type VaultDialog = 'import' | 'export' | 'recovery';
+const VAULT_DIALOGS: readonly VaultDialog[] = ['import', 'export', 'recovery'];
+
 export interface VaultSearch {
-  /** Open the New entry dialog (the palette's "New entry"). Nothing else of the vault goes here. */
+  /** Open the New entry dialog (the palette's "New entry"). */
   new?: true;
+  /** Open Import entries, Export the vault or New recovery key (the palette's). Nothing else goes here. */
+  open?: VaultDialog;
 }
 
-/** The Vault page's address: New entry open, and nothing else (no name, no value). */
+/** The Vault page's address: New entry or one dialog open, and nothing else (no name, no value). */
 export function parseVaultSearch(raw: Record<string, unknown>): VaultSearch {
-  return raw.new === true || raw.new === 'true' || raw.new === '1' ? { new: true } : {};
+  const open = VAULT_DIALOGS.find((d) => d === raw.open);
+  return {
+    ...(raw.new === true || raw.new === 'true' || raw.new === '1' ? { new: true as const } : {}),
+    ...(open ? { open } : {}),
+  };
 }
 
 /** The Routines page's address: New routine open, or one routine's runs. */

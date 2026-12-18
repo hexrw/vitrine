@@ -10,6 +10,7 @@ import * as t from '../src/core/schema.ts';
 import { setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
 import type { ProcessSession } from '../src/core/vault/caller.ts';
+import { createEntry } from '../src/core/vault/contents.ts';
 import { recordUse } from '../src/core/vault/uses.ts';
 import { Vault } from '../src/core/vault/vault.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
@@ -28,6 +29,8 @@ import type {
   VaultCodeResponse,
   VaultEntriesResponse,
   VaultEntryResponse,
+  VaultExportResponse,
+  VaultImportOpenResponse,
   VaultRevealResponse,
   VaultSetupResponse,
   VaultStatusResponse,
@@ -290,6 +293,150 @@ describe('the vault routes', () => {
     expect(holdsSecret(proxied.text)).toBe(false);
     const noToken = await send('GET', '/api/vault/entries', undefined, { 'x-vitrine-token': null });
     expect(noToken.status).toBe(403);
+  });
+
+  test('export: the master password again; csv answers values, vitrine a sealed file; recorded, never a value', async () => {
+    await vault.unlock({ password: MASTER });
+    const wrong = await send('POST', '/api/vault/export', {
+      password: 'not the master password',
+      format: 'csv',
+    });
+    expect(wrong.status).toBe(401);
+    const csv = await send('POST', '/api/vault/export', { password: MASTER, format: 'csv' });
+    expect(csv.status).toBe(200);
+    const plain = csv.json() as VaultExportResponse;
+    expect(plain.count).toBe(plain.entries?.length ?? -1);
+    expect(plain.entries?.some((e) => e.password === PASSWORD)).toBe(true);
+
+    const sealed = await send('POST', '/api/vault/export', {
+      password: MASTER,
+      format: 'vitrine',
+      filePassword: 'the export file password',
+    });
+    expect(sealed.status).toBe(200);
+    expect(holdsSecret(sealed.text)).toBe(false);
+    const file = (sealed.json() as VaultExportResponse).file ?? '';
+    const opened = await send('POST', '/api/vault/import/open', {
+      file,
+      password: 'the export file password',
+    });
+    expect(opened.status).toBe(200);
+    expect((opened.json() as VaultImportOpenResponse).entries).toEqual(plain.entries ?? []);
+    const notIt = await send('POST', '/api/vault/import/open', {
+      file,
+      password: 'not the file one',
+    });
+    expect(notIt.status).toBe(401);
+    expect(
+      (await send('POST', '/api/vault/export', { password: MASTER, format: 'zip' })).status,
+    ).toBe(400);
+
+    const rows = db.select().from(t.vaultUses).where(eq(t.vaultUses.act, 'export')).all();
+    expect(rows.filter((r) => r.outcome === 'ok').map((r) => r.detail)).toEqual([
+      `csv; ${plain.count} entries`,
+      `vitrine; ${plain.count} entries`,
+    ]);
+    expect(holdsSecret(JSON.stringify(rows))).toBe(false);
+
+    // A command, not the page: refused as every page route is; the sessions' routes have none.
+    const command = await send(
+      'POST',
+      '/api/vault/export',
+      { password: MASTER, format: 'csv' },
+      { 'sec-fetch-site': null, origin: null },
+    );
+    expect(command.status).toBe(403);
+    const session = await agent('POST', '/export', { password: MASTER, format: 'csv' });
+    expect(session.status).not.toBe(200);
+    expect(holdsSecret(session.text)).toBe(false);
+  });
+
+  test('import: a batch through the entries route, all or none, each add recorded as an import', async () => {
+    const batch = await send('POST', '/api/vault/entries', {
+      entries: [
+        { name: 'Imported one', site: 'one.example.com' },
+        { name: 'Imported two', totp: TOTP_SECRET },
+      ],
+      note: 'import',
+    });
+    expect(batch.status).toBe(201);
+    const made = batch.json() as VaultEntriesResponse;
+    expect(made.entries.map((e) => e.name)).toEqual(['Imported one', 'Imported two']);
+    expect(holdsSecret(batch.text)).toBe(false);
+
+    const refused = await send('POST', '/api/vault/entries', {
+      entries: [{ name: 'Fine' }, { name: 'Bad', totp: 'not base32 !' }],
+    });
+    expect(refused.status).toBe(400);
+    const said = refused.json() as { error: string; code: string };
+    expect(said.code).toBe('bad-input');
+    expect(said.error.startsWith('Entry 2: ')).toBe(true);
+    const all = (await send('GET', '/api/vault/entries')).json() as VaultEntriesResponse;
+    expect(all.entries.map((e) => e.name)).not.toContain('Fine');
+
+    const adds = db
+      .select()
+      .from(t.vaultUses)
+      .where(eq(t.vaultUses.act, 'add'))
+      .all()
+      .filter((r) => r.entryName?.startsWith('Imported'));
+    expect(adds.map((r) => r.detail?.endsWith('import'))).toEqual([true, true]);
+  });
+
+  test('a new recovery key: the master password again, answered once; it opens the vault', async () => {
+    const wrong = await send('POST', '/api/vault/recovery', {
+      password: 'not the master password',
+    });
+    expect(wrong.status).toBe(401);
+    expect((await send('POST', '/api/vault/recovery', { recoveryKey: 'AAAA-BBBB' })).status).toBe(
+      400,
+    );
+    const made = await send('POST', '/api/vault/recovery', { password: MASTER });
+    expect(made.status).toBe(200);
+    const { recoveryKey } = made.json() as VaultSetupResponse;
+    expect(recoveryKey.length).toBeGreaterThan(40);
+    expect((await send('POST', '/api/vault/lock')).status).toBe(200);
+    expect((await send('POST', '/api/vault/unlock', { recoveryKey })).status).toBe(200);
+    const uses = db.select().from(t.vaultUses).where(eq(t.vaultUses.act, 'recovery-key')).all();
+    expect(uses.filter((u) => u.outcome === 'ok')).toHaveLength(1);
+    expect(holdsSecret(JSON.stringify(uses)) || JSON.stringify(uses).includes(recoveryKey)).toBe(
+      false,
+    );
+  });
+
+  test('the file changed on disk: 423 changed, nothing written over it, the status says so', async () => {
+    await vault.unlock({ password: MASTER });
+    const other = new Vault({ dir, cost: { N: 2 ** 14, r: 8, p: 1 }, tickMs: 0 });
+    await other.unlock({ password: MASTER });
+    createEntry(other, { name: 'Written elsewhere' });
+    other.lock();
+    const onDisk = readFileSync(join(dir, 'vault.json'), 'utf8');
+    const res = await send('POST', '/api/vault/entries', { name: 'Would overwrite' });
+    expect(res.status).toBe(423);
+    expect(res.json()).toMatchObject({ code: 'changed' });
+    expect(readFileSync(join(dir, 'vault.json'), 'utf8')).toBe(onDisk);
+    const status = (await send('GET', '/api/vault')).json() as VaultStatusResponse;
+    expect(status.status).toMatchObject({ unlocked: false, changedOnDisk: true });
+    expect((await send('POST', '/api/vault/unlock', { password: MASTER })).status).toBe(200);
+    const names = ((await send('GET', '/api/vault/entries')).json() as VaultEntriesResponse)
+      .entries;
+    expect(names.map((e) => e.name)).toContain('Written elsewhere');
+  });
+
+  test('wrong master passwords in a row: the next try waits, 429 saying how long', async () => {
+    await send('POST', '/api/vault/lock');
+    for (let i = 0; i < 3; i++) {
+      const res = await send('POST', '/api/vault/unlock', { password: 'not the master password' });
+      expect(res.status).toBe(401);
+    }
+    const soon = await send('POST', '/api/vault/unlock', { password: MASTER });
+    expect(soon.status).toBe(429);
+    expect(soon.json()).toMatchObject({ code: 'too-soon' });
+    expect(soon.text).toContain('wait 1 s');
+    const status = (await send('GET', '/api/vault')).json() as VaultStatusResponse;
+    expect(status.status.retryAt ?? 0).toBeGreaterThan(Date.now());
+    await Bun.sleep(1100);
+    expect((await send('POST', '/api/vault/unlock', { password: MASTER })).status).toBe(200);
   });
 
   test('turning the setting off locks it and refuses again', async () => {

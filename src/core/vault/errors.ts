@@ -13,7 +13,11 @@ export type VaultErrorCode =
   | 'unknown-version'
   | 'not-found'
   | 'bad-input'
-  | 'in-use';
+  | 'in-use'
+  /** The file on disk is no longer the one the open vault read or wrote (a restore, a copy): locked. */
+  | 'changed'
+  /** Too many wrong master passwords or recovery keys in a row: the next try waits. */
+  | 'too-soon';
 
 const MESSAGES: Record<VaultErrorCode, string> = {
   'not-set-up': 'The vault is not set up yet.',
@@ -27,6 +31,8 @@ const MESSAGES: Record<VaultErrorCode, string> = {
   'not-found': 'No such vault or entry.',
   'bad-input': 'That is not something the vault takes.',
   'in-use': 'That vault still holds entries: move or delete them first.',
+  changed: 'The vault’s file changed on disk: unlock again.',
+  'too-soon': 'Too many wrong tries in a row: wait before the next one.',
 };
 
 export class VaultError extends Error {

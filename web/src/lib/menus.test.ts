@@ -12,7 +12,14 @@ import { DECIDE, IMPROVE } from './glossary-improvements';
 import { NEW_ROUTINE, ROUTINE_ACTIONS, ROUTINES_PAGE } from './glossary-routines';
 import { CONNECTIONS } from './glossary-tickets';
 import { MARK_DONE, OPEN_WHERE, REOPEN } from './glossary-todo';
-import { ENTRY_ACTIONS, LOCK_VAULT, NEW_ENTRY, VAULT_PAGE } from './glossary-vault';
+import {
+  ENTRY_ACTIONS,
+  EXPORT_VAULT,
+  IMPORT_ENTRIES,
+  LOCK_VAULT,
+  NEW_ENTRY,
+  VAULT_PAGE,
+} from './glossary-vault';
 import { changeMenu, improvementMenu } from './improvements';
 import { inboxMenu } from './inbox-menu';
 import { KEYMAP, type ShortcutId, type ShortcutScope } from './keymap';
@@ -76,6 +83,8 @@ const NOT_IN_MENUS: Partial<Record<ShortcutId, string>> = {
   'improvements.prev': 'moves the focus: the rows themselves',
   'vault.new': 'the New entry button in the header',
   'vault.lock': 'the Lock the vault button in the header',
+  'vault.import': 'the Import entries button in the header',
+  'vault.export': 'Export the vault in the header’s more menu',
 };
 
 const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
@@ -383,6 +392,9 @@ describe('the Vault: a row’s buttons are in its menu, under one name', () => {
   test('the header’s buttons, their keys and the palette say New entry and Lock the vault; g e goes to the page', () => {
     expect(label('vault.new').startsWith(NEW_ENTRY)).toBe(true);
     expect(label('vault.lock').startsWith(LOCK_VAULT)).toBe(true);
+    expect(label('vault.import').startsWith(IMPORT_ENTRIES)).toBe(true);
+    expect(label('vault.export').startsWith(EXPORT_VAULT)).toBe(true);
+    expect(findShortcuts(IMPORT_ENTRIES).map((f) => f.shortcut.id)).toContain('vault.import');
     expect(findShortcuts(NEW_ENTRY).map((f) => f.shortcut.id)).toContain('vault.new');
     expect(findShortcuts(VAULT_PAGE).map((f) => f.shortcut.id)).toContain('goVault');
     expect(bindingKeys('goVault')).toEqual(['g e']);

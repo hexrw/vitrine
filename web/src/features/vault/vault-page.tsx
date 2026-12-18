@@ -1,17 +1,30 @@
 // The Vault page (docs/vault.md, "The page"; docs/web.md, routes): off, first time, locked, or
 // open. Open: the vaults as tabs (Global first, then each project's), the entries with search, an
-// entry's sheet, New entry and Edit in a dialog, Lock now, Change master password and the record.
+// entry's sheet, New entry and Edit in a dialog, Lock now, Change master password, the record,
+// Import entries, Export the vault and New recovery key (vault-move.tsx).
 //
 // What a secret may live in: a revealed value and a 2FA code in the entry sheet's state, what is
 // typed in each form's state, the recovery key in this page's state until "I have stored it". The
 // query cache holds only what has no value (the status; under VAULT_OPEN_KEY the vaults, the
 // entries' summaries and the record), and VAULT_OPEN_KEY is removed on lock, on an idle lock or a
-// 403/423 noticed, and on leaving the page. Nothing goes in the address but `new` (New entry open).
+// 403/423 noticed, and on leaving the page. Nothing goes in the address but `new` (New entry open)
+// and `open` (which of Import, Export and New recovery key is open).
 import { clockText } from '@shared/time-format';
 import type { VaultEntrySummary, VaultStatus, VaultStatusResponse } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { Copy, History, KeyRound, Lock, MoreHorizontal, Plus, Search, Trash2 } from 'lucide-react';
+import {
+  ArrowDownToLine,
+  Copy,
+  History,
+  KeyRound,
+  Lock,
+  MoreHorizontal,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { projectsQuery, settingsQuery } from '@/api/queries';
@@ -59,6 +72,7 @@ import {
   VAULT_PAGE,
   type VaultEntryAction,
 } from '@/lib/glossary-vault';
+import type { VaultDialog } from '@/lib/route-search';
 import {
   entryButtons,
   entryMenu,
@@ -76,6 +90,7 @@ import { EntryDialog } from './entry-dialog';
 import { EntrySheet } from './entry-sheet';
 import { ChangePasswordDialog, NewVaultDialog } from './vault-dialogs';
 import { VaultLocked, VaultOff, VaultRecovery, VaultSetup } from './vault-gate';
+import { ExportDialog, ImportDialog, RecoveryKeyDialog } from './vault-move';
 import { dismissVaultToasts, vaultToast } from './vault-toast';
 import { VaultUsesSheet } from './vault-uses';
 
@@ -198,10 +213,25 @@ export function VaultPage() {
   if (!s.unlocked)
     return (
       <Frame>
-        <VaultLocked lockedItself={lockedItself} onUnlocked={setStatus} />
+        <VaultLocked
+          lockedItself={lockedItself}
+          changedOnDisk={s.changedOnDisk === true}
+          onUnlocked={setStatus}
+        />
       </Frame>
     );
-  return <VaultOpen status={s} onStatus={setStatus} onLockNow={lockNow} onClosed={closed} />;
+  return (
+    <VaultOpen
+      status={s}
+      onStatus={setStatus}
+      onLockNow={lockNow}
+      onClosed={closed}
+      onRecoveryKey={(key, next) => {
+        setRecoveryKey(key);
+        setStatus(next);
+      }}
+    />
+  );
 }
 
 const copyToClipboard = (text: string, what: string) =>
@@ -215,11 +245,14 @@ function VaultOpen({
   onStatus,
   onLockNow,
   onClosed,
+  onRecoveryKey,
 }: {
   status: VaultStatus;
   onStatus: (status: VaultStatus) => void;
   onLockNow: () => Promise<void>;
   onClosed: () => void;
+  /** A new recovery key, shown once by the page as after setup. */
+  onRecoveryKey: (recoveryKey: string, status: VaultStatus) => void;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate({ from: '/vault' });
@@ -251,6 +284,19 @@ function VaultOpen({
   const [usesOpen, setUsesOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [newVaultOpen, setNewVaultOpen] = useState(false);
+  /** Import, Export or New recovery key: opened here, or by the address (the palette's). */
+  const [dialog, setDialog] = useState<VaultDialog | null>(null);
+  const shownDialog = dialog ?? search.open ?? null;
+  const openDialog = (d: VaultDialog) => setDialog(d);
+  const dialogChange = (d: VaultDialog) => (open: boolean) => {
+    if (open) {
+      setDialog(d);
+      return;
+    }
+    setDialog(null);
+    if (search.open)
+      void navigate({ search: (prev) => ({ ...prev, open: undefined }), replace: true });
+  };
   const menu = useRowMenu<VaultEntrySummary>((a, b) => a.id === b.id);
 
   useEffect(() => {
@@ -268,7 +314,12 @@ function VaultOpen({
       void navigate({ search: (prev) => ({ ...prev, new: undefined }), replace: true });
   };
 
-  useShortcuts('vault', { 'vault.new': openNew, 'vault.lock': () => void onLockNow() });
+  useShortcuts('vault', {
+    'vault.new': openNew,
+    'vault.lock': () => void onLockNow(),
+    'vault.import': () => openDialog('import'),
+    'vault.export': () => openDialog('export'),
+  });
 
   const refresh = () => void refreshOpenVault(queryClient);
   const fail = (what: string, error: unknown) => {
@@ -366,6 +417,10 @@ function VaultOpen({
             <Plus aria-hidden="true" />
             {NEW_ENTRY}
           </Button>
+          <Button size="sm" variant="outline" onClick={() => openDialog('import')}>
+            <Upload aria-hidden="true" />
+            {VAULT.header.import}
+          </Button>
           <Button size="sm" variant="outline" onClick={() => void onLockNow()}>
             <Lock aria-hidden="true" />
             {VAULT.header.lock}
@@ -384,6 +439,18 @@ function VaultOpen({
               <DropdownMenuItem onSelect={() => setPasswordOpen(true)}>
                 <KeyRound aria-hidden="true" />
                 {VAULT.header.changePassword}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => openDialog('import')}>
+                <Upload aria-hidden="true" />
+                {VAULT.header.import}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => openDialog('export')}>
+                <ArrowDownToLine aria-hidden="true" />
+                {VAULT.header.export}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => openDialog('recovery')}>
+                <KeyRound aria-hidden="true" />
+                {VAULT.header.recoveryKey}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -576,6 +643,26 @@ function VaultOpen({
         onClosed={onClosed}
       />
       <VaultUsesSheet open={usesOpen} onOpenChange={setUsesOpen} onClosed={onClosed} />
+      <ImportDialog
+        open={shownDialog === 'import'}
+        onOpenChange={dialogChange('import')}
+        vaults={labels}
+        vaultId={current?.id ?? ''}
+        entries={all}
+        onImported={refresh}
+        onClosed={onClosed}
+      />
+      <ExportDialog
+        open={shownDialog === 'export'}
+        onOpenChange={dialogChange('export')}
+        onClosed={onClosed}
+      />
+      <RecoveryKeyDialog
+        open={shownDialog === 'recovery'}
+        onOpenChange={dialogChange('recovery')}
+        onMade={onRecoveryKey}
+        onClosed={onClosed}
+      />
       <AlertDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>

@@ -7,7 +7,13 @@
 // contents.ts opens what one act needs and lets it go. Setup, unlock and a password change derive
 // a key off the main thread, so they run one at a time; every other change is synchronous and
 // writes the file before memory changes.
-import { existsSync } from 'node:fs';
+//
+// The file on disk is the truth. The open vault keeps a stamp of the file it last read or wrote
+// (inode, size, modification and change times) and compares it before every use, every save, every
+// status and every idle check: a file changed by anything else (a restore, a copy from another Mac)
+// locks the vault, and nothing is written over it. Wrong master passwords and recovery keys in a
+// row make the next try wait (waitAfter), kept in memory: a success or a restart starts again.
+import { existsSync, statSync } from 'node:fs';
 import type { VaultAct, VaultStatus, VaultWho } from '../../shared/types.ts';
 import {
   KEY_BYTES,
@@ -58,7 +64,7 @@ export type VaultUseFields = Omit<VaultUseInput, keyof VaultCaller | 'at' | 'out
 
 export type VaultProof = { password: string } | { recoveryKey: string };
 
-export type LockCause = 'owner' | 'idle' | 'sleep' | 'off' | 'stop';
+export type LockCause = 'owner' | 'idle' | 'sleep' | 'off' | 'stop' | 'changed';
 
 /** A vault (a group of entries) as sealed in the file. */
 export interface VaultData {
@@ -91,7 +97,7 @@ const TICK_MS = 30_000;
 /** A tick this late means the machine slept: lock. */
 const SLEEP_GAP_MS = 5 * 60_000;
 
-const KEY_AD = {
+export const KEY_AD = {
   password: `key|password|${VAULT_VERSION}`,
   recovery: `key|recovery|${VAULT_VERSION}`,
 } as const;
@@ -132,7 +138,25 @@ export function openRecord<T>(
 
 export const newVaultId = (): string => Bun.randomUUIDv7();
 
-function checkPassword(password: string): void {
+/** Wrong tries in a row taken without a wait; then 1 s, doubling, up to MAX_WAIT_MS. */
+export const FREE_TRIES = 3;
+export const MAX_WAIT_MS = 60_000;
+
+/** How long the next try waits after `failures` wrong master passwords or recovery keys in a row. */
+export const waitAfter = (failures: number): number =>
+  failures < FREE_TRIES ? 0 : Math.min(MAX_WAIT_MS, 1000 * 2 ** (failures - FREE_TRIES));
+
+/** The file as the open vault last saw it: null when there is none. */
+function stampOf(dir: string): string | null {
+  try {
+    const s = statSync(vaultPath(dir));
+    return `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
+  } catch {
+    return null;
+  }
+}
+
+export function checkPassword(password: string): void {
   if (password.length < MIN_PASSWORD || password.length > MAX_PASSWORD) {
     throw new VaultError(
       'bad-input',
@@ -146,6 +170,8 @@ interface Open {
   file: VaultFile;
   by: 'password' | 'recovery';
   lastUse: number;
+  /** The file on disk as last read or written (stampOf). */
+  stamp: string | null;
 }
 
 export class Vault {
@@ -159,6 +185,11 @@ export class Vault {
   #timer: ReturnType<typeof setInterval> | null = null;
   #lastTick = 0;
   #queue: Promise<unknown> = Promise.resolve();
+  /** Wrong master passwords or recovery keys in a row, and when the next try is taken. */
+  #failures = 0;
+  #retryAt = 0;
+  /** It locked because its file changed on disk; until the next unlock. */
+  #changedOnDisk = false;
 
   constructor(options: VaultOptions = {}) {
     this.dir = options.dir ?? defaultVaultDir();
@@ -173,8 +204,14 @@ export class Vault {
     return existsSync(vaultPath(this.dir));
   }
 
+  /** scrypt's cost for a new key (an export's too); undefined for the default. */
+  get cost(): { N: number; r: number; p: number } | undefined {
+    return this.#cost;
+  }
+
   status(): VaultStatus {
     this.#expire();
+    this.#checkDisk();
     const open = this.#open;
     const idle = this.#idleMs();
     return {
@@ -183,6 +220,8 @@ export class Vault {
       unlockedBy: open?.by ?? null,
       lockAt: open ? open.lastUse + idle : null,
       lockMinutes: Math.round(idle / 60_000),
+      changedOnDisk: open === null && this.#changedOnDisk,
+      retryAt: this.#retryAt > this.now() ? this.#retryAt : null,
     };
   }
 
@@ -219,8 +258,7 @@ export class Vault {
       wrap.fill(0);
       rescue.fill(0);
       recovery.bytes.fill(0);
-      writeVaultFile(this.dir, file);
-      this.#opened(data, file, 'password');
+      this.#opened(data, file, 'password', this.#write(file));
       this.record(by, { act: 'setup' });
       return recovery.text;
     });
@@ -229,7 +267,7 @@ export class Vault {
   unlock(proof: VaultProof, by: VaultCaller = PAGE): Promise<VaultStatus> {
     return this.#serial(async () => {
       const opened = await this.#dataKey(proof, by, 'unlock');
-      this.#opened(opened.key, opened.file, opened.by);
+      this.#opened(opened.key, opened.file, opened.by, opened.stamp);
       this.record(by, { act: 'unlock', detail: opened.by });
       return this.status();
     });
@@ -256,10 +294,55 @@ export class Vault {
         },
       };
       wrap.fill(0);
-      writeVaultFile(this.dir, file);
-      this.#opened(opened.key, file, opened.by);
+      this.#opened(opened.key, file, opened.by, this.#write(file));
       this.record(by, { act: 'password', detail: opened.by });
       return this.status();
+    });
+  }
+
+  /**
+   * A new recovery key for the open vault, proven by the master password again: the data key is
+   * sealed with it in place of the old one, which stops opening the vault. Answers its text once.
+   */
+  newRecoveryKey(password: string, by: VaultCaller = PAGE): Promise<string> {
+    return this.#serial(async () => {
+      this.use();
+      const opened = await this.#dataKey({ password }, by, 'recovery-key');
+      const recovery = newRecovery();
+      const rescue = recoveryKey(recovery.bytes);
+      const file: VaultFile = {
+        ...opened.file,
+        keys: {
+          password: opened.file.keys.password,
+          recovery: seal(rescue, opened.key, KEY_AD.recovery),
+        },
+      };
+      rescue.fill(0);
+      recovery.bytes.fill(0);
+      try {
+        this.save(file);
+      } finally {
+        opened.key.fill(0);
+      }
+      this.record(by, { act: 'recovery-key' });
+      return recovery.text;
+    });
+  }
+
+  /**
+   * The master password proven again for one act on the open vault (an export): the data key and
+   * the file as they are on disk, the key a copy the caller zeroes when done. Wrong ones count
+   * toward the wait as an unlock's do.
+   */
+  prove(
+    password: string,
+    by: VaultCaller,
+    act: 'export',
+  ): Promise<{ key: Buffer; file: VaultFile }> {
+    return this.#serial(async () => {
+      this.use();
+      const opened = await this.#dataKey({ password }, by, act);
+      return { key: opened.key, file: opened.file };
     });
   }
 
@@ -286,6 +369,7 @@ export class Vault {
     this.#lastTick = at;
     if (gap > SLEEP_GAP_MS) this.lock('sleep');
     else this.#expire();
+    this.#checkDisk();
   }
 
   /**
@@ -295,17 +379,26 @@ export class Vault {
    */
   use(touch = true): { key: Buffer; file: VaultFile } {
     this.#expire();
+    this.#checkDisk();
     const open = this.#open;
-    if (!open) throw new VaultError(this.isSetUp() ? 'locked' : 'not-set-up');
+    if (!open) {
+      if (!this.isSetUp()) throw new VaultError('not-set-up');
+      throw new VaultError(this.#changedOnDisk ? 'changed' : 'locked');
+    }
     if (touch) open.lastUse = this.now();
     return { key: open.key, file: open.file };
   }
 
-  /** Writes a changed file, then holds it as the open one. */
+  /**
+   * Writes a changed file, then holds it as the open one. A file on disk that is no longer the one
+   * the vault last read or wrote is never written over: the vault locks and refuses.
+   */
   save(file: VaultFile): void {
-    if (!this.#open) throw new VaultError('locked');
-    writeVaultFile(this.dir, file);
-    this.#open.file = file;
+    this.#checkDisk();
+    const open = this.#open;
+    if (!open) throw new VaultError(this.#changedOnDisk ? 'changed' : 'locked');
+    open.stamp = this.#write(file);
+    open.file = file;
   }
 
   /** One line of the record: what was done, by whom, to which entry; never a value. */
@@ -326,14 +419,47 @@ export class Vault {
     return file;
   }
 
-  /** The data key a proof unseals, with the file as it is now; a refusal is recorded. */
+  /** Writes the file and answers its stamp. */
+  #write(file: VaultFile): string | null {
+    writeVaultFile(this.dir, file);
+    return stampOf(this.dir);
+  }
+
+  /** The open vault's file is still the one on disk; otherwise it locks, keys dropped. */
+  #checkDisk(): void {
+    const open = this.#open;
+    if (!open || stampOf(this.dir) === open.stamp) return;
+    this.lock('changed');
+    this.#changedOnDisk = true;
+  }
+
+  /**
+   * The data key a proof unseals, with the file as it is now; a refusal is recorded and counts
+   * toward the wait before the next try, a success ends it. A try before the wait ends is refused
+   * unread (not counted, not recorded): a wait never grows by itself, so nothing can keep the owner
+   * out for long.
+   */
   async #dataKey(
     proof: VaultProof,
     by: VaultCaller,
-    act: 'unlock' | 'password',
-  ): Promise<{ key: Buffer; file: VaultFile; by: 'password' | 'recovery' }> {
+    act: 'unlock' | 'password' | 'recovery-key' | 'export',
+  ): Promise<{
+    key: Buffer;
+    file: VaultFile;
+    by: 'password' | 'recovery';
+    stamp: string | null;
+  }> {
     const kind = 'password' in proof ? 'password' : 'recovery';
+    const wait = this.#retryAt - this.now();
+    if (wait > 0) {
+      throw new VaultError(
+        'too-soon',
+        `Too many wrong tries in a row: wait ${Math.ceil(wait / 1000)} s before the next one.`,
+      );
+    }
     const refused = () => {
+      this.#failures += 1;
+      this.#retryAt = this.now() + waitAfter(this.#failures);
       this.record(by, { act, outcome: 'refused', detail: kind });
       return new VaultError(kind === 'password' ? 'wrong-password' : 'wrong-recovery-key');
     };
@@ -354,11 +480,15 @@ export class Vault {
       wrap = recoveryKey(bytes);
       bytes.fill(0);
     }
-    // Read again: a change may have been written while the key was derived.
+    // Read again: a change may have been written while the key was derived. The stamp is taken
+    // first, so a change between the two can only make the vault lock, never go unseen.
+    const stamp = stampOf(this.dir);
     const file = this.#read();
     const key = unseal(wrap, file.keys[kind], KEY_AD[kind]);
     wrap.fill(0);
     if (!key || key.length !== KEY_BYTES) throw refused();
+    this.#failures = 0;
+    this.#retryAt = 0;
     try {
       const vaults = file.vaults.map((r) => openRecord<VaultData>(key, r, vaultAd));
       for (const r of file.entries) openRecord<unknown>(key, r, entryAd);
@@ -367,12 +497,13 @@ export class Vault {
       key.fill(0);
       throw error;
     }
-    return { key, file, by: kind };
+    return { key, file, by: kind, stamp };
   }
 
-  #opened(key: Buffer, file: VaultFile, by: 'password' | 'recovery'): void {
+  #opened(key: Buffer, file: VaultFile, by: 'password' | 'recovery', stamp: string | null): void {
     if (this.#open && this.#open.key !== key) this.#open.key.fill(0);
-    this.#open = { key, file, by, lastUse: this.now() };
+    this.#open = { key, file, by, lastUse: this.now(), stamp };
+    this.#changedOnDisk = false;
     if (this.#tickMs > 0 && !this.#timer) {
       this.#lastTick = this.now();
       this.#timer = setInterval(() => this.tick(), this.#tickMs);

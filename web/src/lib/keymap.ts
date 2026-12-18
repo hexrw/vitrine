@@ -116,6 +116,8 @@ export type ShortcutId =
   | 'routines.new'
   | 'vault.new'
   | 'vault.lock'
+  | 'vault.import'
+  | 'vault.export'
   | 'improvements.next'
   | 'improvements.prev'
   | 'improvements.open'
@@ -301,6 +303,8 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
   vault: [
     { id: 'vault.new', keys: ['c'] },
     { id: 'vault.lock', keys: ['l'] },
+    { id: 'vault.import', keys: ['i'] },
+    { id: 'vault.export', keys: ['x'] },
   ],
   improvements: [
     { id: 'improvements.next', keys: ['j'] },
