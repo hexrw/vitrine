@@ -124,4 +124,40 @@ export const USAGE = {
   soFarValue: (figure: string, tokens: string) => `${figure} · ${tokens} tokens`,
   subagentsValue: (n: number, figure: string) =>
     `${n} ${n === 1 ? 'subagent' : 'subagents'}, ${figure}`,
+  // The plan's limits (GET /api/usage/limits; lib/plan-limits.ts): the Usage page's block, the
+  // sidebar entry's mark and the heavy-use notice's line.
+  limits: {
+    title: 'Plan limits',
+    intro:
+      'How much of your Claude plan’s limits is used and when each resets, as Claude Code reports it.',
+    note: 'Claude Code reads them with its own login; Vitrine never sees it.',
+    windows: {
+      fiveHour: '5-hour window',
+      weekly: 'Weekly, all models',
+      weeklyModel: (model: string) => `Weekly, ${model}`,
+    },
+    used: (pct: number) => `${pct}% used`,
+    resetsIn: (left: string, at: string) => `resets in ${left} (${at})`,
+    resetPassed: 'has reset since it was read',
+    underMinute: 'under a minute',
+    read: (ago: string) => `read ${ago}`,
+    refresh: 'Refresh',
+    refreshing: 'Reading…',
+    refreshWait: (at: string) => `Read at most every 5 minutes: again from ${at}.`,
+    lastFailed: 'The last read failed; these are the figures from before it.',
+    tones: { normal: 'normal', warning: 'near the limit', critical: 'limit reached' },
+    state: {
+      notYet:
+        'Not known yet. Vitrine asks Claude Code the next time it runs the helper, the master agent or the reviewer, or when you press Refresh.',
+      notSubscription:
+        'This login is not a Claude subscription (an API key or a cloud provider): there are no plan limits to show.',
+      noLogin: 'Claude Code is not logged in on this machine, so it cannot read the plan’s limits.',
+      unsupported: 'This version of Claude Code does not report the plan’s limits.',
+      unavailable:
+        'Claude Code could not read the plan’s limits just now. Try Refresh in a few minutes.',
+      none: 'Claude Code reports no limits for this plan.',
+      off: 'Reading plan limits is turned off in Settings, Usage.',
+    },
+    summary: (label: string, pct: number) => `Your plan: ${label} at ${pct}%`,
+  },
 } as const;

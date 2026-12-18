@@ -1,6 +1,6 @@
 # Usage
 
-What Vitrine keeps of the owner's Claude usage, how it prices it, and how it notices a session (or one subagent) that uses far more than the owner's sessions usually do. The code: `src/core/prices.ts` (the price table), `extract.ts` (what a transcript says), `history.ts` (what is stored), `spend.ts` (reading it back, priced), `usage-tail.ts` (a working session's unread end), `heavy.ts` (the flag), `src/server/usage-routes.ts`, the Usage page in `web/src/features/usage/`.
+What Vitrine keeps of the owner's Claude usage, how it prices it, how it notices a session (or one subagent) that uses far more than the owner's sessions usually do, and how much of the plan's limits is used. The code: `src/core/prices.ts` (the price table), `extract.ts` (what a transcript says), `history.ts` (what is stored), `spend.ts` (reading it back, priced), `usage-tail.ts` (a working session's unread end), `heavy.ts` (the flag), `src/core/agent/limits.ts` and `src/server/limits.ts` (the plan's limits), `src/server/usage-routes.ts`, the Usage page in `web/src/features/usage/`.
 
 ## What is collected, and from where
 
@@ -75,12 +75,44 @@ Why the upper quartile and not the median: what sessions cost spreads widely (ma
 
 To check the rule on an install's own history, `heavy.ts` exports `baselineOf` and `stepOf`; replay them over `usage_history` session by session, in the order sessions started.
 
+## Plan limits
+
+How much of the Claude plan's 5-hour window, its weekly limit and each model's weekly limit is used, and when each resets: what Claude Code's own `/usage` screen shows.
+
+**Where they come from.** Claude Code's Agent SDK, which Vitrine already runs for the helper, the master agent, the reviewer and the routine form's reader (`src/core/agent/driver.ts`), has two sources, both read by `src/core/agent/limits.ts`:
+
+| Source | Gives | When |
+|---|---|---|
+| The Query's usage method (`usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET`, asked with `skipBehaviors: true`) | every window: `five_hour`, `seven_day`, `seven_day_opus`, `seven_day_sonnet`, the per-model `model_scoped` rows (Fable...), each with `utilization` (0 to 100) and `resets_at`; `subscription_type`; whether limits apply at all (`rate_limits_available`) | when asked, while a Query's claude runs |
+| A turn's `rate_limit_event` | one window (`rateLimitType`), its `status` (allowed, allowed_warning, rejected), `utilization` and `resetsAt` | when the figures change during a turn; `allowed_warning` is Claude Code's own warning before a limit |
+
+Claude Code reads the usage endpoint with its own login. Vitrine never reads a token, the Keychain or a credential file, and never calls an Anthropic endpoint itself. The login's description (`accountInfo()`: an email or organization, the plan) labels the read; nothing secret is kept.
+
+**The SDK method is experimental.** The SDK says its shape may change and its name will change once it is stable. Its name and every field name live in `src/core/agent/limits.ts` and are read defensively: a field may be absent, an unknown window is kept as `other` with its key, and nothing throws into a caller. An SDK without the method gives `unsupported`; Vitrine does not send `/usage` as a model turn in its place.
+
+**When they are read** (`src/server/limits.ts`):
+
+- **After a turn Vitrine runs anyway.** The driver's watcher hears of each turn's open Query once its claude starts, and the service asks it, at most once per 5 minutes (the usage endpoint is itself rate-limited). A turn on an API key is not asked: it has no plan, and its answer would hide the login's.
+- **Every rate-limit event** of any turn updates its window at once.
+- **By itself**, with `planLimitsRefresh` on and only while a page is connected to the event stream: every 10 minutes, a Query of its own that sends no prompt, with no tools, no MCP servers, no setting sources and no transcript kept, closed as soon as it answers. It is off by default until a real run confirms it costs no model turn.
+- **The owner's Refresh** on the Usage page: the same Query of its own, at most once per 5 minutes.
+
+The latest read is kept in memory and in one row of `settings` (`planLimitsSeen`, not a setting), so a restart shows the last figures with their age. A failed read keeps the figures it had and says the last read failed.
+
+**Why they may not be known:** `not-a-subscription` (an API key, Bedrock, Vertex), `no-login` (Claude Code is not logged in), `unavailable` (the read failed, the usage endpoint answered nothing, or the login lacks the profile scope, as a setup token does), `unsupported` (the installed SDK has no such method).
+
+**Warnings.** A window at `planLimitsWarnAt` or past it, or one Claude Code warned or refused on, raises one Inbox notification (kind `plan-limit`, key `plan-limit:<window>:<reset>`), "Plan limit: the 5-hour window is at 92%, resets at 14:00"; a refusal after the warning folds into it as "is used up". Once per window and reset period.
+
+**The route.** `GET /api/usage/limits` returns `PlanLimitsResponse`: the latest limits however old, why none, when the last read was tried and when the next may run; `?refresh=1` is the owner's Refresh. Without it nothing is read.
+
 ## Where it shows
 
-- **The Usage page** (`/usage`): today, 7 or 30 days, or from-to (up to 400 days); cost at list price, tokens, sessions and working time against the period as long before it; a chart per day (per week past 45 days) with the subagents' part; what the cost went on; a split by project, model or kind of subagent; the ten most expensive sessions and subagents; `?session=<id>` shows one session's part first. Below, working time and turns per day, project or ticket (a month at most).
+- **The Usage page** (`/usage`), first: Plan limits, one row per window with its bar, the share used and when it resets, how old the read is and Refresh, or why they are not known. Then: today, 7 or 30 days, or from-to (up to 400 days); cost at list price, tokens, sessions and working time against the period as long before it; a chart per day (per week past 45 days) with the subagents' part; what the cost went on; a split by project, model or kind of subagent; the ten most expensive sessions and subagents; `?session=<id>` shows one session's part first. Below, working time and turns per day, project or ticket (a month at most).
 - **A flagged session**: a mark with the factor ("4x usual") on its board card and its row in the Sessions list; on its page and its terminal, a notice with the figures and the reasons in words, linking to its part of the Usage page.
 - **The Activity panel**, State section, Context group: the session's usage so far and its subagents' part.
-- **The Inbox**: kind `heavy-use`, on by default.
+- **The Inbox**: kinds `heavy-use` and `plan-limit`, on by default.
+- **The sidebar's Usage entry and the heavy-use notice**: the highest window's percent once it is at `planLimitsWarnAt` or past it.
+- **`vitrine doctor`**: a `limits` line, read when and the highest window, or why they are not known.
 - **The helper**: `usage_summary` (a period: today, yesterday, this week, the last 7 days, this month, the last 30 days, or from-to) and `usage_now` (sessions working now against usual).
 
 ## Settings (group Usage)
@@ -92,10 +124,13 @@ To check the rule on an install's own history, `heavy.ts` exports `baselineOf` a
 | `usageShowCost` | true | cost beside tokens |
 | `usageSessionKeepDays` | 365 | per-session and per-subagent rows |
 | `usageDayKeepDays` | null (for good) | day totals |
+| `planLimits` | true | read the plan's limits on turns Vitrine runs anyway |
+| `planLimitsRefresh` | false | also read them by themselves every 10 minutes while a page is open |
+| `planLimitsWarnAt` | 90 | percent from which a window is near its limit; 0 only Claude Code's own warning |
 
 ## What cannot be known
 
-- **The account's limits.** Transcripts never hold the five-hour or weekly limit or how much of it is used; a reply refused at a limit carries only `quotaLimits` (which window, when it resets). Claude Code hands `rate_limits.five_hour` and `seven_day` (`used_percentage`, `resets_at`) only to the status line command's input; hooks do not get them, and no local file keeps them. Vitrine would have to be the status line, or wrap the owner's, to read them: it does not.
+- **The plan's limits from transcripts or hooks.** Transcripts never hold them (a reply refused at a limit carries only `quotaLimits`: which window, when it resets) and hooks do not get them; they come from the Agent SDK (Plan limits, above). Only the login Claude Code uses on this machine is read: other accounts, and use on other machines between two reads, show only in the next read's figures.
 - What was paid: on a subscription nothing per token; with an API key, discounts and batch prices the transcript does not show.
 - Requests the transcripts do not record: the compaction's own summary, the classifier's and the helper's runs outside a session (the helper keeps its own cost), other machines' sessions.
 - Cache expiry is told from line times, not the provider's: an entry evicted early, or a lifetime changed between requests, is not seen.

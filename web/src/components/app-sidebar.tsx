@@ -96,6 +96,8 @@ const TerminalsBadge = lazy(() => import('@/features/terminal/terminals-badge'))
 const TodoBadge = lazy(() => import('@/features/todo/todo-badge'));
 // How many notifications are unread in the Inbox: its own chunk too.
 const InboxBadge = lazy(() => import('@/features/inbox/inbox-badge'));
+// The plan's limit nearest to it on the Usage entry, when one is near: its own chunk too.
+const LimitsBadge = lazy(() => import('@/features/usage/limits-badge'));
 
 const THEMES: Record<Theme, { label: string; icon: LucideIcon }> = {
   light: { label: 'Light', icon: Sun },
@@ -516,14 +518,18 @@ export function AppSidebar({
           ? TodoBadge
           : page === 'sessions'
             ? TerminalsBadge
-            : null;
+            : page === 'usage'
+              ? LimitsBadge
+              : null;
     if (!Lazy) return null;
     return (
       <Suspense fallback={null}>
         <Lazy
           className={cn(
             ICON_BADGE,
-            page !== 'sessions' && 'bg-primary font-semibold text-primary-foreground',
+            page !== 'sessions' &&
+              page !== 'usage' &&
+              'bg-primary font-semibold text-primary-foreground',
           )}
         />
       </Suspense>

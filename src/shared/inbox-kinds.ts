@@ -138,6 +138,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'plan-limit',
+    label: 'Plan limit',
+    description:
+      'A window of your Claude plan (5 hours, the week, a model’s week) is near its limit or reached it; once per window until it resets.',
+    severity: 'warning',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'import',
     label: 'Sessions to import',
     description:
