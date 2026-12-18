@@ -76,7 +76,7 @@ describe('the icon row', () => {
     expect(columnIcons(MAIN)).toEqual([...MAIN, 'search']);
   });
 
-  test('the usual pages: the Calendar, Routines and Improvements after the Inbox and To do, then the rest, then Search', () => {
+  test('the usual pages: the Calendar, Routines, Improvements and the Vault after the Inbox and To do, then the rest, then Search', () => {
     expect(columnIcons(sidebarLayout(undefined, undefined).main)).toEqual([
       'board',
       'inbox',
@@ -84,6 +84,7 @@ describe('the icon row', () => {
       'calendar',
       'routines',
       'improvements',
+      'vault',
       'sessions',
       'skills',
       'days',
@@ -95,8 +96,8 @@ describe('the icon row', () => {
 
   test('the Calendar, Routines and Improvements fold into More by the same rule as the others', () => {
     const icons = columnIcons(sidebarLayout(undefined, undefined).main);
-    // Twelve across: every icon, no More.
-    expect(topRow(icons, 358, 28, 2)).toEqual({ shown: icons, more: [] });
+    // Thirteen across: every icon, no More.
+    expect(topRow(icons, 388, 28, 2)).toEqual({ shown: icons, more: [] });
     // Five across: three pages, Search, then More with the Calendar, Routines and Improvements first.
     expect(topRow(icons, 148, 28, 2)).toEqual({
       shown: ['board', 'inbox', 'todo', 'search'],
@@ -124,12 +125,12 @@ describe('the icon row', () => {
     );
   });
 
-  test('at the narrowest column the last four pages go in More, Search stays, the foot needs none', () => {
+  test('at the narrowest column the last five pages go in More, Search stays, the foot needs none', () => {
     // A list of 280 px: each row inside the column's frame is 276 px; 28 px icons, 2 px apart.
     const icons = columnIcons(sidebarLayout(undefined, undefined).main);
     expect(topRow(icons, 276, 28, 2)).toEqual({
       shown: [...icons.slice(0, 7), 'search'],
-      more: ['skills', 'days', 'projects', 'usage'],
+      more: ['sessions', 'skills', 'days', 'projects', 'usage'],
     });
     expect(footRow(SYSTEM, 5, 276, 28, 2)).toEqual({ shown: SYSTEM, more: [] });
   });

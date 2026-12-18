@@ -1,0 +1,285 @@
+// The words of the vault (docs/vault.md, "The page"): the Vault page in each of its states (off,
+// first time, locked, unlocked), an entry's sheet, the entry form, the vaults, the record of uses,
+// the rows' menu and the palette. One word per thing: the vault is the whole encrypted file, a
+// vault (Global or a project's) a group of entries in it, an entry one login, its 2FA secret what
+// its 2FA codes come from, and Uses the record. Loaded with the page and the palette; the column's
+// one word is VAULT_PAGE in glossary.ts.
+import type { VaultAct, VaultWho } from '@shared/types';
+
+export { VAULT_PAGE } from './glossary';
+
+export const NEW_ENTRY = 'New entry';
+export const LOCK_VAULT = 'Lock the vault';
+
+/** What the palette finds them by. */
+export const VAULT_PALETTE_WORDS = {
+  page: 'vault passwords logins 2fa totp otp one-time codes secrets credentials keys',
+  lock: 'lock vault close secure master password',
+  newEntry: 'new entry add login password 2fa totp secret vault',
+} as const;
+
+/** What a row's menu, the sheet's buttons and the palette call each action on an entry. */
+export type VaultEntryAction =
+  | 'open'
+  | 'copyUsername'
+  | 'copyPassword'
+  | 'copyCode'
+  | 'edit'
+  | 'move'
+  | 'uses'
+  | 'delete';
+
+export const ENTRY_ACTIONS: Record<VaultEntryAction, string> = {
+  open: 'Open',
+  copyUsername: 'Copy user name',
+  copyPassword: 'Copy password',
+  copyCode: 'Copy 2FA code',
+  edit: 'Edit…',
+  move: 'Move to',
+  uses: 'Uses',
+  delete: 'Delete…',
+};
+
+export const VAULT = {
+  description:
+    'Logins and 2FA secrets in one encrypted file on this Mac, opened with your master password. Every use of an entry is recorded.',
+
+  off: {
+    title: 'The vault is off',
+    body: 'The vault keeps logins and 2FA secrets in one encrypted file on this Mac, opened only with your master password. It makes the 2FA codes itself and records every use of an entry.',
+    open: 'Turn it on in Settings',
+  },
+
+  setup: {
+    title: 'Set up the vault',
+    body: 'Choose a master password. Nobody can recover it: only the recovery key shown next stands in for it.',
+    password: 'Master password',
+    again: 'Master password again',
+    submit: 'Set up the vault',
+    working: 'Setting up…',
+  },
+
+  /** The strength hint under a new master password. */
+  strength: {
+    label: 'Strength',
+    short: 'Too short: at least 10 characters',
+    long: 'Too long: at most 1024 characters',
+    weak: 'Weak: longer, or mix words, digits and signs',
+    fair: 'Fair: a few more characters make it strong',
+    strong: 'Strong',
+    mismatch: 'The two passwords differ',
+  },
+
+  recovery: {
+    title: 'Your recovery key',
+    body: 'It opens the vault when the master password is forgotten. It is shown this once: store it somewhere safe, away from this Mac.',
+    copy: 'Copy',
+    copied: 'Recovery key copied',
+    stored: 'I have stored it',
+    go: 'Open the vault',
+  },
+
+  locked: {
+    title: 'The vault is locked',
+    field: 'Master password or recovery key',
+    submit: 'Unlock',
+    working: 'Unlocking…',
+    wrong: 'That password or recovery key does not open the vault.',
+    lockedItself: 'The vault locked itself.',
+  },
+
+  header: {
+    lock: LOCK_VAULT,
+    changePassword: 'Change master password…',
+    locksAt: (time: string) => `Locks itself at ${time} unless used`,
+    byRecovery: 'Opened with the recovery key: set a new master password.',
+  },
+
+  vaults: {
+    title: 'Vaults',
+    global: 'Every session may use it',
+    project: (project: string) => `Sessions of ${project}`,
+    count: (n: number) => (n === 1 ? '1 entry' : `${n} entries`),
+    newVault: 'New vault for a project…',
+    deleteVault: 'Delete this vault…',
+    deleteTitle: (name: string) => `Delete the vault ${name}?`,
+    deleteBody: 'Only an empty vault can be deleted. Its record of uses stays.',
+    deleteConfirm: 'Delete',
+    dialogTitle: 'New vault for a project',
+    dialogBody: 'Sessions of that project may use its entries, as well as Global.',
+    projectLabel: 'Project',
+    projectPick: 'Choose a project',
+    nameLabel: 'Name',
+    noProjects: 'No project yet: a project appears once a session ran in its folder.',
+    create: 'Make the vault',
+    unknownProject: 'A project no longer known',
+  },
+
+  list: {
+    search: 'Search by name or site',
+    empty: 'No entries in this vault yet.',
+    noMatch: (q: string) => `No entry’s name or site holds “${q}”.`,
+    has2fa: '2FA',
+    count: (shown: number, all: number) =>
+      shown === all ? (all === 1 ? '1 entry' : `${all} entries`) : `${shown} of ${all} entries`,
+  },
+
+  entry: {
+    site: 'Site',
+    username: 'User name',
+    password: 'Password',
+    code: '2FA code',
+    notes: 'Notes',
+    fields: 'Custom fields',
+    vault: 'Vault',
+    none: 'None',
+    hidden: '••••••••••••',
+    reveal: 'Reveal',
+    hide: 'Hide',
+    copy: 'Copy',
+    copied: (what: string) => `${what} copied`,
+    hidesIn: (s: number) => `Hides again in ${s} s`,
+    secondsLeft: (s: number) => (s === 1 ? '1 second left' : `${s} seconds left`),
+    added: (who: string, when: string) => `Added by ${who}, ${when}`,
+  },
+
+  form: {
+    titleNew: NEW_ENTRY,
+    titleEdit: (name: string) => `Edit ${name}`,
+    name: 'Name',
+    site: 'Site',
+    sitePlaceholder: 'example.com',
+    username: 'User name',
+    password: 'Password',
+    keep: 'Unchanged unless you type a new one',
+    generate: 'Generate',
+    totp: '2FA secret',
+    totpHint: 'The setup key (base32) or an otpauth:// address.',
+    removeTotp: 'Remove the 2FA secret',
+    removePassword: 'Remove the password',
+    notes: 'Notes',
+    notesKeep: 'Unchanged unless you write new ones',
+    removeNotes: 'Remove the notes',
+    vault: 'Vault',
+    add: 'Add entry',
+    save: 'Save',
+    cancel: 'Cancel',
+    working: 'Saving…',
+  },
+
+  /** The form's checks; the 2FA ones say what the server says (src/core/vault/totp.ts). */
+  check: {
+    name: 'A name is needed.',
+    base32: 'The 2FA secret is not base32 (the letters A to Z and the digits 2 to 7).',
+    unreadable: 'That otpauth:// address cannot be read.',
+    hotp: 'Only time-based codes (otpauth://totp/) are supported.',
+    noSecret: 'The otpauth:// address has no secret.',
+    algorithm: 'The 2FA algorithm is SHA1, SHA256 or SHA512.',
+    digits: 'A 2FA code has 6 or 8 digits.',
+    period: 'A 2FA period is 1 to 300 seconds.',
+  },
+
+  password: {
+    title: 'Change master password',
+    body: 'The recovery key stays the same.',
+    current: 'Current master password or recovery key',
+    next: 'New master password',
+    again: 'New master password again',
+    submit: 'Change',
+    done: 'Master password changed',
+  },
+
+  remove: {
+    title: (name: string) => `Delete ${name}?`,
+    body: 'Its password, 2FA secret and notes go for good. The record of its uses stays.',
+    confirm: 'Delete',
+    cancel: 'Cancel',
+  },
+
+  /** Why a menu entry cannot run now. */
+  menu: {
+    noUsername: 'It has no user name',
+    noPassword: 'It has no password',
+    noCode: 'It has no 2FA secret',
+    noOtherVault: 'No other vault: make one for a project first',
+  },
+
+  uses: {
+    title: 'Uses',
+    ofVault: 'Uses of the whole vault',
+    empty: 'Nothing recorded yet.',
+    refused: 'refused',
+    session: 'Open the session',
+  },
+
+  toast: {
+    added: (name: string) => `${name} added`,
+    saved: (name: string) => `${name} saved`,
+    moved: (name: string, vault: string) => `${name} moved to ${vault}`,
+    deleted: (name: string) => `${name} deleted`,
+    locked: 'The vault is locked',
+    vaultMade: (name: string) => `Vault ${name} made`,
+    vaultDeleted: (name: string) => `Vault ${name} deleted`,
+  },
+
+  failed: {
+    load: 'The vault could not be read',
+    setup: 'The vault could not be set up',
+    unlock: 'The vault could not be unlocked',
+    lock: 'The vault could not be locked',
+    save: 'The entry could not be saved',
+    move: 'The entry could not be moved',
+    remove: 'The entry could not be deleted',
+    reveal: 'The value could not be shown',
+    copy: 'The browser refused the clipboard',
+    code: 'The 2FA code could not be made',
+    password: 'The master password could not be changed',
+    vault: 'The vault could not be changed',
+  },
+} as const;
+
+/** Who did it, in the record. */
+export const VAULT_WHO: Record<VaultWho, string> = {
+  page: 'This page',
+  session: 'A session',
+  vitrine: 'Vitrine',
+};
+
+/** What was done, in the record. */
+export const VAULT_ACTS: Record<VaultAct, string> = {
+  setup: 'Set up the vault',
+  unlock: 'Unlocked',
+  lock: 'Locked',
+  password: 'Changed the master password',
+  reveal: 'Revealed',
+  code: 'Made a 2FA code',
+  add: 'Added',
+  change: 'Changed',
+  move: 'Moved',
+  delete: 'Deleted',
+  'vault-add': 'Made a vault',
+  'vault-change': 'Changed a vault',
+  'vault-delete': 'Deleted a vault',
+};
+
+/**
+ * The record's detail, word by word: what unlocked it, why it locked, which field was used or
+ * changed. A word not listed shows as it is.
+ */
+export const VAULT_DETAIL: Readonly<Record<string, string>> = {
+  password: 'password',
+  recovery: 'recovery key',
+  owner: 'by hand',
+  idle: 'unused for a while',
+  sleep: 'the Mac slept',
+  off: 'the setting went off',
+  stop: 'Vitrine stopped',
+  name: 'name',
+  site: 'site',
+  username: 'user name',
+  totp: '2FA secret',
+  notes: 'notes',
+  fields: 'custom fields',
+  vaultId: 'vault',
+  field: 'custom field',
+};

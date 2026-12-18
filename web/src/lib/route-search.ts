@@ -267,6 +267,16 @@ export interface RoutinesSearch {
   runs?: string;
 }
 
+export interface VaultSearch {
+  /** Open the New entry dialog (the palette's "New entry"). Nothing else of the vault goes here. */
+  new?: true;
+}
+
+/** The Vault page's address: New entry open, and nothing else (no name, no value). */
+export function parseVaultSearch(raw: Record<string, unknown>): VaultSearch {
+  return raw.new === true || raw.new === 'true' || raw.new === '1' ? { new: true } : {};
+}
+
 /** The Routines page's address: New routine open, or one routine's runs. */
 export function parseRoutinesSearch(raw: Record<string, unknown>): RoutinesSearch {
   const runs = text(raw.runs, /^r-[0-9a-f]{8}$/, 10);

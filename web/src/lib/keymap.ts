@@ -11,6 +11,7 @@ export type ShortcutScope =
   | 'calendar'
   | 'routines'
   | 'improvements'
+  | 'vault'
   | 'settings'
   | 'player'
   | 'lightbox';
@@ -37,6 +38,7 @@ export type ShortcutId =
   | 'goCalendar'
   | 'goRoutines'
   | 'goImprovements'
+  | 'goVault'
   | 'search'
   | 'board.next'
   | 'board.prev'
@@ -112,6 +114,8 @@ export type ShortcutId =
   | 'calendar.move'
   | 'calendar.open'
   | 'routines.new'
+  | 'vault.new'
+  | 'vault.lock'
   | 'improvements.next'
   | 'improvements.prev'
   | 'improvements.open'
@@ -165,6 +169,7 @@ export const SCOPES: readonly ShortcutScope[] = [
   'calendar',
   'routines',
   'improvements',
+  'vault',
   'settings',
   'player',
   'lightbox',
@@ -193,6 +198,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'goCalendar', keys: ['g l'] },
     { id: 'goRoutines', keys: ['g r'] },
     { id: 'goImprovements', keys: ['g v'] },
+    { id: 'goVault', keys: ['g e'] },
     { id: 'search', keys: ['/'] },
   ],
   board: [
@@ -286,6 +292,10 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'calendar.open', keys: ['Enter'], listed: true },
   ],
   routines: [{ id: 'routines.new', keys: ['c'] }],
+  vault: [
+    { id: 'vault.new', keys: ['c'] },
+    { id: 'vault.lock', keys: ['l'] },
+  ],
   improvements: [
     { id: 'improvements.next', keys: ['j'] },
     { id: 'improvements.prev', keys: ['k'] },

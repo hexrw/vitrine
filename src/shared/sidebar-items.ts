@@ -10,6 +10,7 @@ export const SIDEBAR_ITEMS: readonly SidebarItem[] = [
   'calendar',
   'routines',
   'improvements',
+  'vault',
   'sessions',
   'skills',
   'days',

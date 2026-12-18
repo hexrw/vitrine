@@ -1,12 +1,14 @@
 // Backups: one tar archive holding manifest.json, a consistent snapshot of the
 // database (VACUUM INTO: one read transaction, so writers are never blocked),
 // every file the snapshot's objects table lists and the projects' folders
-// (projects/: the project sections' instructions). Restore refuses a store
+// (projects/: the project sections' instructions), and the vault's file as it is
+// on disk, encrypted (vault/vault.json, docs/vault.md). Restore refuses a store
 // that already holds sessions or files unless told to, keeps what it replaces
 // in before-restore-<time>/, and migrates an older archive's database by
 // opening it.
 import { Database } from 'bun:sqlite';
 import {
+  chmodSync,
   closeSync,
   existsSync,
   fstatSync,
@@ -28,6 +30,11 @@ import { copyEntry, type TarEntry, TarError, tarChunks, tarEntries, tarSize } fr
 
 export const BACKUP_DB = 'vitrine.db';
 export const BACKUP_MANIFEST = 'manifest.json';
+/**
+ * The vault's file in the data folder and in an archive (src/core/vault/file.ts writes it). It is
+ * taken as it is, sealed: never opened, never decrypted, and a restore puts it back locked.
+ */
+export const BACKUP_VAULT = 'vault/vault.json';
 
 /** Bad input or a refused restore: the message says what to do. */
 export class BackupError extends Error {}
@@ -105,11 +112,20 @@ export function snapshot(db: Db, home: string): Snapshot {
   } finally {
     removeCopy(copy);
   }
+  // The vault's file, opened now: it is only ever replaced whole (a temporary file renamed over
+  // it), so the open descriptor holds one complete version even if it is written again meanwhile.
+  let vaultFd: number | null = null;
+  try {
+    vaultFd = openSync(join(home, BACKUP_VAULT), 'r');
+  } catch {
+    // no vault set up: nothing to take
+  }
   let open = true;
   const dispose = () => {
     if (!open) return;
     open = false;
     closeSync(fd);
+    if (vaultFd !== null) closeSync(vaultFd);
   };
   try {
     const counts = {
@@ -151,6 +167,11 @@ export function snapshot(db: Db, home: string): Snapshot {
         // gone meanwhile: left out
       }
     }
+    let vaultBytes = 0;
+    if (vaultFd !== null) {
+      vaultBytes = fstatSync(vaultFd).size;
+      files.push({ path: BACKUP_VAULT, size: vaultBytes, mtime: at, source: { fd: vaultFd } });
+    }
     const manifest: BackupManifest = {
       format: 'vitrine-backup',
       formatVersion: 1,
@@ -158,7 +179,7 @@ export function snapshot(db: Db, home: string): Snapshot {
       host: HOST,
       vitrineVersion: packageJson.version,
       schemaVersion: read.schemaVersion,
-      counts: { ...counts, projectFiles: projectCount },
+      counts: { ...counts, projectFiles: projectCount, vaultBytes },
     };
     const bytes = new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`);
     const entries: TarEntry[] = [
@@ -269,8 +290,9 @@ export function backupStream(
 
 // ---------------------------------------------------------------- restore
 
-/** True when the store holds a session, an item or any stored file. */
+/** True when the store holds a session, an item, any stored file or a vault. */
 export function storeInUse(home: string): boolean {
+  if (existsSync(join(home, BACKUP_VAULT))) return true;
   for (const folder of ['files', 'projects']) {
     const path = join(home, folder);
     if (existsSync(path) && readdirSync(path).length > 0) return true;
@@ -325,6 +347,8 @@ export interface Restored {
   files: number;
   /** Where the replaced store went (--force on a store in use); null when nothing was replaced. */
   keptIn: string | null;
+  /** The archive held the vault's file and it is back in place, locked. */
+  vault: boolean;
 }
 
 /** Reads an archive's manifest without restoring anything. */
@@ -366,18 +390,24 @@ export function restoreBackup(file: string, home: string, { force = false } = {}
     mkdirSync(join(staging, 'files'), { recursive: true });
     let files = 0;
     let sawDb = false;
+    let sawVault = false;
     for (const entry of tarEntries(fd)) {
       if (entry.path === BACKUP_MANIFEST) continue;
       const clean = normalize(entry.path);
       const allowed =
         clean === BACKUP_DB ||
+        clean === BACKUP_VAULT ||
         ((clean.startsWith('files/') || clean.startsWith('projects/')) &&
           !clean.split('/').includes('..'));
       if (!allowed || clean.includes('\0')) {
         throw new BackupError(`not a Vitrine backup: unexpected entry ${entry.path}`);
       }
       const target = join(staging, clean);
-      mkdirSync(dirname(target), { recursive: true });
+      // The vault's folder as the vault makes it: 0700.
+      mkdirSync(dirname(target), {
+        recursive: true,
+        ...(clean === BACKUP_VAULT ? { mode: 0o700 } : {}),
+      });
       const out = openSync(target, 'w', 0o600);
       try {
         copyEntry(fd, entry, (chunk) => writeSync(out, chunk));
@@ -385,14 +415,21 @@ export function restoreBackup(file: string, home: string, { force = false } = {}
         closeSync(out);
       }
       if (clean === BACKUP_DB) sawDb = true;
+      else if (clean === BACKUP_VAULT) sawVault = true;
       else if (clean.startsWith('files/')) files++;
     }
     if (!sawDb) throw new BackupError(`not a Vitrine backup: no ${BACKUP_DB} in it`);
 
     let keptIn: string | null = null;
-    const current = [BACKUP_DB, `${BACKUP_DB}-wal`, `${BACKUP_DB}-shm`, 'files', 'projects'].filter(
-      (name) => existsSync(join(home, name)),
-    );
+    // The vault's folder is replaced only by an archive that holds a vault; otherwise it stays.
+    const current = [
+      BACKUP_DB,
+      `${BACKUP_DB}-wal`,
+      `${BACKUP_DB}-shm`,
+      'files',
+      'projects',
+      ...(sawVault ? ['vault'] : []),
+    ].filter((name) => existsSync(join(home, name)));
     if (current.length > 0) {
       keptIn = join(home, `before-restore-${stamp(at)}`);
       mkdirSync(keptIn, { recursive: true });
@@ -403,12 +440,25 @@ export function restoreBackup(file: string, home: string, { force = false } = {}
     if (existsSync(join(staging, 'projects'))) {
       renameSync(join(staging, 'projects'), join(home, 'projects'));
     }
+    if (sawVault) {
+      // As the vault writes it: folder 0700, file 0600. It stays locked until the master
+      // password or the recovery key opens it; nothing here reads it.
+      renameSync(join(staging, 'vault'), join(home, 'vault'));
+      chmodSync(join(home, 'vault'), 0o700);
+    }
     // Opening runs the migrations an older archive lacks.
     const db = open(join(home, BACKUP_DB));
     const schemaTo = (db.sqlite.query('PRAGMA user_version').get() as { user_version: number })
       .user_version;
     db.sqlite.close();
-    return { manifest, schemaFrom: manifest.schemaVersion, schemaTo, files, keptIn };
+    return {
+      manifest,
+      schemaFrom: manifest.schemaVersion,
+      schemaTo,
+      files,
+      keptIn,
+      vault: sawVault,
+    };
   } catch (error) {
     if (error instanceof TarError) throw new BackupError(`not a Vitrine backup: ${error.message}`);
     throw error;

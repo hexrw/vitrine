@@ -1768,6 +1768,11 @@ export interface AppSettings {
   improveBudgetWeekUsd?: number;
   /** The whole hour batches start by themselves in ('06:00'); empty: any hour. Default ''. */
   improveRunAt?: string;
+  // The vault (docs/vault.md).
+  /** The vault answers; off, its routes refuse and its file is not touched. Default false. */
+  vault?: boolean;
+  /** Minutes without use before the unlocked vault locks itself. Default 60. */
+  vaultLockMinutes?: number;
 }
 
 export type TimeFormat = 'auto' | '24h' | '12h';
@@ -1806,6 +1811,7 @@ export type SidebarItem =
   | 'calendar'
   | 'routines'
   | 'improvements'
+  | 'vault'
   | 'sessions'
   | 'skills'
   | 'days'
@@ -1858,7 +1864,8 @@ export type SettingGroupId =
   | 'usage'
   | 'permissions'
   | 'scheduling'
-  | 'improvements';
+  | 'improvements'
+  | 'vault';
 
 export interface SettingGroup {
   id: SettingGroupId;
@@ -3659,6 +3666,8 @@ export interface BackupManifest {
     databaseBytes: number;
     /** Files of the projects' folders (`projects/`: section instructions); absent before them. */
     projectFiles?: number;
+    /** The vault's file (`vault/vault.json`, sealed, as on disk) in bytes, 0 without one; absent before it. */
+    vaultBytes?: number;
   };
 }
 
@@ -7645,4 +7654,288 @@ export interface SuggestionsResponse {
 
 export interface SuggestionSaved {
   suggestion: SuggestionEntry;
+}
+
+// ------------------------------------------------------------------------------------ vault
+// The vault (docs/vault.md): logins and 2FA secrets in one encrypted file, `<data>/vault/vault.json`,
+// held open only in the server's memory. Its page's routes are on the terminals bridge, behind its
+// checks, and answer only this board's own page on this machine (Sec-Fetch-Site: same-origin, a
+// loopback peer, no proxy header); with the `vault` setting off every one answers 403 and the file
+// is not touched. A refusal is `{ error, code? }`: 409 not-set-up or set-up, 423 locked, 401
+// wrong-password or wrong-recovery-key, 404 not-found, 400 bad-input, 409 in-use, 500 damaged,
+// truncated or unknown-version. No answer but reveal holds a password, a note, a custom field's value
+// or a 2FA secret, and code holds only the current code.
+
+/**
+ * Who did something to the vault: its page, a session (through `vitrine vault`), Vitrine itself, or
+ * `vitrine vault` from a shell that is no Claude session (the owner's own terminal).
+ */
+export type VaultWho = 'page' | 'session' | 'vitrine' | 'shell';
+
+export type VaultTotpAlgorithm = 'SHA1' | 'SHA256' | 'SHA512';
+
+export interface VaultStatus {
+  setUp: boolean;
+  unlocked: boolean;
+  /** What unlocked it: the master password or the recovery key; null while locked. */
+  unlockedBy?: 'password' | 'recovery' | null;
+  /** When it locks if nothing uses it before then; null while locked. */
+  lockAt?: number | null;
+  /** The `vaultLockMinutes` setting. */
+  lockMinutes?: number | null;
+}
+
+/** A group of entries: Global, which every session may use, or one scoped to a project. */
+export interface VaultInfo {
+  id: string;
+  name: string;
+  /** The project whose sessions may use it; null for Global. */
+  projectId?: string | null;
+  global: boolean;
+  /** Ask the owner on a session's first use; stored, not acted on yet. */
+  askFirst?: boolean;
+  entries?: number | null;
+  createdAt?: number | null;
+  updatedAt?: number | null;
+}
+
+/** An entry without its secrets: what every list and change answers. */
+export interface VaultEntrySummary {
+  id: string;
+  vaultId: string;
+  name: string;
+  site?: string | null;
+  username?: string | null;
+  hasPassword?: boolean;
+  /** How its codes are made; null when it has no 2FA secret. */
+  totp?: { algorithm: VaultTotpAlgorithm; digits: number; period: number } | null;
+  hasNotes?: boolean;
+  /** The custom fields' names; their values only through reveal. */
+  fieldNames?: string[] | null;
+  /** page, or the session that added it. */
+  createdBy?: string | null;
+  createdAt?: number | null;
+  updatedAt?: number | null;
+}
+
+export interface VaultField {
+  name: string;
+  value: string;
+}
+
+/**
+ * An entry to add (name required) or a change to one: an absent field stays, null clears it.
+ * `totp` is a base32 secret or an `otpauth://totp/...` address; the three after it apply to a bare
+ * secret (defaults SHA1, 6 digits, 30 s). `vaultId` moves it (default Global on add).
+ */
+export interface VaultEntryInput {
+  vaultId?: string;
+  name?: string;
+  site?: string | null;
+  username?: string | null;
+  password?: string | null;
+  totp?: string | null;
+  totpAlgorithm?: VaultTotpAlgorithm;
+  totpDigits?: number;
+  totpPeriod?: number;
+  notes?: string | null;
+  fields?: VaultField[] | null;
+}
+
+export type VaultRevealField = 'password' | 'notes' | 'totp' | 'field';
+
+export type VaultAct =
+  | 'setup'
+  | 'unlock'
+  | 'lock'
+  | 'password'
+  | 'reveal'
+  | 'code'
+  | 'add'
+  | 'change'
+  | 'move'
+  | 'delete'
+  | 'vault-add'
+  | 'vault-change'
+  | 'vault-delete'
+  /** A session's command listed or searched entries (at most one line a minute per session). */
+  | 'listed'
+  /** A value handed to a program `vitrine vault run` started; detail names the program. */
+  | 'run';
+
+/** One line of the record: never a value, only which entry and what was done. */
+export interface VaultUse {
+  id: string;
+  at: number;
+  who: VaultWho;
+  sessionId?: string | null;
+  hostedId?: string | null;
+  act: VaultAct;
+  /** ok, or refused (a wrong password, a refused use). */
+  outcome: 'ok' | 'refused';
+  vaultId?: string | null;
+  entryId?: string | null;
+  /** The entry's name when it was used. */
+  entryName?: string | null;
+  /** What was used or why: a field's name, a lock's cause (idle, sleep, off, owner). Never a value. */
+  detail?: string | null;
+}
+
+/** GET /api/vault, POST /api/vault/unlock, /lock and /password: the vault's state, no names. */
+export interface VaultStatusResponse {
+  status: VaultStatus;
+}
+
+/** POST /api/vault/setup { password } (201): set up and unlocked; the recovery key, shown only here. */
+export interface VaultSetupResponse {
+  status: VaultStatus;
+  recoveryKey: string;
+}
+
+/** POST /api/vault/unlock: { password } or { recoveryKey }. */
+export interface VaultUnlockRequest {
+  password?: string;
+  recoveryKey?: string;
+}
+
+/** POST /api/vault/password: the current password or the recovery key, and the new password. */
+export interface VaultPasswordRequest extends VaultUnlockRequest {
+  newPassword: string;
+}
+
+/** GET /api/vault/vaults: every vault, Global first. */
+export interface VaultsResponse {
+  vaults: VaultInfo[];
+}
+
+/**
+ * POST /api/vault/vaults { name, projectId, askFirst? } (201), PATCH /api/vault/vaults/:id
+ * { name?, askFirst? }: the vault. DELETE /api/vault/vaults/:id answers { ok: true }; Global and a
+ * vault with entries are refused.
+ */
+export interface VaultSaved {
+  vault: VaultInfo;
+}
+
+/** GET /api/vault/entries?q=&vault=: entries whose name or site holds q, in one vault or all. */
+export interface VaultEntriesResponse {
+  entries: VaultEntrySummary[];
+}
+
+/**
+ * GET /api/vault/entries/:id, POST /api/vault/entries (201, a VaultEntryInput), PATCH
+ * /api/vault/entries/:id (a VaultEntryInput; vaultId moves it): the entry without its secrets.
+ * DELETE /api/vault/entries/:id answers { ok: true }.
+ */
+export interface VaultEntryResponse {
+  entry: VaultEntrySummary;
+}
+
+/** POST /api/vault/entries/:id/reveal { field, name? }: one value, recorded; name picks a custom field. */
+export interface VaultRevealRequest {
+  field: VaultRevealField;
+  name?: string;
+}
+
+export interface VaultRevealResponse {
+  field: VaultRevealField;
+  name?: string | null;
+  value: string;
+}
+
+/**
+ * POST /api/vault/entries/:id/code, body optional: `refresh` when the open page asks again as a
+ * step ends. Such an ask is recorded but is no use of the vault, so it still locks when idle.
+ */
+export interface VaultCodeRequest {
+  refresh?: boolean;
+}
+
+/** POST /api/vault/entries/:id/code: the current 2FA code (RFC 6238), recorded. */
+export interface VaultCodeResponse {
+  code: string;
+  secondsLeft: number;
+  period: number;
+  digits: number;
+}
+
+/** GET /api/vault/uses?entry=&limit=: the record, newest first (default 200, at most 1000). */
+export interface VaultUsesResponse {
+  uses: VaultUse[];
+}
+
+// The routes of `vitrine vault` (docs/vault.md, "For sessions"), under /api/vault/agent on the
+// bridge: a loopback peer, the terminal token, no proxy header, never a page. The caller is the
+// Claude session found above the connecting process, else the session id the command sends in
+// `x-vitrine-session`, else a shell outside any session; a session sees Global and its project's
+// vaults, a shell Global alone. Refusals as the page's routes, plus 403 { code: 'off' } with the
+// setting off and 409 { code: 'ambiguous', matches } when a name fits several entries.
+
+/** How the caller was found: by its process, by the session id the command sent, or neither. */
+export type VaultCallerFoundBy = 'process' | 'sent' | 'shell';
+
+export interface VaultAgentCaller {
+  sessionId?: string | null;
+  projectId?: string | null;
+  foundBy: VaultCallerFoundBy;
+}
+
+/** GET /api/vault/agent?q=: the vaults the caller may use and their entries, never a value. */
+export interface VaultAgentListResponse {
+  caller: VaultAgentCaller;
+  vaults: VaultInfo[];
+  entries: VaultEntrySummary[];
+}
+
+/** An entry named by its name (any case) or id, and one of its fields. */
+export interface VaultAgentUse {
+  entry: string;
+  /** password, username, notes or a custom field's name. */
+  field: string;
+}
+
+/** POST /api/vault/agent/code { entry }: the current 2FA code, recorded. */
+export interface VaultAgentCodeResponse extends VaultCodeResponse {
+  entry: { id: string; name: string };
+}
+
+/** POST /api/vault/agent/get { entry, field }: one value, recorded as a reveal. */
+export interface VaultAgentGetResponse {
+  entry: { id: string; name: string };
+  field: string;
+  value: string;
+}
+
+/** POST /api/vault/agent/run { program, uses }: the values in the order asked, each recorded. */
+export interface VaultAgentRunRequest {
+  /** The program's name, for the record. */
+  program: string;
+  uses: VaultAgentUse[];
+}
+
+export interface VaultAgentRunResponse {
+  values: string[];
+}
+
+/**
+ * POST /api/vault/agent/add (201): a login a session made or was given. `generate` asks the server
+ * for a password of that length (true: 24), which is stored and never answered. `vault` is global,
+ * project or a vault's name among those the caller may use; by default its project's, else Global.
+ */
+export interface VaultAgentAddRequest {
+  name: string;
+  site?: string | null;
+  username?: string | null;
+  password?: string | null;
+  generate?: boolean | number;
+  totp?: string | null;
+  notes?: string | null;
+  vault?: string | null;
+}
+
+/** A refusal of a name that fits several entries: their names, vaults and ids, never a value. */
+export interface VaultAgentAmbiguous {
+  error: string;
+  code: 'ambiguous';
+  matches: { id: string; name: string; vault: string }[];
 }

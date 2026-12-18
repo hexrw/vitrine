@@ -80,7 +80,7 @@ describe('the text edits', () => {
       { hooks: [{ type: 'command', command: `${BIN} hook session-start || true`, timeout: 10 }] },
     ]);
     expect(s.hooks?.UserPromptSubmit?.[0]?.hooks[0]?.command).toBe(`${BIN} hook prompt || true`);
-    // The compaction, wake-up, reminder, routine and suggestion commands' rules join the user's own, which stay as they were.
+    // The compaction, wake-up, reminder, routine, suggestion and vault commands' rules join the user's own, which stay as they were.
     expect(s.permissions).toEqual({
       allow: [
         'Bash(git status)',
@@ -90,10 +90,11 @@ describe('the text edits', () => {
         'Bash(vitrine routine *)',
         'mcp__vitrine__ask_owner',
         'Bash(vitrine suggest *)',
+        'Bash(vitrine vault *)',
       ],
     });
     expect(out).toStartWith(
-      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)","Bash(vitrine compact *)","Bash(vitrine wake *)","Bash(vitrine remind *)","Bash(vitrine routine *)","mcp__vitrine__ask_owner","Bash(vitrine suggest *)"] },',
+      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)","Bash(vitrine compact *)","Bash(vitrine wake *)","Bash(vitrine remind *)","Bash(vitrine routine *)","mcp__vitrine__ask_owner","Bash(vitrine suggest *)","Bash(vitrine vault *)"] },',
     );
     expect(out).toContain(
       '"hooks": [{ "type": "command", "command": "prettier --write \\"$FILE\\"" }]',
@@ -126,7 +127,7 @@ describe('the text edits', () => {
     expect(uninstallHooks(installHooks(bare, BIN))).toBe(bare);
   });
 
-  test('the allow rules for vitrine compact, vitrine wake, vitrine remind, vitrine routine, the question tool and vitrine suggest: added once, removed by uninstall, nothing else touched', () => {
+  test('the allow rules for vitrine compact, vitrine wake, vitrine remind, vitrine routine, the question tool, vitrine suggest and vitrine vault: added once, removed by uninstall, nothing else touched', () => {
     expect(ALLOW_RULES).toEqual([
       'Bash(vitrine compact *)',
       'Bash(vitrine wake *)',
@@ -134,6 +135,7 @@ describe('the text edits', () => {
       'Bash(vitrine routine *)',
       'mcp__vitrine__ask_owner',
       'Bash(vitrine suggest *)',
+      'Bash(vitrine vault *)',
     ]);
     const bare = '{\n  "model": "opus"\n}\n';
     const once = installHooks(bare, BIN);
@@ -145,6 +147,7 @@ describe('the text edits', () => {
         'Bash(vitrine routine *)',
         'mcp__vitrine__ask_owner',
         'Bash(vitrine suggest *)',
+        'Bash(vitrine vault *)',
       ],
     });
     expect(installHooks(once, BIN)).toBe(once);
@@ -162,7 +165,7 @@ describe('the text edits', () => {
 `;
     const mixed = installHooks(own, BIN);
     expect(mixed).toContain(
-      '"allow": [\n      "Bash(npm test)",\n      "Bash(vitrine compact *)",\n      "Bash(vitrine wake *)",\n      "Bash(vitrine remind *)",\n      "Bash(vitrine routine *)",\n      "mcp__vitrine__ask_owner",\n      "Bash(vitrine suggest *)"\n    ],',
+      '"allow": [\n      "Bash(npm test)",\n      "Bash(vitrine compact *)",\n      "Bash(vitrine wake *)",\n      "Bash(vitrine remind *)",\n      "Bash(vitrine routine *)",\n      "mcp__vitrine__ask_owner",\n      "Bash(vitrine suggest *)",\n      "Bash(vitrine vault *)"\n    ],',
     );
     expect(parsed(mixed).permissions).toEqual({
       allow: [
@@ -173,6 +176,7 @@ describe('the text edits', () => {
         'Bash(vitrine routine *)',
         'mcp__vitrine__ask_owner',
         'Bash(vitrine suggest *)',
+        'Bash(vitrine vault *)',
       ],
       deny: ['Bash(vitrine compact --run *)'],
       defaultMode: 'default',
@@ -188,6 +192,7 @@ describe('the text edits', () => {
         'Bash(vitrine routine *)',
         'mcp__vitrine__ask_owner',
         'Bash(vitrine suggest *)',
+        'Bash(vitrine vault *)',
       ],
     });
     expect(() => installHooks('{"permissions": []}', BIN)).toThrow(

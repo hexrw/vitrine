@@ -641,6 +641,16 @@ export const MIGRATIONS: readonly Migration[] = [
   // suggestions only: nothing the daemon reads changes. Code, so that it can run again over a
   // table that already has them.
   addDecision,
+  // The vault's record (src/core/vault/uses.ts, docs/vault.md "The record"): every unlock, lock,
+  // reveal, code and change, by whom (the page, a session, Vitrine), to which entry by id and
+  // name, never a value. The entries themselves live only in the encrypted <data>/vault/vault.json.
+  // A table of its own: nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS vault_uses (
+     id TEXT PRIMARY KEY, at INTEGER NOT NULL, who TEXT NOT NULL, session_id TEXT, hosted_id TEXT,
+     act TEXT NOT NULL, outcome TEXT NOT NULL DEFAULT 'ok', vault_id TEXT, entry_id TEXT,
+     entry_name TEXT, detail TEXT);
+   CREATE INDEX IF NOT EXISTS vault_uses_at ON vault_uses (at);
+   CREATE INDEX IF NOT EXISTS vault_uses_entry ON vault_uses (entry_id, at);`,
 ];
 
 /**

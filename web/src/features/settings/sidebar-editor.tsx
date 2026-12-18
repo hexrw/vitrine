@@ -40,6 +40,7 @@ import {
   Settings,
   SquareTerminal,
   Trash2,
+  Vault,
 } from 'lucide-react';
 import { useId } from 'react';
 import { Label } from '@/components/ui/label';
@@ -57,6 +58,7 @@ const ICON: Record<SidebarItem, LucideIcon> = {
   calendar: CalendarRange,
   routines: Repeat,
   improvements: Lightbulb,
+  vault: Vault,
   sessions: SquareTerminal,
   skills: Library,
   days: CalendarDays,

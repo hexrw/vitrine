@@ -1,0 +1,363 @@
+// The routes of `vitrine vault` (docs/vault.md, "For sessions"), under /api/vault/agent on the
+// terminals bridge: the bridge's checks (a loopback peer, the terminal token), and on top of them a
+// command, never a page (no Origin, no Sec-Fetch header), from this machine, not through a proxy.
+// The page's own routes (vault-routes.ts) stay the page's.
+//
+// The caller is the Claude session above the process at the other end of the connection
+// (src/core/vault/caller.ts), else the session id the command sends, else a shell outside any
+// session; each line of the record says which. A session uses Global and its project's vaults, as
+// the owner decided: no card on first use, every use recorded. A shell uses Global alone: a session
+// can make itself look like one (agent.ts, callerVaults). A locked vault
+// answers so and raises one Inbox notification (folded by its key) asking the owner to unlock.
+//
+// The only answers holding a value are get and run (the values asked for) and code (the code).
+// Nothing here logs a body or puts a value in an error.
+import { eq } from 'drizzle-orm';
+import type { Context, Hono, Next } from 'hono';
+import type { Db } from '../core/db.ts';
+import { raiseQuietly } from '../core/inbox.ts';
+import * as t from '../core/schema.ts';
+import { getSettings } from '../core/settings.ts';
+import {
+  type AgentCaller,
+  callerVaults,
+  FOUND_BY,
+  GENERATED_LENGTH,
+  generatePassword,
+  resolveEntry,
+  targetVault,
+  vaultCallerOf,
+} from '../core/vault/agent.ts';
+import { type FindSession, sessionByProcess } from '../core/vault/caller.ts';
+import { createEntry, entryCode, entryValue, listEntries } from '../core/vault/contents.ts';
+import { VaultError } from '../core/vault/errors.ts';
+import type { Vault } from '../core/vault/vault.ts';
+import type {
+  VaultAgentAmbiguous,
+  VaultAgentCodeResponse,
+  VaultAgentGetResponse,
+  VaultAgentListResponse,
+  VaultAgentRunResponse,
+  VaultEntryResponse,
+  VaultEntrySummary,
+} from '../shared/types.ts';
+import { isLoopback, PROXY_HEADERS } from './gate.ts';
+import { body, STATUS, VAULT_AGENT_PREFIX } from './vault-routes.ts';
+
+/** The header a command sends its session id in (a fallback: the process walk comes first). */
+export const SESSION_HEADER = 'x-vitrine-session';
+export const AGENT_OFF = 'The vault is off: the owner turns it on in Settings, Vault.';
+export const AGENT_LOCKED =
+  'The vault is locked: the owner unlocks it on the Vault page (their Inbox asks them to). Run the command again after.';
+export const AGENT_NOT_SET_UP =
+  'The vault is not set up yet: the owner sets it up on the Vault page.';
+export const AGENT_COMMAND_ONLY = 'These routes answer vitrine vault on this machine only.';
+
+const SESSION_ID = /^[\w.-]{1,128}$/;
+/** How often a session's find and list are recorded: one line a minute at most. */
+const LISTED_EVERY_MS = 60_000;
+const MAX_USES = 20;
+
+export interface VaultAgentOptions {
+  /** Finds the session behind a connection; tests hand their own. */
+  findSession?: FindSession;
+  /** Tells open pages that the Inbox changed. */
+  notify?: (sessions?: readonly string[]) => void;
+}
+
+/** A name that fits several entries; the route answers their names. */
+class Ambiguous extends Error {
+  constructor(readonly matches: VaultAgentAmbiguous['matches']) {
+    super('ambiguous');
+  }
+}
+
+/** A command on this machine: a loopback peer, no proxy header, nothing a browser sends. */
+function fromCommand(c: Context): boolean {
+  const headers = c.req.raw.headers;
+  const peer = peerAddress(c);
+  if (peer === null || !isLoopback(peer.address)) return false;
+  if (PROXY_HEADERS.some((h) => headers.has(h))) return false;
+  for (const name of headers.keys()) {
+    if (name === 'origin' || name.startsWith('sec-fetch-')) return false;
+  }
+  return true;
+}
+
+/** The far end of the connection, with its port (the server goes along as the app's env). */
+function peerAddress(c: Context): { address: string; port: number } | null {
+  const env = c.env as
+    | { requestIP?: (req: Request) => { address: string; port: number } | null }
+    | undefined;
+  try {
+    const ip = env?.requestIP?.(c.req.raw);
+    return ip ? { address: ip.address, port: ip.port } : null;
+  } catch {
+    return null;
+  }
+}
+
+const text = (value: unknown, max: number): string | null =>
+  typeof value === 'string' && value.trim() !== '' ? value.trim().slice(0, max) : null;
+
+export function vaultAgentRoutes(
+  app: Hono,
+  db: Db,
+  vault: Vault,
+  options: VaultAgentOptions = {},
+): void {
+  const findSession = options.findSession ?? sessionByProcess;
+  const listedAt = new Map<string, number>();
+
+  const guard = async (c: Context, next: Next) => {
+    if (getSettings(db).vault !== true) {
+      vault.lock('off');
+      return c.json({ error: AGENT_OFF, code: 'off' }, 403);
+    }
+    if (!fromCommand(c)) return c.json({ error: AGENT_COMMAND_ONLY, code: 'refused' }, 403);
+    await next();
+  };
+  app.use(VAULT_AGENT_PREFIX, guard);
+  app.use(`${VAULT_AGENT_PREFIX}/*`, guard);
+
+  /** The session behind the request: by its process, else by the id it sent, else a shell. */
+  async function callerOf(c: Context): Promise<AgentCaller & { known: boolean }> {
+    const peer = peerAddress(c);
+    let found: string | null = null;
+    try {
+      found = peer ? ((await findSession(peer))?.sessionId ?? null) : null;
+    } catch {
+      found = null;
+    }
+    const header = c.req.header(SESSION_HEADER)?.trim() ?? '';
+    const sent = SESSION_ID.test(header) ? header : null;
+    const sessionId = found ?? sent;
+    if (sessionId === null) {
+      return { sessionId: null, hostedId: null, projectId: null, foundBy: 'shell', known: false };
+    }
+    const row = db
+      .select({ projectId: t.sessions.projectId })
+      .from(t.sessions)
+      .where(eq(t.sessions.id, sessionId))
+      .get();
+    const hosted = db
+      .select({ id: t.hostedSessions.id })
+      .from(t.hostedSessions)
+      .where(eq(t.hostedSessions.claudeSessionId, sessionId))
+      .get();
+    return {
+      sessionId,
+      hostedId: hosted?.id ?? null,
+      projectId: row?.projectId ?? null,
+      foundBy: found ? 'process' : 'sent',
+      known: row !== undefined,
+    };
+  }
+
+  const aboutOf = (caller: AgentCaller & { known: boolean }) =>
+    caller.sessionId && caller.known
+      ? { type: 'session' as const, id: caller.sessionId }
+      : { type: 'setting' as const, id: 'vault' };
+
+  /** One notification, folded by its key however often sessions find the vault locked. */
+  function askToUnlock(caller: AgentCaller & { known: boolean }): void {
+    raiseQuietly(
+      db,
+      {
+        kind: 'vault',
+        title: 'A session needs the vault: unlock it',
+        body: 'A session asked for a login or a 2FA code while the vault was locked. Unlock it on the Vault page; the session runs its command again after.',
+        about: aboutOf(caller),
+        key: 'vault:locked',
+      },
+      { now: vault.now() },
+      options.notify,
+    );
+  }
+
+  /** Answers what `act` gives; refusals as the page's routes, plus locked and ambiguous. */
+  async function answer(
+    c: Context,
+    act: (caller: AgentCaller & { known: boolean }) => object | Promise<object>,
+    status: 200 | 201 = 200,
+  ): Promise<Response> {
+    const caller = await callerOf(c);
+    try {
+      return c.json(await act(caller), status);
+    } catch (error) {
+      if (error instanceof Ambiguous) {
+        const refusal: VaultAgentAmbiguous = {
+          error: 'That name fits several entries: name one by its id.',
+          code: 'ambiguous',
+          matches: error.matches,
+        };
+        return c.json(refusal, 409);
+      }
+      if (error instanceof VaultError) {
+        if (error.code === 'locked') {
+          askToUnlock(caller);
+          return c.json({ error: AGENT_LOCKED, code: 'locked' }, 423);
+        }
+        if (error.code === 'not-set-up') {
+          return c.json({ error: AGENT_NOT_SET_UP, code: 'not-set-up' }, 409);
+        }
+        return c.json({ error: error.message, code: error.code }, STATUS[error.code]);
+      }
+      throw error;
+    }
+  }
+
+  /** The entry a name or id points at among the caller's vaults; several: Ambiguous. */
+  function pick(caller: AgentCaller, ref: unknown): VaultEntrySummary {
+    if (typeof ref !== 'string') throw new VaultError('bad-input', 'Name an entry.');
+    const found = resolveEntry(vault, ref, callerVaults(vault, caller));
+    if ('matches' in found) throw new Ambiguous(found.matches);
+    return found.entry;
+  }
+
+  // ------------------------------------------------------------------ find and list
+  app.get(VAULT_AGENT_PREFIX, (c) =>
+    answer(c, (caller) => {
+      const vaults = callerVaults(vault, caller);
+      const q = text(c.req.query('q'), 200);
+      const entries = listEntries(vault, { q, vaultIds: vaults.map((v) => v.id) });
+      const who = caller.sessionId ?? 'shell';
+      const now = vault.now();
+      if (now - (listedAt.get(who) ?? Number.NEGATIVE_INFINITY) >= LISTED_EVERY_MS) {
+        listedAt.set(who, now);
+        vault.record(vaultCallerOf(caller), {
+          act: 'listed',
+          detail: `${q ? `find "${q.slice(0, 100)}"` : 'list'}; ${FOUND_BY[caller.foundBy]}`,
+        });
+      }
+      return {
+        caller: {
+          sessionId: caller.sessionId,
+          projectId: caller.projectId,
+          foundBy: caller.foundBy,
+        },
+        vaults,
+        entries,
+      } satisfies VaultAgentListResponse;
+    }),
+  );
+
+  // ---------------------------------------------------------------------------- code
+  app.post(`${VAULT_AGENT_PREFIX}/code`, (c) =>
+    answer(c, async (caller) => {
+      const entry = pick(caller, (await body(c)).entry);
+      const code = entryCode(vault, entry.id, vaultCallerOf(caller), FOUND_BY[caller.foundBy]);
+      return {
+        ...code,
+        entry: { id: entry.id, name: entry.name },
+      } satisfies VaultAgentCodeResponse;
+    }),
+  );
+
+  // ----------------------------------------------------------------------------- get
+  app.post(`${VAULT_AGENT_PREFIX}/get`, (c) =>
+    answer(c, async (caller) => {
+      const b = await body(c);
+      const entry = pick(caller, b.entry);
+      const field = text(b.field, 200) ?? 'password';
+      const value = entryValue(vault, entry.id, field, vaultCallerOf(caller), {
+        act: 'reveal',
+        note: FOUND_BY[caller.foundBy],
+      });
+      return {
+        entry: { id: entry.id, name: entry.name },
+        field,
+        value,
+      } satisfies VaultAgentGetResponse;
+    }),
+  );
+
+  // ----------------------------------------------------------------------------- run
+  // Every entry is found before any value is handed out, so a wrong name hands out nothing.
+  app.post(`${VAULT_AGENT_PREFIX}/run`, (c) =>
+    answer(c, async (caller) => {
+      const b = await body(c);
+      const program = (text(b.program, 200) ?? 'a program')
+        .split('/')
+        .pop()
+        ?.replace(/[^\w.@+-]/g, '')
+        .slice(0, 100);
+      const asked = Array.isArray(b.uses) ? b.uses : [];
+      if (asked.length === 0 || asked.length > MAX_USES) {
+        throw new VaultError('bad-input', `Name 1 to ${MAX_USES} values to hand the program.`);
+      }
+      const uses = asked.map((u: unknown) => {
+        const use = (u ?? {}) as Record<string, unknown>;
+        const field = text(use.field, 200);
+        if (!field) throw new VaultError('bad-input', 'Each value names its entry and its field.');
+        return { entry: pick(caller, use.entry), field };
+      });
+      const by = vaultCallerOf(caller);
+      const note = `program ${program || 'unnamed'}; ${FOUND_BY[caller.foundBy]}`;
+      const values = uses.map(({ entry, field }) =>
+        entryValue(vault, entry.id, field, by, { act: 'run', note }),
+      );
+      return { values } satisfies VaultAgentRunResponse;
+    }),
+  );
+
+  // ----------------------------------------------------------------------------- add
+  // A session's own login: the values came on its standard input, or the password is made here
+  // and never answered. The owner hears of it in the Inbox.
+  app.post(`${VAULT_AGENT_PREFIX}/add`, (c) =>
+    answer(
+      c,
+      async (caller) => {
+        const b = await body(c);
+        const name = text(b.name, 200);
+        if (!name) throw new VaultError('bad-input', 'Name the entry.');
+        const vaults = callerVaults(vault, caller);
+        const target = targetVault(vaults, text(b.vault, 100));
+        const taken = listEntries(vault, { vaultId: target.id }).some(
+          (e) => e.name.toLowerCase() === name.toLowerCase(),
+        );
+        if (taken) {
+          throw new VaultError(
+            'in-use',
+            'An entry by that name is in that vault already: give this one another name.',
+          );
+        }
+        const length =
+          b.generate === true ? GENERATED_LENGTH : typeof b.generate === 'number' ? b.generate : 0;
+        if (length && typeof b.password === 'string' && b.password !== '') {
+          throw new VaultError('bad-input', 'Give a password or ask for one, not both.');
+        }
+        const entry = createEntry(
+          vault,
+          {
+            vaultId: target.id,
+            name,
+            site: b.site ?? null,
+            username: b.username ?? null,
+            password: length ? generatePassword(length) : (b.password ?? null),
+            totp: b.totp ?? null,
+            notes: b.notes ?? null,
+          },
+          vaultCallerOf(caller),
+          `${length ? 'password generated; ' : ''}${FOUND_BY[caller.foundBy]}`,
+        );
+        if (caller.sessionId) {
+          raiseQuietly(
+            db,
+            {
+              kind: 'vault',
+              title: `A session added “${entry.name}” to the vault`,
+              body: `In ${target.name}. It shows on the Vault page, where the owner can change, move or delete it.`,
+              about: aboutOf(caller),
+              key: `vault:add:${entry.id}`,
+            },
+            { now: vault.now() },
+            options.notify,
+          );
+        }
+        return { entry } satisfies VaultEntryResponse;
+      },
+      201,
+    ),
+  );
+}

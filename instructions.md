@@ -20,4 +20,5 @@ Vitrine is my local board of Claude sessions. Every session has one page there h
 - When I must do something later that no session will do for me (a call, a check by hand, a meeting to prepare), set a reminder for me at that time: `vitrine remind`. Never for your own follow-ups; those are `vitrine wake`.
 - When I ask for something to happen on a schedule, or the same task keeps being asked for by hand, propose a routine: `vitrine routine propose`. It runs nothing until I accept it on the Routines page; never create or edit a routine yourself.
 - When something went wrong or was corrected here that would trip every future session too, suggest the fix once the task is done, said as the change to make: `vitrine suggest`. Never for your own follow-ups or one project's facts that belong in its sections.
+- Logins and 2FA codes I have stored are in Vitrine's vault: look there before asking me for a login or a code (`vitrine vault find`), use `vitrine vault run` or `vitrine vault code` rather than printing a value, and store a login you create with `vitrine vault add`.
 - `vitrine --help` lists every command. The session is taken from `$CLAUDE_CODE_SESSION_ID`.

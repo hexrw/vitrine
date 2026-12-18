@@ -12,6 +12,7 @@ import { DECIDE, IMPROVE } from './glossary-improvements';
 import { NEW_ROUTINE, ROUTINE_ACTIONS, ROUTINES_PAGE } from './glossary-routines';
 import { CONNECTIONS } from './glossary-tickets';
 import { MARK_DONE, OPEN_WHERE, REOPEN } from './glossary-todo';
+import { ENTRY_ACTIONS, LOCK_VAULT, NEW_ENTRY, VAULT_PAGE } from './glossary-vault';
 import { changeMenu, improvementMenu } from './improvements';
 import { inboxMenu } from './inbox-menu';
 import { KEYMAP, type ShortcutId, type ShortcutScope } from './keymap';
@@ -30,6 +31,7 @@ import {
 import { matchesText } from './settings-page';
 import { findShortcuts, SHORTCUT_GROUPS } from './shortcuts';
 import { todoMenu, todoPaletteEntries, todoViewOf } from './todo-menu';
+import { entryButtons, entryMenu } from './vault';
 
 /** The screens whose rows have menus. */
 const ROW_SCOPES: readonly ShortcutScope[] = [
@@ -38,6 +40,7 @@ const ROW_SCOPES: readonly ShortcutScope[] = [
   'inbox',
   'skills',
   'improvements',
+  'vault',
 ];
 
 /** Keys of those screens that act on no single row, and where a person finds them instead. */
@@ -71,6 +74,8 @@ const NOT_IN_MENUS: Partial<Record<ShortcutId, string>> = {
   'inbox.unread': 'the Show filter over the list',
   'improvements.next': 'moves the focus: the rows themselves',
   'improvements.prev': 'moves the focus: the rows themselves',
+  'vault.new': 'the New entry button in the header',
+  'vault.lock': 'the Lock the vault button in the header',
 };
 
 const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
@@ -189,10 +194,16 @@ function shownIn(scope: ShortcutScope): MenuEntry[] {
         ...improvementMenu({ state: 'proposed', sessionId: null }, { open: true }),
         ...changeMenu({ state: 'proposed', decidedAt: null, approvedText: null, sessionId: 'c1' }),
       ];
+    case 'vault':
+      return entryMenu({ vaultId: 'g', username: 'me', hasPassword: true, totp: TOTP }, [
+        { id: 'g', label: 'Global' },
+      ]);
     default:
       return [];
   }
 }
+
+const TOTP = { algorithm: 'SHA1', digits: 6, period: 30 } as const;
 
 const label = (id: ShortcutId) =>
   SHORTCUT_GROUPS.flatMap((g) => g.shortcuts).find((s) => s.id === id)?.label ?? '';
@@ -349,6 +360,31 @@ describe('Routines: a row’s buttons are in its menu, under one name', () => {
     expect(findShortcuts(NEW_ROUTINE).map((f) => f.shortcut.id)).toContain('routines.new');
     expect(findShortcuts(ROUTINES_PAGE).map((f) => f.shortcut.id)).toContain('goRoutines');
     expect(bindingKeys('goRoutines')).toEqual(['g r']);
+  });
+});
+
+describe('the Vault: a row’s buttons are in its menu, under one name', () => {
+  test('every button a row shows is in its menu, with the same words, and enabled', () => {
+    for (const e of [
+      { vaultId: 'g', username: 'me', hasPassword: true, totp: TOTP },
+      { vaultId: 'g', username: null, hasPassword: true, totp: null },
+      { vaultId: 'g', username: 'me', hasPassword: false, totp: TOTP },
+    ]) {
+      const entries = entryMenu(e, [{ id: 'g', label: 'Global' }]);
+      for (const action of entryButtons(e)) {
+        const found = entries.find((m) => m.id === action);
+        expect(found?.label).toBe(ENTRY_ACTIONS[action]);
+        expect(found?.disabled ?? null).toBeNull();
+      }
+    }
+  });
+
+  test('the header’s buttons, their keys and the palette say New entry and Lock the vault; g e goes to the page', () => {
+    expect(label('vault.new').startsWith(NEW_ENTRY)).toBe(true);
+    expect(label('vault.lock').startsWith(LOCK_VAULT)).toBe(true);
+    expect(findShortcuts(NEW_ENTRY).map((f) => f.shortcut.id)).toContain('vault.new');
+    expect(findShortcuts(VAULT_PAGE).map((f) => f.shortcut.id)).toContain('goVault');
+    expect(bindingKeys('goVault')).toEqual(['g e']);
   });
 });
 

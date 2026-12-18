@@ -1794,3 +1794,32 @@ export const modelCalls = sqliteTable(
   },
   (table) => [index('model_calls_label').on(table.label, table.at)],
 );
+
+// --------------------------------------------------------------------------------- vault
+// The vault's record (src/core/vault/uses.ts): who did what to which entry, never a value. The
+// entries live only in the encrypted vault file, never in this store or its backup.
+export const vaultUses = sqliteTable(
+  'vault_uses',
+  {
+    id: text('id').primaryKey(),
+    at: integer('at').notNull(),
+    /** page, session or vitrine. */
+    who: text('who').notNull(),
+    sessionId: text('session_id'),
+    hostedId: text('hosted_id'),
+    /** setup, unlock, lock, password, reveal, code, add, change, move, delete, vault-add, ... */
+    act: text('act').notNull(),
+    /** ok or refused. */
+    outcome: text('outcome').notNull().default('ok'),
+    vaultId: text('vault_id'),
+    entryId: text('entry_id'),
+    /** The entry's name when it was used. */
+    entryName: text('entry_name'),
+    /** A field's name, a lock's cause; never a value. */
+    detail: text('detail'),
+  },
+  (table) => [
+    index('vault_uses_at').on(table.at),
+    index('vault_uses_entry').on(table.entryId, table.at),
+  ],
+);

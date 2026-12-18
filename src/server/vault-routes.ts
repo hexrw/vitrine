@@ -1,0 +1,304 @@
+// The vault page's routes (docs/vault.md, "Routes"), on the terminals bridge's app so each one gets
+// its checks: Origin, a loopback peer or the board access token, the terminal token. On top of
+// those every vault route answers only this board's own page on this machine: Sec-Fetch-Site
+// same-origin (every browser sends it, a command does not), a loopback peer and no proxy header.
+// It is no sandbox: a process of the owner's can forge headers. The agents' commands have their own
+// routes under /api/vault/agent, with their own checks (vault-agent-routes.ts); this guard leaves
+// them to it.
+//
+// With the `vault` setting off every route answers 403 before anything reads the file, and an
+// unlocked vault locks. No answer but reveal holds a secret value; code holds the current code.
+
+import { eq } from 'drizzle-orm';
+import type { Context, Hono, Next } from 'hono';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import type { Db } from '../core/db.ts';
+import * as t from '../core/schema.ts';
+import { getSettings } from '../core/settings.ts';
+import {
+  createEntry,
+  createVault,
+  deleteEntry,
+  deleteVault,
+  entryCode,
+  getEntry,
+  listEntries,
+  listVaults,
+  revealValue,
+  updateEntry,
+  updateVault,
+} from '../core/vault/contents.ts';
+import { VaultError, type VaultErrorCode } from '../core/vault/errors.ts';
+import { listUses } from '../core/vault/uses.ts';
+import { PAGE, type Vault, type VaultProof } from '../core/vault/vault.ts';
+import type {
+  VaultCodeResponse,
+  VaultEntriesResponse,
+  VaultEntryResponse,
+  VaultRevealField,
+  VaultRevealResponse,
+  VaultSaved,
+  VaultSetupResponse,
+  VaultStatusResponse,
+  VaultsResponse,
+  VaultUsesResponse,
+} from '../shared/types.ts';
+import { isLoopback, PROXY_HEADERS } from './gate.ts';
+import { peerOf } from './skill-routes.ts';
+
+export const VAULT_PREFIX = '/api/vault';
+export const VAULT_AGENT_PREFIX = `${VAULT_PREFIX}/agent`;
+export const VAULT_OFF = 'The vault is off: turn it on in Settings, Vault.';
+export const VAULT_PAGE_ONLY = 'The vault opens only from its page in this board, on this Mac.';
+
+export const STATUS: Record<VaultErrorCode, ContentfulStatusCode> = {
+  'not-set-up': 409,
+  'set-up': 409,
+  locked: 423,
+  'wrong-password': 401,
+  'wrong-recovery-key': 401,
+  damaged: 500,
+  truncated: 500,
+  'unknown-version': 500,
+  'not-found': 404,
+  'bad-input': 400,
+  'in-use': 409,
+};
+
+const REVEAL_FIELDS: readonly VaultRevealField[] = ['password', 'notes', 'totp', 'field'];
+
+/** This board's page, on this machine, not through a proxy. */
+function fromOwnPage(c: Context): boolean {
+  if (c.req.header('sec-fetch-site') !== 'same-origin') return false;
+  const peer = peerOf(c);
+  return peer !== null && isLoopback(peer) && !PROXY_HEADERS.some((h) => c.req.raw.headers.has(h));
+}
+
+/** The largest body a vault route reads: an entry at every field's limit fits well inside. */
+export const MAX_BODY_BYTES = 4 * 1024 * 1024;
+export const TOO_LARGE = 'The request is larger than the vault takes (4 MiB).';
+
+/** A request's JSON object; one over MAX_BODY_BYTES is refused before it is parsed. */
+export async function body(c: Context): Promise<Record<string, unknown>> {
+  if (Number(c.req.header('content-length') ?? 0) > MAX_BODY_BYTES) {
+    throw new VaultError('bad-input', TOO_LARGE);
+  }
+  let text = '';
+  try {
+    text = await c.req.text();
+  } catch {
+    text = '';
+  }
+  if (Buffer.byteLength(text, 'utf8') > MAX_BODY_BYTES)
+    throw new VaultError('bad-input', TOO_LARGE);
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    value = null;
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new VaultError('bad-input', 'Expected a JSON object.');
+  }
+  return value as Record<string, unknown>;
+}
+
+/** A password or a recovery key from a request; the value is never echoed. */
+function proofOf(b: Record<string, unknown>): VaultProof {
+  if (typeof b.password === 'string') return { password: b.password };
+  if (typeof b.recoveryKey === 'string') return { recoveryKey: b.recoveryKey };
+  throw new VaultError('bad-input', 'Give the master password or the recovery key.');
+}
+
+function newPasswordOf(b: Record<string, unknown>, key: string): string {
+  const value = b[key];
+  if (typeof value !== 'string') throw new VaultError('bad-input', 'Give the new master password.');
+  return value;
+}
+
+/** Answers what `act` gives; a vault refusal answers its words and code, never a value. */
+async function run(
+  c: Context,
+  act: () => object | Promise<object>,
+  status: 200 | 201 = 200,
+): Promise<Response> {
+  try {
+    return c.json(await act(), status);
+  } catch (error) {
+    if (error instanceof VaultError) {
+      return c.json({ error: error.message, code: error.code }, STATUS[error.code]);
+    }
+    throw error;
+  }
+}
+
+export function vaultRoutes(app: Hono, db: Db, vault: Vault): void {
+  const guard = async (c: Context, next: Next) => {
+    const path = c.req.path;
+    if (path === VAULT_AGENT_PREFIX || path.startsWith(`${VAULT_AGENT_PREFIX}/`)) return next();
+    if (getSettings(db).vault !== true) {
+      vault.lock('off');
+      return c.json({ error: VAULT_OFF }, 403);
+    }
+    if (!fromOwnPage(c)) return c.json({ error: VAULT_PAGE_ONLY }, 403);
+    await next();
+  };
+  app.use(VAULT_PREFIX, guard);
+  app.use(`${VAULT_PREFIX}/*`, guard);
+
+  const status = (): VaultStatusResponse => ({ status: vault.status() });
+
+  app.get(VAULT_PREFIX, (c) => run(c, status));
+
+  app.post(`${VAULT_PREFIX}/setup`, (c) =>
+    run(
+      c,
+      async () => {
+        const b = await body(c);
+        const recoveryKey = await vault.setup(newPasswordOf(b, 'password'), PAGE);
+        return { status: vault.status(), recoveryKey } satisfies VaultSetupResponse;
+      },
+      201,
+    ),
+  );
+
+  app.post(`${VAULT_PREFIX}/unlock`, (c) =>
+    run(c, async () => {
+      await vault.unlock(proofOf(await body(c)), PAGE);
+      return status();
+    }),
+  );
+
+  app.post(`${VAULT_PREFIX}/lock`, (c) =>
+    run(c, () => {
+      vault.lock('owner', PAGE);
+      return status();
+    }),
+  );
+
+  app.post(`${VAULT_PREFIX}/password`, (c) =>
+    run(c, async () => {
+      const b = await body(c);
+      await vault.changePassword(proofOf(b), newPasswordOf(b, 'newPassword'), PAGE);
+      return status();
+    }),
+  );
+
+  // ---------------------------------------------------------------------------- vaults
+  app.get(`${VAULT_PREFIX}/vaults`, (c) =>
+    run(c, () => ({ vaults: listVaults(vault) }) satisfies VaultsResponse),
+  );
+
+  app.post(`${VAULT_PREFIX}/vaults`, (c) =>
+    run(
+      c,
+      async () => {
+        const b = await body(c);
+        vault.use(); // locked or not set up answers before the project is looked up
+        const project =
+          typeof b.projectId === 'string'
+            ? db
+                .select({ id: t.projects.id })
+                .from(t.projects)
+                .where(eq(t.projects.id, b.projectId))
+                .get()
+            : undefined;
+        if (!project) throw new VaultError('not-found', 'No such project.');
+        return { vault: createVault(vault, b, PAGE) } satisfies VaultSaved;
+      },
+      201,
+    ),
+  );
+
+  app.patch(`${VAULT_PREFIX}/vaults/:id`, (c) =>
+    run(c, async () => {
+      const b = await body(c);
+      return { vault: updateVault(vault, c.req.param('id'), b, PAGE) } satisfies VaultSaved;
+    }),
+  );
+
+  app.delete(`${VAULT_PREFIX}/vaults/:id`, (c) =>
+    run(c, () => {
+      deleteVault(vault, c.req.param('id'), PAGE);
+      return { ok: true };
+    }),
+  );
+
+  // --------------------------------------------------------------------------- entries
+  app.get(`${VAULT_PREFIX}/entries`, (c) =>
+    run(
+      c,
+      () =>
+        ({
+          entries: listEntries(vault, { q: c.req.query('q'), vaultId: c.req.query('vault') }),
+        }) satisfies VaultEntriesResponse,
+    ),
+  );
+
+  app.post(`${VAULT_PREFIX}/entries`, (c) =>
+    run(
+      c,
+      async () => ({ entry: createEntry(vault, await body(c), PAGE) }) satisfies VaultEntryResponse,
+      201,
+    ),
+  );
+
+  app.get(`${VAULT_PREFIX}/entries/:id`, (c) =>
+    run(c, () => ({ entry: getEntry(vault, c.req.param('id')) }) satisfies VaultEntryResponse),
+  );
+
+  app.patch(`${VAULT_PREFIX}/entries/:id`, (c) =>
+    run(c, async () => {
+      const b = await body(c);
+      return { entry: updateEntry(vault, c.req.param('id'), b, PAGE) } satisfies VaultEntryResponse;
+    }),
+  );
+
+  app.delete(`${VAULT_PREFIX}/entries/:id`, (c) =>
+    run(c, () => {
+      deleteEntry(vault, c.req.param('id'), PAGE);
+      return { ok: true };
+    }),
+  );
+
+  app.post(`${VAULT_PREFIX}/entries/:id/reveal`, (c) =>
+    run(c, async () => {
+      const b = await body(c);
+      const field = REVEAL_FIELDS.find((f) => f === b.field);
+      if (!field) throw new VaultError('bad-input', 'Reveal takes password, notes, totp or field.');
+      const name = typeof b.name === 'string' ? b.name : null;
+      if (field === 'field' && name === null) {
+        throw new VaultError('bad-input', 'Name the custom field to reveal.');
+      }
+      const value = revealValue(vault, c.req.param('id'), field, name, PAGE);
+      return { field, name, value } satisfies VaultRevealResponse;
+    }),
+  );
+
+  // `refresh`: the open sheet asking again as a step ends. Recorded, but no use of the vault's, so
+  // an open page does not keep it from locking when idle.
+  app.post(`${VAULT_PREFIX}/entries/:id/code`, (c) =>
+    run(c, async () => {
+      const b = await body(c).catch((): Record<string, unknown> => ({}));
+      const refresh = b.refresh === true;
+      const note = refresh ? 'asked again by the open page' : null;
+      return entryCode(vault, c.req.param('id'), PAGE, note, !refresh) satisfies VaultCodeResponse;
+    }),
+  );
+
+  // ---------------------------------------------------------------------------- record
+  // The record holds no value, but it names entries: like everything else here, it waits for an
+  // unlock.
+  app.get(`${VAULT_PREFIX}/uses`, (c) =>
+    run(c, () => {
+      vault.use();
+      const limit = Number(c.req.query('limit'));
+      return {
+        uses: listUses(db, {
+          entryId: c.req.query('entry') ?? null,
+          limit: Number.isFinite(limit) && limit > 0 ? limit : undefined,
+        }),
+      } satisfies VaultUsesResponse;
+    }),
+  );
+}

@@ -13,6 +13,7 @@ describe('the catalogue', () => {
       'calendar',
       'routines',
       'improvements',
+      'vault',
       'settings',
       'player',
       'lightbox',
@@ -46,6 +47,14 @@ describe('bindingsFor', () => {
     expect(page.get('r')).toBe('improvements.reject');
     expect(page.get('l')).toBe('improvements.later');
     expect(shortcutFor('everywhere', 'g v')).toBe('goImprovements');
+  });
+
+  test('the Vault: g e from anywhere; on its page c makes a new entry, l locks it', () => {
+    const page = bindingsFor(['everywhere', 'vault']);
+    expect(page.get('g e')).toBe('goVault');
+    expect(page.get('c')).toBe('vault.new');
+    expect(page.get('l')).toBe('vault.lock');
+    expect(bindingsFor(['everywhere']).get('l')).toBeUndefined();
   });
 
   test('the Calendar: g l from anywhere; on its page t today, p and n the period, a m w d the views, c new', () => {
