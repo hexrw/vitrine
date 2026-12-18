@@ -234,10 +234,11 @@ export function foundLine(hits: readonly AccessHit[]): string {
  * What Vitrine does with an ask that reads like a missing login or tool (`kinds`: what it lacks,
  * missingKinds). The server not reached: recorded as before. The vault's state decides only what
  * is said of it (askVaultLine), never whether the check runs. Nothing found: recorded, saying
- * Vitrine was searched. Only things that do not turn the ask back (turnsBack: partial matches, a
- * command for a login ask...): recorded at once, naming them for the owner and the session. A
- * thing that does: turned back, unless the session asks again (`again`: a nearly same ask was
- * turned back in the window) or already searched (`looked`): then recorded, naming them.
+ * Vitrine was searched. The session asks again (`again`: a nearly same ask was turned back in the
+ * window) or already searched (`looked`): recorded, naming what was found, even when the added
+ * words leave only partial matches. Only things that do not turn the ask back (turnsBack: partial
+ * matches, a command for a login ask...): recorded at once, naming them for the owner and the
+ * session. A thing that does: turned back.
  */
 export function askVerdict(
   s: AskSearch,
@@ -253,11 +254,11 @@ export function askVerdict(
     said,
   });
   if (s.hits.length === 0) return through(ASK_LINE_NOTHING, null);
+  if (past.again || past.looked) return through(foundLine(s.hits), passedPast(s.hits), true);
   if (!s.hits.some((h) => turnsBack(h, kinds))) {
     const related = relatedLine(s.hits);
     return through(related, related);
   }
-  if (past.again || past.looked) return through(foundLine(s.hits), passedPast(s.hits), true);
   return { pass: false };
 }
 

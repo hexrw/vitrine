@@ -6,6 +6,9 @@ import { expect, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
 
 const TICKET = 'PRJ-4242';
+// A row shows the key in its own span beside the rest of the title, so its text has no space
+// between them (session-list.tsx): match the title with or without one.
+const titled = (rest: string) => new RegExp(`${TICKET}\\s*${rest}`);
 
 /** Starts a session Vitrine runs in the shop project; its id. */
 async function start(page: Page, headers: Record<string, string>, title: string) {
@@ -45,7 +48,7 @@ test('the app opens on Sessions; Everything holds the board, old links keep thei
 
     // A session open, then `/` again: the home pane first, the session not restored.
     await page
-      .locator('[data-session-link]', { hasText: `${TICKET} start one` })
+      .locator('[data-session-link]', { hasText: titled('start one') })
       .first()
       .click();
     await expect(page).toHaveURL(new RegExp(`/sessions/${ids[0]}$`));
@@ -80,8 +83,8 @@ test('the app opens on Sessions; Everything holds the board, old links keep thei
     const group = page.locator(`section[data-group="t:${TICKET}"]`);
     await expect(group).toHaveAttribute('aria-label', TICKET);
     await expect(group.locator('[data-session-link]')).toHaveCount(2);
-    await expect(group).toContainText(`${TICKET} start one`);
-    await expect(group).toContainText(`${TICKET} start two`);
+    await expect(group).toContainText(titled('start one'));
+    await expect(group).toContainText(titled('start two'));
     // The seeded sessions without a ticket come last, under No ticket.
     const keys = await page
       .locator('section[data-group^="t:"]')

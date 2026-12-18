@@ -451,7 +451,7 @@ describe('one call', () => {
     expect(lines).toHaveLength(3);
     expect(lines[0]).toMatch(/^routine-when not-understood in \d+ ms$/);
     expect(lines[2]).toMatch(/^routine-when understood in \d+ ms$/);
-    for (const line of lines) expect(line).not.toContain('weekdays');
+    for (const line of lines) expect(line).not.toContain('workdays');
   });
 
   test('a planted instruction still ends in a schedule the reader reads, or not understood', async () => {

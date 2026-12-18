@@ -60,7 +60,9 @@ function Step({
       <span aria-hidden="true" className="flex justify-center pt-1.5">
         <span className={cn('size-2.5 rounded-full', NODE[step.tone])} />
       </span>
-      <div className="grid min-w-0 gap-2">
+      {/* One column no wider than the step: the pictures' auto-fill row would otherwise make it
+          as wide as four tiles, and the page would scroll sideways on a phone. */}
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
         <p className="min-w-0 break-words text-sm leading-6">
           <span className="font-semibold">{line.text ? `${line.lead}:` : line.lead}</span>
           {line.text && ` ${line.text}`}
