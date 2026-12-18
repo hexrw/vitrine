@@ -322,6 +322,7 @@ export function serve({
     log: (line) => {
       if (process.env.VITRINE_HELPER_DEBUG) console.error(`routine when: ${line.trimEnd()}`);
     },
+    logCall: (line) => console.log(`vitrine: ${line}`),
   });
   const terminals = new TerminalBridge({
     db,
