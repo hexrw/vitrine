@@ -260,6 +260,9 @@ export const VAULT_ACTS: Record<VaultAct, string> = {
   'vault-add': 'Made a vault',
   'vault-change': 'Changed a vault',
   'vault-delete': 'Deleted a vault',
+  listed: 'Listed or searched entries',
+  run: 'Handed to a program',
+  access: 'Looked for a login or a tool',
 };
 
 /**

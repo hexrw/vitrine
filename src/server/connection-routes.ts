@@ -68,6 +68,12 @@ export interface ConnectionOptions extends CheckOptions {
 }
 
 let machine: Credentials | null = null;
+
+/** gh's and glab's logins on this machine, asked through one cache for every route. */
+export function sharedCredentials(): Credentials {
+  machine ??= machineCredentials();
+  return machine;
+}
 const FORGES: readonly string[] = ['github', 'gitlab'];
 const isForge = (p: string): p is ForgeKind => FORGES.includes(p);
 const isProvider = (p: string): p is ConnectionProvider => p === 'jira' || isForge(p);
@@ -106,8 +112,7 @@ export function connectionRoutes(
   const find = (host: string) => jiraSites().find((s) => s.host === host) ?? null;
   const credentials = () => {
     if (options.credentials) return options.credentials;
-    machine ??= machineCredentials();
-    return machine;
+    return sharedCredentials();
   };
   const using = () => projectsUsing(db);
   const loginOfHost = async (provider: ConnectionProvider, host: string) =>

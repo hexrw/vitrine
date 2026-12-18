@@ -19,7 +19,6 @@
 import { isAbsolute, resolve } from 'node:path';
 import { type Context, Hono } from 'hono';
 import { CloneError } from '../core/clone.ts';
-import type { CheckOptions } from '../core/connections.ts';
 import type { Db } from '../core/db.ts';
 import { LOOPBACK_NAMES } from '../core/host-names.ts';
 import { findHosted, HostedError, listHosted, toHosted } from '../core/hosted.ts';
@@ -92,11 +91,16 @@ import type {
   SessionGroupResponse,
   SessionGroupsResponse,
 } from '../shared/types.ts';
+import { ACCESS_PREFIX, accessRoutes } from './access-routes.ts';
 import { answerRoutes } from './answer-routes.ts';
 import type { ChatLive } from './chat-live.ts';
 import { chatBridgeRoutes } from './chat-routes.ts';
 import { CLONES_PATH, cloneRoutes } from './clone-routes.ts';
-import { CONNECTIONS_PREFIX, connectionRoutes } from './connection-routes.ts';
+import {
+  CONNECTIONS_PREFIX,
+  type ConnectionOptions,
+  connectionRoutes,
+} from './connection-routes.ts';
 import { internalError } from './errors.ts';
 import { isLoopback, PROXY_HEADERS, sameOrigin } from './gate.ts';
 import { releaseHeadBody } from './head.ts';
@@ -166,8 +170,11 @@ export interface TerminalBridgeOptions {
   whenReader?: WhenReader;
   /** The Ticket field's search (src/core/ticket-search.ts); one is made when not given. */
   tickets?: TicketSearch;
-  /** How Settings' Jira connections check a login (tests hand their own fetch, DNS and log). */
-  connections?: CheckOptions & { log?: (line: string) => void };
+  /**
+   * How Settings' Jira connections check a login (tests hand their own fetch, DNS and log), and
+   * where gh's and glab's logins are asked (Connections and `vitrine access`; tests hand their own).
+   */
+  connections?: ConnectionOptions;
   /** The vault (src/core/vault/, src/server/vault-routes.ts); one on `<data>/vault` when not given. */
   vault?: Vault;
   /** How `vitrine vault`'s routes find the session behind a connection (tests hand their own). */
@@ -301,6 +308,7 @@ export class TerminalBridge {
     if (path === HOSTED_PREFIX || path.startsWith(`${HOSTED_PREFIX}/`)) return true;
     if (path === CONNECTIONS_PREFIX || path.startsWith(`${CONNECTIONS_PREFIX}/`)) return true;
     if (path === VAULT_PREFIX || path.startsWith(`${VAULT_PREFIX}/`)) return true;
+    if (path === ACCESS_PREFIX) return true;
     if (
       this.#options.scheduler !== undefined &&
       (path === ROUTINES_PREFIX || path.startsWith(`${ROUTINES_PREFIX}/`))
@@ -668,6 +676,12 @@ export class TerminalBridge {
     vaultAgentRoutes(app, db, this.#vault, {
       findSession: this.#options.vaultFindSession,
       notify: (ids) => this.#options.hub?.notify(ids),
+    });
+    // `vitrine access`: does Vitrine have what a session needs (docs/access.md); a command only.
+    accessRoutes(app, db, this.#vault, {
+      findSession: this.#options.vaultFindSession,
+      notify: (ids) => this.#options.hub?.notify(ids),
+      credentials: this.#options.connections?.credentials,
     });
     // Open (wake on open), Keep awake, Continue, archive and what it leaves open (lifecycle.ts).
     lifecycleRoutes(

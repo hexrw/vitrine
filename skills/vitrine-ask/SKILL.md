@@ -1,6 +1,6 @@
 ---
 name: vitrine-ask
-description: Use when a question only the owner can answer comes up (a choice between designs, a product decision, an approval, a missing fact no code, ticket or log holds), before asking it, and when Claude Code's own question tool is refused in favour of ask_owner.
+description: Use when a question only the owner can answer comes up (a choice between designs, a product decision, an approval, a missing fact no code, ticket or log holds, a login, code, token or tool that `vitrine access` says Vitrine lacks), before asking it, and when Claude Code's own question tool is refused in favour of ask_owner.
 ---
 
 # Ask the owner well
@@ -10,6 +10,7 @@ The owner answers from Vitrine without reading the transcript. A question carrie
 ## Before asking
 
 - Check that only the owner can answer. What the code, the ticket, the logs or the docs answer is never a question.
+- Before asking for a login, a password, a 2FA or e-mail code, a token, an account, an app or a tool, run `vitrine access "<what you need>"` and use what it finds. Ask only once it says Vitrine does not have it, and say in the question that you searched Vitrine with it.
 - Never ask from a subagent: report the question to the main session, which asks.
 - Capture first: a screenshot of the state (`vitrine shot`), a mockup, a Mermaid diagram of the flow, a table of the numbers. Then refer to it from the question.
 

@@ -1,5 +1,6 @@
 // The vitrine command: every command but the heavy slot's hooks (main.ts loads this module).
 import { versionLine } from '../core/bun-version.ts';
+import { accessCommands } from './access.ts';
 import { ACTIONS } from './actions.ts';
 import { ADMIN } from './admin.ts';
 import { CliError, type CommandSpec, commandHelp, mainHelp, parse } from './args.ts';
@@ -37,16 +38,17 @@ const ORDER = [
   'slot status', 'slot queue', 'slot acquire', 'slot release', 'slot keep', 'slot unkeep',
   'slot count', 'slot on', 'slot off',
   'classify', 'compact', 'compact path', 'wake', 'remind', 'routine', 'suggest',
-  'vault run', 'vault code', 'vault find', 'vault list', 'vault get', 'vault add',
+  'access', 'vault run', 'vault code', 'vault find', 'vault list', 'vault get', 'vault add',
   'master status', 'master on', 'master off',
   'session list', 'session new', 'session attach', 'session prompt', 'session keys',
   'session wait', 'session read', 'session stop', 'session wake', 'session rename', 'session rm',
   'session import-herdr', 'session daemon',
 ];
 // biome-ignore format: a list
-const COMMANDS = [
+const COMMANDS: CommandSpec[] = [
   ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...SLOT,
   ...SESSION, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...VAULT,
+  ...accessCommands(() => COMMANDS),
 ].sort(
   (a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name),
 );
