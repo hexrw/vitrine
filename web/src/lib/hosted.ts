@@ -37,15 +37,34 @@ export function hostedTitle(
 export const automaticTitle = (s: Pick<HostedSession, 'cwd' | 'claudeTitle' | 'origin'>): string =>
   hostedTitle({ ...s, title: null, boardTitle: null });
 
-/** A row's ticket and name: the first ticket on its own, the name without it in front. */
+const WORD = /[A-Za-z0-9]/;
+
+/** Where a ticket key stands in a text as a whole word (PRJ-12 is not in PRJ-123), any case; -1 if not. */
+export function keyAt(text: string, key: string): number {
+  const hay = text.toUpperCase();
+  const needle = key.toUpperCase();
+  if (!needle) return -1;
+  for (let at = hay.indexOf(needle); at !== -1; at = hay.indexOf(needle, at + 1)) {
+    const before = text.charAt(at - 1);
+    const after = text.charAt(at + needle.length);
+    if (!WORD.test(before) && !WORD.test(after)) return at;
+  }
+  return -1;
+}
+
+/**
+ * A row's ticket and name: the first ticket on its own, the name without it in front. The key
+ * shows once: a name that is only the key, or says it further on, stands alone without it.
+ */
 export function rowTitle(s: HostedSession): { ticket: string | null; name: string } {
   const name = hostedTitle(s);
   const ticket = s.tickets?.[0]?.trim() || null;
   if (!ticket) return { ticket: null, name };
-  if (!name.toUpperCase().startsWith(ticket.toUpperCase())) return { ticket, name };
-  const after = name.slice(ticket.length);
-  if (/^[A-Za-z0-9]/.test(after)) return { ticket, name };
-  return { ticket, name: after.replace(/^[\s:–—-]+/, '') || name };
+  const at = keyAt(name, ticket);
+  if (at > 0) return { ticket: null, name };
+  if (at === -1) return { ticket, name };
+  const rest = name.slice(ticket.length).replace(/^[\s:–—-]+/, '');
+  return rest ? { ticket, name: rest } : { ticket: null, name };
 }
 
 /** A path with the home folder as ~ (macOS and Linux homes). */

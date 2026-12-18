@@ -303,3 +303,58 @@ test('the list is compact by default; List density in Settings makes it comforta
     await session.remove();
   }
 });
+
+test('rows keep one moderate corner at any height, stand apart, and say a ticket key once', async ({
+  page,
+}) => {
+  // A title that is only its ticket key (one line), and one that starts with a key and needs two.
+  const key = await hosted(page, 'SHOP-907');
+  const long = await hosted(
+    page,
+    'SHOP-908 Coupon rounding on invoices paid in two parts, with a refund in between them',
+  );
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/settings');
+    const rowOf = (text: string) =>
+      list(page).locator('[data-session-row]').filter({ hasText: text });
+    const one = rowOf('SHOP-907');
+    const two = rowOf('Coupon rounding on invoices');
+    await expect(one).toBeVisible();
+    await expect(two).toBeVisible();
+
+    // The key once: a title that is only the key shows it alone; one that starts with it, once.
+    await expect(one.locator('[data-row-title]')).toHaveText('SHOP-907');
+    const longTitle = (await two.locator('[data-row-title]').textContent()) ?? '';
+    expect(longTitle.match(/SHOP-908/g)?.length).toBe(1);
+
+    const shape = (row: Locator) =>
+      row.evaluate((el) => {
+        const title = el.querySelector('[data-row-title]');
+        const lineHeight = title ? parseFloat(getComputedStyle(title).lineHeight) : 0;
+        const lines = title ? Math.round(title.getBoundingClientRect().height / lineHeight) : 0;
+        const items = [...(el.closest('ul')?.children ?? [])].map((li) =>
+          li.getBoundingClientRect(),
+        );
+        const gaps = items.slice(1).map((r, i) => r.top - (items[i]?.bottom ?? r.top));
+        return {
+          radius: parseFloat(getComputedStyle(el).borderTopLeftRadius),
+          height: el.getBoundingClientRect().height,
+          lines,
+          gap: gaps.length ? Math.min(...gaps) : -1,
+        };
+      });
+    const a = await shape(one);
+    const b = await shape(two);
+    expect([a.lines, b.lines]).toEqual([1, 2]);
+    // One corner for both heights, and a corner, not a capsule's half circle (it was 26 px).
+    expect(b.radius).toBe(a.radius);
+    expect(a.radius).toBeGreaterThan(0);
+    expect(a.radius * 3).toBeLessThanOrEqual(a.height);
+    // The rows stand apart: one spacing unit, 3.5 px or more (it was 2 px or less).
+    expect(a.gap).toBeGreaterThanOrEqual(3);
+  } finally {
+    await key.remove();
+    await long.remove();
+  }
+});

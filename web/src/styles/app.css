@@ -417,6 +417,14 @@
   --list-segment-size: 0.75rem;
   --list-field-size: 0.8125rem;
   --list-head-gap: calc(var(--spacing) * 1.5);
+  /*
+   * A row's corners: the app's medium radius, resolved here on the root, so a row keeps it inside
+   * the sidebar (whose --radius is a sheet's, 1.375rem: rounded-xl there drew a capsule) and in
+   * every state and height, one line or two.
+   */
+  --list-radius: calc(var(--radius) - 4px);
+  /* Between rows: enough of the page between two shaded rows that they read as two. */
+  --list-gap: var(--spacing);
   /* What a one-line row leaves beside its mark: half of it above the mark. */
   --list-mark-room: calc(var(--list-title-lh) + var(--list-line-h) - var(--list-mark));
   --list-mark-top: calc(var(--list-pad-y) + var(--list-mark-room) / 2);

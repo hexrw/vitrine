@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { CacheStatus, HostedSession, ProjectRef } from '@shared/types';
-import { hostedTitle, needsYouCount, rowTitle } from './hosted';
+import { hostedTitle, keyAt, needsYouCount, rowTitle } from './hosted';
 import {
   aliveCount,
   DEFAULT_VIEW,
@@ -498,6 +498,40 @@ describe('titles and times', () => {
       name: 'Coupons',
     });
     expect(rowTitle(hosted('a', { title: 'Coupons' }))).toEqual({ ticket: null, name: 'Coupons' });
+  });
+
+  test('the ticket key shows once, whatever the title does with it', () => {
+    const title = (t: string, tickets: string[] = ['PRJ-123']) =>
+      rowTitle(hosted('a', { title: t, tickets }));
+    // The title is only the key, in any case or with a stray separator: the key alone, once.
+    expect(title('PRJ-123')).toEqual({ ticket: null, name: 'PRJ-123' });
+    expect(title('prj-123')).toEqual({ ticket: null, name: 'prj-123' });
+    expect(title('PRJ-123:')).toEqual({ ticket: null, name: 'PRJ-123:' });
+    // Starts with the key: the key, then the rest.
+    expect(title('PRJ-123 Fix login')).toEqual({ ticket: 'PRJ-123', name: 'Fix login' });
+    // Starts with the key and a separator: the separator goes too.
+    expect(title('PRJ-123: Fix login')).toEqual({ ticket: 'PRJ-123', name: 'Fix login' });
+    expect(title('PRJ-123 – Fix login')).toEqual({ ticket: 'PRJ-123', name: 'Fix login' });
+    expect(title('PRJ-123-fix-login')).toEqual({ ticket: 'PRJ-123', name: 'fix-login' });
+    // Says the key further on: the title as it is, without the key in front of it.
+    expect(title('Review PRJ-123 before release')).toEqual({
+      ticket: null,
+      name: 'Review PRJ-123 before release',
+    });
+    // Another key that only starts like it: not the key, which stays in front.
+    expect(title('PRJ-1234 Fix login')).toEqual({ ticket: 'PRJ-123', name: 'PRJ-1234 Fix login' });
+    expect(title('XPRJ-123 notes')).toEqual({ ticket: 'PRJ-123', name: 'XPRJ-123 notes' });
+    // No key in the title, or no ticket at all.
+    expect(title('Fix login')).toEqual({ ticket: 'PRJ-123', name: 'Fix login' });
+    expect(title('Fix login', [])).toEqual({ ticket: null, name: 'Fix login' });
+  });
+
+  test('keyAt finds a key only as a whole word', () => {
+    expect(keyAt('PRJ-123', 'PRJ-123')).toBe(0);
+    expect(keyAt('see prj-123.', 'PRJ-123')).toBe(4);
+    expect(keyAt('PRJ-1234 then PRJ-123', 'PRJ-123')).toBe(14);
+    expect(keyAt('PRJ-1234', 'PRJ-123')).toBe(-1);
+    expect(keyAt('anything', '')).toBe(-1);
   });
 
   test("a folder's name gives way to Claude's title for the session", () => {
