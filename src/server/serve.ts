@@ -356,6 +356,8 @@ export function serve({
       if (terminals.handles(path)) return terminals.fetch(req, srv);
       if (path === '/api/events' || longRequest(path)) srv.timeout(req, 0);
       else if (path === '/api/providers/sync') srv.timeout(req, 600);
+      // The When box's model read may take its whole 20 s timeout (routine-when.ts).
+      else if (path === '/api/routines/read-when') srv.timeout(req, 30);
       // The server goes along as the app's env: the Skills page's changes check the peer's address.
       return app.fetch(req, srv);
     },

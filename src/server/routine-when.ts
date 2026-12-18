@@ -382,6 +382,8 @@ export async function readWhenByModel(
       maxTurns: 1,
       maxBudgetUsd: WHEN_USD,
       title: WHEN_LABEL,
+      // The owner waits on it: out of the server's background state, no MCP server (driver.ts).
+      quick: true,
       env: {
         ...agentEnv(process.env, secret('anthropicApiKey') ?? null),
         CLAUDE_CODE_MAX_OUTPUT_TOKENS: WHEN_OUTPUT_TOKENS,
@@ -396,6 +398,8 @@ export async function readWhenByModel(
           got.ok = event.ok;
           got.costUsd = event.totalCostUsd;
           if (!got.text.trim() && event.text) got.text = event.text;
+          // The answer is in: claude is closed (finally) without waiting for it to end.
+          break;
         }
       }
     })().then(
