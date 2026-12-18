@@ -103,6 +103,7 @@ import { lifecycleRoutes } from './lifecycle.ts';
 import { MASTER_PREFIX, MASTER_STREAM, masterRoutes } from './master/routes.ts';
 import type { Master } from './master/service.ts';
 import { ROUTINES_PREFIX, routineRoutes } from './routine-routes.ts';
+import type { WhenReader } from './routine-when.ts';
 import { scheduleRoutes } from './schedule-routes.ts';
 import type { Scheduler } from './scheduler.ts';
 import { type ServerSlot, slotRoutes } from './slot-routes.ts';
@@ -154,6 +155,8 @@ export interface TerminalBridgeOptions {
   chat?: ChatLive;
   /** The scheduler (src/server/scheduler.ts); the wake-up routes are left out when not given. */
   scheduler?: Scheduler;
+  /** The When box's small-model reader (src/server/routine-when.ts); unavailable when not given. */
+  whenReader?: WhenReader;
   /** The Ticket field's search (src/core/ticket-search.ts); one is made when not given. */
   tickets?: TicketSearch;
   /** How Settings' Jira connections check a login (tests hand their own fetch, DNS and log). */
@@ -654,6 +657,7 @@ export class TerminalBridge {
         this.#options.scheduler,
         () => this.#options.hub?.notify(),
         this.#options.scheduler.clock,
+        this.#options.whenReader ?? null,
       );
     }
 

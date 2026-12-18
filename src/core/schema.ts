@@ -1766,3 +1766,23 @@ export const improveNotes = sqliteTable('improve_notes', {
   runId: text('run_id'),
   createdAt: integer('created_at').notNull(),
 });
+
+/**
+ * A call to a model outside any conversation (src/core/model-calls.ts): what it was for, when,
+ * the model, what it cost and how it ended.
+ */
+export const modelCalls = sqliteTable(
+  'model_calls',
+  {
+    id: text('id').primaryKey(),
+    /** What the call was for: routine-when (the New routine form's When box). */
+    label: text('label').notNull(),
+    at: integer('at').notNull(),
+    model: text('model'),
+    /** List price, as the SDK reports it. */
+    costUsd: real('cost_usd'),
+    /** understood, not-understood or unavailable. */
+    outcome: text('outcome').notNull(),
+  },
+  (table) => [index('model_calls_label').on(table.label, table.at)],
+);

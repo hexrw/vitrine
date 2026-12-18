@@ -628,6 +628,13 @@ export const MIGRATIONS: readonly Migration[] = [
   // and tables of their own: nothing the daemon reads changes. Code, so that it can run again
   // over a suggestions table that already has the columns.
   addReviewer,
+  // Calls to a model outside any conversation (src/core/model-calls.ts): the New routine form's
+  // When box read by the small model, one row per call with what it cost and how it ended, so the
+  // day's cap holds across restarts. A table of its own: nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS model_calls (
+     id TEXT PRIMARY KEY, label TEXT NOT NULL, at INTEGER NOT NULL, model TEXT, cost_usd REAL,
+     outcome TEXT NOT NULL);
+   CREATE INDEX IF NOT EXISTS model_calls_label ON model_calls (label, at);`,
 ];
 
 /**

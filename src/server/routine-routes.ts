@@ -7,6 +7,7 @@
 // request (Sec-Fetch-Site: same-origin, which every browser sends and a command does not), and are
 // refused otherwise, so a command a session runs can only propose (`vitrine routine propose`). It
 // is no sandbox: a session has the owner's rights on the Mac; the honest path is the only easy one.
+// Reading the When box's words with the small model (routine-when.ts) is the owner's only too.
 import type { Context, Hono } from 'hono';
 import type { Db } from '../core/db.ts';
 import { projectHolding } from '../core/hosted-rows.ts';
@@ -41,7 +42,9 @@ import type {
   RoutineSaved,
   RoutinesResponse,
   RoutineWhen,
+  RoutineWhenRead,
 } from '../shared/types.ts';
+import { WHEN_TEXT_MAX, type WhenReader, zoneKnown } from './routine-when.ts';
 import type { Scheduler } from './scheduler.ts';
 
 export const ROUTINES_PREFIX = '/api/routines';
@@ -121,13 +124,37 @@ function fieldsOf(b: Record<string, unknown>): Partial<RoutineCreate> {
   };
 }
 
+/**
+ * POST /api/routines/read-when { text, tz }: words the form's reader refused, read by the small
+ * model (routine-when.ts). The owner's only; text of 1 to 200 characters; the zone Intl knows, the
+ * server's when absent. No reader (tests that leave it out): unavailable.
+ */
+export function whenReadRoute(app: Hono, reader: WhenReader | null): void {
+  app.post(`${ROUTINES_PREFIX}/read-when`, async (c) => {
+    if (!fromPage(c)) return c.json({ error: OWNER_ONLY }, 403);
+    const b = await body(c);
+    const text = str(b?.text)?.trim() ?? '';
+    if (!text || text.length > WHEN_TEXT_MAX)
+      return c.json(
+        { error: `expected { text, tz }: text of 1 to ${WHEN_TEXT_MAX} characters` },
+        400,
+      );
+    const tz = str(b?.tz) || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (!zoneKnown(tz)) return c.json({ error: `not a time zone: ${tz.slice(0, 60)}` }, 400);
+    const read: RoutineWhenRead = reader ? await reader.read(text, tz) : { unavailable: true };
+    return c.json(read);
+  });
+}
+
 export function routineRoutes(
   app: Hono,
   db: Db,
   scheduler: Scheduler,
   notify: () => void,
   now: () => number,
+  reader: WhenReader | null = null,
 ): void {
+  whenReadRoute(app, reader);
   const prefs = () => timePrefs(getSettings(db));
   const view = (id: string) => {
     const r = getRoutine(db, id);

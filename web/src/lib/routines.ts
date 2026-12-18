@@ -2,7 +2,8 @@
 // (kind, state, when it next runs, its last run), the order (what needs the owner first), the
 // New routine form's checks and body, a run's line in the history, and a row's menu. Plain data,
 // no DOM. Words: glossary-routines.ts.
-import { parseTimePhrase, type Repeat, repeatWords } from '@shared/repeat';
+import { type Repeat, repeatWords } from '@shared/repeat';
+import { readRoutineWhen } from '@shared/routine-when';
 import type {
   RoutineCreate,
   RoutineEdit,
@@ -20,6 +21,7 @@ import {
   type RoutineMenuAction,
 } from './glossary-routines';
 import type { MenuEntry } from './row-menu';
+import { readFor, type WhenRead } from './when-reader';
 
 /** How the page writes a moment: the date and clock by the settings ("Thu 17 Dec 09:00"). */
 export interface RoutineFormat {
@@ -206,6 +208,39 @@ export interface RoutineForm {
   timeoutMinutes: string;
 }
 
+/** A folder the form offers under a project's name. */
+export interface ProjectFolder {
+  label: string;
+  path: string;
+}
+
+/**
+ * The folders the form's project choice offers: one per project, its main checkout (the first
+ * folder that is no linked worktree, else its first folder). A project's worktrees are not
+ * listed: each would show under the project's name again. Projects that share a name carry
+ * their folder, so two choices never read the same.
+ */
+export function projectFolders(
+  projects: readonly {
+    name: string;
+    roots: readonly { path: string; worktree: boolean }[];
+  }[],
+): ProjectFolder[] {
+  const picked: ProjectFolder[] = [];
+  const seen = new Set<string>();
+  for (const project of projects) {
+    const root = project.roots.find((r) => !r.worktree) ?? project.roots[0];
+    if (!root || seen.has(root.path)) continue;
+    seen.add(root.path);
+    picked.push({ label: project.name, path: root.path });
+  }
+  const times = new Map<string, number>();
+  for (const f of picked) times.set(f.label, (times.get(f.label) ?? 0) + 1);
+  return picked.map((f) =>
+    (times.get(f.label) ?? 0) > 1 ? { label: `${f.label} (${f.path})`, path: f.path } : f,
+  );
+}
+
 export const EMPTY_FORM: RoutineForm = {
   action: 'start',
   name: '',
@@ -242,23 +277,13 @@ export function formOf(r: RoutineView): RoutineForm {
   };
 }
 
-const DEMAND_WORDS = /^(|on demand|demand|never|manual|manually|only on run now)$/;
-
 /** The schedule as typed, read: on demand, once at a time, or a repeat from its first time. */
-export function readWhen(
+export const readWhen = (
   text: string,
   now: number,
   tz?: string,
-): { when: RoutineWhen } | { error: string } {
-  const t = text.trim().toLowerCase();
-  if (DEMAND_WORDS.test(t)) return { when: { kind: 'demand' } };
-  const parsed = parseTimePhrase(text, now, tz);
-  if ('error' in parsed) return parsed;
-  if (parsed.repeat)
-    return { when: { kind: 'repeat', first: parsed.at, repeat: parsed.repeat, tz: tz ?? null } };
-  if (parsed.at <= now) return { error: ROUTINE_PROBLEMS.passed };
-  return { when: { kind: 'once', at: parsed.at } };
-}
+): { when: RoutineWhen } | { error: string } =>
+  readRoutineWhen(text, now, tz, ROUTINE_PROBLEMS.passed);
 
 /** The schedule read back in words before saving: "Every weekday at 09:00, first Fri 18 Dec 09:00". */
 export function whenWords(when: RoutineWhen, fmt: RoutineFormat): string {
@@ -293,7 +318,7 @@ function limitOf(text: string): number | undefined {
 export function formProblem(
   f: RoutineForm,
   now: number,
-  opts: { tz?: string; keptWhen?: string } = {},
+  opts: { tz?: string; keptWhen?: string; read?: WhenRead | null } = {},
 ): FormProblem | null {
   const name = f.name.replace(/\s+/g, ' ').trim();
   if (!name) return { field: 'name', message: ROUTINE_PROBLEMS.name };
@@ -308,12 +333,52 @@ export function formProblem(
     return { field: 'cwd', message: ROUTINE_PROBLEMS.folder };
   // Words left as the routine had them keep its rule (Edit), whether or not they read back.
   const when = f.when === opts.keptWhen ? null : readWhen(f.when, now, opts.tz);
-  if (when && 'error' in when) return { field: 'when', message: when.error };
+  if (when && 'error' in when) {
+    const message = modelReadProblem(f.when, when.error, now, opts.tz, opts.read);
+    if (message) return { field: 'when', message };
+  }
   const limits =
     f.action === 'start' ? [f.maxWorkMinutes, f.maxSpendUsd, f.maxRunsPerDay] : [f.timeoutMinutes];
   if (limits.some((l) => Number.isNaN(limitOf(l))))
     return { field: 'limits', message: ROUTINE_PROBLEMS.limit };
   return null;
+}
+
+/**
+ * Words the form's reader refused, against the small model's read of them (when-reader.ts): fine
+ * when it read them as a schedule the reader takes; still reading; not understood; or, with no read
+ * (or none to be had), the reader's own refusal.
+ */
+function modelReadProblem(
+  text: string,
+  refusal: string,
+  now: number,
+  tz: string | undefined,
+  read: WhenRead | null | undefined,
+): string | null {
+  const r = readFor(text, read);
+  if (r?.state === 'waiting') return ROUTINE_PROBLEMS.reading;
+  if (r?.state === 'notUnderstood') return ROUTINE_PROBLEMS.notUnderstood;
+  if (r?.state === 'understood') {
+    const again = readWhen(r.phrase, now, tz);
+    return 'error' in again ? again.error : null;
+  }
+  return refusal;
+}
+
+/**
+ * The form as it is sent: words the reader refused give way to the small model's phrase for them,
+ * the one the box read back; the box itself keeps the words as typed. Otherwise the form as it is.
+ */
+export function withRead(
+  f: RoutineForm,
+  now: number,
+  read: WhenRead | null | undefined,
+  tz?: string,
+): RoutineForm {
+  const r = readFor(f.when, read);
+  if (r?.state !== 'understood' || !('error' in readWhen(f.when, now, tz))) return f;
+  return { ...f, when: r.phrase };
 }
 
 /** What New routine sends (check formProblem first). */

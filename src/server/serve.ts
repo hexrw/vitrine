@@ -48,6 +48,7 @@ import { InboxEvents } from './inbox-events.ts';
 import { lifecycleSweep } from './lifecycle.ts';
 import { serverAnswers } from './master/acts.ts';
 import { Master, type MasterOptions, masterFolder } from './master/service.ts';
+import { WhenReader } from './routine-when.ts';
 import { Scheduler } from './scheduler.ts';
 import { ServerSlot } from './slot-routes.ts';
 import { TerminalBridge } from './terminals.ts';
@@ -311,11 +312,23 @@ export function serve({
     notify: (ids) => hub.notify(ids),
     index: (sid, cwd) => void indexer.request(sid, cwd),
   });
+  // The New routine form's When box: words its reader refused, read by the helper's small model
+  // (src/server/routine-when.ts), through the helper's SDK and claude (tests hand a fake).
+  const whenReader = new WhenReader({
+    db,
+    now: () => Date.now(),
+    folder: helperFolder(),
+    ...helperOptions,
+    log: (line) => {
+      if (process.env.VITRINE_HELPER_DEBUG) console.error(`routine when: ${line.trimEnd()}`);
+    },
+  });
   const terminals = new TerminalBridge({
     db,
     host,
     hub,
     scheduler,
+    whenReader,
     github: new GitHubAccess(github),
     // The Ticket field's search reads GitHub as the dialog's clones do (tests hand their answers).
     tickets: new TicketSearch({ credentials: github?.credentials, githubFetch: github?.fetch }),

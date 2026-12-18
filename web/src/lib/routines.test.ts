@@ -5,6 +5,7 @@ import {
   formOf,
   formProblem,
   nextWords,
+  projectFolders,
   type RoutineForm,
   readWhen,
   routineCreate,
@@ -328,6 +329,51 @@ describe('a row’s menu', () => {
       'decline',
       'edit',
       'delete',
+    ]);
+  });
+});
+
+describe('the form’s project choice', () => {
+  const root = (path: string, worktree = false) => ({ path, worktree });
+
+  test('one folder per project: its main checkout, never its worktrees', () => {
+    expect(
+      projectFolders([
+        {
+          name: 'shop',
+          roots: [
+            root('/Users/me/shop/.claude/worktrees/prj-1', true),
+            root('/Users/me/shop'),
+            root('/Users/me/shop/.claude/worktrees/prj-2', true),
+          ],
+        },
+        { name: 'site', roots: [root('/Users/me/site')] },
+      ]),
+    ).toEqual([
+      { label: 'shop', path: '/Users/me/shop' },
+      { label: 'site', path: '/Users/me/site' },
+    ]);
+  });
+
+  test('a project with only worktrees gives its first; one with no folder is left out', () => {
+    expect(
+      projectFolders([
+        { name: 'shop', roots: [root('/tmp/a', true), root('/tmp/b', true)] },
+        { name: 'empty', roots: [] },
+      ]),
+    ).toEqual([{ label: 'shop', path: '/tmp/a' }]);
+  });
+
+  test('projects that share a name carry their folder; a folder is offered once', () => {
+    expect(
+      projectFolders([
+        { name: 'api', roots: [root('/Users/me/one/api')] },
+        { name: 'api', roots: [root('/Users/me/two/api')] },
+        { name: 'copy', roots: [root('/Users/me/one/api')] },
+      ]),
+    ).toEqual([
+      { label: 'api (/Users/me/one/api)', path: '/Users/me/one/api' },
+      { label: 'api (/Users/me/two/api)', path: '/Users/me/two/api' },
     ]);
   });
 });

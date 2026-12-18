@@ -1727,6 +1727,11 @@ export interface AppSettings {
   routineMaxWorkMinutes?: number;
   routineSpendUsd?: number;
   routineScriptMinutes?: number;
+  /**
+   * Schedules the New routine form's parser refused, read by the small model, a day (200); 0 never
+   * asks a model (docs/scheduling.md, "The When box").
+   */
+  routineWhenReads?: number;
   /** Reminders one session may make for the owner a day, and all sessions together. Defaults 10 and 30. */
   reminderPerSessionDay?: number;
   reminderPerDay?: number;
@@ -7112,6 +7117,17 @@ export type RoutineWhen =
   | { kind: 'demand' }
   | { kind: 'once'; at: number }
   | { kind: 'repeat'; first: number; repeat: ReminderRepeat; tz?: string | null };
+
+/**
+ * POST /api/routines/read-when: a schedule in words the form's parser refused, read by the small
+ * model. Understood: the model's line in the parser's grammar and what it reads as; the form reads
+ * the phrase again before saving. Not understood: the model's answer was anything else. Unavailable:
+ * no call could be made (a limit, the setting at 0, no login, a failure or a timeout).
+ */
+export type RoutineWhenRead =
+  | { phrase: string; when: RoutineWhen }
+  | { notUnderstood: true }
+  | { unavailable: true };
 
 export interface RoutineView {
   id: string;
