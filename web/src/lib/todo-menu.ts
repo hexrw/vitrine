@@ -16,6 +16,7 @@ import {
   SELECT,
 } from './glossary-todo';
 import type { MenuEntry } from './row-menu';
+import { sessionEnded } from './todo';
 
 export type TodoAction =
   | 'session'
@@ -29,10 +30,13 @@ export type TodoAction =
   | 'copyText'
   | 'copyDraft';
 
-/** What a menu needs of an item: its record, and whether Vitrine runs its session. */
+/**
+ * What a menu needs of an item: its record, whether Vitrine runs its session, and whether that
+ * session has ended (sessionEnded: Drop comes first).
+ */
 export interface TodoMenuItem {
   record: TodoItem['record'];
-  session: Pick<TodoSession, 'hostedId'>;
+  session: Pick<TodoSession, 'hostedId'> & Partial<Pick<TodoSession, 'status' | 'hostedState'>>;
 }
 
 export interface TodoMenuContext {
@@ -67,6 +71,17 @@ export function todoMenu(item: TodoMenuItem, ctx: TodoMenuContext): MenuEntry<To
   const onTodo = ctx.place !== 'session';
   // Choosing several is To do's alone: its toolbar acts on them.
   const choosing = (ctx.place ?? 'todo') === 'todo';
+  const close: MenuEntry<TodoAction> | null = open
+    ? {
+        id: 'close',
+        label: r.kind === 'question' ? MARK_ANSWERED : MARK_DONE,
+        group: 'state',
+        disabled: saving,
+      }
+    : null;
+  const drop: MenuEntry<TodoAction> | null = open
+    ? { id: 'drop', label: DROP, group: 'state', disabled: saving }
+    : null;
   const entries: (MenuEntry<TodoAction> | null)[] = [
     onTodo ? { id: 'session', label: TERMINAL.openSessionPage, group: 'open' } : null,
     item.session.hostedId
@@ -75,15 +90,8 @@ export function todoMenu(item: TodoMenuItem, ctx: TodoMenuContext): MenuEntry<To
     r.kind === 'action' && whereLink(r.where)
       ? { id: 'link', label: OPEN_WHERE, group: 'open' }
       : null,
-    open
-      ? {
-          id: 'close',
-          label: r.kind === 'question' ? MARK_ANSWERED : MARK_DONE,
-          group: 'state',
-          disabled: saving,
-        }
-      : null,
-    open ? { id: 'drop', label: DROP, group: 'state', disabled: saving } : null,
+    // An ended session will not settle it: Drop comes first.
+    ...(sessionEnded(item.session) ? [drop, close] : [close, drop]),
     open ? null : { id: 'reopen', label: REOPEN, group: 'state', disabled: saving },
     open && choosing
       ? { id: 'select', label: ctx.selected ? DESELECT : SELECT, name: SELECT, group: 'organise' }

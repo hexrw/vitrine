@@ -65,6 +65,7 @@ What you ask the user to do outside this chat goes on their To do list, with the
 
 - One item per thing. When it changes, change it: `vitrine action a1 --draft ...` (or give the same `--key` again). Never record a second item for the same thing; a new item lists the open ones so you can check.
 - When the user says it is done: `vitrine action a1 done` (or `vitrine human ... --re a1`, which also closes it). No longer needed: `dropped`.
+- Close what is settled yourself, wherever it was settled: the moment the user answers a question or says an item is done in the chat, record it (`vitrine human "<their words>" --asked --re q1`, which marks q1 answered or a1 done; the category flag may be left out with `--re`); when one no longer matters, drop it with why (`vitrine mark q1 dropped --why "..."`, `vitrine action a1 dropped --why "..."`). When the user writes to a session with open ones, a hook lists them; at the end of a turn it names those that look settled.
 - A hook tells you when the user closed or reopened one in To do, and when one is about to expire; at session start it lists those nobody changed for a week. Ask the user about each, then keep it (`vitrine action a1 open`), update it or close it. `vitrine action list` shows what is open.
 
 ## What the human did or decided

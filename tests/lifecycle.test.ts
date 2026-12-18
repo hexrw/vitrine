@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
-import { getHosted, promptDraft, updateHosted } from '../src/core/hosted.ts';
+import { deleteHosted, getHosted, promptDraft, updateHosted } from '../src/core/hosted.ts';
 import { locateTranscript } from '../src/core/indexer.ts';
 import {
   type ArchiveFacts,
@@ -16,6 +16,7 @@ import {
   autoArchive,
   backgroundCommand,
   DAY_MS,
+  dropForRemoved,
   HOUR_MS,
   type IdleFacts,
   idleRule,
@@ -23,8 +24,10 @@ import {
   parseProcesses,
   unarchive,
 } from '../src/core/lifecycle.ts';
+import { getRecord, SESSION_ARCHIVED, SESSION_REMOVED } from '../src/core/records.ts';
 import { setSettings } from '../src/core/settings.ts';
 import * as store from '../src/core/store.ts';
+import { listTodo } from '../src/core/todo.ts';
 import { withLifecycle } from '../src/daemon/archive.ts';
 import { call, DaemonConnection } from '../src/daemon/client.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
@@ -223,6 +226,50 @@ describe('archive', () => {
     });
     expect(archivedAt('claude-b')?.archived).toBe(1);
     expect(store.getSession(db, 'claude-b')).not.toBeNull();
+  });
+
+  test('archiving drops the open questions and action items with why; To do no longer lists them; unarchiving leaves them closed', () => {
+    boardSession('claude-todo', NOW - DAY_MS);
+    hosted('host-todo', join(box.work, 'todo'), 'claude-todo');
+    openItem('claude-todo', 'question', 'Keep the old checkout?');
+    openItem('claude-todo', 'action', 'Post the release note');
+    const open = () =>
+      listTodo(db, 'open', NOW).items.filter((i) => i.session.id === 'claude-todo');
+    expect(open()).toHaveLength(2);
+    archive(db, ['host-todo'], 'owner', NOW);
+    for (const id of ['claude-todo-question', 'claude-todo-action']) {
+      expect(getRecord(db, id)).toMatchObject({
+        state: 'dropped',
+        closedAt: NOW,
+        closedBy: 'system',
+        settledBy: 'archived',
+        closedWhy: SESSION_ARCHIVED,
+      });
+    }
+    expect(open()).toHaveLength(0);
+    expect(
+      listTodo(db, 'closed', NOW).items.filter((i) => i.session.id === 'claude-todo'),
+    ).toHaveLength(2);
+    unarchive(db, ['host-todo']);
+    expect(getRecord(db, 'claude-todo-question')?.state).toBe('dropped');
+  });
+
+  test('removing a hosted session for good drops its open items, unless another record hosts it', () => {
+    boardSession('claude-gone', NOW - DAY_MS);
+    hosted('host-gone', join(box.work, 'gone'), 'claude-gone');
+    hosted('host-gone-2', join(box.work, 'gone'), 'claude-gone');
+    openItem('claude-gone', 'action', 'Rotate the staging key');
+    deleteHosted(db, 'host-gone');
+    expect(dropForRemoved(db, 'claude-gone', NOW)).toEqual([]);
+    expect(getRecord(db, 'claude-gone-action')?.state).toBe('open');
+    deleteHosted(db, 'host-gone-2');
+    expect(dropForRemoved(db, 'claude-gone', NOW)).toEqual(['claude-gone']);
+    expect(getRecord(db, 'claude-gone-action')).toMatchObject({
+      state: 'dropped',
+      settledBy: 'archived',
+      closedWhy: SESSION_REMOVED,
+    });
+    expect(dropForRemoved(db, null, NOW)).toEqual([]);
   });
 
   test('by itself: untouched for the limit, unless pinned, running or waiting on the owner; a gone temporary folder at once', () => {

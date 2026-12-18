@@ -35,3 +35,5 @@ vitrine question "Where should the cart total go?" --default "keep it under the 
 ## After asking
 
 The tool waits about a minute. If the owner answers, act on the answer. If not, it says the question is recorded: go on with your default, or end your turn when nothing else can be done; the answer arrives later as a prompt naming the question. Do not ask the same thing again.
+
+When the owner answers it anywhere else, the chat included, close it at once with their words: `vitrine human "<their words>" --asked --re q3` (marks q3 answered). When it no longer matters, drop it with why: `vitrine mark q3 dropped --why "..."`. An answer given in Vitrine is already marked answered: record nothing for it.

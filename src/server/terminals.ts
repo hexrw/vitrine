@@ -23,6 +23,7 @@ import type { Db } from '../core/db.ts';
 import { LOOPBACK_NAMES } from '../core/host-names.ts';
 import { findHosted, HostedError, listHosted, toHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
+import { dropForRemoved } from '../core/lifecycle.ts';
 import { repliesOf } from '../core/replies.ts';
 import { GitHubAccess } from '../core/repositories.ts';
 import { resumableList } from '../core/resumable.ts';
@@ -825,8 +826,12 @@ export class TerminalBridge {
     });
 
     app.delete(`${HOSTED_PREFIX}/:id`, async (c) => {
+      const claude = listHosted(db).find((r) => r.id === c.req.param('id'))?.claudeSessionId;
       await call('remove', { id: c.req.param('id') }, opts);
       forgetMember(db, c.req.param('id'));
+      // Removed for good: its open questions and action items are dropped, with why.
+      const dropped = dropForRemoved(db, claude ?? null);
+      if (dropped.length > 0) this.#options.hub?.notify(dropped);
       return c.json({ ok: true });
     });
 

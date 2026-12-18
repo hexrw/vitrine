@@ -13,7 +13,15 @@ import {
 } from '../src/core/master-sends.ts';
 import { closeRecord, createRecord, updateRecord } from '../src/core/records.ts';
 import * as store from '../src/core/store.ts';
-import { DAY_MS } from '../src/core/todo.ts';
+import { DAY_MS, openOf } from '../src/core/todo.ts';
+import {
+  OLD_OPEN_MS,
+  OPEN_NOTE_EVERY_MS,
+  openNote,
+  SETTLE_NOTE_MAX,
+  SETTLE_RULE,
+  STOP_RULE,
+} from '../src/hooks/settle.ts';
 import { makeCli, stubClaude } from './run-cli.ts';
 
 // Every test runs the CLI as child processes (each run has its own deadline, see hook below),
@@ -121,7 +129,7 @@ describe('action items', () => {
       hook('prompt', { ...base(sid, 'UserPromptSubmit'), prompt: 'carry on with the fix please' });
     const first = await prompt();
     expect(first.code).toBe(0);
-    const [owner, expiry, old] = first.context?.additionalContext.split('\n') ?? [];
+    const [owner, expiry, old, settle] = first.context?.additionalContext.split('\n') ?? [];
     expect(owner).toBe(
       'Vitrine, from the owner: a1 done by the owner: "Post the review reply". Do not ask for these again.',
     );
@@ -137,13 +145,17 @@ describe('action items', () => {
     );
     for (const line of [owner, expiry, old])
       expect(line?.length).toBeLessThanOrEqual(TODO_NOTE_MAX);
+    // And what is open, with how to close it once settled (src/hooks/settle.ts).
+    expect(settle).toBe(`Vitrine: open for the owner: a2 "Renew the certificate". ${SETTLE_RULE}`);
     expect((await prompt()).out).toBe('');
     // The owner's next change is told once more; this third real prompt, after a turn with no
     // tool call, also carries the icon note (the session has no icon).
     updateRecord(store$(), posted.id, { state: 'open' }, 'owner');
+    // The open list changed (a1 is open again): the open items are named again.
     expect((await prompt()).context?.additionalContext).toBe(
       'Vitrine, from the owner: a1 reopened by the owner: "Post the review reply". Do not ask for these again.\n' +
-        ICON_NOTE,
+        `${ICON_NOTE}\n` +
+        `Vitrine: open for the owner: a2 "Renew the certificate"; a1 "Post the review reply". ${SETTLE_RULE}`,
     );
     expect((await prompt()).out).toBe('');
   });
@@ -168,6 +180,128 @@ describe('action items', () => {
         'the owner: a1. Still expected: goal; acceptance criteria; passing check. `vitrine card` ' +
         `shows it all.\n${stale}`,
     );
+  });
+});
+
+describe('open items to settle', () => {
+  const prompt = (sid: string, text = 'carry on with the fix please') =>
+    hook('prompt', { ...base(sid, 'UserPromptSubmit'), prompt: text });
+  const stop = (sid: string, more: Record<string, unknown> = {}) =>
+    hook('stop', { ...base(sid, 'Stop'), stop_hook_active: false, ...more });
+  const said = (r: { context: { additionalContext: string } | null }) =>
+    r.context?.additionalContext ?? '';
+  const settleLine = (text: string) =>
+    text.split('\n').find((l) => l.startsWith('Vitrine: open for the owner: ')) ?? null;
+
+  test('the note for one, five and seven open items, within budget', () => {
+    const sid = 'settle-text';
+    store.ensureSession(store$(), sid);
+    createRecord(store$(), sid, { kind: 'question', text: 'Ship the beta on Friday?' }, 'agent');
+    expect(openNote(openOf(store$(), sid))).toBe(
+      `Vitrine: open for the owner: q1 "Ship the beta on Friday?". ${SETTLE_RULE}`,
+    );
+    const long = 'Rotate the staging admin key and tell the team on example.atlassian.net today';
+    for (let n = 2; n <= 5; n++) {
+      createRecord(store$(), sid, { kind: 'action', text: `${long} (${n})` }, 'agent');
+    }
+    const five = openNote(openOf(store$(), sid));
+    expect(five.length).toBeLessThanOrEqual(SETTLE_NOTE_MAX);
+    const refs = (text: string) => text.match(/\b[qa]\d+ "/g) ?? [];
+    expect(five).toStartWith('Vitrine: open for the owner: ');
+    expect(five).toContain('q1 "Ship the beta on Friday?"');
+    expect(refs(five)).toHaveLength(5);
+    expect(five).not.toContain('more: vitrine card');
+    expect(five).toEndWith(SETTLE_RULE);
+    for (let n = 6; n <= 7; n++) {
+      createRecord(store$(), sid, { kind: 'action', text: `${long} (${n})` }, 'agent');
+    }
+    const seven = openNote(openOf(store$(), sid));
+    expect(seven.length).toBeLessThanOrEqual(SETTLE_NOTE_MAX);
+    expect(seven).toContain('; and 2 more: vitrine card. If this message');
+    expect(refs(seven)).toHaveLength(5);
+  });
+
+  test('nothing when nothing is open; once per 10 minutes, again when the list changes', async () => {
+    const sid = 'settle-prompt';
+    store.ensureSession(store$(), sid);
+    expect(settleLine(said(await prompt(sid)))).toBeNull();
+    createRecord(store$(), sid, { kind: 'question', text: 'Keep the old endpoint?' }, 'agent');
+    expect(settleLine(said(await prompt(sid)))).toBe(
+      `Vitrine: open for the owner: q1 "Keep the old endpoint?". ${SETTLE_RULE}`,
+    );
+    expect(settleLine(said(await prompt(sid)))).toBeNull();
+    // The list changed: said again at once.
+    createRecord(store$(), sid, { kind: 'action', text: 'Post the review reply' }, 'agent');
+    expect(settleLine(said(await prompt(sid)))).toContain('a1 "Post the review reply"');
+    expect(settleLine(said(await prompt(sid)))).toBeNull();
+    // Ten minutes later, unchanged: said again.
+    const file = join(cli.home, 'hooks', sid, 'open-note.json');
+    const last = JSON.parse(readFileSync(file, 'utf8')) as { at: number; list: string };
+    writeFileSync(file, JSON.stringify({ ...last, at: last.at - OPEN_NOTE_EVERY_MS - 1 }));
+    expect(settleLine(said(await prompt(sid)))).toContain('q1 "Keep the old endpoint?"');
+    // A subagent hears none of it.
+    const sub = await hook('prompt', {
+      ...base(sid, 'UserPromptSubmit'),
+      prompt: 'carry on',
+      agent_id: 'agent-1',
+    });
+    expect(sub.out).toBe('');
+  });
+
+  test('none on a prompt that carries an answer given in Vitrine', async () => {
+    const sid = 'settle-answer';
+    store.ensureSession(store$(), sid);
+    const q = createRecord(store$(), sid, { kind: 'question', text: 'Which branch?' }, 'agent')!;
+    createRecord(store$(), sid, { kind: 'question', text: 'Squash the commits?' }, 'agent');
+    const carried = `Vitrine: the owner answers your question q1 (record ${q.id}), "Which branch?". Their answer: main`;
+    expect(settleLine(said(await prompt(sid, carried)))).toBeNull();
+  });
+
+  test('the stop check: once a turn, for a question older than the owner’s words recorded this turn', async () => {
+    const sid = 'settle-stop';
+    store.ensureSession(store$(), sid);
+    createRecord(store$(), sid, { kind: 'question', text: 'Keep the old endpoint?' }, 'agent');
+    // Nothing recorded this turn and nothing a day old: nothing.
+    await prompt(sid);
+    expect((await stop(sid)).out).toBe('');
+    await prompt(sid, 'drop it, nobody calls it any more');
+    createRecord(
+      store$(),
+      sid,
+      { kind: 'human', text: 'Said to drop it', category: 'instructed', asked: true },
+      'agent',
+    );
+    const first = await stop(sid);
+    expect(first.context).toEqual({
+      hookEventName: 'Stop',
+      additionalContext:
+        'Vitrine: you recorded what the owner said this turn, and these are still open: ' +
+        `q1 "Keep the old endpoint?". ${STOP_RULE}`,
+    });
+    // Once a turn, and never while a stop hook already made the turn go on.
+    expect((await stop(sid)).out).toBe('');
+    await prompt(sid, 'and the other thing too please');
+    createRecord(
+      store$(),
+      sid,
+      { kind: 'human', text: 'Said yes', category: 'approved', asked: true },
+      'agent',
+    );
+    expect((await stop(sid, { stop_hook_active: true })).out).toBe('');
+    expect(said(await stop(sid))).toContain('q1 "Keep the old endpoint?"');
+  });
+
+  test('the stop check names open items older than a day not named for a day, once', async () => {
+    const sid = 'settle-old';
+    store.ensureSession(store$(), sid);
+    createRecord(store$(), sid, { kind: 'action', text: 'Renew the certificate' }, 'agent', {
+      now: Date.now() - OLD_OPEN_MS - 60_000,
+    });
+    createRecord(store$(), sid, { kind: 'action', text: 'Fresh one' }, 'agent');
+    expect(said(await stop(sid))).toBe(
+      `Vitrine: open for the owner for over a day: a1 "Renew the certificate". ${STOP_RULE}`,
+    );
+    expect((await stop(sid)).out).toBe('');
   });
 });
 

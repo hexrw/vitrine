@@ -336,7 +336,42 @@ describe('decisions, changes, questions and the human', () => {
     expect(byRef('q1')).toMatchObject({
       state: 'answered',
       answer: 'Said to drop the old endpoint now',
+      settledBy: 'chat',
     });
+  });
+
+  test('settled in the chat or dropped with why: the record says how', async () => {
+    const sid = 'records-cli-settle';
+    store.ensureSession(store$(), sid);
+    const s = ['--session', sid];
+    await run(['question', 'Ship the beta on Friday?', ...s]);
+    await run(['question', 'Keep the dark theme?', ...s]);
+    await run(['action', 'Post the release note', ...s]);
+    // --re on a question or an action item: no category flag needed.
+    const answered = await run(['human', 'Friday is fine', '--asked', '--re', 'q1', ...s]);
+    expect(answered.err).toBe('');
+    expect(byRef('h1', sid)).toMatchObject({ category: 'supplied', asked: true });
+    expect(byRef('q1', sid)).toMatchObject({ state: 'answered', settledBy: 'chat' });
+    const done = await run(['human', 'Posted it', '--asked', '--re', 'a1', ...s]);
+    expect(done.err).toBe('');
+    const a1 = records(sid).find((r) => r.kind === 'action');
+    expect(a1).toMatchObject({ state: 'done', settledBy: 'chat' });
+    expect(byRef('h2', sid)).toMatchObject({ category: 'manual' });
+    // Without --re the flag is still needed.
+    expect((await run(['human', 'x', '--asked', ...s])).err).toContain('give exactly one of');
+    // Dropped by the session, with why; reopening forgets it.
+    const dropped = await run(['mark', 'q2', 'dropped', '--why', 'the theme was cut', ...s]);
+    expect(dropped.err).toBe('');
+    expect(byRef('q2', sid)).toMatchObject({
+      state: 'dropped',
+      settledBy: 'session',
+      closedWhy: 'the theme was cut',
+    });
+    await run(['action', 'q2', 'open', ...s]);
+    expect(byRef('q2', sid)).toMatchObject({ state: 'open', settledBy: null, closedWhy: null });
+    const again = await run(['action', 'q2', 'dropped', '--why', 'asked elsewhere', ...s]);
+    expect(again.err).toBe('');
+    expect(byRef('q2', sid)).toMatchObject({ closedWhy: 'asked elsewhere', settledBy: 'session' });
   });
 
   test('a human action needs one category and who started it', async () => {

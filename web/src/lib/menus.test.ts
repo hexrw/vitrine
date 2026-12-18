@@ -500,6 +500,24 @@ describe('an action item or question: To do and its session’s page offer the s
     expect(home.map((e) => e.id)).toContain('session');
   });
 
+  test('an open item of a session that has ended: Drop before Mark done', () => {
+    const ids = (it: TodoItem) =>
+      todoMenu(it, { selected: false, history: false, busy: false, view: 'open' })
+        .map((e) => e.id)
+        .filter((id) => id === 'close' || id === 'drop');
+    expect(ids(item({}))).toEqual(['close', 'drop']);
+    const ended = {
+      ...item({}),
+      session: { id: 'c1', hostedId: null, status: 'ended', hostedState: null },
+    } as unknown as TodoItem;
+    expect(ids(ended)).toEqual(['drop', 'close']);
+    const asleep = {
+      ...item({}),
+      session: { id: 'c1', hostedId: 'h1', status: 'ended', hostedState: 'sleeping' },
+    } as unknown as TodoItem;
+    expect(ids(asleep)).toEqual(['close', 'drop']);
+  });
+
   test('Open the link only for a web address; closed, Reopen in both', () => {
     expect(both(item({ where: 'the team channel' })).session.map((e) => e.id)).not.toContain(
       'link',

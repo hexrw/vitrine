@@ -17,6 +17,8 @@ import {
   keepSelected,
   openTodoCount,
   purgeText,
+  sessionEnded,
+  settledText,
   versionChanges,
 } from './todo';
 
@@ -212,5 +214,57 @@ describe('versions', () => {
       ],
     ]);
     expect(versionChanges(first, first)).toEqual([]);
+  });
+});
+
+describe('how it was settled', () => {
+  const closed = { closedAt: NOW };
+  test('from the record: in Vitrine, in the chat, by the session with why, archived, expired', () => {
+    expect(settledText(question('q', { state: 'open' }))).toBeNull();
+    expect(
+      settledText(question('q', { ...closed, state: 'answered', settledBy: 'owner' }))?.label,
+    ).toBe('Answered in Vitrine');
+    expect(settledText(question('q', { ...closed, state: 'answered', settledBy: 'chat' }))).toEqual(
+      { label: 'Answered in the chat', why: null },
+    );
+    expect(
+      settledText(
+        action('a', { ...closed, state: 'dropped', settledBy: 'session', closedWhy: 'not needed' }),
+      ),
+    ).toEqual({ label: 'Dropped by the session', why: 'not needed' });
+    expect(
+      settledText(
+        action('a', {
+          ...closed,
+          state: 'dropped',
+          settledBy: 'archived',
+          closedWhy: 'the session was removed',
+        }),
+      ),
+    ).toEqual({ label: 'Dropped: the session was removed', why: null });
+    expect(
+      settledText(question('q', { ...closed, state: 'dropped', settledBy: 'archived' }))?.label,
+    ).toBe('Dropped: the session was archived');
+    expect(
+      settledText(question('q', { ...closed, state: 'expired', settledBy: 'system' }))?.label,
+    ).toBe('Expired');
+  });
+
+  test('from an older server: who closed it', () => {
+    expect(settledText(action('a', { ...closed, state: 'done', closedBy: 'owner' }))?.label).toBe(
+      'Done in Vitrine',
+    );
+    expect(settledText(action('a', { ...closed, state: 'done', closedBy: 'agent' }))?.label).toBe(
+      'Done by the session',
+    );
+    expect(settledText(action('a', { ...closed, state: 'done' }))?.label).toBe('Done');
+  });
+
+  test('a session has ended when nothing runs it and Vitrine holds it in no sleep', () => {
+    expect(sessionEnded({ status: 'ended', hostedState: null })).toBe(true);
+    expect(sessionEnded({ status: 'ended', hostedState: 'exited' })).toBe(true);
+    expect(sessionEnded({ status: 'ended', hostedState: 'sleeping' })).toBe(false);
+    expect(sessionEnded({ status: 'idle', hostedState: null })).toBe(false);
+    expect(sessionEnded({})).toBe(false);
   });
 });

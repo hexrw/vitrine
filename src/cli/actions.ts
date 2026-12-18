@@ -141,7 +141,14 @@ async function action(input: Input): Promise<void> {
     const record = resolveRef(db, sid, what) as TodoRecord;
     const patch = await fields(input);
     if (input.str('key') !== undefined) patch.key = input.str('key');
-    if (record.kind === 'question' && Object.keys(patch).length > 0) {
+    // --why with done or dropped is why it was closed, for a question as for an action item.
+    if (more !== undefined && isVerb(more) && more !== 'open' && patch.why !== undefined) {
+      patch.closedWhy = patch.why;
+      delete patch.why;
+    }
+    // The item's own fields, beyond why it was closed.
+    const own = Object.keys(patch).filter((k) => k !== 'closedWhy');
+    if (record.kind === 'question' && own.length > 0) {
       die(
         `action: ${what} is a question; --kind, --where, --to, --why, --draft and --key are for action items`,
       );
@@ -163,7 +170,7 @@ async function action(input: Input): Promise<void> {
     const updated = guard(() => updateRecord(db, record.id, patch, 'agent')) as TodoRecord | null;
     if (!updated) die('no such record', 1);
     const after = versionCounts(db, [updated.id]).get(updated.id) ?? 1;
-    if (patch.state !== undefined && Object.keys(patch).length === 1) {
+    if (patch.state !== undefined && own.length === 0) {
       console.log(
         updated.state === 'open' && record.state === 'open'
           ? `kept ${refOf(updated)} open: still needed (expires in ${span(expiresAt(updated, todoTimes(db)) - now)})`
@@ -409,7 +416,11 @@ export const ACTIONS: CommandSpec[] = [
         metavar: 'TEXT',
         help: 'the exact text to post or send, kept as written; - reads it from standard input',
       },
-      { name: 'why', type: 'string', help: 'why it is needed, in one line' },
+      {
+        name: 'why',
+        type: 'string',
+        help: 'why it is needed, in one line; with done or dropped, why it was closed',
+      },
       {
         name: 'key',
         type: 'string',

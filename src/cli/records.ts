@@ -19,6 +19,7 @@ import {
   waitForAnswers,
 } from '../core/questions.ts';
 import {
+  type ClosedVia,
   closeRecord,
   createRecord,
   HUMAN_CATEGORIES,
@@ -30,6 +31,7 @@ import { setTaskType } from '../core/store.ts';
 import { listSuggestions, targetText } from '../core/suggestions.ts';
 import { NOTHING_UNTRACKED, TASK_TYPE_DEFS, taskTypeDef } from '../core/task-types.ts';
 import {
+  type HumanActionCategory,
   type QuestionRecord,
   RECORD_STATES,
   type RecordKind,
@@ -345,9 +347,20 @@ async function question(input: Input): Promise<void> {
   }
 }
 
+/**
+ * The category of `vitrine human` without a category flag: an answer to the question --re names
+ * is information the owner supplied, and what closes the action item it names a step they did;
+ * null for anything else, which needs the flag.
+ */
+export function defaultCategory(related: WorkRecord | null): HumanActionCategory | null {
+  if (related?.kind === 'question') return 'supplied';
+  if (related?.kind === 'action') return 'manual';
+  return null;
+}
+
 function human(input: Input): void {
   const categories = HUMAN_CATEGORIES.filter((c) => input.flag(c));
-  if (categories.length !== 1) {
+  if (categories.length > 1 || (categories.length === 0 && !input.str('re'))) {
     die(`human: give exactly one of ${HUMAN_CATEGORIES.map((c) => `--${c}`).join(', ')}`);
   }
   if (input.flag('asked') === input.flag('own')) {
@@ -357,25 +370,31 @@ function human(input: Input): void {
   const { db, sid } = openSession(input);
   const re = input.str('re');
   const related = re ? resolveRef(db, sid, re) : null;
+  const category = categories[0] ?? defaultCategory(related);
+  if (!category) {
+    die(`human: give exactly one of ${HUMAN_CATEGORIES.map((c) => `--${c}`).join(', ')}`);
+  }
   const text = input.str('text') ?? '';
   const record = create(db, sid, {
     kind: 'human',
     text,
-    category: categories[0],
+    category,
     asked: input.flag('asked'),
     ...(related ? { relatesTo: related.id } : {}),
     ...(evidence.length > 0 ? { evidence } : {}),
   });
   printRecord('recorded', record, related ? ` (re ${refOf(related)})` : '');
+  // Settled in the chat: the record says so (SettledBy 'chat').
+  const chat = { internal: { closedVia: 'chat' satisfies ClosedVia } };
   if (related?.kind === 'question' && related.state === 'open') {
     const answered = guard(() =>
-      closeRecord(db, related.id, { state: 'answered', answer: text }, 'agent'),
+      closeRecord(db, related.id, { state: 'answered', answer: text }, 'agent', chat),
     );
     printRecord('marked', answered, ' answered');
   }
   // What the owner did closes the action item it concerns.
   if (related?.kind === 'action' && related.state === 'open') {
-    const done = guard(() => closeRecord(db, related.id, { state: 'done' }, 'agent'));
+    const done = guard(() => closeRecord(db, related.id, { state: 'done' }, 'agent', chat));
     printRecord('marked', done, ' done');
   }
 }
@@ -403,6 +422,12 @@ const FIELD_OPTIONS: [string, string, readonly RecordKind[]][] = [
   ['answer', 'answer', ['question']],
 ];
 
+/** A question or an action item moved to a closing state, whose --why is why it was closed. */
+function closesTodo(kind: RecordKind, state: string | undefined): boolean {
+  if (kind !== 'question' && kind !== 'action') return false;
+  return state !== undefined && (RECORD_STATES[kind].closed as readonly string[]).includes(state);
+}
+
 function mark(input: Input): void {
   const ref = input.str('ref') ?? '';
   const state = input.str('state');
@@ -420,6 +445,11 @@ function mark(input: Input): void {
   for (const [option, field, kinds] of FIELD_OPTIONS) {
     const value = input.str(option);
     if (value === undefined) continue;
+    // --why with dropped (or done) is why a question or an action item was closed.
+    if (option === 'why' && closesTodo(record.kind, state)) {
+      patch.closedWhy = value;
+      continue;
+    }
     if (!kinds.includes(record.kind)) die(`mark: --${option} does not apply to a ${record.kind}`);
     patch[field] = value;
   }
@@ -911,7 +941,8 @@ export const RECORDS: CommandSpec[] = [
         'dialogs are read from the transcript: do not record those.',
       'Give one category flag and --asked (you asked for it) or --own (they did it unasked). ' +
         '--re names the record it concerns; an open question it names is marked answered, an ' +
-        'open action item done.',
+        'open action item done. With --re naming a question or an action item the category ' +
+        'flag may be left out (an answer is --supplied, a step --manual).',
     ],
     session: true,
     args: [TEXT('what they did or decided, such as "Approved the migration plan"')],
@@ -955,7 +986,11 @@ export const RECORDS: CommandSpec[] = [
     options: [
       EVIDENCE,
       { name: 'text', type: 'string', help: 'new text' },
-      { name: 'why', type: 'string', help: "a decision's reason, or why a check was not verified" },
+      {
+        name: 'why',
+        type: 'string',
+        help: "a decision's reason, why a check was not verified, or why a question or action item is dropped",
+      },
       NOTES,
       { name: 'cmd', type: 'string', metavar: 'COMMAND', help: "a check's command" },
       { name: 'at', type: 'string', metavar: 'WHERE', help: "a check's place" },

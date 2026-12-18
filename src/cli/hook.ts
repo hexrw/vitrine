@@ -23,6 +23,10 @@
 //                  matches its hash within ten minutes, once), that it is the master's and not
 //                  the owner's, and on one carrying the master's first line with no such row,
 //                  that Vitrine has no record of it (src/core/master-sends.ts)
+//                  and, when the session has open questions or action items, which they are and how
+//                  to close one the owner settled (src/hooks/settle.ts), at most every 10 minutes
+//   stop           once a turn, open items the owner may have settled (src/hooks/settle.ts), and
+//                  self-compaction's nudge (src/hooks/compact.ts)
 //   post-tool      a reminder, once per target, to record a change made
 //                  outside version control; once, after a pull request is opened,
 //                  a word on recording how the work was confirmed; once the project's
@@ -51,7 +55,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { takeForPrompt } from '../core/answers.ts';
+import { promptAnswers, takeForPrompt } from '../core/answers.ts';
 import { briefCard, buildCard, type Card, refOf } from '../core/card.ts';
 import { ownerVerdicts } from '../core/checks.ts';
 import {
@@ -99,6 +103,7 @@ import {
   SettingsError,
   uninstallHooks,
 } from '../hooks/settings.ts';
+import { promptSettleNote, stopSettleNote } from '../hooks/settle.ts';
 import {
   claim,
   claimNotice,
@@ -326,6 +331,46 @@ async function correctionNews(
   }
 }
 
+/**
+ * The session's open questions and action items and how to close one once the owner settled it
+ * (src/hooks/settle.ts): at most once per 10 minutes, again when the list changed. Never on a
+ * prompt carrying an answer given in Vitrine or typed by the master, nor in a claude started
+ * inside another session. Never fails the prompt.
+ */
+async function settleNews(
+  sid: string,
+  text: string,
+  said: 'master' | 'claimed' | null,
+): Promise<string | null> {
+  try {
+    const note = promptSettleNote(open(), sid, text, {
+      carriesAnswer: promptAnswers(text).length > 0,
+      fromMaster: said !== null,
+    });
+    return note && !(await nestedCheck(sid)()) ? note : null;
+  } catch (error) {
+    logError('settle', error);
+    return null;
+  }
+}
+
+/**
+ * At the end of a turn, once (src/hooks/settle.ts): open questions older than the owner's words
+ * recorded this turn, and open items over a day old not named for a day. Not in a subagent, not
+ * while a stop hook already made the turn go on, nor in a claude started inside another session.
+ */
+async function stop(data: Data): Promise<string | null> {
+  const sid = str(data.session_id);
+  if (!usableId(sid) || str(data.agent_id) || data.stop_hook_active === true) return null;
+  try {
+    const note = stopSettleNote(open(), sid);
+    return note && !(await nestedCheck(sid)()) ? note : null;
+  } catch (error) {
+    logError('settle', error);
+    return null;
+  }
+}
+
 /** The card's suggestions on how the work was confirmed, in one note; null when none. */
 export function hintNote(
   card: Pick<Card, 'hints'>,
@@ -536,6 +581,7 @@ async function prompt(data: Data): Promise<string | null> {
     iconNews(sid, { prompt: str(data.prompt) ?? '' }),
     wakeNews(sid, str(data.prompt) ?? ''),
     await correctionNews(sid, str(data.prompt) ?? '', said),
+    await settleNews(sid, str(data.prompt) ?? '', said),
   );
   const { started, running, typed } = attempts(sid);
   if (typed || running || started >= MAX_ATTEMPTS) return told;
@@ -655,8 +701,8 @@ const EVENTS: Record<string, { name: string; run: (data: Data) => Promise<string
   prompt: { name: 'UserPromptSubmit', run: prompt },
   'post-tool': { name: 'PostToolUse', run: postTool },
   'post-tool-failure': { name: 'PostToolUseFailure', run: postToolFailure },
-  // Self-compaction's alone (src/hooks/compact.ts).
-  stop: { name: 'Stop', run: async () => null },
+  // Open items to settle (src/hooks/settle.ts); self-compaction's nudge (src/hooks/compact.ts).
+  stop: { name: 'Stop', run: stop },
 };
 
 async function hook(input: Input): Promise<void> {

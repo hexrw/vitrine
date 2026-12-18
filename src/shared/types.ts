@@ -2667,7 +2667,20 @@ export interface QuestionRecord extends RecordBase {
   attachments?: QuestionAttachment[];
   /** Until when a call of the session waits for the answer right now (ms); null when none waits. */
   waitingUntil?: number | null;
+  /** How it was settled (SettledBy); null while open. Absent from older servers. */
+  settledBy?: SettledBy | null;
+  /** Why it was dropped, as the session or Vitrine said; null when no reason was given. */
+  closedWhy?: string | null;
 }
+
+/**
+ * How a question or an action item was settled, read from its record. owner: by the owner in
+ * Vitrine (an answer given there, Mark done, Drop); chat: by the session from what the owner said
+ * in the chat (`vitrine human --re`); session: by the session itself (`vitrine mark`, `vitrine
+ * action`), with its reason in closedWhy when it gave one; archived: dropped by Vitrine because
+ * its session was archived or removed (closedWhy says which); system: by Vitrine (an expiry).
+ */
+export type SettledBy = 'owner' | 'chat' | 'session' | 'archived' | 'system';
 
 /** An answer a question offers, with what helps the owner pick it. */
 export interface QuestionChoice {
@@ -2760,6 +2773,10 @@ export interface ActionRecord extends RecordBase {
   why: string | null;
   /** The session's handle for it: a short slug. */
   key: string | null;
+  /** How it was settled (SettledBy); null while open. Absent from older servers. */
+  settledBy?: SettledBy | null;
+  /** Why it was dropped, as the session or Vitrine said; null when no reason was given. */
+  closedWhy?: string | null;
 }
 
 export type WorkRecord =
@@ -2891,6 +2908,8 @@ export interface WorkRecordPatch {
   to?: string | null;
   draft?: string | null;
   key?: string | null;
+  /** A question's or an action item's reason for being dropped (it forgets it when reopened). */
+  closedWhy?: string | null;
 }
 
 /** POST /api/records/:id/close: one of the kind's closing states, and a question's answer. */
