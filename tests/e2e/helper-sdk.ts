@@ -1,11 +1,13 @@
 // The Agent SDK as the e2e server hands it to the helper (tests/e2e/server.ts): no model, no
 // claude. A few rules on the owner's words stand in for the model; the helper's tools run for real
 // on the seeded store, through the in-process tool server the helper hands over, as Claude Code
-// would call them. Its messages are shaped like the SDK's own.
+// would call them. Its messages are shaped like the SDK's own. The New routine form's When box
+// reaches it too (src/server/routine-when.ts): one rule stands in for that model.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentSdk } from '../../src/core/agent/driver.ts';
+import { NOT_UNDERSTOOD, whenSystemPrompt } from '../../src/server/routine-when.ts';
 
 type Answer = { content: { type: string; text: string }[]; isError?: boolean };
 interface FakeTool {
@@ -80,6 +82,7 @@ export const fakeHelperSdk = {
     options: {
       cwd: string;
       resume?: string;
+      systemPrompt?: string;
       mcpServers: Record<string, { instance: { tools: FakeTool[] } }>;
     };
   }) {
@@ -98,6 +101,24 @@ export const fakeHelperSdk = {
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, `${session}.jsonl`), '{}\n');
       yield { type: 'system', subtype: 'init', session_id: session };
+      if (options.systemPrompt === whenSystemPrompt()) {
+        // The When box's model: one schedule it knows, else not understood.
+        const typed = /<typed>(.*)<\/typed>/.exec(first.value?.message.content ?? '')?.[1] ?? '';
+        await pause(250);
+        yield text(/half past eight/.test(typed) ? 'every weekday 8:30' : NOT_UNDERSTOOD);
+        yield {
+          type: 'result',
+          subtype: 'success',
+          is_error: false,
+          result: '',
+          total_cost_usd: 0.0001,
+          num_turns: 1,
+          usage: { input_tokens: 700, cache_read_input_tokens: 0, output_tokens: 6 },
+          errors: [],
+        };
+        await input.next();
+        return;
+      }
       const { calls, answer, pauseMs = 250 } = plan(words);
       const tools = Object.values(options.mcpServers)[0]?.instance.tools ?? [];
       for (const [name, args] of calls) {

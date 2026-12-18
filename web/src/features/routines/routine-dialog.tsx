@@ -1,12 +1,13 @@
 // New routine and Edit (docs/scheduling.md, "Routines"): the two kinds (a session started with a
 // prompt, or a command), the folder or a project's, the schedule in words read back before saving,
 // what happens when a time is missed, notifications and the limits a routine may set.
+import { localZone } from '@shared/repeat';
 import type { RoutineView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { projectsQuery, settingsQuery } from '@/api/queries';
-import { useCreateRoutine, useEditRoutine } from '@/api/routines';
+import { readWhenByModel, useCreateRoutine, useEditRoutine } from '@/api/routines';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -36,6 +37,7 @@ import {
   formOf,
   formProblem,
   NAME_MAX,
+  projectFolders,
   type RoutineForm,
   type RoutineFormat,
   readWhen,
@@ -43,7 +45,9 @@ import {
   routineEdit,
   usd,
   whenWords,
+  withRead,
 } from '@/lib/routines';
+import { readFor, WhenAsker, type WhenRead } from '@/lib/when-reader';
 
 /** The dialog: open for a new routine (`editing` null) or for one routine's edit. */
 export function RoutineDialog({
@@ -87,13 +91,35 @@ function RoutineDialogBody({
   const edit = useEditRoutine();
   const settings = useQuery(settingsQuery).data?.settings;
   const projects = useQuery(projectsQuery).data?.projects ?? [];
-  const folders = projects.flatMap((p) =>
-    p.roots.map((root) => ({ label: p.name, path: root.path })),
-  );
+  const folders = projectFolders(projects);
   const keptWhen = editing ? formOf(editing).when : undefined;
+  // Words the form's reader refuses go to the small model on the server, a moment after typing
+  // stops (when-reader.ts); the box keeps the words as typed and reads back what came of them.
+  const [read, setRead] = useState<WhenRead | null>(null);
+  const [asker] = useState(
+    () =>
+      new WhenAsker({
+        clock: {
+          now: () => Date.now(),
+          later: (fn, ms) => {
+            const timer = setTimeout(fn, ms);
+            return () => clearTimeout(timer);
+          },
+        },
+        ask: (text) => readWhenByModel(text, localZone()),
+        settled: (text) =>
+          (keptWhen !== undefined && text === keptWhen) || 'when' in readWhen(text, Date.now()),
+        onRead: setRead,
+      }),
+  );
+  useEffect(() => () => asker.stop(), [asker]);
+  const askModel = settings?.routineWhenReads !== 0;
   const now = Date.now();
-  const problem = formProblem(f, now, { keptWhen });
+  const problem = formProblem(f, now, { keptWhen, read });
   const reading = f.when === keptWhen && editing ? null : readWhen(f.when, now);
+  const modelRead = reading && 'error' in reading ? readFor(f.when, read) : null;
+  const modelPhrase = modelRead?.state === 'understood' ? modelRead.phrase : null;
+  const modelWhen = modelPhrase === null ? null : readWhen(modelPhrase, now);
   const busy = create.isPending || edit.isPending;
   const id = (field: string) => `routine-${field}`;
   const errorOf = (field: FormField) =>
@@ -106,7 +132,7 @@ function RoutineDialogBody({
       return;
     }
     if (editing) {
-      const body = routineEdit(editing, f, now);
+      const body = routineEdit(editing, withRead(f, now, read), now);
       if (!body) return;
       edit.mutate(
         { id: editing.id, edit: body },
@@ -120,7 +146,7 @@ function RoutineDialogBody({
       );
       return;
     }
-    const body = routineCreate(f, now);
+    const body = routineCreate(withRead(f, now, read), now);
     if (!body) return;
     create.mutate(body, {
       onSuccess: ({ routine }) => {
@@ -257,7 +283,10 @@ function RoutineDialogBody({
             autoComplete="off"
             placeholder={D.whenPlaceholder}
             value={f.when}
-            onChange={(e) => set({ when: e.target.value })}
+            onChange={(e) => {
+              set({ when: e.target.value });
+              if (askModel) asker.typed(e.target.value);
+            }}
             {...invalid('when')}
           />
           <p className="min-h-5 text-sm" aria-live="polite" data-routine-understood="">
@@ -266,6 +295,16 @@ function RoutineDialogBody({
                 <span className="text-muted-foreground">{D.understood} </span>
                 <span className="font-medium">{whenWords(reading.when, fmt)}</span>
               </>
+            ) : modelPhrase !== null && modelWhen && 'when' in modelWhen ? (
+              <>
+                <span className="text-muted-foreground">{D.understood} </span>
+                <span className="font-medium">{whenWords(modelWhen.when, fmt)}</span>
+                <span className="text-muted-foreground"> {D.readAs(modelPhrase)}</span>
+              </>
+            ) : modelRead?.state === 'waiting' ? (
+              <span className="text-muted-foreground">{D.reading}</span>
+            ) : modelRead?.state === 'notUnderstood' && errorOf('when') === null ? (
+              <span className="text-muted-foreground">{D.notUnderstood}</span>
             ) : reading && errorOf('when') === null ? (
               <span className="text-muted-foreground">{reading.error}</span>
             ) : null}

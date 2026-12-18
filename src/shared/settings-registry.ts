@@ -1189,6 +1189,19 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     unit: 'minutes',
     helper: 'never',
   },
+  routineWhenReads: {
+    group: 'scheduling',
+    type: 'number',
+    label: 'Schedules read by the model a day',
+    description:
+      'Words in the New routine form’s When box that its own reader does not know go to the small model (Haiku), which may only answer with a schedule the reader then checks, or “not understood”. At most one call every 5 seconds and this many a day; 0 never asks a model.',
+    default: 200,
+    min: 0,
+    max: 1000,
+    step: 10,
+    unit: 'calls',
+    helper: 'never',
+  },
   reminderPerSessionDay: {
     group: 'scheduling',
     type: 'number',

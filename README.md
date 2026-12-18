@@ -172,14 +172,14 @@ At the time Vitrine types the note into the session, marked as its own wake-up, 
 
 ## Routines
 
-A routine is a saved task Vitrine runs by itself at its times, or on Run now: a Claude Code session started with a prompt, or a command. The Routines page (G R, or Routines in the palette) lists them, the ones that need you first (a session's proposal, a routine that paused itself after three failed runs), with Run now, Pause, Resume, Edit, Delete, Accept and Decline, and each routine's runs: when, how it ended and why, the session, a script's exit code and output, what it cost. New routine takes the schedule in words ("every weekday 9") and shows how it read them before saving. Sessions may only propose a routine; you make it active.
+A routine is a saved task Vitrine runs by itself at its times, or on Run now: a Claude Code session started with a prompt, or a command. The Routines page (G R, or Routines in the palette) lists them, the ones that need you first (a session's proposal, a routine that paused itself after three failed runs), with Run now, Pause, Resume, Edit, Delete, Accept and Decline, and each routine's runs: when, how it ended and why, the session, a script's exit code and output, what it cost. New routine takes the schedule in words ("every weekday 9") and shows how it read them before saving; words its parser does not know ("weekdays at half past eight") go to a small model (Haiku) that may only rewrite them in the parser's grammar or answer "not understood", read back the same way. Sessions may only propose a routine; you make it active.
 
 ```bash
 vitrine routine add "Daily review" --at "every weekday 9" --cwd ~/Work/shop --prompt-file review.md
 vitrine routine add "Nightly backup" --at "every day 2:00" --cwd ~/Work/shop --command "./scripts/backup.sh"
 ```
 
-Runs, spend and scripts' time are capped in Settings, Scheduling. How it works: [docs/scheduling.md](docs/scheduling.md#routines).
+Runs, spend, scripts' time and the schedules read by the model a day (`routineWhenReads`, 200, 0 never asks one) are capped in Settings, Scheduling. How it works: [docs/scheduling.md](docs/scheduling.md#routines).
 
 ## Records and hooks
 

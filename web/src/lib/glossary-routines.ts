@@ -123,6 +123,10 @@ export const ROUTINE_DIALOG = {
   when: 'When',
   whenPlaceholder: 'every weekday 9:00, tomorrow 14:00, or empty for on demand',
   understood: 'Understood:',
+  /** The When box's words on their way to the small model, and what came back. */
+  reading: 'Reading…',
+  readAs: (phrase: string) => `(read as “${phrase}”)`,
+  notUnderstood: 'Not understood. Try for example “every weekday 9:00” or “tomorrow 14:00”.',
   demand: 'On demand',
   once: (when: string) => `Once, ${when}`,
   repeat: (rule: string, clock: string, first: string) => `${rule} at ${clock}, first ${first}`,
@@ -159,6 +163,8 @@ export const ROUTINE_PROBLEMS = {
   command: 'A routine that runs a command needs its command line.',
   folder: 'Type the folder it runs in: an absolute path, or one starting with ~/.',
   passed: 'That time has passed.',
+  reading: 'Wait until the schedule is read back, then save.',
+  notUnderstood: ROUTINE_DIALOG.notUnderstood,
   limit: 'Limits are positive numbers.',
 } as const;
 

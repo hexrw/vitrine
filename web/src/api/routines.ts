@@ -9,6 +9,7 @@ import type {
   RoutineRunStarted,
   RoutineSaved,
   RoutinesResponse,
+  RoutineWhenRead,
 } from '@shared/types';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { jsonBody } from './client';
@@ -85,3 +86,13 @@ export function useRoutineCall() {
     onSuccess: refresh,
   });
 }
+
+/**
+ * Words the When box's reader refused, read by the small model on the server (POST
+ * /api/routines/read-when): a schedule in the reader's words, not understood, or unavailable.
+ */
+export const readWhenByModel = (text: string, tz: string): Promise<RoutineWhenRead> =>
+  bridgeApi<RoutineWhenRead>('/api/routines/read-when', {
+    method: 'POST',
+    body: jsonBody({ text, tz }),
+  });
