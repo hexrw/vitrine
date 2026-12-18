@@ -33,6 +33,7 @@ import { dueReminders } from './reminders.ts';
 import * as t from './schema.ts';
 import { readLive } from './sessions.ts';
 import { getSettings } from './settings.ts';
+import { todoImprovements } from './suggestion-decide.ts';
 
 export const DAY_MS = 86_400_000;
 /** The kinds the To do list holds. */
@@ -208,7 +209,12 @@ export function listTodo(db: Db, view: TodoView, now = Date.now()): TodoResponse
     view,
     items,
     ...(view === 'open'
-      ? { waiting: todoItems(db, waiting, times, now), waitingGone, reminders: dueReminders(db) }
+      ? {
+          waiting: todoItems(db, waiting, times, now),
+          waitingGone,
+          reminders: dueReminders(db),
+          improvements: todoImprovements(db),
+        }
       : {}),
     ...times,
     now,

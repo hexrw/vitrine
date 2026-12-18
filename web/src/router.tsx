@@ -35,6 +35,7 @@ import {
   parseCalendarSearch,
   parseDaysSearch,
   parseFindSearch,
+  parseImprovementsSearch,
   parseInboxSearch,
   parseRoutinesSearch,
   parseSettingsSearch,
@@ -194,6 +195,7 @@ const routinesRoute = createRoute({
 const improvementsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/improvements',
+  validateSearch: parseImprovementsSearch,
   component: lazyRouteComponent(
     chunk(() => import('@/routes/improvements-route')),
     'ImprovementsRoute',

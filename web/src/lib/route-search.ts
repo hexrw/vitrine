@@ -275,3 +275,21 @@ export function parseRoutinesSearch(raw: Record<string, unknown>): RoutinesSearc
     ...(runs ? { runs } : {}),
   };
 }
+
+export interface ImprovementsSearch {
+  /** The Batches tab (To do's entry, the palette); `batch` is the run whose batch to show first. */
+  view?: 'batches' | 'reviewer';
+  batch?: string;
+  /** A confirm the palette opens: Review now (review) or Approve the rest (rest). */
+  ask?: 'review' | 'rest';
+}
+
+/** The Improvements page's address: its Batches or Reviewer tab, and one batch. */
+export function parseImprovementsSearch(raw: Record<string, unknown>): ImprovementsSearch {
+  const batch = text(raw.batch, /^ir-[0-9a-f]{8}$/, 11);
+  return {
+    ...(raw.view === 'batches' || raw.view === 'reviewer' ? { view: raw.view } : {}),
+    ...(batch ? { batch } : {}),
+    ...(raw.ask === 'review' || raw.ask === 'rest' ? { ask: raw.ask } : {}),
+  };
+}

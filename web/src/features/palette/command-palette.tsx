@@ -71,6 +71,7 @@ import {
   BOARD,
   GROUP_BY,
   GROUP_LABEL,
+  IMPROVE_ACTIONS,
   IMPROVEMENTS_PAGE,
   INBOX_PAGE,
   LAYOUT_LABEL,
@@ -507,6 +508,34 @@ export default function CommandPalette({
             icon: Lightbulb,
             hint: hintOf('goImprovements'),
             run: then(() => void navigate({ to: '/improvements' })),
+          },
+          // The reviewer's two actions, by the page's button names: each opens its confirm there.
+          ...(appSettings?.improveReviewer === true
+            ? [
+                {
+                  id: 'improve-review-now',
+                  label: IMPROVE_ACTIONS.reviewNow,
+                  words: IMPROVE_ACTIONS.reviewNowWords,
+                  icon: Lightbulb,
+                  run: then(
+                    () =>
+                      void navigate({
+                        to: '/improvements',
+                        search: { view: 'reviewer', ask: 'review' },
+                      }),
+                  ),
+                },
+              ]
+            : []),
+          {
+            id: 'improve-approve-rest',
+            label: IMPROVE_ACTIONS.approveRest,
+            words: IMPROVE_ACTIONS.approveRestWords,
+            icon: Lightbulb,
+            run: then(
+              () =>
+                void navigate({ to: '/improvements', search: { view: 'batches', ask: 'rest' } }),
+            ),
           },
         ]),
     {

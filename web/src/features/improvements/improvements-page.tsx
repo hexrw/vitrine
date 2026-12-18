@@ -3,7 +3,7 @@
 // by a search; a row opens its details, its menu and w withdraw a waiting one.
 import type { SuggestionEntry, SuggestionSource, SuggestionTarget } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useRouter } from '@tanstack/react-router';
+import { Link, useNavigate, useRouter, useSearch } from '@tanstack/react-router';
 import { Lightbulb, Search, Settings, TriangleAlert } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { boardQuery, projectsQuery, settingsQuery } from '@/api/queries';
@@ -27,7 +27,7 @@ import { useShortcuts } from '@/features/shortcuts/registry';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
-import { IMPROVE } from '@/lib/glossary-improvements';
+import { DECIDE, IMPROVE } from '@/lib/glossary-improvements';
 import {
   type Choice,
   canWithdraw,
@@ -35,6 +35,7 @@ import {
   type ImprovementAction,
   type ImprovementFilters,
   type ImprovementTab,
+  type ImproveView,
   improvementRow,
   improvementTabs,
   isFiltered,
@@ -45,6 +46,8 @@ import {
 import { stepTo } from '@/lib/inbox';
 import { sessionName } from '@/lib/names';
 import { focusAfter } from '@/lib/row-menu';
+import { BatchesView } from './batches-view';
+import { ReviewerPanel } from './reviewer-panel';
 import {
   copyChange,
   StateChip,
@@ -203,10 +206,20 @@ function Row({
   );
 }
 
+const VIEWS: readonly ImproveView[] = ['suggestions', 'batches', 'reviewer'];
+
 export function ImprovementsPage() {
   useDocumentTitle(IMPROVE.page);
   const now = useNow();
   const router = useRouter();
+  const search = useSearch({ from: '/improvements' });
+  const navigate = useNavigate({ from: '/improvements' });
+  const view: ImproveView = search.view ?? 'suggestions';
+  const setView = (v: ImproveView) =>
+    void navigate({
+      search: v === 'suggestions' ? {} : { view: v },
+      replace: true,
+    });
   const settings = useQuery(settingsQuery).data?.settings;
   const off = settings?.improvements === false;
   const query = useQuery({ ...suggestionsQuery, enabled: !off });
@@ -279,7 +292,7 @@ export function ImprovementsPage() {
     if (!e) return false;
     fn(e);
   };
-  useShortcuts(off ? null : 'improvements', {
+  useShortcuts(off || view !== 'suggestions' ? null : 'improvements', {
     'improvements.next': () => focusRow(stepTo(ids, focusedRow(), 1)),
     'improvements.prev': () => focusRow(stepTo(ids, focusedRow(), -1)),
     'improvements.withdraw': withRow(doWithdraw),
@@ -301,6 +314,12 @@ export function ImprovementsPage() {
         </p>
       );
     }
+    if (view === 'batches') {
+      return (
+        <BatchesView names={names} now={now} first={search.batch} ask={search.ask === 'rest'} />
+      );
+    }
+    if (view === 'reviewer') return <ReviewerPanel now={now} ask={search.ask === 'review'} />;
     if (query.isError) {
       return <p className="mt-4 text-destructive text-sm">{IMPROVE.loadFailed}</p>;
     }
@@ -429,6 +448,21 @@ export function ImprovementsPage() {
     <PageFrame crumb={IMPROVE.page} underBoard={false}>
       <SuggestionMenu menu={menu} isOpen={(e) => open.has(e.id)} run={run} />
       <PageTitle>{IMPROVE.page}</PageTitle>
+      {!off && (
+        <Tabs
+          value={view}
+          onValueChange={(v) => setView(VIEWS.find((x) => x === v) ?? 'suggestions')}
+          className="mt-2"
+        >
+          <TabsList aria-label={DECIDE.views}>
+            {VIEWS.map((v) => (
+              <TabsTrigger key={v} value={v} data-view={v} className="px-3">
+                {DECIDE.view[v]}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+      )}
       {body()}
     </PageFrame>
   );

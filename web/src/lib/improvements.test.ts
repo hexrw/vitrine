@@ -1,18 +1,31 @@
 import { describe, expect, test } from 'bun:test';
-import type { SuggestionEntry } from '@shared/types';
-import { IMPROVE } from './glossary-improvements';
+import type { ImproveRunEntry, ImproveStatus, SuggestionEntry } from '@shared/types';
+import { DECIDE, IMPROVE } from './glossary-improvements';
 import {
+  batchHead,
+  canUndo,
   canWithdraw,
+  changeLines,
+  changeText,
+  decisionWords,
   detailFields,
+  draftTargetWords,
   filterChoices,
   improvementMenu,
   improvementRow,
   improvementTabs,
   type Names,
   NO_FILTERS,
+  nextWaiting,
+  reviewAbout,
+  reviewBlocked,
+  reviewerLines,
+  reviewerRun,
   sessionSuggestions,
   shownSuggestions,
   targetWords,
+  verdictCounts,
+  verdictLine,
 } from './improvements';
 
 const entry = (over: Partial<SuggestionEntry> = {}): SuggestionEntry => ({
@@ -201,5 +214,147 @@ describe('a row’s actions', () => {
       onSessionPage: true,
     });
     expect(here.map((e) => e.id)).toEqual(['open', 'copy', 'withdraw']);
+  });
+});
+
+describe('a batch and its change cards', () => {
+  const draft = { target: 'global', heading: 'Tests', text: '- Run one file.', tokens: 6 };
+
+  test('the head: changes to decide, then by target in words', () => {
+    expect(
+      batchHead({
+        waiting: 3,
+        byTarget: [
+          { target: 'global', count: 2 },
+          { target: 'skill', count: 1 },
+        ],
+      }),
+    ).toEqual({ title: '3 changes to decide', targets: '2 Global instructions, 1 Skill' });
+    expect(batchHead({ waiting: 0, byTarget: [] }).title).toBe(DECIDE.allDecided);
+  });
+
+  test('verdict counts in the verdicts’ order, and the verdict line', () => {
+    expect(verdictCounts({ reject: 1, accept: 3 })).toBe('3 accepted, 1 rejected');
+    expect(verdictLine(entry({ verdict: 'accept', verdictReason: 'Covers a gap.' }))).toBe(
+      'Reviewer: Accepted. Covers a gap.',
+    );
+    expect(verdictLine(entry())).toBeNull();
+  });
+
+  test('a change as removed then added lines; an addition has only added ones', () => {
+    expect(changeLines('- Never run the suite.\n', '- Run it when asked.\n- Say so.')).toEqual([
+      { kind: 'removed', text: '- Never run the suite.' },
+      { kind: 'added', text: '- Run it when asked.' },
+      { kind: 'added', text: '- Say so.' },
+    ]);
+    expect(changeLines(null, '- One.')).toEqual([{ kind: 'added', text: '- One.' }]);
+  });
+
+  test('the text shown and copied: the approved text once approved, else the draft', () => {
+    expect(changeText(entry({ draft }))).toBe(draft.text);
+    expect(changeText(entry({ draft, approvedText: 'Mine.' }))).toBe('Mine.');
+    expect(changeText(entry())).toBe('Run one test file per command.');
+    expect(draftTargetWords('rules:testing.md')).toBe('Rules: testing.md');
+    expect(draftTargetWords('global')).toBe('Global instructions');
+    expect(draftTargetWords('local')).toBe('local');
+  });
+
+  test('where a decision stands, and which can be undone', () => {
+    expect(decisionWords(entry({ state: 'proposed' }))).toBeNull();
+    expect(decisionWords(entry({ state: 'approved', edited: true }))).toBe(DECIDE.approvedEdited);
+    expect(
+      decisionWords(
+        entry({
+          state: 'rejected',
+          decidedAt: 5,
+          rejectedQuick: 'not-now',
+          rejectedReason: 'Later.',
+        }),
+      ),
+    ).toBe('Rejected: Not now. Later.');
+    // The reviewer's own rejection is no decision of the owner's.
+    expect(decisionWords(entry({ state: 'rejected', decidedAt: null }))).toBeNull();
+    expect(canUndo({ state: 'approved', decidedAt: 5 })).toBe(true);
+    expect(canUndo({ state: 'rejected', decidedAt: null })).toBe(false);
+    expect(canUndo({ state: 'applied', decidedAt: 5 })).toBe(false);
+  });
+
+  test('after a decision the focus goes to the next change waiting, else the one before', () => {
+    const ids = ['a', 'b', 'c', 'd'];
+    expect(nextWaiting(ids, new Set(['a', 'c', 'd']), 'a')).toBe('c');
+    expect(nextWaiting(ids, new Set(['a', 'b']), 'd')).toBe('b');
+    expect(nextWaiting(ids, new Set(['b']), 'b')).toBeNull();
+  });
+});
+
+describe('the reviewer’s panel', () => {
+  const run = (over: Partial<ImproveRunEntry> = {}): ImproveRunEntry => ({
+    id: 'ir-00000001',
+    mode: 'review',
+    trigger: 'schedule',
+    startedAt: 10,
+    suggestions: 12,
+    verdicts: 9,
+    toolCalls: 14,
+    costUsd: 0.84,
+    outcome: 'done',
+    ...over,
+  });
+  const status = (over: Partial<ImproveStatus> = {}): ImproveStatus => ({
+    improvements: true,
+    reviewer: true,
+    waiting: 4,
+    runs: [run()],
+    week: { from: 0, runs: 1, runsCap: 4, usd: 0.84, usdCap: 5 },
+    hold: { reason: 'few', why: '4 wait, 12 start a batch', at: 5 },
+    caps: {
+      model: 'claude-opus-5-5',
+      batchMin: 12,
+      maxWaitDays: 4,
+      waitMin: 3,
+      minHours: 12,
+      runsPerWeek: 4,
+      runUsd: 1.5,
+      budgetWeekUsd: 5,
+      runAt: null,
+      turns: 12,
+      toolCalls: 20,
+      batchMax: 20,
+    },
+    now: 100,
+    ...over,
+  });
+
+  test('on or off, what waits, the week against its caps, the last hold', () => {
+    expect(reviewerLines(status())).toEqual({
+      on: true,
+      state: DECIDE.on,
+      waiting: '4 suggestions wait for a batch',
+      week: 'This week: 1 of 4 batches, $0.84 of $5.00',
+      hold: { reason: DECIDE.holdReason.few, why: '4 wait, 12 start a batch', at: 5 },
+    });
+    expect(reviewerLines(status({ reviewer: false })).state).toBe(DECIDE.off);
+  });
+
+  test('a run’s row: who started it, its outcome, verdicts and cost', () => {
+    expect(reviewerRun(run())).toEqual({
+      id: 'ir-00000001',
+      at: 10,
+      by: 'itself',
+      outcome: 'Done',
+      why: null,
+      verdicts: '9 for 12',
+      cost: '$0.84',
+    });
+    expect(reviewerRun(run({ trigger: 'owner', costUsd: null })).cost).toBe('');
+  });
+
+  test('Review now names one run’s cap, and says why it cannot start', () => {
+    expect(reviewAbout(status())).toContain('$1.50');
+    expect(reviewAbout(status())).toContain('up to 20');
+    expect(reviewBlocked(status())).toBeNull();
+    expect(reviewBlocked(status({ reviewer: false }))).toBe(DECIDE.reviewOff);
+    expect(reviewBlocked(status({ running: run({ outcome: 'running' }) }))).toBe(DECIDE.running);
+    expect(reviewBlocked(status({ waiting: 0 }))).toBe(DECIDE.nothingWaits);
   });
 });

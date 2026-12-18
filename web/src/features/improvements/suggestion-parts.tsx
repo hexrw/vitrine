@@ -2,7 +2,7 @@
 // chip, its row's menu, its details and Withdraw (docs/improvements.md, "The pages").
 import type { SuggestionEntry, SuggestionState } from '@shared/types';
 import { Link } from '@tanstack/react-router';
-import { Copy, ListTree, PanelTopOpen, SquareArrowOutUpRight, Undo2 } from 'lucide-react';
+import { Copy, Layers, ListTree, PanelTopOpen, SquareArrowOutUpRight, Undo2 } from 'lucide-react';
 import { Fragment } from 'react';
 import { toast } from 'sonner';
 import { useWithdrawSuggestion } from '@/api/suggestions';
@@ -11,15 +11,17 @@ import { Button } from '@/components/ui/button';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { copyText } from '@/features/terminal/clipboard';
 import { ago } from '@/lib/format';
-import { IMPROVE } from '@/lib/glossary-improvements';
+import { DECIDE, IMPROVE } from '@/lib/glossary-improvements';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import {
   canWithdraw,
+  decisionWords,
   detailFields,
   type ImprovementAction,
   type ImprovementRow,
   improvementMenu,
   stateWord,
+  verdictLine,
 } from '@/lib/improvements';
 import { cn } from '@/lib/utils';
 
@@ -159,6 +161,22 @@ export function SuggestionDetails({
         {IMPROVE.stateBy(row.state, row.stateBy)}
         {row.stateAt ? `, ${ago(row.stateAt, now)}` : ''}
       </p>
+      {verdictLine(entry) && (
+        <p data-verdict-line="" className="text-sm">
+          {verdictLine(entry)}
+          {decisionWords(entry) ? ` · ${decisionWords(entry)}` : ''}{' '}
+          {entry.batchId && (
+            <Link
+              to="/improvements"
+              search={{ view: 'batches', batch: entry.batchId }}
+              className="inline-flex items-center gap-1 text-link no-underline hover:underline"
+            >
+              <Layers aria-hidden="true" className="size-3.5" />
+              {DECIDE.openBatch}
+            </Link>
+          )}
+        </p>
+      )}
       <div className="flex flex-wrap gap-1.5">
         {canWithdraw(entry.state) && (
           <Button size="sm" variant="secondary" disabled={withdrawing} onClick={onWithdraw}>

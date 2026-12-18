@@ -7,11 +7,12 @@ import type { HostedSession, TodoItem } from '@shared/types';
 import type { BoardEntry } from './board';
 import { type CardAction, cardMenu } from './board-menu';
 import { CONNECTIONS_PALETTE, CONNECTIONS_WORDS } from './connections';
-import { IMPROVE } from './glossary-improvements';
+import { IMPROVE_ACTIONS } from './glossary';
+import { DECIDE, IMPROVE } from './glossary-improvements';
 import { NEW_ROUTINE, ROUTINE_ACTIONS, ROUTINES_PAGE } from './glossary-routines';
 import { CONNECTIONS } from './glossary-tickets';
 import { MARK_DONE, OPEN_WHERE, REOPEN } from './glossary-todo';
-import { improvementMenu } from './improvements';
+import { changeMenu, improvementMenu } from './improvements';
 import { inboxMenu } from './inbox-menu';
 import { KEYMAP, type ShortcutId, type ShortcutScope } from './keymap';
 import { parseSettingsSearch } from './route-search';
@@ -186,6 +187,7 @@ function shownIn(scope: ShortcutScope): MenuEntry[] {
       return [
         ...improvementMenu({ state: 'new', sessionId: 'c1', duplicateOf: 'sg-1' }, { open: false }),
         ...improvementMenu({ state: 'proposed', sessionId: null }, { open: true }),
+        ...changeMenu({ state: 'proposed', decidedAt: null, approvedText: null, sessionId: 'c1' }),
       ];
     default:
       return [];
@@ -369,6 +371,54 @@ describe('a suggestion’s row: the page and the session’s block offer the sam
     expect(findShortcuts(IMPROVE.withdraw).map((f) => f.shortcut.id)).toContain(
       'improvements.withdraw',
     );
+  });
+});
+
+describe('a change card: its menu, its buttons, its keys and the palette under one name', () => {
+  const waiting = changeMenu({
+    state: 'proposed',
+    decidedAt: null,
+    approvedText: null,
+    sessionId: 'c1',
+  });
+  const approved = changeMenu({
+    state: 'approved',
+    decidedAt: 1,
+    approvedText: 'Run one test file per command.',
+    sessionId: null,
+  });
+
+  test('a waiting change: Approve, Edit, Reject and Later, each behind its key', () => {
+    const keyed = waiting.filter((e) => e.shortcut).map((e) => [e.id, e.label, e.shortcut]);
+    expect(keyed).toEqual([
+      ['approve', DECIDE.approve, 'improvements.approve'],
+      ['edit', DECIDE.edit, 'improvements.edit'],
+      ['reject', DECIDE.reject, 'improvements.reject'],
+      ['later', DECIDE.later, 'improvements.later'],
+    ]);
+    expect(bindingKeys('improvements.approve')).toEqual(['a']);
+    expect(bindingKeys('improvements.edit')).toEqual(['e']);
+    expect(bindingKeys('improvements.reject')).toEqual(['r']);
+    expect(bindingKeys('improvements.later')).toEqual(['l']);
+    expect(waiting.map((e) => e.id)).not.toContain('undo');
+    expect(waiting.find((e) => e.id === 'copy')?.label).toBe(DECIDE.copyDraft);
+  });
+
+  test('a decided change: Undo and Copy the text, no decision twice', () => {
+    expect(approved.map((e) => e.id)).toEqual(['undo', 'copy']);
+    expect(approved.find((e) => e.id === 'copy')?.label).toBe(DECIDE.copy);
+    const rejectedByReviewer = changeMenu({
+      state: 'rejected',
+      decidedAt: null,
+      approvedText: null,
+      sessionId: null,
+    });
+    expect(rejectedByReviewer.map((e) => e.id)).toEqual(['copy']);
+  });
+
+  test('Review now and Approve the rest: the page’s buttons and the palette use one name', () => {
+    expect(DECIDE.reviewNow).toBe(IMPROVE_ACTIONS.reviewNow);
+    expect(DECIDE.approveRest).toBe(IMPROVE_ACTIONS.approveRest);
   });
 });
 

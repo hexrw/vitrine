@@ -635,6 +635,12 @@ export const MIGRATIONS: readonly Migration[] = [
      id TEXT PRIMARY KEY, label TEXT NOT NULL, at INTEGER NOT NULL, model TEXT, cost_usd REAL,
      outcome TEXT NOT NULL);
    CREATE INDEX IF NOT EXISTS model_calls_label ON model_calls (label, at);`,
+  // The owner's decision on a reviewer's proposed change (src/core/suggestion-decide.ts,
+  // docs/improvements.md "Deciding"): when and by whom, the text approved (the draft or the
+  // owner's edit, word for word) and a rejection's reason and quick choice. Nullable columns on
+  // suggestions only: nothing the daemon reads changes. Code, so that it can run again over a
+  // table that already has them.
+  addDecision,
 ];
 
 /**
@@ -720,6 +726,24 @@ function addReviewer(db: Db): void {
      CREATE TABLE IF NOT EXISTS improve_notes (
        id TEXT PRIMARY KEY, text TEXT NOT NULL, run_id TEXT, created_at INTEGER NOT NULL);`,
   );
+}
+
+/** The owner's decision on a proposed change: its columns on suggestions, each added once. */
+function addDecision(db: Db): void {
+  const have = new Set(
+    (db.sqlite.query('PRAGMA table_info(suggestions)').all() as { name: string }[]).map(
+      (c) => c.name,
+    ),
+  );
+  for (const [column, type] of [
+    ['decided_at', 'INTEGER'],
+    ['decided_by', 'TEXT'],
+    ['approved_text', 'TEXT'],
+    ['rejected_reason', 'TEXT'],
+    ['rejected_quick', 'TEXT'],
+  ] as const) {
+    if (!have.has(column)) db.sqlite.exec(`ALTER TABLE suggestions ADD COLUMN ${column} ${type}`);
+  }
 }
 
 /** The user_version a database has once every migration has run. */

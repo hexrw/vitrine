@@ -21,6 +21,13 @@ import {
 import { secret } from '../../core/secrets.ts';
 import { IMPROVE_FOLDER } from '../../core/sessions.ts';
 import {
+  approveRest,
+  type DecideResult,
+  decideChange,
+  listBatches,
+  type RestResult,
+} from '../../core/suggestion-decide.ts';
+import {
   closeRun,
   openReview,
   REVIEW_EFFORT,
@@ -35,7 +42,7 @@ import {
   reviewModel,
   runUsd,
 } from '../../core/suggestion-review.ts';
-import type { ImproveStatus } from '../../shared/types.ts';
+import type { ImproveBatch, ImproveDecision, ImproveStatus } from '../../shared/types.ts';
 import { reviewerPrompt, reviewMessage } from './prompt.ts';
 import { IMPROVE_SERVER, type ReviewContext, reviewTools } from './tools.ts';
 
@@ -65,6 +72,8 @@ export interface ReviewerOptions {
    * for two hours after (src/core/review-schedule.ts).
    */
   limitSeen?: () => number | null;
+  /** Where a session's transcript is, for a change card's excerpt (tests: a temporary one). */
+  locate?: (sessionId: string, cwd: string | null) => string | null;
   /** Told when a run opens and when it closes (the pages' change stream). */
   notify?: () => void;
   /** Claude Code's standard error, for the server's log. */
@@ -256,6 +265,25 @@ export class Reviewer {
   /** The page's view: switches, what waits, the last runs, the week, the last hold. */
   status(): ImproveStatus {
     return statusOf(this.#o.db, this.#now(), this.#memory);
+  }
+
+  /** The last runs' batches with their changes, those with changes waiting first. */
+  batches(): ImproveBatch[] {
+    return listBatches(this.#o.db, this.#o.locate);
+  }
+
+  /** The owner's decision on one change (src/core/suggestion-decide.ts); the pages are told. */
+  decide(id: string, d: ImproveDecision): DecideResult {
+    const result = decideChange(this.#o.db, id, d, this.#now());
+    if ('row' in result) this.#o.notify?.();
+    return result;
+  }
+
+  /** Every change of a batch still proposed approved as drafted; the pages are told. */
+  approveRest(runId: string): RestResult {
+    const result = approveRest(this.#o.db, runId, this.#now());
+    if ('approved' in result) this.#o.notify?.();
+    return result;
   }
 
   /**

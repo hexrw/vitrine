@@ -1,16 +1,22 @@
 // What the Improvements page and a session page's Suggestions block show of the suggestions the
 // server sends (docs/improvements.md, "The pages"): the tabs by state and their counts, the
-// filters and the search, what a row and its details say, and what its menu offers. Plain data,
-// no DOM, so the page and the block draw it and the tests check it.
+// filters and the search, what a row and its details say, and what its menu offers; the batches
+// the reviewer drafted, a change card's lines, decisions and menu, and the reviewer's panel
+// ("Deciding"). Plain data, no DOM, so the page and the block draw it and the tests check it.
 import {
+  type ImproveBatch,
+  type ImproveRunEntry,
+  type ImproveStatus,
   SUGGESTION_STATES,
   SUGGESTION_TARGETS,
+  SUGGESTION_VERDICTS,
   type SuggestionEntry,
   type SuggestionSource,
   type SuggestionState,
   type SuggestionTarget,
+  type SuggestionVerdict,
 } from '@shared/types';
-import { countsLine, IMPROVE } from './glossary-improvements';
+import { countsLine, DECIDE, IMPROVE } from './glossary-improvements';
 import type { MenuEntry } from './row-menu';
 
 export type ImprovementTab = SuggestionState | 'all';
@@ -276,4 +282,199 @@ export function improvementMenu(
         },
   ];
   return entries.filter((x): x is MenuEntry<ImprovementAction> => x !== null);
+}
+
+// ------------------------------------------------------------------ batches and decisions
+
+/** The page's three views; the address's `view` names the last two. */
+export type ImproveView = 'suggestions' | 'batches' | 'reviewer';
+
+const isTargetKind = (v: string): v is SuggestionTarget =>
+  (SUGGESTION_TARGETS as readonly string[]).includes(v);
+
+/** A drafted change's target in words: global → Global instructions, rules:a.md → Rules: a.md. */
+export function draftTargetWords(target: string): string {
+  const at = target.indexOf(':');
+  const kind = at < 0 ? target : target.slice(0, at);
+  return isTargetKind(kind) ? targetWords(kind, at < 0 ? null : target.slice(at + 1)) : target;
+}
+
+/** $0.42, $1.50. */
+export const dollars = (usd: number): string =>
+  usd > 0 && usd < 0.01 ? '<$0.01' : `$${usd.toFixed(2)}`;
+
+/** The verdict line once reviewed: a row's details, a session's block, a change card. */
+export function verdictLine(e: Pick<SuggestionEntry, 'verdict' | 'verdictReason'>): string | null {
+  if (!e.verdict) return null;
+  return DECIDE.verdictLine(DECIDE.verdict[e.verdict], e.verdictReason);
+}
+
+/** A batch's head: how many changes wait, and those by target (2 Global instructions, 1 Skill). */
+export function batchHead(b: Pick<ImproveBatch, 'waiting' | 'byTarget'>): {
+  title: string;
+  targets: string;
+} {
+  return {
+    title: b.waiting > 0 ? DECIDE.toDecide(b.waiting) : DECIDE.allDecided,
+    targets: b.byTarget
+      .map((t) => `${t.count} ${isTargetKind(t.target) ? IMPROVE.target[t.target] : t.target}`)
+      .join(', '),
+  };
+}
+
+/** How many suggestions took each verdict, in the verdicts' order: "3 accepted, 1 rejected". */
+export function verdictCounts(v: Partial<Record<SuggestionVerdict, number>>): string {
+  return SUGGESTION_VERDICTS.flatMap((k) => {
+    const n = v[k] ?? 0;
+    return n > 0 ? [`${n} ${DECIDE.verdict[k].toLowerCase()}`] : [];
+  }).join(', ');
+}
+
+/** One line of a drafted change: removed (the lines it replaces) or added (its new text). */
+export interface ChangeLine {
+  kind: 'removed' | 'added';
+  text: string;
+}
+
+const linesOf = (s: string): string[] => s.replace(/\n+$/, '').split('\n');
+
+/** A change as removed and added lines: the replaced lines first, then the new ones. */
+export function changeLines(replaces: string | null | undefined, text: string): ChangeLine[] {
+  const removed: ChangeLine[] = replaces?.trim()
+    ? linesOf(replaces).map((t) => ({ kind: 'removed', text: t }))
+    : [];
+  return [...removed, ...linesOf(text).map((t): ChangeLine => ({ kind: 'added', text: t }))];
+}
+
+/** The text a card shows and copies: the approved text once approved, else the drafted one. */
+export const changeText = (e: Pick<SuggestionEntry, 'approvedText' | 'draft' | 'text'>): string =>
+  e.approvedText ?? e.draft?.text ?? e.text;
+
+/** Where the owner's decision stands, in words; null while it waits. */
+export function decisionWords(
+  e: Pick<SuggestionEntry, 'state' | 'edited' | 'decidedAt' | 'rejectedQuick' | 'rejectedReason'>,
+): string | null {
+  if (e.state === 'approved') return e.edited ? DECIDE.approvedEdited : DECIDE.approved;
+  if (e.state === 'applied') return IMPROVE.state.applied;
+  if (e.state === 'rejected' && e.decidedAt) {
+    const why = [e.rejectedQuick ? DECIDE.quick[e.rejectedQuick] : null, e.rejectedReason]
+      .filter((w): w is string => !!w)
+      .join('. ');
+    return why ? `${DECIDE.rejected}: ${why}` : DECIDE.rejected;
+  }
+  return null;
+}
+
+/** Only the owner's own decision is undone, and only while nothing is applied. */
+export const canUndo = (e: Pick<SuggestionEntry, 'state' | 'decidedAt'>): boolean =>
+  (e.state === 'approved' || e.state === 'rejected') && !!e.decidedAt;
+
+export type ChangeAction = 'approve' | 'edit' | 'reject' | 'later' | 'undo' | 'copy' | 'session';
+
+/**
+ * What a change card offers, in its menu, its buttons and its keys: Approve, Edit, Reject and Later
+ * while it waits; Undo once the owner decided; Copy the text; Open its session.
+ */
+export function changeMenu(
+  e: Pick<SuggestionEntry, 'state' | 'decidedAt' | 'approvedText' | 'sessionId'>,
+): MenuEntry<ChangeAction>[] {
+  const waiting = e.state === 'proposed';
+  const entries: (MenuEntry<ChangeAction> | null)[] = [
+    waiting
+      ? { id: 'approve', label: DECIDE.approve, group: 'answer', shortcut: 'improvements.approve' }
+      : null,
+    waiting
+      ? { id: 'edit', label: DECIDE.edit, group: 'answer', shortcut: 'improvements.edit' }
+      : null,
+    waiting
+      ? { id: 'reject', label: DECIDE.reject, group: 'answer', shortcut: 'improvements.reject' }
+      : null,
+    waiting
+      ? { id: 'later', label: DECIDE.later, group: 'answer', shortcut: 'improvements.later' }
+      : null,
+    canUndo(e) ? { id: 'undo', label: DECIDE.undo, group: 'state' } : null,
+    {
+      id: 'copy',
+      label: e.state === 'approved' && e.approvedText ? DECIDE.copy : DECIDE.copyDraft,
+      group: 'copy',
+    },
+    e.sessionId ? { id: 'session', label: IMPROVE.openSession, group: 'open' } : null,
+  ];
+  return entries.filter((x): x is MenuEntry<ChangeAction> => x !== null);
+}
+
+/** The card after this one that still waits, else the one before; null when none waits. */
+export function nextWaiting(
+  ids: readonly string[],
+  waiting: ReadonlySet<string>,
+  from: string,
+): string | null {
+  const i = ids.indexOf(from);
+  const after = ids.slice(i + 1).find((id) => waiting.has(id));
+  if (after) return after;
+  return (
+    ids
+      .slice(0, Math.max(0, i))
+      .reverse()
+      .find((id) => waiting.has(id)) ?? null
+  );
+}
+
+// ------------------------------------------------------------------ the reviewer's panel
+
+export interface ReviewerRun {
+  id: string;
+  at: number;
+  by: string;
+  outcome: string;
+  /** Why it stopped early or failed. */
+  why: string | null;
+  verdicts: string;
+  cost: string;
+}
+
+export const reviewerRun = (r: ImproveRunEntry): ReviewerRun => ({
+  id: r.id,
+  at: r.startedAt,
+  by: DECIDE.trigger[r.trigger] ?? r.trigger,
+  outcome: DECIDE.outcome[r.outcome],
+  why: r.error ?? null,
+  verdicts: DECIDE.runVerdicts(r.verdicts, r.suggestions),
+  cost: r.costUsd === null || r.costUsd === undefined ? '' : dollars(r.costUsd),
+});
+
+/** The panel's lines: on or off, what waits, the week against its caps, the last hold. */
+export function reviewerLines(s: ImproveStatus): {
+  on: boolean;
+  state: string;
+  waiting: string;
+  week: string | null;
+  hold: { reason: string; why: string; at: number } | null;
+} {
+  const on = s.improvements !== false && s.reviewer === true;
+  return {
+    on,
+    state: on ? DECIDE.on : DECIDE.off,
+    waiting: DECIDE.waiting(s.waiting),
+    week: s.week
+      ? DECIDE.week(s.week.runs, s.week.runsCap, dollars(s.week.usd), dollars(s.week.usdCap))
+      : null,
+    hold: s.hold
+      ? { reason: DECIDE.holdReason[s.hold.reason], why: s.hold.why, at: s.hold.at }
+      : null,
+  };
+}
+
+/** Review now's confirm: the cap of one run, as set. */
+export function reviewAbout(s: Pick<ImproveStatus, 'caps'>): string {
+  const caps = s.caps;
+  return DECIDE.reviewAbout(caps?.batchMax ?? 20, dollars(caps?.runUsd ?? 1.5), caps?.turns ?? 12);
+}
+
+/** Why Review now cannot start, or null when it can. */
+export function reviewBlocked(s: ImproveStatus): string | null {
+  if (s.improvements === false || s.reviewer !== true) return DECIDE.reviewOff;
+  if (s.running) return DECIDE.running;
+  if (s.waiting === 0) return DECIDE.nothingWaits;
+  return null;
 }

@@ -116,6 +116,10 @@ export type ShortcutId =
   | 'improvements.prev'
   | 'improvements.open'
   | 'improvements.withdraw'
+  | 'improvements.approve'
+  | 'improvements.edit'
+  | 'improvements.reject'
+  | 'improvements.later'
   | 'settings.nextGroup'
   | 'settings.prevGroup'
   | 'player.toggle'
@@ -287,6 +291,10 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'improvements.prev', keys: ['k'] },
     { id: 'improvements.open', keys: ['Enter'], listed: true },
     { id: 'improvements.withdraw', keys: ['w'] },
+    { id: 'improvements.approve', keys: ['a'] },
+    { id: 'improvements.edit', keys: ['e'] },
+    { id: 'improvements.reject', keys: ['r'] },
+    { id: 'improvements.later', keys: ['l'] },
   ],
   settings: [
     { id: 'settings.nextGroup', keys: [']'] },
