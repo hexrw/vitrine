@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -20,6 +21,7 @@ import {
   BackupError,
   backupManifest,
   restoreBackup,
+  snapshot,
   storeInUse,
   vacuumInto,
   writeBackup,
@@ -242,6 +244,62 @@ describe('backup and restore', () => {
       'keep me',
     );
     expect(existsSync(join(target, 'files', 's', 'mine.txt'))).toBe(false);
+  });
+
+  test('the vault’s file goes in as it is on disk and comes back locked, never opened', async () => {
+    const home = join(ROOT, 'with-vault');
+    mkdirSync(join(home, 'vault'), { recursive: true, mode: 0o700 });
+    // Bytes only: the backup never reads what the file holds.
+    const sealed = JSON.stringify({ version: 1, sealed: 'not a real vault' });
+    writeFileSync(join(home, 'vault', 'vault.json'), sealed, { mode: 0o600 });
+    const out = join(ROOT, 'with-vault.tar');
+    const manifest = await writeBackup(db, home, out);
+    expect(manifest.counts.vaultBytes).toBe(Buffer.byteLength(sealed));
+    const listed = (await child(['tar', '-tf', out])).out.trim().split('\n');
+    expect(listed).toContain('vault/vault.json');
+
+    // Into an empty store: byte for byte, the folder 0700 and the file 0600.
+    const target = join(ROOT, 'vault-target');
+    mkdirSync(target, { recursive: true });
+    expect(restoreBackup(out, target).vault).toBe(true);
+    expect(readFileSync(join(target, 'vault', 'vault.json'), 'utf8')).toBe(sealed);
+    expect(statSync(join(target, 'vault')).mode & 0o777).toBe(0o700);
+    expect(statSync(join(target, 'vault', 'vault.json')).mode & 0o777).toBe(0o600);
+
+    // A store with a vault is in use; forced, its own vault is kept with the rest it replaces.
+    expect(storeInUse(target)).toBe(true);
+    writeFileSync(join(target, 'vault', 'vault.json'), 'newer');
+    const again = restoreBackup(out, target, { force: true });
+    expect(readFileSync(join(again.keptIn ?? '', 'vault', 'vault.json'), 'utf8')).toBe('newer');
+    expect(readFileSync(join(target, 'vault', 'vault.json'), 'utf8')).toBe(sealed);
+
+    // An archive without a vault leaves the store's own vault where it is.
+    const plain = restoreBackup(archive, target, { force: true });
+    expect(plain.vault).toBe(false);
+    expect(readFileSync(join(target, 'vault', 'vault.json'), 'utf8')).toBe(sealed);
+    expect(existsSync(join(plain.keptIn ?? '', 'vault'))).toBe(false);
+  });
+
+  test('a vault written again during a backup: the archive holds the whole version it opened', async () => {
+    const home = join(ROOT, 'vault-moving');
+    mkdirSync(join(home, 'vault'), { recursive: true });
+    writeFileSync(join(home, 'vault', 'vault.json'), 'first version');
+    const snap = snapshot(db, home);
+    // The vault writes a temporary file, then renames it over the old one.
+    writeFileSync(join(home, 'vault', '.vault-next.json'), 'second, longer version');
+    renameSync(join(home, 'vault', '.vault-next.json'), join(home, 'vault', 'vault.json'));
+    const chunks: Uint8Array[] = [];
+    try {
+      for await (const chunk of tarChunks(snap.entries)) chunks.push(Uint8Array.from(chunk));
+    } finally {
+      snap.dispose();
+    }
+    const out = join(ROOT, 'vault-moving.tar');
+    writeFileSync(out, Buffer.concat(chunks));
+    const target = join(ROOT, 'vault-moving-target');
+    mkdirSync(target, { recursive: true });
+    restoreBackup(out, target);
+    expect(readFileSync(join(target, 'vault', 'vault.json'), 'utf8')).toBe('first version');
   });
 
   test('migrates an archive from an older Vitrine; refuses one from a newer', async () => {

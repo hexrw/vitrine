@@ -1,0 +1,177 @@
+# The vault
+
+Logins and 2FA secrets kept by Vitrine in one encrypted file, managed by the owner and used by sessions through `vitrine vault`, by preference without seeing them. Here: the file, unlock and lock, vaults and entries, 2FA codes, the record of uses, the page's routes, the Vault page ("The page"), the vault's file in the store's backup and the commands for sessions ("For sessions"). Vaultwarden access comes later (see the end).
+
+Off by default: the `vault` setting (Settings, Vault) turns it on.
+
+## What is kept where
+
+| What | Where | Readable without the master password |
+|---|---|---|
+| Entries and vaults, names included | `<data>/vault/vault.json`, encrypted | No: a locked vault shows nothing but how many records the file holds |
+| The data key, while unlocked | The server's memory only | Gone on lock, on idle, after sleep, when the server stops |
+| The record of uses | `vault_uses` in `vitrine.db` | Yes: who, when, which entry by id and name, what was done; never a value |
+| The settings `vault`, `vaultLockMinutes` | The settings table in `vitrine.db` | Yes |
+
+The store's backup (`vitrine backup`, `/api/backup`) holds `vault/vault.json` as it is on disk, still encrypted, beside `vitrine.db`, the stored files and `projects/`; the manifest gives its size (`counts.vaultBytes`). The backup opens the file once and copies from that open file: the vault only ever replaces it whole (a temporary file renamed over it), so the archive holds one complete version even when the vault is written meanwhile. Nothing reads or decrypts it. `vitrine restore` puts it back with the folder 0700 and the file 0600, locked: the master password or the recovery key of the vault as it was backed up opens it. A store with a vault counts as in use, so restoring over it needs `--force`, which keeps the current `vault/` in `before-restore-<time>/`; an archive without a vault leaves the current `vault/` where it is. The Data page reads only the store, so it shows the record and never an entry.
+
+## The file and its crypto
+
+```
+{ "version": 1,
+  "kdf": { "alg": "scrypt", "N": 131072, "r": 8, "p": 1, "salt": "<16 bytes, base64>" },
+  "keys": { "password": { "nonce", "data" }, "recovery": { "nonce", "data" } },
+  "vaults":  [ { "id", "v", "nonce", "data" } ],
+  "entries": [ { "id", "v", "nonce", "data" } ],
+  "sum": "<SHA-256 of the rest, hex>" }
+```
+
+| Part | How |
+|---|---|
+| Cipher | AES-256-GCM (`node:crypto`), a random 12-byte nonce per seal, the 16-byte tag after the ciphertext |
+| Data key | 32 random bytes; seals every vault and entry |
+| Key from the master password | scrypt, N = 2^17, r = 8, p = 1 (128 MiB, about half a second), a random 16-byte salt, 32-byte key; NFC-normalised password. The parameters are stored, and a file asking for less than N = 2^14 or more than 1 GiB is refused |
+| Why scrypt | The pinned Bun has no raw-key Argon2id: `crypto.argon2` is absent from its `node:crypto`, and `Bun.password` makes a self-salted hash string, not a key. The stored `alg` lets a later version move to Argon2id |
+| Key from the recovery key | HKDF-SHA-256 over its 32 random bytes; no slow derivation, as it holds 256 random bits |
+| Recovery key | 32 random bytes shown once at setup as base32 in groups of four (`ABCD-EFGH-...`, 13 groups); any case, spaces or dashes are accepted back |
+| Additional data | Each key: `key|password|1` or `key|recovery|1`. Each entry: `<id>|<v>`; each vault: `vault|<id>|<v>`; `v` goes up at every change, so a record cannot be swapped for another |
+| Checksum | SHA-256 of the file without `sum`: a changed byte is refused before any key is derived. Not a secret and no defence against a deliberate change, which the seals catch |
+| Writes | Folder 0700, file 0600; a temporary file in the same folder, synced, then renamed over the old one |
+
+What it refuses, each with its own code: not JSON or cut short (`truncated`), a version newer than this one (`unknown-version`), a changed byte or a broken shape (`damaged`, also when a seal does not open after the password did), a wrong password (`wrong-password`), a wrong recovery key (`wrong-recovery-key`). Every refusal is fixed text: no message holds a password, a key, a secret or a value read from an entry.
+
+## Unlock and lock
+
+- **Setup** takes a master password of 10 to 1024 characters, makes the file with the Global vault, leaves it unlocked and answers the recovery key once. It is never shown again.
+- **Unlock** with the master password or the recovery key. Every record is opened once to check the file, then only the data key stays in memory. Nothing decrypted is held: each act opens what it needs and lets it go.
+- **Lock**: by the owner; after `vaultLockMinutes` without use (default 60; the page asking a 2FA code again by itself as a step ends is no use); when a 30-second check runs more than five minutes late, which means the machine slept; when the `vault` setting goes off; when the server stops. The data key's buffer is overwritten (as far as JavaScript allows). A server that starts finds it locked.
+- **Changing the master password** takes the current one or the recovery key; the recovery key stays valid.
+
+## Vaults and who may use them
+
+- **Global**, made at setup: every session may use it. It cannot be renamed or deleted.
+- **Project vaults**, any number, each scoped to one project of the store (never to one session). Deleting one needs it empty.
+- `askFirst` per vault (default off) is stored for a later stage, which may ask the owner on a session's first use; nothing acts on it yet (the owner decided against a first-use card by default).
+- `vaultsFor(projectId | null)` (`src/core/vault/contents.ts`) answers Global plus that project's vaults; outside a project, Global alone. The page's routes see every vault; a session's commands see `vaultsFor` its project, a shell outside any session Global alone ("For sessions").
+
+An entry holds a name (required), a site, a user name, a password, a 2FA secret, notes and custom fields (name and value). Search matches the name and the site, any case. A change keeps what it does not name and clears what it sets to null; a new `vaultId` moves it.
+
+## Codes
+
+RFC 6238 over RFC 4226's truncation: HMAC-SHA-1 by default, SHA-256 or SHA-512; 6 or 8 digits; a 30-second period by default (1 to 300 allowed). A secret is given as base32 (any case, spaces ignored) or as an `otpauth://totp/Issuer:account?secret=...&algorithm=...&digits=...&period=...` address; it is kept as canonical base32. `hotp` addresses are refused. A code answer carries the seconds left in its step.
+
+## The record
+
+`vault_uses`: id, at, who (`page`, `session`, `vitrine`, or `shell` for `vitrine vault` outside any session), the session's id and hosted id, act, outcome (`ok` or `refused`), vault id, entry id, the entry's name at the time, and detail: a field's name, the names of the fields a change set, a lock's cause, and for a command how its caller was found and the program `run` started. Recorded: setup, unlock (and a refused one), lock, password change, add, change, move, delete, reveal, code, a command's `listed` (find or list, at most one line a minute per session) and `run` (one line per value), and vaults added, changed and deleted. A reveal or a code is recorded before it answers; if the record cannot be written, the value is not answered.
+
+## Routes
+
+The page's, under `/api/vault` on the terminals bridge (those of `vitrine vault` are under `/api/vault/agent`, "For sessions"), with its checks (Origin, a loopback peer or the board token, the terminal token), and on top of them only from this board's page on this machine: `Sec-Fetch-Site: same-origin`, a loopback peer, no proxy header. With the `vault` setting off every route answers 403 before the file is read.
+
+| Method and path | Answer |
+|---|---|
+| `GET /api/vault` | `{ status }`: set up, unlocked, by what, when it locks; never a name |
+| `POST /api/vault/setup` `{ password }` | 201 `{ status, recoveryKey }` |
+| `POST /api/vault/unlock` `{ password }` or `{ recoveryKey }` | `{ status }`; 401 when wrong |
+| `POST /api/vault/lock` | `{ status }` |
+| `POST /api/vault/password` `{ password or recoveryKey, newPassword }` | `{ status }` |
+| `GET /api/vault/vaults` | `{ vaults }`, Global first, with their entry counts |
+| `POST /api/vault/vaults` `{ name, projectId, askFirst? }` | 201 `{ vault }` |
+| `PATCH /api/vault/vaults/:id` `{ name?, askFirst? }`, `DELETE /api/vault/vaults/:id` | `{ vault }`, `{ ok: true }` |
+| `GET /api/vault/entries?q=&vault=` | `{ entries }`: summaries without a value |
+| `POST /api/vault/entries`, `GET`, `PATCH`, `DELETE /api/vault/entries/:id` | `{ entry }` (201 on add), `{ ok: true }` on delete |
+| `POST /api/vault/entries/:id/reveal` `{ field: password, notes, totp or field, name? }` | `{ field, name, value }`: the only answer with a value |
+| `POST /api/vault/entries/:id/code` `{ refresh? }` | `{ code, secondsLeft, period, digits }`; `refresh` (the open sheet asking again) does not restart the idle time |
+| `GET /api/vault/uses?entry=&limit=` | `{ uses }`, newest first; waits for an unlock like the rest |
+
+A body over 4 MiB is refused (400) before it is parsed, on these routes and those of `vitrine vault`; so are a master password over 1,024 characters, before any key is derived, and a 2FA secret or `otpauth://` address over 4,000.
+
+Refusals are `{ error, code }`: 409 not set up or already set up, 423 locked, 401 a wrong password or recovery key, 404 no such vault, entry or project, 400 bad input, 409 a vault still holding entries, 500 a damaged, truncated or newer file.
+
+## The page
+
+`/vault` (G E from anywhere; Vault in the palette; in the left column after Improvements while the `vault` setting is on). Files: `web/src/features/vault/`, `web/src/api/vault.ts`, its logic in `web/src/lib/vault.ts`, its words in `web/src/lib/glossary-vault.ts`.
+
+| State | What it shows |
+|---|---|
+| Setting off | That the vault is off, what it is, a link to its setting |
+| First time | A master password typed twice with a strength hint (10 to 1,024 characters, then weak, fair or strong), then the recovery key shown once with Copy; the page goes on only once "I have stored it" is ticked |
+| Locked | One field, the master password or the recovery key (a value shaped like a recovery key is tried as one first), and nothing else: no name, no count |
+| Open | The vaults as tabs, Global first, then each project's by the project's name, with their counts and "New vault for a project…"; the entries of the chosen vault with search (name or site, any case); Lock the vault and New entry in the header, Change master password and Uses of the whole vault in its menu |
+
+- **An entry's sheet**: site, user name (Copy), the password, notes and custom fields as dots with Reveal and Copy, the 2FA code with a ring counting down the seconds left in its step (asked again from the code route with `refresh` as each step ends, while the sheet is open: each ask is a line of the record, and none counts as a use, so an open sheet does not keep the vault from locking when idle), which vault holds it with Move, Edit, Delete (with a confirm), and its uses.
+- **Reveal** shows a value for 30 seconds, then hides it; it hides at once when the tab is hidden, the sheet closes, another entry opens, the vault locks or the page is left. Copy without Reveal asks for the value once and does not keep it. The clipboard is the browser's: the page cannot clear it again reliably, so a copied value stays there until something else is copied.
+- **New entry and Edit**: name (required), site, user name, a password with Generate (24 characters from 66, no 0/O/1/l/I, from `crypto.getRandomValues`), a 2FA secret as a setup key or an `otpauth://totp/` address (checked as the server checks it; an address fills an empty name and user name), notes, the vault. An edit shows no value: a field left empty keeps the stored one, and Remove clears it.
+- **A row's actions** are one menu (`entryMenu` in `web/src/lib/vault.ts`): Open, Copy user name, Copy password, Copy 2FA code (each disabled, saying why, when the entry lacks it), Uses, Edit…, Move to (the other vaults), Delete…; the row's Copy buttons are the same entries. On the page, C is New entry and L locks; the palette has Vault always, Lock the vault and New entry while the setting is on.
+- **Uses**: when, who (this page, a session with a link to it, Vitrine), what was done, which entry and field; never a value.
+
+**Where a secret lives on the page.** A revealed value and a 2FA code: the entry sheet's component state only. What is typed: each form's state, mounted only while its dialog is open and emptied once sent. The recovery key: the page's state until "I have stored it". The calls that send or answer a secret (setup, unlock, a password change, reveal, code, an entry's add or change) are plain functions, not react-query mutations, so neither what they send nor what they answer sits in the mutation cache. The query cache holds the status and, while open, the vaults, the entries' summaries and the record (no value in any); those are removed on Lock, when the page notices a lock (the status, asked every 30 seconds, says locked, or a call answers 423 or 403) and on leaving the page. The address holds only `new` (New entry open). The bridge's answers carry no ETag, so the page's answer memory (`web/src/api/client.ts`) keeps none.
+
+## For sessions
+
+`vitrine vault` (`src/cli/vault.ts`) lets a session use what the owner stored, and works from the owner's own shell too. The key is in the server's memory, so each command asks the server on this machine (`$VITRINE_URL` when set, else the loopback address it listens on) with the terminal token (`<data>/terminals/token`).
+
+| Command | Does | Recorded as |
+|---|---|---|
+| `vitrine vault run --env NAME=<entry>.<field> [--env …] [--stdin <entry>.<field>] -- <command…>` | The recommended way. Runs the command (`runCommand`, stopped after `--timeout`, 600 s by default) with the values only in its environment or on its standard input (with a newline); prints its output, read to its end, with every exact match of a value of 4 characters or more replaced by `••••••••` (a shorter one is left as it is, with a line on standard error saying so); exits with its code (124 when stopped, 127 when it could not start) | `run`, one line per value, the program's name in the detail |
+| `vitrine vault code <entry>` | The current 2FA code and the seconds it is still good for | `code` |
+| `vitrine vault find <words>`, `vitrine vault list` | Names, sites, user names, the fields each entry holds, its vault and id; never a value. `find` exits 1 when nothing matches | `listed`, at most one line a minute per session, the words in the detail |
+| `vitrine vault get <entry> [--field …]` | Prints one value: the password by default, the user name, the notes or a custom field. Its help sends to `run` and `code` first | `reveal` |
+| `vitrine vault add <name> [--site …] [--user …] [--password-stdin \| --generate [--length N]] [--totp-stdin] [--vault global\|project\|<name>]` | Stores a login the session made or was given. Values come on standard input (the password first, the 2FA secret on the second line when both), or the server makes the password (24 characters, 12 to 128) and never answers it. `--password` and `--totp` exist only to refuse a value given as an argument, which the process list and the transcript would show. A name already in the target vault is refused. The owner gets one Inbox notification per entry a session adds | `add` |
+
+`<entry>` is a name (any case) or an id. `<entry>.<field>` splits at the last dot, so an entry's name may hold dots and the field is always written. A name that fits several entries lists them (name, vault, id) and exits 2; no such entry exits 1 with one line pointing to `find`; other refusals exit 1 with the server's line.
+
+**Who is asking.** An environment variable can be copied, so the server finds the caller by its process (`src/core/vault/caller.ts`): `lsof` names the process whose end of the loopback connection has the peer's port, then the walk up its parents (`parentPid`, `src/core/hosted.ts`) stops at the nearest process that one of Claude Code's live session files names (`readLive`, `src/core/sessions.ts`); a `claude -p` started inside a session is its own session. When that finds nothing (no `lsof`, a process outside any session), the session id the command sends in `X-Vitrine-Session` (`$VITRINE_SESSION`, else `$CLAUDE_CODE_SESSION_ID`) is taken; with neither, the caller is a shell outside any session. The record's detail says which: "session found by its process", "session by the id the command sent" or "a shell outside any session".
+
+**Which vaults.** As the owner decided, a session needs no card on first use. It uses Global and its project's vaults (`vaultsFor`, the project from the session's row in the store; a session the store does not know uses Global alone). A caller found as no session (a shell outside any session) uses Global alone: a session can look like one on purpose (a command left to run outside its process tree, such as a background job its shell let go or one started in `tmux`, with no id sent), so "no session" gets the narrowest scope; the owner reaches every vault on the Vault page. `add` goes into the session's project vault (the first by name when it has several), else Global. The 2FA secret itself is never handed out: `code` only.
+
+**Locked, off, not set up.** Locked: 423 and a line saying the owner unlocks it on the Vault page, and one Inbox notification (kind `vault`, key `vault:locked`, so repeats fold into it). The `vault` setting off: 403 `{ code: 'off' }`, and an unlocked vault locks. Not set up: 409 `{ code: 'not-set-up' }`.
+
+**Routes** (`src/server/vault-agent-routes.ts`): under `/api/vault/agent` on the bridge, with its checks, and on top of them only a command on this machine: a loopback peer, no proxy header, no `Origin` and no `Sec-Fetch-*` header, which every page sends. The page's routes refuse a command, and these refuse a page.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /api/vault/agent?q=` | | `{ caller: { sessionId, projectId, foundBy }, vaults, entries }`: summaries, never a value |
+| `POST /api/vault/agent/code` | `{ entry }` | `{ code, secondsLeft, period, digits, entry: { id, name } }` |
+| `POST /api/vault/agent/get` | `{ entry, field? }` | `{ entry, field, value }` |
+| `POST /api/vault/agent/run` | `{ program, uses: [{ entry, field }] }`, 1 to 20 | `{ values }` in the order asked; every entry is found before any value goes out |
+| `POST /api/vault/agent/add` | `{ name, site?, username?, password?, generate?: true or a length, totp?, notes?, vault? }` | 201 `{ entry }`, never the password |
+
+Refusals as the page's, plus 403 `{ code: 'off' }` or `{ code: 'refused' }`, 423 `{ code: 'locked' }` and 409 `{ code: 'ambiguous', matches: [{ id, name, vault }] }`.
+
+**What cannot be hidden.**
+- A value `get` printed is in the session's transcript and in what is sent to the model; so is one the session typed itself.
+- A program that prints its environment, or a value in another form (URL-encoded, base64, JSON-escaped, split across lines), shows it: only exact matches become dots, and only in what `run` prints, not in what the program writes elsewhere.
+- A value under 4 characters is not masked: dots for each of its matches would garble the output and, by where they fall, show it. `run` says so on standard error.
+- `run` keeps at most 16 MiB of each stream; a value cut at that point shows in part.
+- Any process running as the owner can read another's environment and forge what the routes check (Limits).
+- The process walk needs `lsof`. Without it, or for a command outside the session's process tree, the session id sent is believed: a session can send another session's id and reach that session's project vaults. One that sends none counts as a shell, which reaches Global alone.
+
+**Telling sessions.** `vitrine hooks install` adds the allow rule `Bash(vitrine vault *)`, so the commands run without a permission prompt, and the installed instructions gain one line: the owner's logins and 2FA codes are in the vault; look there (`vitrine vault find`) before asking for one; use `run` or `code` rather than printing a value; store a login you create with `add`.
+
+## What it never does
+
+- Writes anything in the clear, logs a value, or puts one in an error or in the store.
+- Answers a value outside reveal and code, and for `vitrine vault` get and run.
+- Answers a remote device or another site: the page's routes answer only this board's page on this machine, those of `vitrine vault` only a command on this machine.
+- Hands a session the 2FA secret itself: codes only.
+- Lets the helper change its settings (both are `helper: never`), or `vitrine settings` change them inside a Claude Code session, as with the Scheduling settings.
+
+## Limits
+
+- Vitrine and every session run as the same user: while the vault is unlocked, a process set on attacking can reach what the server reaches, and can forge the headers the routes check. The vault protects against mistakes and tricks through its own paths, and against a lost disk or file.
+- In particular a session can call the page's routes: it can read the terminal token (`<data>/terminals/token`) and send `Sec-Fetch-Site: same-origin` like the page. So the scopes of `vitrine vault` (a session's project vaults, Global alone for a shell, codes and never the 2FA secret) keep honest sessions on the intended path; they do not stop one set on getting around them.
+- Who is asking rests on what the owner's processes can change: the process walk believes Claude Code's live session files, which any of them can write, and the session id a command sends is only a claim.
+- Wrong master passwords on the unlock route are not limited in number. Each costs one scrypt derivation, one at a time, so guessing there is no faster than guessing against the file, which any process of the owner's can read; a lockout would let any local process keep the owner out.
+- A session's command is a use like the page's own acts, so sessions that keep using the vault keep it from locking when idle.
+- `vitrine vault` sends the terminal token to `$VITRINE_URL` when that is set; the routes answer only a loopback peer, but the token goes wherever the variable points.
+- Strings decrypted for one act (a revealed value, an entry's JSON) live until the garbage collector takes them; JavaScript cannot overwrite them.
+- Someone who can write the file can delete a record or put back an older copy of one; the seals catch changes, not a whole older file or a removed record.
+- Reveal does not ask for the master password again yet.
+
+## Not built yet
+
+- Masking of values in Vitrine's own views (the chat view, Activity, the search index, recordings, the terminal stream), filling a login into a browser page without the session seeing it, `askFirst` acted on, a stronger instruction and a lookup across all of Vitrine before a session says it is blocked.
+- Vaultwarden access, for all sessions or one project, its 2FA codes through its client.
+- On the page: a new recovery key, import from a CSV and export, custom fields' editing (they show and reveal; the form leaves them as they are), "Stay unlocked for" (the setting `vaultLockMinutes` decides), asking the master password again before Reveal.
+- Unlock with the Mac's login, staying unlocked across deploys.

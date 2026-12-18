@@ -39,6 +39,7 @@ import {
   reorderGroups,
   setMembers,
 } from '../core/session-groups.ts';
+import { getSettings } from '../core/settings.ts';
 import {
   checkBase,
   createWorktree,
@@ -50,6 +51,9 @@ import {
   startTickets,
 } from '../core/start.ts';
 import { TicketSearch } from '../core/ticket-search.ts';
+import type { FindSession } from '../core/vault/caller.ts';
+import { recordUse } from '../core/vault/uses.ts';
+import { Vault } from '../core/vault/vault.ts';
 import { whereNow } from '../core/where-running.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import {
@@ -107,6 +111,8 @@ import type { WhenReader } from './routine-when.ts';
 import { scheduleRoutes } from './schedule-routes.ts';
 import type { Scheduler } from './scheduler.ts';
 import { type ServerSlot, slotRoutes } from './slot-routes.ts';
+import { vaultAgentRoutes } from './vault-agent-routes.ts';
+import { VAULT_PREFIX, vaultRoutes } from './vault-routes.ts';
 
 export const HOSTED_PREFIX = '/api/hosted-sessions';
 /** A hosted session's terminal: a WebSocket, upgraded in `fetch` rather than by a route. */
@@ -161,6 +167,10 @@ export interface TerminalBridgeOptions {
   tickets?: TicketSearch;
   /** How Settings' Jira connections check a login (tests hand their own fetch, DNS and log). */
   connections?: CheckOptions & { log?: (line: string) => void };
+  /** The vault (src/core/vault/, src/server/vault-routes.ts); one on `<data>/vault` when not given. */
+  vault?: Vault;
+  /** How `vitrine vault`'s routes find the session behind a connection (tests hand their own). */
+  vaultFindSession?: FindSession;
 }
 
 /** What the bridge needs of the server's ChangeHub. */
@@ -248,10 +258,18 @@ export class TerminalBridge {
   readonly #sockets = new Set<Bun.ServerWebSocket<BridgeSocket>>();
   readonly #startup: StartupWatch;
   readonly #github: GitHubAccess;
+  readonly #vault: Vault;
 
   constructor(options: TerminalBridgeOptions) {
     this.#options = options;
     this.#github = options.github ?? new GitHubAccess();
+    // Locked until the owner unlocks it on its page; its record goes to the store.
+    this.#vault =
+      options.vault ??
+      new Vault({
+        idleMs: () => (getSettings(options.db).vaultLockMinutes ?? 60) * 60_000,
+        record: (use) => recordUse(options.db, use),
+      });
     const socket = options.socket ?? socketPath();
     this.#startup = new StartupWatch(
       () => call('list', {}, { socket }),
@@ -278,6 +296,7 @@ export class TerminalBridge {
   handles(path: string): boolean {
     if (path === HOSTED_PREFIX || path.startsWith(`${HOSTED_PREFIX}/`)) return true;
     if (path === CONNECTIONS_PREFIX || path.startsWith(`${CONNECTIONS_PREFIX}/`)) return true;
+    if (path === VAULT_PREFIX || path.startsWith(`${VAULT_PREFIX}/`)) return true;
     if (
       this.#options.scheduler !== undefined &&
       (path === ROUTINES_PREFIX || path.startsWith(`${ROUTINES_PREFIX}/`))
@@ -348,13 +367,15 @@ export class TerminalBridge {
         { status: 400, headers: NO_STORE },
       );
     }
-    return this.#app.fetch(req);
+    // The server goes along as the app's env: the vault's routes check the peer's address.
+    return this.#app.fetch(req, server);
   }
 
   /** Closes every terminal WebSocket (the server is stopping). */
   close(): void {
     this.#startup.stop();
     this.#github.clones.cancelAll();
+    this.#vault.lock('stop');
     for (const ws of this.#sockets) ws.close(1001, 'server stopping');
     this.#sockets.clear();
   }
@@ -637,6 +658,13 @@ export class TerminalBridge {
     if (this.#options.improve) improveRoutes(app, this.#options.improve);
     // Settings' Jira connections: they take an API token, so they sit behind these checks.
     connectionRoutes(app, this.#options.connections ?? {}, jsonBody, db);
+    // The vault's page routes: owner-only on top of these checks (src/server/vault-routes.ts).
+    vaultRoutes(app, db, this.#vault);
+    // The vault's routes for `vitrine vault`: a command on this machine, never a page.
+    vaultAgentRoutes(app, db, this.#vault, {
+      findSession: this.#options.vaultFindSession,
+      notify: (ids) => this.#options.hub?.notify(ids),
+    });
     // Open (wake on open), Keep awake, Continue, archive and what it leaves open (lifecycle.ts).
     lifecycleRoutes(
       app,

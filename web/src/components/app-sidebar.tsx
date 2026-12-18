@@ -26,6 +26,7 @@ import {
   SquareTerminal,
   Sun,
   Trash2,
+  Vault,
 } from 'lucide-react';
 import {
   type KeyboardEvent,
@@ -81,6 +82,7 @@ import {
   SKIP,
   TODO_ABOUT,
   TODO_PAGE,
+  VAULT_PAGE,
 } from '@/lib/glossary';
 import { CALENDAR_PAGE } from '@/lib/glossary-reminders';
 import { ROUTINES_PAGE } from '@/lib/glossary-routine-mark';
@@ -111,6 +113,7 @@ const ICON: Record<Page, LucideIcon> = {
   calendar: CalendarRange,
   routines: Repeat,
   improvements: Lightbulb,
+  vault: Vault,
   sessions: SquareTerminal,
   skills: Library,
   days: CalendarDays,
@@ -132,6 +135,7 @@ const NAME: Record<Page, string> = {
   calendar: CALENDAR_PAGE,
   routines: ROUTINES_PAGE,
   improvements: IMPROVEMENTS_PAGE,
+  vault: VAULT_PAGE,
   sessions: SESSIONS_PAGE,
   skills: SKILLS_PAGE,
   days: COLUMN.days,
@@ -153,6 +157,7 @@ const KEYS: Partial<Record<Page, string>> = {
   calendar: 'G L',
   routines: 'G R',
   improvements: 'G V',
+  vault: 'G E',
   sessions: 'G C',
   skills: 'G K',
   days: 'G D',
@@ -212,6 +217,8 @@ function PageLink({ page, ...bits }: LinkBits & { page: Page }): ReactNode {
       return <Link to="/routines" {...bits} />;
     case 'improvements':
       return <Link to="/improvements" {...bits} />;
+    case 'vault':
+      return <Link to="/vault" {...bits} />;
     case 'sessions':
       return <Link to="/sessions/{-$id}" params={{ id: undefined }} {...bits} />;
     case 'skills':
@@ -447,6 +454,7 @@ export function AppSidebar({
     calendar: path === '/calendar',
     routines: path === '/routines',
     improvements: path === '/improvements',
+    vault: path === '/vault',
     sessions: path.startsWith('/sessions'),
     skills: path.startsWith('/skills'),
     days: path === '/days',
@@ -474,8 +482,13 @@ export function AppSidebar({
   const layout = sidebarLayout(settings?.sidebarOrder, settings?.sidebarHidden);
   // Improvements has no page while its setting is off (docs/improvements.md).
   const improvements = settings?.improvements !== false;
+  // The vault's page shows in the column only while its setting is on (docs/vault.md).
+  const vault = settings?.vault === true;
   const icons = columnIcons(
-    layout.main.filter((id) => id !== 'unread' && (improvements || id !== 'improvements')),
+    layout.main.filter(
+      (id) =>
+        id !== 'unread' && (improvements || id !== 'improvements') && (vault || id !== 'vault'),
+    ),
   );
   const size = 28 * scale;
   const gap = 2 * scale;

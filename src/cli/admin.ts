@@ -237,6 +237,10 @@ async function restoreCommand(input: Input): Promise<void> {
         `${r.files} files from ${new Date(r.manifest.createdAt).toISOString()} (${r.manifest.host})${migrated}`,
     );
     if (r.keptIn) console.log(`the store it replaced: ${r.keptIn}`);
+    if (r.vault)
+      console.log(
+        'the vault is back in place, locked: the master password or the recovery key opens it',
+      );
   } catch (error) {
     if (error instanceof BackupError) die(`restore: ${error.message}`, 1);
     throw error;

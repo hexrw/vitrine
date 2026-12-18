@@ -42,6 +42,7 @@ import {
   parseTerminalsSearch,
   parseTodoSearch,
   parseUsageSearch,
+  parseVaultSearch,
 } from '@/lib/route-search';
 import { rangeOf } from '@/lib/usage-range';
 import { BoardPending, BoardRoute } from '@/routes/board-route';
@@ -185,6 +186,20 @@ const routinesRoute = createRoute({
   component: lazyRouteComponent(
     chunk(() => import('@/routes/routines-route')),
     'RoutinesRoute',
+  ),
+});
+
+/**
+ * The vault: logins and 2FA secrets in one encrypted file (docs/vault.md, "The page"): `/vault`,
+ * New entry (`new`) in the address and nothing else of it.
+ */
+const vaultRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/vault',
+  validateSearch: parseVaultSearch,
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/vault-route')),
+    'VaultRoute',
   ),
 });
 
@@ -419,6 +434,7 @@ const routeTree = rootRoute.addChildren([
   calendarRoute,
   routinesRoute,
   improvementsRoute,
+  vaultRoute,
   agendaRoute,
   inboxRoute,
   trashRoute,

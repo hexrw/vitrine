@@ -244,6 +244,12 @@ export const IMPROVE_ACTIONS = {
   approveRestWords: 'improvements batch changes approve all reviewer decide',
 } as const;
 
+/**
+ * Logins and 2FA secrets in one encrypted file (docs/vault.md): the column's entry. The rest of
+ * its words are in glossary-vault.ts.
+ */
+export const VAULT_PAGE = 'Vault';
+
 export const SKILLS_PAGE = 'Skills';
 export const SKILLS_ABOUT = 'the skills Claude Code loads in your sessions';
 

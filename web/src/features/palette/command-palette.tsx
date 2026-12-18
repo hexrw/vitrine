@@ -1,5 +1,5 @@
 import type { SearchHit, Theme } from '@shared/types';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
   ArrowDownToLine,
@@ -24,6 +24,7 @@ import {
   Lightbulb,
   List,
   ListChecks,
+  Lock,
   type LucideIcon,
   MessageCircle,
   Monitor,
@@ -38,12 +39,15 @@ import {
   Sun,
   Tags,
   Trash2,
+  Vault,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { herdrStatusQuery, hostedSessionsQuery } from '@/api/hosted';
 import { usePatchSettings } from '@/api/mutations';
 import { searchQuery } from '@/api/page-queries';
 import { boardQuery, projectsQuery, settingsQuery } from '@/api/queries';
+import { lockVault } from '@/api/vault';
 import { IconMark } from '@/components/icon-mark';
 import { StatusDot } from '@/components/status-dot';
 import {
@@ -62,6 +66,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useSidebar } from '@/components/ui/sidebar';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { useNow } from '@/hooks/use-now';
 import { type BoardEntry, filterSessions, toEntries } from '@/lib/board';
 import { CONNECTIONS_PALETTE } from '@/lib/connections';
@@ -91,6 +96,13 @@ import {
 } from '@/lib/glossary-reminders';
 import { ROUTINES } from '@/lib/glossary-routines';
 import { TERMINAL } from '@/lib/glossary-terminal';
+import {
+  LOCK_VAULT,
+  NEW_ENTRY,
+  VAULT,
+  VAULT_PAGE,
+  VAULT_PALETTE_WORDS,
+} from '@/lib/glossary-vault';
 import { hitTarget, KIND_TITLE } from '@/lib/hits';
 import { hostedLook, hostedTitle, rowTitle, shortPath } from '@/lib/hosted';
 import { cardMark, hitMark, type MarkOf, projectMark } from '@/lib/icons';
@@ -168,6 +180,7 @@ export default function CommandPalette({
   }
   const { data } = useQuery(boardQuery);
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const now = useNow();
   const projects = useQuery(projectsQuery).data?.projects ?? [];
   const sidebar = useSidebar();
@@ -538,6 +551,39 @@ export default function CommandPalette({
             ),
           },
         ]),
+    // The vault's page says how to turn it on; locking and adding need the setting on.
+    {
+      id: 'vault',
+      label: VAULT_PAGE,
+      words: VAULT_PALETTE_WORDS.page,
+      icon: Vault,
+      hint: hintOf('goVault'),
+      run: then(() => void navigate({ to: '/vault' })),
+    },
+    ...(appSettings?.vault === true
+      ? [
+          {
+            id: 'vault-lock',
+            label: LOCK_VAULT,
+            words: VAULT_PALETTE_WORDS.lock,
+            icon: Lock,
+            run: then(
+              () =>
+                void lockVault(queryClient).then(
+                  () => toast.success(VAULT.toast.locked),
+                  (error: unknown) => toastFailure(VAULT.failed.lock, error),
+                ),
+            ),
+          },
+          {
+            id: 'vault-new-entry',
+            label: NEW_ENTRY,
+            words: VAULT_PALETTE_WORDS.newEntry,
+            icon: Vault,
+            run: then(() => void navigate({ to: '/vault', search: { new: true } })),
+          },
+        ]
+      : []),
     {
       id: 'todo',
       label: TODO_PAGE,

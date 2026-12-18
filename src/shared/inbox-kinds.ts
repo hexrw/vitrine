@@ -252,6 +252,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     on: true,
     from: 'vitrine',
   },
+  {
+    kind: 'vault',
+    label: 'Vault',
+    description:
+      'A session asked for a login or a code while the vault was locked (one, folded), or added a login to it.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
 ];
 
 /** The kind's description, or undefined for a kind this build does not know. */

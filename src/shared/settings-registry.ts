@@ -80,6 +80,12 @@ export const SETTING_GROUPS: SettingGroup[] = [
       'A session Vitrine runs may ask to be woken at a time with a note to itself (vitrine wake). These caps hold every wake-up; only you change them, here or with vitrine settings outside a session. Wake-ups run only while this Mac is awake.',
   },
   {
+    id: 'vault',
+    label: 'Vault',
+    description:
+      'Logins and 2FA secrets kept encrypted on this Mac, opened with a master password. Only you change these, here or with vitrine settings outside a session.',
+  },
+  {
     id: 'improvements',
     label: 'Improvements',
     description:
@@ -94,6 +100,7 @@ const SIDEBAR_OPTIONS: SettingOption[] = [
   { value: 'calendar', label: 'Calendar' },
   { value: 'routines', label: 'Routines' },
   { value: 'improvements', label: 'Improvements' },
+  { value: 'vault', label: 'Vault' },
   { value: 'sessions', label: 'Sessions' },
   { value: 'skills', label: 'Skills' },
   { value: 'days', label: 'Day by day' },
@@ -1417,6 +1424,31 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     pattern: '^([01][0-9]|2[0-3]):00$',
     maxLength: 5,
     hint: 'a whole hour such as 06:00, or empty for any hour',
+    helper: 'never',
+  },
+
+  // ---------------------------------------------------------------------- vault
+  // Whether the vault answers and how long it stays open are the owner's alone: a planted
+  // instruction must not reach them (docs/vault.md).
+  vault: {
+    group: 'vault',
+    type: 'boolean',
+    label: 'Vault',
+    description:
+      'Keep logins and 2FA secrets in an encrypted file on this Mac. Off, the vault answers nothing and its file is left as it is.',
+    default: false,
+    helper: 'never',
+  },
+  vaultLockMinutes: {
+    group: 'vault',
+    type: 'number',
+    label: 'Lock the vault after',
+    description: 'How long the unlocked vault stays open without use before it locks itself.',
+    default: 60,
+    min: 1,
+    max: 1440,
+    step: 1,
+    unit: 'minutes',
     helper: 'never',
   },
 };

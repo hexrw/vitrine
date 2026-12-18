@@ -141,6 +141,7 @@ export function RootLayout(): ReactNode {
     goCalendar: () => void navigate({ to: '/calendar' }),
     goRoutines: () => void navigate({ to: '/routines' }),
     goImprovements: () => void navigate({ to: '/improvements' }),
+    goVault: () => void navigate({ to: '/vault' }),
     goMaster: () => {
       if (settings?.master !== false) void navigate({ to: '/master' });
     },

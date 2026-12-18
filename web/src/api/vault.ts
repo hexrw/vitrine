@@ -1,0 +1,121 @@
+// The vault's routes (docs/vault.md, "Routes"), all on the terminal bridge, so each call carries
+// the terminal token (bridgeApi); fetch sends the page's own Sec-Fetch-Site, which they also need.
+// Only answers that hold no value go through the query cache: the status, the vaults, the entries'
+// summaries and the record, all under VAULT_OPEN_KEY but the status, and removed on lock. The calls
+// that send or answer a secret (setup, unlock, a password change, reveal, a code, an entry's add or
+// change) are plain functions, not mutations, so neither what they send nor what they answer is
+// kept in react-query's mutation cache: the component that asked holds the answer in its state.
+// The bridge's GET answers carry no ETag, so client.ts keeps none of them in memory either.
+import type {
+  VaultCodeRequest,
+  VaultCodeResponse,
+  VaultEntriesResponse,
+  VaultEntryInput,
+  VaultEntryResponse,
+  VaultPasswordRequest,
+  VaultRevealRequest,
+  VaultRevealResponse,
+  VaultSaved,
+  VaultSetupResponse,
+  VaultStatus,
+  VaultStatusResponse,
+  VaultsResponse,
+  VaultUnlockRequest,
+  VaultUsesResponse,
+} from '@shared/types';
+import { type QueryClient, queryOptions } from '@tanstack/react-query';
+import { ApiError, jsonBody } from './client';
+import { bridgeApi } from './hosted';
+
+export const VAULT_KEY = ['vault'] as const;
+export const VAULT_STATUS_KEY = [...VAULT_KEY, 'status'] as const;
+/** What only an unlocked vault answers (names, counts, the record): dropped on lock. */
+export const VAULT_OPEN_KEY = [...VAULT_KEY, 'open'] as const;
+
+export const vaultStatusQuery = queryOptions({
+  queryKey: VAULT_STATUS_KEY,
+  queryFn: ({ signal }) => bridgeApi<VaultStatusResponse>('/api/vault', { signal }),
+  // The server locks an idle vault by itself; asking now and then lets the page follow it.
+  refetchInterval: 30_000,
+  retry: false,
+});
+
+export const vaultsQuery = queryOptions({
+  queryKey: [...VAULT_OPEN_KEY, 'vaults'],
+  queryFn: ({ signal }) => bridgeApi<VaultsResponse>('/api/vault/vaults', { signal }),
+  retry: false,
+});
+
+/** Every entry's summary, of every vault: the page filters by vault and search itself. */
+export const vaultEntriesQuery = queryOptions({
+  queryKey: [...VAULT_OPEN_KEY, 'entries'],
+  queryFn: ({ signal }) => bridgeApi<VaultEntriesResponse>('/api/vault/entries', { signal }),
+  retry: false,
+});
+
+/** The record, newest first: of one entry, or of the whole vault (`null`). */
+export const vaultUsesQuery = (entryId: string | null) =>
+  queryOptions({
+    queryKey: [...VAULT_OPEN_KEY, 'uses', entryId ?? '*'],
+    queryFn: ({ signal }) =>
+      bridgeApi<VaultUsesResponse>(
+        `/api/vault/uses?limit=200${entryId ? `&entry=${encodeURIComponent(entryId)}` : ''}`,
+        { signal },
+      ),
+    retry: false,
+  });
+
+/** A refusal that means the vault is no longer open to this page: locked (423) or off (403). */
+export const closedVault = (error: unknown): boolean =>
+  error instanceof ApiError && (error.status === 423 || error.status === 403);
+
+/** A wrong master password or recovery key (401). */
+export const wrongKey = (error: unknown): boolean =>
+  error instanceof ApiError && error.status === 401;
+
+/**
+ * Forgets everything the open vault answered (names, counts, the record) and, when given, sets
+ * the status the server answered: on lock, on an idle lock noticed, on leaving the page.
+ */
+export function forgetOpenVault(queryClient: QueryClient, status?: VaultStatus): void {
+  void queryClient.cancelQueries({ queryKey: VAULT_OPEN_KEY });
+  queryClient.removeQueries({ queryKey: VAULT_OPEN_KEY });
+  if (status) queryClient.setQueryData<VaultStatusResponse>(VAULT_STATUS_KEY, { status });
+}
+
+/** After a change: the vaults' counts, the entries and the record are read again. */
+export const refreshOpenVault = (queryClient: QueryClient): Promise<void> =>
+  queryClient.invalidateQueries({ queryKey: VAULT_OPEN_KEY });
+
+const post = <T>(path: string, body: unknown = {}) =>
+  bridgeApi<T>(path, { method: 'POST', body: jsonBody(body) });
+
+const entryPath = (id: string, action = '') =>
+  `/api/vault/entries/${encodeURIComponent(id)}${action ? `/${action}` : ''}`;
+
+export const vaultCalls = {
+  setup: (password: string) => post<VaultSetupResponse>('/api/vault/setup', { password }),
+  unlock: (request: VaultUnlockRequest) => post<VaultStatusResponse>('/api/vault/unlock', request),
+  lock: () => post<VaultStatusResponse>('/api/vault/lock'),
+  changePassword: (request: VaultPasswordRequest) =>
+    post<VaultStatusResponse>('/api/vault/password', request),
+  reveal: (id: string, request: VaultRevealRequest) =>
+    post<VaultRevealResponse>(entryPath(id, 'reveal'), request),
+  /** `refresh`: asked again by the open sheet as a step ends, which does not keep the vault open. */
+  code: (id: string, refresh = false) =>
+    post<VaultCodeResponse>(entryPath(id, 'code'), { refresh } satisfies VaultCodeRequest),
+  addEntry: (input: VaultEntryInput) => post<VaultEntryResponse>('/api/vault/entries', input),
+  changeEntry: (id: string, input: VaultEntryInput) =>
+    bridgeApi<VaultEntryResponse>(entryPath(id), { method: 'PATCH', body: jsonBody(input) }),
+  deleteEntry: (id: string) => bridgeApi<{ ok: true }>(entryPath(id), { method: 'DELETE' }),
+  addVault: (body: { name: string; projectId: string }) =>
+    post<VaultSaved>('/api/vault/vaults', body),
+  deleteVault: (id: string) =>
+    bridgeApi<{ ok: true }>(`/api/vault/vaults/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+};
+
+/** Lock now, from anywhere (the palette): the open vault's answers go with it. */
+export async function lockVault(queryClient: QueryClient): Promise<void> {
+  const answer = await vaultCalls.lock();
+  forgetOpenVault(queryClient, answer.status);
+}

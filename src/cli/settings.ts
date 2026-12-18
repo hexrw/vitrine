@@ -77,14 +77,15 @@ function get(input: Input): void {
 }
 
 /**
- * Inside a Claude Code session the Scheduling and Improvements groups' settings are refused: the
- * caps and the switches that bound what sessions may schedule or suggest are the owner's
- * (docs/scheduling.md, docs/improvements.md).
+ * Inside a Claude Code session the Scheduling, Improvements and Vault groups' settings are
+ * refused: the caps and the switches that bound what sessions may schedule, suggest or open are
+ * the owner's (docs/scheduling.md, docs/improvements.md, docs/vault.md).
  */
 const insideSession = () => !!(process.env.CLAUDE_CODE_SESSION_ID || process.env.VITRINE_TERMINAL);
 const OWNERS_GROUPS: Partial<Record<SettingDefinition['group'], string>> = {
   scheduling: 'Scheduling',
   improvements: 'Improvements',
+  vault: 'Vault',
 };
 function ownersOnly(def: SettingDefinition): void {
   const group = OWNERS_GROUPS[def.group];

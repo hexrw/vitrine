@@ -21,6 +21,7 @@ import { SESSION } from './session.ts';
 import { SETTINGS_COMMANDS } from './settings.ts';
 import { SLOT } from './slot.ts';
 import { SUGGEST } from './suggest.ts';
+import { VAULT } from './vault.ts';
 import { WAKE } from './wake.ts';
 
 // biome-ignore format: a list
@@ -36,6 +37,7 @@ const ORDER = [
   'slot status', 'slot queue', 'slot acquire', 'slot release', 'slot keep', 'slot unkeep',
   'slot count', 'slot on', 'slot off',
   'classify', 'compact', 'compact path', 'wake', 'remind', 'routine', 'suggest',
+  'vault run', 'vault code', 'vault find', 'vault list', 'vault get', 'vault add',
   'master status', 'master on', 'master off',
   'session list', 'session new', 'session attach', 'session prompt', 'session keys',
   'session wait', 'session read', 'session stop', 'session wake', 'session rename', 'session rm',
@@ -44,7 +46,7 @@ const ORDER = [
 // biome-ignore format: a list
 const COMMANDS = [
   ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...SLOT,
-  ...SESSION, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER,
+  ...SESSION, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...VAULT,
 ].sort(
   (a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name),
 );
@@ -76,7 +78,7 @@ async function main(argv: string[]): Promise<void> {
   // `vitrine slot` and `vitrine master` alone: their status.
   const bare = (name === 'slot' || name === 'master') && rest.length === 0;
   const { spec, args } = lookup(name, bare ? ['status'] : rest);
-  const grouped = name === 'session' || name === 'slot' || name === 'master';
+  const grouped = name === 'session' || name === 'slot' || name === 'master' || name === 'vault';
   if (!spec && grouped && (!rest[0] || rest[0] === '-h' || rest[0] === '--help')) {
     console.log(mainHelp(COMMANDS));
     return;
