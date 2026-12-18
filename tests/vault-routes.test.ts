@@ -26,6 +26,7 @@ import type {
   VaultAgentListResponse,
   VaultAgentRunResponse,
   VaultCodeResponse,
+  VaultEntriesResponse,
   VaultEntryResponse,
   VaultRevealResponse,
   VaultSetupResponse,
@@ -336,6 +337,11 @@ describe('the routes of vitrine vault', () => {
   test('set up for the cases below: two projects, their vaults, entries in each', async () => {
     setSettings(db, { vault: true });
     expect((await send('POST', '/api/vault/unlock', { password: MASTER })).status).toBe(200);
+    // The page's cases above left their entry in Global: the cases below see only their own.
+    const left = (await send('GET', '/api/vault/entries')).json() as VaultEntriesResponse;
+    for (const entry of left.entries) {
+      expect((await send('DELETE', `/api/vault/entries/${entry.id}`)).status).toBe(200);
+    }
     db.insert(t.projects)
       .values([
         { id: 'p-shop', name: 'shop', createdAt: 1, updatedAt: 1 },

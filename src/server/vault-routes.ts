@@ -78,19 +78,34 @@ function fromOwnPage(c: Context): boolean {
 export const MAX_BODY_BYTES = 4 * 1024 * 1024;
 export const TOO_LARGE = 'The request is larger than the vault takes (4 MiB).';
 
+/**
+ * A request's body as text, or null when it is over MAX_BODY_BYTES. A refused body is still read
+ * to its end, nothing of it kept: left unread, it stalls the next request on the same connection.
+ * A chunked body (no Content-Length) is held only up to the limit.
+ */
+async function cappedText(req: Request): Promise<string | null> {
+  const reader = req.body?.getReader();
+  if (!reader) return '';
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size <= MAX_BODY_BYTES) chunks.push(value);
+      else chunks.length = 0;
+    }
+  } catch {
+    return '';
+  }
+  return size > MAX_BODY_BYTES ? null : Buffer.concat(chunks).toString('utf8');
+}
+
 /** A request's JSON object; one over MAX_BODY_BYTES is refused before it is parsed. */
 export async function body(c: Context): Promise<Record<string, unknown>> {
-  if (Number(c.req.header('content-length') ?? 0) > MAX_BODY_BYTES) {
-    throw new VaultError('bad-input', TOO_LARGE);
-  }
-  let text = '';
-  try {
-    text = await c.req.text();
-  } catch {
-    text = '';
-  }
-  if (Buffer.byteLength(text, 'utf8') > MAX_BODY_BYTES)
-    throw new VaultError('bad-input', TOO_LARGE);
+  const text = await cappedText(c.req.raw);
+  if (text === null) throw new VaultError('bad-input', TOO_LARGE);
   let value: unknown;
   try {
     value = JSON.parse(text);

@@ -53,7 +53,7 @@ test('set up, an entry with a 2FA code, reveal, search, move, delete, lock and u
   const add = async (name: string, site: string, extra: () => Promise<void> = async () => {}) => {
     await page.getByRole('button', { name: 'New entry' }).first().click();
     const form = page.locator('[data-vault-entry-form]');
-    await form.getByLabel('Name').fill(name);
+    await form.getByLabel('Name', { exact: true }).fill(name);
     await form.getByLabel('Site').fill(site);
     await extra();
     await form.getByRole('button', { name: 'Add entry' }).click();
@@ -73,7 +73,7 @@ test('set up, an entry with a 2FA code, reveal, search, move, delete, lock and u
   await expect(shopRow.locator('[data-vault-has-2fa]')).toBeVisible();
 
   // Its sheet: a six-digit code with its countdown, the password as dots.
-  await shopRow.getByRole('button', { name: 'Example shop' }).click();
+  await shopRow.getByRole('button', { name: 'Example shop', exact: true }).click();
   const sheet = page.locator('[data-vault-entry-sheet]');
   await expect(sheet.locator('[data-vault-code]')).toHaveText(/^\d{3} \d{3}$/);
   const left = Number(
@@ -96,7 +96,7 @@ test('set up, an entry with a 2FA code, reveal, search, move, delete, lock and u
   await expect(secret).toHaveText(PASSWORD);
   await page.keyboard.press('Escape');
   await expect(sheet).toBeHidden();
-  await shopRow.getByRole('button', { name: 'Example shop' }).click();
+  await shopRow.getByRole('button', { name: 'Example shop', exact: true }).click();
   await expect(page.locator('[data-vault-secret="password"]')).not.toContainText(PASSWORD);
   await page.keyboard.press('Escape');
 
@@ -140,9 +140,10 @@ test('set up, an entry with a 2FA code, reveal, search, move, delete, lock and u
   await page.getByRole('button', { name: 'Lock the vault' }).click();
   const locked = page.locator('[data-vault-locked]');
   await expect(locked).toBeVisible();
-  const shown = (await page.locator('body').textContent()) ?? '';
+  // The toasts naming an entry leave as the vault locks: within their 200 ms way out, well
+  // before the 4 s after which they would close by themselves.
   for (const name of ['Mail', 'Example shop', 'mail.example.com', 'Global']) {
-    expect(shown).not.toContain(name);
+    await expect(page.locator('body')).not.toContainText(name, { timeout: 2000 });
   }
   await expect(page.locator('[data-vault-row], [data-vault-tabs], [data-vault-count]')).toHaveCount(
     0,

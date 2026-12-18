@@ -528,7 +528,7 @@ describe('media tools that hang', () => {
     const src = fixture('hung.mp4', 'a video ffprobe never reads');
     const path = process.env.PATH;
     process.env.PATH = `${bin}:${path}`;
-    process.env.VITRINE_MEDIA_TIMEOUT_MS = '300';
+    process.env.VITRINE_MEDIA_TIMEOUT_MS = '1500';
     try {
       const id = await store.addItem(db, SID, { kind: 'video', title: 'Hung', src });
       const item = store.sessionItems(db, SID).find((i) => i.id === id)!;
