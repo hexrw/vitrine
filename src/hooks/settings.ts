@@ -1,14 +1,14 @@
 // Vitrine's hooks in Claude Code's settings.json. Each one is a command hook
 // that runs `<vitrine> hook <event>`; that command text is the marker, so a
 // second install changes nothing and an uninstall removes exactly these
-// entries. The heavy slot's two hooks (PreToolUse on Bash, SessionEnd) go in
-// only while "Coordinate heavy commands" is on; an install with it off takes
-// them out. With the hooks goes one allow rule, `Bash(vitrine compact *)`, so
-// a session can hand off and compact itself without a permission prompt in
-// any mode (docs/compaction.md); uninstall removes exactly that string. The
+// entries. The heavy slot's hooks (SLOT_HOOKS) go in only while "Coordinate
+// heavy commands" is on; an install with it off takes them out. With the hooks
+// go the allow rules (ALLOW_RULES), so a session runs those commands without a
+// permission prompt in any mode; uninstall removes exactly those strings. The
 // file is edited in place: formatting, comments, key order and every other
 // hook and rule stay as they were. The write goes through a temp file and a
-// rename, and the first change keeps a copy (settings.json.vitrine-backup).
+// rename, and the first change keeps a copy (backupPath), which uninstalling
+// through `vitrine hooks uninstall` removes.
 import {
   chmodSync,
   copyFileSync,
@@ -426,6 +426,10 @@ export interface WriteResult {
   backup: string | null;
 }
 
+/** The copy of a settings file kept before Vitrine's first change: beside the file a link points at. */
+export const backupPath = (path: string): string =>
+  `${existsSync(path) ? realpathSync(path) : path}.vitrine-backup`;
+
 /**
  * Applies `edit` to the settings file. Writes only when the text changes,
  * through a temp file and a rename (a link is followed, so a settings file
@@ -444,7 +448,7 @@ export function editSettingsFile(
   if (dryRun) return { changed: true, backup: null };
   mkdirSync(dirname(target), { recursive: true });
   let backup: string | null = null;
-  const copy = `${target}.vitrine-backup`;
+  const copy = backupPath(path);
   if (exists && !existsSync(copy)) {
     copyFileSync(target, copy);
     backup = copy;

@@ -17,46 +17,122 @@ A local board of Claude Code sessions and what each one produced: videos, screen
 | Shared types | `src/shared/types.ts` | The contract between the server and the UI |
 | Capture | `capture/run.mjs` | Headless Chromium through Playwright under Node, for `record` and `shot` |
 | Agent instructions | `instructions.md`, `skills/` | Installed into `~/.claude` by `install.sh` |
-| Hooks | `src/hooks/`, run by `vitrine hook` | Claude Code hooks `install.sh` adds to `~/.claude/settings.json`: the card after compaction, the task-type classifier, reminders to record changes outside version control and how the work was confirmed, what the owner did with the session's action items and said of its checks; and two `http` hooks to the server for the chat view (the reply's lines, the cards) |
+| Hooks | `src/hooks/`, run by `vitrine hook` | Claude Code hooks `install.sh` adds to `~/.claude/settings.json`: the card after compaction, the task-type classifier, reminders to record changes outside version control and how the work was confirmed, what the owner did with the session's action items and said of its checks; and `http` hooks to the server for the chat view (the reply's lines, the cards). Listed in [What it changes on your machine](#what-it-changes-on-your-machine) |
 | Helper | `src/server/helper/`, `src/core/agent/` | A small Claude conversation in the web server that finds sessions, opens pages, changes settings and proposes sessions. See [The helper](#the-helper) |
 | Master agent | `src/server/master/`, `src/core/agent/` | One chat in the web server that knows every session and manages them: starts, wakes, stops, puts to sleep, compacts, archives, keeps awake and renames, as cards you press or at once when you pick the session with @. See [The master agent](#the-master-agent) |
 | Ansible | `ansible/`, run by `./deploy` | Installs on this or other machines, with secrets from an encrypted vault |
 
 ## Install on a machine
 
-Two ways to the same install. Both are safe to run again: they change only what differs, so run them again after moving or updating the folder.
+Install with `./install.sh`, on your own Mac or Linux machine, with your own Claude Code. The Ansible deploy is for the repository's own machines ([below](#for-the-repositorys-own-deploy)).
 
-| Way | Command | For |
+### Before you start
+
+| Need | Why | Check or get it |
 |---|---|---|
-| `install.sh` | `./install.sh` | This machine, without secrets |
-| Ansible | `./deploy` | This machine with secrets, or other machines over SSH. Runs `install.sh` for the shared steps |
+| macOS or Linux | The services are launchd agents or systemd user units | |
+| Bun 1.3 or newer | Runs the install; the build fetches the exact Bun `package.json` pins | `bun --version`; `curl -fsSL https://bun.sh/install \| bash` |
+| Claude Code 2.1.326 or newer, logged in | The sessions Vitrine shows and runs, and the small model calls below | `claude --version`; run `claude` once to log in |
+| git | To clone and update this folder | `git --version` |
+| Node | Only for screenshots and recordings (`vitrine shot`, `vitrine record`) | `node --version` |
+| ffmpeg (optional) | Thumbnails, posters, video lengths, cropping and smaller videos | `ffmpeg -version` |
+| `~/.local/bin` on your PATH | Where the `vitrine` command goes | The install prints the line to add when it is missing |
 
-### install.sh
+### Install
 
 ```bash
 git clone https://github.com/hexrw/vitrine && cd vitrine
 ./install.sh
+```
+
+The install builds first, inside this folder (the first build takes a while). Then it lists everything it will write outside the folder, with your real paths (the next section), and asks `Continue? [y/N]`. Nothing outside the folder is written before you answer yes. Without a terminal (a script, a provisioning tool) it stops with exit 2 unless you pass `--yes`. At the end it prints the board's address (`http://localhost:4747` by default), `vitrine doctor` to check the install, and three commands to try first:
+
+```bash
+vitrine open                # the board in your browser
 vitrine setup-browser       # once: Vitrine's own Playwright and Chromium, for record and shot
 vitrine import-history      # optional: add the last 30 days of sessions
 ```
 
-`install.sh` builds when the sources changed since the last build (the packages, the UI into `web/dist`, the command into `dist/vitrine`), links `vitrine` into `~/.local/bin`, links the skills into `~/.claude/skills`, writes a marked block into `~/.claude/CLAUDE.md`, adds Vitrine's four command hooks, the chat view's two `http` hooks and the allow rule for `vitrine compact` to `~/.claude/settings.json` (see [Records and hooks](#records-and-hooks)), and runs `dist/vitrine serve` and `dist/vitrine session daemon` as launchd agents (macOS) or systemd user units (Linux). It prints a `changed:` line for each change.
-
 | Flag | Does |
 |---|---|
+| `--yes` | Goes ahead without asking (also `VITRINE_INSTALL_YES=1`) |
 | `--no-build` | Uses what is already built in `dist/` and `web/dist/` |
 | `--rebuild` | Builds even when the sources did not change |
 | `--no-service` | Everything except the server and the session daemon |
 | `--no-sessions` | Everything except the session daemon |
 | `--restart-sessions` | Restarts the session daemon even when nothing requires it, so it runs the new build; its running sessions end and come back sleeping |
 | `--no-instructions` | Leaves `~/.claude/CLAUDE.md` alone: no Vitrine block written, updated or removed |
-| `--no-hooks` | Leaves `~/.claude/settings.json` alone: no Vitrine hooks added, updated or removed |
-| `--dry-run` | Changes nothing; prints what would change |
-| `--uninstall` | Removes this folder's links, the CLAUDE.md block, the hooks, its server and its session daemon. Keeps `data/` |
+| `--no-hooks` | Leaves `~/.claude/settings.json` and the `ask_owner` entry alone: no Vitrine hooks or rules added, updated or removed |
+| `--dry-run` | Changes nothing and asks nothing; prints a `would change:` line for each change |
+| `--uninstall` | Removes what the install wrote outside this folder (below). Keeps your data |
 
-Needs `bun` 1.3 or newer to run the install; the build uses the Bun `package.json` pins (see [Development](#development)). `record` and `shot` also need `node`; `setup-browser` runs `bun install` here and downloads the Chromium of the Playwright version pinned in `package.json`, unless it is already cached. Without it, the Playwright of the project the command runs from is tried, with the installed Google Chrome as the browser. `ffmpeg` adds thumbnails, posters, video lengths, cropping and smaller videos.
+It prints a `changed:` line for each change and is safe to run again: it changes only what differs. `./install.sh --help` lists the flags and the settings it reads from the environment ([Settings](#settings)). `setup-browser` runs `bun install` here and downloads the Chromium of the Playwright version pinned in `package.json`, unless it is already cached; without it, the Playwright of the project the command runs from is tried, with the installed Google Chrome as the browser.
 
-### Ansible
+### What it changes on your machine
+
+Outside this folder, and only after you say yes. The install prints this list with your real paths before it asks; an update lists only what changes.
+
+| What | Where | Why |
+|---|---|---|
+| The `vitrine` command | `~/.local/bin/vitrine`, a link to `dist/vitrine` (`VITRINE_BIN_DIR` moves it) | You and your sessions run it |
+| Skills | One link per folder of `skills/` in `~/.claude/skills` | They teach Claude Code how to publish, record, ask and keep the card |
+| Instructions | A marked block in `~/.claude/CLAUDE.md`, from `instructions.md` | It tells every Claude Code session on this machine how to use Vitrine |
+| Hooks and allow rules | `~/.claude/settings.json`, copied first to `settings.json.vitrine-backup` | Listed below. Everything else in the file stays as it was |
+| The `ask_owner` tool | A user-scope MCP server named `vitrine` in `~/.claude.json` (`claude mcp add --scope user`) | Sessions ask you questions on the board ([docs/questions.md](docs/questions.md)) |
+| Two background services | launchd agents `com.vitrine.server` and `com.vitrine.sessions` in `~/Library/LaunchAgents` (macOS); systemd user units `vitrine.service` and `vitrine-sessions.service` (Linux) | The board at `http://localhost:4747`, listening on `127.0.0.1:4747` only ([On a server](#on-a-server)), and the terminals of the sessions Vitrine runs |
+| Your data | `data/` in this folder (`VITRINE_HOME` moves it) | The database, files, settings and logs |
+
+The task-type classifier sends each session's first prompts to a small model (`haiku` by default) through your own `claude` login, so it counts against your Claude plan. `VITRINE_CLASSIFIER_MODEL=off ./install.sh` turns it off.
+
+Hooks in `settings.json`. The command hooks run `~/.local/bin/vitrine hook <name>` and are marked by that command, so installing again changes nothing and uninstalling removes only them; the `http` hooks post to the board with a secret of their own (`<data>/hooks/token`), and a board that is down makes them fail silently.
+
+| Hook | What it is for |
+|---|---|
+| `SessionStart` | The session's card, also after compaction, with its handoff |
+| `UserPromptSubmit` | Your answers waiting for the next prompt, the task-type classifier, compaction reminders |
+| `PostToolUse` | On Bash, file edits and MCP tools: reminders to record changes outside version control and how the work was confirmed, an icon, compaction reminders |
+| `PostToolUseFailure` | On Bash: the same command failing again and again ([docs/improvements.md](docs/improvements.md)) |
+| `Stop` | A compaction reminder that went unanswered ([Self-compaction](#self-compaction)) |
+| `MessageDisplay` | `http`: the chat view's lines ([docs/chat.md](docs/chat.md)) |
+| `PermissionRequest` | `http`: permission prompts answered from the board ([docs/chat.md](docs/chat.md)) |
+| `PreToolUse` | On `AskUserQuestion` while the question tool is on (the default); on Bash while "Coordinate heavy commands" is on ([Heavy commands](#heavy-commands)) |
+| `SessionEnd` | Frees a session's heavy slot; only while "Coordinate heavy commands" is on |
+
+Allow rules in `permissions.allow`, so a session does these without a permission prompt:
+
+| Allow rule | Lets a session |
+|---|---|
+| `Bash(vitrine compact *)` | Compact itself with a handoff ([Self-compaction](#self-compaction)) |
+| `Bash(vitrine wake *)` | Ask to be woken later ([Wake-ups](#wake-ups)) |
+| `Bash(vitrine remind *)` | Set a reminder for you |
+| `Bash(vitrine routine *)` | Propose a routine; it runs nothing until you accept it ([Routines](#routines)) |
+| `mcp__vitrine__ask_owner` | Ask you a question on the board |
+| `Bash(vitrine suggest *)` | Suggest an improvement ([docs/improvements.md](docs/improvements.md)) |
+| `Bash(vitrine vault *)` | Use a login or 2FA code you keep in the vault, each use recorded ([docs/vault.md](docs/vault.md)) |
+
+`vitrine hooks` shows what is installed, `vitrine hooks install --plan` what an install would change, and `vitrine hooks install|uninstall` changes it by hand.
+
+### Update
+
+```bash
+git pull && ./install.sh
+```
+
+Run the install right after the pull: the skills are links into this folder, so the pull changes what every session reads at once, and the hooks call the built command. The install rebuilds when the sources changed and restarts the server. It lists and asks only when something outside the folder changes (a new hook, rule or skill, a changed service); otherwise it asks nothing.
+
+The session daemon keeps running the build it started with, so the sessions in its terminals go on. The install restarts it by itself only when its protocol changed, and says so. `./install.sh --restart-sessions` restarts it now, to run the new build: every terminal it runs ends, and those sessions come back sleeping and resume when you open or prompt them. `vitrine doctor` says when the daemon runs older code.
+
+### Uninstall and what stays
+
+```bash
+./install.sh --uninstall
+```
+
+It lists what it will remove and asks the same way: the command link, the skill links, the `CLAUDE.md` block, the hooks and allow rules with `settings.json.vitrine-backup`, the `ask_owner` entry, and both services (the sessions running in the daemon end). It leaves, and prints where: your data (`data/`, or `VITRINE_HOME`), Playwright's browsers if `vitrine setup-browser` downloaded them (`~/Library/Caches/ms-playwright` on macOS, `~/.cache/ms-playwright` on Linux, shared with any other project using Playwright), and this folder. Nothing else of Vitrine's stays on the machine; delete those to remove the rest.
+
+### For the repository's own deploy
+
+`./deploy` and the Ansible role install Vitrine with the provider tokens from an encrypted vault, on this machine or others over SSH. They need the maintainer's vault password and are not for a normal install. The role runs `./install.sh --yes` for the shared steps, so both ways install the same thing.
 
 ```bash
 git clone https://github.com/hexrw/vitrine && cd vitrine
@@ -244,7 +320,7 @@ The **To do** page (`/todo`, `G I`, with the count of open items beside it in th
 
 Open action items and open questions expire `todoExpiryDays` (Settings, default 30) after their last change, and leave the list for the closed view; closed action items and expired questions go for good after the trash's retention. The server sweeps at start and every hour; `vitrine action sweep` does the same by hand. When the owner prompts a session whose open items nobody changed for `todoRemindAfterDays` (default 3, 0 never), Vitrine's prompt hook tells it so in one line, at most once a day, with `vitrine action list` to list them, so the session closes or updates them. Records of fact (decisions, checks, what the owner did, changes outside version control) never expire.
 
-`install.sh` adds five command hooks to `settings.json`, marked by their command (`<bin>/vitrine hook ...`), so running it again changes nothing and `--uninstall` removes only them; two more while "Coordinate heavy commands" is on ([Heavy commands](#heavy-commands)). With them go allow rules, `Bash(vitrine compact *)`, `Bash(vitrine wake *)`, `Bash(vitrine remind *)`, `Bash(vitrine routine *)`, `Bash(vitrine suggest *)` and `Bash(vitrine vault *)` in `permissions.allow`, so a session compacts itself, asks to be woken, sets a reminder, proposes a routine, suggests an improvement or uses a login from the vault without a permission prompt ([Self-compaction](#self-compaction), [Wake-ups](#wake-ups), [docs/improvements.md](docs/improvements.md), [docs/vault.md](docs/vault.md)); uninstall removes exactly those rules. The file keeps its formatting and every other setting; the first change keeps `settings.json.vitrine-backup`. `vitrine hooks` shows them, `vitrine hooks install|uninstall` (or `remove`) changes them by hand. The same command writes the chat view's two `http` hooks, `MessageDisplay` and `PermissionRequest`, posting to this install's server with a secret of its own (`<data>/hooks/token`); a server that is down makes them fail silently and changes nothing in any session ([docs/chat.md](docs/chat.md)).
+`install.sh` adds Vitrine's hooks and allow rules to `settings.json`; [What it changes on your machine](#what-it-changes-on-your-machine) lists each one and what it is for, and `vitrine hooks install --plan` prints what an install would change. The command hooks are marked by their command (`<bin>/vitrine hook ...`), so running it again changes nothing and `--uninstall` removes only them and exactly those rules; the heavy slot's go in only while "Coordinate heavy commands" is on ([Heavy commands](#heavy-commands)). The file keeps its formatting and every other setting; the first change keeps `settings.json.vitrine-backup`, which uninstalling removes. `vitrine hooks` shows them, `vitrine hooks install|uninstall` (or `remove`) changes them by hand. The chat view's `http` hooks, `MessageDisplay` and `PermissionRequest`, post to this install's server with a secret of its own (`<data>/hooks/token`); a server that is down makes them fail silently and changes nothing in any session ([docs/chat.md](docs/chat.md)).
 
 | Event | Does | Adds to the session |
 |---|---|---|

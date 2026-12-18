@@ -7,16 +7,17 @@ An install is a checkout of this repository with a built `dist/vitrine` and `web
 `./install.sh` is safe to run again: it changes only what differs and prints one `changed:` line per change (`would change:` with `--dry-run`). `./install.sh --help` and the README's "Install on a machine" list its flags. In order, it:
 
 1. Builds when the sources changed since the last build: a SHA-256 of `package.json` (which holds the Bun pin), `bun.lock`, `tsconfig.json`, `scripts/`, `src/` and `web/` (without `node_modules` and `dist`), compared with `dist/.built-from`. A build runs the machine's Bun, started from `/`, for `bun install --frozen-lockfile` in the root and in `web/`; the root install fetches the pinned Bun. Then `scripts/pinned-bun run build` builds the UI, and `scripts/build-bin` compiles `dist/vitrine` with the pinned Bun and deletes it again unless `dist/vitrine --version` names that Bun. A missing or different pinned Bun fails the build; the machine's Bun never builds the binary.
-2. Writes `<data>/config.json` (host, port, URL, classifier model).
-3. Links `vitrine` into `~/.local/bin` and each folder of `skills/` into `~/.claude/skills`, and writes the marked block from `instructions.md` into `~/.claude/CLAUDE.md`.
-4. Adds Vitrine's four hooks to `~/.claude/settings.json` (SessionStart, UserPromptSubmit, PostToolUse, Stop), keeping everything else in the file.
-5. Writes the services (launchd agents on macOS, systemd user units on Linux) and restarts what needs it (below).
+2. Lists what steps 4 to 6 would write outside the checkout, from a run of them that changes nothing (the hooks and rules from `vitrine hooks install --plan`), and asks `Continue? [y/N]`. An update lists only what changes and asks nothing when nothing there does; `--yes` (or `VITRINE_INSTALL_YES=1`) skips the question, and without a terminal and without `--yes` it stops with exit 2. `--dry-run` never asks.
+3. Writes `<data>/config.json` (host, port, URL, classifier model).
+4. Links `vitrine` into `~/.local/bin` and each folder of `skills/` into `~/.claude/skills`, and writes the marked block from `instructions.md` into `~/.claude/CLAUDE.md`.
+5. Adds Vitrine's hooks and allow rules to `~/.claude/settings.json`, keeping everything else in the file, and registers `ask_owner` (the README's "What it changes on your machine" lists them).
+6. Writes the services (launchd agents on macOS, systemd user units on Linux) and restarts what needs it (below).
 
 The skills are links into the checkout, so updating the checkout changes what every Claude Code session on the machine reads at once, before any build. The hooks call the installed binary, so a build changes what they do. Update the checkout and run the install together.
 
 ## Ansible
 
-`./deploy` runs `ansible/site.yml` against inventory host `local` (this checkout, never cloned or updated) unless `-l` names another host; other options go to `ansible-playbook`. The `vitrine` role installs Bun when none is found, at the pinned version (`vitrine_bun_version` reads `devDependencies.bun`); that Bun only runs `install.sh`. It clones or updates the checkout on other hosts at `vitrine_version`, writes `<data>/secrets.env` from the encrypted vault (`no_log`), sets up `tailscale serve` when asked, and runs `install.sh` with flags taken from role variables. Each `changed:` line of `install.sh` makes the task changed, and `--check` runs it with `--dry-run`. A second run with nothing new reports `changed=0`. Variables and vault commands: `ansible/README.md`.
+`./deploy` runs `ansible/site.yml` against inventory host `local` (this checkout, never cloned or updated) unless `-l` names another host; other options go to `ansible-playbook`. The `vitrine` role installs Bun when none is found, at the pinned version (`vitrine_bun_version` reads `devDependencies.bun`); that Bun only runs `install.sh`. It clones or updates the checkout on other hosts at `vitrine_version`, writes `<data>/secrets.env` from the encrypted vault (`no_log`), sets up `tailscale serve` when asked, and runs `install.sh --yes` with flags taken from role variables. Each `changed:` line of `install.sh` makes the task changed, and `--check` runs it with `--dry-run`. A second run with nothing new reports `changed=0`. Variables and vault commands: `ansible/README.md`.
 
 | Want | Run |
 |---|---|

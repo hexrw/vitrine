@@ -1,0 +1,141 @@
+// What install.sh shows before it asks: `vitrine hooks install --plan` and the lines behind it name
+// every hook and allow rule an install writes, and the README's list of what an install changes
+// names the same ones. install.sh's question itself (the terminal, --yes, exit 2) has no test
+// here: no test runs the installer.
+import { afterAll, describe, expect, test } from 'bun:test';
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { MIN_CLAUDE } from '../src/core/agent/claude.ts';
+import { installChatHooks, uninstallChatHooks } from '../src/hooks/chat-hooks.ts';
+import { installParts, settingsPlan } from '../src/hooks/install-plan.ts';
+import { ALLOW_RULES, HOOKS, installHooks, uninstallHooks } from '../src/hooks/settings.ts';
+import { makeCli, stubClaude } from './run-cli.ts';
+
+const BIN = '/Users/me/.local/bin/vitrine';
+const CHAT = { base: 'http://127.0.0.1:4747', secret: 'secret' };
+/** A whole install's settings: every hook, the heavy slot's and the question tool's included. */
+const full = (text: string, slot = true) =>
+  installChatHooks(installHooks(text, BIN, { slot, ask: true }), CHAT);
+/** Whether a plan line adds the hook of this event (PostToolUse is not PostToolUseFailure). */
+const adds = (line: string, event: string) =>
+  line.startsWith(`add hook ${event}:`) || line.startsWith(`add hook ${event} on `);
+
+describe('settingsPlan', () => {
+  test('a first install names every hook event and every allow rule it writes', () => {
+    const lines = settingsPlan('', full(''), { bin: BIN, slot: true, ask: true });
+    const { events, rules } = installParts();
+    for (const event of events) {
+      expect(lines.filter((l) => adds(l, event))).toHaveLength(1);
+    }
+    for (const rule of rules) expect(lines).toContain(`add allow rule ${rule}`);
+    expect(lines).toHaveLength(events.length + rules.length);
+    expect(lines).toContain(`add hook SessionStart: runs ${BIN} hook session-start`);
+    expect(lines).toContain(
+      `add hook PreToolUse on Bash|AskUserQuestion: runs ${BIN} hook pre-tool`,
+    );
+  });
+
+  test('installing again changes nothing, so the plan is empty', () => {
+    const text = full('{\n  "model": "opus"\n}\n');
+    expect(settingsPlan(text, full(text), { bin: BIN, slot: true, ask: true })).toEqual([]);
+  });
+
+  test('an update lists only what changes', () => {
+    const before = full('');
+    // "Coordinate heavy commands" turned off: the slot's SessionEnd goes, PreToolUse narrows.
+    const after = full(before, false);
+    expect(settingsPlan(before, after, { bin: BIN, slot: false, ask: true })).toEqual([
+      `update hook PreToolUse on AskUserQuestion: runs ${BIN} hook pre-tool`,
+      'remove hook SessionEnd',
+    ]);
+  });
+
+  test('an uninstall removes every hook and rule', () => {
+    const before = full('');
+    const lines = settingsPlan(before, uninstallChatHooks(uninstallHooks(before)), { bin: BIN });
+    const { events, rules } = installParts();
+    expect(lines).toEqual([
+      ...events.map((event) => `remove hook ${event}`),
+      ...rules.map((rule) => `remove allow rule ${rule}`),
+    ]);
+  });
+});
+
+describe("the README's list of what an install changes", () => {
+  const readme = readFileSync(resolve(import.meta.dir, '../README.md'), 'utf8');
+  /** The text of a `###` section, up to the next heading. */
+  const section = (title: string): string => {
+    const start = readme.indexOf(`\n### ${title}\n`);
+    expect(start).toBeGreaterThan(-1);
+    const rest = readme.slice(start + title.length + 6);
+    return rest.slice(0, rest.search(/\n#{2,3} /));
+  };
+  /** The first cell of each row of the table whose header starts with `header`, unquoted. */
+  const column = (text: string, header: string): string[] => {
+    const lines = text.split('\n');
+    const at = lines.findIndex((l) => l.startsWith(`| ${header} |`));
+    expect(at).toBeGreaterThan(-1);
+    const rows: string[] = [];
+    for (const line of lines.slice(at + 2)) {
+      if (!line.startsWith('|')) break;
+      rows.push(/^\| `([^`]+)` \|/.exec(line)?.[1] ?? line);
+    }
+    return rows;
+  };
+
+  test('names every hook event and allow rule of the code, and no other', () => {
+    const text = section('What it changes on your machine');
+    const { events, rules } = installParts();
+    expect(column(text, 'Hook').sort()).toEqual([...events].sort());
+    expect(column(text, 'Allow rule').sort()).toEqual([...rules].sort());
+  });
+
+  test('names the Claude Code version the code requires', () => {
+    expect(section('Before you start')).toContain(`Claude Code ${MIN_CLAUDE} or newer`);
+  });
+});
+
+describe('vitrine hooks install --plan', () => {
+  const cli = makeCli('vitrine-install-plan-', 'unused');
+  afterAll(() => rmSync(cli.home, { recursive: true, force: true }));
+  const settings = join(cli.claude, 'settings.json');
+  const USERS = '{\n  "model": "opus"\n}\n';
+  // A claude command that is there but never run: a plan changes nothing.
+  const stub = join(cli.home, 'bin');
+  const env = { VITRINE_CLAUDE_BIN: stubClaude(stub, '') };
+  const hooks = (...args: string[]) => cli.run(['hooks', ...args, '--bin', BIN], { env });
+
+  test('lists every part, writes nothing, then nothing once installed', async () => {
+    writeFileSync(settings, USERS);
+    const copy = `${realpathSync(settings)}.vitrine-backup`;
+    const plan = await hooks('install', '--plan');
+    expect(plan.code).toBe(0);
+    const lines = plan.out.trim().split('\n');
+    for (const event of [...HOOKS.map((s) => s.event), 'MessageDisplay', 'PermissionRequest']) {
+      expect(lines.some((l) => adds(l, event))).toBe(true);
+    }
+    for (const rule of ALLOW_RULES) expect(lines).toContain(`add allow rule ${rule}`);
+    expect(lines).toContain(`copy ${settings} to ${copy} first`);
+    expect(lines.some((l) => l.startsWith('add the ask_owner tool for every session'))).toBe(true);
+    expect(readFileSync(settings, 'utf8')).toBe(USERS);
+    expect(existsSync(copy)).toBe(false);
+    expect(existsSync(join(stub, 'claude.args'))).toBe(false);
+  });
+
+  test('after an install it lists nothing; an uninstall plan lists the removals', async () => {
+    writeFileSync(settings, USERS);
+    // Without a claude command: the hooks and rules alone.
+    await cli.run(['hooks', 'install', '--bin', BIN]);
+    expect((await cli.run(['hooks', 'install', '--plan', '--bin', BIN])).out).toBe('');
+    const installed = readFileSync(settings, 'utf8');
+    const lines = (await cli.run(['hooks', 'uninstall', '--plan', '--bin', BIN])).out
+      .trim()
+      .split('\n');
+    for (const rule of ALLOW_RULES) expect(lines).toContain(`remove allow rule ${rule}`);
+    expect(lines).toContain('remove hook SessionStart');
+    expect(lines).toContain(
+      `remove ${realpathSync(settings)}.vitrine-backup, the copy made at install`,
+    );
+    expect(readFileSync(settings, 'utf8')).toBe(installed);
+  });
+});
