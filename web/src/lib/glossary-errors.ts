@@ -15,7 +15,8 @@ export const ERRORS = {
   tryAgain: 'Try again',
   tryingAgain: 'Trying again',
   reload: PLAIN_ERROR.reload,
-  board: 'Go to the board',
+  /** `/`: the owner's start page, Sessions unless they chose another. */
+  start: 'Go to the start page',
   back: 'Back',
   search: 'Search Vitrine',
   /** The crumb of a page that is not there. */

@@ -45,34 +45,13 @@ import {
   parseVaultSearch,
 } from '@/lib/route-search';
 import { rangeOf } from '@/lib/usage-range';
-import { BoardPending, BoardRoute } from '@/routes/board-route';
 import { PendingPage, RootLayout, RootPending } from '@/routes/root';
 
 export interface RouterContext {
   queryClient: QueryClient;
 }
 
-/** Whether the next navigation is the page's first: a new tab, or a reload. */
-let opening = true;
-
 const rootRoute = createRootRouteWithContext<RouterContext>()({
-  // A new tab at `/` (no filters) opens on the owner's start page; going to the board later stays.
-  beforeLoad: async ({ context, location, preload }) => {
-    if (preload || !opening) return;
-    opening = false;
-    if (location.pathname !== '/' || Object.keys(location.search).length > 0) return;
-    const start =
-      parseStartPage(readStored(START_KEY)) ??
-      (await context.queryClient
-        .ensureQueryData(settingsQuery)
-        .then((r) => r.settings.startPage ?? null)
-        .catch(() => null));
-    const to = startRedirect(start);
-    if (to === '/sessions') {
-      throw redirect({ to: '/sessions/{-$id}', params: { id: undefined }, replace: true });
-    }
-    if (to === '/todo') throw redirect({ to: '/todo', replace: true });
-  },
   // The sidebar shows what waits on the owner on every page: its data comes with the first paint.
   loader: ({ context }) =>
     Promise.all([
@@ -87,18 +66,49 @@ const rootRoute = createRootRouteWithContext<RouterContext>()({
   notFoundComponent: NotFoundPage,
 });
 
-/** The board: `/`, its controls in the search params. */
-const boardRoute = createRoute({
+/**
+ * `/`: the owner's start page (`startPage`, Sessions unless they chose another), from this
+ * browser's copy or else the settings. An old link to the board, its view in the search params
+ * (filters, a project, the unread view), lands on the same view under `/everything`.
+ */
+const startRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
+  beforeLoad: async ({ context, location }) => {
+    const old = parseBoardSearch(location.search as Record<string, unknown>);
+    if (Object.keys(old).length > 0) {
+      throw redirect({ to: '/everything', search: old, replace: true });
+    }
+    const start =
+      parseStartPage(readStored(START_KEY)) ??
+      (await context.queryClient
+        .ensureQueryData(settingsQuery)
+        .then((r) => r.settings.startPage ?? null)
+        .catch(() => null));
+    const to = startRedirect(start);
+    if (to === '/todo') throw redirect({ to: '/todo', replace: true });
+    if (to === '/everything') throw redirect({ to: '/everything', search: {}, replace: true });
+    throw redirect({ to: '/sessions/{-$id}', params: { id: undefined }, replace: true });
+  },
+});
+
+/**
+ * Everything: the full history of what sessions produced, every session's card (the board):
+ * `/everything`, its controls in the search params. Loaded on demand, as every page is.
+ */
+const everythingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/everything',
   validateSearch: parseBoardSearch,
   loader: ({ context }) =>
     Promise.all([
       context.queryClient.prefetchQuery(boardQuery),
       context.queryClient.prefetchQuery(settingsQuery),
     ]),
-  component: BoardRoute,
-  pendingComponent: BoardPending,
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/board-route')),
+    'BoardRoute',
+  ),
 });
 
 /** One session: `/s/<id>`. Loaded on hover or focus of a link to it. */
@@ -426,7 +436,8 @@ const oldTerminalsRoute = createRoute({
 });
 
 const routeTree = rootRoute.addChildren([
-  boardRoute,
+  startRoute,
+  everythingRoute,
   sessionRoute,
   ticketRoute,
   settingsRoute,

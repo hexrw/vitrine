@@ -42,5 +42,4 @@ export const HOME = {
   tile: (title: string, session: string) => `${title}, from ${session}`,
   untitled: { image: 'Screenshot', video: 'Video' },
   loading: 'Loading what needs you and what is new',
-  openFailed: 'Could not open it',
 } as const;

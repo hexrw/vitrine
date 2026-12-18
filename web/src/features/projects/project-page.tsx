@@ -240,7 +240,7 @@ export function ProjectPage({ id }: { id: string }) {
             </Button>
           )}
           <Button asChild variant="outline" size="sm">
-            <Link to="/" search={{ project: project.name }} className="no-underline">
+            <Link to="/everything" search={{ project: project.name }} className="no-underline">
               <LayoutGrid aria-hidden="true" />
               <span className="max-sm:sr-only">Show on the board</span>
             </Link>

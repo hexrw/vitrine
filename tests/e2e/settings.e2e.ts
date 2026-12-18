@@ -93,7 +93,7 @@ test('appearance: at once, after a reload before first paint, and in another tab
   // Another browser, open on the board: it hears of each change without a reload.
   const other = await browser.newContext({ baseURL: baseURL() });
   const tab = await other.newPage();
-  await tab.goto('/');
+  await tab.goto('/everything');
   await expect(tab.locator('[data-slot="sidebar-content"]')).toBeVisible();
 
   await choose(page, 'Theme', 'Dark');
@@ -272,7 +272,7 @@ test('the sidebar: a page moved from the keyboard and one hidden; the start page
       .locator('[data-slot="sidebar-header"] [data-column-icon]')
       .evaluateAll((icons) => icons.map((icon) => icon.getAttribute('aria-label') ?? ''));
   const firstThree = async () => (await pages()).slice(0, 3);
-  await expect.poll(firstThree).toEqual(['Board', 'Inbox', 'To do']);
+  await expect.poll(firstThree).toEqual(['Everything', 'Inbox', 'To do']);
 
   // To do one place up, from the keyboard, on its handle.
   const handle = page.getByRole('button', { name: 'Move To do' });
@@ -294,7 +294,7 @@ test('the sidebar: a page moved from the keyboard and one hidden; the start page
   await frames();
   await page.keyboard.press('Space');
   await saved;
-  await expect.poll(firstThree).toEqual(['Board', 'To do', 'Inbox']);
+  await expect.poll(firstThree).toEqual(['Everything', 'To do', 'Inbox']);
 
   // Day by day hidden; Settings cannot be: it is not in the lists, it stays at the sidebar's foot.
   await page.getByRole('switch', { name: 'Show Day by day in the sidebar' }).click();
@@ -306,7 +306,7 @@ test('the sidebar: a page moved from the keyboard and one hidden; the start page
     page.locator('[data-slot="sidebar-footer"]').getByRole('link', { name: 'Settings' }),
   ).toBeInViewport();
 
-  // A new tab opens on the start page; the board is still a click away.
+  // `/` opens the start page the owner chose.
   await choose(page, 'Opens on', 'To do');
   const context = await browser.newContext({ baseURL: baseURL() });
   const fresh = await context.newPage();
@@ -521,7 +521,7 @@ test('the group index: hovering a group looks unlike the current one', async ({ 
 
 test('Settings stays in view at the sidebar’s foot at 1440 by 900', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/');
+  await page.goto('/everything');
   const foot = page.locator('[data-slot="sidebar-footer"]');
   await expect(foot.getByRole('link', { name: 'Settings' })).toBeInViewport();
   await expect(foot.getByRole('button', { name: /Ask the helper/ })).toBeInViewport();

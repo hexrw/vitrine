@@ -4,8 +4,13 @@ import type { HumanActionCategory } from '@shared/types';
 import type { SummarySource } from './overview';
 import type { BoardGroup, BoardLayout } from './search';
 
-/** The page of every session's card, and the root of the breadcrumbs. */
+/** The board's layout of sections, top to bottom (the default layout of Everything). */
 export const BOARD = 'Board';
+/**
+ * The full history of what sessions produced, every session's card (`/everything`, the board's
+ * page), and the root of the breadcrumbs of the pages under it: a session, a ticket.
+ */
+export const EVERYTHING = 'Everything';
 
 /** A block of code (components/code-block.tsx): in Markdown everywhere and in the chat's calls. */
 export const CODE = {

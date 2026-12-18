@@ -85,7 +85,7 @@ export function RouteErrorPage({
         reset();
         void router?.invalidate();
       }}
-      onBoard={inApp ? () => void router.navigate({ to: '/', search: {} }) : undefined}
+      onBoard={inApp ? () => void router.navigate({ to: '/' }) : undefined}
       onBack={inApp ? () => router.history.back() : undefined}
     />
   );

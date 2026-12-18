@@ -7,7 +7,7 @@ import type { HostedSession, TodoItem } from '@shared/types';
 import type { BoardEntry } from './board';
 import { type CardAction, cardMenu } from './board-menu';
 import { CONNECTIONS_PALETTE, CONNECTIONS_WORDS } from './connections';
-import { IMPROVE_ACTIONS } from './glossary';
+import { EVERYTHING, IMPROVE_ACTIONS } from './glossary';
 import { DECIDE, IMPROVE } from './glossary-improvements';
 import { NEW_ROUTINE, ROUTINE_ACTIONS, ROUTINES_PAGE } from './glossary-routines';
 import { CONNECTIONS } from './glossary-tickets';
@@ -370,6 +370,14 @@ describe('Routines: a row’s buttons are in its menu, under one name', () => {
     expect(findShortcuts(NEW_ROUTINE).map((f) => f.shortcut.id)).toContain('routines.new');
     expect(findShortcuts(ROUTINES_PAGE).map((f) => f.shortcut.id)).toContain('goRoutines');
     expect(bindingKeys('goRoutines')).toEqual(['g r']);
+  });
+});
+
+describe('Everything, where the board lives', () => {
+  test('the ? overlay finds it by the name the column and the palette show; g b still goes there', () => {
+    expect(findShortcuts(EVERYTHING).map((f) => f.shortcut.id)).toContain('goBoard');
+    expect(label('goBoard').startsWith(`Go to ${EVERYTHING}`)).toBe(true);
+    expect(bindingKeys('goBoard')).toEqual(['g b']);
   });
 });
 

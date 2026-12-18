@@ -46,8 +46,8 @@ test('a click on Usage while the server restarts: an error page within seconds, 
   // As a restart left a page: its chunk refused at the click, and the page's own "does the server
   // answer" probe (HEAD /) refused on and on while everything else answered again. Before, the
   // page waited on that probe for up to five minutes, showing the board, no note, no way on.
-  await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1, name: 'Board' })).toBeVisible();
+  await page.goto('/everything');
+  await expect(page.getByRole('heading', { level: 1, name: 'Everything' })).toBeVisible();
   let away = true;
   await page.route(/\/assets\/usage-route[^/]*\.js$/, (route) =>
     away ? route.abort('connectionrefused') : route.continue(),
@@ -138,7 +138,7 @@ test('a flagged session: its mark and its notice linking to its usage, at 390 px
   const problems = guard(page);
   const mark = 'Heavy use: 4.2x usual for your sessions';
 
-  await page.goto('/');
+  await page.goto('/everything');
   // Its card, in the Ended group.
   const ended = page.getByRole('region', { name: /^Ended/ });
   const toggle = ended.getByRole('button', { name: /^Ended/ }).first();

@@ -10,7 +10,7 @@ import {
   BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb';
 import { lastBoardSearch } from '@/features/board/last-search';
-import { BOARD } from '@/lib/glossary';
+import { EVERYTHING } from '@/lib/glossary';
 import { cn } from '@/lib/utils';
 import { AppHeader } from './app-header';
 
@@ -26,11 +26,11 @@ export function PageFrame({
   actions,
   children,
 }: {
-  /** The last breadcrumb: this page. Null on the board, which is the root. */
+  /** The last breadcrumb: this page. Null on Everything, which is the root. */
   crumb?: React.ReactNode;
-  /** Whether the page sits under the board (a session, a ticket) or beside it (settings, trash). */
+  /** Whether the page sits under Everything (a session, a ticket) or beside it (settings, trash). */
   underBoard?: boolean;
-  /** The pages above this one, as links, when it sits under another page than the board. */
+  /** The pages above this one, as links, when it sits under another page than Everything. */
   parents?: readonly React.ReactElement[];
   actions?: React.ReactNode;
   children: React.ReactNode;
@@ -57,15 +57,15 @@ export function PageFrame({
                 {crumb ? (
                   <BreadcrumbLink asChild>
                     <Link
-                      to="/"
+                      to="/everything"
                       search={lastBoardSearch()}
                       className="text-muted-foreground no-underline"
                     >
-                      {BOARD}
+                      {EVERYTHING}
                     </Link>
                   </BreadcrumbLink>
                 ) : (
-                  <BreadcrumbPage>{BOARD}</BreadcrumbPage>
+                  <BreadcrumbPage>{EVERYTHING}</BreadcrumbPage>
                 )}
               </BreadcrumbItem>
             )}

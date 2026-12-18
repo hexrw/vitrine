@@ -42,7 +42,7 @@ test('a session given a title is named by it on the board, the palette, its page
   await withGivenTitle(page);
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  await page.goto('/?group=sessions');
+  await page.goto('/everything?group=sessions');
   const card = page.locator(`main a[data-entry="s:${ID}"]`);
   await expect(card).toContainText(GIVEN);
   await expect(card).not.toContainText(SESSIONS.checkout.name);
@@ -80,7 +80,7 @@ test('renamed on its page by mouse and by keys: the page, the board and the Sess
 
   try {
     // A session only on the board, opened from its card.
-    await page.goto('/?group=sessions');
+    await page.goto('/everything?group=sessions');
     const card = page.locator(`main a[data-entry="s:${search.id}"]`);
     await card.click();
     await expect(heading).toContainText(search.name);

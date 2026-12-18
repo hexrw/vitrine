@@ -27,7 +27,7 @@ test('Improvements: the entry, the tabs’ counts, a filter and the search, deta
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/');
+  await page.goto('/everything');
   await column(page).getByRole('link', { name: 'Improvements', exact: true }).click();
   await expect(page).toHaveURL(/\/improvements$/);
   await expect(page.getByRole('heading', { name: 'Improvements', level: 1 })).toBeVisible();

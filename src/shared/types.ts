@@ -1824,7 +1824,7 @@ export type SidebarItem =
   | 'trash'
   | 'settings';
 export type BoardSortSetting = 'active' | 'evidence' | 'started';
-export type SessionsGroupSetting = 'project' | 'state' | 'none';
+export type SessionsGroupSetting = 'project' | 'state' | 'ticket' | 'none';
 /** The chat view or the terminal of a session (docs/chat.md). */
 export type SessionDefaultView = 'terminal' | 'chat';
 export type SessionsOrderSetting = 'attention' | 'active' | 'cache' | 'name' | 'created' | 'manual';

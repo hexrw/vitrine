@@ -204,7 +204,7 @@ test("each session's cache: its mark and words, the order soonest to expire, the
     // A card's line of facts wraps; a line the mark starts is as tall as the others, at each
     // density and text size, so the line below it is not cut into a sliver. The line is made as
     // narrow as the mark, which puts the next fact on a line of its own.
-    await page.goto('/');
+    await page.goto('/everything');
     const onCard = page.locator('main a[href^="/s/"] [data-cache-mark]').first();
     await expect(onCard).toBeVisible({ timeout: 30_000 });
     const lines = await onCard.evaluate((mark) => {

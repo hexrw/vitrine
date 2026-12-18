@@ -512,7 +512,7 @@ export function InboxPage() {
         <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
           <CircleDot aria-hidden="true" className="size-4 text-primary" />
           <span>{INBOX.unreadSessions(unreadSessions)}</span>
-          <Link to="/" search={{ unread: true }} className="no-underline hover:underline">
+          <Link to="/everything" search={{ unread: true }} className="no-underline hover:underline">
             {INBOX.unreadSessionsLink}
           </Link>
         </p>

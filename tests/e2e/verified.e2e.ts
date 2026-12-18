@@ -75,9 +75,9 @@ test('verified: the block, a line to copy, Not right with a note, the board and 
   await expect(verified).toContainText(CHECKS.note);
   await expect(toggle).toContainText('Not right');
 
-  // The board: the cart's card says so; the filter keeps the session that waits for a check.
-  await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1, name: 'Board' })).toBeVisible();
+  // Everything: the cart's card says so; the filter keeps the session that waits for a check.
+  await page.goto('/everything');
+  await expect(page.getByRole('heading', { level: 1, name: 'Everything' })).toBeVisible();
   const main = page.getByRole('main');
   const cart = main.getByRole('link', { name: having(SESSIONS.cart.name) }).first();
   await expect(cart).toContainText('Not right');

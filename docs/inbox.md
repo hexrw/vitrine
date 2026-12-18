@@ -19,7 +19,7 @@ What happened and is worth knowing, as notifications the owner reads, dismisses 
 | Inbox | What happened and is worth knowing: an answer not sent, a session resumed after a restart, a plugin update, a note a session sent | The owner dismisses it, or it expires; reading it is enough |
 | Unread (the board's filter) | Sessions with something new since the owner last looked at them | The owner opens the session |
 
-A notification may point at a To do item or a session; it never copies one. The Inbox took Unread's place in the sidebar (migration 19 turns a stored `unread` in `sidebarOrder` and `sidebarHidden` into `inbox`), because two entries at the top meant nearly the same "what is new". Unread stays what it was, a filter of the board: its chip, `G U`, the palette's "Unread sessions" and `/?unread=true`; the Inbox's head says how many sessions have something new and links to it. Unread is not raised as notifications: it is a state of each session, derived from what the owner viewed, and a notification per session per change would flood the Inbox.
+A notification may point at a To do item or a session; it never copies one. The Inbox took Unread's place in the sidebar (migration 19 turns a stored `unread` in `sidebarOrder` and `sidebarHidden` into `inbox`), because two entries at the top meant nearly the same "what is new". Unread stays what it was, a filter of the board: its chip, `G U`, the palette's "Unread sessions" and `/everything?unread=true` (`/?unread=true` redirects there); the Inbox's head says how many sessions have something new and links to it. Unread is not raised as notifications: it is a state of each session, derived from what the owner viewed, and a notification per session per change would flood the Inbox.
 
 ## A notification
 

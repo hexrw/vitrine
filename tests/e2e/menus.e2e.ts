@@ -284,7 +284,7 @@ test('a card’s menu on the board: right-click, Shift+F10 and its "more" button
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/?group=sessions');
+  await page.goto('/everything?group=sessions');
   const card = page.locator('main a[data-entry^="s:"]').first();
   await expect(card).toBeVisible();
   const menu = page.getByRole('menu');
@@ -326,7 +326,7 @@ test('a card that asks: Answer opens the answer box over the card, from its butt
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/?group=sessions');
+  await page.goto('/everything?group=sessions');
   const answer = page.getByRole('button', { name: /^Answer: / }).first();
   await expect(answer).toBeVisible();
   await answer.click();

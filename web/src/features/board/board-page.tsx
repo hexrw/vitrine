@@ -39,7 +39,7 @@ import {
   sortEntries,
   toEntries,
 } from '@/lib/board';
-import { BOARD } from '@/lib/glossary';
+import { EVERYTHING } from '@/lib/glossary';
 import {
   type BoardSearch,
   type BoardSearchInput,
@@ -136,7 +136,7 @@ export function BoardPage({
     const id = window.setTimeout(preloadVirtualGrid, 1500);
     return () => window.clearTimeout(id);
   }, []);
-  useDocumentTitle(search.unread ? 'Unread' : search.project ? search.project : BOARD);
+  useDocumentTitle(search.unread ? 'Unread' : search.project ? search.project : EVERYTHING);
   const keys = useRef<BoardKeysApi | null>(null);
   const focusLater = (session: string) => keys.current?.focusLater(session);
 
@@ -305,7 +305,7 @@ export function BoardPage({
         onPin={(entry) => (keys.current ? keys.current.pin(entry) : keyOptions.onPin(entry))}
       />
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <PageTitle>{BOARD}</PageTitle>
+        <PageTitle>{EVERYTHING}</PageTitle>
         {data ? <Tally tally={tally} /> : !error && <Skeleton className="h-4 w-64 self-center" />}
       </div>
       {data && sessions.length > 0 && (

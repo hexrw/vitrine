@@ -189,7 +189,7 @@ test('the board’s Archived mark says why and when, on hover and on keyboard fo
   expect((await archive(true)).ok()).toBe(true);
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/?hidden=true&group=sessions');
+    await page.goto('/everything?hidden=true&group=sessions');
     const card = page.getByRole('link', { name });
     // The link's name carries the why, for a screen reader.
     await expect(card).toHaveAccessibleName(/Archived by you, /);

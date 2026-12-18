@@ -65,7 +65,7 @@ import {
   useWakeUpAction,
 } from '@/api/lifecycle';
 import { doingFrom, useNowData, useNowPoller } from '@/api/now';
-import { settingsQuery } from '@/api/queries';
+import { boardQuery, settingsQuery } from '@/api/queries';
 import { useGroupWrites } from '@/api/session-groups';
 import { slotQuery } from '@/api/slot';
 import { AppHeader } from '@/components/app-header';
@@ -173,6 +173,7 @@ import {
   sortSessions,
   stateOf,
   stepFrom,
+  ticketTitles,
   viewWord,
   visibleIds,
 } from '@/lib/terminal-list';
@@ -459,7 +460,16 @@ export function TerminalsPage({
   const filtering = hasFilters(view.filters);
   // By project, the owner's groups inside each project (lib/session-groups.ts).
   const sessionGroups = list.data?.groups;
-  const headings = groupSessions(sorted, view.group, view.order, view.collapsed, TERMINAL.state);
+  // By ticket, the headings name each ticket's title as the board's cards know it.
+  const cards = useQuery({ ...boardQuery, enabled: view.group === 'ticket' }).data?.sessions;
+  const headings = groupSessions(
+    sorted,
+    view.group,
+    view.order,
+    view.collapsed,
+    TERMINAL.state,
+    ticketTitles(cards ?? []),
+  );
   const groups =
     view.group === 'project' && sessionGroups
       ? withFolders(headings, sessionGroups, {

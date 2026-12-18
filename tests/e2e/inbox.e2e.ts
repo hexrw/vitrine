@@ -131,8 +131,8 @@ test('a new warning: once as a toast, on its session’s card and page; info nev
   request,
 }) => {
   await empty(request);
-  await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1, name: /Board/ })).toBeVisible();
+  await page.goto('/everything');
+  await expect(page.getByRole('heading', { level: 1, name: /Everything/ })).toBeVisible();
   // The toaster loads once the page is idle.
   await page.waitForTimeout(1500);
   await send(request, { title: 'A quiet note', session: SESSIONS.cart.id });

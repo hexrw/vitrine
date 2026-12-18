@@ -46,7 +46,7 @@ const LABEL: Record<ShortcutId, string> = {
   palette: 'Go to a session, a page or an action, or search everything',
   helper: 'Ask the helper: find a session, open a page, change a setting',
   sidebar: 'Show or hide the sidebar',
-  goBoard: 'Go to the board',
+  goBoard: 'Go to Everything, the full history of what sessions produced',
   goUnread: 'Go to the unread sessions',
   goSettings: 'Go to the settings',
   goTrash: 'Go to the trash',

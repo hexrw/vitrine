@@ -125,9 +125,9 @@ export function RootLayout(): ReactNode {
   useFocusOnNavigate();
   useShortcuts('everywhere', {
     help: () => setShortcutsOpen(true),
-    // The plain board, as the sidebar's Board link goes: no filters, the default view.
-    goBoard: () => void navigate({ to: '/', search: {} }),
-    goUnread: () => void navigate({ to: '/', search: { unread: true } }),
+    // Plain Everything, as the sidebar's link goes: no filters, the default view.
+    goBoard: () => void navigate({ to: '/everything', search: {} }),
+    goUnread: () => void navigate({ to: '/everything', search: { unread: true } }),
     goSettings: () => void navigate({ to: '/settings' }),
     goTrash: () => void navigate({ to: '/trash' }),
     goDays: () => void navigate({ to: '/days' }),

@@ -46,7 +46,7 @@ export const SETTINGS = {
   on: 'On',
   off: 'Off',
   preview: 'Preview',
-  previewRows: ['Board', 'Sessions', 'To do'] as const,
+  previewRows: ['Sessions', 'To do', 'Everything'] as const,
   previewButton: 'New session',
   previewLink: 'Open the pull request',
   previewText: 'What a session showed, at the size you read it.',

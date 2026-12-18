@@ -106,7 +106,7 @@ describe('the registry', () => {
       terminalFontSize: 13,
       terminalLineHeight: 1.15,
       terminalScrollback: 10_000,
-      startPage: 'board',
+      startPage: 'sessions',
       sidebarHidden: [],
       sessionsDensity: 'compact',
       videoRetentionDays: null,
