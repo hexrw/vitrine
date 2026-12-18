@@ -111,16 +111,16 @@ describe('the asker', () => {
     h.asker.typed('wee');
     h.asker.typed('weekd');
     h.clock.advance(1000);
-    h.asker.typed('weekdays at half past eight');
-    expect(h.last()).toEqual({ text: 'weekdays at half past eight', state: 'waiting' });
+    h.asker.typed('workdays at half past eight');
+    expect(h.last()).toEqual({ text: 'workdays at half past eight', state: 'waiting' });
     h.clock.advance(ASK_AFTER_MS - 1);
     expect(h.asked).toEqual([]);
     h.clock.advance(1);
-    expect(h.asked).toEqual(['weekdays at half past eight']);
+    expect(h.asked).toEqual(['workdays at half past eight']);
     h.out[0]?.resolve(PHRASE);
     await flush();
     expect(h.last()).toEqual({
-      text: 'weekdays at half past eight',
+      text: 'workdays at half past eight',
       state: 'understood',
       phrase: 'every weekday 8:30',
     });
@@ -152,7 +152,14 @@ describe('the asker', () => {
 
   test('words the form reads, too short or kept as they were are never asked', () => {
     const h = harness(['Every weekday at 09:00']);
-    for (const words of ['every weekday 9', 'tomorrow 14:00', 'ab', 'Every weekday at 09:00', '']) {
+    for (const words of [
+      'every weekday 9',
+      'tomorrow 14:00',
+      'weekdays at half past eight',
+      'ab',
+      'Every weekday at 09:00',
+      '',
+    ]) {
       h.asker.typed(words);
       expect(h.last()).toBeNull();
     }
@@ -210,7 +217,7 @@ describe('the form with a read', () => {
     name: 'Standup notes',
     prompt: 'Write the standup notes.',
     cwd: '/Users/me/Work/shop',
-    when: 'weekdays at half past eight',
+    when: 'workdays at half past eight',
   };
   const refusal = readWhen(form.when, NOW);
   const read = (r: Omit<WhenRead, 'text'> & { phrase?: string }): WhenRead =>
@@ -246,7 +253,7 @@ describe('the form with a read', () => {
     expect(formProblem(form, NOW, { read: understood })).toBeNull();
     const sent = withRead(form, NOW, understood);
     expect(sent.when).toBe('every weekday 8:30');
-    expect(form.when).toBe('weekdays at half past eight');
+    expect(form.when).toBe('workdays at half past eight');
     const expected = readWhen('every weekday 8:30', NOW);
     expect(routineCreate(sent, NOW)?.when).toEqual('when' in expected ? expected.when : undefined);
   });

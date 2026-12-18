@@ -29,6 +29,7 @@ import {
 } from '../../core/suggestion-decide.ts';
 import {
   closeRun,
+  EvidenceMemo,
   openReview,
   REVIEW_EFFORT,
   REVIEW_MODEL,
@@ -224,6 +225,8 @@ async function runReview(
 export class Reviewer {
   readonly #o: ReviewerOptions;
   readonly #memory: SweepMemory = { hold: null, sweptAt: null };
+  /** The waiting changes' excerpts, read again only when their transcript changed. */
+  readonly #evidence = new EvidenceMemo();
 
   constructor(o: ReviewerOptions) {
     this.#o = o;
@@ -269,7 +272,7 @@ export class Reviewer {
 
   /** The last runs' batches with their changes, those with changes waiting first. */
   batches(): ImproveBatch[] {
-    return listBatches(this.#o.db, this.#o.locate);
+    return listBatches(this.#o.db, this.#o.locate, this.#evidence);
   }
 
   /** The owner's decision on one change (src/core/suggestion-decide.ts); the pages are told. */

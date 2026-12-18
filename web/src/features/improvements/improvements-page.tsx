@@ -13,6 +13,16 @@ import { oneTabStop } from '@/components/one-tab-stop';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { MoreButton, type RowMenuControl, useRowMenu } from '@/components/row-menu';
 import { SkipTarget } from '@/components/skip-links';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -30,6 +40,7 @@ import { ago } from '@/lib/format';
 import { DECIDE, IMPROVE } from '@/lib/glossary-improvements';
 import {
   type Choice,
+  canDelete,
   canWithdraw,
   filterChoices,
   type ImprovementAction,
@@ -53,6 +64,7 @@ import {
   StateChip,
   SuggestionDetails,
   SuggestionMenu,
+  useDelete,
   useWithdraw,
 } from './suggestion-parts';
 
@@ -114,8 +126,10 @@ function Row({
   now,
   menu,
   withdrawing,
+  deleting,
   onToggle,
   onWithdraw,
+  onDelete,
   onFirst,
 }: {
   entry: SuggestionEntry;
@@ -124,8 +138,10 @@ function Row({
   now: number;
   menu: RowMenuControl<SuggestionEntry>;
   withdrawing: boolean;
+  deleting: boolean;
   onToggle: () => void;
   onWithdraw: () => void;
+  onDelete: () => void;
   onFirst: () => void;
 }) {
   const bodyId = useId();
@@ -182,6 +198,8 @@ function Row({
                 now={now}
                 withdrawing={withdrawing}
                 onWithdraw={onWithdraw}
+                deleting={deleting}
+                onDelete={onDelete}
                 onFirst={onFirst}
               />
             )}
@@ -237,6 +255,9 @@ export function ImprovementsPage() {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const menu = useRowMenu<SuggestionEntry>((a, b) => a.id === b.id);
   const withdraw = useWithdraw();
+  const remove = useDelete();
+  // The suggestion whose Delete waits for the owner's yes.
+  const [deleting, setDeleting] = useState<SuggestionEntry | null>(null);
 
   const all = query.data?.suggestions ?? [];
   const tabs = improvementTabs(all, tab);
@@ -266,6 +287,14 @@ export function ImprovementsPage() {
     if (tab !== 'all' && focusedRow() === e.id) focusRow(focusAfter(ids, [e.id]));
     withdraw.run(e);
   };
+  const askDelete = (e: SuggestionEntry) => {
+    if (canDelete(e.state)) setDeleting(e);
+  };
+  const doDelete = (e: SuggestionEntry) => {
+    // It leaves the list: the focus goes on to the next row.
+    if (focusedRow() === e.id) focusRow(focusAfter(ids, [e.id]));
+    remove.run(e);
+  };
   const run = (e: SuggestionEntry, id: ImprovementAction) => {
     switch (id) {
       case 'open':
@@ -283,6 +312,9 @@ export function ImprovementsPage() {
       case 'withdraw':
         doWithdraw(e);
         return;
+      case 'delete':
+        askDelete(e);
+        return;
     }
   };
 
@@ -296,6 +328,7 @@ export function ImprovementsPage() {
     'improvements.next': () => focusRow(stepTo(ids, focusedRow(), 1)),
     'improvements.prev': () => focusRow(stepTo(ids, focusedRow(), -1)),
     'improvements.withdraw': withRow(doWithdraw),
+    'improvements.delete': withRow(askDelete),
   });
 
   const body = () => {
@@ -432,8 +465,10 @@ export function ImprovementsPage() {
                   now={now}
                   menu={menu}
                   withdrawing={withdraw.pending === e.id}
+                  deleting={remove.pending === e.id}
                   onToggle={() => toggle(e)}
                   onWithdraw={() => doWithdraw(e)}
+                  onDelete={() => askDelete(e)}
                   onFirst={() => showFirst(e)}
                 />
               ))}
@@ -464,6 +499,26 @@ export function ImprovementsPage() {
         </Tabs>
       )}
       {body()}
+      <AlertDialog open={deleting !== null} onOpenChange={(o) => !o && setDeleting(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{IMPROVE.deleteTitle}</AlertDialogTitle>
+            <AlertDialogDescription>{IMPROVE.deleteBody}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{IMPROVE.deleteCancel}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (deleting) doDelete(deleting);
+                setDeleting(null);
+              }}
+            >
+              {IMPROVE.delete}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </PageFrame>
   );
 }

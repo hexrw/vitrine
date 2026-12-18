@@ -18,7 +18,7 @@ import { secret } from '../core/secrets.ts';
 import { HELPER_FOLDER } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { EVENING_HOUR, MORNING_HOUR, wallOf } from '../shared/repeat.ts';
-import { readRoutineWhen } from '../shared/routine-when.ts';
+import { readRoutineWhen, readTypedWhen } from '../shared/routine-when.ts';
 import type { RoutineWhenRead } from '../shared/types.ts';
 
 /** What the calls are recorded as (model_calls.label). */
@@ -456,7 +456,7 @@ export class WhenReader {
     const now = this.#o.now();
     const typed = text.replace(/\s+/g, ' ').trim();
     // What the form's own reader takes never goes to a model.
-    const own = readRoutineWhen(typed, now, tz);
+    const own = readTypedWhen(typed, now, tz);
     if ('when' in own) return { phrase: typed, when: own.when };
     const key = `${typed.toLowerCase()}\n${Math.floor(now / HOUR)}\n${tz}`;
     const cached = this.#cache.get(key);

@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { bindingsFor, findShortcuts, keyLabel, SHORTCUT_GROUPS, shortcutFor } from './shortcuts';
+import {
+  bindingsFor,
+  findShortcuts,
+  keyLabel,
+  listedHere,
+  SHORTCUT_GROUPS,
+  shortcutFor,
+} from './shortcuts';
 
 describe('the catalogue', () => {
   test('groups shortcuts by screen', () => {
@@ -138,6 +145,25 @@ describe('bindingsFor', () => {
     expect(session.get('o')).toBe('session.toggleRow');
     expect(session.get('x')).toBe('session.expandAll');
     expect(session.get('l')).toBe('session.nextItem');
+  });
+
+  test('x is listed on the session page only while Expand all is there (the Evidence view)', () => {
+    const shortcuts = SHORTCUT_GROUPS.find((g) => g.scope === 'session')?.shortcuts ?? [];
+    const x = shortcuts.find((s) => s.id === 'session.expandAll');
+    const j = shortcuts.find((s) => s.id === 'session.nextRow');
+    if (!x || !j) throw new Error('missing');
+    expect(x.shownWith).toBe('[data-expand-all]');
+    const asked: string[] = [];
+    const absent = (selector: string) => {
+      asked.push(selector);
+      return false;
+    };
+    expect(listedHere(x, true, absent)).toBe(false);
+    expect(asked).toEqual(['[data-expand-all]']);
+    expect(listedHere(x, true, () => true)).toBe(true);
+    // Off its page it is listed as every other key is; keys with no control are always listed.
+    expect(listedHere(x, false, absent)).toBe(true);
+    expect(listedHere(j, true, absent)).toBe(true);
   });
 
   test('the three views: v opens the Overview from Sessions, t the chat or terminal from it', () => {

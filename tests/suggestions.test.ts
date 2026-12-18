@@ -14,7 +14,9 @@ import { fileVitrineSuggestions } from '../src/core/suggestion-signals.ts';
 import {
   createSuggestion,
   dayStart,
+  deleteSuggestion,
   editSuggestion,
+  getSuggestion,
   listSuggestions,
   type NewSuggestion,
   PER_DAY,
@@ -174,6 +176,30 @@ describe('what is stored', () => {
     expect(withdrawSuggestion(db, 'sg-00000000', 'owner', NOW)).toMatchObject({ status: 404 });
   });
 
+  test('delete: a withdrawn or rejected one only, for good; links to it are cleared', () => {
+    const first = file(from('s-1', 'Run one test file at a time'));
+    const dupe = file(from('s-2', 'Run one test file at a time'));
+    const third = file(from('s-3', 'Lint only the changed files'));
+    if (!('id' in first) || !('id' in dupe) || !('id' in third)) throw new Error('not filed');
+    expect(dupe.duplicateOf).toBe(first.id);
+    // Waiting, or any state but withdrawn and rejected: refused, the row kept.
+    for (const state of ['new', 'parked', 'proposed', 'approved', 'applied', 'expired', 'merged']) {
+      db.sqlite.query('UPDATE suggestions SET state = ? WHERE id = ?').run(state, first.id);
+      expect(deleteSuggestion(db, first.id)).toMatchObject({ status: 409 });
+    }
+    expect(getSuggestion(db, first.id)).not.toBeNull();
+    db.sqlite.query(`UPDATE suggestions SET state = 'rejected' WHERE id = ?`).run(first.id);
+    db.sqlite.query('UPDATE suggestions SET merged_into = ? WHERE id = ?').run(first.id, third.id);
+    expect(deleteSuggestion(db, first.id)).toMatchObject({ row: { id: first.id } });
+    expect(getSuggestion(db, first.id)).toBeNull();
+    expect(getSuggestion(db, dupe.id)?.duplicateOf).toBeNull();
+    expect(getSuggestion(db, third.id)?.mergedInto).toBeNull();
+    withdrawSuggestion(db, dupe.id, 'session', NOW);
+    expect(deleteSuggestion(db, dupe.id)).toMatchObject({ row: { id: dupe.id } });
+    expect(deleteSuggestion(db, dupe.id)).toMatchObject({ status: 404 });
+    expect(listSuggestions(db).map((r) => r.id)).toEqual([third.id]);
+  });
+
   test("a transcript's end gives the model, branch, last typed prompt and last failed result", () => {
     const path = join(HOME, 'transcript.jsonl');
     const lines = [
@@ -273,6 +299,25 @@ describe('the endpoints', () => {
     expect((await call('/api/suggestions/sg-00000000/withdraw', 'POST')).status).toBe(404);
     db.sqlite.query(`UPDATE suggestions SET state = 'approved' WHERE id = ?`).run(row.id);
     expect((await call(`/api/suggestions/${row.id}/withdraw`, 'POST')).status).toBe(409);
+  });
+
+  test('delete: the owner deletes a withdrawn or rejected one; unknown is 404, any other state 409', async () => {
+    const { call, told } = serve();
+    const row = file(from('s-1', 'Run one test file at a time'));
+    const other = file(from('s-2', 'Lint only the changed files'));
+    if (!('id' in row) || !('id' in other)) throw new Error('not filed');
+    expect((await call(`/api/suggestions/${row.id}`, 'DELETE')).status).toBe(409);
+    expect(getSuggestion(db, row.id)).not.toBeNull();
+    withdrawSuggestion(db, row.id, 'session', NOW);
+    const done = await call(`/api/suggestions/${row.id}`, 'DELETE');
+    expect(done).toEqual({ status: 200, body: { ok: true } });
+    expect(getSuggestion(db, row.id)).toBeNull();
+    expect(told).toEqual([['s-1']]);
+    db.sqlite.query(`UPDATE suggestions SET state = 'rejected' WHERE id = ?`).run(other.id);
+    expect((await call(`/api/suggestions/${other.id}`, 'DELETE')).status).toBe(200);
+    expect((await call(`/api/suggestions/${row.id}`, 'DELETE')).status).toBe(404);
+    expect((await call('/api/suggestions/sg-00000000', 'DELETE')).status).toBe(404);
+    expect((await call('/api/suggestions/not-an-id', 'DELETE')).status).toBe(404);
   });
 });
 

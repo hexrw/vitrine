@@ -90,8 +90,10 @@ function RoutineDialogBody({
   const create = useCreateRoutine();
   const edit = useEditRoutine();
   const settings = useQuery(settingsQuery).data?.settings;
-  const projects = useQuery(projectsQuery).data?.projects ?? [];
-  const folders = projectFolders(projects);
+  const projectsRead = useQuery(projectsQuery);
+  const folders = projectFolders(projectsRead.data?.projects ?? []);
+  // The Project field shows at once, disabled until the projects have loaded.
+  const projectsLoading = projectsRead.isPending;
   const keptWhen = editing ? formOf(editing).when : undefined;
   // Words the form's reader refuses go to the small model on the server, a moment after typing
   // stops (when-reader.ts); the box keeps the words as typed and reads back what came of them.
@@ -254,15 +256,18 @@ function RoutineDialogBody({
               {...invalid('cwd')}
             />
           </div>
-          {folders.length > 0 && (
+          {(projectsLoading || folders.length > 0) && (
             <div className="grid gap-1.5">
               <Label htmlFor={id('project')}>{D.project}</Label>
               <Select
+                disabled={projectsLoading}
                 value={folders.some((p) => p.path === f.cwd) ? f.cwd : ''}
                 onValueChange={(cwd) => set({ cwd })}
               >
                 <SelectTrigger id={id('project')} className="w-full">
-                  <SelectValue placeholder={D.projectPlaceholder} />
+                  <SelectValue
+                    placeholder={projectsLoading ? D.projectsLoading : D.projectPlaceholder}
+                  />
                 </SelectTrigger>
                 <SelectContent>
                   {folders.map((p) => (

@@ -4,6 +4,7 @@
 // model's line with it before anything of that line leaves the server. Plain data, no words
 // beyond the refusals.
 import { parseTimePhrase } from './repeat.ts';
+import { spokenWhen } from './spoken-when.ts';
 import type { RoutineWhen } from './types.ts';
 
 const DEMAND_WORDS = /^(|on demand|demand|never|manual|manually|only on run now)$/;
@@ -26,4 +27,23 @@ export function readRoutineWhen(
     return { when: { kind: 'repeat', first: parsed.at, repeat: parsed.repeat, tz: tz ?? null } };
   if (parsed.at <= now) return { error: passed };
   return { when: { kind: 'once', at: parsed.at } };
+}
+
+/**
+ * The schedule as the owner types it: as typed first, then, when the grammar refuses the words, the
+ * common spoken forms read into it ("weekdays at half past eight", spoken-when.ts). The model's own
+ * line is read by readRoutineWhen alone.
+ */
+export function readTypedWhen(
+  text: string,
+  now: number,
+  tz?: string,
+  passed: string = PASSED,
+): { when: RoutineWhen } | { error: string } {
+  const read = readRoutineWhen(text, now, tz, passed);
+  if ('when' in read) return read;
+  const spoken = spokenWhen(text);
+  if (spoken === null) return read;
+  const again = readRoutineWhen(spoken, now, tz, passed);
+  return 'when' in again || again.error === passed ? again : read;
 }

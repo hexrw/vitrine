@@ -3,7 +3,7 @@
 // New routine form's checks and body, a run's line in the history, and a row's menu. Plain data,
 // no DOM. Words: glossary-routines.ts.
 import { type Repeat, repeatWords } from '@shared/repeat';
-import { readRoutineWhen } from '@shared/routine-when';
+import { readTypedWhen } from '@shared/routine-when';
 import type {
   RoutineCreate,
   RoutineEdit,
@@ -283,7 +283,7 @@ export const readWhen = (
   now: number,
   tz?: string,
 ): { when: RoutineWhen } | { error: string } =>
-  readRoutineWhen(text, now, tz, ROUTINE_PROBLEMS.passed);
+  readTypedWhen(text, now, tz, ROUTINE_PROBLEMS.passed);
 
 /** The schedule read back in words before saving: "Every weekday at 09:00, first Fri 18 Dec 09:00". */
 export function whenWords(when: RoutineWhen, fmt: RoutineFormat): string {

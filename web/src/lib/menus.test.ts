@@ -192,6 +192,7 @@ function shownIn(scope: ShortcutScope): MenuEntry[] {
       return [
         ...improvementMenu({ state: 'new', sessionId: 'c1', duplicateOf: 'sg-1' }, { open: false }),
         ...improvementMenu({ state: 'proposed', sessionId: null }, { open: true }),
+        ...improvementMenu({ state: 'withdrawn', sessionId: null }, { open: false }),
         ...changeMenu({ state: 'proposed', decidedAt: null, approvedText: null, sessionId: 'c1' }),
       ];
     case 'vault':
@@ -406,6 +407,28 @@ describe('a suggestion’s row: the page and the session’s block offer the sam
     expect(page[0]?.shortcut).toBe('improvements.open');
     expect(findShortcuts(IMPROVE.withdraw).map((f) => f.shortcut.id)).toContain(
       'improvements.withdraw',
+    );
+  });
+
+  test('Delete by its one name, d and the palette, for a withdrawn or rejected one on the page only', () => {
+    const del = (entries: ReturnType<typeof improvementMenu>) =>
+      entries.find((e) => e.id === 'delete');
+    for (const state of ['withdrawn', 'rejected'] as const) {
+      const entry = del(improvementMenu({ state, sessionId: 'c1' }, { open: false }));
+      expect(entry).toMatchObject({
+        label: IMPROVE.delete,
+        group: 'danger',
+        shortcut: 'improvements.delete',
+      });
+      expect(
+        del(improvementMenu({ state, sessionId: 'c1' }, { open: false, onSessionPage: true })),
+      ).toBeUndefined();
+    }
+    for (const state of ['new', 'parked', 'proposed', 'expired', 'merged'] as const)
+      expect(del(improvementMenu({ state, sessionId: 'c1' }, { open: false }))).toBeUndefined();
+    expect(bindingKeys('improvements.delete')).toEqual(['d']);
+    expect(findShortcuts('Delete the suggestion').map((f) => f.shortcut.id)).toContain(
+      'improvements.delete',
     );
   });
 });

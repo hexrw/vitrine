@@ -249,7 +249,11 @@ export function sessionSuggestions(
 export const canWithdraw = (state: SuggestionState): boolean =>
   state === 'new' || state === 'parked';
 
-export type ImprovementAction = 'open' | 'session' | 'first' | 'copy' | 'withdraw';
+/** Only a withdrawn or rejected suggestion can be deleted: the server's rule (DELETABLE). */
+export const canDelete = (state: SuggestionState): boolean =>
+  state === 'withdrawn' || state === 'rejected';
+
+export type ImprovementAction = 'open' | 'session' | 'first' | 'copy' | 'withdraw' | 'delete';
 
 /** What a suggestion's row offers, on the Improvements page and in a session's block. */
 export function improvementMenu(
@@ -280,6 +284,10 @@ export function improvementMenu(
           shortcut: 'improvements.withdraw',
           disabled: canWithdraw(e.state) ? null : IMPROVE.cannotWithdraw,
         },
+    // Deleting is the owner's, on the Improvements page: a session's block leaves it out.
+    canDelete(e.state) && !ctx.onSessionPage
+      ? { id: 'delete', label: IMPROVE.delete, group: 'danger', shortcut: 'improvements.delete' }
+      : null,
   ];
   return entries.filter((x): x is MenuEntry<ImprovementAction> => x !== null);
 }

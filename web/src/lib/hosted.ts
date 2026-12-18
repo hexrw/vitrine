@@ -13,24 +13,37 @@ export const folderName = (cwd: string): string => cwd.replace(/\/+$/, '').split
 /** herdr cuts its pane titles (the label a record brought over from it carries) at this length. */
 export const HERDR_TITLE_CUT = 50;
 
+/** The marker herdr puts at the start or the end of a pane title it made from several lines. */
+const MULTILINE = /^\s*\(multiline\)\s*|\s*\(multiline\)\s*$/gi;
+
+/**
+ * A herdr title as shown: marked when cut at herdr's length (on the title as herdr gave it), then
+ * without a leading or trailing "(multiline)" and the spaces it leaves. The record keeps it as is.
+ */
+export const herdrTitle = (title: string): string =>
+  markCut(title, HERDR_TITLE_CUT).replace(MULTILINE, '').trim();
+
 /**
  * A hosted session's name: its title; when that is only its folder's name (what a session
  * started without one gets), the name the owner gave its Claude session with Rename, else Claude's
  * own title for it, when the board knows it. A title brought over from herdr, which cuts its pane
  * titles, gives way to Claude's title when it is only the start of it; a title given in Vitrine
  * always wins. A title known to be cut (herdr's at its length, Claude Code's at its own) ends with
- * an ellipsis, as the board shows Claude's.
+ * an ellipsis, as the board shows Claude's; herdr's "(multiline)" marker is left out (herdrTitle).
  */
 export function hostedTitle(
   s: Pick<HostedSession, 'title' | 'cwd' | 'claudeTitle' | 'origin' | 'boardTitle'>,
 ): string {
   // The one rule (src/shared/session-title.ts), with the marks of a title known to be cut.
   const given = givenTitle(s, s.claudeTitle);
-  if (given) return s.origin === 'herdr' ? markCut(given, HERDR_TITLE_CUT) : given;
+  const shown = given && s.origin === 'herdr' ? herdrTitle(given) : given;
+  // A herdr title that was only the marker gives way to the rest.
+  if (shown) return shown;
   const named = titleGiven(null, s.boardTitle, s.claudeTitle);
   if (named) return named;
   const claude = s.claudeTitle?.trim();
-  return (claude ? markCut(claude, CLAUDE_TITLE_CUT) : '') || s.title?.trim() || folderName(s.cwd);
+  const title = s.origin === 'herdr' ? herdrTitle(s.title ?? '') : s.title?.trim();
+  return (claude ? markCut(claude, CLAUDE_TITLE_CUT) : '') || title || folderName(s.cwd);
 }
 
 /** What Rename puts back when the name is emptied: Claude's own title, else the folder's name. */

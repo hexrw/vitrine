@@ -226,6 +226,14 @@ describe('the schedule in words', () => {
   test('a time already gone is refused', () => {
     expect(readWhen('2026-12-17 08:00', NOW)).toEqual({ error: 'That time has passed.' });
   });
+
+  test('common spoken forms are read by the form itself (the table: tests/routine-when.test.ts)', () => {
+    expect(readWhen('weekdays at half past eight', NOW)).toEqual(
+      readWhen('every weekday 8:30', NOW),
+    );
+    expect(readWhen('next tuesday at noon', NOW)).toEqual(readWhen('tue 12:00', NOW));
+    expect('error' in readWhen('every 10 minutes', NOW)).toBe(true);
+  });
 });
 
 describe('what is sent', () => {

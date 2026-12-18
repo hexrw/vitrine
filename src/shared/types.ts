@@ -7343,6 +7343,8 @@ export interface HostedRoutineMark {
 //                                              when left out)
 //   GET  /api/sessions/:id/suggestions      -> SuggestionsResponse (that Claude session's)
 //   POST /api/suggestions/:id/withdraw      -> SuggestionSaved (404 unknown, 409 past waiting)
+//   DELETE /api/suggestions/:id             -> { ok: true }: the owner's, a withdrawn or rejected
+//                                              one (404 unknown, 409 any other state)
 //   POST /api/improve/review                -> ImproveRunStarted, 202: one reviewer batch started by
 //                                              the owner (on the terminal bridge; 403 with the
 //                                              setting improveReviewer off or not from a page, 409

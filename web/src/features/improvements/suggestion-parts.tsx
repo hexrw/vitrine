@@ -2,10 +2,18 @@
 // chip, its row's menu, its details and Withdraw (docs/improvements.md, "The pages").
 import type { SuggestionEntry, SuggestionState } from '@shared/types';
 import { Link } from '@tanstack/react-router';
-import { Copy, Layers, ListTree, PanelTopOpen, SquareArrowOutUpRight, Undo2 } from 'lucide-react';
+import {
+  Copy,
+  Layers,
+  ListTree,
+  PanelTopOpen,
+  SquareArrowOutUpRight,
+  Trash2,
+  Undo2,
+} from 'lucide-react';
 import { Fragment } from 'react';
 import { toast } from 'sonner';
-import { useWithdrawSuggestion } from '@/api/suggestions';
+import { useDeleteSuggestion, useWithdrawSuggestion } from '@/api/suggestions';
 import { MenuEntries, RowMenu, type RowMenuControl } from '@/components/row-menu';
 import { Button } from '@/components/ui/button';
 import { toastFailure } from '@/features/errors/toast-failure';
@@ -14,6 +22,7 @@ import { ago } from '@/lib/format';
 import { DECIDE, IMPROVE } from '@/lib/glossary-improvements';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import {
+  canDelete,
   canWithdraw,
   decisionWords,
   detailFields,
@@ -60,6 +69,19 @@ export function useWithdraw() {
   };
 }
 
+/** Delete, once confirmed, from a row's menu, its key or the details' button: one function. */
+export function useDelete() {
+  const remove = useDeleteSuggestion();
+  return {
+    pending: remove.isPending ? remove.variables : null,
+    run: (e: SuggestionEntry) =>
+      remove.mutate(e.id, {
+        onSuccess: () => toast.success(IMPROVE.deleted, { description: e.text, id: 'improve' }),
+        onError: (error) => toastFailure(IMPROVE.deleteFailed, error),
+      }),
+  };
+}
+
 export const copyChange = (e: SuggestionEntry) => copyText(e.text, IMPROVE.copied);
 
 const ICONS = {
@@ -68,6 +90,7 @@ const ICONS = {
   first: ListTree,
   copy: Copy,
   withdraw: Undo2,
+  delete: Trash2,
 };
 
 /** The one menu of a suggestion's row: the page's and the session block's. */
@@ -95,7 +118,7 @@ export function SuggestionMenu({
   );
 }
 
-/** A row's details: the whole change, the evidence, where it came from, Withdraw as a button. */
+/** A row's details: the change, its evidence and origin; Withdraw and Delete as buttons. */
 export function SuggestionDetails({
   entry,
   row,
@@ -103,6 +126,8 @@ export function SuggestionDetails({
   onSessionPage,
   withdrawing,
   onWithdraw,
+  deleting,
+  onDelete,
   onFirst,
 }: {
   entry: SuggestionEntry;
@@ -111,6 +136,9 @@ export function SuggestionDetails({
   onSessionPage?: boolean;
   withdrawing: boolean;
   onWithdraw: () => void;
+  /** The Improvements page's Delete (a session's block has none). */
+  deleting?: boolean;
+  onDelete?: () => void;
   onFirst?: () => void;
 }) {
   return (
@@ -182,6 +210,12 @@ export function SuggestionDetails({
           <Button size="sm" variant="secondary" disabled={withdrawing} onClick={onWithdraw}>
             <Undo2 aria-hidden="true" />
             {IMPROVE.withdraw}
+          </Button>
+        )}
+        {canDelete(entry.state) && onDelete && (
+          <Button size="sm" variant="secondary" disabled={deleting} onClick={onDelete}>
+            <Trash2 aria-hidden="true" />
+            {IMPROVE.delete}
           </Button>
         )}
         {row.duplicateOf && onFirst && (
