@@ -8074,17 +8074,25 @@ export interface AccessHit {
    * all. Absent from older servers: read as false.
    */
   partial?: boolean;
+  /**
+   * The kinds of thing it gives, for the check as a session asks the owner
+   * (src/core/access-ask.ts): a vault entry a login, a code with a 2FA secret, a token with other
+   * fields; a connection a login and a token. Absent from older servers: read from its kind.
+   */
+  gives?: ('login' | 'code' | 'token')[] | null;
+  /** Its site (a vault entry's, a connection's host), for the same check. Absent: none. */
+  site?: string | null;
 }
 
 /** The vault as `vitrine access` found it: searched, or why its entries could not be. */
 export type AccessVaultState = 'searched' | 'off' | 'locked' | 'not-set-up' | 'unreadable';
 
 /**
- * GET /api/access?q=<words>&commands=<n>&partial=<n>&from=<command|question|action> (on the
+ * GET /api/access?q=<words>&commands=<n>&partial=<n>&from=<command|question|action>&named=<n> (on the
  * bridge, a command on this machine only): what the server's sources hold that fits the words
  * (the vault's entries this caller may use, the connections, the skills), with what was searched.
  * `commands` and `partial` are how many of Vitrine's own commands the command found itself,
- * holding every word and part of them, for the record; `from` says whether a session ran
+ * holding every word and part of them, and `named` those an ask names, for the record; `from` says whether a session ran
  * `vitrine access` (the default) or Vitrine looked as the session asked the owner.
  */
 export interface AccessResponse {
@@ -8095,4 +8103,10 @@ export interface AccessResponse {
   searched: string[];
   /** What was not searched, and why. */
   notSearched: string[];
+  /**
+   * With `from` set (a session asks the owner): the things in reach whose name or site the words
+   * name that the search did not find, for the check in src/core/access-ask.ts; `score` 0,
+   * `partial` true. Absent from older servers and for a session's own search.
+   */
+  named?: AccessHit[];
 }

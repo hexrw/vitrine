@@ -2,12 +2,12 @@
 // question`, the ask_owner tool (mcp.ts) and `vitrine action --kind provide` (actions.ts) run it
 // on what they ask. When the text reads like a missing login or tool, Vitrine runs the search of
 // `vitrine access` for the session (the same reach, recorded as made from a question or an action
-// item), whatever the vault's state. A thing that holds every word and gives what is asked (a
-// vault entry or a connection for a login, a command or a skill for a tool) turns the first ask
-// back, with what was found and the commands to use it; the next ask of nearly the same text
-// within 30 minutes, or one after the session's own search (`--looked`), goes through with a line
-// for the owner naming them. Anything else found goes through at once, named for both. The rules
-// are in src/core/access-ask.ts.
+// item), whatever the vault's state. A thing the ask names that gives what is asked (a vault
+// entry or a connection for a login, a command or a skill for a tool), or one that holds every
+// word, turns the first ask back, with the best three and the commands to use them; the next ask
+// of nearly the same text within 30 minutes, or one after the session's own search (`--looked`),
+// goes through with a line for the owner naming them. Anything else found goes through at once,
+// named for both. The rules are in src/core/access-ask.ts.
 import { and, eq, gte } from 'drizzle-orm';
 import { accessQuery } from '../core/access.ts';
 import {
@@ -20,6 +20,7 @@ import {
   nearlySame,
   pastLookup,
   turnedBackHead,
+  turnedBackMore,
   turnedBackTail,
 } from '../core/access-ask.ts';
 import type { Db } from '../core/db.ts';
@@ -82,7 +83,7 @@ export async function checkAsk(
   const searched = past.some((p) => p.from === 'command');
   const commands = o.commands ?? (await import('./commands.ts')).COMMANDS;
   const result = await lookUp(q, commands, { from: o.from, sessionId: sid });
-  const verdict = askVerdict(result, { again, looked: o.looked === true && searched }, kinds);
+  const verdict = askVerdict(result, { again, looked: o.looked === true && searched }, kinds, text);
   // Of the vault off nothing is said, of it locked one line (askVaultLine); not set up, as told.
   const state = result.vault.state;
   const vaultNote =
@@ -100,8 +101,9 @@ export async function checkAsk(
       line: null,
       text: [
         ...notes,
-        turnedBackHead(o.from, q.text, result.hits.length),
-        ...hitLines(result.hits),
+        turnedBackHead(o.from, q.text, verdict.hits.length),
+        ...hitLines(verdict.hits),
+        ...(verdict.more > 0 ? ['', turnedBackMore(verdict.more)] : []),
         '',
         turnedBackTail(o.from),
         ...(o.looked ? [lookedNotFound(o.lookedName ?? '--looked')] : []),

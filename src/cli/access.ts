@@ -16,6 +16,7 @@ import {
   rankAccess,
   shellQuote,
 } from '../core/access.ts';
+import { askNamer } from '../core/access-ask.ts';
 import { terminalToken } from '../daemon/paths.ts';
 import type { AccessHit, AccessResponse, AccessVaultState } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
@@ -40,6 +41,8 @@ export interface AccessResult {
   server: string | null;
   /** What to do next: when nothing was found, ask the owner, saying Vitrine was searched. */
   next: string | null;
+  /** As a session asks: the things in reach its words name that the search did not find. */
+  named?: AccessHit[];
 }
 
 /** The commands a session asking the owner already uses: never an answer to its question. */
@@ -49,6 +52,21 @@ const ASKING = new Set(['question', 'action', 'access']);
  * Vitrine's own commands (by name and one-line summary) and the question tool, fitted to the
  * words. `asking`: for a session asking the owner, without the ways of asking themselves.
  */
+/** One of Vitrine's commands as a thing found. */
+function commandHit(spec: CommandSpec, score: number, partial: boolean): AccessHit {
+  return {
+    kind: 'command',
+    name: `vitrine ${spec.name}`,
+    what: clipLine(spec.summary, WHAT_MAX),
+    where: 'Vitrine’s command',
+    usable: true,
+    reach: 'yes: any session',
+    use: [spec.examples?.[0] ?? `vitrine ${spec.name}`, `vitrine help ${spec.name}`],
+    score,
+    partial,
+  };
+}
+
 export function localHits(
   q: AccessQuery,
   commands: readonly CommandSpec[],
@@ -58,18 +76,7 @@ export function localHits(
   for (const spec of commands) {
     if (spec.name === 'access' || (asking && ASKING.has(spec.name))) continue;
     const fit = accessFit(q, { name: spec.name, text: spec.summary });
-    if (!fit) continue;
-    hits.push({
-      kind: 'command',
-      name: `vitrine ${spec.name}`,
-      what: clipLine(spec.summary, WHAT_MAX),
-      where: 'Vitrine’s command',
-      usable: true,
-      reach: 'yes: any session',
-      use: [spec.examples?.[0] ?? `vitrine ${spec.name}`, `vitrine help ${spec.name}`],
-      score: fit.score,
-      partial: fit.partial,
-    });
+    if (fit) hits.push(commandHit(spec, fit.score, fit.partial));
   }
   const ask = asking
     ? null
@@ -113,6 +120,8 @@ interface AskServer {
   /** Vitrine's own commands found holding every word, and holding part of them. */
   commands: number;
   partial: number;
+  /** As a session asks: those the ask names that the search did not find. */
+  named?: number;
   from: AccessFrom;
   /** The session to send, when the caller knows it; else this shell's. */
   sessionId?: string | null;
@@ -131,7 +140,7 @@ async function ask(a: AskServer): Promise<{ answer: AccessResponse } | { why: st
   if (sid) headers[SESSION_HEADER] = sid;
   const query =
     `?q=${encodeURIComponent(a.words)}&commands=${a.commands}&partial=${a.partial}` +
-    (a.from === 'command' ? '' : `&from=${a.from}`);
+    (a.from === 'command' ? '' : `&from=${a.from}&named=${a.named ?? 0}`);
   let res: Response;
   try {
     res = await fetch(`${base()}${PREFIX}${query}`, {
@@ -168,10 +177,22 @@ export async function lookUp(
   const asking = from !== 'command';
   const local = localHits(q, list, asking);
   const whole = local.filter((h) => h.partial !== true).length;
+  // As a session asks, the commands it names count too, found by the words or not.
+  const namer = asking ? askNamer(q.text) : null;
+  const namedLocal = namer
+    ? list
+        .filter(
+          (spec) =>
+            !ASKING.has(spec.name) && namer({ kind: 'command', name: `vitrine ${spec.name}` }),
+        )
+        .map((spec) => commandHit(spec, 0, true))
+        .filter((n) => !local.some((h) => h.name === n.name))
+    : [];
   const asked = await ask({
     words: q.text,
     commands: whole,
     partial: local.length - whole,
+    named: namedLocal.length,
     from,
     sessionId: opts.sessionId ?? null,
   });
@@ -191,6 +212,9 @@ export async function lookUp(
       : ['the vault, the connections and the skills: the server did not answer'],
     server: 'why' in asked ? asked.why : null,
     next: hits.length === 0 ? nextStep(q.text) : null,
+    named: asking
+      ? [...(answer?.named ?? []).filter((h) => !askingSkill(h)), ...namedLocal]
+      : undefined,
   };
 }
 

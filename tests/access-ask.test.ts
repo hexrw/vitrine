@@ -17,8 +17,11 @@ import {
   ASK_LINE_LOCKED,
   ASK_LINE_NOTHING,
   ASK_LINE_UNREADABLE,
+  ASK_SHOWN,
+  type AskSearch,
+  askNamer,
+  askObject,
   askVaultLine,
-  askVerdict,
   foundLine,
   lookedNotFound,
   type MissingKind,
@@ -28,8 +31,11 @@ import {
   pastLookup,
   readsLikeMissing,
   relatedLine,
+  siteWords,
+  turnedBackMore,
   turnedBackTail,
   turnsBack,
+  askVerdict as verdictOf,
   withAskLine,
 } from '../src/core/access-ask.ts';
 import { type Db, open } from '../src/core/db.ts';
@@ -227,6 +233,9 @@ describe('the pieces', () => {
     expect(
       pastLookup('access from an action item "a b": nothing found; vault off', 1),
     ).toMatchObject({ from: 'action', found: 0 });
+    expect(pastLookup(`access from a question "${ASK}": 1 named (vault 1, …)`, 1)).toMatchObject({
+      found: 1,
+    });
     expect(pastLookup('unlock', 1)).toBeNull();
     expect(pastLookup(null, 1)).toBeNull();
   });
@@ -243,7 +252,10 @@ describe('the pieces', () => {
     const found = { hits: [hit('Billing')], vault: searched, server: null };
     const none = { again: false, looked: false };
     const login: ReadonlySet<MissingKind> = new Set(['login']);
-    expect(askVerdict(found, none, login)).toEqual({ pass: false });
+    const back = { pass: false, hits: [hit('Billing')], more: 0 };
+    const askVerdict = (s: AskSearch, past: typeof none, kinds: ReadonlySet<MissingKind>) =>
+      verdictOf(s, past, kinds, ASK);
+    expect(askVerdict(found, none, login)).toEqual(back);
     expect(askVerdict(found, { again: true, looked: false }, login)).toEqual({
       pass: true,
       line: foundLine([hit('Billing')]),
@@ -255,10 +267,8 @@ describe('the pieces', () => {
       line: ASK_LINE_NOTHING,
     });
     // The vault's state decides only what is said of it, never whether the check runs.
-    expect(askVerdict({ ...found, vault: { state: 'locked' } }, none, login)).toEqual({
-      pass: false,
-    });
-    expect(askVerdict({ ...found, vault: { state: 'off' } }, none, login)).toEqual({ pass: false });
+    expect(askVerdict({ ...found, vault: { state: 'locked' } }, none, login)).toEqual(back);
+    expect(askVerdict({ ...found, vault: { state: 'off' } }, none, login)).toEqual(back);
     expect(askVerdict({ ...found, hits: [], vault: { state: 'locked' } }, none, login)).toEqual({
       pass: true,
       line: `${ASK_LINE_NOTHING} ${ASK_LINE_LOCKED}`,
@@ -283,6 +293,7 @@ describe('the pieces', () => {
   });
 
   test('what turns an ask back: a whole match that gives what is asked', () => {
+    const text = 'I need it for zorbleflux';
     const searched = { state: 'searched' as const };
     const none = { again: false, looked: false };
     const login: ReadonlySet<MissingKind> = new Set(['login']);
@@ -293,7 +304,8 @@ describe('the pieces', () => {
     const command: AccessHit = { ...hit('vitrine deploy'), kind: 'command' };
     const skill: AccessHit = { ...hit('deploy-staging'), kind: 'skill' };
     const verdict = (hits: AccessHit[], kinds: ReadonlySet<MissingKind>) =>
-      askVerdict({ hits, vault: searched, server: null }, none, kinds);
+      verdictOf({ hits, vault: searched, server: null }, none, kinds, text);
+    const back = (h: AccessHit) => ({ pass: false, hits: [h], more: 0 });
     // Partial matches only: recorded at once, named for the owner and the session.
     const related = relatedLine([partial]);
     expect(related).toBe('Vitrine found 1 thing that might be related: GitHub github.com.');
@@ -306,14 +318,16 @@ describe('the pieces', () => {
     // A command or a skill that holds every word answers a tool ask, not a login ask.
     expect(verdict([command], login)).toMatchObject({ pass: true, line: relatedLine([command]) });
     expect(verdict([skill], login).pass).toBe(true);
-    expect(verdict([command], tool)).toEqual({ pass: false });
-    expect(verdict([skill], tool)).toEqual({ pass: false });
-    expect(verdict([command], both)).toEqual({ pass: false });
+    expect(verdict([command], tool)).toEqual(back(command));
+    expect(verdict([skill], tool)).toEqual(back(skill));
+    expect(verdict([command], both)).toEqual(back(command));
     // A connection or a vault entry answers a login ask, not a tool ask.
-    expect(verdict([connection], login)).toEqual({ pass: false });
-    expect(verdict([hit('Billing')], login)).toEqual({ pass: false });
+    expect(verdict([connection], login)).toEqual(back(connection));
+    expect(verdict([hit('Billing')], login)).toEqual(back(hit('Billing')));
     expect(verdict([connection], tool).pass).toBe(true);
-    expect(turnsBack(partial, both)).toBe(false);
+    expect(turnsBack(partial, both, text)).toBe(false);
+    // Named, a partial match turns it back too.
+    expect(turnsBack(partial, both, 'I need a GitHub token for zorbleflux')).toBe(true);
     expect(relatedLine([connection, command])).toBe(
       'Vitrine found 2 things that might be related: GitHub github.com, vitrine deploy.',
     );
@@ -327,6 +341,178 @@ describe('the pieces', () => {
     const long = withAskLine('x'.repeat(4000), ASK_LINE_NOTHING) ?? '';
     expect(long.length).toBeLessThanOrEqual(4000);
     expect(long.endsWith(ASK_LINE_NOTHING)).toBe(true);
+  });
+});
+
+describe('what an ask names', () => {
+  // The things a search may return for a whole sentence: each only in part, so what the ask
+  // names decides.
+  const thing = (h: Partial<AccessHit> & Pick<AccessHit, 'kind' | 'name'>): AccessHit => ({
+    ...hit(h.name),
+    partial: true,
+    ...h,
+  });
+  const github = thing({
+    kind: 'connection',
+    name: 'GitHub github.com',
+    site: 'github.com',
+    gives: ['login', 'token'],
+  });
+  const jira = thing({
+    kind: 'connection',
+    name: 'Jira example.atlassian.net',
+    site: 'example.atlassian.net',
+    gives: ['login', 'token'],
+  });
+  const staging = thing({
+    kind: 'vault',
+    name: 'Staging admin',
+    site: 'https://staging.example.com',
+    gives: ['login'],
+  });
+  const billing = thing({
+    kind: 'vault',
+    name: 'Billing',
+    site: 'https://billing.example.com',
+    gives: ['login', 'code'],
+  });
+  const emailTesting = thing({
+    kind: 'skill',
+    name: 'email-testing',
+    what: 'Use when a task sends e-mail and a test inbox must receive it',
+  });
+  const shot = thing({
+    kind: 'command',
+    name: 'vitrine shot',
+    what: 'Take screenshots of a page and add them to this session',
+  });
+  const THINGS = [github, jira, staging, billing, emailTesting, shot];
+  const none = { again: false, looked: false };
+  const check = (text: string, asking = false) =>
+    verdictOf(
+      { hits: THINGS, vault: { state: 'searched' }, server: null },
+      none,
+      missingKinds(text, { asking }),
+      text,
+    );
+
+  // biome-ignore format: a table
+  const back: [string, AccessHit][] = [
+    ['I need a GitHub token to open the pull request', github],
+    ['Can you give me the Jira login?', jira],
+    ['I need the 2FA code for billing', billing],
+    ['What is the staging admin password?', staging],
+    ['I need a tool to take a screenshot', shot],
+  ];
+  for (const [text, by] of back) {
+    test(`turned back: ${text}`, () => {
+      expect(check(text)).toEqual({ pass: false, hits: [by], more: 0 });
+    });
+  }
+
+  // Asks nothing names: recorded, with the related line.
+  // biome-ignore format: a table
+  const related = [
+    'I need a token for the payment provider',
+    'I need access to the production database',
+  ];
+  for (const text of related) {
+    test(`recorded, related: ${text}`, () => {
+      expect(missingKinds(text).size).toBeGreaterThan(0);
+      expect(check(text)).toMatchObject({ pass: true, line: relatedLine(THINGS) });
+    });
+  }
+
+  // Not an access ask as a question: nothing is searched. As a provide item, "code" alone reads
+  // as one, and nothing names: recorded.
+  // biome-ignore format: a table
+  const untouched = [
+    'Which of two layouts do you prefer?',
+    'I need a code review',
+    'Please provide the invoice number',
+  ];
+  for (const text of untouched) {
+    test(`not an access ask: ${text}`, () => {
+      expect(missingKinds(text).size).toBe(0);
+      expect(check(text, true).pass).toBe(true);
+    });
+  }
+
+  test('a kind the thing does not give, or a short name alone, does not turn it back', () => {
+    expect(check('I need the 2FA code for the staging admin').pass).toBe(true);
+    const aws = thing({ kind: 'vault', name: 'AWS', gives: ['login'] });
+    expect(turnsBack(aws, new Set(['login']), 'What is the AWS password?')).toBe(false);
+    // A vault entry is named by its site's main label as well.
+    expect(turnsBack(staging, new Set(['login']), 'What is the example.com password?')).toBe(true);
+  });
+
+  test(`more than ${ASK_SHOWN} named: the best ${ASK_SHOWN}, and how many more`, () => {
+    const hosts = ['a', 'b', 'c', 'd', 'e'].map((x) =>
+      thing({ ...github, name: `GitHub git-${x}.example.com`, site: `git-${x}.example.com` }),
+    );
+    const verdict = verdictOf(
+      { hits: hosts, vault: { state: 'searched' }, server: null },
+      none,
+      new Set(['login']),
+      'I need a GitHub token',
+    );
+    expect(verdict).toEqual({ pass: false, hits: hosts.slice(0, 3), more: 2 });
+    expect(turnedBackMore(2)).toBe('And 2 more that may cover it.');
+  });
+
+  // A long sentence holds too many words for the search to find the thing it names: the things in
+  // reach are named apart from the search (`named`), and the search's hits stay the related line.
+  // biome-ignore format: a table
+  const long: [string, AccessHit | null][] = [
+    ['I am trying to finish the release notes and before I can push the branch and open the pull request for review I need a GitHub token', github],
+    ['While setting up the test environment for the checkout flow on the staging server I could not sign in, what is the staging admin password?', staging],
+    ['I have been working through the migration plan for the reporting service all afternoon and now I need an API key for the analytics warehouse', null],
+  ];
+  for (const [text, by] of long) {
+    test(`long, ${by ? `turned back by ${by.name}` : 'recorded'}: ${text.slice(0, 40)}…`, () => {
+      const kinds = missingKinds(text);
+      expect(kinds.size).toBeGreaterThan(0);
+      const s = { hits: [], named: THINGS, vault: { state: 'searched' as const }, server: null };
+      expect(verdictOf(s, none, kinds, text)).toEqual(
+        by
+          ? { pass: false, hits: [by], more: 0 }
+          : { pass: true, line: ASK_LINE_NOTHING, past: false, said: null },
+      );
+      // The search found something else: named still turns it back; else the related line.
+      const found = { ...s, hits: [emailTesting] };
+      expect(verdictOf(found, none, kinds, text)).toMatchObject(
+        by ? { pass: false, hits: [by] } : { pass: true, line: relatedLine([emailTesting]) },
+      );
+    });
+  }
+
+  test('the naming test, cheap, over things the search did not find', () => {
+    const named = askNamer('Before I push I need the 2FA code for billing, please');
+    expect(THINGS.filter(named)).toEqual([billing]);
+    const plugin = { kind: 'skill' as const, name: 'example-plugin:email-testing' };
+    expect(named(plugin)).toBe(false);
+    expect(askNamer('Is there an email testing inbox?')(plugin)).toBe(true);
+  });
+
+  test('what an ask asks for: the frame of asking and its purpose cut', () => {
+    expect(askObject('I need a GitHub token to open the pull request')).toEqual([
+      'github',
+      'token',
+    ]);
+    expect(askObject('I need a tool to take a screenshot')).toEqual(['take', 'screenshot']);
+    expect(askObject('I need access to the production database')).toEqual([
+      'production',
+      'database',
+    ]);
+    expect(askObject('Please install jq so that I can parse the output')).toEqual(['jq']);
+    expect(askObject('Can you give me the Jira login?')).toEqual(['jira', 'login']);
+  });
+
+  test('the words a site is named by', () => {
+    expect(siteWords('github.com', 'GitHub')).toEqual(['github']);
+    expect(siteWords('example.atlassian.net', 'Jira')).toEqual(['example', 'jira']);
+    expect(siteWords('https://www.billing.example.co.uk/login', null)).toEqual(['example']);
+    expect(siteWords('localhost', null)).toEqual(['localhost']);
   });
 });
 
@@ -527,18 +713,45 @@ describe('the vault locked or off', () => {
     expect(questions('off-gh')[0]?.detail).toBe(foundLine([hit('GitHub github.com')]));
   });
 
-  test('off: only partial matches: recorded at once, named in one line for both', async () => {
+  test('off: a sentence naming the connection turns the first ask back, the second is recorded', async () => {
+    const text = 'I need a GitHub token to open the pull request';
+    const first = await as('off-gh-sentence', ['question', text, '--default', 'wait']);
+    expect(first.code).toBe(ASK_TURNED_BACK);
+    expect(first.out).toContain('1. GitHub github.com  [connection]');
+    expect(questions('off-gh-sentence')).toHaveLength(0);
+    const second = await as('off-gh-sentence', ['question', text, '--default', 'wait']);
+    expect(second.code).toBe(0);
+    expect(questions('off-gh-sentence')).toHaveLength(1);
+  });
+
+  test('off: a long sentence the search cannot match still names the connection', async () => {
+    const text =
+      'I am trying to finish the release notes and before I can push the branch and open the ' +
+      'pull request for review I need a GitHub token';
+    const first = await as('off-gh-long', ['question', text, '--default', 'wait']);
+    expect(first.code).toBe(ASK_TURNED_BACK);
+    expect(first.out).toContain('1. GitHub github.com  [connection]');
+    expect(questions('off-gh-long')).toHaveLength(0);
+    // The record counts what the ask named, so the second ask goes through.
+    expect(lookups('off-gh-long')[0]?.detail).toMatch(/^access from a question ".*": \d+ named /);
+    const second = await as('off-gh-long', ['question', text, '--default', 'wait']);
+    expect(second.code).toBe(0);
+    expect(questions('off-gh-long')[0]?.detail).toContain('GitHub github.com');
+  });
+
+  test('off: only partial matches nothing names: recorded at once, named in one line for both', async () => {
+    // The skill holds part of the words; a login ask is not turned back by a skill.
     const run = await as('off-partial', [
       'question',
-      'I need a GitHub token for zorbleflux',
+      'I need a token for the frobnicate widgets',
       '--default',
       'wait',
     ]);
-    const line = relatedLine([hit('GitHub github.com')]);
+    const line = /^Vitrine found 1 thing that might be related: \S*frobnicate-widgets\.$/;
     expect(run.code).toBe(0);
-    expect(run.out).toContain(line);
+    expect(run.out).toMatch(/Vitrine found 1 thing that might be related: \S*frobnicate-widgets\./);
     expect(run.out).not.toMatch(/vault/i);
-    expect(questions('off-partial')[0]?.detail).toBe(line);
+    expect(questions('off-partial')[0]?.detail).toMatch(line);
   });
 });
 
