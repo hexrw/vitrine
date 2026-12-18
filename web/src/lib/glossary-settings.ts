@@ -69,6 +69,10 @@ export const SETTINGS = {
   projectHidden: (name: string) => `${name} is hidden from the board`,
   everyProject: 'every project shown',
   sessionsCount: (n: number) => (n === 1 ? '1 session' : `${n} sessions`),
+  /** The last group's last row: how to take Vitrine off this machine (README, Uninstall). */
+  uninstall: 'Uninstall',
+  uninstallAbout:
+    'Run this in a terminal: it lists what Vitrine added to Claude Code and this machine, asks, then removes it. Your data stays unless you add --delete-data.',
 } as const;
 
 /** The sample a terminal preview shows: a prompt, a command and what it printed. */

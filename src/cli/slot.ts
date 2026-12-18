@@ -1,9 +1,10 @@
 // `vitrine slot ...`: the heavy slot (src/core/slot.ts) from a shell. Every command works with
 // no server running: the state is a file the hook, these commands and the server share.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { open } from '../core/db.ts';
-import { claudeDir } from '../core/paths.ts';
+import { claudeDir, dbPath } from '../core/paths.ts';
+import { getSettings } from '../core/settings.ts';
 import {
   describeHold,
   describeSlots,
@@ -18,6 +19,7 @@ import {
 import { MAX_COUNT, parseCount, readConfig, writeConfig } from '../core/slot-config.ts';
 import { countReason, RULE } from '../core/slot-count.ts';
 import { slotNames, slotView, viewSessions } from '../core/slot-view.ts';
+import { followSlot } from '../hooks/follow-settings.ts';
 import { installedHooks } from '../hooks/settings.ts';
 import type { SlotHolder, SlotResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
@@ -301,7 +303,12 @@ async function count(input: Input): Promise<void> {
 
 function toggle(on: boolean): void {
   const config = readConfig();
-  if (config.enabled !== on) writeConfig({ ...config, enabled: on });
+  if (config.enabled !== on) {
+    writeConfig({ ...config, enabled: on });
+    // The instructions' line about the slot follows (src/hooks/follow-settings.ts).
+    const settings = existsSync(dbPath()) ? getSettings(open()) : {};
+    for (const line of followSlot(on, settings)) console.error(line);
+  }
   const file = join(claudeDir(), 'settings.json');
   let hooked = false;
   try {

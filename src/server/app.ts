@@ -68,6 +68,7 @@ import { archiveSessions } from '../daemon/archive.ts';
 import { DaemonError } from '../daemon/client.ts';
 import { renameSession } from '../daemon/rename.ts';
 import { hookSecret } from '../hooks/chat-hooks.ts';
+import { followSlot } from '../hooks/follow-settings.ts';
 import { slotHookStatus } from '../hooks/settings.ts';
 import type {
   ActivityResponse,
@@ -769,7 +770,14 @@ export function createApp({
 
   app.patch('/api/slot/config', async (c) => {
     try {
-      writeConfig(patchConfig(readConfig(), await readBody(c)));
+      const before = readConfig();
+      const after = patchConfig(before, await readBody(c));
+      writeConfig(after);
+      // The instructions' line about the slot follows its switch (src/hooks/follow-settings.ts).
+      if (before.enabled !== after.enabled) {
+        for (const line of followSlot(after.enabled, getSettings(db)))
+          console.log(`vitrine: ${line}`);
+      }
     } catch (error) {
       if (error instanceof SlotConfigError) return c.json({ error: error.message }, 400);
       throw error;

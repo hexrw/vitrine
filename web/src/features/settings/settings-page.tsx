@@ -79,6 +79,7 @@ import { PROVIDERS_TITLE, PROVIDERS_WORDS, ProvidersSection } from './providers-
 import { Group, Row, type RowReset } from './settings-group';
 import { SidebarEditor } from './sidebar-editor';
 import { SLOT_WORDS, SlotSection } from './slot-section';
+import { UNINSTALL_WORDS, UninstallRow } from './uninstall-row';
 import { WordsEditor } from './words-editor';
 
 const WORDS = { on: SETTINGS.on, off: SETTINGS.off, none: '—' };
@@ -434,6 +435,8 @@ const GROUPS = pageGroups(
   LAID_OUT,
   Object.fromEntries(Object.entries(OWN).map(([id, own]) => [id, own.label])),
 );
+/** The page's last group (a registry group drawn by type): Uninstall is its last row. */
+const LAST = GROUPS[GROUPS.length - 1]?.id;
 /** Words of a registry group's rows that are not settings, for the search. */
 const EXTRA: Partial<Record<string, string>> = {
   layout: `${SETTINGS.sidebar} ${SETTINGS.sidebarAbout}`,
@@ -441,6 +444,7 @@ const EXTRA: Partial<Record<string, string>> = {
   sessions: BROWSER_NOTIFICATIONS_WORDS,
   permissions: `${SETTINGS.autoAcceptWarning} ${SETTINGS.neverBuiltIn} ${NEVER_ACCEPT.map((n) => n.label).join(' ')}`,
 };
+if (LAST) EXTRA[LAST] = `${EXTRA[LAST] ?? ''} ${UNINSTALL_WORDS}`;
 
 /** Whether the search leaves a group on the page; `extra` adds words of rows not always shown. */
 function groupShown(id: string, query: string, extra = EXTRA): boolean {
@@ -460,11 +464,14 @@ function RegistryGroup({
   id,
   aside,
   children,
+  after,
 }: {
   ctx: Ctx;
   id: SettingGroupId;
   aside?: ReactNode;
   children?: ReactNode;
+  /** Rows after the settings drawn by type. */
+  after?: ReactNode;
 }) {
   const group = groupOf(id);
   const defs = defsOf(id);
@@ -488,6 +495,7 @@ function RegistryGroup({
         .map((d) => (
           <Setting key={d.key} ctx={ctx} setting={d.key} />
         ))}
+      {after}
     </Group>
   );
 }
@@ -1077,7 +1085,13 @@ function Groups({
     <>
       {GROUPS.map((g) => (
         <Fragment key={g.id}>
-          {laidOut[g.id] ?? <RegistryGroup ctx={ctx} id={g.id as SettingGroupId} />}
+          {laidOut[g.id] ?? (
+            <RegistryGroup
+              ctx={ctx}
+              id={g.id as SettingGroupId}
+              after={g.id === LAST ? <UninstallRow query={ctx.query} /> : undefined}
+            />
+          )}
         </Fragment>
       ))}
     </>

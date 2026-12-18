@@ -1,6 +1,6 @@
 ---
 name: vitrine-wake
-description: Use when this session must wait more than about ten minutes for something no command can watch (a CI run or deploy, a review, a limit that resets at a known time, a later check the person asked for) and should carry on by itself afterwards.
+description: Use when this session must wait more than about ten minutes for something no command can watch (a CI run or deploy, a review, a limit that resets at a known time, a later check the person asked for) and should carry on by itself afterwards; also when the person must do something later themselves, or asks for something to happen on a schedule.
 ---
 
 # Be woken later, with a note to yourself
@@ -38,3 +38,8 @@ A refusal names its cap and setting: leave it, or ask the person. In a session V
 
 - One wake-up per wait. `vitrine wake --cancel ID` when the thing arrives early; `vitrine wake --list` shows yours.
 - When woken, the prompt says it is your own note and carries no approval of the person's: their rules still apply. Do what it says, then say in one line what you found.
+
+## Not yours to wait for: reminders and routines
+
+- **Something the person must do later** that no session will do for them (a call, a check by hand, a meeting to prepare): set a reminder for them at that time, `vitrine remind`. Never for your own follow-ups; those are `vitrine wake`.
+- **Something the person wants on a schedule**, or a task they keep asking for by hand: propose a routine, `vitrine routine propose`. It runs nothing until they accept it on the Routines page; never make or change a routine yourself (inside a session the command only proposes).

@@ -1,0 +1,166 @@
+// The Vitrine block installed into every Claude Code session (instructions.md, rendered by
+// src/hooks/instructions.ts): its size with every optional feature off and on, each marked part
+// present only while its feature is on, every command and skill it names real, and a switch of a
+// feature rewriting a block that is there (src/hooks/follow-settings.ts).
+import { describe, expect, test } from 'bun:test';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { followSettings, followSlot } from '../src/hooks/follow-settings.ts';
+import {
+  ALL_OFF,
+  ALL_ON,
+  type BlockFlags,
+  blockText,
+  instructionsBody,
+} from '../src/hooks/instructions.ts';
+
+const ROOT = join(import.meta.dir, '..');
+const source = readFileSync(join(ROOT, 'instructions.md'), 'utf8');
+
+// instructions.md before it was made neutral (53138da), rendered with every feature on and off
+// (only the vault's sentences were marked then).
+const BEFORE_ALL_ON = 6566;
+const BEFORE_ALL_OFF = 6373;
+
+/** A distinctive piece of each marked part. */
+const PART: Record<keyof BlockFlags, string> = {
+  vault: "Vitrine's vault",
+  slot: '`vitrine slot acquire`',
+  improvements: '`vitrine suggest`',
+  questionTool: 'the `ask_owner` tool or ',
+};
+const FEATURES = Object.keys(PART) as (keyof BlockFlags)[];
+
+describe('the block', () => {
+  test('with every optional feature off it is at most 60% of what it was, with all on at most 80%', () => {
+    expect(instructionsBody(source, ALL_OFF).length).toBeLessThanOrEqual(BEFORE_ALL_OFF * 0.6);
+    expect(instructionsBody(source, ALL_ON).length).toBeLessThanOrEqual(BEFORE_ALL_ON * 0.8);
+  });
+
+  test('each marked part is there only while its feature is on', () => {
+    for (const feature of FEATURES) {
+      expect(source).toContain(`<!-- if ${feature} -->`);
+      const alone = instructionsBody(source, { ...ALL_OFF, [feature]: true });
+      const without = instructionsBody(source, { ...ALL_ON, [feature]: false });
+      for (const other of FEATURES) {
+        expect(alone.includes(PART[other])).toBe(other === feature);
+        expect(without.includes(PART[other])).toBe(other !== feature);
+      }
+    }
+  });
+
+  test('however it is rendered: no markers, no double spaces, the bullets one after another', () => {
+    const flagSets = [ALL_ON, ALL_OFF, ...FEATURES.map((f) => ({ ...ALL_OFF, [f]: true }))];
+    for (const flags of flagSets) {
+      const text = instructionsBody(source, flags);
+      expect(text).not.toContain('<!--');
+      expect(text).not.toMatch(/\S {2}\S/);
+      const lines = text.trimEnd().split('\n');
+      const first = lines.findIndex((line) => line.startsWith('- '));
+      expect(first).toBeGreaterThan(0);
+      for (const line of lines.slice(first)) expect(line).toStartWith('- ');
+    }
+  });
+
+  test('the order: the access rule first, then the work shown, the card, asking, verifying', () => {
+    const bullets = instructionsBody(source, ALL_ON)
+      .split('\n')
+      .filter((line) => line.startsWith('- '));
+    expect(bullets[0]).toStartWith('- **Before you say anything is missing, look in Vitrine.**');
+    const at = (needle: string) => bullets.findIndex((b) => b.includes(needle));
+    const order = [
+      'vitrine access',
+      '`view:`',
+      'vitrine-records',
+      'vitrine question',
+      'vitrine verify',
+      'vitrine untracked',
+      'vitrine wake',
+      'vitrine suggest',
+      'vitrine-compact',
+      'vitrine --help',
+    ].map(at);
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // The card: one bullet.
+    expect(bullets.filter((b) => b.includes('card'))).toHaveLength(1);
+  });
+
+  test('every vitrine command it names is in the command list', () => {
+    const list = readFileSync(join(ROOT, 'src', 'cli', 'commands.ts'), 'utf8');
+    const order = list.match(/const ORDER = \[([\s\S]*?)\];/)?.[1] ?? '';
+    const names = new Set([...order.matchAll(/'([^']+)'/g)].map((m) => m[1]));
+    expect(names.size).toBeGreaterThan(50);
+    const named = [
+      ...instructionsBody(source, ALL_ON).matchAll(/`vitrine ([a-z][a-z-]*)( [a-z][a-z-]*)?/g),
+    ];
+    expect(named.length).toBeGreaterThan(10);
+    for (const [, one, two] of named) {
+      const known = (two && names.has(`${one}${two}`)) || names.has(one ?? '');
+      expect(known ? one : `vitrine ${one}${two ?? ''}`).toBe(one);
+    }
+  });
+
+  test('every skill it names is one of skills/', () => {
+    const named = [...instructionsBody(source, ALL_ON).matchAll(/`([a-z-]+)` skill/g)].map(
+      (m) => m[1],
+    );
+    expect(named).toContain('vitrine');
+    expect(named).toContain('vitrine-records');
+    for (const name of named)
+      expect(existsSync(join(ROOT, 'skills', name ?? '', 'SKILL.md'))).toBe(true);
+  });
+
+  test('it names no one person’s tools: version control, not a product', () => {
+    expect(source).not.toMatch(/Ansible|herdr|git or/);
+    expect(source).toContain('outside version control');
+  });
+});
+
+describe('a switch of a feature writes the block again', () => {
+  const claude = mkdtempSync(join(tmpdir(), 'vitrine-instructions-'));
+  const memory = join(claude, 'CLAUDE.md');
+  const OWN = '# My rules\n\nKeep it short.\n';
+  const block = (flags: BlockFlags) => blockText(OWN, 'add', instructionsBody(source, flags)).text;
+  const places = { claude, root: ROOT, slot: false };
+  const DEFAULTS: BlockFlags = {
+    vault: false,
+    slot: false,
+    improvements: true,
+    questionTool: true,
+  };
+
+  test('improvements and the question tool, switched off and on again', () => {
+    writeFileSync(memory, block(DEFAULTS));
+    expect(followSettings({}, { improvements: true }, places)).toEqual([]);
+    expect(followSettings({}, { improvements: false }, places)).toEqual([
+      `the Vitrine block in ${memory} no longer names improvements`,
+    ]);
+    expect(readFileSync(memory, 'utf8')).toBe(block({ ...DEFAULTS, improvements: false }));
+    followSettings({ improvements: false }, { improvements: false, questionTool: false }, places);
+    expect(readFileSync(memory, 'utf8')).toBe(
+      block({ ...DEFAULTS, improvements: false, questionTool: false }),
+    );
+    followSettings({ improvements: false, questionTool: false }, {}, places);
+    expect(readFileSync(memory, 'utf8')).toBe(block(DEFAULTS));
+  });
+
+  test('the heavy slot, on and off', () => {
+    writeFileSync(memory, block(DEFAULTS));
+    expect(followSlot(true, {}, places)).toEqual([
+      `the Vitrine block in ${memory} now names the heavy slot`,
+    ]);
+    expect(readFileSync(memory, 'utf8')).toBe(block({ ...DEFAULTS, slot: true }));
+    expect(followSlot(true, {}, places)).toEqual([]);
+    followSlot(false, {}, places);
+    expect(readFileSync(memory, 'utf8')).toBe(block(DEFAULTS));
+  });
+
+  test('instructions without the block stay as they are', () => {
+    writeFileSync(memory, OWN);
+    expect(followSlot(true, {}, places)).toEqual([]);
+    expect(followSettings({}, { improvements: false }, places)).toEqual([]);
+    expect(readFileSync(memory, 'utf8')).toBe(OWN);
+  });
+});

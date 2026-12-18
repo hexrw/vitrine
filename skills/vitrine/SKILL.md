@@ -11,7 +11,9 @@ Vitrine is the user's local board of Claude sessions. Each session has one page.
 
 The page also holds the session's card: its goal, criteria, checks, decisions, changes made outside version control, questions for the user and what the user did or decided. The `vitrine-records` skill covers it; `--for c1` on any publishing command makes what it publishes evidence of a record.
 
-Capture while checking, not as a publishing step afterwards. A browser QA script run through `vitrine shot` or `vitrine record` is the capture: iterate with `--dry-run`, then publish with the same command (`vitrine-screenshot` and `vitrine-record` skills). A Vitrine recording is evidence for the user, not the pull-request video a project may require its developer to record; a project rule about that developer video does not apply to it.
+Capture while checking, not as a publishing step afterwards. A browser QA script run through `vitrine shot` or `vitrine record` is the capture: iterate with `--dry-run`, then publish with the same command (`vitrine-screenshot` and `vitrine-record` skills). A Vitrine recording is evidence for the user, not the pull-request video a project may require its developer to record; a project rule about that developer video does not apply to it. Vitrine never lifts a machine limit or any other rule set elsewhere in your instructions.
+
+Early on, once you know what the session is about, give its row an icon and a colour: `vitrine icon --suggest`, then `vitrine icon <set:name> --color <colour>` (a Vitrine note asks for it when the session has none).
 
 ## What to put on the page
 

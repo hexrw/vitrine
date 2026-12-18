@@ -145,6 +145,8 @@ describe('vitrine hooks install --plan', () => {
     expect(readFileSync(settings, 'utf8')).toBe(USERS);
     expect(existsSync(copy)).toBe(false);
     expect(existsSync(join(stub, 'claude.args'))).toBe(false);
+    // Nor the chat hooks' secret: install.sh asks before anything is made.
+    expect(existsSync(join(cli.home, 'hooks', 'token'))).toBe(false);
   });
 
   test('after an install it lists nothing; an uninstall plan lists the removals', async () => {

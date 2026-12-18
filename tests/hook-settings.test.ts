@@ -15,7 +15,13 @@ import {
 import { join } from 'node:path';
 import { followSettings } from '../src/hooks/follow-settings.ts';
 import { installCheck } from '../src/hooks/install-check.ts';
-import { BLOCK_END, BLOCK_START, blockText, instructionsBody } from '../src/hooks/instructions.ts';
+import {
+  ALL_ON,
+  BLOCK_END,
+  BLOCK_START,
+  blockText,
+  instructionsBody,
+} from '../src/hooks/instructions.ts';
 import {
   ALLOW_RULES,
   allowRules,
@@ -483,14 +489,17 @@ describe('the vault setting, switched: its allow rule and its sentences in the i
   const settings = join(claude, 'settings.json');
   const memory = join(claude, 'CLAUDE.md');
   const OWN = '# My rules\n\nKeep it short.\n';
-  const block = (vault: boolean) => blockText(OWN, 'add', instructionsBody(source, { vault })).text;
+  // The slot off (as followSettings is told here), improvements and the question tool at their
+  // default, on.
+  const block = (vault: boolean) =>
+    blockText(OWN, 'add', instructionsBody(source, { ...ALL_ON, slot: false, vault })).text;
   const follow = (was: boolean, now: boolean) =>
-    followSettings({ vault: was }, { vault: now }, { claude, root: ROOT });
+    followSettings({ vault: was }, { vault: now }, { claude, root: ROOT, slot: false });
 
   test('instructions.md marks the vault sentences; the block holds them only while the vault is on', () => {
     expect(source).toContain('<!-- if vault --> Logins and 2FA codes I keep');
-    const off = instructionsBody(source, { vault: false });
-    const on = instructionsBody(source, { vault: true });
+    const off = instructionsBody(source, { ...ALL_ON, vault: false });
+    const on = instructionsBody(source, ALL_ON);
     for (const text of [off, on]) {
       expect(text).not.toContain('<!--');
       expect(text).toContain('`vitrine access "<what you need>"`');

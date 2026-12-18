@@ -128,11 +128,13 @@ export function agentEnv(
 export const TASKPOLICY = '/usr/sbin/taskpolicy';
 
 /**
- * How to start claude with an application's scheduling: through `taskpolicy -a`. The server runs
- * as a launchd job of ProcessType Background (install.sh), and every process it starts inherits
- * that state, which neither setpriority nor `taskpolicy -B` lifts: such a claude runs only when the
- * efficiency cores have nothing else to do, so on a busy machine one short turn takes 20 s or more
- * where it takes 2. Null without taskpolicy (not macOS): claude starts as the SDK starts it.
+ * How to start claude with an application's scheduling: through `taskpolicy -a`. It matters only
+ * on an install whose server job is still of ProcessType Background (install.sh wrote that before
+ * it wrote Standard; the next install rewrites the job): every process such a server starts
+ * inherits that state, which neither setpriority nor `taskpolicy -B` lifts, so a claude runs only
+ * when the efficiency cores have nothing else to do and on a busy machine one short turn takes 20 s
+ * or more where it takes 2. Under Standard it changes nothing. Null without taskpolicy (not
+ * macOS): claude starts as the SDK starts it.
  */
 export function foregroundSpawn(
   stderr?: (text: string) => void,

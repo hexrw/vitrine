@@ -124,6 +124,7 @@ describe('help', () => {
         'reindex',
         'setup-browser',
         'doctor',
+        'uninstall',
         'hooks',
         'hook',
         'classify',
