@@ -364,6 +364,27 @@ test('every group of the registry shows; the helper’s settings change here', a
   expect((await read()).helper).toBe(false);
 });
 
+test('the classifier’s and the vault’s switches show; the last group ends with Uninstall', async ({
+  page,
+}) => {
+  await page.goto('/settings');
+  const main = page.getByRole('main');
+  const vault = main.getByRole('region', { name: 'Vault', exact: true });
+  await expect(vault.getByRole('switch', { name: 'Vault', exact: true })).toBeVisible();
+  const classifier = main.getByRole('switch', { name: 'Task-type classifier', exact: true });
+  await expect(classifier).toBeChecked();
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH' && r.ok(),
+  );
+  await classifier.click();
+  await saved;
+  const settings = (await (await page.request.get('/api/settings')).json()) as SettingsResponse;
+  expect(settings.settings.classifier).toBe(false);
+  const uninstall = main.locator('[data-uninstall]');
+  await expect(uninstall.getByRole('button')).toBeVisible();
+  await expect(main.getByText('vitrine uninstall', { exact: true })).toBeVisible();
+});
+
 test('the group index: every group, a jump by mouse and by key lands in the group', async ({
   page,
 }) => {

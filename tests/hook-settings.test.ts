@@ -92,7 +92,7 @@ describe('the text edits', () => {
       { hooks: [{ type: 'command', command: `${BIN} hook session-start || true`, timeout: 10 }] },
     ]);
     expect(s.hooks?.UserPromptSubmit?.[0]?.hooks[0]?.command).toBe(`${BIN} hook prompt || true`);
-    // The compaction, wake-up, reminder, routine, suggestion, vault and access commands' rules join the user's own, which stay as they were.
+    // The compaction, wake-up, reminder, routine, suggestion and access commands' rules join the user's own, which stay as they were; the vault's only while the vault is on.
     expect(s.permissions).toEqual({
       allow: [
         'Bash(git status)',
@@ -102,12 +102,11 @@ describe('the text edits', () => {
         'Bash(vitrine routine *)',
         'mcp__vitrine__ask_owner',
         'Bash(vitrine suggest *)',
-        'Bash(vitrine vault *)',
         'Bash(vitrine access *)',
       ],
     });
     expect(out).toStartWith(
-      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)","Bash(vitrine compact *)","Bash(vitrine wake *)","Bash(vitrine remind *)","Bash(vitrine routine *)","mcp__vitrine__ask_owner","Bash(vitrine suggest *)","Bash(vitrine vault *)","Bash(vitrine access *)"] },',
+      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)","Bash(vitrine compact *)","Bash(vitrine wake *)","Bash(vitrine remind *)","Bash(vitrine routine *)","mcp__vitrine__ask_owner","Bash(vitrine suggest *)","Bash(vitrine access *)"] },',
     );
     expect(out).toContain(
       '"hooks": [{ "type": "command", "command": "prettier --write \\"$FILE\\"" }]',
@@ -474,10 +473,12 @@ describe('vitrine doctor expects what an install writes', () => {
   test("the vault's rule is expected only while the vault is on", () => {
     const off = installHooks('', BIN);
     const on = installHooks(off, BIN, { vault: true });
-    expect(installCheck(off).expected).not.toContain(`allow ${VAULT_RULE}`);
-    expect(installCheck(off).missing).toEqual([]);
-    expect(installCheck(off, { vault: true }).missing).toEqual([`allow ${VAULT_RULE}`]);
-    expect(installCheck(on, { vault: true }).missing).toEqual([]);
+    // Only the hooks installHooks writes: the chat view's and the question tool's are left out.
+    const only = { chat: false, ask: false };
+    expect(installCheck(off, only).expected).not.toContain(`allow ${VAULT_RULE}`);
+    expect(installCheck(off, only).missing).toEqual([]);
+    expect(installCheck(off, { ...only, vault: true }).missing).toEqual([`allow ${VAULT_RULE}`]);
+    expect(installCheck(on, { ...only, vault: true }).missing).toEqual([]);
   });
 });
 
@@ -503,9 +504,9 @@ describe('the vault setting, switched: its allow rule and its sentences in the i
     for (const text of [off, on]) {
       expect(text).not.toContain('<!--');
       expect(text).toContain('`vitrine access "<what you need>"`');
-      expect(text).toContain('that you looked. Put this rule in every brief');
       expect(text).not.toMatch(/\S {2}\S/);
     }
+    expect(off).toContain('that you looked. Put this rule in every brief');
     expect(off).not.toContain('vitrine vault');
     expect(off).not.toContain("Vitrine's vault");
     expect(on).toContain(

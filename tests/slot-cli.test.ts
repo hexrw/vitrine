@@ -335,6 +335,7 @@ describe('installing the hooks', () => {
       'MessageDisplay',
       'PermissionRequest',
       'PostToolUse',
+      'PostToolUseFailure',
       'PreToolUse',
       'SessionStart',
       'Stop',
