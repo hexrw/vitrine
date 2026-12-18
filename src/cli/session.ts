@@ -18,6 +18,7 @@ import {
   toHosted,
   updateHosted,
 } from '../core/hosted.ts';
+import { dropForRemoved } from '../core/lifecycle.ts';
 import { readLive } from '../core/sessions.ts';
 import { whereLine, whereNow, whereOf, wherePhrase } from '../core/where-running.ts';
 import { archiveSessions, withLifecycle } from '../daemon/archive.ts';
@@ -682,7 +683,12 @@ async function rmCommand(input: Input): Promise<void> {
     // No daemon: nothing runs, the record alone goes.
     deleteHosted(db, row.id);
   }
-  console.log(`removed ${short(row.id)} (${row.title ?? row.cwd})`);
+  // Removed for good: its open questions and action items are dropped, with why.
+  const dropped = dropForRemoved(db, row.claudeSessionId);
+  console.log(
+    `removed ${short(row.id)} (${row.title ?? row.cwd})` +
+      (dropped.length > 0 ? '; its open questions and action items are dropped' : ''),
+  );
 }
 
 async function renameCommand(input: Input): Promise<void> {

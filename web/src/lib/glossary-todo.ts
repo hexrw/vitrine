@@ -57,6 +57,7 @@ export const RECORD_FIELD = {
   answer: 'Answer',
   options: 'Suggested answers',
   delivery: 'Delivery',
+  closedWhy: 'Why it was closed',
 } as const;
 /** Opens a session's checks, from the To do page's "Waiting for your check". */
 export const OPEN_CHECKS = 'Look at the checks';
@@ -71,6 +72,20 @@ export const TODO_STATE: Record<string, string> = {
   dropped: 'Dropped',
   expired: EXPIRED,
 };
+/**
+ * How a closed item was settled (SettledBy), after its state word: "Answered in the chat",
+ * "Dropped by the session". archived: what follows "Dropped:" when the record gives no reason.
+ */
+export const SETTLED = {
+  owner: 'in Vitrine',
+  chat: 'in the chat',
+  session: 'by the session',
+  archived: 'the session was archived',
+} as const;
+/** Before the reason a session gave for dropping an item. */
+export const SETTLED_WHY = 'Why';
+/** A quiet mark on an open item whose session has ended: nobody there will settle it. */
+export const SESSION_ENDED = 'Its session has ended';
 /** A To do item's state, open or closed, as its history names it. */
 export const STATE_LABEL: Record<string, string> = { open: TODO_VIEW.open, ...TODO_STATE };
 

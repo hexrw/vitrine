@@ -19,6 +19,7 @@ import {
   type RecordKind,
   type RecordVersion,
   type RejectedOption,
+  type SettledBy,
   type UntrackedTarget,
   type VerificationMethod,
   type VerificationRecord,
@@ -106,10 +107,19 @@ const FIELDS: Record<RecordKind, readonly string[]> = {
     'multiple',
     'freeText',
     'attachments',
+    'closedWhy',
   ],
   human: ['category', 'asked', 'relatesTo'],
-  action: ['actionKind', 'where', 'to', 'draft', 'why', 'key'],
+  action: ['actionKind', 'where', 'to', 'draft', 'why', 'key', 'closedWhy'],
 };
+
+/**
+ * How a question or an action item was closed when its author alone does not say it, kept in its
+ * data as closedVia (written by Vitrine's own code, never by an input): chat, by `vitrine human
+ * --re` from the owner's words in the chat; archived, by Vitrine when its session was archived or
+ * removed. A change of state forgets it, with closedWhy.
+ */
+export type ClosedVia = 'chat' | 'archived';
 
 /** States only Vitrine sets (an expiry). */
 const SYSTEM_STATES = new Set(['expired']);
@@ -286,6 +296,7 @@ function check(kind: RecordKind, body: Record<string, unknown>, creating: boolea
   if (body.defaultAction !== undefined)
     d.defaultAction = optionalText(body.defaultAction, 'defaultAction');
   if (body.answer !== undefined) d.answer = optionalText(body.answer, 'answer');
+  if (body.closedWhy !== undefined) d.closedWhy = optionalText(body.closedWhy, 'closedWhy');
   if (body.options !== undefined) d.options = optionList(body.options);
   if (body.detail !== undefined) d.detail = checkDetail(body.detail, fail);
   if (body.choices !== undefined) {
@@ -458,6 +469,20 @@ export function deliveryOf(value: unknown): AnswerDelivery | null {
   return { via, state, at: d.at, failed, ...(wait ? { wait } : {}) };
 }
 
+/** How a closed question or action item was settled (SettledBy), and why it was dropped. */
+function settledOf(
+  base: { closedAt: number | null; closedBy: RecordAuthor | null },
+  d: Record<string, unknown>,
+): { settledBy: SettledBy | null; closedWhy: string | null } {
+  const closedWhy = base.closedAt === null ? null : strOrNull(d.closedWhy);
+  if (base.closedAt === null) return { settledBy: null, closedWhy };
+  const via = d.closedVia;
+  if (via === 'archived' || via === 'chat') return { settledBy: via, closedWhy };
+  const by = base.closedBy;
+  const settledBy: SettledBy = by === 'owner' ? 'owner' : by === 'system' ? 'system' : 'session';
+  return { settledBy, closedWhy };
+}
+
 function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
   if (!isKind(row.kind)) return null;
   const d = parseData(row.data);
@@ -546,6 +571,7 @@ function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
         freeText: d.freeText !== false,
         attachments: attachmentsOf(d.attachments),
         waitingUntil: null,
+        ...settledOf(base, d),
       };
     case 'human':
       return {
@@ -567,6 +593,7 @@ function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
         draft: strOrNull(d.draft),
         why: strOrNull(d.why),
         key: row.key,
+        ...settledOf(base, d),
       };
   }
 }
@@ -840,6 +867,13 @@ export function updateRecord(
     const closedAt = isClosing(kind, state) ? (stillClosed ? row.closedAt : now) : null;
     const closedBy = isClosing(kind, state) ? (stillClosed ? row.closedBy : by) : null;
     const data = { ...parseData(row.data), ...checked.data, ...options.internal };
+    // How it was settled belongs to one closing: a change of state forgets the last one's.
+    if (state !== row.state && (kind === 'question' || kind === 'action')) {
+      if (checked.data.closedWhy === undefined && options.internal?.closedWhy === undefined) {
+        delete data.closedWhy;
+      }
+      if (options.internal?.closedVia === undefined) delete data.closedVia;
+    }
     for (const [key, value] of Object.entries(options.internal ?? {})) {
       if (value === null) delete data[key];
     }
@@ -889,6 +923,46 @@ export function closeRecord(
     if (key !== 'state' && key !== 'answer') throw new RecordError(`unknown field ${key}`);
   }
   return updateRecord(db, id, patch, by, options);
+}
+
+/** Why Vitrine dropped a session's open questions and action items (closedWhy). */
+export const SESSION_ARCHIVED = 'the session was archived';
+export const SESSION_REMOVED = 'the session was removed';
+
+/**
+ * Drops the open questions and action items of these sessions, as Vitrine, with why (a session
+ * archived or removed: nobody answers them there any more). A state change like any other: the
+ * owner can reopen one; nothing is deleted. Returns the sessions whose records changed.
+ */
+export function dropOpenTodos(
+  db: Db,
+  sessionIds: readonly string[],
+  why: string,
+  now = Date.now(),
+): string[] {
+  if (sessionIds.length === 0) return [];
+  return atomic(db, () => {
+    const rows = db
+      .select({ id: t.workRecords.id, sessionId: t.workRecords.sessionId })
+      .from(t.workRecords)
+      .where(
+        and(
+          inArray(t.workRecords.sessionId, [...sessionIds]),
+          inArray(t.workRecords.kind, ['question', 'action']),
+          isNull(t.workRecords.closedAt),
+        ),
+      )
+      .all();
+    const changed = new Set<string>();
+    for (const row of rows) {
+      updateRecord(db, row.id, { state: 'dropped' }, 'system', {
+        now,
+        internal: { closedVia: 'archived' satisfies ClosedVia, closedWhy: why },
+      });
+      changed.add(row.sessionId);
+    }
+    return [...changed];
+  });
 }
 
 /** A session's record of a kind by its position (the n of c2, v1 in the CLI). */

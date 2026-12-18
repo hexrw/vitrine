@@ -36,10 +36,11 @@ import {
   MARK_DONE,
   QUESTION,
   REOPEN,
-  TODO_STATE,
+  SESSION_ENDED,
+  SETTLED_WHY,
 } from '@/lib/glossary-todo';
 import { displayTitle } from '@/lib/names';
-import { AUTHOR, expiryText, purgeText } from '@/lib/todo';
+import { AUTHOR, expiryText, purgeText, sessionEnded, settledText } from '@/lib/todo';
 import { type TodoAction, todoMenu, whereLink } from '@/lib/todo-menu';
 import { cn } from '@/lib/utils';
 import { TodoHistory } from './todo-history';
@@ -156,8 +157,33 @@ export function TodoRow({
   const titleId = useId();
   const historyId = useId();
   const kindLabel = r.kind === 'action' ? ACTION_KIND[r.actionKind] : QUESTION;
-  const closedWord = TODO_STATE[r.state];
+  // How it was settled, from its record: "Answered in the chat", "Dropped by the session".
+  const settled = settledText(r);
+  // An open item of a session that has ended: marked, with Drop first.
+  const ended = view === 'open' && r.state === 'open' && sessionEnded(item.session);
   const purge = purgeText(item.purgeAt, now);
+  const closeButton = (
+    <Button
+      size="sm"
+      variant={ended ? 'ghost' : 'secondary'}
+      disabled={busy}
+      onClick={() => act('close')}
+    >
+      <Check aria-hidden="true" />
+      {r.kind === 'question' ? MARK_ANSWERED : MARK_DONE}
+    </Button>
+  );
+  const dropButton = (
+    <Button
+      size="sm"
+      variant={ended ? 'secondary' : 'ghost'}
+      disabled={busy}
+      onClick={() => act('drop')}
+    >
+      <X aria-hidden="true" />
+      {DROP}
+    </Button>
+  );
   return (
     <>
       <li
@@ -194,13 +220,12 @@ export function TodoRow({
                   {kindLabel}
                 </Badge>
                 {r.kind === 'action' && r.to && <span>to {r.to}</span>}
-                {closedWord && (
+                {settled && r.closedAt !== null && (
                   <span className="font-medium text-foreground">
-                    {closedWord}
-                    {r.closedAt !== null &&
-                      ` ${ago(r.closedAt, now)}${r.closedBy && r.closedBy !== 'system' ? ` by ${AUTHOR[r.closedBy].toLowerCase()}` : ''}`}
+                    {settled.label} {ago(r.closedAt, now)}
                   </span>
                 )}
+                {ended && <span>{SESSION_ENDED}</span>}
               </p>
               <h3 id={titleId} className="break-words font-medium text-[0.9375rem] leading-6">
                 {r.text}
@@ -208,21 +233,17 @@ export function TodoRow({
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:ml-auto">
               {view === 'open' ? (
-                <>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={busy}
-                    onClick={() => act('close')}
-                  >
-                    <Check aria-hidden="true" />
-                    {r.kind === 'question' ? MARK_ANSWERED : MARK_DONE}
-                  </Button>
-                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => act('drop')}>
-                    <X aria-hidden="true" />
-                    {DROP}
-                  </Button>
-                </>
+                ended ? (
+                  <>
+                    {dropButton}
+                    {closeButton}
+                  </>
+                ) : (
+                  <>
+                    {closeButton}
+                    {dropButton}
+                  </>
+                )
               ) : (
                 <Button size="sm" variant="secondary" disabled={busy} onClick={() => act('reopen')}>
                   <RotateCcw aria-hidden="true" />
@@ -260,6 +281,11 @@ export function TodoRow({
               target={view === 'open' ? item.session : null}
               className="max-w-3xl"
             />
+          )}
+          {settled?.why && (
+            <p className="text-muted-foreground text-sm">
+              {SETTLED_WHY}: {settled.why}
+            </p>
           )}
           {r.kind === 'question' && r.state === 'answered' && r.delivery && (
             <p className="text-muted-foreground text-xs">{deliveryWord(r.delivery)}</p>

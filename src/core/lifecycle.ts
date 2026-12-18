@@ -24,6 +24,7 @@ import { sessionCaches } from './cache.ts';
 import { atomic, type Db } from './db.ts';
 import { getHosted, type HostedRow, listHosted } from './hosted.ts';
 import { throwawayFolder } from './projects.ts';
+import { dropOpenTodos, SESSION_ARCHIVED, SESSION_REMOVED } from './records.ts';
 import { sessionRefs } from './refs.ts';
 import { runCommand } from './run.ts';
 import { cancelForHosted, openWakes } from './schedule-store.ts';
@@ -166,6 +167,9 @@ export function archive(
         .where(and(inArray(t.sessions.id, claude), eq(t.sessions.archived, 0)))
         .run();
     }
+    // Nobody answers an archived session's questions any more: they are dropped, with why
+    // (unarchiving leaves them closed; the owner can reopen one).
+    dropOpenTodos(db, claude, SESSION_ARCHIVED, now);
     // Archiving cancels what the sessions asked to be woken for (docs/scheduling.md).
     cancelForHosted(
       db,
@@ -179,6 +183,17 @@ export function archive(
       running: hosted.filter((r) => r.state === 'running').map((r) => r.id),
     };
   });
+}
+
+/**
+ * A hosted session removed for good: its Claude session's open questions and action items are
+ * dropped (SESSION_REMOVED), unless another record still hosts it. Called once the record is
+ * gone. Returns the sessions whose records changed.
+ */
+export function dropForRemoved(db: Db, claudeSessionId: string | null, now = Date.now()): string[] {
+  if (!claudeSessionId) return [];
+  if (listHosted(db).some((r) => r.claudeSessionId === claudeSessionId)) return [];
+  return dropOpenTodos(db, [claudeSessionId], SESSION_REMOVED, now);
 }
 
 /** Brings archived sessions back (hosted ids or Claude session ids, each with its other side). */

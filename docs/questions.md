@@ -63,6 +63,19 @@ Answered in time, the tool returns `q3 (record …), "…": the owner answered: 
 
 A later answer goes the usual way (`src/core/answers.ts`): typed into a hosted session now, or with the next prompt.
 
+## Closing
+
+A question stays open until it is answered or dropped; so does an action item. The session closes what was settled outside Vitrine itself: `vitrine human "<the owner's words>" --asked --re q3` records the owner's answer given in the chat and marks q3 answered (an action item it names, done; the category flag may be left out with `--re`), and `vitrine mark q3 dropped --why "..."` (`vitrine action a1 dropped --why "..."`) drops one that stopped mattering, with the reason kept as `closedWhy`. The instructions block and the `vitrine-records` and `vitrine-ask` skills say so, and the hooks remind it (`src/hooks/settle.ts`):
+
+- **When the owner writes.** The prompt hook adds one note naming the session's open questions and action items (five at most, the first 60 characters of each, shorter to stay under 500 characters; then "and N more: vitrine card") and the two commands. At most once per 10 minutes, and again whenever the open list changed; nothing when nothing is open, on a prompt carrying an answer given in Vitrine, on one the master agent typed, or in a subagent.
+- **At the end of a turn.** Once a turn, the stop hook names the open questions older than the owner's words the session recorded this turn (`vitrine human`), and the open items older than a day it was not named for a day. Not while a stop hook already made the turn go on.
+
+Both follow `todoRemindAfterDays`: 0 turns them off with the other reminders about open items.
+
+Without the session: archiving a session, or removing a hosted session for good, drops its open questions and action items as Vitrine with the reason ("the session was archived", "the session was removed"); unarchiving leaves them closed, and the owner can reopen one. An open item of a session that has ended (Claude Code no longer runs it and Vitrine holds it in no sleep to resume) shows "Its session has ended" on To do and the session's page, with Drop first; nothing is dropped for that by itself.
+
+Wherever a closed item shows, its line says how it was settled, from the record (`settledBy`): in Vitrine (an answer given there, Mark done, Drop), in the chat (closed by `vitrine human --re`, kept as `closedVia: chat` in its data), by the session (with its reason), dropped because the session was archived or removed (`closedVia: archived`, the reason in `closedWhy`), or expired. A change of state forgets the last closing's reason.
+
 ## The card
 
 One component draws a question for the owner: `QuestionAnswerBox` (`web/src/features/answers/answer-box.tsx`), under a title its place draws. It shows on To do, on the session's page (its open questions at the top and the Conversation section's chat), above the chat's box of a hosted session (`web/src/features/chat/chat-questions.tsx`) and in a board card's Answer. What it shows is decided in `web/src/lib/question-card.ts`; its words are `QUESTION_CARD` in `web/src/lib/glossary-todo.ts`. A question without supporting material looks as before.

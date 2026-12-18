@@ -6,7 +6,9 @@ import type {
   RecordAuthor,
   RecordVersion,
   SessionCard,
+  SettledBy,
   TodoItem,
+  TodoSession,
   WorkRecord,
 } from '@shared/types';
 import { deliveryWord } from './answers';
@@ -18,8 +20,10 @@ import {
   NO_PROJECT,
   NO_TICKET,
   RECORD_FIELD,
+  SETTLED,
   STATE_LABEL,
   TODO_GROUP_LABEL,
+  TODO_STATE,
 } from './glossary-todo';
 
 export type TodoFilter = 'all' | ActionKind | 'question';
@@ -135,6 +139,47 @@ export function openTodoCount(sessions: readonly SessionCard[]): number {
 
 export const AUTHOR: Record<RecordAuthor, string> = AUTHOR_LABEL;
 
+/** What a closed item's line says of how it was settled, and the session's reason for it. */
+export interface Settled {
+  /** "Answered in the chat", "Done in Vitrine", "Dropped: the session was archived", "Expired". */
+  label: string;
+  /** Why the session dropped it, in its words; null when it gave none. */
+  why: string | null;
+}
+
+/** How a closed item was settled, from its record (an older server's: from who closed it). */
+export function settledText(
+  record: Pick<TodoItem['record'], 'state' | 'closedAt' | 'closedBy' | 'settledBy' | 'closedWhy'>,
+): Settled | null {
+  if (record.closedAt === null) return null;
+  const word = TODO_STATE[record.state] ?? record.state;
+  const by: SettledBy | null =
+    record.settledBy ??
+    (record.closedBy === 'owner'
+      ? 'owner'
+      : record.closedBy === 'system'
+        ? 'system'
+        : record.closedBy
+          ? 'session'
+          : null);
+  const why = record.closedWhy ?? null;
+  if (by === 'archived') return { label: `${word}: ${why ?? SETTLED.archived}`, why: null };
+  if (by === null || by === 'system') return { label: word, why: null };
+  return { label: `${word} ${SETTLED[by]}`, why };
+}
+
+/**
+ * Whether an item's session has ended: Claude Code no longer runs it and Vitrine does not hold it
+ * asleep to resume (not hosted any more, or its terminal exited). Nobody there will settle it.
+ */
+export function sessionEnded(session: Partial<Pick<TodoSession, 'status' | 'hostedState'>>) {
+  return (
+    session.status === 'ended' &&
+    session.hostedState !== 'running' &&
+    session.hostedState !== 'sleeping'
+  );
+}
+
 export interface FieldChange {
   field: string;
   before: string | null;
@@ -156,6 +201,7 @@ function fieldsOf(r: WorkRecord): [string, string | null][] {
       [f.to, r.to],
       [f.why, r.why],
       [f.draft, r.draft],
+      [f.closedWhy, r.closedWhy ?? null],
     ];
   }
   if (r.kind === 'question') {
@@ -165,6 +211,7 @@ function fieldsOf(r: WorkRecord): [string, string | null][] {
       [f.options, r.options?.length ? r.options.join(', ') : null],
       [f.answer, r.answer],
       [f.delivery, deliveryWord(r.delivery)],
+      [f.closedWhy, r.closedWhy ?? null],
     ];
   }
   return common;
