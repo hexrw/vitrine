@@ -76,13 +76,13 @@ Outside this folder, and only after you say yes. The install prints this list wi
 |---|---|---|
 | The `vitrine` command | `~/.local/bin/vitrine`, a link to `dist/vitrine` (`VITRINE_BIN_DIR` moves it) | You and your sessions run it |
 | Skills | One link per folder of `skills/` in `~/.claude/skills` | They teach Claude Code how to publish, record, ask and keep the card |
-| Instructions | A marked block in `~/.claude/CLAUDE.md`, from `instructions.md` | It tells every Claude Code session on this machine how to use Vitrine |
+| Instructions | A marked block in `~/.claude/CLAUDE.md`, from `instructions.md`; the sentences about the vault only while the vault is on | It tells every Claude Code session on this machine how to use Vitrine |
 | Hooks and allow rules | `~/.claude/settings.json`, copied first to `settings.json.vitrine-backup` | Listed below. Everything else in the file stays as it was |
 | The `ask_owner` tool | A user-scope MCP server named `vitrine` in `~/.claude.json` (`claude mcp add --scope user`) | Sessions ask you questions on the board ([docs/questions.md](docs/questions.md)) |
 | Two background services | launchd agents `com.vitrine.server` and `com.vitrine.sessions` in `~/Library/LaunchAgents` (macOS); systemd user units `vitrine.service` and `vitrine-sessions.service` (Linux) | The board at `http://localhost:4747`, listening on `127.0.0.1:4747` only ([On a server](#on-a-server)), and the terminals of the sessions Vitrine runs |
 | Your data | `data/` in this folder (`VITRINE_HOME` moves it) | The database, files, settings and logs |
 
-The task-type classifier sends each session's first prompts to a small model (`haiku` by default) through your own `claude` login, so it counts against your Claude plan. `VITRINE_CLASSIFIER_MODEL=off ./install.sh` turns it off.
+The task-type classifier sends each session's first prompts to a small model (`haiku` by default) through your own `claude` login, so it counts against your Claude plan. Turn it off in Settings (Sessions, Task-type classifier) or with `vitrine settings set classifier off`; `VITRINE_CLASSIFIER_MODEL=off ./install.sh` keeps it off whatever the setting says. `vitrine doctor` says whether it is on.
 
 Hooks in `settings.json`. The command hooks run `~/.local/bin/vitrine hook <name>` and are marked by that command, so installing again changes nothing and uninstalling removes only them; the `http` hooks post to the board with a secret of their own (`<data>/hooks/token`), and a board that is down makes them fail silently.
 
@@ -108,7 +108,7 @@ Allow rules in `permissions.allow`, so a session does these without a permission
 | `Bash(vitrine routine *)` | Propose a routine; it runs nothing until you accept it ([Routines](#routines)) |
 | `mcp__vitrine__ask_owner` | Ask you a question on the board |
 | `Bash(vitrine suggest *)` | Suggest an improvement ([docs/improvements.md](docs/improvements.md)) |
-| `Bash(vitrine vault *)` | Use a login or 2FA code you keep in the vault, each use recorded ([docs/vault.md](docs/vault.md)) |
+| `Bash(vitrine vault *)` | Use a login or 2FA code you keep in the vault, each use recorded; only while the vault is on (Settings, Vault), and switching it off takes the rule out ([docs/vault.md](docs/vault.md)) |
 | `Bash(vitrine access *)` | Look for a login, a code, a token or a tool in Vitrine before saying it is missing ([docs/access.md](docs/access.md)) |
 
 `vitrine hooks` shows what is installed, `vitrine hooks install --plan` what an install would change, and `vitrine hooks install|uninstall` changes it by hand.
@@ -568,6 +568,7 @@ A value a setting does not take is refused, naming what it takes. The same throu
 | Sessions | `sessionsGroup`: project, `sessionsOrder`: needs you first, `sessionsDensity`: compact (comfortable: the list's rows, headings and text a size larger), `iconFetch`: on (fetch icon sets from esm.sh; [docs/icons.md](docs/icons.md)), `sessionNotifications`: on, `sessionSleepAfterHours`: 6, `sessionArchiveAfterDays`: 30, `sessionEagerResume`: 3, `sessionRestartWithinHours`: 12, `sessionContinueAfterRestart`: off, `sessionDefaultView`: chat (terminal), `coldSendWarn`: on (ask before a send that reads a context larger than `coldSendAt`, 500,000 tokens, again because its cache is gone) |
 | Permission prompts | `autoAccept`: nothing (edits, edits-commands, everything), `autoAcceptWaitSeconds`: 20 (0 to 600), `autoAcceptSessions`: hosted (switched, all), `autoAcceptNever`: none (your own words). See [Accepting prompts by itself](docs/chat.md#accepting-prompts-by-itself) |
 | Questions | `questionTool`: on, `questionToolOnly`: off, `questionWaitSeconds`: 75 (10 to 100). See [Questions for the owner](docs/questions.md) |
+| Classifier | `classifier`: on (sends each session's first prompts to a small model through your own `claude` login to pick its task type; `VITRINE_CLASSIFIER_MODEL=off` keeps it off). Shown under Sessions |
 | Retention | `trashRetentionDays`: 30, `videoRetentionDays`: keep for good, `todoExpiryDays`: 30, `todoRemindAfterDays`: 3, `skillsTrashDays`: 30 |
 | Helper | `helper`: on, `helperModel`: haiku (sonnet, opus), `helperQuietMinutes`: 15, `helperAfterQuiet`: empty (with a summary), `helperDailyBudgetUsd`: 1.00, `helperKeepDays`: 7 |
 | Master | `master`: on, `masterModel`: sonnet (haiku, opus), `masterActs`: when spoken to (off, also on events), `masterEventsPerHour`: 6, `masterEventsPerDay`: 40, `masterDailyBudgetUsd`: 3.00, `masterSendsPerSessionHour`: 3, `masterKeepDays`: 30, `masterMemory`: on, `masterMemoryNotes`: on |
@@ -590,7 +591,7 @@ The board's order and the Sessions list's grouping and order are the defaults fo
 | `VITRINE_ROOT` | the folder holding `dist/vitrine` | Where `web/dist` and `capture/` are found |
 | `VITRINE_PLAYWRIGHT_FROM` | none | A project whose Playwright to use instead of Vitrine's own |
 | `VITRINE_CHANNEL` | none | Browser channel to try first, such as `chrome` |
-| `VITRINE_CLASSIFIER_MODEL` | `haiku` | Model that picks a session's task type; `off` turns the classifier off. `install.sh` saves it in `data/config.json` |
+| `VITRINE_CLASSIFIER_MODEL` | `haiku` | Model that picks a session's task type; `off` turns the classifier off whatever the `classifier` setting says. `install.sh` saves it in `data/config.json` |
 | `VITRINE_CLAUDE_BIN` | `claude` on `PATH` | The `claude` command the classifier and the helper call (the helper also looks in `~/.local/bin`, `~/.claude/local`, `/opt/homebrew/bin` and `/usr/local/bin`) |
 | `ANTHROPIC_API_KEY` | the machine's Claude Code login | An API key the helper's `claude` uses instead; read from the environment or `data/secrets.env` |
 | `VITRINE_HELPER_DEBUG` | off | `1`: Claude Code's standard error from the helper's runs goes to the server's log |

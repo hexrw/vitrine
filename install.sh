@@ -30,7 +30,8 @@
 #                                settings copy the install made (data is kept); asks first too
 #
 # The task-type classifier runs a small model on your own Claude login (claude -p) for each
-# session's first prompts; VITRINE_CLASSIFIER_MODEL=off turns it off.
+# session's first prompts; the setting "Task-type classifier" (Settings, Sessions; vitrine settings
+# set classifier off) turns it off, and VITRINE_CLASSIFIER_MODEL=off keeps it off whatever it says.
 #
 # Settings (environment; host, port, url, the allowed hosts and the classifier model are
 # remembered in data/config.json):
@@ -66,8 +67,7 @@ SPLIST=$HOME/Library/LaunchAgents/$SLABEL.plist
 SUNIT=$HOME/.config/systemd/user/vitrine-sessions.service
 MEMORY=$CLAUDE_DIR/CLAUDE.md
 SETTINGS=$CLAUDE_DIR/settings.json
-START='<!-- vitrine:start (managed by vitrine/install.sh) -->'
-END='<!-- vitrine:end -->'
+# The block's markers are in src/hooks/instructions.ts (BLOCK_START, BLOCK_END).
 
 UNINSTALL=
 BUILD=auto
@@ -165,30 +165,28 @@ write_file() {
   fi
 }
 
-# block add|remove <what>: the marked block in Claude's instructions.
+# block add|remove <what>: the marked block in Claude's instructions, from instructions.md with
+# the parts it marks for a setting kept only while the setting is on (src/hooks/instructions.ts):
+# the vault's sentences while the vault is on.
 block() {
+  vault=false
+  if [ "$1" = add ] && [ -x "$BINARY" ] && [ -f "$DATA/vitrine.db" ]; then
+    vault=$("$BINARY" settings get vault 2>/dev/null) || vault=false
+  fi
   # shellcheck disable=SC2016 # JavaScript, not shell
-  out=$(cd / && ACTION=$1 MEMORY=$MEMORY START=$START END=$END BODY=$ROOT/instructions.md DRY=$DRY "$BUN" -e '
+  out=$(cd / && ACTION=$1 MEMORY=$MEMORY ROOT=$ROOT VAULT=$vault DRY=$DRY "$BUN" -e '
     const fs = require("node:fs");
-    const { ACTION, MEMORY: path, START: start, END: end, BODY, DRY } = process.env;
-    const quote = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const block = new RegExp(`\\n*${quote(start)}[\\s\\S]*?${quote(end)}\\n?`, "g");
+    const { ACTION, MEMORY: path, ROOT, VAULT, DRY } = process.env;
+    const { blockText, instructionsBody } = require(`${ROOT}/src/hooks/instructions.ts`);
     let text = "";
     try {
       text = fs.readFileSync(path, "utf8");
     } catch {}
-    const rest = text.replace(block, "\n").replace(/\n+$/, "");
-    const had = text.replace(block, "") !== text;
-    let next = text;
-    if (ACTION === "add") {
-      const body = fs.readFileSync(BODY, "utf8").replace(/\n*$/, "\n");
-      next = `${rest ? `${rest}\n\n` : ""}${start}\n${body}${end}\n`;
-    } else if (had) {
-      next = rest ? `${rest}\n` : "";
-    }
-    if (next !== text) {
-      if (!DRY) fs.writeFileSync(path, next);
-      console.log(ACTION === "add" ? (had ? "updated" : "added") : "removed");
+    const source = ACTION === "add" ? fs.readFileSync(`${ROOT}/instructions.md`, "utf8") : "";
+    const next = blockText(text, ACTION, instructionsBody(source, { vault: VAULT === "true" }));
+    if (next.did) {
+      if (!DRY) fs.writeFileSync(path, next.text);
+      console.log(next.did);
     }
   ')
   case $out in
@@ -724,7 +722,7 @@ if [ -z "$DRY" ]; then
       if [ "$MODEL" = off ]; then
         echo "  the task-type classifier stays off (VITRINE_CLASSIFIER_MODEL=off)"
       else
-        echo "  the task-type classifier runs a small model (${MODEL:-haiku}) on your own Claude login for each session's first prompts, to pick its task type; VITRINE_CLASSIFIER_MODEL=off ./install.sh turns it off"
+        echo "  the task-type classifier runs a small model (${MODEL:-haiku}) on your own Claude login for each session's first prompts, to pick its task type; turn it off in Settings (Sessions, Task-type classifier) or with VITRINE_CLASSIFIER_MODEL=off ./install.sh"
       fi
       echo "  your data (database, files, settings) lives in $DATA"
       echo "  ./install.sh --uninstall undoes all of it and keeps your data"

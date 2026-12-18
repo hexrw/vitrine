@@ -13,7 +13,10 @@
 //   session-start      after a compaction (source "compact"), the session's newest handoff, once
 //                      per version of the file.
 // Neither the reminders nor the nudge say anything while a compaction of the session is scheduled
-// or under way.
+// or under way. A session Vitrine cannot type /compact into (compactPlace: neither a Vitrine
+// terminal nor a herdr pane, read from the environment the hook inherits) gets the same reminders
+// in another form: save the handoff with `vitrine compact --save-only` and ask the person to run
+// /compact themselves; a handoff saved since the reminder answers it as a request would.
 // What it remembers per session is in <home>/hooks/<session>/ (state.ts): compact.json (the
 // reminder levels, the last reading, the point found in the session's environment with its model,
 // which the server counts the session's context in, and when a reminder last went out in this count),
@@ -23,6 +26,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import {
   type CompactPoint,
+  compactPlace,
   handoffDir,
   latestHandoff,
   NO_REMINDER,
@@ -30,6 +34,8 @@ import {
   type ReminderState,
   readContext,
   reminderText,
+  selfReminderText,
+  selfStopText,
   sessionPoint,
   stopText,
 } from '../core/compact.ts';
@@ -146,6 +152,11 @@ async function reminder(data: Data): Promise<string | null> {
     cwd,
   });
   save(Date.now());
+  // A session Vitrine cannot type /compact into hears how full it is and that its person compacts.
+  const place = compactPlace(db, sid);
+  if (place.host === 'none') {
+    return selfReminderText(now.tokens, point, remind === 'late', place.why ?? '');
+  }
   return reminderText(now.tokens, point, remind === 'late');
 }
 
@@ -166,6 +177,13 @@ async function stopNudge(data: Data): Promise<string | null> {
   if (getSettings(db).compactReminders === false) return null;
   if ((listRequests(db, sid, 1).at(-1)?.createdAt ?? 0) >= raw.remindedAt) return null;
   if (openRequest(db, sid)) return null;
+  // A session Vitrine cannot type into answers with a checkpoint (vitrine compact --save-only),
+  // which records no request: a handoff saved since the reminder answers it too.
+  const place = compactPlace(db, sid);
+  if (place.host === 'none') {
+    const dir = handoffDir(str(data.cwd) ?? process.cwd(), getSettings(db).compactHandoffDir ?? '');
+    if (latestHandoff(dir.dir, sid, raw.remindedAt)) return null;
+  }
   if (!claim(sid, `compact-stop-${Number(raw.epoch) || 0}-${raw.late ? 'late' : level}`)) {
     return null;
   }
@@ -177,6 +195,7 @@ async function stopNudge(data: Data): Promise<string | null> {
   };
   const tokens = Number(raw.tokens) || 0;
   addReminder(db, sid, { tokens, autoWindow: point.window, late: raw.late === true });
+  if (place.host === 'none') return selfStopText(tokens, point, place.why ?? '');
   return stopText(tokens, point);
 }
 

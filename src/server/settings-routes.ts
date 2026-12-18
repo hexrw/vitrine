@@ -17,6 +17,7 @@ import {
   setSettings,
 } from '../core/settings.ts';
 import { sameToken } from '../daemon/paths.ts';
+import { followSettings } from '../hooks/follow-settings.ts';
 import { SETTING_GROUPS, SETTINGS } from '../shared/settings-registry.ts';
 import type { SettingsRegistryResponse, SettingsResponse } from '../shared/types.ts';
 import { isLoopback, PROXY_HEADERS } from './gate.ts';
@@ -98,11 +99,25 @@ export function settingsRoutes(
     c.json({ groups: SETTING_GROUPS, settings: SETTINGS } satisfies SettingsRegistryResponse),
   );
 
+  /** A change, then what follows it outside the store (the vault's rule and sentences). */
+  const followed = (write: () => SettingsResponse['settings']): SettingsResponse => {
+    const before = getSettings(db);
+    const settings = write();
+    for (const line of followSettings(before, settings)) console.log(`vitrine: ${line}`);
+    return { settings };
+  };
+
   app.patch('/api/settings', (c) =>
-    change(c, async () => ({ settings: setSettings(db, parseSettingsPatch(await body(c))) })),
+    change(c, async () => {
+      const patch = parseSettingsPatch(await body(c));
+      return followed(() => setSettings(db, patch));
+    }),
   );
 
   app.post('/api/settings/reset', (c) =>
-    change(c, async () => ({ settings: resetSettings(db, parseResetKeys(await body(c))) })),
+    change(c, async () => {
+      const keys = parseResetKeys(await body(c));
+      return followed(() => resetSettings(db, keys));
+    }),
   );
 }

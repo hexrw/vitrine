@@ -60,7 +60,7 @@ import { briefCard, buildCard, type Card, refOf } from '../core/card.ts';
 import { ownerVerdicts } from '../core/checks.ts';
 import {
   CLASSIFIER_ENV,
-  classifierModel,
+  classifierOff,
   classifySession,
   claudeBinary,
   HELPER_ENV,
@@ -586,7 +586,9 @@ async function prompt(data: Data): Promise<string | null> {
   const { started, running, typed } = attempts(sid);
   if (typed || running || started >= MAX_ATTEMPTS) return told;
   const text = str(data.prompt) ?? '';
-  if (!isRealPrompt(text) || classifierModel() === 'off' || !claudeBinary()) return told;
+  if (!isRealPrompt(text) || classifierOff(getSettings(open())) !== null || !claudeBinary()) {
+    return told;
+  }
   const session = getSession(open(), sid);
   const chosen = session?.taskTypeBy === 'agent' || session?.taskTypeBy === 'owner';
   if (session?.taskType || chosen) {
@@ -780,8 +782,10 @@ async function hooksCommand(input: Input): Promise<void> {
     // The question tool (docs/questions.md): ask_owner for every session, and PreToolUse on
     // AskUserQuestion, while its setting is on (on by default: no store yet is not made here).
     const ask = install && (!existsSync(dbPath()) || getSettings(open()).questionTool !== false);
+    // The vault's allow rule, while the vault is on (off by default: no store yet is off).
+    const vault = install && existsSync(dbPath()) && getSettings(open()).vault === true;
     const edit = install
-      ? (t: string) => chat(installHooks(t, bin, { slot, ask }))
+      ? (t: string) => chat(installHooks(t, bin, { slot, ask, vault }))
       : (t: string) => chat(uninstallHooks(t));
     const plan = input.flag('plan');
     const dryRun = plan || input.flag('dry-run');
@@ -846,7 +850,9 @@ export const HOOK: CommandSpec[] = [
         'PostToolUseFailure on Bash (the same command failing again and again) and Stop (a ' +
         'compaction reminder that went unanswered, docs/compaction.md). With them go allow ' +
         'rules for the vitrine commands a session runs by itself and for ask_owner, so those run without a ' +
-        'permission prompt; `vitrine hooks install --plan` lists them all. While "Coordinate ' +
+        "permission prompt; `vitrine hooks install --plan` lists them all. The vault's rule " +
+        '(vitrine vault) goes in only while the vault setting is on; installing with it off ' +
+        'takes it out. While "Coordinate ' +
         'heavy commands" is on (Settings, or vitrine slot on), the heavy slot\'s hooks too ' +
         '(PreToolUse on Bash and SessionEnd); installing with it off takes them out. While the ' +
         'questionTool setting is on, PreToolUse also sees AskUserQuestion (refused while ' +
@@ -926,7 +932,8 @@ export const HOOK: CommandSpec[] = [
       'The prompt hook runs it detached on the first real prompt, and on later ones while no ' +
         `run found a type (${MAX_ATTEMPTS} runs at most). It calls \`claude -p\` with ` +
         'the model from $VITRINE_CLASSIFIER_MODEL or classifierModel in data/config.json ' +
-        '(default haiku; off turns the classifier off), no tools, no hooks and no saved ' +
+        '(default haiku; off turns the classifier off, as the classifier setting does for ' +
+        'the hook), no tools, no hooks and no saved ' +
         'session, and sets the type as the classifier, which never overrides the agent or ' +
         'the owner.',
     ],

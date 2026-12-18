@@ -1741,6 +1741,8 @@ export interface AppSettings {
   dateFormat?: DateFormat;
   /** The week's first day, for the agenda's "this week" and the calendar. Default 'auto'. */
   weekStart?: WeekStart;
+  /** The task-type classifier runs on sessions' first prompts (src/core/classify.ts). Default true. */
+  classifier?: boolean;
   /** Sessions get the ask_owner tool (a user-scope MCP entry; docs/questions.md). Default true. */
   questionTool?: boolean;
   /** The PreToolUse hook refuses AskUserQuestion, pointing at ask_owner. Default false. */
