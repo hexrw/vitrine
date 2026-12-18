@@ -1,6 +1,6 @@
 import type { Item } from '@shared/types';
 import { Download, ExternalLink } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { KindIcon } from '@/components/kind-icon';
 import { Button } from '@/components/ui/button';
 import { fileUrl, hostOf, isHttpUrl } from '@/lib/files';
@@ -132,7 +132,16 @@ function kindLine(item: Item): string {
  * Any exhibit but a screenshot opened at full size, in the same viewer as the screenshots: a
  * video playing, a diagram drawn, a page, a PDF, a text file or a note in full.
  */
-export function ItemViewer({ item, onClose }: { item: Item | null; onClose: () => void }) {
+export function ItemViewer({
+  item,
+  onClose,
+  more,
+}: {
+  item: Item | null;
+  onClose: () => void;
+  /** Controls before Open the file: the home pane's way to the session. */
+  more?: ReactNode;
+}) {
   // Kept while it closes, so the shell can hand focus back to its tile.
   const [last, setLast] = useState<Item | null>(item);
   if (item && item !== last) setLast(item);
@@ -145,6 +154,7 @@ export function ItemViewer({ item, onClose }: { item: Item | null; onClose: () =
       title={shown ? shown.title || KIND_LABEL[shown.kind] : ''}
       meta={shown ? kindLine(shown) : null}
       file={shown?.objectKey && shown.kind !== 'file' ? fileUrl(shown.objectKey) : null}
+      tools={more}
     >
       {/* Keyed by the item, so another one starts afresh and a live refresh keeps this one. */}
       {item && <ViewerBody key={item.id} item={item} />}

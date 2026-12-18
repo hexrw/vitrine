@@ -404,6 +404,16 @@ describe('an action item or question: To do and its session’s page offer the s
     expect(session.find((e) => e.id === 'link')?.label).toBe(OPEN_WHERE);
   });
 
+  test('the Sessions page’s home pane leaves out Select alone: the way to its session stays', () => {
+    const it = item({});
+    const base = { selected: false, history: false, busy: false, view: todoViewOf(it.record) };
+    const todo = todoMenu(it, { ...base, place: 'todo' });
+    const home = todoMenu(it, { ...base, place: 'home' });
+    expect(home.map((e) => e.id)).toEqual(todo.filter((e) => e.id !== 'select').map((e) => e.id));
+    for (const entry of home) expect(todo).toContainEqual(entry);
+    expect(home.map((e) => e.id)).toContain('session');
+  });
+
   test('Open the link only for a web address; closed, Reopen in both', () => {
     expect(both(item({ where: 'the team channel' })).session.map((e) => e.id)).not.toContain(
       'link',

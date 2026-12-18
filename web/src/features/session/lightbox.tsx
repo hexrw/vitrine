@@ -1,6 +1,6 @@
 import type { Item } from '@shared/types';
 import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'lucide-react';
-import { type KeyboardEvent, type ReactElement, useState } from 'react';
+import { type KeyboardEvent, type ReactElement, type ReactNode, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { fileUrl } from '@/lib/files';
@@ -47,6 +47,7 @@ export function Lightbox({
   open,
   onIndexChange,
   onClose,
+  more,
 }: {
   shots: readonly Shot[];
   /** The shot shown, kept after closing so focus can return to its tile. */
@@ -54,6 +55,8 @@ export function Lightbox({
   open: boolean;
   onIndexChange: (index: number) => void;
   onClose: () => void;
+  /** Controls after its own, before Open the file: the home pane's way to the session. */
+  more?: ReactNode;
 }) {
   const here = shots[index];
   const item = here?.item;
@@ -219,7 +222,12 @@ export function Lightbox({
           )}
         </>
       }
-      tools={tools}
+      tools={
+        <>
+          {tools}
+          {more}
+        </>
+      }
       file={src}
       onKeyDown={onKeyDown}
       foot={
