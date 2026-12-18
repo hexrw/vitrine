@@ -331,3 +331,44 @@ export const SUGGESTIONS = {
     from: ['repeat'],
   },
 } as const;
+
+/**
+ * A reviewer's batch (docs/improvements.md, "Deciding"): three suggestions it accepted, each with
+ * the change it drafted: a plain one from the checkout session, one that weakens a rule from the
+ * invoices session (both already have a Suggestions block), and one Vitrine filed. Filed days before the others, so the batch took only
+ * these.
+ */
+export const BATCH = {
+  plain: {
+    text: 'Say which browser each check used.',
+    what: 'A check passed in one browser and failed in another',
+    why: 'Every session that checks a page in a browser',
+    target: 'global',
+    from: ['owner'],
+    heading: 'Checks',
+    draft: '- Say which browser each check ran in.',
+  },
+  weakens: {
+    text: 'Allow running the suite when the owner asks for it.',
+    what: 'Refused to run the suite the owner asked for',
+    why: 'Owners ask for a full run before a release',
+    target: 'project',
+    from: ['owner'],
+    heading: 'Tests',
+    replaces: '- Never run the whole suite.',
+    draft: '- Run the whole suite when the owner asks for it.',
+  },
+  vitrine: {
+    text: 'Name the subagent model in each brief.',
+    what: 'Two sessions started subagents on the wrong model',
+    why: 'Each brief picks a model',
+    target: 'global',
+    from: ['repeat'],
+    heading: 'Subagents',
+    draft: '- Name the subagent model in each brief.',
+  },
+} as const;
+
+/** To do's entry for the batch, and the approved text the spec edits. */
+export const BATCH_TODO = 'Improvements: 3 changes to decide (2 to the global instructions)';
+export const BATCH_EDITED = '- Say which browser and version each check ran in.';

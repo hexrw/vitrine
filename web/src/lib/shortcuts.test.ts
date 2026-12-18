@@ -41,6 +41,10 @@ describe('bindingsFor', () => {
     expect(page.get('j')).toBe('improvements.next');
     expect(page.get('k')).toBe('improvements.prev');
     expect(page.get('w')).toBe('improvements.withdraw');
+    expect(page.get('a')).toBe('improvements.approve');
+    expect(page.get('e')).toBe('improvements.edit');
+    expect(page.get('r')).toBe('improvements.reject');
+    expect(page.get('l')).toBe('improvements.later');
     expect(shortcutFor('everywhere', 'g v')).toBe('goImprovements');
   });
 

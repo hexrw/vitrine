@@ -21,6 +21,7 @@ import { HOST } from '../../core/paths.ts';
 import { listSections } from '../../core/project-sections.ts';
 import * as t from '../../core/schema.ts';
 import { parseSkillFile, realOrNull, within } from '../../core/skills.ts';
+import { ownerRejections } from '../../core/suggestion-decide.ts';
 import {
   BATCH_MAX,
   batchOf,
@@ -563,7 +564,14 @@ function runGetBatch(ctx: ReviewContext) {
       target: targetText(p.target, p.scope),
       change: asData(`suggestion ${p.id} change`, clip(p.text, 200)),
     })),
-    ownerRejections: [],
+    // The owner's last 20 rejections of proposed changes, with their topic keys: the owner's
+    // taste, learnt without the prompt changing (docs/improvements.md, "Deciding").
+    ownerRejections: ownerRejections(ctx.db).map((r) => ({
+      topic: r.topic,
+      target: r.target,
+      quick: r.quick,
+      reason: dataOrNull(`owner rejection of ${r.id}`, r.reason),
+    })),
   };
 }
 
@@ -689,7 +697,7 @@ export function reviewTools(ctx: ReviewContext): AgentTool[] {
     {
       name: 'get_batch',
       description:
-        'Your batch: each suggestion still in review with its words, flags, evidence and the server’s pre-pack (the best-matching target section, similar existing rules, similar suggestions in this batch or parked, the target’s size), the parked suggestions, the owner’s recent rejection reasons and your notes. Call it first, once.',
+        'Your batch: each suggestion still in review with its words, flags, evidence and the server’s pre-pack (the best-matching target section, similar existing rules, similar suggestions in this batch or parked, the target’s size), the parked suggestions, the owner’s last 20 rejections of proposed changes (topic key, target, quick choice, reason) and your notes. Call it first, once.',
       readOnly: true,
       input: {},
       run: async () => runGetBatch(ctx),

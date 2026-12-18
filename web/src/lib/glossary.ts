@@ -233,6 +233,16 @@ export const HEAVY = {
  * entry and the palette. The rest of its words are in glossary-improvements.ts.
  */
 export const IMPROVEMENTS_PAGE = 'Improvements';
+/**
+ * The reviewer's two actions the palette offers, by the names the Improvements page's buttons
+ * use (docs/improvements.md, "Deciding").
+ */
+export const IMPROVE_ACTIONS = {
+  reviewNow: 'Review now',
+  reviewNowWords: 'reviewer batch suggestions improvements start run',
+  approveRest: 'Approve the rest',
+  approveRestWords: 'improvements batch changes approve all reviewer decide',
+} as const;
 
 export const SKILLS_PAGE = 'Skills';
 export const SKILLS_ABOUT = 'the skills Claude Code loads in your sessions';

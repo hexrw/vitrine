@@ -9,6 +9,7 @@ import * as store from '../../src/core/store.ts';
 import { ITEM_KINDS, RECORD_KINDS } from '../../src/shared/types.ts';
 import {
   ACTIONS,
+  BATCH,
   BRANCH,
   CART_SECTIONS,
   CHANGED_FILE,
@@ -140,7 +141,7 @@ describe('the seeded store', () => {
   test('holds five suggestions: two new from one session, a duplicate, a withdrawn one, Vitrine’s', () => {
     const rows = db.sqlite
       .query(
-        'SELECT id, source, session_id, text, state, duplicate_of FROM suggestions ORDER BY created_at',
+        'SELECT id, source, session_id, text, state, duplicate_of FROM suggestions WHERE batch_id IS NULL ORDER BY created_at',
       )
       .all() as {
       id: string;
@@ -179,6 +180,27 @@ describe('the seeded store', () => {
     ]);
     expect(rows[2]?.duplicate_of).toBe(rows[0]?.id ?? 'none');
     expect(rows.filter((r) => r.duplicate_of !== null)).toHaveLength(1);
+  });
+
+  test('holds a reviewer’s batch: one run done, three proposed changes with their drafts', () => {
+    const runs = db.sqlite.query('SELECT id, outcome FROM improve_runs').all() as {
+      id: string;
+      outcome: string;
+    }[];
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.outcome).toBe('done');
+    const rows = db.sqlite
+      .query('SELECT text, state, draft FROM suggestions WHERE batch_id = ? ORDER BY created_at')
+      .all(runs[0]?.id ?? '') as { text: string; state: string; draft: string }[];
+    expect(rows.map((r) => [r.text, r.state])).toEqual([
+      [BATCH.plain.text, 'proposed'],
+      [BATCH.weakens.text, 'proposed'],
+      [BATCH.vitrine.text, 'proposed'],
+    ]);
+    expect(JSON.parse(rows[1]?.draft ?? '{}')).toMatchObject({
+      replaces: BATCH.weakens.replaces,
+      text: BATCH.weakens.draft,
+    });
   });
 
   test('has work items and pull requests with titles and states', () => {

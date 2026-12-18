@@ -163,3 +163,14 @@ export const QUESTION_CARD = {
   waiting: 'The session is waiting for your answer now',
   left: (clock: string) => `${clock} left`,
 } as const;
+
+/** To do's entry per reviewer batch with changes waiting for the owner (docs/improvements.md). */
+export const IMPROVE_TODO = {
+  section: 'Improvements to decide',
+  line: (waiting: number, global: number): string =>
+    `Improvements: ${waiting} ${waiting === 1 ? 'change' : 'changes'} to decide${
+      global > 0 ? ` (${global} to the global instructions)` : ''
+    }`,
+  open: 'Decide',
+  started: 'Batch reviewed',
+} as const;

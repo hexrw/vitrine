@@ -39,6 +39,7 @@ import { setSettings } from '../../src/core/settings.ts';
 import { Slot } from '../../src/core/slot.ts';
 import { DEFAULT_LIMITS, defaultConfig, writeConfig } from '../../src/core/slot-config.ts';
 import * as store from '../../src/core/store.ts';
+import { closeRun, openReview, recordVerdict } from '../../src/core/suggestion-review.ts';
 import { createSuggestion, withdrawSuggestion } from '../../src/core/suggestions.ts';
 import { DAY_MS, sweepTodo } from '../../src/core/todo.ts';
 import { syncSession, upsertPullRequest, upsertWorkItem } from '../../src/core/work.ts';
@@ -46,6 +47,7 @@ import type { RecordKind, SuggestionOrigin, SuggestionTarget } from '../../src/s
 import { child } from '../run-cli.ts';
 import {
   ACTIONS,
+  BATCH,
   BRANCH,
   CART_AGENT,
   CART_GOAL,
@@ -71,6 +73,7 @@ import {
 } from './fixture.ts';
 
 const MINUTE = 60_000;
+const DAY_MINUTES = 24 * 60;
 const HOUR = 60 * MINUTE;
 const REPO_URL = 'https://github.com/example/shop';
 const JIRA = 'https://example.atlassian.net/browse';
@@ -1434,6 +1437,43 @@ export async function seed(
         },
         now - minutesAgo * MINUTE,
       );
+    // A reviewer's batch of three proposed changes, filed and judged two days ago, before the
+    // others exist, so that it takes only these (docs/improvements.md, "Deciding").
+    const judged = [
+      { row: suggest(SESSIONS.checkout.id, BATCH.plain, 3 * DAY_MINUTES), b: BATCH.plain },
+      { row: suggest(SESSIONS.invoices.id, BATCH.weakens, 3 * DAY_MINUTES - 10), b: BATCH.weakens },
+      { row: suggest(null, BATCH.vitrine, 3 * DAY_MINUTES - 20), b: BATCH.vitrine },
+    ];
+    const reviewed = openReview(db, { trigger: 'owner' }, now - 2 * DAY_MINUTES * MINUTE);
+    if ('error' in reviewed) throw new Error(reviewed.error);
+    judged.forEach(({ row, b }, i) => {
+      const v = recordVerdict(
+        db,
+        reviewed.run.id,
+        {
+          ids: [row.id],
+          verdict: 'accept',
+          topic: ['browser-per-check', 'suite-on-request', 'subagent-model'][i] ?? 'topic',
+          reason: 'A gap another session would hit on other work.',
+          draft: {
+            target: b.target,
+            heading: b.heading,
+            replaces: 'replaces' in b ? b.replaces : null,
+            text: b.draft,
+            tokens: 14,
+          },
+        },
+        now - 2 * DAY_MINUTES * MINUTE + MINUTE,
+      );
+      if ('error' in v) throw new Error(v.error);
+    });
+    closeRun(
+      db,
+      reviewed.run.id,
+      { outcome: 'done', turns: 5, toolCalls: 9, costUsd: 0.42 },
+      now - 2 * DAY_MINUTES * MINUTE + 4 * MINUTE,
+    );
+
     suggest(SESSIONS.cart.id, SUGGESTIONS.tests, 50);
     suggest(SESSIONS.cart.id, SUGGESTIONS.skill, 40);
     suggest(SESSIONS.checkout.id, SUGGESTIONS.tests, 30);

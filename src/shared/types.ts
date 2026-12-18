@@ -3017,6 +3017,12 @@ export interface TodoResponse {
    * events"), overdue first (the oldest due first). Absent from older servers and the closed view.
    */
   reminders?: ReminderEntry[];
+  /**
+   * The open view: reviewer batches with changes waiting for the owner, one entry each, newest
+   * first (docs/improvements.md, "Deciding"); none while improvements are off. Absent from older
+   * servers and the closed view.
+   */
+  improvements?: TodoImprovements[];
   expiryDays: number;
   retentionDays: number;
   now: number;
@@ -7299,6 +7305,14 @@ export interface HostedRoutineMark {
 //   GET  /api/improve/status                -> ImproveStatus: the reviewer's switches, what waits,
 //                                              the last runs, the week's use against its caps, why
 //                                              the last sweep started nothing, the next sweep
+//   GET  /api/improve/batches               -> ImproveBatchesResponse: the last runs' batches
+//                                              with their changes (on the terminal bridge)
+//   POST /api/improve/changes/:id  ImproveDecision -> ImproveDecided: the owner decides one change
+//                                              (400 a wrong body, 403 not from a page, 404
+//                                              unknown, 409 a move its state does not allow)
+//   POST /api/improve/batches/:run/approve-rest -> ImproveApprovedRest: every proposed change of
+//                                              the batch approved as drafted (403 not from a
+//                                              page, 404 unknown run, 409 while its run goes)
 // `:id` is a suggestion's id (sg-3f2a9c1d).
 
 /** What a suggestion would change; the four with a scope take it after a colon (rules:<glob>). */
@@ -7395,7 +7409,33 @@ export interface SuggestionEntry {
   batchId?: string | null;
   /** The suggestion whose change it was merged into. */
   mergedInto?: string | null;
+  /**
+   * The owner's decision on a proposed change (docs/improvements.md, "Deciding"): when and by
+   * whom (owner); absent before one, and again after an undo.
+   */
+  decidedAt?: number | null;
+  decidedBy?: string | null;
+  /**
+   * Approved: the text that would be applied, word for word: the drafted text, or the owner's
+   * edit of it. Nothing applies it yet.
+   */
+  approvedText?: string | null;
+  /** Approved with the owner's own words instead of the drafted text. */
+  edited?: boolean;
+  /** Rejected by the owner: the one-line reason and the quick choice, when one was picked. */
+  rejectedReason?: string | null;
+  rejectedQuick?: SuggestionQuickReject | null;
 }
+
+/** The owner's quick reasons for rejecting a change, beside the one-line reason. */
+export const SUGGESTION_QUICK_REJECTS = [
+  'duplicate',
+  'too-specific',
+  'wrong-place',
+  'disagree',
+  'not-now',
+] as const;
+export type SuggestionQuickReject = (typeof SUGGESTION_QUICK_REJECTS)[number];
 
 /**
  * What the reviewer decides for a suggestion or a group: accept (as proposed), merge (into an
@@ -7520,6 +7560,83 @@ export interface ImproveStatus {
   lastSweepAt?: number | null;
   nextSweepAt?: number | null;
   now: number;
+}
+
+/**
+ * What a change card flags (docs/improvements.md, "Deciding"): it replaces existing lines; it
+ * drops a guard word (never, must, always, only, limit, confirm, ask first, read only) the lines
+ * it replaces hold; a suggestion behind it looked suspicious; Vitrine filed one behind it.
+ */
+export const IMPROVE_FLAGS = ['replaces', 'weakens', 'suspicious', 'vitrine'] as const;
+export type ImproveFlag = (typeof IMPROVE_FLAGS)[number];
+
+/** One change of a batch: the suggestion carrying the drafted change, and what backs it. */
+export interface ImproveChange {
+  /** Its state says where the owner's decision stands: proposed, approved, rejected, applied. */
+  suggestion: SuggestionEntry;
+  /** The suggestions the reviewer merged into it; their sessions asked too. */
+  merged: SuggestionEntry[];
+  flags: ImproveFlag[];
+  /** The sessions that asked for it (its own and the merged ones'), each once. */
+  sessions: string[];
+  /** The transcript line behind it (the owner's prompt or the failure), clipped; while proposed. */
+  excerpt?: string | null;
+}
+
+/** A reviewer run's batch: its changes and how it judged the rest. */
+export interface ImproveBatch {
+  run: ImproveRunEntry;
+  /** Proposed first, then decided, each oldest first. */
+  changes: ImproveChange[];
+  /** Changes still waiting for the owner (proposed). */
+  waiting: number;
+  /** Those waiting by target, in words as SUGGESTION_TARGETS name them (global: 3). */
+  byTarget: { target: string; count: number }[];
+  /** How many suggestions took each verdict. */
+  verdicts: Partial<Record<SuggestionVerdict, number>>;
+  /** The batch's suggestions the reviewer rejected or parked, folded under the batch. */
+  others: SuggestionEntry[];
+}
+
+export interface ImproveBatchesResponse {
+  /**
+   * The last 10 runs' batches: those with changes waiting first, then newest first; runs that
+   * judged nothing are left out.
+   */
+  batches: ImproveBatch[];
+}
+
+/**
+ * The owner's decision on one change. approve: as drafted, or with `text`, stored word for word as
+ * what would be applied; reject: a one-line `reason` and/or a `quick` choice; later: back to
+ * proposed (on a proposed change nothing moves; on one the owner approved or rejected, the
+ * decision is undone while nothing is applied).
+ */
+export interface ImproveDecision {
+  decision: 'approve' | 'reject' | 'later';
+  text?: string;
+  reason?: string;
+  quick?: SuggestionQuickReject;
+}
+
+export interface ImproveDecided {
+  suggestion: SuggestionEntry;
+}
+
+export interface ImproveApprovedRest {
+  /** How many proposed changes were approved as drafted. */
+  approved: number;
+}
+
+/** To do's entry for a batch with changes waiting for the owner. */
+export interface TodoImprovements {
+  runId: string;
+  /** Changes waiting (proposed). */
+  waiting: number;
+  /** Of them, those to the global instructions. */
+  global: number;
+  /** When the batch's run started. */
+  at: number;
 }
 
 export interface SuggestionsResponse {

@@ -2,12 +2,17 @@
 // Suggestions block and their rows' menus. Loaded with those pages only; the column's entry and
 // the palette take the page's name from glossary.ts.
 import type {
+  ImproveFlag,
+  ImproveHold,
+  ImproveRunOutcome,
   SuggestionOrigin,
+  SuggestionQuickReject,
   SuggestionSource,
   SuggestionState,
   SuggestionTarget,
+  SuggestionVerdict,
 } from '@shared/types';
-import { IMPROVEMENTS_PAGE } from './glossary';
+import { IMPROVE_ACTIONS, IMPROVEMENTS_PAGE } from './glossary';
 
 export const IMPROVE = {
   page: IMPROVEMENTS_PAGE,
@@ -129,3 +134,136 @@ export const IMPROVE = {
 /** The block's line when closed: how many in each state, the waiting ones first. */
 export const countsLine = (counts: readonly (readonly [string, number])[]): string =>
   counts.map(([state, n]) => `${n} ${state.toLowerCase()}`).join(', ');
+
+/** The batches, a change card's decisions and the reviewer's panel (docs/improvements.md, "Deciding"). */
+export const DECIDE = {
+  /** The page's three views. */
+  view: { suggestions: 'Suggestions', batches: 'Batches', reviewer: 'Reviewer' },
+  views: 'Improvements views',
+  // a batch
+  batch: (at: string) => `Batch reviewed ${at}`,
+  toDecide: (n: number) => `${n} ${n === 1 ? 'change' : 'changes'} to decide`,
+  allDecided: 'Every change decided',
+  noChanges: 'The reviewer proposed no change in this batch.',
+  byTarget: 'By target',
+  verdicts: 'Verdicts',
+  others: (n: number) => `${n} rejected or parked by the reviewer`,
+  noBatches: 'No batch yet',
+  noBatchesAbout:
+    'The reviewer judges waiting suggestions in batches and drafts the change it would make for each it accepts. Its batches wait here for you to approve, edit or reject each change.',
+  batchesFailed: 'The batches could not be loaded.',
+  // a change card
+  removed: 'Removed',
+  added: 'Added',
+  under: (heading: string) => `under “${heading}”`,
+  tokens: (n: number) => `about ${n} tokens per session`,
+  verdict: {
+    accept: 'Accepted',
+    merge: 'Merged with others',
+    rewrite: 'Rewritten',
+    park: 'Parked',
+    reject: 'Rejected',
+  } satisfies Record<SuggestionVerdict, string>,
+  verdictLine: (verdict: string, reason: string | null | undefined) =>
+    reason ? `Reviewer: ${verdict}. ${reason}` : `Reviewer: ${verdict}`,
+  flag: {
+    replaces: 'Replaces a rule',
+    weakens: 'Weakens a rule',
+    suspicious: 'Looks suspicious',
+    vitrine: 'From Vitrine',
+  } satisfies Record<ImproveFlag, string>,
+  askedBy: (n: number) => (n === 1 ? 'Asked by one session' : `Asked by ${n} sessions`),
+  merged: (n: number) => `${n} more merged into it`,
+  excerpt: 'What happened',
+  // decisions
+  approve: 'Approve',
+  edit: 'Edit',
+  reject: 'Reject',
+  later: 'Later',
+  undo: 'Undo the decision',
+  save: 'Save and approve',
+  cancel: 'Cancel',
+  editLabel: 'The text to approve',
+  reason: 'Why, in one line',
+  reasonPlaceholder: 'Optional when a quick choice says it',
+  quickLabel: 'Quick choices',
+  quick: {
+    duplicate: 'Duplicate',
+    'too-specific': 'Too specific',
+    'wrong-place': 'Wrong place',
+    disagree: 'Disagree',
+    'not-now': 'Not now',
+  } satisfies Record<SuggestionQuickReject, string>,
+  rejectNeeds: 'Pick a quick choice or write a reason.',
+  approved: 'Approved',
+  approvedEdited: 'Approved with your edit',
+  rejected: 'Rejected',
+  decided: (word: string, by: string, at: string) => `${word} by ${by} ${at}`,
+  finalText: 'The text to apply',
+  copy: 'Copy the text',
+  copied: 'the approved text',
+  copyDraft: 'Copy the drafted text',
+  copiedDraft: 'the drafted text',
+  applyLater: 'Applying comes later; copy the text to use it now.',
+  approveRest: IMPROVE_ACTIONS.approveRest,
+  approveRestAsk: (n: number) =>
+    `Approve the ${n} ${n === 1 ? 'change' : 'changes'} still waiting, as drafted?`,
+  approveRestAbout: 'Nothing is written to any file: approved changes wait for applying.',
+  approvedRest: (n: number) => `Approved ${n} ${n === 1 ? 'change' : 'changes'}`,
+  decideFailed: 'Could not record the decision',
+  openBatch: 'Open its batch',
+  // the reviewer
+  reviewer: 'Reviewer',
+  on: 'The reviewer is on: it judges waiting suggestions in batches by itself.',
+  off: 'The reviewer is off: nothing is judged until you turn it on.',
+  setting: 'Review suggestions, in Settings',
+  /** The reviewer's setting's name (settings-registry.ts), as the Settings page's search finds it. */
+  settingName: 'Review suggestions',
+  waiting: (n: number) => `${n} ${n === 1 ? 'suggestion waits' : 'suggestions wait'} for a batch`,
+  oldest: (at: string) => `the oldest filed ${at}`,
+  week: (runs: number, runsCap: number, usd: string, usdCap: string) =>
+    `This week: ${runs} of ${runsCap} batches, ${usd} of ${usdCap}`,
+  hold: 'Why nothing ran',
+  holdAt: (why: string, at: string) => `${why} (${at})`,
+  holdReason: {
+    off: 'Off',
+    running: 'A batch is under review',
+    few: 'Too few waiting',
+    recent: 'Too soon after the last batch',
+    runs: 'The week’s batches are used',
+    budget: 'The week’s dollars are spent',
+    limit: 'Near the usage limit',
+    spend: 'A heavy day',
+    hour: 'Outside its hour',
+    refused: 'The start was refused',
+  } satisfies Record<ImproveHold, string>,
+  nextSweep: (at: string) => `Next check ${at}`,
+  running: 'A batch is under review now',
+  runs: 'Last runs',
+  noRuns: 'No run yet.',
+  run: {
+    when: 'Started',
+    trigger: 'By',
+    outcome: 'Outcome',
+    verdicts: 'Verdicts',
+    cost: 'Cost',
+  },
+  trigger: { owner: 'you', schedule: 'itself' } as Record<string, string>,
+  outcome: {
+    running: 'Running',
+    done: 'Done',
+    capped: 'Stopped at a cap',
+    limited: 'Held by the usage limit',
+    failed: 'Failed',
+  } satisfies Record<ImproveRunOutcome, string>,
+  runVerdicts: (verdicts: number, suggestions: number) => `${verdicts} for ${suggestions}`,
+  reviewNow: IMPROVE_ACTIONS.reviewNow,
+  reviewAsk: 'Start a review batch now?',
+  reviewAbout: (batch: number, usd: string, turns: number) =>
+    `The reviewer takes up to ${batch} waiting suggestions and may spend up to ${usd} of your usage (${turns} turns at most). It changes no file.`,
+  reviewStarted: 'The reviewer started a batch',
+  reviewFailed: 'Could not start a batch',
+  reviewOff: 'Turn the reviewer on first',
+  nothingWaits: 'Nothing waits for a batch',
+  statusFailed: 'The reviewer’s state could not be loaded.',
+} as const;

@@ -1690,6 +1690,14 @@ export const suggestions = sqliteTable(
     batchId: text('batch_id'),
     /** The suggestion whose change it was merged into, in the same verdict. */
     mergedInto: text('merged_into'),
+    /** When the owner approved or rejected the proposed change, and who (owner); null after an undo. */
+    decidedAt: integer('decided_at'),
+    decidedBy: text('decided_by'),
+    /** Approved: the text that would be applied, word for word (the draft's, or the owner's edit). */
+    approvedText: text('approved_text'),
+    /** Rejected by the owner: the one-line reason, and the quick choice (duplicate, not-now, ...). */
+    rejectedReason: text('rejected_reason'),
+    rejectedQuick: text('rejected_quick'),
   },
   (table) => [
     index('suggestions_session').on(table.sessionId, table.createdAt),

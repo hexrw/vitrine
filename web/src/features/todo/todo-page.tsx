@@ -1,7 +1,7 @@
-import type { SessionCard, TodoDialog, TodoItem, TodoView } from '@shared/types';
+import type { SessionCard, TodoDialog, TodoImprovements, TodoItem, TodoView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { BellPlus, CalendarDays, Check, CircleCheck, ListChecks, X } from 'lucide-react';
+import { BellPlus, CalendarDays, Check, CircleCheck, Lightbulb, ListChecks, X } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import { boardQuery, settingsQuery, todoQuery } from '@/api/queries';
@@ -37,7 +37,7 @@ import { waitingBySession } from '@/lib/answers';
 import { ago } from '@/lib/format';
 import { CHECK_STATE, TODO_PAGE, WAITING_FOR_CHECK } from '@/lib/glossary';
 import { REMINDERS } from '@/lib/glossary-reminders';
-import { ANSWER, DROP, MARK_DONE, OPEN_CHECKS, TODO_VIEW } from '@/lib/glossary-todo';
+import { ANSWER, DROP, IMPROVE_TODO, MARK_DONE, OPEN_CHECKS, TODO_VIEW } from '@/lib/glossary-todo';
 import { displayTitle } from '@/lib/names';
 import {
   FILTER_LABEL,
@@ -216,6 +216,46 @@ function NativeDialogs({ dialogs }: { dialogs: readonly TodoDialog[] }) {
             </p>
             {/* A held request's card (the chat view's), else the dialog read from the screen. */}
             <WaitingDialogBox dialog={d} className="max-w-3xl" />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * One entry per reviewer batch with changes waiting for the owner; it goes once every change is
+ * decided. Each opens the batch on the Improvements page (docs/improvements.md, "Deciding").
+ */
+function ImprovementsWaiting({
+  entries,
+  now,
+}: {
+  entries: readonly TodoImprovements[];
+  now: number;
+}) {
+  return (
+    <section aria-label={IMPROVE_TODO.section} className="grid gap-2">
+      <h2 className="px-1 font-semibold text-muted-foreground text-sm">
+        {IMPROVE_TODO.section} <span className="font-normal tabular-nums">{entries.length}</span>
+      </h2>
+      <ul className="divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
+        {entries.map((e) => (
+          <li
+            key={e.runId}
+            data-todo-improvements={e.runId}
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3.5 sm:px-5"
+          >
+            <Lightbulb aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1">{IMPROVE_TODO.line(e.waiting, e.global)}</span>
+            <span className="text-muted-foreground text-xs">
+              {IMPROVE_TODO.started} {ago(e.at, now)}
+            </span>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/improvements" search={{ view: 'batches', batch: e.runId }}>
+                {IMPROVE_TODO.open}
+              </Link>
+            </Button>
           </li>
         ))}
       </ul>
@@ -460,6 +500,12 @@ export function TodoPage() {
               </Link>
             }
           />
+        </div>
+      )}
+
+      {view === 'open' && (data?.improvements?.length ?? 0) > 0 && (
+        <div className="mt-4">
+          <ImprovementsWaiting entries={data?.improvements ?? []} now={now} />
         </div>
       )}
 

@@ -7,6 +7,7 @@ import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { and, desc, eq, gte, inArray, like } from 'drizzle-orm';
 import {
   SUGGESTION_ORIGINS,
+  SUGGESTION_QUICK_REJECTS,
   SUGGESTION_STATES,
   SUGGESTION_TARGETS,
   SUGGESTION_VERDICTS,
@@ -430,6 +431,12 @@ export function suggestionView(r: SuggestionRow): SuggestionEntry {
     draft: parseDraft(r.draft),
     batchId: r.batchId,
     mergedInto: r.mergedInto,
+    decidedAt: r.decidedAt,
+    decidedBy: r.decidedBy,
+    approvedText: r.approvedText,
+    edited: r.approvedText !== null && r.approvedText !== (parseDraft(r.draft)?.text ?? r.text),
+    rejectedReason: r.rejectedReason,
+    rejectedQuick: SUGGESTION_QUICK_REJECTS.find((q) => q === r.rejectedQuick) ?? null,
   };
 }
 

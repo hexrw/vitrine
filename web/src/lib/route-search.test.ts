@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { parseSearchWith } from '@tanstack/react-router';
-import { parseSettingsSearch, parseTerminalsSearch, parseTodoSearch } from './route-search';
+import {
+  parseImprovementsSearch,
+  parseSettingsSearch,
+  parseTerminalsSearch,
+  parseTodoSearch,
+} from './route-search';
 
 // The router's own reading of an address's search, as the app's router uses it (the default).
 const read = parseSearchWith(JSON.parse);
@@ -80,5 +85,20 @@ describe('the Settings page’s address', () => {
     });
     expect(parseSettingsSearch({ open: 'herdr' })).toEqual({ open: 'herdr' });
     expect(parseSettingsSearch({ q: 'herdr', open: 'other' })).toEqual({ q: 'herdr' });
+  });
+});
+
+describe('the Improvements page’s address', () => {
+  test('keeps its tab and a run id, and drops the rest', () => {
+    expect(parseImprovementsSearch({ view: 'batches', batch: 'ir-0a1b2c3d' })).toEqual({
+      view: 'batches',
+      batch: 'ir-0a1b2c3d',
+    });
+    expect(parseImprovementsSearch({ view: 'reviewer', ask: 'review' })).toEqual({
+      view: 'reviewer',
+      ask: 'review',
+    });
+    expect(parseImprovementsSearch({ ask: 'delete' })).toEqual({});
+    expect(parseImprovementsSearch({ view: 'new', batch: 'ir-xyz', other: 1 })).toEqual({});
   });
 });
