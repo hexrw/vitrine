@@ -10,6 +10,7 @@
 // written here rather than taken from a package, as it needs only these few methods.
 import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
+import { withAskLine } from '../core/access-ask.ts';
 import { type Db, open } from '../core/db.ts';
 import { RICH_LIMITS as L } from '../core/question-rich.ts';
 import {
@@ -26,6 +27,7 @@ import {
 import { getSettings } from '../core/settings.ts';
 import { ensureSession } from '../core/store.ts';
 import type { CommandSpec } from './args.ts';
+import { checkAsk } from './ask-check.ts';
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const TOOL = 'ask_owner';
@@ -110,6 +112,11 @@ export const ASK_SCHEMA = {
         additionalProperties: false,
       },
     },
+    looked: {
+      type: 'boolean',
+      description:
+        'You ran vitrine access for this in the last 30 minutes: a question for a login or a tool goes to the owner at once',
+    },
   },
   required: ['questions'],
   additionalProperties: false,
@@ -178,8 +185,17 @@ function attachmentOf(value: unknown, name: string): AskAttachment {
 }
 
 /** The tool's arguments as questions to ask; InputError says which part does not fit. */
+/** The tool's `looked`: the session ran `vitrine access` for this already. */
+export function lookedOf(args: unknown): boolean {
+  const looked = isObject(args) ? args.looked : undefined;
+  if (looked !== undefined && typeof looked !== 'boolean') {
+    throw new InputError('looked: true or false');
+  }
+  return looked === true;
+}
+
 export function askInputOf(args: unknown): AskInput[] {
-  const body = fields(args, 'input', ['questions']);
+  const body = fields(args, 'input', ['questions', 'looked']);
   const questions = list(body.questions, 'questions', ASK_MAX);
   if (questions.length === 0) throw new InputError('questions: at least one');
   return questions.map((value, n) => {
@@ -236,6 +252,8 @@ export interface McpIo {
   waitSeconds?: number;
   progressMs?: number;
   pollMs?: number;
+  /** The commands the check as a session asks searches; Vitrine's own by default (tests). */
+  commands?: readonly CommandSpec[];
 }
 
 const SESSION_ID = /^[\w.-]+$/;
@@ -264,17 +282,40 @@ export async function serveMcp(io: McpIo): Promise<void> {
       );
     }
     let questions: AskInput[];
+    let looked: boolean;
     try {
       questions = askInputOf(params.arguments ?? {});
+      looked = lookedOf(params.arguments);
     } catch (error) {
       if (error instanceof InputError) return toolText(id, `Not asked: ${error.message}`, true);
       throw error;
     }
     db ??= open();
     ensureSession(db, sid, { cwd: io.cwd });
+    // A question that reads like a missing login or tool: Vitrine looks first (ask-check.ts).
+    // One turned back is left out and said; the others are asked as usual.
+    const turnedBack: string[] = [];
+    const notes: string[] = [];
+    const asked: AskInput[] = [];
+    for (const q of questions) {
+      const checked = await checkAsk(db, sid, q.text, {
+        from: 'question',
+        looked,
+        lookedName: 'looked',
+        ...(io.commands ? { commands: io.commands } : {}),
+      });
+      if (checked && !checked.pass) {
+        turnedBack.push(checked.text);
+        continue;
+      }
+      if (checked?.text) notes.push(checked.text);
+      const detail = withAskLine(q.detail, checked?.line ?? null);
+      asked.push(detail === (q.detail ?? null) ? q : { ...q, detail });
+    }
+    if (asked.length === 0) return toolText(id, turnedBack.join('\n\n'));
     let records: Awaited<ReturnType<typeof askQuestions>>;
     try {
-      records = await askQuestions(db, sid, questions, io.cwd);
+      records = await askQuestions(db, sid, asked, io.cwd);
     } catch (error) {
       if (error instanceof AskError) return toolText(id, `Not asked: ${error.message}`, true);
       throw error;
@@ -311,7 +352,9 @@ export async function serveMcp(io: McpIo): Promise<void> {
         },
       );
       // A cancelled call gets no answer (MCP): its questions stay recorded.
-      if (!stop.signal.aborted) toolText(id, outcomeText(outcomes));
+      if (!stop.signal.aborted) {
+        toolText(id, [...turnedBack, ...notes, outcomeText(outcomes)].join('\n\n'));
+      }
     } finally {
       calls.delete(id);
     }

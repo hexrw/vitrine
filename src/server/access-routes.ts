@@ -14,8 +14,8 @@ import type { Context, Hono } from 'hono';
 import {
   type AccessHaystack,
   type AccessQuery,
+  accessFit,
   accessQuery,
-  accessScore,
   clipLine,
   shellQuote,
 } from '../core/access.ts';
@@ -135,8 +135,8 @@ function vaultPart(
           ...((e.fieldNames ?? []).length > 0 ? (['token'] as const) : []),
         ],
       };
-      const score = accessScore(q, haystack);
-      if (score <= 0) continue;
+      const fit = accessFit(q, haystack);
+      if (!fit) continue;
       const v = byId.get(e.vaultId);
       const what = [
         e.site || null,
@@ -153,7 +153,8 @@ function vaultPart(
           ? 'yes: every session may use the Global vault'
           : 'yes: this session’s project vault',
         use: entryUse(e),
-        score,
+        score: fit.score,
+        partial: fit.partial,
       });
     }
     const names = vaults.map((v) => v.name).join(', ');
@@ -229,12 +230,12 @@ async function connectionPart(
   const hits: AccessHit[] = [];
   for (const c of connections) {
     const name = `${PROVIDER[c.provider]} ${c.host}`;
-    const score = accessScore(q, {
+    const fit = accessFit(q, {
       name,
       keys: [c.provider, c.url, c.account, c.email, ...c.projects.map((p) => p.name)],
       gives: ['login', 'token'],
     });
-    if (score <= 0) continue;
+    if (!fit) continue;
     const how = connectionUse(c);
     const ours = caller.projectId !== null && c.projects.some((p) => p.id === caller.projectId);
     hits.push({
@@ -255,7 +256,8 @@ async function connectionPart(
       usable: how.usable,
       reach: how.reach,
       use: how.use,
-      score,
+      score: fit.score,
+      partial: fit.partial,
     });
   }
   return {
@@ -283,12 +285,12 @@ function skillPart(db: Db, caller: KnownCaller, q: AccessQuery, places: () => Sk
   for (const s of ordered) {
     if (seen.has(s.invocation)) continue;
     const description = listingOf(s.parsed).description;
-    const score = accessScore(q, {
+    const fit = accessFit(q, {
       name: s.invocation,
       keys: [s.name, s.source.name],
       text: description,
     });
-    if (score <= 0) continue;
+    if (!fit) continue;
     seen.add(s.invocation);
     const usable = reachable(s);
     hits.push({
@@ -301,7 +303,8 @@ function skillPart(db: Db, caller: KnownCaller, q: AccessQuery, places: () => Sk
         ? 'yes: it loads in this session'
         : `only in sessions of ${s.source.name ?? 'another project'}`,
       use: [s.format === 'command' ? `/${s.invocation}` : `the Skill tool: ${s.invocation}`],
-      score,
+      score: fit.score,
+      partial: fit.partial,
     });
   }
   return {
@@ -313,6 +316,33 @@ function skillPart(db: Db, caller: KnownCaller, q: AccessQuery, places: () => Sk
 
 // ---------------------------------------------------------------------------------- route
 
+/** Where a search came from, in the record: a session's own `vitrine access` says nothing. */
+const FROM = new Map([
+  ['question', ' from a question'],
+  ['action', ' from an action item'],
+]);
+
+/**
+ * How many things were found, by source, for the record: those holding every word; when none
+ * does, the partial ones; else "nothing found".
+ */
+function foundText(
+  parts: { vault: Part; connections: Part; skills: Part },
+  commands: number,
+  partialCommands: number,
+): string {
+  const whole = (p: Part) => p.hits.filter((h) => h.partial !== true).length;
+  const all = (p: Part) => p.hits.length;
+  const sum = (n: (p: Part) => number) => n(parts.vault) + n(parts.connections) + n(parts.skills);
+  const by = (n: (p: Part) => number, own: number) =>
+    `(vault ${n(parts.vault)}, connections ${n(parts.connections)}, skills ${n(parts.skills)}, commands ${own})`;
+  const found = sum(whole) + commands;
+  if (found > 0) return `${found} found ${by(whole, commands)}`;
+  const partial = sum(all) + partialCommands;
+  if (partial > 0) return `${partial} partial matches ${by(all, partialCommands)}`;
+  return 'nothing found';
+}
+
 export function accessRoutes(app: Hono, db: Db, vault: Vault, options: AccessOptions = {}): void {
   const findSession = options.findSession ?? sessionByProcess;
   const places = options.places ?? (() => skillPlaces(db));
@@ -323,10 +353,11 @@ export function accessRoutes(app: Hono, db: Db, vault: Vault, options: AccessOpt
     if (q.words.length === 0) {
       return c.json({ error: 'Say what you need, in a few words.', code: 'bad-input' }, 400);
     }
-    const commands = Math.min(
-      MAX_COMMANDS,
-      Math.max(0, Math.trunc(Number(c.req.query('commands') ?? 0)) || 0),
-    );
+    const count = (name: string) =>
+      Math.min(MAX_COMMANDS, Math.max(0, Math.trunc(Number(c.req.query(name) ?? 0)) || 0));
+    const commands = count('commands');
+    const partialCommands = count('partial');
+    const from = FROM.get(c.req.query('from') ?? '') ?? '';
     const caller = await agentCallerOf(db, findSession, c);
     const fromVault = vaultPart(db, vault, caller, q, options.notify);
     const connections = await connectionPart(
@@ -338,14 +369,12 @@ export function accessRoutes(app: Hono, db: Db, vault: Vault, options: AccessOpt
     const skills = skillPart(db, caller, q, places);
     const parts = [fromVault, connections, skills];
     const hits = parts.flatMap((p) => p.hits).sort((a, b) => b.score - a.score);
-    const total = hits.length + commands;
     vault.record(vaultCallerOf(caller), {
       act: 'access',
       detail:
-        `access "${q.text.slice(0, 100)}": ` +
-        (total === 0
-          ? 'nothing found'
-          : `${total} found (vault ${fromVault.hits.length}, connections ${connections.hits.length}, skills ${skills.hits.length}, commands ${commands})`) +
+        // A session's own search keeps 100 characters; one made as it asks, the words searched.
+        `access${from} "${from ? q.text : q.text.slice(0, 100)}": ` +
+        foundText({ vault: fromVault, connections, skills }, commands, partialCommands) +
         `; vault ${fromVault.state}; ${FOUND_BY[caller.foundBy]}`,
     });
     return c.json({

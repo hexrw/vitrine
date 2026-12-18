@@ -27,6 +27,18 @@ const STOP = new Set([
   'a', 'an', 'the', 'for', 'to', 'of', 'in', 'on', 'at', 'by', 'as', 'from', 'with', 'and', 'or',
   'my', 'me', 'i', 'we', 'our', 'you', 'your', 'need', 'needs', 'want', 'some', 'any', 'is', 'it',
   'this', 'that', 'please', 'get', 'use', 'using', 'access', 'vitrine', 'have', 'has', 'do',
+  // English filler: never what decides which thing fits.
+  'nothing', 'like', 'something', 'anything', 'everything', 'thing', 'things', 'stuff', 'how',
+  'can', 'cannot', 'where', 'there', 'here', 'find', 'found', 'look', 'looking', 'missing', 'lack',
+  'without', 'help', 'should', 'would', 'could', 'will', 'shall', 'may', 'might', 'must', 'into',
+  'onto', 'not', 'no', 'yes', 'what', 'which', 'who', 'whom', 'when', 'why', 'be', 'been', 'am',
+  'are', 'was', 'were', 'does', 'did', 'done', 'so', 'then', 'than', 'too', 'very', 'just', 'also',
+  'only', 'still', 'again', 'now', 'ok', 'okay', 'way', 'able', 'unable', 'try', 'tried', 'let',
+  'give', 'make', 'show', 'tell', 'know', 'see', 'say', 'they', 'them', 'their', 'he', 'she',
+  'his', 'her', 'its', 'us', 'all', 'each', 'every', 'about', 'if', 'but', 'else', 'one', 'more',
+  'same', 'own', 'thanks', 'owner', 'got', 'had', 'having', 'needed', 'wanted', 'wants', 'up',
+  'out', 'don', 't', 's', 'd', 'm', 're', 've', 'll', 'provide', 'send', 'share', 'grant',
+  'request',
 ]);
 
 // biome-ignore format: a list
@@ -39,8 +51,26 @@ const HINTS: Record<AccessHint, readonly string[]> = {
   token: ['token', 'tokens', 'pat', 'api', 'key', 'keys', 'apikey', 'auth', 'secret'],
 };
 
+/** Every word that names a kind of thing, for the check when a session asks (access-ask.ts). */
+export const ACCESS_HINT_WORDS: readonly string[] = Object.values(HINTS).flat();
+
 const hintOf = (word: string): AccessHint | null =>
-  (Object.keys(HINTS) as AccessHint[]).find((h) => HINTS[h].includes(word)) ?? null;
+  (Object.keys(HINTS) as AccessHint[]).find(
+    (h) => HINTS[h].includes(word) || HINTS[h].includes(stem(word)),
+  ) ?? null;
+
+/**
+ * A word as it is compared: a plural's final "s" dropped ("logins" is "login", "keys" "key",
+ * "entries" "entry");
+ * a word of three letters or fewer, or one ending in "ss", "us" or "is" ("access", "status"),
+ * stays as it is.
+ */
+export function stem(word: string): string {
+  if (word.length > 4 && word.endsWith('ies')) return `${word.slice(0, -3)}y`;
+  return word.length > 3 && word.endsWith('s') && !/(ss|us|is)$/.test(word)
+    ? word.slice(0, -1)
+    : word;
+}
 
 /** What was asked, read once: its words (without filler) and the kinds of thing they name. */
 export interface AccessQuery {
@@ -51,11 +81,24 @@ export interface AccessQuery {
   onlyHints: boolean;
 }
 
-const tokens = (text: string): string[] =>
+/** A text's words, in lower case: whatever is not a letter or a digit splits them. */
+export const accessTokens = (text: string): string[] =>
   text
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
+const tokens = accessTokens;
+
+/** The words of a text that decide what fits: no filler, as stems, each once. */
+export function accessWords(text: string): string[] {
+  return [
+    ...new Set(
+      tokens(text)
+        .filter((w) => !STOP.has(w))
+        .map(stem),
+    ),
+  ];
+}
 
 export function accessQuery(text: string): AccessQuery {
   const clipped = text.replace(/\s+/g, ' ').trim().slice(0, ACCESS_TEXT_MAX);
@@ -79,50 +122,95 @@ export interface AccessHaystack {
   name: string;
   /** Sites, hosts, user names, a provider: a word found here counts next. */
   keys?: readonly (string | null | undefined)[];
-  /** A description: only a word that does not merely name a kind counts here. */
+  /** A one-line summary or a description: only a word that does not merely name a kind counts here. */
   text?: string | null;
-  /** The kinds of thing it gives. */
+  /** The kinds of thing it gives: a word naming one of them is found without being written. */
   gives?: readonly AccessHint[];
 }
 
-/** A word of three letters or more is found inside a longer one; a shorter one only whole. */
-function holds(text: string, word: string): boolean {
-  const lower = text.toLowerCase();
-  if (word.length < 3) return tokens(lower).includes(word);
-  if (lower.includes(word)) return true;
-  return word.length > 3 && word.endsWith('s') && lower.includes(word.slice(0, -1));
+/**
+ * Whether a word asked is a word of the thing: the same word or its plural, or a word of the
+ * thing of four letters or more that begins the word asked ("admin" for "administrator"). Never
+ * inside another word, and never the other way round: "deploy" does not find "redeploy", nor
+ * "like" "unlike" or "likely".
+ */
+export function wordFits(asked: string, word: string): boolean {
+  const a = stem(asked);
+  const w = stem(word);
+  return a === w || (w.length >= 4 && a.startsWith(w));
 }
 
-/** How well a thing fits: 3 a word in its name, 2 in its keys, 1 in its text, 1 a kind it gives. */
-export function accessScore(q: AccessQuery, h: AccessHaystack): number {
-  const keys = (h.keys ?? []).filter((k): k is string => !!k).join(' ');
-  let matched = 0;
+/** How a thing fits the words asked. */
+export interface AccessFit {
+  /** 3 a word in its name, 2 in its keys, 1 in its text, and 1 for each kind asked it gives. */
+  score: number;
+  /** It holds at least half the words, not all of them. */
+  partial: boolean;
+}
+
+/**
+ * Whether a thing fits: it must hold every word asked (a word naming a kind is held by a thing
+ * that gives that kind). One that holds at least half of them, rounded up, and at least one word
+ * that does not merely name a kind, is a partial fit: shown only when nothing fits whole.
+ */
+export function accessFit(q: AccessQuery, h: AccessHaystack): AccessFit | null {
+  if (q.words.length === 0) return null;
+  const name = tokens(h.name);
+  const keys = (h.keys ?? []).flatMap((k) => (k ? tokens(k) : []));
+  const text = h.text ? tokens(h.text) : [];
+  const gives = h.gives ?? [];
+  const holds = (list: readonly string[], w: string) => list.some((t) => wordFits(w, t));
+  let score = 0;
+  let held = 0;
+  let plain = 0;
   for (const w of q.words) {
-    if (holds(h.name, w)) matched += 3;
-    else if (keys && holds(keys, w)) matched += 2;
-    else if (h.text && hintOf(w) === null && holds(h.text, w)) matched += 1;
+    const hint = hintOf(w);
+    if (holds(name, w)) score += 3;
+    else if (holds(keys, w)) score += 2;
+    else if (hint === null && holds(text, w)) score += 1;
+    else if (hint === null || !gives.includes(hint)) continue;
+    held++;
+    if (hint === null) plain++;
   }
-  const lift = (h.gives ?? []).filter((g) => q.hints.has(g)).length;
-  if (matched > 0) return matched + lift;
-  return q.onlyHints ? lift : 0;
+  const whole = held === q.words.length;
+  if (!whole && (held < Math.ceil(q.words.length / 2) || plain === 0)) return null;
+  return { score: score + gives.filter((g) => q.hints.has(g)).length, partial: !whole };
 }
 
 const KIND_ORDER: readonly AccessKind[] = ['vault', 'connection', 'tool', 'command', 'skill'];
 
+/** Commands and skills shown at most, when a vault entry or a connection fits too. */
+export const ACCESS_TOOLS_CAP = 5;
+
+/** What is shown from: the things that hold every word asked, else (none does) the partial ones. */
+export function accessPool(hits: readonly AccessHit[]): AccessHit[] {
+  const fit = hits.filter((h) => h.score > 0);
+  const whole = fit.filter((h) => h.partial !== true);
+  return whole.length > 0 ? whole : fit;
+}
+
 /**
  * The best first, at most `limit`; one that fits far worse than the best (under a third of its
  * score) is left out, so a strong answer is not buried under words that merely occur somewhere.
+ * When a vault entry or a connection fits, commands and skills take at most ACCESS_TOOLS_CAP of
+ * the places, so what an agent most needs comes first.
  */
 export function rankAccess(hits: readonly AccessHit[], limit = ACCESS_LIMIT): AccessHit[] {
-  const fit = hits.filter((h) => h.score > 0);
-  const top = Math.max(0, ...fit.map((h) => h.score));
-  return fit
+  const pool = accessPool(hits);
+  const top = Math.max(0, ...pool.map((h) => h.score));
+  const ranked = pool
     .filter((h) => h.score * 3 >= top)
     .sort(
       (a, b) =>
         b.score - a.score ||
         KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) ||
         a.name.localeCompare(b.name),
+    );
+  const lead = ranked.some((h) => h.kind === 'vault' || h.kind === 'connection');
+  let tools = 0;
+  return ranked
+    .filter(
+      (h) => !lead || (h.kind !== 'command' && h.kind !== 'skill') || ++tools <= ACCESS_TOOLS_CAP,
     )
     .slice(0, limit);
 }

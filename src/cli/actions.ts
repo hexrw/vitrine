@@ -12,7 +12,7 @@ import {
 } from '../core/answers.ts';
 import { parseRef, refOf } from '../core/card.ts';
 import { type Db, open } from '../core/db.ts';
-import { getRecord, RecordError, updateRecord, versionCounts } from '../core/records.ts';
+import { findByKey, getRecord, RecordError, updateRecord, versionCounts } from '../core/records.ts';
 import { getSession } from '../core/store.ts';
 import {
   allOpen,
@@ -25,6 +25,7 @@ import {
   staleOf,
   sweepTodo,
   type TodoRecord,
+  ticketSessions,
   todoTimes,
   upsertAction,
 } from '../core/todo.ts';
@@ -32,6 +33,7 @@ import { promptSender } from '../daemon/client.ts';
 import { answerChoice } from '../shared/answers.ts';
 import { ACTION_KINDS, type ActionRecord, type QuestionRecord } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
+import { ASK_TURNED_BACK, checkAsk } from './ask-check.ts';
 import { openSession, resolveRef, sessionId, textOrStdin } from './common.ts';
 
 const VERBS = ['open', 'done', 'dropped'] as const;
@@ -193,6 +195,28 @@ async function action(input: Input): Promise<void> {
   // vitrine action "TITLE" [--key K] ...: a new item, or the one the key names.
   const patch = await fields(input);
   const key = input.str('key');
+  // A new item asking the owner to provide something: Vitrine looks first (ask-check.ts).
+  const known = key
+    ? (findByKey(db, [sid], 'action', key) ??
+      findByKey(db, ticketSessions(db, sid).slice(1), 'action', key))
+    : null;
+  if (patch.actionKind === 'provide' && !known) {
+    const checked = await checkAsk(db, sid, what, {
+      from: 'action',
+      looked: input.flag('looked'),
+      lookedName: '--looked',
+    });
+    if (checked && !checked.pass) {
+      console.log(checked.text);
+      process.exitCode = ASK_TURNED_BACK;
+      return;
+    }
+    if (checked?.text) console.log(checked.text);
+    if (checked?.line) {
+      const why = typeof patch.why === 'string' ? patch.why.trim() : '';
+      patch.why = why ? `${why} ${checked.line}` : checked.line;
+    }
+  }
   const result = guard(() =>
     upsertAction(db, sid, { text: what, ...patch, ...(key !== undefined ? { key } : {}) }, 'agent'),
   );
@@ -387,6 +411,11 @@ export const ACTIONS: CommandSpec[] = [
         'the owner says so; vitrine action a1 open keeps it open when it is still needed. ' +
         'An item nobody changes for 30 days (the owner’s setting) expires. q1 and the other ' +
         'questions take open, done (answered) and dropped too.',
+      'A new --kind provide item that reads like a missing login, password, code, token, ' +
+        'account, app or tool is searched for first, as vitrine access does. When Vitrine has ' +
+        'things that may cover it, it is not recorded the first time (exit status 4) and they ' +
+        'are listed with the commands to use them; recording nearly the same again within 30 ' +
+        'minutes goes through, its --why telling the owner what Vitrine found.',
     ],
     session: true,
     args: [
@@ -425,6 +454,14 @@ export const ACTIONS: CommandSpec[] = [
         name: 'key',
         type: 'string',
         help: 'a short slug for it, such as pr7-reply: a later call with the same key updates it',
+      },
+      {
+        name: 'looked',
+        type: 'boolean',
+        help:
+          'with --kind provide: you ran vitrine access for this in the last 30 minutes, so a ' +
+          'new item asking for a login or a tool is recorded at once, telling the owner what ' +
+          'Vitrine found',
       },
     ],
     examples: [
