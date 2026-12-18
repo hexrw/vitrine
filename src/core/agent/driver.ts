@@ -10,6 +10,9 @@
 // from here (strictMcpConfig), auto memory and claude.ai connectors off, and permissions that deny
 // anything not allowed (dontAsk). The SDK loads on first use, so the command and the hooks never
 // parse it.
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import type { SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk';
 import type { ZodRawShape, z } from 'zod';
 import { HELPER_ENV } from '../classify.ts';
 import { claudeChildEnv } from '../claude-env.ts';
@@ -84,6 +87,13 @@ export interface TurnOptions {
    * second request carrying the prompt. Absent: Claude Code makes one.
    */
   title?: string;
+  /**
+   * A short turn the owner waits on: claude starts with an application's scheduling
+   * (foregroundSpawn), not in the background state the server's launchd job hands every process it
+   * starts, and a turn with no tools gets no MCP server, whose start is a round trip through this
+   * process before the model is asked. Absent: as for every other turn.
+   */
+  quick?: boolean;
   env: Record<string, string>;
   /** Claude Code's standard error, for the log. */
   stderr?: (text: string) => void;
@@ -112,6 +122,37 @@ export function agentEnv(
     ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
     ...(apiKey ? { ANTHROPIC_API_KEY: apiKey } : {}),
   });
+}
+
+/** macOS's command that starts a program under other scheduling policies, taskpolicy(8). */
+export const TASKPOLICY = '/usr/sbin/taskpolicy';
+
+/**
+ * How to start claude with an application's scheduling: through `taskpolicy -a`. The server runs
+ * as a launchd job of ProcessType Background (install.sh), and every process it starts inherits
+ * that state, which neither setpriority nor `taskpolicy -B` lifts: such a claude runs only when the
+ * efficiency cores have nothing else to do, so on a busy machine one short turn takes 20 s or more
+ * where it takes 2. Null without taskpolicy (not macOS): claude starts as the SDK starts it.
+ */
+export function foregroundSpawn(
+  stderr?: (text: string) => void,
+  taskpolicy: string | null = process.platform === 'darwin' && existsSync(TASKPOLICY)
+    ? TASKPOLICY
+    : null,
+): ((o: SpawnOptions) => SpawnedProcess) | null {
+  if (!taskpolicy) return null;
+  return ({ command, args, cwd, env, signal }) => {
+    // taskpolicy runs claude in its own place (exec): the process is claude's, as the SDK expects.
+    const child = spawn(taskpolicy, ['-a', command, ...args], {
+      cwd,
+      env,
+      signal,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    child.stderr.on('data', (chunk: Buffer) => stderr?.(chunk.toString('utf8')));
+    return child;
+  };
 }
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -227,6 +268,7 @@ export function startTurn(o: TurnOptions): Turn {
     await finished;
   }
 
+  const spawnClaude = o.quick ? foregroundSpawn(o.stderr) : null;
   const q = o.sdk.query({
     prompt: input(),
     options: {
@@ -239,7 +281,8 @@ export function startTurn(o: TurnOptions): Turn {
       settingSources: [],
       tools: [],
       skills: [],
-      mcpServers: { [o.server]: server },
+      // A quick turn with no tools has no server: its start is a round trip through this process.
+      mcpServers: o.quick && tools.length === 0 ? {} : { [o.server]: server },
       strictMcpConfig: true,
       allowedTools: tools.map((t) => `mcp__${o.server}__${t.name}`),
       permissionMode: 'dontAsk',
@@ -249,6 +292,7 @@ export function startTurn(o: TurnOptions): Turn {
       ...(o.title ? { title: o.title } : {}),
       ...(o.resume ? { resume: o.resume } : {}),
       ...(o.stderr ? { stderr: o.stderr } : {}),
+      ...(spawnClaude ? { spawnClaudeCodeProcess: spawnClaude } : {}),
     },
   });
 

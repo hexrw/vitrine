@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from 'hono';
-import type { AgentSdk } from '../src/core/agent/driver.ts';
+import { type AgentSdk, foregroundSpawn } from '../src/core/agent/driver.ts';
 import { open } from '../src/core/db.ts';
 import { modelCallsSince } from '../src/core/model-calls.ts';
 import * as t from '../src/core/schema.ts';
@@ -284,7 +284,11 @@ describe('one call', () => {
     const o = runs[0]?.options;
     expect(o?.tools).toEqual([]);
     expect(o?.allowedTools).toEqual([]);
-    expect(o?.mcpServers?.vitrine?.instance.tools).toEqual([]);
+    // A quick turn: no MCP server at all, and on macOS claude starts out of the background state.
+    expect(o?.mcpServers).toEqual({});
+    expect(typeof o?.spawnClaudeCodeProcess).toBe(
+      foregroundSpawn() === null ? 'undefined' : 'function',
+    );
     expect(o?.settingSources).toEqual([]);
     expect(o?.strictMcpConfig).toBe(true);
     expect(o?.maxTurns).toBe(1);
@@ -302,6 +306,27 @@ describe('one call', () => {
     expect(db.select().from(t.modelCalls).all()).toMatchObject([
       { label: WHEN_LABEL, at: NOW, model: 'haiku', costUsd: 0.0002, outcome: 'understood' },
     ]);
+  });
+
+  test('a quick turn starts claude through taskpolicy -a, and none without taskpolicy', async () => {
+    expect(foregroundSpawn(undefined, null)).toBeNull();
+    const errors: string[] = [];
+    // /bin/sh stands in for taskpolicy: -a is its allexport flag ($-), then the command and its
+    // arguments, as taskpolicy runs claude.
+    const start = foregroundSpawn((text) => errors.push(text), '/bin/sh');
+    const child = start?.({
+      command: '-c',
+      args: ['printf "%s|" "$-" "$0" "$@"; echo oops >&2', 'claude', '--print'],
+      cwd: tmpdir(),
+      env: { PATH: process.env.PATH },
+    });
+    let out = '';
+    child?.stdout.on('data', (chunk: Buffer) => {
+      out += chunk.toString('utf8');
+    });
+    await new Promise((resolve) => child?.once('exit', resolve));
+    expect(out).toMatch(/^[^|]*a[^|]*\|claude\|--print\|$/);
+    expect(errors.join('')).toBe('oops\n');
   });
 
   test('not understood, empty, two lines, prose and a line the reader refuses: not understood', async () => {
