@@ -19,6 +19,7 @@ import {
   clipLine,
   shellQuote,
 } from '../core/access.ts';
+import { askNamer } from '../core/access-ask.ts';
 import { listConnections, whereText } from '../core/connection-list.ts';
 import type { Db } from '../core/db.ts';
 import type { Credentials } from '../core/providers/credentials.ts';
@@ -71,8 +72,13 @@ export interface AccessOptions {
   places?: () => SkillPlaces;
 }
 
+/** Whether a session's ask names a thing; null for a session's own search. */
+type Namer = ReturnType<typeof askNamer> | null;
+
 interface Part {
   hits: AccessHit[];
+  /** As a session asks: things the words name that the search did not find (askNamer). */
+  named?: AccessHit[];
   searched: string | null;
   notSearched: string | null;
 }
@@ -110,6 +116,7 @@ function vaultPart(
   caller: KnownCaller,
   q: AccessQuery,
   notify: AccessOptions['notify'],
+  namer: Namer,
 ): Part & { state: AccessVaultState; message: string | null } {
   const none = (state: AccessVaultState, message: string) => ({
     hits: [],
@@ -124,6 +131,7 @@ function vaultPart(
     const byId = new Map(vaults.map((v) => [v.id, v]));
     const entries = listEntries(vault, { vaultIds: vaults.map((v) => v.id) });
     const hits: AccessHit[] = [];
+    const named: AccessHit[] = [];
     for (const e of entries) {
       const fields = fieldsOf(e);
       const haystack: AccessHaystack = {
@@ -136,14 +144,14 @@ function vaultPart(
         ],
       };
       const fit = accessFit(q, haystack);
-      if (!fit) continue;
+      if (!fit && !namer?.({ kind: 'vault', name: e.name, site: e.site })) continue;
       const v = byId.get(e.vaultId);
       const what = [
         e.site || null,
         e.username ? `user ${e.username}` : null,
         `holds ${fields.join(', ') || 'nothing yet'}`,
       ].filter(Boolean);
-      hits.push({
+      (fit ? hits : named).push({
         kind: 'vault',
         name: e.name,
         what: clipLine(what.join(' · '), WHAT_MAX),
@@ -153,13 +161,16 @@ function vaultPart(
           ? 'yes: every session may use the Global vault'
           : 'yes: this session’s project vault',
         use: entryUse(e),
-        score: fit.score,
-        partial: fit.partial,
+        score: fit?.score ?? 0,
+        partial: fit?.partial ?? true,
+        gives: [...(haystack.gives ?? [])],
+        site: e.site || null,
       });
     }
     const names = vaults.map((v) => v.name).join(', ');
     return {
       hits,
+      named,
       searched: `the vault (${names}): ${entries.length} entries this session may use, by name, site and user name`,
       notSearched: null,
       state: 'searched',
@@ -220,6 +231,7 @@ async function connectionPart(
   caller: KnownCaller,
   q: AccessQuery,
   credentials: Credentials,
+  namer: Namer,
 ): Promise<Part> {
   let connections: Connection[];
   try {
@@ -228,6 +240,7 @@ async function connectionPart(
     return { hits: [], searched: null, notSearched: 'connections: they could not be read' };
   }
   const hits: AccessHit[] = [];
+  const named: AccessHit[] = [];
   for (const c of connections) {
     const name = `${PROVIDER[c.provider]} ${c.host}`;
     const fit = accessFit(q, {
@@ -235,10 +248,10 @@ async function connectionPart(
       keys: [c.provider, c.url, c.account, c.email, ...c.projects.map((p) => p.name)],
       gives: ['login', 'token'],
     });
-    if (!fit) continue;
+    if (!fit && !namer?.({ kind: 'connection', name, site: c.host })) continue;
     const how = connectionUse(c);
     const ours = caller.projectId !== null && c.projects.some((p) => p.id === caller.projectId);
-    hits.push({
+    (fit ? hits : named).push({
       kind: 'connection',
       name,
       what: clipLine(
@@ -256,12 +269,15 @@ async function connectionPart(
       usable: how.usable,
       reach: how.reach,
       use: how.use,
-      score: fit.score,
-      partial: fit.partial,
+      score: fit?.score ?? 0,
+      partial: fit?.partial ?? true,
+      gives: ['login', 'token'],
+      site: c.host,
     });
   }
   return {
     hits,
+    named,
     searched: `connections: ${connections.length} GitHub, GitLab and Jira logins Vitrine reads, by provider, host and account`,
     notSearched: null,
   };
@@ -269,7 +285,13 @@ async function connectionPart(
 
 // --------------------------------------------------------------------------------- skills
 
-function skillPart(db: Db, caller: KnownCaller, q: AccessQuery, places: () => SkillPlaces): Part {
+function skillPart(
+  db: Db,
+  caller: KnownCaller,
+  q: AccessQuery,
+  places: () => SkillPlaces,
+  namer: Namer,
+): Part {
   let found: ReturnType<typeof skillIndex>['found'];
   try {
     found = skillIndex(db, places()).found.filter((s) => !s.off);
@@ -282,6 +304,7 @@ function skillPart(db: Db, caller: KnownCaller, q: AccessQuery, places: () => Sk
   const ordered = [...found].sort((a, b) => Number(reachable(b)) - Number(reachable(a)));
   const seen = new Set<string>();
   const hits: AccessHit[] = [];
+  const named: AccessHit[] = [];
   for (const s of ordered) {
     if (seen.has(s.invocation)) continue;
     const description = listingOf(s.parsed).description;
@@ -290,10 +313,10 @@ function skillPart(db: Db, caller: KnownCaller, q: AccessQuery, places: () => Sk
       keys: [s.name, s.source.name],
       text: description,
     });
-    if (!fit) continue;
+    if (!fit && !namer?.({ kind: 'skill', name: s.invocation })) continue;
     seen.add(s.invocation);
     const usable = reachable(s);
-    hits.push({
+    (fit ? hits : named).push({
       kind: 'skill',
       name: s.invocation,
       what: clipLine(description ?? 'a skill', WHAT_MAX),
@@ -303,12 +326,13 @@ function skillPart(db: Db, caller: KnownCaller, q: AccessQuery, places: () => Sk
         ? 'yes: it loads in this session'
         : `only in sessions of ${s.source.name ?? 'another project'}`,
       use: [s.format === 'command' ? `/${s.invocation}` : `the Skill tool: ${s.invocation}`],
-      score: fit.score,
-      partial: fit.partial,
+      score: fit?.score ?? 0,
+      partial: fit?.partial ?? true,
     });
   }
   return {
     hits,
+    named,
     searched: `skills: ${found.length} installed on this machine, by name and description`,
     notSearched: null,
   };
@@ -324,12 +348,13 @@ const FROM = new Map([
 
 /**
  * How many things were found, by source, for the record: those holding every word; when none
- * does, the partial ones; else "nothing found".
+ * does, the partial ones; when none either, those an ask names ("2 named"); else "nothing found".
  */
 function foundText(
   parts: { vault: Part; connections: Part; skills: Part },
   commands: number,
   partialCommands: number,
+  namedCommands: number,
 ): string {
   const whole = (p: Part) => p.hits.filter((h) => h.partial !== true).length;
   const all = (p: Part) => p.hits.length;
@@ -340,6 +365,9 @@ function foundText(
   if (found > 0) return `${found} found ${by(whole, commands)}`;
   const partial = sum(all) + partialCommands;
   if (partial > 0) return `${partial} partial matches ${by(all, partialCommands)}`;
+  const named = (p: Part) => p.named?.length ?? 0;
+  const anyNamed = sum(named) + namedCommands;
+  if (anyNamed > 0) return `${anyNamed} named ${by(named, namedCommands)}`;
   return 'nothing found';
 }
 
@@ -357,16 +385,20 @@ export function accessRoutes(app: Hono, db: Db, vault: Vault, options: AccessOpt
       Math.min(MAX_COMMANDS, Math.max(0, Math.trunc(Number(c.req.query(name) ?? 0)) || 0));
     const commands = count('commands');
     const partialCommands = count('partial');
+    const namedCommands = count('named');
     const from = FROM.get(c.req.query('from') ?? '') ?? '';
+    // As a session asks, every thing in reach is also tested for being named, cheaply.
+    const namer = from ? askNamer(q.text) : null;
     const caller = await agentCallerOf(db, findSession, c);
-    const fromVault = vaultPart(db, vault, caller, q, options.notify);
+    const fromVault = vaultPart(db, vault, caller, q, options.notify, namer);
     const connections = await connectionPart(
       db,
       caller,
       q,
       options.credentials ?? sharedCredentials(),
+      namer,
     );
-    const skills = skillPart(db, caller, q, places);
+    const skills = skillPart(db, caller, q, places, namer);
     const parts = [fromVault, connections, skills];
     const hits = parts.flatMap((p) => p.hits).sort((a, b) => b.score - a.score);
     vault.record(vaultCallerOf(caller), {
@@ -374,7 +406,12 @@ export function accessRoutes(app: Hono, db: Db, vault: Vault, options: AccessOpt
       detail:
         // A session's own search keeps 100 characters; one made as it asks, the words searched.
         `access${from} "${from ? q.text : q.text.slice(0, 100)}": ` +
-        foundText({ vault: fromVault, connections, skills }, commands, partialCommands) +
+        foundText(
+          { vault: fromVault, connections, skills },
+          commands,
+          partialCommands,
+          namedCommands,
+        ) +
         `; vault ${fromVault.state}; ${FOUND_BY[caller.foundBy]}`,
     });
     return c.json({
@@ -383,6 +420,7 @@ export function accessRoutes(app: Hono, db: Db, vault: Vault, options: AccessOpt
       vault: { state: fromVault.state, message: fromVault.message },
       searched: parts.flatMap((p) => p.searched ?? []),
       notSearched: [...parts.flatMap((p) => p.notSearched ?? []), ACCESS_NOT_SEARCHED_MCP],
+      ...(from ? { named: parts.flatMap((p) => p.named ?? []) } : {}),
     } satisfies AccessResponse);
   });
 }

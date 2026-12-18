@@ -2,8 +2,16 @@
 // asks reads like a missing login, password, code, token, account, app or tool; the searches it
 // made, read back from the vault's record; what Vitrine decides; and the lines the session and
 // the owner read. Pure: src/cli/ask-check.ts runs the search and reads the store.
-import type { AccessHit, AccessVaultState } from '../shared/types.ts';
-import { ACCESS_HINT_WORDS, accessTokens, accessWords } from './access.ts';
+import type { AccessHit, AccessKind, AccessVaultState } from '../shared/types.ts';
+import {
+  ACCESS_HINT_WORDS,
+  type AccessHint,
+  accessFit,
+  accessQuery,
+  accessTokens,
+  accessWords,
+  stem,
+} from './access.ts';
 import { RICH_LIMITS } from './question-rich.ts';
 
 /** How long a session's own search counts for `--looked`, and a turned-back ask for the next. */
@@ -143,7 +151,7 @@ export interface PastLookup {
 }
 
 const LOOKUP =
-  /^access(?: from (a question|an action item))? "(.*)": (?:(\d+) (?:found|partial matches)|nothing found)/s;
+  /^access(?: from (a question|an action item))? "(.*)": (?:(\d+) (?:found|partial matches|named)|nothing found)/s;
 
 /** A record line of act `access` read back; null when it is not one. */
 export function pastLookup(detail: string | null | undefined, at: number): PastLookup | null {
@@ -176,18 +184,23 @@ export function nearlySame(a: string, b: string): boolean {
 /** What the search of `vitrine access` found for the ask. */
 export interface AskSearch {
   hits: readonly AccessHit[];
+  /**
+   * Things in reach the ask names (askNamer) that the search did not find, from every source:
+   * they may turn it back, never make the related line. Absent: none.
+   */
+  named?: readonly AccessHit[];
   vault: { state: AccessVaultState | 'not-searched' };
   /** Why the server did not answer; null when it did. */
   server: string | null;
 }
 
 /**
- * Turned back (not recorded), or recorded with a line for the owner (null: none); `past`: it goes
- * past things Vitrine found and showed; `said`: what the session reads of the things found (null:
- * nothing).
+ * Turned back (not recorded) with the things that turn it back, the best ASK_SHOWN, and how many
+ * more do; or recorded with a line for the owner (null: none); `past`: it goes past things Vitrine
+ * found and showed; `said`: what the session reads of the things found (null: nothing).
  */
 export type AskVerdict =
-  | { pass: false }
+  | { pass: false; hits: AccessHit[]; more: number }
   | { pass: true; line: string | null; past: boolean; said: string | null };
 
 export const ASK_LINE_NOTHING = 'Vitrine was searched: nothing matches.';
@@ -207,15 +220,165 @@ export function askVaultLine(state: AskSearch['vault']['state']): string | null 
   return null;
 }
 
+// -------------------------------------------------------------- what an ask names
+
+/** At most this many things are shown when an ask is turned back, the best first. */
+export const ASK_SHOWN = 3;
+
+/** The frame of asking: with `vitrine access`'s filler, never what is asked for. */
+// biome-ignore format: a list
+const FRAME = new Set([
+  'need', 'needs', 'want', 'wants', 'require', 'requires', 'please', 'can', 'could', 'you', 'give',
+  'provide', 'get', 'have', 'has', 'access', 'to', 'for', 'in', 'order', 'so', 'that', 'i', 'me',
+  'my', 'install', 'installs', 'installed', 'installing', 'command', 'commands', 'skill', 'skills',
+  ...TOOL_NAMES,
+]);
+
+const isFrame = (w: string) => FRAME.has(w) || accessWords(w).length === 0;
+
+/** Words naming a kind ("token", "password", "tool"): they never tell one thing from another. */
+const KIND_WORDS = new Set([...ACCESS_HINT_WORDS, ...TOOL_NAMES].map(stem));
+
 /**
- * Whether a thing found turns an ask of these kinds back: it holds every word asked, and it is a
- * vault entry or a connection for a login ask, a command, a skill or the question tool for a tool
- * ask. "I need a GitHub token" is not turned back by a command that merely holds its words.
+ * What an ask asks for: its words without the frame of asking and without its purpose, what
+ * follows "so (that)", "because", "in order to", or a "to" once something is asked. "I need a
+ * GitHub token to open the pull request" asks for: github, token. A "to" before anything is asked
+ * opens what is asked: "I need a tool to take a screenshot" asks for: take, screenshot.
  */
-export function turnsBack(h: AccessHit, kinds: ReadonlySet<MissingKind>): boolean {
-  if (h.partial === true) return false;
-  return kinds.has(h.kind === 'vault' || h.kind === 'connection' ? 'login' : 'tool');
+export function askObject(text: string): string[] {
+  const out = new Set<string>();
+  for (const sentence of text.split(/[.?!;:\n]+/)) {
+    const w = accessTokens(sentence);
+    let asked = false;
+    for (let i = 0; i < w.length; i++) {
+      const word = w[i] ?? '';
+      const inOrder = word === 'in' && w[i + 1] === 'order' && w[i + 2] === 'to';
+      if (asked && (inOrder || word === 'to' || word === 'so' || word === 'because')) break;
+      if (isFrame(word)) continue;
+      out.add(word);
+      asked = true;
+    }
+  }
+  return [...out];
 }
+
+/** The words of a name that tell it from others: "Staging admin login": staging, admin. */
+const nameWords = (name: string): string[] =>
+  accessWords(name).filter((w) => !KIND_WORDS.has(w) && !FRAME.has(w));
+
+/**
+ * Whether the ask's words (as stems) name a thing by these words (stems too): each is in the ask
+ * whole, as its plural or beginning one of its words (four letters or more), as `wordFits` in
+ * access.ts reads it. One short word alone never does: "AWS".
+ */
+function names(asked: readonly string[], words: readonly string[]): boolean {
+  if (words.length === 0 || (words.length === 1 && (words[0] ?? '').length <= 3)) return false;
+  return words.every((w) => asked.some((a) => a === w || (w.length >= 4 && a.startsWith(w))));
+}
+
+/** Second-level labels a country's domain puts before the name ("example.co.uk"). */
+const SECOND_LEVEL = new Set(['co', 'com', 'org', 'net', 'ac', 'gov', 'edu']);
+
+/**
+ * The words a site is named by: its main label ("https://billing.example.com": example;
+ * "github.com": github); on a shared domain of a service, the tenant with the service
+ * ("example.atlassian.net" of a Jira connection: example, jira).
+ */
+export function siteWords(site: string, service: string | null): string[] {
+  const host =
+    site
+      .toLowerCase()
+      .replace(/^[a-z][a-z\d+.-]*:\/\//, '')
+      .split(/[/:?#]/)[0] ?? '';
+  const labels = host.split('.').filter(Boolean);
+  if (labels[0] === 'www') labels.shift();
+  if (labels.length > 1) labels.pop();
+  if (labels.length > 1 && SECOND_LEVEL.has(labels.at(-1) ?? '')) labels.pop();
+  const main = labels.at(-1);
+  if (!main) return [];
+  const svc = service ? nameWords(service) : [];
+  const tenant = labels.at(-2);
+  if (svc.length > 0 && tenant && !svc.includes(stem(main))) {
+    return [...new Set([...accessWords(tenant), ...svc])];
+  }
+  return accessWords(main);
+}
+
+/** A thing as an ask's naming reads it: its kind, its name, its site. */
+export interface Nameable {
+  kind: AccessKind;
+  name: string;
+  site?: string | null;
+}
+
+/** A thing's site: the server's, else (an older one) a connection's host, the end of its name. */
+function siteOf(h: Nameable): string | null {
+  if (h.site !== undefined) return h.site;
+  const last = h.name.split(' ').at(-1) ?? '';
+  return h.kind === 'connection' && last.includes('.') ? last : null;
+}
+
+/**
+ * A thing's own name: a connection's is its service ("Jira example.atlassian.net": Jira), a
+ * plugin's skill's what follows its plugin ("example-plugin:email-testing": email-testing).
+ */
+function ownName(h: Nameable): string {
+  const site = siteOf(h);
+  if (h.kind === 'connection' && site) return h.name.replace(site, '').trim();
+  return h.kind === 'skill' ? (h.name.split(':').at(-1) ?? h.name) : h.name;
+}
+
+/**
+ * Whether an ask names a thing: every word of its own name is in the ask, or (a vault entry, a
+ * connection) every word its site is named by. The ask's words are read once, so the test is
+ * cheap enough to run over every thing in reach, a few hundred skills included, and a long
+ * sentence still finds what it names whether or not the search found it: "I am trying to finish
+ * the release notes … I need a GitHub token" names GitHub github.com.
+ */
+export function askNamer(text: string): (h: Nameable) => boolean {
+  const asked = accessTokens(text).map(stem);
+  return (h) => {
+    const own = ownName(h);
+    if (names(asked, nameWords(own))) return true;
+    const site = siteOf(h);
+    return site !== null && names(asked, siteWords(site, h.kind === 'connection' ? own : null));
+  };
+}
+
+/** What a thing gives: the server's, else (an older one) read from its kind. */
+function givesOf(h: AccessHit): readonly AccessHint[] {
+  if (h.gives) return h.gives;
+  if (h.kind === 'connection') return ['login', 'token'];
+  return h.kind === 'vault' ? ['login'] : [];
+}
+
+/**
+ * Whether a thing found turns back an ask (`text`; `kinds`: what it lacks, missingKinds). A vault
+ * entry or a connection, for a login ask, when the ask names it and it gives every kind asked:
+ * "I need a GitHub token to open the pull request" names GitHub github.com, which gives a token;
+ * "I need the 2FA code for billing" the entry Billing, with a 2FA secret. A command, a skill or the
+ * question tool, for a tool ask, when the ask names it ("I need to install the quarvex tool":
+ * vitrine quarvex) or its name and summary hold all it asks for ("I need a tool to take a
+ * screenshot": vitrine shot, "Take screenshots…"). Either, as before, when it holds every word
+ * asked. Anything else, a partial match, only might be related: "I need a token for the payment
+ * provider" names no connection.
+ */
+export function turnsBack(h: AccessHit, kinds: ReadonlySet<MissingKind>, text: string): boolean {
+  const login = h.kind === 'vault' || h.kind === 'connection';
+  if (!kinds.has(login ? 'login' : 'tool')) return false;
+  if (h.partial !== true) return true;
+  const named = askNamer(text)(h);
+  if (!login) {
+    if (named) return true;
+    const fit = accessFit(accessQuery(askObject(text).join(' ')), { name: h.name, text: h.what });
+    return fit !== null && !fit.partial;
+  }
+  const gives = givesOf(h);
+  return named && [...accessQuery(askObject(text).join(' ')).hints].every((k) => gives.includes(k));
+}
+
+/** Said when more things turn an ask back than are shown. */
+export const turnedBackMore = (n: number): string => `And ${n} more that may cover it.`;
 
 /** The line, for the owner and the session, when what was found does not turn the ask back. */
 export function relatedLine(hits: readonly AccessHit[]): string {
@@ -236,14 +399,16 @@ export function foundLine(hits: readonly AccessHit[]): string {
  * is said of it (askVaultLine), never whether the check runs. Nothing found: recorded, saying
  * Vitrine was searched. The session asks again (`again`: a nearly same ask was turned back in the
  * window) or already searched (`looked`): recorded, naming what was found, even when the added
- * words leave only partial matches. Only things that do not turn the ask back (turnsBack: partial
- * matches, a command for a login ask...): recorded at once, naming them for the owner and the
- * session. A thing that does: turned back.
+ * words leave only partial matches. Only things that do not turn the ask (`text`) back (turnsBack:
+ * a partial match it does not name, a command for a login ask...): recorded at once, naming them
+ * for the owner and the session. Things that do, found or only named (`named`): turned back with
+ * the best ASK_SHOWN of them, the search's order first.
  */
 export function askVerdict(
   s: AskSearch,
   past: { again: boolean; looked: boolean },
   kinds: ReadonlySet<MissingKind>,
+  text: string,
 ): AskVerdict {
   if (s.server !== null) return { pass: true, line: null, past: false, said: null };
   const vault = askVaultLine(s.vault.state);
@@ -253,13 +418,22 @@ export function askVerdict(
     past: wentPast,
     said,
   });
-  if (s.hits.length === 0) return through(ASK_LINE_NOTHING, null);
-  if (past.again || past.looked) return through(foundLine(s.hits), passedPast(s.hits), true);
-  if (!s.hits.some((h) => turnsBack(h, kinds))) {
+  const same = (a: AccessHit, b: AccessHit) => a.kind === b.kind && a.name === b.name;
+  const named = (s.named ?? []).filter((n) => !s.hits.some((h) => same(h, n)));
+  const back = [...s.hits, ...named].filter((h) => turnsBack(h, kinds, text));
+  // What the owner is told of: the things found, and those named that turn the ask back.
+  const shown = [...s.hits, ...back.filter((b) => !s.hits.includes(b))];
+  if (shown.length === 0) return through(ASK_LINE_NOTHING, null);
+  if (past.again || past.looked) return through(foundLine(shown), passedPast(shown), true);
+  if (back.length === 0) {
     const related = relatedLine(s.hits);
     return through(related, related);
   }
-  return { pass: false };
+  return {
+    pass: false,
+    hits: back.slice(0, ASK_SHOWN),
+    more: Math.max(0, back.length - ASK_SHOWN),
+  };
 }
 
 /** A question's detail with the owner's line after it, the detail shortened if both do not fit. */
