@@ -76,6 +76,7 @@ import { EntryDialog } from './entry-dialog';
 import { EntrySheet } from './entry-sheet';
 import { ChangePasswordDialog, NewVaultDialog } from './vault-dialogs';
 import { VaultLocked, VaultOff, VaultRecovery, VaultSetup } from './vault-gate';
+import { dismissVaultToasts, vaultToast } from './vault-toast';
 import { VaultUsesSheet } from './vault-uses';
 
 const ICONS = {
@@ -125,6 +126,7 @@ export function VaultPage() {
     if (wasUnlocked.current) setLockedItself(true);
     wasUnlocked.current = false;
     forgetOpenVault(queryClient);
+    dismissVaultToasts();
   }, [unlocked, queryClient]);
 
   // Leaving the page forgets it too; every component's state goes with it.
@@ -294,7 +296,7 @@ function VaultOpen({
   const move = async (e: VaultEntrySummary, to: string) => {
     try {
       await vaultCalls.changeEntry(e.id, { vaultId: to });
-      toast.success(VAULT.toast.moved(e.name, labelOf(to)));
+      vaultToast(VAULT.toast.moved(e.name, labelOf(to)));
       refresh();
     } catch (error) {
       fail(VAULT.failed.move, error);
@@ -303,7 +305,7 @@ function VaultOpen({
   const remove = async (e: VaultEntrySummary) => {
     try {
       await vaultCalls.deleteEntry(e.id);
-      toast.success(VAULT.toast.deleted(e.name));
+      vaultToast(VAULT.toast.deleted(e.name));
       if (openId === e.id) setOpenId(null);
       refresh();
     } catch (error) {
@@ -314,7 +316,7 @@ function VaultOpen({
     if (!current || current.global) return;
     try {
       await vaultCalls.deleteVault(current.id);
-      toast.success(VAULT.toast.vaultDeleted(labelOf(current.id)));
+      vaultToast(VAULT.toast.vaultDeleted(labelOf(current.id)));
       setVaultId(null);
       refresh();
     } catch (error) {
@@ -553,7 +555,7 @@ function VaultOpen({
         vaultId={current?.id ?? ''}
         onOpenChange={(open) => (open ? undefined : closeForm())}
         onSaved={(entry, added) => {
-          toast.success(added ? VAULT.toast.added(entry.name) : VAULT.toast.saved(entry.name));
+          vaultToast(added ? VAULT.toast.added(entry.name) : VAULT.toast.saved(entry.name));
           refresh();
         }}
         onClosed={onClosed}

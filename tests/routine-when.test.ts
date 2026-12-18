@@ -335,19 +335,21 @@ describe('the limits and the cache', () => {
   });
 
   test('routineWhenReads a day, counted in the store across restarts; the next day again', async () => {
-    setSettings(db, { routineWhenReads: 2 });
+    // The setting moves in steps of 10: the smallest cap above 0 is 10.
+    setSettings(db, { routineWhenReads: 10 });
     const r = reader();
-    await r.read('case a', TZ);
-    clock += WHEN_EVERY_MS;
-    await r.read('case b', TZ);
-    clock += WHEN_EVERY_MS;
+    for (let i = 0; i < 10; i++) {
+      await r.read(`case ${i}`, TZ);
+      clock += WHEN_EVERY_MS;
+    }
+    expect(runs).toHaveLength(10);
     expect(await r.read('case c', TZ)).toEqual(UNAVAILABLE);
     // A restart forgets the reader's memory, not the day's calls.
     expect(await reader().read('case c', TZ)).toEqual(UNAVAILABLE);
-    expect(runs).toHaveLength(2);
+    expect(runs).toHaveLength(10);
     clock = NOW + DAY;
     expect(await r.read('case c', TZ)).toMatchObject({ phrase: 'every weekday 9:00' });
-    expect(runs).toHaveLength(3);
+    expect(runs).toHaveLength(11);
   });
 
   test('the setting at 0 never asks a model', async () => {

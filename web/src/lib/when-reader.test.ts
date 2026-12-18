@@ -142,7 +142,8 @@ describe('the asker', () => {
     await flush();
     // The answer was for words no longer in the box: not shown.
     expect(h.last()).toEqual({ text: 'case three', state: 'waiting' });
-    expect(h.shown.some((r) => r?.text === 'case one')).toBe(false);
+    // ('case one' was shown waiting while it was in the box; its answer never was.)
+    expect(h.shown.some((r) => r?.text === 'case one' && r.state !== 'waiting')).toBe(false);
     h.clock.advance(answeredAt + ASK_GAP_MS - h.clock.now() - 1);
     expect(h.asked).toHaveLength(1);
     h.clock.advance(1);

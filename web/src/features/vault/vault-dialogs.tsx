@@ -29,6 +29,7 @@ import { toastFailure } from '@/features/errors/toast-failure';
 import { VAULT } from '@/lib/glossary-vault';
 import { looksLikeRecoveryKey, newPasswordProblem } from '@/lib/vault';
 import { NewPasswordFields } from './vault-gate';
+import { vaultToast } from './vault-toast';
 
 export function ChangePasswordDialog({
   open,
@@ -189,7 +190,7 @@ function NewVaultForm({
     setWorking(true);
     try {
       const answer = await vaultCalls.addVault({ name: name.trim(), projectId });
-      toast.success(VAULT.toast.vaultMade(answer.vault.name));
+      vaultToast(VAULT.toast.vaultMade(answer.vault.name));
       onMade(answer.vault);
       onOpenChange(false);
     } catch (error) {

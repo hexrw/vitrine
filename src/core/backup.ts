@@ -41,6 +41,22 @@ export class BackupError extends Error {}
 
 const stamp = (at: number) => new Date(at).toISOString().replace(/[-:]/g, '').replace(/\..*$/, '');
 
+/**
+ * A new, empty folder at `path`, or at `path-2`, `path-3`… when one is there already: two
+ * restores in the same second must not put what they keep into one folder.
+ */
+function freshFolder(path: string): string {
+  for (let n = 1; ; n++) {
+    const candidate = n === 1 ? path : `${path}-${n}`;
+    try {
+      mkdirSync(candidate);
+      return candidate;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    }
+  }
+}
+
 export const backupName = (at = Date.now()) => `vitrine-backup-${HOST}-${stamp(at)}.tar`;
 
 export interface Snapshot {
@@ -431,8 +447,7 @@ export function restoreBackup(file: string, home: string, { force = false } = {}
       ...(sawVault ? ['vault'] : []),
     ].filter((name) => existsSync(join(home, name)));
     if (current.length > 0) {
-      keptIn = join(home, `before-restore-${stamp(at)}`);
-      mkdirSync(keptIn, { recursive: true });
+      keptIn = freshFolder(join(home, `before-restore-${stamp(at)}`));
       for (const name of current) renameSync(join(home, name), join(keptIn, name));
     }
     renameSync(join(staging, BACKUP_DB), join(home, BACKUP_DB));

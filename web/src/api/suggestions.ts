@@ -13,6 +13,7 @@ import type {
 } from '@shared/types';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from './client';
+import { bridgeApi } from './hosted';
 
 /** Every suggestion, newest first: the Improvements page. */
 export const suggestionsQuery = queryOptions({
@@ -48,13 +49,13 @@ export function useWithdrawSuggestion() {
 /** The reviewer's switches, what waits, the last runs, the week and the last hold. */
 export const improveStatusQuery = queryOptions({
   queryKey: ['suggestions', 'reviewer'],
-  queryFn: ({ signal }) => api<ImproveStatus>('/api/improve/status', { signal }),
+  queryFn: ({ signal }) => bridgeApi<ImproveStatus>('/api/improve/status', { signal }),
 });
 
 /** The last runs' batches with their changes, those with changes waiting first. */
 export const improveBatchesQuery = queryOptions({
   queryKey: ['suggestions', 'batches'],
-  queryFn: ({ signal }) => api<ImproveBatchesResponse>('/api/improve/batches', { signal }),
+  queryFn: ({ signal }) => bridgeApi<ImproveBatchesResponse>('/api/improve/batches', { signal }),
 });
 
 /** After a decision: the batches, every list of suggestions and To do ask again. */
@@ -71,7 +72,7 @@ export function useDecideChange() {
   const askAgain = useAskAgain();
   return useMutation({
     mutationFn: ({ id, decision }: { id: string; decision: ImproveDecision }) =>
-      api<ImproveDecided>(`/api/improve/changes/${encodeURIComponent(id)}`, {
+      bridgeApi<ImproveDecided>(`/api/improve/changes/${encodeURIComponent(id)}`, {
         method: 'POST',
         body: JSON.stringify(decision),
       }),
@@ -84,9 +85,12 @@ export function useApproveRest() {
   const askAgain = useAskAgain();
   return useMutation({
     mutationFn: (runId: string) =>
-      api<ImproveApprovedRest>(`/api/improve/batches/${encodeURIComponent(runId)}/approve-rest`, {
-        method: 'POST',
-      }),
+      bridgeApi<ImproveApprovedRest>(
+        `/api/improve/batches/${encodeURIComponent(runId)}/approve-rest`,
+        {
+          method: 'POST',
+        },
+      ),
     onSuccess: askAgain,
   });
 }
@@ -95,7 +99,7 @@ export function useApproveRest() {
 export function useReviewNow() {
   const askAgain = useAskAgain();
   return useMutation({
-    mutationFn: () => api<ImproveRunStarted>('/api/improve/review', { method: 'POST' }),
+    mutationFn: () => bridgeApi<ImproveRunStarted>('/api/improve/review', { method: 'POST' }),
     onSuccess: askAgain,
   });
 }
