@@ -9,5 +9,6 @@ if (first === 'hook' && (second === 'pre-tool' || second === 'session-end')) {
   const { runSlotHook } = await import('./slot-hook.ts');
   await runSlotHook(second);
 } else {
-  await import('./commands.ts');
+  const { runMain } = await import('./commands.ts');
+  await runMain(process.argv.slice(2));
 }

@@ -99,19 +99,27 @@ async function main(argv: string[]): Promise<void> {
   await spec.run(input);
 }
 
-try {
-  await main(process.argv.slice(2));
-} catch (error) {
-  if (error instanceof CliError) {
-    if (error.usage) process.stderr.write(`${error.usage}\n`);
-    process.stderr.write(`vitrine: ${error.message}\n`);
-    process.exitCode = error.code;
-  } else {
-    const message = error instanceof Error ? error.message : String(error);
-    process.stderr.write(`vitrine: ${message}\n`);
-    if (process.env.VITRINE_DEBUG && error instanceof Error) {
-      process.stderr.write(`${error.stack}\n`);
+/**
+ * Runs one command line, printing a failure and setting the exit code. Called by main.ts, not on
+ * import: code that needs the list (`vitrine access`, the check as a session asks the owner)
+ * imports this module while a command runs, and an import that ran the command would wait on
+ * itself.
+ */
+export async function runMain(argv: string[]): Promise<void> {
+  try {
+    await main(argv);
+  } catch (error) {
+    if (error instanceof CliError) {
+      if (error.usage) process.stderr.write(`${error.usage}\n`);
+      process.stderr.write(`vitrine: ${error.message}\n`);
+      process.exitCode = error.code;
+    } else {
+      const message = error instanceof Error ? error.message : String(error);
+      process.stderr.write(`vitrine: ${message}\n`);
+      if (process.env.VITRINE_DEBUG && error instanceof Error) {
+        process.stderr.write(`${error.stack}\n`);
+      }
+      process.exitCode = 1;
     }
-    process.exitCode = 1;
   }
 }
