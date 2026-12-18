@@ -40,7 +40,15 @@
 // `vitrine classify` is the detached classifier run; `vitrine hooks` adds the
 // hooks to settings.json, or removes them.
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { takeForPrompt } from '../core/answers.ts';
@@ -58,7 +66,7 @@ import { type Db, open } from '../core/db.ts';
 import { nestedSession, reportHostedSession, TERMINAL_ENV } from '../core/hosted.ts';
 import { chosenIcon } from '../core/icon-store.ts';
 import { MASTER_CLAIMED_NOTE, MASTER_NOTE, matchSend } from '../core/master-sends.ts';
-import { claudeDir, homeDir, listenHost, listenPort } from '../core/paths.ts';
+import { claudeDir, dbPath, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { listRecords } from '../core/records.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
@@ -79,10 +87,12 @@ import {
 import { chatHooksEdit, installedChatHooks } from '../hooks/chat-hooks.ts';
 import { compactNote } from '../hooks/compact.ts';
 import { correctionNote, failureNote } from '../hooks/improve.ts';
+import { settingsPlan } from '../hooks/install-plan.ts';
 import { claudeJsonPath, syncMcpEntry } from '../hooks/question-tool.ts';
 import { type Notice, notices, ruleContext } from '../hooks/rules.ts';
 import { endOfWorkNote, noteTold, sectionsBlock } from '../hooks/sections.ts';
 import {
+  backupPath,
   editSettingsFile,
   installedHooks,
   installHooks,
@@ -715,20 +725,36 @@ async function hooksCommand(input: Input): Promise<void> {
       );
       return;
     }
+    const install = action === 'install';
     const bin = input.str('bin') ?? Bun.which('vitrine') ?? process.execPath;
     // The heavy slot's hooks follow "Coordinate heavy commands": in while it is on, out when not.
     const slot = readConfig().enabled;
     // The chat view's http hooks post to this install's server (src/hooks/chat-hooks.ts).
-    const chat = chatHooksEdit(action === 'install', listenHost(), listenPort());
+    const chat = chatHooksEdit(install, listenHost(), listenPort());
     // The question tool (docs/questions.md): ask_owner for every session, and PreToolUse on
-    // AskUserQuestion, while its setting is on.
-    const ask = action === 'install' && getSettings(open()).questionTool !== false;
-    const edit =
-      action === 'install'
-        ? (t: string) => chat(installHooks(t, bin, { slot, ask }))
-        : (t: string) => chat(uninstallHooks(t));
-    const dryRun = input.flag('dry-run');
+    // AskUserQuestion, while its setting is on (on by default: no store yet is not made here).
+    const ask = install && (!existsSync(dbPath()) || getSettings(open()).questionTool !== false);
+    const edit = install
+      ? (t: string) => chat(installHooks(t, bin, { slot, ask }))
+      : (t: string) => chat(uninstallHooks(t));
+    const plan = input.flag('plan');
+    const dryRun = plan || input.flag('dry-run');
     const mcp = await syncMcpEntry(ask, bin, { dryRun });
+    const backup = backupPath(file);
+    if (plan) {
+      // What would change, part by part, for install.sh to show before it asks.
+      const before = existsSync(file) ? readFileSync(realpathSync(file), 'utf8') : '';
+      const after = edit(before);
+      const parts = settingsPlan(before, after, { bin, slot, ask });
+      if (parts.length > 0 && install && existsSync(file) && !existsSync(backup)) {
+        parts.push(`copy ${file} to ${backup} first`);
+      }
+      if (!install && existsSync(backup)) parts.push(`remove ${backup}, the copy made at install`);
+      if (mcp.did) parts.push(mcpPlanLine(mcp.did, bin));
+      if (mcp.note) warn(`ask_owner not ${ask ? 'registered' : 'taken out'}: ${mcp.note}`);
+      for (const part of parts) console.log(part);
+      return;
+    }
     // First, so install.sh, which reads the first word, sees a change made only here.
     if (mcp.did) {
       console.log(
@@ -738,12 +764,24 @@ async function hooksCommand(input: Input): Promise<void> {
     }
     if (mcp.note) warn(`ask_owner not ${ask ? 'registered' : 'taken out'}: ${mcp.note}`);
     const result = editSettingsFile(file, edit, { dryRun });
-    const backup = result.backup ? ` (copy of the old one: ${result.backup})` : '';
-    console.log(`${result.changed ? 'changed' : 'unchanged'}: ${file}${backup}`);
+    const copy = result.backup ? ` (copy of the old one: ${result.backup})` : '';
+    console.log(`${result.changed ? 'changed' : 'unchanged'}: ${file}${copy}`);
+    // Uninstalling leaves nothing of the install behind, the copy it made included.
+    if (!install && existsSync(backup)) {
+      if (!dryRun) rmSync(backup, { force: true });
+      console.log(`changed: ${backup} removed (the copy of the settings made at install)`);
+    }
   } catch (error) {
     if (error instanceof SettingsError) die(`hooks: ${file}: ${error.message}`, 1);
     throw error;
   }
+}
+
+/** The plan's line for the ask_owner entry in Claude Code's user-scope MCP servers. */
+function mcpPlanLine(did: 'added' | 'replaced' | 'removed', bin: string): string {
+  const where = `user-scope MCP server vitrine in ${claudeJsonPath()}`;
+  if (did === 'removed') return `remove the ask_owner tool (${where})`;
+  return `${did === 'added' ? 'add' : 'update'} the ask_owner tool for every session (${where}, runs ${bin} mcp)`;
 }
 
 export const HOOK: CommandSpec[] = [
@@ -752,34 +790,30 @@ export const HOOK: CommandSpec[] = [
     group: 'run',
     summary: "Add Vitrine's hooks to Claude Code's settings.json, or remove them",
     details: [
-      'install.sh runs this. Four command hooks call `vitrine hook`: SessionStart (a typed ' +
-        "session's card, also after compaction, with the session's handoff), UserPromptSubmit " +
-        "(the owner's answers that wait for the next prompt; the task-type classifier on a " +
-        'real prompt, until a run finds a type) and PostToolUse on Bash, file edits and MCP ' +
-        'tools (a reminder to record changes outside version control; once, after a pull ' +
-        'request is opened, a word on how the work was confirmed). Once per session, at the ' +
-        'first tool call after its second real prompt or after vitrine goal, PostToolUse asks a ' +
-        'session without an icon to pick one (vitrine icon). UserPromptSubmit and ' +
-        'PostToolUse also remind Claude to compact the session itself once its context passes ' +
-        'the Remind from setting, and Stop asks once per step, at the end of a turn, when a ' +
-        'reminder went unanswered (docs/compaction.md); with them go seven allow rules, ' +
-        'Bash(vitrine compact *), Bash(vitrine wake *), Bash(vitrine remind *), ' +
-        'Bash(vitrine routine *), mcp__vitrine__ask_owner, Bash(vitrine suggest *) and ' +
-        'Bash(vitrine vault *), so those commands and a question for the owner run without ' +
-        'a permission prompt (docs/scheduling.md, docs/questions.md, docs/vault.md). While ' +
-        '"Coordinate heavy commands" is on (Settings, or vitrine slot on), two more: ' +
-        'PreToolUse on Bash and ' +
-        'SessionEnd, for the heavy slot; installing with it off takes them out. While the ' +
+      'install.sh runs this. It writes command hooks, each running `vitrine hook <event>`: ' +
+        "SessionStart (a typed session's card, also after " +
+        "compaction, with the session's handoff), UserPromptSubmit (the owner's answers that " +
+        'wait for the next prompt; the task-type classifier on a real prompt, until a run finds ' +
+        'a type), PostToolUse on Bash, file edits and MCP tools (a reminder to record changes ' +
+        'outside version control; once, after a pull request is opened, a word on how the work ' +
+        'was confirmed; once per session, a session without an icon is asked to pick one), ' +
+        'PostToolUseFailure on Bash (the same command failing again and again) and Stop (a ' +
+        'compaction reminder that went unanswered, docs/compaction.md). With them go allow ' +
+        'rules for the vitrine commands a session runs by itself and for ask_owner, so those run without a ' +
+        'permission prompt; `vitrine hooks install --plan` lists them all. While "Coordinate ' +
+        'heavy commands" is on (Settings, or vitrine slot on), the heavy slot\'s hooks too ' +
+        '(PreToolUse on Bash and SessionEnd); installing with it off takes them out. While the ' +
         'questionTool setting is on, PreToolUse also sees AskUserQuestion (refused while ' +
         'questionToolOnly is on), and ask_owner is registered with Claude Code as a user-scope ' +
         'MCP server (claude mcp add --scope user vitrine -- <bin> mcp); off, or on uninstall, ' +
-        'it is taken out (docs/questions.md). The marker is ' +
-        "the command text itself (the rule's own string): installing again changes nothing, uninstall (or remove) " +
-        'removes only these. Formatting and every other setting stay; the first change keeps ' +
-        "settings.json.vitrine-backup. It also writes the chat view's two http hooks, " +
+        "it is taken out (docs/questions.md). It also writes the chat view's http hooks, " +
         "MessageDisplay and PermissionRequest, posting to this install's server with the secret " +
         'in <data>/hooks/token (none when the server listens only beyond this machine); their ' +
-        'marker is the X-Vitrine-Hook header.',
+        'marker is the X-Vitrine-Hook header. The marker of the others is the command text ' +
+        "itself (the rule's own string): installing again changes nothing, uninstall (or " +
+        'remove) removes only these. Formatting and every other setting stay; the first change ' +
+        'keeps settings.json.vitrine-backup, which uninstall removes. --plan prints what would ' +
+        'change, one line per part (add, update or remove), and nothing when nothing would.',
     ],
     args: [
       {
@@ -802,9 +836,15 @@ export const HOOK: CommandSpec[] = [
         help: 'the vitrine command the hooks run (default: vitrine on PATH)',
       },
       { name: 'dry-run', type: 'boolean', help: 'change nothing; say whether it would' },
+      {
+        name: 'plan',
+        type: 'boolean',
+        help: 'change nothing; list each part that would be added, updated or removed',
+      },
     ],
     examples: [
       'vitrine hooks',
+      'vitrine hooks install --plan --bin ~/.local/bin/vitrine',
       'vitrine hooks install --bin ~/.local/bin/vitrine',
       'vitrine hooks remove',
     ],

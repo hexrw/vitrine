@@ -34,7 +34,7 @@ A deploy rebuilds and restarts the web server and leaves the session daemon, wit
 cd <install checkout> && git pull --ff-only && ./deploy
 ```
 
-Use `./install.sh` where there is no Ansible. To see what would change, run `./deploy --check --diff` after the pull and before `./deploy`; it builds nothing, so it cannot show a daemon restart that a `PROTOCOL` change brings (step 2 of Before finds that). Pull and deploy together: the skills are links into the checkout, so the pull changes what every Claude Code session reads at once.
+Use `./install.sh --yes` where there is no Ansible (without a terminal and without `--yes` it stops with exit 2 before changing anything outside the checkout). To see what would change, run `./deploy --check --diff` after the pull and before `./deploy`; it builds nothing, so it cannot show a daemon restart that a `PROTOCOL` change brings (step 2 of Before finds that). Pull and deploy together: the skills are links into the checkout, so the pull changes what every Claude Code session reads at once.
 
 Read the output. Each `changed:` line names a change; `./deploy` lists them under the task "What install.sh changed", and skips that task when nothing changed (`./install.sh` prints `nothing to change`). A `session daemon restart ... because ...` line means running sessions just went to sleep: if that was not agreed, report it at once.
 
@@ -49,12 +49,12 @@ vitrine doctor                            # server up, web ui built, daemon up, 
 curl -s <url>/ | grep -o 'assets/index-[^"]*'   # the same entry as in web/dist/index.html
 ```
 
-`<url>` is the install's address, as `vitrine doctor` prints it on its `server` line. Doctor's `bun` line names the pinned Bun with no warning under it; a warning there means `dist/vitrine` was not rebuilt with the pin, and `./install.sh --rebuild` builds it again. After a deploy that built, one daemon line is expected while the daemon is not restarted: that it started before the binary was built, or that it was built with another Bun than the binary (or does not say which, when it predates the check). The daemon keeps the build it started from, its Bun included, until it is restarted; that line alone is no reason to restart it. An empty `diff` means every session kept its process; a session that ended on its own during the deploy also shows up there, so look at its `exitReason` before calling it a failure. Then check the change itself, view-only, with the `vitrine-live-check` skill.
+`<url>` is the install's address, as `vitrine doctor` prints it on its `server` line. Doctor's `bun` line names the pinned Bun with no warning under it; a warning there means `dist/vitrine` was not rebuilt with the pin, and `./install.sh --rebuild --yes` builds it again. After a deploy that built, one daemon line is expected while the daemon is not restarted: that it started before the binary was built, or that it was built with another Bun than the binary (or does not say which, when it predates the check). The daemon keeps the build it started from, its Bun included, until it is restarted; that line alone is no reason to restart it. An empty `diff` means every session kept its process; a session that ended on its own during the deploy also shows up there, so look at its `exitReason` before calling it a failure. Then check the change itself, view-only, with the `vitrine-live-check` skill.
 
 ## Restarting the daemon, when agreed
 
 ```sh
-./deploy -e vitrine_restart_sessions=true     # or ./install.sh --restart-sessions
+./deploy -e vitrine_restart_sessions=true     # or ./install.sh --restart-sessions --yes
 ```
 
 Afterwards `vitrine session daemon --check` shows a new pid and the sessions are `sleeping`; they resume when opened, and the `sessionEagerResume` setting wakes the most recently opened few, one every 20 s. `vitrine doctor` no longer says the daemon runs older code or another Bun, and `vitrine session daemon --check` names the pinned Bun.

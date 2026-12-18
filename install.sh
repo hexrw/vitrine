@@ -2,6 +2,11 @@
 # Vitrine installer. Safe to run again: it changes only what differs from what it wants, and
 # prints one "changed: ..." line per change ("would change: ..." with --dry-run).
 #
+# Before it writes anything outside this folder, it lists what it is about to write there (an
+# update lists only what changes) and asks "Continue? [y/N]". It asks nothing when nothing there
+# changes; without a terminal to ask on it stops (exit 2) unless given --yes. The build, inside
+# this folder, comes first.
+#
 #   ./install.sh                 build when the sources changed since the last build (packages,
 #                                the UI and the vitrine binary), link the command and skills,
 #                                add the Claude instructions and hooks, run the always-on server
@@ -18,9 +23,14 @@
 #                                written, updated or removed)
 #   ./install.sh --no-hooks      leave ~/.claude/settings.json alone (no Vitrine hooks
 #                                added, updated or removed)
-#   ./install.sh --dry-run       change nothing, print what would change
-#   ./install.sh --uninstall     remove the links, the instructions, the hooks, the server and
-#                                the session daemon of this folder (data is kept)
+#   ./install.sh --dry-run       change nothing, print what would change (asks nothing)
+#   ./install.sh --yes           go ahead without asking (also VITRINE_INSTALL_YES=1)
+#   ./install.sh --uninstall     remove the links, the instructions, the hooks, the ask_owner
+#                                tool, the server and the session daemon of this folder, and the
+#                                settings copy the install made (data is kept); asks first too
+#
+# The task-type classifier runs a small model on your own Claude login (claude -p) for each
+# session's first prompts; VITRINE_CLASSIFIER_MODEL=off turns it off.
 #
 # Settings (environment; host, port, url, the allowed hosts and the classifier model are
 # remembered in data/config.json):
@@ -36,6 +46,8 @@
 #                      model that picks a session's task type, or off
 #                                                  default haiku
 #   CLAUDE_CONFIG_DIR  Claude Code's folder        default ~/.claude
+
+# shellcheck disable=SC2030,SC2031 # plan_of runs the steps with PLAN and DRY set in a subshell
 set -eu
 
 ROOT=$(cd "$(dirname "$0")" && pwd)
@@ -65,6 +77,10 @@ RESTART_SESSIONS=
 INSTRUCTIONS=1
 HOOKS=1
 DRY=
+# Set while the steps run only to list what they would write outside this folder.
+PLAN=
+YES=
+[ "${VITRINE_INSTALL_YES:-}" != 1 ] || YES=1
 for arg in "$@"; do
   case $arg in
     --uninstall) UNINSTALL=1 ;;
@@ -76,6 +92,7 @@ for arg in "$@"; do
     --no-instructions) INSTRUCTIONS= ;;
     --no-hooks) HOOKS= ;;
     --dry-run) DRY=1 ;;
+    --yes) YES=1 ;;
     -h | --help)
       awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
       exit 0
@@ -96,11 +113,20 @@ BUN=$(command -v bun || true)
 [ -n "$BUN" ] || { echo "vitrine needs bun: https://bun.sh" >&2; exit 1; }
 
 # One line per change. People read it, and so does the Ansible role (ansible/roles/vitrine).
+# change <what> [<what, for the plan>]: while planning, a "plan: " line in plain words instead.
 CHANGES=0
 change() {
   CHANGES=$((CHANGES + 1))
-  if [ -n "$DRY" ]; then echo "would change: $*"; else echo "changed: $*"; fi
+  if [ -n "$PLAN" ]; then
+    echo "plan: ${2:-$1}"
+  elif [ -n "$DRY" ]; then
+    echo "would change: $1"
+  else
+    echo "changed: $1"
+  fi
 }
+# A change that writes nothing outside this folder (a restart): never in the plan.
+run_change() { [ -n "$PLAN" ] || change "$1"; }
 # Runs a command, except in a dry run.
 apply() { [ -n "$DRY" ] || "$@"; }
 
@@ -113,10 +139,10 @@ mark_sessions_stop() {
   (umask 077 && printf '{"by":"install","at":%s000}\n' "$(date +%s)" >"$DATA/terminals/stop-intent") 2>/dev/null || true
 }
 
-# make_link <target> <link>
+# make_link <target> <link> [<what, for the plan>]
 make_link() {
   [ -L "$2" ] && [ "$(readlink "$2")" = "$1" ] && return 0
-  change "link $2 -> $1"
+  change "link $2 -> $1" "${3:-link $2 -> $1}"
   apply ln -sfn "$1" "$2"
 }
 
@@ -124,15 +150,15 @@ make_link() {
 # of another Vitrine folder stay.
 remove_link() {
   { [ -L "$1" ] && [ "$(readlink "$1")" = "$2" ]; } || return 0
-  change "link $1 removed"
+  change "link $1 removed" "remove the link $1"
   apply rm -f "$1"
 }
 
-# write_file <file> <content>: writes the file when its content differs; true when it did (or
-# would).
+# write_file <file> <content> [<what, for the plan>]: writes the file when its content differs;
+# true when it did (or would).
 write_file() {
   [ -f "$1" ] && [ "$(cat "$1")" = "$2" ] && return 1
-  change "$1"
+  change "$1" "${3:-$1}"
   if [ -z "$DRY" ]; then
     mkdir -p "$(dirname "$1")" || exit 1
     printf '%s\n' "$2" > "$1" || exit 1
@@ -152,19 +178,24 @@ block() {
       text = fs.readFileSync(path, "utf8");
     } catch {}
     const rest = text.replace(block, "\n").replace(/\n+$/, "");
+    const had = text.replace(block, "") !== text;
     let next = text;
     if (ACTION === "add") {
       const body = fs.readFileSync(BODY, "utf8").replace(/\n*$/, "\n");
       next = `${rest ? `${rest}\n\n` : ""}${start}\n${body}${end}\n`;
-    } else if (text.replace(block, "") !== text) {
+    } else if (had) {
       next = rest ? `${rest}\n` : "";
     }
     if (next !== text) {
       if (!DRY) fs.writeFileSync(path, next);
-      console.log("changed");
+      console.log(ACTION === "add" ? (had ? "updated" : "added") : "removed");
     }
   ')
-  [ -z "$out" ] || change "$2"
+  case $out in
+    added) change "$2" "a Vitrine block added to $MEMORY: it tells every Claude Code session on this machine how to use Vitrine" ;;
+    updated) change "$2" "the Vitrine block in $MEMORY updated (from instructions.md)" ;;
+    removed) change "$2" "remove the Vitrine block from $MEMORY" ;;
+  esac
 }
 
 # hooks install|uninstall <what>: Vitrine's hooks in Claude Code's settings.json, through the
@@ -175,12 +206,23 @@ hooks() {
   what=$2
   shift 2
   if [ ! -x "$BINARY" ]; then
-    [ "$action" = uninstall ] || change "$what (once built)"
+    [ "$action" = uninstall ] ||
+      change "$what (once built)" "Vitrine's hooks and allow rules in $SETTINGS (listed once built)"
+    return 0
+  fi
+  # The plan comes from the binary, which reads the same lists it writes (src/hooks/settings.ts).
+  # A settings file it cannot read is left alone, so it is not in the plan (the run says why).
+  if [ -n "$PLAN" ]; then
+    out=$("$BINARY" hooks "$action" --plan --settings "$SETTINGS" --bin "$BIN_DIR/vitrine" 2>/dev/null) || out=
+    [ -z "$out" ] || {
+      echo "plan: in Claude Code's settings ($SETTINGS) and its user-scope MCP servers:"
+      printf '%s\n' "$out" | sed 's/^/plan:   /'
+    }
     return 0
   fi
   [ -z "$DRY" ] || set -- --dry-run
   if out=$("$BINARY" hooks "$action" --settings "$SETTINGS" --bin "$BIN_DIR/vitrine" "$@" 2>&1); then
-    case $out in changed*) change "$what" ;; esac
+    if printf '%s\n' "$out" | grep -q '^changed'; then change "$what"; fi
   else
     echo "note: Vitrine hooks not changed: $out" >&2
   fi
@@ -339,20 +381,60 @@ sessions_restart_reason() {
   [ -z "$wanted" ] || [ "$running" = "$wanted" ] || echo "its protocol changed from $running to $wanted"
 }
 
-if [ -n "$UNINSTALL" ]; then
+# confirm: goes on when the person says yes, or with --yes. Without a terminal to ask on, stops
+# (exit 2) and says how to go ahead; a "no" stops (exit 1). Nothing outside this folder has been
+# written by then.
+confirm() {
+  [ -z "$YES" ] || return 0
+  if [ ! -t 0 ]; then
+    echo "install.sh: stopped before changing anything outside $ROOT: there is no terminal to ask on. Run it again with --yes (or VITRINE_INSTALL_YES=1) to go ahead." >&2
+    exit 2
+  fi
+  printf 'Continue? [y/N] '
+  answer=
+  read -r answer || true
+  case $answer in
+    [yY] | [yY][eE][sS]) ;;
+    *)
+      echo "Stopped: nothing changed outside $ROOT."
+      exit 1
+      ;;
+  esac
+}
+
+# plan_of <steps>: what the steps would write outside this folder, one line each, from a run of
+# them that changes nothing.
+plan_of() (
+  PLAN=1
+  DRY=1
+  "$1" 2>/dev/null | sed -n 's/^plan: //p'
+)
+
+# Playwright's browser cache, where vitrine setup-browser puts Chromium.
+playwright_cache() {
+  if [ -n "${PLAYWRIGHT_BROWSERS_PATH:-}" ]; then
+    echo "$PLAYWRIGHT_BROWSERS_PATH"
+  elif [ "$(uname)" = Darwin ]; then
+    echo "$HOME/Library/Caches/ms-playwright"
+  else
+    echo "${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright"
+  fi
+}
+
+uninstall_steps() {
   # Only the server of this folder: its unit runs this folder's binary.
   if [ -z "$SERVICE" ]; then
     :
   elif [ "$(uname)" = Darwin ]; then
     if [ -f "$PLIST" ] && grep -qF "<string>$BINARY</string>" "$PLIST"; then
-      change "server removed (launchd: $LABEL)"
+      change "server removed (launchd: $LABEL)" "stop and remove the server (launchd agent $PLIST)"
       if [ -z "$DRY" ]; then
         launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
         rm -f "$PLIST"
       fi
     fi
   elif [ -f "$UNIT" ] && grep -qF "\"$BINARY\"" "$UNIT"; then
-    change "server removed (systemd user unit: vitrine.service)"
+    change "server removed (systemd user unit: vitrine.service)" "stop and remove the server (systemd user unit $UNIT)"
     if [ -z "$DRY" ]; then
       systemctl --user disable --now vitrine.service 2>/dev/null || true
       rm -f "$UNIT"
@@ -363,7 +445,8 @@ if [ -n "$UNINSTALL" ]; then
     :
   elif [ "$(uname)" = Darwin ]; then
     if [ -f "$SPLIST" ] && grep -qF "<string>$BINARY</string>" "$SPLIST"; then
-      change "session daemon removed (launchd: $SLABEL; its terminals end, the sessions are kept)"
+      change "session daemon removed (launchd: $SLABEL; its terminals end, the sessions are kept)" \
+        "stop and remove the session daemon (launchd agent $SPLIST): the sessions running in it end; their records stay in your data"
       if [ -z "$DRY" ]; then
         mark_sessions_stop
         launchctl bootout "gui/$(id -u)/$SLABEL" 2>/dev/null || true
@@ -371,7 +454,8 @@ if [ -n "$UNINSTALL" ]; then
       fi
     fi
   elif [ -f "$SUNIT" ] && grep -qF "\"$BINARY\"" "$SUNIT"; then
-    change "session daemon removed (systemd user unit: vitrine-sessions.service; its terminals end, the sessions are kept)"
+    change "session daemon removed (systemd user unit: vitrine-sessions.service; its terminals end, the sessions are kept)" \
+      "stop and remove the session daemon (systemd user unit $SUNIT): the sessions running in it end; their records stay in your data"
     if [ -z "$DRY" ]; then
       mark_sessions_stop
       systemctl --user disable --now vitrine-sessions.service 2>/dev/null || true
@@ -380,15 +464,43 @@ if [ -n "$UNINSTALL" ]; then
     fi
   fi
   remove_link "$BIN_DIR/vitrine" "$BINARY"
-  remove_link "$ROOT/data" "$DATA"
+  # inside this folder: not part of the plan
+  [ -n "$PLAN" ] || remove_link "$ROOT/data" "$DATA"
+  names=
   for skill in "$ROOT"/skills/*/; do
     skill=${skill%/}
-    remove_link "$CLAUDE_DIR/skills/$(basename "$skill")" "$skill"
+    link=$CLAUDE_DIR/skills/$(basename "$skill")
+    if [ -n "$PLAN" ]; then
+      [ -L "$link" ] && [ "$(readlink "$link")" = "$skill" ] && names="${names:+$names, }$(basename "$skill")"
+      continue
+    fi
+    remove_link "$link" "$skill"
   done
+  [ -z "$names" ] || echo "plan: remove the skill links in $CLAUDE_DIR/skills: $names"
   [ -z "$INSTRUCTIONS" ] || block remove "Vitrine block removed from $MEMORY"
   [ -z "$HOOKS" ] || hooks uninstall "Vitrine hooks removed from $SETTINGS"
+}
+
+if [ -n "$UNINSTALL" ]; then
+  if [ -z "$DRY" ]; then
+    PLANNED=$(plan_of uninstall_steps)
+    if [ -n "$PLANNED" ]; then
+      echo "Vitrine will remove, outside $ROOT:"
+      printf '%s\n' "$PLANNED" | sed 's/^/  /'
+      confirm
+    fi
+  fi
+  uninstall_steps
   [ "$CHANGES" -gt 0 ] || echo "nothing to remove"
-  echo "data is kept in $DATA"
+  echo "Left in place:"
+  echo "  your data (database, files, settings): $DATA"
+  echo "  Playwright's browsers, if vitrine setup-browser downloaded them (shared with any other project using Playwright): $(playwright_cache)"
+  echo "  this folder: $ROOT"
+  [ -n "$INSTRUCTIONS" ] || echo "  the Vitrine block in $MEMORY (--no-instructions)"
+  [ -n "$HOOKS" ] || echo "  Vitrine's hooks and allow rules in $SETTINGS, and the ask_owner tool (--no-hooks)"
+  [ -n "$SERVICE" ] || echo "  the server and the session daemon (--no-service)"
+  [ -z "$SERVICE" ] || [ -n "$SESSIONS" ] || echo "  the session daemon (--no-sessions)"
+  echo "Nothing else of Vitrine's is left. Delete what you no longer want of the above by hand."
   exit 0
 fi
 
@@ -418,21 +530,12 @@ fi
 [ -f "$ROOT/web/dist/index.html" ] || [ -n "$BUILT" ] ||
   echo "note: the UI is not built (web/dist); the board shows a notice until it is" >&2
 
-apply mkdir -p "$BIN_DIR" "$CLAUDE_DIR/skills" "$DATA"
-
-# a data folder elsewhere (VITRINE_HOME): data/ here links to it, so the vitrine command finds it
-# without the variable
-if [ "$DATA" != "$ROOT/data" ]; then
-  if [ -e "$ROOT/data" ] && [ ! -L "$ROOT/data" ]; then
-    echo "note: $ROOT/data is a folder, so the vitrine command uses it unless VITRINE_HOME=$DATA is set" >&2
-  else
-    make_link "$DATA" "$ROOT/data"
-  fi
-fi
-
-# settings: environment first, then what was saved last time, then defaults
-# shellcheck disable=SC2016 # JavaScript, not shell
-CONFIG=$(cd / && VITRINE_CONFIG=$DATA/config.json DRY=$DRY "$BUN" -e '
+# settings: environment first, then what was saved last time, then defaults. config <dry>: prints
+# "<host>:<port> <url or -> <classifier model or -> same|changed", and writes config.json when it
+# changed, unless dry.
+config() {
+  # shellcheck disable=SC2016 # JavaScript, not shell
+  (cd / && VITRINE_CONFIG=$DATA/config.json DRY=$1 "$BUN" -e '
   const fs = require("node:fs");
   const env = process.env;
   let old = null;
@@ -455,20 +558,31 @@ CONFIG=$(cd / && VITRINE_CONFIG=$DATA/config.json DRY=$DRY "$BUN" -e '
   if (model) config.classifierModel = model;
   const text = `${JSON.stringify(config, null, 2)}\n`;
   if (text !== old && !env.DRY) fs.writeFileSync(env.VITRINE_CONFIG, text);
-  console.log(`${config.host}:${config.port} ${config.url ?? "-"} ${text === old ? "same" : "changed"}`);
-')
-LISTEN=${CONFIG%% *}
-RESTART=$BUILT
-if [ "${CONFIG##* }" = changed ]; then
-  URL=${CONFIG#* }
-  URL=${URL% *}
-  [ "$URL" != - ] || URL=
-  change "$DATA/config.json (listen on $LISTEN${URL:+, url $URL})"
-  RESTART=1
-fi
+  const same = text === old ? "same" : "changed";
+  console.log(`${config.host}:${config.port} ${config.url ?? "-"} ${config.classifierModel ?? "-"} ${same}`);
+  ')
+}
+CONFIG=$(config 1)
+read -r LISTEN URL MODEL STATE <<EOF
+$CONFIG
+EOF
+[ "$URL" != - ] || URL=
+[ "$MODEL" != - ] || MODEL=
+SHOWN=${LISTEN%:*}
+case $SHOWN in 127.0.0.1 | 0.0.0.0) SHOWN=localhost ;; esac
+OPEN=${URL:-http://$SHOWN:${LISTEN##*:}}
+# A first install here: the command is not yet this folder's.
+FRESH=
+[ "$(readlink "$BIN_DIR/vitrine" 2>/dev/null)" = "$BINARY" ] || FRESH=1
+
+# What the install writes outside this folder, in order. Run once with PLAN set to list it
+# (plan_of), then for real.
+setup_steps() {
+apply mkdir -p "$BIN_DIR" "$CLAUDE_DIR/skills"
 
 # the command and the skills
-make_link "$BINARY" "$BIN_DIR/vitrine"
+make_link "$BINARY" "$BIN_DIR/vitrine" "the vitrine command: $BIN_DIR/vitrine, a link to $BINARY"
+names=
 for skill in "$ROOT"/skills/*/; do
   skill=${skill%/}
   target=$CLAUDE_DIR/skills/$(basename "$skill")
@@ -476,8 +590,13 @@ for skill in "$ROOT"/skills/*/; do
     echo "skipped $target: it exists and is not a link" >&2
     continue
   fi
+  if [ -n "$PLAN" ]; then
+    [ -L "$target" ] && [ "$(readlink "$target")" = "$skill" ] || names="${names:+$names, }$(basename "$skill")"
+    continue
+  fi
   make_link "$skill" "$target"
 done
+[ -z "$names" ] || echo "plan: skills, linked into $CLAUDE_DIR/skills: $names"
 
 # the block in the global Claude instructions
 if [ -n "$INSTRUCTIONS" ]; then
@@ -501,10 +620,12 @@ SERVICE_PATH=$(service_path)
 if [ -z "$SERVICE" ]; then
   echo "no server installed (--no-service). Run it with: vitrine serve"
 elif [ "$(uname)" = Darwin ]; then
-  write_file "$PLIST" "$(plist "$SERVICE_PATH")" && RESTART=1
+  write_file "$PLIST" "$(plist "$SERVICE_PATH")" \
+    "the server: launchd agent $PLIST, started at login; the board at $OPEN (listening on $LISTEN)" &&
+    RESTART=1
   launchd_loaded || RESTART=1
   if [ -n "$RESTART" ]; then
-    change "server restart (launchd: $LABEL)"
+    run_change "server restart (launchd: $LABEL)"
     if [ -z "$DRY" ]; then
       launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
       launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null ||
@@ -512,17 +633,19 @@ elif [ "$(uname)" = Darwin ]; then
     fi
   fi
 elif command -v systemctl >/dev/null 2>&1; then
-  if write_file "$UNIT" "$(unit "$SERVICE_PATH")"; then
+  if write_file "$UNIT" "$(unit "$SERVICE_PATH")" \
+    "the server: systemd user unit $UNIT; the board at $OPEN (listening on $LISTEN)"; then
     RESTART=1
     apply systemctl --user daemon-reload
   fi
   if [ "$(systemctl --user is-enabled vitrine.service 2>/dev/null)" != enabled ]; then
-    change "server enabled at login (systemd user unit: vitrine.service)"
+    change "server enabled at login (systemd user unit: vitrine.service)" \
+      "the server, started at login (systemctl --user enable vitrine.service)"
     [ -n "$DRY" ] || systemctl --user enable vitrine.service >/dev/null 2>&1 || true
   fi
   systemctl --user is-active --quiet vitrine.service 2>/dev/null || RESTART=1
   if [ -n "$RESTART" ]; then
-    change "server restart (systemd user unit: vitrine.service)"
+    run_change "server restart (systemd user unit: vitrine.service)"
     apply systemctl --user restart vitrine.service
   fi
   [ -e "/var/lib/systemd/linger/$(id -un)" ] ||
@@ -540,11 +663,13 @@ if [ -z "$SERVICE" ]; then
 elif [ -z "$SESSIONS" ]; then
   echo "no session daemon installed (--no-sessions). Run it with: vitrine session daemon"
 elif [ "$(uname)" = Darwin ]; then
-  write_file "$SPLIST" "$(sessions_plist "$SERVICE_PATH")" && SRESTART="its launchd agent changed"
+  write_file "$SPLIST" "$(sessions_plist "$SERVICE_PATH")" \
+    "the session daemon: launchd agent $SPLIST, started at login; it runs the terminals of the sessions Vitrine starts" &&
+    SRESTART="its launchd agent changed"
   launchd_loaded "$SLABEL" || SRESTART=${SRESTART:-"it was not running"}
   SRESTART=${SRESTART:-$(sessions_restart_reason)}
   if [ -n "$SRESTART" ]; then
-    change "session daemon restart (launchd: $SLABEL) because $SRESTART; running sessions end and come back sleeping"
+    run_change "session daemon restart (launchd: $SLABEL) because $SRESTART; running sessions end and come back sleeping"
     if [ -z "$DRY" ]; then
       mark_sessions_stop
       launchctl bootout "gui/$(id -u)/$SLABEL" 2>/dev/null || true
@@ -553,19 +678,21 @@ elif [ "$(uname)" = Darwin ]; then
     fi
   fi
 elif command -v systemctl >/dev/null 2>&1; then
-  if write_file "$SUNIT" "$(sessions_unit "$SERVICE_PATH")"; then
+  if write_file "$SUNIT" "$(sessions_unit "$SERVICE_PATH")" \
+    "the session daemon: systemd user unit $SUNIT; it runs the terminals of the sessions Vitrine starts"; then
     SRESTART="its systemd unit changed"
     apply systemctl --user daemon-reload
   fi
   if [ "$(systemctl --user is-enabled vitrine-sessions.service 2>/dev/null)" != enabled ]; then
-    change "session daemon enabled at login (systemd user unit: vitrine-sessions.service)"
+    change "session daemon enabled at login (systemd user unit: vitrine-sessions.service)" \
+      "the session daemon, started at login (systemctl --user enable vitrine-sessions.service)"
     [ -n "$DRY" ] || systemctl --user enable vitrine-sessions.service >/dev/null 2>&1 || true
   fi
   systemctl --user is-active --quiet vitrine-sessions.service 2>/dev/null ||
     SRESTART=${SRESTART:-"it was not running"}
   SRESTART=${SRESTART:-$(sessions_restart_reason)}
   if [ -n "$SRESTART" ]; then
-    change "session daemon restart (systemd user unit: vitrine-sessions.service) because $SRESTART; running sessions end and come back sleeping"
+    run_change "session daemon restart (systemd user unit: vitrine-sessions.service) because $SRESTART; running sessions end and come back sleeping"
     mark_sessions_stop
     apply systemctl --user restart vitrine-sessions.service
   fi
@@ -576,13 +703,78 @@ if [ -n "$SERVICE" ] && [ -n "$SESSIONS" ] && [ -z "$SRESTART" ] && [ -n "$BUILT
   echo "note: the session daemon keeps running the code it started with; ./install.sh --restart-sessions applies the new build (running sessions end and come back sleeping)"
 fi
 
+}
+
+# The server restarts after a build or a settings change (and when its unit changes, above).
+RESTART=$BUILT
+[ "$STATE" != changed ] || RESTART=1
+
+# Before anything outside this folder is written: what will be, then the question. An update
+# lists only what changes, and asks nothing when nothing there does.
+if [ -z "$DRY" ]; then
+  PLANNED=$(plan_of setup_steps)
+  if [ -n "$PLANNED" ]; then
+    if [ -n "$FRESH" ]; then
+      echo "Vitrine will set up the following outside $ROOT:"
+    else
+      echo "This update changes the following outside $ROOT:"
+    fi
+    printf '%s\n' "$PLANNED" | sed 's/^/  /'
+    if [ -n "$FRESH" ]; then
+      if [ "$MODEL" = off ]; then
+        echo "  the task-type classifier stays off (VITRINE_CLASSIFIER_MODEL=off)"
+      else
+        echo "  the task-type classifier runs a small model (${MODEL:-haiku}) on your own Claude login for each session's first prompts, to pick its task type; VITRINE_CLASSIFIER_MODEL=off ./install.sh turns it off"
+      fi
+      echo "  your data (database, files, settings) lives in $DATA"
+      echo "  ./install.sh --uninstall undoes all of it and keeps your data"
+    fi
+    confirm
+  fi
+fi
+
+apply mkdir -p "$DATA"
+# a data folder elsewhere (VITRINE_HOME): data/ here links to it, so the vitrine command finds it
+# without the variable
+if [ "$DATA" != "$ROOT/data" ]; then
+  if [ -e "$ROOT/data" ] && [ ! -L "$ROOT/data" ]; then
+    echo "note: $ROOT/data is a folder, so the vitrine command uses it unless VITRINE_HOME=$DATA is set" >&2
+  else
+    make_link "$DATA" "$ROOT/data"
+  fi
+fi
+if [ "$STATE" = changed ]; then
+  config "$DRY" >/dev/null
+  change "$DATA/config.json (listen on $LISTEN${URL:+, url $URL})"
+fi
+
+setup_steps
+
 [ "$CHANGES" -gt 0 ] || echo "nothing to change"
-case ":$PATH:" in
-  *":$BIN_DIR:"*) ;;
-  *) echo "note: $BIN_DIR is not on PATH; add it so agents can call 'vitrine'" ;;
-esac
-echo "listening on $LISTEN, data in $DATA"
-echo "for record and shot, run once: vitrine setup-browser"
 [ "$(uname)" = Darwin ] ||
   echo "on Linux, Chromium's system libraries need an admin once: sudo npx playwright install-deps chromium (in $ROOT)"
-echo "check the install with: vitrine doctor"
+if [ -n "$FRESH" ] && [ -z "$DRY" ]; then
+  echo
+  if [ -n "$SERVICE" ]; then
+    echo "Vitrine is installed. Open the board: $OPEN"
+  else
+    echo "Vitrine is installed. Start the server with vitrine serve, then open the board: $OPEN"
+  fi
+  echo "Check the install: vitrine doctor"
+  echo "Try these first:"
+  echo "  vitrine open             the board in your browser"
+  echo "  vitrine setup-browser    once: the browser vitrine record and vitrine shot use"
+  echo "  vitrine import-history   your last 30 days of Claude Code sessions, on the board"
+else
+  echo "listening on $LISTEN, data in $DATA"
+  echo "for record and shot, run once: vitrine setup-browser"
+  echo "check the install with: vitrine doctor"
+fi
+case ":$PATH:" in
+  *":$BIN_DIR:"*) ;;
+  *)
+    echo "$BIN_DIR is not on PATH. Add it, so you and your sessions can run vitrine, then open a new terminal:"
+    echo "  zsh:  echo 'export PATH=\"$BIN_DIR:\$PATH\"' >> ~/.zshrc"
+    echo "  bash: echo 'export PATH=\"$BIN_DIR:\$PATH\"' >> ~/.bashrc"
+    ;;
+esac

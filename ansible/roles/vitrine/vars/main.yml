@@ -23,7 +23,7 @@ vitrine_board_url: "{{ vitrine_url or (vitrine_tailnet_url if vitrine_tailscale_
 # install.sh's flags and environment. --dry-run in check mode (vitrine_dry_run is set at the start
 # of the run: inside a check_mode: false task, ansible_check_mode reads false).
 vitrine_install_args: >-
-  {{ [vitrine_dir ~ '/install.sh']
+  {{ [vitrine_dir ~ '/install.sh', '--yes']
      + (['--uninstall'] if vitrine_state == 'absent' else [])
      + ([] if vitrine_build | bool else ['--no-build'])
      + ([] if vitrine_service | bool else ['--no-service'])

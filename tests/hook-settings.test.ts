@@ -332,8 +332,13 @@ describe('vitrine hooks', () => {
       `installed in ${settings}: SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, Stop, PreToolUse, MessageDisplay (chat), PermissionRequest (chat)\n`,
     );
     expect((await hooks('install')).out).toBe(`unchanged: ${settings}\n`);
-    expect((await hooks('uninstall')).out).toBe(`changed: ${settings}\n`);
+    // Uninstalling also removes the copy the install made.
+    const copy = `${realpathSync(settings)}.vitrine-backup`;
+    expect((await hooks('uninstall')).out).toBe(
+      `changed: ${settings}\nchanged: ${copy} removed (the copy of the settings made at install)\n`,
+    );
     expect(readFileSync(settings, 'utf8')).toBe(USERS);
+    expect(existsSync(copy)).toBe(false);
     expect((await hooks('uninstall')).out).toBe(`unchanged: ${settings}\n`);
   });
 
