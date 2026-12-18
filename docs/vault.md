@@ -147,7 +147,7 @@ Refusals as the page's, plus 403 `{ code: 'off' }` or `{ code: 'refused' }`, 423
 - Any process running as the owner can read another's environment and forge what the routes check (Limits).
 - The process walk needs `lsof`. Without it, or for a command outside the session's process tree, the session id sent is believed: a session can send another session's id and reach that session's project vaults. One that sends none counts as a shell, which reaches Global alone.
 
-**Telling sessions.** `vitrine hooks install` adds the allow rule `Bash(vitrine vault *)`, so the commands run without a permission prompt, and the installed instructions gain one line: the owner's logins and 2FA codes are in the vault; look there (`vitrine vault find`) before asking for one; use `run` or `code` rather than printing a value; store a login you create with `add`.
+**Telling sessions.** `vitrine hooks install` adds the allow rule `Bash(vitrine vault *)`, so the commands run without a permission prompt, and the installed instructions' first rule says: before saying a login, a code, a token or a tool is missing, run `vitrine access` ([access.md](access.md)), which searches the vault among the rest; use `run` or `code` rather than printing a value; store a login you create with `add`.
 
 ## What it never does
 
@@ -171,7 +171,7 @@ Refusals as the page's, plus 403 `{ code: 'off' }` or `{ code: 'refused' }`, 423
 
 ## Not built yet
 
-- Masking of values in Vitrine's own views (the chat view, Activity, the search index, recordings, the terminal stream), filling a login into a browser page without the session seeing it, `askFirst` acted on, a stronger instruction and a lookup across all of Vitrine before a session says it is blocked.
+- Masking of values in Vitrine's own views (the chat view, Activity, the search index, recordings, the terminal stream), filling a login into a browser page without the session seeing it, `askFirst` acted on, a check at the moment a session asks or reports a blocker (the instruction and the lookup, `vitrine access`, are in [access.md](access.md)).
 - Vaultwarden access, for all sessions or one project, its 2FA codes through its client.
 - On the page: a new recovery key, import from a CSV and export, custom fields' editing (they show and reveal; the form leaves them as they are), "Stay unlocked for" (the setting `vaultLockMinutes` decides), asking the master password again before Reveal.
 - Unlock with the Mac's login, staying unlocked across deploys.

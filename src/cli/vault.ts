@@ -24,7 +24,7 @@ import type {
 import { type CommandSpec, die, type Input, type OptionSpec } from './args.ts';
 
 /** The routes' SESSION_HEADER (src/server/vault-agent-routes.ts). */
-const SESSION_HEADER = 'x-vitrine-session';
+export const SESSION_HEADER = 'x-vitrine-session';
 const PREFIX = '/api/vault/agent';
 const SESSION_ID = /^[\w.-]{1,128}$/;
 /** What a value is replaced by in a program's output; the same length whatever the value's. */
@@ -33,14 +33,14 @@ const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const DEFAULT_TIMEOUT_S = 600;
 
 /** The server on this machine: $VITRINE_URL when set, else the loopback address it listens on. */
-function base(): string {
+export function base(): string {
   const explicit = process.env.VITRINE_URL?.trim();
   if (explicit) return explicit.replace(/\/+$/, '');
   return hookBase(listenHost(), listenPort()) ?? baseUrl();
 }
 
 /** The session id this shell names, sent as the fallback for the server's process walk. */
-function sentSession(): string | null {
+export function sentSession(): string | null {
   const sid = process.env.VITRINE_SESSION || process.env.CLAUDE_CODE_SESSION_ID || '';
   return SESSION_ID.test(sid) ? sid : null;
 }

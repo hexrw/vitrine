@@ -7776,7 +7776,9 @@ export type VaultAct =
   /** A session's command listed or searched entries (at most one line a minute per session). */
   | 'listed'
   /** A value handed to a program `vitrine vault run` started; detail names the program. */
-  | 'run';
+  | 'run'
+  /** `vitrine access` looked for something: the words and how many things it found; never a value. */
+  | 'access';
 
 /** One line of the record: never a value, only which entry and what was done. */
 export interface VaultUse {
@@ -7953,4 +7955,46 @@ export interface VaultAgentAmbiguous {
   error: string;
   code: 'ambiguous';
   matches: { id: string; name: string; vault: string }[];
+}
+
+// -------------------------------------------------------------- vitrine access (docs/access.md)
+
+/** Where a thing `vitrine access` found lives. */
+export type AccessKind = 'vault' | 'connection' | 'command' | 'tool' | 'skill';
+
+/** One thing Vitrine has that fits the words asked: never a value, a token or a code. */
+export interface AccessHit {
+  kind: AccessKind;
+  name: string;
+  /** What it is, in a line: a vault entry's site, user name and fields, a command's summary. */
+  what: string;
+  /** Where it lives: a vault's name, where a login comes from, a skill's source. */
+  where: string;
+  /** Whether this session (and its project) may use it. */
+  usable: boolean;
+  /** Why it may or may not, in a few words. */
+  reach: string;
+  /** The exact commands or steps to use it, the one to try first first. */
+  use: string[];
+  /** How well it fits the words; higher first. */
+  score: number;
+}
+
+/** The vault as `vitrine access` found it: searched, or why its entries could not be. */
+export type AccessVaultState = 'searched' | 'off' | 'locked' | 'not-set-up' | 'unreadable';
+
+/**
+ * GET /api/access?q=<words>&commands=<n> (on the bridge, a command on this machine only): what the
+ * server's sources hold that fits the words (the vault's entries this caller may use, the
+ * connections, the skills), with what was searched. `commands` is how many of Vitrine's own
+ * commands the command found itself, for the record.
+ */
+export interface AccessResponse {
+  caller: { sessionId: string | null; projectId: string | null; foundBy: VaultCallerFoundBy };
+  hits: AccessHit[];
+  vault: { state: AccessVaultState; message: string | null };
+  /** What was searched, in words, so that "nothing" can be trusted. */
+  searched: string[];
+  /** What was not searched, and why. */
+  notSearched: string[];
 }

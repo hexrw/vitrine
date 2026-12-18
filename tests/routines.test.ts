@@ -17,6 +17,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from 'hono';
+import { ACCESS_RULE } from '../src/core/access.ts';
 import { type Db, open } from '../src/core/db.ts';
 import { createHosted, getHosted, type HostedRow, toHosted } from '../src/core/hosted.ts';
 import { withBoardFacts } from '../src/core/hosted-rows.ts';
@@ -326,7 +327,7 @@ describe('a session routine', () => {
     expect(daemon.created[0]?.cwd).toBe(FOLDER);
     expect(daemon.created[0]?.title).toBe('Daily review · Wed 16 Dec 09:00');
     expect(daemon.created[0]?.prompt).toBe(
-      'Review what changed on 2026-12-16. Last time: none yet',
+      `Review what changed on 2026-12-16. Last time: none yet\n\nVitrine's rule for this run: ${ACCESS_RULE}`,
     );
     const [run] = runsOf(db, r.id);
     expect(run).toMatchObject({ outcome: 'running', trigger: 'schedule' });

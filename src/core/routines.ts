@@ -31,6 +31,7 @@ import type {
   RoutineView,
   RoutineWhen,
 } from '../shared/types.ts';
+import { ACCESS_RULE } from './access.ts';
 import { atomic, type Db, newId } from './db.ts';
 import { redact } from './redact.ts';
 import { MINUTE, type ScheduleWhy } from './schedule.ts';
@@ -777,6 +778,14 @@ export function fillPrompt(
     ? `${whenText(last.startedAt ?? last.dueAt, prefs)}, ${last.outcome}${last.why ? ` (${last.why})` : ''}${last.sessionId ? `, session ${last.sessionId}` : ''}`
     : 'none yet';
   return prompt.replaceAll('{date}', isoDay(now, localZone())).replaceAll('{last_run}', lastRun);
+}
+
+/**
+ * What a run's session is sent: the routine's prompt, filled, then Vitrine's rule on what is
+ * missing (src/core/access.ts), since nobody watches the run to point it at `vitrine access`.
+ */
+export function routineSessionPrompt(filled: string): string {
+  return `${filled}\n\nVitrine's rule for this run: ${ACCESS_RULE}`;
 }
 
 /** A run's session title: "Daily review · Thu 17 Dec 09:00". */

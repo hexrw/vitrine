@@ -73,7 +73,7 @@ class Ambiguous extends Error {
 }
 
 /** A command on this machine: a loopback peer, no proxy header, nothing a browser sends. */
-function fromCommand(c: Context): boolean {
+export function fromCommand(c: Context): boolean {
   const headers = c.req.raw.headers;
   const peer = peerAddress(c);
   if (peer === null || !isLoopback(peer.address)) return false;
@@ -100,6 +100,74 @@ function peerAddress(c: Context): { address: string; port: number } | null {
 const text = (value: unknown, max: number): string | null =>
   typeof value === 'string' && value.trim() !== '' ? value.trim().slice(0, max) : null;
 
+/** A caller, and whether the store knows its session. */
+export type KnownCaller = AgentCaller & { known: boolean };
+
+/** The session behind the request: by its process, else by the id it sent, else a shell. */
+export async function agentCallerOf(
+  db: Db,
+  findSession: FindSession,
+  c: Context,
+): Promise<KnownCaller> {
+  const peer = peerAddress(c);
+  let found: string | null = null;
+  try {
+    found = peer ? ((await findSession(peer))?.sessionId ?? null) : null;
+  } catch {
+    found = null;
+  }
+  const header = c.req.header(SESSION_HEADER)?.trim() ?? '';
+  const sent = SESSION_ID.test(header) ? header : null;
+  const sessionId = found ?? sent;
+  if (sessionId === null) {
+    return { sessionId: null, hostedId: null, projectId: null, foundBy: 'shell', known: false };
+  }
+  const row = db
+    .select({ projectId: t.sessions.projectId })
+    .from(t.sessions)
+    .where(eq(t.sessions.id, sessionId))
+    .get();
+  const hosted = db
+    .select({ id: t.hostedSessions.id })
+    .from(t.hostedSessions)
+    .where(eq(t.hostedSessions.claudeSessionId, sessionId))
+    .get();
+  return {
+    sessionId,
+    hostedId: hosted?.id ?? null,
+    projectId: row?.projectId ?? null,
+    foundBy: found ? 'process' : 'sent',
+    known: row !== undefined,
+  };
+}
+
+/** What a notification about the caller is about: its session, else the vault's setting. */
+const aboutOf = (caller: KnownCaller) =>
+  caller.sessionId && caller.known
+    ? { type: 'session' as const, id: caller.sessionId }
+    : { type: 'setting' as const, id: 'vault' };
+
+/** One notification, folded by its key however often sessions find the vault locked. */
+export function askToUnlock(
+  db: Db,
+  vault: Vault,
+  caller: KnownCaller,
+  notify?: (sessions?: readonly string[]) => void,
+): void {
+  raiseQuietly(
+    db,
+    {
+      kind: 'vault',
+      title: 'A session needs the vault: unlock it',
+      body: 'A session asked for a login or a 2FA code while the vault was locked. Unlock it on the Vault page; the session runs its command again after.',
+      about: aboutOf(caller),
+      key: 'vault:locked',
+    },
+    { now: vault.now() },
+    notify,
+  );
+}
+
 export function vaultAgentRoutes(
   app: Hono,
   db: Db,
@@ -107,6 +175,7 @@ export function vaultAgentRoutes(
   options: VaultAgentOptions = {},
 ): void {
   const findSession = options.findSession ?? sessionByProcess;
+  const callerOf = (c: Context) => agentCallerOf(db, findSession, c);
   const listedAt = new Map<string, number>();
 
   const guard = async (c: Context, next: Next) => {
@@ -120,65 +189,10 @@ export function vaultAgentRoutes(
   app.use(VAULT_AGENT_PREFIX, guard);
   app.use(`${VAULT_AGENT_PREFIX}/*`, guard);
 
-  /** The session behind the request: by its process, else by the id it sent, else a shell. */
-  async function callerOf(c: Context): Promise<AgentCaller & { known: boolean }> {
-    const peer = peerAddress(c);
-    let found: string | null = null;
-    try {
-      found = peer ? ((await findSession(peer))?.sessionId ?? null) : null;
-    } catch {
-      found = null;
-    }
-    const header = c.req.header(SESSION_HEADER)?.trim() ?? '';
-    const sent = SESSION_ID.test(header) ? header : null;
-    const sessionId = found ?? sent;
-    if (sessionId === null) {
-      return { sessionId: null, hostedId: null, projectId: null, foundBy: 'shell', known: false };
-    }
-    const row = db
-      .select({ projectId: t.sessions.projectId })
-      .from(t.sessions)
-      .where(eq(t.sessions.id, sessionId))
-      .get();
-    const hosted = db
-      .select({ id: t.hostedSessions.id })
-      .from(t.hostedSessions)
-      .where(eq(t.hostedSessions.claudeSessionId, sessionId))
-      .get();
-    return {
-      sessionId,
-      hostedId: hosted?.id ?? null,
-      projectId: row?.projectId ?? null,
-      foundBy: found ? 'process' : 'sent',
-      known: row !== undefined,
-    };
-  }
-
-  const aboutOf = (caller: AgentCaller & { known: boolean }) =>
-    caller.sessionId && caller.known
-      ? { type: 'session' as const, id: caller.sessionId }
-      : { type: 'setting' as const, id: 'vault' };
-
-  /** One notification, folded by its key however often sessions find the vault locked. */
-  function askToUnlock(caller: AgentCaller & { known: boolean }): void {
-    raiseQuietly(
-      db,
-      {
-        kind: 'vault',
-        title: 'A session needs the vault: unlock it',
-        body: 'A session asked for a login or a 2FA code while the vault was locked. Unlock it on the Vault page; the session runs its command again after.',
-        about: aboutOf(caller),
-        key: 'vault:locked',
-      },
-      { now: vault.now() },
-      options.notify,
-    );
-  }
-
   /** Answers what `act` gives; refusals as the page's routes, plus locked and ambiguous. */
   async function answer(
     c: Context,
-    act: (caller: AgentCaller & { known: boolean }) => object | Promise<object>,
+    act: (caller: KnownCaller) => object | Promise<object>,
     status: 200 | 201 = 200,
   ): Promise<Response> {
     const caller = await callerOf(c);
@@ -195,7 +209,7 @@ export function vaultAgentRoutes(
       }
       if (error instanceof VaultError) {
         if (error.code === 'locked') {
-          askToUnlock(caller);
+          askToUnlock(db, vault, caller, options.notify);
           return c.json({ error: AGENT_LOCKED, code: 'locked' }, 423);
         }
         if (error.code === 'not-set-up') {

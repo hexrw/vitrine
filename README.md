@@ -109,6 +109,7 @@ Allow rules in `permissions.allow`, so a session does these without a permission
 | `mcp__vitrine__ask_owner` | Ask you a question on the board |
 | `Bash(vitrine suggest *)` | Suggest an improvement ([docs/improvements.md](docs/improvements.md)) |
 | `Bash(vitrine vault *)` | Use a login or 2FA code you keep in the vault, each use recorded ([docs/vault.md](docs/vault.md)) |
+| `Bash(vitrine access *)` | Look for a login, a code, a token or a tool in Vitrine before saying it is missing ([docs/access.md](docs/access.md)) |
 
 `vitrine hooks` shows what is installed, `vitrine hooks install --plan` what an install would change, and `vitrine hooks install|uninstall` changes it by hand.
 
@@ -361,6 +362,10 @@ A session that hit something the sessions after it would hit too suggests a chan
 ### The vault
 
 Logins and 2FA codes the owner stores in Vitrine's vault (off by default: Settings, Vault) are there for sessions: `vitrine vault find` and `list` show names, sites and user names, `vitrine vault run --env PASSWORD="staging admin.password" -- node login.mjs` hands a value to a program without the session seeing it, `vitrine vault code` gives the current 2FA code, `vitrine vault get` prints a value, and `vitrine vault add` stores a login a session made. A session uses the Global vault and its project's; every use is recorded ([docs/vault.md](docs/vault.md)).
+
+### Access
+
+`vitrine access "<what I need>"` answers whether Vitrine has a login, a 2FA code, a token, an account or a tool a session lacks: it searches the vault's entries the session may use, the GitHub, GitLab and Jira connections, the skills on the machine, Vitrine's own commands and the question tool, and prints for each thing found what it is, where it lives, whether the session may use it and the command to use it, never a value. With nothing found it lists what it searched and sends the session to ask you. The installed instructions tell every session to run it before it stops or asks for something missing; each search is recorded in the vault's record ([docs/access.md](docs/access.md)).
 
 ## The Inbox
 

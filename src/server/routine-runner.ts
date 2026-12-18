@@ -41,6 +41,7 @@ import {
   type RoutineRow,
   type RoutineRunRow,
   routineLimits,
+  routineSessionPrompt,
   runSpend,
   runsOf,
   runsStartedSince,
@@ -374,7 +375,7 @@ export class RoutineRunner {
     const prefs = timePrefs(getSettings(this.#db));
     const last =
       runsOf(this.#db, r.id, 5).find((x) => x.id !== run.id && x.startedAt !== null) ?? null;
-    const text = fillPrompt(r.prompt ?? '', this.#now(), last, prefs);
+    const text = routineSessionPrompt(fillPrompt(r.prompt ?? '', this.#now(), last, prefs));
     try {
       if (r.sessionMode === 'continued' && r.continueHostedId) {
         const row = getHosted(this.#db, r.continueHostedId);
