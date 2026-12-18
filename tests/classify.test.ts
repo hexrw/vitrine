@@ -6,6 +6,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   classifierModel,
+  classifierOff,
   classifySession,
   forgetCallSession,
   isRealPrompt,
@@ -14,7 +15,9 @@ import {
   systemPrompt,
 } from '../src/core/classify.ts';
 import { type Db, open } from '../src/core/db.ts';
+import { getSettings, setSettings } from '../src/core/settings.ts';
 import * as store from '../src/core/store.ts';
+import { settingOf } from '../src/shared/settings-registry.ts';
 import { makeCli, stubClaude } from './run-cli.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-classify-'));
@@ -73,6 +76,28 @@ describe('reading prompts and answers', () => {
     expect(classifierModel()).toBe('opus');
     delete process.env.VITRINE_CLASSIFIER_MODEL;
     rmSync(join(HOME, 'config.json'));
+  });
+
+  test('on by default; off by the classifier setting, or by the variable whatever the setting says', () => {
+    const db = open();
+    expect(settingOf('classifier')).toMatchObject({
+      type: 'boolean',
+      default: true,
+      group: 'sessions',
+    });
+    expect(settingOf('classifier')?.description).toContain('your own claude login');
+    expect(getSettings(db).classifier).toBe(true);
+    expect(classifierOff(getSettings(db))).toBeNull();
+    setSettings(db, { classifier: false });
+    expect(classifierOff(getSettings(db))).toBe('off (the classifier setting: Settings, Sessions)');
+    setSettings(db, { classifier: true });
+    process.env.VITRINE_CLASSIFIER_MODEL = 'off';
+    expect(classifierOff(getSettings(db))).toBe('off (VITRINE_CLASSIFIER_MODEL=off)');
+    // A model named in the variable picks the model; the setting still turns it off.
+    process.env.VITRINE_CLASSIFIER_MODEL = 'sonnet';
+    expect(classifierOff({ classifier: true })).toBeNull();
+    expect(classifierOff({ classifier: false })).not.toBeNull();
+    delete process.env.VITRINE_CLASSIFIER_MODEL;
   });
 });
 

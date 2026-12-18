@@ -12,6 +12,7 @@ import {
   settingText,
   takes,
 } from '../core/settings.ts';
+import { followSettings } from '../hooks/follow-settings.ts';
 import { SETTING_GROUPS, SETTINGS } from '../shared/settings-registry.ts';
 import type { AppSettings, SettingDefinition, SettingsPatch } from '../shared/types.ts';
 import { CliError, type CommandSpec, type Input } from './args.ts';
@@ -102,8 +103,11 @@ function set(input: Input): void {
     const def = definitionOf(input.str('key') ?? '');
     ownersOnly(def);
     const value = parseSettingText(def, input.str('value') ?? '');
-    return { def, all: setSettings(db, { [def.key]: value } as SettingsPatch) };
+    const before = getSettings(db);
+    const all = setSettings(db, { [def.key]: value } as SettingsPatch);
+    return { def, all, follow: followSettings(before, all) };
   });
+  for (const line of settings.follow) console.error(line);
   const value = valueAt(settings.all, settings.def.key);
   if (input.flag('json')) console.log(JSON.stringify({ key: settings.def.key, value }));
   else console.log(`${settings.def.key} = ${settingText(value)}`);
@@ -120,8 +124,11 @@ function reset(input: Input): void {
         : insideSession()
           ? SETTINGS.filter((d) => !OWNERS_GROUPS[d.group]).map((d) => d.key)
           : null;
-    return { keys, all: resetSettings(db, keys) };
+    const before = getSettings(db);
+    const all = resetSettings(db, keys);
+    return { keys, all, follow: followSettings(before, all) };
   });
+  for (const line of done.follow) console.error(line);
   if (input.flag('json')) {
     console.log(JSON.stringify({ settings: done.all }, null, 2));
     return;

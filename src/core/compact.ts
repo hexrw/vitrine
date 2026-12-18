@@ -30,7 +30,9 @@ import { homedir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { parse } from 'jsonc-parser';
 import { readState } from '../hooks/state.ts';
-import { type HostedRow, lifecycleOf } from './hosted.ts';
+import type { CompactHost } from './compact-store.ts';
+import type { Db } from './db.ts';
+import { getHosted, type HostedRow, lifecycleOf, TERMINAL_ENV } from './hosted.ts';
 import { claudeDir } from './paths.ts';
 import { locate } from './projects.ts';
 import { contextWindow, replyMeta, stateLineKind } from './session-state.ts';
@@ -472,6 +474,105 @@ export function stopText(tokens: number, point: CompactPoint): string {
     'the person is next, compact the session now, without asking (the person set Vitrine up ' +
     `for this): load the vitrine-compact skill and run its one command, ${ONE_COMMAND}. ` +
     'Mid-task, end the turn as you meant to.'
+  );
+}
+
+// ------------------------------------------------------------------ where it runs
+
+/** Where a session runs, as far as Vitrine typing /compact into it goes. */
+export interface CompactPlace {
+  host: CompactHost;
+  target: string | null;
+  /** Why it cannot type into this session, for host none. */
+  why: string | null;
+}
+
+/**
+ * Where session `sid` runs, from the environment of the process asking (a hook or `vitrine
+ * compact`, both started by the session): a Vitrine terminal ($VITRINE_TERMINAL) that runs this
+ * session, or a herdr pane ($HERDR_PANE_ID) with herdr on PATH. Anywhere else (a terminal of the
+ * person's own) Vitrine cannot type into it. One read of the store at most and no network call, so
+ * the hooks decide with it which reminder a session gets.
+ */
+export function compactPlace(
+  db: Db,
+  sid: string,
+  env: Record<string, string | undefined> = process.env,
+): CompactPlace {
+  const terminal = env[TERMINAL_ENV];
+  if (terminal) {
+    const row = getHosted(db, terminal);
+    if (!row) return { host: 'none', target: null, why: `no Vitrine terminal ${terminal}` };
+    if (row.claudeSessionId && row.claudeSessionId !== sid) {
+      return {
+        host: 'none',
+        target: null,
+        why: 'this Vitrine terminal runs another Claude session (is this a claude inside it?)',
+      };
+    }
+    return { host: 'vitrine', target: terminal, why: null };
+  }
+  const pane = env.HERDR_PANE_ID;
+  if (pane) {
+    if (env.VITRINE_HERDR_BIN || Bun.which('herdr')) {
+      return { host: 'herdr', target: pane, why: null };
+    }
+    return { host: 'none', target: null, why: 'herdr is not on PATH' };
+  }
+  return {
+    host: 'none',
+    target: null,
+    why: 'this session runs in neither a Vitrine terminal nor a herdr pane',
+  };
+}
+
+/** How full the context is, and of what, in the reminders' words. */
+function fullness(tokens: number, point: CompactPoint): string {
+  const size = `${tokenWords(tokens)} tokens, ${Math.round(shareOf(tokens, point))}% of`;
+  return point.autoAt === null
+    ? `${size} the ${tokenWords(point.window)} context window`
+    : `${size} the ${tokenWords(point.window)} at which Claude Code compacts by itself`;
+}
+
+/** The checkpoint a session that cannot be compacted by Vitrine saves, in the reminders' words. */
+const SAVE_ONLY =
+  'save its handoff with vitrine compact --save-only and the handoff as a here-document (the ' +
+  'vitrine-compact skill shows it)';
+
+/**
+ * The reminder for a session Vitrine cannot type into (compactPlace: host none), at the same
+ * thresholds: its context is getting full, so it saves its handoff and asks its person to run
+ * /compact themselves, as the vitrine-compact skill says for a session it cannot type into.
+ */
+export function selfReminderText(
+  tokens: number,
+  point: CompactPoint,
+  late: boolean,
+  why: string,
+): string {
+  const head =
+    `Vitrine note: this session's context is getting full: ${fullness(tokens, point)}` +
+    `${late ? ', which is near' : ''}. Vitrine cannot type /compact into this session (${why}).`;
+  if (late) {
+    return (
+      `${head} Keep finishing the task at hand, but ${SAVE_ONLY} now; once the task is done, ` +
+      "give the person the handoff's path and ask them to run /compact <focus> themselves."
+    );
+  }
+  return (
+    `${head} Not mid-task; once the task at hand is finished and verified, ${SAVE_ONLY}, then ` +
+    "give the person the handoff's path and ask them to run /compact <focus> themselves."
+  );
+}
+
+/** The end-of-turn nudge for a session Vitrine cannot type into, after an unanswered reminder. */
+export function selfStopText(tokens: number, point: CompactPoint, why: string): string {
+  return (
+    `Vitrine note, before this turn ends: this session's context is getting full ` +
+    `(${fullness(tokens, point)}) and you were reminded. Vitrine cannot type /compact into this ` +
+    `session (${why}). If the task at hand is finished and verified, or the person is next, ` +
+    `${SAVE_ONLY} now, give the person its path and ask them to run /compact <focus> ` +
+    'themselves. Mid-task, end the turn as you meant to.'
   );
 }
 

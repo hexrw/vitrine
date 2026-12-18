@@ -13,16 +13,22 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { followSettings } from '../src/hooks/follow-settings.ts';
 import { installCheck } from '../src/hooks/install-check.ts';
+import { BLOCK_END, BLOCK_START, blockText, instructionsBody } from '../src/hooks/instructions.ts';
 import {
   ALLOW_RULES,
+  allowRules,
   HOOKS,
   hookCommand,
   installedHooks,
+  installedRules,
   installHooks,
   isVitrineCommand,
   removeAt,
   uninstallHooks,
+  VAULT_RULE,
+  vaultRuleEdit,
 } from '../src/hooks/settings.ts';
 import { makeCli } from './run-cli.ts';
 
@@ -128,7 +134,8 @@ describe('the text edits', () => {
     expect(uninstallHooks(installHooks(bare, BIN))).toBe(bare);
   });
 
-  test('the allow rules for vitrine compact, vitrine wake, vitrine remind, vitrine routine, the question tool, vitrine suggest, vitrine vault and vitrine access: added once, removed by uninstall, nothing else touched', () => {
+  test('the allow rules for vitrine compact, vitrine wake, vitrine remind, vitrine routine, the question tool, vitrine suggest, vitrine vault (with the vault on) and vitrine access: added once, removed by uninstall, nothing else touched', () => {
+    const ON = { vault: true };
     expect(ALLOW_RULES).toEqual([
       'Bash(vitrine compact *)',
       'Bash(vitrine wake *)',
@@ -140,7 +147,7 @@ describe('the text edits', () => {
       'Bash(vitrine access *)',
     ]);
     const bare = '{\n  "model": "opus"\n}\n';
-    const once = installHooks(bare, BIN);
+    const once = installHooks(bare, BIN, ON);
     expect(parsed(once).permissions).toEqual({
       allow: [
         'Bash(vitrine compact *)',
@@ -153,7 +160,7 @@ describe('the text edits', () => {
         'Bash(vitrine access *)',
       ],
     });
-    expect(installHooks(once, BIN)).toBe(once);
+    expect(installHooks(once, BIN, ON)).toBe(once);
     expect(uninstallHooks(once)).toBe(bare);
     // Beside the user's own rules: theirs keep their place, deny and ask are not touched.
     const own = `{
@@ -166,7 +173,7 @@ describe('the text edits', () => {
   }
 }
 `;
-    const mixed = installHooks(own, BIN);
+    const mixed = installHooks(own, BIN, ON);
     expect(mixed).toContain(
       '"allow": [\n      "Bash(npm test)",\n      "Bash(vitrine compact *)",\n      "Bash(vitrine wake *)",\n      "Bash(vitrine remind *)",\n      "Bash(vitrine routine *)",\n      "mcp__vitrine__ask_owner",\n      "Bash(vitrine suggest *)",\n      "Bash(vitrine vault *)",\n      "Bash(vitrine access *)"\n    ],',
     );
@@ -188,7 +195,7 @@ describe('the text edits', () => {
     expect(uninstallHooks(mixed)).toBe(own);
     // A rule the user already has is not written twice.
     const had = '{"permissions":{"allow":["Bash(vitrine compact *)"]}}';
-    expect(parsed(installHooks(had, BIN)).permissions).toEqual({
+    expect(parsed(installHooks(had, BIN, ON)).permissions).toEqual({
       allow: [
         'Bash(vitrine compact *)',
         'Bash(vitrine wake *)',
@@ -206,6 +213,28 @@ describe('the text edits', () => {
     expect(() => installHooks('{"permissions": {"allow": "x"}}', BIN)).toThrow(
       /"permissions.allow" is not a list/,
     );
+  });
+
+  test("the vault's rule only while the vault is on: an install with it off takes it out, a switch adds or removes it", () => {
+    expect(allowRules()).toEqual(ALLOW_RULES.filter((rule) => rule !== VAULT_RULE));
+    expect(allowRules({ vault: true })).toEqual([...ALLOW_RULES]);
+    const bare = '{\n  "model": "opus"\n}\n';
+    const off = installHooks(bare, BIN);
+    expect(installedRules(off)).toEqual(allowRules());
+    const on = installHooks(off, BIN, { vault: true });
+    expect(installedRules(on)).toEqual([...ALLOW_RULES]);
+    // An install made while the rule went in for everyone, run again with the vault off.
+    expect(installHooks(on, BIN)).toBe(off);
+    expect(uninstallHooks(on)).toBe(bare);
+    // A switch of the setting: the rule alone goes in or out, where Vitrine's hooks are.
+    expect(vaultRuleEdit(true)(off)).toBe(on);
+    expect(vaultRuleEdit(true)(on)).toBe(on);
+    expect(vaultRuleEdit(false)(on)).toBe(off);
+    expect(vaultRuleEdit(false)(off)).toBe(off);
+    // A file without Vitrine's hooks (an install with --no-hooks) is left as it is.
+    const theirs = '{"permissions":{"allow":["Bash(vitrine vault *)"]}}';
+    expect(vaultRuleEdit(false)(theirs)).toBe(theirs);
+    expect(vaultRuleEdit(true)(bare)).toBe(bare);
   });
 
   test('a handler of ours that shares a group with the user’s keeps the user’s', () => {
@@ -434,5 +463,79 @@ describe('vitrine doctor expects what an install writes', () => {
     expect(await hooksLine()).toBe(
       `hooks      NOT installed in ${settings} (vitrine hooks install)`,
     );
+  });
+
+  test("the vault's rule is expected only while the vault is on", () => {
+    const off = installHooks('', BIN);
+    const on = installHooks(off, BIN, { vault: true });
+    expect(installCheck(off).expected).not.toContain(`allow ${VAULT_RULE}`);
+    expect(installCheck(off).missing).toEqual([]);
+    expect(installCheck(off, { vault: true }).missing).toEqual([`allow ${VAULT_RULE}`]);
+    expect(installCheck(on, { vault: true }).missing).toEqual([]);
+  });
+});
+
+describe('the vault setting, switched: its allow rule and its sentences in the instructions', () => {
+  const ROOT = join(import.meta.dir, '..');
+  const source = readFileSync(join(ROOT, 'instructions.md'), 'utf8');
+  const claude = join(cli.home, 'switch-claude');
+  mkdirSync(claude, { recursive: true });
+  const settings = join(claude, 'settings.json');
+  const memory = join(claude, 'CLAUDE.md');
+  const OWN = '# My rules\n\nKeep it short.\n';
+  const block = (vault: boolean) => blockText(OWN, 'add', instructionsBody(source, { vault })).text;
+  const follow = (was: boolean, now: boolean) =>
+    followSettings({ vault: was }, { vault: now }, { claude, root: ROOT });
+
+  test('instructions.md marks the vault sentences; the block holds them only while the vault is on', () => {
+    expect(source).toContain('<!-- if vault --> Logins and 2FA codes I keep');
+    const off = instructionsBody(source, { vault: false });
+    const on = instructionsBody(source, { vault: true });
+    for (const text of [off, on]) {
+      expect(text).not.toContain('<!--');
+      expect(text).toContain('`vitrine access "<what you need>"`');
+      expect(text).toContain('that you looked. Put this rule in every brief');
+      expect(text).not.toMatch(/\S {2}\S/);
+    }
+    expect(off).not.toContain('vitrine vault');
+    expect(off).not.toContain("Vitrine's vault");
+    expect(on).toContain(
+      "that you looked. Logins and 2FA codes I keep are in Vitrine's vault: use them with `vitrine vault run`",
+    );
+    expect(on).toContain('`vitrine vault add`. Put this rule in every brief');
+  });
+
+  test('the block is added, updated and removed as install.sh always did', () => {
+    const added = blockText(OWN, 'add', 'one\n');
+    expect(added).toEqual({ text: `${OWN}\n${BLOCK_START}\none\n${BLOCK_END}\n`, did: 'added' });
+    expect(blockText(added.text, 'add', 'one\n').did).toBeNull();
+    expect(blockText(added.text, 'add', 'two\n').did).toBe('updated');
+    expect(blockText(added.text, 'remove', '')).toEqual({ text: OWN, did: 'removed' });
+    expect(blockText(OWN, 'remove', '').did).toBeNull();
+    expect(blockText('', 'add', 'one').text).toBe(`${BLOCK_START}\none\n${BLOCK_END}\n`);
+  });
+
+  test('switching it on adds both, off takes both out; an unchanged setting touches nothing', () => {
+    const offSettings = installHooks(USERS, BIN);
+    writeFileSync(settings, offSettings);
+    writeFileSync(memory, block(false));
+    expect(follow(false, false)).toEqual([]);
+    expect(follow(true, true)).toEqual([]);
+    expect(readFileSync(settings, 'utf8')).toBe(offSettings);
+    const said = follow(false, true);
+    expect(said).toHaveLength(2);
+    expect(installedRules(readFileSync(settings, 'utf8'))).toContain(VAULT_RULE);
+    expect(readFileSync(memory, 'utf8')).toBe(block(true));
+    follow(true, false);
+    expect(readFileSync(settings, 'utf8')).toBe(offSettings);
+    expect(readFileSync(memory, 'utf8')).toBe(block(false));
+  });
+
+  test('a settings file without Vitrine hooks and instructions without the block stay as they are', () => {
+    writeFileSync(settings, USERS);
+    writeFileSync(memory, OWN);
+    expect(follow(false, true)).toEqual([]);
+    expect(readFileSync(settings, 'utf8')).toBe(USERS);
+    expect(readFileSync(memory, 'utf8')).toBe(OWN);
   });
 });

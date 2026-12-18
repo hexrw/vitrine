@@ -1272,6 +1272,16 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
       { value: 'sunday', label: 'Sunday' },
     ],
   },
+  // ------------------------------------------- the task-type classifier (src/core/classify.ts)
+  classifier: {
+    group: 'sessions',
+    type: 'boolean',
+    label: 'Task-type classifier',
+    description:
+      'Picks a session’s task type by sending its first prompts (up to three, 2,000 characters each) to a small model (haiku) through your own claude login, so each run counts against your Claude plan. VITRINE_CLASSIFIER_MODEL=off keeps it off whatever this says.',
+    default: true,
+    helper: 'never',
+  },
   // -------------------------------------------------------- questions (docs/questions.md)
   questionTool: {
     group: 'sessions',
@@ -1435,7 +1445,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     type: 'boolean',
     label: 'Vault',
     description:
-      'Keep logins and 2FA secrets in an encrypted file on this Mac. Off, the vault answers nothing and its file is left as it is.',
+      'Keep logins and 2FA secrets in an encrypted file on this Mac. On, sessions are told of it and run vitrine vault without a permission prompt. Off, the vault answers nothing and its file is left as it is.',
     default: false,
     helper: 'never',
   },

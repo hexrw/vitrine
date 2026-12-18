@@ -9,7 +9,7 @@ import {
   isCompiled,
   pinnedBun,
 } from '../core/bun-version.ts';
-import { classifierModel, claudeBinary } from '../core/classify.ts';
+import { classifierModel, classifierOff, claudeBinary } from '../core/classify.ts';
 import { allLogins, variablesOf, whereText } from '../core/connection-list.ts';
 import { connectionsFile, connectionsFileMode } from '../core/connections.ts';
 import { checkStatement, QUERY_ROWS_DEFAULT, QUERY_ROWS_MAX } from '../core/data.ts';
@@ -327,13 +327,13 @@ async function gateLines(): Promise<{ gate: string; load: string }> {
   }
 }
 
-function hooksLine(ask: boolean): string {
+function hooksLine(ask: boolean, vault: boolean): string {
   const file = join(claudeDir(), 'settings.json');
   try {
     const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
     // The chat view's hooks go in only for a server on this machine, as the install decides.
     const chat = hookBase(listenHost(), listenPort()) !== null;
-    const { expected, missing } = installCheck(text, { chat, ask });
+    const { expected, missing } = installCheck(text, { chat, ask, vault });
     if (missing.length === 0) return `installed in ${file}`;
     const what =
       missing.length === expected.length ? 'NOT installed' : `${missing.join(', ')} missing`;
@@ -475,7 +475,7 @@ async function doctor(input: Input): Promise<void> {
     line('page', `${n} item${n === 1 ? '' : 's'}, ${missingLine(db, sid)}`);
   }
   const asking = getSettings(db);
-  line('hooks', hooksLine(asking.questionTool !== false));
+  line('hooks', hooksLine(asking.questionTool !== false, asking.vault === true));
   line(
     'question tool',
     questionToolLine(
@@ -512,9 +512,8 @@ async function doctor(input: Input): Promise<void> {
   const model = classifierModel();
   line(
     'classifier',
-    model === 'off'
-      ? 'off'
-      : `${model} through ${claudeBinary() ?? 'claude, which is NOT on PATH: types stay unset'}`,
+    classifierOff(asking) ??
+      `on: ${model} through ${claudeBinary() ?? 'claude, which is NOT on PATH: types stay unset'}`,
   );
   bunLines({ running: Bun.version, compiled: isCompiled(), pinned: pinnedBun(rootDir()) }).forEach(
     (text, i) => {

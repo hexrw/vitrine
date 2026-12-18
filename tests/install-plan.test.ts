@@ -8,14 +8,23 @@ import { join, resolve } from 'node:path';
 import { MIN_CLAUDE } from '../src/core/agent/claude.ts';
 import { installChatHooks, uninstallChatHooks } from '../src/hooks/chat-hooks.ts';
 import { installParts, settingsPlan } from '../src/hooks/install-plan.ts';
-import { ALLOW_RULES, HOOKS, installHooks, uninstallHooks } from '../src/hooks/settings.ts';
+import {
+  allowRules,
+  HOOKS,
+  installHooks,
+  uninstallHooks,
+  VAULT_RULE,
+} from '../src/hooks/settings.ts';
 import { makeCli, stubClaude } from './run-cli.ts';
 
 const BIN = '/Users/me/.local/bin/vitrine';
 const CHAT = { base: 'http://127.0.0.1:4747', secret: 'secret' };
-/** A whole install's settings: every hook, the heavy slot's and the question tool's included. */
-const full = (text: string, slot = true) =>
-  installChatHooks(installHooks(text, BIN, { slot, ask: true }), CHAT);
+/**
+ * A whole install's settings: every hook, the heavy slot's and the question tool's included, and
+ * every allow rule (the vault's: `vault`).
+ */
+const full = (text: string, slot = true, vault = true) =>
+  installChatHooks(installHooks(text, BIN, { slot, ask: true, vault }), CHAT);
 /** Whether a plan line adds the hook of this event (PostToolUse is not PostToolUseFailure). */
 const adds = (line: string, event: string) =>
   line.startsWith(`add hook ${event}:`) || line.startsWith(`add hook ${event} on `);
@@ -38,6 +47,20 @@ describe('settingsPlan', () => {
   test('installing again changes nothing, so the plan is empty', () => {
     const text = full('{\n  "model": "opus"\n}\n');
     expect(settingsPlan(text, full(text), { bin: BIN, slot: true, ask: true })).toEqual([]);
+  });
+
+  test("the vault's rule only while the vault is on: an update with it off lists its removal", () => {
+    const off = settingsPlan('', full('', true, false), { bin: BIN, slot: true, ask: true });
+    expect(off).not.toContain(`add allow rule ${VAULT_RULE}`);
+    for (const rule of allowRules()) expect(off).toContain(`add allow rule ${rule}`);
+    // An install from before the rule followed the setting, deployed again with the vault off.
+    const before = full('');
+    expect(settingsPlan(before, full(before, true, false), { bin: BIN, slot: true })).toEqual([
+      `remove allow rule ${VAULT_RULE}`,
+    ]);
+    expect(settingsPlan(full(before, true, false), before, { bin: BIN, slot: true })).toEqual([
+      `add allow rule ${VAULT_RULE}`,
+    ]);
   });
 
   test('an update lists only what changes', () => {
@@ -114,7 +137,9 @@ describe('vitrine hooks install --plan', () => {
     for (const event of [...HOOKS.map((s) => s.event), 'MessageDisplay', 'PermissionRequest']) {
       expect(lines.some((l) => adds(l, event))).toBe(true);
     }
-    for (const rule of ALLOW_RULES) expect(lines).toContain(`add allow rule ${rule}`);
+    // The vault is off in a new store: its rule is not written.
+    for (const rule of allowRules()) expect(lines).toContain(`add allow rule ${rule}`);
+    expect(lines).not.toContain(`add allow rule ${VAULT_RULE}`);
     expect(lines).toContain(`copy ${settings} to ${copy} first`);
     expect(lines.some((l) => l.startsWith('add the ask_owner tool for every session'))).toBe(true);
     expect(readFileSync(settings, 'utf8')).toBe(USERS);
@@ -131,7 +156,7 @@ describe('vitrine hooks install --plan', () => {
     const lines = (await cli.run(['hooks', 'uninstall', '--plan', '--bin', BIN])).out
       .trim()
       .split('\n');
-    for (const rule of ALLOW_RULES) expect(lines).toContain(`remove allow rule ${rule}`);
+    for (const rule of allowRules()) expect(lines).toContain(`remove allow rule ${rule}`);
     expect(lines).toContain('remove hook SessionStart');
     expect(lines).toContain(
       `remove ${realpathSync(settings)}.vitrine-backup, the copy made at install`,

@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
+import type { AppSettings } from '../shared/types.ts';
 import { claudeChildEnv } from './claude-env.ts';
 import type { Db } from './db.ts';
 import { homeDir } from './paths.ts';
@@ -47,6 +48,17 @@ export function classifierModel(): string {
     // no config: the default
   }
   return DEFAULT_MODEL;
+}
+
+/**
+ * Why the classifier does not run, or null when it does: the model "off" ($VITRINE_CLASSIFIER_MODEL
+ * or data/config.json, as install.sh saves it) keeps it off whatever the setting says; else the
+ * `classifier` setting (on by default) decides.
+ */
+export function classifierOff(settings: Pick<AppSettings, 'classifier'>): string | null {
+  if (classifierModel() === 'off') return 'off (VITRINE_CLASSIFIER_MODEL=off)';
+  if (settings.classifier === false) return 'off (the classifier setting: Settings, Sessions)';
+  return null;
 }
 
 /** The claude command: $VITRINE_CLAUDE_BIN (tests point it at a stub), else claude on PATH. */

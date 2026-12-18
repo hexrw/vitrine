@@ -5,7 +5,7 @@
 // to the install is expected at once; tests/hook-settings.test.ts fails when the install writes
 // something this does not check. A module of its own because chat-hooks.ts imports settings.ts.
 import { CHAT_HOOKS, installedChatHooks } from './chat-hooks.ts';
-import { ALLOW_RULES, askHooked, HOOKS, installedHooks, installedRules } from './settings.ts';
+import { allowRules, askHooked, HOOKS, installedHooks, installedRules } from './settings.ts';
 
 export interface InstallCheck {
   /** Every part the install writes, by name: an event, or `allow <rule>`. */
@@ -18,11 +18,15 @@ export interface InstallCheck {
  * The parts of an install and which of them `text` (settings.json) lacks. `chat`: whether the
  * install writes the chat view's hooks, which it does only for a server on this machine
  * (chatHooksEdit); `ask`: whether it writes the question tool's PreToolUse on AskUserQuestion
- * (questionTool).
+ * (questionTool); `vault`: whether it writes the vault's allow rule (the vault setting).
  */
 export function installCheck(
   text: string,
-  { chat = true, ask = true }: { chat?: boolean; ask?: boolean } = {},
+  {
+    chat = true,
+    ask = true,
+    vault = false,
+  }: { chat?: boolean; ask?: boolean; vault?: boolean } = {},
 ): InstallCheck {
   const hooks = new Set(installedHooks(text));
   const chatHooks = new Set(installedChatHooks(text));
@@ -33,7 +37,7 @@ export function installCheck(
       spec.event,
       chatHooks.has(spec.event),
     ]),
-    ...ALLOW_RULES.map((rule): [string, boolean] => [`allow ${rule}`, rules.has(rule)]),
+    ...allowRules({ vault }).map((rule): [string, boolean] => [`allow ${rule}`, rules.has(rule)]),
     // The question tool's PreToolUse on AskUserQuestion, while its setting is on.
     ...(ask ? [['PreToolUse (AskUserQuestion)', askHooked(text)] as [string, boolean]] : []),
   ];

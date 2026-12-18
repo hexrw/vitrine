@@ -21,6 +21,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import {
   checkHandoff,
   compactionSince,
+  compactPlace,
   HANDOFF_MAX_BYTES,
   handoffDir,
   handoffName,
@@ -30,7 +31,6 @@ import {
   saveHandoff,
 } from '../core/compact.ts';
 import {
-  type CompactHost,
   type CompactRequest,
   claimRequest,
   createRequest,
@@ -41,7 +41,7 @@ import {
   updateRequest,
 } from '../core/compact-store.ts';
 import { type Db, open } from '../core/db.ts';
-import { getHosted, liveRecordOf, statusOf, TERMINAL_ENV } from '../core/hosted.ts';
+import { getHosted, liveRecordOf, statusOf } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import { sessionUrl } from '../core/paths.ts';
 import { runCommand } from '../core/run.ts';
@@ -80,43 +80,10 @@ const clean = (text: string) => text.replace(/\s+/g, ' ').trim();
 const clock = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
 
 // ------------------------------------------------------------------ where it runs
-
-interface Place {
-  host: CompactHost;
-  target: string | null;
-  /** Why it cannot type into this session, for host none. */
-  why: string | null;
-}
+// compactPlace (src/core/compact.ts) decides it; the hooks' reminders read the same function.
 
 function herdrBin(): string | null {
   return process.env.VITRINE_HERDR_BIN || Bun.which('herdr');
-}
-
-/** Where this session runs, as far as typing into it goes. */
-function placeOf(db: Db, sid: string): Place {
-  const terminal = process.env[TERMINAL_ENV];
-  if (terminal) {
-    const row = getHosted(db, terminal);
-    if (!row) return { host: 'none', target: null, why: `no Vitrine terminal ${terminal}` };
-    if (row.claudeSessionId && row.claudeSessionId !== sid) {
-      return {
-        host: 'none',
-        target: null,
-        why: 'this Vitrine terminal runs another Claude session (is this a claude inside it?)',
-      };
-    }
-    return { host: 'vitrine', target: terminal, why: null };
-  }
-  const pane = process.env.HERDR_PANE_ID;
-  if (pane) {
-    if (herdrBin()) return { host: 'herdr', target: pane, why: null };
-    return { host: 'none', target: null, why: 'herdr is not on PATH' };
-  }
-  return {
-    host: 'none',
-    target: null,
-    why: 'this session runs in neither a Vitrine terminal nor a herdr pane',
-  };
 }
 
 // ------------------------------------------------------------------ path
@@ -252,7 +219,7 @@ async function schedule(input: Input): Promise<void> {
     );
   }
   const handoff = await takeHandoff(input, db, sid);
-  const place = placeOf(db, sid);
+  const place = compactPlace(db, sid);
   const wantsMore = input.flag('continue');
   const transcript = locateTranscript(sid, getSession(db, sid)?.cwd ?? process.cwd());
   const request = createRequest(db, sid, {

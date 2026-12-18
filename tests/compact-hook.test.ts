@@ -3,7 +3,13 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { forgetPoints, sessionWindow } from '../src/core/compact.ts';
+import {
+  compactPlace,
+  forgetPoints,
+  handoffDir,
+  handoffName,
+  sessionWindow,
+} from '../src/core/compact.ts';
 import { createRequest, listReminders } from '../src/core/compact-store.ts';
 import { type Db, open } from '../src/core/db.ts';
 import { forgetWindows } from '../src/core/session-state.ts';
@@ -69,6 +75,14 @@ const input = (sid: string, event: string, more: Record<string, unknown> = {}) =
   ...more,
 });
 
+/**
+ * Where the session runs, as the hook reads it from the environment it inherits: a herdr pane
+ * (Vitrine can type /compact into it), unless a test says otherwise; never the test's own.
+ */
+const PANE = { VITRINE_TERMINAL: '', HERDR_PANE_ID: 'pane-1', VITRINE_HERDR_BIN: '/bin/true' };
+/** A terminal of the person's own: neither a Vitrine terminal nor a herdr pane. */
+const PLAIN = { HERDR_PANE_ID: '' };
+
 async function hook(
   event: string,
   data: Record<string, unknown>,
@@ -76,7 +90,7 @@ async function hook(
 ) {
   const r = await cli.run(['hook', event], {
     stdin: JSON.stringify(data),
-    env: { CLAUDE_CODE_SESSION_ID: '', ...env },
+    env: { CLAUDE_CODE_SESSION_ID: '', ...PANE, ...env },
     cwd: project,
   });
   expect(r.code).toBe(0);
@@ -235,6 +249,76 @@ describe('at the end of a turn', () => {
     context('t2', 330_000);
     expect(await prompt('t2')).toBeNull();
     expect(listReminders(store(), 't2').map((r) => r.tokens)).toEqual([250_000]);
+  });
+});
+
+describe('a session Vitrine cannot type /compact into', () => {
+  const plainPrompt = (sid: string, env: Record<string, string> = PLAIN) =>
+    hook('prompt', input(sid, 'UserPromptSubmit', { prompt: 'go on' }), env);
+  const plainStop = (sid: string) =>
+    hook('stop', input(sid, 'Stop', { stop_hook_active: false }), PLAIN);
+
+  test('where a session runs, from its environment alone', () => {
+    expect(compactPlace(store(), 'x1', {})).toEqual({
+      host: 'none',
+      target: null,
+      why: 'this session runs in neither a Vitrine terminal nor a herdr pane',
+    });
+    expect(
+      compactPlace(store(), 'x1', { HERDR_PANE_ID: 'p2', VITRINE_HERDR_BIN: '/bin/true' }),
+    ).toEqual({ host: 'herdr', target: 'p2', why: null });
+    expect(compactPlace(store(), 'x1', { VITRINE_TERMINAL: 'h-gone' })).toEqual({
+      host: 'none',
+      target: null,
+      why: 'no Vitrine terminal h-gone',
+    });
+  });
+
+  test('the same thresholds; the note says to save the handoff and ask the person to compact', async () => {
+    context('p1', 200_000);
+    expect(await plainPrompt('p1')).toBeNull();
+    context('p1', 250_000);
+    const first = await plainPrompt('p1');
+    expect(first).toStartWith(
+      "Vitrine note: this session's context is getting full: 250k tokens, 63% of the 400k at which Claude Code compacts by itself.",
+    );
+    expect(first).toContain('neither a Vitrine terminal nor a herdr pane');
+    expect(first).toContain('vitrine compact --save-only and the handoff as a here-document');
+    expect(first).toContain('ask them to run /compact <focus> themselves');
+    expect(first).not.toContain('vitrine compact "<focus>"');
+    expect(await plainPrompt('p1')).toBeNull();
+    context('p1', 330_000);
+    const near = await plainPrompt('p1');
+    expect(near).toContain('which is near');
+    expect(near).toContain('--save-only');
+    expect(near).not.toContain('vitrine compact "<focus>"');
+    // The same session in a herdr pane hears today's reminder at its next step.
+    context('p2', 250_000);
+    expect(await prompt('p2')).toContain(
+      'vitrine compact "<focus>" with the handoff as a here-document',
+    );
+    // A Vitrine terminal the store does not know is no place to type into either.
+    context('p3', 250_000);
+    expect(await plainPrompt('p3', { VITRINE_TERMINAL: 'h-gone', HERDR_PANE_ID: '' })).toContain(
+      'no Vitrine terminal h-gone',
+    );
+  });
+
+  test('at the end of a turn: the same form, and nothing once a handoff was saved since', async () => {
+    context('p4', 250_000);
+    expect(await plainPrompt('p4')).toContain('--save-only');
+    const said = await plainStop('p4');
+    expect(said).toContain('before this turn ends');
+    expect(said).toContain('--save-only');
+    expect(said).toContain('ask them to run /compact <focus> themselves');
+    expect(said).not.toContain('vitrine compact "<focus>"');
+    // The next level, answered with a checkpoint: nothing at the turn's end.
+    context('p4', 290_000);
+    expect(await plainPrompt('p4')).toContain('290k tokens');
+    const dir = handoffDir(project, '').dir;
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, handoffName('p4', new Date())), '# Handoff\n\nWhere it stands.\n');
+    expect(await plainStop('p4')).toBeNull();
   });
 });
 

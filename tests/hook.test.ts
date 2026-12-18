@@ -12,6 +12,7 @@ import {
   recordSend,
 } from '../src/core/master-sends.ts';
 import { closeRecord, createRecord, updateRecord } from '../src/core/records.ts';
+import { setSettings } from '../src/core/settings.ts';
 import * as store from '../src/core/store.ts';
 import { DAY_MS, openOf } from '../src/core/todo.ts';
 import {
@@ -466,7 +467,11 @@ describe('prompt and the classifier', () => {
       VITRINE_CLASSIFIER_MODEL: 'off',
       VITRINE_CLAUDE_BIN: join(STUB, 'claude'),
     });
-    for (const sid of ['slash', 'short', 'off']) {
+    // The classifier setting off: no run, though the variable names a model.
+    setSettings(store$(), { classifier: false });
+    await prompt('setting-off', 'Write the README section about coupons');
+    setSettings(store$(), { classifier: true });
+    for (const sid of ['slash', 'short', 'off', 'setting-off']) {
       expect(existsSync(join(cli.home, 'hooks', sid, 'classify'))).toBe(false);
     }
     expect(readFileSync(join(cli.home, 'hooks', 'chosen', 'classify'), 'utf8')).toBe(
