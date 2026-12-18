@@ -1,13 +1,22 @@
 // vitrine access against a bridge in this process (src/cli/access.ts, src/server/access-routes.ts,
-// src/core/access.ts, docs/access.md): hits from each source, never a value, a session's reach,
-// the vault off, not set up and locked, the server down, a page refused, the record, --json.
+// src/core/access.ts, docs/access.md): the matching rule (every word in one thing, else partial
+// matches; whole words and plurals; filler dropped; commands capped beside the vault), hits from
+// each source, never a value, a session's reach, the vault off, not set up and locked, the server
+// down, a page refused, the record, --json.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { AccessResult } from '../src/cli/access.ts';
-import { accessQuery, accessScore, rankAccess, shellQuote } from '../src/core/access.ts';
+import {
+  ACCESS_TOOLS_CAP,
+  accessFit,
+  accessQuery,
+  rankAccess,
+  shellQuote,
+  stem,
+} from '../src/core/access.ts';
 import { saveJiraSite } from '../src/core/connections.ts';
 import { open } from '../src/core/db.ts';
 import type { Credentials } from '../src/core/providers/credentials.ts';
@@ -40,6 +49,7 @@ const MASTER = 'correct horse battery staple';
 const STAGING_PASSWORD = 'staging-Pa55word-6623';
 const DEPLOY_KEY = 'deploy-key-value-2718281';
 const BLOG_PASSWORD = 'blog-Pa55word-9931';
+const BILLING_PASSWORD = 'billing-Pa55word-4471';
 const TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
 const GH_TOKEN = 'gh-token-marker-11223344';
 const JIRA_TOKEN = 'jira-token-marker-55667788';
@@ -48,6 +58,7 @@ const SECRETS = [
   STAGING_PASSWORD,
   DEPLOY_KEY,
   BLOG_PASSWORD,
+  BILLING_PASSWORD,
   TOTP_SECRET,
   GH_TOKEN,
   JIRA_TOKEN,
@@ -156,15 +167,75 @@ describe('the pieces', () => {
 
   test('a name counts most, then keys, then a description; a hint lifts what gives it', () => {
     const q = accessQuery('staging login');
-    expect(accessScore(q, { name: 'staging admin', gives: ['login'] })).toBe(4);
-    expect(accessScore(q, { name: 'shop', keys: ['https://staging.example.com'] })).toBe(2);
-    expect(accessScore(q, { name: 'deploy', text: 'Deploys to staging' })).toBe(1);
-    // A hint word alone does not count in a description.
-    expect(accessScore(accessQuery('code review'), { name: 'x', text: 'Claude Code' })).toBe(0);
-    expect(accessScore(accessQuery('2fa code'), { name: 'billing', gives: ['code'] })).toBe(1);
+    // "login" names a kind: a thing that gives logins holds it without the word.
+    expect(accessFit(q, { name: 'staging admin', gives: ['login'] })).toEqual({
+      score: 4,
+      partial: false,
+    });
+    // Half the words, one of them not a kind: a partial fit, by keys, then by description.
+    expect(accessFit(q, { name: 'shop', keys: ['https://staging.example.com'] })).toEqual({
+      score: 2,
+      partial: true,
+    });
+    expect(accessFit(q, { name: 'deploy', text: 'Deploys to staging' })).toEqual({
+      score: 1,
+      partial: true,
+    });
+    // A hint word alone does not count in a description, nor as the only word of a partial fit.
+    expect(accessFit(accessQuery('code review'), { name: 'x', text: 'Claude Code' })).toBeNull();
+    expect(accessFit(accessQuery('2fa code'), { name: 'billing', gives: ['code'] })).toEqual({
+      score: 1,
+      partial: false,
+    });
+    expect(
+      accessFit(accessQuery('2fa code billing'), { name: 'staging admin', gives: ['code'] }),
+    ).toBeNull();
+  });
+
+  test('every word in one thing; else at least half, rounded up, and one that is not a kind', () => {
+    const q = accessQuery('staging admin login');
+    expect(accessFit(q, { name: 'staging admin', gives: ['login'] })?.partial).toBe(false);
+    // Two of three, "staging" not a kind: partial.
+    expect(accessFit(q, { name: 'admin tools', text: 'Opens the staging server' })?.partial).toBe(
+      true,
+    );
+    // One of three: no fit.
+    expect(accessFit(q, { name: 'admin tools', text: 'Opens the server' })).toBeNull();
+    // One of two is half: a fit only through a word that is not a kind.
+    expect(accessFit(accessQuery('billing token'), { name: 'billing' })?.partial).toBe(true);
+    expect(accessFit(accessQuery('billing token'), { name: 'x', gives: ['token'] })).toBeNull();
+  });
+
+  test('whole words, plurals and stems: never inside another word', () => {
     // A short word only whole.
-    expect(accessScore(accessQuery('ci'), { name: 'circle' })).toBe(0);
-    expect(accessScore(accessQuery('ci'), { name: 'ci runner' })).toBe(3);
+    expect(accessFit(accessQuery('ci'), { name: 'circle' })).toBeNull();
+    expect(accessFit(accessQuery('ci runner'), { name: 'ci runner' })?.score).toBe(6);
+    // Never inside another word, nor the word asked as the start of a longer one.
+    expect(accessFit(accessQuery('deploy'), { name: 'redeploy' })).toBeNull();
+    expect(accessFit(accessQuery('deploy'), { name: 'x', text: 'deploying the shop' })).toBeNull();
+    expect(accessFit(accessQuery('stage'), { name: 'x', text: 'the staging server' })).toBeNull();
+    // A word of the thing (four letters or more) that begins the word asked: its stem.
+    expect(accessFit(accessQuery('administrator'), { name: 'staging admin' })?.score).toBe(3);
+    // Plurals, both ways.
+    expect(stem('logins')).toBe('login');
+    expect(stem('access')).toBe('access');
+    expect(stem('status')).toBe('status');
+    expect(stem('has')).toBe('has');
+    expect(stem('entries')).toBe('entry');
+    expect(accessFit(accessQuery('screenshots'), { name: 'x', text: 'Take a screenshot' })).toEqual(
+      { score: 1, partial: false },
+    );
+    expect(accessFit(accessQuery('screenshot'), { name: 'x', text: 'Two screenshots' })).toEqual({
+      score: 1,
+      partial: false,
+    });
+    expect(accessQuery('logins').hints).toEqual(accessQuery('login').hints);
+  });
+
+  test('filler alone asks nothing', () => {
+    expect(accessQuery('zzz-nothing-like-this').words).toEqual(['zzz']);
+    expect(accessQuery('how can I find something like that').words).toEqual([]);
+    expect(accessQuery('should there be stuff missing without help').words).toEqual([]);
   });
 
   test('ranked best first, far worse ones left out, at most the limit', () => {
@@ -181,6 +252,25 @@ describe('the pieces', () => {
         12,
       ),
     ).toHaveLength(12);
+  });
+
+  test('partial fits only when nothing fits whole', () => {
+    const whole = hit({ name: 'whole', score: 2 });
+    const part = hit({ name: 'part', score: 9, partial: true });
+    expect(rankAccess([part, whole]).map((h) => h.name)).toEqual(['whole']);
+    expect(rankAccess([part]).map((h) => h.name)).toEqual(['part']);
+  });
+
+  test('commands and skills take at most five places beside a vault entry or a connection', () => {
+    const tools = Array.from({ length: 8 }, (_, i) => hit({ name: `c${i}`, score: 3 }));
+    const skills = [hit({ name: 's', kind: 'skill', score: 3 })];
+    const entry = hit({ name: 'entry', kind: 'vault', score: 3 });
+    const beside = rankAccess([...tools, ...skills, entry]);
+    expect(beside[0]?.name).toBe('entry');
+    expect(beside.filter((h) => h.kind === 'command' || h.kind === 'skill')).toHaveLength(
+      ACCESS_TOOLS_CAP,
+    );
+    expect(rankAccess([...tools, ...skills])).toHaveLength(9);
   });
 
   test('a shell value is quoted', () => {
@@ -234,6 +324,50 @@ describe('vitrine access', () => {
       fields: [{ name: 'key', value: DEPLOY_KEY }],
     });
     createEntry(vault, { vaultId: blog.id, name: 'blog admin', password: BLOG_PASSWORD });
+    createEntry(vault, {
+      name: 'Billing',
+      site: 'https://billing.example.com',
+      username: 'finance',
+      password: BILLING_PASSWORD,
+      totp: TOTP_SECRET,
+    });
+  });
+
+  test('"staging admin login": the entry named so, not every command with "admin" in it', async () => {
+    const run = await access(['staging admin login']);
+    expect(run.code).toBe(0);
+    expect(run.out).toContain('staging admin  [vault entry]');
+    expect(run.out).not.toContain('[command]');
+    expect(run.out).not.toContain('Billing');
+    expect(run.out).not.toContain('Partial matches');
+  });
+
+  test('"2fa code for billing": the Billing entry, which holds a 2FA secret', async () => {
+    const run = await access(['2fa code for billing']);
+    expect(run.code).toBe(0);
+    expect(run.out).toContain('1. Billing  [vault entry]');
+    expect(run.out).toContain('vitrine vault code "Billing"');
+    expect(run.out).not.toContain('staging admin');
+    noSecret(run);
+  });
+
+  test('"logins" finds what "login" finds', async () => {
+    const names = async (word: string) =>
+      (JSON.parse((await access([word, '--json'])).out) as AccessResult).hits.map((h) => h.name);
+    const login = await names('login');
+    expect(login).toContain('staging admin');
+    expect(await names('logins')).toEqual(login);
+  });
+
+  test('words found in different things only: partial matches, said as such', async () => {
+    const run = await access(['billing zebrafjord']);
+    expect(run.code).toBe(0);
+    expect(run.out).toContain('No one thing holds every word of "billing zebrafjord".');
+    expect(run.out).toContain('Partial matches:');
+    expect(run.out).toContain('Billing  [vault entry]');
+    const json = JSON.parse((await access(['billing zebrafjord', '--json'])).out) as AccessResult;
+    expect(json.partial).toBe(true);
+    expect(json.hits.every((h) => h.partial === true)).toBe(true);
   });
 
   test('a vault entry: what it is, where, that this session may use it, the commands; no value', async () => {
@@ -306,6 +440,13 @@ describe('vitrine access', () => {
     noSecret(run);
   });
 
+  test('filler around one unknown word: nothing found, exit 1, not 27 commands', async () => {
+    const run = await access(['zzz-nothing-like-this']);
+    expect(run.code).toBe(1);
+    expect(run.out).toContain('Vitrine has nothing matching "zzz-nothing-like-this".');
+    expect(run.out).not.toContain('[command]');
+  });
+
   test('nothing found: says so, lists what was searched, sends to ask_owner; exit 1', async () => {
     const run = await access(['zebrafjord']);
     expect(run.code).toBe(1);
@@ -367,6 +508,11 @@ describe('vitrine access', () => {
     const uses = db.select().from(t.vaultUses).where(eq(t.vaultUses.act, 'access')).all();
     expect(uses.length).toBeGreaterThanOrEqual(10);
     expect(uses.some((u) => u.detail?.startsWith('access "zebrafjord": nothing found'))).toBe(true);
+    expect(
+      uses.some((u) =>
+        /^access "billing zebrafjord": \d+ partial matches \(vault 1,/.test(u.detail ?? ''),
+      ),
+    ).toBe(true);
     expect(
       uses.some((u) => /^access "staging admin login": \d+ found \(vault 1,/.test(u.detail ?? '')),
     ).toBe(true);

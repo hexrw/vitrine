@@ -45,7 +45,7 @@ const ORDER = [
   'session import-herdr', 'session daemon',
 ];
 // biome-ignore format: a list
-const COMMANDS: CommandSpec[] = [
+export const COMMANDS: CommandSpec[] = [
   ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...SLOT,
   ...SESSION, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...VAULT,
   ...accessCommands(() => COMMANDS),

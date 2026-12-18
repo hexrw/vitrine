@@ -9,8 +9,9 @@
 import {
   ACCESS_LIMIT,
   type AccessQuery,
+  accessFit,
+  accessPool,
   accessQuery,
-  accessScore,
   clipLine,
   rankAccess,
   shellQuote,
@@ -30,6 +31,8 @@ export interface AccessResult {
   /** How many things fit, before the list is cut to the best. */
   found: number;
   hits: AccessHit[];
+  /** No one thing holds every word: the hits are partial matches. */
+  partial: boolean;
   vault: { state: AccessVaultState | 'not-searched'; message: string | null };
   searched: string[];
   notSearched: string[];
@@ -39,16 +42,23 @@ export interface AccessResult {
   next: string | null;
 }
 
-/** Vitrine's own commands and the question tool, scored against the words. */
-export function localHits(q: AccessQuery, commands: readonly CommandSpec[]): AccessHit[] {
+/** The commands a session asking the owner already uses: never an answer to its question. */
+const ASKING = new Set(['question', 'action', 'access']);
+
+/**
+ * Vitrine's own commands (by name and one-line summary) and the question tool, fitted to the
+ * words. `asking`: for a session asking the owner, without the ways of asking themselves.
+ */
+export function localHits(
+  q: AccessQuery,
+  commands: readonly CommandSpec[],
+  asking = false,
+): AccessHit[] {
   const hits: AccessHit[] = [];
   for (const spec of commands) {
-    if (spec.name === 'access') continue;
-    const score = accessScore(q, {
-      name: spec.name,
-      text: [spec.summary, ...(spec.details ?? [])].join(' '),
-    });
-    if (score <= 0) continue;
+    if (spec.name === 'access' || (asking && ASKING.has(spec.name))) continue;
+    const fit = accessFit(q, { name: spec.name, text: spec.summary });
+    if (!fit) continue;
     hits.push({
       kind: 'command',
       name: `vitrine ${spec.name}`,
@@ -57,15 +67,18 @@ export function localHits(q: AccessQuery, commands: readonly CommandSpec[]): Acc
       usable: true,
       reach: 'yes: any session',
       use: [spec.examples?.[0] ?? `vitrine ${spec.name}`, `vitrine help ${spec.name}`],
-      score,
+      score: fit.score,
+      partial: fit.partial,
     });
   }
-  const ask = accessScore(q, {
-    name: 'ask_owner',
-    keys: ['question', 'ask the owner', 'human', 'approval', 'decision'],
-    text: ASK_DESCRIPTION,
-  });
-  if (ask > 0) {
+  const ask = asking
+    ? null
+    : accessFit(q, {
+        name: 'ask_owner',
+        keys: ['question', 'ask the owner', 'human', 'approval', 'decision'],
+        text: ASK_DESCRIPTION,
+      });
+  if (ask) {
     hits.push({
       kind: 'tool',
       name: 'ask_owner',
@@ -77,7 +90,8 @@ export function localHits(q: AccessQuery, commands: readonly CommandSpec[]): Acc
         'the ask_owner tool',
         'vitrine question "<the decision>" --default "<what you do meanwhile>"',
       ],
-      score: ask,
+      score: ask.score,
+      partial: ask.partial,
     });
   }
   return hits;
@@ -91,11 +105,21 @@ export function nextStep(words: string): string {
   );
 }
 
+/** Where a search comes from: a session's own `vitrine access`, or Vitrine as a session asks. */
+export type AccessFrom = 'command' | 'question' | 'action';
+
+interface AskServer {
+  words: string;
+  /** Vitrine's own commands found holding every word, and holding part of them. */
+  commands: number;
+  partial: number;
+  from: AccessFrom;
+  /** The session to send, when the caller knows it; else this shell's. */
+  sessionId?: string | null;
+}
+
 /** Asks the server; a failure comes back as its reason, in a line. */
-async function ask(
-  words: string,
-  commands: number,
-): Promise<{ answer: AccessResponse } | { why: string }> {
+async function ask(a: AskServer): Promise<{ answer: AccessResponse } | { why: string }> {
   let token: string;
   try {
     token = terminalToken();
@@ -103,9 +127,11 @@ async function ask(
     return { why: 'the terminal token could not be read: is Vitrine installed? (vitrine doctor)' };
   }
   const headers: Record<string, string> = { 'x-vitrine-token': token };
-  const sid = sentSession();
+  const sid = a.sessionId ?? sentSession();
   if (sid) headers[SESSION_HEADER] = sid;
-  const query = `?q=${encodeURIComponent(words)}&commands=${commands}`;
+  const query =
+    `?q=${encodeURIComponent(a.words)}&commands=${a.commands}&partial=${a.partial}` +
+    (a.from === 'command' ? '' : `&from=${a.from}`);
   let res: Response;
   try {
     res = await fetch(`${base()}${PREFIX}${query}`, {
@@ -124,6 +150,50 @@ async function ask(
   return { answer: body as AccessResponse };
 }
 
+/** A skill on asking the owner: never an answer to a session's question. */
+const askingSkill = (h: AccessHit) => h.kind === 'skill' && /(^|[:/])vitrine-ask$/.test(h.name);
+
+/**
+ * The search `vitrine access` runs, for its words: the server's sources (the vault, the
+ * connections, the skills, as the session's reach allows) and Vitrine's own commands, ranked
+ * together. `from` other than `command`: Vitrine looks as a session asks the owner (ask-check.ts),
+ * and the ways of asking themselves are left out.
+ */
+export async function lookUp(
+  q: AccessQuery,
+  list: readonly CommandSpec[],
+  opts: { from?: AccessFrom; sessionId?: string | null } = {},
+): Promise<AccessResult> {
+  const from = opts.from ?? 'command';
+  const asking = from !== 'command';
+  const local = localHits(q, list, asking);
+  const whole = local.filter((h) => h.partial !== true).length;
+  const asked = await ask({
+    words: q.text,
+    commands: whole,
+    partial: local.length - whole,
+    from,
+    sessionId: opts.sessionId ?? null,
+  });
+  const answer = 'answer' in asked ? asked.answer : null;
+  const all = [...(answer?.hits ?? []).filter((h) => !asking || !askingSkill(h)), ...local];
+  const hits = rankAccess(all, ACCESS_LIMIT);
+  const ownSearch = `Vitrine's commands (${list.length}) and its question tool (ask_owner), by name and summary`;
+  return {
+    words: q.text,
+    found: accessPool(all).length,
+    hits,
+    partial: hits.length > 0 && hits.every((h) => h.partial === true),
+    vault: answer ? answer.vault : { state: 'not-searched', message: null },
+    searched: [...(answer?.searched ?? []), ownSearch],
+    notSearched: answer
+      ? answer.notSearched
+      : ['the vault, the connections and the skills: the server did not answer'],
+    server: 'why' in asked ? asked.why : null,
+    next: hits.length === 0 ? nextStep(q.text) : null,
+  };
+}
+
 const KIND: Record<AccessHit['kind'], string> = {
   vault: 'vault entry',
   connection: 'connection',
@@ -131,6 +201,22 @@ const KIND: Record<AccessHit['kind'], string> = {
   tool: 'tool',
   skill: 'skill',
 };
+
+/** The things found, numbered: what each is, where, whether this session may use it, how. */
+export function hitLines(hits: readonly AccessHit[]): string[] {
+  const lines: string[] = [];
+  hits.forEach((h, i) => {
+    lines.push('');
+    lines.push(`${i + 1}. ${h.name}  [${KIND[h.kind]}]`);
+    lines.push(`   ${h.what}`);
+    lines.push(`   where: ${h.where}`);
+    lines.push(`   may this session use it: ${h.reach}`);
+    h.use.forEach((step, n) => {
+      lines.push(`   ${n === 0 ? 'use:' : '    '} ${step}`);
+    });
+  });
+  return lines;
+}
 
 /** The text a person or a session reads. */
 export function accessText(r: AccessResult): string {
@@ -141,19 +227,13 @@ export function accessText(r: AccessResult): string {
   if (lines.length > 0) lines.push('');
   if (r.hits.length > 0) {
     const shown = r.hits.length < r.found ? ` (the best ${r.hits.length} of ${r.found})` : '';
+    const things = r.found === 1 ? '1 thing' : `${r.found} things`;
     lines.push(
-      `Vitrine has ${r.found === 1 ? '1 thing' : `${r.found} things`} for ${quoted}${shown}:`,
+      r.partial
+        ? `No one thing holds every word of ${quoted}. Partial matches: ${things} holding at least half of them${shown}:`
+        : `Vitrine has ${things} for ${quoted}${shown}:`,
     );
-    r.hits.forEach((h, i) => {
-      lines.push('');
-      lines.push(`${i + 1}. ${h.name}  [${KIND[h.kind]}]`);
-      lines.push(`   ${h.what}`);
-      lines.push(`   where: ${h.where}`);
-      lines.push(`   may this session use it: ${h.reach}`);
-      h.use.forEach((step, n) => {
-        lines.push(`   ${n === 0 ? 'use:' : '    '} ${step}`);
-      });
-    });
+    lines.push(...hitLines(r.hits));
   } else if (r.server) {
     lines.push(`Nothing for ${quoted} among Vitrine's commands, the only part searched.`);
   } else if (r.vault.state !== 'searched') {
@@ -178,28 +258,10 @@ export function accessCommands(commands: () => readonly CommandSpec[]): CommandS
     if (q.words.length === 0) {
       die('say what you need in a few words, e.g. vitrine access "staging admin login"', 2);
     }
-    const list = commands();
-    const local = localHits(q, list);
-    const asked = await ask(q.text, local.length);
-    const answer = 'answer' in asked ? asked.answer : null;
-    const all = [...(answer?.hits ?? []), ...local];
-    const hits = rankAccess(all, ACCESS_LIMIT);
-    const ownSearch = `Vitrine's commands (${list.length}) and its question tool (ask_owner), by name and description`;
-    const result: AccessResult = {
-      words: q.text,
-      found: all.filter((h) => h.score > 0).length,
-      hits,
-      vault: answer ? answer.vault : { state: 'not-searched', message: null },
-      searched: [...(answer?.searched ?? []), ownSearch],
-      notSearched: answer
-        ? answer.notSearched
-        : ['the vault, the connections and the skills: the server did not answer'],
-      server: 'why' in asked ? asked.why : null,
-      next: hits.length === 0 ? nextStep(q.text) : null,
-    };
+    const result = await lookUp(q, commands());
     console.log(input.flag('json') ? JSON.stringify(result, null, 2) : accessText(result));
     if (result.server) process.exitCode = 3;
-    else if (hits.length === 0) process.exitCode = 1;
+    else if (result.hits.length === 0) process.exitCode = 1;
   }
 
   return [
@@ -215,6 +277,9 @@ export function accessCommands(commands: () => readonly CommandSpec[]): CommandS
           'question tool. Each thing found says what it is, where it lives, whether this session ' +
           'may use it and the exact command to use it, the best first, at most ' +
           `${ACCESS_LIMIT}.`,
+        'A thing is found when it holds every word you give, as a whole word or its plural (a ' +
+          'kind such as login, code or token is held by a thing that gives one). When none does, ' +
+          'the things holding at least half of the words are shown, said to be partial matches.',
         'Nothing found: it says so, lists what it searched, and tells you to ask the owner with ' +
           'ask_owner, saying Vitrine was searched. A vault that is off or locked is said as such, ' +
           'never as nothing. Every search is recorded with its words and how many things it ' +

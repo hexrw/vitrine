@@ -6,18 +6,18 @@ Files: the command `src/cli/access.ts`, its route `src/server/access-routes.ts`,
 
 ## What it searches
 
-By the words asked, any case; filler words ("for", "my", "need") are dropped. A word of three letters or more is found inside a longer one ("stag" finds "staging"), a shorter one only whole ("ci").
+By the words asked, any case; filler words ("for", "my", "need", "nothing", "like", "where", "missing", "help" and the rest of `STOP` in `src/core/access.ts`) are dropped. A word asked is found in a thing as a whole word or its plural ("logins" finds "login", "screenshot" finds "screenshots"), or when a word of the thing of four letters or more begins it ("admin" for "administrator"). Never inside another word, and never the other way round: "like" finds neither "unlike" nor "likely", "deploy" not "redeploy" nor "deploying". A plural is a final "s" dropped, except after "ss", "us" or "is" ("access", "status"), and "ies" read as "y" ("entries", "entry").
 
 | Source | Matched on | Searched by |
 |---|---|---|
 | The vault's entries this caller may use (Global and its project's vaults, as `vitrine vault`; a shell outside any session, Global alone) | Name, site, user name, custom fields' names | The server |
 | The GitHub, GitLab and Jira logins Vitrine reads (Settings' Connections, `src/core/connection-list.ts`) | Provider, host, address, account, the projects that use it | The server |
 | The skills on this machine (`src/core/skills.ts`), turned-off ones left out | Name, source, description | The server |
-| Vitrine's own commands and the question tool (ask_owner) | Name, summary, help text | The command |
+| Vitrine's own commands and the question tool (ask_owner) | Name and one-line summary | The command |
 
 Not searched: the MCP servers configured in Claude Code. Vitrine does not read their settings, and the output says so, so the session checks its own tool list.
 
-A thing fits by 3 for each word in its name, 2 in its site, host or user name, 1 in its description; a word that only names a kind ("login", "password", "2fa", "code", "token", "api") does not count in a description, and adds 1 to the things that give that kind (an entry with a 2FA secret for "code"). Words that only name kinds ("2fa code") find every thing of that kind. The best come first, at most 12; one under a third of the best score is left out.
+A thing is found when it holds every word asked. A word that only names a kind ("login", "password", "2fa", "code", "token", "api") is held by a thing that gives that kind without being written in it (an entry with a 2FA secret holds "code"), and does not count in a description. So "2fa code for billing" finds the entry Billing with a 2FA secret, and "staging admin login" the entry staging admin, not every command whose summary says "admin". When no thing holds every word, the things holding at least half of them, rounded up, among them one word that does not merely name a kind, are shown under a line saying they are partial matches; one word is all or nothing. A fit scores 3 for each word in its name, 2 in its site, host or user name, 1 in its description, and 1 for each kind asked that it gives. The best come first, at most 12; one under a third of the best score is left out; when a vault entry or a connection fits, commands and skills take at most 5 of the places.
 
 ## What it prints
 
@@ -31,11 +31,13 @@ For each thing found: its name and kind, what it is (an entry's site, user name 
 | A skill | The Skill tool with its name (`/name` for a command file); a skill of another project's sessions says so |
 | A command or the question tool | Its first example and `vitrine help <command>` |
 
+Partial matches are introduced as such: "No one thing holds every word of "...". Partial matches: N things holding at least half of them:".
+
 Nothing found: it says so, lists what it searched (each source with how many things it holds) and what it did not, and gives the next step: ask the owner with ask_owner (else `vitrine question`), saying what is needed and that `vitrine access` found nothing.
 
-`--json` prints the same as data: `{ words, found, hits, vault: { state, message }, searched, notSearched, server, next }`.
+`--json` prints the same as data: `{ words, found, hits, partial, vault: { state, message }, searched, notSearched, server, next }`; a partial hit has `partial: true`.
 
-Exit status: 0 something found, 1 nothing, 2 bad use (no words), 3 no answer from the server (not running, or it refused); the commands and the question tool are still searched and shown then.
+Exit status: 0 something found (partial matches too), 1 nothing, 2 bad use (no words), 3 no answer from the server (not running, or it refused); the commands and the question tool are still searched and shown then.
 
 ## What it never prints
 
@@ -55,11 +57,23 @@ With nothing found and the vault not searched, the headline says nothing was fou
 
 ## The route
 
-`GET /api/access?q=<words>&commands=<n>` on the terminals bridge, with its checks (a loopback peer or the board token, the terminal token), and on top of them a command on this machine only, as the routes of `vitrine vault`: a loopback peer, no proxy header, no `Origin` and no `Sec-Fetch-*` header (403 `{ code: 'refused' }`). The caller is found the same way: by its process, else the session id it sends (`X-Vitrine-Session`), else a shell outside any session. No words: 400. `commands` is how many of Vitrine's own commands the command found, for the record. It answers `AccessResponse`: the caller, the hits of its sources, the vault's state and message, what was and was not searched. It works with the `vault` setting off (the vault's own routes refuse then).
+`GET /api/access?q=<words>&commands=<n>&partial=<n>&from=<question|action>` on the terminals bridge, with its checks (a loopback peer or the board token, the terminal token), and on top of them a command on this machine only, as the routes of `vitrine vault`: a loopback peer, no proxy header, no `Origin` and no `Sec-Fetch-*` header (403 `{ code: 'refused' }`). The caller is found the same way: by its process, else the session id it sends (`X-Vitrine-Session`), else a shell outside any session. No words: 400. `commands` and `partial` are how many of Vitrine's own commands the command found holding every word and part of them, for the record; `from` is set when Vitrine looks as a session asks the owner (below). Each hit says `partial: true` when it holds only part of the words. It answers `AccessResponse`: the caller, the hits of its sources, the vault's state and message, what was and was not searched. It works with the `vault` setting off (the vault's own routes refuse then).
 
 ## The record
 
-Every search is one line of the vault's record (`vault_uses`, act `access`, outcome `ok`), shown on the Vault page's Uses and the Data page: who, when, and in its detail the words (at most 100 characters), how many things were found by source, or "nothing found", the vault's state and how the caller was found. Never a value. The owner sees there what sessions looked for and did not find.
+Every search is one line of the vault's record (`vault_uses`, act `access`, outcome `ok`), shown on the Vault page's Uses and the Data page: who, when, and in its detail the words (at most 100 characters), how many things were found by source (`N found (vault …)`, or `N partial matches (vault …)` when none holds every word), or "nothing found", the vault's state and how the caller was found. Never a value. The owner sees there what sessions looked for and did not find.
+
+## When a session asks
+
+The rule is not left to the agent alone. When a session asks the owner (`vitrine question`, the `ask_owner` tool, or a new `vitrine action --kind provide` item) and the text reads like a missing login or tool, Vitrine runs this search for that session first (`src/cli/ask-check.ts`, the rules in `src/core/access-ask.ts`).
+
+- Reads like: a word naming a login, password, code, token, account, app or tool (the kind words above without the loose ones such as "user", "code", "key"; "access", "permission", "credentials", "invite", "tool", "app"; pairs such as "api key", "sign in", "e-mail code"), with in the same sentence a word before it that needs, lacks or asks for it ("need", "have", "give", "share", "can't", "what is") or one after it that says it fails ("expired", "denied"). "Install" and a code of a kind ("the 2FA code") read so alone; a provide action item needs only the word. Any other ask is not searched.
+- The search is this one, with the same reach, recorded as `access from a question "…"` (or `from an action item`) with the words searched (up to 200 characters). The ways of asking themselves (ask_owner, `vitrine question`, `vitrine action`, the vitrine-ask skill) are left out of its hits.
+- Things found: the first ask is not recorded. The session reads "Not asked yet: Vitrine has N things that may cover "…". Use them:", the things with their commands, and "If none of them is what you need, ask again and say so: the question then goes to the owner, with a line naming what Vitrine found." (`vitrine question` and `vitrine action` exit 4.)
+- Asked again: an ask by the same session within 30 minutes that shares at least three quarters of the shorter one's words (and at least two) with an earlier turned-back ask goes through, so a session may add why the things found do not fit. Its detail (an action item's why) gains "Vitrine found N things that might cover this; the session says they do not: <names>", names only. It never blocks twice.
+- `--looked` (`looked: true` on the tool): when the record holds a `vitrine access` by this session in the last 30 minutes, the first ask goes through the same way; without one, it is turned back, saying so.
+- Nothing found: recorded, its detail gaining "Vitrine was searched: nothing matches."
+- The vault locked (or unreadable): the session is told as `vitrine access` tells it, and the ask is recorded with "The vault is locked: it was not searched."; the vault off: told, recorded with nothing added. The server not reached: told, recorded as before.
 
 ## Where agents are told
 

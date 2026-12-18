@@ -7997,16 +7997,23 @@ export interface AccessHit {
   use: string[];
   /** How well it fits the words; higher first. */
   score: number;
+  /**
+   * It holds at least half the words asked, not every one: shown only when nothing holds them
+   * all. Absent from older servers: read as false.
+   */
+  partial?: boolean;
 }
 
 /** The vault as `vitrine access` found it: searched, or why its entries could not be. */
 export type AccessVaultState = 'searched' | 'off' | 'locked' | 'not-set-up' | 'unreadable';
 
 /**
- * GET /api/access?q=<words>&commands=<n> (on the bridge, a command on this machine only): what the
- * server's sources hold that fits the words (the vault's entries this caller may use, the
- * connections, the skills), with what was searched. `commands` is how many of Vitrine's own
- * commands the command found itself, for the record.
+ * GET /api/access?q=<words>&commands=<n>&partial=<n>&from=<command|question|action> (on the
+ * bridge, a command on this machine only): what the server's sources hold that fits the words
+ * (the vault's entries this caller may use, the connections, the skills), with what was searched.
+ * `commands` and `partial` are how many of Vitrine's own commands the command found itself,
+ * holding every word and part of them, for the record; `from` says whether a session ran
+ * `vitrine access` (the default) or Vitrine looked as the session asked the owner.
  */
 export interface AccessResponse {
   caller: { sessionId: string | null; projectId: string | null; foundBy: VaultCallerFoundBy };

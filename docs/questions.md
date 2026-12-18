@@ -45,9 +45,15 @@ vitrine question "Where should the cart total go?" --default "keep it under the 
 
 `--detail` takes Markdown, or `-` for standard input. `--attach` takes an item id (`41` or `#41`) or a file; `--diagram` a Mermaid file or `-`; `--table` a CSV or TSV file. `--tip`, `--explain` and `--option-attach` describe the `--option` before them (one tip and one explanation each). `--options-only` leaves out the owner's own answer. `--wait SECONDS` (1 to 100) prints the answer when the owner gives it in time, else that the answer will arrive as a prompt.
 
+`--looked`: the session ran `vitrine access` in the last 30 minutes, for the check below.
+
+### The access check
+
+A question that reads like a missing login, password, code, token, account, app or tool is searched for first, with the search of `vitrine access` for the session (docs/access.md, "When a session asks"; `src/cli/ask-check.ts`, the same for `ask_owner`). Things found: the first ask is not recorded (exit status 4; the tool's answer says so) and lists them with the commands to use them. Nearly the same ask again within 30 minutes, or one with `--looked` after the session's own search, is recorded, its detail ending with "Vitrine found N things that might cover this; the session says they do not: <names>". Nothing found adds "Vitrine was searched: nothing matches."; a locked vault "The vault is locked: it was not searched.". Any other question is not searched.
+
 ## `ask_owner`
 
-`vitrine mcp` (`src/cli/mcp.ts`) is a stdio MCP server with one tool, `ask_owner`: up to four questions per call, each with `question`, `default`, `detail`, `options` (`label`, `tip`, `explain`, `attachments`), `multiple`, `options_only` and `attachments` (`item`, `path`, `mermaid` or `table`, with a `title`). Every string, count and size is limited in its schema and checked again by the server. Its description (about 50 words) and one line of instructions are all a session loads until the model looks the tool up.
+`vitrine mcp` (`src/cli/mcp.ts`) is a stdio MCP server with one tool, `ask_owner`: up to four questions per call, each with `question`, `default`, `detail`, `options` (`label`, `tip`, `explain`, `attachments`), `multiple`, `options_only` and `attachments` (`item`, `path`, `mermaid` or `table`, with a `title`), and beside them an optional `looked` (as `--looked`). A question the access check turns back is left out of the call and said in its answer; the others are asked and waited for as usual. Every string, count and size is limited in its schema and checked again by the server. Its description (about 50 words) and one line of instructions are all a session loads until the model looks the tool up.
 
 The session is `CLAUDE_CODE_SESSION_ID` in the server's environment: Claude Code starts one server per session and sets it there. Nothing in the tool's input names a session (an unknown field is refused), and a process without the variable is refused.
 

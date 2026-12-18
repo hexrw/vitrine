@@ -3,6 +3,7 @@
 // for later commands; `vitrine card` prints them all and what is missing.
 import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';
+import { withAskLine } from '../core/access-ask.ts';
 import { buildCard, type Card, refOf } from '../core/card.ts';
 import { verifiedText } from '../core/checks.ts';
 import type { Db } from '../core/db.ts';
@@ -40,6 +41,7 @@ import {
   type WorkRecord,
 } from '../shared/types.ts';
 import { type CommandSpec, die, type Input, type OptionSpec } from './args.ts';
+import { ASK_TURNED_BACK, checkAsk } from './ask-check.ts';
 import {
   EVIDENCE,
   isFile,
@@ -315,16 +317,31 @@ async function question(input: Input): Promise<void> {
   if (wait !== undefined && (wait < 1 || wait > WAIT_MAX_S)) {
     die(`question: --wait takes 1 to ${WAIT_MAX_S} seconds`);
   }
-  const detail = input.str('detail');
+  const given = input.str('detail');
+  const detail = given !== undefined ? await textOrStdin(given) : undefined;
   const { db, sid } = openSession(input);
   const fallback = input.str('default');
+  const text = input.str('text') ?? '';
+  // A question that reads like a missing login or tool: Vitrine looks first (ask-check.ts).
+  const checked = await checkAsk(db, sid, text, {
+    from: 'question',
+    looked: input.flag('looked'),
+    lookedName: '--looked',
+  });
+  if (checked && !checked.pass) {
+    console.log(checked.text);
+    process.exitCode = ASK_TURNED_BACK;
+    return;
+  }
+  if (checked?.text) console.log(checked.text);
+  const told = withAskLine(detail, checked?.line ?? null);
   let record: QuestionRecord;
   try {
     const [made] = await askQuestions(db, sid, [
       {
-        text: input.str('text') ?? '',
+        text,
         ...(fallback !== undefined ? { defaultAction: fallback } : {}),
-        ...(detail !== undefined ? { detail: await textOrStdin(detail) } : {}),
+        ...(told !== null ? { detail: told } : {}),
         ...(options.length > 0 ? { options } : {}),
         ...(input.flag('multiple') ? { multiple: true } : {}),
         ...(input.flag('options-only') ? { freeText: false } : {}),
@@ -840,6 +857,11 @@ export const RECORDS: CommandSpec[] = [
         'or with their next prompt, naming the question (q1 and its record id). When the ' +
         'owner answers in chat: vitrine human "..." --approved --asked --re q1 records it and ' +
         'marks q1 answered.',
+      'A question that reads like a missing login, password, code, token, account, app or tool ' +
+        'is searched for first, as vitrine access does. When Vitrine has things that may cover ' +
+        'it, the first ask is not recorded (exit status 4): it lists them with the commands to ' +
+        'use them. Asking nearly the same again within 30 minutes records it, telling the owner ' +
+        'what Vitrine found; --looked does so at once after your own vitrine access in that time.',
     ],
     session: true,
     args: [TEXT('the question')],
@@ -914,6 +936,13 @@ export const RECORDS: CommandSpec[] = [
         help:
           'wait up to this long (at most 100) and print the answer if the owner gives it; ' +
           'else it arrives as a prompt',
+      },
+      {
+        name: 'looked',
+        type: 'boolean',
+        help:
+          'you ran vitrine access for this in the last 30 minutes: a question for a login or a ' +
+          'tool is recorded at once, telling the owner what Vitrine found',
       },
     ],
     examples: [
