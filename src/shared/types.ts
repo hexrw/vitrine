@@ -545,6 +545,7 @@ export interface TimelineEntry {
 //   GET /api/usage?from=YYYY-MM-DD&to=YYYY-MM-DD&by=day|project|workItem[&limit=N][&offset=M] -> UsageRollupResponse
 //   GET /api/usage/history?from=YYYY-MM-DD&to=YYYY-MM-DD -> UsageHistoryResponse (at most 400 days)
 //   GET /api/sessions/:id/spend                    -> SessionSpendResponse
+//   GET /api/usage/limits[?refresh=1]              -> PlanLimitsResponse
 //   GET /api/days?from=YYYY-MM-DD&to=YYYY-MM-DD    -> DaysResponse
 //   GET /api/search?q=TEXT[&kind=K][&limit=N]      -> SearchResponse
 //
@@ -1088,6 +1089,73 @@ export interface SessionSpendResponse {
   /** Before this day its per-session rows are gone. */
   sessionsFrom: string;
   prices: { source: string; checked: string };
+  now: number;
+}
+
+// ---------------------------------------------------------------- plan limits
+//
+// How much of the Claude plan's limits is used and when each resets (docs/usage.md, "Plan
+// limits"), as Claude Code's Agent SDK reports them (src/core/agent/limits.ts) on a run Vitrine
+// makes anyway, or on one it opens only to ask.
+//
+//   GET /api/usage/limits[?refresh=1]  -> PlanLimitsResponse (refresh: the owner's click, at most
+//                                         once per 5 minutes)
+
+/** five-hour: the rolling 5-hour window; weekly: the 7-day one; weekly-model: one model's 7 days. */
+export type PlanLimitKind = 'five-hour' | 'weekly' | 'weekly-model' | 'other';
+export type PlanLimitSeverity = 'normal' | 'warning' | 'critical';
+
+export interface PlanLimitWindow {
+  /** The source's own name for it (five_hour, seven_day, model:Fable): one window per key. */
+  key: string;
+  kind: PlanLimitKind;
+  /** The source's label where it gives one (a model's name), else its key in words. */
+  label: string;
+  /** Share of the window used, 0 to 100. */
+  usedPercent: number;
+  /** When the window resets, ms since the epoch; null when not given. */
+  resetsAt: number | null;
+  /** Only when the source says it (a rate-limit event's warning); null otherwise. */
+  severity?: PlanLimitSeverity | null;
+  /** When this window's figure was read, ms; a rate-limit event can be newer than the rest. */
+  readAt?: number | null;
+}
+
+export interface PlanLimits {
+  /** When they were read, ms since the epoch. */
+  readAt: number;
+  /** The login's label (an email or an organization) when Claude Code gives one; never a secret. */
+  account?: string | null;
+  /** The plan's type (pro, max, team, enterprise) when given. */
+  plan?: string | null;
+  windows: PlanLimitWindow[];
+}
+
+/**
+ * Why the limits are not known: not-a-subscription (an API key, Bedrock, Vertex, a login without
+ * the profile scope), no-login (Claude Code is not signed in), unavailable (the read failed or
+ * the usage endpoint answered nothing), unsupported (this Claude Code SDK has no such method).
+ */
+export type PlanLimitsReason = 'not-a-subscription' | 'no-login' | 'unavailable' | 'unsupported';
+
+export type PlanLimitsRead =
+  | { ok: true; limits: PlanLimits }
+  | { ok: false; reason: PlanLimitsReason; detail?: string | null };
+
+export interface PlanLimitsResponse {
+  /** The latest limits read, however old (`limits.readAt` says when); null before the first. */
+  limits: PlanLimits | null;
+  /**
+   * Why the last read gave none: a PlanLimitsReason, `not-read` (nothing read yet) or `off` (the
+   * planLimits setting is off). Null when the last read gave limits.
+   */
+  reason: PlanLimitsReason | 'not-read' | 'off' | null;
+  /** When the last read was tried, ms; null before the first. */
+  checkedAt: number | null;
+  /** The earliest the next read may run (the owner's Refresh included). */
+  nextReadAt: number | null;
+  /** planLimitsWarnAt: the percent from which a window counts as near its limit. */
+  warnAt: number;
   now: number;
 }
 
@@ -1690,6 +1758,12 @@ export interface AppSettings {
   usageDayKeepDays?: number | null;
   /** Cost at list price shown beside tokens. Default true. */
   usageShowCost?: boolean;
+  /** Read the plan's limits when Vitrine runs a Claude turn anyway (docs/usage.md). Default true. */
+  planLimits?: boolean;
+  /** Also read them by themselves every 10 minutes while a page is open. Default false. */
+  planLimitsRefresh?: boolean;
+  /** The percent from which a window is near its limit; 0: only Claude Code's own warning. Default 90. */
+  planLimitsWarnAt?: number;
   /** Which permission prompts are accepted by themselves (docs/chat.md). Default 'nothing'. */
   autoAccept?: AutoAcceptKinds;
   /** Seconds a prompt waits for the owner before it is accepted, 0 to 600. Default 20. */

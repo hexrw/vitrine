@@ -92,7 +92,7 @@ export async function checkClaude(): Promise<ClaudeCheck> {
 }
 
 /** What claude says when it has no login it can use, or its API key is refused. */
-const NO_LOGIN =
+export const NO_LOGIN =
   /failed to authenticate|not logged in|invalid api key|please run \/login|authentication_error|oauth (token|session)/i;
 
 /**

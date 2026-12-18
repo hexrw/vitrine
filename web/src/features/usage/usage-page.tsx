@@ -45,6 +45,7 @@ import {
 } from '@/lib/usage-history';
 import { cn } from '@/lib/utils';
 import { Chips } from '../session/insights/parts';
+import { PlanLimits } from './plan-limits';
 import { SessionPart } from './session-part';
 import { TimeSection } from './time-section';
 
@@ -406,6 +407,7 @@ export function UsagePage() {
     <PageFrame crumb={USAGE.title} underBoard={false}>
       <PageTitle>{USAGE.title}</PageTitle>
       <p className="mt-1 max-w-3xl text-muted-foreground">{USAGE.intro}</p>
+      <PlanLimits className="mt-4 max-w-3xl" />
       <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3">
         <Chips
           label={USAGE.range}

@@ -11,6 +11,7 @@
 // refresh pull requests and work items from their providers (src/core/sync.ts).
 import { existsSync, type FSWatcher, watch } from 'node:fs';
 import { join } from 'node:path';
+import { watchTurns } from '../core/agent/driver.ts';
 import { sweepAttachments } from '../core/attachments.ts';
 import { tellAccepted, verdictFor } from '../core/auto-accept.ts';
 import { sweepTemporary } from '../core/backup.ts';
@@ -47,6 +48,7 @@ import { Helper, type HelperOptions, helperFolder } from './helper/service.ts';
 import { Reviewer, type ReviewerOptions } from './improve/service.ts';
 import { InboxEvents } from './inbox-events.ts';
 import { lifecycleSweep } from './lifecycle.ts';
+import { PlanLimitsService, readAlone } from './limits.ts';
 import { LoadLog } from './load-log.ts';
 import { serverAnswers } from './master/acts.ts';
 import { Master, type MasterOptions, masterFolder } from './master/service.ts';
@@ -236,6 +238,17 @@ export function serve({
   const loadLog = new LoadLog();
   setTaskSink((name, ms) => loadLog.task(name, ms));
   const stopLoopWatch = loadLog.watchLoop();
+  // The plan's limits (src/server/limits.ts): asked of every turn's open Query through the
+  // driver's watcher; a Query of their own on the owner's Refresh, or every 10 minutes while a
+  // page is open when planLimitsRefresh is on.
+  const planLimits = new PlanLimitsService({
+    db,
+    notify: () => hub.notify(),
+    onClients: (fn) => hub.onClients(fn),
+    clients: () => hub.clients,
+    readAlone: () => readAlone({ ...helperOptions, folder: helperFolder() }),
+  });
+  watchTurns(planLimits.watcher());
   const app = createApp({
     db,
     hub,
@@ -244,6 +257,7 @@ export function serve({
     chat,
     gateLog,
     loadLog,
+    planLimits,
     ...(github?.credentials ? { credentials: github.credentials } : {}),
   });
   // Hosted sessions' terminals: REST and a WebSocket relayed to the session daemon. The pages
@@ -521,6 +535,8 @@ export function serve({
       clearInterval(lifecycling);
       await scheduler.stop();
       inbox.stop();
+      watchTurns(null);
+      planLimits.stop();
       slot.close();
       terminals.close();
       stopWatching();

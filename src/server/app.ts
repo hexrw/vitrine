@@ -124,6 +124,7 @@ import { GateLog, sameOrigin } from './gate.ts';
 import { releaseHeadBody } from './head.ts';
 import { iconRoutes } from './icon-routes.ts';
 import { inboxRoutes } from './inbox-routes.ts';
+import type { PlanLimitsService } from './limits.ts';
 import type { LoadLog } from './load-log.ts';
 import { reminderRoutes } from './reminder-routes.ts';
 import { sectionRoutes } from './section-routes.ts';
@@ -238,6 +239,8 @@ export interface AppOptions {
   gateLog?: GateLog;
   /** Slow requests, loop lags and slow tasks (src/server/load-log.ts), on GET /api/gate's `load`. */
   loadLog?: LoadLog;
+  /** The plan's limits (src/server/limits.ts), for GET /api/usage/limits; none when not given. */
+  planLimits?: PlanLimitsService;
   /** Where icons' drawings come from (src/core/icon-source.ts); one is made when not given. */
   icons?: IconSource;
 }
@@ -474,6 +477,7 @@ export function createApp({
   loadLog,
   icons = new IconSource({ allowed: () => getSettings(db).iconFetch !== false }),
   credentials,
+  planLimits,
 }: AppOptions) {
   const app = new Hono();
   let githubCredentials: Credentials | undefined = credentials;
@@ -751,7 +755,7 @@ export function createApp({
   inboxRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
   reminderRoutes(app, db, { notify: () => hub.notify() });
   suggestionRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
-  usageRoutes(app, db, { indexer });
+  usageRoutes(app, db, { indexer, ...(planLimits ? { limits: planLimits } : {}) });
   iconRoutes(app, db, icons, { notify: (sessions) => hub.notify(sessions) });
 
   // -------------------------------------------------- heavy slot: what is heavy

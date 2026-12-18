@@ -954,6 +954,34 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     nullable: 'keep them for good',
     helper: 'never',
   },
+  planLimits: {
+    group: 'usage',
+    type: 'boolean',
+    label: 'Read plan limits',
+    description:
+      'How much of your plan’s 5-hour and weekly limits is used, asked of Claude Code when Vitrine runs the helper, the master agent, the reviewer or a routine anyway. Claude Code reads them with its own login; Vitrine never sees it.',
+    default: true,
+  },
+  planLimitsRefresh: {
+    group: 'usage',
+    type: 'boolean',
+    label: 'Refresh plan limits by themselves',
+    description:
+      'Also ask every 10 minutes while a Vitrine page is open, by starting Claude Code for a moment without sending it anything. Nothing is asked while no page is open.',
+    default: false,
+  },
+  planLimitsWarnAt: {
+    group: 'usage',
+    type: 'number',
+    label: 'Warn about a plan limit at',
+    description:
+      'A window used this much or more shows on the Usage page’s summary and raises an Inbox notification, once per window until it resets. 0: only when Claude Code itself warns.',
+    default: 90,
+    min: 0,
+    max: 100,
+    step: 1,
+    unit: '%',
+  },
 
   // -------------------------------------------------------- permission prompts
   autoAccept: {

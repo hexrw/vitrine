@@ -11,14 +11,27 @@ import { getSettings } from '../core/settings.ts';
 import { PRICES, readSessionSpend, usageHistory } from '../core/spend.ts';
 import * as store from '../core/store.ts';
 import { freshSpend } from '../core/usage-tail.ts';
-import type { SessionSpendResponse, UsageHistoryResponse } from '../shared/types.ts';
+import type {
+  PlanLimitsResponse,
+  SessionSpendResponse,
+  UsageHistoryResponse,
+} from '../shared/types.ts';
+import type { PlanLimitsService } from './limits.ts';
 
 /** The longest range a page may ask for. */
 export const MAX_HISTORY_DAYS = 400;
 const SESSION_ID = /^[\w.-]{1,128}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-export function usageRoutes(app: Hono, db: Db, options: { indexer: Pick<Indexer, 'request'> }) {
+export function usageRoutes(
+  app: Hono,
+  db: Db,
+  options: {
+    indexer: Pick<Indexer, 'request'>;
+    /** The plan's limits (src/server/limits.ts); absent: GET /api/usage/limits says not read. */
+    limits?: Pick<PlanLimitsService, 'response' | 'refresh'>;
+  },
+) {
   // The comparisons a session's page shows, kept as the server's check keeps its own.
   let baselines: Baselines | null = null;
   const baselinesFor = (floor: number): Baselines => {
@@ -39,6 +52,25 @@ export function usageRoutes(app: Hono, db: Db, options: { indexer: Pick<Indexer,
       );
     }
     return c.json(usageHistory(db, from, to) satisfies UsageHistoryResponse);
+  });
+
+  // The plan's limits as last read. refresh=1 is the owner's Refresh: a read of its own, which the
+  // service runs at most once per 5 minutes; without it nothing is read.
+  app.get('/api/usage/limits', async (c) => {
+    const limits = options.limits;
+    if (!limits) {
+      const warnAt = getSettings(db).planLimitsWarnAt ?? 90;
+      return c.json({
+        limits: null,
+        reason: 'not-read',
+        checkedAt: null,
+        nextReadAt: null,
+        warnAt,
+        now: Date.now(),
+      } satisfies PlanLimitsResponse);
+    }
+    if (c.req.query('refresh') === '1') await limits.refresh();
+    return c.json(limits.response() satisfies PlanLimitsResponse);
   });
 
   app.get('/api/sessions/:id/spend', (c) => {

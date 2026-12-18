@@ -48,6 +48,7 @@ import { installCheck } from '../hooks/install-check.ts';
 import { questionToolLine, readMcpEntry } from '../hooks/question-tool.ts';
 import { installedHooks, preToolSees } from '../hooks/settings.ts';
 import { refusalSummary } from '../server/gate.ts';
+import { planLimitsLine } from '../server/limits.ts';
 import { loadSummary } from '../server/load-log.ts';
 import type { GateResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
@@ -509,6 +510,7 @@ async function doctor(input: Input): Promise<void> {
   issueKeyLines(db).forEach((text, i) => {
     line(i === 0 ? 'issue keys' : '', text);
   });
+  line('limits', planLimitsLine(db));
   const model = classifierModel();
   line(
     'classifier',

@@ -1,15 +1,17 @@
 // The heavy-use notice at the top of a flagged session's page and its terminal: what it uses
 // against usual, in figures and in plain words (which subagent, cache writes after the cache
 // expired, a long run, a huge context), with a link to its part of the Usage page. It asks for
-// the session's spending only when the session is flagged, so a calm session costs nothing.
+// the session's spending only when the session is flagged, so a calm session costs nothing. A
+// plan limit at planLimitsWarnAt or past it adds a line: what this use is eating into.
 import type { HeavyMark } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ChevronRight, Flame } from 'lucide-react';
 import { useId, useState } from 'react';
 import { sessionSpendQuery } from '@/api/page-queries';
-import { settingsQuery } from '@/api/queries';
+import { planLimitsQuery, settingsQuery } from '@/api/queries';
 import { USAGE } from '@/lib/glossary-usage';
+import { limitsSummary } from '@/lib/plan-limits';
 import { heavyTone, noticeOf } from '@/lib/usage-history';
 import { cn } from '@/lib/utils';
 
@@ -27,6 +29,7 @@ function Body({
   const spend = useQuery(sessionSpendQuery(sessionId)).data;
   const cost =
     useQuery({ ...settingsQuery, select: (r) => r.settings.usageShowCost ?? true }).data ?? true;
+  const plan = limitsSummary(useQuery(planLimitsQuery).data);
   const [open, setOpen] = useState(!compact);
   const listId = useId();
   const notice = spend ? noticeOf({ ...spend, heavy: spend.heavy ?? heavy }, cost) : null;
@@ -77,6 +80,17 @@ function Body({
         </Link>
       </div>
       <p className="text-muted-foreground text-xs sm:pl-6">{notice.figures}</p>
+      {plan && (
+        <p
+          data-plan-limit={plan.tone}
+          className={cn(
+            'text-xs sm:pl-6',
+            plan.tone === 'critical' ? 'text-destructive' : 'text-waiting-ink',
+          )}
+        >
+          {plan.text}
+        </p>
+      )}
       {open && notice.reasons.length > 0 && (
         <ul id={listId} className="grid list-disc gap-0.5 pl-5 text-xs sm:pl-10">
           {notice.reasons.map((r) => (

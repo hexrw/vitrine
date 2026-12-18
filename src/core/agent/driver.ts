@@ -16,6 +16,7 @@ import type { SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sd
 import type { ZodRawShape, z } from 'zod';
 import { HELPER_ENV } from '../classify.ts';
 import { claudeChildEnv } from '../claude-env.ts';
+import { type LimitInfo, limitInfoOf } from './limits.ts';
 
 type SdkModule = typeof import('@anthropic-ai/claude-agent-sdk');
 
@@ -45,7 +46,8 @@ export type TurnEvent =
   | { t: 'session'; id: string }
   | { t: 'text'; text: string }
   | { t: 'tool'; name: string; input: unknown }
-  | { t: 'limit'; status: 'allowed' | 'allowed_warning' | 'rejected'; resetsAt: number | null }
+  /** A rate_limit_event (limits.ts, limitInfoOf): the status, the window and its share used. */
+  | ({ t: 'limit' } & LimitInfo)
   | {
       t: 'result';
       ok: boolean;
@@ -191,12 +193,9 @@ export function turnEvent(message: unknown, server: string): TurnEvent[] {
         .map((b) => ({ t: 'tool', name: toolName(b.name, server), input: b.input }));
     }
     case 'rate_limit_event': {
-      const info = m.rate_limit_info as { status?: string; resetsAt?: unknown } | undefined;
-      const status = info?.status;
-      if (status !== 'allowed' && status !== 'allowed_warning' && status !== 'rejected') return [];
-      const at = num(info?.resetsAt);
-      // Seconds since the epoch, as Claude Code sends it; milliseconds pass as they are.
-      return [{ t: 'limit', status, resetsAt: at === null ? null : at < 1e12 ? at * 1000 : at }];
+      // resetsAt in seconds since the epoch, as Claude Code sends it; milliseconds pass as they are.
+      const info = limitInfoOf(m.rate_limit_info);
+      return info ? [{ t: 'limit', ...info }] : [];
     }
     case 'result': {
       const usage = (m.usage ?? {}) as Record<string, unknown>;
@@ -222,6 +221,35 @@ export function turnEvent(message: unknown, server: string): TurnEvent[] {
     }
     default:
       return [];
+  }
+}
+
+/**
+ * Who hears of every turn's open Query and its rate-limit events, whichever service runs it: the
+ * plan limits (src/server/limits.ts), which ask the Query while its claude runs anyway.
+ */
+export interface TurnWatcher {
+  /**
+   * The turn's claude has started (its init message); `query` answers control requests until the
+   * turn ends. `apiKey`: the turn runs on an Anthropic API key, not the machine's login.
+   */
+  opened?(query: object, turn: { apiKey: boolean }): void;
+  limit?(event: LimitInfo): void;
+}
+
+let watcher: TurnWatcher | null = null;
+
+/** Sets the one watcher (null: none); the server sets it as it starts. */
+export function watchTurns(next: TurnWatcher | null): void {
+  watcher = next;
+}
+
+/** A watcher's failure never reaches the turn. */
+function tell(fn: () => void): void {
+  try {
+    fn();
+  } catch (error) {
+    console.error('vitrine: a turn watcher failed:', error);
   }
 }
 
@@ -298,11 +326,20 @@ export function startTurn(o: TurnOptions): Turn {
     },
   });
 
+  let opened = false;
   return {
     async *[Symbol.asyncIterator]() {
       try {
         for await (const message of q) {
           for (const event of turnEvent(message, o.server)) {
+            if (event.t === 'session' && !opened) {
+              opened = true;
+              const apiKey = !!o.env.ANTHROPIC_API_KEY;
+              tell(() => watcher?.opened?.(q, { apiKey }));
+            } else if (event.t === 'limit') {
+              const { t: _t, ...info } = event;
+              tell(() => watcher?.limit?.(info));
+            }
             yield event;
             if (event.t === 'result') finish();
           }

@@ -5,6 +5,7 @@ import type {
   DataTablesResponse,
   DaysResponse,
   InboxResponse,
+  PlanLimitsResponse,
   ProjectResponse,
   ProjectsResponse,
   SessionResponse,
@@ -47,6 +48,21 @@ export const usageHistoryQuery = (from: string, to: string) =>
     queryFn: ({ signal }) =>
       api<UsageHistoryResponse>(`/api/usage/history?from=${from}&to=${to}`, { signal }),
   });
+
+/**
+ * The plan's limits as last read (docs/usage.md, "Plan limits"). Not among the change events'
+ * keys: the sidebar's mark keeps it mounted, and once a minute is soon enough for figures the
+ * server reads at most every 5 minutes.
+ */
+export const planLimitsQuery = queryOptions({
+  queryKey: ['plan-limits'],
+  queryFn: ({ signal }) => api<PlanLimitsResponse>('/api/usage/limits', { signal }),
+  refetchInterval: 60_000,
+  staleTime: 30_000,
+});
+
+/** The owner's Refresh: the server reads again when 5 minutes have passed since the last read. */
+export const refreshPlanLimits = () => api<PlanLimitsResponse>('/api/usage/limits?refresh=1');
 
 /** Usage rolled up by day, project or work item. */
 export const usageRollupQuery = (by: UsageGroupBy, from: string, to: string) =>
