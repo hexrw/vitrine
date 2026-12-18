@@ -27,6 +27,7 @@ import { claudeDir, homeDir } from '../../core/paths.ts';
 import { secret, secretsFile } from '../../core/secrets.ts';
 import { MASTER_FOLDER } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
+import { timed } from '../../core/timed.ts';
 import type {
   HelperModel,
   HostedSession,
@@ -241,7 +242,7 @@ export class Master {
     const every = options.eventsEveryMs ?? EVENTS_EVERY_MS;
     if (every > 0) {
       this.#eventsTimer = setInterval(() => {
-        this.eventsTick().catch((error: unknown) => {
+        timed('master events', () => this.eventsTick()).catch((error: unknown) => {
           console.warn('vitrine: master events:', error);
         });
       }, every);

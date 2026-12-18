@@ -3555,7 +3555,8 @@ export interface DataQueryResponse {
 //
 //   GET /api/gate      -> GateResponse: the requests the gate (src/server/gate.ts) refused since
 //                         the server started, by the Host or Origin they gave; `vitrine doctor`
-//                         says it in one line
+//                         says it in one line. Its `load`: the slow requests, loop lags and slow
+//                         periodic tasks of the last hour (src/server/load-log.ts), another line
 
 /** One name the gate refused: a Host or Origin value, counted per check and status. */
 export interface GateRefusedName {
@@ -3579,6 +3580,20 @@ export interface GateResponse {
   /** Refusals of names past the first 50. */
   others: number;
   now: number;
+  /** What kept the server busy in the last hour; absent from an older server. */
+  load?: ServerLoad | null;
+}
+
+/** What kept the server busy in the last hour, as its log says it (src/server/load-log.ts). */
+export interface ServerLoad {
+  /** Requests answered in over 1 s. */
+  slowRequests: number;
+  /** Times the event loop's one-second timer fired over 500 ms late. */
+  loopLags: number;
+  /** Runs of a periodic task over 250 ms. */
+  slowTasks: number;
+  /** When the server started counting (ms since 1970): the hour is shorter before an hour has passed. */
+  since: number;
 }
 
 // --------------------------------------------------------- storage and backup

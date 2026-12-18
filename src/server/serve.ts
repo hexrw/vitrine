@@ -33,6 +33,7 @@ import { purgeExpiredTrash } from '../core/store.ts';
 import { fileVitrineSuggestions } from '../core/suggestion-signals.ts';
 import { ProviderSync } from '../core/sync.ts';
 import { TicketSearch } from '../core/ticket-search.ts';
+import { setTaskSink, timed } from '../core/timed.ts';
 import { sweepTodo } from '../core/todo.ts';
 import { onWhereChange, refreshWhere } from '../core/where-running.ts';
 import { withLifecycle } from '../daemon/archive.ts';
@@ -46,6 +47,7 @@ import { Helper, type HelperOptions, helperFolder } from './helper/service.ts';
 import { Reviewer, type ReviewerOptions } from './improve/service.ts';
 import { InboxEvents } from './inbox-events.ts';
 import { lifecycleSweep } from './lifecycle.ts';
+import { LoadLog } from './load-log.ts';
 import { serverAnswers } from './master/acts.ts';
 import { Master, type MasterOptions, masterFolder } from './master/service.ts';
 import { WhenReader } from './routine-when.ts';
@@ -92,7 +94,7 @@ export function watchChanges({
     try {
       const signature = `${dataVersion(db)}\n${liveSignature()}`;
       if (signature === synced) return;
-      const changed = syncLive(db);
+      const changed = timed('sessions mirror', () => syncLive(db));
       // Read only once it worked: a read that failed (the store locked by another process past
       // its wait) is made again by the next sweep, where the files no longer change.
       synced = signature;
@@ -121,7 +123,7 @@ export function watchChanges({
         pending = setTimeout(
           () => {
             pending = null;
-            sync();
+            timed('sessions sweep', sync);
           },
           Math.max(0, Math.min(debounceMs, since + maxWaitMs - now)),
         );
@@ -137,30 +139,31 @@ export function watchChanges({
 
   const sweep = setInterval(() => {
     watchSessions();
-    sync();
+    timed('sessions sweep', sync);
   }, sweepMs);
   watchSessions();
   sync();
 
   let poll: ReturnType<typeof setInterval> | null = null;
   let seen = dataVersion(db);
+  const check = () => {
+    const version = dataVersion(db);
+    // The heavy slot keeps its own file, which the hook and `vitrine slot` write: a change
+    // there alone has the pages ask the slot again, not everything they show.
+    const slotChanged = slot?.changed() ?? false;
+    if (version !== seen) {
+      seen = version;
+      hub.notify();
+    } else if (slotChanged) {
+      hub.notify(undefined, ['slot']);
+    }
+  };
   const onClients = (clients: number) => {
     indexer?.setClients(clients);
     providers?.setClients(clients);
     if (clients > 0 && !poll) {
       seen = dataVersion(db);
-      poll = setInterval(() => {
-        const version = dataVersion(db);
-        // The heavy slot keeps its own file, which the hook and `vitrine slot` write: a change
-        // there alone has the pages ask the slot again, not everything they show.
-        const slotChanged = slot?.changed() ?? false;
-        if (version !== seen) {
-          seen = version;
-          hub.notify();
-        } else if (slotChanged) {
-          hub.notify(undefined, ['slot']);
-        }
-      }, pollMs);
+      poll = setInterval(() => timed('change poll', check), pollMs);
     } else if (clients === 0 && poll) {
       clearInterval(poll);
       poll = null;
@@ -228,6 +231,11 @@ export function serve({
   });
   // The gate's refusals: a line each in the log, within its caps, and a count for the doctor.
   const gateLog = new GateLog();
+  // Slow requests, the event loop running late and slow runs of periodic tasks: lines in the log,
+  // within their caps, and counts for the doctor (src/server/load-log.ts).
+  const loadLog = new LoadLog();
+  setTaskSink((name, ms) => loadLog.task(name, ms));
+  const stopLoopWatch = loadLog.watchLoop();
   const app = createApp({
     db,
     hub,
@@ -235,6 +243,7 @@ export function serve({
     sync,
     chat,
     gateLog,
+    loadLog,
     ...(github?.credentials ? { credentials: github.credentials } : {}),
   });
   // Hosted sessions' terminals: REST and a WebSocket relayed to the session daemon. The pages
@@ -353,12 +362,16 @@ export function serve({
       // The event stream is quiet between changes; keep Bun from closing it.
       // A provider sync of every record can take a minute before it answers.
       const path = new URL(req.url).pathname;
-      if (terminals.handles(path)) return terminals.fetch(req, srv);
+      // Each answer is timed, but those that wait by design (the event streams, a sync of every
+      // record, a model's read): a slow one is a line in the log (src/server/load-log.ts).
+      if (terminals.handles(path))
+        return loadLog.request(req.method, path, () => terminals.fetch(req, srv));
       if (path === '/api/events' || longRequest(path)) srv.timeout(req, 0);
       else if (path === '/api/providers/sync') srv.timeout(req, 600);
       // The When box's model read may take its whole 20 s timeout (routine-when.ts).
       else if (path === '/api/routines/read-when') srv.timeout(req, 30);
       // The server goes along as the app's env: the Skills page's changes check the peer's address.
+      else return loadLog.request(req.method, path, () => app.fetch(req, srv));
       return app.fetch(req, srv);
     },
   });
@@ -459,8 +472,8 @@ export function serve({
       console.error(error);
     }
   };
-  purge();
-  const purging = setInterval(purge, 3_600_000);
+  timed('hourly purge', purge);
+  const purging = setInterval(() => timed('hourly purge', purge), 3_600_000);
   // The sessions' life cycle (src/server/lifecycle.ts): long idle hosted sessions go to sleep,
   // untouched ones and those whose temporary folder is gone are archived. Every 10 minutes; the
   // environment's VITRINE_LIFECYCLE_SWEEP_MS and VITRINE_SESSIONS_SLEEP_AFTER_MS (instead of
@@ -488,7 +501,7 @@ export function serve({
     }
   };
   const lifecycling = setInterval(
-    () => void lifecycle(),
+    () => void timed('lifecycle sweep', lifecycle),
     Number(process.env.VITRINE_LIFECYCLE_SWEEP_MS) || 10 * 60_000,
   );
   scheduler.start();
@@ -500,6 +513,8 @@ export function serve({
     routes: [...app.routes.map(({ method, path }) => ({ method, path })), ...terminals.routes],
     async stop() {
       clearInterval(purging);
+      stopLoopWatch();
+      setTaskSink(null);
       chat.close();
       await helper.close();
       await master.close();

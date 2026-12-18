@@ -123,6 +123,7 @@ import { GateLog, sameOrigin } from './gate.ts';
 import { releaseHeadBody } from './head.ts';
 import { iconRoutes } from './icon-routes.ts';
 import { inboxRoutes } from './inbox-routes.ts';
+import type { LoadLog } from './load-log.ts';
 import { reminderRoutes } from './reminder-routes.ts';
 import { sectionRoutes } from './section-routes.ts';
 import { settingsRoutes, writeRefused } from './settings-routes.ts';
@@ -234,6 +235,8 @@ export interface AppOptions {
   boardToken?: () => string | undefined;
   /** The gate's refusals (src/server/gate.ts), for GET /api/gate; the server passes its own. */
   gateLog?: GateLog;
+  /** Slow requests, loop lags and slow tasks (src/server/load-log.ts), on GET /api/gate's `load`. */
+  loadLog?: LoadLog;
   /** Where icons' drawings come from (src/core/icon-source.ts); one is made when not given. */
   icons?: IconSource;
 }
@@ -467,6 +470,7 @@ export function createApp({
   chat = new ChatLive(),
   boardToken = () => secret('boardToken'),
   gateLog = new GateLog(),
+  loadLog,
   icons = new IconSource({ allowed: () => getSettings(db).iconFetch !== false }),
   credentials,
 }: AppOptions) {
@@ -1068,7 +1072,12 @@ export function createApp({
   // -------------------------------------------------------- storage and backup
 
   // What the gate refused since the server started, by name (`vitrine doctor`).
-  app.get('/api/gate', (c) => c.json(gateLog.summary() satisfies GateResponse));
+  app.get('/api/gate', (c) =>
+    c.json({
+      ...gateLog.summary(),
+      ...(loadLog ? { load: loadLog.summary() } : {}),
+    } satisfies GateResponse),
+  );
 
   app.get('/api/storage', (c) => c.json(storageReport(db) satisfies StorageResponse));
 

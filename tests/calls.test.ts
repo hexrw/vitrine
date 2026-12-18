@@ -4,10 +4,12 @@
 // cursor answering only what is new, a transcript read from its end; the rule for browser use
 // (src/core/browser-use.ts) on each kind of browser call and on look-alikes; and the endpoints,
 // whose image read refuses an unknown call, an image that is not there and a transcript that
-// leads outside Claude Code's projects folder.
-import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
+// leads outside Claude Code's projects folder; and a walk over more live sessions than are kept
+// reading each of them once.
+import { afterAll, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 import {
   appendFileSync,
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -24,7 +26,7 @@ import {
   isBrowserTool,
   snapshotLabels,
 } from '../src/core/browser-use.ts';
-import { forgetCalls, MAIN_TAIL, sessionCalls, sessionNow } from '../src/core/calls.ts';
+import { callsBuilt, forgetCalls, MAIN_TAIL, sessionCalls, sessionNow } from '../src/core/calls.ts';
 import { open } from '../src/core/db.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
@@ -339,6 +341,30 @@ describe('what a live session does now', () => {
     const browsing = sessionNow(SID, () => MAIN);
     expect(browsing?.browserRunning).toBe(true);
     expect(browsing?.browserAt).toBe(T0 + 50_000);
+  });
+
+  test('a walk over more live sessions than are kept reads each once', () => {
+    const ids = Array.from(
+      { length: 20 },
+      (_, i) => `c0ffee00-0000-4000-8000-1000000000${String(i).padStart(2, '0')}`,
+    );
+    const file = (id: string) => join(projectDir, `${id}.jsonl`);
+    for (const id of ids) copyFileSync(MAIN, file(id));
+    const walk = () => {
+      for (const id of ids) expect(sessionNow(id, () => file(id))).not.toBeNull();
+    };
+    walk();
+    walk();
+    walk();
+    expect(callsBuilt()).toBe(ids.length);
+    // Nobody asked for a minute: the cap lets the least recently asked go, and it is read again.
+    setSystemTime(new Date(Date.now() + 61_000));
+    try {
+      sessionNow(ids[0]!, () => file(ids[0]!));
+      expect(callsBuilt()).toBe(ids.length + 1);
+    } finally {
+      setSystemTime();
+    }
   });
 });
 

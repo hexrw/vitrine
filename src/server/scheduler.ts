@@ -64,6 +64,7 @@ import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { readSessionSpend } from '../core/spend.ts';
 import { ensureSession, getSession } from '../core/store.ts';
+import { timed } from '../core/timed.ts';
 import { freshSpend } from '../core/usage-tail.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { call, DaemonUnavailable } from '../daemon/client.ts';
@@ -262,7 +263,9 @@ export class Scheduler {
   start(): void {
     void this.tick().catch((error: unknown) => console.error(error));
     this.#timer = setInterval(() => {
-      void this.tick().catch((error: unknown) => console.error(error));
+      void timed('scheduler clock', () => this.tick()).catch((error: unknown) =>
+        console.error(error),
+      );
     }, this.#tickMs);
   }
 
