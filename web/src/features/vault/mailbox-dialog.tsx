@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ExternalLink, PlugZap } from 'lucide-react';
 import { type FormEvent, useId, useState } from 'react';
 import { toast } from 'sonner';
+import { composioAppsQuery } from '@/api/composio';
 import { usePatchSettings } from '@/api/mutations';
 import { settingsQuery } from '@/api/queries';
 import { closedVault, vaultCalls } from '@/api/vault';
@@ -37,6 +38,8 @@ import { whenLabel } from '@/lib/format-when';
 import { VAULT } from '@/lib/glossary-vault';
 import {
   canSaveMailbox,
+  composioAccount,
+  composioChoice,
   emptyMailboxForm,
   type MailboxForm,
   mailboxFormOf,
@@ -46,6 +49,7 @@ import {
   mailboxTestCall,
   serverChoice,
   testText,
+  throughComposio,
   typesServer,
 } from '@/lib/mailbox';
 import { cn } from '@/lib/utils';
@@ -164,11 +168,22 @@ function MailboxFormBody({
     setForm((prev) => ({ ...prev, ...patch }));
     setAnswer(null);
   };
-  const problems = mailboxProblems(form, editing);
+  const settings = useQuery(settingsQuery);
+  const composioOn = settings.data?.settings.composio === true;
   const choice = serverChoice(form.address);
-  const typed = typesServer(form, choice);
-  const server = mailboxServer(form);
-  const testCall = mailboxTestCall(form, editing);
+  const mailApp =
+    (choice.kind === 'preset' || choice.kind === 'not-yet') &&
+    ['Gmail', 'Outlook.com'].includes(choice.preset.provider);
+  // The connected apps are read only for a Gmail or Outlook address while Composio is on.
+  const apps = useQuery({ ...composioAppsQuery, enabled: composioOn && mailApp });
+  const composio = composioChoice(form.address, composioOn ? (apps.data?.apps ?? []) : null);
+  const through = throughComposio(form) && composio.kind !== 'none';
+  const shownForm: MailboxForm = through ? form : { ...form, through: 'imap' };
+  const problems = mailboxProblems(shownForm, editing, composio);
+  const typed = !through && typesServer(form, choice);
+  const server = through ? null : mailboxServer(form);
+  const testCall = mailboxTestCall(shownForm, editing, composio);
+  const account = composioAccount(form, composio);
   const address = form.address.trim();
   const field = (name: string) => `${id}-${name}`;
   const shownProblem = (key: keyof typeof problems) =>
@@ -206,7 +221,7 @@ function MailboxFormBody({
     if (!canSaveMailbox(problems) || working) return;
     setWorking(true);
     try {
-      const input = mailboxInput(form);
+      const input = mailboxInput(shownForm, composio);
       const saved = editing
         ? await vaultCalls.changeEntry(editing.id, input)
         : await vaultCalls.addEntry(input);
@@ -241,7 +256,58 @@ function MailboxFormBody({
         {shownProblem('address')}
       </div>
 
-      {preset && (
+      {composio.kind !== 'none' && (
+        <div className="grid gap-1.5 text-sm" data-vault-mailbox-through="">
+          <p>{VAULT.mailbox.through}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant={through ? 'outline' : 'secondary'}
+              aria-pressed={!through}
+              onClick={() => set({ through: 'imap' })}
+            >
+              {VAULT.mailbox.throughImap}
+            </Button>
+            <Button
+              type="button"
+              variant={through ? 'secondary' : 'outline'}
+              aria-pressed={through}
+              disabled={composio.kind !== 'offer'}
+              onClick={() => set({ through: 'composio' })}
+              data-vault-mailbox-composio=""
+            >
+              {VAULT.mailbox.throughComposio}
+            </Button>
+          </div>
+          {composio.kind === 'first' ? (
+            <p className="text-muted-foreground" data-vault-mailbox-composio-first="">
+              {composio.text}
+            </p>
+          ) : through ? (
+            <p className="text-muted-foreground">{VAULT.mailbox.throughHint}</p>
+          ) : null}
+          {through && composio.kind === 'offer' && composio.accounts.length > 1 && (
+            <div className="grid gap-1.5">
+              <Label htmlFor={field('account')}>{VAULT.mailbox.account}</Label>
+              <Select value={account ?? ''} onValueChange={(v) => set({ accountId: v })}>
+                <SelectTrigger id={field('account')} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {composio.accounts.map((a) => (
+                    <SelectItem key={a.id} value={a.id}>
+                      {a.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          {shownProblem('composio')}
+        </div>
+      )}
+
+      {preset && !through && (
         <div className="grid gap-1 text-sm" data-vault-mailbox-preset={preset.provider}>
           {choice.kind === 'not-yet' ? (
             shownProblem('notYet')
@@ -318,41 +384,45 @@ function MailboxFormBody({
         </div>
       )}
 
-      <div className="grid gap-1.5">
-        <Label htmlFor={field('username')}>{VAULT.mailbox.username}</Label>
-        <Input
-          id={field('username')}
-          value={form.username}
-          placeholder={address || undefined}
-          onChange={(e) => set({ username: e.target.value })}
-          autoComplete="off"
-          spellCheck={false}
-          aria-describedby={field('username-hint')}
-        />
-        <p id={field('username-hint')} className="text-muted-foreground text-xs">
-          {VAULT.mailbox.usernameHint}
-        </p>
-      </div>
+      {!through && (
+        <>
+          <div className="grid gap-1.5">
+            <Label htmlFor={field('username')}>{VAULT.mailbox.username}</Label>
+            <Input
+              id={field('username')}
+              value={form.username}
+              placeholder={address || undefined}
+              onChange={(e) => set({ username: e.target.value })}
+              autoComplete="off"
+              spellCheck={false}
+              aria-describedby={field('username-hint')}
+            />
+            <p id={field('username-hint')} className="text-muted-foreground text-xs">
+              {VAULT.mailbox.usernameHint}
+            </p>
+          </div>
 
-      <div className="grid gap-1.5">
-        <Label htmlFor={field('password')}>{VAULT.mailbox.password}</Label>
-        <Input
-          id={field('password')}
-          type="password"
-          value={form.password}
-          placeholder={editing?.hasPassword ? VAULT.form.keep : undefined}
-          onChange={(e) => set({ password: e.target.value })}
-          autoComplete="off"
-          spellCheck={false}
-          aria-invalid={(tried && problems.password !== undefined) || undefined}
-          aria-describedby={field('password-hint')}
-          data-vault-mailbox-password=""
-        />
-        <p id={field('password-hint')} className="text-muted-foreground text-xs">
-          {VAULT.mailbox.passwordHint}
-        </p>
-        {shownProblem('password')}
-      </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor={field('password')}>{VAULT.mailbox.password}</Label>
+            <Input
+              id={field('password')}
+              type="password"
+              value={form.password}
+              placeholder={editing?.hasPassword ? VAULT.form.keep : undefined}
+              onChange={(e) => set({ password: e.target.value })}
+              autoComplete="off"
+              spellCheck={false}
+              aria-invalid={(tried && problems.password !== undefined) || undefined}
+              aria-describedby={field('password-hint')}
+              data-vault-mailbox-password=""
+            />
+            <p id={field('password-hint')} className="text-muted-foreground text-xs">
+              {VAULT.mailbox.passwordHint}
+            </p>
+            {shownProblem('password')}
+          </div>
+        </>
+      )}
 
       <div className="grid gap-1.5">
         <Label htmlFor={field('name')}>{VAULT.mailbox.name}</Label>
@@ -408,7 +478,7 @@ function MailboxFormBody({
         </Button>
         <Button
           type="submit"
-          disabled={working || problems.notYet !== undefined}
+          disabled={working || (!through && problems.notYet !== undefined)}
           data-vault-mailbox-save=""
         >
           {working ? VAULT.mailbox.working : editing ? VAULT.mailbox.save : VAULT.mailbox.add}

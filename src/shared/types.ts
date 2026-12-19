@@ -8042,9 +8042,24 @@ export type VaultMailboxSecurity = 'tls';
  */
 export interface VaultMailbox {
   address: string;
+  /** The IMAP server; '' for a mailbox through Composio. */
   host: string;
+  /** Its port; 0 for a mailbox through Composio. */
   port: number;
   security: VaultMailboxSecurity;
+  /** How Vitrine reads it: IMAP (also when absent: older entries) or a connected Composio app. */
+  transport?: VaultMailboxTransport | null;
+  /** Through Composio: the connected app's toolkit and account (docs/mail.md, "Through Composio"). */
+  composio?: VaultMailboxComposio | null;
+}
+
+/** How Vitrine reads a mailbox: its own IMAP reader, or a Composio app's read-only tools. */
+export type VaultMailboxTransport = 'imap' | 'composio';
+
+/** A mailbox through Composio: a mail app (gmail, outlook) and the connected account it reads. */
+export interface VaultMailboxComposio {
+  toolkit: 'gmail' | 'outlook';
+  accountId: string;
 }
 
 /**
@@ -8056,6 +8071,9 @@ export interface VaultMailboxInput {
   host?: string | null;
   port?: number | null;
   security?: VaultMailboxSecurity;
+  /** `composio` needs `composio`, and takes no host, port or password. Absent: as it was (imap). */
+  transport?: VaultMailboxTransport;
+  composio?: VaultMailboxComposio | null;
 }
 
 /** An entry without its secrets: what every list and change answers. */
@@ -8121,7 +8139,9 @@ export type VaultMailboxTestReason =
   | 'timeout'
   | 'closed'
   | 'protocol'
-  | 'other';
+  | 'other'
+  /** A mailbox through Composio: Composio off, no key kept, or its app not connected (now). */
+  | 'composio';
 
 /**
  * POST /api/vault/mailbox-test: the dialog's typed values (address and password required; host
@@ -8131,6 +8151,8 @@ export type VaultMailboxTestReason =
  * the stored one); recorded as act `mail`, detail `test`. Both are the page's (owner-only) routes.
  */
 export interface VaultMailboxTestRequest {
+  /** A mailbox through Composio, tested by listing its newest mail; no password then. */
+  composio?: VaultMailboxComposio | null;
   address?: string;
   host?: string | null;
   port?: number | null;
@@ -8530,6 +8552,8 @@ export interface MailAgentBox {
   name: string;
   address: string;
   vault: string;
+  /** How it is read; absent from older servers: imap. */
+  transport?: VaultMailboxTransport | null;
 }
 
 export interface MailAgentAddress {

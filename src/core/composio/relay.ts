@@ -16,6 +16,7 @@ import type {
   ComposioAgentToolsResponse,
 } from '../../shared/types.ts';
 import { type Db, newId } from '../db.ts';
+import { MAIL_TOOL_NAMES } from '../mail/composio.ts';
 import * as t from '../schema.ts';
 import { getSettings } from '../settings.ts';
 import { type AppsContext, REFUSED_TOOLKITS } from './apps.ts';
@@ -25,6 +26,7 @@ import {
   configHash,
   dropEmptyScopes,
   forgetScopeSession,
+  mailScopeOf,
   type ScopeFailure,
   type ScopeMode,
   type ScopeSession,
@@ -76,6 +78,9 @@ export const RELAY_WORDS = {
   down: 'Composio could not be reached or had a problem: try again in a few minutes.',
   key: 'Composio refused Vitrine’s key: the owner checks it in Settings, Composio.',
   args: 'The arguments are not an object, or larger than 100,000 characters.',
+  mailTool: 'Vitrine reads a mailbox through Composio with its read-only tools alone.',
+  mailApp:
+    'The mailbox’s Composio app is not connected now: the owner reconnects it in Settings, Composio, or changes the mailbox on the Vault page.',
 } as const;
 
 /** What a recorded call came to. */
@@ -632,6 +637,113 @@ export async function relayCall(
   const isError = result?.isError === true;
   line(isError ? 'tool-error' : 'ok', scope, tool.toolkit, sizeOf(content));
   return { ok: true, value: { content: cutContent(content), isError, toolkit: tool.toolkit } };
+}
+
+// ------------------------------------------------------------- a mailbox through Composio
+
+/** A mailbox through Composio's account (src/core/mail/composio.ts): the vault entry names it. */
+export interface MailAccountRef {
+  toolkit: string;
+  accountId: string;
+}
+
+export type MailCallOutcome =
+  | { ok: true; text: string; isError: boolean }
+  | { ok: false; outcome: CallOutcome; error: string };
+
+/**
+ * One tool call for `vitrine mail` over a mailbox through Composio (docs/mail.md, "Through
+ * Composio"). Only a name of MAIL_TOOL_NAMES (composio.ts: list, search, fetch; nothing that
+ * sends, deletes, labels or marks read), only an active app of this login holding that account
+ * and toolkit, within the caps (a session's hour when hosted, the install's day always); through
+ * the account's own read-only session (scope `mail:<account>`), never retried. The vault's project
+ * rule decided who may read the mailbox: the app's own scope is not asked. Recorded in
+ * composio_calls like a relayed call, sizes only. The result is the content's text, joined.
+ */
+export async function mailToolCall(
+  ctx: AppsContext,
+  caller: RelayCaller,
+  account: MailAccountRef,
+  tool: string,
+  args: Record<string, unknown>,
+): Promise<MailCallOutcome> {
+  const now = ctx.now?.() ?? Date.now();
+  const started = performance.now();
+  const toolkit = account.toolkit.toLowerCase();
+  const scope = mailScopeOf(account.accountId);
+  const line = (outcome: CallOutcome, resultBytes: number | null = null) =>
+    recordCall(ctx.db, {
+      caller,
+      scope,
+      toolkit,
+      tool,
+      outcome,
+      ms:
+        outcome.startsWith('refused-') || outcome === 'capped'
+          ? null
+          : Math.round(performance.now() - started),
+      argsBytes: sizeOf(args),
+      resultBytes,
+      at: now,
+    });
+  const refused = (outcome: CallOutcome, error: string): MailCallOutcome => {
+    line(outcome);
+    return { ok: false, outcome, error };
+  };
+  if (!MAIL_TOOL_NAMES.has(tool) || toolkitOf(tool, [toolkit]) !== toolkit) {
+    return refused('refused-unknown', RELAY_WORDS.mailTool);
+  }
+  const app = ctx.db
+    .select()
+    .from(t.composioApps)
+    .where(
+      and(
+        eq(t.composioApps.userId, ctx.login.userId),
+        eq(t.composioApps.accountId, account.accountId),
+      ),
+    )
+    .get();
+  if (app?.state !== 'active' || app.toolkit.toLowerCase() !== toolkit) {
+    return refused('refused-scope', RELAY_WORDS.mailApp);
+  }
+  const { perDay } = caps(ctx.db);
+  const capped =
+    caller.hostedId !== null
+      ? capReached(ctx.db, caller.hostedId, now)
+      : callsSince(ctx.db, now - DAY_MS) >= perDay
+        ? RELAY_WORDS.perDay(callsSince(ctx.db, now - DAY_MS))
+        : null;
+  if (capped) return refused('capped', capped);
+  const session = await scopeSession(ctx, {
+    scope,
+    apps: [{ toolkit, accountId: account.accountId, mode: 'read' }],
+  });
+  if (isFailure(session)) {
+    const f = failureOf(session);
+    line(f.code);
+    return { ok: false, outcome: f.code, error: f.error };
+  }
+  const sent = await rpc(ctx, session, 'tools/call', { name: tool, arguments: args }, false);
+  if (isFailure(sent)) {
+    const f = failureOf(sent);
+    line(f.code);
+    return { ok: false, outcome: f.code, error: f.error };
+  }
+  if ('rpcError' in sent) {
+    line('tool-error');
+    return { ok: true, text: sent.rpcError, isError: true };
+  }
+  const result = obj(sent.result);
+  const content = Array.isArray(result?.content) ? result.content : [];
+  const isError = result?.isError === true;
+  line(isError ? 'tool-error' : 'ok', sizeOf(content));
+  const text = content
+    .map((c) => {
+      const o = obj(c);
+      return o?.type === 'text' && typeof o.text === 'string' ? o.text : '';
+    })
+    .join('');
+  return { ok: true, text, isError };
 }
 
 /** The doctor's line: scopes with a session, calls in the last 24 hours, the caps. */

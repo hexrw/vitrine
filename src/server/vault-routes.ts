@@ -15,12 +15,19 @@ import { eq } from 'drizzle-orm';
 import type { Context, Hono, Next } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { Db } from '../core/db.ts';
-import { checkMailbox } from '../core/mail/check.ts';
-import type { ImapAccount, ImapOptions } from '../core/mail/imap.ts';
+import { checkMailbox, checkReader } from '../core/mail/check.ts';
+import {
+  type ImapAccount,
+  type ImapOptions,
+  MailError,
+  type MailErrorCode,
+} from '../core/mail/imap.ts';
 import { presetFor } from '../core/mail/providers.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
 import {
+  type ComposioMailbox,
+  composioMailbox,
   createEntries,
   createEntry,
   createVault,
@@ -56,6 +63,7 @@ import type {
   VaultUsesResponse,
 } from '../shared/types.ts';
 import { callerOf } from './gate.ts';
+import { composioMailReader } from './mail-composio.ts';
 
 export const VAULT_PREFIX = '/api/vault';
 export const VAULT_AGENT_PREFIX = `${VAULT_PREFIX}/agent`;
@@ -209,6 +217,28 @@ function typedAccount(b: Record<string, unknown>): ImapAccount {
     username: usernameOf(b) ?? server.address,
     password: b.password,
   };
+}
+
+/** The Test's caller for Composio's record and caps: the owner's page, no session. */
+const PAGE_CALLER = { sessionId: null, hostedId: null, projectId: null };
+
+/** What Composio's failures read as in the Test's reasons. */
+function testReason(outcome: string): MailErrorCode {
+  if (outcome === 'down') return 'connect';
+  if (outcome === 'limited' || outcome === 'capped') return 'timeout';
+  if (outcome === 'failed' || outcome === 'tool-error') return 'protocol';
+  return 'composio';
+}
+
+/** A mailbox through Composio's Test: its folder counted, its newest mail's time, as IMAP's. */
+function testThroughComposio(db: Db, box: ComposioMailbox): Promise<VaultMailboxTestResponse> {
+  return checkReader((work) =>
+    work(
+      composioMailReader(db, PAGE_CALLER, box, (outcome) => {
+        throw new MailError(testReason(outcome), 'Composio did not read the mailbox.');
+      }),
+    ),
+  );
 }
 
 export interface VaultRouteOptions {
@@ -440,7 +470,20 @@ export function vaultRoutes(
   app.post(`${VAULT_PREFIX}/mailbox-test`, (c) =>
     run(c, async () => {
       vault.use();
-      const account = typedAccount(await body(c));
+      const b = await body(c);
+      if (b.composio !== undefined && b.composio !== null) {
+        // Through Composio: the newest mail listed with the app's read tool; no password.
+        const box = mailboxOf(
+          { address: b.address, transport: 'composio', composio: b.composio },
+          null,
+        );
+        return (await testThroughComposio(db, {
+          address: box.address,
+          toolkit: box.composio?.toolkit ?? 'gmail',
+          accountId: box.composio?.accountId ?? '',
+        })) satisfies VaultMailboxTestResponse;
+      }
+      const account = typedAccount(b);
       return (await checkMailbox(account, options.imap)) satisfies VaultMailboxTestResponse;
     }),
   );
@@ -454,6 +497,10 @@ export function vaultRoutes(
       const entry = getEntry(vault, id);
       if (entry.kind !== 'mailbox' || !entry.mailbox) {
         throw new VaultError('not-found', 'That entry is not a mailbox.');
+      }
+      if (entry.mailbox.transport === 'composio') {
+        const box = composioMailbox(vault, id, PAGE, 'test; through Composio');
+        return (await testThroughComposio(db, box)) satisfies VaultMailboxTestResponse;
       }
       const server =
         b.host !== undefined || b.port !== undefined

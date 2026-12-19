@@ -46,6 +46,8 @@ export type MailErrorCode =
   | 'refused'
   /** The server closed the connection. */
   | 'closed'
+  /** A mailbox through Composio was not read: Composio off, no key, its app not connected. */
+  | 'composio'
   | 'bad-input';
 
 export class MailError extends Error {
@@ -883,32 +885,41 @@ class Reader implements MailReader {
   async read(uid: number, options: { folder?: string } = {}): Promise<MailMessage> {
     const got = await this.parsed(uid, { folder: options.folder });
     if (!got) throw new MailError('not-found', `No mail ${uid} in that folder.`);
-    const { summary, mime, cut } = got;
-    const notes = [...mime.notes];
-    if (cut)
-      notes.unshift(
-        `Only the first ${LIMITS.fetchBytes / 1024 / 1024} MB of ${(summary.size / 1024 / 1024).toFixed(1)} MB were read.`,
-      );
-    let htmlText: string | null = null;
-    if (mime.html !== null) {
-      if (mime.html.length > MAX_TEXT)
-        notes.push(`Only the first ${MAX_TEXT / 1000} kB of the HTML part were read.`);
-      htmlText = htmlToText(mime.html).text;
-    }
-    const h = mime.headers;
-    return {
-      ...summary,
-      to: parseAddresses(header(h, 'to')),
-      cc: parseAddresses(header(h, 'cc')),
-      replyTo: parseAddresses(header(h, 'reply-to')),
-      messageId: header(h, 'message-id'),
-      headers: h.slice(0, 200).map(({ name, value }) => ({ name, value: decodeWords(value) })),
-      text: cutText(mime.text, 'text', notes),
-      htmlText: cutText(htmlText, 'HTML as text', notes),
-      attachments: mime.attachments,
-      notes,
-    };
+    return messageOf(got);
   }
+}
+
+/** A mail read whole from its parsed bytes: shared by every transport (composio.ts too). */
+export function messageOf(got: {
+  summary: MailSummary;
+  mime: MimeMail;
+  cut: boolean;
+}): MailMessage {
+  const { summary, mime, cut } = got;
+  const notes = [...mime.notes];
+  if (cut)
+    notes.unshift(
+      `Only the first ${LIMITS.fetchBytes / 1024 / 1024} MB of ${(summary.size / 1024 / 1024).toFixed(1)} MB were read.`,
+    );
+  let htmlText: string | null = null;
+  if (mime.html !== null) {
+    if (mime.html.length > MAX_TEXT)
+      notes.push(`Only the first ${MAX_TEXT / 1000} kB of the HTML part were read.`);
+    htmlText = htmlToText(mime.html).text;
+  }
+  const h = mime.headers;
+  return {
+    ...summary,
+    to: parseAddresses(header(h, 'to')),
+    cc: parseAddresses(header(h, 'cc')),
+    replyTo: parseAddresses(header(h, 'reply-to')),
+    messageId: header(h, 'message-id'),
+    headers: h.slice(0, 200).map(({ name, value }) => ({ name, value: decodeWords(value) })),
+    text: cutText(mime.text, 'text', notes),
+    htmlText: cutText(htmlText, 'HTML as text', notes),
+    attachments: mime.attachments,
+    notes,
+  };
 }
 
 async function signIn(conn: Connection, account: ImapAccount): Promise<void> {
