@@ -7,6 +7,7 @@ import { SETTING_GROUPS } from '@shared/settings-registry';
 import { SIDEBAR_ITEMS } from '@shared/sidebar-items';
 import type { HostedSession } from '@shared/types';
 import { COMPOSIO_PALETTE } from './composio';
+import { COMPOSIO_CONNECT_PALETTE, composioAppMenu } from './composio-apps';
 import { CONNECTIONS_PALETTE } from './connections';
 import { inboxMenu } from './inbox-menu';
 import { KEYMAP, SCOPES } from './keymap';
@@ -65,6 +66,7 @@ const PALETTE_IDS = [
   ...[...PALETTE_SOURCE.matchAll(/\bid: `([a-z-]+:)\$\{/g)].map((m) => m[1] ?? ''),
   ...Object.values(CONNECTIONS_PALETTE).map((e) => e.id),
   COMPOSIO_PALETTE.id,
+  COMPOSIO_CONNECT_PALETTE.id,
 ];
 
 /** Every row or page menu the lib builds, by the name its builder has. */
@@ -85,6 +87,7 @@ const BUILT: Record<string, MenuName | keyof typeof PAGE_MENUS> = {
   skillMenu: 'skill',
   routineMenu: 'routine',
   entryMenu: 'vaultEntry',
+  composioAppMenu: 'composioApp',
   improvementMenu: 'improvement',
   changeMenu: 'change',
   memoryMenu: 'memory',
@@ -182,6 +185,11 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
     inboxMenu(
       { readAt: null, about: { type: 'session', id: 'c1', label: 'Notes', path: '/s/c1' } },
       { open: false, path: '/s/c1', kind: 'Note' },
+    ),
+  ),
+  composioApp: withSubs(
+    (['active', 'expired', 'removing'] as const).flatMap((state) =>
+      composioAppMenu({ id: 'a1', own: true, state }),
     ),
   ),
 };

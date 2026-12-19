@@ -10,6 +10,7 @@
 // keep its own choice, and a phone is always simple (lib/device.ts). Loads with the column: types only
 // from the modules it names.
 import type { SettingGroupId, SidebarItem } from '@shared/types';
+import type { ComposioAppAction } from './composio-apps';
 import type { InboxAction } from './inbox-menu';
 import type { ShortcutId, ShortcutScope } from './keymap';
 import type { BarAction, ChoiceAction, HeadingAction, PageAction } from './session-menu';
@@ -124,8 +125,9 @@ export const PALETTE = {
   // Settings' Connections (the providers' section): Advanced mode's.
   connections: 'advanced',
   'connection-add': 'advanced',
-  // Settings' Composio group: Advanced mode's.
+  // Settings' Composio group and its apps' Connect: Advanced mode's.
   composio: 'advanced',
+  'composio-connect': 'advanced',
   master: 'advanced',
   'master-memory': 'advanced',
   helper: 'both',
@@ -173,6 +175,7 @@ export const MENUS: {
   page: Table<PageAction>;
   todo: Table<TodoAction>;
   inbox: Table<InboxAction>;
+  composioApp: Table<ComposioAppAction>;
 } = {
   // The Sessions list's rows and the open session's bar.
   session: {
@@ -274,6 +277,8 @@ export const MENUS: {
     copyDraft: 'both',
   },
   inbox: { open: 'both', go: 'both', read: 'both', dismiss: 'both', copy: 'both', mute: 'both' },
+  // A Composio app's row, in Settings' Composio group, which is Advanced mode's.
+  composioApp: { reconnect: 'advanced', scope: 'advanced', mode: 'advanced', remove: 'advanced' },
 };
 
 export type MenuName = keyof typeof MENUS;

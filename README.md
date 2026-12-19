@@ -530,6 +530,8 @@ The environment and `data/secrets.env` are read first, so a server or a script c
 
 Logins added in the app are kept in `data/connections.json`: JSON with a list per provider (`jira`: url, email, token, account, connectedAt; `github`: host, token, account, connectedAt; `gitlab`: url, token, account, connectedAt; and `composio`, one login: region, key, the Composio user Vitrine acts as and the last test, docs/composio.md), mode 0600, written whole and renamed over the old file. It is never in the database, an answer or a log line, and backups do not carry it (as they do not carry `secrets.env`).
 
+Under a Composio key that tests, Settings, Composio lists the apps connected through it and connects new ones: Connect an app searches Composio's catalogue and opens its sign-in page in a new tab; each app is read only and for all projects until its Mode or Scope says otherwise, and Remove revokes its access at the app, deletes it at Composio and forgets it here. Jira, GitHub and GitLab stay Vitrine's own connections. Sessions cannot use the apps yet (docs/composio.md, "Apps").
+
 ```bash
 vitrine connections                                   # every login: where from, account, projects; never a token
 vitrine connections add jira example.atlassian.net --email me@example.com   # the token on standard input or a hidden prompt

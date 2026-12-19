@@ -3513,6 +3513,128 @@ export interface ConnectionMoveResponse {
   delete: ConnectionVariable[];
 }
 
+// ------------------------------------------------------------- Composio apps
+//
+// The apps connected through Composio (docs/composio.md, "Apps"): every account at the service,
+// Vitrine's own user's with Vitrine's row for it (src/core/composio/apps.ts, table composio_apps)
+// holding its scope and mode, other users' read-only. On the terminal bridge with the Connections
+// routes, behind the same checks. Every route answers 409 while the `composio` setting is off,
+// 422 when no Composio key is kept, 404 for an app with no row, and `{ error }` in words.
+//
+//   GET    /api/connections/composio/apps                 -> ComposioAppsResponse
+//   GET    /api/connections/composio/toolkits?q=WORDS     -> ComposioToolkitsResponse
+//   POST   /api/connections/composio/apps     ComposioConnectRequest -> 201 ComposioConnectResponse
+//          (422 for jira, github and gitlab: Vitrine's own connections, said in a sentence)
+//   GET    /api/connections/composio/apps/:id             -> ComposioAppResponse; asks the service,
+//          so the page polls it while a sign-in is pending
+//   POST   /api/connections/composio/apps/:id/reconnect   -> ComposioConnectResponse
+//   DELETE /api/connections/composio/apps/:id             -> ComposioAppRemoveResponse; revokes at
+//          the app's provider, deletes at Composio, then forgets the row. When the service fails,
+//          502 and the row stays, state `removing`, for Remove to try again
+//   PUT    /api/connections/composio/apps/:id/scope  ComposioScopeRequest -> ComposioAppResponse
+//   PUT    /api/connections/composio/apps/:id/mode   ComposioModeRequest  -> ComposioAppResponse
+
+/**
+ * pending: a sign-in opened and not finished (waited for two minutes); active; failed and expired
+ * as Composio says (expired: Reconnect); inactive: turned off at Composio; gone: Composio no
+ * longer has the account; removing: a removal began and did not finish (Remove tries again).
+ */
+export type ComposioAppState =
+  | 'pending'
+  | 'active'
+  | 'failed'
+  | 'expired'
+  | 'inactive'
+  | 'gone'
+  | 'removing';
+
+/** read: only the app's tools that read (the default); all: every tool, on the owner's request. */
+export type ComposioAppMode = 'read' | 'all';
+
+/** all: every project's sessions; projects: the named projects' sessions only. */
+export type ComposioAppScope = 'all' | 'projects';
+
+export interface ComposioApp {
+  /** Vitrine's row; null for an account it has no row for (another user's, or made elsewhere). */
+  id: string | null;
+  /** Composio's toolkit slug: gmail, outlook. */
+  toolkit: string;
+  /** The toolkit's name as the catalogue gave it; the slug when not known. */
+  name: string;
+  /** Composio's connected-account id (ca_…); null until the service names one. */
+  accountId: string | null;
+  /** The account as the service names it (an address, a user name); null when it names none. */
+  label: string | null;
+  alias: string | null;
+  state: ComposioAppState;
+  /** What went wrong last, in words: a sign-in not finished, a removal the service refused. */
+  problem: string | null;
+  scope: ComposioAppScope;
+  /** The projects of a `projects` scope; empty for `all`. */
+  projectIds: string[];
+  /** Their names, in the same order; an id whose project is gone shows as the id. */
+  projectNames: string[];
+  mode: ComposioAppMode;
+  /** Vitrine's own Composio user's account: Reconnect, Remove, Scope and Mode apply to it. */
+  own: boolean;
+  /** Until when a pending sign-in is waited for (ms); null when none is pending. */
+  linkExpiresAt: number | null;
+  connectedAt: number | null;
+  createdAt: number | null;
+}
+
+export interface ComposioAppsResponse {
+  apps: ComposioApp[];
+  /** Why the service's list could not be read; the rows then show as last known. */
+  problem: string | null;
+}
+
+export interface ComposioToolkit {
+  slug: string;
+  name: string;
+  description: string | null;
+  /** Why it cannot be connected here (jira, github, gitlab); null when it can. */
+  refused: string | null;
+}
+
+export interface ComposioToolkitsResponse {
+  toolkits: ComposioToolkit[];
+}
+
+export interface ComposioConnectRequest {
+  toolkit: string;
+  /** The toolkit's name, as the catalogue showed it; the slug when absent. */
+  name?: string | null;
+  /** Composio's alias for the account, to tell two of one app apart. */
+  alias?: string | null;
+}
+
+export interface ComposioConnectResponse {
+  app: ComposioApp;
+  /** Composio's sign-in page, for the tab the click reserved; null when none is needed. */
+  link: string | null;
+}
+
+export interface ComposioAppResponse {
+  app: ComposioApp;
+}
+
+export interface ComposioAppRemoveResponse {
+  ok: true;
+  /** The account's access was revoked at the app's provider before it was deleted. */
+  revoked: boolean;
+}
+
+export interface ComposioScopeRequest {
+  scope: ComposioAppScope;
+  /** For `projects`: one at least, ids of known projects. */
+  projectIds?: string[];
+}
+
+export interface ComposioModeRequest {
+  mode: ComposioAppMode;
+}
+
 // ------------------------------------------------------------- data browser
 //
 // A read-only view of the database for the Data page: the tables, their rows,

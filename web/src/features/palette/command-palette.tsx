@@ -75,6 +75,7 @@ import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
 import { type BoardEntry, filterSessions, toEntries } from '@/lib/board';
 import { COMPOSIO_PALETTE } from '@/lib/composio';
+import { COMPOSIO_CONNECT_PALETTE } from '@/lib/composio-apps';
 import { CONNECTIONS_PALETTE } from '@/lib/connections';
 import { ago } from '@/lib/format';
 import {
@@ -468,6 +469,20 @@ export default function CommandPalette({
       icon: Cable,
       run: then(() => void navigate({ to: '/settings', search: COMPOSIO_PALETTE.search })),
     },
+    // Composio's Connect an app: its dialog opens under the key (docs/composio.md, "Apps").
+    ...(appSettings?.composio === true
+      ? [
+          {
+            id: COMPOSIO_CONNECT_PALETTE.id,
+            label: COMPOSIO_CONNECT_PALETTE.label,
+            words: COMPOSIO_CONNECT_PALETTE.words,
+            icon: Plus,
+            run: then(
+              () => void navigate({ to: '/settings', search: COMPOSIO_CONNECT_PALETTE.search }),
+            ),
+          },
+        ]
+      : []),
     ...(!masterOn
       ? []
       : [

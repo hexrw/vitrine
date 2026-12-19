@@ -660,6 +660,18 @@ export const MIGRATIONS: readonly Migration[] = [
      SELECT 'advancedMode', 'true', CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)
      WHERE EXISTS (SELECT 1 FROM sessions) OR EXISTS (SELECT 1 FROM hosted_sessions)
         OR EXISTS (SELECT 1 FROM settings WHERE key <> 'checksSince');`,
+  // Composio's apps (src/core/composio/apps.ts, docs/composio.md "Apps"): one row per account
+  // Vitrine's Composio user connected, with its scope and mode; no secret (the account's tokens
+  // stay at Composio, the key in connections.json). A table of its own: nothing the daemon reads
+  // changes.
+  `CREATE TABLE IF NOT EXISTS composio_apps (
+     id TEXT PRIMARY KEY, user_id TEXT NOT NULL, toolkit TEXT NOT NULL, name TEXT,
+     account_id TEXT, alias TEXT, label TEXT, state TEXT NOT NULL DEFAULT 'pending', problem TEXT,
+     scope TEXT NOT NULL DEFAULT 'all', project_ids TEXT NOT NULL DEFAULT '[]',
+     mode TEXT NOT NULL DEFAULT 'read', link_expires_at INTEGER, connected_at INTEGER,
+     revoked_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+   CREATE INDEX IF NOT EXISTS composio_apps_user ON composio_apps (user_id, created_at);
+   CREATE INDEX IF NOT EXISTS composio_apps_account ON composio_apps (account_id);`,
 ];
 
 /**

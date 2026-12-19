@@ -10,6 +10,7 @@ import {
   pinnedBun,
 } from '../core/bun-version.ts';
 import { classifierModel, classifierOff, claudeBinary } from '../core/classify.ts';
+import { connectedApps } from '../core/composio/apps.ts';
 import { composioDoctorLine, composioOn } from '../core/composio/login.ts';
 import { allLogins, variablesOf, whereText } from '../core/connection-list.ts';
 import { composioLogin, connectionsFile, connectionsFileMode } from '../core/connections.ts';
@@ -470,9 +471,18 @@ async function doctor(input: Input): Promise<void> {
     const others = (kept & 0o077) !== 0 ? ', readable by others: chmod 600 it' : '';
     line('', `${connectionsFile()} (mode ${kept.toString(8)}${others})`);
   }
-  // Composio (docs/composio.md): off; on with no key; on, and what the last test found. Read from
-  // connections.json, never asked of Composio here.
-  line('composio', composioDoctorLine(composioOn(db), composioLogin()));
+  // Composio (docs/composio.md): off; on with no key; on, what the last test found and how many
+  // apps were connected when last read. Read from connections.json and the store, never asked of
+  // Composio here.
+  const composioKept = composioLogin();
+  line(
+    'composio',
+    composioDoctorLine(
+      composioOn(db),
+      composioKept,
+      composioKept ? connectedApps(db, composioKept.userId) : null,
+    ),
+  );
   // Mailboxes (docs/mail.md): off; on, and how many in reach of all projects and scoped, asked of
   // the server (the vault's entries are only readable there).
   const mail = getSettings(db);

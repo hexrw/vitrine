@@ -55,7 +55,7 @@ import { useMode } from '@/hooks/use-mode';
 import { COMPOSIO_PALETTE } from '@/lib/composio';
 import { GROUP_BY, GROUP_LABEL, LAYOUT_LABEL } from '@/lib/glossary';
 import { HOOKS } from '@/lib/glossary-chat';
-import { COMPOSIO } from '@/lib/glossary-composio';
+import { COMPOSIO, COMPOSIO_APPS } from '@/lib/glossary-composio';
 import { SETTINGS, SETTINGS_PAGE } from '@/lib/glossary-settings';
 import { SLOT } from '@/lib/glossary-terminal';
 import { type ModeContext, partShows, settingsGroupShows } from '@/lib/modes';
@@ -113,6 +113,8 @@ interface Ctx {
   herdr: { installed: boolean; open: boolean; onOpened: () => void };
   /** The address asked for Connections' Add buttons (the palette's Add a connection). */
   connection: { open: boolean; onOpened: () => void };
+  /** The palette's Connect an app: Composio's dialog opens at once. */
+  composioConnect: { open: boolean; onOpened: () => void };
   /** The mode on this screen: which groups show (lib/modes.ts SETTINGS_GROUPS). */
   modes: ModeContext;
 }
@@ -453,7 +455,7 @@ const EXTRA: Partial<Record<string, string>> = {
   layout: `${SETTINGS.sidebar} ${SETTINGS.sidebarAbout}`,
   board: `${GROUP_BY} ${defOf('hiddenProjects').label}`,
   sessions: BROWSER_NOTIFICATIONS_WORDS,
-  composio: `${COMPOSIO.key} ${COMPOSIO.region} ${COMPOSIO_PALETTE.words}`,
+  composio: `${COMPOSIO.key} ${COMPOSIO.region} ${COMPOSIO_PALETTE.words} ${COMPOSIO_APPS.connectWords}`,
   permissions: `${SETTINGS.autoAcceptWarning} ${SETTINGS.neverBuiltIn} ${NEVER_ACCEPT.map((n) => n.label).join(' ')}`,
 };
 if (LAST) EXTRA[LAST] = `${EXTRA[LAST] ?? ''} ${UNINSTALL_WORDS}`;
@@ -578,6 +580,10 @@ export function SettingsPage({
     onOpened: onOpened ?? (() => {}),
   };
   const connection = { open: open === 'connection', onOpened: onOpened ?? (() => {}) };
+  const composioConnect = {
+    open: open === 'composio-connect',
+    onOpened: onOpened ?? (() => {}),
+  };
   // The group index: the groups the search leaves, the one the page is at, a jump to one.
   const modes = useMode();
   const shown = GROUPS.filter((g) => groupShown(g.id, query, modes.ctx, extra));
@@ -690,7 +696,17 @@ export function SettingsPage({
                 </p>
               )}
               <Groups
-                ctx={{ settings, save, reset, query, extra, herdr, connection, modes: modes.ctx }}
+                ctx={{
+                  settings,
+                  save,
+                  reset,
+                  query,
+                  extra,
+                  herdr,
+                  connection,
+                  composioConnect,
+                  modes: modes.ctx,
+                }}
                 projects={projects}
               />
             </div>
@@ -1038,7 +1054,7 @@ function Groups({
       <RegistryGroup
         ctx={ctx}
         id="composio"
-        after={<ComposioEntry on={ctx.settings.composio === true} />}
+        after={<ComposioEntry on={ctx.settings.composio === true} connect={ctx.composioConnect} />}
       />
     ),
     'chat-hooks': (

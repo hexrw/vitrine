@@ -87,8 +87,15 @@ export function composioLoginInput(
 /** The host a Composio login is listed under: its region's API host. */
 export const composioHost = (region: ComposioRegion) => regionHost(region);
 
-/** The doctor's line: off; on with no key; on, and what the last test found. */
-export function composioDoctorLine(on: boolean, kept: StoredComposioLogin | null): string {
+/**
+ * The doctor's line: off; on with no key; on, what the last test found and, when given, how many
+ * apps were connected when last read (src/core/composio/apps.ts, never asked of Composio here).
+ */
+export function composioDoctorLine(
+  on: boolean,
+  kept: StoredComposioLogin | null,
+  apps: number | null = null,
+): string {
   if (!on) {
     return kept
       ? `off (a key is kept for the ${REGION_NAME[kept.region]} region; vitrine settings set composio true)`
@@ -97,8 +104,10 @@ export function composioDoctorLine(on: boolean, kept: StoredComposioLogin | null
   if (!kept) return 'on, no key (Settings, Composio)';
   const where = `${REGION_NAME[kept.region]} region, user ${kept.userId}`;
   const at = kept.checkedAt ? new Date(kept.checkedAt).toISOString() : null;
+  const counted = apps === null ? '' : `; ${apps} app${apps === 1 ? '' : 's'} connected`;
   if (kept.problem)
-    return `on, ${where}; the last test failed${at ? ` at ${at}` : ''}: ${kept.problem}`;
-  if (!at) return `on, ${where}; added as ${kept.account ?? 'its project'}, not tested since`;
-  return `on, ${where}; key answered as ${kept.account ?? 'its project'} at the last test (${at})`;
+    return `on, ${where}; the last test failed${at ? ` at ${at}` : ''}: ${kept.problem}${counted}`;
+  if (!at)
+    return `on, ${where}; added as ${kept.account ?? 'its project'}, not tested since${counted}`;
+  return `on, ${where}; key answered as ${kept.account ?? 'its project'} at the last test (${at})${counted}`;
 }

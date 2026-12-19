@@ -70,6 +70,7 @@ import type {
   JiraConnectResponse,
   JiraTestResponse,
 } from '../shared/types.ts';
+import { composioAppRoutes } from './composio-routes.ts';
 
 export const CONNECTIONS_PREFIX = '/api/connections';
 
@@ -351,6 +352,9 @@ export function connectionRoutes(
     log(`vitrine: composio ${host}: removed`);
     return c.json({ ok: true, projects: [] } satisfies ConnectionRemoveResponse);
   });
+
+  // Composio's apps (src/server/composio-routes.ts), before the routes every provider shares.
+  composioAppRoutes(app, { log, ...(options.fetch ? { fetch: options.fetch } : {}) }, body, db);
 
   // ------------------------------------------------- every provider (Connections)
 

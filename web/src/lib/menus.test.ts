@@ -7,6 +7,12 @@ import type { HostedSession, TodoItem } from '@shared/types';
 import type { BoardEntry } from './board';
 import { type CardAction, cardMenu } from './board-menu';
 import { COMPOSIO_PALETTE } from './composio';
+import {
+  actionLabel,
+  appButtons,
+  COMPOSIO_CONNECT_PALETTE,
+  composioAppMenu,
+} from './composio-apps';
 import { CONNECTIONS_PALETTE, CONNECTIONS_WORDS } from './connections';
 import { EVERYTHING, IMPROVE_ACTIONS } from './glossary';
 import { DECIDE, IMPROVE } from './glossary-improvements';
@@ -332,6 +338,44 @@ describe('Composio in the palette', () => {
     expect(parseSettingsSearch(COMPOSIO_PALETTE.search)).toEqual(COMPOSIO_PALETTE.search);
     expect(COMPOSIO_PALETTE.search.q).toBe(COMPOSIO_PALETTE.label);
     expect(COMPOSIO_PALETTE.words).toContain('gmail');
+  });
+});
+
+describe('Composio apps where a person looks', () => {
+  const states = ['pending', 'active', 'failed', 'expired', 'gone', 'removing'] as const;
+
+  test('every button a row shows is in its menu, under the same name', () => {
+    for (const state of states) {
+      const app = { id: 'a1', own: true, state };
+      const menu = composioAppMenu(app);
+      for (const action of appButtons(app)) {
+        expect(menu.find((e) => e.id === action)?.label).toBe(actionLabel(action, app));
+      }
+    }
+  });
+
+  test('the menu always offers Remove, and Reconnect says why it waits on a removal', () => {
+    for (const state of states) {
+      const menu = composioAppMenu({ id: 'a1', own: true, state });
+      expect(menu.at(-1)).toMatchObject({ id: 'remove', group: 'danger' });
+    }
+    const removing = composioAppMenu({ id: 'a1', own: true, state: 'removing' });
+    expect(removing.find((e) => e.id === 'reconnect')?.disabled).toBeTruthy();
+    expect(removing.at(-1)?.label).toBe('Remove again');
+  });
+
+  test('an account Vitrine has no row for offers nothing', () => {
+    expect(composioAppMenu({ id: null, own: true, state: 'active' })).toEqual([]);
+    expect(composioAppMenu({ id: 'a1', own: false, state: 'active' })).toEqual([]);
+    expect(appButtons({ id: null, own: false, state: 'active' })).toEqual([]);
+  });
+
+  test('the palette’s Connect an app opens Settings searched to Composio, its dialog open', () => {
+    expect(parseSettingsSearch(COMPOSIO_CONNECT_PALETTE.search)).toEqual(
+      COMPOSIO_CONNECT_PALETTE.search,
+    );
+    expect(COMPOSIO_CONNECT_PALETTE.search.q).toBe(COMPOSIO_PALETTE.label);
+    expect(COMPOSIO_CONNECT_PALETTE.words).toContain('gmail');
   });
 });
 
