@@ -762,6 +762,15 @@ describe('the ask_owner tool', () => {
     });
     expect(refused).toContain(lookedNotFound('looked'));
   });
+
+  test('a question with options is a decision: recorded at once, though Vitrine has its words', async () => {
+    const options = [{ label: 'Now' }, { label: 'Later' }];
+    const text = await tool('tool-choice', {
+      questions: [{ question: ASK, default: 'wait', options }],
+    });
+    expect(text).not.toContain('Not asked yet');
+    expect(questions('tool-choice').map((q) => [q.text, q.detail])).toEqual([[ASK, null]]);
+  });
 });
 
 describe('the vault locked or off', () => {
@@ -804,7 +813,11 @@ describe('the vault locked or off', () => {
     const second = await as('off-gh', ['question', GH_ASK, '--default', 'wait']);
     expect(second.code).toBe(0);
     expect(second.out).toContain('Vitrine found 1 thing that might cover this (GitHub github.com)');
-    expect(questions('off-gh')[0]?.detail).toBe(foundLine([hit('GitHub github.com')]));
+    expect(second.out).not.toMatch(/vault/i);
+    // The owner's line ends saying the vault was not searched; the session hears nothing of it.
+    expect(questions('off-gh')[0]?.detail).toBe(
+      `${foundLine([hit('GitHub github.com')])} ${ASK_LINE_VAULT_OFF}`,
+    );
   });
 
   test('off: a sentence naming the connection turns the first ask back, the second is recorded', async () => {
@@ -833,7 +846,7 @@ describe('the vault locked or off', () => {
     expect(questions('off-gh-long')[0]?.detail).toContain('GitHub github.com');
   });
 
-  test('off: only partial matches nothing names: recorded at once, named in one line for both', async () => {
+  test('off: only partial matches nothing names: recorded at once, named in one line for both, the owner told of the vault', async () => {
     // The skill holds part of the words; a login ask is not turned back by a skill.
     const run = await as('off-partial', [
       'question',
@@ -841,7 +854,8 @@ describe('the vault locked or off', () => {
       '--default',
       'wait',
     ]);
-    const line = /^Vitrine found 1 thing that might be related: \S*frobnicate-widgets\.$/;
+    const related = 'Vitrine found 1 thing that might be related: \\S*frobnicate-widgets\\.';
+    const line = new RegExp(`^${related} ${ASK_LINE_VAULT_OFF.replace(/\./g, '\\.')}$`);
     expect(run.code).toBe(0);
     expect(run.out).toMatch(/Vitrine found 1 thing that might be related: \S*frobnicate-widgets\./);
     expect(run.out).not.toMatch(/vault/i);
@@ -859,12 +873,14 @@ const spec = (name: string, summary: string) => ({
 
 describe('commands and skills', () => {
   test('a login ask is not turned back by a command that merely holds its words', async () => {
+    // The vault off, as the describe above leaves it: the owner's line says so, the session's not.
+    setSettings(db, { vault: false });
     const checked = await checkAsk(db, 'cmd-login', 'I need access to the quarvex console', {
       from: 'question',
       commands: [spec('quarvex', 'Open the quarvex console')],
     });
     const line = relatedLine([hit('vitrine quarvex')]);
-    expect(checked).toEqual({ pass: true, line, text: line });
+    expect(checked).toEqual({ pass: true, line: `${line} ${ASK_LINE_VAULT_OFF}`, text: line });
   });
 
   test('a tool ask is turned back by a command that holds its words', async () => {
@@ -1038,10 +1054,11 @@ describe('mailboxes', () => {
     expect(checked === null || checked.pass).toBe(true);
   });
 
-  test('reading them off: the same ask is not turned back, and nothing is said of mailboxes', async () => {
+  test('reading them off: the same ask is not turned back; only the owner hears mailboxes were not searched', async () => {
     setSettings(db, { mailboxes: false });
     const checked = await checkAsk(db, 'ask-mail-off', MAIL_ASK, { from: 'question' });
     expect(checked?.pass).toBe(true);
-    expect(`${checked?.text} ${checked?.line}`).not.toMatch(/mailbox|Team inbox/i);
+    expect(checked?.text ?? '').not.toMatch(/mailbox|Team inbox/i);
+    expect(checked?.line).toBe(`${ASK_LINE_NOTHING_PART} ${ASK_LINE_MAIL_OFF}`);
   });
 });

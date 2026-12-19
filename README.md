@@ -111,6 +111,7 @@ Allow rules in `permissions.allow`, so a session does these without a permission
 | `Bash(vitrine vault *)` | Use a login or 2FA code you keep in the vault, each use recorded; only while the vault is on (Settings, Vault), and switching it off takes the rule out ([docs/vault.md](docs/vault.md)) |
 | `Bash(vitrine access *)` | Look for a login, a code, a token or a tool in Vitrine before saying it is missing ([docs/access.md](docs/access.md)) |
 | `Bash(vitrine mail *)` | Read a code, a sign-in or reset link or a mail from a mailbox you added, read-only, each read recorded; only while Mailboxes is on (Settings, Vault), and switching it off takes the rule out ([docs/mail.md](docs/mail.md)) |
+| `mcp__vitrine__app_read_*` | Call a reading tool of an app you connected through Composio, each call recorded without its arguments or its result; only while Composio is on (Settings, Composio), and switching it off takes the rule out ([docs/composio.md](docs/composio.md)) |
 
 `vitrine hooks` shows what is installed, `vitrine hooks install --plan` what an install would change, and `vitrine hooks install|uninstall` changes it by hand.
 

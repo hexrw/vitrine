@@ -550,20 +550,31 @@ describe('the vault setting, switched: its allow rule and its sentences in the i
   const OWN = '# My rules\n\nKeep it short.\n';
   // The slot off (as followSettings is told here), improvements and the question tool at their
   // default, on.
-  // The mailboxes off (their own switch is below).
+  // The mailboxes off (their own switch is below), Composio off (its default).
   const block = (vault: boolean) =>
     blockText(
       OWN,
       'add',
-      instructionsBody(source, { ...ALL_ON, slot: false, vault, mailboxes: false }),
+      instructionsBody(source, {
+        ...ALL_ON,
+        slot: false,
+        vault,
+        mailboxes: false,
+        composio: false,
+      }),
     ).text;
   const follow = (was: boolean, now: boolean) =>
     followSettings({ vault: was }, { vault: now }, { claude, root: ROOT, slot: false });
 
   test('instructions.md marks the vault sentences; the block holds them only while the vault is on', () => {
     expect(source).toContain('<!-- if vault --> Logins and 2FA codes I keep');
-    const off = instructionsBody(source, { ...ALL_ON, vault: false, mailboxes: false });
-    const on = instructionsBody(source, { ...ALL_ON, mailboxes: false });
+    const off = instructionsBody(source, {
+      ...ALL_ON,
+      vault: false,
+      mailboxes: false,
+      composio: false,
+    });
+    const on = instructionsBody(source, { ...ALL_ON, mailboxes: false, composio: false });
     for (const text of [off, on]) {
       expect(text).not.toContain('<!--');
       expect(text).toContain('`vitrine access "<what you need>"`');
