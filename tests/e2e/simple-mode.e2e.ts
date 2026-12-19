@@ -1,0 +1,173 @@
+// The simple mode against the e2e server (docs/web.md, "Simple mode and Advanced mode"). The seed
+// is an install already in use, so it runs in Advanced mode (SEEDED_SETTINGS); each test here takes
+// the setting back to its default, off, which is what a new install's store holds, and the seed's
+// settings are put back after. A new install opens simple: the column shows Sessions, To do, the
+// Inbox, Usage, Search and Settings, and Everything is offered nowhere; a hidden page opened by its
+// address still works, with one line and the switch; the switch shows every page; a phone is
+// simple whatever the setting, while a narrow desktop window follows it.
+import { type APIRequestContext, devices, expect, type Page, test } from '@playwright/test';
+import type { SettingsResponse } from '../../src/shared/types.ts';
+import { SEEDED_SETTINGS } from './fixture.ts';
+
+/** The setting as a new install's store has it: no row, so its default, off. */
+async function freshInstall(request: APIRequestContext) {
+  const res = await request.post('/api/settings/reset', { data: { keys: ['advancedMode'] } });
+  expect(res.ok()).toBe(true);
+}
+
+async function installSetting(request: APIRequestContext): Promise<boolean | undefined> {
+  const res = await request.get('/api/settings');
+  return ((await res.json()) as SettingsResponse).settings.advancedMode;
+}
+
+test.beforeEach(async ({ request }) => {
+  await freshInstall(request);
+});
+
+test.afterEach(async ({ request }) => {
+  const res = await request.patch('/api/settings', { data: SEEDED_SETTINGS });
+  expect(res.ok()).toBe(true);
+});
+
+const column = (page: Page) => page.getByRole('navigation', { name: 'Vitrine', exact: true });
+const icon = (page: Page, name: string) => column(page).locator(`[data-column-icon="${name}"]`);
+
+/** The simple mode's pages in the column, and those it hides. */
+const SIMPLE_PAGES = ['sessions', 'todo', 'inbox', 'usage', 'search', 'settings'];
+const HIDDEN_PAGES = [
+  'board',
+  'days',
+  'projects',
+  'skills',
+  'routines',
+  'improvements',
+  'calendar',
+  'master',
+  'data',
+  'storage',
+  'trash',
+];
+
+test('a new install opens simple: the column’s pages, and Everything offered nowhere', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/sessions/);
+  for (const name of SIMPLE_PAGES) await expect(icon(page, name)).toHaveCount(1);
+  for (const name of HIDDEN_PAGES) await expect(icon(page, name)).toHaveCount(0);
+  // The foot's switch says the mode: off.
+  const toggle = column(page).locator('[data-mode-switch]');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+  // The palette: no Everything, but the switch.
+  await page.keyboard.press('ControlOrMeta+k');
+  const palette = page.getByRole('dialog');
+  await palette.getByRole('combobox').fill('Everything');
+  await expect(palette.getByRole('option', { name: 'Everything', exact: true })).toHaveCount(0);
+  await palette.getByRole('combobox').fill('Advanced mode');
+  await expect(palette.getByRole('option', { name: /Turn on Advanced mode/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // g b, the way to Everything, does nothing here.
+  await page.keyboard.press('g');
+  await page.keyboard.press('b');
+  await expect(page).not.toHaveURL(/\/everything/);
+
+  // Settings: the Mode group first, the groups a newcomer needs, not the rest.
+  await page.goto('/settings');
+  const main = page.getByRole('main');
+  const group = (name: string) => main.getByRole('heading', { level: 2, name, exact: true });
+  for (const name of ['Mode', 'Appearance', 'Sessions', 'Inbox']) {
+    await expect(group(name)).toBeVisible();
+  }
+  for (const name of ['Terminal', 'Layout', 'Everything', 'Usage', 'Scheduling']) {
+    await expect(group(name)).toBeHidden();
+  }
+});
+
+test('a hidden page opened by its address works, with one line and the switch', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/days');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  const line = page.locator('[data-hidden-page]');
+  await expect(line).toContainText('This page is part of Advanced mode.');
+  await line.getByRole('button', { name: 'Turn on Advanced mode' }).click();
+  await expect(line).toHaveCount(0);
+  // Every page shows now, in this browser: the install's setting is unchanged.
+  for (const name of HIDDEN_PAGES) await expect(icon(page, name)).toHaveCount(1);
+  expect(await page.evaluate(() => localStorage.getItem('vitrine.mode'))).toBe('advanced');
+  expect(await installSetting(page.request)).toBe(false);
+});
+
+test('the switch: the column’s foot for this browser, Settings for the install', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/sessions');
+  const toggle = column(page).locator('[data-mode-switch]');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(icon(page, 'board')).toHaveCount(1);
+  // Back again: the browser's choice matches the install's and is dropped.
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(icon(page, 'board')).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('vitrine.mode'))).toBeNull();
+
+  // Settings' switch is the install's: kept by the server, still on after a reload.
+  await page.goto('/settings');
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH' && r.ok(),
+  );
+  await page.getByRole('main').getByRole('switch', { name: 'Advanced mode', exact: true }).click();
+  await saved;
+  expect(await installSetting(page.request)).toBe(true);
+  await page.reload();
+  await expect(icon(page, 'board')).toHaveCount(1);
+  await expect(
+    page.getByRole('main').getByRole('heading', { level: 2, name: 'Terminal' }),
+  ).toBeVisible();
+});
+
+test('a phone at 390 px is simple whatever the setting; a narrow desktop window follows it', async ({
+  browser,
+  page,
+  request,
+}) => {
+  const on = await request.patch('/api/settings', { data: { advancedMode: true } });
+  expect(on.ok()).toBe(true);
+
+  // A desktop window made narrow is no phone: Advanced mode, no line on a page it would hide.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/days');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.locator('[data-hidden-page]')).toHaveCount(0);
+
+  // A phone: a touch pointer without hover, and an agent string that names a phone.
+  const phone = await browser.newContext({
+    ...devices['Pixel 7'],
+    viewport: { width: 390, height: 844 },
+    baseURL: test.info().project.use.baseURL,
+  });
+  try {
+    const tab = await phone.newPage();
+    await tab.goto('/');
+    await expect(tab).toHaveURL(/\/sessions/);
+    await tab.goto('/days');
+    const line = tab.locator('[data-hidden-page]');
+    await expect(line).toContainText('This page is part of Advanced mode.');
+    await expect(line).toContainText('A phone always shows the simple view.');
+    await expect(line.getByRole('button')).toHaveCount(0);
+    // The drawer lists the simple pages only, and no switch.
+    await tab.getByRole('button', { name: 'Toggle Sidebar' }).first().click();
+    const drawer = tab.locator('[data-sidebar="sidebar"][data-mobile="true"]');
+    await expect(drawer.locator('[data-column-icon="sessions"]')).toBeVisible();
+    await expect(drawer.locator('[data-column-icon="board"]')).toHaveCount(0);
+    await expect(drawer.locator('[data-mode-switch]')).toHaveCount(0);
+  } finally {
+    await phone.close();
+  }
+});

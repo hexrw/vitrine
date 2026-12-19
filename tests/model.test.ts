@@ -660,7 +660,9 @@ describe('upgrading to the Inbox', () => {
     expect(up.sqlite.query('SELECT count(*) AS n FROM notifications').get()).toEqual({ n: 0 });
     expect(
       up.sqlite
-        .query("SELECT key, value FROM settings WHERE key != 'checksSince' ORDER BY key")
+        .query(
+          "SELECT key, value FROM settings WHERE key NOT IN ('checksSince', 'advancedMode') ORDER BY key",
+        )
         .all(),
     ).toEqual([
       { key: 'sidebarHidden', value: '["inbox"]' },
@@ -1585,5 +1587,67 @@ describe("upgrading to the master's entries on events", () => {
       { id: 'e1', kind: 'waiting' },
     ]);
     again.sqlite.close();
+  });
+});
+
+describe('upgrading to the modes', () => {
+  // The last step: Advanced mode for a store that was already in use.
+  const MODE_STEP = MIGRATIONS.length - 1;
+  const advanced = (d: Db) =>
+    d.sqlite.query("SELECT value FROM settings WHERE key = 'advancedMode'").get() as {
+      value: string;
+    } | null;
+  /** A store as the build before the modes left it, given what it already holds. */
+  const before = (name: string, rows: string) => {
+    const path = join(HOME, `before-mode-${name}.db`);
+    const db = open(path);
+    db.sqlite.exec(`${rows}
+       DELETE FROM settings WHERE key = 'advancedMode';
+       PRAGMA user_version = ${MODE_STEP};`);
+    db.sqlite.close();
+    return path;
+  };
+
+  test('the step is the last one and adds no table or column', () => {
+    const step = MIGRATIONS[MODE_STEP];
+    expect(typeof step).toBe('string');
+    expect(String(step)).toContain("'advancedMode'");
+    expect(String(step)).not.toMatch(/CREATE|ALTER/);
+  });
+
+  test.each([
+    ['sessions', "INSERT INTO sessions (id, started_at, updated_at) VALUES ('s1', 1, 1);"],
+    [
+      'hosted',
+      `INSERT INTO hosted_sessions (id, title, cwd, state, position, origin, created_at, updated_at)
+         VALUES ('h1', 'Notes', '/Users/me/notes', 'sleeping', 0, 'new', 1, 1);`,
+    ],
+    ['settings', `INSERT INTO settings (key, value, updated_at) VALUES ('theme', '"dark"', 1);`],
+  ])('a store that holds %s becomes Advanced, and a later choice is kept', (name, rows) => {
+    const path = before(name, rows);
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(advanced(up)).toEqual({ value: 'true' });
+    // The owner turns it off afterwards: running the step again changes nothing.
+    up.sqlite.exec(
+      `UPDATE settings SET value = 'false' WHERE key = 'advancedMode';
+       PRAGMA user_version = ${MODE_STEP};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(advanced(again)).toEqual({ value: 'false' });
+    again.sqlite.close();
+  });
+
+  test('a store holding nothing but its own checksSince row stays simple', () => {
+    const up = open(before('empty', ''));
+    expect(advanced(up)).toBeNull();
+    up.sqlite.close();
+  });
+
+  test('a new store starts simple: no row, so the setting is its default, off', () => {
+    const fresh = open(join(HOME, 'new-mode.db'));
+    expect(advanced(fresh)).toBeNull();
+    fresh.sqlite.close();
   });
 });

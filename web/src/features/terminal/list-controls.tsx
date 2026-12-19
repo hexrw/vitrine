@@ -28,7 +28,9 @@ import { Input } from '@/components/ui/input';
 import { Toggle } from '@/components/ui/toggle';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useMode } from '@/hooks/use-mode';
 import { TERMINAL } from '@/lib/glossary-terminal';
+import { partShows } from '@/lib/modes';
 import {
   aliveCount,
   GROUPINGS,
@@ -82,6 +84,7 @@ export function ListControls({
   /** Esc in an empty text filter, or ↓: back to the list. */
   onLeave: () => void;
 }) {
+  const viewShown = partShows('listView', useMode().ctx);
   const filters = view.filters;
   const setFilters = (patch: Partial<TerminalFilters>) =>
     onView({ ...view, filters: { ...filters, ...patch } });
@@ -304,79 +307,94 @@ export function ListControls({
           </DropdownMenuContent>
         </DropdownMenu>
 
-        <DropdownMenu>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="secondary"
-                  size="icon-sm"
-                  aria-label={`${TERMINAL.viewOptions}: ${TERMINAL.group[view.group]}, ${TERMINAL.order[view.order]}`}
-                  className="size-(--list-button-h) rounded-full bg-fill pointer-coarse:size-11"
-                >
-                  <SlidersHorizontal aria-hidden="true" />
-                </Button>
-              </DropdownMenuTrigger>
-            </TooltipTrigger>
-            <TooltipContent>{TERMINAL.viewOptions}</TooltipContent>
-          </Tooltip>
-          <DropdownMenuContent align="end" className="w-60">
-            <DropdownMenuLabel className="text-muted-foreground text-xs">
-              {TERMINAL.groupBy}
-            </DropdownMenuLabel>
-            <DropdownMenuRadioGroup
-              value={view.group}
-              onValueChange={(value) => {
-                const group = GROUPINGS.find((g) => g === value);
-                if (group) onView({ ...view, group });
-              }}
-            >
-              {GROUPINGS.map((g) => (
-                <DropdownMenuRadioItem key={g} value={g} className={TOUCH_ITEM} onSelect={keepOpen}>
-                  {TERMINAL.group[g]}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel className="text-muted-foreground text-xs">
-              {TERMINAL.orderBy}
-            </DropdownMenuLabel>
-            <DropdownMenuRadioGroup
-              value={view.order}
-              onValueChange={(value) => {
-                const order = ORDERINGS.find((o) => o === value);
-                if (order) onView({ ...view, order });
-              }}
-            >
-              {ORDERINGS.map((o) => (
-                <DropdownMenuRadioItem key={o} value={o} className={TOUCH_ITEM} onSelect={keepOpen}>
-                  {TERMINAL.order[o]}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-            {view.order !== 'manual' && (
-              <p className="px-2 pt-1 pb-1.5 text-muted-foreground text-xs">{TERMINAL.dragHint}</p>
-            )}
-            {view.group !== 'none' && groupKeys.length > 0 && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  className={TOUCH_ITEM}
-                  onSelect={() =>
-                    onView({
-                      ...view,
-                      collapsed: folded
-                        ? view.collapsed.filter((k) => !groupKeys.includes(k))
-                        : [...new Set([...view.collapsed, ...groupKeys])],
-                    })
-                  }
-                >
-                  {folded ? TERMINAL.expandAll : TERMINAL.collapseAll}
-                </DropdownMenuItem>
-              </>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {/* Grouping and ordering: Advanced mode's (lib/modes.ts PARTS). */}
+        {viewShown && (
+          <DropdownMenu>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="secondary"
+                    size="icon-sm"
+                    aria-label={`${TERMINAL.viewOptions}: ${TERMINAL.group[view.group]}, ${TERMINAL.order[view.order]}`}
+                    className="size-(--list-button-h) rounded-full bg-fill pointer-coarse:size-11"
+                  >
+                    <SlidersHorizontal aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+              </TooltipTrigger>
+              <TooltipContent>{TERMINAL.viewOptions}</TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent align="end" className="w-60">
+              <DropdownMenuLabel className="text-muted-foreground text-xs">
+                {TERMINAL.groupBy}
+              </DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={view.group}
+                onValueChange={(value) => {
+                  const group = GROUPINGS.find((g) => g === value);
+                  if (group) onView({ ...view, group });
+                }}
+              >
+                {GROUPINGS.map((g) => (
+                  <DropdownMenuRadioItem
+                    key={g}
+                    value={g}
+                    className={TOUCH_ITEM}
+                    onSelect={keepOpen}
+                  >
+                    {TERMINAL.group[g]}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel className="text-muted-foreground text-xs">
+                {TERMINAL.orderBy}
+              </DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={view.order}
+                onValueChange={(value) => {
+                  const order = ORDERINGS.find((o) => o === value);
+                  if (order) onView({ ...view, order });
+                }}
+              >
+                {ORDERINGS.map((o) => (
+                  <DropdownMenuRadioItem
+                    key={o}
+                    value={o}
+                    className={TOUCH_ITEM}
+                    onSelect={keepOpen}
+                  >
+                    {TERMINAL.order[o]}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+              {view.order !== 'manual' && (
+                <p className="px-2 pt-1 pb-1.5 text-muted-foreground text-xs">
+                  {TERMINAL.dragHint}
+                </p>
+              )}
+              {view.group !== 'none' && groupKeys.length > 0 && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className={TOUCH_ITEM}
+                    onSelect={() =>
+                      onView({
+                        ...view,
+                        collapsed: folded
+                          ? view.collapsed.filter((k) => !groupKeys.includes(k))
+                          : [...new Set([...view.collapsed, ...groupKeys])],
+                      })
+                    }
+                  >
+                    {folded ? TERMINAL.expandAll : TERMINAL.collapseAll}
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
 
       {chips.length > 0 && (

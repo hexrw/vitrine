@@ -1852,6 +1852,14 @@ export interface AppSettings {
   // Composio (docs/composio.md).
   /** Composio's login can be tested and used; off, nothing of Composio runs. Default false. */
   composio?: boolean;
+  // The modes (docs/web.md, "Simple mode and Advanced mode").
+  /**
+   * Every page (Advanced mode); off is the simple mode: Sessions, To do, the Inbox and the basics
+   * (web/src/lib/modes.ts). A browser may keep its own choice, and a narrow screen is always
+   * simple. Default false; a store that held sessions or settings when it first ran a build with
+   * it says true, so an existing install keeps the full app.
+   */
+  advancedMode?: boolean;
 }
 
 export type TimeFormat = 'auto' | '24h' | '12h';
@@ -1930,6 +1938,7 @@ export interface SettingsReset {
 // names the setting and what it takes.
 
 export type SettingGroupId =
+  | 'mode'
   | 'appearance'
   | 'terminal'
   | 'layout'

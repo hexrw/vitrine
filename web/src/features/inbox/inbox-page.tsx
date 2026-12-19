@@ -47,6 +47,7 @@ import { Chips } from '@/features/session/insights/parts';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { copyText } from '@/features/terminal/clipboard';
 import { useDocumentTitle } from '@/hooks/use-document-title';
+import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
 import { clockTime, stamp } from '@/lib/format';
 import { INBOX, INBOX_PAGE, kindLabel } from '@/lib/glossary-inbox';
@@ -60,6 +61,7 @@ import {
   stepTo,
 } from '@/lib/inbox';
 import { type InboxAction, inboxMenu } from '@/lib/inbox-menu';
+import { menuIn, pageShows } from '@/lib/modes';
 import { focusAfter } from '@/lib/row-menu';
 import { cn } from '@/lib/utils';
 import { kindIcon } from './kind-icon';
@@ -101,6 +103,7 @@ function InboxRowMenu({
   isOpen: (n: InboxNotification) => boolean;
   actions: RowActions;
 }) {
+  const modes = useMode();
   const run = (n: InboxNotification, id: InboxAction) => {
     switch (id) {
       case 'open':
@@ -129,11 +132,15 @@ function InboxRowMenu({
     <RowMenu menu={menu} label={(n) => ROW_MENU.menuFor(n.title)}>
       {(n) => (
         <MenuEntries<InboxAction>
-          entries={inboxMenu(n, {
-            open: isOpen(n),
-            path: appPath(n.about?.path),
-            kind: kindLabel(n.kind),
-          })}
+          entries={menuIn(
+            inboxMenu(n, {
+              open: isOpen(n),
+              path: appPath(n.about?.path),
+              kind: kindLabel(n.kind),
+            }),
+            'inbox',
+            modes.ctx,
+          )}
           run={(id) => run(n, id)}
           icons={{
             open: PanelTopOpen,
@@ -329,6 +336,8 @@ const INBOX_KEYS = oneTabStop({
 
 export function InboxPage() {
   useDocumentTitle(INBOX_PAGE);
+  // The simple mode has no Everything, where unread sessions are listed (lib/modes.ts).
+  const everything = pageShows('/everything', useMode().ctx);
   const now = useNow();
   const router = useRouter();
   const search: InboxSearch = useSearch({ from: '/inbox' });
@@ -508,7 +517,7 @@ export function InboxPage() {
           {INBOX.keptLink}
         </Link>
       </p>
-      {unreadSessions > 0 && (
+      {unreadSessions > 0 && everything && (
         <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
           <CircleDot aria-hidden="true" className="size-4 text-primary" />
           <span>{INBOX.unreadSessions(unreadSessions)}</span>

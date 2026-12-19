@@ -20,6 +20,7 @@ import {
   Inbox,
   Keyboard,
   KeyRound,
+  Layers,
   LayoutGrid,
   Library,
   Lightbulb,
@@ -69,6 +70,7 @@ import {
 } from '@/components/ui/dialog';
 import { useSidebar } from '@/components/ui/sidebar';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
 import { type BoardEntry, filterSessions, toEntries } from '@/lib/board';
 import { COMPOSIO_PALETTE } from '@/lib/composio';
@@ -91,6 +93,7 @@ import {
   TODO_PAGE,
 } from '@/lib/glossary';
 import { PAGE_ACTION } from '@/lib/glossary-menus';
+import { MODE } from '@/lib/glossary-mode';
 import {
   AGENDA_PAGE,
   CALENDAR_PAGE,
@@ -113,6 +116,7 @@ import { hitTarget, KIND_TITLE } from '@/lib/hits';
 import { hostedLook, hostedTitle, rowTitle, shortPath } from '@/lib/hosted';
 import { cardMark, hitMark, type MarkOf, projectMark } from '@/lib/icons';
 import type { ShortcutId } from '@/lib/keymap';
+import { keyShows, paletteShows } from '@/lib/modes';
 import { titleText } from '@/lib/names';
 import { handFocus } from '@/lib/return-focus';
 import { keyHint } from '@/lib/row-menu';
@@ -192,6 +196,7 @@ export default function CommandPalette({
   const sidebar = useSidebar();
   const settings = usePatchSettings();
   const appSettings = useQuery(settingsQuery).data?.settings;
+  const modes = useMode();
   const helperOn = appSettings?.helper !== false;
   const masterOn = appSettings?.master !== false;
   // Sessions may be off on this server: the palette then simply has none.
@@ -234,7 +239,13 @@ export default function CommandPalette({
   const waiting = entries.filter((e) => e.status === 'waiting');
   const rest = entries.filter((e) => e.status !== 'waiting');
   // Shortcuts whose description matches, after the sessions: "zoom", "frame", "hide".
-  const keys = query.trim().length >= 2 ? findShortcuts(query).slice(0, 8) : [];
+  // Only the keys that answer in this mode (lib/modes.ts).
+  const keys =
+    query.trim().length >= 2
+      ? findShortcuts(query)
+          .filter(({ group, shortcut }) => keyShows(shortcut.id, group.scope, modes.ctx))
+          .slice(0, 8)
+      : [];
   const mac = onMac();
   // What the page offers for what it shows (the open session): its menu's entries, by the same
   // names and keys; a few with nothing typed, every one whose name has the words once typed.
@@ -268,6 +279,7 @@ export default function CommandPalette({
   const theme = (value: Theme) => then(() => settings.mutate({ theme: value }));
   // A page's key, as the key map has it: the palette never says another key than the overlay.
   const hintOf = (id: ShortcutId) => keyHint({ shortcut: id }, mac);
+  // What the mode shows (lib/modes.ts): the list below is every entry, each answered there.
   const actions: Action[] = [
     {
       id: 'board',
@@ -670,6 +682,18 @@ export default function CommandPalette({
       icon: Monitor,
       run: theme('system'),
     },
+    // The switch between the modes; a phone is always simple and has none.
+    ...(modes.phone
+      ? []
+      : [
+          {
+            id: 'mode',
+            label: modes.mode === 'advanced' ? MODE.turnOff : MODE.turnOn,
+            words: MODE.words,
+            icon: Layers,
+            run: then(() => modes.turn(modes.mode !== 'advanced')),
+          },
+        ]),
     {
       id: 'keys',
       label: 'Keyboard shortcuts',
@@ -695,7 +719,7 @@ export default function CommandPalette({
         icon: Plus,
         run: toNewSession({ new: true, project: p.id }),
       })),
-  ];
+  ].filter((a) => paletteShows(a.id, modes.ctx));
   // Sessions running in Vitrine, by title, folder or ticket, once something is typed.
   const typedWords = query.toLowerCase().split(/\s+/).filter(Boolean);
   const hostedShown =

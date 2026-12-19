@@ -3,8 +3,10 @@
 // and the sequence reader load just after the first paint (shortcut-engine.ts), so the
 // first load leaves them out.
 import { useEffect, useRef } from 'react';
+import { currentMode } from '@/features/mode/mode-store';
 import type { ShortcutId, ShortcutScope } from '@/lib/keymap';
 import type { FocusTarget, Sequence } from '@/lib/keys';
+import { keyAnswers } from '@/lib/modes';
 
 type Engine = typeof import('./shortcut-engine');
 
@@ -68,6 +70,8 @@ function onKeyDown(event: KeyboardEvent) {
   sequence = result.state;
   const id = result.match ? bindings.get(result.match) : undefined;
   if (!id) return;
+  // The way to a page the simple mode hides does nothing there (lib/modes.ts).
+  if (!keyAnswers(id, currentMode())) return;
   // The page's own handlers come before the app-wide ones; the newest first.
   const ordered = [
     ...layers.filter((l) => l.scope !== 'everywhere').reverse(),

@@ -110,6 +110,8 @@ describe('the registry', () => {
       sidebarHidden: [],
       sessionsDensity: 'compact',
       videoRetentionDays: null,
+      // A new install starts in the simple mode (the last migration keeps a used store's full app).
+      advancedMode: false,
     });
   });
 });

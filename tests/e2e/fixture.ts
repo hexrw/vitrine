@@ -3,9 +3,11 @@
 
 /**
  * Settings the seed sets away from their defaults: the Sessions page's specs work in its terminal
- * (the chat's own specs switch to the chat). A spec that resets settings puts these back after.
+ * (the chat's own specs switch to the chat), and every page shows, as on an install already in use
+ * (Advanced mode, which the last migration turns on for such a store; simple-mode.e2e.ts takes it
+ * off to see a new install). A spec that resets settings puts these back after.
  */
-export const SEEDED_SETTINGS = { sessionDefaultView: 'terminal' } as const;
+export const SEEDED_SETTINGS = { sessionDefaultView: 'terminal', advancedMode: true } as const;
 
 /** The sessions, one per board state, with and without evidence. */
 export const SESSIONS = {

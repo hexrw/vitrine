@@ -31,8 +31,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { toastFailure } from '@/features/errors/toast-failure';
 import { openIconPicker } from '@/features/icons/picker-host';
 import { openRemind } from '@/features/reminders/remind-store';
+import { useMode } from '@/hooks/use-mode';
 import { useTabVisible } from '@/hooks/use-tab-visible';
 import { isHttpUrl } from '@/lib/files';
+import { menuIn } from '@/lib/modes';
 import { displayTitle, resumeCommand } from '@/lib/names';
 import { keyHint, keyShortcut } from '@/lib/row-menu';
 import { type PageAction, pageMenu } from '@/lib/session-menu';
@@ -210,6 +212,7 @@ export function SessionMenu({
   /** Offers Rename, where the page can rename the title in place (its R key). */
   onRename?: () => void;
 }) {
+  const modes = useMode();
   const hide = useHideSession(session);
   // Rename closes the menu itself, in the same render that draws the field (an entry's select
   // renders at once): the menu's focus trap is gone before the field takes the focus.
@@ -269,7 +272,11 @@ export function SessionMenu({
           }
         }}
       >
-        {pageMenu(session, { rename: onRename !== undefined, resume }).map((entry) => {
+        {menuIn(
+          pageMenu(session, { rename: onRename !== undefined, resume }),
+          'page',
+          modes.ctx,
+        ).map((entry) => {
           const Icon = PAGE_ICONS[entry.id];
           if (entry.id === 'openPr' && isHttpUrl(session.prUrl)) {
             return (
