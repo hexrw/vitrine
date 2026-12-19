@@ -714,7 +714,9 @@ describe('the reviewer’s apply mode', () => {
     await applyRunEnded();
     expect(seen[0]).toContain('Apply mode, run ir-');
     expect(seen[0]).toContain(': 1 approved change whose section changed');
-    expect(seen[2]).toEqual({ outcome: 'applied', why: null });
+    // A tool's answer reaches the agent as the SDK's text content, its JSON inside.
+    const answer = seen[2] as { content: { type: string; text: string }[] };
+    expect(JSON.parse(answer.content[0]?.text ?? '')).toEqual({ outcome: 'applied', why: null });
     expect(readFileSync(GLOBAL, 'utf8')).toContain(
       '- Lint changed files only.\n- Run one test file at a time.\n\n## Style',
     );
