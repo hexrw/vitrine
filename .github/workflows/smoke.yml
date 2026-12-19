@@ -1,0 +1,24 @@
+name: smoke
+
+# A self-hosted runner's first check: the machine, the tools, and that a job cannot reach
+# the host's cloud metadata address or its private network. Started by hand only.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hello:
+    runs-on: build-pool
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - run: uname -m && nproc && bun --version && git --version
+      - name: The metadata address and the private network are out of reach
+        run: |
+          if curl -s -m 5 -o /dev/null http://169.254.169.254/; then echo "metadata reachable"; exit 1; fi
+          if curl -s -m 5 -o /dev/null http://100.100.100.100/; then echo "private network reachable"; exit 1; fi
